@@ -9,3 +9,85 @@ export function withHostedServerSnapshot<T extends { params: string; serverId: s
   } catch { /* Legacy or malformed params. */ }
   return { ...action, server };
 }
+
+/** Collect all server IDs referenced by an action (primary serverId + multi-target params.serverIds). */
+export function collectHostedActionServerIds(action: { serverId: string | null; params: string }): string[] {
+  const ids = new Set<string>();
+  if (action.serverId) ids.add(action.serverId);
+  try {
+    const parsed: unknown = JSON.parse(action.params);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, unknown>;
+      if (Array.isArray(record.serverIds)) {
+        for (const id of record.serverIds) {
+          if (typeof id === "string" && id) ids.add(id);
+        }
+      }
+      if (Array.isArray(record.serverSnapshots)) {
+        for (const snap of record.serverSnapshots) {
+          if (snap && typeof snap === "object" && typeof (snap as Record<string, unknown>).id === "string") {
+            ids.add((snap as Record<string, unknown>).id as string);
+          }
+        }
+      }
+    }
+  } catch { /* ignore malformed params */ }
+  return [...ids];
+}
+
+/**
+ * Redact stored server-scoped fields (`configPreview`, `content`, `expectedBeforeSha256`,
+ * `serverSnapshot`, and out-of-scope entries in `serverSnapshots` / `serverIds`) whenever
+ * the viewer no longer has `server:read` access to the referenced server(s).
+ */
+export function sanitizeHostedActionForVisibleServers<T extends { params: string; serverId: string | null }>(
+  action: T,
+  visibleServerIds: ReadonlySet<string>,
+) {
+  const primaryVisible = !action.serverId || visibleServerIds.has(action.serverId);
+  let sanitizedParams = action.params;
+  try {
+    const parsed: unknown = JSON.parse(action.params);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const next: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
+      let changed = false;
+      if (!primaryVisible) {
+        for (const key of ["configPreview", "content", "expectedBeforeSha256", "serverSnapshot"]) {
+          if (key in next) {
+            delete next[key];
+            changed = true;
+          }
+        }
+      }
+      if (Array.isArray(next.serverSnapshots)) {
+        const filtered = next.serverSnapshots.filter(
+          (entry) =>
+            entry &&
+            typeof entry === "object" &&
+            typeof (entry as Record<string, unknown>).id === "string" &&
+            visibleServerIds.has((entry as Record<string, unknown>).id as string),
+        );
+        if (filtered.length !== next.serverSnapshots.length) {
+          next.serverSnapshots = filtered;
+          changed = true;
+        }
+      }
+      if (Array.isArray(next.serverIds)) {
+        const filtered = next.serverIds.filter(
+          (id): id is string => typeof id === "string" && visibleServerIds.has(id),
+        );
+        if (filtered.length !== next.serverIds.length) {
+          next.serverIds = filtered;
+          changed = true;
+        }
+      }
+      if (changed) {
+        sanitizedParams = JSON.stringify(next);
+      }
+    }
+  } catch { /* ignore malformed params */ }
+
+  const sanitizedAction = sanitizedParams === action.params ? action : { ...action, params: sanitizedParams };
+  const withSnap = withHostedServerSnapshot(sanitizedAction);
+  return primaryVisible ? withSnap : { ...withSnap, server: null };
+}

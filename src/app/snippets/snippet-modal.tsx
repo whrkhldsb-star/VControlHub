@@ -12,11 +12,13 @@ import { useToast } from "@/components/toast-provider";
 
 import { ActionButton } from "@/components/action-button";
 import { getErrorMessage } from "@/lib/http/error-message";
+import type { SnippetOsDialectValue } from "@/lib/snippet/schema";
 export interface SnippetFormValue {
 	id: string;
 	title: string;
 	content: string;
 	language: string;
+	osDialect?: SnippetOsDialectValue;
 	description: string | null;
 	tags: string[];
 	isPrivate: boolean;
@@ -54,6 +56,7 @@ export function SnippetModal({
 	const [title, setTitle] = useState(snippet.title);
 	const [content, setContent] = useState(snippet.content);
 	const [language, setLanguage] = useState(snippet.language);
+	const [osDialect, setOsDialect] = useState(snippet.osDialect ?? "ANY");
 	const [description, setDescription] = useState(snippet.description ?? "");
 	const [tagsInput, setTagsInput] = useState(snippet.tags.join(", "));
 	const [isPrivate, setIsPrivate] = useState(snippet.isPrivate);
@@ -74,6 +77,7 @@ export function SnippetModal({
 				title,
 				content,
 				language: language.trim() || undefined,
+				osDialect,
 				// An edit sends cleared fields explicitly ("" / []): left out, a
 				// PATCH keeps the old description and tags.
 				description: description.trim() || (mode === "edit" ? "" : undefined),
@@ -144,6 +148,11 @@ export function SnippetModal({
 						/>
 					</FormField>
 				))}
+				<FormField label={t("snippetsPage.os.label")} htmlFor={fieldId("os")}>
+					<select id={fieldId("os")} className={UI_INPUT} value={osDialect} onChange={e => setOsDialect(e.target.value as SnippetOsDialectValue)}>
+						{(["ANY", "LINUX", "WINDOWS"] as const).map(os => <option key={os} value={os}>{t(`snippetsPage.os.${os}`)}</option>)}
+					</select>
+				</FormField>
 				<FormField label={t("snippetsPage.modal.field.content")} htmlFor={fieldId("content")}>
 					<textarea id={fieldId("content")} value={content} onChange={(event) => setContent(event.target.value)} rows={10} className={cn(UI_INPUT, "font-mono text-xs")} />
 				</FormField>

@@ -243,7 +243,11 @@ export const hostedActionDecisionSchema = z
     action: z.enum(["approve", "reject", "confirm"]),
     reason: z.string().trim().max(500, "Reason is too long").optional(),
     /** Optional requester-edited command text (execute_command only; serverId/serverQuery are immutable). */
-    editedCommand: z.string().trim().min(1, "Command cannot be empty").max(10_000, "Command content is too long").optional(),
+    editedCommand: z
+      .string()
+      .max(10_000, "Command content is too long")
+      .refine((value) => value.trim().length > 0, "Command cannot be empty")
+      .optional(),
     /** Explicit acknowledgement required for self-review / inline execution of denylisted critical commands. */
     acknowledgeCritical: z.boolean().optional(),
   })
@@ -263,6 +267,15 @@ export const hostedActionDecisionSchema = z
       });
     }
   });
+
+// POST /api/ai/hosted-actions/[id]/rollback-config body: proposes (never runs) a restore of the backup a
+// completed modify_config kept. `force` skips the compare-and-swap against the change's afterSha256.
+export const hostedConfigRollbackSchema = z
+  .object({
+    force: z.boolean().optional(),
+    reason: z.string().trim().max(500, "Reason is too long").optional(),
+  })
+  .strict();
 
 // === Inferred types (re-exported so route files can `import { type X }`) ===
 

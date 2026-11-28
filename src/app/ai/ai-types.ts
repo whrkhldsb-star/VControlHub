@@ -224,6 +224,8 @@ export interface HostedAction {
  decisionSource?: string | null;
  modeAtDecision?: string | null;
  commandRequestId?: string | null;
+ /** Ordered targets of a multi-server command (empty for one server). */
+ targetServerIds?: string[];
  autoApproved: boolean;
  result: string | null;
  errorMessage: string | null;
@@ -247,6 +249,24 @@ export interface HostedActionLiveTarget {
  stdout: string | null;
  stderr: string | null;
  finishedAt: string | null;
+ /** Position in a rolling run (0 is the canary). */
+ dispatchOrder?: number;
+ /** Why a rolling run skipped this target (CANARY_FAILED, TARGET_FAILED, …). */
+ skipReason?: string | null;
+}
+
+/** Canary / halt / skip counts of a multi-target run. */
+export interface HostedRolloutSummary {
+ canaryFirst: boolean;
+ maxConcurrency: number;
+ stopOnFailure: boolean;
+ haltReason: string | null;
+ haltedAt: string | null;
+ total: number;
+ completed: number;
+ failed: number;
+ skipped: number;
+ running: number;
 }
 
 /** GET /api/ai/hosted-actions/[id]: the action, and the command it became (null before it is created). */
@@ -260,17 +280,48 @@ export interface HostedActionLive {
   commandRequestId?: string | null;
   effectiveRisk?: string | null;
   decisionSource?: string | null;
+  /** The stored outcome (JSON), e.g. a config change's `configChange` receipt. */
+  result?: string | null;
   server?: { id: string; name: string; host: string } | null;
  };
  command: {
   id: string;
   status: string;
   command: string;
+  /** A config write/restore program: `command` holds the file path instead. */
+  commandHidden?: boolean;
   origin: string | null;
   riskLevel: string | null;
   decisionSource: string | null;
+  rollout?: HostedRolloutSummary | null;
   targets: HostedActionLiveTarget[];
  } | null;
+}
+
+/** The page-only preview of a `modify_config` change (never sent to the model). */
+export interface ConfigPreview {
+ v: 1;
+ status: "diff" | "new_file" | "unchanged" | "protected" | "binary" | "unavailable";
+ path: string;
+ protected: boolean;
+ beforeSha256: string | null;
+ afterSha256: string;
+ diff: string | null;
+ truncated: boolean;
+ added: number;
+ removed: number;
+ notice: string | null;
+}
+
+/** The receipt a completed `modify_config` stores in its result (frozen v1 shape). */
+export interface ConfigChangeReceipt {
+ v: 1;
+ path: string;
+ protected: boolean;
+ beforeSha256: string | null;
+ afterSha256: string | null;
+ backupId: string | null;
+ status: string | null;
 }
 
 /** A server the pinned-server picker offers (scoped to the account, `server:read` only). */

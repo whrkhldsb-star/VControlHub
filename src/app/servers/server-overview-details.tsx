@@ -47,6 +47,8 @@ export type ServerOverviewDetailsServer = {
 	username: string;
 	description?: string | null;
 	tags?: string[] | null;
+	/** Admin-only approval-policy selector tags (empty for customer accounts). */
+	policyTags?: string[] | null;
 	enabled: boolean;
 	connectionType: "SSH_KEY" | "PASSWORD";
 	managementMode: "DIRECT" | "AGENT";
@@ -319,6 +321,9 @@ export function ServerOverviewDetails({
 							hasSshCredential={server.hasSshCredential}
 							description={server.description}
 							tags={server.tags}
+							policyTags={server.policyTags}
+							// Platform administrators only (the inventory hides policy tags from everyone else).
+							canEditPolicyTags={server.canTransfer === true}
 							costAutoSync={server.costAutoSync}
 							costMonthlyAmount={server.costMonthlyAmount}
 							costCurrency={server.costCurrency}

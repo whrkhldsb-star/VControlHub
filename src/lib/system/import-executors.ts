@@ -42,6 +42,7 @@ import { acquireAdvisoryLock, lockForTransaction } from "@/lib/concurrency/advis
 import { prisma } from "@/lib/db";
 import { lockSettingBindings, relatedSettingKeys } from "@/lib/settings/bindings";
 import { rememberSaved } from "@/lib/settings/service";
+import { invalidateApprovalPolicyOverrideCache } from "@/lib/command/approval-policy-settings";
 import { parseImportFile, type ExportFile, type ImportOptions } from "@/lib/system/config-schema";
 import type { Counts, ImportResult, Tx } from "./import-executors-helpers";
 import { ProviderDefaultBusy } from "./import-config-plan";
@@ -67,6 +68,7 @@ import {
 } from "./import-executors-automation";
 import {
   importSettings,
+  importApprovalPolicyOverrides,
   importAiProviders,
   importAnnouncements,
   importSnippets,
@@ -152,6 +154,8 @@ export async function executeImport(
     await importAlertRules(tx, t, options, counts, file.exportMode);
     stage = "settings";
     const settings = await importSettings(tx, t, options, counts, file.exportMode);
+    stage = "approvalPolicyOverrides";
+    const touchedOverrides = await importApprovalPolicyOverrides(tx, t, options, counts);
     stage = "aiProviders";
     await importAiProviders(tx, t, options, counts, file.exportMode);
     stage = "announcements";
@@ -160,7 +164,7 @@ export async function executeImport(
     await importSnippets(tx, t, options, counts);
     stage = "users";
     await assertImportHasActiveAdmin(tx);
-    return { counts, settings };
+    return { counts, settings, touchedOverrides };
   };
 
   try {
@@ -180,8 +184,9 @@ export async function executeImport(
     try {
       for (let attempt = 1; ; attempt++) {
         try {
-          const { counts, settings } = await prisma.$transaction(write, { timeout: 120_000, maxWait: 20_000, isolationLevel: "Serializable" });
+          const { counts, settings, touchedOverrides } = await prisma.$transaction(write, { timeout: 120_000, maxWait: 20_000, isolationLevel: "Serializable" });
           rememberSaved(settings);
+          if (touchedOverrides) invalidateApprovalPolicyOverrideCache();
           return { ...counts, errors: [] };
         } catch (error) {
           if (error instanceof ProviderDefaultBusy && attempt < 3) {

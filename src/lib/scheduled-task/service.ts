@@ -39,6 +39,7 @@ export type CreateScheduledTaskInput = {
 	source?: string;
 	templateId?: string | null;
 	serverIds: string[];
+	expectedOperatingSystem?: "LINUX" | "WINDOWS" | null;
 	createdById?: string;
 	/** Optional explicit team; defaults to session.currentTeamId when session is provided. */
 	teamId?: string | null;
@@ -101,19 +102,23 @@ async function assertScheduledTaskServersInScope(
 	session: SessionScope,
 	teamId: string | null,
 	ScopeError = ValidationError,
-): Promise<void> {
+	withPolicyFields = false,
+): Promise<Array<{ id: string; operatingSystem?: string | null; teamId?: string | null; policyTags?: string[] | null }>> {
 	const ids = normalizeServerIds(serverIds);
-	if (ids.length === 0) return;
+	if (ids.length === 0) return [];
 	const scope = serverTeamWhere(session, "connect");
 	const servers = await prisma.server.findMany({
 		where: { id: { in: ids }, teamId, AND: scope },
-		select: { id: true },
+		select: withPolicyFields
+			? { id: true, operatingSystem: true, teamId: true, policyTags: true }
+			: { id: true },
 	});
 	if (servers.length !== ids.length) {
 		throw new ScopeError(
 			apiCopy("apiCopy.one.or.more.target.servers.were.not.found.or.are.outside.your.te.8f5645a2"),
 		);
 	}
+	return servers;
 }
 
 async function assertTemplateInScope(id: string | null | undefined, teamId: string | null, session: SessionScope) {
@@ -172,6 +177,7 @@ export async function createScheduledTask(
 			source: input.source ?? "MANUAL",
 			templateId: input.templateId ?? null,
 			serverIds,
+			expectedOperatingSystem: input.expectedOperatingSystem ?? null,
 			createdById: input.createdById ?? session?.userId ?? null,
 			nextRunAt: schedule.nextRunAt,
 			teamId,
@@ -245,13 +251,6 @@ async function assertScheduledTaskEditAllowed(
 	if (input.approvalRequired === false && existing.approvalRequired && !sessionHasPermission(session, "command:approve")) {
 		throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
 	}
-	if (input.approvalRequired === false) {
-		const { getApprovalPolicySettings } = await import("@/lib/command/approval-policy-settings");
-		const policies = await getApprovalPolicySettings({ fresh: true });
-		if (policies.commandApprovalPolicy === "always") {
-			throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
-		}
-	}
 	// Resuming, pausing or rescheduling an unattended task decides when it runs unreviewed: the toggle and delete
 	// paths already require command:execute for that (A6-09), and this path must not be the way around them.
 	const changesSchedule = changesScheduleDefinition(existing, input) || (input.status !== undefined && input.status !== existing.status);
@@ -262,12 +261,60 @@ async function assertScheduledTaskEditAllowed(
 	if (input.teamId !== undefined || input.templateId !== undefined) {
 		await assertTemplateInScope(input.templateId === undefined ? existing.templateId : input.templateId, teamId, session);
 	}
-	if (!(input.approvalRequired ?? existing.approvalRequired) && (changesSchedule || existing.approvalRequired)) {
-		await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ForbiddenError);
+	const effectiveApprovalRequired = input.approvalRequired ?? existing.approvalRequired;
+	const needsUnattendedPolicyCheck = !effectiveApprovalRequired && (existing.approvalRequired || changesWhatRuns(existing, input));
+	let scopedServers: Array<{ id: string; operatingSystem?: string | null; teamId?: string | null; policyTags?: string[] | null }> | null = null;
+	if (!effectiveApprovalRequired && (changesSchedule || existing.approvalRequired)) {
+		scopedServers = await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ForbiddenError, needsUnattendedPolicyCheck);
 	} else if (input.serverIds !== undefined || input.teamId !== undefined) {
-		await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId);
+		scopedServers = await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ValidationError, needsUnattendedPolicyCheck);
 	} else if (input.command !== undefined && input.command !== existing.command) {
-		await assertScheduledTaskServersInScope(existing.serverIds, session, teamId);
+		scopedServers = await assertScheduledTaskServersInScope(existing.serverIds, session, teamId, ValidationError, needsUnattendedPolicyCheck);
+	}
+	if (needsUnattendedPolicyCheck) {
+		const [
+			{ getScopedApprovalPolicies },
+			{ decideCommandApproval },
+			{ classifyCommandRiskForTargets },
+			{ maySelfReviewCommands },
+		] = await Promise.all([
+			import("@/lib/command/approval-policy-settings"),
+			import("@/lib/command/approval-policy"),
+			import("@/lib/command/risk-classifier"),
+			import("@/lib/command/review-scope"),
+		]);
+		const effectiveServerIds = input.serverIds ?? existing.serverIds;
+		const effectiveCommand = input.command ?? existing.command;
+		const targetRows =
+			scopedServers ??
+			(await assertScheduledTaskServersInScope(effectiveServerIds, session, teamId, ForbiddenError));
+		const resolution = await getScopedApprovalPolicies({
+			targets: targetRows.map((row) => ({
+				serverId: row.id,
+				teamId: row.teamId !== undefined ? row.teamId : teamId,
+				policyTags: Array.isArray(row.policyTags) ? row.policyTags : [],
+			})),
+			fresh: true,
+		});
+		const policies = resolution.policies;
+		const assessment = classifyCommandRiskForTargets(
+			effectiveCommand,
+			targetRows.map((row) => row.operatingSystem),
+		);
+		const decision = decideCommandApproval({
+			policies,
+			origin: "SCHEDULED_TASK",
+			riskLevel: assessment.level,
+			denylisted: assessment.denylisted,
+			submitterMayExecute: true,
+			requestedReview: false,
+		});
+		if (
+			policies.commandApprovalPolicy === "always" ||
+			(decision.requiresApproval && !maySelfReviewCommands(session, policies.commandSelfReview))
+		) {
+			throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
+		}
 	}
 	if (input.teamId !== undefined && !isGlobalTeamManager(session) && input.teamId !== session.currentTeamId) {
 		throw new ValidationError(t("backend.scheduled-task.teamChangeRequiresManager"));
@@ -332,6 +379,7 @@ export async function updateScheduledTask(
 	if (input.approvalRequired !== undefined) data.approvalRequired = input.approvalRequired;
 	if (input.source !== undefined) data.source = input.source;
 	if (input.templateId !== undefined) data.templateId = input.templateId;
+	if (input.expectedOperatingSystem !== undefined) data.expectedOperatingSystem = input.expectedOperatingSystem;
 	if (input.serverIds !== undefined) {
 		const serverIds = normalizeServerIds(input.serverIds);
 		if (serverIds.length === 0) {
@@ -476,6 +524,46 @@ export async function toggleScheduledTask(
 	return getScheduledTask(id, session);
 }
 
+/**
+ * Verify target servers still match `expectedOperatingSystem` (and Agent mode
+ * for Windows tasks) before dispatching automatic or manual runs (R20 Item 2).
+ */
+export async function assertScheduledTaskOperatingSystem(task: {
+	serverIds: string[];
+	teamId: string | null;
+	expectedOperatingSystem?: string | null;
+}): Promise<void> {
+	if (task.serverIds.length === 0) return;
+	const expectedOs = task.expectedOperatingSystem?.trim().toUpperCase() || null;
+	const servers = await prisma.server.findMany({
+		where: { id: { in: task.serverIds }, teamId: task.teamId },
+		select: { id: true, operatingSystem: true, managementMode: true },
+	});
+	if (expectedOs && servers.length !== new Set(task.serverIds).size) {
+		throw new BusinessError(
+			t("backend.scheduled-task.osTargetUnavailable", { expectedOs }),
+		);
+	}
+	const seenOs = new Set<string>();
+	for (const server of servers) {
+		const os = (server.operatingSystem || "LINUX").toUpperCase();
+		seenOs.add(os);
+		if (expectedOs && os !== expectedOs) {
+			throw new BusinessError(
+				t("backend.scheduled-task.osDriftDetected", { serverId: server.id, os, expectedOs }),
+			);
+		}
+		if (os === "WINDOWS" && server.managementMode !== "AGENT") {
+			throw new BusinessError(
+				t("backend.scheduled-task.windowsRequiresAgent", { serverId: server.id }),
+			);
+		}
+	}
+	if (!expectedOs && seenOs.size > 1) {
+		throw new BusinessError(t("backend.ai.automationMixedOs"));
+	}
+}
+
 export async function retryScheduledTask(
 	id: string,
 	session: SessionScope,
@@ -488,6 +576,7 @@ export async function retryScheduledTask(
 		throw new ForbiddenError(t("backend.scheduled-task.retryUnattendedRequiresExecutor"));
 	}
 	await assertScheduledTaskServersInScope(task.serverIds, session, task.teamId, ForbiddenError);
+	await assertScheduledTaskOperatingSystem(task);
 	if (task.serverIds.length === 0 || !task.createdById) {
 		// Only the outcome is written. recordTaskRun closes a scheduled occurrence (it sets the next run, and
 		// disables a one-time task): called for a retry, it gave a paused task a next run it would not keep and

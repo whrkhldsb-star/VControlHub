@@ -72,3 +72,32 @@ it("does not dispatch against an old preview after the command changes", async (
 	expect(await screen.findByText(/Could not check/)).toBeVisible();
 	expect(command).not.toHaveBeenCalled();
 });
+
+it("preserves persisted order rather than inventory order through preview and submit", async () => {
+	mount({ allowDirectExecution: false, initial: { command: "uptime", serverIds: ["b", "a"], canaryFirst: true, originalCanaryId: "b", maxConcurrency: 2, stopOnFailure: true } });
+	await screen.findByText("Will queue for approval");
+	const payload = { serverIds: ["b", "a"], canaryFirst: true, maxConcurrency: 2, stopOnFailure: true };
+	expect(screen.getByLabelText("Target #1 (canary)")).toHaveValue("b");
+	expect(api.post).toHaveBeenCalledWith("/api/commands/preview", expect.objectContaining(payload), expect.anything());
+	fireEvent.click(screen.getByRole("button", { name: "Request approval" }));
+	await screen.findByText("Command receipt"); expect(command).toHaveBeenCalledWith(expect.objectContaining(payload));
+});
+
+it.each(["replace", "disable"])("blocks an unavailable rerun canary until the operator chooses to %s it", async action => {
+	mount({ allowDirectExecution: false, initial: { command: "uptime", serverIds: ["c", "a", "b"], canaryFirst: true, originalCanaryId: "c" } });
+	expect(screen.getByText(/previous canary is unavailable/)).toBeVisible();
+	const submit = screen.getByRole("button", { name: "Request approval" }); expect(submit).toBeDisabled();
+	if (action === "replace") fireEvent.change(screen.getByLabelText("Target #1 (canary)"), { target: { value: "b" } });
+	else fireEvent.click(screen.getByLabelText("Canary first"));
+	await screen.findByText("Will queue for approval"); fireEvent.click(submit); await screen.findByText("Command receipt");
+	expect(command).toHaveBeenCalledWith(expect.objectContaining({ canaryFirst: action === "replace", serverIds: action === "replace" ? ["b", "a"] : ["a", "b"] }));
+});
+
+it("shows the evaluated approval rules and degraded warning without exposing redacted tag metadata", async () => {
+	vi.mocked(api.post).mockResolvedValue({ preview: { riskLevel: "low", riskReasons: [], requiresApproval: true, effectivePolicy: "always",
+		policy: { overridden: true, degraded: true, platformPolicy: "high_risk", matchedRules: [{ id: "secret-id", scope: "tag", serverTag: null, scopeKey: "hidden-scope" }] } } });
+	mount(); expect(await screen.findByText("Approval policy override applied")).toBeVisible();
+	expect(screen.getByText("Platform approval: High risk only. Effective approval: Always required.")).toBeVisible();
+	expect(screen.getByText("Server tag rule")).toBeVisible(); expect(screen.getByText(/could not be fully evaluated/)).toBeVisible();
+	expect(document.body.textContent).not.toMatch(/secret-id|hidden-scope/);
+});

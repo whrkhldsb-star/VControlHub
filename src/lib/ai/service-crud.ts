@@ -7,7 +7,9 @@
  * module owns the prisma CRUD paths plus the input types.
  */
 import type { AiAutomationMode } from "@prisma/client";
-import { withHostedServerSnapshot } from "./hosted-snapshot";
+import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
+import { sanitizeStoredActionResult } from "./hosted-outcome";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -16,7 +18,7 @@ import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { localizeSchemaMessage } from "@/lib/i18n/schema-copy";
 import { seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
-import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
+import { getScopedApprovalPolicies } from "@/lib/command/approval-policy-settings";
 import {
 	DEFAULT_FULL_AUTO_TTL_MINUTES,
 	MAX_FULL_AUTO_TTL_MINUTES,
@@ -371,7 +373,8 @@ async function assertRequestedAutomationModeAllowed(
 		return { mode, expiresAt: null };
 	}
 	const viaToken = Boolean(verifiedBearerTokenId(session));
-	const policies = await getApprovalPolicySettings({ fresh: true });
+	// The conversation-wide ceiling (no target yet): each action is capped again by its own targets' policy.
+	const { policies } = await getScopedApprovalPolicies({ targets: [], fresh: true });
 	const resolved = resolveEffectiveAutomationMode({
 		requestedMode: mode,
 		policies,
@@ -489,7 +492,41 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		},
 	});
 	if (!conv) throw new NotFoundError(t("backend.ai.conversationNotFound"));
-	return { ...conv, messages: conv.messages.reverse().map((message) => ({ ...message, hostedActions: message.hostedActions.map(withHostedServerSnapshot) })) };
+	const allServerIds = new Set<string>();
+	for (const message of conv.messages) {
+		for (const action of message.hostedActions) {
+			for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
+		}
+	}
+	const canReadServers = sessionHasPermission(session, "server:read");
+	const visibleServerIds = new Set<string>();
+	if (canReadServers && allServerIds.size > 0 && typeof prisma.server?.findMany === "function") {
+		const visibleRows = await prisma.server.findMany({
+			where: {
+				id: { in: [...allServerIds] },
+				teamId: conv.teamId,
+				AND: [serverTeamWhere(session)],
+			},
+			select: { id: true },
+		});
+		if (Array.isArray(visibleRows)) {
+			for (const row of visibleRows) visibleServerIds.add(row.id);
+		}
+	}
+	return {
+		...conv,
+		messages: conv.messages.reverse().map((message) => ({
+			...message,
+			hostedActions: message.hostedActions.map((action) => {
+				const primaryVisible = !action.serverId || visibleServerIds.has(action.serverId);
+				const nextAction =
+					!canReadServers || !primaryVisible
+						? { ...action, result: sanitizeStoredActionResult(action.result, visibleServerIds) }
+						: action;
+				return sanitizeHostedActionForVisibleServers(nextAction, visibleServerIds);
+			}),
+		})),
+	};
 }
 
 export async function updateConversation(id: string, session: TeamSession, input: UpdateConversationInput) {

@@ -17,6 +17,7 @@ const {
   reconcileScheduledTaskRunsMock,
   recordTaskDispatchMock,
   recordTaskRunMock,
+  assertScheduledTaskOperatingSystemMock,
   assertRequesterMayExecuteCommandMock,
   ownerSessionMock, serverCountMock,
   infoMock,
@@ -38,6 +39,7 @@ const {
   reconcileScheduledTaskRunsMock: vi.fn(),
   recordTaskDispatchMock: vi.fn(),
   recordTaskRunMock: vi.fn(),
+  assertScheduledTaskOperatingSystemMock: vi.fn(),
   assertRequesterMayExecuteCommandMock: vi.fn(),
   ownerSessionMock: vi.fn(), serverCountMock: vi.fn(),
   infoMock: vi.fn(),
@@ -76,6 +78,7 @@ vi.mock("./service", () => ({
   reconcileScheduledTaskRuns: reconcileScheduledTaskRunsMock,
   recordTaskDispatch: recordTaskDispatchMock,
   recordTaskRun: recordTaskRunMock,
+  assertScheduledTaskOperatingSystem: assertScheduledTaskOperatingSystemMock,
 }));
 
 vi.mock("@/lib/job/service", () => ({
@@ -151,6 +154,7 @@ describe("scheduled-task durable job worker", () => {
     reconcileScheduledTaskRunsMock.mockResolvedValue({ inspected: 0, reconciled: 0 });
     recordTaskDispatchMock.mockResolvedValue(undefined);
     recordTaskRunMock.mockResolvedValue(undefined);
+    assertScheduledTaskOperatingSystemMock.mockResolvedValue(undefined);
     assertRequesterMayExecuteCommandMock.mockResolvedValue({ ok: true });
     tryAcquireAdvisoryLockMock.mockResolvedValue(releaseAdvisoryLockMock);
     releaseAdvisoryLockMock.mockResolvedValue(undefined);

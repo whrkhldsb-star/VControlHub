@@ -18,6 +18,25 @@ const normalizedServerIdsSchema = z.array(z.string()).transform((serverIds) => {
 export const COMMAND_TITLE_MAX_LENGTH = 120;
 /** The longest reason a command request takes. */
 export const COMMAND_REASON_MAX_LENGTH = 500;
+/** Rolling canary / batch execution concurrency bounds (shared across API, AI, and worker). */
+export const MIN_ROLLOUT_CONCURRENCY = 1;
+export const MAX_ROLLOUT_CONCURRENCY = 5;
+export const DEFAULT_ROLLOUT_CONCURRENCY = 5;
+export const MAX_PUBLIC_COMMAND_TARGETS = 500;
+
+export function clampRolloutConcurrency(
+  value: number | null | undefined,
+  fallback = DEFAULT_ROLLOUT_CONCURRENCY,
+): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.max(MIN_ROLLOUT_CONCURRENCY, Math.min(MAX_ROLLOUT_CONCURRENCY, Math.trunc(value)));
+}
+
+export const rolloutConcurrencySchema = z.coerce
+  .number()
+  .int()
+  .min(MIN_ROLLOUT_CONCURRENCY, `maxConcurrency must be between ${MIN_ROLLOUT_CONCURRENCY} and ${MAX_ROLLOUT_CONCURRENCY}`)
+  .max(MAX_ROLLOUT_CONCURRENCY, `maxConcurrency must be between ${MIN_ROLLOUT_CONCURRENCY} and ${MAX_ROLLOUT_CONCURRENCY}`);
 
 /**
  * The title of a request filed on someone's behalf: a label and a name they chose ("Scheduled task: <name>").
@@ -33,7 +52,10 @@ export function commandRequestTitle(label: string, name: string): string {
 
 export const createCommandSchema = z.object({
   title: z.string().trim().min(1, "Title is required").max(COMMAND_TITLE_MAX_LENGTH, "Title must be at most 120 characters"),
-  command: z.string().trim().min(1, "Command is required").max(10_000, "Command content is too long"),
+  command: z
+    .string()
+    .max(10_000, "Command content is too long")
+    .refine((value) => value.trim().length > 0, "Command is required"),
   reason: z.string().trim().max(COMMAND_REASON_MAX_LENGTH, "Reason must be at most 500 characters").optional(),
   submissionMode: z.enum(["user", "assistant"]),
   approvalRequired: z.boolean().optional(),
@@ -41,6 +63,9 @@ export const createCommandSchema = z.object({
   teamId: z.string().trim().min(1).nullable().optional(),
   idempotencyKey: z.string().trim().min(1).max(300).optional(),
   serverIds: normalizedServerIdsSchema,
+  canaryFirst: z.boolean().optional(),
+  maxConcurrency: rolloutConcurrencySchema.optional(),
+  stopOnFailure: z.boolean().optional(),
 });
 
 export const reviewCommandSchema = z.object({

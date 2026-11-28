@@ -3,7 +3,7 @@ import { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { serverTeamWhere } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError } from "@/lib/errors";
 import { getErrorMessage as getErrorMessageShared } from "@/lib/http/error-message";
@@ -49,6 +49,7 @@ export type ServerWithRelations = {
   password: string | null;
   description?: string | null;
   tags: string[];
+  policyTags?: string[];
   enabled: boolean;
   connectionType: "SSH_KEY" | "PASSWORD";
   managementMode?: "DIRECT" | "AGENT";
@@ -339,10 +340,17 @@ export async function verifyServerSshConnectivity(
 
 export async function enrichServerForSession(server: ServerWithRelations, session?: ProfileSession | null) {
   const counts = await serverCommandCounts([server], session?.roles ? { ...session, roles: session.roles } : null);
-  return enrichServer(server, counts.get(server.id));
+  const canSeePolicyTags =
+    !session ||
+    (Boolean(session.roles) && isGlobalTeamManager({ ...session, roles: session.roles!, userId: session.userId ?? "" }));
+  return enrichServer(server, counts.get(server.id), { includePolicyTags: canSeePolicyTags });
 }
 
-export function enrichServer(server: ServerWithRelations, commandCounts: { total: number; pending: number } | undefined) {
+export function enrichServer(
+  server: ServerWithRelations,
+  commandCounts: { total: number; pending: number } | undefined,
+  options?: { includePolicyTags?: boolean },
+) {
   const lastSuccess = (at: Date | string | null | undefined, channel: string | null | undefined) =>
     at && channel && (!server.capabilitySince || new Date(at) >= new Date(server.capabilitySince))
       ? { at: serializeDate(at), channel } : null;
@@ -369,6 +377,7 @@ export function enrichServer(server: ServerWithRelations, commandCounts: { total
     password: server.password ? "••••••••" : null,
     description: server.description,
     tags: server.tags,
+    policyTags: options?.includePolicyTags === false ? [] : (server.policyTags ?? []),
     enabled: server.enabled,
     connectionType: server.connectionType,
     hasSshCredential,

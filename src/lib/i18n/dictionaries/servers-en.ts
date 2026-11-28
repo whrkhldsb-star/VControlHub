@@ -378,6 +378,8 @@ export const en: Record<string, string> = {
 	"serverCardActions.edit.sshKeyHint": "Import a new key on the Add key tab first, then pick it here. Saving tests the new account and credential with one connection first.",
 	"serverCardActions.edit.description": "Description",
 	"serverCardActions.edit.tags": "Tags",
+	"serverCardActions.edit.policyTags": "Approval policy tags (administrators only)",
+	"serverCardActions.edit.policyTagsHelp": "Comma-separated, lowercase (a-z, 0-9, . _ : -), at most 10. Approval policy overrides for these tags apply to this server; customers never see them.",
 	"serverCardActions.edit.costAutoSync": "Include in automatic cost sync",
 	"serverCardActions.edit.costHint": "Cost tracking will sync this node's VPS monthly cost and idempotently update the automatic entry.",
 	"serverCardActions.edit.costMonthlyAmount": "VPS monthly cost",

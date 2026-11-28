@@ -49,4 +49,20 @@ describe("Prisma migrations", () => {
     expect(sql).not.toContain("CREATE UNIQUE INDEX");
     expect(sql).not.toContain("REFERENCES");
   });
+
+  it("auto-approves the R20 policy overrides, Windows dialect, canary, and AI multi-target migration", async () => {
+    const sql = await readFile(
+      path.resolve(__dirname, "../migrations/20261128070000_r20_policy_windows_canary_diff_audit/migration.sql"),
+      "utf8",
+    );
+    expect(isAutomaticMigration(sql)).toBe(true);
+    expect(largeIndexWarnings(sql, "20261128070000_r20_policy_windows_canary_diff_audit")).toEqual([]);
+    expect(sql).toContain('CREATE TYPE "SnippetOsDialect"');
+    expect(sql).toContain('CREATE TYPE "CommandHaltReason"');
+    expect(sql).toContain('CREATE TABLE "approval_policy_overrides" (');
+    expect(sql).not.toContain('CREATE TABLE IF NOT EXISTS "approval_policy_overrides"');
+    expect(sql).toContain('CREATE UNIQUE INDEX "approval_policy_overrides_scopeKey_key"');
+    expect(sql).not.toContain("REFERENCES");
+    expect(sql).not.toMatch(/\bUPDATE\b/i);
+  });
 });

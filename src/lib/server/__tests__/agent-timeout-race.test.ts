@@ -141,7 +141,9 @@ describe("PENDING jobs nobody claimed", () => {
     } else {
       expect(claimed).toBeNull();
       expect(jobs.get("cmd")).toMatchObject({ status: "FAILED", completedAt: now, stderr: expect.stringContaining("revoked") });
-      expect(commandTarget.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "FAILED" }) }));
+      // CommandTarget stays non-terminal here so executeTarget observes authzRevoked, fails the target cleanly,
+      // and latches AUTHORIZATION_REVOKED to skip remaining queued rollout targets.
+      expect(commandTarget.updateMany).not.toHaveBeenCalled();
     }
   });
   it("retires a job that outlived its own timeout and claims the next one", async () => {

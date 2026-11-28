@@ -1,6 +1,6 @@
 "use client";
 
-import { EditorSnippetPicker } from "@/components/snippet-picker";
+import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { EmptyState, PageHeader, Toolbar, SurfacePanel } from "@/components/page-shell";
@@ -38,7 +38,7 @@ type Task = {
 	creator: { username: string; displayName: string | null } | null;
 };
 
-type ServerOption = { id: string; name: string; enabled: boolean };
+type ServerOption = { id: string; name: string; enabled: boolean; operatingSystem?: string };
 type TemplateOption = { id: string; name: string; description: string | null; command: string; rollbackCommand: string | null; variables: string[]; tags: string[] };
 
 type Props = {
@@ -578,7 +578,7 @@ function TaskForm({ task, servers, templates, canApprove, canReadServers = false
 					className={`${monoFieldInputClass} resize-y`}
 				/>
 				{whatRunsLocked && <p className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.unattendedLocked")}</p>}
-				{!templateId && !whatRunsLocked && <EditorSnippetPicker mode="immediate" editor={commandEditor} onChange={value => { setCommand(value); setDirty(true); }} />}
+				{!templateId && !whatRunsLocked && <EditorSnippetPicker osHint={homogeneousTargetOs(servers.filter(s => selectedServerIds.has(s.id)), selectedServerIds.size)} mode="immediate" editor={commandEditor} onChange={value => { setCommand(value); setDirty(true); }} />}
 			</div>
 			<div className="grid gap-3 md:grid-cols-3">
 				<div className="space-y-1.5">

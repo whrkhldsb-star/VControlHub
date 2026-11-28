@@ -4,6 +4,7 @@ import { beginJobClaim } from "./claim-context";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { getRuntimeSettingNumberCached } from "@/lib/runtime-settings/cached";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
 import {
   DEFAULT_LEASE_MS,
@@ -57,6 +58,13 @@ export async function enqueueJob(
     },
     client,
   );
+  if (client === prisma && job.type !== "archive-extraction-intent") {
+    publishOperationTasksUpdated({
+      source: "job",
+      teamId: job.teamId ?? null,
+      ownerUserId: job.createdBy ?? null,
+    });
+  }
   return job;
 }
 
@@ -180,6 +188,15 @@ export async function claimNextJob(options: ClaimJobOptions) {
     }
     return null;
   });
-  if (job) binding.claim = { id: job.id, workerId: options.workerId, attempts: job.attempts };
+  if (job) {
+    binding.claim = { id: job.id, workerId: options.workerId, attempts: job.attempts };
+    if (job.type !== "archive-extraction-intent") {
+      publishOperationTasksUpdated({
+        source: "job",
+        teamId: job.teamId ?? null,
+        ownerUserId: job.createdBy ?? null,
+      });
+    }
+  }
   return job;
 }

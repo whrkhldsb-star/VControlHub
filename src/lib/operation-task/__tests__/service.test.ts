@@ -17,7 +17,13 @@ const { mockPrisma } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: vi.fn(async () => ({ allowed: true })) }));
+vi.mock("@/lib/storage/access-control", () => ({
+  assertStorageAccess: vi.fn(async () => ({ allowed: true })),
+  getStorageAccessCapabilityKey: vi.fn(({ storageNodeId, relativePath }: { storageNodeId: string; relativePath: string }) => `${storageNodeId}:${relativePath}`),
+  getStorageAccessCapabilities: vi.fn(async ({ targets }: { targets: Array<{ storageNodeId: string; relativePath: string }> }) =>
+    new Map(targets.map((target) => [`${target.storageNodeId}:${target.relativePath}`, { canRead: true }])),
+  ),
+}));
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/runtime-settings/service", () => ({
   getOperationTaskListLimit: vi.fn(async () => 100),
@@ -231,8 +237,8 @@ describe("operation task service", () => {
   it("continues past revoked download directories and excludes sync paths the owner cannot read", async () => {
     const row = { createdAt: new Date(), updatedAt: new Date(), status: "PENDING", url: "https://example.org/file",
       server: { storageNode: { id: "drive", basePath: "/drive" } } };
-    const access = vi.mocked((await import("@/lib/storage/access-control")).assertStorageAccess);
-    access.mockResolvedValueOnce({ allowed: false });
+    const capsMock = vi.mocked((await import("@/lib/storage/access-control")).getStorageAccessCapabilities);
+    capsMock.mockResolvedValueOnce(new Map([["drive:hidden", { canRead: false }]] as never));
     mockPrisma.job.findMany.mockResolvedValue([]);
     mockPrisma.commandRequest.findMany.mockResolvedValue([]);
     mockPrisma.downloadTask.findMany.mockResolvedValueOnce([{ ...row, id: "hidden", targetPath: "/drive/hidden" }])

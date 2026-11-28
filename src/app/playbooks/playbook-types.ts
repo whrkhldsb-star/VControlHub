@@ -6,6 +6,7 @@ export type TriggerType = "cron" | "metric";
 export type StepType = "run_command" | "send_notification" | "call_webhook";
 
 export type ServerOption = {
+	operatingSystem?: string;
 	id: string;
 	name: string;
 	host: string;

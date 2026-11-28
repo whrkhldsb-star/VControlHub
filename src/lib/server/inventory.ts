@@ -79,6 +79,8 @@ export async function getServerInventory(session: TeamSession, input: Record<str
         : { ...server.directGateway, publicUrl: null, port: 0 },
       // Customer accounts only ever see their own customer; name it for administrators.
       teamName: customerAccount ? null : server.teamName,
+      // Admin-only policy selector tags are hidden from non-global-admin viewers.
+      policyTags: customerAccount ? [] : server.policyTags,
       profileLocked: customerAccount && server.origin === "PLATFORM",
       canTransfer: !customerAccount,
     };
@@ -112,8 +114,15 @@ export async function getServerOperationTargets(session: TeamSession, kind: "com
   }) : [];
   const targets = rows.map((server) => {
     const availability = operationTargetAvailability(server);
-    return { id: server.id, name: server.name, host: server.host, enabled: server.enabled,
-      available: availability.available, reason: availability.reason };
+    return {
+      id: server.id,
+      name: server.name,
+      host: server.host,
+      enabled: server.enabled,
+      operatingSystem: server.operatingSystem,
+      available: availability.available,
+      reason: availability.reason,
+    };
   });
   return { rows: targets, total: stats!.matching, enabledCount: stats!.enabled, page, pageSize };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });

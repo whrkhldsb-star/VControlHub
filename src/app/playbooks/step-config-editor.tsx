@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { EditorSnippetPicker } from "@/components/snippet-picker";
+import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { fieldInputClass, monoFieldInputClass } from "./playbook-types";
@@ -75,7 +75,7 @@ export function StepConfigEditor({
 						className={`${monoFieldInputClass} resize-y`}
 						required
 					/>
-					<EditorSnippetPicker mode="template" editor={editor} onChange={command => onConfigChange({ command })} />
+					<EditorSnippetPicker osHint={homogeneousTargetOs(servers.filter(s => selected.includes(s.id)), selected.length)} mode="template" editor={editor} onChange={command => onConfigChange({ command })} />
 				</div>
 				<div className="space-y-1.5">
 					<div className="flex items-center justify-between gap-2">

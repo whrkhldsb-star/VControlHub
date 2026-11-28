@@ -15,9 +15,10 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { deserializeDialect } from "@/lib/ssh/os-dialect";
-import { COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
+import { clampRolloutConcurrency, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 
-import type { HostedActionType, HostedTool } from "./hosted-tools";
+import { WINDOWS_SUPPORTED_ACTION_TYPES } from "./hosted-command-builder";
+import { DEFAULT_AI_ROLLOUT_CONCURRENCY, HOSTED_TOOLS, MAX_AI_COMMAND_TARGETS, type HostedActionType, type HostedTool } from "./hosted-tools";
 
 export type HostedActionSession = Pick<SessionPayload, "userId" | "roles"> &
   Partial<Pick<SessionPayload, "permissions" | "currentTeamId">>;
@@ -57,7 +58,7 @@ export function requiredPermissionForAction(actionType: string): Permission {
 export function missingHostedPermission(session: HostedActionSession, actionType: string): Permission | undefined {
   const required = requiredPermissionForAction(actionType);
   if (!sessionHasPermission(session, required)) return required;
-  if (["execute_command", "restart_service", "modify_config", "deploy_docker"].includes(actionType) &&
+  if (["execute_command", "restart_service", "modify_config", "deploy_docker", "rollback_config"].includes(actionType) &&
       !sessionHasPermission(session, "command:create")) return "command:create";
   if (actionType === "create_automation_task" && !sessionHasPermission(session, "server:ssh")) return "server:ssh";
 }
@@ -86,7 +87,7 @@ export function permissionDeniedMessage(
 
 export const SERVERLESS_ACTION_TYPES = new Set<string>(["list_servers","list_backups","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","search_knowledge","run_playbook"]);
 
-const HOSTED_ACTION_TYPES = new Set<HostedActionType>(["list_servers","get_status","read_logs","list_docker_containers","check_service_status","execute_command","restart_service","modify_config","deploy_docker","list_backups","run_playbook","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","list_files","search_files","read_file","get_docker_logs","search_knowledge"]);
+const HOSTED_ACTION_TYPES = new Set<HostedActionType>(["list_servers","get_status","read_logs","list_docker_containers","check_service_status","execute_command","restart_service","modify_config","deploy_docker","list_backups","run_playbook","query_traffic","list_scheduled_tasks","manage_cron","list_command_templates","create_automation_task","list_files","search_files","read_file","get_docker_logs","search_knowledge","rollback_config"]);
 
 export function isHostedActionType(actionType: string): actionType is HostedActionType {
   return HOSTED_ACTION_TYPES.has(actionType as HostedActionType);
@@ -157,6 +158,109 @@ export async function resolvePlaybookId(args: Record<string, unknown>, session?:
   return similar.length === 1 ? similar[0]! : null;
 }
 
+/**
+ * The answer for a hosted tool a Windows target cannot run: which tools it can (Agent-managed Windows servers
+ * support only fixed status/service probes and the reviewed command itself).
+ */
+export function windowsToolUnsupportedMessage(actionType: string, locale?: Locale): string {
+  // Named as the model calls them (get_server_status, not the get_status action type).
+  const toolName = (type: string) => HOSTED_TOOLS.find((tool) => tool.actionType === type && !tool.internal)?.name ?? type;
+  return t("backend.ai.windowsToolUnsupported", locale ?? "zh", {
+    tool: toolName(actionType),
+    tools: [...WINDOWS_SUPPORTED_ACTION_TYPES].map(toolName).join(", "),
+  });
+}
+
+/** True when a hosted tool can run on a Windows (Agent) target at all. */
+export function windowsSupportsAction(actionType: string): boolean {
+  return WINDOWS_SUPPORTED_ACTION_TYPES.has(actionType as HostedActionType);
+}
+
+export type HostedCommandTarget = {
+  id: string;
+  name: string;
+  host: string;
+  teamId: string | null;
+  operatingSystem: string;
+  managementMode: string;
+  policyTags: string[];
+};
+
+/** The rollout a multi-target AI command runs with: canary and stop-on-failure on by default. */
+export type HostedRollout = { canaryFirst: boolean; maxConcurrency: number; stopOnFailure: boolean };
+
+export function normalizeHostedRollout(args: Record<string, unknown>, targetCount: number): HostedRollout {
+  return {
+    canaryFirst: typeof args.canaryFirst === "boolean" ? args.canaryFirst : targetCount > 1,
+    maxConcurrency: clampRolloutConcurrency(
+      typeof args.maxConcurrency === "number" ? args.maxConcurrency : undefined,
+      DEFAULT_AI_ROLLOUT_CONCURRENCY,
+    ),
+    stopOnFailure: typeof args.stopOnFailure === "boolean" ? args.stopOnFailure : true,
+  };
+}
+
+/** Ordered, unique target ids the model named in `serverIds`, or an error to hand back to it. */
+export function normalizeHostedServerIds(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_AI_COMMAND_TARGETS) {
+    throw new BusinessError(t("backend.ai.multiTargetCount", { max: MAX_AI_COMMAND_TARGETS }));
+  }
+  const ids: string[] = [];
+  for (const value of raw) {
+    if (typeof value !== "string" || !value.trim()) throw new BusinessError(t("backend.ai.invalidActionParameters"));
+    const id = value.trim();
+    if (ids.includes(id)) throw new BusinessError(t("backend.ai.multiTargetDuplicate", { id }));
+    ids.push(id);
+  }
+  return ids;
+}
+
+/**
+ * Resolve the ordered targets of a multi-server AI command, all or nothing: every id must be an enabled server
+ * the account may connect to, all of one customer and one operating system, and Windows targets must be
+ * Agent-managed (they have no SSH channel). The order the model gave is kept: the first target is the canary.
+ */
+export async function resolveHostedCommandTargets(
+  ids: readonly string[],
+  session: HostedActionSession,
+): Promise<HostedCommandTarget[]> {
+  const scope = sessionForTeamScope(session);
+  const rows = await prisma.server.findMany({
+    where: { id: { in: [...ids] }, enabled: true, AND: [scope ? serverTeamWhere(scope, "connect") : { teamId: null }] },
+    select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
+  });
+  const byId = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.id, row]));
+  const missing = ids.filter((id) => !byId.has(id));
+  if (missing.length > 0) {
+    throw new BusinessError(t("backend.ai.multiTargetUnavailable", { ids: missing.join(", ") }));
+  }
+  const targets = ids.map((id) => {
+    const row = byId.get(id)!;
+    return {
+      id: row.id,
+      name: row.name,
+      host: row.host,
+      teamId: row.teamId ?? null,
+      operatingSystem: row.operatingSystem ?? "LINUX",
+      managementMode: row.managementMode ?? "DIRECT",
+      policyTags: Array.isArray(row.policyTags) ? row.policyTags : [],
+    };
+  });
+  const teamId = targets[0]!.teamId;
+  if (targets.some((target) => target.teamId !== teamId)) {
+    throw new BusinessError(t("backend.ai.multiTargetSingleCustomer"));
+  }
+  const operatingSystem = targets[0]!.operatingSystem;
+  if (targets.some((target) => target.operatingSystem !== operatingSystem)) {
+    throw new BusinessError(t("backend.ai.multiTargetMixedOs"));
+  }
+  const unmanaged = targets.filter((target) => target.operatingSystem === "WINDOWS" && target.managementMode !== "AGENT");
+  if (unmanaged.length > 0) {
+    throw new BusinessError(t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((target) => target.name).join(", ") }));
+  }
+  return targets;
+}
+
 export async function buildAssistantCommandRequestPayload(input: {
   tool: HostedTool;
   args: Record<string, unknown>;
@@ -164,16 +268,34 @@ export async function buildAssistantCommandRequestPayload(input: {
   serverId: string;
   teamId?: string | null;
 }) {
-  const server = await prisma.server.findFirst({
-    where: { id: input.serverId, teamId: input.teamId ?? null },
-    select: { operatingSystem: true, osDialect: true, teamId: true },
-  });
+  const multi = input.tool.actionType === "execute_command" && Array.isArray(input.args.serverIds);
+  let serverIds = [input.serverId];
+  let server: { operatingSystem: string; osDialect: string | null; teamId: string | null } | null;
+  if (multi) {
+    // Every frozen target is checked again in its customer: one missing, moved or changed server refuses all.
+    serverIds = normalizeHostedServerIds(input.args.serverIds);
+    const rows = await prisma.server.findMany({
+      where: { id: { in: serverIds }, teamId: input.teamId ?? null },
+      select: { id: true, operatingSystem: true, osDialect: true, teamId: true },
+    });
+    const list = Array.isArray(rows) ? rows : [];
+    if (list.length !== serverIds.length) throw new BusinessError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
+    if (new Set(list.map((row) => row.operatingSystem ?? "LINUX")).size > 1) {
+      throw new BusinessError(t("backend.ai.multiTargetMixedOs"));
+    }
+    server = list.find((row) => row.id === serverIds[0]) ?? null;
+  } else {
+    server = await prisma.server.findFirst({
+      where: { id: input.serverId, teamId: input.teamId ?? null },
+      select: { operatingSystem: true, osDialect: true, teamId: true },
+    });
+  }
   if (!server) throw new Error(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
   const dialect = server.osDialect ? deserializeDialect(server.osDialect) : undefined;
   const { buildCommand } = await import("./hosted-command-builder");
   const command = buildCommand(input.tool.actionType, input.args, dialect, server.operatingSystem);
   if (!command) {
-    if (server.operatingSystem === "WINDOWS") throw new BusinessError(t("backend.ai.windowsHostedCommandUnsupported"));
+    if (server.operatingSystem === "WINDOWS") throw new BusinessError(windowsToolUnsupportedMessage(input.tool.actionType));
     throw new Error(t("backend.ai.invalidActionParameters"));
   }
   // The model's own words, cut to what a command request takes: a longer reason failed the request after the
@@ -189,8 +311,10 @@ export async function buildAssistantCommandRequestPayload(input: {
     command,
     reason,
     requesterId: input.userId,
-    serverIds: [input.serverId],
+    serverIds,
     submissionMode: "assistant" as const,
     teamId,
+    // A single-target request is built exactly as before; only a multi-target run carries a rollout.
+    ...(multi ? normalizeHostedRollout(input.args, serverIds.length) : {}),
   };
 }

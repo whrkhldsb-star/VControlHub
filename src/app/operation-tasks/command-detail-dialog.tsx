@@ -16,7 +16,10 @@ import { commandRequestHref, directCommandHref } from "@/lib/ui/deep-links";
 type CommandTargetDetail = {
   id: string;
   serverId: string;
+  dispatchOrder?: number;
   status: string;
+  skipReason?: string | null;
+  outcomeUnknown?: boolean;
   exitCode: number | null;
   stdout: string | null;
   stderr: string | null;
@@ -32,6 +35,11 @@ type CommandDetailPayload = {
   status: string;
   riskLevel?: string | null;
   origin?: string | null;
+  canaryFirst?: boolean;
+  maxConcurrency?: number;
+  stopOnFailure?: boolean;
+  haltReason?: string | null;
+  haltedAt?: string | null;
   targets: CommandTargetDetail[];
 };
 
@@ -61,6 +69,8 @@ type CommandDetailDialogProps = {
   onClose: () => void;
   canCreateCommands: boolean;
   canCancel?: boolean;
+  canReadAudit?: boolean;
+  onOpenAuditChain?: (commandRequestId: string) => void;
   onCancelled?: () => void;
 };
 
@@ -70,6 +80,8 @@ export function CommandDetailDialog({
   onClose,
   canCreateCommands,
   canCancel = false,
+  canReadAudit = false,
+  onOpenAuditChain,
   onCancelled,
 }: CommandDetailDialogProps) {
   const { t } = useI18n();
@@ -184,6 +196,14 @@ export function CommandDetailDialog({
               {cancelling ? t("operationTasksPage.task.cancelling") : t("operationTasksPage.task.cancel")}
             </ActionButton>
           ) : null}
+          {canReadAudit && onOpenAuditChain ? (
+            <ActionButton
+              variant="secondary"
+              onClick={() => onOpenAuditChain(commandRequestId)}
+            >
+              {t("operationTasksPage.task.auditChain")}
+            </ActionButton>
+          ) : null}
           {canRerun ? (
             <ButtonLink href={directCommandHref({ fromRequestId: commandRequestId })} variant="secondary">
               {t("operationTasksPage.task.rerun")}
@@ -212,7 +232,21 @@ export function CommandDetailDialog({
                 </StatusBadge>
               ) : null}
               {detail.origin ? <Badge>{detail.origin}</Badge> : null}
+              {detail.canaryFirst ? (
+                <Badge tone="accent">{t("operationTasksPage.commandDialog.rolloutCanary")}</Badge>
+              ) : null}
+              {typeof detail.maxConcurrency === "number" && detail.targets.length > 1 ? (
+                <Badge>{t("operationTasksPage.commandDialog.rolloutConcurrency", { count: detail.maxConcurrency })}</Badge>
+              ) : null}
+              {detail.stopOnFailure ? (
+                <Badge tone="warning">{t("operationTasksPage.commandDialog.rolloutStopOnFailure")}</Badge>
+              ) : null}
             </div>
+            {detail.haltReason ? (
+              <Notice tone="warning" compact>
+                {t("operationTasksPage.commandDialog.halted", { reason: detail.haltReason })}
+              </Notice>
+            ) : null}
             <div>
               <div className="mb-1 text-xs font-medium text-[var(--text-muted)]">
                 {t("operationTasksPage.commandDialog.commandLabel")}
@@ -235,20 +269,39 @@ export function CommandDetailDialog({
                 <span>{t("operationTasksPage.commandDialog.targets")}</span>
                 <Badge>{detail.targets.length}</Badge>
               </div>
-              {detail.targets.map((target) => {
+              {detail.targets.map((target, index) => {
                 const label = target.server?.name || target.serverId;
                 const hasOutput = Boolean(target.stdout || target.stderr);
+                const order = typeof target.dispatchOrder === "number" ? target.dispatchOrder : index;
+                const isCanary = Boolean(detail.canaryFirst && order === 0);
+                const isSkipped = target.status === "CANCELLED" && Boolean(target.skipReason);
                 return (
                   <div key={target.id} data-inset className="space-y-2 px-3 py-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-medium text-[var(--text-primary)]">{label}</span>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-medium text-[var(--text-primary)]">{label}</span>
+                        {isCanary ? (
+                          <Badge tone="accent">{t("operationTasksPage.commandDialog.rolloutCanary")}</Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
                         {target.exitCode !== null && target.exitCode !== undefined ? (
                           <Badge>{t("operationTasksPage.commandDialog.exitCode", { code: target.exitCode })}</Badge>
                         ) : null}
-                        <StatusBadge tone={COMMAND_STATUS_TONE[target.status] ?? "neutral"}>
-                          {getDomainStatusLabel(t, target.status)}
-                        </StatusBadge>
+                        {isSkipped && target.skipReason ? (
+                          <StatusBadge tone="warning">
+                            {t("operationTasksPage.commandDialog.targetSkipped", { reason: target.skipReason })}
+                          </StatusBadge>
+                        ) : (
+                          <StatusBadge tone={COMMAND_STATUS_TONE[target.status] ?? "neutral"}>
+                            {getDomainStatusLabel(t, target.status)}
+                          </StatusBadge>
+                        )}
+                        {target.outcomeUnknown ? (
+                          <StatusBadge tone="danger">
+                            {t("operationTasksPage.commandDialog.targetOutcomeUnknown")}
+                          </StatusBadge>
+                        ) : null}
                       </div>
                     </div>
                     {!detail.commandHidden ? (

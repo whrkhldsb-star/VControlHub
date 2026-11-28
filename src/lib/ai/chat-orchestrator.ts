@@ -2,10 +2,10 @@ import type { AiAutomationMode, CommandRequestStatus } from "@prisma/client";
 import { getPermissionsFromRoles, sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { decideCommandApproval, type ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
-import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { getAiInlineWaitSeconds } from "@/lib/runtime-settings/service";
-import { missingHostedPermission } from "./hosted-helpers";
+import { missingHostedPermission, normalizeHostedRollout } from "./hosted-helpers";
+import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
@@ -14,6 +14,7 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import {
   buildAiChatMessagePayload,
+  sanitizeToolCallsForProvider,
   type AiToolCall,
 } from "./chat-message-payload";
 import { consumeProviderChatStream, type ChatStreamEvent } from "./chat-stream";
@@ -24,6 +25,7 @@ import {
   resolveEffectiveAutomationMode,
 } from "./execution-mode";
 import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
+import { requiresConfigExplicitAck } from "./config-write-policy";
 import {
   createHostedAction,
   executeAutoHostedCommandAction,
@@ -309,14 +311,22 @@ async function processHostedTools(input: HostedStreamIdentity & {
 
       if (!tool.autoApproved) {
         const submitterMayExecute = sessionHasPermission(dispatchSession, "command:execute");
+        // The layered policy (and target ceiling) of THIS action's servers, not the stream's defaults.
+        const targetIds = hostedActionTargetIds({ serverId: action.serverId, targetServerIds: action.targetServerIds, params });
+        const actionPolicies = targetIds.length > 0
+          ? (await resolveHostedPolicies({ serverIds: targetIds, fresh: true })).policies
+          : input.policies;
         const autoDecision = decideAiAutoExecution({
           effectiveMode: input.automationMode,
           actionType: tool.actionType,
           effectiveRisk: action.effectiveRisk,
           denylisted: action.denylisted,
-          policies: input.policies,
+          policies: actionPolicies,
           submitterMayExecute,
           targetServerId: action.serverId,
+          targetServerIds: targetIds,
+          ...(Array.isArray(params.serverIds) ? { rollout: normalizeHostedRollout(params, targetIds.length) } : {}),
+          requiresExplicitAck: requiresConfigExplicitAck(tool.actionType, params),
           pinnedServerIds: input.pinnedServerIds,
           hasSelectedCustomer: Boolean(dispatchSession.currentTeamId),
           mutatingStepsThisTurn: input.mutatingStepsRef.count,
@@ -460,14 +470,14 @@ async function processHostedTools(input: HostedStreamIdentity & {
         }
 
         const approvalCheck = decideCommandApproval({
-          policies: input.policies,
+          policies: actionPolicies,
           origin: "AI_CHAT",
           riskLevel: action.effectiveRisk,
           denylisted: action.denylisted,
           submitterMayExecute,
           requestedReview: false,
         });
-        const canSelfApprove = maySelfReviewCommands(dispatchSession, input.policies.commandSelfReview);
+        const canSelfApprove = maySelfReviewCommands(dispatchSession, actionPolicies.commandSelfReview);
         const willExecuteInline =
           submitterMayExecute &&
           (!approvalCheck.requiresApproval || canSelfApprove);
@@ -765,7 +775,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                 ? ""
                 : t("apiAiChat.emptyContent", input.locale)),
             reasoningContent: clampedReasoning || undefined,
-            toolCalls: JSON.stringify(result.readError ? [] : result.toolCalls),
+            toolCalls: JSON.stringify(result.readError ? [] : sanitizeToolCallsForProvider(result.toolCalls)),
             model: input.model,
             inputTokens: result.inputTokens,
             outputTokens: result.outputTokens,
@@ -811,7 +821,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
         });
         let roundMessages = [
           ...input.messages,
-          { role: "assistant" as const, content: result.content || "", tool_calls: result.toolCalls },
+          { role: "assistant" as const, content: result.content || "", tool_calls: sanitizeToolCallsForProvider(result.toolCalls) },
           ...toolResults.map(toolMessage),
         ];
         let pendingCalls = result.toolCalls;
@@ -878,7 +888,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                     role: "assistant",
                     content,
                     reasoningContent,
-                    toolCalls: JSON.stringify(calls),
+                    toolCalls: JSON.stringify(sanitizeToolCallsForProvider(calls)),
                     model: input.model,
                     inputTokens: followUpResult.inputTokens,
                     outputTokens: followUpResult.outputTokens,
@@ -908,7 +918,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                   allToolResults.push(...nextResults);
                   roundMessages = [
                     ...roundMessages,
-                    { role: "assistant" as const, content: followUpResult.content || "", tool_calls: calls },
+                    { role: "assistant" as const, content: followUpResult.content || "", tool_calls: sanitizeToolCallsForProvider(calls) },
                     ...nextResults.map(toolMessage),
                   ];
                   // Another round (or an approval card) speaks for this one.
@@ -1105,19 +1115,22 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
   });
 
   const viaToken = Boolean(verifiedBearerTokenId(input.session));
-  const [policies, inlineWaitSeconds] = await Promise.all([
-    getApprovalPolicySettings(),
+  const pinnedServerIds = conversation.pinnedServerIds ?? [];
+  // The stream's mode is bounded by the layered policy of its pinned servers (none pinned: platform).
+  const [resolution, inlineWaitSeconds] = await Promise.all([
+    resolveHostedPolicies({ serverIds: pinnedServerIds }),
     getAiInlineWaitSeconds().catch(() => 90),
   ]);
+  const policies = resolution.policies;
   const modeResolution = resolveEffectiveAutomationMode({
     requestedMode: conversation.automationMode,
     expiresAt: conversation.automationModeExpiresAt ?? null,
-    policies,
+    policies: resolution.platform,
+    targetPolicies: policies,
     session: input.session,
     viaToken,
   });
   const effectiveMode = modeResolution.effectiveMode;
-  const pinnedServerIds = conversation.pinnedServerIds ?? [];
 
   const knowledgeBudget: KnowledgeBudget = { seen: new Set() };
   const messages = [...payload.historyMessages];
@@ -1270,19 +1283,21 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
   });
 
   const viaToken = Boolean(verifiedBearerTokenId(input.session));
-  const [policies, inlineWaitSeconds] = await Promise.all([
-    getApprovalPolicySettings(),
+  const pinnedServerIds = conversation.pinnedServerIds ?? [];
+  const [resolution, inlineWaitSeconds] = await Promise.all([
+    resolveHostedPolicies({ serverIds: pinnedServerIds }),
     getAiInlineWaitSeconds().catch(() => 90),
   ]);
+  const policies = resolution.policies;
   const modeResolution = resolveEffectiveAutomationMode({
     requestedMode: conversation.automationMode,
     expiresAt: conversation.automationModeExpiresAt ?? null,
-    policies,
+    policies: resolution.platform,
+    targetPolicies: policies,
     session: input.session,
     viaToken,
   });
   const effectiveMode = modeResolution.effectiveMode;
-  const pinnedServerIds = conversation.pinnedServerIds ?? [];
 
   const knowledgeBudget: KnowledgeBudget = { seen: new Set() };
   const messages = [...payload.historyMessages];

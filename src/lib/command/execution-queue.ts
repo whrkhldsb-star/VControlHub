@@ -8,6 +8,7 @@ export const COMMAND_EXECUTION_JOB_TYPE = "command.execution";
 
 export type CommandExecutionJobPayload = {
 	commandRequestId: string;
+	executionEpoch: number;
 	summary?: string;
 	requestedAt?: string;
 };
@@ -25,8 +26,14 @@ export function parseCommandExecutionJobPayload(
 			? payload.commandRequestId.trim()
 			: null;
 	if (!commandRequestId) throw new Error("Command execution task missing commandRequestId");
+	const rawEpoch = payload.executionEpoch;
+	const executionEpoch =
+		typeof rawEpoch === "number" && Number.isInteger(rawEpoch) && rawEpoch >= 0
+			? rawEpoch
+			: 0;
 	return {
 		commandRequestId,
+		executionEpoch,
 		summary: typeof payload.summary === "string" ? payload.summary : undefined,
 		requestedAt: typeof payload.requestedAt === "string" ? payload.requestedAt : undefined,
 	};
@@ -34,20 +41,23 @@ export function parseCommandExecutionJobPayload(
 
 export async function enqueueCommandExecutionJob(input: {
 	commandRequestId: string;
+	executionEpoch?: number;
 	summary?: string;
 }, client: Prisma.TransactionClient = prisma) {
 	const commandRequestId = input.commandRequestId?.trim();
 	if (!commandRequestId) throw new Error("Command execution task missing commandRequestId");
 	const request = await client.commandRequest.findUnique({
 		where: { id: commandRequestId },
-		select: { teamId: true, requesterId: true, idempotencyKey: true },
+		select: { teamId: true, requesterId: true, idempotencyKey: true, executionEpoch: true },
 	});
+	const executionEpoch = input.executionEpoch ?? request?.executionEpoch ?? 0;
 	const runInitiatorId = manualRunInitiator(request?.idempotencyKey ?? null);
 	return enqueueJob({
 		type: COMMAND_EXECUTION_JOB_TYPE,
 		title: `Execute command ${commandRequestId}`,
 		payload: {
 			commandRequestId,
+			executionEpoch,
 			summary: input.summary,
 			...(runInitiatorId && request ? { runInitiatorId, planAuthorId: request.requesterId } : {}),
 			requestedAt: new Date().toISOString(),

@@ -260,8 +260,9 @@ describe("command service execution flow", () => {
       expect.objectContaining({
         where: {
           commandRequestId: "req_user_1",
-          status: { in: ["PENDING_APPROVAL", "APPROVED"] },
+          status: "PENDING_APPROVAL",
         },
+        data: { status: "APPROVED" },
       }),
     );
     expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(
@@ -572,8 +573,8 @@ describe("command service execution flow", () => {
         data: expect.objectContaining({
           targets: {
             create: [
-              { serverId: "srv_1", status: "PENDING_APPROVAL" },
-              { serverId: "srv_2", status: "PENDING_APPROVAL" },
+              { serverId: "srv_1", status: "PENDING_APPROVAL", dispatchOrder: 0 },
+              { serverId: "srv_2", status: "PENDING_APPROVAL", dispatchOrder: 1 },
             ],
           },
         }),
@@ -864,8 +865,9 @@ describe("command service execution flow", () => {
       expect.objectContaining({
         where: {
           commandRequestId: "req_queued_1",
-          status: { in: ["PENDING_APPROVAL", "APPROVED"] },
+          status: "PENDING_APPROVAL",
         },
+        data: { status: "APPROVED" },
       }),
     );
     expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(
@@ -1287,8 +1289,9 @@ describe("command service execution flow", () => {
       expect.objectContaining({
         where: {
           commandRequestId: "req_assistant_1",
-          status: { in: ["PENDING_APPROVAL", "APPROVED"] },
+          status: "PENDING_APPROVAL",
         },
+        data: { status: "APPROVED" },
       }),
     );
     expect(spawnMock).not.toHaveBeenCalled();
@@ -1523,7 +1526,8 @@ describe("command service execution flow", () => {
       where: { commandRequestId: "req_existing", server: { AND: [
         { teamId: "team_a" }, expect.objectContaining({ AND: expect.any(Array) }),
       ] } },
-      select: { id: true, serverId: true, status: true },
+      select: { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true },
+      orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
     });
     expect(result.id).toBe("req_existing");
     expect(result.requiresApproval).toBe(true);

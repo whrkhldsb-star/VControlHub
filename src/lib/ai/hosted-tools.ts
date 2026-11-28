@@ -32,7 +32,8 @@ export type HostedActionType =
   | "search_files"
   | "read_file"
   | "get_docker_logs"
-  | "search_knowledge";
+  | "search_knowledge"
+  | "rollback_config";
 
 export interface HostedTool {
   name: string;
@@ -42,7 +43,17 @@ export interface HostedTool {
   autoApproved: boolean; // true = 安全操作，直接执行
   actionType: HostedActionType; // 对应 AiHostedAction.actionType
   actionName: string; // 人类可读名称
+  /**
+   * Never offered to (or callable by) the model: the action is created by the page itself, e.g. the one-click
+   * config rollback, and then follows the same confirmation, policy and approval path as every other action.
+   */
+  internal?: boolean;
 }
+
+/** Most targets one AI `execute_command` may name in `serverIds`. */
+export const MAX_AI_COMMAND_TARGETS = 20;
+/** Default parallelism of a multi-target AI command after its canary. */
+export const DEFAULT_AI_ROLLOUT_CONCURRENCY = 2;
 
 // ── 工具列表 ──────────────────────────────────────────────
 
@@ -63,7 +74,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   // === 安全操作（自动批准） ===
   {
     name: "get_server_status",
-    description: "Get the server's running status, including CPU, memory, disk usage, and uptime. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Get the server's running status, including CPU, memory, disk usage, and uptime. Works on Linux servers and on Agent-managed Windows servers (a fixed PowerShell summary). You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
@@ -114,7 +125,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "check_service_status",
-    description: "Check the running status of systemd services on the server. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Check the running status of a service on the server: a systemd (or the server's init system) service on Linux, a Windows service (by its service name, e.g. W3SVC, wuauserv) on Agent-managed Windows servers. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
@@ -133,12 +144,16 @@ export const HOSTED_TOOLS: HostedTool[] = [
   // === 中等风险操作（需审批） ===
   {
     name: "execute_command",
-    description: "Execute a specified shell command on the server. Dangerous operation; requires user confirmation and creating a command request to enter the approval workflow. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Execute a specified shell command on one server, or the same command on several servers of one customer as a rolling run. Dangerous operation; requires user confirmation and creating a command request to enter the approval workflow. For one server pass serverId (or serverQuery to let the backend resolve a VPS name/IP/keyword). For several pass serverIds instead (1-20 ids, in the order they should run, all of one customer and all Linux or all Agent-managed Windows): the first server runs alone as a canary by default, and a failure stops the rest by default. On Windows servers the command runs exactly as written under cmd.exe; write PowerShell as powershell.exe -NoProfile -Command followed by the quoted script.",
     parameters: {
       type: "object",
       properties: {
-        serverId: { type: "string", description: "Server ID" },
-        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        serverId: { type: "string", description: "Server ID (single target; do not combine with serverIds)" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language (single target)" },
+        serverIds: { type: "array", items: { type: "string" }, minItems: 1, maxItems: MAX_AI_COMMAND_TARGETS, description: "Ordered target server IDs for a multi-server run (1-20, unique, one customer, one operating system); the first is the canary" },
+        canaryFirst: { type: "boolean", description: "Multi-server only: run the first server alone before the rest (default true for more than one server)" },
+        maxConcurrency: { type: "integer", minimum: 1, maximum: 5, description: "Multi-server only: servers running at the same time after the canary (1-5, default 2)" },
+        stopOnFailure: { type: "boolean", description: "Multi-server only: skip the remaining servers once one fails (default true)" },
         command: { type: "string", description: "Command to execute" },
         reason: { type: "string", description: "Execution reason description" },
       },
@@ -169,14 +184,14 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "modify_config",
-    description: "Modify a configuration file on the server. Requires user confirmation and creating a command request to enter the approval workflow; specific changes can be reviewed during approval. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: "Replace the whole content of a configuration file on a Linux server. The backend shows the person a diff against the current file (never to you), writes the file atomically and keeps a verified backup that can be rolled back in one click. Requires user confirmation and creating a command request to enter the approval workflow. Credential stores, system password/sudo files, pseudo-filesystems and the platform's backup directory are refused; credential-shaped files (.env, *.pem, *.key, ...) need an explicit critical acknowledgement and are written with mode 0600. Not available on Windows servers. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
         serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
-        configPath: { type: "string", description: "Config file path" },
-        content: { type: "string", description: "New configuration content" },
+        configPath: { type: "string", description: "Absolute config file path (no symlinked directories)" },
+        content: { type: "string", description: "The complete new file content" },
         reason: { type: "string", description: "Modification reason" },
       },
       required: ["configPath", "content", "reason"],
@@ -374,12 +389,41 @@ export const HOSTED_TOOLS: HostedTool[] = [
     actionType: "search_knowledge",
     actionName: "Search knowledge base",
   },
+  {
+    name: "rollback_config",
+    description: "Restore a configuration file from the backup a completed modify_config change kept. Created from the page only.",
+    parameters: {
+      type: "object",
+      properties: {
+        serverId: { type: "string" },
+        configPath: { type: "string" },
+        backupId: { type: "string" },
+        expectedAfterSha256: { type: "string" },
+        force: { type: "boolean" },
+        rollbackOf: { type: "string" },
+        reason: { type: "string" },
+      },
+      required: ["serverId", "configPath", "backupId", "rollbackOf"],
+      additionalProperties: false,
+    },
+    riskLevel: "high",
+    autoApproved: false,
+    actionType: "rollback_config",
+    actionName: "Roll back config file",
+    internal: true,
+  },
 ];
 
 // ── 工具查找 ──────────────────────────────────────────────
 
+/** A tool the model may call by name: page-only (internal) actions are never resolved from a tool call. */
 export function getToolByName(name: string): HostedTool | undefined {
-  return HOSTED_TOOLS.find((t) => t.name === name);
+  return HOSTED_TOOLS.find((t) => t.name === name && !t.internal);
+}
+
+/** Any hosted action definition by its action type, including page-only ones. */
+export function getToolByActionType(actionType: string): HostedTool | undefined {
+  return HOSTED_TOOLS.find((t) => t.actionType === actionType);
 }
 
 // ── OpenAI Function Calling 格式 ──────────────────────────
@@ -390,12 +434,12 @@ export function toolAvailableInMode(tool: HostedTool, mode: AiAutomationMode = "
 }
 
 function toolsForMode(mode: AiAutomationMode = "ASSISTED") {
-  return HOSTED_TOOLS.filter((tool) => toolAvailableInMode(tool, mode));
+  return HOSTED_TOOLS.filter((tool) => !tool.internal && toolAvailableInMode(tool, mode));
 }
 
 /** The action type behind a tool name, for permission checks at the call site. */
 export function hostedToolActionType(name: string): HostedActionType | null {
-  return HOSTED_TOOLS.find((tool) => tool.name === name)?.actionType ?? null;
+  return getToolByName(name)?.actionType ?? null;
 }
 
 export function getOpenAIToolsFormat(

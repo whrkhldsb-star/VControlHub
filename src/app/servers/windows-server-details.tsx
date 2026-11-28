@@ -105,6 +105,9 @@ export function WindowsServerDetails({
 							enabled={server.enabled}
 							description={server.description}
 							tags={server.tags}
+							policyTags={server.policyTags}
+							// Platform administrators only (the inventory hides policy tags from everyone else).
+							canEditPolicyTags={server.canTransfer === true}
 							rdpCertificateSha256={server.rdpCertificateSha256}
 							rdpDomain={server.rdpDomain}
 							rdpIgnoreCertificate={server.rdpIgnoreCertificate}

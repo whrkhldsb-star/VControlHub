@@ -15,6 +15,10 @@ import { rememberRuntimeSettingNumber } from "@/lib/runtime-settings/cached";
 import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
 import { invalidateApprovalPolicyCache, isApprovalPolicySettingKey } from "@/lib/command/approval-policy-settings";
+import {
+	invalidateMaskOutputAtRestCache,
+	MASK_OUTPUT_AT_REST_SETTING_KEY,
+} from "@/lib/command/output-masker-settings";
 
 /* ── Safe decrypt helper ──────────────────────────────────── */
 /**
@@ -93,6 +97,7 @@ const DEFAULTS: Record<string, string> = {
 	"ai.commandApprovalPolicy": "high_risk",
 	"deploy.approvalPolicy": "always",
 	"command.selfReview": "platform_admins",
+	"command.maskOutputAtRest": "true",
 	"ai.maxAutomationMode": "full_auto",
 	"ai.fullAutoAllowCritical": "false",
 	...Object.fromEntries(
@@ -269,6 +274,7 @@ export function rememberSaved(entries: Array<{ key: string; value: string }>) {
 	if (entries.some(({ key }) => key.startsWith("platform."))) invalidatePlatformDefaults();
 	if (entries.some(({ key }) => key === "security.sshEnforceHostKeyPin")) invalidateCachedFlags();
 	if (entries.some(({ key }) => isApprovalPolicySettingKey(key))) invalidateApprovalPolicyCache();
+	if (entries.some(({ key }) => key === MASK_OUTPUT_AT_REST_SETTING_KEY)) invalidateMaskOutputAtRestCache();
 }
 
 export async function setManySettings(

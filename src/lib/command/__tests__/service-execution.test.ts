@@ -349,7 +349,7 @@ describe("executeTarget", () => {
     mocks.executeCommandWithAgent.mockImplementationOnce(async ({ onUnavailable }) => { onUnavailable(reason); return null; });
     mocks.executeCommandOverSsh.mockResolvedValueOnce({ stdout: "ok", stderr: "", exitCode: 0 });
     expect(await executeTarget("req-1", buildTarget({ server: { managementMode: "AGENT" } }))).toBe(true);
-    expect(mocks.prisma.commandTarget.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { executionChannel: "SSH", fallbackReason: reason, outcomeUnknown: true } }));
+    expect(mocks.prisma.commandTarget.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ executionChannel: "SSH", fallbackReason: reason, outcomeUnknown: true, sshDispatchedAt: expect.any(Date) }) }));
   });
 
   it("fails Windows targets without an SSH fallback when the Agent is unavailable", async () => {

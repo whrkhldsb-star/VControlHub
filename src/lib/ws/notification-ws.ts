@@ -11,15 +11,23 @@
  */
 import type { IncomingMessage } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { AuthError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
 import { recordWsEvent, setWsActive } from "@/lib/monitoring/runtime-metrics";
 import { getVisibleNotificationForPush, readUnreadCount } from "@/lib/notification/inbox";
 import { rateLimitIpKey } from "@/lib/rate-limit";
+import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
+import { visibleSyncPaths } from "@/lib/sync/service-crud";
 import { getNotificationBus } from "./notification-bus";
+import {
+	isOperationTaskInvalidationPayload,
+	type OperationTaskInvalidationPayload,
+} from "./operation-task-events";
 import { PreAuthLimiter, upgradeClientAddress } from "./pre-auth-limiter";
 import { deliverSessionSignout, onSessionSignout, sessionTokenHash } from "./session-signout";
 
@@ -48,7 +56,7 @@ const MAX_CONNECTIONS_PER_USER = 10;
  * often (on the heartbeat sweep), so signing out everywhere, disabling the account, changing the
  * password or an expired session cuts the push instead of leaving it on for as long as the page stays open. */
 const SESSION_RECHECK_INTERVAL_MS = 60_000;
-const socketAuth = new WeakMap<WebSocket, { token: string; tokenHash: string; checkedAt: number }>();
+const socketAuth = new WeakMap<WebSocket, { token: string; tokenHash: string; session: SessionPayload; checkedAt: number }>();
 
 const heartbeatState = new WeakMap<WebSocket, boolean>();
 let heartbeatTimer: NodeJS.Timeout | null = null;
@@ -89,6 +97,7 @@ function countActiveConnections() {
 export type WsMessage =
 	| { type: "notification"; data: { id: string; title: string; message: string; actionUrl?: string | null; createdAt: string } }
 	| { type: "unread_count"; count: number; asOfUs?: number }
+	| { type: "operation_tasks:updated" }
 	| { type: "pong"; ts: number };
 
 function broadcast(conns: Iterable<WebSocket>, message: WsMessage) {
@@ -118,8 +127,149 @@ export async function broadcastToUser(userId: string, message: unknown) {
 	} else if (message.type === "unread_count") {
 		const { count, asOfUs } = await readUnreadCount(userId);
 		broadcast(sockets, { type: "unread_count", count, asOfUs });
+	} else if (message.type === "operation_tasks:updated") {
+		broadcast(sockets, { type: "operation_tasks:updated" });
 	} else if (message.type === "pong" && "ts" in message && typeof message.ts === "number") {
 		broadcast(sockets, { type: "pong", ts: message.ts });
+	}
+}
+
+function sessionCanReceiveOperationTaskSource(
+	session: SessionPayload,
+	source: OperationTaskInvalidationPayload["source"],
+): boolean {
+	if (!sessionHasPermission(session, "task:read")) return false;
+	switch (source) {
+		case "command":
+			return sessionHasPermission(session, "command:read");
+		case "download":
+		case "sync":
+			return sessionHasPermission(session, "storage:read");
+		case "backup":
+			return sessionHasPermission(session, "backup:read");
+		case "deployment":
+			return sessionHasPermission(session, "deploy:read");
+		case "job":
+		default:
+			return true;
+	}
+}
+
+async function sessionCanSeeOperationTaskEvent(
+	session: SessionPayload,
+	event: OperationTaskInvalidationPayload,
+): Promise<boolean> {
+	if (!sessionCanReceiveOperationTaskSource(session, event.source)) return false;
+
+	const isGlobalAdmin = isGlobalTeamManager(session);
+	const allCustomersView = isGlobalAdmin && !session.currentTeamId;
+	if (!allCustomersView) {
+		if (!event.teamId || session.currentTeamId !== event.teamId) return false;
+	}
+
+	const canReadTeamTasks = sessionHasPermission(session, "team:manage");
+	if (!canReadTeamTasks && event.ownerUserId !== session.userId) {
+		return false;
+	}
+
+	// Storage timing side-channel defense (INV-WS1): when a viewer lacks
+	// global/node-manage bypass, verify storage path visibility before sending
+	// even a payload-free invalidation notice — failing CLOSED if scope fields are absent.
+	if (event.source === "download") {
+		if (!isGlobalAdmin && !sessionHasPermission(session, "storage:manage-node")) {
+			if (!event.storageNodeId || event.targetPath === undefined) return false;
+			const key = getStorageAccessCapabilityKey({
+				storageNodeId: event.storageNodeId,
+				relativePath: event.targetPath ?? "",
+			});
+			if (!key) return false;
+			const caps = await getStorageAccessCapabilities({
+				session,
+				targets: [{ storageNodeId: event.storageNodeId, relativePath: event.targetPath ?? "" }],
+			});
+			if (!caps.get(key)?.canRead) return false;
+		}
+	} else if (event.source === "sync") {
+		if (
+			event.sourceServerId &&
+			event.targetServerId &&
+			event.sourcePath &&
+			event.targetPath
+		) {
+			const isVisible = await visibleSyncPaths(
+				[
+					{
+						sourceServerId: event.sourceServerId,
+						targetServerId: event.targetServerId,
+						sourcePath: event.sourcePath,
+						targetPath: event.targetPath,
+					},
+				],
+				session,
+			);
+			if (
+				!isVisible({
+					sourceServerId: event.sourceServerId,
+					targetServerId: event.targetServerId,
+					sourcePath: event.sourcePath,
+					targetPath: event.targetPath,
+				})
+			) {
+				return false;
+			}
+		} else if (!isGlobalAdmin && !sessionHasPermission(session, "storage:manage-node")) {
+			return false;
+		}
+	}
+
+	return true;
+}
+
+/**
+ * Deliver a payload-free `{ type: "operation_tasks:updated" }` invalidation ONLY
+ * to currently connected local sockets whose live session is authorized to see
+ * the affected scope. Never forwards internal event fields to any browser.
+ */
+export async function deliverOperationTasksInvalidation(
+	event: OperationTaskInvalidationPayload,
+): Promise<void> {
+	const candidates: Array<{ ws: WebSocket; auth: { token: string; tokenHash: string; session: SessionPayload; checkedAt: number } }> = [];
+	for (const sockets of userConnections.values()) {
+		for (const ws of sockets) {
+			if (ws.readyState !== WebSocket.OPEN) continue;
+			const auth = socketAuth.get(ws);
+			if (auth) candidates.push({ ws, auth });
+		}
+	}
+	if (candidates.length === 0) return;
+
+	const authorizedSockets: WebSocket[] = [];
+	await Promise.all(
+		candidates.map(async ({ ws, auth }) => {
+			try {
+				let liveSession = auth.session;
+				if (Date.now() - auth.checkedAt >= 15_000) {
+					liveSession = await verifySessionToken(auth.token);
+					if (liveSession.mustChangePassword) {
+						ws.terminate();
+						return;
+					}
+					auth.session = liveSession;
+					auth.checkedAt = Date.now();
+				}
+				if (await sessionCanSeeOperationTaskEvent(liveSession, event)) {
+					authorizedSockets.push(ws);
+				}
+			} catch (error) {
+				if (error instanceof AuthError) {
+					ws.terminate();
+				}
+			}
+		}),
+	);
+
+	if (authorizedSockets.length > 0) {
+		broadcast(authorizedSockets, { type: "operation_tasks:updated" });
 	}
 }
 
@@ -243,6 +393,7 @@ export async function recheckSocketSessions(minAgeMs = SESSION_RECHECK_INTERVAL_
 					client.terminate();
 					continue;
 				}
+				auth.session = session;
 				auth.checkedAt = Date.now();
 			} catch (error) {
 				if (error instanceof AuthError) {
@@ -365,7 +516,7 @@ export function setupWebSocketServer(
 
 	instance.on("connection", (ws: WebSocket, _req: IncomingMessage, session: SessionPayload, token: string) => {
 		const userId = session.userId;
-		socketAuth.set(ws, { token, tokenHash: sessionTokenHash(token), checkedAt: Date.now() });
+		socketAuth.set(ws, { token, tokenHash: sessionTokenHash(token), session, checkedAt: Date.now() });
 		addConnection(userId, ws);
 		heartbeatState.set(ws, true);
 		ws.on("pong", () => {
@@ -425,6 +576,14 @@ export function setupWebSocketServer(
 	void getNotificationBus().start((userId, message) => {
 		// A sign-out of one device rides the same bus: it closes sockets, it is never pushed.
 		if (deliverSessionSignout(userId, message)) return;
+		if (isOperationTaskInvalidationPayload(message)) {
+			void deliverOperationTasksInvalidation(message).catch((error: unknown) => {
+				logger.warn("operation tasks invalidation delivery failed", {
+					error: error instanceof Error ? error.message : String(error),
+				});
+			});
+			return;
+		}
 		// A delayed Redis/NOTIFY message can outlive the recipient's membership.
 		void broadcastToUser(userId, message).catch((error: unknown) => {
 			logger.warn("notification bus delivery failed", { error: error instanceof Error ? error.message : String(error) });

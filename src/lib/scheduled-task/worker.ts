@@ -99,6 +99,7 @@ async function dispatchDueTask(task: {
   command: string;
   reason: string | null;
   serverIds: string[];
+  expectedOperatingSystem?: string | null;
   createdById: string | null;
   nextRunAt: Date | null;
   updatedAt: Date;
@@ -156,6 +157,28 @@ async function dispatchDueTask(task: {
       reason,
     });
     return false;
+  }
+
+  {
+    const { assertScheduledTaskOperatingSystem } = await import("./service");
+    try {
+      await assertScheduledTaskOperatingSystem(task);
+    } catch (osError) {
+      const reason = osError instanceof Error ? osError.message : "target OS mismatch";
+      await recordTaskRun(
+        task.id,
+        t("backend.scheduled-task.skippedRequesterNotAuthorized", { reason }),
+        "skipped",
+        expected,
+      );
+      logger.warn("Scheduled task skipped: target operating system mismatch", {
+        taskId: task.id,
+        taskName: task.name,
+        expectedOperatingSystem: task.expectedOperatingSystem ?? null,
+        reason,
+      });
+      return false;
+    }
   }
 
   // New-B (2026-06-15): row-level CAS so two workers that both observed

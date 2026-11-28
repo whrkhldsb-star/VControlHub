@@ -1,10 +1,11 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type SnippetOsDialect } from "@prisma/client";
 import { createHash, randomUUID } from "node:crypto";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
+import type { SnippetOsDialectValue, SnippetTargetOs } from "./schema";
 
 /** Who reads snippets: their customer and role decide which shared ones show. */
 export type SnippetViewer = { userId: string; currentTeamId: string | null; platformAdmin: boolean };
@@ -91,7 +92,19 @@ function canMutateSnippet(
   return Boolean(ownerId && actor?.userId && ownerId === actor.userId);
 }
 
-export async function createSnippet(input: { title: string; content: string; language?: string; description?: string; tags?: string[]; isPrivate?: boolean; createdBy?: string }, viewer?: SnippetViewer) {
+export async function createSnippet(
+  input: {
+    title: string;
+    content: string;
+    language?: string;
+    osDialect?: SnippetOsDialectValue;
+    description?: string;
+    tags?: string[];
+    isPrivate?: boolean;
+    createdBy?: string;
+  },
+  viewer?: SnippetViewer,
+) {
   requireNonBlank(input.title, t("backend.snippet.titleAndContentRequired"));
   requireNonBlank(input.content, t("backend.snippet.titleAndContentRequired"));
   const prefix = viewer?.currentTeamId ? teamSnippetPrefix(viewer.currentTeamId) : viewer?.platformAdmin ? PLATFORM_PREFIX : null;
@@ -101,6 +114,7 @@ export async function createSnippet(input: { title: string; content: string; lan
       title: input.title.trim(),
       content: input.content,
       language: input.language?.trim() || "text",
+      osDialect: (input.osDialect ?? "ANY") as SnippetOsDialect,
       description: input.description?.trim() || null,
       tags: tags(input.tags),
       isPrivate: input.isPrivate ?? false,
@@ -110,45 +124,109 @@ export async function createSnippet(input: { title: string; content: string; lan
 }
 
 const SNIPPET_LIST_PREVIEW_CHARS = 240;
+const SNIPPET_LIST_LIMIT = 500;
 
-export async function listSnippets(input: { viewer: SnippetViewer; q?: string; language?: string }) {
+const SNIPPET_LIST_SELECT = {
+  id: true,
+  title: true,
+  language: true,
+  osDialect: true,
+  description: true,
+  tags: true,
+  isPrivate: true,
+  createdBy: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+export async function listSnippets(input: {
+  viewer: SnippetViewer;
+  q?: string;
+  language?: string;
+  osDialect?: SnippetOsDialectValue;
+  targetOs?: SnippetTargetOs;
+  showAllOs?: boolean;
+}) {
   const q = input.q?.trim();
   // Literal search (D6-04): `%`, `_` and a trailing `\` are text, not LIKE syntax.
   const needle = q ? escapeLikeLiteral(q) : "";
   // Shared snippets the viewer's customer may see, plus their own ones in scope.
   const privacyFilter = await snippetScopeWhere(input.viewer);
+  const baseAnd: Prisma.SnippetWhereInput[] = [
+    input.language ? { language: input.language } : {},
+    q
+      ? {
+          OR: [
+            { title: { contains: needle, mode: "insensitive" } },
+            { description: { contains: needle, mode: "insensitive" } },
+            { content: { contains: needle, mode: "insensitive" } },
+            { tags: { has: q } },
+          ],
+        }
+      : {},
+    privacyFilter,
+  ];
+
+  // Picker ranking (targetOs): run bounded disjoint queries per OS rank BEFORE
+  // applying the 500-row cap so matching snippets are never crowded out by 500+
+  // newer incompatible snippets.
+  const rankedDialects: SnippetOsDialectValue[] | null = (() => {
+    if (input.osDialect) {
+      if (!input.targetOs) return null;
+      const allowed = input.showAllOs
+        ? [input.targetOs, "ANY", input.targetOs === "LINUX" ? "WINDOWS" : "LINUX"]
+        : [input.targetOs, "ANY"];
+      return allowed.includes(input.osDialect) ? [input.osDialect] : [];
+    }
+    if (!input.targetOs) return null;
+    const other: SnippetOsDialectValue = input.targetOs === "LINUX" ? "WINDOWS" : "LINUX";
+    return input.showAllOs ? [input.targetOs, "ANY", other] : [input.targetOs, "ANY"];
+  })();
+
   return prisma.$transaction(async tx => {
-    const rows = await tx.snippet.findMany({
-      take: 500,
-      where: {
-        AND: [
-          input.language ? { language: input.language } : {},
-          q
-            ? {
-                OR: [
-                  { title: { contains: needle, mode: "insensitive" } },
-                  { description: { contains: needle, mode: "insensitive" } },
-                  { content: { contains: needle, mode: "insensitive" } },
-                  { tags: { has: q } },
-                ],
-              }
-            : {},
-          privacyFilter,
-        ],
-      },
-      orderBy: { updatedAt: "desc" },
-      select: {
-        id: true,
-        title: true,
-        language: true,
-        description: true,
-        tags: true,
-        isPrivate: true,
-        createdBy: true,
-        createdAt: true,
-        updatedAt: true,
-      },
-    });
+    let rows: Array<{
+      id: string;
+      title: string;
+      language: string;
+      osDialect: SnippetOsDialect;
+      description: string | null;
+      tags: string[];
+      isPrivate: boolean;
+      createdBy: string | null;
+      createdAt: Date;
+      updatedAt: Date;
+    }>;
+
+    if (rankedDialects !== null) {
+      rows = [];
+      let remaining = SNIPPET_LIST_LIMIT;
+      for (const dialect of rankedDialects) {
+        if (remaining <= 0) break;
+        const chunk = await tx.snippet.findMany({
+          take: remaining,
+          where: {
+            AND: [...baseAnd, { osDialect: dialect as SnippetOsDialect }],
+          },
+          orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+          select: SNIPPET_LIST_SELECT,
+        });
+        rows.push(...chunk);
+        remaining -= chunk.length;
+      }
+    } else {
+      rows = await tx.snippet.findMany({
+        take: SNIPPET_LIST_LIMIT,
+        where: {
+          AND: [
+            ...baseAnd,
+            ...(input.osDialect ? [{ osDialect: input.osDialect as SnippetOsDialect }] : []),
+          ],
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+        select: SNIPPET_LIST_SELECT,
+      });
+    }
+
     if (!rows.length) return [];
     const previews = await tx.$queryRaw<{ id: string; preview: string; length: number }[]>`
       SELECT id, left(content, ${SNIPPET_LIST_PREVIEW_CHARS}) AS preview,
@@ -184,7 +262,15 @@ export async function getSnippet(
 
 export async function updateSnippet(
   id: string,
-  input: { title?: string; content?: string; language?: string; description?: string; tags?: string[]; isPrivate?: boolean },
+  input: {
+    title?: string;
+    content?: string;
+    language?: string;
+    osDialect?: SnippetOsDialectValue;
+    description?: string;
+    tags?: string[];
+    isPrivate?: boolean;
+  },
   actor?: MutationActor,
 ) {
   const existing = await prisma.snippet.findFirst({ where: await visibleSnippet(id, actor) });
@@ -202,6 +288,7 @@ export async function updateSnippet(
     data.content = input.content;
   }
   if (input.language !== undefined) data.language = input.language.trim() || "text";
+  if (input.osDialect !== undefined) data.osDialect = input.osDialect as SnippetOsDialect;
   if (input.description !== undefined) data.description = input.description?.trim() || null;
   if (input.tags !== undefined) data.tags = tags(input.tags);
   if (input.isPrivate !== undefined) data.isPrivate = input.isPrivate;

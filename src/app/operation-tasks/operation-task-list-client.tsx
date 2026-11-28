@@ -13,6 +13,7 @@ import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/core";
 import type {
   OperationTask,
+  OperationTaskCounts,
   OperationTaskFailureSummary,
   OperationTaskListResult,
   OperationTaskSourceSummary,
@@ -22,7 +23,9 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { directCommandHref } from "@/lib/ui/deep-links";
 import { cn } from "@/lib/ui/cn";
+import { useOperationTasksLiveSignal } from "@/lib/ws/ws-client-store";
 
+import { AuditChainDrawer } from "@/components/audit-chain-drawer";
 import { JobEventsDialog } from "./job-events-dialog";
 import { CommandDetailDialog } from "./command-detail-dialog";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -110,8 +113,10 @@ type TaskRowProps = {
   locale: Locale;
   sourceLabels: Record<string, string>;
   canReadCommands: boolean;
+  canReadAudit: boolean;
   onViewEvents: (sourceId: string) => void;
   onInspectCommand: (task: OperationTask) => void;
+  onInspectAuditChain: (commandRequestId: string) => void;
   onRequestCancel: (task: OperationTask) => void;
 };
 
@@ -121,8 +126,10 @@ const TaskRow = memo(function TaskRow({
   locale,
   sourceLabels,
   canReadCommands,
+  canReadAudit,
   onViewEvents,
   onInspectCommand,
+  onInspectAuditChain,
   onRequestCancel,
 }: TaskRowProps) {
   // Backup rows carry their type and are named by it, so the type is not repeated as a badge.
@@ -208,6 +215,15 @@ const TaskRow = memo(function TaskRow({
             {t("operationTasksPage.task.inspectOutput")}
           </button>
         ) : null}
+        {canReadAudit && commandId ? (
+          <button
+            type="button"
+            onClick={() => onInspectAuditChain(commandId)}
+            className="text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            {t("operationTasksPage.task.auditChain")}
+          </button>
+        ) : null}
         {showRerun ? (
           <Link
             href={directCommandHref({ fromRequestId: commandId! })}
@@ -242,12 +258,15 @@ const TaskRow = memo(function TaskRow({
   prev.locale === next.locale &&
   prev.sourceLabels === next.sourceLabels &&
   prev.canReadCommands === next.canReadCommands &&
+  prev.canReadAudit === next.canReadAudit &&
   prev.onViewEvents === next.onViewEvents &&
   prev.onInspectCommand === next.onInspectCommand &&
+  prev.onInspectAuditChain === next.onInspectAuditChain &&
   prev.onRequestCancel === next.onRequestCancel);
 
 export function OperationTaskListClient({
   initialTasks,
+  initialCounts,
   initialSourceSummary = [],
   initialFailureSummary = [],
   canCreateCommands = false,
@@ -255,8 +274,10 @@ export function OperationTaskListClient({
   canReadDeployments = false,
   canReadBackups = false,
   canReadDownloads = false,
+  canReadAudit = false,
 }: {
   initialTasks: OperationTask[];
+  initialCounts?: OperationTaskCounts;
   initialSourceSummary?: OperationTaskSourceSummary[];
   initialFailureSummary?: OperationTaskFailureSummary[];
   canCreateCommands?: boolean;
@@ -264,6 +285,7 @@ export function OperationTaskListClient({
   canReadDeployments?: boolean;
   canReadBackups?: boolean;
   canReadDownloads?: boolean;
+  canReadAudit?: boolean;
 }) {
   const { t, locale } = useI18n();
   const sourceLabels = useMemo(() => getSourceLabels(t), [t]);
@@ -282,6 +304,7 @@ export function OperationTaskListClient({
   ] as const;
 
   const [tasks, setTasks] = useState(initialTasks);
+  const [counts, setCounts] = useState<OperationTaskCounts | null>(initialCounts ?? null);
   const [sourceSummary, setSourceSummary] = useState(initialSourceSummary);
   const [failureSummary, setFailureSummary] = useState(initialFailureSummary);
   const { state: urlState, setField: setUrlField, patch: setUrlFields } = useUrlQueryState({
@@ -312,6 +335,7 @@ export function OperationTaskListClient({
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inspectedCommand, setInspectedCommand] = useState<{ id: string; canCancel: boolean } | null>(null);
+  const [auditChainCommandId, setAuditChainCommandId] = useState<string | null>(null);
   const [cancelTarget, setCancelTarget] = useState<OperationTask | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
@@ -325,6 +349,9 @@ export function OperationTaskListClient({
   const handleInspectCommand = useCallback((task: OperationTask) => {
     const id = task.commandRequestId ?? task.sourceId;
     setInspectedCommand({ id, canCancel: Boolean(task.canCancelCommand) });
+  }, []);
+  const handleInspectAuditChain = useCallback((commandRequestId: string) => {
+    setAuditChainCommandId(commandRequestId);
   }, []);
   const handleRequestCancel = useCallback((task: OperationTask) => {
     setCancelTarget(task);
@@ -360,6 +387,10 @@ export function OperationTaskListClient({
 
   const refreshSequenceRef = useRef(0);
   const refreshAbortRef = useRef<AbortController | null>(null);
+  const inFlightRefreshRef = useRef(false);
+  const dirtySignalRef = useRef(false);
+  const wsDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshRef = useRef<(queryOverride?: string) => Promise<void>>(async () => {});
   const queryKey = debouncedNeedle.trim();
   const filterKey = `${statusFilter}:${taskTypeFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${queryKey}`;
   const refresh = useCallback(async (queryOverride?: string) => {
@@ -369,6 +400,8 @@ export function OperationTaskListClient({
     const refreshSequence = ++refreshSequenceRef.current;
     const activeQuery = (queryOverride ?? queryKey).trim();
     const requestFilterKey = `${statusFilter}:${taskTypeFilter}:${sort}:${awaitingApprovalOnly ? "1" : "0"}:${activeQuery}`;
+    inFlightRefreshRef.current = true;
+    dirtySignalRef.current = false;
     setRefreshing(true);
     setError(null);
     try {
@@ -383,6 +416,9 @@ export function OperationTaskListClient({
         return;
       }
       setTasks(data.tasks ?? []);
+      if (data.counts) {
+        setCounts(data.counts);
+      }
       setSeenTaskTypes((seen) => {
         const added = taskTypesOf(data.tasks ?? []).filter((taskType) => !seen.includes(taskType));
         return added.length > 0 ? [...seen, ...added] : seen;
@@ -393,9 +429,38 @@ export function OperationTaskListClient({
       if (controller.signal.aborted || refreshSequence !== refreshSequenceRef.current) return;
       setError(getErrorMessage(err, t("operationTasks.refreshFailed")));
     } finally {
-      if (refreshSequence === refreshSequenceRef.current) setRefreshing(false);
+      if (refreshSequence === refreshSequenceRef.current) {
+        inFlightRefreshRef.current = false;
+        setRefreshing(false);
+        if (dirtySignalRef.current) {
+          dirtySignalRef.current = false;
+          void refreshRef.current();
+        }
+      }
     }
   }, [statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, queryKey, filterKey, t]);
+
+  useEffect(() => {
+    refreshRef.current = refresh;
+  }, [refresh]);
+
+  const scheduleSignalRefresh = useCallback(() => {
+    if (inFlightRefreshRef.current) {
+      dirtySignalRef.current = true;
+      return;
+    }
+    if (wsDebounceTimerRef.current !== null) return;
+    wsDebounceTimerRef.current = setTimeout(() => {
+      wsDebounceTimerRef.current = null;
+      if (inFlightRefreshRef.current) {
+        dirtySignalRef.current = true;
+        return;
+      }
+      void refreshRef.current();
+    }, 300);
+  }, []);
+
+  const { connected: wsConnected } = useOperationTasksLiveSignal(scheduleSignalRefresh);
 
   // Apply URL deep-link / non-default filter changes without requiring Apply.
   // Skip the first paint when filters are still the SSR defaults to keep initialTasks
@@ -412,13 +477,22 @@ export function OperationTaskListClient({
   }, [refresh, statusFilter, taskTypeFilter, sort, awaitingApprovalOnly, queryKey]);
 
   useEffect(() => () => {
+    if (wsDebounceTimerRef.current !== null) {
+      clearTimeout(wsDebounceTimerRef.current);
+      wsDebounceTimerRef.current = null;
+    }
     refreshAbortRef.current?.abort();
   }, []);
 
-  const hasInFlightTasks = tasks.some((task) => task.status === "running" || task.status === "pending");
+  const hasInFlightTasks =
+    (counts ? counts.running > 0 || counts.awaitingApproval > 0 : false) ||
+    tasks.some((task) => task.status === "running" || task.status === "pending");
+  // When WS is disconnected, keep polling even on empty/terminal pages (10s active / 30s idle).
+  // When WS is connected, rely on live invalidations with a slow 60s safety-net reconciliation.
+  const pollIntervalMs = wsConnected ? 60_000 : hasInFlightTasks ? 10_000 : 30_000;
   useVisibilityInterval(() => {
     void refresh();
-  }, hasInFlightTasks ? 10_000 : null);
+  }, pollIntervalMs);
 
   const sliceCounts = tasks.reduce<Record<OperationTaskStatus, number>>(
     (acc, task) => {
@@ -428,6 +502,12 @@ export function OperationTaskListClient({
     {} as Record<OperationTaskStatus, number>,
   );
   const awaitingApprovalCount = tasks.filter((task) => task.rawStatus === "PENDING_APPROVAL").length;
+  const effectiveCounts: OperationTaskCounts = counts ?? {
+    all: tasks.length,
+    running: sliceCounts.running ?? 0,
+    awaitingApproval: awaitingApprovalCount,
+    failed: sliceCounts.failed ?? 0,
+  };
   const totalFailures = failureSummary.reduce((total, item) => total + item.total, 0);
 
   const handleConfirmCancel = async () => {
@@ -455,28 +535,28 @@ export function OperationTaskListClient({
     {
       id: "all",
       label: t("operationTasks.filter.all"),
-      count: tasks.length,
+      count: effectiveCounts.all,
       active: !awaitingApprovalOnly && statusFilter === "all",
       onClick: () => setUrlFields({ status: "all", awaitingApproval: "" }),
     },
     {
       id: "running",
       label: t("operationTasks.filter.running"),
-      count: sliceCounts.running ?? 0,
+      count: effectiveCounts.running,
       active: !awaitingApprovalOnly && statusFilter === "running",
       onClick: () => setUrlFields({ status: "running", awaitingApproval: "" }),
     },
     {
       id: "awaiting_approval",
       label: t("operationTasksPage.filter.awaitingApproval"),
-      count: awaitingApprovalCount,
+      count: effectiveCounts.awaitingApproval,
       active: awaitingApprovalOnly,
       onClick: () => setUrlFields({ status: "pending", awaitingApproval: "1" }),
     },
     {
       id: "failed",
       label: t("operationTasks.filter.failed"),
-      count: sliceCounts.failed ?? 0,
+      count: effectiveCounts.failed,
       active: !awaitingApprovalOnly && statusFilter === "failed",
       onClick: () => setUrlFields({ status: "failed", awaitingApproval: "" }),
     },
@@ -507,6 +587,16 @@ export function OperationTaskListClient({
             </span>
           </button>
         ))}
+        <span className="ml-auto inline-flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+          <span
+            aria-hidden
+            className={cn(
+              "h-1.5 w-1.5 rounded-full",
+              wsConnected ? "bg-[var(--success)]" : "bg-[var(--text-muted)]",
+            )}
+          />
+          {wsConnected ? t("operationTasksPage.live.connected") : t("operationTasksPage.live.polling")}
+        </span>
       </div>
 
       <Toolbar className="mb-0 flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-end">
@@ -600,8 +690,10 @@ export function OperationTaskListClient({
               locale={locale}
               sourceLabels={sourceLabels}
               canReadCommands={canReadCommands}
+              canReadAudit={canReadAudit}
               onViewEvents={handleViewEvents}
               onInspectCommand={handleInspectCommand}
+              onInspectAuditChain={handleInspectAuditChain}
               onRequestCancel={handleRequestCancel}
             />
           ))}
@@ -682,7 +774,17 @@ export function OperationTaskListClient({
         onClose={() => setInspectedCommand(null)}
         canCreateCommands={canCreateCommands}
         canCancel={inspectedCommand?.canCancel ?? false}
+        canReadAudit={canReadAudit}
+        onOpenAuditChain={(id) => {
+          setInspectedCommand(null);
+          setAuditChainCommandId(id);
+        }}
         onCancelled={() => void refresh()}
+      />
+      <AuditChainDrawer
+        commandRequestId={auditChainCommandId}
+        open={auditChainCommandId !== null}
+        onClose={() => setAuditChainCommandId(null)}
       />
       <ConfirmDialog
         open={cancelTarget !== null}

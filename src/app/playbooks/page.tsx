@@ -32,6 +32,7 @@ export default async function PlaybooksPage({ searchParams }: { searchParams?: P
 				name: s.name,
 				host: s.host,
 				enabled: s.enabled,
+				operatingSystem: s.operatingSystem,
 			}))
 		: [];
 

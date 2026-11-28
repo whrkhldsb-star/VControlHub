@@ -105,7 +105,8 @@ describe("executeServerlessQuery", () => {
 		it("never selects credentials, only connection metadata", async () => {
 			await call("list_servers");
 			const select = mocks.serverFindMany.mock.calls[0]![0].select as Record<string, boolean>;
-			expect(Object.keys(select).sort()).toEqual(["enabled", "host", "id", "name", "port", "username"]);
+			// The OS and management mode tell the model which tools a server supports (Windows is Agent-only).
+			expect(Object.keys(select).sort()).toEqual(["enabled", "host", "id", "managementMode", "name", "operatingSystem", "port", "username"]);
 		});
 
 		it("bounds the result set", async () => {

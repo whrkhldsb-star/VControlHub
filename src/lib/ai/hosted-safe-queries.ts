@@ -83,7 +83,8 @@ export async function executeServerlessQuery(
     const servers = await prisma.server.findMany({
       where: scope ? serverTeamWhere(scope) : { teamId: null },
       orderBy: [{ enabled: "desc" }, { name: "asc" }],
-      select: { id: true, name: true, host: true, port: true, username: true, enabled: true },
+      // The OS and management mode tell the model which tools a server supports (Windows: Agent-only).
+      select: { id: true, name: true, host: true, port: true, username: true, enabled: true, operatingSystem: true, managementMode: true },
       take: 500, // P2: server 总数有限
     });
     return { success: true, data: { servers } };

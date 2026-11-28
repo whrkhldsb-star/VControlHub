@@ -60,7 +60,7 @@ describe("Playbook import validation", () => {
     const untrimmed = maxSteps.map((s) => ({ ...s, config: { ...s.config, subject: " Status " } }));
     const tables = { servers: [], users: [], roles: [], userRoles: [], teamMembers: [], teams: [], identityTemplates: [], userServerAccess: [],
       permissions: [], rolePermissions: [], sshKeys: [], storageNodes: [], userStorageAccess: [], commandTemplates: [], quickServices: [], alertRules: [],
-      settings: [], aiProviders: [], announcements: [], snippets: [], playbooks: [{ ...row, steps: untrimmed, chainRetry: 5 }] } as ExportFile["tables"];
+      settings: [], approvalPolicyOverrides: [], aiProviders: [], announcements: [], snippets: [], playbooks: [{ ...row, steps: untrimmed, chainRetry: 5 }] } as ExportFile["tables"];
     expect(await previewPlaybooks(tables, { ...options, dryRun: true })).toEqual({ create: 1, update: 0, skip: 0 });
     const counts = { created: 0, updated: 0, skipped: 0 };
     await importPlaybooks(tx, tables, options, counts);

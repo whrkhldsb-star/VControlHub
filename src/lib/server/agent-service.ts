@@ -18,6 +18,7 @@ import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-a
 import { CommandCancellationUnconfirmedError } from "@/lib/command/cancellation-error";
 import { AGENT_VERSION, WINDOWS_AGENT_VERSION } from "./agent-version";
 import { stripNul } from "@/lib/text/strip-nul";
+import { maskOutputAtRestFor } from "@/lib/command/output-masker-settings";
 
 export const AGENT_FRESH_MS = 90_000;
 export const AGENT_JOB_HEARTBEAT_MS = 30_000;
@@ -252,11 +253,14 @@ export async function completeServerAgentJob(input: {
   stderr?: string;
   exitCode?: number;
 }): Promise<boolean> {
+  // PostgreSQL refuses U+0000: strip NULs first, then apply at-rest secret masking
+  // (`command.maskOutputAtRest`, default true, fail-closed, without truncating).
+  const rawStdout = stripNul(input.stdout?.slice(0, AGENT_OUTPUT_LIMIT) ?? "") || null;
+  const rawStderr = stripNul(input.stderr?.slice(0, AGENT_OUTPUT_LIMIT) ?? "") || null;
+  const masked = await maskOutputAtRestFor({ stdout: rawStdout, stderr: rawStderr });
   const resultData = {
-    // PostgreSQL refuses U+0000: one such byte in the output (cat /proc/*/environ) made this write fail for
-    // ever, since the agent resends the same result until it is accepted.
-    stdout: stripNul(input.stdout?.slice(0, AGENT_OUTPUT_LIMIT) ?? "") || null,
-    stderr: stripNul(input.stderr?.slice(0, AGENT_OUTPUT_LIMIT) ?? "") || null,
+    stdout: masked.stdout,
+    stderr: masked.stderr,
     exitCode: Number.isInteger(input.exitCode) ? input.exitCode : 255,
     completedAt: new Date(),
     leaseExpiresAt: null,
@@ -401,13 +405,9 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
       });
       if (!authorization?.ok) {
         const stderr = authorization ? `Command dispatch denied: ${authorization.reason}` : "Command target is no longer runnable";
-        const denied = await tx.serverAgentJob.updateMany({
+        await tx.serverAgentJob.updateMany({
           where: { id: next.id, status: "PENDING" },
           data: { status: request ? "FAILED" : "CANCELLED", exitCode: request ? 255 : 130, stderr, completedAt: now },
-        });
-        if (denied.count && request) await tx.commandTarget.updateMany({
-          where: { id: next.commandTargetId, serverId, status: "RUNNING" },
-          data: { status: "FAILED", exitCode: 255, stderr, finishedAt: now },
         });
         return null;
       }
@@ -446,6 +446,8 @@ export async function executeCommandWithAgent(input: {
   command: string;
   timeoutMs: number;
   signal?: AbortSignal;
+  /** Clear `server_agent_jobs.stdout` immediately after reading (used by config preview probes). */
+  scrubOutputAfterRead?: boolean;
 }) {
   const cancelledBeforeDispatch = () => ({ stdout: "", stderr: "Cancelled before Agent dispatch", exitCode: 130, cancelled: true });
   if (input.signal?.aborted) return cancelledBeforeDispatch();
@@ -483,7 +485,20 @@ export async function executeCommandWithAgent(input: {
     const current = await prisma.serverAgentJob.findUnique({ where: { id: job.id } });
     if (!current) throw new CommandCancellationUnconfirmedError();
     if (current.status === "COMPLETED" || current.status === "FAILED") {
-      return { stdout: current.stdout ?? "", stderr: current.stderr ?? "", exitCode: current.exitCode ?? 255 };
+      if (input.scrubOutputAfterRead && current.stdout !== null) {
+        await prisma.serverAgentJob
+          .updateMany({ where: { id: job.id }, data: { stdout: null } })
+          .catch(() => undefined);
+      }
+      const stderr = current.stderr ?? "";
+      return {
+        stdout: current.stdout ?? "",
+        stderr,
+        exitCode: current.exitCode ?? 255,
+        ...(current.status === "FAILED" && stderr.startsWith("Command dispatch denied:")
+          ? { authzRevoked: true }
+          : {}),
+      };
     }
     if (current.status === "CANCELLED" && current.completedAt) return { stdout: "", stderr: current.stderr ?? "Agent job cancelled", exitCode: current.exitCode ?? 130, cancelled: current.exitCode === 130 };
     // Never sleep past the deadline: the timeout fires when it says, not up to one poll later.

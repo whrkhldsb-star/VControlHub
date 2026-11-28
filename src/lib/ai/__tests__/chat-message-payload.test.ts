@@ -103,6 +103,31 @@ describe("buildAiChatMessagePayload", () => {
 		expect(historyMessages[1]).toEqual({ role: "assistant", content: "", tool_calls: toolCalls });
 	});
 
+	it("redacts proposed modify_config content before replaying assistant tool_calls to the provider", () => {
+		const toolCalls = [
+			{
+				id: "call_cfg",
+				type: "function",
+				function: {
+					name: "modify_config",
+					arguments: JSON.stringify({ configPath: "/srv/app/.env", content: "DB_PASSWORD=top-secret" }),
+				},
+			},
+		];
+		const { historyMessages } = build({
+			conv: conv([
+				{ role: "user", content: "update .env" },
+				{ role: "assistant", content: "", toolCalls: JSON.stringify(toolCalls) },
+				{ role: "tool", content: '{"status":"PENDING_APPROVAL"}', toolCallId: "call_cfg" },
+			]),
+		});
+		const assistantTurn = historyMessages[1] as { tool_calls?: Array<{ function: { arguments: string } }> };
+		const replayedArgs = JSON.parse(assistantTurn.tool_calls![0]!.function.arguments);
+		expect(replayedArgs.configPath).toBe("/srv/app/.env");
+		expect(replayedArgs.content).toBe("[REDACTED_CONFIG_CONTENT]");
+		expect(replayedArgs.contentLength).toBe("DB_PASSWORD=top-secret".length);
+	});
+
 	it("replays only the tool calls that got a result", () => {
 		// A call to an unknown tool, or one whose recording failed, had no result;
 		// replayed, it made the provider reject every later request of the thread.

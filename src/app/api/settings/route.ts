@@ -171,6 +171,7 @@ function normalizeSettingValue(key: string, value: string) {
 			return { key, value: trimmed };
 		}
 		case "ai.fullAutoAllowCritical":
+		case "command.maskOutputAtRest":
 			return normalizeBooleanSetting(key, value);
 		case "telegram.botToken":
 			// Bot Token 形如 "123456:ABC-DEF..." — 拒绝空白和明显非 token 字符; 不强校验格式以兼容老 Bot API

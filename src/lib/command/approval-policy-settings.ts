@@ -14,10 +14,15 @@ import { prisma } from "@/lib/db";
 import {
   DEFAULT_APPROVAL_POLICIES,
   FAIL_CLOSED_APPROVAL_POLICIES,
+  normalizePolicyTag,
+  resolveScopedApprovalPolicies,
   type ApprovalPolicyMode,
+  type ApprovalPolicyOverrideRule,
   type ApprovalPolicySnapshot,
   type MaxAiAutomationMode,
+  type PolicyTarget,
   type ScopedApprovalPolicyMode,
+  type ScopedPolicyResolution,
   type SelfReviewPolicy,
 } from "./approval-policy";
 
@@ -34,9 +39,22 @@ export type ApprovalPolicySettingKey = (typeof APPROVAL_POLICY_SETTING_KEYS)[num
 
 const CACHE_TTL_MS = 5_000;
 
-let cached: { value: ApprovalPolicySnapshot; loadedAt: number } | null = null;
-let inflight: Promise<ApprovalPolicySnapshot> | null = null;
+let cached: { value: ApprovalPolicySnapshot; degraded: boolean; loadedAt: number } | null = null;
+let inflight: Promise<{ value: ApprovalPolicySnapshot; degraded: boolean }> | null = null;
 let generation = 0;
+
+let overridesCached: {
+  rules: ApprovalPolicyOverrideRule[];
+  degraded: boolean;
+  loadedAt: number;
+} | null = null;
+let overridesInflight: Promise<{
+  rules: ApprovalPolicyOverrideRule[];
+  degraded: boolean;
+}> | null = null;
+let overridesGeneration = 0;
+
+export const MAX_LOADED_POLICY_OVERRIDES = 200;
 
 function parsePolicy(raw: string | undefined, fallback: ApprovalPolicyMode, failClosed: ApprovalPolicyMode): ApprovalPolicyMode {
   if (raw === undefined || raw === "") return fallback;
@@ -100,7 +118,7 @@ function parseSnapshotFromMap(map: Map<string, string>): ApprovalPolicySnapshot 
   };
 }
 
-async function readPoliciesFromDb(): Promise<ApprovalPolicySnapshot> {
+async function readPoliciesFromDb(): Promise<{ value: ApprovalPolicySnapshot; degraded: boolean }> {
   const started = generation;
   const delegate = (prisma as unknown as {
     setting?: {
@@ -111,7 +129,7 @@ async function readPoliciesFromDb(): Promise<ApprovalPolicySnapshot> {
     };
   }).setting;
   if (!delegate?.findMany) {
-    return { ...DEFAULT_APPROVAL_POLICIES };
+    return { value: { ...DEFAULT_APPROVAL_POLICIES }, degraded: false };
   }
   try {
     const rows = await delegate.findMany({
@@ -119,7 +137,7 @@ async function readPoliciesFromDb(): Promise<ApprovalPolicySnapshot> {
       select: { key: true, value: true },
     });
     if (!Array.isArray(rows)) {
-      return { ...DEFAULT_APPROVAL_POLICIES };
+      return { value: { ...DEFAULT_APPROVAL_POLICIES }, degraded: false };
     }
     const map = new Map<string, string>();
     for (const row of rows) {
@@ -129,20 +147,22 @@ async function readPoliciesFromDb(): Promise<ApprovalPolicySnapshot> {
     }
     const snapshot = parseSnapshotFromMap(map);
     if (started === generation) {
-      cached = { value: snapshot, loadedAt: Date.now() };
+      cached = { value: snapshot, degraded: false, loadedAt: Date.now() };
     }
-    return snapshot;
+    return { value: snapshot, degraded: false };
   } catch {
-    return { ...FAIL_CLOSED_APPROVAL_POLICIES };
+    return { value: { ...FAIL_CLOSED_APPROVAL_POLICIES }, degraded: true };
   }
 }
 
-export async function getApprovalPolicySettings(options?: { fresh?: boolean }): Promise<ApprovalPolicySnapshot> {
+async function getApprovalPolicySettingsWithStatus(options?: {
+  fresh?: boolean;
+}): Promise<{ value: ApprovalPolicySnapshot; degraded: boolean }> {
   if (options?.fresh) {
     return readPoliciesFromDb();
   }
   if (cached && Date.now() - cached.loadedAt < CACHE_TTL_MS) {
-    return cached.value;
+    return { value: cached.value, degraded: cached.degraded };
   }
   if (!inflight) {
     const started = generation;
@@ -159,10 +179,204 @@ export async function getApprovalPolicySettings(options?: { fresh?: boolean }): 
   return inflight;
 }
 
+export async function getApprovalPolicySettings(options?: { fresh?: boolean }): Promise<ApprovalPolicySnapshot> {
+  const result = await getApprovalPolicySettingsWithStatus(options);
+  return result.value;
+}
+
+function parseOverridePolicyField(raw: string | null | undefined): ApprovalPolicyMode | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (raw === "always" || raw === "high_risk" || raw === "never") return raw;
+  // Invalid stored value fails closed for this field.
+  return FAIL_CLOSED_APPROVAL_POLICIES.commandApprovalPolicy;
+}
+
+function parseOverrideMaxMode(raw: string | null | undefined): MaxAiAutomationMode | null {
+  if (raw === null || raw === undefined || raw === "") return null;
+  if (raw === "plan" || raw === "confirm" || raw === "auto" || raw === "full_auto") return raw;
+  return FAIL_CLOSED_APPROVAL_POLICIES.aiMaxAutomationMode;
+}
+
+function parseOverrideAllowCritical(raw: boolean | null | undefined): false | null {
+  if (raw === null || raw === undefined) return null;
+  // Tighten-only: any non-null value clamps to false.
+  return false;
+}
+
+type OverrideRow = {
+  id: string;
+  version: number;
+  teamId: string | null;
+  serverTag: string | null;
+  commandApprovalPolicy: string | null;
+  aiCommandApprovalPolicy: string | null;
+  deployApprovalPolicy: string | null;
+  aiMaxAutomationMode: string | null;
+  aiFullAutoAllowCritical: boolean | null;
+  description: string | null;
+};
+
+async function readOverrideRulesFromDb(): Promise<{
+  rules: ApprovalPolicyOverrideRule[];
+  degraded: boolean;
+}> {
+  const started = overridesGeneration;
+  const delegate = (prisma as unknown as {
+    approvalPolicyOverride?: {
+      findMany?: (args: {
+        where: { enabled: true };
+        orderBy: Array<Record<string, "asc" | "desc">>;
+        take: number;
+        select: Record<string, true>;
+      }) => Promise<OverrideRow[]>;
+    };
+  }).approvalPolicyOverride;
+
+  if (!delegate?.findMany) {
+    return { rules: [], degraded: false };
+  }
+
+  try {
+    const rows = await delegate.findMany({
+      where: { enabled: true },
+      orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+      take: MAX_LOADED_POLICY_OVERRIDES,
+      select: {
+        id: true,
+        version: true,
+        teamId: true,
+        serverTag: true,
+        commandApprovalPolicy: true,
+        aiCommandApprovalPolicy: true,
+        deployApprovalPolicy: true,
+        aiMaxAutomationMode: true,
+        aiFullAutoAllowCritical: true,
+        description: true,
+      },
+    });
+    if (!Array.isArray(rows)) {
+      return { rules: [], degraded: false };
+    }
+    const rules: ApprovalPolicyOverrideRule[] = [];
+    for (const row of rows) {
+      const teamId = typeof row.teamId === "string" && row.teamId.trim() ? row.teamId.trim() : null;
+      const serverTag = typeof row.serverTag === "string" ? normalizePolicyTag(row.serverTag) : null;
+      if (!teamId && !serverTag) continue;
+      rules.push({
+        id: row.id,
+        version: typeof row.version === "number" ? row.version : 1,
+        teamId,
+        serverTag,
+        commandApprovalPolicy: parseOverridePolicyField(row.commandApprovalPolicy),
+        aiCommandApprovalPolicy: parseOverridePolicyField(row.aiCommandApprovalPolicy),
+        deployApprovalPolicy: parseOverridePolicyField(row.deployApprovalPolicy),
+        aiMaxAutomationMode: parseOverrideMaxMode(row.aiMaxAutomationMode),
+        aiFullAutoAllowCritical: parseOverrideAllowCritical(row.aiFullAutoAllowCritical),
+        description: row.description ?? null,
+      });
+    }
+    if (started === overridesGeneration) {
+      overridesCached = { rules, degraded: false, loadedAt: Date.now() };
+    }
+    return { rules, degraded: false };
+  } catch {
+    return { rules: [], degraded: true };
+  }
+}
+
+async function getEnabledPolicyOverrideRules(options?: {
+  fresh?: boolean;
+}): Promise<{ rules: ApprovalPolicyOverrideRule[]; degraded: boolean }> {
+  if (options?.fresh) {
+    return readOverrideRulesFromDb();
+  }
+  if (overridesCached && Date.now() - overridesCached.loadedAt < CACHE_TTL_MS) {
+    return { rules: overridesCached.rules, degraded: overridesCached.degraded };
+  }
+  if (!overridesInflight) {
+    const started = overridesGeneration;
+    const promise = readOverrideRulesFromDb().finally(() => {
+      if (overridesInflight === promise) {
+        overridesInflight = null;
+      }
+    });
+    if (started === overridesGeneration) {
+      overridesInflight = promise;
+    }
+    return promise;
+  }
+  return overridesInflight;
+}
+
+export async function loadPolicyTargets(serverIds: readonly string[]): Promise<PolicyTarget[]> {
+  const uniqueIds = Array.from(new Set(serverIds.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return [];
+  const delegate = (prisma as unknown as {
+    server?: {
+      findMany?: (args: {
+        where: { id: { in: string[] } };
+        select: { id: true; teamId: true; policyTags: true };
+      }) => Promise<Array<{ id: string; teamId: string | null; policyTags?: string[] }>>;
+    };
+  }).server;
+  if (!delegate?.findMany) {
+    return uniqueIds.map((serverId) => ({ serverId, teamId: null, policyTags: [] }));
+  }
+  const rows = await delegate.findMany({
+    where: { id: { in: uniqueIds } },
+    select: { id: true, teamId: true, policyTags: true },
+  });
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return uniqueIds.map((serverId) => {
+    const row = byId.get(serverId);
+    return {
+      serverId,
+      teamId: row?.teamId ?? null,
+      policyTags: Array.isArray(row?.policyTags) ? row.policyTags : [],
+    };
+  });
+}
+
+export async function getScopedApprovalPolicies(
+  input:
+    | { targets: readonly PolicyTarget[]; fresh?: boolean }
+    | { serverIds: readonly string[]; fresh?: boolean },
+): Promise<ScopedPolicyResolution> {
+  const fresh = input.fresh === true;
+  const targets = "targets" in input ? input.targets : await loadPolicyTargets(input.serverIds);
+  const [platformResult, overridesResult] = await Promise.all([
+    getApprovalPolicySettingsWithStatus({ fresh }),
+    getEnabledPolicyOverrideRules({ fresh }),
+  ]);
+
+  if (overridesResult.degraded) {
+    return resolveScopedApprovalPolicies(
+      { ...FAIL_CLOSED_APPROVAL_POLICIES },
+      [],
+      targets,
+      { degraded: true },
+    );
+  }
+
+  return resolveScopedApprovalPolicies(
+    platformResult.value,
+    overridesResult.rules,
+    targets,
+    { degraded: platformResult.degraded },
+  );
+}
+
+export function invalidateApprovalPolicyOverrideCache(): void {
+  overridesGeneration += 1;
+  overridesCached = null;
+  overridesInflight = null;
+}
+
 export function invalidateApprovalPolicyCache(): void {
   generation += 1;
   cached = null;
   inflight = null;
+  invalidateApprovalPolicyOverrideCache();
 }
 
 export function isApprovalPolicySettingKey(key: string): key is ApprovalPolicySettingKey {

@@ -10,6 +10,8 @@
  *    `ai:action:full-auto` + `command:execute`)
  * 4. API bearer token cap (`ASSISTED` max)
  * 5. Expiry (`automationModeExpiresAt` elapsed -> falls back to `ASSISTED`)
+ * 6. Target policy ceiling (R20): the strictest `aiMaxAutomationMode` of the layered (customer / tag /
+ *    customer+tag) overrides of every target an action names, and `aiFullAutoAllowCritical` ANDed across them.
  */
 import type { AiAutomationMode } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -19,6 +21,8 @@ import { isHighOrCriticalRisk, type CommandRiskLevel } from "@/lib/command/risk-
 import type { HostedActionType } from "./hosted-tools";
 
 export const MAX_MUTATING_STEPS_PER_TURN = 6;
+/** AUTO may run a multi-target command unattended on at most this many servers (with canary + stop-on-failure). */
+export const MAX_AUTO_MULTI_TARGETS = 5;
 export const MAX_FULL_AUTO_TTL_MINUTES = 60;
 export const DEFAULT_FULL_AUTO_TTL_MINUTES = 30;
 /** Well below the 90-minute chat-generation lock expiry. */
@@ -65,7 +69,8 @@ export type EffectiveModeDowngradeReason =
   | "missing_permission"
   | "api_token_cap"
   | "expired"
-  | "stream_start_cap";
+  | "stream_start_cap"
+  | "target_policy_ceiling";
 
 export type EffectiveAutomationModeResult = {
   effectiveMode: AiAutomationMode;
@@ -89,6 +94,19 @@ export function minAutomationMode(a: AiAutomationMode, b: AiAutomationMode): AiA
   return RANK_TO_MODE[Math.min(MODE_RANK[a], MODE_RANK[b])] ?? "ASSISTED";
 }
 
+/**
+ * Cap a mode by the target policy ceiling: `policies` is the scoped (layered, strictest-wins across all
+ * targets) snapshot of the servers an action names.
+ */
+export function applyTargetPolicyCeiling(
+  mode: AiAutomationMode,
+  policies: Pick<ApprovalPolicySnapshot, "aiMaxAutomationMode">,
+): { mode: AiAutomationMode; capped: boolean } {
+  const ceiling = mapSettingCeilingToMode(policies.aiMaxAutomationMode);
+  if (MODE_RANK[mode] > MODE_RANK[ceiling]) return { mode: ceiling, capped: true };
+  return { mode, capped: false };
+}
+
 export function resolveEffectiveAutomationMode(input: {
   requestedMode: AiAutomationMode;
   expiresAt?: Date | string | null;
@@ -97,6 +115,8 @@ export function resolveEffectiveAutomationMode(input: {
   viaToken?: boolean;
   now?: Date;
   streamStartMode?: AiAutomationMode;
+  /** Scoped policies of the targets in question: their ceiling caps the mode (`target_policy_ceiling`). */
+  targetPolicies?: Pick<ApprovalPolicySnapshot, "aiMaxAutomationMode">;
 }): EffectiveAutomationModeResult {
   const now = input.now ?? new Date();
   const platformCeiling = mapSettingCeilingToMode(input.policies.aiMaxAutomationMode);
@@ -133,6 +153,14 @@ export function resolveEffectiveAutomationMode(input: {
     reasons.push("stream_start_cap");
   }
 
+  if (input.targetPolicies) {
+    const capped = applyTargetPolicyCeiling(RANK_TO_MODE[rank] ?? "ASSISTED", input.targetPolicies);
+    if (capped.capped) {
+      rank = MODE_RANK[capped.mode];
+      reasons.push("target_policy_ceiling");
+    }
+  }
+
   const effectiveMode = RANK_TO_MODE[rank] ?? "ASSISTED";
   return {
     effectiveMode,
@@ -166,6 +194,9 @@ export type AutoExecutionDecision =
 /**
  * Decide whether a single mutating tool call may auto-run inline during the
  * chat stream, or must pause and show an inline confirmation card.
+ *
+ * `policies` must be the scoped policy of the action's targets: its `aiMaxAutomationMode` caps the mode
+ * (`target_policy_ceiling`) and its `aiFullAutoAllowCritical` is already ANDed across every target.
  */
 export function decideAiAutoExecution(input: {
   effectiveMode: AiAutomationMode;
@@ -175,6 +206,12 @@ export function decideAiAutoExecution(input: {
   policies: ApprovalPolicySnapshot;
   submitterMayExecute: boolean;
   targetServerId: string | null;
+  /** Every target of a multi-server command, in order (defaults to `[targetServerId]`). */
+  targetServerIds?: readonly string[];
+  /** The rollout of a multi-server command. */
+  rollout?: { canaryFirst: boolean; stopOnFailure: boolean };
+  /** A change that always needs a person's explicit acknowledgement (a protected config file). */
+  requiresExplicitAck?: boolean;
   pinnedServerIds: readonly string[];
   hasSelectedCustomer: boolean;
   mutatingStepsThisTurn: number;
@@ -182,6 +219,11 @@ export function decideAiAutoExecution(input: {
   if (input.effectiveMode !== "AUTO" && input.effectiveMode !== "FULL_AUTO") {
     return { autoRun: false, reason: "mode_requires_confirm" };
   }
+  const ceiling = applyTargetPolicyCeiling(input.effectiveMode, input.policies);
+  if (ceiling.mode !== "AUTO" && ceiling.mode !== "FULL_AUTO") {
+    return { autoRun: false, reason: "target_policy_ceiling" };
+  }
+  const effectiveMode = ceiling.mode;
   if (!input.submitterMayExecute) {
     return { autoRun: false, reason: "no_execute_permission" };
   }
@@ -190,6 +232,9 @@ export function decideAiAutoExecution(input: {
   }
   if (!INLINE_MUTATING_ACTION_TYPES.has(input.actionType)) {
     return { autoRun: false, reason: "not_inline_mutating_tool" };
+  }
+  if (input.requiresExplicitAck) {
+    return { autoRun: false, reason: "explicit_ack_required" };
   }
   if (input.mutatingStepsThisTurn >= MAX_MUTATING_STEPS_PER_TURN) {
     return { autoRun: false, reason: "turn_mutation_cap_reached" };
@@ -206,16 +251,29 @@ export function decideAiAutoExecution(input: {
   if (aiPolicy === "always") {
     return { autoRun: false, reason: "policy_always" };
   }
-  // If pinned servers exist, target must be in the pinned set
-  if (input.pinnedServerIds.length > 0 && (!input.targetServerId || !input.pinnedServerIds.includes(input.targetServerId))) {
+  const targets = input.targetServerIds && input.targetServerIds.length > 0
+    ? input.targetServerIds
+    : input.targetServerId ? [input.targetServerId] : [];
+  // If pinned servers exist, every target must be in the pinned set (all or nothing).
+  if (input.pinnedServerIds.length > 0 && (targets.length === 0 || targets.some((id) => !input.pinnedServerIds.includes(id)))) {
     return { autoRun: false, reason: "target_outside_pinned_servers" };
   }
   // FULL_AUTO with no active customer requires pinned servers so platform admin cannot span all customers blindly
-  if (input.effectiveMode === "FULL_AUTO" && !input.hasSelectedCustomer && input.pinnedServerIds.length === 0) {
+  if (effectiveMode === "FULL_AUTO" && !input.hasSelectedCustomer && input.pinnedServerIds.length === 0) {
     return { autoRun: false, reason: "full_auto_requires_customer_or_pins" };
   }
+  if (targets.length > 1) {
+    const canary = input.rollout?.canaryFirst === true;
+    const stop = input.rollout?.stopOnFailure === true;
+    if (effectiveMode === "AUTO") {
+      if (targets.length > MAX_AUTO_MULTI_TARGETS) return { autoRun: false, reason: "auto_multi_target_cap" };
+      if (!canary || !stop) return { autoRun: false, reason: "auto_multi_target_requires_canary" };
+    } else if (!canary) {
+      return { autoRun: false, reason: "full_auto_multi_target_requires_canary" };
+    }
+  }
 
-  if (input.effectiveMode === "AUTO") {
+  if (effectiveMode === "AUTO") {
     if (isHighOrCriticalRisk(input.effectiveRisk)) {
       return { autoRun: false, reason: "risk_requires_confirm_in_auto" };
     }

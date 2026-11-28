@@ -12,6 +12,7 @@ import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { expandStorageBasePath, localBasePathBelongsToTenant, normalizeStorageEntryName, normalizeStorageTargetDirectory, tenantStorageBasePath } from "@/lib/storage/path-utils";
 import { resetAgentForModeChange } from "@/lib/server/agent-service";
+import { normalizePolicyTags } from "@/lib/command/approval-policy";
 import { Prisma } from "@prisma/client";
 
 import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
@@ -114,6 +115,7 @@ function serverProfileFields(r: ExportFile["tables"]["servers"][number]) {
     trafficQuotaBytes: r.trafficQuotaBytes === undefined ? undefined : parseBigInt(r.trafficQuotaBytes, "servers.trafficQuotaBytes"),
     trafficQuotaMode: r.trafficQuotaMode,
     syncTargetAuth: r.syncTargetAuth,
+    ...(r.policyTags !== undefined ? { policyTags: normalizePolicyTags(r.policyTags) } : {}),
   };
 }
 

@@ -6,6 +6,7 @@ import { isGlobalTeamManager, serverOriginData, serverTeamWhere, teamCreateData,
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
+import { t } from "@/lib/i18n/service-translations";
 import {
   buildSshParamsFromServer,
   createRemoteDirectory,
@@ -24,7 +25,8 @@ import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
 import { normalizeServerInput } from "./config";
 import { defaultStoragePath } from "./default-storage-path";
 import { findServerProfileForSession, probeEndpointWhere, serverCommandCounts, savedProfileBinding, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "./service-profile-includes";
-import { createServerSchema, storagePathSchema, type CreateServerInput } from "./schema";
+import { createServerSchema, serverPolicyTagSchema, storagePathSchema, type CreateServerInput } from "./schema";
+import { MAX_SERVER_POLICY_TAGS } from "@/lib/command/approval-policy";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { applyServerDirectGatewayState, applyServerDirectGatewayStateUnderLock } from "./service-direct-gateway";
 import { installServerAgent, installServerAgentUnderLock, removeAgentFromHost, resetAgentForModeChange, withServerLifecycleLock } from "./agent-service";
@@ -56,6 +58,47 @@ function assertLocalHostAllowed(session: Pick<ProfileSession, "roles"> | null | 
   if (session && !isGlobalTeamManager({ roles: session.roles ?? [] } as TeamSession)) {
     throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
   }
+}
+
+/**
+ * Resolve admin-only `Server.policyTags` writes (R20 Item 1).
+ * Only platform administrators (`isGlobalTeamManager`) may set or modify policyTags.
+ * Omitting `inputPolicyTags` preserves existing tags unchanged.
+ */
+export function resolveAuthorizedPolicyTags(
+  inputPolicyTags: readonly string[] | undefined,
+  currentPolicyTags: readonly string[],
+  session: Pick<ProfileSession, "roles"> | null | undefined,
+): string[] | undefined {
+  if (inputPolicyTags === undefined) return undefined;
+  const parsed = zPolicyTags(inputPolicyTags);
+  const same =
+    parsed.length === currentPolicyTags.length &&
+    parsed.every((tag, idx) => tag === currentPolicyTags[idx]);
+  if (same) return parsed;
+  if (session && !isGlobalTeamManager({ roles: session.roles ?? [] } as TeamSession)) {
+    throw new ForbiddenError(t("backend.server.policyTagsAdminOnly"));
+  }
+  return parsed;
+}
+
+function zPolicyTags(raw: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const item of raw) {
+    const result = serverPolicyTagSchema.safeParse(item);
+    if (!result.success) {
+      throw new ValidationError(result.error.issues[0]?.message ?? "Invalid policy tag");
+    }
+    if (!seen.has(result.data)) {
+      seen.add(result.data);
+      normalized.push(result.data);
+    }
+  }
+  if (normalized.length > MAX_SERVER_POLICY_TAGS) {
+    throw new ValidationError(t("backend.server.policyTagsTooMany", { max: MAX_SERVER_POLICY_TAGS }));
+  }
+  return normalized;
 }
 
 export type UpdateServerInput = Partial<CreateServerInput> & {
@@ -342,7 +385,8 @@ export async function createServerProfile(
 ) {
   const t = await serviceT();
   const payload = createServerSchema.parse(input);
-  if (payload.operatingSystem === "WINDOWS") return createWindowsServerProfile(payload, session, t);
+  const authorizedPolicyTags = resolveAuthorizedPolicyTags(payload.policyTags, [], session) ?? [];
+  if (payload.operatingSystem === "WINDOWS") return createWindowsServerProfile({ ...payload, policyTags: authorizedPolicyTags }, session, t);
   const normalized = normalizeServerInput(payload);
   if (isLocalHostLiteral(normalized.host)) assertLocalHostAllowed(session, t);
   const onboardingWarnings: string[] = [];
@@ -404,6 +448,7 @@ export async function createServerProfile(
         username: normalized.username,
         description: normalized.description,
         tags: normalized.tags,
+        policyTags: authorizedPolicyTags,
         connectionType: normalized.connectionType,
         managementMode: normalized.managementMode,
         hostKeySha256,
@@ -531,6 +576,7 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
     throw new ValidationError(t("backend.server.osImmutable"));
   }
   if (current.operatingSystem === "WINDOWS") return updateWindowsServerProfile(serverId, current, input, session, t, reconfigureAgent);
+  const authorizedPolicyTags = resolveAuthorizedPolicyTags(input.policyTags, current.policyTags ?? [], session);
 
   const storagePath = storagePathSchema.parse(input.storagePath?.trim() || undefined);
   const priorNode = current.storageNode;
@@ -684,6 +730,7 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
         directGatewayKeyVersion: Math.max(firstDirectGatewayKeyVersion(current.operatingSystem), current.directGatewayKeyVersion) + 1 }),
       description: normalized.description,
       tags: normalized.tags,
+      ...(authorizedPolicyTags !== undefined ? { policyTags: authorizedPolicyTags } : {}),
       costAutoSync: normalized.costAutoSync,
       costMonthlyAmount: normalized.costMonthlyAmount ? new Prisma.Decimal(normalized.costMonthlyAmount) : null,
       costCurrency: normalized.costCurrency,
@@ -984,7 +1031,8 @@ export async function listServerProfiles(
       ...(cursor ? { cursor, skip: 1 } : {}),
     });
     const counts = await serverCommandCounts(page, session);
-    servers.push(...page.map(server => enrichServer(server, counts.get(server.id))));
+    const includePolicyTags = !session || isGlobalTeamManager(session);
+    servers.push(...page.map(server => enrichServer(server, counts.get(server.id), { includePolicyTags })));
     cursor = page.length === PAGE ? { id: page[page.length - 1]!.id } : undefined;
   } while (cursor);
 

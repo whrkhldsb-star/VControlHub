@@ -154,14 +154,22 @@ export async function POST(request: Request) {
       throw new ValidationError(t("backend.scheduled-task.unattendedRequiresApprover", locale));
     }
     if (data.approvalRequired === false) {
-      const [{ getApprovalPolicySettings }, { decideCommandApproval }, { classifyCommandRisk }, { maySelfReviewCommands }] = await Promise.all([
+      const [{ getScopedApprovalPolicies }, { decideCommandApproval }, { classifyCommandRiskForTargets }, { maySelfReviewCommands }, { prisma }] = await Promise.all([
         import("@/lib/command/approval-policy-settings"),
         import("@/lib/command/approval-policy"),
         import("@/lib/command/risk-classifier"),
         import("@/lib/command/review-scope"),
+        import("@/lib/db"),
       ]);
-      const policies = await getApprovalPolicySettings({ fresh: true });
-      const assessment = classifyCommandRisk(data.command ?? "");
+      const [resolution, targetRows] = await Promise.all([
+        getScopedApprovalPolicies({ serverIds, fresh: true }),
+        prisma.server.findMany({ where: { id: { in: serverIds } }, select: { operatingSystem: true } }),
+      ]);
+      const policies = resolution.policies;
+      const assessment = classifyCommandRiskForTargets(
+        data.command ?? "",
+        targetRows.map((row) => row.operatingSystem),
+      );
       const decision = decideCommandApproval({
         policies,
         origin: "SCHEDULED_TASK",

@@ -6,7 +6,7 @@ import { ServerTargetPicker, type ServerTarget } from "../server-target-picker";
 
 const load = vi.hoisted(() => vi.fn());
 vi.mock("../inventory-actions", () => ({ loadServerOperationTargets: load }));
-const rows: ServerTarget[] = Array.from({ length: 25 }, (_, i) => ({ id: `node-${i}`, name: `Node ${i}`, host: `host-${i}`, enabled: true, available: true, reason: null }));
+const rows: ServerTarget[] = Array.from({ length: 25 }, (_, i) => ({ id: `node-${i}`, name: `Node ${i}`, host: `host-${i}`, enabled: true, operatingSystem: "LINUX", available: true, reason: null }));
 function Harness({ submit = vi.fn() }: { submit?: () => void }) {
   const [selected, setSelected] = useState<ServerTarget[]>([]);
   return <form onSubmit={(event) => { event.preventDefault(); submit(); }}>

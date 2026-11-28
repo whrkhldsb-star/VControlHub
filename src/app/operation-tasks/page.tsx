@@ -32,6 +32,7 @@ export default async function OperationTasksPage({
 	const canReadDeployments = sessionHasPermission(session, "deploy:read");
 	const canReadBackups = sessionHasPermission(session, "backup:read") && isGlobalTeamManager(session);
 	const canReadDownloads = sessionHasPermission(session, "storage:read");
+	const canReadAudit = sessionHasPermission(session, "audit:read");
 	const locale = await getServerLocale();
 	const tr = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
 	const statusRaw = firstSearchParam(resolved.status) ?? "all";
@@ -48,7 +49,7 @@ export default async function OperationTasksPage({
 				: statusRaw.includes(",")
 					? statusRaw.split(",").map((s) => s.trim()).filter(Boolean)
 					: statusRaw;
-	const { tasks, sourceSummary, failureSummary } = await listOperationTaskResult(
+	const { tasks, counts, sourceSummary, failureSummary } = await listOperationTaskResult(
 		{
 			...(statusFilter ? { status: statusFilter as never } : {}),
 			...(taskTypeRaw !== "all" ? { taskType: taskTypeRaw } : {}),
@@ -73,6 +74,7 @@ export default async function OperationTasksPage({
 			</PageHeader>
 			<OperationTaskListClient
 				initialTasks={tasks}
+				initialCounts={counts}
 				initialSourceSummary={sourceSummary}
 				initialFailureSummary={failureSummary}
 				canCreateCommands={canCreateCommands}
@@ -80,6 +82,7 @@ export default async function OperationTasksPage({
 				canReadDeployments={canReadDeployments}
 				canReadBackups={canReadBackups}
 				canReadDownloads={canReadDownloads}
+				canReadAudit={canReadAudit}
 			/>
 		</PageShell>
 	);

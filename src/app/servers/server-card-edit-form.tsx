@@ -32,6 +32,13 @@ type Props = {
   hasSshCredential?: boolean;
   description: string | null | undefined;
   tags: string[] | null | undefined;
+  /** Admin-only approval-policy selector tags (lowercase, see POLICY_TAG_REGEX). */
+  policyTags?: string[] | null;
+  /**
+   * Platform administrators only. Without it the field is not rendered at all, so the form never sends
+   * `policyTags` and the server keeps the stored ones (the action ignores the field for anyone else too).
+   */
+  canEditPolicyTags?: boolean;
   costAutoSync: boolean;
   costMonthlyAmount: string | null | undefined;
   costCurrency: "CNY" | "USD" | "EUR" | "JPY" | "HKD";
@@ -62,6 +69,8 @@ export function ServerCardEditForm({
   hasSshCredential = true,
   description,
   tags,
+  policyTags = [],
+  canEditPolicyTags = false,
   costAutoSync,
   costMonthlyAmount,
   costCurrency,
@@ -306,6 +315,27 @@ export function ServerCardEditForm({
         defaultValue={(tags ?? []).join(",")}
         className={UI_INPUT}
       />
+      {canEditPolicyTags ? (
+        <div data-policy-tags-field="" className="space-y-1">
+          <label className="ui-label block" htmlFor={`edit-policy-tags-${serverId}`}>
+            {t("serverCardActions.edit.policyTags")}
+          </label>
+          <input
+            id={`edit-policy-tags-${serverId}`}
+            name="policyTags"
+            type="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="prod, pci"
+            defaultValue={(policyTags ?? []).join(",")}
+            aria-describedby={`edit-policy-tags-help-${serverId}`}
+            className={`${UI_INPUT} font-mono`}
+          />
+          <p id={`edit-policy-tags-help-${serverId}`} className="text-xs text-[var(--text-muted)]">
+            {t("serverCardActions.edit.policyTagsHelp")}
+          </p>
+        </div>
+      ) : null}
       {!windows && storageNodeId ? (
         <div data-inset className="space-y-2 p-3">
           <label className="ui-label block" htmlFor={`edit-storage-path-${serverId}`}>

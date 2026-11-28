@@ -79,6 +79,39 @@ export function isChatImageUrl(url: unknown): url is string {
   try { return /^https?:$/.test(new URL(url).protocol); } catch { return false; }
 }
 
+/**
+ * Redact proposed `modify_config` file bodies from assistant tool calls before
+ * persisting into `ai_messages` or replaying to an AI provider. The real
+ * executable body stays exclusively on `AiHostedAction.params`.
+ */
+export function sanitizeToolCallsForProvider(calls: readonly AiToolCall[]): AiToolCall[] {
+  return calls.map((call) => {
+    if (call.function?.name !== "modify_config" || typeof call.function.arguments !== "string") {
+      return call;
+    }
+    try {
+      const parsed: unknown = JSON.parse(call.function.arguments);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return call;
+      const record = parsed as Record<string, unknown>;
+      if (typeof record.content !== "string") return call;
+      const sanitized: Record<string, unknown> = {
+        ...record,
+        content: "[REDACTED_CONFIG_CONTENT]",
+        contentLength: record.content.length,
+      };
+      return {
+        ...call,
+        function: {
+          ...call.function,
+          arguments: JSON.stringify(sanitized),
+        },
+      };
+    } catch {
+      return call;
+    }
+  });
+}
+
 export function buildAiChatMessagePayload(input: {
   body: AiChatBody;
   conv: ConversationForAiChat;
@@ -117,7 +150,7 @@ export function buildAiChatMessagePayload(input: {
       }
       const answered = calls.filter((call) => replies.has(call.id));
       if (answered.length) {
-        historyMessages.push({ role: "assistant", content: msg.content || "", tool_calls: answered });
+        historyMessages.push({ role: "assistant", content: msg.content || "", tool_calls: sanitizeToolCallsForProvider(answered) });
         for (const call of answered) historyMessages.push({ role: "tool", content: replies.get(call.id)!, tool_call_id: call.id });
         continue;
       }

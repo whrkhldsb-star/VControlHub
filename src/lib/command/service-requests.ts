@@ -1,17 +1,19 @@
 import { createdBeforeCursor } from "@/lib/http/page-cursor";
 import { createHash } from "node:crypto";
-import type { CommandOrigin, CommandRequestStatus, Prisma } from "@prisma/client";
+import type { CommandHaltReason, CommandOrigin, CommandRequestStatus, Prisma } from "@prisma/client";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { RoleKey } from "@/lib/auth/rbac";
-import { commandRequestTeamWhere, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
+import { commandRequestTeamWhere, isGlobalTeamManager, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
 import { prisma, isUniqueViolation } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import {
   notifyCommandPending,
   notifyCommandResult,
 } from "@/lib/notification/service";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import {
+  clampRolloutConcurrency,
   createCommandSchema,
   reviewCommandSchema,
   type CreateCommandInput,
@@ -24,12 +26,15 @@ import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/server/availability";
 import {
+  buildPolicyEvidenceV1,
   decideCommandApproval,
   inferCommandOrigin,
   isAiCommandOrigin,
+  resolveEffectivePolicyForOrigin,
   type CommandDecisionSource,
 } from "./approval-policy";
-import { getApprovalPolicySettings } from "./approval-policy-settings";
+import { getApprovalPolicySettings, getScopedApprovalPolicies } from "./approval-policy-settings";
+import { sanitizePolicyEvidenceForViewer } from "./policy-evidence";
 import { classifyCommandRiskForTargets, type CommandRiskLevel } from "./risk-classifier";
 import { maskCommandOutput } from "./output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
@@ -77,7 +82,7 @@ async function assertCommandTargetServersInScope(
   serverIds: string[],
   session?: CommandSessionScope | null,
   teamId?: string | null,
-): Promise<Array<{ id: string; operatingSystem: string }>> {
+): Promise<Array<{ id: string; teamId: string | null; policyTags: string[]; operatingSystem: string }>> {
   let scope: Record<string, unknown>;
   if (session) {
     scope = serverTeamWhere(session, "connect");
@@ -100,6 +105,8 @@ async function assertCommandTargetServersInScope(
     select: {
       id: true,
       enabled: true,
+      teamId: true,
+      policyTags: true,
       ...OPERATION_TARGET_SELECT,
     },
   });
@@ -112,10 +119,16 @@ async function assertCommandTargetServersInScope(
   if (servers.some((server) => !operationTargetAvailability(server).available)) {
     throw new ValidationError(t("backend.command.targetsUnavailable"));
   }
-  return servers.map((server) => ({
-    id: server.id,
-    operatingSystem: typeof server.operatingSystem === "string" && server.operatingSystem ? server.operatingSystem : "LINUX",
-  }));
+  const byId = new Map(servers.map((server) => [server.id, server]));
+  return serverIds.map((id) => {
+    const server = byId.get(id)!;
+    return {
+      id: server.id,
+      teamId: server.teamId ?? null,
+      policyTags: Array.isArray(server.policyTags) ? server.policyTags : [],
+      operatingSystem: typeof server.operatingSystem === "string" && server.operatingSystem ? server.operatingSystem : "LINUX",
+    };
+  });
 }
 
 function toInitiatedByType(submissionMode: "user" | "assistant") {
@@ -157,6 +170,7 @@ function mapCommandRequest(
     targets: Array<Record<string, unknown>>;
     executionLogs: Array<Record<string, unknown>>;
   },
+  viewer?: { isGlobalAdmin: boolean },
 ) {
   const targets = request.targets.map((target) => {
     const server = target.server as { id: string; name: string; host: string; port: number; teamId: string | null } | undefined;
@@ -164,6 +178,8 @@ function mapCommandRequest(
     return {
       id: target.id as string,
       status: target.status as string,
+      dispatchOrder: typeof target.dispatchOrder === "number" ? target.dispatchOrder : 0,
+      skipReason: (target.skipReason as CommandHaltReason | null) ?? null,
       executionChannel: (target.executionChannel as string | null) ?? null,
       fallbackReason: (target.fallbackReason as string | null) ?? null,
       outcomeUnknown: target.outcomeUnknown === true,
@@ -179,6 +195,15 @@ function mapCommandRequest(
   const riskReasons = Array.isArray(request.riskReasons)
     ? request.riskReasons.filter((reason): reason is string => typeof reason === "string")
     : [];
+  const visibleServerIds = new Set(
+    targets
+      .map((target) => target.server?.id)
+      .filter((id): id is string => typeof id === "string" && id.length > 0),
+  );
+  const policyEvidence = sanitizePolicyEvidenceForViewer(request.policyEvidence, {
+    isGlobalAdmin: viewer?.isGlobalAdmin ?? false,
+    visibleServerIds,
+  });
   return {
     id: request.id,
     title: request.title,
@@ -190,6 +215,12 @@ function mapCommandRequest(
     riskLevel: (request.riskLevel as CommandRiskLevel | null) ?? null,
     riskReasons,
     decisionSource: request.decisionSource ?? null,
+    policyEvidence,
+    canaryFirst: request.canaryFirst === true,
+    maxConcurrency: clampRolloutConcurrency(request.maxConcurrency),
+    stopOnFailure: request.stopOnFailure === true,
+    haltReason: (request.haltReason as CommandHaltReason | null) ?? null,
+    haltedAt: request.haltedAt instanceof Date ? request.haltedAt.toISOString() : (request.haltedAt as string | null) ?? null,
     requesterId: request.requesterId,
     runInitiatorId,
     unattributedManualRun: !runInitiatorId && Boolean(request.scheduledTaskRuns?.length),
@@ -395,6 +426,11 @@ export async function cancelCommandRequest(input: {
   });
 
   const updated = await prisma.commandRequest.findUniqueOrThrow({ where: { id: commandRequestId }, select: { id: true, status: true } });
+  publishOperationTasksUpdated({
+    source: "command",
+    teamId: request.teamId,
+    ownerUserId: request.requesterId,
+  });
   if (updated.status === "CANCELLED") {
     await import("@/lib/ai/hosted-outcome")
       .then(({ projectCommandOutcomeToHostedAction }) => projectCommandOutcomeToHostedAction(commandRequestId))
@@ -406,7 +442,7 @@ export async function cancelCommandRequest(input: {
 // Older public submissions had no provenance column. A collision with any
 // internal producer's prefix cannot safely identify a public receipt.
 const RESERVED_COMMAND_KEY = /^(?:api|playbook|scheduled-task|deployment(?:-rollback)?|ai-hosted-action|ai-automation):/;
-const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true } as const;
+const SUBMISSION_TARGET_SELECT = { id: true, serverId: true, status: true, dispatchOrder: true, skipReason: true } as const;
 
 export type CreateCommandInternalOptions = {
   origin?: CommandOrigin;
@@ -427,6 +463,9 @@ export async function previewCommandSubmission(
     command: string;
     serverIds?: string[];
     approvalRequired?: boolean;
+    canaryFirst?: boolean;
+    maxConcurrency?: number;
+    stopOnFailure?: boolean;
     viaToken?: boolean;
   },
   session: CommandSessionScope,
@@ -440,7 +479,14 @@ export async function previewCommandSubmission(
     input.command,
     targets.map((target) => target.operatingSystem),
   );
-  const policies = await getApprovalPolicySettings();
+  const resolution = await getScopedApprovalPolicies({
+    targets: targets.map((target) => ({
+      serverId: target.id,
+      teamId: target.teamId,
+      policyTags: target.policyTags,
+    })),
+  });
+  const policies = resolution.policies;
   const origin: CommandOrigin = input.viaToken ? "API" : "USER_UI";
   const submitterMayExecute = sessionHasPermission(session, "command:execute");
   const decision = decideCommandApproval({
@@ -459,6 +505,19 @@ export async function previewCommandSubmission(
     submitterMayExecute,
     requestedReview: false,
   });
+  const platformPolicy = resolveEffectivePolicyForOrigin(resolution.platform, origin);
+  const isGlobalAdmin = isGlobalTeamManager(session);
+  const canManageUsers = sessionHasPermission(session, "user:manage");
+  const strictestTargetIds = resolution.perTarget
+    .filter((target) => target.command === decision.effectivePolicy)
+    .map((target) => target.serverId);
+
+  const effectiveRollout = {
+    canaryFirst: Boolean(input.canaryFirst),
+    maxConcurrency: clampRolloutConcurrency(input.maxConcurrency),
+    stopOnFailure: Boolean(input.stopOnFailure),
+  };
+
   return {
     origin,
     riskLevel: assessment.level,
@@ -471,6 +530,22 @@ export async function previewCommandSubmission(
     effectivePolicy: decision.effectivePolicy,
     canBypassApproval: !directCheck.requiresApproval,
     submitterMayExecute,
+    effectiveRollout,
+    policy: {
+      overridden: resolution.overridden,
+      degraded: resolution.degraded,
+      platformPolicy,
+      matchedRules: resolution.matchedRules.map((rule) => ({
+        id: rule.id,
+        scope: rule.scope,
+        customer: rule.teamId !== null,
+        serverTag: isGlobalAdmin ? rule.serverTag : null,
+        fields: rule.fields,
+        serverIds: rule.serverIds,
+        ...(canManageUsers ? { description: rule.description ?? null } : {}),
+      })),
+      strictestTargetIds,
+    },
   };
 }
 
@@ -483,6 +558,9 @@ export async function createCommandRequest(
 ) {
   const payload = createCommandSchema.parse(input);
   const teamId = resolveCommandTeamId(payload.teamId, session);
+  const canaryFirst = Boolean(payload.canaryFirst);
+  const maxConcurrency = clampRolloutConcurrency(payload.maxConcurrency);
+  const stopOnFailure = Boolean(payload.stopOnFailure);
   const rawKey = payload.idempotencyKey;
   // Internal producers recover by their stable keys. A public submission must
   // never occupy those keys, even when it runs under the same service account.
@@ -491,21 +569,52 @@ export async function createCommandRequest(
     : rawKey;
   const visibleTargets = {
     select: SUBMISSION_TARGET_SELECT,
+    orderBy: [{ dispatchOrder: "asc" as const }, { id: "asc" as const }],
     ...(session ? { where: { server: { AND: [{ teamId }, serverTeamWhere(session)] } } } : {}),
   };
 
   async function replay(idempotencyKey: string, legacyPublic = false) {
     const existing = await prisma.commandRequest.findFirst({
       where: { idempotencyKey, teamId, requesterId: payload.requesterId, ...(session ? { AND: commandRequestTeamWhere(session) } : {}) },
-      include: { targets: { select: { serverId: true } } },
+      include: {
+        targets: {
+          select: { serverId: true, dispatchOrder: true },
+          orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+        },
+      },
     });
     if (!existing) return null;
     if (legacyPublic && RESERVED_COMMAND_KEY.test(idempotencyKey)) {
       throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
     }
-    const serverIds = new Set(existing.targets.map(target => target.serverId));
-    if (existing.command !== payload.command || serverIds.size !== payload.serverIds.length ||
-        payload.serverIds.some(id => !serverIds.has(id))) {
+    const existingOrderedIds = existing.targets.map((target) => target.serverId);
+    const serverIds = new Set(existingOrderedIds);
+    const sameSet =
+      serverIds.size === payload.serverIds.length &&
+      payload.serverIds.every((id) => serverIds.has(id));
+    const existingCanaryFirst = Boolean(existing.canaryFirst);
+    const existingStopOnFailure = Boolean(existing.stopOnFailure);
+    const existingMaxConcurrency = clampRolloutConcurrency(existing.maxConcurrency);
+    const hasRolloutOrderSemantics =
+      existing.targets.some((target) => (target.dispatchOrder ?? 0) > 0) ||
+      existingCanaryFirst ||
+      canaryFirst ||
+      existingStopOnFailure ||
+      stopOnFailure ||
+      existingMaxConcurrency !== 5 ||
+      maxConcurrency !== 5;
+    const sameOrder =
+      existingOrderedIds.length === payload.serverIds.length &&
+      existingOrderedIds.every((id, index) => id === payload.serverIds[index]);
+    const sameRollout =
+      existingCanaryFirst === canaryFirst &&
+      existingMaxConcurrency === maxConcurrency &&
+      existingStopOnFailure === stopOnFailure;
+    if (
+      existing.command !== payload.command ||
+      !sameSet ||
+      (hasRolloutOrderSemantics && (!sameOrder || !sameRollout))
+    ) {
       throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
     }
     // The comparison needs every original target. The caller only receives
@@ -547,7 +656,16 @@ export async function createCommandRequest(
     payload.command,
     targetServers.map((server) => server.operatingSystem),
   );
-  const policies = await getApprovalPolicySettings({ fresh: true });
+  const policyResolution = await getScopedApprovalPolicies({
+    targets: targetServers.map((server) => ({
+      serverId: server.id,
+      teamId: server.teamId,
+      policyTags: server.policyTags,
+    })),
+    fresh: true,
+  });
+  const policies = policyResolution.policies;
+  const policyEvidence = buildPolicyEvidenceV1(policyResolution, origin);
 
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
@@ -644,11 +762,20 @@ export async function createCommandRequest(
         riskLevel: assessment.level,
         riskReasons: assessment.reasons,
         decisionSource,
+        policyEvidence: policyEvidence as unknown as Prisma.InputJsonValue,
+        canaryFirst,
+        maxConcurrency,
+        stopOnFailure,
+        executionEpoch: 0,
         status,
         teamId,
         idempotencyKey: storedKey ?? null,
         targets: {
-          create: payload.serverIds.map((serverId) => ({ serverId, status })),
+          create: payload.serverIds.map((serverId, index) => ({
+            serverId,
+            status,
+            dispatchOrder: index,
+          })),
         },
       },
       include: { targets: visibleTargets },
@@ -693,6 +820,12 @@ export async function createCommandRequest(
     }
     throw error;
   }
+
+  publishOperationTasksUpdated({
+    source: "command",
+    teamId: commandRequest.teamId,
+    ownerUserId: payload.requesterId,
+  });
 
   if (!requiresApproval) {
     // The request is durably APPROVED: if enqueuing fails now, the command
@@ -791,6 +924,10 @@ export async function reviewCommandRequest(
       throw new BusinessError(t("backend.command.alreadyReviewed"));
     }
     if (payload.approved) {
+      await tx.commandTarget.updateMany({
+        where: { commandRequestId: payload.commandRequestId, status: "PENDING_APPROVAL" },
+        data: { status: "APPROVED" },
+      });
       const targets = await tx.commandTarget.findMany({
         where: { commandRequestId: request.id }, select: { id: true, serverId: true, server: { select: approvalEndpointSelect } },
       });
@@ -824,6 +961,12 @@ export async function reviewCommandRequest(
         },
       });
     }
+  });
+
+  publishOperationTasksUpdated({
+    source: "command",
+    teamId: request.teamId,
+    ownerUserId: request.requesterId,
   });
 
   if (payload.approved) {
@@ -872,9 +1015,9 @@ const COMMAND_LIST_INCLUDE = {
     },
   },
   targets: {
-    orderBy: { id: "asc" },
+    orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
     select: {
-      id: true, status: true, executionChannel: true, fallbackReason: true, outcomeUnknown: true, finishedAt: true,
+      id: true, status: true, dispatchOrder: true, skipReason: true, executionChannel: true, fallbackReason: true, outcomeUnknown: true, finishedAt: true,
       server: { select: { id: true, name: true, host: true, port: true, teamId: true } },
     },
   },
@@ -998,9 +1141,10 @@ export async function listCommandRequestPage(
     : (open.length > take ? open[take - 1] : null);
   const visibleRows = await withVisibleCommandLogs(requests, session);
   const canApprove = !session || sessionHasPermission(session, "command:approve");
+  const isGlobalAdmin = !session || isGlobalTeamManager(session);
   return {
     requests: visibleRows.map(row => {
-      if (!session) return mapCommandRequest(row);
+      if (!session) return mapCommandRequest(row, { isGlobalAdmin: true });
       const targets = canReadServers ? row.targets.filter(target => target.server.teamId === row.teamId) : [];
       const bodyReadable = canReadCommandBody(session.userId, row.requesterId, canApprove);
       const executionLogs = canReadServers
@@ -1011,7 +1155,7 @@ export async function listCommandRequestPage(
       return mapCommandRequest({
         ...row, targets, _count: { targets: targets.length },
         executionLogs,
-      });
+      }, { isGlobalAdmin });
     }),
     nextCursor: boundary ? boundary.createdAt.getTime() + "." + boundary.id : null,
     pendingCount,
@@ -1045,7 +1189,7 @@ export async function getCommandRequestForViewer(session: CommandSessionScope, i
     targets,
     _count: { targets: targets.length },
     executionLogs: canReadServers ? visibleRow.executionLogs : [],
-  });
+  }, { isGlobalAdmin: isGlobalTeamManager(session) });
 }
 
 /**

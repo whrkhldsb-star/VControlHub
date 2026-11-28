@@ -1,0 +1,172 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
+
+const fetchMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+
+import { ApiError } from "@/lib/http/api-client-error";
+import { ApprovalOverridesSection, draftRelaxes, type ApprovalOverridesList } from "../approval-overrides-section";
+
+const render = (ui: React.ReactElement) => renderWithI18n(ui, { locale: "en" });
+
+const platform = {
+  commandApprovalPolicy: "high_risk" as const,
+  aiCommandApprovalPolicy: "inherit" as const,
+  deployApprovalPolicy: "always" as const,
+  commandSelfReview: "platform_admins" as const,
+  aiMaxAutomationMode: "auto" as const,
+  aiFullAutoAllowCritical: false,
+};
+
+function list(overrides: Partial<ApprovalOverridesList> = {}): ApprovalOverridesList {
+  return {
+    overrides: [{
+      id: "rule_1", version: 3, scopeKey: "team:team_a", teamId: "team_a", teamName: "Acme", teamDeleted: false, serverTag: null,
+      commandApprovalPolicy: "never", aiCommandApprovalPolicy: null, deployApprovalPolicy: null, aiMaxAutomationMode: "confirm",
+      aiFullAutoAllowCritical: null, description: "Acme is trusted", enabled: true, relaxes: ["commandApprovalPolicy"],
+    }],
+    platform,
+    customers: [{ id: "team_a", name: "Acme", deleted: false }, { id: "team_b", name: "Beta", deleted: false }],
+    knownPolicyTags: ["prod"],
+    canManageAiCeilings: true,
+    ...overrides,
+  };
+}
+
+function respond(map: Record<string, unknown | ((init: RequestInit | undefined) => unknown)>) {
+  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+    if (typeof url !== "string") return {};
+    const key = `${init?.method ?? "GET"} ${url}`;
+    const handler = map[key];
+    if (handler === undefined) throw new Error(`unexpected ${key}`);
+    return typeof handler === "function" ? (handler as (init: RequestInit | undefined) => unknown)(init) : handler;
+  });
+}
+
+describe("ApprovalOverridesSection", () => {
+  beforeEach(() => fetchMock.mockReset());
+
+  it("lists rules with inherited fields and a relax warning", async () => {
+    respond({ "GET /api/settings/approval-overrides": list() });
+    render(<ApprovalOverridesSection />);
+    const rule = await screen.findByText("Customer: Acme");
+    const row = rule.closest("li")!;
+    expect(within(row).getByText("Relaxes 1 field")).toBeInTheDocument();
+    expect(row.querySelector("[data-field='aiCommandApprovalPolicy'] dd")).toHaveTextContent("Inherit platform default");
+    expect(row.querySelector("[data-field='commandApprovalPolicy'] dd")).toHaveTextContent("No additional policy review");
+    expect(row.querySelector("[data-field='aiMaxAutomationMode'] dd")).toHaveTextContent("Confirm each action");
+    expect(screen.getByText(/Platform defaults — direct commands: Require review for high or critical risk/)).toBeInTheDocument();
+  });
+
+  it("creates a tag rule, keeping AI ceilings tighten-only and never relaxing deployment for a tag", async () => {
+    const posted: unknown[] = [];
+    respond({
+      "GET /api/settings/approval-overrides": list({ overrides: [] }),
+      "POST /api/settings/approval-overrides": (init: RequestInit | undefined) => { posted.push(JSON.parse(String(init?.body))); return { override: {} }; },
+    });
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    const form = screen.getByRole("form", { name: "New approval policy rule" });
+    fireEvent.change(within(form).getByLabelText("Applies to"), { target: { value: "tag" } });
+    fireEvent.change(within(form).getByLabelText("Server policy tag"), { target: { value: "PROD" } });
+    const deploy = within(form).getByLabelText(/Deployment approval/) as HTMLSelectElement;
+    expect([...deploy.options].find((option) => option.value === "never")!.disabled).toBe(true);
+    const ceiling = within(form).getByLabelText(/^Maximum AI automation mode/) as HTMLSelectElement;
+    expect([...ceiling.options].find((option) => option.value === "full_auto")!.disabled).toBe(true);
+    expect([...(within(form).getByLabelText(/^Allow critical actions in full auto/) as HTMLSelectElement).options].map((option) => option.value)).toEqual(["", "false"]);
+    fireEvent.change(ceiling, { target: { value: "plan" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Create rule" }));
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]).toEqual({
+      teamId: null, serverTag: "prod", commandApprovalPolicy: null, aiCommandApprovalPolicy: null, deployApprovalPolicy: null,
+      aiMaxAutomationMode: "plan", aiFullAutoAllowCritical: null, description: null, enabled: true,
+    });
+  });
+
+  it("refuses an empty rule before sending it", async () => {
+    respond({ "GET /api/settings/approval-overrides": list({ overrides: [] }) });
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    const form = screen.getByRole("form", { name: "New approval policy rule" });
+    fireEvent.change(within(form).getByLabelText("Customer"), { target: { value: "team_b" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Create rule" }));
+    expect(await within(form).findByText(/Set at least one field/)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  });
+
+  it("warns before saving a relaxing edit, sends the version it started from, and reloads on a 409", async () => {
+    const patches: unknown[] = [];
+    respond({
+      "GET /api/settings/approval-overrides": list(),
+      "PATCH /api/settings/approval-overrides/rule_1": (init: RequestInit | undefined) => {
+        patches.push(JSON.parse(String(init?.body)));
+        throw new ApiError(409, { message: "version_conflict" });
+      },
+    });
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Edit approval policy rule" });
+    expect(within(form).getByText("This rule relaxes the platform defaults")).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
+    expect(await screen.findByText("Someone else changed the rules")).toBeInTheDocument();
+    expect(patches[0]).toMatchObject({ expectedVersion: 3, teamId: "team_a", commandApprovalPolicy: "never" });
+    // The list was read again.
+    await waitFor(() => expect(fetchMock.mock.calls.filter(([url, init]) => url === "/api/settings/approval-overrides" && !init?.method).length).toBeGreaterThanOrEqual(2));
+  });
+
+  it("deletes with the expected version after an explicit confirmation", async () => {
+    const deletes: unknown[] = [];
+    respond({
+      "GET /api/settings/approval-overrides": list(),
+      "DELETE /api/settings/approval-overrides/rule_1": (init: RequestInit | undefined) => { deletes.push(JSON.parse(String(init?.body))); return { deleted: true }; },
+    });
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(deletes).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() => expect(deletes).toEqual([{ expectedVersion: 3 }]));
+  });
+
+  it("previews the effective policy for servers", async () => {
+    respond({
+      "GET /api/settings/approval-overrides": list(),
+      "POST /api/settings/approval-overrides/resolve": (init: RequestInit | undefined) => {
+        expect(JSON.parse(String(init?.body))).toEqual({ serverIds: ["srv_1", "srv_2"] });
+        return {
+          policies: { ...platform, commandApprovalPolicy: "always", aiCommandApprovalPolicy: "always", aiMaxAutomationMode: "confirm" },
+          platform, overridden: true, degraded: false,
+          matchedRules: [{ id: "rule_1", scope: "customer", scopeKey: "team:team_a", fields: ["commandApprovalPolicy"], serverIds: ["srv_1"] }],
+          perTarget: [{ serverId: "srv_1", command: "always", ai: "always", deploy: "always", aiMaxAutomationMode: "confirm", aiFullAutoAllowCritical: false, ruleIds: ["rule_1"] }],
+          servers: [{ id: "srv_1", name: "web-1", host: "10.0.0.1", teamName: "Acme", policyTags: ["prod"] }],
+        };
+      },
+    });
+    const { container } = render(<ApprovalOverridesSection />);
+    await screen.findByText("Customer: Acme");
+    fireEvent.change(screen.getByLabelText("Server IDs to preview"), { target: { value: "srv_1, srv_2 srv_1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+    expect(await screen.findByText("Overrides apply")).toBeInTheDocument();
+    expect(container.querySelector("[data-effective='commandApprovalPolicy']")).toHaveTextContent("Always require review");
+    expect(container.querySelector("[data-effective='aiMaxAutomationMode']")).toHaveTextContent("Confirm each action");
+    expect(container.querySelector("[data-preview-server='srv_1']")).toHaveTextContent("team:team_a");
+  });
+
+  it("locks the AI ceiling fields without AI operations management access", async () => {
+    respond({ "GET /api/settings/approval-overrides": list({ canManageAiCeilings: false, overrides: [] }) });
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    expect(screen.getByLabelText(/^Maximum AI automation mode/)).toBeDisabled();
+    expect(screen.getByLabelText(/^Allow critical actions in full auto/)).toBeDisabled();
+  });
+
+  it("computes relaxed fields against the concrete platform defaults", () => {
+    const draft = {
+      id: null, version: null, scope: "customer" as const, teamId: "t", serverTag: "",
+      commandApprovalPolicy: "never" as const, aiCommandApprovalPolicy: "always" as const, deployApprovalPolicy: "high_risk" as const,
+      aiMaxAutomationMode: "" as const, aiFullAutoAllowCritical: "" as const, description: "", enabled: true,
+    };
+    expect(draftRelaxes(draft, platform)).toEqual(["commandApprovalPolicy", "deployApprovalPolicy"]);
+  });
+});

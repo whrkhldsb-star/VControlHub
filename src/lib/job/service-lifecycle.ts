@@ -5,12 +5,28 @@ import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { scrubQuickServiceJobPayloadSecrets } from "@/lib/quick-service/payload-scrub";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import {
   DEFAULT_LEASE_MS,
   futureFrom,
   safeRecordJobEvent,
   type JobResult,
 } from "./service-internals";
+
+function emitJobInvalidation(jobId: string) {
+  if (typeof prisma.job?.findUnique !== "function") return;
+  void prisma.job
+    .findUnique({ where: { id: jobId }, select: { teamId: true, createdBy: true, type: true } })
+    .then((row) => {
+      if (!row || row.type === "archive-extraction-intent") return;
+      publishOperationTasksUpdated({
+        source: "job",
+        teamId: row.teamId,
+        ownerUserId: row.createdBy,
+      });
+    })
+    .catch(() => undefined);
+}
 
 /**
  * `Job.errorMessage` is persisted verbatim and the operation-task list ships it
@@ -66,6 +82,7 @@ export async function completeJob(jobId: string, workerId: string, result?: JobR
       workerId,
       ...(result ? { payload: result as Prisma.InputJsonValue } : {}),
     });
+    emitJobInvalidation(jobId);
   }
   return updated;
 }
@@ -119,6 +136,7 @@ export async function failJob(
       workerId,
       payload: { attempts: job.attempts, maxAttempts: job.maxAttempts },
     });
+    emitJobInvalidation(jobId);
   }
   return updated;
 }
@@ -158,6 +176,7 @@ export async function failJobTerminal(
       workerId,
       ...(options.result ? { payload: options.result as Prisma.InputJsonValue } : {}),
     });
+    emitJobInvalidation(jobId);
   }
   return updated;
 }
@@ -191,6 +210,7 @@ export async function cancelJob(
   });
   if (updated.count > 0) {
     safeRecordJobEvent({ jobId, type: "cancelled", message: "Task cancelled" });
+    emitJobInvalidation(jobId);
   }
   return updated;
 }

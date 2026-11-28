@@ -225,7 +225,7 @@ describe("Schema declaration order", () => {
 		const policy = SETTINGS_SCHEMA.find(s => s.id === "commandApproval")!;
 		expect(Object.fromEntries(policy.fields.map(f => [f.key, f.defaultValue]))).toEqual({
 			"command.approvalPolicy": "never", "ai.commandApprovalPolicy": "high_risk", "deploy.approvalPolicy": "always",
-			"command.selfReview": "platform_admins", "ai.maxAutomationMode": "full_auto", "ai.fullAutoAllowCritical": "false",
+			"command.selfReview": "platform_admins", "command.maskOutputAtRest": "true", "ai.maxAutomationMode": "full_auto", "ai.fullAutoAllowCritical": "false",
 		});
 		expect(policy.fields.filter(f => f.disabled?.({})).map(f => f.key)).toEqual(["ai.maxAutomationMode", "ai.fullAutoAllowCritical"]);
 		const wait = SETTINGS_SCHEMA.find(s => s.id === "ai")!.fields.find(f => f.key === "ai.inlineWaitSeconds")!;

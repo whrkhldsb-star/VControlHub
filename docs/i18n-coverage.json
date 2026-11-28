@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-28T08:13:42.651Z",
+  "generatedAt": "2026-11-28T14:18:12.914Z",
   "summary": {
-    "files": 484,
+    "files": 488,
     "filesWithStrings": 0,
     "totalStrings": 0,
     "coveredStrings": 0,
@@ -125,6 +125,13 @@
     },
     "src\\app\\ai\\ai-client.tsx": {
       "path": "src\\app\\ai\\ai-client.tsx",
+      "total": 0,
+      "covered": 0,
+      "missing": 0,
+      "candidates": []
+    },
+    "src\\app\\ai\\ai-config-diff.tsx": {
+      "path": "src\\app\\ai\\ai-config-diff.tsx",
       "total": 0,
       "covered": 0,
       "missing": 0,
@@ -1999,6 +2006,13 @@
       "missing": 0,
       "candidates": []
     },
+    "src\\app\\requests\\audit-chain-trigger.tsx": {
+      "path": "src\\app\\requests\\audit-chain-trigger.tsx",
+      "total": 0,
+      "covered": 0,
+      "missing": 0,
+      "candidates": []
+    },
     "src\\app\\requests\\batch-review-toolbar.tsx": {
       "path": "src\\app\\requests\\batch-review-toolbar.tsx",
       "total": 0,
@@ -2323,6 +2337,13 @@
     },
     "src\\app\\servers\\windows-sftp-fields.tsx": {
       "path": "src\\app\\servers\\windows-sftp-fields.tsx",
+      "total": 0,
+      "covered": 0,
+      "missing": 0,
+      "candidates": []
+    },
+    "src\\app\\settings\\approval-overrides-section.tsx": {
+      "path": "src\\app\\settings\\approval-overrides-section.tsx",
       "total": 0,
       "covered": 0,
       "missing": 0,
@@ -2960,6 +2981,13 @@
     },
     "src\\components\\app-topbar.tsx": {
       "path": "src\\components\\app-topbar.tsx",
+      "total": 0,
+      "covered": 0,
+      "missing": 0,
+      "candidates": []
+    },
+    "src\\components\\audit-chain-drawer.tsx": {
+      "path": "src\\components\\audit-chain-drawer.tsx",
       "total": 0,
       "covered": 0,
       "missing": 0,

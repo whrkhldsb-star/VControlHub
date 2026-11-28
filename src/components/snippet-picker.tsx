@@ -7,6 +7,7 @@ import { useSessionGate } from "@/lib/auth/session-context";
 import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { STARTER_SNIPPETS } from "@/lib/snippet/starters";
+import type { SnippetOsDialectValue, SnippetTargetOs } from "@/lib/snippet/schema";
 import { extractSnippetVariables, insertSnippetAtSelection, MAX_COMMAND_BODY_LENGTH, substituteSnippetVariables } from "@/lib/snippet/variables";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { isImeComposition } from "@/lib/ui/keyboard";
@@ -38,7 +39,12 @@ export function EditorSnippetPicker({ editor, onChange, ...props }: Omit<Snippet
 	}} />;
 }
 
-type Row = { id: string; title: string; language: string; tags: string[]; description?: string | null; content?: string; contentPreview?: string };
+export function homogeneousTargetOs(targets: readonly { operatingSystem?: string }[], expectedCount = targets.length): SnippetTargetOs | undefined {
+	const os = targets[0]?.operatingSystem;
+	return targets.length === expectedCount && (os === "WINDOWS" || os === "LINUX") && targets.every(t => t.operatingSystem === os) ? os : undefined;
+}
+
+type Row = { id: string; title: string; language: string; osDialect: SnippetOsDialectValue; tags: string[]; description?: string | null; content?: string; contentPreview?: string };
 export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, disabled }: SnippetPickerProps) {
 	const { t } = useI18n();
 	const gate = useSessionGate();
@@ -51,35 +57,42 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 	const [language, setLanguage] = useState("");
 	const [category, setCategory] = useState("");
 	const [active, setActive] = useState(0);
-	const [saved, setSaved] = useState<{ query: string; rows: Row[] } | null>(null);
-	const [allSaved, setAllSaved] = useState<Row[]>([]);
-	const [choice, setChoice] = useState<Row | null>(null);
+	const [showAllOs, setShowAllOs] = useState(false);
+	const [saved, setSaved] = useState<{ key: string; rows: Row[]; failed?: boolean } | null>(null);
+	const [chosen, setChoice] = useState<{ key: string; row: Row } | null>(null);
 	const [values, setValues] = useState<Record<string, string>>({});
 	const [insertMode, setInsertMode] = useState<InsertMode>("insert");
 	const [error, setError] = useState("");
 	const search = query.trim();
-	useEffect(() => () => { sequence.current++; }, [allowSavedSnippets, disabled]);
+	const params = new URLSearchParams();
+	if (osHint) params.set("targetOs", osHint);
+	if (osHint && showAllOs) params.set("showAllOs", "true");
+	if (search) params.set("q", search);
+	const listUrl = params.size ? `/api/snippets?${params}` : "/api/snippets";
+	const choice = chosen?.key === listUrl ? chosen.row : null;
+	useEffect(() => () => { sequence.current++; }, [allowSavedSnippets, disabled, listUrl]);
 	useEffect(() => {
 		if (!open || disabled || !allowSavedSnippets) return;
 		const controller = new AbortController();
 		const timer = setTimeout(async () => {
 			try {
-				const { snippets } = await api.get<{ snippets: Row[] }>(search ? `/api/snippets?q=${encodeURIComponent(search)}` : "/api/snippets", { signal: controller.signal });
-				if (!controller.signal.aborted) { setSaved({ query: search, rows: snippets }); if (!search) setAllSaved(snippets); }
+				const { snippets } = await api.get<{ snippets: Row[] }>(listUrl, { signal: controller.signal });
+				if (!controller.signal.aborted) setSaved({ key: listUrl, rows: snippets });
 			} catch (cause) {
 				if (controller.signal.aborted) return;
-				setSaved({ query: search, rows: [] });
-				if ((cause as { status?: number })?.status === 403) setAllSaved([]); else setError("snippetsPage.toast.loadFailed");
+				setSaved({ key: listUrl, rows: [], failed: (cause as { status?: number })?.status !== 403 });
 			}
 		}, search ? 200 : 0);
 		return () => { clearTimeout(timer); controller.abort(); };
-	}, [open, allowSavedSnippets, disabled, search]);
+	}, [open, allowSavedSnippets, disabled, listUrl, search]);
 	const starters = STARTER_SNIPPETS.map(s => ({ ...s, title: t(s.titleKey), description: t(s.descriptionKey) }));
-	const savedRows = allowSavedSnippets ? [...new Map([...allSaved, ...(saved?.rows ?? [])].map(s => [s.id, s])).values()] : [];
-	const serverMatches = new Set(saved?.query === search ? saved.rows.map(row => row.id) : []);
+	const current = allowSavedSnippets && saved?.key === listUrl ? saved : null;
+	const savedRows = current?.rows ?? [];
 	const matches = (s: Row) => [s.title, s.language, s.description, ...s.tags, s.content ?? s.contentPreview].join(" ").toLowerCase().includes(search.toLowerCase());
-	const rows: Row[] = [...starters.filter(matches), ...savedRows.filter(s => serverMatches.has(s.id) || matches(s))]
-		.filter(s => (!language || s.language === language) && (!category || s.tags.includes(category)));
+	const rank = (s: Row) => !osHint || s.osDialect === osHint ? 0 : s.osDialect === "ANY" ? 1 : 2;
+	const rows: Row[] = [...starters.filter(matches), ...savedRows]
+		.filter(s => (showAllOs || rank(s) < 2) && (!language || s.language === language) && (!category || s.tags.includes(category)))
+		.sort((a, b) => rank(a) - rank(b));
 	const index = Math.min(active, rows.length - 1);
 	function close() { sequence.current++; setOpen(false); trigger.current?.focus(); }
 	function insert(text: string) {
@@ -94,7 +107,7 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 		try {
 			const content = row.content ?? (await api.get<{ snippet: { content: string } }>(`/api/snippets?id=${encodeURIComponent(row.id)}`)).snippet.content;
 			if (ticket !== sequence.current) return;
-			if (mode === "immediate" && variablesFor(content).length) { setValues({}); setChoice({ ...row, content }); }
+			if (mode === "immediate" && variablesFor(content).length) { setValues({}); setChoice({ key: listUrl, row: { ...row, content } }); }
 			else insert(content);
 		} catch { if (ticket === sequence.current) setError("snippetsPage.toast.loadFailed"); }
 	}
@@ -102,7 +115,7 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 		if (open && e.key === "Escape" && !isImeComposition(e)) { e.preventDefault(); e.stopPropagation(); close(); }
 	}}>
 		<button type="button" ref={trigger} data-action-button data-variant="secondary" data-size="sm" disabled={disabled} aria-expanded={open} aria-controls={id}
-			onClick={() => { if (open) return close(); setOpen(true); setChoice(null); setError(""); setQuery(""); setActive(0); setSaved(null); setAllSaved([]); setCategory(""); setInsertMode("insert"); setLanguage(osHint === "LINUX" ? "bash" : osHint === "WINDOWS" ? "powershell" : ""); }}>
+			onClick={() => { if (open) return close(); setOpen(true); setChoice(null); setError(""); setQuery(""); setActive(0); setSaved(null); setShowAllOs(false); setCategory(""); setInsertMode("insert"); setLanguage(""); }}>
 			{t("snippetsPage.picker.open")}
 		</button>
 		{open && !disabled && <div id={id} data-inset className="space-y-3 p-3">
@@ -114,13 +127,14 @@ export function SnippetPicker({ mode, onInsert, canReadSavedSnippets, osHint, di
 				<ActionButton variant="secondary" onClick={() => { setChoice(null); setError(""); }}>{t("common.cancel")}</ActionButton></div> : <>
 				<input autoFocus type="search" maxLength={120} role="combobox" aria-label={t("snippetsPage.search")} aria-expanded aria-controls={`${id}-list`} aria-activedescendant={index < 0 ? undefined : `${id}-${index}`} className={UI_INPUT} placeholder={t("snippetsPage.search")} value={query} onChange={e => { sequence.current++; setQuery(e.target.value); setActive(0); setError(""); }}
 					onKeyDown={e => { if (isImeComposition(e)) return; if (["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) { e.preventDefault(); if (!rows.length) return; if (e.key === "Enter") void select(rows[index]!); else { const next = (index + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length; setActive(next); document.getElementById(`${id}-${next}`)?.scrollIntoView?.({ block: "nearest" }); } } }} />
+				{osHint && <label className="flex items-center gap-2"><input type="checkbox" checked={showAllOs} onChange={e => { setShowAllOs(e.target.checked); setActive(0); }} />{t("snippetsPage.showAllOs")}</label>}
 				<div className="flex flex-wrap gap-2"><select className={UI_INPUT} aria-label={t("snippetsPage.filter.placeholder")} value={language} onChange={e => { setLanguage(e.target.value); setActive(0); }}>
 					<option value="">{t("snippetsPage.filter.allLanguages")}</option>{[...new Set([...starters, ...savedRows].map(s => s.language))].map(l => <option key={l}>{l}</option>)}</select>
 					<select className={UI_INPUT} aria-label={t("snippetsPage.picker.categories")} value={category} onChange={e => { setCategory(e.target.value); setActive(0); }}><option value="">{t("snippetsPage.picker.categories")}</option>{[...new Set([...starters, ...savedRows].flatMap(s => s.tags))].sort().map(tag => <option key={tag}>{tag}</option>)}</select></div>
-				<div role="listbox" aria-label={t("snippetsPage.picker.open")} id={`${id}-list`} className="max-h-60 space-y-1 overflow-auto">{rows.map((row, i) => <button type="button" role="option" aria-selected={index === i} data-tile data-selected={index === i ? "" : undefined} id={`${id}-${i}`} key={row.id} onClick={() => void select(row)} className="block w-full p-2 text-left text-sm"><strong>{row.title}</strong> <Badge>{row.language}</Badge><code className="block truncate text-xs">{row.content ?? row.contentPreview}</code></button>)}</div>
+				<div role="listbox" aria-label={t("snippetsPage.picker.open")} id={`${id}-list`} className="max-h-60 space-y-1 overflow-auto">{rows.map((row, i) => <button type="button" role="option" aria-selected={index === i} data-tile data-selected={index === i ? "" : undefined} id={`${id}-${i}`} key={row.id} onClick={() => void select(row)} className="block w-full p-2 text-left text-sm"><strong>{row.title}</strong> <Badge>{row.language}</Badge> <Badge>{t(`snippetsPage.os.${row.osDialect ?? "ANY"}`)}</Badge><code className="block truncate text-xs">{row.content ?? row.contentPreview}</code></button>)}</div>
 				{!rows.length && <p>{t("snippetsPage.noMatch")}</p>}
 			</>}
-			{error && <Notice tone="danger">{t(error)}</Notice>}
+			{(error || current?.failed) && <Notice tone="danger">{t(error || "snippetsPage.toast.loadFailed")}</Notice>}
 		</div>}
 	</div>;
 }
