@@ -172,6 +172,7 @@ function normalizeShellLiteral(value: unknown, maxLength = 10_000): string | nul
 export function normalizeConfigContentForWrite(value: unknown): string | null {
   const content = normalizeShellLiteral(value);
   if (content === null) return null;
+  if (content.trim() === "[REDACTED_CONFIG_CONTENT]") return null;
   return content === "" || content.endsWith("\n") ? content : `${content}\n`;
 }
 
@@ -264,7 +265,11 @@ def read_target(dfd,name):
         if s.st_nlink!=1:
             fail("hardlinked_file")
         if s.st_uid!=EU:
-            fail("untrusted_target")
+            if EU!=0:
+                fail("untrusted_target")
+            ds=os.fstat(dfd)
+            if ds.st_uid not in (0,s.st_uid) or (ds.st_mode&0o002)!=0:
+                fail("untrusted_target")
         return slurp(fd,s),s
     finally:
         os.close(fd)
@@ -316,6 +321,7 @@ def swap(dfd,name,data,mode,uid,gid,tag):
 def broot(create):
     if create:
         try:
+            os.makedirs(os.path.dirname(ROOT),0o755,exist_ok=True)
             os.mkdir(ROOT,0o700)
         except FileExistsError:
             pass
@@ -387,7 +393,8 @@ const CONFIG_WRITE_MAIN = `    data=zlib.decompress(base64.b64decode(A[3],valida
         if (exp=="absent" and before is not None) or (exp not in ("*","absent") and bsha!=exp):
             fail("before_changed",path=path,actualBeforeSha256=bsha)
         asha=sha(data)
-        mode=0o600 if prot else (stat.S_IMODE(st.st_mode) if st else 0o644)
+        orig_mode=stat.S_IMODE(st.st_mode) if st else (0o600 if prot else 0o644)
+        mode=0o600 if prot else orig_mode
         uid=st.st_uid if st else None
         gid=st.st_gid if st else None
         cfd=cdir(rfd,cid,True)
@@ -395,7 +402,7 @@ const CONFIG_WRITE_MAIN = `    data=zlib.decompress(base64.b64decode(A[3],valida
             put_backup(cfd,"orig",before)
             if sha(read_backup(cfd,"orig"))!=bsha:
                 fail("backup_corrupt")
-        meta={"v":1,"path":path,"existed":before is not None,"sha256":bsha,"afterSha256":asha,"mode":mode,"uid":uid,"gid":gid,"protected":prot,"createdAt":int(time.time())}
+        meta={"v":1,"path":path,"existed":before is not None,"sha256":bsha,"afterSha256":asha,"mode":orig_mode,"uid":uid,"gid":gid,"protected":prot,"createdAt":int(time.time())}
         put_backup(cfd,"meta.json",json.dumps(meta,sort_keys=True).encode())
         os.fsync(cfd)
         os.fsync(rfd)
@@ -425,7 +432,7 @@ const CONFIG_RESTORE_MAIN = `    cid,exp=A[3],A[4]
             orig=read_backup(cfd,"orig")
             if sha(orig)!=meta.get("sha256"):
                 fail("backup_corrupt")
-            swap(dfd,name,orig,mode&0o7777,meta.get("uid"),meta.get("gid"),cid+"-r")
+            swap(dfd,name,orig,mode&0o7777,meta.get("uid"),meta.get("gid"),cid+"-r-"+str(os.getpid())+"-"+str(time.time_ns()))
             rsha=meta.get("sha256")
         else:
             if cur is not None:
@@ -462,11 +469,11 @@ LIM=524288
 EU=os.geteuid()
 PATS=[
     (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),"[REDACTED PRIVATE KEY]"),
-    (re.compile(r"(\\b(?:Authorization|Proxy-Authorization)\\s*:\\s*(?:Bearer|Basic|Token)\\s+)[^\\s'\",;]+",re.I),r"\\1[REDACTED]"),
+    (re.compile(r"(\\b(?:Authorization|Proxy-Authorization)\\s*:\\s*(?:Bearer|Basic|Token)\\s+)[^\\s'\\x22,;]+",re.I),r"\\1[REDACTED]"),
     (re.compile(r"(\\bBearer\\s+)[A-Za-z0-9._~+/=-]{16,}"),r"\\1[REDACTED]"),
     (re.compile(r"\\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\\b"),"[REDACTED_TOKEN]"),
     (re.compile(r"(\\b[a-z][a-z0-9+.-]*://[^/\\s:@]+:)[^/\\s@]+(@)",re.I),r"\\1[REDACTED]\\2"),
-    (re.compile(r"(\\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\\s*[:=]\\s*[\"']?)([^\\s'\"\`\x2c;]{4,})([\"']?)",re.I),r"\\1[REDACTED]\\3"),
+    (re.compile(r"(\\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\\s*[:=]\\s*[\\x22']?)([^\\s'\\x22\`\\x2c;]{4,})([\\x22']?)",re.I),r"\\1[REDACTED]\\3"),
 ]
 def mask(s):
     for rx,rep in PATS:
@@ -497,7 +504,11 @@ try:
     if s.st_nlink!=1:
         out(ok=False,error="hardlinked_file")
     if s.st_uid!=EU:
-        out(ok=False,error="untrusted_target")
+        if EU!=0:
+            out(ok=False,error="untrusted_target")
+        ds=os.fstat(dfd)
+        if ds.st_uid not in (0,s.st_uid) or (ds.st_mode&0o002)!=0:
+            out(ok=False,error="untrusted_target")
     if s.st_size>LIM:
         out(ok=False,error="file_too_large")
     b=bytearray()

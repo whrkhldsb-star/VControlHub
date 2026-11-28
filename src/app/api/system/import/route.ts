@@ -9,7 +9,10 @@
 import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/http/api-guard";
-import { ValidationError } from "@/lib/errors";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { ForbiddenError, ValidationError } from "@/lib/errors";
+import { prisma } from "@/lib/db";
+import { t } from "@/lib/i18n/service-translations";
 import { auditUserAction } from "@/lib/audit/service";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { CONFIG_IMPORT_MAX_BODY_BYTES, exportFileSchema, importOptionsSchema } from "@/lib/system/config-schema";
@@ -30,6 +33,7 @@ export async function POST(request: Request) {
     request,
     {
       permission: "user:manage",
+      optionalTokenPermissions: ["ai:ops:manage"],
       rateLimit: GENERAL_WRITE_LIMIT,
       bodySchema: importBodySchema,
       maxBodyBytes: CONFIG_IMPORT_MAX_BODY_BYTES,
@@ -49,6 +53,30 @@ export async function POST(request: Request) {
           schemaVersion: file.schemaVersion,
         }, undefined, null);
         return NextResponse.json({ preview });
+      }
+
+      const incomingOverrides = options.importSettings ? (file.tables.approvalPolicyOverrides ?? []) : [];
+      if (incomingOverrides.length > 0 && !sessionHasPermission(session, "ai:ops:manage")) {
+        const setsAiCeiling = incomingOverrides.some(
+          (row) => row.aiMaxAutomationMode !== null || row.aiFullAutoAllowCritical === false,
+        );
+        if (setsAiCeiling) {
+          throw new ForbiddenError(t("backend.approvalOverride.aiOpsManageRequiredUpdate"));
+        }
+        if (options.overwriteExisting && typeof prisma.approvalPolicyOverride?.findFirst === "function") {
+          const ids = incomingOverrides.map((row) => row.id);
+          const keys = incomingOverrides.map((row) => row.scopeKey);
+          const existingAiRule = await prisma.approvalPolicyOverride.findFirst({
+            where: {
+              OR: [{ id: { in: ids } }, { scopeKey: { in: keys } }],
+              AND: [{ OR: [{ aiMaxAutomationMode: { not: null } }, { aiFullAutoAllowCritical: false }] }],
+            },
+            select: { id: true },
+          });
+          if (existingAiRule) {
+            throw new ForbiddenError(t("backend.approvalOverride.aiOpsManageRequiredUpdate"));
+          }
+        }
       }
 
       // 实际导入

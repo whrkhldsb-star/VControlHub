@@ -184,7 +184,45 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 											{t(`requestsPage.halt.${request.haltReason}`, locale)}{request.haltedAt && <> · {formatDateTime(request.haltedAt, locale)}</>}
 										</Notice>}
 										{canApprove || request.requester.id === session.userId ? (
-											<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{request.command}</p>
+											request.configChangePreview ? (
+												<div data-inset="" className="mt-2.5 space-y-2 px-3 py-2.5 text-xs">
+													<div className="flex flex-wrap items-center gap-2">
+														<span className="font-medium text-[var(--text-primary)]">
+															{t(
+																request.configChangePreview.actionType === "rollback_config"
+																	? "requestsPage.configChange.rollbackTitle"
+																	: "requestsPage.configChange.modifyTitle",
+																locale,
+															)}
+														</span>
+														<code className="font-mono text-[var(--text-primary)]">{request.configChangePreview.path}</code>
+														{request.configChangePreview.protected ? (
+															<Badge tone="danger">{t("requestsPage.configChange.protectedBadge", locale)}</Badge>
+														) : null}
+														{request.configChangePreview.backupId ? (
+															<Badge>{t("requestsPage.configChange.backupId", locale, { id: request.configChangePreview.backupId })}</Badge>
+														) : null}
+													</div>
+													{request.configChangePreview.protected ? (
+														<Notice tone="warning" compact>
+															{t("requestsPage.configChange.protectedNotice", locale)}
+														</Notice>
+													) : request.configChangePreview.diff ? (
+														<pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-sm)] bg-[var(--surface-base)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
+															{request.configChangePreview.diff}
+														</pre>
+													) : (
+														<p className="text-[var(--text-muted)]">
+															{t("requestsPage.configChange.noDiffNotice", locale)}
+														</p>
+													)}
+													<Disclosure variant="inset" title={t("requestsPage.configChange.rawCommandToggle", locale)}>
+														<p className="break-all font-mono text-[11px] text-[var(--text-muted)]">{request.command}</p>
+													</Disclosure>
+												</div>
+											) : (
+												<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{request.command}</p>
+											)
 										) : (
 											<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-muted)]">{t("requestsPage.card.approvalOnly", locale)}</p>
 										)}
@@ -268,7 +306,10 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 								</div>
 
 								{awaitsThisReviewer(request) ? (
-									<ReviewCommandForm commandRequestId={request.id} />
+									<ReviewCommandForm
+										commandRequestId={request.id}
+										requiresCriticalAck={Boolean(request.requiresCriticalAck)}
+									/>
 								) : canApprove && !request.unattributedManualRun && request.status === "PENDING_APPROVAL" ? (
 									<p className="mt-4 text-xs text-[var(--text-muted)]">{t("requestsPage.review.ownRequest", locale)}</p>
 								) : null}

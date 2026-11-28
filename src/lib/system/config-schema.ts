@@ -505,7 +505,7 @@ export function parseImportFile(file: ExportFile): ExportFile {
 // ── 导入预览结构 ──────────────────────────────────────────
 
 export type ImportIssue = {
-  table: "servers" | "storageNodes" | "sshKeys" | "aiProviders" | "alertRules" | "commandTemplates" | "playbooks" | "storageAccess" | "settings" | "announcements" | "users";
+  table: "servers" | "storageNodes" | "sshKeys" | "aiProviders" | "alertRules" | "commandTemplates" | "playbooks" | "storageAccess" | "settings" | "approvalPolicyOverrides" | "announcements" | "users";
   id: string;
   reason: string;
   blocking?: boolean;

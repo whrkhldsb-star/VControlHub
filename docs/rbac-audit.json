@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-11-28T14:18:18.253Z",
+  "generatedAt": "2026-11-28T16:53:44.565Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
     "apiRoutesAudited": 206,
     "pagesAudited": 59,
-    "callSitesAudited": 917,
+    "callSitesAudited": 920,
     "driftCount": 0,
     "driftByCode": {
       "perm-not-in-list": 0,
@@ -31,7 +31,7 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 102
         }
       ],
       "pages": [],
@@ -154,19 +154,19 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 31
+          "line": 78
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 31
+          "line": 78
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 54
+          "line": 101
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 54
+          "line": 101
         },
         {
           "path": "src/app/api/ai/hosted-actions/route.ts",
@@ -414,13 +414,22 @@
         {
           "path": "src/app/api/settings/route.ts",
           "line": 255
+        },
+        {
+          "path": "src/app/api/system/import/route.ts",
+          "line": 36
+        },
+        {
+          "path": "src/app/api/system/import/route.ts",
+          "line": 59
         }
       ],
       "pages": [
         "ai-ops"
       ],
       "apiRoutes": [
-        "/api/settings"
+        "/api/settings",
+        "/api/system/import"
       ],
       "grantedToRoles": [
         "admin"
@@ -824,7 +833,7 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 102
         },
         {
           "path": "src/app/api/audit/chain/route.ts",
@@ -924,7 +933,7 @@
         },
         {
           "path": "src/app/requests/actions.ts",
-          "line": 101
+          "line": 103
         },
         {
           "path": "src/app/requests/page.tsx",
@@ -975,7 +984,7 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 102
         },
         {
           "path": "src/app/api/command-templates/route.ts",
@@ -1101,7 +1110,7 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 102
         },
         {
           "path": "src/app/api/commands/preview/route.ts",
@@ -1176,7 +1185,7 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 102
         },
         {
           "path": "src/app/api/audit/chain/route.ts",
@@ -1801,7 +1810,7 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 102
         },
         {
           "path": "src/app/api/dashboard/analytics/route.ts",
@@ -2243,7 +2252,7 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 102
         },
         {
           "path": "src/app/api/playbooks/[id]/dry-run/route.ts",
@@ -2327,7 +2336,11 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 44
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 102
         },
         {
           "path": "src/app/api/audit/chain/route.ts",
@@ -2561,6 +2574,7 @@
         "vps-status"
       ],
       "apiRoutes": [
+        "/api/ai/hosted-actions/[id]",
         "/api/dashboard/analytics",
         "/api/scheduled-tasks",
         "/api/search",
@@ -2629,7 +2643,7 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 55
+          "line": 102
         },
         {
           "path": "src/app/api/auth/rdp-ticket/route.ts",
@@ -4452,11 +4466,11 @@
         },
         {
           "path": "src/app/api/system/import/route.ts",
-          "line": 32
+          "line": 35
         },
         {
           "path": "src/app/api/system/import/route.ts",
-          "line": 32
+          "line": 35
         },
         {
           "path": "src/app/api/users/permissions/route.ts",

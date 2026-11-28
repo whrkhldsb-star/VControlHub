@@ -17,6 +17,33 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 内容核对日期：2026-10-16。本文描述仓库实现；本地提交、GitHub 合并与实际部署是不同状态，使用时需核对部署版本。</p>
 </blockquote>
 <p>重点阅读：<a href="#functional-goals">功能设计目标</a> · <a href="#coverage-review">功能范围与实现索引</a> · <a href="#reference">完整功能索引</a> · <a href="#feature-upgrades">指南使用方式</a>。</p>
+<h2>目录</h2>
+<ol>
+<li><a href="#project">项目定位、整体能力与功能设计目标</a></li>
+<li><a href="#getting-started">核心概念与首次使用</a></li>
+<li><a href="#workspace">全站交互与个人工作台</a></li>
+<li><a href="#servers">服务器纳管与节点管理</a></li>
+<li><a href="#remote-access">浏览器 SSH、文件面板与 Windows 远程桌面</a></li>
+<li><a href="#files">存储节点与文件管理</a></li>
+<li><a href="#sharing-sync">文件分享、WebDAV 与跨节点同步</a></li>
+<li><a href="#media-downloads">远程下载、媒体库与图片外链</a></li>
+<li><a href="#deployment">命令模板、应用部署与 Docker</a></li>
+<li><a href="#quick-services">快捷服务与应用目录</a></li>
+<li><a href="#automation">审批、定时任务、Playbook 与任务中心</a></li>
+<li><a href="#observability">监控、健康检查、流量与告警</a></li>
+<li><a href="#backup">平台备份、VPS 备份、恢复与迁移</a></li>
+<li><a href="#ai">AI 助手、知识库与 AI 运维</a></li>
+<li><a href="#collaboration">工单、ITSM、通知、公告与代码片段</a></li>
+<li><a href="#cost">成本、账单与预算</a></li>
+<li><a href="#permissions">账号、客户与资源授权</a></li>
+<li><a href="#settings-api">系统设置、配置导入导出与开放 API</a></li>
+<li><a href="#architecture">系统设计与运行架构</a></li>
+<li><a href="#data-workers">数据模型与后台任务设计</a></li>
+<li><a href="#operations">部署、升级、运行维护与测试体系</a></li>
+<li><a href="#workflows">典型完整使用流程</a></li>
+<li><a href="#boundaries">功能边界与常见问题</a></li>
+<li><a href="#reference">完整页面、权限、接口与源码索引</a></li>
+</ol>
 <h2 id="project">1. 项目定位、整体能力与功能设计目标</h2>
 <h3 id="section-1-1">1.1 项目是什么</h3>
 <p>VControlHub 是面向个人运维及多客户服务场景的自托管服务器管理与运维平台。平台方部署一个控制台，集中管理多台 Linux／Windows 服务器、远程终端、文件、容器应用、监控、命令审批、自动化任务和备份；客户账号在各自隔离的资源范围内使用获准功能。</p>

@@ -565,6 +565,7 @@ async function reserveNextEligibleTargets(
             exitCode: true,
             outcomeUnknown: true,
             skipReason: true,
+            sshDispatchedAt: true,
           },
         },
       },
@@ -582,9 +583,23 @@ async function reserveNextEligibleTargets(
     const limit = clampRolloutConcurrency(req.maxConcurrency);
     const totalTargets = req.targets.length;
     const queued = req.targets.filter((target) => target.status === "APPROVED" || target.status === "PENDING_APPROVAL");
-    const preReservedLegacyRunning = req.targets.filter(
+    const foreignRunning = req.targets.filter(
       (target) => target.status === "RUNNING" && !activeTargetIds.has(target.id),
     );
+    const agentJobTargetIds = new Set<string>();
+    const agentLookupIds = foreignRunning.filter((target) => target.sshDispatchedAt == null).map((target) => target.id);
+    if (agentLookupIds.length > 0 && typeof tx.serverAgentJob?.findMany === "function") {
+      const existingAgentJobs = await tx.serverAgentJob.findMany({
+        where: { commandTargetId: { in: agentLookupIds } },
+        select: { commandTargetId: true },
+      });
+      for (const job of Array.isArray(existingAgentJobs) ? existingAgentJobs : []) {
+        if (job.commandTargetId) agentJobTargetIds.add(job.commandTargetId);
+      }
+    }
+    const alreadyDispatchedRunning = (target: (typeof req.targets)[number]) =>
+      target.sshDispatchedAt != null || agentJobTargetIds.has(target.id);
+    const preReservedLegacyRunning = foreignRunning.filter((target) => !alreadyDispatchedRunning(target));
     const inFlightCount = activeTargetIds.size;
 
     const doLatchHalt = async (reason: CommandHaltReason) => {
@@ -658,10 +673,15 @@ async function reserveNextEligibleTargets(
         };
       }
       if (canary.status === "RUNNING" || canary.status === "CANCELLING") {
-        if (!activeTargetIds.has(canary.id)) {
+        if (!activeTargetIds.has(canary.id) && canary.status === "RUNNING" && !alreadyDispatchedRunning(canary)) {
           return { done: false, waitingForInFlight: false, ids: [canary.id], totalTargets };
         }
-        return { done: false, waitingForInFlight: true, ids: [] as string[], totalTargets };
+        return {
+          done: inFlightCount === 0,
+          waitingForInFlight: inFlightCount > 0,
+          ids: [] as string[],
+          totalTargets,
+        };
       }
       const canaryPassed =
         canary.status === "COMPLETED" && canary.exitCode === 0 && !canary.outcomeUnknown;

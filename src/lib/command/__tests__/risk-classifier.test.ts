@@ -93,9 +93,35 @@ describe("classifyCommandRisk", () => {
 
   it("handles Windows commands and combines highest risk across target OSes", () => {
     expect(classifyCommandRisk("Get-Service nginx", "WINDOWS").level).toBe("low");
+    expect(classifyCommandRisk("powershell -NoProfile -Command Get-Process", "WINDOWS").level).toBe("low");
     expect(classifyCommandRisk("Restart-Service nginx", "WINDOWS").level).toBe("high");
     expect(classifyCommandRisk("Stop-Computer -Force", "WINDOWS").denylisted).toBe(true);
     expect(classifyCommandRisk("type C:\\Windows\\System32\\config\\SAM", "WINDOWS").sensitivePath).toBe(true);
+
+    // Chained/piped Windows commands must NEVER classify as low read-only.
+    for (const bypass of [
+      "hostname & net user evil Pass123! /add",
+      "Get-Process | Stop-Process -Force",
+      "Get-Service nginx | Stop-Service",
+      "Get-Content foo.txt | iex",
+      "powershell.exe -NoProfile -Command Get-Service | Stop-Service",
+      "dir > C:\\out.txt",
+    ]) {
+      const res = classifyCommandRisk(bypass, "WINDOWS");
+      expect(["high", "critical"], `expected high+ for: ${bypass}`).toContain(res.level);
+    }
+
+    // Opaque encoded PowerShell payloads are critical + denylisted.
+    for (const encoded of [
+      "powershell.exe -NoProfile -EncodedCommand SQBFAFgA",
+      "pwsh -enc SQBFAFgA",
+      "powershell -ec SQBFAFgA",
+    ]) {
+      const res = classifyCommandRisk(encoded, "WINDOWS");
+      expect(res.level, encoded).toBe("critical");
+      expect(res.denylisted, encoded).toBe(true);
+      expect(res.reasons, encoded).toContain("critical.windows_encoded_command");
+    }
 
     const mixed = classifyCommandRiskForTargets("df -h", ["LINUX", "WINDOWS"]);
     expect(mixed.level).toBe("high");

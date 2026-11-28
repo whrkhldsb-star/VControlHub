@@ -41,6 +41,7 @@ async function reviewCommandActionImpl(_prevState: ReviewActionState | null, for
     const approved = decision === "approve";
     const commandRequestId = String(formData.get("commandRequestId") ?? "");
     const comment = String(formData.get("comment") ?? "");
+    const acknowledgeCritical = formData.get("acknowledgeCritical") === "true";
 
     await reviewCommandRequest(
       {
@@ -48,6 +49,7 @@ async function reviewCommandActionImpl(_prevState: ReviewActionState | null, for
         approverId: session.userId,
         approved,
         comment,
+        ...(acknowledgeCritical ? { acknowledgeCritical: true } : {}),
       },
       session,
     );

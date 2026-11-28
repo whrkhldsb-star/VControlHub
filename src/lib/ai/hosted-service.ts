@@ -12,7 +12,10 @@ import { createdBeforeCursor } from "@/lib/http/page-cursor";
  */
 
 import { assertChatGeneration } from "./chat-generation";
-import { withHostedServerSnapshot } from "./hosted-snapshot";
+import {
+  collectHostedActionServerIds,
+  sanitizeHostedActionForVisibleServers,
+} from "./hosted-snapshot";
 import type { AiAutomationMode, Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
@@ -1528,7 +1531,38 @@ export async function getPendingActions(session: HostedActionSession, page?: { a
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: page?.take ?? 200,
   });
-  return actions.map(withHostedServerSnapshot);
+  const canReadServers = sessionHasPermission(session, "server:read");
+  const allServerIds = new Set<string>();
+  for (const action of actions) {
+    for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
+  }
+  const visibleServerTeamById = new Map<string, string | null>();
+  if (canReadServers && allServerIds.size > 0 && typeof prisma.server?.findMany === "function") {
+    const visibleRows = await prisma.server.findMany({
+      where: {
+        id: { in: [...allServerIds] },
+        AND: [serverTeamWhere(sessionForTeamScope(session)!)],
+      },
+      select: { id: true, teamId: true },
+    });
+    if (Array.isArray(visibleRows)) {
+      for (const row of visibleRows) {
+        visibleServerTeamById.set(row.id, row.teamId ?? null);
+      }
+    }
+  }
+  return actions.map((action) => {
+    const actionVisibleIds = new Set<string>();
+    if (canReadServers) {
+      const expectedTeamId = action.teamId ?? null;
+      for (const sid of collectHostedActionServerIds(action)) {
+        if (visibleServerTeamById.has(sid) && visibleServerTeamById.get(sid) === expectedTeamId) {
+          actionVisibleIds.add(sid);
+        }
+      }
+    }
+    return sanitizeHostedActionForVisibleServers(action, actionVisibleIds);
+  });
 }
 
 export async function getPendingActionPage(session: HostedActionSession, after?: string) {

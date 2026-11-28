@@ -19,6 +19,7 @@ import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
 import { decodeStoredSecret, normalizeStoredSetting, readStoredSecret, toStoredValue } from "@/lib/settings/service";
 import { isSensitiveKey } from "@/lib/settings/schema";
 import { buildApprovalOverrideScopeKey, normalizePolicyTag } from "@/lib/command/approval-policy";
+import { MAX_LOADED_POLICY_OVERRIDES } from "@/lib/command/approval-policy-settings";
 import { creatorResolver, idsPresent, parseDate, upsertById, upsertByIdWithSecondaryUnique, type Tx, type Counts } from "./import-executors-helpers";
 
 function importSettingValue(key: string, value: string, full: boolean) {
@@ -266,5 +267,11 @@ export async function importApprovalPolicyOverrides(
       });
     },
   });
+  if (typeof tx.approvalPolicyOverride.count === "function") {
+    const totalCount = await tx.approvalPolicyOverride.count();
+    if (totalCount > MAX_LOADED_POLICY_OVERRIDES) {
+      throw new ValidationError("rule_limit_reached", { code: "rule_limit_reached" });
+    }
+  }
   return true;
 }

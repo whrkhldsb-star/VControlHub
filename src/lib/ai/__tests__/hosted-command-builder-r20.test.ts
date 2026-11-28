@@ -166,18 +166,61 @@ describe("modify_config atomic writer (R20 Item 5)", () => {
     expect(probeProgram).toContain("binary=True");
     expect(probeProgram).toContain("masked=True");
     expect(probeProgram).toContain("mask(txt)");
+    expect(probeProgram).toContain("ds.st_mode&0o002");
 
     const writeProgram = shellWords(write({ expectedBeforeSha256: SHA })!)[3]!;
     expect(writeProgram).toContain('fail("hardlinked_file")');
     expect(writeProgram).toContain('fail("untrusted_target")');
+    expect(writeProgram).toContain("os.makedirs(os.path.dirname(ROOT),0o755,exist_ok=True)");
     expect(writeProgram).toContain("fcntl.flock(lfd,fcntl.LOCK_EX)");
     expect(writeProgram).toContain("lfd=lock_path(rfd,path)");
+    expect(writeProgram).toContain('"mode":orig_mode');
 
     const restoreProgram = shellWords(
       buildCommand("rollback_config", { configPath: "/etc/nginx/nginx.conf", backupId: CHANGE_ID, expectedAfterSha256: SHA })!,
     )[3]!;
     expect(restoreProgram).toContain("fcntl.flock(lfd,fcntl.LOCK_EX)");
     expect(restoreProgram).toContain("lfd=lock_path(rfd,path)");
+    expect(restoreProgram).toContain("os.getpid()");
+    expect(normalizeConfigContentForWrite("[REDACTED_CONFIG_CONTENT]")).toBeNull();
+    expect(normalizeConfigContentForWrite("  [REDACTED_CONFIG_CONTENT]\n")).toBeNull();
+  });
+
+  it("compiles every embedded Python program cleanly and masks secrets inside the probe", () => {
+    const pyBin = process.platform === "win32" ? "python" : "python3";
+    const probeCheck = spawnSync(pyBin, ["--version"], { encoding: "utf8" });
+    if (probeCheck.status !== 0) return;
+
+    const programs: Record<string, string> = {
+      config_probe: shellWords(buildConfigProbeCommand("/etc/nginx/nginx.conf")!)[3]!,
+      config_write: shellWords(write({ expectedBeforeSha256: SHA })!)[3]!,
+      config_restore: shellWords(
+        buildCommand("rollback_config", { configPath: "/etc/nginx/nginx.conf", backupId: CHANGE_ID, expectedAfterSha256: SHA })!,
+      )[3]!,
+      open_readable: shellWords(buildCommand("read_file", { filePath: "/var/log/app.log", tail: 10 })!)[3]!,
+    };
+
+    const checker = `import json, os, sys
+progs = json.loads(sys.stdin.read())
+for name, src in progs.items():
+    compile(src, name, "exec")
+if not hasattr(os, "geteuid"):
+    os.geteuid = lambda: 0
+ns = {}
+exec(progs["config_probe"].split("\\np=sys.argv[1]")[0], ns)
+sample = 'PASSWORD="supersecret"\\nAuthorization: Bearer tok_abcdef1234567890\\npostgres://admin:pw1234@db.local/app'
+masked = ns["mask"](sample)
+assert "supersecret" not in masked, masked
+assert "tok_abcdef1234567890" not in masked, masked
+assert "pw1234" not in masked, masked
+print("OK")`;
+
+    const res = spawnSync(pyBin, ["-c", checker], {
+      input: JSON.stringify(programs),
+      encoding: "utf8",
+    });
+    expect(res.status, res.stderr).toBe(0);
+    expect(res.stdout.trim()).toBe("OK");
   });
 
   // End to end on Linux, with the backup root pointed at a temp directory owned by the test user.

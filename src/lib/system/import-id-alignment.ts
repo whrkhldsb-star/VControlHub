@@ -203,6 +203,7 @@ export async function alignImportIds(db: Db, tables: Tables, overwrite = true): 
 export async function findMissingTeamIds(db: Pick<Tx, "team">, tables: Tables, overwrite: boolean): Promise<string[]> {
 	const referenced = unique([
 		...tables.sshKeys, ...tables.servers, ...tables.storageNodes, ...tables.commandTemplates, ...tables.playbooks, ...tables.alertRules,
+		...(tables.approvalPolicyOverrides ?? []),
 	].map((row) => row.teamId).filter((teamId): teamId is string => Boolean(teamId)));
 	const projected = await projectTeamRows(db, referenced, tables.teams, overwrite);
 	return referenced.filter((teamId) => !projected.has(teamId));

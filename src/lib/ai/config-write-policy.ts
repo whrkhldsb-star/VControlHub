@@ -40,6 +40,9 @@ export const MAX_CONFIG_PATH_LENGTH = 4_096;
 /** `/var/run` is a symlink to `/run` on every current distribution, so it is refused with it. */
 const PSEUDO_FILESYSTEMS = /^\/(?:proc|sys|dev|run|var\/run)(?:\/|$)/;
 
+/** High-impact dynamic-loader / PAM paths that must never be overwritten by `modify_config`. */
+const REFUSED_CONFIG_SYSTEM_PATHS = /^\/etc\/(?:ld\.so\.preload|pam\.d(?:\/.*)?)$/;
+
 /** The characters a config path may contain (the same set the command builder always accepted). */
 const CONFIG_PATH_CHARS = /^[/A-Za-z0-9._+@:-]+$/;
 
@@ -71,7 +74,9 @@ export function classifyConfigWritePath(raw: unknown): ConfigPathClassification 
 
   // ── Refusal tier (always before the protected tier) ──
   if (PSEUDO_FILESYSTEMS.test(path)) return refused("pseudo_filesystem", path);
-  if (SENSITIVE_SYSTEM_PATHS.test(path)) return refused("sensitive_system_path", path);
+  if (SENSITIVE_SYSTEM_PATHS.test(path) || REFUSED_CONFIG_SYSTEM_PATHS.test(path)) {
+    return refused("sensitive_system_path", path);
+  }
   const hitsSegment = segments.some(
     (segment, index) =>
       SENSITIVE_PATH_SEGMENTS.has(segment) ||

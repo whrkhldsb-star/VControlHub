@@ -281,7 +281,7 @@ export async function previewImport(
 
   // ── ApprovalPolicyOverrides ──
   if ((t.approvalPolicyOverrides ?? []).length > 0) {
-    const r = await previewApprovalPolicyOverrides(t, options);
+    const r = await previewApprovalPolicyOverrides(t, options, issues);
     summary[T.approvalPolicyOverrides] = r;
     totalRecords += r.create + r.update;
   }

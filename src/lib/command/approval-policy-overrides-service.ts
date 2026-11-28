@@ -17,6 +17,7 @@ import { auditUserAction } from "@/lib/audit/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -263,11 +264,6 @@ export async function createApprovalPolicyOverride(
     throw new ForbiddenError(t("backend.approvalOverride.aiOpsManageRequiredCreate"));
   }
 
-  const count = await prisma.approvalPolicyOverride.count();
-  if (count >= MAX_LOADED_POLICY_OVERRIDES) {
-    throw new ValidationError("rule_limit_reached", { code: "rule_limit_reached" });
-  }
-
   let teamName: string | null = null;
   if (body.teamId) {
     const team = await prisma.team.findFirst({
@@ -303,25 +299,38 @@ export async function createApprovalPolicyOverride(
     throw new ValidationError(t("backend.approvalOverride.tagNoDeployRelax"), { code: "tag_no_deploy_relax" });
   }
 
+  const createData = {
+    scopeKey,
+    teamId: body.teamId,
+    serverTag: body.serverTag,
+    commandApprovalPolicy: body.commandApprovalPolicy,
+    aiCommandApprovalPolicy: body.aiCommandApprovalPolicy,
+    deployApprovalPolicy: body.deployApprovalPolicy,
+    aiMaxAutomationMode: body.aiMaxAutomationMode,
+    aiFullAutoAllowCritical: body.aiFullAutoAllowCritical,
+    description: body.description || null,
+    enabled: body.enabled,
+    version: 1,
+    createdById: session.userId,
+    updatedById: session.userId,
+  };
+
   let created;
   try {
-    created = await prisma.approvalPolicyOverride.create({
-      data: {
-        scopeKey,
-        teamId: body.teamId,
-        serverTag: body.serverTag,
-        commandApprovalPolicy: body.commandApprovalPolicy,
-        aiCommandApprovalPolicy: body.aiCommandApprovalPolicy,
-        deployApprovalPolicy: body.deployApprovalPolicy,
-        aiMaxAutomationMode: body.aiMaxAutomationMode,
-        aiFullAutoAllowCritical: body.aiFullAutoAllowCritical,
-        description: body.description || null,
-        enabled: body.enabled,
-        version: 1,
-        createdById: session.userId,
-        updatedById: session.userId,
-      },
-    });
+    const runCreate = async (db: Pick<typeof prisma, "approvalPolicyOverride">) => {
+      const count = await db.approvalPolicyOverride.count();
+      if (count >= MAX_LOADED_POLICY_OVERRIDES) {
+        throw new ValidationError("rule_limit_reached", { code: "rule_limit_reached" });
+      }
+      return db.approvalPolicyOverride.create({ data: createData });
+    };
+    created =
+      typeof prisma.$transaction === "function"
+        ? await prisma.$transaction(async (tx) => {
+            await lockForTransaction(tx, "approval-policy-override", "create");
+            return runCreate(tx);
+          })
+        : await runCreate(prisma);
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       throw new ConflictError("scope_exists");
@@ -374,9 +383,15 @@ export async function updateApprovalPolicyOverride(
     throw new NotFoundError(t("backend.approvalOverride.notFound"));
   }
 
+  const hasExistingAiFields =
+    existing.aiMaxAutomationMode !== null || existing.aiFullAutoAllowCritical === false;
   const aiFieldsTouched =
     body.aiMaxAutomationMode !== existing.aiMaxAutomationMode ||
-    body.aiFullAutoAllowCritical !== (existing.aiFullAutoAllowCritical === false ? false : null);
+    body.aiFullAutoAllowCritical !== (existing.aiFullAutoAllowCritical === false ? false : null) ||
+    (hasExistingAiFields &&
+      (body.enabled !== existing.enabled ||
+        body.teamId !== existing.teamId ||
+        body.serverTag !== existing.serverTag));
   if (aiFieldsTouched && !sessionHasPermission(session, "ai:ops:manage")) {
     throw new ForbiddenError(t("backend.approvalOverride.aiOpsManageRequiredUpdate"));
   }
