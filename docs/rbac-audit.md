@@ -1,6 +1,6 @@
 # VControlHub RBAC Audit Report
 
-> Generated: 2026-11-28T14:18:18.253Z | Permissions: 54 | Roles: 4 | API routes: 206 | Pages: 59 | Drift: 0
+> Generated: 2026-11-28T16:53:44.565Z | Permissions: 54 | Roles: 4 | API routes: 206 | Pages: 59 | Drift: 0
 
 This report cross-references four RBAC sources of truth:
 1. `src/lib/auth/rbac.ts` — `PERMISSIONS` tuple + `DEFAULT_ROLE_PERMISSIONS` map
@@ -30,7 +30,7 @@ This report cross-references four RBAC sources of truth:
 | `ai:chat` | admin, operator | 3 | 0 | 35 |
 | `ai:manage` | admin, operator | 3 | 1 | 19 |
 | `ai:ops:autonomous` | admin | 1 | 2 | 3 |
-| `ai:ops:manage` | admin | 1 | 1 | 16 |
+| `ai:ops:manage` | admin | 1 | 2 | 18 |
 | `ai:ops:read` | admin | 1 | 0 | 9 |
 | `announcement:manage` | admin | 0 | 1 | 7 |
 | `api-token:manage` | admin, operator | 0 | 0 | 5 |
@@ -58,7 +58,7 @@ This report cross-references four RBAC sources of truth:
 | `playbook:read` | admin, operator | 3 | 1 | 10 |
 | `playbook:run` | admin, operator | 1 | 0 | 8 |
 | `role:manage` | admin | 0 | 4 | 4 |
-| `server:read` | admin, operator, viewer, storage_manager | 16 | 5 | 58 |
+| `server:read` | admin, operator, viewer, storage_manager | 16 | 6 | 59 |
 | `server:sftp:unrestricted` | admin | 0 | 3 | 6 |
 | `server:ssh` | admin, operator | 1 | 2 | 42 |
 | `server:write` | admin, operator | 1 | 1 | 23 |

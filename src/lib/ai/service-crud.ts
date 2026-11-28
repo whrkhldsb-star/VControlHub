@@ -468,6 +468,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 							messageId: true,
 							toolCallId: true,
 							serverId: true,
+							teamId: true,
 							actionType: true,
 							actionName: true,
 							params: true,
@@ -499,18 +500,19 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		}
 	}
 	const canReadServers = sessionHasPermission(session, "server:read");
-	const visibleServerIds = new Set<string>();
+	const visibleServerTeamById = new Map<string, string | null>();
 	if (canReadServers && allServerIds.size > 0 && typeof prisma.server?.findMany === "function") {
 		const visibleRows = await prisma.server.findMany({
 			where: {
 				id: { in: [...allServerIds] },
-				teamId: conv.teamId,
 				AND: [serverTeamWhere(session)],
 			},
-			select: { id: true },
+			select: { id: true, teamId: true },
 		});
 		if (Array.isArray(visibleRows)) {
-			for (const row of visibleRows) visibleServerIds.add(row.id);
+			for (const row of visibleRows) {
+				visibleServerTeamById.set(row.id, row.teamId ?? null);
+			}
 		}
 	}
 	return {
@@ -518,12 +520,23 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		messages: conv.messages.reverse().map((message) => ({
 			...message,
 			hostedActions: message.hostedActions.map((action) => {
-				const primaryVisible = !action.serverId || visibleServerIds.has(action.serverId);
+				const actionVisibleIds = new Set<string>();
+				if (canReadServers) {
+					const expectedTeamId = action.teamId ?? null;
+					for (const sid of collectHostedActionServerIds(action)) {
+						if (visibleServerTeamById.has(sid) && visibleServerTeamById.get(sid) === expectedTeamId) {
+							actionVisibleIds.add(sid);
+						}
+					}
+				}
+				const referencedIds = collectHostedActionServerIds(action);
+				const allVisible =
+					canReadServers && referencedIds.every((sid) => actionVisibleIds.has(sid));
 				const nextAction =
-					!canReadServers || !primaryVisible
-						? { ...action, result: sanitizeStoredActionResult(action.result, visibleServerIds) }
+					!allVisible && action.result
+						? { ...action, result: sanitizeStoredActionResult(action.result, actionVisibleIds) }
 						: action;
-				return sanitizeHostedActionForVisibleServers(nextAction, visibleServerIds);
+				return sanitizeHostedActionForVisibleServers(nextAction, actionVisibleIds);
 			}),
 		})),
 	};

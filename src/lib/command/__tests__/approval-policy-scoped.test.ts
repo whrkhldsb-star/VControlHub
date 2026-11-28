@@ -77,6 +77,31 @@ describe("layered scoped approval policy engine (R20 Item 1)", () => {
     expect(betaProd.policies.aiCommandApprovalPolicy).toBe("always");
   });
 
+  it("prevents a tag-only rule from relaxing deployApprovalPolicy indirectly through inherit", () => {
+    const inheritPlatform: ApprovalPolicySnapshot = {
+      ...basePlatform,
+      commandApprovalPolicy: "always",
+      deployApprovalPolicy: "inherit",
+    };
+    const tagRule: ApprovalPolicyOverrideRule = {
+      id: "r-dev-tag",
+      version: 1,
+      teamId: null,
+      serverTag: "dev",
+      commandApprovalPolicy: "never",
+      aiCommandApprovalPolicy: null,
+      deployApprovalPolicy: null,
+      aiMaxAutomationMode: null,
+      aiFullAutoAllowCritical: null,
+    };
+
+    const resolved = resolveScopedApprovalPolicies(inheritPlatform, [tagRule], [
+      { serverId: "srv-dev", teamId: "team-acme", policyTags: ["dev"] },
+    ]);
+    expect(resolved.policies.commandApprovalPolicy).toBe("never");
+    expect(resolved.policies.deployApprovalPolicy).toBe("always");
+  });
+
   it("merges mixed staging + prod targets using strictest-wins across all targets", () => {
     const rules: ApprovalPolicyOverrideRule[] = [
       {

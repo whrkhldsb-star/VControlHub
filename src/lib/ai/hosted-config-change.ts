@@ -315,7 +315,7 @@ export function configChangeFromTrailer(
   commandStatus: string,
 ): ConfigChangeResultV1 {
   const classification = classifyConfigWritePath(params.configPath);
-  const path = trailer?.path ?? (classification.path ?? (typeof params.configPath === "string" ? params.configPath : ""));
+  const path = classification.path ?? (typeof params.configPath === "string" ? params.configPath : "") ?? trailer?.path ?? "";
   const preview = params.configPreview && typeof params.configPreview === "object"
     ? (params.configPreview as Record<string, unknown>)
     : {};

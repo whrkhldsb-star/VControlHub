@@ -243,8 +243,13 @@ export function overrideRelaxes(
     relaxed.push("aiCommandApprovalPolicy");
   }
   if (
-    rule.deployApprovalPolicy !== null &&
-    POLICY_STRICTNESS[rule.deployApprovalPolicy] < POLICY_STRICTNESS[l0.deploy]
+    (rule.deployApprovalPolicy !== null &&
+      POLICY_STRICTNESS[rule.deployApprovalPolicy] < POLICY_STRICTNESS[l0.deploy]) ||
+    (rule.teamId !== null &&
+      platform.deployApprovalPolicy === "inherit" &&
+      rule.deployApprovalPolicy === null &&
+      rule.commandApprovalPolicy !== null &&
+      POLICY_STRICTNESS[rule.commandApprovalPolicy] < POLICY_STRICTNESS[l0.deploy])
   ) {
     relaxed.push("deployApprovalPolicy");
   }
@@ -369,11 +374,18 @@ export function resolveScopedApprovalPolicies(
       return degraded ? stricterPolicy(layered, fallback) : layered;
     };
 
+    const l3Cmd = strictestInLayer(l3, "commandApprovalPolicy");
+    const l2Cmd = strictestInLayer(l2, "commandApprovalPolicy");
+    const l1Cmd = strictestInLayer(l1, "commandApprovalPolicy");
+    const commandFromTagOnly = l3Cmd === null && l2Cmd !== null;
     const command = pickApproval("commandApprovalPolicy", l0.command);
     const aiFallback =
       platform.aiCommandApprovalPolicy === "inherit" ? command : l0.ai;
+    // Tag-only (L2) rules must never indirectly relax deployApprovalPolicy when platform deploy is `inherit`.
     const deployFallback =
-      platform.deployApprovalPolicy === "inherit" ? command : l0.deploy;
+      platform.deployApprovalPolicy === "inherit"
+        ? (commandFromTagOnly ? stricterPolicy(command, l1Cmd ?? l0.deploy) : command)
+        : l0.deploy;
     const ai = pickApproval("aiCommandApprovalPolicy", aiFallback);
     const deploy = pickApproval("deployApprovalPolicy", deployFallback);
 

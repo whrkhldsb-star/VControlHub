@@ -219,7 +219,7 @@ async function createDeploymentRunFromTemplateUnlocked(
         serverIds: existing.serverIds,
         teamId: existing.teamId,
         idempotencyKey: deploymentCommandKey(existing.id, existing.idempotencyKey),
-      });
+      }, session);
       const recovered = await prisma.deploymentRun.updateMany({
         where: { id: existing.id, teamId: existing.teamId, commandRequestId: null, AND: deploymentRunTeamWhere(session) },
         data: {

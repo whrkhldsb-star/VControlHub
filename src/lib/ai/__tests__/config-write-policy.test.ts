@@ -48,7 +48,7 @@ describe("config-write-policy (two-tier classification)", () => {
     }
   });
 
-  it.each(["/etc/shadow", "/etc/sudoers", "/etc/sudoers.d/90-ai", "/etc/ssh/ssh_host_ed25519_key", "/etc/kubernetes/admin.conf"])(
+  it.each(["/etc/shadow", "/etc/sudoers", "/etc/sudoers.d/90-ai", "/etc/ssh/ssh_host_ed25519_key", "/etc/kubernetes/admin.conf", "/etc/ld.so.preload", "/etc/pam.d/common-auth"])(
     "refuses sensitive system path %s",
     (path) => {
       expect(classifyConfigWritePath(path)).toMatchObject({ allowed: false, reason: "sensitive_system_path" });

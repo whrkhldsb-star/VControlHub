@@ -240,7 +240,7 @@ async function readOverrideRulesFromDb(): Promise<{
     const rows = await delegate.findMany({
       where: { enabled: true },
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-      take: MAX_LOADED_POLICY_OVERRIDES,
+      take: MAX_LOADED_POLICY_OVERRIDES + 1,
       select: {
         id: true,
         version: true,
@@ -256,6 +256,10 @@ async function readOverrideRulesFromDb(): Promise<{
     });
     if (!Array.isArray(rows)) {
       return { rules: [], degraded: false };
+    }
+    if (rows.length > MAX_LOADED_POLICY_OVERRIDES) {
+      // Fail closed if the table ever exceeds the loaded cap so older tightening rules are never silently dropped.
+      return { rules: [], degraded: true };
     }
     const rules: ApprovalPolicyOverrideRule[] = [];
     for (const row of rows) {

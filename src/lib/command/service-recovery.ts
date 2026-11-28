@@ -347,6 +347,7 @@ async function recoverOne(
               stdout: true,
               stderr: true,
               exitCode: true,
+              claimedAt: true,
               completedAt: true,
             },
           })
@@ -413,6 +414,24 @@ async function recoverOne(
       if (tJobs.length === 1) {
         const job = tJobs[0]!;
         if (job.completedAt && ["COMPLETED", "FAILED", "CANCELLED"].includes(job.status)) {
+          // An Agent job that expired unclaimed (exitCode 124, never claimed by any Agent)
+          // never executed remotely: requeue cleanly instead of recording a false cancellation.
+          if (job.status === "CANCELLED" && job.claimedAt == null && job.exitCode === 124) {
+            if (isCancelling) {
+              await tx.commandTarget.update({
+                where: { id: target.id },
+                data: { status: "CANCELLED", exitCode: 130, finishedAt: now, outcomeUnknown: false },
+              });
+              resolvedState.set(target.id, { status: "CANCELLED", exitCode: 130, outcomeUnknown: false });
+            } else {
+              await tx.commandTarget.update({
+                where: { id: target.id },
+                data: { status: "APPROVED", startedAt: null, executionChannel: null, outcomeUnknown: false },
+              });
+              resolvedState.set(target.id, { status: "APPROVED" });
+            }
+            continue;
+          }
           // Durable Agent receipt exists: project real result without re-running!
           const masked = await maskOutputAtRestFor({ stdout: job.stdout, stderr: job.stderr });
           const nextStatus: CommandRequestStatus =
@@ -437,6 +456,14 @@ async function recoverOne(
             exitCode: job.exitCode ?? (nextStatus === "COMPLETED" ? 0 : 255),
             outcomeUnknown: false,
           });
+          if (
+            job.status === "FAILED" &&
+            job.claimedAt == null &&
+            typeof job.stderr === "string" &&
+            job.stderr.startsWith("Command dispatch denied:")
+          ) {
+            setHalt("AUTHORIZATION_REVOKED");
+          }
           continue;
         }
         if (job.status === "PENDING") {

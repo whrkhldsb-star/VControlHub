@@ -167,7 +167,7 @@ async function dispatchDueTask(task: {
       const reason = osError instanceof Error ? osError.message : "target OS mismatch";
       await recordTaskRun(
         task.id,
-        t("backend.scheduled-task.skippedRequesterNotAuthorized", { reason }),
+        t("backend.scheduled-task.skippedTargetOsMismatch", { reason }),
         "skipped",
         expected,
       );

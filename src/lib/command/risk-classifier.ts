@@ -118,6 +118,11 @@ const CRITICAL_DENYLIST_RULES: PatternRule[] = [
     pattern: /\b(?:format\s+[a-z]:|diskpart|bcdedit|Remove-Item\s+[^;&|\n]*-Recurse\s+[^;&|\n]*[a-z]:\\(?:\s|$|\*)|rd\s+\/s\s+\/q\s+[a-z]:\\(?:\s|$)|Stop-Computer|Restart-Computer|shutdown\s+\/[rs])\b/i,
     reason: "critical.windows_destructive",
   },
+  // Opaque encoded PowerShell payloads (cannot be inspected statically)
+  {
+    pattern: /(?:^|[;&|(\s])(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:[^;&|\n]*\s)?-(?:e|ec|enc|encodedcommand)\b/i,
+    reason: "critical.windows_encoded_command",
+  },
 ];
 
 const HIGH_RISK_RULES: PatternRule[] = [
@@ -256,8 +261,12 @@ const MEDIUM_UTILITY_BINARIES = new Set([
 ]);
 
 const WINDOWS_SAFE_READ_ONLY_PATTERNS = [
-  /^(?:powershell(?:\.exe)?\s+(?:-\S+\s+)*)?(?:Get-(?:Service|Process|ChildItem|Content|Date|ComputerInfo|Volume|Disk|NetIPAddress|NetTCPConnection|EventLog|WinEvent|CimInstance|WmiObject)|hostname|whoami|ipconfig|systeminfo|tasklist|ver|dir|type)\b/i,
+  /^(?:(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonInteractive|NoLogo|Command|c)\s+)*)?(?:Get-(?:Service|Process|ChildItem|Content|Date|ComputerInfo|Volume|Disk|NetIPAddress|NetTCPConnection|EventLog|WinEvent|CimInstance|WmiObject)|hostname|whoami|ipconfig|systeminfo|tasklist|ver|dir|type)\b/i,
 ];
+
+function hasWindowsChainOrPipe(command: string): boolean {
+  return /[|&;<>`\r\n]|\$\(/.test(command);
+}
 
 /** Remove benign stderr-to-/dev/null redirections before checking for output redirections. */
 function stripBenignNullRedirects(command: string): string {
@@ -380,6 +389,7 @@ export function classifyCommandRisk(
   // 3. Windows classification
   if (operatingSystem.toUpperCase() === "WINDOWS") {
     const isSafeWinRead =
+      !hasWindowsChainOrPipe(command) &&
       !hasCommandSubstitutionOrChain(command) &&
       !hasWriteRedirection(command) &&
       WINDOWS_SAFE_READ_ONLY_PATTERNS.some((re) => re.test(command));

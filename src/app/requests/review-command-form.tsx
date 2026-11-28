@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { SubmitButton } from "@/components/submit-button";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
@@ -12,9 +12,16 @@ import { Notice } from "@/components/ui-primitives";
 
 const initialState: ReviewActionState = {};
 
-export function ReviewCommandForm({ commandRequestId }: { commandRequestId: string }) {
+export function ReviewCommandForm({
+  commandRequestId,
+  requiresCriticalAck = false,
+}: {
+  commandRequestId: string;
+  requiresCriticalAck?: boolean;
+}) {
   const { t } = useI18n();
   const [state, formAction] = useActionState(reviewCommandAction, initialState);
+  const [acknowledged, setAcknowledged] = useState(false);
   // React clears the fields of a form whose action has answered: a refused decision took the comment with it.
   const { formRef, captureBeforeSubmit } = usePreservedActionForm(state, Boolean(state.error));
 
@@ -26,6 +33,20 @@ export function ReviewCommandForm({ commandRequestId }: { commandRequestId: stri
         <textarea name="comment" rows={2} className={UI_INPUT} placeholder={t("requestsPage.review.commentPlaceholder")} />
       </label>
 
+      {requiresCriticalAck ? (
+        <label className="mt-3 flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--danger)]/40 bg-[var(--danger-muted)]/30 p-3 text-xs text-[var(--text-primary)]">
+          <input
+            type="checkbox"
+            name="acknowledgeCritical"
+            value="true"
+            checked={acknowledged}
+            onChange={(event) => setAcknowledged(event.target.checked)}
+            className="mt-0.5 shrink-0"
+          />
+          <span>{t("requestsPage.review.criticalAckLabel")}</span>
+        </label>
+      ) : null}
+
       {state.error ? <Notice tone="danger" className="mt-3">{state.error}</Notice> : null}
       {state.success ? <Notice tone="success" className="mt-3">{state.success}</Notice> : null}
 
@@ -35,6 +56,7 @@ export function ReviewCommandForm({ commandRequestId }: { commandRequestId: stri
           name="decision"
           value="approve"
           variant="primary"
+          disabled={requiresCriticalAck && !acknowledged}
         >
           <span>{t("requestsPage.review.approve")}</span>
         </SubmitButton>

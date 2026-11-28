@@ -40,6 +40,112 @@ import { maskCommandOutput } from "./output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
 
 import { approvalEndpointSelect, approvalReceiptId, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
+import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/ai/config-write-policy";
+
+export type CommandConfigReviewPreview = {
+  actionType: "modify_config" | "rollback_config";
+  path: string;
+  protected: boolean;
+  status: string;
+  diff: string | null;
+  truncated: boolean;
+  added: number;
+  removed: number;
+  notice: string | null;
+  backupId: string | null;
+  force: boolean;
+};
+
+function parseHostedActionParams(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function hostedActionIdFromKey(key: string | null | undefined): string | null {
+  return key?.startsWith("ai-hosted-action:") ? key.slice("ai-hosted-action:".length) : null;
+}
+
+function buildConfigReviewPreview(
+  action: { actionType: string; params: string; serverId: string | null },
+  allowDiff: boolean,
+): CommandConfigReviewPreview | null {
+  if (action.actionType !== "modify_config" && action.actionType !== "rollback_config") return null;
+  const params = parseHostedActionParams(action.params);
+  const classification = classifyConfigWritePath(params.configPath);
+  const path = classification.path ?? (typeof params.configPath === "string" ? params.configPath : "");
+  if (!path) return null;
+  const isProtected = isProtectedConfigAction(action.actionType, params);
+  const rawPreview =
+    params.configPreview && typeof params.configPreview === "object" && !Array.isArray(params.configPreview)
+      ? (params.configPreview as Record<string, unknown>)
+      : null;
+  const rawDiff = allowDiff && !isProtected && typeof rawPreview?.diff === "string" ? rawPreview.diff : null;
+  return {
+    actionType: action.actionType,
+    path,
+    protected: isProtected,
+    status:
+      typeof rawPreview?.status === "string"
+        ? rawPreview.status
+        : isProtected
+          ? "protected"
+          : action.actionType === "rollback_config"
+            ? "rollback"
+            : "unavailable",
+    diff: rawDiff ? maskCommandOutput(rawDiff, 24_000) : null,
+    truncated: rawPreview?.truncated === true,
+    added: typeof rawPreview?.added === "number" ? rawPreview.added : 0,
+    removed: typeof rawPreview?.removed === "number" ? rawPreview.removed : 0,
+    notice: typeof rawPreview?.notice === "string" ? rawPreview.notice : isProtected ? "protected_not_read" : null,
+    backupId: typeof params.backupId === "string" ? params.backupId : null,
+    force: params.force === true,
+  };
+}
+
+async function loadConfigReviewActionsByRequestId(
+  requests: ReadonlyArray<{ id: string; teamId: string | null; idempotencyKey?: string | null }>,
+): Promise<Map<string, { actionType: string; params: string; serverId: string | null; teamId: string | null }>> {
+  const result = new Map<string, { actionType: string; params: string; serverId: string | null; teamId: string | null }>();
+  if (requests.length === 0 || typeof prisma.aiHostedAction?.findMany !== "function") return result;
+  const candidateRequests = requests.filter((req) => Boolean(hostedActionIdFromKey(req.idempotencyKey)));
+  if (candidateRequests.length === 0) return result;
+  const requestIds = candidateRequests.map((req) => req.id);
+  const actionIds = candidateRequests
+    .map((req) => hostedActionIdFromKey(req.idempotencyKey))
+    .filter((id): id is string => Boolean(id));
+  const actions = await prisma.aiHostedAction.findMany({
+    where: {
+      actionType: { in: ["modify_config", "rollback_config"] },
+      OR: [
+        { commandRequestId: { in: requestIds } },
+        ...(actionIds.length > 0 ? [{ id: { in: actionIds } }] : []),
+      ],
+    },
+    select: { id: true, commandRequestId: true, actionType: true, params: true, serverId: true, teamId: true },
+  });
+  if (!Array.isArray(actions)) return result;
+  const byCommandId = new Map<string, (typeof actions)[number]>();
+  const byActionId = new Map<string, (typeof actions)[number]>();
+  for (const action of actions) {
+    if (action.commandRequestId) byCommandId.set(action.commandRequestId, action);
+    byActionId.set(action.id, action);
+  }
+  for (const req of candidateRequests) {
+    const keyId = hostedActionIdFromKey(req.idempotencyKey);
+    const matched = byCommandId.get(req.id) ?? (keyId ? byActionId.get(keyId) : undefined);
+    if (matched && matched.teamId === req.teamId) {
+      result.set(req.id, matched);
+    }
+  }
+  return result;
+}
 
 const commandLogger = createLogger("command-requests");
 
@@ -170,7 +276,7 @@ function mapCommandRequest(
     targets: Array<Record<string, unknown>>;
     executionLogs: Array<Record<string, unknown>>;
   },
-  viewer?: { isGlobalAdmin: boolean },
+  viewer?: { isGlobalAdmin: boolean; configChangePreview?: CommandConfigReviewPreview | null },
 ) {
   const targets = request.targets.map((target) => {
     const server = target.server as { id: string; name: string; host: string; port: number; teamId: string | null } | undefined;
@@ -216,6 +322,8 @@ function mapCommandRequest(
     riskReasons,
     decisionSource: request.decisionSource ?? null,
     policyEvidence,
+    configChangePreview: viewer?.configChangePreview ?? null,
+    requiresCriticalAck: Boolean(viewer?.configChangePreview?.protected),
     canaryFirst: request.canaryFirst === true,
     maxConcurrency: clampRolloutConcurrency(request.maxConcurrency),
     stopOnFailure: request.stopOnFailure === true,
@@ -894,6 +1002,28 @@ export async function reviewCommandRequest(
     throw new BusinessError(t("backend.command.cannotSelfReview"));
   }
 
+  // Protected AI config writes / rollbacks require explicit critical acknowledgement on approval.
+  if (payload.approved && typeof prisma.aiHostedAction?.findFirst === "function") {
+    const actionIdFromKey = hostedActionIdFromKey(request.idempotencyKey);
+    if (actionIdFromKey) {
+      const linkedAction = await prisma.aiHostedAction.findFirst({
+        where: {
+          teamId: request.teamId,
+          actionType: { in: ["modify_config", "rollback_config"] },
+          OR: [{ commandRequestId: request.id }, { id: actionIdFromKey }],
+        },
+        select: { actionType: true, params: true },
+      });
+      if (
+        linkedAction &&
+        isProtectedConfigAction(linkedAction.actionType, parseHostedActionParams(linkedAction.params)) &&
+        payload.acknowledgeCritical !== true
+      ) {
+        throw new BusinessError(t("backend.ai.criticalAckRequired"));
+      }
+    }
+  }
+
   const nextStatus = payload.approved ? "APPROVED" : "REJECTED";
   const reviewDecisionSource: CommandDecisionSource = isSelfReview ? "SELF_REVIEW" : "REVIEWER";
   const reviewTargetScope = session && payload.approved
@@ -1139,14 +1269,30 @@ export async function listCommandRequestPage(
   const boundary = filter === "history"
     ? (recent.length > take ? recent[take - 1] : null)
     : (open.length > take ? open[take - 1] : null);
-  const visibleRows = await withVisibleCommandLogs(requests, session);
+  const [visibleRows, configActionsByReqId] = await Promise.all([
+    withVisibleCommandLogs(requests, session),
+    loadConfigReviewActionsByRequestId(requests),
+  ]);
   const canApprove = !session || sessionHasPermission(session, "command:approve");
   const isGlobalAdmin = !session || isGlobalTeamManager(session);
   return {
     requests: visibleRows.map(row => {
-      if (!session) return mapCommandRequest(row, { isGlobalAdmin: true });
+      const linkedConfigAction = configActionsByReqId.get(row.id);
+      if (!session) {
+        return mapCommandRequest(row, {
+          isGlobalAdmin: true,
+          configChangePreview: linkedConfigAction ? buildConfigReviewPreview(linkedConfigAction, true) : null,
+        });
+      }
       const targets = canReadServers ? row.targets.filter(target => target.server.teamId === row.teamId) : [];
       const bodyReadable = canReadCommandBody(session.userId, row.requesterId, canApprove);
+      const visibleServerIds = new Set(targets.map((target) => target.server.id));
+      const canSeeDiff =
+        bodyReadable &&
+        canReadServers &&
+        (!linkedConfigAction?.serverId || visibleServerIds.has(linkedConfigAction.serverId));
+      const configChangePreview =
+        bodyReadable && linkedConfigAction ? buildConfigReviewPreview(linkedConfigAction, canSeeDiff) : null;
       const executionLogs = canReadServers
         ? (bodyReadable
             ? row.executionLogs
@@ -1155,7 +1301,7 @@ export async function listCommandRequestPage(
       return mapCommandRequest({
         ...row, targets, _count: { targets: targets.length },
         executionLogs,
-      }, { isGlobalAdmin });
+      }, { isGlobalAdmin, configChangePreview });
     }),
     nextCursor: boundary ? boundary.createdAt.getTime() + "." + boundary.id : null,
     pendingCount,
@@ -1181,15 +1327,28 @@ export async function getCommandRequestForViewer(session: CommandSessionScope, i
     include,
   });
   if (!row) return null;
-  const [visibleRow] = await withVisibleCommandLogs([row], session);
+  const [[visibleRow], configActionsByReqId] = await Promise.all([
+    withVisibleCommandLogs([row], session),
+    loadConfigReviewActionsByRequestId([row]),
+  ]);
   if (!visibleRow) return null;
   const targets = canReadServers ? visibleRow.targets.filter((target) => target.server.teamId === visibleRow.teamId) : [];
+  const canApprove = sessionHasPermission(session, "command:approve");
+  const bodyReadable = canReadCommandBody(session.userId, visibleRow.requesterId, canApprove);
+  const linkedConfigAction = configActionsByReqId.get(visibleRow.id);
+  const visibleServerIds = new Set(targets.map((target) => target.server.id));
+  const canSeeDiff =
+    bodyReadable &&
+    canReadServers &&
+    (!linkedConfigAction?.serverId || visibleServerIds.has(linkedConfigAction.serverId));
+  const configChangePreview =
+    bodyReadable && linkedConfigAction ? buildConfigReviewPreview(linkedConfigAction, canSeeDiff) : null;
   return mapCommandRequest({
     ...visibleRow,
     targets,
     _count: { targets: targets.length },
     executionLogs: canReadServers ? visibleRow.executionLogs : [],
-  }, { isGlobalAdmin: isGlobalTeamManager(session) });
+  }, { isGlobalAdmin: isGlobalTeamManager(session), configChangePreview });
 }
 
 /**

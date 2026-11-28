@@ -495,7 +495,7 @@ export async function executeCommandWithAgent(input: {
         stdout: current.stdout ?? "",
         stderr,
         exitCode: current.exitCode ?? 255,
-        ...(current.status === "FAILED" && stderr.startsWith("Command dispatch denied:")
+        ...(current.status === "FAILED" && current.claimedAt == null && stderr.startsWith("Command dispatch denied:")
           ? { authzRevoked: true }
           : {}),
       };

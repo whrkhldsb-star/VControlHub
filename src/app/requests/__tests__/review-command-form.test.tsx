@@ -23,4 +23,17 @@ describe("ReviewCommandForm", () => {
 		expect(await screen.findByText("不能审批自己提交的请求")).toBeInTheDocument();
 		expect(comment).toHaveValue("窗口期外，先不执行");
 	});
+
+	it("requires explicit critical acknowledgement before approving a protected config request", () => {
+		renderWithI18n(<ReviewCommandForm commandRequestId="cmd_prot" requiresCriticalAck />);
+		const approveBtn = screen.getByRole("button", { name: "批准执行" });
+		const rejectBtn = screen.getByRole("button", { name: "拒绝请求" });
+		const checkbox = screen.getByRole("checkbox");
+
+		expect(approveBtn).toBeDisabled();
+		expect(rejectBtn).not.toBeDisabled();
+
+		fireEvent.click(checkbox);
+		expect(approveBtn).not.toBeDisabled();
+	});
 });

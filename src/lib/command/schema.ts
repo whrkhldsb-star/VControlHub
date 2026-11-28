@@ -73,6 +73,7 @@ export const reviewCommandSchema = z.object({
   approverId: z.string().trim().min(1, "Approver is required"),
   approved: z.boolean(),
   comment: z.string().trim().max(500, "Approval comment must be at most 500 characters").optional(),
+  acknowledgeCritical: z.boolean().optional(),
 });
 
 const commandTemplateNameSchema = z

@@ -5,6 +5,8 @@ import { announcementDates, planSettings } from "./import-executors-config";
 import { planUniqueImport } from "./import-unique-rows";
 import { planAiProviders, planSnippets } from "./import-config-plan";
 import { playbookStepReferences, scopedPlaybooks, writableCommandTemplates } from "./import-executors-automation";
+import { buildApprovalOverrideScopeKey, normalizePolicyTag } from "@/lib/command/approval-policy";
+import { MAX_LOADED_POLICY_OVERRIDES } from "@/lib/command/approval-policy-settings";
 import { prisma } from "@/lib/db";
 import { importPlaybooksSchema, type ExportFile, type ImportOptions, type ImportIssue } from "@/lib/system/config-schema";
 import { byId, loadImportReferences, canBindServerKey, projectUniqueImportRows, planAlertRuleImport } from "./import-reference-scope";
@@ -382,20 +384,39 @@ export async function previewSnippets(
 export async function previewApprovalPolicyOverrides(
   t: ExportFile["tables"],
   options: ImportOptions,
+  issues: ImportIssue[] = [],
 ): Promise<PreviewCounts> {
-  const records = t.approvalPolicyOverrides ?? [];
-  if (records.length === 0) return { ...ZERO };
-  if (!options.importSettings) return { create: 0, update: 0, skip: records.length };
-  return previewByIdAndSecondaryKey(
-    records,
+  const rawRecords = t.approvalPolicyOverrides ?? [];
+  if (rawRecords.length === 0) return { ...ZERO };
+  if (!options.importSettings) return { create: 0, update: 0, skip: rawRecords.length };
+  const validRecords = rawRecords.filter((r) => {
+    const normalizedTag = r.serverTag ? normalizePolicyTag(r.serverTag) : null;
+    if (r.serverTag && !normalizedTag) return false;
+    return Boolean(r.teamId || normalizedTag);
+  });
+  const dropped = rawRecords.length - validRecords.length;
+  const counts = await previewByIdAndSecondaryKey(
+    validRecords,
     options,
     (ids) => prisma.approvalPolicyOverride.findMany({ where: { id: { in: ids } }, select: { id: true } }),
-    (r) => r.scopeKey,
+    (r) => buildApprovalOverrideScopeKey(r.teamId, r.serverTag ? normalizePolicyTag(r.serverTag) : null),
     (keys) =>
       prisma.approvalPolicyOverride
         .findMany({ where: { scopeKey: { in: keys } }, select: { id: true, scopeKey: true } })
         .then((rows) => rows.map((row) => ({ id: row.id, key: row.scopeKey }))),
   );
+  if (counts.create > 0 && typeof prisma.approvalPolicyOverride?.count === "function") {
+    const existingCount = await prisma.approvalPolicyOverride.count();
+    if (existingCount + counts.create > MAX_LOADED_POLICY_OVERRIDES) {
+      issues.push({
+        table: "approvalPolicyOverrides",
+        id: "rule_limit_reached",
+        reason: "systemConfig.import.result.error",
+        blocking: true,
+      });
+    }
+  }
+  return { ...counts, skip: counts.skip + dropped };
 }
 
 /**
