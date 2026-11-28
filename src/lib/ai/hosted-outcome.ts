@@ -18,8 +18,47 @@ import { maskCommandOutput } from "@/lib/command/output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/command/target-output";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
+import { configChangeFromTrailer, configRollbackFromTrailer, parseConfigResultTrailer } from "./hosted-config-change";
 import { type HostedActionSession, sessionForTeamScope } from "./hosted-helpers";
-import { withHostedServerSnapshot } from "./hosted-snapshot";
+import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
+
+const CONFIG_ACTION_TYPES = new Set(["modify_config", "rollback_config"]);
+
+/** Output a model sees of one target of a multi-target run. */
+const MULTI_TARGET_TOOL_OUTPUT_CHARS = 1_000;
+
+export type HostedRolloutSummary = {
+  canaryFirst: boolean;
+  maxConcurrency: number;
+  stopOnFailure: boolean;
+  haltReason: string | null;
+  haltedAt: string | null;
+  total: number;
+  completed: number;
+  failed: number;
+  skipped: number;
+  running: number;
+};
+
+/** Canary / halt / skip counts of a command's targets (used for multi-target AI runs). */
+export function summarizeRollout(
+  command: { canaryFirst?: boolean | null; maxConcurrency?: number | null; stopOnFailure?: boolean | null; haltReason?: string | null; haltedAt?: Date | string | null },
+  targets: ReadonlyArray<{ status: string; skipReason?: string | null }>,
+): HostedRolloutSummary {
+  const haltedAt = command.haltedAt instanceof Date ? command.haltedAt.toISOString() : command.haltedAt ?? null;
+  return {
+    canaryFirst: command.canaryFirst === true,
+    maxConcurrency: typeof command.maxConcurrency === "number" ? command.maxConcurrency : 5,
+    stopOnFailure: command.stopOnFailure === true,
+    haltReason: command.haltReason ?? null,
+    haltedAt,
+    total: targets.length,
+    completed: targets.filter((target) => target.status === "COMPLETED").length,
+    failed: targets.filter((target) => target.status === "FAILED").length,
+    skipped: targets.filter((target) => Boolean(target.skipReason)).length,
+    running: targets.filter((target) => target.status === "RUNNING" || target.status === "APPROVED" || target.status === "CANCELLING").length,
+  };
+}
 
 const logger = createLogger("ai:hosted-outcome");
 
@@ -115,6 +154,11 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
         requesterId: true,
         idempotencyKey: true,
         riskReasons: true,
+        canaryFirst: true,
+        maxConcurrency: true,
+        stopOnFailure: true,
+        haltReason: true,
+        haltedAt: true,
         approvals: {
           orderBy: { createdAt: "desc" },
           take: 1,
@@ -153,6 +197,9 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
         riskReasons: true,
         commandRequestId: true,
         completedAt: true,
+        actionType: true,
+        params: true,
+        createdAt: true,
       },
     });
     if (!action) return false;
@@ -165,7 +212,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
     const rawTargets = targetDelegate?.findMany
       ? await prisma.commandTarget.findMany({
           where: { commandRequestId: command.id },
-          orderBy: { id: "asc" },
+          orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
           select: {
             id: true,
             serverId: true,
@@ -175,6 +222,8 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
             stderr: true,
             finishedAt: true,
             outcomeUnknown: true,
+            dispatchOrder: true,
+            skipReason: true,
             server: { select: { id: true, name: true, host: true, teamId: true } },
           },
         })
@@ -209,8 +258,9 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
     }
 
     const redactOutput = !requesterAuthorized || sensitivePath;
-    const targetSummaries = commandTargets
-      .filter((target) => target.server.teamId === command.teamId)
+    const scopedTargets = commandTargets.filter((target) => target.server.teamId === command.teamId);
+    const multiTarget = scopedTargets.length > 1;
+    const targetSummaries = scopedTargets
       .map((target) => ({
         targetId: target.id,
         serverId: target.serverId,
@@ -220,7 +270,20 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
         outcomeUnknown: target.outcomeUnknown,
         stdout: redactOutput ? null : maskCommandOutput(target.stdout, 5_000),
         stderr: redactOutput ? null : maskCommandOutput(target.stderr, 2_000),
+        ...(multiTarget ? { dispatchOrder: target.dispatchOrder ?? 0, skipReason: target.skipReason ?? null } : {}),
       }));
+    const rollout = multiTarget ? summarizeRollout(command, scopedTargets) : null;
+
+    // Config changes: the digests and backup id come from the script's structured trailer (never content).
+    const configAction = CONFIG_ACTION_TYPES.has(action.actionType ?? "");
+    const actionParams = configAction ? parseStoredObject(action.params) : {};
+    const trailer = configAction ? parseConfigResultTrailer(scopedTargets[0]?.stdout ?? null) : null;
+    const configChange = action.actionType === "modify_config"
+      ? configChangeFromTrailer(actionParams, trailer, mappedStatus)
+      : null;
+    const rollbackResult = action.actionType === "rollback_config"
+      ? configRollbackFromTrailer(action.id, actionParams, trailer, action.createdAt instanceof Date ? action.createdAt : new Date())
+      : null;
 
     const firstTarget = targetSummaries[0];
     const rejectionComment = command.approvals[0] && !command.approvals[0].approved
@@ -242,25 +305,53 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
       requiresApproval: false,
       executed,
       status: mappedStatus,
-      command: command.command,
+      // A config program carries the compressed new content; the request itself keeps it, the card does not.
+      command: configAction ? null : command.command,
       exitCode: firstTarget?.exitCode ?? null,
       stdout: redactOutput ? null : (firstTarget?.stdout ?? null),
       stderr: redactOutput ? null : (firstTarget?.stderr ?? null),
       targets: targetSummaries,
+      ...(rollout ? { rollout } : {}),
+      ...(configChange ? { configChange } : {}),
+      ...(rollbackResult ? { rollback: rollbackResult } : {}),
       ...(redactOutput ? { redacted: true, redactReason: sensitivePath ? "sensitive_path" : "authorization_changed" } : {}),
     };
 
+    // What the model reads back. A config change is summarized by its digests and backup id: the program and
+    // the (compressed) new content stay out of the tool message, as the file's old content always does.
     const toolOutcome: Record<string, unknown> = {
       success: mappedStatus === "COMPLETED",
       executed,
       retryable: false,
       status: mappedStatus,
       commandRequestId: command.id,
-      command: command.command,
+      ...(configAction ? {} : { command: command.command }),
       exitCode: firstTarget?.exitCode ?? null,
+      ...(configChange ? { configChange } : {}),
+      ...(rollbackResult ? { rollback: rollbackResult } : {}),
       ...(redactOutput
         ? { redacted: true, note: sensitivePath ? "Output withheld from AI model because command touched a sensitive path." : "Output withheld because caller permissions changed." }
-        : { stdout: firstTarget?.stdout ?? "", stderr: firstTarget?.stderr ?? "" }),
+        : configAction
+          ? { stderr: maskCommandOutput(firstTarget?.stderr ?? "", 1_000) ?? "" }
+          : { stdout: firstTarget?.stdout ?? "", stderr: firstTarget?.stderr ?? "" }),
+      ...(rollout
+        ? {
+            rollout,
+            targets: targetSummaries.map((target) => ({
+              serverId: target.serverId,
+              serverName: target.serverName,
+              status: target.status,
+              exitCode: target.exitCode,
+              skipReason: "skipReason" in target ? target.skipReason : null,
+              ...(redactOutput
+                ? {}
+                : {
+                    stdout: maskCommandOutput(target.stdout ?? "", MULTI_TARGET_TOOL_OUTPUT_CHARS) ?? "",
+                    stderr: maskCommandOutput(target.stderr ?? "", MULTI_TARGET_TOOL_OUTPUT_CHARS) ?? "",
+                  }),
+            })),
+          }
+        : {}),
       ...(errorMessage ? { error: errorMessage } : {}),
     };
 
@@ -299,7 +390,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
   }
 }
 
-function sanitizeStoredActionResult(
+export function sanitizeStoredActionResult(
   rawResult: string | null | undefined,
   visibleServerIds: ReadonlySet<string> | null,
 ): string | null {
@@ -384,18 +475,20 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
   if (!action) return null;
 
   const canReadServers = sessionHasPermission(session, "server:read");
-  let boundServerVisible = !action.serverId;
-  if (action.serverId && canReadServers) {
-    const visibleServer = await prisma.server.findFirst({
+  const referencedServerIds = collectHostedActionServerIds(action);
+  const visibleServerIds = new Set<string>();
+  if (canReadServers && referencedServerIds.length > 0) {
+    const visibleServers = await prisma.server.findMany({
       where: {
-        id: action.serverId,
+        id: { in: referencedServerIds },
         teamId: action.teamId,
         AND: [serverTeamWhere(teamScope)],
       },
       select: { id: true },
     });
-    boundServerVisible = Boolean(visibleServer);
+    for (const s of visibleServers) visibleServerIds.add(s.id);
   }
+  const boundServerVisible = !action.serverId || visibleServerIds.has(action.serverId);
 
   const storedResult = parseStoredObject(action.result);
   const linkedCommandId =
@@ -409,6 +502,9 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
     origin: string | null;
     riskLevel: string | null;
     decisionSource: string | null;
+    /** A config program (it carries the compressed content): the page shows the path instead. */
+    commandHidden?: boolean;
+    rollout: HostedRolloutSummary | null;
     targets: Array<{
       id: string;
       serverId: string;
@@ -419,12 +515,10 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
       stdout: string | null;
       stderr: string | null;
       finishedAt: string | null;
+      dispatchOrder: number;
+      skipReason: string | null;
     }>;
   } | null = null;
-  const visibleServerIds = new Set<string>();
-  if (action.serverId && canReadServers && boundServerVisible) {
-    visibleServerIds.add(action.serverId);
-  }
 
   if (linkedCommandId) {
     // Self-heal projection if CommandRequest reached a terminal state before this poll.
@@ -444,9 +538,14 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
         origin: true,
         riskLevel: true,
         decisionSource: true,
+        canaryFirst: true,
+        maxConcurrency: true,
+        stopOnFailure: true,
+        haltReason: true,
+        haltedAt: true,
         targets: {
           where: canReadServers ? { server: serverTeamWhere(teamScope) } : { id: { in: [] } },
-          orderBy: { id: "asc" },
+          orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
           select: {
             id: true,
             serverId: true,
@@ -454,6 +553,8 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
             exitCode: true,
             outcomeUnknown: true,
             finishedAt: true,
+            dispatchOrder: true,
+            skipReason: true,
             server: { select: { name: true, teamId: true } },
           },
         },
@@ -471,13 +572,17 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
             COMMAND_DETAIL_OUTPUT_TAIL_CHARS,
           )
         : new Map();
+      const configAction = CONFIG_ACTION_TYPES.has(action.actionType);
+      const configPath = configAction ? parseStoredObject(action.params).configPath : null;
       command = {
         id: cmdRow.id,
         status: cmdRow.status,
-        command: cmdRow.command,
+        command: configAction ? (typeof configPath === "string" ? configPath : "") : cmdRow.command,
+        ...(configAction ? { commandHidden: true } : {}),
         origin: cmdRow.origin,
         riskLevel: cmdRow.riskLevel,
         decisionSource: cmdRow.decisionSource,
+        rollout: visibleTargets.length > 1 ? summarizeRollout(cmdRow, visibleTargets) : null,
         targets: visibleTargets.map((target) => {
           const tail = tails.get(target.id);
           return {
@@ -490,6 +595,8 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
             stdout: maskCommandOutput(tail?.stdout ?? null, 5_000),
             stderr: maskCommandOutput(tail?.stderr ?? null, 2_000),
             finishedAt: target.finishedAt ? target.finishedAt.toISOString() : null,
+            dispatchOrder: typeof target.dispatchOrder === "number" ? target.dispatchOrder : 0,
+            skipReason: target.skipReason ?? null,
           };
         }),
       };
@@ -502,19 +609,20 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
       ? (await prisma.aiHostedAction.findUnique({ where: { id: action.id } })) ?? action
       : action;
 
+  const effectiveVisibleIds = canReadServers ? visibleServerIds : new Set<string>();
   const shouldFilterStoredResult = !canReadServers || !boundServerVisible || Boolean(linkedCommandId);
   const sanitizedLatest = shouldFilterStoredResult
     ? {
         ...latest,
         result: sanitizeStoredActionResult(
           latest.result,
-          canReadServers ? visibleServerIds : new Set<string>(),
+          effectiveVisibleIds,
         ),
       }
     : latest;
 
   return {
-    action: withHostedServerSnapshot(sanitizedLatest),
+    action: sanitizeHostedActionForVisibleServers(sanitizedLatest, effectiveVisibleIds),
     command,
   };
 }

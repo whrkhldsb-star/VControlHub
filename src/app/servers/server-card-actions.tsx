@@ -49,6 +49,10 @@ type ServerCardActionsProps = {
 	hasSshCredential?: boolean;
 	description?: string | null;
 	tags?: string[] | null;
+	/** Admin-only approval-policy selector tags. */
+	policyTags?: string[] | null;
+	/** Platform administrators may edit `policyTags` (hidden from everyone else). */
+	canEditPolicyTags?: boolean;
 	costAutoSync?: boolean;
 	costMonthlyAmount?: string | null;
 	costCurrency?: "CNY" | "USD" | "EUR" | "JPY" | "HKD";
@@ -86,6 +90,8 @@ export function ServerCardActions({
 	hasSshCredential = true,
 	description = "",
 	tags = [],
+	policyTags = [],
+	canEditPolicyTags = false,
 	costAutoSync = false,
 	costMonthlyAmount = null,
 	costCurrency = "CNY",
@@ -186,6 +192,8 @@ export function ServerCardActions({
 					hasSshCredential={hasSshCredential}
 					description={description}
 					tags={tags}
+					policyTags={policyTags}
+					canEditPolicyTags={canEditPolicyTags}
 					costAutoSync={costAutoSync}
 					costMonthlyAmount={costMonthlyAmount}
 					costCurrency={costCurrency}

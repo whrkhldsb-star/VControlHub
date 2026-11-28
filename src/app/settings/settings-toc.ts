@@ -16,4 +16,10 @@ export const TOC_SUBTITLE_KEYS: Record<string, string> = {
 	monitoring: "settingsClient.toc.monitoring.subtitle",
 	retention: "settingsClient.toc.retention.subtitle",
 	ai: "settingsClient.toc.ai.subtitle",
+	"approval-overrides": "settingsPage.approvalOverrides.subtitle",
+};
+
+/** Settings sections rendered by their own component (not SETTINGS_SCHEMA), with their nav label. */
+export const EXTRA_SECTION_TITLE_KEYS: Record<string, string> = {
+	"approval-overrides": "settingsPage.approvalOverrides.title",
 };

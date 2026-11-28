@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/auth/authorization";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { auditUserAction } from "@/lib/audit/service";
 import {
   createServerProfile,
@@ -43,6 +44,11 @@ function parseTags(raw: string) {
     .filter(Boolean);
 }
 
+function parseOptionalPolicyTags(formData: FormData, isAdmin: boolean): string[] | undefined {
+  if (!isAdmin || !formData.has("policyTags")) return undefined;
+  return parseTags(String(formData.get("policyTags") ?? "")).map((tag) => tag.toLowerCase());
+}
+
 async function serverActionTranslator() {
   const locale = await getServerLocale();
   return (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
@@ -75,6 +81,7 @@ async function createServerActionImpl(
     const password = String(formData.get("password") ?? "") || undefined;
     const description = String(formData.get("description") ?? "");
     const tags = parseTags(String(formData.get("tags") ?? ""));
+    const policyTags = parseOptionalPolicyTags(formData, isGlobalTeamManager(session));
     const enableDirectGateway = formData.get("enableDirectGateway") === "on";
     const directGatewayProtocol =
       formData.get("directGatewayProtocol") === "https" ? "https" : "http";
@@ -97,6 +104,7 @@ async function createServerActionImpl(
     const created = await createServerProfile(windows ? {
       operatingSystem: "WINDOWS", name, host,
       port: Number(formData.get("port") ?? 3389), username: username ?? "", description, tags,
+      ...(policyTags !== undefined ? { policyTags } : {}),
       managementMode,
       rdpPassword: String(formData.get("rdpPassword") ?? ""),
       rdpDomain: String(formData.get("rdpDomain") ?? ""),
@@ -120,6 +128,7 @@ async function createServerActionImpl(
       password,
       description,
       tags,
+      ...(policyTags !== undefined ? { policyTags } : {}),
       enableDirectGateway,
       directGatewayProtocol,
       directGatewayDomain: directGatewayDomain || undefined,
@@ -194,11 +203,13 @@ async function updateServerActionImpl(
     const updatedSyncTargetAuth = syncTargetAuthFromForm(formData);
     const billingInput = billingInputFromForm(formData);
     const billing = billingInput ? normalizeServerBilling(billingInput) : null;
+    const policyTags = parseOptionalPolicyTags(formData, isGlobalTeamManager(session));
     const changes = formData.get("operatingSystem") === "WINDOWS" ? {
       operatingSystem: "WINDOWS" as const,
       name: String(formData.get("name") ?? ""), host: String(formData.get("host") ?? ""),
       port: Number(formData.get("port") ?? 3389), username: String(formData.get("username") ?? ""),
       description: String(formData.get("description") ?? ""), tags: parseTags(String(formData.get("tags") ?? "")),
+      ...(policyTags !== undefined ? { policyTags } : {}),
       managementMode,
       rdpPassword: String(formData.get("rdpPassword") ?? "") || undefined,
       rdpDomain: String(formData.get("rdpDomain") ?? ""),
@@ -227,6 +238,7 @@ async function updateServerActionImpl(
         connectionType === "PASSWORD" && password ? password : undefined,
       description: String(formData.get("description") ?? ""),
       tags: parseTags(String(formData.get("tags") ?? "")),
+      ...(policyTags !== undefined ? { policyTags } : {}),
       costAutoSync: formData.get("costAutoSync") === "on",
       costMonthlyAmount: String(formData.get("costMonthlyAmount") ?? ""),
       costCurrency: String(formData.get("costCurrency") ?? "CNY") as "CNY" | "USD" | "EUR" | "JPY" | "HKD",

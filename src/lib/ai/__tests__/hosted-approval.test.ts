@@ -280,7 +280,7 @@ describe("AI hosted action approvals", () => {
 				{ userAccess: { some: { userId: "operator_1", canRead: true } } },
 			] }] },
 			orderBy: [{ enabled: "desc" }, { name: "asc" }],
-			select: { id: true, name: true, host: true, port: true, username: true, enabled: true },
+			select: { id: true, name: true, host: true, port: true, username: true, enabled: true, operatingSystem: true, managementMode: true },
 			take: 500,
 		});
 	});
@@ -460,8 +460,10 @@ describe("AI hosted action approvals", () => {
 			userId: "user_1", session: { userId: "user_1", roles: ["operator"], currentTeamId: "team_a" },
 		});
 
-		// 10,000 characters of content pass the builder; with the heredoc around them the command is too long.
-		await expect(propose({ configPath: "/etc/app.conf", content: "x".repeat(10_000), reason: "tune" })).rejects.toThrow(/too long/i);
+		// 10,000 characters of content pass the builder; incompressible, with the atomic writer around them, the
+		// command is too long.
+		const incompressible = (await import("node:crypto")).randomBytes(7_500).toString("base64").slice(0, 10_000);
+		await expect(propose({ configPath: "/etc/app.conf", content: incompressible, reason: "tune" })).rejects.toThrow(/too long/i);
 		await expect(propose({ configPath: "../etc/app.conf", content: "x", reason: "tune" })).rejects.toThrow();
 		expect(prismaMock.aiHostedAction.create).not.toHaveBeenCalled();
 

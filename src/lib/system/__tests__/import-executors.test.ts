@@ -45,6 +45,7 @@ const executors = {
   importPlaybooks: recorder("playbooks"),
   importAlertRules: recorder("alertRules"),
   importSettings: vi.fn(async (...args: Parameters<ReturnType<typeof recorder>>) => { await recorder("settings")(...args); return []; }),
+  importApprovalPolicyOverrides: recorder("approvalPolicyOverrides"),
   importAiProviders: recorder("aiProviders"),
   importAnnouncements: recorder("announcements"),
   importSnippets: recorder("snippets"),
@@ -76,6 +77,7 @@ vi.mock("../import-executors-automation", () => ({
 }));
 vi.mock("../import-executors-config", () => ({
   importSettings: executors.importSettings,
+  importApprovalPolicyOverrides: executors.importApprovalPolicyOverrides,
   importAiProviders: executors.importAiProviders,
   importAnnouncements: executors.importAnnouncements,
   importSnippets: executors.importSnippets,
@@ -137,6 +139,7 @@ describe("executeImport", () => {
       "playbooks",
       "alertRules",
       "settings",
+      "approvalPolicyOverrides",
       "aiProviders",
       "announcements",
       "snippets",
@@ -147,7 +150,7 @@ describe("executeImport", () => {
   it("reports the accumulated counts and no rollback flag on success", async () => {
     const result = await executeImport(FILE, OPTIONS);
 
-    expect(result).toEqual({ created: 21, updated: 0, skipped: 0, errors: [] });
+    expect(result).toEqual({ created: 22, updated: 0, skipped: 0, errors: [] });
     expect(result).not.toHaveProperty("rolledBack");
   });
 

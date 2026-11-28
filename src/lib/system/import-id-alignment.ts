@@ -16,6 +16,7 @@ import { BUILTIN_IDENTITY_TEMPLATES, normalizeIdentityPermissions } from "@/lib/
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { importPlaybooksSchema, type ExportFile } from "@/lib/system/config-schema";
+import { buildApprovalOverrideScopeKey } from "@/lib/command/approval-policy";
 
 import type { Tx } from "./import-executors-helpers";
 import { loadGrantUserScopes, projectTeamRows } from "./import-reference-scope";
@@ -176,6 +177,18 @@ export async function alignImportIds(db: Db, tables: Tables, overwrite = true): 
 				? { ...s, config: { ...s.config, recipientUserId: user(s.config.recipientUserId) } } : s),
 		})),
 		alertRules: tables.alertRules.map((r) => ({ ...r, teamId: teamOrNull(r.teamId), onCallUserIds: (r.onCallUserIds ?? []).map(user) })),
+		approvalPolicyOverrides: (tables.approvalPolicyOverrides ?? []).map((r) => {
+			const alignedTeamId = teamOrNull(r.teamId) ?? null;
+			const normalizedTag = r.serverTag ? r.serverTag.trim().toLowerCase() : null;
+			return {
+				...r,
+				teamId: alignedTeamId,
+				serverTag: normalizedTag,
+				scopeKey: buildApprovalOverrideScopeKey(alignedTeamId, normalizedTag),
+				createdById: user(r.createdById),
+				updatedById: userOrNull(r.updatedById) ?? null,
+			};
+		}),
 		aiProviders: tables.aiProviders.map((r) => ({ ...r, createdBy: user(r.createdBy) })),
 		announcements: tables.announcements.map((r) => ({ ...r, createdBy: userOrNull(r.createdBy) })),
 		snippets: tables.snippets.map((r) => ({ ...r, id: snippetId(r.id), createdBy: userOrNull(r.createdBy) })),

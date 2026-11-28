@@ -6,7 +6,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
 import { createCommandRequest } from "@/lib/command/service";
 import { commandRequestTitle } from "@/lib/command/schema";
-import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
+import { getScopedApprovalPolicies } from "@/lib/command/approval-policy-settings";
 import { decideCommandApproval, resolveEffectivePolicyForOrigin } from "@/lib/command/approval-policy";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
@@ -116,12 +116,6 @@ export async function materializeAutomationProposal(
   if (input.approvalMode === "approve_once" && !sessionHasPermission(actor, "command:execute")) {
     throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
   }
-  const approvalPolicies = input.approvalMode === "approve_once"
-    ? await getApprovalPolicySettings({ fresh: true })
-    : null;
-  if (approvalPolicies && resolveEffectivePolicyForOrigin(approvalPolicies, "AI_AUTOMATION") === "always") {
-    throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
-  }
 
   // Fixed here, as an absolute instant, so the plan that is confirmed and the task that is created agree.
   let runAt: string | undefined;
@@ -169,8 +163,52 @@ export async function materializeAutomationProposal(
 
   // Validate the rendered plan with the very same limits used to read it back on confirmation.
   automationProposalSchema.parse({ ...input, command, rollbackCommand });
-  if (input.approvalMode === "approve_once" && approvalPolicies) {
-    const assessment = classifyCommandRisk(command);
+  const requestedIds = unique(input.serverIds ?? []);
+  const servers: Array<{
+    id: string; name: string; host: string; teamId: string | null;
+    operatingSystem?: string | null; managementMode?: string | null; policyTags?: string[] | null;
+  }> = [];
+  let cursor: { id: string } | undefined;
+  do {
+    const batch = await prisma.server.findMany({
+      where: {
+        enabled: true,
+        ...serverTeamWhere(session, "connect"),
+        ...(input.targetScope === "selected" ? { id: { in: requestedIds } } : {}),
+      },
+      select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
+      orderBy: { id: "asc" },
+      take: 500,
+      ...(cursor ? { cursor, skip: 1 } : {}),
+    });
+    servers.push(...batch);
+    if (servers.length > 500) throw new ValidationError(t("backend.ai.invalidActionParameters"));
+    cursor = batch.length === 500 ? { id: batch[batch.length - 1]!.id } : undefined;
+  } while (cursor);
+  // One automation runs one command on one kind of target: all Linux, or all Agent-managed Windows servers
+  // (Windows nodes have no SSH channel). The OS is stamped on the task and checked again before every run.
+  const operatingSystems = new Set(servers.map((server) => (server.operatingSystem ?? "LINUX").toUpperCase()));
+  if (operatingSystems.size > 1) throw new BusinessError(t("backend.ai.automationMixedOs"));
+  const operatingSystem: "LINUX" | "WINDOWS" = operatingSystems.has("WINDOWS") ? "WINDOWS" : "LINUX";
+  const unmanaged = operatingSystem === "WINDOWS" ? servers.filter((server) => server.managementMode !== "AGENT") : [];
+  if (unmanaged.length > 0) {
+    throw new BusinessError(t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((server) => server.name).join(", ") }));
+  }
+  servers.sort((a, b) => a.name.localeCompare(b.name));
+  if (input.approvalMode === "approve_once") {
+    // Unattended runs need the layered policy of every target to allow them (strictest wins).
+    const { policies: approvalPolicies } = await getScopedApprovalPolicies({
+      targets: servers.map((server) => ({
+        serverId: server.id,
+        teamId: server.teamId,
+        policyTags: Array.isArray(server.policyTags) ? server.policyTags : [],
+      })),
+      fresh: true,
+    });
+    if (resolveEffectivePolicyForOrigin(approvalPolicies, "AI_AUTOMATION") === "always") {
+      throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+    }
+    const assessment = classifyCommandRisk(command, operatingSystem);
     const decision = decideCommandApproval({
       policies: approvalPolicies,
       origin: "AI_AUTOMATION",
@@ -183,33 +221,12 @@ export async function materializeAutomationProposal(
       throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
     }
   }
-  const requestedIds = unique(input.serverIds ?? []);
-  const servers: Array<{ id: string; name: string; host: string; teamId: string | null }> = [];
-  let cursor: { id: string } | undefined;
-  do {
-    const batch = await prisma.server.findMany({
-      where: {
-        enabled: true,
-        ...serverTeamWhere(session, "connect"),
-        ...(input.targetScope === "selected" ? { id: { in: requestedIds } } : {}),
-      },
-      select: { id: true, name: true, host: true, teamId: true, operatingSystem: true },
-      orderBy: { id: "asc" },
-      take: 500,
-      ...(cursor ? { cursor, skip: 1 } : {}),
-    });
-    if (batch.some((server) => server.operatingSystem === "WINDOWS")) {
-      throw new BusinessError(t("backend.ai.windowsHostedCommandUnsupported"));
-    }
-    servers.push(...batch);
-    if (servers.length > 500) throw new ValidationError(t("backend.ai.invalidActionParameters"));
-    cursor = batch.length === 500 ? { id: batch[batch.length - 1]!.id } : undefined;
-  } while (cursor);
-  servers.sort((a, b) => a.name.localeCompare(b.name));
   if (confirmedTeamId !== undefined) {
     // Confirmation re-reads the template and the current server inventory.
     const confirmedIds = new Set(Array.isArray(raw.serverIds) ? raw.serverIds : []);
-    if (raw.command !== command || raw.teamId !== confirmedTeamId || !servers.length ||
+    // Cards proposed before Windows targets were supported could only name Linux servers.
+    const confirmedOs = raw.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX";
+    if (raw.command !== command || raw.teamId !== confirmedTeamId || !servers.length || confirmedOs !== operatingSystem ||
         confirmedIds.size !== servers.length ||
         servers.some((server) => server.teamId !== confirmedTeamId || !confirmedIds.has(server.id))) {
       throw new BusinessError(t("backend.ai.automationProposalChanged"));
@@ -235,6 +252,7 @@ export async function materializeAutomationProposal(
     serverIds: servers.map((server) => server.id),
     servers: servers.map(({ id, name, host }) => ({ id, name, host })),
     teamId,
+    operatingSystem,
     approvalRequired: input.approvalMode === "every_run",
     timeZone: APP_TIME_ZONE,
   };
@@ -289,6 +307,8 @@ export async function executeAutomationProposal(
     source: "AI",
     templateId: proposal.templateId,
     serverIds: proposal.serverIds,
+    // Every later run refuses targets whose operating system (or Windows Agent mode) has drifted.
+    expectedOperatingSystem: proposal.operatingSystem,
     createdById: actor.userId,
     teamId: proposal.teamId,
   }, session, scheduledAutomationTaskId(hostedActionId));

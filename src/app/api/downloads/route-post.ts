@@ -245,6 +245,15 @@ export async function POST(request: Request) {
             return row;
           });
           createdTaskIds.push(task.id);
+          const { publishOperationTasksUpdated } = await import("@/lib/ws/operation-task-events");
+          const { taskTargetRelativePath } = await import("@/lib/downloads/route-helpers");
+          publishOperationTasksUpdated({
+            source: "download",
+            teamId: downloadTeamId,
+            ownerUserId: session.userId,
+            storageNodeId: storageNode.id,
+            targetPath: taskTargetRelativePath({ targetPath: resolvedTargetPath, server: { storageNode } }) ?? "",
+          });
         } catch (error) {
           dispatchError = getErrorMessage(error, t("apiDownloads.enqueueFailed", locale));
           logError("[DownloadAPI] Download transaction failed", error);

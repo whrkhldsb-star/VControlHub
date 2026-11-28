@@ -223,6 +223,7 @@ export async function exportServers(
       sshKeyId: true,
       description: true,
       tags: true,
+      policyTags: true,
       enabled: true,
       connectionType: true,
       publicUrl: true,
@@ -261,6 +262,7 @@ export async function exportServers(
     password: mode === "full" ? r.password : null,
     description: r.description,
     tags: r.tags,
+    ...(scope === "global" ? { policyTags: r.policyTags ?? [] } : {}),
     enabled: r.enabled,
     connectionType: r.connectionType,
     publicUrl: r.publicUrl,
@@ -680,6 +682,31 @@ export async function exportAnnouncements(scope: ExportScope, db: ExportDb = pri
   }));
 }
 
+export async function exportApprovalPolicyOverrides(scope: ExportScope, db: ExportDb = prisma) {
+  if (scope === "team" || typeof db.approvalPolicyOverride?.findMany !== "function") return [];
+  const rows = await readAllPages(async (page) => db.approvalPolicyOverride.findMany({
+    orderBy: [{ scopeKey: "asc" }, { id: "asc" }],
+    ...page,
+  }));
+  return rows.map((r) => ({
+    id: r.id,
+    scopeKey: r.scopeKey,
+    teamId: r.teamId,
+    serverTag: r.serverTag,
+    commandApprovalPolicy: r.commandApprovalPolicy as "always" | "high_risk" | "never" | null,
+    aiCommandApprovalPolicy: r.aiCommandApprovalPolicy as "always" | "high_risk" | "never" | null,
+    deployApprovalPolicy: r.deployApprovalPolicy as "always" | "high_risk" | "never" | null,
+    aiMaxAutomationMode: r.aiMaxAutomationMode as "plan" | "confirm" | "auto" | "full_auto" | null,
+    aiFullAutoAllowCritical: r.aiFullAutoAllowCritical === false ? false as const : null,
+    description: r.description,
+    enabled: r.enabled,
+    version: r.version,
+    createdById: r.createdById,
+    updatedById: r.updatedById,
+    createdAt: dateToISO(r.createdAt)!,
+  }));
+}
+
 export async function exportSnippets(
   scope: ExportScope,
   memberUserIds: string[],
@@ -708,6 +735,7 @@ function mapSnippet(r: {
   title: string;
   description: string | null;
   language: string;
+  osDialect?: "ANY" | "LINUX" | "WINDOWS";
   content: string;
   tags: string[];
   isPrivate: boolean;
@@ -719,6 +747,7 @@ function mapSnippet(r: {
     title: r.title,
     description: r.description,
     language: r.language,
+    osDialect: r.osDialect ?? ("ANY" as const),
     content: r.content,
     tags: r.tags,
     isPrivate: r.isPrivate,

@@ -51,6 +51,20 @@ enum CommandOrigin {
   PLAYBOOK
 }
 
+enum SnippetOsDialect {
+  ANY
+  LINUX
+  WINDOWS
+}
+
+enum CommandHaltReason {
+  CANARY_FAILED
+  TARGET_FAILED
+  OUTCOME_UNKNOWN
+  EXECUTOR_LOST
+  AUTHORIZATION_REVOKED
+}
+
 enum ActorType {
   USER
   ASSISTANT
@@ -326,6 +340,7 @@ model Server {
   password                     String?
   description                  String?
   tags                         String[]
+  policyTags                   String[]               @default([])
   enabled                      Boolean                @default(true)
   connectionType               ServerConnectionType   @default(SSH_KEY)
   managementMode               ServerManagementMode   @default(DIRECT)
@@ -507,6 +522,13 @@ model CommandRequest {
   riskLevel              String?
   riskReasons            Json?
   decisionSource         String?
+  policyEvidence         Json?
+  canaryFirst            Boolean                 @default(false)
+  maxConcurrency         Int                     @default(5)
+  stopOnFailure          Boolean                 @default(false)
+  executionEpoch         Int                     @default(0)
+  haltReason             CommandHaltReason?
+  haltedAt               DateTime?
   requesterId            String
   workerId               String?
   workerHeartbeatAt      DateTime?
@@ -562,6 +584,9 @@ model CommandTarget {
   /// was never acknowledged. The target is FAILED for bookkeeping, but automatic
   /// retries must not treat it as a clean failure.
   outcomeUnknown   Boolean              @default(false)
+  dispatchOrder    Int                  @default(0)
+  skipReason       CommandHaltReason?
+  sshDispatchedAt  DateTime?
   commandRequest   CommandRequest       @relation(fields: [commandRequestId], references: [id], onDelete: Cascade)
   server           Server               @relation(fields: [serverId], references: [id], onDelete: Cascade)
 
@@ -874,35 +899,36 @@ model JobEvent {
 }
 
 model ScheduledTask {
-  id                  String              @id @default(cuid())
-  name                String
-  cronExpression      String
-  scheduleType        ScheduledTaskType   @default(CRON)
-  runAt               DateTime?
-  command             String
-  reason              String?
-  plan                String?
-  verificationCommand String?
-  rollbackCommand     String?
-  approvalRequired    Boolean             @default(true)
-  source              String              @default("MANUAL")
-  templateId          String?
-  status              ScheduledTaskStatus @default(ACTIVE)
-  serverIds           String[]
-  createdById         String?
-  lastRunAt           DateTime?
-  nextRunAt           DateTime?
+  id                      String              @id @default(cuid())
+  name                    String
+  cronExpression          String
+  scheduleType            ScheduledTaskType   @default(CRON)
+  runAt                   DateTime?
+  command                 String
+  reason                  String?
+  plan                    String?
+  verificationCommand     String?
+  rollbackCommand         String?
+  approvalRequired        Boolean             @default(true)
+  source                  String              @default("MANUAL")
+  templateId              String?
+  status                  ScheduledTaskStatus @default(ACTIVE)
+  serverIds               String[]
+  expectedOperatingSystem String?
+  createdById             String?
+  lastRunAt               DateTime?
+  nextRunAt               DateTime?
   /// Occurrence a worker has claimed but not yet recorded as dispatched. While
   /// set, nextRunAt holds the claim's lease expiry; a worker that finds the
   /// lease expired re-dispatches this same occurrence (same idempotency key).
-  claimedOccurrenceAt DateTime?
-  lastResult          String?
-  runCount            Int                 @default(0)
-  createdAt           DateTime            @default(now())
-  updatedAt           DateTime            @updatedAt
-  creator             User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  runs                ScheduledTaskRun[]
-  template            CommandTemplate?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  claimedOccurrenceAt     DateTime?
+  lastResult              String?
+  runCount                Int                 @default(0)
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+  creator                 User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  runs                    ScheduledTaskRun[]
+  template                CommandTemplate?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
 
   teamId String? // TR-030: 多租户资源隔离
   team   Team?   @relation("TeamScheduledTasks", fields: [teamId], references: [id], onDelete: SetNull)
@@ -1636,19 +1662,21 @@ model DeploymentRollbackRun {
 }
 
 model Snippet {
-  id          String   @id @default(cuid())
+  id          String           @id @default(cuid())
   title       String
   description String?
-  language    String   @default("text")
+  language    String           @default("text")
+  osDialect   SnippetOsDialect @default(ANY)
   content     String
   tags        String[]
-  isPrivate   Boolean  @default(false)
+  isPrivate   Boolean          @default(false)
   createdBy   String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  creator     User?    @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  creator     User?            @relation(fields: [createdBy], references: [id], onDelete: SetNull)
 
   @@index([createdBy, updatedAt])
+  @@index([osDialect, updatedAt])
   @@map("snippets")
 }
 
@@ -1838,29 +1866,29 @@ model AiProvider {
 }
 
 model AiConversation {
-  id               String           @id @default(cuid())
-  title            String           @default("新对话")
-  providerId       String
-  model            String
-  systemPrompt     String?
-  temperature      Float            @default(0.7)
-  maxTokens        Int              @default(4096)
-  topP             Float            @default(1.0)
-  frequencyPenalty Float            @default(0.0)
-  presencePenalty  Float            @default(0.0)
-  enableVision     Boolean          @default(false)
+  id                      String           @id @default(cuid())
+  title                   String           @default("新对话")
+  providerId              String
+  model                   String
+  systemPrompt            String?
+  temperature             Float            @default(0.7)
+  maxTokens               Int              @default(4096)
+  topP                    Float            @default(1.0)
+  frequencyPenalty        Float            @default(0.0)
+  presencePenalty         Float            @default(0.0)
+  enableVision            Boolean          @default(false)
   hostingEnabled          Boolean          @default(false) // AI托管模式：允许AI操作VPS
   automationMode          AiAutomationMode @default(ASSISTED)
   automationModeExpiresAt DateTime?
   pinnedServerIds         String[]         @default([])
   createdBy               String
-  teamId           String? // Customer at creation. Legacy conversations have no verified customer.
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
-  provider         AiProvider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
-  creator          User             @relation(fields: [createdBy], references: [id], onDelete: Cascade)
-  messages         AiMessage[]
-  hostedActions    AiHostedAction[]
+  teamId                  String? // Customer at creation. Legacy conversations have no verified customer.
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+  provider                AiProvider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  creator                 User             @relation(fields: [createdBy], references: [id], onDelete: Cascade)
+  messages                AiMessage[]
+  hostedActions           AiHostedAction[]
 
   @@index([createdBy, updatedAt])
   @@index([createdBy, teamId, updatedAt])
@@ -1960,15 +1988,16 @@ model ImageUpload {
 }
 
 model AiHostedAction {
-  id             String               @id @default(cuid())
-  conversationId String
-  messageId      String
-  toolCallId     String?
-  serverId       String?
-  teamId         String?
-  actionType     String // list_servers | get_status | read_logs | list_docker_containers | check_service_status | execute_command | restart_service | modify_config | deploy_docker
-  actionName     String // 人类可读的操作名称
-  params         String               @default("{}") // JSON: 操作参数
+  id               String               @id @default(cuid())
+  conversationId   String
+  messageId        String
+  toolCallId       String?
+  serverId         String?
+  targetServerIds  String[]             @default([])
+  teamId           String?
+  actionType       String // list_servers | get_status | read_logs | list_docker_containers | check_service_status | execute_command | restart_service | modify_config | deploy_docker
+  actionName       String // 人类可读的操作名称
+  params           String               @default("{}") // JSON: 操作参数
   status           AiHostedActionStatus @default(PENDING_APPROVAL)
   riskLevel        String               @default("medium") // low | medium | high | critical
   effectiveRisk    String?
@@ -1977,14 +2006,14 @@ model AiHostedAction {
   modeAtDecision   AiAutomationMode?
   commandRequestId String?
   autoApproved     Boolean              @default(false) // 是否自动批准（安全操作）
-  result         String? // JSON: 执行结果
-  errorMessage   String?
-  requesterId    String // AI发起时为system user id
-  approverId     String?
-  createdAt      DateTime             @default(now())
-  approvedAt     DateTime?
-  executedAt     DateTime?
-  completedAt    DateTime?
+  result           String? // JSON: 执行结果
+  errorMessage     String?
+  requesterId      String // AI发起时为system user id
+  approverId       String?
+  createdAt        DateTime             @default(now())
+  approvedAt       DateTime?
+  executedAt       DateTime?
+  completedAt      DateTime?
 
   conversation AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   message      AiMessage      @relation(fields: [messageId], references: [id], onDelete: Cascade)
@@ -2583,4 +2612,30 @@ model RevokedSession {
   @@index([expiresAt])
   @@index([userId])
   @@map("revoked_session_ids")
+}
+
+/// R20: Layered per-customer & per-policy-tag approval/AI policy overrides.
+/// Deliberately FK-less (`teamId` is a plain indexed column) so bare-metal
+/// upgrades stay auto-approved without blocking locks on `teams`.
+model ApprovalPolicyOverride {
+  id                      String   @id @default(cuid())
+  scopeKey                String   @unique
+  teamId                  String?
+  serverTag               String?
+  commandApprovalPolicy   String?
+  aiCommandApprovalPolicy String?
+  deployApprovalPolicy    String?
+  aiMaxAutomationMode     String?
+  aiFullAutoAllowCritical Boolean?
+  description             String?
+  enabled                 Boolean  @default(true)
+  version                 Int      @default(1)
+  createdById             String
+  updatedById             String?
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+
+  @@index([teamId])
+  @@index([serverTag])
+  @@map("approval_policy_overrides")
 }

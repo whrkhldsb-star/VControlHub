@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、201 个 API 路由文件、85 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、206 个 API 路由文件、86 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -1836,7 +1836,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 | --- | --- | --- |
 | 身份与权限，12 个 | `User`、`Team`、`TeamMember`、`Role`、`Permission`、`UserRole`、`RolePermission`、`UserServerAccess`、`UserStorageAccess`、`IdentityTemplate`、`ApiToken`、`RevokedSession` | 账号、客户成员、平台角色、身份模板、单资源授权、单设备会话撤销和集成凭据 |
 | 服务器与连接，9 个 | `SshKey`、`Server`、`RdpTicket`、`ServerAgentJob`、`AgentFileShare`、`AgentFileCall`、`ServerFileProxy`、`ServerUptimeSnapshot`、`ServerMetricLatest` | 节点、认证材料、桌面票据、Agent 任务、文件网关、可用率和每台最新标准化指标 |
-| 命令，5 个 | `CommandRequest`、`CommandApproval`、`CommandTarget`、`ExecutionLog`、`CommandTemplate` | 请求、审批、逐节点目标、执行输出和可复用模板 |
+| 命令，6 个 | `CommandRequest`、`CommandApproval`、`CommandTarget`、`ExecutionLog`、`CommandTemplate`、`ApprovalPolicyOverride` | 请求、审批、逐节点目标、执行输出、可复用模板和分层审批策略覆盖 |
 | 存储与同步，7 个 | `StorageNode`、`FileEntry`、`FilePreference`、`FileVersion`、`SyncJob`、`SyncLog`、`MediaUploadSession` | 节点、索引、个人整理、版本、同步和上传会话 |
 | 任务与编排，7 个 | `Job`、`JobEvent`、`WorkerRuntime`、`ScheduledTask`、`ScheduledTaskRun`、`Playbook`、`PlaybookRun` | 队列、事件、心跳、调度和分步执行 |
 | 指标与告警，4 个 | `MetricSnapshot`、`TrafficSnapshot`、`AlertRule`、`AlertIncident` | 资源与流量历史、规则和告警生命周期 |
@@ -2324,13 +2324,13 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | --- | ---: | --- |
 | [`/api/admin`](../src/app/api/admin/) | 4 | 后台 Worker 状态、公开展示页站点与节点发布 |
 | [`/api/agent`](../src/app/api/agent/) | 2 | Agent 引导安装与轮询 |
-| [`/api/ai`](../src/app/api/ai/) | 17 | 提供商、模型、对话、自动续写、托管动作实时状态、运维扫描与日志 |
+| [`/api/ai`](../src/app/api/ai/) | 18 | 提供商、模型、对话、自动续写、托管动作实时状态／配置回滚、运维扫描与日志 |
 | [`/api/alert-incidents`](../src/app/api/alert-incidents/) | 1 | 告警事件生命周期 |
 | [`/api/alert-rules`](../src/app/api/alert-rules/) | 1 | 规则、测试、检测及默认规则 |
 | [`/api/announcements`](../src/app/api/announcements/) | 1 | 公告管理 |
 | [`/api/api-tokens`](../src/app/api/api-tokens/) | 1 | 个人 Token |
 | [`/api/app-sources`](../src/app/api/app-sources/) | 1 | 应用源管理与同步 |
-| [`/api/audit`](../src/app/api/audit/) | 2 | 审计查询及 CSV／JSON 导出 |
+| [`/api/audit`](../src/app/api/audit/) | 3 | 审计查询、关联证据链及 CSV／JSON 导出 |
 | [`/api/auth`](../src/app/api/auth/) | 9 | 退出、全端退出、MFA、SSH 凭据及 RDP 票据 |
 | [`/api/backup-schedules`](../src/app/api/backup-schedules/) | 2 | 平台备份计划 |
 | [`/api/backups`](../src/app/api/backups/) | 9 | 备份、恢复、演练、迁移、保留及异地 |
@@ -2361,7 +2361,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/) | 1 | 周期及一次性命令计划 |
 | [`/api/search`](../src/app/api/search/) | 1 | 全局动态资源搜索 |
 | [`/api/servers`](../src/app/api/servers/) | 19 | 采样、SFTP、OS 探测、重载、RDP、网关、VPS 备份及客户间转移 |
-| [`/api/settings`](../src/app/api/settings/) | 1 | 平台设置 |
+| [`/api/settings`](../src/app/api/settings/) | 4 | 平台设置与分层审批策略覆盖 |
 | [`/api/share`](../src/app/api/share/) | 2 | 持链接访问的公开文件／目录 |
 | [`/api/share-links`](../src/app/api/share-links/) | 1 | 创建、列出和撤销分享 |
 | [`/api/shares`](../src/app/api/shares/) | 2 | 分享访问明细与报告 |
@@ -2376,7 +2376,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 2 | 流量汇总与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **201** | **所有 API 路由文件** |
+| **合计** | **206** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用节点令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2432,7 +2432,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 实现对象 | 数量 | 文档位置 |
 | --- | ---: | --- |
 | 页面文件 | 59 | 第 24.1 节及对应功能章节 |
-| API 路由文件 | 201 | 第 24.3 节分组及第 24.7 节逐项索引 |
+| API 路由文件 | 206 | 第 24.3 节分组及第 24.7 节逐项索引 |
 | Server Action 运行时导出 | 25，分布在 9 个模块 | 第 24.8 节，包含表单选项／目标查询入口 |
 | 系统设置表单字段 | 77 | 第 18.5 节 |
 | 持久化个人偏好字段 | 9 | 第 3.3 节 |
@@ -2440,7 +2440,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 本地快捷服务模板 | 42 | 第 10.4 节 |
 | AI 托管工具 | 21 | 第 14.4 节 |
 | Worker 类型 | 24 | 第 20.4 节 |
-| Prisma 数据模型 | 82 | 第 20.1 节 |
+| Prisma 数据模型 | 86 | 第 20.1 节 |
 
 通知 `/ws`、SSH `/ssh`、RDP `/rdp`、自定义 WebDAV 方法、Agent 轮询、系统恢复归档及部署入口，分别在实时链路、文件接入、服务器管理、备份和运行维护章节说明。
 
@@ -2465,6 +2465,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/ai/conversations/[id]/continue`](../src/app/api/ai/conversations/[id]/continue/route.ts) | POST | 在行内托管动作执行终态后无合成消息自动续写助手 SSE 回复 | [AI 助手、知识库与 AI 运维](#ai) |
 | [`/api/ai/hosted-actions`](../src/app/api/ai/hosted-actions/route.ts) | GET | 查询托管动作及待处理授权 | [AI 助手、知识库与 AI 运维](#ai) |
 | [`/api/ai/hosted-actions/[id]`](../src/app/api/ai/hosted-actions/[id]/route.ts) | GET / PATCH | 轮询单条托管动作与关联命令实时状态／脱敏输出，或确认、批准与拒绝动作 | [AI 助手、知识库与 AI 运维](#ai) |
+| [`/api/ai/hosted-actions/[id]/rollback-config`](../src/app/api/ai/hosted-actions/[id]/rollback-config/route.ts) | POST | 为已完成的 AI 配置变更生成待确认的配置回滚卡片（永不自动执行） | [AI 助手、知识库与 AI 运维](#ai) |
 | [`/api/ai/models`](../src/app/api/ai/models/route.ts) | GET | 读取已配置提供商的模型清单 | [AI 助手、知识库与 AI 运维](#ai) |
 | [`/api/ai/models/probe`](../src/app/api/ai/models/probe/route.ts) | POST | 使用当前填写的连接参数探测模型清单 | [AI 助手、知识库与 AI 运维](#ai) |
 | [`/api/ai/ops/logs`](../src/app/api/ai/ops/logs/route.ts) | GET | 筛选与查询 AI 运维扫描记录 | [AI 助手、知识库与 AI 运维](#ai) |
@@ -2482,6 +2483,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/api-tokens`](../src/app/api/api-tokens/route.ts) | GET / POST / DELETE | 列出、签发及撤销个人 API Token | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/app-sources`](../src/app/api/app-sources/route.ts) | GET / POST / PATCH / DELETE | 应用源增删、启停及单个／全部同步 | [快捷服务与应用目录](#quick-services) |
 | [`/api/audit`](../src/app/api/audit/route.ts) | GET | 审计事件查询、过滤与汇总 | [账号、客户与资源授权](#permissions) |
+| [`/api/audit/chain`](../src/app/api/audit/chain/route.ts) | GET | 查询单条命令请求的关联审计证据链（AI 来源、审批、逐节点输出、部署、工单与审计事件） | [账号、客户与资源授权](#permissions) |
 | [`/api/audit/export`](../src/app/api/audit/export/route.ts) | GET | 导出可访问审计的 CSV 或 JSON | [账号、客户与资源授权](#permissions) |
 | [`/api/auth/2fa/disable`](../src/app/api/auth/2fa/disable/route.ts) | POST | 按验证流程关闭本人 MFA | [账号、客户与资源授权](#permissions) |
 | [`/api/auth/2fa/enable`](../src/app/api/auth/2fa/enable/route.ts) | POST | 验证 TOTP 并启用本人 MFA | [账号、客户与资源授权](#permissions) |
@@ -2608,6 +2610,9 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/servers/[id]/vps-backup/schedules/[scheduleId]`](../src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts) | PATCH / DELETE | 修改／启停及删除 VPS 备份计划 | [平台备份、VPS 备份、恢复与迁移](#backup) |
 | [`/api/servers/monitor`](../src/app/api/servers/monitor/route.ts) | GET | 批量获取授权服务器的监测数据 | [监控、健康检查、流量与告警](#observability) |
 | [`/api/settings`](../src/app/api/settings/route.ts) | GET / PATCH | 读取及保存系统设置表单字段 | [系统设置、配置导入导出与开放 API](#settings-api) |
+| [`/api/settings/approval-overrides`](../src/app/api/settings/approval-overrides/route.ts) | GET / POST | 列出与创建按客户／策略标签分层的审批与 AI 上限覆盖规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
+| [`/api/settings/approval-overrides/[id]`](../src/app/api/settings/approval-overrides/[id]/route.ts) | PATCH / DELETE | 基于版本号 CAS 修改或删除单条分层审批策略覆盖规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
+| [`/api/settings/approval-overrides/resolve`](../src/app/api/settings/approval-overrides/resolve/route.ts) | POST | 针对指定目标服务器集合演练解析最终分层审批策略与命中规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/share-links`](../src/app/api/share-links/route.ts) | GET / POST / DELETE | 分享列表、创建及撤销／删除 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/share/[token]`](../src/app/api/share/[token]/route.ts) | GET / POST | 访客验证分享密码并按策略读取文件／目录 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/share/[token]/files`](../src/app/api/share/[token]/files/route.ts) | GET / HEAD | 按分享目录相对路径下载或预览子文件 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |

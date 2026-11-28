@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { createPlaybookSchema } from "@/lib/playbook/schema";
 import { createServerSchema } from "@/lib/server/schema";
+import { MAX_SERVER_POLICY_TAGS, POLICY_TAG_REGEX } from "@/lib/command/approval-policy";
 import { createAnnouncementSchema, isAnnouncementWindowValid } from "@/lib/announcement/schema";
 import { isSensitiveKey } from "@/lib/settings/schema";
 import { EXPORT_SCHEMA_VERSION } from "./config-format";
@@ -110,6 +111,16 @@ const serverExportSchema = z.object({
   password: z.string().nullable().optional(),
   description: z.string().nullable(),
   tags: z.array(z.string()),
+  policyTags: z
+    .array(
+      z
+        .string()
+        .trim()
+        .toLowerCase()
+        .regex(POLICY_TAG_REGEX, "Invalid policy tag format"),
+    )
+    .max(MAX_SERVER_POLICY_TAGS, "At most 20 tags are allowed")
+    .optional(),
   enabled: z.boolean(),
   connectionType: z.string(),
   publicUrl: z.string().nullable(),
@@ -330,12 +341,59 @@ const snippetSchema = z.object({
   title: z.string(),
   description: z.string().nullable(),
   language: z.string(),
+  osDialect: z.enum(["ANY", "LINUX", "WINDOWS"]).optional(),
   content: z.string(),
   tags: z.array(z.string()),
   isPrivate: z.boolean(),
   createdBy: z.string().nullable(),
   createdAt: z.string(),
 });
+
+const approvalPolicyOverrideExportSchema = z
+  .object({
+    id: z.string(),
+    scopeKey: z.string(),
+    teamId: z.string().trim().min(1).nullable(),
+    serverTag: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .regex(POLICY_TAG_REGEX, "Invalid policy tag format")
+      .nullable(),
+    commandApprovalPolicy: z.enum(["always", "high_risk", "never"]).nullable(),
+    aiCommandApprovalPolicy: z.enum(["always", "high_risk", "never"]).nullable(),
+    deployApprovalPolicy: z.enum(["always", "high_risk", "never"]).nullable(),
+    aiMaxAutomationMode: z.enum(["plan", "confirm", "auto", "full_auto"]).nullable(),
+    aiFullAutoAllowCritical: z.literal(false).nullable(),
+    description: z.string().max(200).nullable(),
+    enabled: z.boolean(),
+    version: z.number().int().min(1).optional().default(1),
+    createdById: z.string(),
+    updatedById: z.string().nullable().optional().default(null),
+    createdAt: z.string(),
+  })
+  .superRefine((data, ctx) => {
+    if (!data.teamId && !data.serverTag) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Select a customer or a policy tag (global scope is not allowed)",
+        path: ["teamId"],
+      });
+    }
+    const hasField =
+      data.commandApprovalPolicy !== null ||
+      data.aiCommandApprovalPolicy !== null ||
+      data.deployApprovalPolicy !== null ||
+      data.aiMaxAutomationMode !== null ||
+      data.aiFullAutoAllowCritical === false;
+    if (!hasField) {
+      ctx.addIssue({
+        code: "custom",
+        message: "At least one policy override field must be set",
+        path: ["commandApprovalPolicy"],
+      });
+    }
+  });
 
 // ── 完整导出文件 schema ──────────────────────────────────
 
@@ -368,6 +426,7 @@ const snapshotSchema = z.object({
     playbooks: z.array(playbookSchema),
     alertRules: z.array(alertRuleSchema),
     settings: z.array(settingSchema),
+    approvalPolicyOverrides: z.array(approvalPolicyOverrideExportSchema).optional().default([]),
     aiProviders: z.array(aiProviderExportSchema),
     announcements: z.array(announcementSchema),
     snippets: z.array(snippetSchema),

@@ -23,6 +23,7 @@ import {
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { t } from "@/lib/i18n/service-translations";
 import { config } from "@/lib/config/env";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
 export type BackupJobClaim = { id: string; workerId: string; attempts: number };
 
@@ -32,7 +33,7 @@ export async function createBackupRecord(
 	input: { type: "DATABASE" | "FILES" | "FULL"; createdBy?: string | null; note?: string; teamId?: string | null; scheduleId?: string | null },
 	client: Pick<typeof prisma, "backupRecord"> = prisma,
 ) {
-	return client.backupRecord.create({
+	const record = await client.backupRecord.create({
 		data: {
 			type: input.type,
 			status: "PENDING",
@@ -43,6 +44,14 @@ export async function createBackupRecord(
 			note: input.note?.trim() || undefined,
 		},
 	});
+	if (client === prisma) {
+		publishOperationTasksUpdated({
+			source: "backup",
+			teamId: record.teamId ?? null,
+			ownerUserId: record.createdBy ?? null,
+		});
+	}
+	return record;
 }
 
 /** Platform backups contain every customer. Only a current platform administrator can create one. */
@@ -121,16 +130,23 @@ export async function updateBackupRecordStatus(
 	if (input.checksumSha256 !== undefined) data.checksumSha256 = input.checksumSha256;
 	const where = { id, ...(attempt ? { status: "RUNNING", filePath: attempt.filePath } : {}) };
 	const claim = attempt?.claim;
-	if (!claim) return prisma.backupRecord.update({ where, data });
-	return prisma.$transaction(async (tx) => {
-		// A suspended worker can miss a heartbeat before its AbortSignal fires.
-		// Fence its result against the queue claim inside the same commit.
-		const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM jobs WHERE id = ${claim.id}
-			AND "workerId" = ${claim.workerId} AND attempts = ${claim.attempts} AND status = 'RUNNING'
-			AND "leaseExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC') FOR SHARE`;
-		if (!active.length) throw new LeaseLostError(claim.id);
-		return tx.backupRecord.update({ where, data });
+	const updated = !claim
+		? await prisma.backupRecord.update({ where, data })
+		: await prisma.$transaction(async (tx) => {
+			// A suspended worker can miss a heartbeat before its AbortSignal fires.
+			// Fence its result against the queue claim inside the same commit.
+			const active = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM jobs WHERE id = ${claim.id}
+				AND "workerId" = ${claim.workerId} AND attempts = ${claim.attempts} AND status = 'RUNNING'
+				AND "leaseExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC') FOR SHARE`;
+			if (!active.length) throw new LeaseLostError(claim.id);
+			return tx.backupRecord.update({ where, data });
+		});
+	publishOperationTasksUpdated({
+		source: "backup",
+		teamId: updated.teamId ?? null,
+		ownerUserId: updated.createdBy ?? null,
 	});
+	return updated;
 }
 
 export async function voidBackupRecord(input: { id: string; reason: string; session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> }) {
@@ -158,6 +174,11 @@ export async function voidBackupRecord(input: { id: string; reason: string; sess
 	}
 	const updated = await getBackupRecord(record.id, input.session);
 	if (!updated) throw new NotFoundError(t("backend.backup.recordNotFound"));
+	publishOperationTasksUpdated({
+		source: "backup",
+		teamId: updated.teamId ?? null,
+		ownerUserId: updated.createdBy ?? null,
+	});
 	return updated;
 }
 

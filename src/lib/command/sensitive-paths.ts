@@ -41,6 +41,7 @@ export const SENSITIVE_FILE_GLOBS = [
   ".mysql_history",
   ".psql_history",
   ".python_history",
+  "consolehost_history.txt",
   ...["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519"].flatMap((name) => [name, `${name}.*`]),
   "*.pem",
   "*.key",
@@ -49,6 +50,7 @@ export const SENSITIVE_FILE_GLOBS = [
   "*.jks",
   "*.keystore",
   "*.kdbx",
+  "*.rdp",
 ];
 
 export const SENSITIVE_FILE_NAMES = new RegExp(
@@ -58,11 +60,11 @@ export const SENSITIVE_FILE_NAMES = new RegExp(
 
 /** System files that hold password hashes or private keys, and device/process nodes that are not files to read. */
 export const SENSITIVE_SYSTEM_PATHS =
-  /^\/(?:etc\/(?:shadow|gshadow|shadow-|gshadow-|sudoers(?:\.d(?:\/.*)?)?|ssh\/ssh_host_[^/]*_key|master\.passwd|kubernetes\/admin\.conf|rancher\/k3s\/k3s\.yaml|wireguard\/[^/]+\.conf)|var\/lib\/docker\/containers\/[^/]+\/config\.v2\.json|run\/secrets(?:\/.*)?|dev(?:\/.*)?|proc\/(?:kcore|\d+\/(?:mem|environ|maps)))$/;
+  /^\/(?:etc\/(?:shadow|gshadow|shadow-|gshadow-|sudoers(?:\.d(?:\/.*)?)?|ssh\/ssh_host_[^/]*_key|master\.passwd|kubernetes\/admin\.conf|rancher\/k3s\/k3s\.yaml|wireguard\/[^/]+\.conf)|var\/lib\/docker\/containers\/[^/]+\/config\.v2\.json|var\/backups\/vcontrolhub-config(?:\/.*)?|run\/secrets(?:\/.*)?|dev(?:\/.*)?|proc\/(?:kcore|\d+\/(?:mem|environ|maps)))$/;
 
 /** Windows system/credential paths. */
-const WINDOWS_SENSITIVE_PATHS =
-  /^[a-z]:\\(?:windows\\system32\\config\\(?:sam|security|system)|windows\\ntds(?:\\|$)|programdata\\ssh\\ssh_host_[^\\]*_key|users\\[^\\]+\\(?:\.ssh|\.aws|\.kube|\.azure|\.docker|appdata\\(?:roaming|local)\\(?:microsoft\\credentials|microsoft\\protect|gcloud)))/i;
+export const WINDOWS_SENSITIVE_PATHS =
+  /^[a-z]:\\(?:windows\\system32\\config\\(?:sam|security|system)|windows\\repair\\sam|windows\\ntds(?:\\|$)|windows\\system32\\inetsrv\\config\\applicationhost\.config|inetpub\\wwwroot\\web\.config|programdata\\ssh\\ssh_host_[^\\]*_key|program files(?: \(x86\))?\\microsoft sql server\\(?:[^\\]+\\)?mssql\\backup(?:\\|$)|microsoft\\microsoft sql server\\mssql\\backup(?:\\|$)|users\\[^\\]+\\(?:\.ssh|\.aws|\.kube|\.azure|\.docker|appdata\\(?:roaming|local)\\(?:microsoft\\credentials|microsoft\\protect|gcloud|microsoft\\windows\\powershell\\psreadline\\consolehost_history\.txt)))/i;
 
 /**
  * Returns true if the given POSIX or Windows remote path points to a sensitive

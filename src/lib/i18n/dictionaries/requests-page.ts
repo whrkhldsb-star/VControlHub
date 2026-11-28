@@ -16,6 +16,16 @@
  */
 
 export const zh: Record<string, string> = {
+	"requestsPage.rollout.concurrency": "并发数 {count}",
+	"requestsPage.rollout.halted": "已停止继续派发",
+	"requestsPage.rollout.canary": "金丝雀",
+	"requestsPage.rollout.skipped": "未执行 — {reason}",
+	"requestsPage.rollout.unknown": "远程结果未知 — 不会自动重试",
+	"requestsPage.halt.CANARY_FAILED": "金丝雀执行失败",
+	"requestsPage.halt.TARGET_FAILED": "目标执行失败",
+	"requestsPage.halt.OUTCOME_UNKNOWN": "远程结果未知",
+	"requestsPage.halt.EXECUTOR_LOST": "执行器失联",
+	"requestsPage.halt.AUTHORIZATION_REVOKED": "执行授权已撤销",
 	"requestsPage.cmd.empty": "暂无命令请求记录。",
 	"requestsPage.cmd.emptyHint": "从 VPS 管理页发起远程命令，或通过命令模板下发部署后，需要审批的请求会出现在这里。",
 	"requestsPage.cmd.openServers": "前往 VPS 管理",
@@ -165,6 +175,16 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"requestsPage.rollout.concurrency": "Concurrency {count}",
+	"requestsPage.rollout.halted": "Rollout halted",
+	"requestsPage.rollout.canary": "Canary",
+	"requestsPage.rollout.skipped": "Not run — {reason}",
+	"requestsPage.rollout.unknown": "Remote result unknown — never auto-retried",
+	"requestsPage.halt.CANARY_FAILED": "Canary failed",
+	"requestsPage.halt.TARGET_FAILED": "Target failed",
+	"requestsPage.halt.OUTCOME_UNKNOWN": "Remote result unknown",
+	"requestsPage.halt.EXECUTOR_LOST": "Executor lost",
+	"requestsPage.halt.AUTHORIZATION_REVOKED": "Execution authorization revoked",
 	"requestsPage.cmd.empty": "No command requests yet.",
 	"requestsPage.cmd.emptyHint": "Submit a remote command from Servers or dispatch a deployment from Command templates to start an approval request.",
 	"requestsPage.cmd.openServers": "Open servers",

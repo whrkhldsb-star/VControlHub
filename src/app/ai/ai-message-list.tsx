@@ -24,19 +24,19 @@ import { renderContent } from "./ai-markdown-renderer";
 import type { Message, ModelCapabilities, StreamStep, ToolApprovalNeeded } from "./ai-types";
 import { type AiCapabilities, DEFAULT_AI_CAPABILITIES } from "./ai-automation-mode";
 import { formatAllowedTypes } from "./ai-file-helpers";
-import { hostedActionCommandRequestId } from "./ai-hosted-action-utils";
+import { canRollbackConfig, hostedActionCommandRequestId, rollbackSourceOf } from "./ai-hosted-action-utils";
 import { isStreamErrorMessage } from "./ai-stream-error";
 import { AlertTriangle, ArrowDown, ArrowUp } from "@/components/icons";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { CountBadge } from "@/components/page-shell";
 import { AiCopyButton, type AiCopyLabels } from "./ai-copy-button";
 import { AiContinueBanner } from "./ai-continue-banner";
-import { AiLiveActionPanel } from "./ai-live-action-panel";
+import { AiConfigRollbackButton, AiLiveActionPanel } from "./ai-live-action-panel";
 import { AiStreamSteps } from "./ai-stream-steps";
 import { AiToolApprovalCard, useLabel } from "./ai-tool-approval-card";
 import type { ApprovalDecisionOptions } from "./hooks/use-ai-chat-stream";
 import type { ContinuationView } from "./hooks/use-ai-continuation";
-import type { TrackedAction } from "./hooks/use-hosted-action-tracker";
+import type { RollbackState, TrackedAction } from "./hooks/use-hosted-action-tracker";
 
 const EMPTY_TOOL_CONTENT = new Set([
   "(无响应内容)",
@@ -91,6 +91,9 @@ type Props = {
   /** Actions the page follows (running, waiting for review, just settled), by action id. */
   trackedActions?: Record<string, TrackedAction>;
   onCancelAction?: (actionId: string) => void;
+  /** Propose restoring the backup of a completed config change (a new card; never runs by itself). */
+  onRollbackAction?: (actionId: string, options?: { force?: boolean }) => void;
+  rollbackById?: Record<string, RollbackState>;
   /** Continue the answer after its actions settled. */
   continuation?: ContinuationView;
   /** `/ai?c=…&action=<id>`: the card to bring into view. */
@@ -117,6 +120,8 @@ export function AiMessageList({
   capabilities = DEFAULT_AI_CAPABILITIES,
   trackedActions = {},
   onCancelAction,
+  onRollbackAction,
+  rollbackById = {},
   continuation,
   highlightActionId = null,
 }: Props) {
@@ -285,7 +290,27 @@ export function AiMessageList({
                       </p>
                     )}
                     {tracked && (tracked.phase !== "settled" || tracked.live) ? (
-                      <AiLiveActionPanel action={tracked} canCancel={canCancel || tracked.phase === "review"} onCancel={cancel} />
+                      <AiLiveActionPanel
+                        action={tracked}
+                        canCancel={canCancel || tracked.phase === "review"}
+                        onCancel={cancel}
+                        onRollback={onRollbackAction}
+                        rollbackState={rollbackById[action.id]}
+                      />
+                    ) : onRollbackAction && canRollbackConfig(action) ? (
+                      <div className="mt-1.5">
+                        <AiConfigRollbackButton actionId={action.id} state={rollbackById[action.id]} onRollback={onRollbackAction} />
+                      </div>
+                    ) : null}
+                    {onRollbackAction && rollbackSourceOf(action) && action.status === "FAILED" ? (
+                      <div className="mt-1.5">
+                        <AiConfigRollbackButton
+                          actionId={rollbackSourceOf(action)!}
+                          force
+                          state={rollbackById[rollbackSourceOf(action)!]}
+                          onRollback={onRollbackAction}
+                        />
+                      </div>
                     ) : null}
                     {action.result && action.result !== "null" && (
                       <details className="mt-1 text-xs">

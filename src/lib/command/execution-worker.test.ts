@@ -134,7 +134,7 @@ describe("command execution durable job worker", () => {
       );
     expect(findUniqueCommandRequestMock).toHaveBeenCalledWith({
       where: { id: "req-42" },
-      select: { teamId: true, requesterId: true, idempotencyKey: true },
+      select: { teamId: true, requesterId: true, idempotencyKey: true, executionEpoch: true },
     });
     });
 
@@ -162,6 +162,7 @@ describe("command execution durable job worker", () => {
         commandRequestId: "req-1",
         summary: "ok",
         requestedAt: undefined,
+        executionEpoch: 0,
       });
     });
   });
@@ -197,7 +198,7 @@ describe("command execution durable job worker", () => {
         expect.stringContaining(":command-execution:"),
         expect.objectContaining({ progress: expect.stringContaining("req-1") }),
       );
-      expect(executeAndFinalizeCommandMock).toHaveBeenCalledWith("req-1", expect.any(AbortSignal));
+      expect(executeAndFinalizeCommandMock).toHaveBeenCalledWith("req-1", expect.any(AbortSignal), 0);
       expect(completeJobMock).toHaveBeenCalledWith(
         "job-cmd-1",
         expect.stringContaining(":command-execution:"),
@@ -249,7 +250,7 @@ describe("command execution durable job worker", () => {
       const result = await runCommandExecutionJobWorkerOnce();
 
       expect(result).toBe(true);
-      expect(markCommandExecutionFailedMock).toHaveBeenCalledWith("req-1", expect.any(Error));
+      expect(markCommandExecutionFailedMock).toHaveBeenCalledWith("req-1", expect.any(Error), 0);
       expect(failJobMock).toHaveBeenCalledWith(
         "job-cmd-1",
         expect.stringContaining(":command-execution:"),

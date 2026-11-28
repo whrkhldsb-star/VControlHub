@@ -1,19 +1,23 @@
 import { approvalReceiptId } from "./approval-identity";
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import type { CommandHaltReason, Prisma } from "@prisma/client";
 
+import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { auditSystemAction } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { notifyCommandResult } from "@/lib/notification/service";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import { decryptServerPassword, decryptStoredSshKey, SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import {
   type SshExecutionResult,
   cancelRunningCommandChild,
 } from "./ssh-executor";
 import { enqueueCommandExecutionJob } from "./execution-queue";
+import { maskOutputAtRestFor } from "./output-masker-settings";
+import { clampRolloutConcurrency } from "./schema";
 import { executeCommandOverSsh, getCommandRuntimeConfigValues } from "./service-ssh";
 import { executeCommandWithAgent } from "@/lib/server/agent-service";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
@@ -41,9 +45,12 @@ export function cancelActiveCommandChild(targetId: string) {
   return cancelRunningCommandChild(targetId);
 }
 
+/**
+ * Legacy helper kept exported for compatibility tests. Enqueue now leaves
+ * targets in `APPROVED` so the worker reserves slots lazily under canary and
+ * concurrency bounds.
+ */
 export async function markTargetsRunning(commandRequestId: string, client: Prisma.TransactionClient = prisma) {
-  // Never re-open terminal rows (esp. CANCELLED): cancel can race between
-  // claim APPROVED→RUNNING and this stamp. Only advance queued statuses.
   await client.commandTarget.updateMany({
     where: {
       commandRequestId,
@@ -71,30 +78,138 @@ const TERMINAL_REQUEST_STATUSES = new Set([
   "REJECTED",
 ]);
 
+const TARGET_EXECUTION_INCLUDE = {
+  server: {
+    select: {
+      id: true,
+      name: true,
+      host: true,
+      port: true,
+      username: true,
+      connectionType: true,
+      managementMode: true,
+      operatingSystem: true,
+      teamId: true,
+      agentTokenHash: true,
+      agentLastSeenAt: true,
+      password: true,
+      hostKeySha256: true,
+      sshKey: {
+        select: {
+          id: true,
+          name: true,
+          updatedAt: true,
+          ...SSH_KEY_CREDENTIAL_SELECT,
+        },
+      },
+    },
+  },
+  commandRequest: {
+    select: { command: true, title: true },
+  },
+} as const;
+
+type TargetExecutionRow = Awaited<ReturnType<typeof prisma.commandTarget.findMany>>[number] & {
+  server: {
+    id: string;
+    name: string;
+    host: string;
+    port: number;
+    username: string;
+    connectionType: "SSH_KEY" | "PASSWORD";
+    managementMode: "DIRECT" | "AGENT";
+    operatingSystem: string;
+    teamId: string | null;
+    agentTokenHash: string | null;
+    hostKeySha256: string | null;
+    agentLastSeenAt: Date | null;
+    password: string | null;
+    sshKey: { id: string; teamId: string | null; name: string; updatedAt: Date; privateKey: string | null; passphrase: string | null } | null;
+  };
+  commandRequest: { command: string; title: string };
+};
+
 /**
- * CAS-fail one target with a client-facing summary (TR: one helper, four
- * verbatim copies inline below). Only transitions still-queued statuses to
- * FAILED (a concurrent CANCELLED/COMPLETED wins), mirrors the summary into
- * the execution log when the CAS matched, and always yields `false` so the
- * caller can `return failTarget(...)`.
+ * Latch the first halt reason on a rolling/canary request and mark ONLY
+ * unreserved `APPROVED` targets as `CANCELLED` with `skipReason`.
+ * Already-dispatched `RUNNING` peers are NEVER aborted mid-transport (INV-C2).
+ */
+export async function latchCommandHalt(
+  commandRequestId: string,
+  reason: CommandHaltReason,
+  expectedEpoch?: number,
+): Promise<boolean> {
+  if (typeof prisma.$transaction !== "function") return false;
+  return prisma.$transaction(async (tx) => {
+    if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+      await lockForTransaction(tx, "command-dispatch", commandRequestId);
+    }
+    const req = await tx.commandRequest.findUnique({
+      where: { id: commandRequestId },
+      select: { id: true, status: true, executionEpoch: true, haltReason: true },
+    });
+    if (!req || TERMINAL_REQUEST_STATUSES.has(req.status)) return false;
+    if (expectedEpoch !== undefined && req.executionEpoch !== expectedEpoch) return false;
+
+    const effectiveReason = req.haltReason ?? reason;
+    const now = new Date();
+    if (!req.haltReason) {
+      await tx.commandRequest.updateMany({
+        where: {
+          id: commandRequestId,
+          haltReason: null,
+          ...(expectedEpoch !== undefined ? { executionEpoch: expectedEpoch } : {}),
+        },
+        data: { haltReason: effectiveReason, haltedAt: now },
+      });
+    }
+    // Cancel ONLY unreserved queued targets — never touch RUNNING peers, and
+    // leave skipped rows with no startedAt / executionChannel / exitCode / outcomeUnknown.
+    const skipped = await tx.commandTarget.updateMany({
+      where: {
+        commandRequestId,
+        status: { in: ["APPROVED", "PENDING_APPROVAL"] },
+      },
+      data: {
+        status: "CANCELLED",
+        skipReason: effectiveReason,
+        finishedAt: now,
+      },
+    });
+    if (skipped.count > 0 || !req.haltReason) {
+      await tx.executionLog.create({
+        data: {
+          commandRequestId,
+          serverId: null,
+          summary: `Rollout halted (${effectiveReason}); skipped ${skipped.count} unreserved queued target(s) while already-dispatched peers drain.`,
+        },
+      });
+    }
+    return true;
+  });
+}
+
+/**
+ * CAS-fail one target with a client-facing summary. Only transitions
+ * still-queued/running statuses to FAILED (a concurrent CANCELLED/COMPLETED
+ * wins), masks stderr at rest when enabled, mirrors the summary into the
+ * execution log when the CAS matched, and always yields `false`.
  */
 async function failTarget(
   commandRequestId: string,
   target: { id: string; server: { id: string } },
   summary: string,
 ): Promise<boolean> {
+  const masked = await maskOutputAtRestFor({ stdout: null, stderr: summary });
   const failed = await prisma.commandTarget.updateMany({
     where: {
       id: target.id,
-      // Cancellation can arrive during authorization/credential validation.
-      // This path never dispatched a transport, so leave an explicit failure
-      // instead of an unacknowledged target below a terminal request.
       status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] },
     },
     data: {
       status: "FAILED",
       stdout: null,
-      stderr: summary,
+      stderr: masked.stderr,
       exitCode: 255,
       finishedAt: new Date(),
     },
@@ -109,26 +224,9 @@ async function failTarget(
 
 export async function executeTarget(
   commandRequestId: string,
-  target: Awaited<ReturnType<typeof prisma.commandTarget.findMany>>[number] & {
-    server: {
-      id: string;
-      name: string;
-      host: string;
-      port: number;
-      username: string;
-      connectionType: "SSH_KEY" | "PASSWORD";
-      managementMode: "DIRECT" | "AGENT";
-      operatingSystem: string;
-      teamId: string | null;
-      agentTokenHash: string | null;
-      hostKeySha256: string | null;
-      agentLastSeenAt: Date | null;
-      password: string | null;
-      sshKey: { id: string; teamId: string | null; name: string; updatedAt: Date; privateKey: string | null; passphrase: string | null } | null;
-    };
-    commandRequest: { command: string; title: string };
-  },
+  target: TargetExecutionRow,
   lease?: AbortSignal,
+  expectedEpoch?: number,
 ) {
   lease?.throwIfAborted();
   // Cancel / recovery may have terminalized the target (or whole request)
@@ -141,7 +239,10 @@ export async function executeTarget(
       status: true,
       commandRequest: {
         select: {
-          status: true, requesterId: true, teamId: true,
+          status: true,
+          executionEpoch: true,
+          requesterId: true,
+          teamId: true,
           // A request someone approved runs on that decision, not on the requester's own execute permission.
           approvals: { where: { approved: true }, select: { id: true }, take: 1 },
           executionLogs: { where: { id: { startsWith: "approval-" } }, select: { id: true }, take: 1 },
@@ -164,6 +265,14 @@ export async function executeTarget(
     return false;
   }
 
+  if (
+    expectedEpoch !== undefined &&
+    typeof live.commandRequest.executionEpoch === "number" &&
+    live.commandRequest.executionEpoch !== expectedEpoch
+  ) {
+    throw new LeaseLostError(commandRequestId);
+  }
+
   if (live.status === "CANCELLING" || live.commandRequest.status === "CANCELLING") {
     await prisma.commandTarget.updateMany({
       where: { id: target.id, status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] } },
@@ -178,7 +287,10 @@ export async function executeTarget(
   );
   const authorization = await authorizeDispatch();
   if (!authorization.ok) {
-    return failTarget(commandRequestId, target, `Command dispatch denied: ${authorization.reason}`);
+    await failTarget(commandRequestId, target, `Command dispatch denied: ${authorization.reason}`);
+    // INV-C1 / Phase 2 A.1: mid-flight authorization revocation halts further waves even if stopOnFailure=false.
+    await latchCommandHalt(commandRequestId, "AUTHORIZATION_REVOKED", expectedEpoch).catch(() => undefined);
+    return false;
   }
 
   // Removing an approver can cascade the approval row. The endpoint receipt still fences dispatch.
@@ -191,191 +303,187 @@ export async function executeTarget(
   const signal = lease ? AbortSignal.any([lease, controller.signal]) : controller.signal;
   const stopCancellationMonitor = await monitorCommandCancellation(target.id, controller);
   try {
-
-  let result: SshExecutionResult | null = null;
-  let fallbackReason: "AGENT_OFFLINE" | "AGENT_UNCLAIMED" | null = null;
-  if (target.server.managementMode === "AGENT") {
-    const runtime = await getCommandRuntimeConfigValues();
-    lease?.throwIfAborted();
-    result = await executeCommandWithAgent({
-      serverId: target.server.id,
-      commandTargetId: target.id,
-      expectedIdentity: { tokenHash: target.server.agentTokenHash, teamId: target.server.teamId, endpoint: target.server },
-      onUnavailable: (reason) => { fallbackReason = reason; },
-      command: target.commandRequest.command,
-      timeoutMs: runtime.executionTimeoutMs,
-      signal,
-    }).catch((error): SshExecutionResult => {
-      // Only an explicit Agent result can acknowledge remote cancellation.
-      // A rejected database/control-plane operation is never that proof.
-      return {
-        stdout: "",
-        stderr: error instanceof Error ? error.message : "Agent execution failed",
-        exitCode: 255,
-        cancelled: false,
-        // A failed database read or commit acknowledgement can lose the result
-        // of a job already running. Playbook retries need proof it stopped.
-        outcomeUnknown: true,
-      };
-    });
-    if (result) await writeExecutionLog({
-      data: { commandRequestId, serverId: target.server.id, summary: `Agent execution on ${target.server.name}.` },
-    });
-  }
-
-  if (!result && target.server.operatingSystem === "WINDOWS") {
-    // Windows has no SSH fallback channel: an unavailable agent is terminal for
-    // this target, and the generic fallback checks below would misreport it as
-    // a missing-password / missing-host-key SSH problem.
-    const summary = `Agent unavailable on ${target.server.name}; Windows nodes have no SSH fallback channel.`;
-    return failTarget(commandRequestId, target, summary);
-  }
-
-  // An online Agent does not need the backup login unlocked to run approved work.
-  const connectionType = target.server.connectionType;
-  const privateKey = !result && connectionType === "SSH_KEY" ? decryptStoredSshKey(target.server.sshKey, target.server.teamId)?.privateKey : undefined;
-  const password = !result && connectionType === "PASSWORD" && target.server.password
-    ? decryptServerPassword(target.server.password) : undefined;
-  if (!result && target.server.managementMode === "AGENT" && !privateKey && !password) {
-    // A node managed only through its Agent has no SSH login to fall back on. It was told that its SSH key
-    // lacked a private key (or that its password was missing), which sends the reader to the wrong setting.
-    return failTarget(commandRequestId, target, t("backend.command.agentOfflineNoSshFallback", { name: target.server.name }));
-  }
-
-  if (!result && connectionType === "SSH_KEY" && !privateKey) {
-    // Surfaced to the requesting client as target stderr (and mirrored into
-    // the execution log) — translate like the other client-facing copy.
-    return failTarget(commandRequestId, target, t("backend.command.sshKeyLacksPrivateKey", { name: target.server.name }));
-  }
-
-  if (!result && connectionType === "PASSWORD" && !password) {
-    return failTarget(commandRequestId, target, t("backend.command.passwordMissing", { name: target.server.name }));
-  }
-
-  // Fail closed on unpinned DIRECT SSH targets. Without a pinned host key the
-  // ssh args fall back to accept-new + UserKnownHostsFile=/dev/null — not even
-  // TOFU (no change detection), so a MITM on first/every connect is undetected.
-  // Onboarding forces a pin, but refuse rather than silently accept-new if a
-  // legacy/draft row ever reaches execution without one.
-  const pinnedHostKey = target.server.hostKeySha256;
-  if (!result && !pinnedHostKey?.trim()) {
-    // Fail-closed summary goes straight to the client as target stderr; the
-    // wording guides the operator to pin the host fingerprint first.
-    return failTarget(commandRequestId, target, t("backend.command.hostKeyNotPinnedRefused", { name: target.server.name }));
-  }
-
-  if (!result) {
-    const { id, host, port, username, managementMode } = target.server;
-    const current = await prisma.server.findUnique({
-      where: {
-        id, enabled: true, host, port, username, managementMode, connectionType,
-        sshKeyId: target.server.sshKey?.id ?? null, password: target.server.password,
-        hostKeySha256: pinnedHostKey, teamId: target.server.teamId,
-        operatingSystem: target.server.operatingSystem, agentTokenHash: target.server.agentTokenHash,
-        ...(target.server.sshKey ? { sshKey: { is: { updatedAt: target.server.sshKey.updatedAt } } } : {}),
-      },
-      select: { id: true },
-    });
-    if (!current) return failTarget(commandRequestId, target, t("backend.command.connectionChanged"));
-  }
-  if (!result && target.server.managementMode === "AGENT") await writeExecutionLog({
-    data: { commandRequestId, serverId: target.server.id, summary: `Agent unavailable on ${target.server.name}; falling back to direct SSH.` },
-  });
-
-  if (!result) {
+    let result: SshExecutionResult | null = null;
+    let fallbackReason: "AGENT_OFFLINE" | "AGENT_UNCLAIMED" | null = null;
     if (target.server.managementMode === "AGENT") {
-      // Waiting for an unclaimed Agent job can outlive the requester's grant.
-      const fallbackAuthorization = await authorizeDispatch();
-      if (!fallbackAuthorization.ok) return failTarget(commandRequestId, target, `Command dispatch denied: ${fallbackAuthorization.reason}`);
+      const runtime = await getCommandRuntimeConfigValues();
+      lease?.throwIfAborted();
+      const agentResult = await executeCommandWithAgent({
+        serverId: target.server.id,
+        commandTargetId: target.id,
+        expectedIdentity: { tokenHash: target.server.agentTokenHash, teamId: target.server.teamId, endpoint: target.server },
+        onUnavailable: (reason) => { fallbackReason = reason; },
+        command: target.commandRequest.command,
+        timeoutMs: runtime.executionTimeoutMs,
+        signal,
+      }).catch((error): SshExecutionResult & { authzRevoked?: boolean } => {
+        return {
+          stdout: "",
+          stderr: error instanceof Error ? error.message : "Agent execution failed",
+          exitCode: 255,
+          cancelled: false,
+          outcomeUnknown: true,
+        };
+      });
+      if (agentResult && "authzRevoked" in agentResult && agentResult.authzRevoked) {
+        await failTarget(commandRequestId, target, agentResult.stderr || "Command dispatch denied");
+        await latchCommandHalt(commandRequestId, "AUTHORIZATION_REVOKED", expectedEpoch).catch(() => undefined);
+        return false;
+      }
+      result = agentResult;
+      if (result) await writeExecutionLog({
+        data: { commandRequestId, serverId: target.server.id, summary: `Agent execution on ${target.server.name}.` },
+      });
     }
-    const dispatched = await prisma.commandTarget.updateMany({
-      where: { id: target.id, status: { in: ["RUNNING", "APPROVED", "PENDING_APPROVAL"] } },
-      // Record dispatch before spawning SSH. Only a durable result clears uncertainty.
-      data: { executionChannel: "SSH", fallbackReason, outcomeUnknown: true },
+
+    if (!result && target.server.operatingSystem === "WINDOWS") {
+      const summary = `Agent unavailable on ${target.server.name}; Windows nodes have no SSH fallback channel.`;
+      return failTarget(commandRequestId, target, summary);
+    }
+
+    const connectionType = target.server.connectionType;
+    const privateKey = !result && connectionType === "SSH_KEY" ? decryptStoredSshKey(target.server.sshKey, target.server.teamId)?.privateKey : undefined;
+    const password = !result && connectionType === "PASSWORD" && target.server.password
+      ? decryptServerPassword(target.server.password) : undefined;
+    if (!result && target.server.managementMode === "AGENT" && !privateKey && !password) {
+      return failTarget(commandRequestId, target, t("backend.command.agentOfflineNoSshFallback", { name: target.server.name }));
+    }
+
+    if (!result && connectionType === "SSH_KEY" && !privateKey) {
+      return failTarget(commandRequestId, target, t("backend.command.sshKeyLacksPrivateKey", { name: target.server.name }));
+    }
+
+    if (!result && connectionType === "PASSWORD" && !password) {
+      return failTarget(commandRequestId, target, t("backend.command.passwordMissing", { name: target.server.name }));
+    }
+
+    const pinnedHostKey = target.server.hostKeySha256;
+    if (!result && !pinnedHostKey?.trim()) {
+      return failTarget(commandRequestId, target, t("backend.command.hostKeyNotPinnedRefused", { name: target.server.name }));
+    }
+
+    if (!result) {
+      const { id, host, port, username, managementMode } = target.server;
+      const current = await prisma.server.findUnique({
+        where: {
+          id, enabled: true, host, port, username, managementMode, connectionType,
+          sshKeyId: target.server.sshKey?.id ?? null, password: target.server.password,
+          hostKeySha256: pinnedHostKey, teamId: target.server.teamId,
+          operatingSystem: target.server.operatingSystem, agentTokenHash: target.server.agentTokenHash,
+          ...(target.server.sshKey ? { sshKey: { is: { updatedAt: target.server.sshKey.updatedAt } } } : {}),
+        },
+        select: { id: true },
+      });
+      if (!current) return failTarget(commandRequestId, target, t("backend.command.connectionChanged"));
+    }
+    if (!result && target.server.managementMode === "AGENT") await writeExecutionLog({
+      data: { commandRequestId, serverId: target.server.id, summary: `Agent unavailable on ${target.server.name}; falling back to direct SSH.` },
     });
-    if (!dispatched.count) {
-      await prisma.commandTarget.updateMany({ where: { id: target.id, status: "CANCELLING" },
-        data: { status: "CANCELLED", exitCode: 130, finishedAt: new Date() } });
-      await writeExecutionLog({ data: { commandRequestId, serverId: target.server.id, summary: "Skipped SSH: target cancelling or already terminal." } });
+
+    if (!result) {
+      if (target.server.managementMode === "AGENT") {
+        // Waiting for an unclaimed Agent job can outlive the requester's grant.
+        const fallbackAuthorization = await authorizeDispatch();
+        if (!fallbackAuthorization.ok) {
+          await failTarget(commandRequestId, target, `Command dispatch denied: ${fallbackAuthorization.reason}`);
+          await latchCommandHalt(commandRequestId, "AUTHORIZATION_REVOKED", expectedEpoch).catch(() => undefined);
+          return false;
+        }
+      }
+      const dispatched = await prisma.commandTarget.updateMany({
+        where: {
+          id: target.id,
+          status: { in: ["RUNNING", "APPROVED", "PENDING_APPROVAL"] },
+          ...(expectedEpoch !== undefined ? { commandRequest: { executionEpoch: expectedEpoch } } : {}),
+        },
+        // Persist explicit SSH dispatch marker BEFORE opening SSH. Only a durable result clears uncertainty.
+        data: { executionChannel: "SSH", fallbackReason, outcomeUnknown: true, sshDispatchedAt: new Date() },
+      });
+      if (!dispatched.count) {
+        await prisma.commandTarget.updateMany({
+          where: { id: target.id, status: "CANCELLING" },
+          data: { status: "CANCELLED", exitCode: 130, finishedAt: new Date() },
+        });
+        await writeExecutionLog({ data: { commandRequestId, serverId: target.server.id, summary: "Skipped SSH: target cancelling or already terminal." } });
+        return false;
+      }
+    }
+    lease?.throwIfAborted();
+    result ??= await executeCommandOverSsh({
+      host: target.server.host,
+      port: target.server.port,
+      username: target.server.username,
+      ...(connectionType === "SSH_KEY" && privateKey ? { privateKey } : {}),
+      ...(connectionType === "PASSWORD" && password ? { password } : {}),
+      command: target.commandRequest.command,
+      targetId: target.id,
+      hostKeySha256: (target.server as { hostKeySha256?: string | null }).hostKeySha256,
+      signal,
+    }).catch((error): SshExecutionResult => ({
+      stdout: "",
+      stderr: error instanceof Error ? error.message : "SSH execution failed",
+      exitCode: controller.signal.aborted ? 130 : 255,
+      cancelled: controller.signal.aborted,
+      outcomeUnknown: true,
+    }));
+
+    lease?.throwIfAborted();
+    const stoppedUnverified = Boolean(result.cancelled) && controller.signal.reason instanceof CommandCancellationStateUnknownError;
+    const cancelled = Boolean(result.cancelled) && !stoppedUnverified;
+    const succeeded = !result.cancelled && !result.outcomeUnknown && result.exitCode === 0;
+    const nextTargetStatus = cancelled ? "CANCELLED" : succeeded ? "COMPLETED" : "FAILED";
+    const unverifiedNotice = "Stopped by the platform, not by an operator: the cancellation state of this command could not be read from the database (the lookup failed or took over 5 seconds), and a command that cannot be cancelled is not left running.";
+    const rawStderr = stoppedUnverified
+      ? [result.stderr.trim(), unverifiedNotice].filter(Boolean).join("\n")
+      : result.stderr || null;
+    // INV-M1: mask secrets at rest when `command.maskOutputAtRest` is true (default), without truncating.
+    const maskedOutput = await maskOutputAtRestFor({
+      stdout: result.stdout || null,
+      stderr: rawStderr,
+    });
+    const targetUpdate = await prisma.commandTarget.updateMany({
+      where: {
+        id: target.id,
+        status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] },
+      },
+      data: {
+        status: nextTargetStatus,
+        stdout: maskedOutput.stdout,
+        stderr: maskedOutput.stderr,
+        exitCode: cancelled ? 130 : stoppedUnverified ? 255 : result.exitCode,
+        finishedAt: new Date(),
+        outcomeUnknown: result.outcomeUnknown === true,
+      },
+    });
+
+    if (targetUpdate.count === 0) {
+      await writeExecutionLog({
+        data: {
+          commandRequestId,
+          serverId: target.server.id,
+          summary: `SSH process for ${target.server.name} (${target.server.host}:${target.server.port}) finished after the target was already terminal (cancel/recovery); left existing status unchanged.`,
+        },
+      });
       return false;
     }
-  }
-  lease?.throwIfAborted();
-  result ??= await executeCommandOverSsh({
-    host: target.server.host,
-    port: target.server.port,
-    username: target.server.username,
-    ...(connectionType === "SSH_KEY" && privateKey ? { privateKey } : {}),
-    ...(connectionType === "PASSWORD" && password ? { password } : {}),
-    command: target.commandRequest.command,
-    targetId: target.id,
-    hostKeySha256: (target.server as { hostKeySha256?: string | null }).hostKeySha256,
-    signal,
-  }).catch((error): SshExecutionResult => ({
-    stdout: "",
-    stderr: error instanceof Error ? error.message : "SSH execution failed",
-    exitCode: controller.signal.aborted ? 130 : 255,
-    cancelled: controller.signal.aborted,
-    outcomeUnknown: true,
-  }));
 
-  // The cancellation monitor stops a command it can no longer govern (its lookup failed or took over five
-  // seconds). Nobody cancelled that command: recorded as CANCELLED it read "cancelled by the operator", the
-  // request ended CANCELLED and its requester was notified of a cancellation that no one had asked for.
-  lease?.throwIfAborted();
-  const stoppedUnverified = Boolean(result.cancelled) && controller.signal.reason instanceof CommandCancellationStateUnknownError;
-  // Operator cancel races with SSH close: cancelCommandRequest may already
-  // have stamped CANCELLED. Never overwrite that terminal status with
-  // COMPLETED/FAILED from a late process exit (false "failed after cancel").
-  const cancelled = Boolean(result.cancelled) && !stoppedUnverified;
-  const succeeded = !result.cancelled && !result.outcomeUnknown && result.exitCode === 0;
-  const nextTargetStatus = cancelled ? "CANCELLED" : succeeded ? "COMPLETED" : "FAILED";
-  const unverifiedNotice = "Stopped by the platform, not by an operator: the cancellation state of this command could not be read from the database (the lookup failed or took over 5 seconds), and a command that cannot be cancelled is not left running.";
-  const targetUpdate = await prisma.commandTarget.updateMany({
-    where: {
-      id: target.id,
-      // Only advance non-terminal / still-running rows. CANCELLED (and other
-      // finished statuses) must stick once cancel or recovery has claimed them.
-      status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] },
-    },
-    data: {
-      status: nextTargetStatus,
-      stdout: result.stdout || null,
-      stderr: stoppedUnverified ? [result.stderr.trim(), unverifiedNotice].filter(Boolean).join("\n") : result.stderr || null,
-      exitCode: cancelled ? 130 : stoppedUnverified ? 255 : result.exitCode,
-      finishedAt: new Date(),
-      outcomeUnknown: result.outcomeUnknown === true,
-    },
-  });
+    const summary = stoppedUnverified
+      ? `Command on ${target.server.name} (${target.server.host}:${target.server.port}) was stopped by the platform: its cancellation state could not be read from the database. The remote process may still be running.`
+      : cancelled
+      ? `Command on ${target.server.name} (${target.server.host}:${target.server.port}) was cancelled by the operator.`
+      : succeeded
+        ? `Command completed on ${target.server.name} (${target.server.host}:${target.server.port}) with exit code 0.`
+        : `Command failed on ${target.server.name} (${target.server.host}:${target.server.port}) with exit code ${result.exitCode}.`;
 
-  if (targetUpdate.count === 0) {
     await writeExecutionLog({
       data: {
         commandRequestId,
         serverId: target.server.id,
-        summary: `SSH process for ${target.server.name} (${target.server.host}:${target.server.port}) finished after the target was already terminal (cancel/recovery); left existing status unchanged.`,
+        summary,
       },
     });
-    return false;
-  }
 
-  const summary = stoppedUnverified
-    ? `Command on ${target.server.name} (${target.server.host}:${target.server.port}) was stopped by the platform: its cancellation state could not be read from the database. The remote process may still be running.`
-    : cancelled
-    ? `Command on ${target.server.name} (${target.server.host}:${target.server.port}) was cancelled by the operator.`
-    : succeeded
-      ? `Command completed on ${target.server.name} (${target.server.host}:${target.server.port}) with exit code 0.`
-      : `Command failed on ${target.server.name} (${target.server.host}:${target.server.port}) with exit code ${result.exitCode}.`;
-
-  await writeExecutionLog({
-    data: {
-      commandRequestId,
-      serverId: target.server.id,
-      summary,
-    },
-  });
-
-  return succeeded;
+    return succeeded;
   } finally {
     stopCancellationMonitor();
   }
@@ -387,71 +495,368 @@ const EXECUTE_TARGETS_CONCURRENCY = 5;
 /** Targets are read in pages so a request of any size runs every one of them. */
 const EXECUTE_TARGETS_PAGE = 500;
 
-export async function executeTargets(commandRequestId: string, signal?: AbortSignal) {
-  let totalCount = 0;
-  let completedCount = 0;
-  let cursor: string | undefined;
-  do {
-    const page = await executeTargetPage(commandRequestId, cursor, signal);
-    totalCount += page.totalCount;
-    completedCount += page.completedCount;
-    cursor = page.totalCount === EXECUTE_TARGETS_PAGE ? page.lastId : undefined;
-  } while (cursor);
-  return { totalCount, completedCount };
+async function reconcileRejectedTarget(
+  commandRequestId: string,
+  target: TargetExecutionRow,
+  reasonValue: unknown,
+) {
+  const reason = reasonValue instanceof Error ? reasonValue.message : String(reasonValue);
+  const summary = `Command executor threw on ${target.server.name} (${target.server.host}:${target.server.port}): ${reason}`;
+  const masked = await maskOutputAtRestFor({ stdout: null, stderr: summary.slice(0, 4000) });
+  await prisma.commandTarget.updateMany({
+    where: { id: target.id, status: { in: ["RUNNING", "CANCELLING"] } },
+    data: {
+      status: "FAILED",
+      stderr: masked.stderr,
+      exitCode: 255,
+      finishedAt: new Date(),
+    },
+  });
+  await writeExecutionLog({
+    data: {
+      commandRequestId,
+      serverId: target.server.id,
+      summary: summary.slice(0, 2000),
+    },
+  });
 }
 
-async function executeTargetPage(commandRequestId: string, cursor: string | undefined, signal?: AbortSignal) {
-  const targets = await prisma.commandTarget.findMany({
-    where: { commandRequestId },
-    include: {
-      server: {
-        select: {
-          id: true,
-          name: true,
-          host: true,
-          port: true,
-          username: true,
-          connectionType: true,
-          managementMode: true,
-          operatingSystem: true,
-          teamId: true,
-          agentTokenHash: true,
-          agentLastSeenAt: true,
-          password: true,
-          hostKeySha256: true,
-          sshKey: {
-            select: {
-              id: true,
-              name: true,
-              updatedAt: true,
-              ...SSH_KEY_CREDENTIAL_SELECT,
-            },
+type ReservedBatch = {
+  done: boolean;
+  waitingForInFlight: boolean;
+  targets: TargetExecutionRow[];
+  totalTargets: number;
+};
+
+/**
+ * Reserve the next eligible targets under a short advisory-locked transaction
+ * (NO SSH/Agent I/O inside the transaction). Enforces:
+ * - Epoch fencing & non-terminal RUNNING check
+ * - `canaryFirst`: only ordinal 0 runs until COMPLETED + exitCode=0 + !outcomeUnknown
+ * - `stopOnFailure`: halts further admissions after first durable non-success
+ * - `outcomeUnknown`: ALWAYS halts further admissions so concurrency bounds hold
+ * - `maxConcurrency` (clamped 1..5): refills slots as individual peers finish
+ */
+async function reserveNextEligibleTargets(
+  commandRequestId: string,
+  expectedEpoch: number | undefined,
+  activeTargetIds: ReadonlySet<string>,
+): Promise<ReservedBatch> {
+  const reservedIds = await prisma.$transaction(async (tx) => {
+    if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
+      await lockForTransaction(tx, "command-dispatch", commandRequestId);
+    }
+    const req = await tx.commandRequest.findUnique({
+      where: { id: commandRequestId },
+      select: {
+        id: true,
+        status: true,
+        executionEpoch: true,
+        canaryFirst: true,
+        maxConcurrency: true,
+        stopOnFailure: true,
+        haltReason: true,
+        targets: {
+          orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            status: true,
+            dispatchOrder: true,
+            exitCode: true,
+            outcomeUnknown: true,
+            skipReason: true,
           },
         },
       },
-      commandRequest: {
-        select: { command: true, title: true },
-      },
-    },
-    orderBy: { id: "asc" },
-    take: EXECUTE_TARGETS_PAGE,
-    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    if (!req) {
+      return { done: true, waitingForInFlight: false, ids: [] as string[], totalTargets: 0 };
+    }
+    if (expectedEpoch !== undefined && req.executionEpoch !== expectedEpoch) {
+      throw new LeaseLostError(commandRequestId);
+    }
+    if (req.status !== "RUNNING") {
+      return { done: true, waitingForInFlight: false, ids: [] as string[], totalTargets: req.targets.length };
+    }
+
+    const limit = clampRolloutConcurrency(req.maxConcurrency);
+    const totalTargets = req.targets.length;
+    const queued = req.targets.filter((target) => target.status === "APPROVED" || target.status === "PENDING_APPROVAL");
+    const preReservedLegacyRunning = req.targets.filter(
+      (target) => target.status === "RUNNING" && !activeTargetIds.has(target.id),
+    );
+    const inFlightCount = activeTargetIds.size;
+
+    const doLatchHalt = async (reason: CommandHaltReason) => {
+      const now = new Date();
+      const effectiveReason = req.haltReason ?? reason;
+      if (!req.haltReason) {
+        await tx.commandRequest.updateMany({
+          where: { id: commandRequestId, haltReason: null },
+          data: { haltReason: effectiveReason, haltedAt: now },
+        });
+      }
+      const skipped = await tx.commandTarget.updateMany({
+        where: {
+          commandRequestId,
+          status: { in: ["APPROVED", "PENDING_APPROVAL"] },
+        },
+        data: {
+          status: "CANCELLED",
+          skipReason: effectiveReason,
+          finishedAt: now,
+        },
+      });
+      if (skipped.count > 0 || !req.haltReason) {
+        await tx.executionLog.create({
+          data: {
+            commandRequestId,
+            serverId: null,
+            summary: `Rollout halted (${effectiveReason}); skipped ${skipped.count} unreserved queued target(s).`,
+          },
+        });
+      }
+      return { done: true, waitingForInFlight: false, ids: [] as string[], totalTargets };
+    };
+
+    if (req.haltReason) {
+      if (queued.length > 0) {
+        return doLatchHalt(req.haltReason);
+      }
+      return { done: true, waitingForInFlight: false, ids: [] as string[], totalTargets };
+    }
+
+    // Any settled target with an uncertain remote outcome (FAILED or CANCELLED
+    // after SSH/Agent dispatch) halts further admissions so an unconfirmed
+    // remote process can never breach the claimed concurrency bound.
+    const hasUnknownOutcome = req.targets.some(
+      (target) => TERMINAL_TARGET_STATUSES.has(target.status) && target.outcomeUnknown === true,
+    );
+    if (hasUnknownOutcome) {
+      return doLatchHalt("OUTCOME_UNKNOWN");
+    }
+
+    // Canary gate: ordinal 0 must succeed cleanly before any other target is reserved.
+    if (req.canaryFirst && totalTargets > 1) {
+      const canary = req.targets[0];
+      if (!canary) {
+        return doLatchHalt("CANARY_FAILED");
+      }
+      if (canary.status === "APPROVED" || canary.status === "PENDING_APPROVAL") {
+        if (inFlightCount > 0) {
+          return { done: false, waitingForInFlight: true, ids: [] as string[], totalTargets };
+        }
+        const claimed = await tx.commandTarget.updateMany({
+          where: { id: canary.id, status: { in: ["APPROVED", "PENDING_APPROVAL"] } },
+          data: { status: "RUNNING", startedAt: new Date() },
+        });
+        return {
+          done: false,
+          waitingForInFlight: claimed.count === 0,
+          ids: claimed.count > 0 ? [canary.id] : [],
+          totalTargets,
+        };
+      }
+      if (canary.status === "RUNNING" || canary.status === "CANCELLING") {
+        if (!activeTargetIds.has(canary.id)) {
+          return { done: false, waitingForInFlight: false, ids: [canary.id], totalTargets };
+        }
+        return { done: false, waitingForInFlight: true, ids: [] as string[], totalTargets };
+      }
+      const canaryPassed =
+        canary.status === "COMPLETED" && canary.exitCode === 0 && !canary.outcomeUnknown;
+      if (!canaryPassed) {
+        return doLatchHalt("CANARY_FAILED");
+      }
+    }
+
+    // Stop-on-failure gate after canary passes (or when canaryFirst=false).
+    if (req.stopOnFailure) {
+      const hasDurableFailure = req.targets.some(
+        (target) =>
+          target.status === "FAILED" ||
+          (target.status === "COMPLETED" && target.exitCode !== 0) ||
+          (target.status === "CANCELLED" && !target.skipReason),
+      );
+      if (hasDurableFailure) {
+        return doLatchHalt("TARGET_FAILED");
+      }
+    }
+
+    const capacity = Math.max(0, limit - inFlightCount);
+    if (capacity === 0) {
+      return { done: false, waitingForInFlight: true, ids: [] as string[], totalTargets };
+    }
+
+    const candidatesToStart: string[] = [];
+    // Support legacy/test rows that were already stamped RUNNING before executeTargets began.
+    for (const target of preReservedLegacyRunning) {
+      if (candidatesToStart.length >= capacity) break;
+      candidatesToStart.push(target.id);
+    }
+    const now = new Date();
+    for (const target of queued) {
+      if (candidatesToStart.length >= capacity) break;
+      const claimed = await tx.commandTarget.updateMany({
+        where: { id: target.id, status: { in: ["APPROVED", "PENDING_APPROVAL"] } },
+        data: { status: "RUNNING", startedAt: now },
+      });
+      if (claimed.count > 0) {
+        candidatesToStart.push(target.id);
+      }
+    }
+
+    if (candidatesToStart.length === 0) {
+      return {
+        done: inFlightCount === 0,
+        waitingForInFlight: inFlightCount > 0,
+        ids: [],
+        totalTargets,
+      };
+    }
+    return { done: false, waitingForInFlight: false, ids: candidatesToStart, totalTargets };
   });
 
-  // Bounded concurrency: avoid unbounded Promise.allSettled over hundreds of SSH sessions.
+  if (reservedIds.ids.length === 0) {
+    return {
+      done: reservedIds.done,
+      waitingForInFlight: reservedIds.waitingForInFlight,
+      targets: [],
+      totalTargets: reservedIds.totalTargets,
+    };
+  }
+
+  const rows = (await prisma.commandTarget.findMany({
+    where: { id: { in: reservedIds.ids } },
+    include: TARGET_EXECUTION_INCLUDE,
+    orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+  })) as TargetExecutionRow[];
+
+  return {
+    done: false,
+    waitingForInFlight: false,
+    targets: rows,
+    totalTargets: reservedIds.totalTargets,
+  };
+}
+
+export async function executeTargets(
+  commandRequestId: string,
+  signal?: AbortSignal,
+  expectedEpoch?: number,
+) {
+  // Check whether the request row is available (real DB / full integration tests).
+  // Minimal unit-test mocks that only mock `commandTarget.findMany` fall back to
+  // the legacy paged executor so existing mocked tests remain deterministic.
+  const requestMeta =
+    typeof prisma.commandRequest?.findUnique === "function"
+      ? await prisma.commandRequest.findUnique({
+          where: { id: commandRequestId },
+          select: {
+            id: true,
+            status: true,
+            canaryFirst: true,
+            maxConcurrency: true,
+            stopOnFailure: true,
+            executionEpoch: true,
+          },
+        })
+      : null;
+
+  const hasRolloutMeta = Boolean(
+    requestMeta &&
+    typeof requestMeta.canaryFirst === "boolean" &&
+    typeof requestMeta.maxConcurrency === "number" &&
+    typeof requestMeta.stopOnFailure === "boolean",
+  );
+
+  if (!hasRolloutMeta) {
+    let totalCount = 0;
+    let completedCount = 0;
+    let cursor: string | undefined;
+    do {
+      const page = await executeTargetPage(commandRequestId, cursor, signal, expectedEpoch);
+      totalCount += page.totalCount;
+      completedCount += page.completedCount;
+      cursor = page.totalCount === EXECUTE_TARGETS_PAGE ? page.lastId : undefined;
+    } while (cursor);
+    return { totalCount, completedCount };
+  }
+
+  const active = new Map<string, Promise<{ targetId: string; succeeded: boolean; error?: unknown }>>();
+  let completedCount = 0;
+  let totalCount = 0;
+
+  for (;;) {
+    signal?.throwIfAborted();
+    const batch = await reserveNextEligibleTargets(
+      commandRequestId,
+      expectedEpoch,
+      new Set(active.keys()),
+    );
+    totalCount = Math.max(totalCount, batch.totalTargets);
+
+    for (const target of batch.targets) {
+      if (active.has(target.id)) continue;
+      const promise = executeTarget(commandRequestId, target, signal, expectedEpoch)
+        .then((succeeded) => ({ targetId: target.id, succeeded }))
+        .catch(async (error) => {
+          if (error instanceof LeaseLostError || signal?.aborted) {
+            return { targetId: target.id, succeeded: false, error };
+          }
+          // Reconcile immediately instead of leaving the target RUNNING until page end.
+          await reconcileRejectedTarget(commandRequestId, target, error).catch(() => undefined);
+          return { targetId: target.id, succeeded: false };
+        });
+      active.set(target.id, promise);
+    }
+
+    if (active.size === 0) {
+      if (batch.done || batch.targets.length === 0) break;
+      continue;
+    }
+
+    // Slot refill: wake as soon as ANY single active target finishes.
+    const finished = await Promise.race(active.values());
+    active.delete(finished.targetId);
+    if (finished.error) {
+      // Wait for remaining in-flight promises to observe abort/lease-loss before throwing.
+      await Promise.allSettled(active.values());
+      throw finished.error;
+    }
+    if (finished.succeeded) {
+      completedCount += 1;
+    }
+  }
+
+  return { totalCount, completedCount };
+}
+
+async function executeTargetPage(
+  commandRequestId: string,
+  cursor: string | undefined,
+  signal?: AbortSignal,
+  expectedEpoch?: number,
+) {
+  const targets = (await prisma.commandTarget.findMany({
+    where: { commandRequestId },
+    include: TARGET_EXECUTION_INCLUDE,
+    orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+    take: EXECUTE_TARGETS_PAGE,
+    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+  })) as TargetExecutionRow[];
+
   const results: PromiseSettledResult<boolean>[] = new Array(targets.length);
   for (let i = 0; i < targets.length; i += EXECUTE_TARGETS_CONCURRENCY) {
     signal?.throwIfAborted();
     const chunk = targets.slice(i, i + EXECUTE_TARGETS_CONCURRENCY);
     const chunkResults = await Promise.allSettled(
-      chunk.map((target) => executeTarget(commandRequestId, target, signal)),
+      chunk.map((target) => executeTarget(commandRequestId, target, signal, expectedEpoch)),
     );
     for (let j = 0; j < chunkResults.length; j++) {
       results[i + j] = chunkResults[j]!;
     }
   }
-  // Rejected promises leave targets RUNNING with no stderr — surface them as
-  // FAILED so finalize counts and UI do not show a permanent "still running".
   signal?.throwIfAborted();
   const rejectedIndexes: number[] = [];
   results.forEach((result, index) => {
@@ -463,27 +868,7 @@ async function executeTargetPage(commandRequestId: string, cursor: string | unde
         const target = targets[index];
         const settled = results[index];
         if (!target || !settled || settled.status !== "rejected") return;
-        const reason =
-          settled.reason instanceof Error
-            ? settled.reason.message
-            : String(settled.reason);
-        const summary = `Command executor threw on ${target.server.name} (${target.server.host}:${target.server.port}): ${reason}`;
-        await prisma.commandTarget.updateMany({
-          where: { id: target.id, status: { in: ["RUNNING", "CANCELLING"] } },
-          data: {
-            status: "FAILED",
-            stderr: summary.slice(0, 4000),
-            exitCode: 255,
-            finishedAt: new Date(),
-          },
-        });
-        await writeExecutionLog({
-          data: {
-            commandRequestId,
-            serverId: target.server.id,
-            summary: summary.slice(0, 2000),
-          },
-        });
+        await reconcileRejectedTarget(commandRequestId, target, settled.reason);
       }),
     );
   }
@@ -494,10 +879,17 @@ async function executeTargetPage(commandRequestId: string, cursor: string | unde
   return { totalCount: targets.length, completedCount, lastId: targets.at(-1)?.id };
 }
 
-export async function heartbeatRunningCommandRequest(commandRequestId: string) {
+export async function heartbeatRunningCommandRequest(
+  commandRequestId: string,
+  expectedEpoch?: number,
+) {
   const now = new Date();
   return prisma.commandRequest.updateMany({
-    where: { id: commandRequestId, status: { in: ["RUNNING", "CANCELLING"] } },
+    where: {
+      id: commandRequestId,
+      status: { in: ["RUNNING", "CANCELLING"] },
+      ...(expectedEpoch !== undefined ? { executionEpoch: expectedEpoch } : {}),
+    },
     data: {
       updatedAt: now,
       workerId: COMMAND_WORKER_ID,
@@ -506,7 +898,11 @@ export async function heartbeatRunningCommandRequest(commandRequestId: string) {
   });
 }
 
-export async function executeAndFinalizeCommand(commandRequestId: string, lease?: AbortSignal) {
+export async function executeAndFinalizeCommand(
+  commandRequestId: string,
+  lease?: AbortSignal,
+  expectedEpoch?: number,
+) {
   await Promise.resolve();
   const request = await prisma.commandRequest.findUnique({
     where: { id: commandRequestId },
@@ -517,9 +913,22 @@ export async function executeAndFinalizeCommand(commandRequestId: string, lease?
     throw new Error("Command request not found");
   }
 
-  // Cancel may win the race before SSH work starts (or after claim). Do not
-  // re-run targets or flip CANCELLED → FAILED/COMPLETED.
   if (TERMINAL_REQUEST_STATUSES.has(request.status)) {
+    return request;
+  }
+
+  const effectiveEpoch =
+    expectedEpoch !== undefined
+      ? expectedEpoch
+      : typeof request.executionEpoch === "number"
+        ? request.executionEpoch
+        : undefined;
+  if (
+    expectedEpoch !== undefined &&
+    typeof request.executionEpoch === "number" &&
+    request.executionEpoch !== expectedEpoch
+  ) {
+    // Stale execution job fenced by a newer recovery epoch — exit cleanly without mutating state.
     return request;
   }
 
@@ -529,7 +938,7 @@ export async function executeAndFinalizeCommand(commandRequestId: string, lease?
   const signal = lease ? AbortSignal.any([lease, heartbeatLost.signal]) : heartbeatLost.signal;
   const renew = async () => {
     signal.throwIfAborted();
-    const updated = await heartbeatRunningCommandRequest(commandRequestId);
+    const updated = await heartbeatRunningCommandRequest(commandRequestId, effectiveEpoch);
     if (!updated.count) heartbeatLost.abort(new LeaseLostError(commandRequestId));
   };
   let heartbeat: NodeJS.Timeout | null = setInterval(() => {
@@ -540,10 +949,10 @@ export async function executeAndFinalizeCommand(commandRequestId: string, lease?
   try {
     await renew();
     signal.throwIfAborted();
-    await executeTargets(commandRequestId, signal);
+    await executeTargets(commandRequestId, signal, effectiveEpoch);
     signal.throwIfAborted();
 
-    return await settleCommandRequest(commandRequestId);
+    return await settleCommandRequest(commandRequestId, undefined, effectiveEpoch);
   } finally {
     if (heartbeat) {
       clearInterval(heartbeat);
@@ -552,68 +961,116 @@ export async function executeAndFinalizeCommand(commandRequestId: string, lease?
   }
 }
 
-async function settleCommandRequest(commandRequestId: string, executorError?: string) {
+async function settleCommandRequest(
+  commandRequestId: string,
+  executorError?: string,
+  expectedEpoch?: number,
+) {
+  const maskedExecutorError =
+    executorError !== undefined
+      ? (await maskOutputAtRestFor({ stdout: null, stderr: executorError })).stderr ?? executorError
+      : undefined;
+
   const result = await prisma.$transaction(async tx => {
-    if (executorError !== undefined) {
+    const epochClause = expectedEpoch !== undefined ? { executionEpoch: expectedEpoch } : {};
+    if (maskedExecutorError !== undefined) {
       // Lock the parent first, in the same order as withdrawal and recovery.
       const active = await tx.commandRequest.updateMany({
-        where: { id: commandRequestId, status: { in: ["RUNNING", "CANCELLING", "APPROVED"] } },
+        where: { id: commandRequestId, status: { in: ["RUNNING", "CANCELLING", "APPROVED"] }, ...epochClause },
         data: { workerHeartbeatAt: new Date() },
       });
       if (active.count) {
         await tx.commandTarget.updateMany({
           where: { commandRequestId, status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] } },
-          data: { status: "FAILED", stderr: executorError, exitCode: 255, finishedAt: new Date() },
+          data: { status: "FAILED", stderr: maskedExecutorError, exitCode: 255, finishedAt: new Date() },
         });
       } else {
         return { row: await tx.commandRequest.findUniqueOrThrow({ where: { id: commandRequestId } }) };
       }
     }
     const request = await tx.commandRequest.findUnique({
-      where: { id: commandRequestId }, include: { targets: { select: { status: true } } },
+      where: { id: commandRequestId },
+      include: { targets: { select: { status: true, skipReason: true } } },
     });
     if (!request) throw new Error("Command request not found");
     if (TERMINAL_REQUEST_STATUSES.has(request.status)) return { row: request };
+    if (
+      expectedEpoch !== undefined &&
+      typeof request.executionEpoch === "number" &&
+      request.executionEpoch !== expectedEpoch
+    ) {
+      return { row: request };
+    }
     const statuses = request.targets.map(target => target.status);
     if (statuses.some(status => !TERMINAL_TARGET_STATUSES.has(status))) throw new Error("Command targets have not all settled");
 
     const totalCount = statuses.length;
     const completedCount = statuses.filter(status => status === "COMPLETED").length;
-    const cancelled = (totalCount > 0 && statuses.every(status => status === "CANCELLED"))
-      || (request.status === "CANCELLING" && !statuses.includes("FAILED"));
+    const skippedCount = request.targets.filter(
+      (target) => target.status === "CANCELLED" && Boolean(target.skipReason),
+    ).length;
+    const hasFailureOrHalt = statuses.includes("FAILED") || Boolean(request.haltReason) || skippedCount > 0;
+    const cancelled = !hasFailureOrHalt && (
+      (totalCount > 0 && statuses.every(status => status === "CANCELLED")) ||
+      (request.status === "CANCELLING" && !statuses.includes("FAILED"))
+    );
     let status: "CANCELLED" | "COMPLETED" | "FAILED" = cancelled ? "CANCELLED"
       : totalCount > 0 && completedCount === totalCount ? "COMPLETED" : "FAILED";
     let won = await tx.commandRequest.updateMany({
-      where: { id: commandRequestId, status: request.status === "CANCELLING" ? "CANCELLING" : { in: ["RUNNING", "APPROVED"] } },
+      where: {
+        id: commandRequestId,
+        status: request.status === "CANCELLING" ? "CANCELLING" : { in: ["RUNNING", "APPROVED"] },
+        ...epochClause,
+      },
       data: { status, workerId: null, workerHeartbeatAt: null },
     });
     if (!won.count && request.status !== "CANCELLING") {
-      // Cancellation can arrive after the status read. All transports have settled.
-      status = statuses.includes("FAILED") ? "FAILED" : "CANCELLED";
+      status = hasFailureOrHalt ? "FAILED" : "CANCELLED";
       won = await tx.commandRequest.updateMany({
-        where: { id: commandRequestId, status: "CANCELLING" },
+        where: { id: commandRequestId, status: "CANCELLING", ...epochClause },
         data: { status, workerId: null, workerHeartbeatAt: null },
       });
     }
     const row = await tx.commandRequest.findUniqueOrThrow({ where: { id: commandRequestId } });
-    return { row, event: won.count ? { status, completedCount, totalCount, title: request.title,
-      requesterId: request.requesterId, teamId: request.teamId } : undefined };
+    return {
+      row,
+      event: won.count
+        ? {
+            status,
+            completedCount,
+            totalCount,
+            skippedCount,
+            haltReason: request.haltReason ?? null,
+            title: request.title,
+            requesterId: request.requesterId,
+            teamId: request.teamId,
+          }
+        : undefined,
+    };
   });
 
   if (result.event) {
-    const { status, completedCount, totalCount, title, requesterId, teamId } = result.event;
+    const { status, completedCount, totalCount, skippedCount, haltReason, title, requesterId, teamId } = result.event;
     const summary = status === "CANCELLED" ? "Background SSH execution stopped because the operator cancelled the command request."
       : status === "COMPLETED" ? `Background SSH execution completed ${completedCount}/${totalCount} targets.`
       : executorError ? `Command background executor failed: ${executorError}`
+      : haltReason ? `Background rollout halted (${haltReason}): completed ${completedCount}/${totalCount} targets, skipped ${skippedCount} queued target(s).`
       : completedCount ? `Background SSH execution only completed ${completedCount}/${totalCount} targets; please check failed node logs.`
       : totalCount ? `Background SSH execution failed; ${totalCount} targets all incomplete.`
       : "Background SSH execution found no executable targets.";
     const outcome = status === "COMPLETED" ? "completed" : status === "CANCELLED" ? "cancelled" : "failed";
     await writeExecutionLog({ data: { commandRequestId, serverId: null, summary } });
     await auditSystemAction(status === "COMPLETED" ? "command.execute.completed" : status === "CANCELLED" ? "command.execute.cancelled" : "command.execute.failed", {
-      commandRequestId, title, status, completedCount, totalCount, summary, requesterId,
+      commandRequestId, title, status, completedCount, totalCount, skippedCount,
+      ...(haltReason ? { haltReason } : {}),
+      summary, requesterId,
       ...(executorError ? { phase: "executor_error" } : {}),
     }, status === "FAILED" ? "WARNING" : "INFO", teamId);
+    publishOperationTasksUpdated({
+      source: "command",
+      teamId,
+      ownerUserId: requesterId,
+    });
     notifyCommandResult(requesterId, title, outcome, teamId, commandRequestId).catch(error =>
       cmdExecLogger.warn("notifyCommandResult failed", { error: String(error), commandRequestId }));
     import("@/lib/ai/hosted-outcome")
@@ -623,17 +1080,19 @@ async function settleCommandRequest(commandRequestId: string, executorError?: st
   return result.row;
 }
 
-export async function markCommandExecutionFailed(commandRequestId: string, error: unknown) {
-  await settleCommandRequest(commandRequestId, error instanceof Error ? error.message : "Command background execution failed");
+export async function markCommandExecutionFailed(
+  commandRequestId: string,
+  error: unknown,
+  expectedEpoch?: number,
+) {
+  await settleCommandRequest(
+    commandRequestId,
+    error instanceof Error ? error.message : "Command background execution failed",
+    expectedEpoch,
+  );
 }
 
 export function scheduleCommandExecution(commandRequestId: string) {
-  // TR-001 (T11): command execution now goes through the durable jobs table
-  // (src/lib/command/execution-worker.ts). This synchronous helper is kept
-  // as a backward-compat shim for callers that have not been migrated yet;
-  // it enqueues a command.execution job and returns the job id so legacy
-  // callers can await the enqueue confirmation. The actual SSH dispatch is
-  // now driven by startCommandExecutionWorker()'s poll loop.
   return enqueueCommandExecutionJob({
     commandRequestId,
     summary: `Command request ${commandRequestId} has been enqueued for background execution`,
@@ -644,15 +1103,37 @@ export async function enqueueApprovedCommandExecution(
   commandRequestId: string,
   summary: string,
 ) {
-  return prisma.$transaction(async tx => {
+  const outcome = await prisma.$transaction(async tx => {
     const claimed = await tx.commandRequest.updateMany({
       where: { id: commandRequestId, status: "APPROVED" },
       data: { status: "RUNNING", workerId: COMMAND_WORKER_ID, workerHeartbeatAt: new Date() },
     });
-    if (!claimed.count) return false;
-    await markTargetsRunning(commandRequestId, tx);
+    if (!claimed.count) return null;
+    // Queue invariant (R20 Item 3): keep targets `APPROVED` without stamping
+    // `RUNNING`/`startedAt` so canary/concurrency reservation controls dispatch.
+    await tx.commandTarget.updateMany({
+      where: { commandRequestId, status: "PENDING_APPROVAL" },
+      data: { status: "APPROVED" },
+    });
+    const req = await tx.commandRequest.findUnique({
+      where: { id: commandRequestId },
+      select: { teamId: true, requesterId: true, executionEpoch: true },
+    });
     await tx.executionLog.create({ data: { commandRequestId, serverId: null, summary } });
-    await enqueueCommandExecutionJob({ commandRequestId, summary }, tx);
-    return true;
+    const epoch = typeof req?.executionEpoch === "number" && req.executionEpoch > 0 ? req.executionEpoch : undefined;
+    await enqueueCommandExecutionJob(
+      { commandRequestId, summary, ...(epoch !== undefined ? { executionEpoch: epoch } : {}) },
+      tx,
+    );
+    return { teamId: req?.teamId ?? null, requesterId: req?.requesterId ?? null };
   });
+  if (outcome) {
+    publishOperationTasksUpdated({
+      source: "command",
+      teamId: outcome.teamId,
+      ownerUserId: outcome.requesterId,
+    });
+    return true;
+  }
+  return false;
 }

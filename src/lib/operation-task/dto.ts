@@ -95,8 +95,16 @@ export type OperationTaskSourceSummary = {
   pending: number;
 };
 
+export type OperationTaskCounts = {
+  all: number;
+  running: number;
+  awaitingApproval: number;
+  failed: number;
+};
+
 export type OperationTaskListResult = {
   tasks: OperationTask[];
+  counts: OperationTaskCounts;
   sourceSummary: OperationTaskSourceSummary[];
   failureSummary: OperationTaskFailureSummary[];
 };

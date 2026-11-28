@@ -216,11 +216,16 @@ export function AiClient({
   const onActionSettled = useCallback((_action: TrackedAction) => {
     if (!streamingRef.current) refreshAfterSettleRef.current();
   }, []);
+  // A proposed config rollback is a new card in the transcript: read it again to show it.
+  const onRollbackRequested = useCallback(() => {
+    if (!streamingRef.current) refreshAfterSettleRef.current();
+  }, []);
   const tracker = useHostedActionTracker({
     activeConvId,
     messages,
     addToast,
     onSettled: onActionSettled,
+    onRollbackRequested,
   });
   const { track } = tracker;
   const onToolExecution = useCallback((event: ToolExecutionEvent) => {
@@ -708,6 +713,8 @@ export function AiClient({
               capabilities={capabilities}
               trackedActions={tracker.tracked}
               onCancelAction={(actionId) => void tracker.cancel(actionId)}
+              onRollbackAction={(actionId, options) => void tracker.rollback(actionId, options)}
+              rollbackById={tracker.rollbackById}
               continuation={continuation}
               highlightActionId={highlightActionId}
             />

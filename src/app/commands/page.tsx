@@ -36,7 +36,13 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 	if (fromRequestId) {
 		const detail = canRead ? await getCommandRequestDetailForViewer(session, fromRequestId) : null;
 		if (!detail || detail.commandHidden) notice = tr(detail?.commandHidden ? "commandsPage.hidden" : "commandsPage.noRequest");
-		else initial = { title: detail.title, command: detail.command, reason: detail.reason ?? "", serverIds: detail.targets.flatMap(target => target.server ? [target.server.id] : []) };
+		else initial = {
+			title: detail.title, command: detail.command, reason: detail.reason ?? "",
+			// The service orders by dispatchOrder, id. A missing ordinal zero is not a replacement canary.
+			serverIds: detail.targets.flatMap(target => target.server ? [target.server.id] : []),
+			originalCanaryId: detail.canaryFirst ? detail.targets.find(target => target.dispatchOrder === 0)?.server?.id ?? null : undefined,
+			canaryFirst: detail.canaryFirst, maxConcurrency: detail.maxConcurrency, stopOnFailure: detail.stopOnFailure,
+		};
 	} else if (snippetId) {
 		const starter = STARTER_SNIPPETS.find(s => s.id === snippetId);
 		if (starter) initial = { ...initial, fromSnippet: true, title: tr(starter.titleKey), command: starter.content };

@@ -41,16 +41,29 @@ const SECRET_PATTERNS: Array<[RegExp, string]> = [
   ],
 ];
 
-export function maskCommandOutput(
-  raw: string | null | undefined,
-  maxChars = DEFAULT_MAX_OUTPUT_CHARS,
-): string | null {
+/**
+ * Mask secret patterns WITHOUT truncating the string.
+ *
+ * Used at rest (command_targets / server_agent_jobs) so long deploy logs and
+ * structured trailers (e.g. `VCH_CONFIG_RESULT`) are preserved while secrets
+ * are scrubbed before hitting PostgreSQL.
+ */
+export function maskSecretsOnly(raw: string | null | undefined): string | null {
   if (raw === null || raw === undefined) return null;
   if (!raw) return "";
   let masked = raw;
   for (const [pattern, replacement] of SECRET_PATTERNS) {
     masked = masked.replace(pattern, replacement);
   }
+  return masked;
+}
+
+export function maskCommandOutput(
+  raw: string | null | undefined,
+  maxChars = DEFAULT_MAX_OUTPUT_CHARS,
+): string | null {
+  const masked = maskSecretsOnly(raw);
+  if (masked === null || masked === "") return masked;
   if (masked.length > maxChars) {
     return `${masked.slice(0, maxChars)}\n… [truncated ${masked.length - maxChars} chars]`;
   }

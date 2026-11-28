@@ -379,6 +379,25 @@ export async function previewSnippets(
   return countsFromPlan(t.snippets.length, plan);
 }
 
+export async function previewApprovalPolicyOverrides(
+  t: ExportFile["tables"],
+  options: ImportOptions,
+): Promise<PreviewCounts> {
+  const records = t.approvalPolicyOverrides ?? [];
+  if (records.length === 0) return { ...ZERO };
+  if (!options.importSettings) return { create: 0, update: 0, skip: records.length };
+  return previewByIdAndSecondaryKey(
+    records,
+    options,
+    (ids) => prisma.approvalPolicyOverride.findMany({ where: { id: { in: ids } }, select: { id: true } }),
+    (r) => r.scopeKey,
+    (keys) =>
+      prisma.approvalPolicyOverride
+        .findMany({ where: { scopeKey: { in: keys } }, select: { id: true, scopeKey: true } })
+        .then((rows) => rows.map((row) => ({ id: row.id, key: row.scopeKey }))),
+  );
+}
+
 /**
  * By id and by slug, as the import does: a customer whose slug another one
  * already uses is skipped, not updated. Counted by id only, the preview

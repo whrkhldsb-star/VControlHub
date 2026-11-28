@@ -85,7 +85,7 @@ async function handleClaimedJob(
       heartbeat: () => heartbeatJob(job.id, COMMAND_EXECUTION_WORKER_ID, {
         attempts: job.attempts, leaseMs: COMMAND_EXECUTION_LEASE_MS, progress: `Executing command request ${payload.commandRequestId}`,
       }),
-      run: signal => executeAndFinalizeCommand(payload.commandRequestId, signal),
+      run: signal => executeAndFinalizeCommand(payload.commandRequestId, signal, payload.executionEpoch),
     });
     const terminalStatus = finalRequest?.status ?? null;
     // Avoid "false success": COMPLETED job must not hide a FAILED command.
@@ -112,7 +112,7 @@ async function handleClaimedJob(
     // Previously this path only failed the job row, so the request could stay
     // RUNNING until a separate recovery sweep (false "still running" UX).
     try {
-      await markCommandExecutionFailed(payload.commandRequestId, error);
+      await markCommandExecutionFailed(payload.commandRequestId, error, payload.executionEpoch);
     } catch (markError) {
       logger.error("markCommandExecutionFailed failed after execution error", {
         jobId: job.id,

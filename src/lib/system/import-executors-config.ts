@@ -18,7 +18,8 @@ import { safeDecryptApiKey } from "@/lib/ai/service-crud";
 import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
 import { decodeStoredSecret, normalizeStoredSetting, readStoredSecret, toStoredValue } from "@/lib/settings/service";
 import { isSensitiveKey } from "@/lib/settings/schema";
-import { creatorResolver, idsPresent, parseDate, upsertById, type Tx, type Counts } from "./import-executors-helpers";
+import { buildApprovalOverrideScopeKey, normalizePolicyTag } from "@/lib/command/approval-policy";
+import { creatorResolver, idsPresent, parseDate, upsertById, upsertByIdWithSecondaryUnique, type Tx, type Counts } from "./import-executors-helpers";
 
 function importSettingValue(key: string, value: string, full: boolean) {
   if (full && isSensitiveKey(key)) {
@@ -198,4 +199,72 @@ export async function importSnippets(
     counts.created += count;
     counts.skipped += creates.length - count;
   }
+}
+
+// 18. ApprovalPolicyOverrides (scopeKey is secondary unique key)
+export async function importApprovalPolicyOverrides(
+  tx: Tx,
+  t: ExportFile["tables"],
+  options: ImportOptions,
+  counts: Counts,
+): Promise<boolean> {
+  if (!options.importSettings) {
+    counts.skipped += (t.approvalPolicyOverrides ?? []).length;
+    return false;
+  }
+  const records = (t.approvalPolicyOverrides ?? []).filter((r) => {
+    const normalizedTag = r.serverTag ? normalizePolicyTag(r.serverTag) : null;
+    if (r.serverTag && !normalizedTag) return false;
+    return Boolean(r.teamId || normalizedTag);
+  });
+  counts.skipped += (t.approvalPolicyOverrides ?? []).length - records.length;
+  if (records.length === 0) return false;
+
+  const toData = (r: (typeof records)[number]) => {
+    const tag = r.serverTag ? normalizePolicyTag(r.serverTag) : null;
+    return {
+      scopeKey: buildApprovalOverrideScopeKey(r.teamId, tag),
+      teamId: r.teamId,
+      serverTag: tag,
+      commandApprovalPolicy: r.commandApprovalPolicy,
+      aiCommandApprovalPolicy: r.aiCommandApprovalPolicy,
+      deployApprovalPolicy: r.deployApprovalPolicy,
+      aiMaxAutomationMode: r.aiMaxAutomationMode,
+      aiFullAutoAllowCritical: r.aiFullAutoAllowCritical === false ? false : null,
+      description: r.description,
+      enabled: r.enabled,
+      version: r.version ?? 1,
+      createdById: r.createdById,
+      updatedById: r.updatedById ?? null,
+    };
+  };
+
+  await upsertByIdWithSecondaryUnique(records, options, counts, {
+    listExistingIds: async (ids) =>
+      new Set(
+        (await tx.approvalPolicyOverride.findMany({ where: { id: { in: ids } }, select: { id: true } })).map((e) => e.id),
+      ),
+    listTakenSecondaryValues: async (values) =>
+      new Set(
+        (await tx.approvalPolicyOverride.findMany({ where: { scopeKey: { in: values } }, select: { scopeKey: true } })).map((e) => e.scopeKey),
+      ),
+    secondaryValueOf: (r) => buildApprovalOverrideScopeKey(r.teamId, r.serverTag ? normalizePolicyTag(r.serverTag) : null),
+    createManySkipDuplicates: async (rows) =>
+      (await tx.approvalPolicyOverride.createMany({
+        data: rows.map((r) => ({ id: r.id, createdAt: parseDate(r.createdAt, "approvalPolicyOverrides.createdAt"), ...toData(r) })),
+        skipDuplicates: true,
+      })).count,
+    hasSecondaryClash: async (r) => {
+      const key = buildApprovalOverrideScopeKey(r.teamId, r.serverTag ? normalizePolicyTag(r.serverTag) : null);
+      return Boolean(await tx.approvalPolicyOverride.findFirst({ where: { scopeKey: key, NOT: { id: r.id } }, select: { id: true } }));
+    },
+    updateById: async (r) => {
+      const data = toData(r);
+      await tx.approvalPolicyOverride.update({
+        where: { id: r.id },
+        data: { ...data, version: { increment: 1 } },
+      });
+    },
+  });
+  return true;
 }

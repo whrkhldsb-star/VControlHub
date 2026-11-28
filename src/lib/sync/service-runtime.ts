@@ -67,6 +67,7 @@ import {
 } from "./bidirectional";
 import { mirrorDirectoryIdentities } from "./mirror-directories";
 import { assertDisjointSyncEndpoints, assertSyncEndpointsWithinReach, getSyncJobForExecution } from "./service-crud";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
 /* ── remote command result ─────────────────────────────────── */
 
@@ -559,11 +560,23 @@ export async function executeSyncJob(
 		if (!claimed.count) throw new Error("Sync job is already running or paused");
 		await tx.syncLog.create({ data: { id: leaseId, syncJobId: jobId, status: "RUNNING", errorMessage: encodeSyncRun(receipt) } });
 	});
+	const emitSyncInvalidation = () => {
+		publishOperationTasksUpdated({
+			source: "sync",
+			teamId: job.teamId ?? null,
+			ownerUserId: job.createdBy ?? null,
+			sourceServerId: job.sourceServerId,
+			targetServerId: job.targetServerId,
+			sourcePath: job.sourcePath,
+			targetPath: job.targetPath,
+		});
+	};
+	emitSyncInvalidation();
 
 	let cleanupPending = false;
 	const onCleanupPending = () => { cleanupPending = true; };
-	const finish = (status: "IDLE" | "ERROR", lastSyncResult: string, log: Prisma.SyncLogUpdateInput, lastSyncAt?: Date) =>
-		prisma.$transaction(async (tx) => {
+	const finish = async (status: "IDLE" | "ERROR", lastSyncResult: string, log: Prisma.SyncLogUpdateInput, lastSyncAt?: Date) => {
+		const updated = await prisma.$transaction(async (tx) => {
 			const changed = await tx.syncJob.updateMany({
 				where: owner,
 				data: cleanupPending
@@ -577,6 +590,9 @@ export async function executeSyncJob(
 			}) } });
 			return true;
 		});
+		if (updated) emitSyncInvalidation();
+		return updated;
+	};
 	const controller = new AbortController();
 	const refresh = async () => {
 		controller.signal.throwIfAborted();

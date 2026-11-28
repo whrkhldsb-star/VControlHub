@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/db";
-import type { CommandRequestStatus } from "@prisma/client";
-import { COMMAND_EXECUTION_JOB_TYPE } from "./execution-queue";
+import type { CommandHaltReason, CommandRequestStatus } from "@prisma/client";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { COMMAND_EXECUTION_JOB_TYPE, enqueueCommandExecutionJob } from "./execution-queue";
+import { maskOutputAtRestFor } from "./output-masker-settings";
 import {
   COMMAND_WORKER_ID,
   enqueueApprovedCommandExecution,
@@ -9,17 +11,38 @@ import {
 
 // TR-040: bound the per-request recovery fan-out so a 50-stale-request sweep
 // can process multiple requests in parallel without saturating the Prisma
-// connection pool (default poolSize=10). 5 keeps the per-call load at ~15
-// concurrent ops (3 per request) which is well within headroom.
+// connection pool (default poolSize=10).
 const RECOVER_STALE_CONCURRENCY = 5;
+
+const STALE_UNKNOWN_STDERR =
+  "The background SSH executor may have been interrupted by a service restart or process exit; it has been automatically marked as failed. Cancellation could not be confirmed; check the remote process before retrying.";
+
+type StaleTarget = {
+  id: string;
+  status: string;
+  dispatchOrder?: number;
+  executionChannel?: string | null;
+  sshDispatchedAt?: Date | null;
+  outcomeUnknown?: boolean;
+  startedAt?: Date | null;
+  skipReason?: CommandHaltReason | null;
+};
 
 type StaleRequest = {
   id: string;
   status?: CommandRequestStatus;
+  teamId?: string | null;
+  requesterId?: string;
+  executionEpoch?: number;
+  canaryFirst?: boolean;
+  stopOnFailure?: boolean;
+  haltReason?: CommandHaltReason | null;
   workerId: string | null;
   workerHeartbeatAt: Date | null;
-  targets: Array<{ id: string; status: string }>;
+  targets: StaleTarget[];
 };
+
+const TERMINAL_TARGET_STATUSES = new Set(["COMPLETED", "FAILED", "CANCELLED", "REJECTED"]);
 
 export async function recoverStaleRunningCommandRequests(now = new Date()) {
   const runtimeConfig = await getCommandRuntimeConfigValues();
@@ -36,42 +59,59 @@ export async function recoverStaleRunningCommandRequests(now = new Date()) {
     select: {
       id: true,
       status: true,
+      teamId: true,
+      requesterId: true,
+      executionEpoch: true,
+      canaryFirst: true,
+      stopOnFailure: true,
+      haltReason: true,
       workerId: true,
       workerHeartbeatAt: true,
-      targets: { select: { id: true, status: true } },
+      targets: {
+        orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+        select: {
+          id: true,
+          status: true,
+          dispatchOrder: true,
+          executionChannel: true,
+          sshDispatchedAt: true,
+          outcomeUnknown: true,
+          startedAt: true,
+          skipReason: true,
+        },
+      },
     },
     orderBy: { id: "asc" },
     take: 50,
   });
 
-  // An approved request is marked RUNNING when its execution job is queued, but its heartbeat is renewed only once
-  // the worker starts it, and the worker runs one command at a time. A request still waiting its turn behind slow
-  // ones was failed here after ten minutes ("executor lost, outcome unknown") without ever having been tried.
   const lost: StaleRequest[] = [];
   let after: string | undefined;
   do {
     const rows = await page(after);
-    const waiting = await idsWithWaitingExecutionJob(rows.map(row => row.id));
+    const waiting = await idsWithActiveOrWaitingExecutionJob(rows, now);
     lost.push(...rows.filter(row => !waiting.has(row.id)).slice(0, 50 - lost.length));
     after = rows.length === 50 ? rows.at(-1)?.id : undefined;
   } while (after && lost.length < 50);
 
   let recovered = 0;
-  // Process stale requests in bounded-concurrency chunks. Each request's
-  // own 3 writes (updateMany targets + update request + create log) stay
-  // sequential because they all share the same request id, but different
-  // requests fan out in parallel to remove the O(N) sequential round-trip
-  // cost that previously dominated the recovery sweep.
   for (let i = 0; i < lost.length; i += RECOVER_STALE_CONCURRENCY) {
     const chunk = lost.slice(i, i + RECOVER_STALE_CONCURRENCY);
     const outcomes = await Promise.all(chunk.map(async (request) => {
-      const ok = await recoverOne(request, now);
-      if (ok) {
-        await import("@/lib/ai/hosted-outcome")
-          .then(({ projectCommandOutcomeToHostedAction }) => projectCommandOutcomeToHostedAction(request.id))
-          .catch(() => undefined);
+      const result = await recoverOne(request, now);
+      if (result.recovered) {
+        publishOperationTasksUpdated({
+          source: "command",
+          teamId: request.teamId ?? null,
+          ownerUserId: request.requesterId ?? null,
+        });
+        if (result.terminalized) {
+          await import("@/lib/ai/hosted-outcome")
+            .then(({ projectCommandOutcomeToHostedAction }) => projectCommandOutcomeToHostedAction(request.id))
+            .catch(() => undefined);
+        }
       }
-      return ok;
+      return result.recovered;
     }));
     for (const ok of outcomes) if (ok) recovered += 1;
   }
@@ -79,47 +119,151 @@ export async function recoverStaleRunningCommandRequests(now = new Date()) {
   return { recovered };
 }
 
-async function idsWithWaitingExecutionJob(requestIds: string[]): Promise<Set<string>> {
-  if (requestIds.length === 0) return new Set();
+/**
+ * Skip requests that have a genuinely waiting `PENDING` job for the current
+ * epoch (or a `RUNNING` job whose lease is still live). Legacy job payloads
+ * missing `executionEpoch` default to epoch `0`.
+ */
+async function idsWithActiveOrWaitingExecutionJob(
+  requests: readonly StaleRequest[],
+  now: Date,
+): Promise<Set<string>> {
+  if (requests.length === 0) return new Set();
+  const epochById = new Map(requests.map((row) => [row.id, row.executionEpoch ?? 0]));
   const jobs = await prisma.job.findMany({
     where: {
       type: COMMAND_EXECUTION_JOB_TYPE,
-      status: "PENDING",
-      OR: requestIds.map((id) => ({ payload: { path: ["commandRequestId"], equals: id } })),
+      OR: [
+        { status: "PENDING" },
+        { status: "RUNNING", leaseExpiresAt: { gt: now } },
+      ],
+      AND: [
+        {
+          OR: requests.map((row) => ({
+            payload: { path: ["commandRequestId"], equals: row.id },
+          })),
+        },
+      ],
     },
     select: { payload: true },
   });
   const ids = new Set<string>();
   for (const job of jobs) {
-    const id = (job.payload as { commandRequestId?: unknown } | null)?.commandRequestId;
-    if (typeof id === "string") ids.add(id);
+    const payload = job.payload as { commandRequestId?: unknown; executionEpoch?: unknown } | null;
+    const id = typeof payload?.commandRequestId === "string" ? payload.commandRequestId : null;
+    if (!id) continue;
+    const jobEpoch =
+      typeof payload?.executionEpoch === "number" && Number.isInteger(payload.executionEpoch)
+        ? payload.executionEpoch
+        : 0;
+    const reqEpoch = epochById.get(id);
+    if (reqEpoch === undefined || jobEpoch === reqEpoch) {
+      ids.add(id);
+    }
   }
   return ids;
 }
 
-/**
- * The claim only wins while the request is exactly as the sweep read it: same
- * status (an operator cancel can race), same executor and same heartbeat. An
- * executor that came back and renewed its heartbeat in between keeps its
- * request instead of being marked lost.
- */
 function stillStale(request: StaleRequest) {
   return {
     id: request.id,
     status: request.status ?? "RUNNING",
     workerId: request.workerId,
     workerHeartbeatAt: request.workerHeartbeatAt,
+    ...(request.executionEpoch !== undefined ? { executionEpoch: request.executionEpoch } : {}),
   };
 }
 
-async function recoverOne(request: StaleRequest, now: Date): Promise<boolean> {
+/**
+ * True when a target has explicit durable evidence that remote SSH execution
+ * started — honoring BOTH the new R20 `sshDispatchedAt` marker AND pre-R20
+ * `executionChannel === "SSH"`. Bare `outcomeUnknown` is NOT checked here
+ * because normal Agent claims also set `executionChannel = "AGENT"` and
+ * `outcomeUnknown = true` while waiting for the Agent receipt.
+ */
+function hasExplicitSshEvidence(target: StaleTarget): boolean {
+  return target.sshDispatchedAt != null || target.executionChannel === "SSH";
+}
+
+async function recoverOne(
+  request: StaleRequest,
+  now: Date,
+): Promise<{ recovered: boolean; terminalized: boolean }> {
   const targetStatuses = request.targets.map((target) => target.status);
-  const hasRunningOrQueuedTarget = targetStatuses.some((status) => ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"].includes(status));
-  if (hasRunningOrQueuedTarget) {
-    // CAS request first: operator cancel can race this sweep. Mutating targets
-    // before the claim left CANCELLED requests with FAILED targets when cancel
-    // won on the request after recovery rewrote targets.
-    return prisma.$transaction(async tx => {
+  const hasRunningOrQueuedTarget = targetStatuses.some((status) =>
+    ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"].includes(status),
+  );
+
+  // Archive path: all targets are already terminal while the parent stayed RUNNING/CANCELLING.
+  if (!hasRunningOrQueuedTarget) {
+    const allCompleted =
+      targetStatuses.length > 0 && targetStatuses.every((status) => status === "COMPLETED");
+    const hasFailureOrHalt =
+      targetStatuses.includes("FAILED") ||
+      Boolean(request.haltReason) ||
+      request.targets.some((target) => target.status === "CANCELLED" && Boolean(target.skipReason));
+    const nextStatus =
+      !hasFailureOrHalt && request.status === "CANCELLING"
+        ? "CANCELLED"
+        : allCompleted
+          ? "COMPLETED"
+          : "FAILED";
+    const claimed = await prisma.commandRequest.updateMany({
+      where: stillStale(request),
+      data: { status: nextStatus, workerId: null, workerHeartbeatAt: null },
+    });
+    if (claimed.count === 0) {
+      return { recovered: false, terminalized: false };
+    }
+    const archiveHeartbeatDetail = request.workerHeartbeatAt
+      ? `, last heartbeat ${request.workerHeartbeatAt.toISOString()}`
+      : ", no worker heartbeat record";
+    await prisma.executionLog.create({
+      data: {
+        commandRequestId: request.id,
+        serverId: null,
+        summary: `Stale RUNNING command detected: background executor ${request.workerId ?? "unknown"}${archiveHeartbeatDetail}; automatically archived as ${nextStatus} based on target status.`,
+      },
+    });
+    return { recovered: true, terminalized: true };
+  }
+
+  // Check whether this request needs staged/epoch-fenced reconciliation (unreserved
+  // APPROVED targets, Agent job receipts, or R20 rollout fields) vs simple legacy
+  // conservative terminalization.
+  const targetIds = request.targets.map((target) => target.id);
+  const agentJobs =
+    targetIds.length > 0 && typeof prisma.serverAgentJob?.findMany === "function"
+      ? await prisma.serverAgentJob.findMany({
+          where: { commandTargetId: { in: targetIds } },
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          select: {
+            id: true,
+            commandTargetId: true,
+            status: true,
+            stdout: true,
+            stderr: true,
+            exitCode: true,
+            completedAt: true,
+          },
+        })
+      : [];
+
+  const hasQueuedApproved = request.targets.some(
+    (target) => target.status === "APPROVED" || target.status === "PENDING_APPROVAL",
+  );
+  const useStagedRecovery =
+    hasQueuedApproved ||
+    agentJobs.length > 0 ||
+    Boolean(request.canaryFirst) ||
+    Boolean(request.stopOnFailure) ||
+    (request.executionEpoch !== undefined && request.executionEpoch > 0);
+
+  if (!useStagedRecovery) {
+    // Legacy/conservative path: parent-first CAS, mark ambiguous RUNNING targets
+    // FAILED + outcomeUnknown=true so nothing is ever blindly redispatched.
+    const maskedStderr = (await maskOutputAtRestFor({ stdout: null, stderr: STALE_UNKNOWN_STDERR })).stderr ?? STALE_UNKNOWN_STDERR;
+    const recovered = await prisma.$transaction(async tx => {
       const claimed = await tx.commandRequest.updateMany({
         where: stillStale(request),
         data: { status: "FAILED", workerId: null, workerHeartbeatAt: null },
@@ -134,10 +278,9 @@ async function recoverOne(request: StaleRequest, now: Date): Promise<boolean> {
         },
         data: {
           status: "FAILED",
-          stderr: "The background SSH executor may have been interrupted by a service restart or process exit; it has been automatically marked as failed. Cancellation could not be confirmed; check the remote process before retrying.",
+          stderr: maskedStderr,
           exitCode: 255,
           finishedAt: now,
-          // The executor was lost mid-run: whether the command ran is unknown.
           outcomeUnknown: true,
         },
       });
@@ -153,29 +296,365 @@ async function recoverOne(request: StaleRequest, now: Date): Promise<boolean> {
       });
       return true;
     });
+    return { recovered, terminalized: recovered };
   }
 
-  const allCompleted = targetStatuses.length > 0 && targetStatuses.every((status) => status === "COMPLETED");
-  const nextStatus = request.status === "CANCELLING" && !targetStatuses.includes("FAILED") ? "CANCELLED" : allCompleted ? "COMPLETED" : "FAILED";
-  // Same CAS for archive path (targets already terminal, request still RUNNING).
-  const claimed = await prisma.commandRequest.updateMany({
-    where: stillStale(request),
-    data: { status: nextStatus, workerId: null, workerHeartbeatAt: null },
+  // Full R20 epoch-fenced staged recovery:
+  // 1. Parent-first CAS bumping executionEpoch to fence any stale worker.
+  // 2. Reconcile durable Agent receipts, PENDING Agent jobs, SSH dispatch evidence,
+  //    and unreserved APPROVED rows without re-executing anything uncertain.
+  // 3. Either enqueue one fresh-epoch job (safe continuation) or terminalize cleanly.
+  const nextEpoch = (request.executionEpoch ?? 0) + 1;
+  const maskedUnknownStderr = (await maskOutputAtRestFor({ stdout: null, stderr: STALE_UNKNOWN_STDERR })).stderr ?? STALE_UNKNOWN_STDERR;
+
+  return prisma.$transaction(async (tx) => {
+    const claimed = await tx.commandRequest.updateMany({
+      where: stillStale(request),
+      data: {
+        executionEpoch: nextEpoch,
+        workerId: COMMAND_WORKER_ID,
+        workerHeartbeatAt: now,
+      },
+    });
+    if (claimed.count === 0) {
+      return { recovered: false, terminalized: false };
+    }
+
+    const freshTargets = await tx.commandTarget.findMany({
+      where: { commandRequestId: request.id },
+      orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        status: true,
+        dispatchOrder: true,
+        executionChannel: true,
+        sshDispatchedAt: true,
+        outcomeUnknown: true,
+        startedAt: true,
+        exitCode: true,
+        skipReason: true,
+      },
+    });
+    const freshAgentJobs =
+      typeof tx.serverAgentJob?.findMany === "function"
+        ? await tx.serverAgentJob.findMany({
+            where: { commandTargetId: { in: freshTargets.map((t) => t.id) } },
+            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+            select: {
+              id: true,
+              commandTargetId: true,
+              status: true,
+              stdout: true,
+              stderr: true,
+              exitCode: true,
+              completedAt: true,
+            },
+          })
+        : [];
+    const jobsByTarget = new Map<string, typeof freshAgentJobs>();
+    for (const job of freshAgentJobs) {
+      if (!job.commandTargetId) continue;
+      const list = jobsByTarget.get(job.commandTargetId) ?? [];
+      list.push(job);
+      jobsByTarget.set(job.commandTargetId, list);
+    }
+
+    const isCancelling = request.status === "CANCELLING";
+    let haltReason: CommandHaltReason | null = request.haltReason ?? null;
+    const setHalt = (reason: CommandHaltReason) => {
+      if (!haltReason) haltReason = reason;
+    };
+
+    const resolvedState = new Map<
+      string,
+      { status: CommandRequestStatus; exitCode?: number | null; outcomeUnknown?: boolean; skipReason?: CommandHaltReason | null }
+    >();
+
+    // First pass: reconcile all non-APPROVED active targets (RUNNING / CANCELLING).
+    for (const target of freshTargets) {
+      if (TERMINAL_TARGET_STATUSES.has(target.status)) {
+        resolvedState.set(target.id, {
+          status: target.status as CommandRequestStatus,
+          exitCode: target.exitCode,
+          outcomeUnknown: target.outcomeUnknown,
+          skipReason: target.skipReason,
+        });
+        if (target.outcomeUnknown) {
+          setHalt("OUTCOME_UNKNOWN");
+        }
+        continue;
+      }
+
+      if (target.status === "APPROVED" || target.status === "PENDING_APPROVAL") {
+        // Handled in second pass once we know whether active targets halted the batch.
+        continue;
+      }
+
+      // Check explicit SSH dispatch evidence BEFORE Agent receipts:
+      // an Agent-managed server that failed/unclaimed Agent and fell back to SSH
+      // retains its earlier ServerAgentJob row, which must never mask SSH dispatch.
+      if (hasExplicitSshEvidence(target)) {
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: {
+            status: "FAILED",
+            stderr: maskedUnknownStderr,
+            exitCode: 255,
+            finishedAt: now,
+            outcomeUnknown: true,
+          },
+        });
+        resolvedState.set(target.id, { status: "FAILED", exitCode: 255, outcomeUnknown: true });
+        setHalt("OUTCOME_UNKNOWN");
+        continue;
+      }
+
+      const tJobs = jobsByTarget.get(target.id) ?? [];
+      if (tJobs.length === 1) {
+        const job = tJobs[0]!;
+        if (job.completedAt && ["COMPLETED", "FAILED", "CANCELLED"].includes(job.status)) {
+          // Durable Agent receipt exists: project real result without re-running!
+          const masked = await maskOutputAtRestFor({ stdout: job.stdout, stderr: job.stderr });
+          const nextStatus: CommandRequestStatus =
+            job.status === "COMPLETED" && job.exitCode === 0
+              ? "COMPLETED"
+              : job.status === "CANCELLED"
+                ? "CANCELLED"
+                : "FAILED";
+          await tx.commandTarget.update({
+            where: { id: target.id },
+            data: {
+              status: nextStatus,
+              stdout: masked.stdout,
+              stderr: masked.stderr,
+              exitCode: job.exitCode ?? (nextStatus === "COMPLETED" ? 0 : 255),
+              finishedAt: job.completedAt,
+              outcomeUnknown: false,
+            },
+          });
+          resolvedState.set(target.id, {
+            status: nextStatus,
+            exitCode: job.exitCode ?? (nextStatus === "COMPLETED" ? 0 : 255),
+            outcomeUnknown: false,
+          });
+          continue;
+        }
+        if (job.status === "PENDING") {
+          // Atomically cancel never-claimed PENDING Agent job so it can never be picked up late.
+          const cancelledJob = await tx.serverAgentJob.updateMany({
+            where: { id: job.id, status: "PENDING" },
+            data: {
+              status: "CANCELLED",
+              stderr: "Cancelled during stale-executor recovery before Agent claim",
+              exitCode: 130,
+              completedAt: now,
+              leaseExpiresAt: null,
+            },
+          });
+          if (cancelledJob.count === 1) {
+            if (isCancelling) {
+              await tx.commandTarget.update({
+                where: { id: target.id },
+                data: { status: "CANCELLED", exitCode: 130, finishedAt: now, outcomeUnknown: false },
+              });
+              resolvedState.set(target.id, { status: "CANCELLED", exitCode: 130, outcomeUnknown: false });
+            } else {
+              // Provably never dispatched: safely requeue as APPROVED for the fresh epoch.
+              await tx.commandTarget.update({
+                where: { id: target.id },
+                data: { status: "APPROVED", startedAt: null, executionChannel: null, outcomeUnknown: false },
+              });
+              resolvedState.set(target.id, { status: "APPROVED" });
+            }
+            continue;
+          }
+          // Lost CAS to Agent claim: outcome is now unknown.
+        }
+        // CLAIMED, CANCELLED-without-completedAt, or lost PENDING CAS -> outcomeUnknown!
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: {
+            status: "FAILED",
+            stderr: maskedUnknownStderr,
+            exitCode: 255,
+            finishedAt: now,
+            outcomeUnknown: true,
+          },
+        });
+        resolvedState.set(target.id, { status: "FAILED", exitCode: 255, outcomeUnknown: true });
+        setHalt("OUTCOME_UNKNOWN");
+        continue;
+      }
+
+      if (tJobs.length > 1) {
+        // Multiple conflicting Agent jobs for one target -> conservatively unknown.
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: {
+            status: "FAILED",
+            stderr: maskedUnknownStderr,
+            exitCode: 255,
+            finishedAt: now,
+            outcomeUnknown: true,
+          },
+        });
+        resolvedState.set(target.id, { status: "FAILED", exitCode: 255, outcomeUnknown: true });
+        setHalt("OUTCOME_UNKNOWN");
+        continue;
+      }
+
+      // RUNNING target with no Agent job and no explicit SSH marker: if a legacy
+      // target already marked `outcomeUnknown` without an Agent receipt, treat it
+      // as conservatively unknown instead of requeuing.
+      if (target.outcomeUnknown) {
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: {
+            status: "FAILED",
+            stderr: maskedUnknownStderr,
+            exitCode: 255,
+            finishedAt: now,
+            outcomeUnknown: true,
+          },
+        });
+        resolvedState.set(target.id, { status: "FAILED", exitCode: 255, outcomeUnknown: true });
+        setHalt("OUTCOME_UNKNOWN");
+        continue;
+      }
+
+      if (isCancelling) {
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: { status: "CANCELLED", exitCode: 130, finishedAt: now, outcomeUnknown: false },
+        });
+        resolvedState.set(target.id, { status: "CANCELLED", exitCode: 130, outcomeUnknown: false });
+      } else if (hasQueuedApproved || (request.executionEpoch ?? 0) > 0) {
+        // New-protocol reservation fenced before transport dispatch: safe to requeue!
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: { status: "APPROVED", startedAt: null, outcomeUnknown: false },
+        });
+        resolvedState.set(target.id, { status: "APPROVED" });
+      } else {
+        // Ambiguous legacy reservation without queued peers -> fail conservatively.
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: {
+            status: "FAILED",
+            stderr: maskedUnknownStderr,
+            exitCode: 255,
+            finishedAt: now,
+            outcomeUnknown: true,
+          },
+        });
+        resolvedState.set(target.id, { status: "FAILED", exitCode: 255, outcomeUnknown: true });
+        setHalt("EXECUTOR_LOST");
+      }
+    }
+
+    // Check canary / stopOnFailure outcomes across reconciled targets.
+    if (request.canaryFirst && freshTargets.length > 1) {
+      const canary = freshTargets[0]!;
+      const canaryState = resolvedState.get(canary.id);
+      if (
+        canaryState &&
+        TERMINAL_TARGET_STATUSES.has(canaryState.status) &&
+        !(canaryState.status === "COMPLETED" && canaryState.exitCode === 0 && !canaryState.outcomeUnknown)
+      ) {
+        setHalt("CANARY_FAILED");
+      }
+    }
+    if (request.stopOnFailure) {
+      for (const state of resolvedState.values()) {
+        if (
+          state.status === "FAILED" ||
+          (state.status === "COMPLETED" && state.exitCode !== 0) ||
+          (state.status === "CANCELLED" && !state.skipReason)
+        ) {
+          setHalt("TARGET_FAILED");
+          break;
+        }
+      }
+    }
+
+    // Second pass: handle unreserved APPROVED / requeued targets.
+    const remainingApprovedIds: string[] = [];
+    for (const target of freshTargets) {
+      const state = resolvedState.get(target.id);
+      const isQueued =
+        state?.status === "APPROVED" ||
+        target.status === "APPROVED" ||
+        target.status === "PENDING_APPROVAL";
+      if (!isQueued) continue;
+
+      if (isCancelling) {
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: { status: "CANCELLED", exitCode: 130, finishedAt: now, outcomeUnknown: false },
+        });
+        resolvedState.set(target.id, { status: "CANCELLED", exitCode: 130, outcomeUnknown: false });
+      } else if (haltReason) {
+        // Skipped by policy/halt: clean CANCELLED + skipReason, no startedAt/channel/exitCode/outcomeUnknown.
+        await tx.commandTarget.update({
+          where: { id: target.id },
+          data: { status: "CANCELLED", skipReason: haltReason, finishedAt: now, outcomeUnknown: false },
+        });
+        resolvedState.set(target.id, { status: "CANCELLED", skipReason: haltReason, outcomeUnknown: false });
+      } else {
+        remainingApprovedIds.push(target.id);
+        resolvedState.set(target.id, { status: "APPROVED" });
+      }
+    }
+
+    // Safe continuation: enqueue one fresh-epoch job in the SAME recovery transaction.
+    if (remainingApprovedIds.length > 0 && !isCancelling && !haltReason) {
+      const resumeSummary = `Stale executor ${request.workerId ?? "unknown"} fenced at epoch ${nextEpoch}; resuming ${remainingApprovedIds.length} queued target(s).`;
+      await tx.executionLog.create({
+        data: {
+          commandRequestId: request.id,
+          serverId: null,
+          summary: resumeSummary,
+        },
+      });
+      await enqueueCommandExecutionJob(
+        { commandRequestId: request.id, executionEpoch: nextEpoch, summary: resumeSummary },
+        tx,
+      );
+      return { recovered: true, terminalized: false };
+    }
+
+    // Otherwise every target is now terminal: settle parent atomically.
+    const allStates = [...resolvedState.values()];
+    const allCompleted =
+      allStates.length > 0 && allStates.every((state) => state.status === "COMPLETED");
+    const hasFailureOrSkip =
+      allStates.some((state) => state.status === "FAILED" || Boolean(state.skipReason)) ||
+      Boolean(haltReason);
+    const finalStatus: CommandRequestStatus =
+      !hasFailureOrSkip && isCancelling
+        ? "CANCELLED"
+        : allCompleted
+          ? "COMPLETED"
+          : "FAILED";
+
+    await tx.commandRequest.update({
+      where: { id: request.id },
+      data: {
+        status: finalStatus,
+        workerId: null,
+        workerHeartbeatAt: null,
+        ...(haltReason && !request.haltReason ? { haltReason, haltedAt: now } : {}),
+      },
+    });
+    await tx.executionLog.create({
+      data: {
+        commandRequestId: request.id,
+        serverId: null,
+        summary: `Stale RUNNING command recovered at epoch ${nextEpoch} (previous executor ${request.workerId ?? "unknown"}): settled as ${finalStatus}${haltReason ? ` (${haltReason})` : ""}.`,
+      },
+    });
+    return { recovered: true, terminalized: true };
   });
-  if (claimed.count === 0) {
-    return false;
-  }
-  const archiveHeartbeatDetail = request.workerHeartbeatAt
-    ? `, last heartbeat ${request.workerHeartbeatAt.toISOString()}`
-    : ", no worker heartbeat record";
-  await prisma.executionLog.create({
-    data: {
-      commandRequestId: request.id,
-      serverId: null,
-      summary: `Stale RUNNING command detected: background executor ${request.workerId ?? "unknown"}${archiveHeartbeatDetail}; automatically archived as ${nextStatus} based on target status.`,
-    },
-  });
-  return true;
 }
 
 // TR-040: bound the approved-claim fan-out so a 20-request sweep enqueues
@@ -191,9 +670,6 @@ export async function recoverQueuedApprovedCommandRequests(limit = 20) {
   });
 
   let enqueued = 0;
-  // Each enqueue runs in its own short transaction; the enqueues are
-  // independent, so run them in bounded-concurrency chunks to collapse
-  // the previous O(N) sequential round-trips into O(N/CONCURRENCY).
   for (let i = 0; i < queuedRequests.length; i += RECOVER_QUEUED_CONCURRENCY) {
     const chunk = queuedRequests.slice(i, i + RECOVER_QUEUED_CONCURRENCY);
     const outcomes = await Promise.all(

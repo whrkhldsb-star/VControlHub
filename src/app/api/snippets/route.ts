@@ -46,6 +46,9 @@ export async function GET(request: Request) {
           viewer: snippetViewer(session),
           q: query.q,
           language: query.language,
+          osDialect: query.osDialect,
+          targetOs: query.targetOs,
+          showAllOs: query.showAllOs,
         }),
       });
     },

@@ -199,7 +199,7 @@ export function formatCountdown(ms: number): string {
 	return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
 }
 
-const COMMAND_ACTION_TYPES = new Set(["execute_command", "restart_service", "modify_config", "deploy_docker"]);
+const COMMAND_ACTION_TYPES = new Set(["execute_command", "restart_service", "modify_config", "deploy_docker", "rollback_config"]);
 
 /** Whether a hosted action becomes a CommandRequest on confirmation (and so can run inline or go to review). */
 export function isCommandActionType(actionType: string): boolean {

@@ -55,7 +55,7 @@ export default async function ScheduledTasksPage() {
 		creator: t.creator ? { username: t.creator.username, displayName: t.creator.displayName } : null,
 	}));
 
-	const serverOptions = servers.map((s) => ({ id: s.id, name: s.name, enabled: s.enabled }));
+	const serverOptions = servers.map((s) => ({ id: s.id, name: s.name, enabled: s.enabled, operatingSystem: s.operatingSystem }));
 	const templateOptions = templates.filter(template => template.isBuiltin || mayRead(template.createdById)).map((template) => ({
 		id: template.id,
 		name: template.name,

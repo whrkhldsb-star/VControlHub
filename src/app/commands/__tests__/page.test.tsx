@@ -25,3 +25,12 @@ it("explains missing server:read before querying inventory or history", async ()
 	expect(screen.getByText(/requires the server:read permission/)).toBeVisible();
 	expect(mocks.servers).not.toHaveBeenCalled(); expect(mocks.detail).not.toHaveBeenCalled();
 });
+
+it.each([{ first: [] }, { first: [{ dispatchOrder: 0, server: null }] }])("does not promote the first visible server when the historical canary is gone (%j)", async ({ first }) => {
+	mocks.perms.add("server:read"); mocks.perms.add("command:read");
+	mocks.servers.mockResolvedValue([{ id: "b", name: "Beta", host: "b.local", enabled: true, operatingSystem: "LINUX" }]);
+	mocks.detail.mockResolvedValue({ command: "hostname", title: "Check", canaryFirst: true, maxConcurrency: 2, stopOnFailure: true, targets: [...first, { dispatchOrder: 1, server: { id: "b" } }] });
+	renderWithI18n(await CommandsPage({ searchParams: Promise.resolve({ fromRequestId: "original" }) }), { locale: "en" });
+	expect(screen.getByText(/previous canary is unavailable/)).toBeVisible(); expect(screen.getByLabelText("Target #1 (canary)")).toHaveValue("");
+	expect(screen.getByRole("button", { name: "Request approval" })).toBeDisabled();
+});

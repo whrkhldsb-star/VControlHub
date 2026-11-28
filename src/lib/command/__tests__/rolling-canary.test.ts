@@ -1,0 +1,155 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { executeTargets } from "../service-execution";
+import { recoverStaleRunningCommandRequests } from "../service-recovery";
+
+const mocks = vi.hoisted(() => ({
+	db: {
+		$transaction: vi.fn(), commandRequest: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
+		commandTarget: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
+		job: { findMany: vi.fn() }, serverAgentJob: { findMany: vi.fn() }, executionLog: { create: vi.fn() },
+	},
+	agent: vi.fn(), authorize: vi.fn(), enqueue: vi.fn(),
+}));
+vi.mock("@/lib/db", () => ({ prisma: mocks.db }));
+vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: mocks.agent }));
+vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: mocks.authorize }));
+vi.mock("../execution-queue", () => ({ COMMAND_EXECUTION_JOB_TYPE: "command", enqueueCommandExecutionJob: mocks.enqueue }));
+vi.mock("../service-ssh", () => ({ getCommandRuntimeConfigValues: () => ({ staleRunningAfterMs: 1000, executionTimeoutMs: 1000 }), executeCommandOverSsh: vi.fn(), setPasswordExecutorMode: vi.fn() }));
+vi.mock("../output-masker-settings", () => ({ maskOutputAtRestFor: (fields: unknown) => fields }));
+vi.mock("../cancellation", () => ({ monitorCommandCancellation: () => () => {}, CommandCancellationStateUnknownError: Error }));
+vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/ai/hosted-outcome", () => ({ projectCommandOutcomeToHostedAction: vi.fn() }));
+
+const result = (exitCode: number, outcomeUnknown = false) => ({ exitCode, outcomeUnknown, cancelled: false, stdout: "", stderr: "" });
+beforeEach(() => { vi.resetAllMocks(); });
+
+// In-memory persistence applies the worker's ID/status/epoch predicates. Transport
+// promises stay pending until the test releases an individual target.
+function fixture(count: number, rollout: { canaryFirst?: boolean; maxConcurrency?: number; stopOnFailure?: boolean } = {}) {
+	const targets = Array.from({ length: count }, (_, i) => ({
+		id: `t${i}`, dispatchOrder: i, status: "APPROVED", skipReason: null, outcomeUnknown: false, startedAt: null,
+		executionChannel: null as string | null, sshDispatchedAt: null, exitCode: null,
+		server: { id: `s${i}`, name: `server-${i}`, managementMode: "AGENT", operatingSystem: "WINDOWS" },
+		commandRequest: { command: "hostname", title: "Inspect" },
+	}));
+	const req = { id: "req", status: "RUNNING", executionEpoch: 0, haltReason: null, targets,
+		workerId: "old", workerHeartbeatAt: new Date(0), requesterId: "owner", approvals: [], executionLogs: [],
+		canaryFirst: false, maxConcurrency: 2, stopOnFailure: false, ...rollout };
+	const db = mocks.db;
+	db.$transaction.mockImplementation(fn => fn(db));
+	db.commandRequest.findUnique.mockImplementation(() => structuredClone(req));
+	db.commandRequest.findMany.mockImplementation(() => [structuredClone(req)]);
+	db.commandRequest.updateMany.mockImplementation(({ where, data }) => {
+		if (where.executionEpoch !== undefined && req.executionEpoch !== where.executionEpoch) return { count: 0 };
+		Object.assign(req, data); return { count: 1 };
+	});
+	db.commandRequest.update.mockImplementation(({ data }) => Object.assign(req, data));
+	db.commandTarget.findMany.mockImplementation(({ where }) => structuredClone(targets.filter(t => !where.id || where.id.in.includes(t.id))));
+	db.commandTarget.findUnique.mockImplementation(({ where }) => ({ ...targets.find(t => t.id === where.id), commandRequest: structuredClone(req) }));
+	db.commandTarget.updateMany.mockImplementation(({ where, data }) => {
+		const matching = targets.filter(t => (!where.id || where.id === t.id) && (!where.status || (typeof where.status === "string" ? where.status === t.status : where.status.in.includes(t.status))));
+		for (const t of matching) Object.assign(t, data);
+		return { count: matching.length };
+	});
+	db.commandTarget.update.mockImplementation(({ where, data }) => Object.assign(targets.find(t => t.id === where.id)!, data));
+	db.job.findMany.mockResolvedValue([]); db.serverAgentJob.findMany.mockResolvedValue([]);
+	mocks.authorize.mockResolvedValue({ ok: true });
+	const pending = new Map<string, (value: ReturnType<typeof result>) => void>();
+	const dispatched: string[] = [];
+	let peak = 0;
+	mocks.agent.mockImplementation(({ commandTargetId: id }) => new Promise(resolve => {
+		dispatched.push(id); pending.set(id, resolve); peak = Math.max(peak, pending.size);
+	}));
+	const finish = (i: number, exit = 0, unknown = false) => {
+		const id = `t${i}`; const resolve = pending.get(id)!; pending.delete(id); resolve(result(exit, unknown));
+	};
+	return { req, targets, dispatched, finish, peak: () => peak, run: () => executeTargets(req.id, undefined, 0) };
+}
+
+it("reserves only ordinal zero until its successful exit", async () => {
+	const f = fixture(3, { canaryFirst: true }); const done = f.run();
+	await vi.waitFor(() => expect(f.dispatched).toEqual(["t0"]));
+	expect(f.targets.map(t => t.status)).toEqual(["RUNNING", "APPROVED", "APPROVED"]);
+	f.finish(0); await vi.waitFor(() => expect(f.dispatched).toEqual(["t0", "t1", "t2"]));
+	f.finish(1); f.finish(2); expect(await done).toEqual({ totalCount: 3, completedCount: 3 });
+});
+
+it("skips every queued target after canary failure", async () => {
+	const f = fixture(3, { canaryFirst: true }); const done = f.run();
+	await vi.waitFor(() => expect(f.dispatched).toEqual(["t0"])); f.finish(0, 1); await done;
+	expect(f.req.haltReason).toBe("CANARY_FAILED"); expect(f.dispatched).toEqual(["t0"]);
+	for (const target of f.targets.slice(1)) expect(target).toMatchObject({ status: "CANCELLED", skipReason: "CANARY_FAILED", startedAt: null });
+});
+
+it.each([1, 2, 3, 4, 5])("keeps at most %i active and refills the first free slot", async limit => {
+	const f = fixture(limit + 1, { maxConcurrency: limit }); const done = f.run();
+	await vi.waitFor(() => expect(f.dispatched).toHaveLength(limit)); f.finish(limit - 1);
+	await vi.waitFor(() => expect(f.dispatched).toContain(`t${limit}`));
+	for (let i = 0; i <= limit; i++) if (i !== limit - 1) f.finish(i);
+	expect((await done).completedCount).toBe(limit + 1); expect(f.peak()).toBe(limit);
+});
+
+it.each([{ stop: true, unknown: false, reason: "TARGET_FAILED" }, { stop: false, unknown: true, reason: "OUTCOME_UNKNOWN" }])("$reason skips only unreserved work and drains its peer", async ({ stop, unknown, reason }) => {
+	const f = fixture(3, { stopOnFailure: stop }); const done = f.run();
+	await vi.waitFor(() => expect(f.dispatched).toHaveLength(2)); f.finish(1, 1, unknown);
+	await vi.waitFor(() => expect(f.req.haltReason).toBe(reason));
+	expect(f.targets[0]!.status).toBe("RUNNING"); expect(f.targets[2]).toMatchObject({ status: "CANCELLED", skipReason: reason, startedAt: null });
+	f.finish(0); await done; expect(f.dispatched).toEqual(["t0", "t1"]); expect(f.targets[0]!.status).toBe("COMPLETED");
+});
+
+it("checks live authorization again at the next wave and halts despite stopOnFailure=false", async () => {
+	const f = fixture(3, { maxConcurrency: 1 }); const done = f.run();
+	await vi.waitFor(() => expect(f.dispatched).toEqual(["t0"]));
+	mocks.authorize.mockResolvedValue({ ok: false, reason: "scope removed" }); f.finish(0); await done;
+	expect(mocks.authorize.mock.calls.map(call => call[2])).toEqual(["s0", "s1"]);
+	expect(f.req.haltReason).toBe("AUTHORIZATION_REVOKED"); expect(f.dispatched).toEqual(["t0"]);
+	expect(f.targets[2]).toMatchObject({ status: "CANCELLED", skipReason: "AUTHORIZATION_REVOKED" });
+});
+
+it("honors pre-upgrade SSH evidence without a new dispatch marker and fences the stale epoch", async () => {
+	const f = fixture(2); Object.assign(f.targets[0]!, { status: "RUNNING", executionChannel: "SSH", outcomeUnknown: true, sshDispatchedAt: null });
+	expect(await recoverStaleRunningCommandRequests()).toEqual({ recovered: 1 });
+	expect(f.req).toMatchObject({ status: "FAILED", executionEpoch: 1, haltReason: "OUTCOME_UNKNOWN" });
+	expect(f.targets[0]).toMatchObject({ status: "FAILED", outcomeUnknown: true, skipReason: null, sshDispatchedAt: null });
+	expect(f.targets[1]).toMatchObject({ status: "CANCELLED", skipReason: "OUTCOME_UNKNOWN", startedAt: null, executionChannel: null, exitCode: null, outcomeUnknown: false });
+	await expect(f.run()).rejects.toBeInstanceOf(LeaseLostError);
+	expect(mocks.enqueue).not.toHaveBeenCalled(); expect(f.dispatched).toEqual([]);
+});
+
+it("reconciles completed Agent receipts even when the claimed target had outcomeUnknown=true", async () => {
+	const f = fixture(2);
+	Object.assign(f.targets[0]!, { status: "RUNNING", executionChannel: "AGENT", outcomeUnknown: true, sshDispatchedAt: null });
+	mocks.db.serverAgentJob.findMany.mockResolvedValue([
+		{
+			id: "job-1",
+			commandTargetId: "t0",
+			status: "COMPLETED",
+			exitCode: 0,
+			stdout: "ok",
+			stderr: "",
+			completedAt: new Date("2026-11-28T01:00:00Z"),
+		},
+	]);
+	expect(await recoverStaleRunningCommandRequests()).toEqual({ recovered: 1 });
+	expect(f.targets[0]).toMatchObject({ status: "COMPLETED", exitCode: 0, outcomeUnknown: false });
+	expect(f.req.haltReason).toBeNull();
+	expect(mocks.enqueue).toHaveBeenCalledWith(
+		expect.objectContaining({ commandRequestId: "req", executionEpoch: 1 }),
+		expect.anything(),
+	);
+});
+
+it("latches AUTHORIZATION_REVOKED when Agent claim is denied for revoked authorization", async () => {
+	const f = fixture(2, { maxConcurrency: 1 });
+	mocks.agent.mockReset().mockResolvedValueOnce({
+		stdout: "",
+		stderr: "Command dispatch denied: permission revoked",
+		exitCode: 255,
+		authzRevoked: true,
+	});
+	await f.run();
+	expect(f.targets[0]).toMatchObject({ status: "FAILED", exitCode: 255 });
+	expect(f.req.haltReason).toBe("AUTHORIZATION_REVOKED");
+	expect(f.targets[1]).toMatchObject({ status: "CANCELLED", skipReason: "AUTHORIZATION_REVOKED" });
+});

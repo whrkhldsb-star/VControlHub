@@ -34,6 +34,7 @@ import {
   previewPlaybooks,
   previewAlertRules,
   previewSettings,
+  previewApprovalPolicyOverrides,
   previewAiProviders,
   previewAnnouncements,
   previewSnippets,
@@ -66,6 +67,7 @@ const T = {
   playbooks: "systemConfig.import.preview.table.playbooks",
   alertRules: "systemConfig.import.preview.table.alertRules",
   settings: "systemConfig.import.preview.table.settings",
+  approvalPolicyOverrides: "systemConfig.import.preview.table.approvalPolicyOverrides",
   aiProviders: "systemConfig.import.preview.table.aiProviders",
   announcements: "systemConfig.import.preview.table.announcements",
   snippets: "systemConfig.import.preview.table.snippets",
@@ -275,6 +277,13 @@ export async function previewImport(
       summary[T.settings] = { create: 0, update: 0, skip: t.settings.length };
       warnings.push(W.settingsSkipped);
     }
+  }
+
+  // ── ApprovalPolicyOverrides ──
+  if ((t.approvalPolicyOverrides ?? []).length > 0) {
+    const r = await previewApprovalPolicyOverrides(t, options);
+    summary[T.approvalPolicyOverrides] = r;
+    totalRecords += r.create + r.update;
   }
 
   // ── AiProviders ──

@@ -1,4 +1,109 @@
-import type { HostedAction, HostedActionStatus, Message, ToolApprovalNeeded } from "./ai-types";
+import type { ConfigChangeReceipt, ConfigPreview, HostedAction, HostedActionStatus, Message, ToolApprovalNeeded } from "./ai-types";
+
+const SHA256_HEX = /^[0-9a-f]{64}$/;
+
+function hexOrNull(value: unknown): string | null {
+  return typeof value === "string" && SHA256_HEX.test(value) ? value : null;
+}
+
+/** The page-only diff preview a `modify_config` card carries in its params (null on older cards). */
+export function configPreviewOf(params: Record<string, unknown>): ConfigPreview | null {
+  const raw = params.configPreview;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const preview = raw as Record<string, unknown>;
+  const statuses = ["diff", "new_file", "unchanged", "protected", "binary", "unavailable"] as const;
+  const status = statuses.find((entry) => entry === preview.status);
+  if (!status || typeof preview.path !== "string") return null;
+  return {
+    v: 1,
+    status,
+    path: preview.path,
+    protected: preview.protected === true,
+    beforeSha256: hexOrNull(preview.beforeSha256),
+    afterSha256: hexOrNull(preview.afterSha256) ?? "",
+    diff: typeof preview.diff === "string" ? preview.diff : null,
+    truncated: preview.truncated === true,
+    added: typeof preview.added === "number" ? preview.added : 0,
+    removed: typeof preview.removed === "number" ? preview.removed : 0,
+    notice: typeof preview.notice === "string" ? preview.notice : null,
+  };
+}
+
+/** The `configChange` receipt of a completed `modify_config` (null when it kept none). */
+export function configChangeOf(result: string | null | undefined): ConfigChangeReceipt | null {
+  if (!result) return null;
+  try {
+    const parsed: unknown = JSON.parse(result);
+    const change = parsed && typeof parsed === "object" ? (parsed as { configChange?: unknown }).configChange : null;
+    if (!change || typeof change !== "object" || Array.isArray(change)) return null;
+    const record = change as Record<string, unknown>;
+    if (typeof record.path !== "string") return null;
+    return {
+      v: 1,
+      path: record.path,
+      protected: record.protected === true,
+      beforeSha256: hexOrNull(record.beforeSha256),
+      afterSha256: hexOrNull(record.afterSha256),
+      backupId: typeof record.backupId === "string" && record.backupId ? record.backupId : null,
+      status: typeof record.status === "string" ? record.status : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** A completed config change whose backup a one-click rollback can restore. */
+export function canRollbackConfig(action: { actionType?: string; status?: string | null; result?: string | null }): boolean {
+  if (action.actionType !== "modify_config" || action.status !== "COMPLETED") return false;
+  const change = configChangeOf(action.result);
+  return Boolean(change?.backupId && change.status === "applied");
+}
+
+/** The `modify_config` a `rollback_config` card restores (`params.rollbackOf`). */
+export function rollbackSourceOf(action: { actionType: string; params: string }): string | null {
+  if (action.actionType !== "rollback_config") return null;
+  try {
+    const parsed: unknown = JSON.parse(action.params);
+    const source = parsed && typeof parsed === "object" ? (parsed as { rollbackOf?: unknown }).rollbackOf : null;
+    return typeof source === "string" && source ? source : null;
+  } catch {
+    return null;
+  }
+}
+
+export type MultiTargetSummary = {
+  targets: Array<{ id: string; name: string; host: string }>;
+  canaryFirst: boolean;
+  maxConcurrency: number;
+  stopOnFailure: boolean;
+};
+
+/** The ordered targets and rollout of a multi-server `execute_command` card (null for one server). */
+export function multiTargetSummary(params: Record<string, unknown>): MultiTargetSummary | null {
+  if (!Array.isArray(params.serverIds) || params.serverIds.length === 0) return null;
+  const snapshots = Array.isArray(params.serverSnapshots) ? params.serverSnapshots : [];
+  const byId = new Map<string, { id: string; name: string; host: string }>();
+  for (const entry of snapshots) {
+    if (!entry || typeof entry !== "object") continue;
+    const record = entry as Record<string, unknown>;
+    if (typeof record.id === "string") {
+      byId.set(record.id, {
+        id: record.id,
+        name: typeof record.name === "string" ? record.name : record.id,
+        host: typeof record.host === "string" ? record.host : "",
+      });
+    }
+  }
+  const targets = params.serverIds
+    .filter((id): id is string => typeof id === "string")
+    .map((id) => byId.get(id) ?? { id, name: id, host: "" });
+  return {
+    targets,
+    canaryFirst: params.canaryFirst === true,
+    maxConcurrency: typeof params.maxConcurrency === "number" ? params.maxConcurrency : 2,
+    stopOnFailure: params.stopOnFailure === true,
+  };
+}
 
 function parseParams(raw: string): Record<string, unknown> {
   try {
@@ -207,9 +312,17 @@ export function approvalDetails(
     case "restart_service":
       add("aiPage.approvalService", text(params, "serviceName"));
       break;
-    case "modify_config":
+    case "modify_config": {
       add("aiPage.approvalConfigPath", text(params, "configPath"));
-      add("aiPage.approvalConfigContent", typeof params.content === "string" ? params.content : null, true);
+      // With a diff the change is shown as one; the whole new content only when there is nothing to compare.
+      const preview = configPreviewOf(params);
+      const hasDiff = Boolean(preview && (preview.status === "diff" || preview.status === "new_file" || preview.status === "unchanged"));
+      if (!hasDiff) add("aiPage.approvalConfigContent", typeof params.content === "string" ? params.content : null, true);
+      break;
+    }
+    case "rollback_config":
+      add("aiPage.approvalConfigPath", text(params, "configPath"));
+      add("aiPage.approvalBackupId", text(params, "backupId"));
       break;
     case "deploy_docker": {
       add("aiPage.approvalImage", text(params, "imageName"));

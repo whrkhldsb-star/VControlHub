@@ -4,17 +4,23 @@
  * A hosted action the page follows after it left its confirmation card: running now (live target status, exit
  * code, masked output, and Cancel while it runs), filed for another reviewer (a receipt that says it has not
  * run, with the link to its request), or final.
+ *
+ * A multi-server run also shows its rollout (canary first, how many at a time, stop on failure) and, per
+ * target, its place in the order and why it was skipped when a canary or target failed. A completed config
+ * change offers a one-click rollback: it proposes the restore as a new card, it never runs it by itself.
  */
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { Check, Clock, Loader2, X } from "@/components/icons";
+import { Check, Clock, Loader2, RotateCcw, X } from "@/components/icons";
 import { Badge } from "@/components/ui-primitives";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { cn } from "@/lib/ui/cn";
 
+import { canRollbackConfig } from "./ai-hosted-action-utils";
 import { useLabel } from "./ai-tool-approval-card";
-import type { TrackedAction } from "./hooks/use-hosted-action-tracker";
+import type { HostedRolloutSummary } from "./ai-types";
+import type { RollbackState, TrackedAction } from "./hooks/use-hosted-action-tracker";
 
 const OUTPUT_TAIL_CHARS = 4_000;
 
@@ -23,16 +29,73 @@ function tail(text: string | null | undefined): string {
 	return text.length > OUTPUT_TAIL_CHARS ? `…${text.slice(-OUTPUT_TAIL_CHARS)}` : text;
 }
 
+/** One click proposes a restore of a config change's backup (a new card to confirm); it never runs it. */
+export function AiConfigRollbackButton({
+	actionId,
+	state = "idle",
+	force = false,
+	onRollback,
+}: {
+	actionId: string;
+	state?: RollbackState;
+	/** Skip the compare-and-swap against what the change wrote (after a rollback refused for a changed file). */
+	force?: boolean;
+	onRollback: (actionId: string, options?: { force?: boolean }) => void;
+}) {
+	const { t } = useI18n();
+	return (
+		<span className="inline-flex flex-wrap items-center gap-2">
+			<ActionButton
+				size="xs"
+				variant={force ? "danger" : "secondary"}
+				icon={<RotateCcw size={12} aria-hidden />}
+				loading={state === "pending"}
+				disabled={state === "requested"}
+				data-config-rollback={force ? "force" : "cas"}
+				onClick={() => onRollback(actionId, force ? { force: true } : undefined)}
+			>
+				{t(force ? "aiPage.rollback.force" : "aiPage.rollback.button")}
+			</ActionButton>
+			{state === "requested" ? <span className="text-[var(--text-muted)]">{t("aiPage.rollback.requestedHint")}</span> : null}
+		</span>
+	);
+}
+
+/** Canary / concurrency / halt summary of a multi-server run. */
+export function AiRolloutSummary({ rollout }: { rollout: HostedRolloutSummary }) {
+	const { t } = useI18n();
+	const label = useLabel();
+	return (
+		<div data-rollout="" className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+			<Badge tone="neutral">{t("aiPage.rollout.progress", { completed: rollout.completed, total: rollout.total })}</Badge>
+			{rollout.canaryFirst ? <Badge tone="accent">{t("aiPage.multiTarget.canaryOn")}</Badge> : null}
+			<Badge tone="neutral">{t("aiPage.multiTarget.concurrency", { count: rollout.maxConcurrency })}</Badge>
+			{rollout.failed > 0 ? <Badge tone="danger">{t("aiPage.rollout.failed", { count: rollout.failed })}</Badge> : null}
+			{rollout.skipped > 0 ? <Badge tone="warning">{t("aiPage.rollout.skipped", { count: rollout.skipped })}</Badge> : null}
+			{rollout.haltReason ? (
+				<Badge tone="danger" data-halt-reason={rollout.haltReason}>
+					{t("aiPage.rollout.halted", { reason: label(`aiPage.rollout.reason.${rollout.haltReason}`, rollout.haltReason) })}
+				</Badge>
+			) : null}
+		</div>
+	);
+}
+
 export function AiLiveActionPanel({
 	action,
 	canCancel,
 	onCancel,
+	onRollback,
+	rollbackState = "idle",
 	compact = false,
 }: {
 	action: TrackedAction;
 	/** The account may stop (or withdraw) the command; the server decides in the end. */
 	canCancel: boolean;
 	onCancel: (actionId: string) => void;
+	/** Propose a restore of a completed config change (omitted where the page offers none). */
+	onRollback?: (actionId: string, options?: { force?: boolean }) => void;
+	rollbackState?: RollbackState;
 	/** Inside the streaming timeline: no command line, smaller output boxes. */
 	compact?: boolean;
 }) {
@@ -77,6 +140,13 @@ export function AiLiveActionPanel({
 	const failed = status === "FAILED" || status === "REJECTED";
 	const statusLabel = running ? t("aiPage.live.status.running") : label(`aiPage.live.status.${status ?? ""}`, status ?? "");
 	const targets = command?.targets ?? [];
+	const rollout = command?.rollout ?? null;
+	const liveAction = action.live?.action;
+	const rollbackable = Boolean(onRollback) && !running && status === "COMPLETED" && canRollbackConfig({
+		actionType: liveAction?.actionType,
+		status: liveAction?.status ?? status,
+		result: liveAction?.result ?? null,
+	});
 
 	return (
 		<section
@@ -115,7 +185,17 @@ export function AiLiveActionPanel({
 				</span>
 			</div>
 			{!compact && command?.command ? (
-				<pre data-inset="" className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-all p-2 font-mono text-[11px] text-[var(--text-primary)]">{command.command}</pre>
+				command.commandHidden ? (
+					<p className="mt-2 break-all font-mono text-[11px] text-[var(--text-secondary)]">{t("aiPage.live.configTarget", { path: command.command })}</p>
+				) : (
+					<pre data-inset="" className="mt-2 max-h-24 overflow-auto whitespace-pre-wrap break-all p-2 font-mono text-[11px] text-[var(--text-primary)]">{command.command}</pre>
+				)
+			) : null}
+			{rollout ? <AiRolloutSummary rollout={rollout} /> : null}
+			{rollbackable && onRollback ? (
+				<div className="mt-2">
+					<AiConfigRollbackButton actionId={action.actionId} state={rollbackState} onRollback={onRollback} />
+				</div>
 			) : null}
 			{cancelRequested && running ? <p className="mt-1.5 text-[var(--warning)]">{t("aiPage.live.cancelRequested")}</p> : null}
 			{action.pollFailed && running ? <p className="mt-1.5 text-[var(--warning)]">{t("aiPage.live.pollFailed")}</p> : null}
@@ -127,8 +207,15 @@ export function AiLiveActionPanel({
 						return (
 							<li key={target.id} data-live-target={target.status}>
 								<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[var(--text-secondary)]">
+									{rollout ? <span className="font-mono text-[var(--text-muted)]">#{(target.dispatchOrder ?? 0) + 1}</span> : null}
 									<span className="font-medium text-[var(--text-primary)]">{target.serverName ?? target.serverId}</span>
+									{rollout?.canaryFirst && (target.dispatchOrder ?? 0) === 0 ? <Badge tone="accent">{t("aiPage.multiTarget.canary")}</Badge> : null}
 									<span>{getDomainStatusLabel((key) => t(key), target.status)}</span>
+									{target.skipReason ? (
+										<Badge tone="warning" data-skip-reason={target.skipReason}>
+											{t("aiPage.rollout.skippedBecause", { reason: label(`aiPage.rollout.reason.${target.skipReason}`, target.skipReason) })}
+										</Badge>
+									) : null}
 									{typeof target.exitCode === "number" ? <span className="font-mono">{t("aiPage.live.exitCode", { code: target.exitCode })}</span> : null}
 									{target.outcomeUnknown ? <Badge tone="warning">{t("aiPage.live.outcomeUnknown")}</Badge> : null}
 								</div>

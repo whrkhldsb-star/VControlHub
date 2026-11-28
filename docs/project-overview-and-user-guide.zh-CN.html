@@ -108,7 +108,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、201 个 API 路由文件、85 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、206 个 API 路由文件、86 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/workers/registry.ts">Worker 注册表</a>。</p>
@@ -2914,9 +2914,9 @@ sudo npm run admin:reset-2fa -- 账号名
 <td>节点、认证材料、桌面票据、Agent 任务、文件网关、可用率和每台最新标准化指标</td>
 </tr>
 <tr>
-<td>命令，5 个</td>
-<td><code>CommandRequest</code>、<code>CommandApproval</code>、<code>CommandTarget</code>、<code>ExecutionLog</code>、<code>CommandTemplate</code></td>
-<td>请求、审批、逐节点目标、执行输出和可复用模板</td>
+<td>命令，6 个</td>
+<td><code>CommandRequest</code>、<code>CommandApproval</code>、<code>CommandTarget</code>、<code>ExecutionLog</code>、<code>CommandTemplate</code>、<code>ApprovalPolicyOverride</code></td>
+<td>请求、审批、逐节点目标、执行输出、可复用模板和分层审批策略覆盖</td>
 </tr>
 <tr>
 <td>存储与同步，7 个</td>
@@ -4524,8 +4524,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/ai/"><code>/api/ai</code></a></td>
-<td style="text-align:right">17</td>
-<td>提供商、模型、对话、自动续写、托管动作实时状态、运维扫描与日志</td>
+<td style="text-align:right">18</td>
+<td>提供商、模型、对话、自动续写、托管动作实时状态／配置回滚、运维扫描与日志</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/alert-incidents/"><code>/api/alert-incidents</code></a></td>
@@ -4554,8 +4554,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/audit/"><code>/api/audit</code></a></td>
-<td style="text-align:right">2</td>
-<td>审计查询及 CSV／JSON 导出</td>
+<td style="text-align:right">3</td>
+<td>审计查询、关联证据链及 CSV／JSON 导出</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/auth/"><code>/api/auth</code></a></td>
@@ -4709,8 +4709,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/settings/"><code>/api/settings</code></a></td>
-<td style="text-align:right">1</td>
-<td>平台设置</td>
+<td style="text-align:right">4</td>
+<td>平台设置与分层审批策略覆盖</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/share/"><code>/api/share</code></a></td>
@@ -4784,7 +4784,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>201</strong></td>
+<td style="text-align:right"><strong>206</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -4976,7 +4976,7 @@ npm run docs:check
 </tr>
 <tr>
 <td>API 路由文件</td>
-<td style="text-align:right">201</td>
+<td style="text-align:right">206</td>
 <td>第 24.3 节分组及第 24.7 节逐项索引</td>
 </tr>
 <tr>
@@ -5016,7 +5016,7 @@ npm run docs:check
 </tr>
 <tr>
 <td>Prisma 数据模型</td>
-<td style="text-align:right">82</td>
+<td style="text-align:right">86</td>
 <td>第 20.1 节</td>
 </tr>
 </tbody>
@@ -5111,6 +5111,12 @@ npm run docs:check
 <td><a href="../src/app/api/ai/hosted-actions/%5Bid%5D/route.ts"><code>/api/ai/hosted-actions/[id]</code></a></td>
 <td>GET / PATCH</td>
 <td>轮询单条托管动作与关联命令实时状态／脱敏输出，或确认、批准与拒绝动作</td>
+<td><a href="#ai">AI 助手、知识库与 AI 运维</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/ai/hosted-actions/%5Bid%5D/rollback-config/route.ts"><code>/api/ai/hosted-actions/[id]/rollback-config</code></a></td>
+<td>POST</td>
+<td>为已完成的 AI 配置变更生成待确认的配置回滚卡片（永不自动执行）</td>
 <td><a href="#ai">AI 助手、知识库与 AI 运维</a></td>
 </tr>
 <tr>
@@ -5213,6 +5219,12 @@ npm run docs:check
 <td><a href="../src/app/api/audit/route.ts"><code>/api/audit</code></a></td>
 <td>GET</td>
 <td>审计事件查询、过滤与汇总</td>
+<td><a href="#permissions">账号、客户与资源授权</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/audit/chain/route.ts"><code>/api/audit/chain</code></a></td>
+<td>GET</td>
+<td>查询单条命令请求的关联审计证据链（AI 来源、审批、逐节点输出、部署、工单与审计事件）</td>
 <td><a href="#permissions">账号、客户与资源授权</a></td>
 </tr>
 <tr>
@@ -5969,6 +5981,24 @@ npm run docs:check
 <td><a href="../src/app/api/settings/route.ts"><code>/api/settings</code></a></td>
 <td>GET / PATCH</td>
 <td>读取及保存系统设置表单字段</td>
+<td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/settings/approval-overrides/route.ts"><code>/api/settings/approval-overrides</code></a></td>
+<td>GET / POST</td>
+<td>列出与创建按客户／策略标签分层的审批与 AI 上限覆盖规则（仅平台管理员）</td>
+<td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/settings/approval-overrides/%5Bid%5D/route.ts"><code>/api/settings/approval-overrides/[id]</code></a></td>
+<td>PATCH / DELETE</td>
+<td>基于版本号 CAS 修改或删除单条分层审批策略覆盖规则（仅平台管理员）</td>
+<td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/settings/approval-overrides/resolve/route.ts"><code>/api/settings/approval-overrides/resolve</code></a></td>
+<td>POST</td>
+<td>针对指定目标服务器集合演练解析最终分层审批策略与命中规则（仅平台管理员）</td>
 <td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
 </tr>
 <tr>

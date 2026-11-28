@@ -5,7 +5,7 @@ import { z } from "zod";
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { cancelCommandRequest, createCommandRequest, listCommandRequestPage, type CommandRequestListFilter } from "@/lib/command/service";
-import { createCommandSchema } from "@/lib/command/schema";
+import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/schema";
 import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { COMMAND_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -15,7 +15,13 @@ export const dynamic = "force-dynamic";
 
 const submitCommandRequestBodySchema = createCommandSchema
   .omit({ requesterId: true, submissionMode: true })
-  .extend({ submissionMode: z.enum(["user", "assistant"]).optional() });
+  .extend({
+    submissionMode: z.enum(["user", "assistant"]).optional(),
+    serverIds: createCommandSchema.shape.serverIds.refine(
+      (ids) => ids.length <= MAX_PUBLIC_COMMAND_TARGETS,
+      `At most ${MAX_PUBLIC_COMMAND_TARGETS} target VPS can be selected`,
+    ),
+  });
 
 const cancelCommandRequestBodySchema = z.object({
   action: z.literal("cancel"),
@@ -94,6 +100,11 @@ export async function POST(request: Request) {
         riskLevel,
         riskReasons,
         decisionSource,
+        canaryFirst,
+        maxConcurrency,
+        stopOnFailure,
+        haltReason,
+        haltedAt,
         createdAt,
         updatedAt,
         targets,
@@ -102,6 +113,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ command: {
         id, title, command: command.command, reason, status, requesterId, initiatedByType,
         origin, riskLevel, riskReasons, decisionSource,
+        canaryFirst, maxConcurrency, stopOnFailure, haltReason, haltedAt,
         createdAt, updatedAt, targets, requiresApproval,
       } }, { status: 201 });
     },

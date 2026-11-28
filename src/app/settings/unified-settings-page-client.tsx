@@ -13,11 +13,12 @@ import { replaceBrowserUrl } from "@/lib/browser-history";
 import { PreferencesSettingsContent, PREFERENCES_CATEGORY_SUMMARIES } from "../preferences/preferences-page-client";
 import { SettingsClient } from "./settings-client";
 import { SystemConfigSection } from "./system-config-section";
+import { ApprovalOverridesSection } from "./approval-overrides-section";
 import { PublicStatusSettingsLink } from "./public-status-settings-link";
 import { SETTINGS_SCHEMA } from "./field-schema";
 import { AI_POLICY_EDITABLE } from "./field-schema-platform-ops";
 import { useSessionGate } from "@/lib/auth/session-context";
-import { TOC_SUBTITLE_KEYS } from "./settings-toc";
+import { EXTRA_SECTION_TITLE_KEYS, TOC_SUBTITLE_KEYS } from "./settings-toc";
 import { DEFAULT_PAGE_OPTIONS, type DefaultPageOption } from "@/lib/preferences/user-preferences";
 import { UI_INPUT } from "@/lib/ui/classes";
 
@@ -28,6 +29,8 @@ type Props = {
   canManage: boolean;
   /** Built-in `admin` role — required by the config import/export surface. */
   isPlatformAdmin?: boolean;
+  /** Platform administrator (global team manager): may manage layered approval policy overrides. */
+  canManagePolicyOverrides?: boolean;
   defaultPageOptions?: readonly DefaultPageOption[];
 };
 
@@ -49,6 +52,9 @@ const TAB_SECTION_IDS: Record<PlatformTab, string[]> = {
 };
 /** The config export/import panel is rendered after the platform sections. */
 const SYSTEM_CONFIG_TAB: PlatformTab = "platform";
+/** Layered approval overrides (platform administrators only) follow the AI tab's policy sections. */
+const APPROVAL_OVERRIDES_SECTION_ID = "approval-overrides";
+const APPROVAL_OVERRIDES_TAB: PlatformTab = "ai";
 
 /**
  * The sections of the personal tab, from the list its menu is built from. Written out by hand they were one
@@ -72,6 +78,7 @@ const EXACT_SECTION_IDS = new Set<string>([
   ...PERSONAL_SECTION_IDS,
   "security",
   "system-config",
+  APPROVAL_OVERRIDES_SECTION_ID,
   ...Object.values(TAB_SECTION_IDS).flat(),
 ]);
 
@@ -81,6 +88,7 @@ const SECTION_TO_TAB: Record<string, SettingsTab> = {
   ...Object.fromEntries(PERSONAL_SECTION_IDS.map((id) => [id, "personal"] as const)),
   security: "security",
   "system-config": SYSTEM_CONFIG_TAB,
+  [APPROVAL_OVERRIDES_SECTION_ID]: APPROVAL_OVERRIDES_TAB,
   ...Object.fromEntries(
     Object.entries(TAB_SECTION_IDS).flatMap(([tab, ids]) =>
       ids.map((id) => [id, tab] as const),
@@ -111,6 +119,7 @@ export function UnifiedSettingsPageClient({
   settingUpdateMetadata = {},
   canManage,
   isPlatformAdmin = false,
+  canManagePolicyOverrides = false,
   defaultPageOptions = DEFAULT_PAGE_OPTIONS,
 }: Props) {
   const { t } = useI18n();
@@ -230,8 +239,17 @@ export function UnifiedSettingsPageClient({
         }),
       );
     }
-    const ids = [...TAB_SECTION_IDS[activeTab], ...(activeTab === SYSTEM_CONFIG_TAB && canManage ? ["system-config"] : [])];
+    const ids = [
+      ...TAB_SECTION_IDS[activeTab],
+      ...(activeTab === SYSTEM_CONFIG_TAB && canManage ? ["system-config"] : []),
+      ...(activeTab === APPROVAL_OVERRIDES_TAB && canManage && canManagePolicyOverrides ? [APPROVAL_OVERRIDES_SECTION_ID] : []),
+    ];
     return ids.map((id) => {
+      const extraTitleKey = EXTRA_SECTION_TITLE_KEYS[id];
+      if (extraTitleKey) {
+        const tocKey = TOC_SUBTITLE_KEYS[id];
+        return { id, label: t(extraTitleKey), description: tocKey ? t(tocKey) : undefined };
+      }
       const section = SETTINGS_SCHEMA.find((s) => s.id === id);
       let description: string | undefined;
       if (section) {
@@ -251,7 +269,7 @@ export function UnifiedSettingsPageClient({
         description,
       };
     });
-  }, [activeTab, canManage, t]);
+  }, [activeTab, canManage, canManagePolicyOverrides, t]);
 
   return (
     <div className="space-y-5">
@@ -342,6 +360,8 @@ export function UnifiedSettingsPageClient({
           {canManage && <div id="system-config" className={activeTab === SYSTEM_CONFIG_TAB ? "scroll-mt-24" : "hidden"}>
             <SystemConfigSection isPlatformAdmin={isPlatformAdmin} onSettingsImported={refreshImportedSettings} />
           </div>}
+          {/* Mounted only while its tab is open: it loads the rules from the API (admin-only). */}
+          {canManage && canManagePolicyOverrides && activeTab === APPROVAL_OVERRIDES_TAB ? <ApprovalOverridesSection /> : null}
         </div>
       </SplitPane>
       </div>

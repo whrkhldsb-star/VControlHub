@@ -15,6 +15,7 @@ import { KeyValueList } from "@/components/ui/key-value";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
+import { AuditChainDrawer } from "@/components/audit-chain-drawer";
 import { StatusBadge } from "@/components/status-badge";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -56,6 +57,12 @@ const KNOWN_ACTION_OPTIONS = ["auth.login_password_ok", "auth.login_failed", "au
 
 function SortArrow({ dir }: { dir: string }) {
   return dir === "asc" ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />;
+}
+
+function extractCommandRequestId(detail: Record<string, unknown> | null | undefined): string | null {
+  if (!detail || typeof detail !== "object") return null;
+  const raw = detail.commandRequestId;
+  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
 }
 
 /** The detail on one line, which opens the whole record: the line is cut off at the column's width. */
@@ -152,6 +159,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
   const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
   // The record whose whole content is open in the dialog.
   const [openLog, setOpenLog] = useState<AuditLog | null>(null);
+  const [chainCommandId, setChainCommandId] = useState<string | null>(null);
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
@@ -374,7 +382,20 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
                     {log.actor ? (log.actor.displayName ?? log.actor.username) : enumLabel(t, "audit.actorType", log.actorType)}
                   </div>
                   <div role="cell" className="min-w-0">
-                    <DetailCell log={log} label={t("audit.viewRecord")} onOpen={setOpenLog} />
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="min-w-0 flex-1">
+                        <DetailCell log={log} label={t("audit.viewRecord")} onOpen={setOpenLog} />
+                      </div>
+                      {extractCommandRequestId(log.detail) ? (
+                        <button
+                          type="button"
+                          onClick={() => setChainCommandId(extractCommandRequestId(log.detail))}
+                          className="shrink-0 text-xs font-medium text-[var(--accent)] hover:underline"
+                        >
+                          {t("audit.chain.openButton")}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                   <div role="cell" className="text-xs text-[var(--text-muted)]">{enumLabel(t, "audit.actorType", log.actorType)}</div>
                 </div>
@@ -404,7 +425,20 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
                 <div className="text-xs text-[var(--text-muted)]">
                   {log.actor ? (log.actor.displayName ?? log.actor.username) : enumLabel(t, "audit.actorType", log.actorType)} · {formatDateTime(log.createdAt, locale)}
                 </div>
-                <DetailCell log={log} label={t("audit.viewRecord")} onOpen={setOpenLog} />
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <DetailCell log={log} label={t("audit.viewRecord")} onOpen={setOpenLog} />
+                  </div>
+                  {extractCommandRequestId(log.detail) ? (
+                    <button
+                      type="button"
+                      onClick={() => setChainCommandId(extractCommandRequestId(log.detail))}
+                      className="shrink-0 text-xs font-medium text-[var(--accent)] hover:underline"
+                    >
+                      {t("audit.chain.openButton")}
+                    </button>
+                  ) : null}
+                </div>
               </div>
             ))
           )}
@@ -417,6 +451,20 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
         onClose={() => setOpenLog(null)}
         title={openLog ? formatAction(openLog.action, t) : ""}
         description={openLog ? formatDateTime(openLog.createdAt, locale) : undefined}
+        footer={
+          openLog && extractCommandRequestId(openLog.detail) ? (
+            <ActionButton
+              variant="secondary"
+              onClick={() => {
+                const targetId = extractCommandRequestId(openLog.detail);
+                setOpenLog(null);
+                if (targetId) setChainCommandId(targetId);
+              }}
+            >
+              {t("audit.chain.openButton")}
+            </ActionButton>
+          ) : undefined
+        }
       >
         {openLog ? (
           <div className="flex flex-col gap-4">
@@ -444,6 +492,12 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
           </div>
         ) : null}
       </Dialog>
+
+      <AuditChainDrawer
+        commandRequestId={chainCommandId}
+        open={chainCommandId !== null}
+        onClose={() => setChainCommandId(null)}
+      />
 
       {/* Pagination — server-side; keep hidden on single pages as before */}
       {data && data.totalPages > 1 ? (

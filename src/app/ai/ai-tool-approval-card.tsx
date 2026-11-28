@@ -20,7 +20,8 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
 import { type AiCapabilities, DEFAULT_AI_CAPABILITIES, isCommandActionType, predictInlineExecution } from "./ai-automation-mode";
-import { approvalDetails, automationSummary, isCriticalApproval } from "./ai-hosted-action-utils";
+import { AiConfigDiff } from "./ai-config-diff";
+import { approvalDetails, automationSummary, configPreviewOf, isCriticalApproval, multiTargetSummary, type MultiTargetSummary } from "./ai-hosted-action-utils";
 import type { ToolApprovalNeeded } from "./ai-types";
 import type { ApprovalDecisionOptions } from "./hooks/use-ai-chat-stream";
 
@@ -46,6 +47,34 @@ export function useLabel() {
 		const translated = t(key);
 		return translated === key ? fallback : translated;
 	};
+}
+
+/** The ordered targets of a multi-server command and how it rolls out (canary first, then N at a time). */
+export function AiMultiTargetPlan({ summary }: { summary: MultiTargetSummary }) {
+	const { t } = useI18n();
+	return (
+		<div data-multi-target={summary.targets.length} className="mt-2 space-y-1 text-xs text-[var(--text-secondary)]">
+			<p className="text-[var(--text-muted)]">{t("aiPage.multiTarget.title", { count: summary.targets.length })}</p>
+			<ol className="list-decimal space-y-0.5 pl-5">
+				{summary.targets.map((target, index) => (
+					<li key={target.id} data-target-order={index}>
+						<span className="text-[var(--text-primary)]">{target.name}</span>
+						{target.host ? <span className="text-[var(--text-muted)]"> ({target.host})</span> : null}
+						{index === 0 && summary.canaryFirst ? <Badge tone="accent" className="ml-1.5">{t("aiPage.multiTarget.canary")}</Badge> : null}
+					</li>
+				))}
+			</ol>
+			<div className="flex flex-wrap gap-1.5">
+				<Badge tone={summary.canaryFirst ? "success" : "warning"}>
+					{t(summary.canaryFirst ? "aiPage.multiTarget.canaryOn" : "aiPage.multiTarget.canaryOff")}
+				</Badge>
+				<Badge tone={summary.stopOnFailure ? "success" : "warning"}>
+					{t(summary.stopOnFailure ? "aiPage.multiTarget.stopOn" : "aiPage.multiTarget.stopOff")}
+				</Badge>
+				<Badge tone="neutral">{t("aiPage.multiTarget.concurrency", { count: summary.maxConcurrency })}</Badge>
+			</div>
+		</div>
+	);
 }
 
 export function AiToolApprovalCard({
@@ -77,9 +106,9 @@ export function AiToolApprovalCard({
 		if (highlighted) cardRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
 	}, [highlighted]);
 
-	const edited = editable && draft.trim() !== originalCommand.trim();
+	const edited = editable && draft !== originalCommand;
 	const emptyDraft = editable && editing && draft.trim() === "";
-	const draftAssessment = edited && draft.trim() !== "" ? classifyCommandRisk(draft.trim()) : null;
+	const draftAssessment = edited && draft.trim() !== "" ? classifyCommandRisk(draft) : null;
 	const baseRisk = (approval.effectiveRisk || approval.riskLevel || "medium") as CommandRiskLevel;
 	const risk = draftAssessment
 		? maxRiskLevel((approval.riskLevel || "low") as CommandRiskLevel, draftAssessment.level)
@@ -100,10 +129,13 @@ export function AiToolApprovalCard({
 	const confirmDisabled = busy || emptyDraft || (critical && !acknowledged);
 	const reasons = draftAssessment ? draftAssessment.reasons : (approval.riskReasons ?? []);
 	const isAutomation = approval.actionType === "create_automation_task";
+	const configPreview = approval.actionType === "modify_config" ? configPreviewOf(approval.params) : null;
+	const multi = approval.actionType === "execute_command" ? multiTargetSummary(approval.params) : null;
+	const forcedRollback = approval.actionType === "rollback_config" && approval.params.force === true;
 
 	const confirm = () => {
 		const options: ApprovalDecisionOptions = {};
-		if (edited) options.editedCommand = draft.trim();
+		if (edited) options.editedCommand = draft;
 		if (critical && acknowledged) options.acknowledgeCritical = true;
 		onDecide(approval, "confirm", Object.keys(options).length > 0 ? options : undefined);
 	};
@@ -135,7 +167,9 @@ export function AiToolApprovalCard({
 					) : null}
 				</div>
 				<div className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
-					{approval.server ? (
+					{multi && multi.targets.length > 1 ? (
+						t("aiPage.multiTarget.serverLine", { count: multi.targets.length, names: multi.targets.slice(0, 3).map((target) => target.name).join(t("common.listSeparator")) })
+					) : approval.server ? (
 						t("aiPage.serverNamed", { name: approval.server.name, host: approval.server.host })
 					) : typeof approval.params.serverId === "string" ? (
 						t("aiPage.serverLabel", { id: approval.params.serverId })
@@ -234,6 +268,13 @@ export function AiToolApprovalCard({
 						);
 					})()
 				)}
+				{configPreview ? <AiConfigDiff preview={configPreview} /> : null}
+				{multi && multi.targets.length > 1 ? <AiMultiTargetPlan summary={multi} /> : null}
+				{approval.actionType === "rollback_config" ? (
+					<p data-rollback-mode={forcedRollback ? "force" : "cas"} className="mt-2 text-xs text-[var(--text-muted)]">
+						{t(forcedRollback ? "aiPage.rollback.cardForced" : "aiPage.rollback.cardCas")}
+					</p>
+				) : null}
 
 				{critical ? (
 					<label htmlFor={ackId} className="mt-2 flex cursor-pointer items-start gap-2 rounded-md border border-[var(--danger-border)] bg-[var(--danger-bg)] p-2 text-xs text-[var(--danger)]">

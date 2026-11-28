@@ -15,6 +15,7 @@ import { firstSearchParam } from "@/lib/http/first-search-param";
 import { aiConversationHref } from "@/lib/ui/deep-links";
 import { ReviewCommandForm } from "./review-command-form";
 import { CancelCommandButton } from "./cancel-command-button";
+import { AuditChainTrigger } from "./audit-chain-trigger";
 import { BatchReviewToolbar, BatchSelectCheckbox } from "./batch-review-toolbar";
 import { PageShell, PageHeader, StatCard, StatGrid, EmptyState, ListPanel } from "@/components/page-shell";
 import { ButtonLink } from "@/components/action-button";
@@ -69,6 +70,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 	const canApprove = sessionHasPermission(session, "command:approve");
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const canReadTemplates = sessionHasPermission(session, "command:read");
+	const canReadAudit = sessionHasPermission(session, "audit:read");
 	const mayCancel = (request: { status: string; requester: { id: string } }) =>
 		mayCancelCommandRequest(session, { status: request.status, requesterId: request.requester.id });
 	const locale = await getServerLocale();
@@ -167,6 +169,10 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 											<h3 className="ui-title-section">{request.title}</h3>
 											<ApprovalBadge status={request.status} label={getRequestStatusLabel(request.status, locale)} />
 											<OriginBadge origin={source} label={translated(`requestsPage.origin.${source}`, source)} />
+											{request.canaryFirst && <Badge>{t("commandsPage.canaryFirst", locale)}</Badge>}
+											<Badge>{t("requestsPage.rollout.concurrency", locale, { count: request.maxConcurrency })}</Badge>
+											{request.stopOnFailure && <Badge>{t("commandsPage.stopOnFailure", locale)}</Badge>}
+											{request.policyEvidence?.overridden && <Badge tone="accent">{t("commandsPage.policyOverride", locale)}</Badge>}
 											{request.riskLevel ? (
 												<Badge tone={riskTone(request.riskLevel)} data-risk={request.riskLevel}>
 													{t("requestsPage.card.risk", locale, { risk: translated(`requestsPage.risk.${request.riskLevel}`, request.riskLevel) })}
@@ -174,6 +180,9 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 											) : null}
 										</div>
 										{/* Reviewers read every command; a submitter reads their own, which they could not see before. */}
+										{request.haltReason && <Notice tone="warning" title={t("requestsPage.rollout.halted", locale)}>
+											{t(`requestsPage.halt.${request.haltReason}`, locale)}{request.haltedAt && <> · {formatDateTime(request.haltedAt, locale)}</>}
+										</Notice>}
 										{canApprove || request.requester.id === session.userId ? (
 											<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{request.command}</p>
 										) : (
@@ -210,9 +219,11 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 										<div className="space-y-1.5">
 											{request.targets.map((target: (typeof request.targets)[number]) => (
 												<InfoItem key={target.id}>
-													<div className="text-sm font-medium text-[var(--text-primary)]">{target.server?.name ?? target.id}</div>
-											<div className="text-xs text-[var(--text-muted)]">{target.server && `${target.server.host}:${target.server.port} · `}{getDomainStatusLabel((key) => t(key, locale), target.status)}</div>
-												<ExecutionEvidence target={target} translate={(key) => t(key, locale)} />
+													<div className="text-sm font-medium text-[var(--text-primary)]">{target.server?.name ?? target.id} {request.canaryFirst && target.dispatchOrder === 0 && <Badge tone="accent">{t("requestsPage.rollout.canary", locale)}</Badge>}</div>
+											<div className="text-xs text-[var(--text-muted)]">{target.server && `${target.server.host}:${target.server.port} · `}{target.status === "CANCELLED" && target.skipReason
+												? t("requestsPage.rollout.skipped", locale, { reason: t(`requestsPage.halt.${target.skipReason}`, locale) })
+												: getDomainStatusLabel((key) => t(key, locale), target.status)}</div>
+												{!target.skipReason && <ExecutionEvidence target={target} translate={key => t(key === "serverOverviewDetails.unknownResult" ? "requestsPage.rollout.unknown" : key, locale)} />}
 												{target.status === "COMPLETED" && !target.outcomeUnknown && target.finishedAt &&
 													<p className="text-xs text-[var(--text-muted)]">{t("serverOverviewDetails.success.command", locale)} · {formatDateTime(target.finishedAt, locale)}</p>}
 												</InfoItem>
@@ -263,6 +274,9 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 								) : null}
 								{mayCancel(request) && (
 									<CancelCommandButton commandRequestId={request.id} commandTitle={request.title} />
+								)}
+								{canReadAudit && (
+									<AuditChainTrigger commandRequestId={request.id} />
 								)}
 								</article>
 		);

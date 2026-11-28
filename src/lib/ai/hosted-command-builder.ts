@@ -1,3 +1,5 @@
+import { deflateSync } from "node:zlib";
+
 import { serviceCommand, type OsDialect } from "@/lib/ssh/os-dialect";
 import { shellQuote } from "@/lib/shell-quote";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
@@ -9,6 +11,12 @@ import {
   SENSITIVE_PATH_SEGMENTS,
   SENSITIVE_SYSTEM_PATHS,
 } from "@/lib/command/sensitive-paths";
+import {
+  classifyConfigWritePath,
+  CONFIG_CHANGE_ID_REGEX,
+  normalizeExpectedBefore,
+  SHA256_HEX_REGEX,
+} from "./config-write-policy";
 import type { HostedActionType } from "./hosted-tools";
 
 export { isSensitiveRemotePath };
@@ -55,15 +63,6 @@ function normalizeDockerImage(value: unknown): string | null {
   if (!/^[A-Za-z0-9][A-Za-z0-9_./:@-]{0,255}$/.test(image)) return null;
   if (image.includes("..")) return null;
   return image;
-}
-
-function normalizeConfigPath(value: unknown): string | null {
-  const path = typeof value === "string" ? value.trim() : "";
-  if (!path.startsWith("/")) return null;
-  if (path.includes("\0") || path.includes("\n") || path.includes("\r")) return null;
-  if (path.split("/").some((segment) => segment === "..")) return null;
-  if (!/^[/A-Za-z0-9._+@:-]+$/.test(path)) return null;
-  return path;
 }
 
 /**
@@ -166,11 +165,483 @@ function normalizeShellLiteral(value: unknown, maxLength = 10_000): string | nul
   return value;
 }
 
-function normalizeConfigContent(value: unknown): string | null {
+/**
+ * The exact bytes `modify_config` writes for a proposed content: a non-empty text gets a final newline when it
+ * has none (as the heredoc it replaces always wrote one), so the reviewed diff and the written file agree.
+ */
+export function normalizeConfigContentForWrite(value: unknown): string | null {
   const content = normalizeShellLiteral(value);
   if (content === null) return null;
-  if (content.split(/\r?\n/).some((line) => line.trim() === "AIEOF")) return null;
-  return content;
+  return content === "" || content.endsWith("\n") ? content : `${content}\n`;
+}
+
+/** First token of the one-line JSON trailer the config write / restore script prints last. */
+export const CONFIG_RESULT_MARKER = "VCH_CONFIG_RESULT";
+/** First token of the one-line JSON answer of the read-only preview probe. */
+export const CONFIG_PROBE_MARKER = "VCH_CONFIG_PROBE";
+
+/** One space per indentation level: the same program, in fewer characters of the 10,000 a command may take. */
+function compactPython(source: string): string {
+  return source.replace(/^(?: {4})+/gm, (indent) => " ".repeat(indent.length / 4));
+}
+
+/**
+ * Atomic config write / restore, run with `python3 -I` as the server's login user.
+ *
+ * - No absolute path appears literally in the program: the backup root is joined from its segments at run
+ *   time, so the command classifier never mistakes the program for a write to a protected path and the root
+ *   itself (refused for `modify_config` by config-write-policy) is never named by anything the model wrote.
+ * - Backup root and per-change directory: created 0700, owned by the effective user (checked with fstat).
+ *   `orig` and `meta.json`: created O_EXCL|O_NOFOLLOW, 0600, and every backup file opened later must be a
+ *   regular file, `st_nlink == 1` and owned by `geteuid()`.
+ * - Write: compare-and-swap against the reviewed `beforeSha256` (or "absent", or "*" when no preview was taken),
+ *   back the original up and verify the backup's digest, then a temp file in the target directory, fsync,
+ *   `os.replace`, and fsync of the directory. Restore: compare-and-swap against the change's `afterSha256`
+ *   (unless forced), verify `meta.sha256` of the backup, then the same atomic replace (or removal of a file the
+ *   change created).
+ * - The target directory is opened O_DIRECTORY|O_NOFOLLOW and must resolve to itself; every later operation
+ *   is relative to that descriptor, so a swapped symlink cannot redirect the write.
+ * - Prints exactly one `VCH_CONFIG_RESULT {json}` line (digests, never content); exit 3 on a refusal.
+ */
+const CONFIG_PROGRAM_PRELUDE = `import base64,fcntl,hashlib,json,os,stat,sys,time,zlib
+A=sys.argv
+OP=A[1] if len(A)>1 else ""
+EU=os.geteuid()
+NF=os.O_NOFOLLOW|os.O_NOCTTY|os.O_CLOEXEC
+LIM=524288
+ROOT=os.path.join(os.sep,"var","backups","vcontrolhub-config")
+def out(**k):
+    sys.stdout.write("${CONFIG_RESULT_MARKER} "+json.dumps(k,sort_keys=True)+"\\n")
+    sys.stdout.flush()
+def fail(e,**k):
+    out(ok=False,op=OP,error=e,**k)
+    sys.exit(3)
+def sha(b):
+    return hashlib.sha256(b).hexdigest()
+def fdpath(fd,p):
+    try:
+        return os.readlink(os.path.join(os.sep,"proc","self","fd",str(fd)))
+    except OSError:
+        return os.path.realpath(p)
+def odir(p):
+    try:
+        fd=os.open(p,os.O_RDONLY|os.O_DIRECTORY|NF)
+    except OSError:
+        fail("directory_unavailable")
+    if fdpath(fd,p)!=p:
+        os.close(fd)
+        fail("symlinked_path")
+    return fd
+def owned(fd,kind):
+    s=os.fstat(fd)
+    good=stat.S_ISDIR(s.st_mode) if kind=="d" else (stat.S_ISREG(s.st_mode) and s.st_nlink==1)
+    if not good or s.st_uid!=EU:
+        fail("backup_untrusted")
+    return s
+def slurp(fd,s):
+    if s.st_size>LIM:
+        fail("file_too_large")
+    b=bytearray()
+    while True:
+        c=os.read(fd,65536)
+        if not c:
+            break
+        b+=c
+        if len(b)>LIM:
+            fail("file_too_large")
+    return bytes(b)
+def read_target(dfd,name):
+    try:
+        fd=os.open(name,os.O_RDONLY|os.O_NONBLOCK|NF,dir_fd=dfd)
+    except FileNotFoundError:
+        return None,None
+    except OSError:
+        fail("not_regular_file")
+    try:
+        s=os.fstat(fd)
+        if not stat.S_ISREG(s.st_mode):
+            fail("not_regular_file")
+        if s.st_nlink!=1:
+            fail("hardlinked_file")
+        if s.st_uid!=EU:
+            fail("untrusted_target")
+        return slurp(fd,s),s
+    finally:
+        os.close(fd)
+def read_backup(dfd,name):
+    try:
+        fd=os.open(name,os.O_RDONLY|os.O_NONBLOCK|NF,dir_fd=dfd)
+    except OSError:
+        fail("backup_missing")
+    try:
+        return slurp(fd,owned(fd,"f"))
+    finally:
+        os.close(fd)
+def wall(fd,data):
+    v=memoryview(data)
+    while v:
+        v=v[os.write(fd,v):]
+def put_backup(dfd,name,data):
+    fd=os.open(name,os.O_WRONLY|os.O_CREAT|os.O_EXCL|NF,0o600,dir_fd=dfd)
+    try:
+        owned(fd,"f")
+        os.fchmod(fd,0o600)
+        wall(fd,data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+def swap(dfd,name,data,mode,uid,gid,tag):
+    tmp=".vch-"+tag+".tmp"
+    fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|NF,0o600,dir_fd=dfd)
+    try:
+        try:
+            wall(fd,data)
+            os.fchmod(fd,mode)
+            if uid is not None and gid is not None:
+                try:
+                    os.fchown(fd,uid,gid)
+                except PermissionError:
+                    pass
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.replace(tmp,name,src_dir_fd=dfd,dst_dir_fd=dfd)
+    except BaseException:
+        try:
+            os.unlink(tmp,dir_fd=dfd)
+        except OSError:
+            pass
+        raise
+    os.fsync(dfd)
+def broot(create):
+    if create:
+        try:
+            os.mkdir(ROOT,0o700)
+        except FileExistsError:
+            pass
+        except OSError:
+            fail("backup_unavailable")
+    try:
+        fd=os.open(ROOT,os.O_RDONLY|os.O_DIRECTORY|NF)
+    except OSError:
+        fail("backup_unavailable")
+    if fdpath(fd,ROOT)!=ROOT:
+        fail("backup_untrusted")
+    owned(fd,"d")
+    os.fchmod(fd,0o700)
+    return fd
+def lock_path(rfd,path):
+    try:
+        os.mkdir(".locks",0o700,dir_fd=rfd)
+    except FileExistsError:
+        pass
+    except OSError:
+        fail("backup_unavailable")
+    try:
+        ld=os.open(".locks",os.O_RDONLY|os.O_DIRECTORY|NF,dir_fd=rfd)
+    except OSError:
+        fail("backup_unavailable")
+    try:
+        owned(ld,"d")
+        os.fchmod(ld,0o700)
+        ln=sha(path.encode())+".lock"
+        lfd=os.open(ln,os.O_RDWR|os.O_CREAT|NF,0o600,dir_fd=ld)
+        try:
+            owned(lfd,"f")
+            os.fchmod(lfd,0o600)
+            fcntl.flock(lfd,fcntl.LOCK_EX)
+            return lfd
+        except BaseException:
+            os.close(lfd)
+            raise
+    finally:
+        os.close(ld)
+def cdir(rfd,cid,create):
+    if create:
+        try:
+            os.mkdir(cid,0o700,dir_fd=rfd)
+        except FileExistsError:
+            fail("backup_exists")
+    try:
+        fd=os.open(cid,os.O_RDONLY|os.O_DIRECTORY|NF,dir_fd=rfd)
+    except OSError:
+        fail("backup_missing")
+    owned(fd,"d")
+    os.fchmod(fd,0o700)
+    return fd
+def main():
+    path=A[2]
+    d,name=os.path.split(path)
+    if not path.startswith(os.sep) or not name or os.path.normpath(path)!=path:
+        fail("invalid_path")
+    dfd=odir(d)
+`;
+
+const CONFIG_WRITE_MAIN = `    data=zlib.decompress(base64.b64decode(A[3],validate=True))
+    exp,cid,prot=A[4],A[5],A[6]=="1"
+    rfd=broot(True)
+    lfd=lock_path(rfd,path)
+    try:
+        before,st=read_target(dfd,name)
+        bsha=None if before is None else sha(before)
+        if (exp=="absent" and before is not None) or (exp not in ("*","absent") and bsha!=exp):
+            fail("before_changed",path=path,actualBeforeSha256=bsha)
+        asha=sha(data)
+        mode=0o600 if prot else (stat.S_IMODE(st.st_mode) if st else 0o644)
+        uid=st.st_uid if st else None
+        gid=st.st_gid if st else None
+        cfd=cdir(rfd,cid,True)
+        if before is not None:
+            put_backup(cfd,"orig",before)
+            if sha(read_backup(cfd,"orig"))!=bsha:
+                fail("backup_corrupt")
+        meta={"v":1,"path":path,"existed":before is not None,"sha256":bsha,"afterSha256":asha,"mode":mode,"uid":uid,"gid":gid,"protected":prot,"createdAt":int(time.time())}
+        put_backup(cfd,"meta.json",json.dumps(meta,sort_keys=True).encode())
+        os.fsync(cfd)
+        os.fsync(rfd)
+        swap(dfd,name,data,mode,uid,gid,cid)
+        out(ok=True,op=OP,status="applied",path=path,protected=prot,existed=before is not None,beforeSha256=bsha,afterSha256=asha,backupId=cid)
+    finally:
+        os.close(lfd)
+`;
+
+const CONFIG_RESTORE_MAIN = `    cid,exp=A[3],A[4]
+    rfd=broot(False)
+    lfd=lock_path(rfd,path)
+    try:
+        cfd=cdir(rfd,cid,False)
+        try:
+            meta=json.loads(read_backup(cfd,"meta.json").decode())
+        except ValueError:
+            fail("backup_mismatch")
+        mode=meta.get("mode")
+        if meta.get("v")!=1 or meta.get("path")!=path or not isinstance(mode,int):
+            fail("backup_mismatch")
+        cur,_=read_target(dfd,name)
+        csha=None if cur is None else sha(cur)
+        if exp!="*" and (csha!=exp or exp!=meta.get("afterSha256")):
+            fail("after_changed",path=path,currentSha256=csha)
+        if meta.get("existed"):
+            orig=read_backup(cfd,"orig")
+            if sha(orig)!=meta.get("sha256"):
+                fail("backup_corrupt")
+            swap(dfd,name,orig,mode&0o7777,meta.get("uid"),meta.get("gid"),cid+"-r")
+            rsha=meta.get("sha256")
+        else:
+            if cur is not None:
+                os.unlink(name,dir_fd=dfd)
+                os.fsync(dfd)
+            rsha=None
+        out(ok=True,op=OP,status="restored",path=path,backupId=cid,restoredSha256=rsha,previousSha256=csha)
+    finally:
+        os.close(lfd)
+`;
+
+const CONFIG_PROGRAM_EPILOGUE = `try:
+    main()
+except SystemExit:
+    raise
+except Exception as e:
+    fail("unexpected",detail=type(e).__name__)`;
+
+/** Only the branch an operation needs is sent: the write program leaves room for the content. */
+function configProgram(op: "write" | "restore"): string {
+  return compactPython(`${CONFIG_PROGRAM_PRELUDE}${op === "write" ? CONFIG_WRITE_MAIN : CONFIG_RESTORE_MAIN}${CONFIG_PROGRAM_EPILOGUE}`);
+}
+const CONFIG_WRITE_PROGRAM = configProgram("write");
+const CONFIG_RESTORE_PROGRAM = configProgram("restore");
+
+/**
+ * Read-only preview probe for `modify_config`: never writes, never creates a command request. The directory
+ * must resolve to itself, the file is opened O_NOFOLLOW|O_NONBLOCK and must be an unshared regular file owned
+ * by the effective user of at most 512 KiB. Computes the raw SHA-256 first, detects binary without emitting
+ * content, and masks recognizable secrets BEFORE base64-encoding so raw secrets never land in Agent job stdout.
+ */
+const CONFIG_PROBE_PROGRAM = compactPython(`import base64,hashlib,json,os,re,stat,sys
+LIM=524288
+EU=os.geteuid()
+PATS=[
+    (re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\\s\\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),"[REDACTED PRIVATE KEY]"),
+    (re.compile(r"(\\b(?:Authorization|Proxy-Authorization)\\s*:\\s*(?:Bearer|Basic|Token)\\s+)[^\\s'\",;]+",re.I),r"\\1[REDACTED]"),
+    (re.compile(r"(\\bBearer\\s+)[A-Za-z0-9._~+/=-]{16,}"),r"\\1[REDACTED]"),
+    (re.compile(r"\\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\\b"),"[REDACTED_TOKEN]"),
+    (re.compile(r"(\\b[a-z][a-z0-9+.-]*://[^/\\s:@]+:)[^/\\s@]+(@)",re.I),r"\\1[REDACTED]\\2"),
+    (re.compile(r"(\\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\\s*[:=]\\s*[\"']?)([^\\s'\"\`\x2c;]{4,})([\"']?)",re.I),r"\\1[REDACTED]\\3"),
+]
+def mask(s):
+    for rx,rep in PATS:
+        s=rx.sub(rep,s)
+    return s
+def out(**k):
+    sys.stdout.write("${CONFIG_PROBE_MARKER} "+json.dumps(k,sort_keys=True)+"\\n")
+    sys.stdout.flush()
+    sys.exit(0)
+p=sys.argv[1]
+d,n=os.path.split(p)
+NF=os.O_NOFOLLOW|os.O_NOCTTY|os.O_CLOEXEC
+try:
+    dfd=os.open(d,os.O_RDONLY|os.O_DIRECTORY|NF)
+    try:
+        real=os.readlink(os.path.join(os.sep,"proc","self","fd",str(dfd)))
+    except OSError:
+        real=os.path.realpath(d)
+    if real!=d:
+        out(ok=False,error="symlinked_path")
+    try:
+        fd=os.open(n,os.O_RDONLY|os.O_NONBLOCK|NF,dir_fd=dfd)
+    except FileNotFoundError:
+        out(ok=True,exists=False)
+    s=os.fstat(fd)
+    if not stat.S_ISREG(s.st_mode):
+        out(ok=False,error="not_regular_file")
+    if s.st_nlink!=1:
+        out(ok=False,error="hardlinked_file")
+    if s.st_uid!=EU:
+        out(ok=False,error="untrusted_target")
+    if s.st_size>LIM:
+        out(ok=False,error="file_too_large")
+    b=bytearray()
+    while True:
+        c=os.read(fd,65536)
+        if not c:
+            break
+        b+=c
+        if len(b)>LIM:
+            out(ok=False,error="file_too_large")
+    raw=bytes(b)
+    dg=hashlib.sha256(raw).hexdigest()
+    if b"\\x00" in raw:
+        out(ok=True,exists=True,size=len(raw),sha256=dg,mode=stat.S_IMODE(s.st_mode),binary=True)
+    try:
+        txt=raw.decode("utf-8")
+    except UnicodeDecodeError:
+        out(ok=True,exists=True,size=len(raw),sha256=dg,mode=stat.S_IMODE(s.st_mode),binary=True)
+    out(ok=True,exists=True,size=len(raw),sha256=dg,mode=stat.S_IMODE(s.st_mode),masked=True,content=base64.b64encode(mask(txt).encode("utf-8")).decode())
+except OSError as e:
+    out(ok=False,error="os_error",detail=e.strerror or "")`);
+
+/** The read-only preview probe for one config path; null when the path is refused or protected. */
+export function buildConfigProbeCommand(rawPath: unknown): string | null {
+  const classification = classifyConfigWritePath(rawPath);
+  // A protected file is never read for a preview.
+  if (!classification.allowed || classification.protected) return null;
+  return `python3 -I -c ${shellQuote(CONFIG_PROBE_PROGRAM)} ${shellQuote(classification.path)}`;
+}
+
+function buildConfigWriteCommand(params: Record<string, unknown>): string | null {
+  const classification = classifyConfigWritePath(params.configPath);
+  const content = normalizeConfigContentForWrite(params.content);
+  const changeId = typeof params.changeId === "string" ? params.changeId : "";
+  if (!classification.allowed || content === null || !CONFIG_CHANGE_ID_REGEX.test(changeId)) return null;
+  // A protected file is never read for the preview, so it has no reviewed digest to compare against.
+  const expected = classification.protected ? "*" : normalizeExpectedBefore(params.expectedBeforeSha256);
+  const payload = deflateSync(Buffer.from(content, "utf8"), { level: 9 }).toString("base64");
+  return [
+    "python3 -I -c",
+    shellQuote(CONFIG_WRITE_PROGRAM),
+    "write",
+    shellQuote(classification.path),
+    payload,
+    shellQuote(expected),
+    changeId,
+    classification.protected ? "1" : "0",
+  ].join(" ");
+}
+
+function buildConfigRestoreCommand(params: Record<string, unknown>): string | null {
+  const classification = classifyConfigWritePath(params.configPath);
+  const backupId = typeof params.backupId === "string" ? params.backupId : "";
+  if (!classification.allowed || !CONFIG_CHANGE_ID_REGEX.test(backupId)) return null;
+  const expected = params.force === true
+    ? "*"
+    : typeof params.expectedAfterSha256 === "string" && SHA256_HEX_REGEX.test(params.expectedAfterSha256)
+      ? params.expectedAfterSha256
+      : null;
+  // Without a digest to compare against, a restore must be explicitly forced.
+  if (expected === null) return null;
+  return [
+    "python3 -I -c",
+    shellQuote(CONFIG_RESTORE_PROGRAM),
+    "restore",
+    shellQuote(classification.path),
+    backupId,
+    shellQuote(expected),
+  ].join(" ");
+}
+
+// ── Windows (Agent only): fixed, non-interactive PowerShell programs ──
+
+/** Windows service names accepted by `check_service_status` (no quotes, wildcards or separators). */
+export const WINDOWS_SERVICE_NAME_REGEX = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
+/** A PowerShell program run by the Windows Agent (which starts commands under `cmd.exe /c`). */
+export function encodePowerShellProgram(script: string): string {
+  return `powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand ${Buffer.from(script, "utf16le").toString("base64")}`;
+}
+
+/** Fixed status summary: no value of the request is interpolated into it. */
+export const WINDOWS_STATUS_SCRIPT = String.raw`$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$os = Get-CimInstance -ClassName Win32_OperatingSystem
+$cs = Get-CimInstance -ClassName Win32_ComputerSystem
+$cpu = Get-CimInstance -ClassName Win32_Processor | Measure-Object -Property LoadPercentage -Average
+$up = (Get-Date) - $os.LastBootUpTime
+'=== OS ==='
+'{0} {1} (build {2})' -f $os.Caption, $os.Version, $os.BuildNumber
+'Host: {0}' -f $cs.Name
+'=== UPTIME ==='
+'{0}d {1}h {2}m (since {3:u})' -f $up.Days, $up.Hours, $up.Minutes, $os.LastBootUpTime.ToUniversalTime()
+'=== CPU ==='
+'Load: {0}% across {1} logical processors' -f [math]::Round([double]$cpu.Average, 1), $cs.NumberOfLogicalProcessors
+'=== MEMORY ==='
+$totalMb = [math]::Round([double]$os.TotalVisibleMemorySize / 1024)
+$freeMb = [math]::Round([double]$os.FreePhysicalMemory / 1024)
+'Total: {0} MB, Used: {1} MB, Free: {2} MB' -f $totalMb, ($totalMb - $freeMb), $freeMb
+'=== DISK ==='
+Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType=3' | ForEach-Object {
+  '{0} {1:N1} GB free of {2:N1} GB' -f $_.DeviceID, ([double]$_.FreeSpace / 1GB), ([double]$_.Size / 1GB)
+}`;
+
+/** Fixed service probe; the (strictly validated) name is the only value placed in it, as a literal. */
+export function windowsServiceStatusScript(serviceName: string): string | null {
+  if (!WINDOWS_SERVICE_NAME_REGEX.test(serviceName)) return null;
+  return String.raw`$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$name = '${serviceName}'
+$svc = Get-CimInstance -ClassName Win32_Service -Filter ("Name='" + $name + "'")
+if (-not $svc) { [Console]::Error.WriteLine('Service not found: ' + $name); exit 4 }
+'Name: ' + $svc.Name
+'DisplayName: ' + $svc.DisplayName
+'State: ' + $svc.State
+'StartMode: ' + $svc.StartMode
+'Status: ' + $svc.Status
+'ProcessId: ' + $svc.ProcessId`;
+}
+
+/** Hosted tools a Windows Agent target supports; every other tool is Linux-only. */
+export const WINDOWS_SUPPORTED_ACTION_TYPES: ReadonlySet<HostedActionType> = new Set<HostedActionType>([
+  "get_status",
+  "check_service_status",
+  "execute_command",
+]);
+
+function buildWindowsCommand(actionType: HostedActionType, params: Record<string, unknown>): string | null {
+  switch (actionType) {
+    case "get_status":
+      return encodePowerShellProgram(WINDOWS_STATUS_SCRIPT);
+    case "check_service_status": {
+      const name = typeof params.serviceName === "string" ? params.serviceName.trim() : "";
+      const script = windowsServiceStatusScript(name);
+      return script ? encodePowerShellProgram(script) : null;
+    }
+    case "execute_command": {
+      // The reviewed command, exactly: never wrapped, quoted or otherwise changed.
+      const command = normalizeShellLiteral(params.command);
+      return command?.trim() ? command : null;
+    }
+    default:
+      return null;
+  }
 }
 
 function normalizePortMappings(value: unknown): string | null {
@@ -208,7 +679,9 @@ function normalizeEnvVars(value: unknown): string | null {
 }
 
 export function buildCommand(actionType: HostedActionType, params: Record<string, unknown>, dialect?: OsDialect, operatingSystem = "LINUX"): string | null {
-  // Every command below runs in a POSIX shell. Windows Agent uses ComSpec.
+  // Windows targets are Agent-managed and get their own fixed PowerShell programs (or the verbatim command).
+  if (operatingSystem === "WINDOWS") return buildWindowsCommand(actionType, params);
+  // Every command below runs in a POSIX shell.
   if (operatingSystem !== "LINUX") return null;
   const sm = dialect?.serviceManager ?? "systemd";
   const sudo = dialect?.sudoPattern ?? "sudo -n";
@@ -290,14 +763,12 @@ with os.scandir(".") as entries:
       return `${serviceCommand(sm, "restart", svc, sudo)} && ${serviceCommand(sm, "status", svc, sudo)}`;
     }
 
-    case "modify_config": {
-      const path = normalizeConfigPath(params.configPath);
-      const content = normalizeConfigContent(params.content);
-      if (!path || content === null) return null;
-      // The timestamp stays outside the quotes so the shell expands it; quoted,
-      // every backup was written to one literal "…bak.$(date +%s)" file.
-      return `cp -- ${shellQuote(path)} ${shellQuote(`${path}.bak.`)}$(date +%s) && cat > ${shellQuote(path)} << 'AIEOF'\n${content}\nAIEOF`;
-    }
+    case "modify_config":
+      // Atomic write with a verified backup; refused and malformed paths build nothing.
+      return buildConfigWriteCommand(params);
+
+    case "rollback_config":
+      return buildConfigRestoreCommand(params);
 
     case "deploy_docker": {
       const img = normalizeDockerImage(params.imageName);

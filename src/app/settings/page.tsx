@@ -5,6 +5,7 @@ import { VALID_SETTING_KEYS } from "@/lib/settings/schema";
 import { getRuntimeSettingSummaries } from "@/lib/runtime-settings/service";
 import { getAvailableDefaultPageOptions } from "@/lib/preferences/user-preferences";
 import { isPlatformAdmin as checkPlatformAdmin } from "@/lib/system/platform-admin";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 
 import { UnifiedSettingsPageClient } from "./unified-settings-page-client";
 import { PageShell } from "@/components/page-shell";
@@ -22,6 +23,10 @@ export default async function SettingsPage() {
 	// the built-in admin role — `user:manage` can also arrive as a direct grant,
 	// and the API refuses those callers (see lib/system/platform-admin.ts).
 	const isPlatformAdmin = checkPlatformAdmin(session);
+	// Layered approval overrides are platform-wide: global team managers only (the API enforces the same).
+	const canManagePolicyOverrides = canManage
+		&& isGlobalTeamManager({ ...session, currentTeamId: session.currentTeamId ?? null })
+		&& sessionHasPermission(session, "team:manage");
 	const defaultPageOptions = getAvailableDefaultPageOptions((permission) =>
 		sessionHasPermission(session, permission),
 	);
@@ -50,6 +55,7 @@ export default async function SettingsPage() {
 				settingUpdateMetadata={settingUpdateMetadata}
 				canManage={canManage}
 				isPlatformAdmin={isPlatformAdmin}
+				canManagePolicyOverrides={canManagePolicyOverrides}
 				defaultPageOptions={defaultPageOptions}
 			/>
 		</PageShell>

@@ -19,6 +19,7 @@ import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { directCommandHref } from "@/lib/ui/deep-links";
 import { StarterShelf } from "./starter-shelf";
+import type { SnippetOsDialectValue } from "@/lib/snippet/schema";
 
 interface Snippet {
   id: string;
@@ -27,6 +28,7 @@ interface Snippet {
   contentPreview?: string;
   contentLength?: number;
   language: string;
+  osDialect?: SnippetOsDialectValue;
   description: string | null;
   tags: string[];
   isPrivate: boolean;
@@ -51,6 +53,7 @@ const SnippetCard = memo(function SnippetCard({ snippet: s, t, copied, onCopy, o
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
           <h3 className="ui-title-group break-words">{s.title}</h3>
           <Badge>{s.language}</Badge>
+          <Badge>{t(`snippetsPage.os.${s.osDialect ?? "ANY"}`)}</Badge>
           {s.isPrivate && <span className="text-xs text-[var(--warning)]">{t("snippetsPage.private")}</span>}
           {s.tags.length > 0 && (
             <div className="flex flex-wrap gap-1">
@@ -79,7 +82,8 @@ const SnippetCard = memo(function SnippetCard({ snippet: s, t, copied, onCopy, o
   );
 });
 
-export function SnippetList({ snippets: initial, header, canReadTemplates = false, canManage = true, canRun = false }: {
+export function SnippetList({ snippets: initial, header, canReadTemplates = false, canManage = true, canRun = false, osDialect }: {
+  osDialect?: SnippetOsDialectValue;
   canManage?: boolean; canRun?: boolean;
   snippets: Snippet[];
   /** Page header; rendered here so the create command sits in its actions. */
@@ -114,7 +118,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
     if (!canManage || !q) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      csrfFetch<{ snippets: Snippet[] }>(`/api/snippets?q=${encodeURIComponent(q)}`)
+      csrfFetch<{ snippets: Snippet[] }>(`/api/snippets?q=${encodeURIComponent(q)}${osDialect ? `&osDialect=${osDialect}` : ""}`)
         .then((data) => {
           if (cancelled) return;
           setBodyMatches({ q, ids: new Set((data.snippets ?? []).map((row) => row.id)) });
@@ -128,7 +132,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [search, searchAttempt, canManage]);
+  }, [search, searchAttempt, canManage, osDialect]);
   const fullTextFailed = Boolean(search.trim()) && searchFailedFor === search.trim();
 
   useEffect(
@@ -147,12 +151,13 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
     const q = search.toLowerCase();
     const serverMatches = bodyMatches && bodyMatches.q === search.trim() ? bodyMatches.ids : null;
     return items.filter((s) => {
+      if (osDialect && osDialect !== (s.osDialect ?? "ANY")) return false;
       if (langFilter !=="ALL" && s.language !== langFilter) return false;
       const searchableContent = (s.content ?? s.contentPreview ?? "").toLowerCase();
       if (q && !serverMatches?.has(s.id) && !s.title.toLowerCase().includes(q) && !searchableContent.includes(q) && !s.description?.toLowerCase().includes(q) && !s.tags.some((t) => t.toLowerCase().includes(q))) return false;
       return true;
     });
-  }, [items, search, langFilter, bodyMatches]);
+  }, [items, search, langFilter, bodyMatches, osDialect]);
 
   const handleDelete = async () => {
     if (!pendingDelete) return;
@@ -240,7 +245,15 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
         links={canReadTemplates ? [{ label: t("snippetsPage.openTemplates"), href: "/templates" }] : undefined}
         className="mb-4"
       />
-      <StarterShelf canManage={canManage} canRun={canRun} onSaved={row => setItems(prev => [row, ...prev])} />
+      <form action="/snippets" className="mb-4">
+        {search && <input type="hidden" name="q" value={search} />}
+        {langFilter !== "ALL" && <input type="hidden" name="lang" value={langFilter} />}
+        <label className="ui-label grid w-fit gap-1">{t("snippetsPage.os.label")}<select name="osDialect" className={UI_INPUT} defaultValue={osDialect ?? ""} onChange={e => e.currentTarget.form?.requestSubmit()}>
+          <option value="">{t("snippetsPage.os.all")}</option>
+          {(["ANY", "LINUX", "WINDOWS"] as const).map(os => <option key={os} value={os}>{t(`snippetsPage.os.${os}`)}</option>)}
+        </select></label>
+      </form>
+      <StarterShelf osDialect={osDialect} canManage={canManage} canRun={canRun} onSaved={row => setItems(prev => [row, ...prev])} />
       {/* Nothing to search or filter until there is a snippet; the list says how many it shows. */}
       {items.length > 0 ? (
         <Toolbar className="mb-4 flex-col items-stretch gap-3 sm:flex-row sm:items-end">

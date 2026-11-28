@@ -389,6 +389,8 @@ export const zh: Record<string, string> = {
 	"serverCardActions.edit.sshKeyHint": "新密钥请先在“添加密钥”页导入，再回到这里选择。保存前会用新的账号和凭据试连一次。",
 	"serverCardActions.edit.description": "描述",
 	"serverCardActions.edit.tags": "标签",
+	"serverCardActions.edit.policyTags": "审批策略标签（仅管理员）",
+	"serverCardActions.edit.policyTagsHelp": "用逗号分隔，小写（a-z、0-9、. _ : -），最多 10 个。这些标签的审批策略覆盖规则会作用于此服务器；客户账号看不到它们。",
 	"serverCardActions.edit.costAutoSync": "纳入成本自动同步",
 	"serverCardActions.edit.costHint": "成本追踪会按月同步该节点 VPS 月费，并幂等更新自动条目。",
 	"serverCardActions.edit.costMonthlyAmount": "VPS 月费",

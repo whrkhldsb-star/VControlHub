@@ -19,6 +19,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@
 // 'from "@/lib/deployment/service"' keeps working.
 import { t } from "@/lib/i18n/service-translations";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/server/availability";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
 export type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & Partial<Pick<SessionPayload, "permissions">>;
 
@@ -285,13 +286,19 @@ async function createDeploymentRunFromTemplateUnlocked(
     }, session);
     // Awaited so a failed link write is settled below too: unawaited, it
     // escaped this catch and left the run PENDING and unlinked for good.
-    return await prisma.deploymentRun.update({
+    const linked = await prisma.deploymentRun.update({
       where: { id: run.id, teamId, commandRequestId: null },
       data: {
         commandRequestId: command.id,
         status: command.status === "PENDING_APPROVAL" ? "PENDING" : "RUNNING",
       },
     });
+    publishOperationTasksUpdated({
+      source: "deployment",
+      teamId,
+      ownerUserId: normalized.requesterId,
+    });
+    return linked;
   } catch (error) {
     const message =
       error instanceof Error ? error.message : "Failed to create command approval chain";
@@ -469,6 +476,11 @@ async function persistResolvedDeploymentRunStatus<
       completedAt: run.status === resolved.status ? run.completedAt ?? new Date() : new Date(),
     },
     include: DEPLOYMENT_RUN_INCLUDE,
+  });
+  publishOperationTasksUpdated({
+    source: "deployment",
+    teamId: updated.teamId ?? null,
+    ownerUserId: updated.createdBy ?? null,
   });
   return { ...updated, ...resolveDeploymentRunStatus(updated) };
 }

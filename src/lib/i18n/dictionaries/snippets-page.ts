@@ -7,6 +7,12 @@
  * across the list view and the dialogs.
  */
 export const zh: Record<string, string> = {
+	"snippetsPage.os.label": "适用操作系统",
+	"snippetsPage.os.all": "全部",
+	"snippetsPage.os.ANY": "跨平台",
+	"snippetsPage.os.LINUX": "Linux",
+	"snippetsPage.os.WINDOWS": "Windows",
+	"snippetsPage.showAllOs": "显示所有操作系统",
 	"snippetsPage.starters": "入门片段",
 	"snippetsPage.saveStarter": "保存到我的片段",
 	"snippetsPage.run": "在服务器上运行…",
@@ -95,6 +101,12 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"snippetsPage.os.label": "Operating system",
+	"snippetsPage.os.all": "All",
+	"snippetsPage.os.ANY": "Any OS",
+	"snippetsPage.os.LINUX": "Linux",
+	"snippetsPage.os.WINDOWS": "Windows",
+	"snippetsPage.showAllOs": "Show all OS",
 	"snippetsPage.starters": "Starter snippets",
 	"snippetsPage.saveStarter": "Save to my snippets",
 	"snippetsPage.run": "Run on servers…",

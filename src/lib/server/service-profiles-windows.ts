@@ -21,7 +21,7 @@ import {
   sessionForTeamWhere,
   type ProfileSession,
 } from "./service-internals";
-import type { UpdateServerInput } from "./service-profiles";
+import { resolveAuthorizedPolicyTags, type UpdateServerInput } from "./service-profiles";
 import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 
@@ -70,7 +70,7 @@ export async function createWindowsServerProfile(
       costMonthlyAmount: payload.costMonthlyAmount ? new Prisma.Decimal(payload.costMonthlyAmount) : null,
       costCurrency: payload.costCurrency,
       costProvider: payload.costProvider || null,
-      description: payload.description, tags: payload.tags, enabled: true,
+      description: payload.description, tags: payload.tags, policyTags: payload.policyTags ?? [], enabled: true,
       onboardingStatus: "NEEDS_ATTENTION", onboardingLastError: null,
       ...(session ? { ...teamCreateData(session), ...serverOriginData(session) } : {}),
     } as const;
@@ -109,6 +109,7 @@ export async function updateWindowsServerProfile(
   if (input.enableDirectGateway || input.repairStoragePath || input.removeSshCredential || input.sshKeyId || input.password) {
     throw new ValidationError(t("backend.server.linuxOnly"));
   }
+  const authorizedPolicyTags = resolveAuthorizedPolicyTags(input.policyTags, current.policyTags ?? [], session);
   const rdpInput = input as Partial<Extract<CreateServerInput, { operatingSystem: "WINDOWS" }>>;
   const nextManagementMode = input.managementMode ?? current.managementMode;
   const modeChanged = nextManagementMode !== current.managementMode;
@@ -204,6 +205,7 @@ export async function updateWindowsServerProfile(
       ...(reconfigureAgent ? { ...resetAgentForModeChange(), onboardingStatus: "NEEDS_ATTENTION", onboardingLastError: null } : {}),
       name: payload.name, host: payload.host, port: payload.port, username: payload.username,
       description: payload.description, tags: payload.tags,
+      ...(authorizedPolicyTags !== undefined ? { policyTags: authorizedPolicyTags } : {}),
       managementMode: nextManagementMode,
       ...(nextSftp && { hostKeySha256: nextSftpHostKey }),
       ...(nextSftp && input.windowsSftpPassword && { password: encryptServerPassword(nextSftp.password) }),

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
+import { rolloutConcurrencySchema } from "@/lib/command/schema";
 import { previewCommandSubmission } from "@/lib/command/service";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -12,6 +13,9 @@ const previewCommandBodySchema = z.object({
   command: z.string().max(10_000, "Command content is too long"),
   serverIds: z.array(z.string().trim().min(1)).max(500).optional(),
   approvalRequired: z.boolean().optional(),
+  canaryFirst: z.boolean().optional(),
+  maxConcurrency: rolloutConcurrencySchema.optional(),
+  stopOnFailure: z.boolean().optional(),
 });
 
 export async function POST(request: Request) {
@@ -19,7 +23,7 @@ export async function POST(request: Request) {
     request,
     {
       permission: "command:create",
-      optionalTokenPermissions: ["command:execute", "command:approve", "server:read"],
+      optionalTokenPermissions: ["command:execute", "command:approve", "server:read", "user:manage"],
       rateLimit: GENERAL_READ_LIMIT,
       bodySchema: previewCommandBodySchema,
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
@@ -30,6 +34,9 @@ export async function POST(request: Request) {
           command: body.command,
           serverIds: body.serverIds,
           approvalRequired: body.approvalRequired,
+          canaryFirst: body.canaryFirst,
+          maxConcurrency: body.maxConcurrency,
+          stopOnFailure: body.stopOnFailure,
           viaToken: Boolean(verifiedBearerTokenId(session)),
         },
         session,
