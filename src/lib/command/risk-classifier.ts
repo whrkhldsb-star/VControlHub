@@ -412,12 +412,37 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
     }
     usedSudo = true;
     idx += 1;
-    while (idx < tokens.length && /^-[a-zA-Z]+$/.test(tokens[idx]!.value)) {
-      if (tokens[idx]!.value === "-u" && idx + 1 < tokens.length) {
-        idx += 2;
-      } else {
-        idx += 1;
+    // Allow only minimal non-interactive sudo options (`-n`, `-H`, `-u <user>`, `--`).
+    // Any other option (`-s`, `-i`, `-e`, `-E`, `-g`, combined flags, or glob/brace
+    // operands such as `sudo -u * ls`) fails closed to `high`.
+    while (idx < tokens.length && tokens[idx]!.value.startsWith("-")) {
+      const flag = tokens[idx]!;
+      if (flag.quoted || flag.escaped || flag.hasUnquotedGlob || flag.hasUnquotedBrace) {
+        return { level: "high", reason: "high.obfuscated_flag_or_binary", usedSudo, normalizedText: tokens.map((t) => t.value).join(" ") };
       }
+      if (flag.value === "--") {
+        idx += 1;
+        break;
+      }
+      if (flag.value === "-n" || flag.value === "-H") {
+        idx += 1;
+        continue;
+      }
+      if (flag.value === "-u" && idx + 1 < tokens.length) {
+        const targetUser = tokens[idx + 1]!;
+        if (
+          targetUser.quoted ||
+          targetUser.escaped ||
+          targetUser.hasUnquotedGlob ||
+          targetUser.hasUnquotedBrace ||
+          !/^[A-Za-z0-9._-]+$/.test(targetUser.value)
+        ) {
+          return { level: "high", reason: "high.complex_shell_syntax", usedSudo, normalizedText: tokens.map((t) => t.value).join(" ") };
+        }
+        idx += 2;
+        continue;
+      }
+      return { level: "high", reason: "high.complex_shell_syntax", usedSudo, normalizedText: tokens.map((t) => t.value).join(" ") };
     }
   }
   if (idx >= tokens.length) {

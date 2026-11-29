@@ -622,7 +622,7 @@ function scanSqlLineForMetaCommands(line, state) {
         throw new Error("Disallowed ambiguous SQL token before dollar delimiter in database dump");
       }
       if (atBoundary) {
-        const m = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(line.slice(i));
+        const m = /^\$(?:[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)?\$/.exec(line.slice(i));
         if (m) {
           state.dollarTag = m[0];
           i += m[0].length;
