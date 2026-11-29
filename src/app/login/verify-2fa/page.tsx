@@ -1,4 +1,5 @@
 import { firstSearchParam } from "@/lib/http/first-search-param";
+import { readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
 import { getPending2faCookieName } from "@/lib/auth/session";
 import { cookies } from "next/headers";
 import Link from "next/link";
@@ -32,10 +33,10 @@ export default async function Verify2faPage({ searchParams }: Verify2faPageProps
 	// Signing in again lands where the person was going, not on the home page.
 	const loginHref = nextPath === "/" ? "/login" : `/login?next=${encodeURIComponent(nextPath)}`;
 
-	// Check if the pending 2FA cookie exists — if not, redirect to login
+	// Check if the pending 2FA cookie exists (preferring __Host- on HTTPS) — if not, redirect to login
 	const cookieStore = await cookies();
-	const pendingCookie = cookieStore.get(getPending2faCookieName());
-	if (!pendingCookie?.value) {
+	const pendingToken = readPrefixedCookieFromStore(cookieStore, getPending2faCookieName());
+	if (!pendingToken) {
 		redirect(`${loginHref}${nextPath === "/" ? "?" : "&"}error=expired`);
 	}
 

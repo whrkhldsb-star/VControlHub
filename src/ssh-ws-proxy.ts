@@ -481,7 +481,10 @@ function extractCookie(cookieHeader: string | undefined, name: string): string |
  * dead weight and a liability — removed.
  */
 function resolveSshSessionToken(req: import("http").IncomingMessage): string | null {
-	const fromCookie = extractCookie(req.headers.cookie, getSessionCookieName());
+	const base = getSessionCookieName();
+	const fromCookie =
+		(!base.startsWith("__Host-") ? extractCookie(req.headers.cookie, `__Host-${base}`) : null) ??
+		extractCookie(req.headers.cookie, base);
 	return fromCookie && fromCookie.trim() ? fromCookie.trim() : null;
 }
 

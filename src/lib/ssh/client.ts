@@ -6,9 +6,12 @@ import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "./sftp-timeout";
 import { isInsideRoot } from "./sftp-root";
 import type { FileEntryWithStats, SFTPWrapper } from "ssh2";
 import { createHash } from "node:crypto";
+import { isIP } from "node:net";
 import { StringDecoder } from "node:string_decoder";
-import { BusinessError } from "@/lib/errors";
+import { BusinessError, ForbiddenError } from "@/lib/errors";
 import { config as appConfig } from "@/lib/config/env";
+import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
+import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
 import { shellQuote } from "@/lib/shell-quote";
 import { t } from "@/lib/i18n/service-translations";
 
@@ -1079,6 +1082,31 @@ async function executeSshCommand(input: RemoteCommandInput, agentFallback: boole
  }
 }
 
+async function resolvePinnedCustomerSshHost(host: string): Promise<string> {
+  const trimmed = host.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!trimmed) throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
+  if (isIP(trimmed) !== 0) {
+    if (isBlockedIpAddress(trimmed, false)) {
+      throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
+    }
+    return trimmed;
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower === "localhost" || lower.endsWith(".localhost") || lower.endsWith(".local") || lower.endsWith(".internal")) {
+    throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
+  }
+  let addresses: Array<{ address: string }>;
+  try {
+    addresses = await resolveOutboundAddresses(lower, AbortSignal.timeout(5_000));
+  } catch {
+    throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
+  }
+  if (!addresses.length || addresses.some(({ address }) => !isIP(address) || isBlockedIpAddress(address, false))) {
+    throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
+  }
+  return addresses[0]!.address;
+}
+
 /** Build SSH connection params from a Server + SshKey record */
 export async function buildSshParamsFromServer(server: {
   /**
@@ -1090,6 +1118,7 @@ export async function buildSshParamsFromServer(server: {
    * without hostKeySha256 the saved pin was not checked.
    */
   teamId?: string | null;
+  origin?: string | null;
   agentTokenHash?: string | null;
   operatingSystem: string;
   host: string;
@@ -1104,10 +1133,16 @@ export async function buildSshParamsFromServer(server: {
 }, sshKey?: StoredSshKey | null, expectedTeamId?: string | null): Promise<SshConnectionParams> {
   if (server.operatingSystem === "WINDOWS") throw new BusinessError(t("backend.server.linuxOnly"));
   if (expectedTeamId !== undefined && server.teamId !== expectedTeamId) throw new BusinessError(t("backend.command.connectionChanged"));
+  // Customer-added servers resolve and pin their public IP at connect time so
+  // DNS rebinding after creation cannot steer SSH connections to loopback/LAN/metadata.
+  const effectiveHost =
+    server.origin === "CUSTOMER" && server.managementMode !== "AGENT"
+      ? await resolvePinnedCustomerSshHost(server.host)
+      : server.host;
   const base = {
     enforceHostKeyPin: true,
     ...(expectedTeamId !== undefined && { expectedIdentity: { serverId: server.id, teamId: expectedTeamId, tokenHash: server.agentTokenHash ?? null, endpoint: { host: server.host, port: server.port, username: server.username, hostKeySha256: server.hostKeySha256 } } }),
-    host: server.host,
+    host: effectiveHost,
     port: server.port,
     username: server.username,
     hostKeySha256: server.hostKeySha256 ?? null,

@@ -58,6 +58,7 @@ import {
   pgConnection,
   readEnvFile,
   redactConnectionString,
+  rejectPsqlMetaCommands,
   runBinary,
 } from "./lib/backup-common.mjs";
 
@@ -286,7 +287,7 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
   try {
     await Promise.all([
       completed,
-      pipeline(source, ...(gunzip ? [gunzip] : []), checkedDatabaseDump, async function* (chunks) {
+      pipeline(source, ...(gunzip ? [gunzip] : []), rejectPsqlMetaCommands, checkedDatabaseDump, async function* (chunks) {
         yield* checkRestoreSchema(chunks, schema);
         yield "\nSET LOCAL vch.restore_complete = 'yes';\n";
       }, child.stdin),

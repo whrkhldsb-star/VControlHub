@@ -11,6 +11,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 
+import { expireCookieInStore, readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
 import { getSessionCookieName, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
 import { AuthError } from "@/lib/errors";
 
@@ -29,12 +30,11 @@ export async function getApiSession(): Promise<SessionPayload | null> {
 		return null;
 	}
 	const baseName = getSessionCookieName();
-	const hostName = baseName.startsWith("__Host-") ? baseName : `__Host-${baseName}`;
-	const sessionCookie = cookieStore.get(hostName) ?? cookieStore.get(baseName);
-	if (!sessionCookie?.value) return null;
+	const sessionToken = readPrefixedCookieFromStore(cookieStore, baseName);
+	if (!sessionToken) return null;
 
 	try {
-		return await verifySessionToken(sessionCookie.value);
+		return await verifySessionToken(sessionToken);
 	} catch (error) {
 		// Only a token that is really not valid (bad signature, expired, account disabled or its
 		// credentials changed) ends the session. A database error while checking it says nothing
@@ -42,8 +42,7 @@ export async function getApiSession(): Promise<SessionPayload | null> {
 		// restarted, and the 401 hid the outage from clients and monitoring. Let it surface as a 5xx.
 		if (!(error instanceof AuthError)) throw error;
 		try {
-			cookieStore.delete(hostName);
-			if (hostName !== baseName) cookieStore.delete(baseName);
+			expireCookieInStore(cookieStore, baseName, { httpOnly: true });
 		} catch {
 			// Read-only cookie store (server component): the token is rejected all the same.
 		}

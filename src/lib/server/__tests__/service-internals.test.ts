@@ -173,6 +173,13 @@ describe("small helpers", () => {
 		["::7f00:1", true],
 		["169.254.169.254", true],
 		["fd00:ec2::254", true],
+		["fe80::1", true],
+		// Non-local special ranges (NAT64, 6to4, RFC1918, benchmarking) must NOT be
+		// misclassified as local hub filesystem nodes when admins register VPS hosts.
+		["64:ff9b::cb00:7101", false],
+		["2002:cb00:7101::1", false],
+		["198.18.0.1", false],
+		["10.0.0.5", false],
 		["localhost.evil.test", false],
 	])("isLocalHostLiteral(%s) === %s", (host, expected) => {
 		expect(isLocalHostLiteral(host)).toBe(expected);

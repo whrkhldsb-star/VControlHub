@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -95,6 +96,46 @@ async function claimInboundEvent(
 const REJECTED_EVENT_INTERVAL_MS = 60_000;
 const rejectedEventAt = new Map<string, number>();
 
+/**
+ * DingTalk signs only `timestamp + "\n" + secret` (body-independent), so a
+ * captured `(timestamp, sign)` pair could otherwise be replayed with forged
+ * payloads for the entire ±5-minute timestamp window. Track seen pairs per
+ * connection for 6 minutes and refuse any reuse.
+ */
+const DINGTALK_REPLAY_TTL_MS = 6 * 60_000;
+const DINGTALK_REPLAY_MAX_ENTRIES = 10_000;
+const seenDingTalkSignatures = new Map<string, number>();
+
+function claimDingTalkReplayNonce(
+  connectionId: string,
+  headers: { get(name: string): string | null } | null | undefined,
+): { ok: true } | { ok: false; error: string } {
+  const timestamp = (headers?.get("timestamp") ?? "").trim();
+  const sign = (headers?.get("sign") ?? "").trim();
+  if (!timestamp || !sign) return { ok: true };
+  const digest = createHash("sha256").update(`${connectionId}\0${timestamp}\0${sign}`).digest("hex");
+  const now = Date.now();
+  if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
+    for (const [key, expiresAt] of seenDingTalkSignatures) {
+      if (expiresAt <= now) seenDingTalkSignatures.delete(key);
+    }
+    if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
+      const oldest = seenDingTalkSignatures.keys().next().value;
+      if (oldest) seenDingTalkSignatures.delete(oldest);
+    }
+  }
+  const existingExpiry = seenDingTalkSignatures.get(digest);
+  if (existingExpiry !== undefined && existingExpiry > now) {
+    return { ok: false, error: "DingTalk signature replay detected" };
+  }
+  seenDingTalkSignatures.set(digest, now + DINGTALK_REPLAY_TTL_MS);
+  return { ok: true };
+}
+
+export function __clearDingTalkReplayCacheForTest(): void {
+  seenDingTalkSignatures.clear();
+}
+
 export async function handleInboundWebhook(input: {
   connectionId: string;
   rawBody: string;
@@ -125,7 +166,11 @@ export async function handleInboundWebhook(input: {
     provider: row.provider,
     headers: input.headers ?? null,
   });
-  if (!verified.ok) {
+  const authOutcome =
+    verified.ok && row.provider.toLowerCase() === "dingtalk"
+      ? claimDingTalkReplayNonce(row.id, input.headers)
+      : verified;
+  if (!authOutcome.ok) {
     // The connection id is printed on the ITSM page as the inbound address, so
     // anyone holding it can send junk: one rejected-event row per connection
     // per minute, and the operator's lastError keeps the real sender's last
@@ -140,11 +185,11 @@ export async function handleInboundWebhook(input: {
         direction: "inbound",
         eventType: "security.rejected",
         status: "error",
-        payload: { reason: verified.error },
-        errorMessage: verified.error,
+        payload: { reason: authOutcome.error },
+        errorMessage: authOutcome.error,
       });
     }
-    throw new ForbiddenError(verified.error);
+    throw new ForbiddenError(authOutcome.error);
   }
 
   if (row.provider === "slack" && input.json.type === "url_verification") {
