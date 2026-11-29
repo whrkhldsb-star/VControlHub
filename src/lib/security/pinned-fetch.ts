@@ -43,6 +43,11 @@ export type PinnedFetchOptions = {
 	 * (AI_PROVIDER_PRIVATE_HOSTS). Link-local and cloud metadata addresses are refused regardless.
 	 */
 	allowPrivateAddress?: boolean;
+	/**
+	 * Explicitly permit or block loopback (127.0.0.0/8, ::1, ::ffff:127/8).
+	 * Defaults to `allowPrivateAddress` when omitted.
+	 */
+	allowLoopbackAddress?: boolean;
 };
 
 /** 169.254/16 and fe80::/10, which hold the cloud metadata services: never reachable through an opt-in. */
@@ -71,7 +76,11 @@ export async function fetchWithPinnedDns(
 	const dnsDeadline = AbortSignal.any([signal, AbortSignal.timeout(options.connectTimeoutMs ?? 15_000)]);
 	const addresses = await resolveOutboundAddresses(hostname, dnsDeadline);
 	signal.throwIfAborted();
-	if (!addresses.length || addresses.some(({ address }) => !isIP(address) || isBlockedIpAddress(address, options.allowPrivateAddress))) {
+	const ipPolicy = {
+		allowPrivate: Boolean(options.allowPrivateAddress),
+		allowLoopback: options.allowLoopbackAddress ?? Boolean(options.allowPrivateAddress),
+	};
+	if (!addresses.length || addresses.some(({ address }) => !isIP(address) || isBlockedIpAddress(address, ipPolicy))) {
 		throw new Error("URL resolved to a non-public address");
 	}
 	const pinned = addresses[0]!;

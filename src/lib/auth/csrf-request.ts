@@ -10,6 +10,7 @@ import { timingSafeEqualString } from "@/lib/security/timing-safe-equal";
 
 /** Same name as `getCsrfCookieName()` in ./csrf; repeated so the proxy does not load node:crypto for it. */
 export const CSRF_COOKIE_NAME = "csrf_token";
+export const HOST_CSRF_COOKIE_NAME = "__Host-csrf_token";
 export const CSRF_HEADER_NAME = "x-csrf-token";
 export const CSRF_FAILURE_MESSAGE = "CSRF token validation failed";
 
@@ -40,5 +41,6 @@ function readCookie(request: Request, name: string): string | null {
  * carries no cookie at all (an API token) has no ambient authority to abuse.
  */
 export function requestPassesCsrfCheck(request: Request): boolean {
-	return csrfTokensMatch(readCookie(request, CSRF_COOKIE_NAME), request.headers.get(CSRF_HEADER_NAME));
+	const cookieToken = readCookie(request, HOST_CSRF_COOKIE_NAME) ?? readCookie(request, CSRF_COOKIE_NAME);
+	return csrfTokensMatch(cookieToken, request.headers.get(CSRF_HEADER_NAME));
 }

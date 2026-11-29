@@ -35,6 +35,7 @@ import { needsLegacyGatewayStop, firstDirectGatewayKeyVersion } from "./direct-g
 import { lockForTransaction, acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import {
   assertNoDuplicateServerHost,
+  assertServerHostAllowedForSession,
   enrichServer,
   enrichServerForSession,
   getErrorMessage,
@@ -47,18 +48,6 @@ import {
 } from "./service-internals";
 
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
-
-/**
- * A "local host" node (127.0.0.1, localhost, ::1, 0.0.0.0) is the hub's own
- * filesystem. Only platform administrators may register one: a customer who
- * could would pick any hub directory as the node's root (the environment file,
- * database dumps, other customers' storage). System callers (no session) pass.
- */
-function assertLocalHostAllowed(session: Pick<ProfileSession, "roles"> | null | undefined, t: TFn) {
-  if (session && !isGlobalTeamManager({ roles: session.roles ?? [] } as TeamSession)) {
-    throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
-  }
-}
 
 /**
  * Resolve admin-only `Server.policyTags` writes (R20 Item 1).
@@ -388,7 +377,7 @@ export async function createServerProfile(
   const authorizedPolicyTags = resolveAuthorizedPolicyTags(payload.policyTags, [], session) ?? [];
   if (payload.operatingSystem === "WINDOWS") return createWindowsServerProfile({ ...payload, policyTags: authorizedPolicyTags }, session, t);
   const normalized = normalizeServerInput(payload);
-  if (isLocalHostLiteral(normalized.host)) assertLocalHostAllowed(session, t);
+  await assertServerHostAllowedForSession(normalized.host, session, t);
   const onboardingWarnings: string[] = [];
   let draftReason: string | null = null;
   const teamData = session ? teamCreateData(session) : {};
@@ -621,7 +610,7 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
     costCurrency: input.costCurrency ?? (current.costCurrency as "CNY" | "USD" | "EUR" | "JPY" | "HKD"),
     costProvider: input.costProvider ?? current.costProvider,
   });
-  if (isLocalHostLiteral(normalized.host)) assertLocalHostAllowed(session, t);
+  await assertServerHostAllowedForSession(normalized.host, session, t);
 
   let updateSshKey: PreflightSshKey | null = current.sshKey ?? null;
   if (

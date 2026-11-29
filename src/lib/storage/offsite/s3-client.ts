@@ -31,8 +31,7 @@ function normalizedHostname(hostname: string): string {
 function isBlockedS3EndpointHost(hostname: string): boolean {
 	const h = normalizedHostname(hostname);
 	if (!h || h === "localhost" || h.endsWith(".localhost")) return true;
-	if (/^127\./.test(h) || h === "::1" || /^::ffff:127\./.test(h)) return true;
-	return isIP(h) !== 0 && isBlockedIpAddress(h, true);
+	return isIP(h) !== 0 && isBlockedIpAddress(h, { allowPrivate: true, allowLoopback: false });
 }
 
 const NATIVE_GLOBAL_FETCH = globalThis.fetch;
@@ -297,7 +296,10 @@ export class S3Client {
 			if (globalThis.fetch !== NATIVE_GLOBAL_FETCH) {
 				return globalThis.fetch(input, init);
 			}
-			return fetchWithPinnedDns(targetUrl, init ?? {}, { allowPrivateAddress: true });
+			return fetchWithPinnedDns(targetUrl, init ?? {}, {
+				allowPrivateAddress: true,
+				allowLoopbackAddress: false,
+			});
 		});
 		this.timeoutMs = config.timeoutMs ?? 30_000;
 	}

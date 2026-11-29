@@ -261,6 +261,12 @@ export async function removeTeamMember(teamId: string, userId: string, session: 
     if (removed.count === 0) throw new NotFoundError(t("backend.team.thisUserIsNotATeamMember"));
     await tx.userServerAccess.deleteMany({ where: { userId } });
     await tx.userStorageAccess.deleteMany({ where: { userId } });
+    if (typeof (tx as { shareLink?: { updateMany?: unknown } }).shareLink?.updateMany === "function") {
+      await tx.shareLink.updateMany({
+        where: { createdBy: userId, teamId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
     await tx.user.update({ where: { id: userId }, data: { currentTeamId: null } });
   });
   await auditUserAction(session.userId, "team.member.remove", { teamId, userId }, undefined, teamId);

@@ -16,9 +16,15 @@
 
 import { isIPv6 } from "node:net";
 
-function blockedIpv4(a: number, b: number, c: number, d: number, allowPrivate: boolean) {
-	// Private providers may use loopback, RFC 1918 and shared address space.
-	if (a === 10 || a === 127 || (a === 100 && b >= 64 && b <= 127)
+export type IpBlocklistOptions = {
+	allowPrivate?: boolean;
+	allowLoopback?: boolean;
+};
+
+function blockedIpv4(a: number, b: number, c: number, d: number, allowPrivate: boolean, allowLoopback: boolean) {
+	if (a === 127) return !allowLoopback;
+	// Private providers may use RFC 1918 and shared address space.
+	if (a === 10 || (a === 100 && b >= 64 && b <= 127)
 		|| (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168)) return !allowPrivate;
 	return a === 0 || (a === 169 && b === 254) || (a === 192 && b === 0 && (c === 2 || (c === 0 && d !== 9 && d !== 10)))
 		|| (a === 192 && b === 88 && c === 99)
@@ -56,22 +62,33 @@ export function expandIpv6Address(address: string): number[] | null {
  * assignments (including Teredo, benchmarking, documentation and 6to4).
  * An explicit private-provider exception additionally allows loopback and ULA.
  */
-export function isBlockedIpAddress(address: string, allowPrivate = false): boolean {
+export function isBlockedIpAddress(
+	address: string,
+	allowPrivateOrOptions: boolean | IpBlocklistOptions = false,
+): boolean {
+	const allowPrivate =
+		typeof allowPrivateOrOptions === "boolean"
+			? allowPrivateOrOptions
+			: Boolean(allowPrivateOrOptions.allowPrivate);
+	const allowLoopback =
+		typeof allowPrivateOrOptions === "boolean"
+			? allowPrivateOrOptions
+			: (allowPrivateOrOptions.allowLoopback ?? allowPrivate);
 	const normalized = address.trim().toLowerCase().replace(/^\[|\]$/g, "");
 	if (!normalized) return true;
 	if (!normalized.includes(":")) {
 		const octets = parseDottedQuad(normalized);
 		if (!octets) return false; // Hostnames are checked after DNS resolution.
-		return blockedIpv4(octets[0]!, octets[1]!, octets[2]!, octets[3]!, allowPrivate);
+		return blockedIpv4(octets[0]!, octets[1]!, octets[2]!, octets[3]!, allowPrivate, allowLoopback);
 	}
 	const parts = expandIpv6Address(normalized);
 	if (!parts) return true;
 	const [first, second] = parts as [number, number, ...number[]];
 	if (parts.slice(0, 5).every((word) => word === 0) && (parts[5] === 0 || parts[5] === 0xffff)) {
-		if (parts[5] === 0 && parts[6] === 0 && parts[7] === 1) return !allowPrivate;
+		if (parts[5] === 0 && parts[6] === 0 && parts[7] === 1) return !allowLoopback;
 		const highWord = parts[6]!;
 		const lowWord = parts[7]!;
-		return blockedIpv4(highWord >> 8, highWord & 255, lowWord >> 8, lowWord & 255, allowPrivate);
+		return blockedIpv4(highWord >> 8, highWord & 255, lowWord >> 8, lowWord & 255, allowPrivate, allowLoopback);
 	}
 	if (allowPrivate && (first & 0xfe00) === 0xfc00) {
 		// EC2 also exposes its metadata service on a unique-local address.

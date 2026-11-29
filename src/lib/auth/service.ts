@@ -187,6 +187,15 @@ export async function changePassword(input: ChangePasswordInput, session: Sessio
     return { success: false, error: t("backend.auth.sessionCredentialsChanged") };
   }
 
+  // Revoke active API bearer tokens issued by this account alongside cookie sessions
+  // so a compromised credential cannot outlive a password rotation.
+  if (typeof (prisma as { apiToken?: { updateMany?: unknown } }).apiToken?.updateMany === "function") {
+    await prisma.apiToken.updateMany({
+      where: { createdBy: session.userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
+
   // Account-level, deliberately unstamped — see auth.password_change_skipped.
   await auditUserAction(session.userId, "auth.password_change", { userId: session.userId });
 

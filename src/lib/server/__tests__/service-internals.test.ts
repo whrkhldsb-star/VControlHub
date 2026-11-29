@@ -165,7 +165,14 @@ describe("small helpers", () => {
 		["0.0.0.0", true],
 		["  127.0.0.1  ", true],
 		["203.0.113.10", false],
-		["127.0.0.2", false],
+		// Full 127.0.0.0/8 loopback block and IPv4-mapped/compatible loopback forms
+		// must all be treated as local host literals so non-admin customers cannot
+		// bypass the hub-host guard.
+		["127.0.0.2", true],
+		["::ffff:7f00:1", true],
+		["::7f00:1", true],
+		["169.254.169.254", true],
+		["fd00:ec2::254", true],
 		["localhost.evil.test", false],
 	])("isLocalHostLiteral(%s) === %s", (host, expected) => {
 		expect(isLocalHostLiteral(host)).toBe(expected);

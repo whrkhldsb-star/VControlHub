@@ -28,7 +28,9 @@ export async function getApiSession(): Promise<SessionPayload | null> {
 		// Outside a request (no cookie store): there is no session to find.
 		return null;
 	}
-	const sessionCookie = cookieStore.get(getSessionCookieName());
+	const baseName = getSessionCookieName();
+	const hostName = baseName.startsWith("__Host-") ? baseName : `__Host-${baseName}`;
+	const sessionCookie = cookieStore.get(hostName) ?? cookieStore.get(baseName);
 	if (!sessionCookie?.value) return null;
 
 	try {
@@ -40,7 +42,8 @@ export async function getApiSession(): Promise<SessionPayload | null> {
 		// restarted, and the 401 hid the outage from clients and monitoring. Let it surface as a 5xx.
 		if (!(error instanceof AuthError)) throw error;
 		try {
-			cookieStore.delete(getSessionCookieName());
+			cookieStore.delete(hostName);
+			if (hostName !== baseName) cookieStore.delete(baseName);
 		} catch {
 			// Read-only cookie store (server component): the token is rejected all the same.
 		}

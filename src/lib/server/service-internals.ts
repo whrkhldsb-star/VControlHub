@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { Prisma } from "@prisma/client";
 
 import { revalidatePath } from "next/cache";
@@ -5,8 +6,11 @@ import { revalidatePath } from "next/cache";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { BusinessError, ConflictError } from "@/lib/errors";
+import { BusinessError, ConflictError, ForbiddenError } from "@/lib/errors";
 import { getErrorMessage as getErrorMessageShared } from "@/lib/http/error-message";
+import type { TFn } from "@/lib/i18n/core";
+import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
+import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
 import {
   buildSshParamsFromServer,
   execRemoteCommand,
@@ -219,23 +223,55 @@ export function safeRevalidatePath(path: string) {
 export function isLocalHostLiteral(host: string) {
   const trimmed = host.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   if (!trimmed) return false;
-  if (
-    trimmed === "127.0.0.1"
-    || trimmed === "0.0.0.0"
-    || trimmed === "localhost"
-    || trimmed.endsWith(".localhost")
-    || trimmed === "::1"
-    || trimmed === "::"
-    || trimmed === "0:0:0:0:0:0:0:1"
-    || trimmed === "0:0:0:0:0:0:0:0"
-  ) {
+  if (trimmed === "localhost" || trimmed.endsWith(".localhost")) {
     return true;
   }
-  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(trimmed)) return true;
-  if (trimmed === "::ffff:127.0.0.1" || trimmed === "::ffff:0.0.0.0" || /^::ffff:169\.254\./.test(trimmed) || trimmed === "fd00:ec2::254" || /^fe[89ab][0-9a-f]:/.test(trimmed)) {
-    return true;
+  if (isIP(trimmed) !== 0) {
+    // Reject all loopback (127.0.0.0/8, ::1, ::ffff:7f00:1, ::7f00:1),
+    // unspecified (0.0.0.0/8, ::), link-local (169.254/16, fe80::/10), and
+    // cloud metadata (fd00:ec2::254) literals while leaving RFC1918 LAN IPs false.
+    return isBlockedIpAddress(trimmed, { allowPrivate: true, allowLoopback: false });
   }
   return false;
+}
+
+/**
+ * Guard non-admin (customer) server creation/update against targeting the hub's
+ * loopback, link-local/cloud metadata, or internal RFC1918/LAN networks — via
+ * IP literals (including 127.0.0.2, ::ffff:7f00:1, 10.x, 169.254.169.254) OR
+ * hostnames that DNS-resolve to any non-public address.
+ * Platform administrators and system callers (no session) remain allowed to
+ * manage private/local infrastructure.
+ */
+export async function assertServerHostAllowedForSession(
+  host: string,
+  session: Pick<ProfileSession, "roles"> | null | undefined,
+  translate: TFn,
+): Promise<void> {
+  if (!session || isGlobalTeamManager({ userId: "", currentTeamId: null, roles: session.roles ?? [] })) {
+    return;
+  }
+  const trimmed = host.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+  if (!trimmed || isLocalHostLiteral(trimmed) || trimmed.endsWith(".local") || trimmed.endsWith(".internal")) {
+    throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
+  }
+  if (isIP(trimmed) !== 0) {
+    if (isBlockedIpAddress(trimmed, false)) {
+      throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
+    }
+    return;
+  }
+  let addresses: Array<{ address: string }> = [];
+  try {
+    addresses = await resolveOutboundAddresses(trimmed, AbortSignal.timeout(5_000));
+  } catch {
+    // Unresolvable hostnames cannot reach local/private targets and will fail
+    // connectivity verification on their own.
+    return;
+  }
+  if (addresses.some(({ address }) => !isIP(address) || isBlockedIpAddress(address, false))) {
+    throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
+  }
 }
 
 export function formatServerEndpoint(

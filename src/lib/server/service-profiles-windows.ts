@@ -16,6 +16,7 @@ import { createServerSchema, type CreateServerInput, type CreateServerPayload } 
 import { findServerProfileForSession, savedProfileBinding, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "./service-profile-includes";
 import {
   assertNoDuplicateServerHost,
+  assertServerHostAllowedForSession,
   enrichServerForSession,
   safeRevalidatePath,
   sessionForTeamWhere,
@@ -34,6 +35,7 @@ export async function createWindowsServerProfile(
   session: ProfileSession | null | undefined,
   t: TFn,
 ) {
+  await assertServerHostAllowedForSession(payload.host, session, t);
   let sftpHostKey: string | null = null;
   if (payload.windowsSftpEnabled) {
     const ssh = {
@@ -123,6 +125,7 @@ export async function updateWindowsServerProfile(
     certificateSha256: rdpInput.rdpCertificateSha256 ?? current.rdpCertificateSha256 ?? "",
     description: input.description ?? current.description ?? "",
   });
+  await assertServerHostAllowedForSession(payload.host, session, t);
   if (rdpInput.rdpPassword === undefined && !current.rdpPassword) throw new ValidationError(t("backend.server.windowsPasswordRequiredOnUpdate"));
   // The stored password belongs to the account the node used so far: keeping
   // it for another user name or domain makes every login fail (and repeated

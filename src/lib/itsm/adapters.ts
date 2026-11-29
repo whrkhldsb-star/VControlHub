@@ -168,7 +168,10 @@ export async function deliverOutbound(input: {
 		if (!token) return { ok: false, error: "Telegram botToken is not configured" };
 		const chatId = input.config.chatId?.trim();
 		if (!chatId) return { ok: false, error: "Telegram chatId is not configured" };
-		const url = `https://api.telegram.org/bot${token}/sendMessage`;
+		if (!/^[A-Za-z0-9:_-]{1,512}$/.test(token)) {
+			return { ok: false, error: "Telegram botToken format is invalid" };
+		}
+		const url = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
 		try {
 			const res = await fetchImpl(url, {
 				method: "POST",

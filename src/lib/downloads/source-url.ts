@@ -40,10 +40,13 @@ function trackerAllowed(value: string, blockedSuffixes: string[]): boolean {
   return !(isIP(ipLiteral) && isBlockedIpAddress(ipLiteral));
 }
 
+const ALLOWED_MAGNET_KEYS = new Set(["xt", "dn", "xl", "tr"]);
+
 /**
  * A magnet link's `tr=` entries are addresses aria2 announces to with a GET or a UDP packet. Those naming the hub's
- * own network, a local name or a non-tracker scheme are dropped; the rest of the link is kept byte for byte (the
- * info hash and names are not re-encoded). Returns the link to store and how many trackers were dropped.
+ * own network, a local name or a non-tracker scheme are dropped; web-seed / source-fetch keys (`ws`, `xs`, `as`) and
+ * unknown parameters are also stripped so aria2 cannot be steered to internal HTTP endpoints. Allowed entries (`xt`,
+ * `dn`, `xl`, and validated `tr`) are kept byte for byte. Returns the link to store and how many parameters were dropped.
  */
 export function sanitizeMagnetLink(value: string, options: ValidateDownloadSourceUrlOptions = {}): { url: string; droppedTrackers: number } {
   const blockedSuffixes = options.blockedHostnameSuffixes ?? DEFAULT_BLOCKED_HOSTNAME_SUFFIXES;
@@ -51,8 +54,13 @@ export function sanitizeMagnetLink(value: string, options: ValidateDownloadSourc
   const kept: string[] = [];
   let droppedTrackers = 0;
   for (const segment of query.split("&")) {
+    if (!segment) continue;
     const [rawKey = "", ...rest] = segment.split("=");
-    const key = rawKey.split(".")[0];
+    const key = (rawKey.split(".")[0] ?? "").toLowerCase();
+    if (!ALLOWED_MAGNET_KEYS.has(key)) {
+      droppedTrackers += 1;
+      continue;
+    }
     if (key !== "tr") { kept.push(segment); continue; }
     let decoded: string;
     try {

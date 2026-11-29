@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getApiSession } from "@/lib/auth/api-session";
+import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
 import { bumpUserSessionEpoch, getPending2faCookieName, getSessionCookieName } from "@/lib/auth/session";
 import { getCsrfCookieName } from "@/lib/auth/csrf";
+import { config } from "@/lib/config/env";
 import { auditUserAction } from "@/lib/audit/service";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -49,27 +51,60 @@ export async function POST(request: Request) {
       // now-invalid token into a 401 on the next navigation.
       const response = NextResponse.json({ success: true });
       const cookieSecure = isRequestHttps(request);
-      response.cookies.set(getSessionCookieName(), "", {
+      const baseSessionName = getSessionCookieName();
+      const hostSessionName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
+      const baseCsrfName = getCsrfCookieName();
+      const hostCsrfName = hostPrefixedCookieName(baseCsrfName, cookieSecure);
+      const basePendingName = getPending2faCookieName();
+      const hostPendingName = hostPrefixedCookieName(basePendingName, cookieSecure);
+      response.cookies.set(baseSessionName, "", {
         httpOnly: true,
         sameSite: "lax",
         secure: cookieSecure,
         path: "/",
         maxAge: 0,
       });
-      response.cookies.set(getCsrfCookieName(), "", {
+      if (cookieSecure && hostSessionName !== baseSessionName) {
+        response.cookies.set(hostSessionName, "", {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: true,
+          path: "/",
+          maxAge: 0,
+        });
+      }
+      response.cookies.set(baseCsrfName, "", {
         httpOnly: false,
         sameSite: "lax",
         secure: cookieSecure,
         path: "/",
         maxAge: 0,
       });
-      response.cookies.set(getPending2faCookieName(), "", {
+      if (cookieSecure && hostCsrfName !== baseCsrfName) {
+        response.cookies.set(hostCsrfName, "", {
+          httpOnly: false,
+          sameSite: "lax",
+          secure: true,
+          path: "/",
+          maxAge: 0,
+        });
+      }
+      response.cookies.set(basePendingName, "", {
         httpOnly: true,
         sameSite: "lax",
         secure: cookieSecure,
         path: "/",
         maxAge: 0,
       });
+      if (cookieSecure && hostPendingName !== basePendingName) {
+        response.cookies.set(hostPendingName, "", {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: true,
+          path: "/",
+          maxAge: 0,
+        });
+      }
       return response;
     },
   );

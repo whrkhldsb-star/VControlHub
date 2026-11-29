@@ -19,6 +19,10 @@ services:
     restart: unless-stopped
     # src/server.ts drains for 15 s; Docker's default 10 s would SIGKILL mid-drain (A10-09).
     stop_grace_period: 25s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     depends_on:
       postgres:
         condition: service_healthy
@@ -47,8 +51,8 @@ services:
       # own address (stamped by the app server). Put an explicit reverse proxy
       # in front and raise this to its hop count instead.
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
-      # DOCKER_SOCKET_PATH may point to a rootless daemon on the host.
-      DOCKER_HOST: unix:///var/run/docker.sock
+      # Host Docker management is opt-in; enable via docker-compose.docker-socket.yml
+      # only when local container control on the hub host is explicitly required.
       NEXT_PUBLIC_APP_PUBLIC_LABEL: ${NEXT_PUBLIC_APP_PUBLIC_LABEL:-VControlHub}
       # File history bodies; the default (/var/lib/vcontrolhub/file-versions)
       # is not on a volume, so a new container lost them while the database
@@ -65,11 +69,8 @@ services:
       - app_backups:/app/backups
       - app_logs:/app/logs
       - app_file_versions:/app/file-versions
-      # :ro protects the socket file, not Docker API operations.
-      - type: bind
-        source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}
-        target: /var/run/docker.sock
-        read_only: true
+      # Local docker.sock is intentionally NOT mounted by default (host-root equivalent).
+      # To opt in, run: docker compose -f docker-compose.yml -f docker-compose.docker-socket.yml up -d
     healthcheck:
       test: ["CMD", "node", "scripts/check-app-ready.mjs", "http://127.0.0.1:3000/api/status"]
       interval: 30s

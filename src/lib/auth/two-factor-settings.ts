@@ -66,6 +66,13 @@ export async function updateTwoFactorCredentials(
   if (changed.count !== 1) {
     throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
+  // Revoke active API bearer tokens alongside cookie sessions whenever 2FA posture changes.
+  if (typeof (db as { apiToken?: { updateMany?: unknown } }).apiToken?.updateMany === "function") {
+    await db.apiToken.updateMany({
+      where: { createdBy: session.userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
   // Carry the exact state installed by this operation through cookie minting.
   // Re-reading a newer epoch would bless a concurrent reset we never proved.
   return captureSessionCredentialBinding({

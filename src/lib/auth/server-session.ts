@@ -21,7 +21,9 @@ import {
 
 export const getCurrentSession = cache(async (): Promise<SessionPayload | null> => {
 	const cookieStore = await cookies();
-	const sessionCookie = cookieStore.get(getSessionCookieName());
+	const baseName = getSessionCookieName();
+	const hostName = baseName.startsWith("__Host-") ? baseName : `__Host-${baseName}`;
+	const sessionCookie = cookieStore.get(hostName) ?? cookieStore.get(baseName);
 	if (!sessionCookie?.value) return null;
 	try {
 		return await verifySessionToken(sessionCookie.value);

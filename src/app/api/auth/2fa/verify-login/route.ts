@@ -8,7 +8,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cookies } from "next/headers";
 
+import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
+import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
 import { verifyPending2faToken, createSessionToken, getSessionCookieName, getPending2faCookieName, getConfiguredSessionTtlSeconds } from "@/lib/auth/session";
 import { generateCsrfToken, getCsrfCookieName } from "@/lib/auth/csrf";
 import { isAcceptableTwoFactorCodeShape, verifyTwoFactorChallenge } from "@/lib/auth/two-factor-challenge";
@@ -98,9 +100,13 @@ async function verifyLogin(request: Request) {
 			});
 		}
 
-		// Read the pending 2FA cookie
+		// Read the pending 2FA cookie (preferring __Host- prefixed on HTTPS)
 		const cookieStore = await cookies();
-		const pendingCookie = cookieStore.get(getPending2faCookieName());
+		const basePendingName = getPending2faCookieName();
+		const hostPendingName = basePendingName.startsWith("__Host-") ? basePendingName : `__Host-${basePendingName}`;
+		const pendingCookie =
+			(hostPendingName !== basePendingName ? cookieStore.get(hostPendingName) : undefined) ??
+			cookieStore.get(basePendingName);
 		if (!pendingCookie?.value) {
 			return apiError({
 				code: "PENDING_2FA_EXPIRED",
@@ -112,7 +118,8 @@ async function verifyLogin(request: Request) {
 		const sessionPayload = await verifyPending2faToken(pendingCookie.value);
 		if (!sessionPayload) {
 			// Clear the invalid pending cookie
-			cookieStore.delete(getPending2faCookieName());
+			cookieStore.delete(basePendingName);
+			if (hostPendingName !== basePendingName) cookieStore.delete(hostPendingName);
 			return apiError({
 				code: "PENDING_2FA_EXPIRED",
 				message: apiCopy("apiCopy.session.expired.please.log.in.again.dd2b79a4"),
@@ -253,7 +260,8 @@ async function verifyLogin(request: Request) {
 		const cookieSecure = isRequestHttps(request);
 
 		// Clear the pending 2FA cookie
-		cookieStore.delete(getPending2faCookieName());
+		cookieStore.delete(basePendingName);
+		if (hostPendingName !== basePendingName) cookieStore.delete(hostPendingName);
 
 		await auditUserAction(
 			sessionPayload.userId,
@@ -265,19 +273,40 @@ async function verifyLogin(request: Request) {
 		);
 
 		const response = NextResponse.json({ success: true });
-		response.cookies.set(getSessionCookieName(), token, {
+		const baseSessionName = getSessionCookieName();
+		const sessionWriteName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
+		response.cookies.set(sessionWriteName, token, {
 			httpOnly: true,
 			sameSite: "lax",
 			path: "/",
 			maxAge: sessionMaxAge,
 			secure: cookieSecure,
 		});
-		response.cookies.set(getCsrfCookieName(), csrfToken, {
+		if (cookieSecure && sessionWriteName !== baseSessionName) {
+			response.cookies.set(baseSessionName, "", {
+				httpOnly: true,
+				sameSite: "lax",
+				path: "/",
+				maxAge: 0,
+				secure: true,
+			});
+		}
+		const baseCsrfName = getCsrfCookieName();
+		const csrfWriteName = hostPrefixedCookieName(baseCsrfName, cookieSecure);
+		response.cookies.set(csrfWriteName, csrfToken, {
 			sameSite: "lax",
 			path: "/",
 			maxAge: sessionMaxAge,
 			secure: cookieSecure,
 		});
+		if (cookieSecure && csrfWriteName !== baseCsrfName) {
+			response.cookies.set(baseCsrfName, "", {
+				sameSite: "lax",
+				path: "/",
+				maxAge: 0,
+				secure: true,
+			});
+		}
 		clearPendingLogin(response, cookieSecure);
 		await clearLoginFailureAsync(user.username, clientIp);
 		return response;

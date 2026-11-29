@@ -58,16 +58,16 @@ const CRITICAL_DENYLIST_RULES: PatternRule[] = [
   // rm -rf / or /* or system directories or ~
   {
     pattern:
-      /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?rm\s+(?:[^;&|\n]*\s)?-(?:[a-zA-Z]*[rf][a-zA-Z]*\s+)*[a-zA-Z]*[rf][a-zA-Z]*(?:\s+--no-preserve-root)?\s+(?:\/(?:\s|$|\*|[;&|])|\/(?:etc|usr|var|bin|sbin|lib|lib64|boot|root|home|opt|srv|sys|proc|dev)(?:\/?\*|\s|$|[;&|])|~(?:\/?\*|\s|$|[;&|]))/i,
+      /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?rm\s+(?:[^;&|\n]*\s)?-(?:[a-zA-Z]*[rf][a-zA-Z]*\s+)*[a-zA-Z]*[rf][a-zA-Z]*(?:\s+--no-preserve-root)?\s+(?:\/(?:\s|$|\*|[;&|'"`])|\/(?:etc|usr|var|bin|sbin|lib|lib64|boot|root|home|opt|srv|sys|proc|dev)(?:\/?\*|\s|$|[;&|'"`])|~(?:\/?\*|\s|$|[;&|'"`]))/i,
     reason: "critical.destructive_rm_root",
   },
   // Disk/partition destruction tools
   {
-    pattern: /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?(?:mkfs(?:\.[a-z0-9]+)?|wipefs|shred|fdisk|sfdisk|parted|gdisk|blkdiscard)\b/i,
+    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?(?:mkfs(?:\.[a-z0-9]+)?|wipefs|shred|fdisk|sfdisk|parted|gdisk|blkdiscard)\b/i,
     reason: "critical.disk_format_or_wipe",
   },
   {
-    pattern: /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?dd\b[^;&|\n]*\bof=\/dev\//i,
+    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?dd\b[^;&|\n]*\bof=\/dev\//i,
     reason: "critical.dd_raw_device",
   },
   // Fork bomb
@@ -77,17 +77,17 @@ const CRITICAL_DENYLIST_RULES: PatternRule[] = [
   },
   // Host power / reboot / halt
   {
-    pattern: /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?(?:shutdown|reboot|halt|poweroff|init\s+[06]|telinit\s+[06]|systemctl\s+(?:reboot|poweroff|halt|kexec))\b/i,
+    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?(?:shutdown|reboot|halt|poweroff|init\s+[06]|telinit\s+[06]|systemctl\s+(?:reboot|poweroff|halt|kexec))\b/i,
     reason: "critical.host_power_control",
   },
   // Firewall flush / reset
   {
-    pattern: /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?(?:iptables(?:-restore)?\s+[^;&|\n]*(?:-F|--flush|-X)|ufw\s+(?:reset|disable)|nft\s+flush\s+ruleset)\b/i,
+    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?(?:iptables(?:-restore)?\s+[^;&|\n]*(?:-F|--flush|-X)|ufw\s+(?:reset|disable)|nft\s+flush\s+ruleset)\b/i,
     reason: "critical.firewall_flush",
   },
   // Crontab wipe
   {
-    pattern: /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?crontab\s+[^;&|\n]*-r\b/i,
+    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?crontab\s+[^;&|\n]*-r\b/i,
     reason: "critical.crontab_remove",
   },
   // Destructive SQL
@@ -110,7 +110,7 @@ const CRITICAL_DENYLIST_RULES: PatternRule[] = [
     reason: "critical.encoded_pipe_to_shell",
   },
   {
-    pattern: /(?:^|[;&|(\s])eval\s+/i,
+    pattern: /(?:^|[;&|(\s!'"`])eval\s+/i,
     reason: "critical.shell_eval",
   },
   // Windows destructive commands
@@ -120,7 +120,7 @@ const CRITICAL_DENYLIST_RULES: PatternRule[] = [
   },
   // Opaque encoded PowerShell payloads (cannot be inspected statically)
   {
-    pattern: /(?:^|[;&|(\s])(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:[^;&|\n]*\s)?-(?:e|ec|enc|encodedcommand)\b/i,
+    pattern: /(?:^|[;&|(\s!'"`])(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:[^;&|\n]*\s)?-(?:e|ec|enc|encodedcommand)\b/i,
     reason: "critical.windows_encoded_command",
   },
 ];
@@ -165,10 +165,15 @@ const HIGH_RISK_RULES: PatternRule[] = [
     pattern: /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|rsync|ssh|ftp|telnet)\b/i,
     reason: "high.network_tool",
   },
-  // Shell wrappers / arbitrary code execution
+  // Shell wrappers / arbitrary code execution / utility hook flags
   {
-    pattern: /\b(?:(?:ba|da|z|k|a)?sh\s+-[a-zA-Z]*c|env\s+\S|xargs\b|find\b[^;&|\n]*(?:-exec|-execdir|-delete)\b|awk\b[^;&|\n]*system\s*\(|(?:python3?|node|ruby|perl|php)\s+-(?:c|e|r)\b)/i,
+    pattern: /\b(?:(?:ba|da|z|k|a)?sh\s+-[a-zA-Z]*c|env\s+\S|xargs\b|find\b[^;&|\n]*-(?:exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)(?=\s|$|['"])|awk\b[^;&|\n]*system\s*\(|(?:python3?|node|ruby|perl|php)\s+-(?:c|e|r)\b)/i,
     reason: "high.shell_or_interpreter_wrapper",
+  },
+  // Code execution or arbitrary file-write flags on standard utilities (tar/zip/sort/git/certbot)
+  {
+    pattern: /\b(?:tar\b[^;&|\n]*(?:--to-command|--checkpoint-action|--use-compress-program|--rsh-command|\s-I(?:\s|$|\S))|zip\b[^;&|\n]*(?:-TT|--unzip-command)|sort\b[^;&|\n]*(?:--compress-program|--output(?:\s|=)|--files0-from|\s-[a-zA-Z]*o(?:\s|\S))|certbot\b[^;&|\n]*--[a-z-]*hook|git\b[^;&|\n]*(?:\s-c(?:\s|=|\S)|\s--config-env|\s--exec-path|\s--upload-pack|\s--receive-pack))/i,
+    reason: "high.utility_code_exec_or_write_flag",
   },
   // Interactive / streaming / infinite follow commands (must never auto-run)
   {
@@ -193,13 +198,10 @@ const SAFE_READ_ONLY_BINARIES = new Set([
   "free",
   "uptime",
   "uname",
-  "hostname",
   "whoami",
   "id",
-  "date",
   "pwd",
   "wc",
-  "sort",
   "uniq",
   "cut",
   "tr",
@@ -211,16 +213,11 @@ const SAFE_READ_ONLY_BINARIES = new Set([
   "pgrep",
   "ss",
   "netstat",
-  "ip",
-  "ifconfig",
-  "route",
   "lscpu",
   "lsblk",
   "lsusb",
   "lspci",
   "lsof",
-  "dmesg",
-  "journalctl",
   "last",
   "who",
   "w",
@@ -244,15 +241,12 @@ const MEDIUM_UTILITY_BINARIES = new Set([
   "gunzip",
   "zip",
   "unzip",
-  "git",
   "nginx",
   "caddy",
   "haproxy",
   "apachectl",
   "apache2ctl",
-  "mysqladmin",
   "pg_isready",
-  "redis-cli",
   "timedatectl",
   "hostnamectl",
   "localectl",
@@ -265,7 +259,10 @@ const WINDOWS_SAFE_READ_ONLY_PATTERNS = [
 ];
 
 function hasWindowsChainOrPipe(command: string): boolean {
-  return /[|&;<>`\r\n]|\$\(/.test(command);
+  return (
+    /[|&;<>`(){}$@\r\n]/.test(command) ||
+    /\b(?:iex|Invoke-Expression|Invoke-Command|Start-Process|icm|saps)\b/i.test(command)
+  );
 }
 
 /** Remove benign stderr-to-/dev/null redirections before checking for output redirections. */
@@ -323,8 +320,140 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
     }
     return { level: "low", reason: "low.readonly_docker_inspect", usedSudo };
   }
-  if (bin === "git" && ["status", "log", "diff", "branch", "rev-parse", "show", "tag"].includes(sub)) {
-    return { level: "low", reason: "low.readonly_git_inspect", usedSudo };
+  if (bin === "git") {
+    const args = parts.slice(1);
+    const hasMutatingGitFlag = args.some(
+      (a) =>
+        a === "-c" ||
+        a.startsWith("-c") ||
+        a.startsWith("--config-env") ||
+        a.startsWith("--exec-path") ||
+        a.startsWith("--upload-pack") ||
+        a.startsWith("--receive-pack") ||
+        a === "--delete" ||
+        a === "-d" ||
+        a === "-D" ||
+        a === "-m" ||
+        a === "-M" ||
+        a === "-f" ||
+        a === "--force" ||
+        a === "--move",
+    );
+    if (!hasMutatingGitFlag && ["status", "log", "diff", "branch", "rev-parse", "show", "tag"].includes(sub)) {
+      return { level: "low", reason: "low.readonly_git_inspect", usedSudo };
+    }
+    return { level: "high", reason: "high.git_non_readonly", usedSudo };
+  }
+  if (bin === "date") {
+    const args = parts.slice(1);
+    const mutatesClock = args.some((a) => a === "-s" || a.startsWith("-s") || a === "--set" || a.startsWith("--set=") || /^\d{8,}$/.test(a));
+    return mutatesClock
+      ? { level: "high", reason: "high.clock_mutation", usedSudo }
+      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+  }
+  if (bin === "sort") {
+    const args = parts.slice(1);
+    const hasUnsafeSortFlag = args.some(
+      (a) =>
+        a === "-o" ||
+        /^-[a-zA-Z]*o/.test(a) ||
+        a === "--output" ||
+        a.startsWith("--output=") ||
+        a === "--compress-program" ||
+        a.startsWith("--compress-program=") ||
+        a === "-T" ||
+        a.startsWith("--temporary-directory") ||
+        a.startsWith("--files0-from"),
+    );
+    return hasUnsafeSortFlag
+      ? { level: "high", reason: "high.utility_code_exec_or_write_flag", usedSudo }
+      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+  }
+  if (bin === "hostname") {
+    const args = parts.slice(1);
+    const safeFlags = new Set(["-f", "-i", "-I", "-s", "-d", "-a", "-A", "-y", "--fqdn", "--ip-address", "--all-ip-addresses", "--short", "--domain", "--alias"]);
+    const allSafe = args.every((a) => safeFlags.has(a));
+    return allSafe
+      ? { level: "low", reason: "low.readonly_inspect", usedSudo }
+      : { level: "high", reason: "high.hostname_mutation", usedSudo };
+  }
+  if (bin === "ip") {
+    const args = parts.slice(1).map((a) => a.toLowerCase());
+    const hasMutatingIpArg = args.some((a) =>
+      ["add", "del", "delete", "set", "change", "replace", "flush", "append", "prepend", "save", "restore", "exec", "netns", "batch", "-b", "-batch"].includes(a),
+    );
+    const hasReadOnlyIpObj = args.some((a) =>
+      ["addr", "a", "address", "link", "l", "route", "r", "ro", "neigh", "n", "rule", "ru", "maddr", "tunnel"].includes(a),
+    );
+    return !hasMutatingIpArg && hasReadOnlyIpObj
+      ? { level: "low", reason: "low.readonly_network_inspect", usedSudo }
+      : { level: "high", reason: "high.network_config_mutation", usedSudo };
+  }
+  if (bin === "ifconfig") {
+    const args = parts.slice(1).map((a) => a.toLowerCase());
+    const safeOnly =
+      args.length === 0 ||
+      (args.length === 1 && !["up", "down", "add", "del", "mtu", "hw", "netmask", "broadcast", "promisc", "-promisc", "allmulti"].includes(args[0]!));
+    return safeOnly
+      ? { level: "low", reason: "low.readonly_network_inspect", usedSudo }
+      : { level: "high", reason: "high.network_config_mutation", usedSudo };
+  }
+  if (bin === "route") {
+    const args = parts.slice(1).map((a) => a.toLowerCase());
+    const safeFlags = new Set(["-n", "-e", "-ee", "-c", "-v", "-4", "-6", "-a", "inet", "inet6", "show", "print"]);
+    return args.every((a) => safeFlags.has(a))
+      ? { level: "low", reason: "low.readonly_network_inspect", usedSudo }
+      : { level: "high", reason: "high.network_config_mutation", usedSudo };
+  }
+  if (bin === "dmesg") {
+    const args = parts.slice(1);
+    const mutatesRing = args.some(
+      (a) =>
+        /^-[a-zA-Z]*[cCDEn]/.test(a) ||
+        a === "--clear" ||
+        a === "--read-clear" ||
+        a === "--console-off" ||
+        a === "--console-on" ||
+        a === "--console-level" ||
+        a.startsWith("--console-level="),
+    );
+    return mutatesRing
+      ? { level: "high", reason: "high.kernel_log_mutation", usedSudo }
+      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+  }
+  if (bin === "journalctl") {
+    const args = parts.slice(1);
+    const mutatesJournal = args.some(
+      (a) =>
+        a.startsWith("--vacuum-") ||
+        a === "--rotate" ||
+        a === "--flush" ||
+        a === "--relinquish-var" ||
+        a === "--sync" ||
+        a === "--setup-keys" ||
+        a === "--update-catalog" ||
+        /^-[a-zA-Z]*f/.test(a) ||
+        a === "--follow",
+    );
+    return mutatesJournal
+      ? { level: "high", reason: "high.journal_mutation", usedSudo }
+      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+  }
+  if (bin === "redis-cli") {
+    const lowerArgs = parts.slice(1).map((a) => a.toLowerCase());
+    const readOnlyRedis = lowerArgs.length > 0 && lowerArgs.every((a) => ["ping", "info", "dbsize", "time", "client", "list", "-h", "-p", "-n", "--version"].includes(a) || /^[a-z0-9._:-]+$/i.test(a))
+      && lowerArgs.some((a) => ["ping", "info", "dbsize", "time"].includes(a))
+      && !lowerArgs.some((a) => ["flushall", "flushdb", "shutdown", "config", "eval", "evalsha", "script", "module", "slaveof", "replicaof", "debug", "save", "bgsave", "migrate", "restore", "acl", "del", "set", "rename"].includes(a));
+    return readOnlyRedis
+      ? { level: "medium", reason: "medium.standard_utility", usedSudo }
+      : { level: "high", reason: "high.redis_mutation", usedSudo };
+  }
+  if (bin === "mysqladmin") {
+    const lowerArgs = parts.slice(1).map((a) => a.toLowerCase());
+    const hasMutatingMysql = lowerArgs.some((a) => ["drop", "shutdown", "kill", "password", "create", "flush-privileges", "reload", "refresh"].includes(a));
+    return !hasMutatingMysql && lowerArgs.some((a) => ["ping", "status", "version", "extended-status", "variables", "processlist"].includes(a))
+      ? { level: "medium", reason: "medium.standard_utility", usedSudo }
+      : { level: "high", reason: "high.mysql_mutation", usedSudo };
   }
   if ((bin === "nginx" || bin === "caddy" || bin === "haproxy") && (parts.includes("-t") || sub === "validate" || parts.includes("-c"))) {
     return { level: "medium", reason: "medium.config_validate", usedSudo };
@@ -332,7 +461,7 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
   if (bin === "top" && parts.includes("-b") && parts.some((p) => p === "-n1" || p === "-n")) {
     return { level: "low", reason: "low.readonly_inspect", usedSudo };
   }
-  if (bin === "find" && !/\s-(?:exec|execdir|ok|okdir|delete|fls|fprint)\b/.test(rest)) {
+  if (bin === "find" && !/\s-(?:exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)(?=\s|$|['"])/i.test(rest)) {
     return { level: "low", reason: "low.readonly_find", usedSudo };
   }
   if (SAFE_READ_ONLY_BINARIES.has(bin)) {
