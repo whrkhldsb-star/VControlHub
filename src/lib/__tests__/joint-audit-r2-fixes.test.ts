@@ -80,10 +80,14 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(runFilter("SELECT x$q$\n\\! id\n")).rejects.toThrow(/meta-command/i);
 			await expect(runFilter("SELECT x1$q$\n\\! id\n")).rejects.toThrow(/meta-command/i);
 			await expect(runFilter("SELECT foo$1$a$\n\\! id\n")).rejects.toThrow(/meta-command/i);
+			// High-byte (\x80-\xff) dollar-quote tags valid in PostgreSQL psqlscan.l must stay in sync
+			await expect(runFilter("SELECT $\xc3\xa9$'$\xc3\xa9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
+			await expect(runFilter("SELECT $\xe9$'$\xe9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
+			await expect(runFilter("SELECT $a\xe9$'$a\xe9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
 		});
 
 		it("allows standard separated dollar-quoted literals, scientific notation, and parameters", async () => {
-			const sql = "SELECT 1, 1e5, $1, $a$hello$a$, E'line1\\nline2';\n";
+			const sql = "SELECT 1, 1e5, $1, $a$hello$a$, $\xe9$ok$\xe9$, E'line1\\nline2';\n";
 			await expect(runFilter(sql)).resolves.toBe(sql);
 		});
 	});
@@ -100,6 +104,14 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 				"find /srv/data ''*",
 				"find /srv/data ''{a,-delete}",
 				"rg foo *",
+				"sudo -u * ls",
+				"sudo -u ? ls",
+				"sudo -u [r]* ls /var/www",
+				"sudo -u {root,sh} ls",
+				"sudo -s ls",
+				"sudo -i ls",
+				"sudo -e /etc/hosts",
+				"sudo -E ls /var/log",
 				'/tmp/cat -c "r\\m -rf /srv"',
 				"./ls -la /srv/app",
 				"/home/user/bin/tail -n 10 /var/log/app.log",
@@ -108,6 +120,8 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 				const res = classifyCommandRisk(cmd, "LINUX");
 				expect(["high", "critical"], `expected high/critical for: ${cmd}`).toContain(res.level);
 			}
+			// Normal non-interactive sudo with literal username stays medium (low + sudo elevation)
+			expect(classifyCommandRisk("sudo -n -u postgres ls /var/log", "LINUX").level).toBe("medium");
 		});
 
 		it("keeps bare and standard system-dir read-only binaries at low risk", () => {
