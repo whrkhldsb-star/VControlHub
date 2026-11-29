@@ -32,6 +32,9 @@ const logger = createLogger("ws:session-signout");
 /** Bus message type; never a notification, so it is never pushed to a browser. */
 export const SESSION_SIGNOUT_MESSAGE_TYPE = "session_signout";
 
+/** Wildcard marker meaning every session of `userId` was revoked ("sign out everywhere"). */
+export const ALL_SESSIONS_TOKEN_HASH = "*";
+
 export type SessionSignoutMessage = { type: typeof SESSION_SIGNOUT_MESSAGE_TYPE; tokenHash: string };
 
 /** The digest sockets and shells are bound to: one-way, so a leaked bus message names no usable credential. */
@@ -45,11 +48,18 @@ export function publishSessionSignout(userId: string, token: string): void {
 	getNotificationBus().publish(userId, message);
 }
 
-/** The digest a sign-out message carries; null for anything else. */
+/** Tell every process that ALL sessions of `userId` were revoked (e.g. signout-all). */
+export function publishUserSignoutAll(userId: string): void {
+	const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: ALL_SESSIONS_TOKEN_HASH };
+	getNotificationBus().publish(userId, message);
+}
+
+/** The digest a sign-out message carries (`"*"` for all sessions of the user); null for anything else. */
 export function readSessionSignout(message: unknown): string | null {
 	if (!message || typeof message !== "object") return null;
 	const { type, tokenHash } = message as { type?: unknown; tokenHash?: unknown };
-	return type === SESSION_SIGNOUT_MESSAGE_TYPE && typeof tokenHash === "string" && /^[a-f0-9]{64}$/.test(tokenHash)
+	return type === SESSION_SIGNOUT_MESSAGE_TYPE && typeof tokenHash === "string"
+		&& (tokenHash === ALL_SESSIONS_TOKEN_HASH || /^[a-f0-9]{64}$/.test(tokenHash))
 		? tokenHash
 		: null;
 }

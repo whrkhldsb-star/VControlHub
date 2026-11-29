@@ -25,7 +25,7 @@ import { isHostKeyRejection } from "@/lib/ssh/host-key-error";
 import { closeSocket } from "@/lib/ws/close-socket";
 import { PreAuthLimiter, upgradeClientAddress } from "@/lib/ws/pre-auth-limiter";
 import { getNotificationBus } from "@/lib/ws/notification-bus";
-import { deliverSessionSignout, onSessionSignout, sessionTokenHash } from "@/lib/ws/session-signout";
+import { ALL_SESSIONS_TOKEN_HASH, deliverSessionSignout, onSessionSignout, sessionTokenHash } from "@/lib/ws/session-signout";
 import { rateLimitIpKey } from "@/lib/rate-limit";
 
 import { type RoleKey } from "./lib/auth/rbac";
@@ -626,8 +626,8 @@ type ShellSession = {
 const resumableSessions = new Map<string, ShellSession>();
 /** Every shell not ended yet, kept or not, attached or not. */
 const liveShells = new Set<ShellSession>();
-/** The session-cookie digest each socket presented (see sessionTokenHash). */
-const socketSessionHashes = new Map<WebSocket, string>();
+/** The session-cookie digest (and verified userId once authenticated) each socket presented. */
+const socketSessionHashes = new Map<WebSocket, { tokenHash: string; userId?: string }>();
 /** Of those, the ones no browser is attached to; they count against the caps. */
 const detachedSessions = new Map<string, ShellSession>();
 const detachedSessionsByUser = new Map<string, number>();
@@ -833,17 +833,20 @@ function endAllDetachedSessions() {
  * SSH_WS_DETACH_TTL_MS with nobody able to see it — and close its sockets,
  * those still being authorized too. The account's other sessions keep theirs.
  */
-export function endSignedOutTerminalSessions(tokenHash: string) {
+export function endSignedOutTerminalSessions(tokenHash: string, userId?: string) {
+	const signoutAll = tokenHash === ALL_SESSIONS_TOKEN_HASH;
 	for (const shell of [...liveShells]) {
-		if (shell.sessionTokenHash === tokenHash) endShellSession(shell, { key: "backend.sshTerminal.authFailed" }, "exit");
+		const matches = signoutAll ? (userId !== undefined && shell.userId === userId) : shell.sessionTokenHash === tokenHash;
+		if (matches) endShellSession(shell, { key: "backend.sshTerminal.authFailed" }, "exit");
 	}
-	for (const [ws, hash] of [...socketSessionHashes]) {
-		if (hash !== tokenHash || ws.readyState !== WebSocket.OPEN) continue;
+	for (const [ws, entry] of [...socketSessionHashes]) {
+		const matches = signoutAll ? (userId !== undefined && entry.userId === userId) : entry.tokenHash === tokenHash;
+		if (!matches || ws.readyState !== WebSocket.OPEN) continue;
 		recordWsEvent("ssh", "reject");
 		closeSocket(ws, 1008, "Session signed out");
 	}
 }
-onSessionSignout((_userId, tokenHash) => endSignedOutTerminalSessions(tokenHash));
+onSessionSignout((userId, tokenHash) => endSignedOutTerminalSessions(tokenHash, userId));
 
 /** The cookie carries this hub's signature and has not expired: no query, so it runs before a pre-auth place is taken. */
 function hasSignedSessionCookie(token: string): boolean {
@@ -928,7 +931,7 @@ wss.on("connection", async (ws, req) => {
 	preAuthTimer.unref?.();
 	ws.once("close", () => { clearTimeout(preAuthTimer); releasePreAuth(); authenticatedSockets.delete(ws); });
 	const tokenHash = sessionTokenHash(token);
-	socketSessionHashes.set(ws, tokenHash);
+	socketSessionHashes.set(ws, { tokenHash });
 
 	let session: SessionPayload;
 	try {
@@ -938,6 +941,7 @@ wss.on("connection", async (ws, req) => {
 		closeSocket(ws);
 		return;
 	}
+	socketSessionHashes.set(ws, { tokenHash, userId: session.userId });
 
 	if (!canUseSshTerminal(session)) {
 		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.permissionDenied"), fatal: true }));

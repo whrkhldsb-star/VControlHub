@@ -16,7 +16,7 @@ import { RDP_STATUS_IDLE_LIMIT, RDP_STATUS_TIME_LIMIT } from "./status";
 import { createLogger } from "@/lib/logging";
 import { closeSocket } from "@/lib/ws/close-socket";
 import { PreAuthLimiter, upgradeClientAddress } from "@/lib/ws/pre-auth-limiter";
-import { onSessionSignout, sessionTokenHash } from "@/lib/ws/session-signout";
+import { ALL_SESSIONS_TOKEN_HASH, onSessionSignout, sessionTokenHash } from "@/lib/ws/session-signout";
 import { rateLimitIpKey } from "@/lib/rate-limit";
 
 const logger = createLogger("rdp-ws");
@@ -200,10 +200,17 @@ export function setupRdpWebSocket(server: HttpServer) {
   */
  const liveSessions = new Map<string, { userId: string; silentMs: () => number; supersede: (reason?: string) => void }>();
  /** Every connection with the digest of the session cookie it came with (see lib/ws/session-signout). */
- const connections = new Map<WebSocket, { tokenHash: string; signOut: () => void }>();
- // Signing a cookie out on its device ends the desktops it opened at once, not at the next 30-second re-check.
- const detachSignout = onSessionSignout((_userId, tokenHash) => {
-  for (const connection of [...connections.values()]) if (connection.tokenHash === tokenHash) connection.signOut();
+ const connections = new Map<WebSocket, { tokenHash: string; getUserId: () => string | undefined; signOut: () => void }>();
+ // Signing a cookie out on its device (or signout-all for the account) ends the desktops immediately.
+ const detachSignout = onSessionSignout((signedOutUserId, tokenHash) => {
+  for (const connection of [...connections.values()]) {
+   if (
+    connection.tokenHash === tokenHash ||
+    (tokenHash === ALL_SESSIONS_TOKEN_HASH && connection.getUserId() === signedOutUserId)
+   ) {
+    connection.signOut();
+   }
+  }
  });
  server.on("upgrade", (req, socket, head) => {
   let path: string;
@@ -364,7 +371,7 @@ export function setupRdpWebSocket(server: HttpServer) {
   };
   preAuthTimer = setTimeout(expirePreAuth, PRE_AUTH_TICKET_WINDOW_MS);
   preAuthTimer.unref?.();
-  connections.set(ws, { tokenHash, signOut: () => close("RDP session signed out", 1008, RDP_STATUS_SIGNED_OUT) });
+  connections.set(ws, { tokenHash, getUserId: () => userId, signOut: () => close("RDP session signed out", 1008, RDP_STATUS_SIGNED_OUT) });
   const timer = setInterval(() => {
    if (stopped) return;
    if (!authenticated && Date.now() - openedAt > PRE_AUTH_WINDOW_MS) { close("RDP authentication timed out", 1008); return; }
