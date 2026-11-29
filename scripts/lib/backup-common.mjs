@@ -491,21 +491,27 @@ const SAFE_STANDARD_CONFORMING_STRINGS_LINE =
 const SAFE_PG_DUMP_SET_CONFIG_LINE =
   /^[ \t]*SELECT[ \t]+pg_catalog\.set_config\(\s*'(?:search_path|check_function_bodies|xmloption|client_min_messages|row_security|lock_timeout|idle_in_transaction_session_timeout|statement_timeout|transaction_timeout|default_tablespace|default_table_access_method)'\s*,\s*'[^'\\]*'\s*,\s*(?:true|false)\s*\)[ \t]*;[ \t]*$/i;
 const SQL_IDENT_CHAR = /[A-Za-z0-9_$\x80-\xff]/;
-const SQL_IDENT_START = /[A-Za-z_\x80-\xff]/;
 
 /**
- * PostgreSQL lexes `x$a$` and `x1$a$` as a single identifier (not a dollar-quoted
- * string), whereas `1$a$`, `1.5$a$`, and `$1$a$` lex as a number/parameter followed
- * by a dollar-quote opener `$a$`. Walk back to the start of the preceding run to
- * distinguish an identifier from a number/parameter.
+ * Across PostgreSQL 13–17, `psqlscan.l` disagrees on numeric/parameter-prefixed
+ * quote and dollar-quote tokens (`1a$q$`, `$1a$q$`, `1$a$`, `1.5$q$`, `1E'...'`,
+ * `1U&'...'`). `pg_dump` never emits any of these outside strings or COPY data,
+ * so fail closed whenever a `$`, `E'`, or `U&'` immediately follows a digit or
+ * `$<digit>` token run.
  */
-function isDollarQuoteBoundary(line, pos) {
-  if (pos === 0) return true;
+function hasAmbiguousNumericPrefix(line, pos) {
+  if (pos === 0) return false;
   let k = pos - 1;
   while (k >= 0 && SQL_IDENT_CHAR.test(line[k])) k -= 1;
   const runStart = k + 1;
-  if (runStart === pos) return true;
-  return !SQL_IDENT_START.test(line[runStart]);
+  if (runStart === pos) return false;
+  const first = line[runStart];
+  if (first >= "0" && first <= "9") return true;
+  if (first === "$" && runStart + 1 < pos) {
+    const second = line[runStart + 1];
+    if (second >= "0" && second <= "9") return true;
+  }
+  return false;
 }
 
 /**
@@ -581,32 +587,47 @@ function scanSqlLineForMetaCommands(line, state) {
     }
     if (ch === "-" && next === "-") break; // rest of line is a SQL line comment
     if (ch === "/" && next === "*") { state.blockCommentDepth = 1; i += 2; continue; }
-    // E'...' / e'...' and $tag$...$tag$ are ONLY recognized at identifier boundaries:
-    // PostgreSQL's lexer treats `nonE'\'` as identifier `nonE` + plain string `'\'`
-    // and `x$q$` as identifier `x$q$`, never as an escape or dollar-quoted literal.
+    // E'...' / e'...', U&'...', and $tag$...$tag$ are ONLY recognized at identifier
+    // boundaries; numeric/parameter-prefixed variants (e.g. `1a$q$`, `$1$a$`, `1E'...'`)
+    // lex inconsistently across PG 13–17 and are never emitted by pg_dump, so refuse them.
     const atBoundary = i === 0 || !SQL_IDENT_CHAR.test(line[i - 1]);
-    if (atBoundary && (ch === "E" || ch === "e") && next === "'") {
-      activeCode += ch + next;
-      state.inSingleQuote = true;
-      state.escapeString = true;
-      i += 2;
-      continue;
+    if ((ch === "E" || ch === "e") && next === "'") {
+      if (hasAmbiguousNumericPrefix(line, i)) {
+        throw new Error("Disallowed ambiguous SQL token before escape string in database dump");
+      }
+      if (atBoundary) {
+        activeCode += ch + next;
+        state.inSingleQuote = true;
+        state.escapeString = true;
+        i += 2;
+        continue;
+      }
     }
-    if (atBoundary && (ch === "U" || ch === "u") && next === "&" && line[i + 2] === "'") {
-      activeCode += ch + next + "'";
-      state.inSingleQuote = true;
-      state.escapeString = false;
-      i += 3;
-      continue;
+    if ((ch === "U" || ch === "u") && next === "&" && line[i + 2] === "'") {
+      if (hasAmbiguousNumericPrefix(line, i)) {
+        throw new Error("Disallowed ambiguous SQL token before unicode escape string in database dump");
+      }
+      if (atBoundary) {
+        activeCode += ch + next + "'";
+        state.inSingleQuote = true;
+        state.escapeString = false;
+        i += 3;
+        continue;
+      }
     }
     if (ch === "'") { activeCode += ch; state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
     if (ch === '"') { activeCode += ch; state.inDoubleQuote = true; i += 1; continue; }
-    if (ch === "$" && isDollarQuoteBoundary(line, i)) {
-      const m = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(line.slice(i));
-      if (m) {
-        state.dollarTag = m[0];
-        i += m[0].length;
-        continue;
+    if (ch === "$") {
+      if (hasAmbiguousNumericPrefix(line, i)) {
+        throw new Error("Disallowed ambiguous SQL token before dollar delimiter in database dump");
+      }
+      if (atBoundary) {
+        const m = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(line.slice(i));
+        if (m) {
+          state.dollarTag = m[0];
+          i += m[0].length;
+          continue;
+        }
       }
     }
     if (ch === "\\") {
