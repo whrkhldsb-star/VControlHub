@@ -15,6 +15,7 @@ import path from "node:path";
  */
 const PSQL = `const fs = require("node:fs");
 const args = process.argv.slice(2);
+if (args.includes("--version")) { process.stdout.write((process.env.FAKE_PSQL_VERSION || "psql (PostgreSQL) 16.10") + "\\n"); process.exit(0); }
 const others = Number(process.env.FAKE_PSQL_OTHER_CLIENTS || "0");
 if (args.includes("-c") && !args.includes("-f")) { process.stdout.write(String(others) + "\\n"); process.exit(0); }
 const chunks = [];

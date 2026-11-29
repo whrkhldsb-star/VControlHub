@@ -485,9 +485,12 @@ const COPY_FROM_STDIN_LINE =
   /^[ \t]*COPY[ \t]+(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+")(?:\.(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+"))?[ \t]*(?:\([^;()\r\n]*\))?[ \t]+FROM[ \t]+stdin[ \t]*;[ \t]*$/i;
 const SAFE_STANDARD_CONFORMING_STRINGS_LINE =
   /^[ \t]*(?:SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?standard_conforming_strings[ \t]*(?:=|TO)[ \t]*'?on'?|SELECT[ \t]+pg_catalog\.set_config\(\s*'standard_conforming_strings'\s*,\s*'on'\s*,\s*(?:true|false)\s*\))[ \t]*;[ \t]*$/i;
+// pg_dump only ever emits UTF8 here; switching to SJIS/BIG5/GBK/GB18030/UHC lets
+// multibyte trailing 0x5C bytes eat `\'` escapes inside E'...' and desync psql.
+const SAFE_CLIENT_ENCODING_LINE =
+  /^[ \t]*SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?(?:client_encoding[ \t]*(?:=|TO)|NAMES)[ \t]*'?UTF8'?[ \t]*;[ \t]*$/i;
 // Explicit allowlist of pg_dump's literal set_config() calls; any other set_config()
-// (including inside DO $$...$$ or with concatenated setting names) is refused so a
-// crafted dump cannot turn standard_conforming_strings off behind the scanner's back.
+// (including quoted `"set_config"`, split across lines, or inside DO $$...$$) is refused.
 const SAFE_PG_DUMP_SET_CONFIG_LINE =
   /^[ \t]*SELECT[ \t]+pg_catalog\.set_config\(\s*'(?:search_path|check_function_bodies|xmloption|client_min_messages|row_security|lock_timeout|idle_in_transaction_session_timeout|statement_timeout|transaction_timeout|default_tablespace|default_table_access_method)'\s*,\s*'[^'\\]*'\s*,\s*(?:true|false)\s*\)[ \t]*;[ \t]*$/i;
 const SQL_IDENT_CHAR = /[A-Za-z0-9_$\x80-\xff]/;
@@ -637,21 +640,34 @@ function scanSqlLineForMetaCommands(line, state) {
     i += 1;
   }
   const combinedCode = activeCode + "\n" + dollarCode;
-  // Turning standard_conforming_strings off (directly via SET, via set_config(),
-  // inside a DO $$...$$ block, or via runtime-concatenated setting names) changes `\'`
-  // inside plain single-quoted strings into an escape, desynchronizing psql's lexer.
+  // Turning standard_conforming_strings off or switching client_encoding to a
+  // backslash-bearing multibyte encoding (SJIS/BIG5/GBK/GB18030/UHC) desyncs
+  // psql's lexer from the scanner. Also refuse anonymous DO blocks, dynamic
+  // EXECUTE inside dollar-quoted code, and any non-allowlisted set_config token
+  // (including quoted `"set_config"` or split across lines).
   if (/\bstandard_conforming_strings\b/i.test(combinedCode)) {
     if (!startedClean || !SAFE_STANDARD_CONFORMING_STRINGS_LINE.test(line)) {
       throw new Error("Disallowed standard_conforming_strings setting in database dump");
     }
   }
-  if (/\bset_config\s*\(/i.test(combinedCode)) {
+  if (/\bclient_encoding\b/i.test(combinedCode) || /\bSET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?NAMES\b/i.test(combinedCode)) {
+    if (!startedClean || !SAFE_CLIENT_ENCODING_LINE.test(line)) {
+      throw new Error("Disallowed client_encoding setting in database dump");
+    }
+  }
+  if (/\bset_config\b/i.test(combinedCode)) {
     if (
       !startedClean ||
       (!SAFE_STANDARD_CONFORMING_STRINGS_LINE.test(line) && !SAFE_PG_DUMP_SET_CONFIG_LINE.test(line))
     ) {
       throw new Error("Disallowed set_config call in database dump");
     }
+  }
+  if (
+    /(?:^|;)[ \t]*DO\b/i.test(activeCode) ||
+    /\bEXECUTE\b/i.test(dollarCode)
+  ) {
+    throw new Error("Disallowed dynamic SQL block in database dump");
   }
 }
 
