@@ -101,7 +101,7 @@ export async function sendTelegramMessage(
 	return timeDelivery("telegram", async () => {
 		const token = options.botToken.trim();
 		if (!isValidTelegramBotToken(token)) {
-			throw new ValidationError("Invalid Telegram bot token format");
+			throw new ValidationError(t("backend.notification.telegramBotTokenNotConfigured"));
 		}
 		const endpoint = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
 		const response = await fetcher(endpoint, {

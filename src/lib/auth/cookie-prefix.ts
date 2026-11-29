@@ -12,7 +12,7 @@
  */
 export const HOST_COOKIE_PREFIX = "__Host-";
 
-export function useHostCookiePrefix(isHttps: boolean): boolean {
+export function shouldUseHostCookiePrefix(isHttps: boolean): boolean {
 	if (!isHttps) return false;
 	const override = process.env.AUTH_COOKIE_HOST_PREFIX?.trim().toLowerCase();
 	if (override === "false" || override === "0") return false;
@@ -21,7 +21,7 @@ export function useHostCookiePrefix(isHttps: boolean): boolean {
 }
 
 export function hostPrefixedCookieName(baseName: string, isHttps: boolean, allowPrefix = true): string {
-	if (!allowPrefix || !useHostCookiePrefix(isHttps) || baseName.startsWith(HOST_COOKIE_PREFIX)) {
+	if (!allowPrefix || !shouldUseHostCookiePrefix(isHttps) || baseName.startsWith(HOST_COOKIE_PREFIX)) {
 		return baseName;
 	}
 	return `${HOST_COOKIE_PREFIX}${baseName}`;

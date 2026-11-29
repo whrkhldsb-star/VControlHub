@@ -241,7 +241,7 @@ describe("P2-8: Telegram botToken validation prevents URL path/query injection",
 		const fetcher = vi.fn();
 		await expect(
 			sendTelegramMessage("12345", "hello", { botToken: "123:abc/../getUpdates?x=1" }, fetcher as unknown as typeof fetch),
-		).rejects.toThrow(/Invalid Telegram bot token/i);
+		).rejects.toThrow();
 		expect(fetcher).not.toHaveBeenCalled();
 
 		const globalFetchSpy = vi.spyOn(globalThis, "fetch");
