@@ -30,7 +30,8 @@ import {
 } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
-import { releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 
 const webdavLogger = createLogger("webdav:handler");
 import {
@@ -144,7 +145,7 @@ export async function handleWebDavPropFind(
     if (!entry) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
     const item = toPropFindItem(ctx.storageNodeId, entry);
     if (entry.entryType === "FILE") {
-      const opened = await openRepresentation(node, ctx.relativePath, { metadataOnly: true, actorId: ctx.session.userId });
+      const opened = await openRepresentation(node, ctx.relativePath, { metadataOnly: true, actorId: ctx.session.userId, teamId: ctx.session.currentTeamId });
       try {
         item.etag = opened.etag;
         item.contentLength = opened.size;
@@ -230,6 +231,7 @@ async function serveFileRepresentation(
   const opened = await openRepresentation(node, ctx.relativePath, {
     metadataOnly: method === "HEAD",
     actorId: ctx.session.userId,
+    teamId: ctx.session.currentTeamId,
   });
   let handedOff = false;
   try {
@@ -349,17 +351,21 @@ export async function handleWebDavPut(
     throw error;
   }
 
-  let putAccess: Awaited<ReturnType<typeof requireAccess>> | undefined;
-  let releaseOverwrite: (() => Promise<void>) | undefined;
+  let putAccess: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
   try {
-    putAccess = await requireAccess(
-      ctx.session,
-      ctx.storageNodeId,
-      ctx.relativePath,
-      "write",
-      size,
-    );
-    releaseOverwrite = await lockStorageFileOverwrite(ctx.storageNodeId, ctx.relativePath);
+    // Acquire the quota guard and path overwrite lock on a single advisory-lock
+    // connection so concurrent PUTs cannot exhaust the lock pool via hold-and-wait.
+    const decision = await lockStorageWriteAccess({
+      session: ctx.session,
+      storageNodeId: ctx.storageNodeId,
+      relativePath: ctx.relativePath,
+      operation: "write",
+      writeBytes: size,
+    });
+    if (!decision.allowed) {
+      throw new BusinessError(storageAccessDeniedCopy(decision.reason));
+    }
+    putAccess = decision;
     const node = await loadNode(ctx.storageNodeId, ctx.session);
     const caseInsensitive = isCaseInsensitiveNode(node);
     await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write", node.driver, caseInsensitive);
@@ -370,7 +376,9 @@ export async function handleWebDavPut(
     const conditional = match !== null || none !== null;
     let expectedVersion: string | null | undefined;
     if (conditional) {
-      const current = physical && !physical.isDirectory ? await openRepresentation(node, ctx.relativePath, { actorId: ctx.session.userId }) : null;
+      const current = physical && !physical.isDirectory
+        ? await openRepresentation(node, ctx.relativePath, { metadataOnly: node.driver === "SFTP", actorId: ctx.session.userId, teamId: ctx.session.currentTeamId })
+        : null;
       try {
         if (!putConditionsPass(request.headers, Boolean(physical), current?.etag ?? null)) return new Response(null, { status: 412 });
         if (physical && node.driver === "WEBDAV" && !current?.backingVersion) return new Response(null, { status: 412 });
@@ -426,7 +434,6 @@ export async function handleWebDavPut(
     });
   } finally {
     await rm(temporaryPath, { force: true }).catch(() => undefined);
-    await releaseOverwrite?.();
     if (putAccess) await releaseStorageQuotaGuard(putAccess);
   }
 }
@@ -500,7 +507,9 @@ async function deleteLockedWebDavEntry(ctx: WebDavContext, headers: Headers): Pr
   let expected: string | undefined;
   if (conditional) {
     const physical = await statBackingObject({ storageNode: node, relativePath: ctx.relativePath });
-    const opened = physical && !physical.isDirectory ? await openRepresentation(node, ctx.relativePath, { actorId: ctx.session.userId }) : null;
+    const opened = physical && !physical.isDirectory
+      ? await openRepresentation(node, ctx.relativePath, { metadataOnly: node.driver === "SFTP", actorId: ctx.session.userId, teamId: ctx.session.currentTeamId })
+      : null;
     try {
       if (!putConditionsPass(headers, Boolean(physical), opened?.etag ?? null)) return new Response(null, { status: 412 });
       if (!physical) throw new NotFoundError(t("backend.webdav.resourceNotFound"));

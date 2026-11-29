@@ -20,6 +20,10 @@ import { decryptServerPassword, decryptStoredSshKey, type StoredSshKey } from "@
 export type SshConnectionParams = {
   signal?: AbortSignal;
   host: string;
+  /** Resolved public IP pinned for customer-added servers (keeps `host` as the logical DB hostname). */
+  connectHost?: string;
+  /** Resolve and pin `host` to a public IP before dialing (blocks DNS rebinding on customer servers). */
+  pinCustomerHost?: boolean;
   port: number;
   username: string;
   privateKey?: string;
@@ -79,13 +83,16 @@ function standardSha256Fingerprint(hexDigest: string): string | null {
  return Buffer.from(normalized, "hex").toString("base64").replace(/=+$/, "");
 }
 
+const PIN_CUSTOMER_HOST_SYMBOL = Symbol("vch.pinCustomerHost");
+type PinnedConnectConfig = ConnectConfig & { [PIN_CUSTOMER_HOST_SYMBOL]?: boolean };
+
 function createSshConfig(input: SshConnectionParams): ConnectConfig {
  const expectedHostKey = stripHostKeyFingerprintPrefix(input.hostKeySha256);
  if (input.enforceHostKeyPin && !expectedHostKey && !(input.onHostKeySha256 && input.rejectUnknownHostKeyAfterCapture)) {
    throw new BusinessError(t("backend.ssh.hostKeyNotPinned"));
  }
- const config: ConnectConfig = {
-  host: input.host,
+ const config: PinnedConnectConfig = {
+  host: input.connectHost ?? input.host,
   port: input.port,
   username: input.username,
   readyTimeout: 15000,
@@ -126,6 +133,9 @@ function createSshConfig(input: SshConnectionParams): ConnectConfig {
   };
  }
 
+ if (input.pinCustomerHost && !input.connectHost) {
+   config[PIN_CUSTOMER_HOST_SYMBOL] = true;
+ }
  return config;
 }
 
@@ -134,7 +144,26 @@ export function createVerifiedSshConfig(input: SshConnectionParams): ConnectConf
   return createSshConfig(input);
 }
 
-export function connectSsh(config: ConnectConfig | SshConnectionParams): Promise<Client> {
+async function resolveDialParams(input: SshConnectionParams): Promise<SshConnectionParams> {
+  if (input.pinCustomerHost && !input.connectHost) {
+    return { ...input, connectHost: await resolvePinnedCustomerSshHost(input.host) };
+  }
+  return input;
+}
+
+export async function connectSsh(config: ConnectConfig | SshConnectionParams): Promise<Client> {
+  const resolved =
+    "pinCustomerHost" in config && config.pinCustomerHost && !config.connectHost
+      ? await resolveDialParams(config as SshConnectionParams)
+      : config;
+  const connectConfig: PinnedConnectConfig =
+    "hostKeySha256" in resolved || "enforceHostKeyPin" in resolved || "onHostKeySha256" in resolved || "connectHost" in resolved || "pinCustomerHost" in resolved
+      ? createSshConfig(resolved as SshConnectionParams)
+      : { ...resolved };
+  if ((resolved as PinnedConnectConfig)[PIN_CUSTOMER_HOST_SYMBOL] && typeof connectConfig.host === "string") {
+    connectConfig.host = await resolvePinnedCustomerSshHost(connectConfig.host);
+    delete connectConfig[PIN_CUSTOMER_HOST_SYMBOL];
+  }
   return new Promise((resolve, reject) => {
     const client = new Client();
     // Pooled connections multiplex concurrent operations, each registering its
@@ -144,7 +173,7 @@ export function connectSsh(config: ConnectConfig | SshConnectionParams): Promise
     client.setMaxListeners(0);
     client.on("ready", () => resolve(client));
     client.on("error", (err) => reject(err));
-    client.connect("hostKeySha256" in config || "enforceHostKeyPin" in config || "onHostKeySha256" in config ? createSshConfig(config) : config);
+    client.connect(connectConfig);
   });
 }
 
@@ -161,6 +190,7 @@ const sshFailureBackoff = new Map<string, { until: number; message: string }>();
 function sshPoolKey(input: SshConnectionParams) {
   return createHash("sha256").update(JSON.stringify({
     host: input.host,
+    connectHost: input.connectHost ?? null,
     port: input.port,
     username: input.username,
     privateKey: input.privateKey ?? null,
@@ -175,7 +205,8 @@ function shouldPoolSsh(input: SshConnectionParams) {
   return !input.freshConnection && !input.onHostKeySha256 && !input.rejectUnknownHostKeyAfterCapture;
 }
 
-async function acquirePooledSsh(input: SshConnectionParams) {
+async function acquirePooledSsh(rawInput: SshConnectionParams) {
+  const input = await resolveDialParams(rawInput);
   const key = sshPoolKey(input);
   const backoff = sshFailureBackoff.get(key);
   if (backoff && backoff.until > Date.now()) {
@@ -251,7 +282,8 @@ async function withReusableSshClient<T>(
   operation: (client: Client) => Promise<T>,
 ): Promise<T> {
   if (!shouldPoolSsh(input)) {
-    const client = await waitForSshResource(connectSsh(createSshConfig(input)), input.signal, client => { client.end(); });
+    const dial = await resolveDialParams(input);
+    const client = await waitForSshResource(connectSsh(createSshConfig(dial)), input.signal, client => { client.end(); });
     try {
       return await operation(client);
     } finally {
@@ -600,6 +632,7 @@ function execCommandOnClient(
   command: string,
   timeoutMs = 120_000,
   signal?: AbortSignal,
+  stdin?: string | Buffer,
 ): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
   // Cap accumulated output. execRemoteCommand is only used for small control
   // output (pids, statuses, `tail -5`); without a bound a chatty or misbehaving
@@ -679,6 +712,9 @@ function execCommandOnClient(
         cleanup();
         resolve({ stdout: stdout + stdoutDecoder.end(), stderr: stderr + stderrDecoder.end(), exitCode: code });
       });
+      if (stdin !== undefined) {
+        stream.end(stdin);
+      }
     });
   });
 }
@@ -1007,7 +1043,7 @@ async function assertCurrentCommandEndpoint(input: SshConnectionParams) {
     where: {
       id: input.expectedIdentity.serverId, teamId: input.expectedIdentity.teamId, enabled: true,
       team: { isNot: { deletedAt: { not: null } } },
-      host: input.host, port: input.port, username: input.username, hostKeySha256: input.hostKeySha256,
+      host: input.expectedIdentity.endpoint?.host ?? input.host, port: input.port, username: input.username, hostKeySha256: input.hostKeySha256,
       managementMode: input.agentServerId ? "AGENT" : "DIRECT",
       ...(input.agentServerId && { agentTokenHash: input.expectedIdentity.tokenHash }),
     },
@@ -1016,11 +1052,11 @@ async function assertCurrentCommandEndpoint(input: SshConnectionParams) {
   if (!current) throw new BusinessError(t("backend.command.connectionChanged"));
 }
 
-type RemoteCommandInput = SshConnectionParams & { command: string; timeout?: number; signal?: AbortSignal; preferAgent?: boolean };
+type RemoteCommandInput = SshConnectionParams & { command: string; stdin?: string | Buffer; timeout?: number; signal?: AbortSignal; preferAgent?: boolean };
 
 export async function execRemoteCommand(input: RemoteCommandInput): Promise<{ stdout: string; stderr: string; exitCode: number | null }> {
  input.signal?.throwIfAborted();
- const tryAgent = Boolean(input.agentServerId && (input.preferAgent || usesAgentOnly(input)));
+ const tryAgent = Boolean(input.agentServerId && input.stdin === undefined && (input.preferAgent || usesAgentOnly(input)));
  if (input.agentServerId && tryAgent) {
    const { executeCommandWithAgent } = await import("@/lib/server/agent-service");
    const result = await executeCommandWithAgent({
@@ -1051,7 +1087,7 @@ async function executeSshCommand(input: RemoteCommandInput, agentFallback: boole
    const { prisma } = await import("@/lib/db");
    const { SSH_CONNECTION_SERVER_SELECT } = await import("./server-connection-select");
    const current = await prisma.server.findUnique({
-     where: { id: input.agentServerId, enabled: true, managementMode: "AGENT", host: input.host,
+     where: { id: input.agentServerId, enabled: true, managementMode: "AGENT", host: input.expectedIdentity?.endpoint?.host ?? input.host,
        port: input.port, username: input.username, hostKeySha256: input.hostKeySha256,
        ...(input.expectedIdentity && { teamId: input.expectedIdentity.teamId, agentTokenHash: input.expectedIdentity.tokenHash }) },
      select: SSH_CONNECTION_SERVER_SELECT,
@@ -1065,10 +1101,11 @@ async function executeSshCommand(input: RemoteCommandInput, agentFallback: boole
    await assertCurrentCommandEndpoint(input);
  }
  if (!shouldPoolSsh(input)) {
-   const client = await waitForSshResource(connectSsh(createSshConfig(input)), input.signal, (client) => { client.end(); });
+   const dial = await resolveDialParams(input);
+   const client = await waitForSshResource(connectSsh(createSshConfig(dial)), input.signal, (client) => { client.end(); });
    try {
      await assertCurrentCommandEndpoint(input);
-     return await execCommandOnClient(client, input.command, input.timeout ?? 120_000, input.signal);
+     return await execCommandOnClient(client, input.command, input.timeout ?? 120_000, input.signal, input.stdin);
    } finally {
      client.end();
    }
@@ -1076,13 +1113,13 @@ async function executeSshCommand(input: RemoteCommandInput, agentFallback: boole
  const { key, entry } = await waitForSshResource(acquirePooledSsh(input), input.signal, ({ key, entry }) => releasePooledSsh(key, entry));
  try {
    await assertCurrentCommandEndpoint(input);
-   return await execCommandOnClient(entry.client, input.command, input.timeout ?? 120_000, input.signal);
+   return await execCommandOnClient(entry.client, input.command, input.timeout ?? 120_000, input.signal, input.stdin);
  } finally {
    releasePooledSsh(key, entry);
  }
 }
 
-async function resolvePinnedCustomerSshHost(host: string): Promise<string> {
+export async function resolvePinnedCustomerSshHost(host: string): Promise<string> {
   const trimmed = host.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "");
   if (!trimmed) throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
   if (isIP(trimmed) !== 0) {
@@ -1135,14 +1172,18 @@ export async function buildSshParamsFromServer(server: {
   if (expectedTeamId !== undefined && server.teamId !== expectedTeamId) throw new BusinessError(t("backend.command.connectionChanged"));
   // Customer-added servers resolve and pin their public IP at connect time so
   // DNS rebinding after creation cannot steer SSH connections to loopback/LAN/metadata.
-  const effectiveHost =
-    server.origin === "CUSTOMER" && server.managementMode !== "AGENT"
+  // Keep `host` as the persisted DB hostname so endpoint verification queries still match.
+  const isCustomer = server.origin === "CUSTOMER";
+  const connectHost =
+    isCustomer && server.managementMode !== "AGENT"
       ? await resolvePinnedCustomerSshHost(server.host)
-      : server.host;
+      : undefined;
   const base = {
     enforceHostKeyPin: true,
     ...(expectedTeamId !== undefined && { expectedIdentity: { serverId: server.id, teamId: expectedTeamId, tokenHash: server.agentTokenHash ?? null, endpoint: { host: server.host, port: server.port, username: server.username, hostKeySha256: server.hostKeySha256 } } }),
-    host: effectiveHost,
+    host: server.host,
+    ...(connectHost ? { connectHost } : {}),
+    ...(isCustomer ? { pinCustomerHost: true } : {}),
     port: server.port,
     username: server.username,
     hostKeySha256: server.hostKeySha256 ?? null,

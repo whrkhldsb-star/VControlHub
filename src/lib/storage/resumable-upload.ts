@@ -13,7 +13,7 @@ import path from "node:path";
 
 import { prisma } from "@/lib/db";
 import { BusinessError, UploadOutcomeUnknownError, ConflictError, ForbiddenError, ValidationError } from "@/lib/errors";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import {
   getStorageFileNode,
@@ -28,7 +28,6 @@ import {
   completeMediaUploadSession,
   cleanupMediaUploadTempDir,
 } from "@/lib/upload/service";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import type { MediaUploadSessionView } from "@/lib/upload/types";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -151,9 +150,8 @@ export async function completeStorageFileUpload(params: {
     throw new ForbiddenError(storageAccessDeniedCopy(permitted.reason));
   }
 
-  let access: Awaited<ReturnType<typeof assertStorageAccess>> | null = null;
+  let access: Awaited<ReturnType<typeof lockStorageWriteAccess>> | null = null;
   let releaseFinalization: (() => void) | undefined;
-  let releaseOverwrite: (() => Promise<void>) | undefined;
   try {
   let storageNode = await getStorageFileNode(existing.storageNodeId, session);
   if (!storageNode || !["LOCAL", "SFTP", "WEBDAV", "AGENT"].includes(storageNode.driver)) {
@@ -174,9 +172,9 @@ export async function completeStorageFileUpload(params: {
   lease = await beginUploadFinalization(sessionId, session.userId, session.currentTeamId ?? null);
   const assembled = await assembleMediaUploadToFile(sessionId, session.userId);
 
-  // Quota admission with the body assembled: the guard is now held only across
-  // the write and the index update, not the chunk assembly.
-  access = await assertStorageAccess({
+  // Quota admission and path overwrite lock share one advisory-lock connection
+  // so concurrent finalizations cannot exhaust the lock pool via hold-and-wait.
+  access = await lockStorageWriteAccess({
     session,
     storageNodeId: existing.storageNodeId,
     relativePath: normalizedRelativePath,
@@ -186,9 +184,6 @@ export async function completeStorageFileUpload(params: {
   if (!access.allowed) {
     throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
   }
-
-  // Same ordering as editor/version restore: quota first, content lock second.
-  releaseOverwrite = await lockStorageFileOverwrite(existing.storageNodeId, normalizedRelativePath);
   // The root edit holds the exclusive ancestor lock. Re-read the node after acquisition.
   storageNode = await getStorageFileNode(existing.storageNodeId, session);
   if (!storageNode) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
@@ -288,7 +283,6 @@ export async function completeStorageFileUpload(params: {
   } finally {
     lease?.stop();
     releaseFinalization?.();
-    await releaseOverwrite?.();
     if (access) await releaseStorageQuotaGuard(access);
   }
 }

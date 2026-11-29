@@ -57,21 +57,27 @@ export async function runVpsBackupScheduleTickOnce(): Promise<number> {
 			},
 		});
 
-		// Create a transient tick job (payload is required by schema)
+		// Create a transient tick job (payload is required by schema).
+		// Mark attempts = maxAttempts = 1 so stale-lease recovery fails it terminally
+		// instead of resetting an unhandled tick back to PENDING for 7 days.
+		const now = new Date();
 		const tickJob = await prisma.job.create({
 			data: {
 				type: VPS_BACKUP_TICK_JOB_TYPE,
 				title: "VPS backup schedule tick",
 				status: "RUNNING",
 				workerId: WORKER_ID,
+				attempts: 1,
+				maxAttempts: 1,
+				startedAt: now,
 				payload: {},
-				leaseExpiresAt: new Date(Date.now() + 120_000),
+				leaseExpiresAt: new Date(now.getTime() + 120_000),
 			},
 		});
 
 		try {
 			const dispatched = await dispatchDueVpsBackupSchedules();
-			await completeJob(tickJob.id, WORKER_ID, { dispatched });
+			await completeJob(tickJob.id, WORKER_ID, { dispatched }, 1);
 			try {
 				await pruneCompletedJobsByType({
 					type: VPS_BACKUP_TICK_JOB_TYPE,

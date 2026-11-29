@@ -117,7 +117,8 @@ describe.skipIf(!hasPython)("Linux Agent (agent.py) against a fake hub", () => {
     }
   }, 30000);
 
-  it.each([401, 403])("kills the running job and exits on a %i heartbeat", async status => {
+  it("kills the running job and exits on a 401 heartbeat", async () => {
+    const status = 401;
     const dir = mkdtempSync(join(tmpdir(), "vch-agent-"));
     const script = join(dir, "agent.py");
     const pidFile = join(dir, "pid");

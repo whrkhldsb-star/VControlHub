@@ -102,6 +102,7 @@ import hashlib
 import os
 import stat
 import re
+import threading
 import time
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import unquote, urlsplit, parse_qs
@@ -110,9 +111,25 @@ ROOT = os.path.normpath(os.environ.get("DIRECT_ROOT", "/root"))
 CANONICAL_ROOT = os.path.realpath(ROOT)
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 SECRET = os.environ.get("DIRECT_SECRET", "")
+MAX_CONCURRENT_REQUESTS = 64
+REQUEST_SEMAPHORE = threading.BoundedSemaphore(MAX_CONCURRENT_REQUESTS)
 
 class Handler(SimpleHTTPRequestHandler):
     server_version = "VControlHubDirect/1.0"
+    timeout = 30
+
+    def handle(self):
+        if not REQUEST_SEMAPHORE.acquire(blocking=False):
+            try:
+                self.wfile.write(b"HTTP/1.1 503 Service Unavailable\\r\\nContent-Length: 4\\r\\nConnection: close\\r\\n\\r\\nbusy")
+                self.wfile.flush()
+            except OSError:
+                pass
+            return
+        try:
+            super().handle()
+        finally:
+            REQUEST_SEMAPHORE.release()
 
     def end_headers(self):
         self.send_header("X-Content-Type-Options", "nosniff")
@@ -491,7 +508,9 @@ echo vcontrolhub-direct-https-ready
 
 export function buildInstallDirectGatewayCommand(input: {
   rootPath: string;
-  secret: string;
+  secret?: string;
+  /** Read DIRECT_SECRET from stdin instead of embedding it in command argv (/proc/<pid>/cmdline). */
+  secretFromStdin?: boolean;
   port?: number;
   bindAddress?: string;
   /**
@@ -502,6 +521,9 @@ export function buildInstallDirectGatewayCommand(input: {
   publicPort?: number;
   tlsHost?: string;
 }) {
+  if (!input.secretFromStdin && !input.secret) {
+    throw new Error("Direct Gateway secret is required");
+  }
   const port = input.port ?? DIRECT_GATEWAY_DEFAULT_PORT;
   const autoProxy = input.autoReverseProxy === true;
   const bind = autoProxy
@@ -518,6 +540,27 @@ export function buildInstallDirectGatewayCommand(input: {
         tlsHost,
       })
     : "";
+  const envWriteBlock = input.secretFromStdin
+    ? `(umask 077
+IFS= read -r DIRECT_SECRET_INPUT
+[ -n "$DIRECT_SECRET_INPUT" ] || { echo "DIRECT_SECRET missing on stdin" >&2; exit 1; }
+install -m 0600 /dev/null /etc/vcontrolhub-direct.env
+{
+printf 'DIRECT_ROOT=%s\\n' ${shellQuote(shellQuote(rootPath))}
+printf "DIRECT_SECRET='%s'\\n" "$DIRECT_SECRET_INPUT"
+printf 'DIRECT_PORT=%s\\n' ${port}
+printf 'DIRECT_BIND=%s\\n' ${shellQuote(shellQuote(bind))}
+} > /etc/vcontrolhub-direct.env
+)`
+    : `(umask 077
+install -m 0600 /dev/null /etc/vcontrolhub-direct.env
+cat > /etc/vcontrolhub-direct.env <<VCH_DIRECT_ENV
+DIRECT_ROOT=${shellQuote(rootPath)}
+DIRECT_SECRET=${shellQuote(input.secret!)}
+DIRECT_PORT=${port}
+DIRECT_BIND=${shellQuote(bind)}
+VCH_DIRECT_ENV
+)`;
 
   return `set -eu
 install -d -m 0755 /opt/vcontrolhub-direct
@@ -526,15 +569,7 @@ cat > /opt/vcontrolhub-direct/server.py <<'VCH_DIRECT_PY'
 ${source}
 VCH_DIRECT_PY
 chmod 0755 /opt/vcontrolhub-direct/server.py
-(umask 077
-install -m 0600 /dev/null /etc/vcontrolhub-direct.env
-cat > /etc/vcontrolhub-direct.env <<VCH_DIRECT_ENV
-DIRECT_ROOT=${shellQuote(rootPath)}
-DIRECT_SECRET=${shellQuote(input.secret)}
-DIRECT_PORT=${port}
-DIRECT_BIND=${shellQuote(bind)}
-VCH_DIRECT_ENV
-)
+${envWriteBlock}
 chmod 0600 /etc/vcontrolhub-direct.env
 cat > /etc/systemd/system/${DIRECT_GATEWAY_SERVICE_NAME} <<'VCH_DIRECT_UNIT'
 [Unit]
@@ -550,6 +585,8 @@ Environment=DIRECT_BIND=${bind}
 ExecStart=/usr/bin/env python3 /opt/vcontrolhub-direct/server.py
 Restart=always
 RestartSec=3
+TasksMax=128
+MemoryMax=512M
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full

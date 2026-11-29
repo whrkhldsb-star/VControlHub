@@ -73,6 +73,18 @@ function isManifest(url) {
 	return url.pathname === "/manifest.webmanifest";
 }
 
+const MAX_RUNTIME_ENTRIES = 120;
+
+async function putRuntimeEntry(request, response) {
+	const cache = await caches.open(RUNTIME_CACHE);
+	await cache.put(request, response);
+	const keys = await cache.keys();
+	if (keys.length > MAX_RUNTIME_ENTRIES) {
+		const excess = keys.length - MAX_RUNTIME_ENTRIES;
+		await Promise.all(keys.slice(0, excess).map((key) => cache.delete(key)));
+	}
+}
+
 self.addEventListener("message", (event) => {
 	const data = event.data || {};
 	if (data.type === "VCH_PWA_SKIP_WAITING") {
@@ -80,8 +92,17 @@ self.addEventListener("message", (event) => {
 		return;
 	}
 	if (data.type === "VCH_PWA_CLEAR_CACHES") {
+		// Clear runtime/dynamic caches on sign-out, while preserving SHELL_CACHE
+		// (which holds only the public /offline fallback page, icons, and manifest)
+		// so offline navigation keeps working until the next service worker deploy.
 		event.waitUntil(
-			caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith(CACHE_PREFIX)).map((key) => caches.delete(key)))),
+			caches.keys().then((keys) =>
+				Promise.all(
+					keys
+						.filter((key) => key.startsWith(CACHE_PREFIX) && key !== SHELL_CACHE)
+						.map((key) => caches.delete(key)),
+				),
+			),
 		);
 		return;
 	}
@@ -120,7 +141,7 @@ self.addEventListener("fetch", (event) => {
 				return fetch(request).then((response) => {
 					if (response.ok) {
 						const copy = response.clone();
-						caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined);
+						putRuntimeEntry(request, copy).catch(() => undefined);
 					}
 					return response;
 				});

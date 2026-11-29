@@ -272,6 +272,7 @@ export async function GET(
         }
         client = await connectSsh({
           host: connectionCredentials.host,
+          pinCustomerHost: connectionCredentials.pinCustomerHost,
           port: connectionCredentials.port,
           username: connectionCredentials.username,
           hostKeySha256: connectionCredentials.hostKeySha256,

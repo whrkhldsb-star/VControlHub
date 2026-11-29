@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n/service-translations";
 export const STORAGE_SSH_SERVER_SELECT = {
   id: true,
   teamId: true,
+  origin: true,
   agentTokenHash: true,
   host: true,
   port: true,
@@ -34,6 +35,7 @@ export type StorageSshCredentialNode = {
   server: {
     id: string;
     teamId?: string | null;
+    origin?: string | null;
     agentTokenHash?: string | null;
     managementMode: string;
     operatingSystem: string;
@@ -51,6 +53,7 @@ export type ResolvedStorageSshCredentials = {
   /** The selected host is the registered Windows server's OpenSSH endpoint. */
   windowsOpenSsh?: boolean;
   enforceHostKeyPin?: boolean;
+  pinCustomerHost?: boolean;
   host: string;
   port: number;
   username: string;
@@ -120,9 +123,11 @@ export function resolveStorageSshCredentials(node: StorageSshCredentialNode): Re
   // Windows profiles register the SSH key independently of their RDP port.
   // A node can override the endpoint even on the same hostname.
   const windowsOpenSsh = usesWindowsOpenSsh(node);
+  const pinCustomerHost = node.server?.origin === "CUSTOMER";
   return {
     host, port, username, connectionType, privateKey, password, hostKeySha256,
     enforceHostKeyPin: true,
+    ...(pinCustomerHost ? { pinCustomerHost: true } : {}),
     ...(key?.passphrase ? { passphrase: key.passphrase } : {}),
     ...(agentServerId ? { agentServerId } : {}),
     ...(sameLinuxEndpoint && node.server && node.teamId !== undefined && username === node.server.username && {

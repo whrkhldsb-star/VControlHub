@@ -478,7 +478,13 @@ export function applicationSchema(env) {
 }
 
 const ALLOWED_PSQL_META_LINE = /^[ \t]*\\(?:un)?restrict(?:\s+[A-Za-z0-9_-]+)?[ \t]*$/;
-const COPY_FROM_STDIN_LINE = /^[ \t]*COPY\b[\s\S]*\bFROM\s+stdin\s*;[ \t]*$/i;
+// Only match pg_dump's exact single-statement `COPY [schema.]table [(cols)] FROM stdin;`
+// with no embedded semicolons, comments, or subqueries so a crafted line like
+// `COPY (SELECT 1) TO STDOUT; -- FROM stdin;` cannot flip `inCopyData = true`.
+const COPY_FROM_STDIN_LINE =
+  /^[ \t]*COPY[ \t]+(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+")(?:\.(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+"))?[ \t]*(?:\([^;()\r\n]*\))?[ \t]+FROM[ \t]+stdin[ \t]*;[ \t]*$/i;
+const SAFE_STANDARD_CONFORMING_STRINGS_LINE =
+  /^[ \t]*(?:SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?standard_conforming_strings[ \t]*(?:=|TO)[ \t]*'?on'?|SELECT[ \t]+pg_catalog\.set_config\(\s*'standard_conforming_strings'\s*,\s*'on'\s*,\s*(?:true|false)\s*\))[ \t]*;[ \t]*$/i;
 
 /**
  * Scan a SQL line outside COPY data blocks for unquoted psql backslash
@@ -488,12 +494,14 @@ const COPY_FROM_STDIN_LINE = /^[ \t]*COPY\b[\s\S]*\bFROM\s+stdin\s*;[ \t]*$/i;
  * style command injections fail fast before psql reads them.
  */
 function scanSqlLineForMetaCommands(line, state) {
-  if (!state.inSingleQuote && !state.inDoubleQuote && !state.dollarTag && state.blockCommentDepth === 0) {
+  const startedClean = !state.inSingleQuote && !state.inDoubleQuote && !state.dollarTag && state.blockCommentDepth === 0;
+  if (startedClean) {
     if (ALLOWED_PSQL_META_LINE.test(line)) return;
     if (/^[ \t]*\\/.test(line)) {
       throw new Error("Disallowed psql meta-command in database dump");
     }
   }
+  let activeCode = "";
   let i = 0;
   while (i < line.length) {
     const ch = line[i];
@@ -514,14 +522,16 @@ function scanSqlLineForMetaCommands(line, state) {
       continue;
     }
     if (state.inSingleQuote) {
-      if (ch === "'" && next === "'") { i += 2; continue; }
-      if (ch === "\\" && state.escapeString && i + 1 < line.length) { i += 2; continue; }
+      activeCode += ch;
+      if (ch === "'" && next === "'") { activeCode += next; i += 2; continue; }
+      if (ch === "\\" && state.escapeString && i + 1 < line.length) { activeCode += next; i += 2; continue; }
       if (ch === "'") { state.inSingleQuote = false; state.escapeString = false; }
       i += 1;
       continue;
     }
     if (state.inDoubleQuote) {
-      if (ch === '"' && next === '"') { i += 2; continue; }
+      activeCode += ch;
+      if (ch === '"' && next === '"') { activeCode += next; i += 2; continue; }
       if (ch === '"') state.inDoubleQuote = false;
       i += 1;
       continue;
@@ -529,13 +539,14 @@ function scanSqlLineForMetaCommands(line, state) {
     if (ch === "-" && next === "-") break; // rest of line is a SQL line comment
     if (ch === "/" && next === "*") { state.blockCommentDepth = 1; i += 2; continue; }
     if ((ch === "E" || ch === "e") && next === "'") {
+      activeCode += ch + next;
       state.inSingleQuote = true;
       state.escapeString = true;
       i += 2;
       continue;
     }
-    if (ch === "'") { state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
-    if (ch === '"') { state.inDoubleQuote = true; i += 1; continue; }
+    if (ch === "'") { activeCode += ch; state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
+    if (ch === '"') { activeCode += ch; state.inDoubleQuote = true; i += 1; continue; }
     if (ch === "$") {
       const m = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(line.slice(i));
       if (m) {
@@ -547,7 +558,15 @@ function scanSqlLineForMetaCommands(line, state) {
     if (ch === "\\") {
       throw new Error("Disallowed psql meta-command in database dump");
     }
+    activeCode += ch;
     i += 1;
+  }
+  // Turning standard_conforming_strings off changes `\'` inside plain single-quoted
+  // strings into an escape, which would desynchronize psql's lexer from our scanner.
+  if (/\bstandard_conforming_strings\b/i.test(activeCode)) {
+    if (!startedClean || !SAFE_STANDARD_CONFORMING_STRINGS_LINE.test(line)) {
+      throw new Error("Disallowed standard_conforming_strings setting in database dump");
+    }
   }
 }
 
@@ -568,8 +587,9 @@ export async function* rejectPsqlMetaCommands(chunks) {
       if (line === "\\.") inCopyData = false;
       return;
     }
+    const startedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
     scanSqlLineForMetaCommands(line, sqlState);
-    if (!sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0 && COPY_FROM_STDIN_LINE.test(line)) {
+    if (startedClean && !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0 && COPY_FROM_STDIN_LINE.test(line)) {
       inCopyData = true;
     }
   };
@@ -584,10 +604,17 @@ export async function* rejectPsqlMetaCommands(chunks) {
       start = nl + 1;
       nl = text.indexOf("\n", start);
     }
+    // Yield only complete lines that passed inspection; keep any unterminated
+    // trailing fragment buffered until its newline or EOF is inspected.
+    if (start > 0) {
+      yield Buffer.from(text.slice(0, start), "latin1");
+    }
     carry = text.slice(start);
-    yield buf;
   }
-  if (carry.length > 0) inspectLine(carry);
+  if (carry.length > 0) {
+    inspectLine(carry);
+    yield Buffer.from(carry, "latin1");
+  }
 }
 
 /** Stream through the same EOF check before psql commits or a read-only drill succeeds. */

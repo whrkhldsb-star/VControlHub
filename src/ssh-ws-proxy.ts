@@ -20,7 +20,7 @@ import { prisma } from "@/lib/db";
 import { auditUserAction } from "@/lib/audit/service";
 import { config } from "@/lib/config/env";
 import { decryptServerPassword, decryptSshPrivateKey, decryptSshKeyPassphrase } from "@/lib/ssh/ssh-key-crypto";
-import { createVerifiedSshConfig } from "@/lib/ssh/client";
+import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { isHostKeyRejection } from "@/lib/ssh/host-key-error";
 import { closeSocket } from "@/lib/ws/close-socket";
 import { PreAuthLimiter, upgradeClientAddress } from "@/lib/ws/pre-auth-limiter";
@@ -145,6 +145,7 @@ export async function resolveServerConnection(
 	select: {
 	 id: true,
 	 name: true,
+	 origin: true,
 	 host: true,
 	 port: true,
 	 username: true,
@@ -158,6 +159,7 @@ export async function resolveServerConnection(
 	},
 	});
 	if (!srv || !srv.enabled) return null;
+	const connectHost = srv.origin === "CUSTOMER" ? await resolvePinnedCustomerSshHost(srv.host) : undefined;
 
 	if (srv.operatingSystem === "WINDOWS") {
 	// Windows terminals ride the OpenSSH Server captured by the cloud-storage
@@ -184,6 +186,7 @@ export async function resolveServerConnection(
 	return {
 	 teamId: srv.teamId,
 	 host: srv.host,
+	 ...(connectHost ? { connectHost } : {}),
 	 port: resolveStorageSshPort({ port: sftpNode.port, server: srv }),
 	 username: sftpNode.username,
 	 connectionType: "PASSWORD",
@@ -200,6 +203,7 @@ export async function resolveServerConnection(
 	return {
 	teamId: srv.teamId,
 	host: srv.host,
+	...(connectHost ? { connectHost } : {}),
 	port: srv.port,
 	username: srv.username,
 	connectionType: srv.connectionType,
@@ -229,6 +233,7 @@ export function buildTerminalSshConfig(
 ) {
 	const sshConfig = createVerifiedSshConfig({
 		host: connParams.host,
+		...(connParams.connectHost ? { connectHost: connParams.connectHost } : {}),
 		port: connParams.port,
 		username: connParams.username,
 		hostKeySha256: connParams.hostKeySha256,

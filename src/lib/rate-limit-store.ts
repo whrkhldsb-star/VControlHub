@@ -48,6 +48,11 @@ export interface RateLimitStore {
   /** Charge one failure to every supplied counter atomically. Results follow the input order. */
   recordFailures(_counters: FailureCounter[], _lockoutMs: number, _retentionMs: number): Promise<AccountLockoutState[]>;
   deleteLockouts(_keys: string[]): Promise<void>;
+  /**
+   * Atomically claim a one-time replay nonce for `ttlMs`.
+   * Returns `true` if the nonce was not previously seen, `false` on replay.
+   */
+  claimReplayNonce(_key: string, _ttlMs: number): Promise<boolean>;
 }
 
 // ── In-memory implementation ────────────────────────────────────
@@ -88,6 +93,7 @@ class MemoryRateLimitStore implements RateLimitStore {
   >();
   private lastLockoutSweepAt = 0;
   private challenges = new Map<string, Map<string, number>>();
+  private replayNonces = new Map<string, number>();
 
   constructor() {
     // Periodic cleanup — unref'd so the timer never keeps a process (tests,
@@ -243,8 +249,31 @@ class MemoryRateLimitStore implements RateLimitStore {
     }
   }
 
+  async claimReplayNonce(key: string, ttlMs: number): Promise<boolean> {
+    const bounded = boundedKey(key);
+    const now = Date.now();
+    if (this.replayNonces.size >= MEMORY_STORE_MAX_KEYS) {
+      for (const [existing, expiresAt] of this.replayNonces) {
+        if (expiresAt <= now) this.replayNonces.delete(existing);
+      }
+      if (this.replayNonces.size >= MEMORY_STORE_MAX_KEYS) {
+        const oldest = this.replayNonces.keys().next().value;
+        if (oldest !== undefined) this.replayNonces.delete(oldest);
+      }
+    }
+    const existingExpiry = this.replayNonces.get(bounded);
+    if (existingExpiry !== undefined && existingExpiry > now) {
+      return false;
+    }
+    this.replayNonces.set(bounded, now + Math.max(1, ttlMs));
+    return true;
+  }
+
   private cleanup() {
     const now = Date.now();
+    for (const [key, expiresAt] of this.replayNonces) {
+      if (expiresAt <= now) this.replayNonces.delete(key);
+    }
     for (const key of this.challenges.keys()) this.liveTickets(key, now);
     for (const [name, map] of this.timestamps) {
       for (const [key, state] of map) {
@@ -284,7 +313,7 @@ interface RedisClientLike {
   on(event: "error", listener: (error: unknown) => void): unknown;
   connect(): Promise<void>;
   eval(script: string, options: { keys: string[]; arguments: string[] }): Promise<unknown>;
-  set(key: string, value: string, options?: { PX?: number }): Promise<unknown>;
+  set(key: string, value: string, options?: { PX?: number; NX?: boolean }): Promise<unknown>;
   del(keys: string[]): Promise<unknown>;
   multi(): {
     zAdd(key: string, entry: { score: number; value: string }): unknown;
@@ -496,6 +525,15 @@ class RedisRateLimitStore implements RateLimitStore {
   async deleteLockouts(keys: string[]): Promise<void> {
     const client = await this.getClient();
     await client.del(keys.flatMap(key => [`${this.prefix}lockout:${key}`, `${this.prefix}challenge:${key}`]));
+  }
+
+  async claimReplayNonce(key: string, ttlMs: number): Promise<boolean> {
+    const client = await this.getClient();
+    const res = await client.set(`${this.prefix}nonce:${boundedKey(key)}`, "1", {
+      PX: Math.max(1, ttlMs),
+      NX: true,
+    });
+    return res === "OK" || res === true;
   }
 }
 

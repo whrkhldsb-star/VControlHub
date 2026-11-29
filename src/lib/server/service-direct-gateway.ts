@@ -364,6 +364,7 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
   let linuxInstallLeftovers = false;
   let ssh: Awaited<ReturnType<typeof buildSshParamsFromServer>>;
   let command: string;
+  let commandStdin: string | undefined;
   try {
     if (windows) {
       if (!server.password || !server.storageNode?.username) throw new ValidationError(t("backend.server.windowsGatewayRequiresSftpCredentials"));
@@ -380,11 +381,13 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
         : buildUninstallWindowsDirectGatewayCommand();
     } else {
       ssh = await buildSshParamsFromServer(server, server.sshKey, deleted ? undefined : server.teamId);
-      command = input.enabled
-        ? buildInstallDirectGatewayCommand({
+      if (input.enabled) {
+        // The gateway gets a key of its own, never the hub's shared secret (see direct-gateway-key.ts).
+        // Pass DIRECT_SECRET over SSH stdin so local users cannot read it from /proc/<pid>/cmdline.
+        commandStdin = `${deriveDirectGatewayServerKey(getConfiguredDirectAccessSecret(), input.serverId, keyVersion)}\n`;
+        command = buildInstallDirectGatewayCommand({
           rootPath: basePath,
-          // The gateway gets a key of its own, never the hub's shared secret (see direct-gateway-key.ts).
-          secret: deriveDirectGatewayServerKey(getConfiguredDirectAccessSecret(), input.serverId, keyVersion),
+          secretFromStdin: true,
           port: DIRECT_GATEWAY_DEFAULT_PORT,
           bindAddress,
           autoReverseProxy,
@@ -392,9 +395,11 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
             ? DIRECT_GATEWAY_HTTPS_PUBLIC_PORT
             : undefined,
           tlsHost: publicHost,
-        })
-        : `${buildUninstallDirectGatewayCommand()}
+        });
+      } else {
+        command = `${buildUninstallDirectGatewayCommand()}
 test "$(systemctl show -p ActiveState --value vcontrolhub-direct.service)" = inactive`;
+      }
     }
   } catch (error) {
     if (!input.bestEffort) throw error;
@@ -431,6 +436,7 @@ test "$(systemctl show -p ActiveState --value vcontrolhub-direct.service)" = ina
       const result = await execRemoteCommand({
         ...ssh,
         command,
+        ...(commandStdin !== undefined ? { stdin: commandStdin } : {}),
         timeout: 180_000,
       });
       if (result.exitCode !== 0) {

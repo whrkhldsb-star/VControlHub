@@ -92,7 +92,8 @@ async function getGrantUsageBytes(input: { storageNodeId: string; pathPrefix: st
   const usage = await prisma.fileEntry.aggregate({
     where: {
       storageNodeId: input.storageNodeId,
-      isDeleted: false,
+      // Count both live and recycle-bin files because soft-deleted files remain
+      // on disk until permanently purged and must not bypass grant quotas.
       entryType: "FILE",
       ...(normalizedPrefix
         ? {
@@ -270,12 +271,16 @@ export async function assertStorageAccess(input: {
         input.storageNodeId,
       );
       try {
-        // The grant already counts the live file being replaced. Every enclosing quota that
-        // gains the moved bytes must admit them under the same node lock.
-        const replacedBytes = members ? BigInt(0) : await getReplacedFileBytes(input.storageNodeId, targetPath, caseInsensitive);
+        // The grant already counts the live file being replaced AND any files currently
+        // sitting in the recycle bin. On recycle-bin restore (`operation === "delete"`),
+        // the revived bytes are already in `usedBytes`, so we verify `usedBytes <= quotaBytes`
+        // without double-charging them.
+        const isRecycleRestore = input.operation === "delete";
+        const replacedBytes = isRecycleRestore || members ? BigInt(0) : await getReplacedFileBytes(input.storageNodeId, targetPath, caseInsensitive);
         for (const grant of quotas) {
           const usedBytes = await getGrantUsageBytes({ storageNodeId: input.storageNodeId, pathPrefix: grant.pathPrefix, caseInsensitive });
-          if (usedBytes - replacedBytes + charges.get(grant.id)!.bytes > grant.quotaBytes!) {
+          const addedBytes = isRecycleRestore ? BigInt(0) : charges.get(grant.id)!.bytes;
+          if (usedBytes - replacedBytes + addedBytes > grant.quotaBytes!) {
             await releaseQuotaGuard();
             return { allowed: false, reason: STORAGE_ACCESS_DENIED_REASONS.quotaExceeded, matchedGrantId: grant.id };
           }
