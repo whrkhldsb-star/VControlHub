@@ -292,6 +292,8 @@ type PosixToken = {
   value: string;
   quoted: boolean;
   escaped: boolean;
+  hasUnquotedGlob: boolean;
+  hasUnquotedBrace: boolean;
 };
 
 /**
@@ -307,6 +309,8 @@ function tokenizePosixSegment(segment: string): PosixToken[] | null {
   let inToken = false;
   let quoted = false;
   let escaped = false;
+  let hasUnquotedGlob = false;
+  let hasUnquotedBrace = false;
   let inSingle = false;
   let inDouble = false;
   let i = 0;
@@ -367,22 +371,26 @@ function tokenizePosixSegment(segment: string): PosixToken[] | null {
     }
     if (/\s/.test(ch)) {
       if (inToken) {
-        tokens.push({ value, quoted, escaped });
+        tokens.push({ value, quoted, escaped, hasUnquotedGlob, hasUnquotedBrace });
         value = "";
         inToken = false;
         quoted = false;
         escaped = false;
+        hasUnquotedGlob = false;
+        hasUnquotedBrace = false;
       }
       i += 1;
       continue;
     }
+    if (ch === "*" || ch === "?" || ch === "[") hasUnquotedGlob = true;
+    if (ch === "{") hasUnquotedBrace = true;
     value += ch;
     inToken = true;
     i += 1;
   }
 
   if (inSingle || inDouble) return null;
-  if (inToken) tokens.push({ value, quoted, escaped });
+  if (inToken) tokens.push({ value, quoted, escaped, hasUnquotedGlob, hasUnquotedBrace });
   return tokens;
 }
 
@@ -445,13 +453,14 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
     if ((arg.quoted || arg.escaped) && arg.value.startsWith("-")) {
       return { level: "high", reason: "high.obfuscated_flag_or_binary", usedSudo, normalizedText };
     }
-    // Unquoted glob characters inside a CLI flag (`find /srv -dele?e`, `-exe[c]`)
-    // can expand against attacker-created cwd filenames like `./-delete`.
-    if (!arg.quoted && arg.value.startsWith("-") && /[*?[\]]/.test(arg.value)) {
+    // Any unquoted glob whose expansion can start with `-` (`-dele?e`, `*`, `?elete`,
+    // `[-]delete`, `''*`) can expand against attacker-created cwd filenames like
+    // `./-delete` or `./--pre=sh` into an arbitrary destructive flag.
+    if (arg.hasUnquotedGlob && /^[-*?[]/.test(arg.value)) {
       return { level: "high", reason: "high.complex_shell_syntax", usedSudo, normalizedText };
     }
-    // Unquoted brace expansion on flags or paths (e.g. `find /srv -{delete,print}`)
-    if (!arg.quoted && /\{[^}]*,[^}]*\}/.test(arg.value)) {
+    // Unquoted brace expansion on flags or paths (e.g. `find /srv -{delete,print}`, `''{a,-delete}`)
+    if (arg.hasUnquotedBrace && /\{[^}]*,[^}]*\}/.test(arg.value)) {
       return { level: "high", reason: "high.complex_shell_syntax", usedSudo, normalizedText };
     }
   }

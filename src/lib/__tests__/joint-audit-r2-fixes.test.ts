@@ -64,28 +64,42 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 		});
 	});
 
-	describe("R2-P1-2: Dollar-quote boundary after digits/parameters (1$a$, $1$a$, 1.5$q$)", () => {
-		it("rejects meta-command injections hidden after numeric/parameter-prefixed dollar quotes", async () => {
-			await expect(runFilter("SELECT 1$a$ ' $a$ \\! id #'\n")).rejects.toThrow(/meta-command/i);
-			await expect(runFilter("SELECT $1$a$ ' $a$ \\! id #'\n")).rejects.toThrow(/meta-command/i);
-			await expect(runFilter("SELECT 1.5$q$ ' $q$ \\! id #'\n")).rejects.toThrow(/meta-command/i);
+	describe("R2-P1-2 & R3-P1-1: Ambiguous numeric/parameter prefixes before $, E', and U&'", () => {
+		it("refuses all numeric/parameter-prefixed dollar quotes and escape strings across PG 13–17", async () => {
+			await expect(runFilter("SELECT 1$a$ ' $a$ \\! id #'\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT $1$a$ ' $a$ \\! id #'\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT 1.5$q$ ' $q$ \\! id #'\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT 1a$q$\n\\! touch /tmp/pwned\n$q$;\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT $1a$q$\n\\! id\n$q$;\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT 0x1$q$\n\\! id\n$q$;\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT 1e$q$\n\\! id\n$q$;\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT 1_$q$\n\\! id\n$q$;\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT 1E'\\''\n\\! id\n';\n")).rejects.toThrow(/ambiguous|meta-command/i);
+			await expect(runFilter("SELECT 1U&'x'\n\\! id\n';\n")).rejects.toThrow(/ambiguous|meta-command/i);
 			// Identifier prefixes must STILL fail closed
 			await expect(runFilter("SELECT x$q$\n\\! id\n")).rejects.toThrow(/meta-command/i);
 			await expect(runFilter("SELECT x1$q$\n\\! id\n")).rejects.toThrow(/meta-command/i);
+			await expect(runFilter("SELECT foo$1$a$\n\\! id\n")).rejects.toThrow(/meta-command/i);
 		});
 
-		it("allows legitimate numeric-adjacent dollar-quoted literals without meta-commands", async () => {
-			const sql = "SELECT 1$a$hello$a$;\n";
+		it("allows standard separated dollar-quoted literals, scientific notation, and parameters", async () => {
+			const sql = "SELECT 1, 1e5, $1, $a$hello$a$, E'line1\\nline2';\n";
 			await expect(runFilter(sql)).resolves.toBe(sql);
 		});
 	});
 
-	describe("R2-P2-3: Glob-in-flag & non-system binary path hardening in command risk classifier", () => {
-		it("elevates unquoted glob flags and non-system binary paths to high risk", () => {
+	describe("R2-P2-3 & R3-P2-3: Glob-in-flag, leading-glob, and non-system binary path hardening", () => {
+		it("elevates unquoted globs that can expand to flags and non-system binary paths to high risk", () => {
 			const bypasses = [
 				"find /srv/data -dele?e",
 				"find /srv/data -exe[c] id {} +",
 				"find /srv/data -del*",
+				"find /srv/data *",
+				"find /srv/data ?elete",
+				"find /srv/data [-]delete",
+				"find /srv/data ''*",
+				"find /srv/data ''{a,-delete}",
+				"rg foo *",
 				'/tmp/cat -c "r\\m -rf /srv"',
 				"./ls -la /srv/app",
 				"/home/user/bin/tail -n 10 /var/log/app.log",
@@ -110,7 +124,7 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 		});
 	});
 
-	describe("R2-P2-4: Sign-out-everywhere live socket & detached shell fan-out", () => {
+	describe("R2-P2-4 & R3-P2-4: Sign-out-everywhere fan-out & closed-socket leak guard", () => {
 		it("accepts and delivers the ALL_SESSIONS_TOKEN_HASH wildcard marker", () => {
 			const msg = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: ALL_SESSIONS_TOKEN_HASH };
 			expect(readSessionSignout(msg)).toBe(ALL_SESSIONS_TOKEN_HASH);
@@ -124,11 +138,14 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			}
 		});
 
-		it("broadcasts publishUserSignoutAll in /api/auth/signout-all and handles wildcard in all WS layers", () => {
+		it("broadcasts publishUserSignoutAll, handles wildcard in all WS layers, and guards closed SSH sockets", () => {
 			expect(readRepoFile("src/app/api/auth/signout-all/route.ts")).toContain("publishUserSignoutAll");
 			expect(readRepoFile("src/lib/ws/notification-ws.ts")).toContain("ALL_SESSIONS_TOKEN_HASH");
 			expect(readRepoFile("src/lib/rdp/ws.ts")).toContain("ALL_SESSIONS_TOKEN_HASH");
-			expect(readRepoFile("src/ssh-ws-proxy.ts")).toContain("ALL_SESSIONS_TOKEN_HASH");
+			const sshProxy = readRepoFile("src/ssh-ws-proxy.ts");
+			expect(sshProxy).toContain("ALL_SESSIONS_TOKEN_HASH");
+			// Ensure userId is only attached to still-open tracked sockets (never re-inserting closed sockets)
+			expect(sshProxy).toMatch(/if \(ws\.readyState !== WebSocket\.OPEN\) return;\r?\n\tconst trackedSocket = socketSessionHashes\.get\(ws\);/);
 		});
 	});
 });

@@ -941,7 +941,11 @@ wss.on("connection", async (ws, req) => {
 		closeSocket(ws);
 		return;
 	}
-	socketSessionHashes.set(ws, { tokenHash, userId: session.userId });
+	if (ws.readyState !== WebSocket.OPEN) return;
+	const trackedSocket = socketSessionHashes.get(ws);
+	if (trackedSocket) {
+		trackedSocket.userId = session.userId;
+	}
 
 	if (!canUseSshTerminal(session)) {
 		ws.send(JSON.stringify({ type: "error", data: say("backend.sshTerminal.permissionDenied"), fatal: true }));
