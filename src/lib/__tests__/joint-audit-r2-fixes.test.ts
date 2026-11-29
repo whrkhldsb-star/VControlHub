@@ -116,10 +116,29 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(
 				runFilter("SELECT U&'abc' UESCAPE '!';\n"),
 			).rejects.toThrow(/dynamic SQL/i);
+			// R7: SET/**/NAMES, multiline SET\nNAMES, and UPDATE pg_settings bypasses
+			await expect(
+				runFilter("SET/**/NAMES 'SJIS';\nSELECT E'\x82\\' ; \\! id ; --';\n"),
+			).rejects.toThrow(/client_encoding/i);
+			await expect(
+				runFilter("SET SESSION/**/NAMES 'SJIS';\n"),
+			).rejects.toThrow(/client_encoding/i);
+			await expect(
+				runFilter("SET\nNAMES 'SJIS';\n"),
+			).rejects.toThrow(/client_encoding/i);
+			await expect(
+				runFilter("UPDATE pg_catalog.pg_settings SET setting = 'off' WHERE name = 'standard' || '_conforming_strings';\n"),
+			).rejects.toThrow(/pg_settings/i);
+			await expect(
+				runFilter("UPDATE pg_settings SET setting = 'SJIS' WHERE name = 'client' || '_encoding';\n"),
+			).rejects.toThrow(/pg_settings/i);
+			await expect(
+				runFilter('SELECT $$a$$U&"x";\n'),
+			).rejects.toThrow(/unicode-escaped identifier/i);
 		});
 
-		it("allows standard separated dollar-quoted literals, valid server encodings, scientific notation, and parameters", async () => {
-			const sql = "SET client_encoding = 'UTF8';\nSET client_encoding = 'SQL_ASCII';\nSET client_encoding = 'LATIN1';\nSELECT 1, 1e5, $1, $a$hello$a$, $\xe9$ok$\xe9$, E'line1\\nline2';\n";
+		it("allows standard separated dollar-quoted literals, valid server encodings, string comments mentioning uescape, scientific notation, and parameters", async () => {
+			const sql = "SET client_encoding = 'UTF8';\nSET client_encoding = 'SQL_ASCII';\nSET client_encoding = 'LATIN1';\nCOMMENT ON TABLE public.items IS 'mentions uescape safely';\nSELECT 1, 1e5, $1, $a$hello$a$, $\xe9$ok$\xe9$, E'line1\\nline2';\n";
 			await expect(runFilter(sql)).resolves.toBe(sql);
 		});
 
