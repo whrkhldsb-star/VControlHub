@@ -485,10 +485,12 @@ const COPY_FROM_STDIN_LINE =
   /^[ \t]*COPY[ \t]+(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+")(?:\.(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+"))?[ \t]*(?:\([^;()\r\n]*\))?[ \t]+FROM[ \t]+stdin[ \t]*;[ \t]*$/i;
 const SAFE_STANDARD_CONFORMING_STRINGS_LINE =
   /^[ \t]*(?:SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?standard_conforming_strings[ \t]*(?:=|TO)[ \t]*'?on'?|SELECT[ \t]+pg_catalog\.set_config\(\s*'standard_conforming_strings'\s*,\s*'on'\s*,\s*(?:true|false)\s*\))[ \t]*;[ \t]*$/i;
-// pg_dump only ever emits UTF8 here; switching to SJIS/BIG5/GBK/GB18030/UHC lets
-// multibyte trailing 0x5C bytes eat `\'` escapes inside E'...' and desync psql.
+// Allow all valid PostgreSQL server/database encodings (e.g. UTF8, SQL_ASCII,
+// LATIN1..10, EUC_*, WIN*, KOI8*) while refusing client-only encodings whose
+// multibyte trailing 0x5C bytes can eat `\'` escapes (SJIS, SHIFT_JIS_2004,
+// BIG5, GBK, GB18030, UHC, JOHAB).
 const SAFE_CLIENT_ENCODING_LINE =
-  /^[ \t]*SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?(?:client_encoding[ \t]*(?:=|TO)|NAMES)[ \t]*'?UTF8'?[ \t]*;[ \t]*$/i;
+  /^[ \t]*SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?(?:client_encoding[ \t]*(?:=|TO)|NAMES)[ \t]*'?(?:UTF8|UNICODE|SQL_ASCII|LATIN(?:[1-9]|10)|ISO_8859_[5678]|WIN(?:866|874|125[0-8])|KOI8[RU]|EUC_(?:JP|CN|KR|TW|JIS_2004)|MULE_INTERNAL)'?[ \t]*;[ \t]*$/i;
 // Explicit allowlist of pg_dump's literal set_config() calls; any other set_config()
 // (including quoted `"set_config"`, split across lines, or inside DO $$...$$) is refused.
 const SAFE_PG_DUMP_SET_CONFIG_LINE =
@@ -618,6 +620,11 @@ function scanSqlLineForMetaCommands(line, state) {
         continue;
       }
     }
+    if ((ch === "U" || ch === "u") && next === "&" && line[i + 2] === '"') {
+      if (hasAmbiguousNumericPrefix(line, i) || atBoundary) {
+        throw new Error("Disallowed unicode-escaped identifier in database dump");
+      }
+    }
     if (ch === "'") { activeCode += ch; state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
     if (ch === '"') { activeCode += ch; state.inDoubleQuote = true; i += 1; continue; }
     if (ch === "$") {
@@ -664,8 +671,9 @@ function scanSqlLineForMetaCommands(line, state) {
     }
   }
   if (
-    /(?:^|;)[ \t]*DO\b/i.test(activeCode) ||
-    /\bEXECUTE\b/i.test(dollarCode)
+    /(?:^|;)\s*DO\b/i.test(activeCode) ||
+    /\bEXECUTE\b/i.test(dollarCode) ||
+    /\bUESCAPE\b/i.test(combinedCode)
   ) {
     throw new Error("Disallowed dynamic SQL block in database dump");
   }

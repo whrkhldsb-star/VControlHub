@@ -106,10 +106,20 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(
 				runFilter("DO\n$$BEGIN PERFORM 1; END$$;\n"),
 			).rejects.toThrow(/dynamic SQL/i);
+			// R6: U&"..." Unicode-escaped identifiers and UESCAPE bypasses
+			await expect(
+				runFilter('SET U&"st\\0061ndard_conforming_strings" TO off;\n'),
+			).rejects.toThrow(/unicode-escaped identifier/i);
+			await expect(
+				runFilter('SELECT pg_catalog.U&"set_confi\\0067"(\'search_path\',\'\',false);\n'),
+			).rejects.toThrow(/unicode-escaped identifier/i);
+			await expect(
+				runFilter("SELECT U&'abc' UESCAPE '!';\n"),
+			).rejects.toThrow(/dynamic SQL/i);
 		});
 
-		it("allows standard separated dollar-quoted literals, UTF8 client_encoding, scientific notation, and parameters", async () => {
-			const sql = "SET client_encoding = 'UTF8';\nSELECT 1, 1e5, $1, $a$hello$a$, $\xe9$ok$\xe9$, E'line1\\nline2';\n";
+		it("allows standard separated dollar-quoted literals, valid server encodings, scientific notation, and parameters", async () => {
+			const sql = "SET client_encoding = 'UTF8';\nSET client_encoding = 'SQL_ASCII';\nSET client_encoding = 'LATIN1';\nSELECT 1, 1e5, $1, $a$hello$a$, $\xe9$ok$\xe9$, E'line1\\nline2';\n";
 			await expect(runFilter(sql)).resolves.toBe(sql);
 		});
 
