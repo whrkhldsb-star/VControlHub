@@ -554,14 +554,24 @@ function scanSqlLineForMetaCommands(line, state) {
     }
   }
   let activeCode = "";
+  let unquotedCode = "";
   let dollarCode = "";
+  let justClosedDollar = false;
   let i = 0;
   while (i < line.length) {
     const ch = line[i];
     const next = line[i + 1];
     if (state.blockCommentDepth > 0) {
       if (ch === "/" && next === "*") { state.blockCommentDepth += 1; i += 2; continue; }
-      if (ch === "*" && next === "/") { state.blockCommentDepth -= 1; i += 2; continue; }
+      if (ch === "*" && next === "/") {
+        state.blockCommentDepth -= 1;
+        if (state.blockCommentDepth === 0) {
+          activeCode += " ";
+          unquotedCode += " ";
+        }
+        i += 2;
+        continue;
+      }
       i += 1;
       continue;
     }
@@ -569,6 +579,9 @@ function scanSqlLineForMetaCommands(line, state) {
       if (line.startsWith(state.dollarTag, i)) {
         i += state.dollarTag.length;
         state.dollarTag = null;
+        activeCode += " ";
+        unquotedCode += " ";
+        justClosedDollar = true;
         continue;
       }
       dollarCode += ch;
@@ -579,14 +592,14 @@ function scanSqlLineForMetaCommands(line, state) {
       activeCode += ch;
       if (ch === "'" && next === "'") { activeCode += next; i += 2; continue; }
       if (ch === "\\" && state.escapeString && i + 1 < line.length) { activeCode += next; i += 2; continue; }
-      if (ch === "'") { state.inSingleQuote = false; state.escapeString = false; }
+      if (ch === "'") { state.inSingleQuote = false; state.escapeString = false; unquotedCode += " "; }
       i += 1;
       continue;
     }
     if (state.inDoubleQuote) {
       activeCode += ch;
       if (ch === '"' && next === '"') { activeCode += next; i += 2; continue; }
-      if (ch === '"') state.inDoubleQuote = false;
+      if (ch === '"') { state.inDoubleQuote = false; unquotedCode += " "; }
       i += 1;
       continue;
     }
@@ -595,13 +608,15 @@ function scanSqlLineForMetaCommands(line, state) {
     // E'...' / e'...', U&'...', and $tag$...$tag$ are ONLY recognized at identifier
     // boundaries; numeric/parameter-prefixed variants (e.g. `1a$q$`, `$1$a$`, `1E'...'`)
     // lex inconsistently across PG 13–17 and are never emitted by pg_dump, so refuse them.
-    const atBoundary = i === 0 || !SQL_IDENT_CHAR.test(line[i - 1]);
+    const atBoundary = i === 0 || justClosedDollar || !SQL_IDENT_CHAR.test(line[i - 1]);
+    justClosedDollar = false;
     if ((ch === "E" || ch === "e") && next === "'") {
       if (hasAmbiguousNumericPrefix(line, i)) {
         throw new Error("Disallowed ambiguous SQL token before escape string in database dump");
       }
       if (atBoundary) {
         activeCode += ch + next;
+        unquotedCode += " ";
         state.inSingleQuote = true;
         state.escapeString = true;
         i += 2;
@@ -614,6 +629,7 @@ function scanSqlLineForMetaCommands(line, state) {
       }
       if (atBoundary) {
         activeCode += ch + next + "'";
+        unquotedCode += " ";
         state.inSingleQuote = true;
         state.escapeString = false;
         i += 3;
@@ -625,8 +641,8 @@ function scanSqlLineForMetaCommands(line, state) {
         throw new Error("Disallowed unicode-escaped identifier in database dump");
       }
     }
-    if (ch === "'") { activeCode += ch; state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
-    if (ch === '"') { activeCode += ch; state.inDoubleQuote = true; i += 1; continue; }
+    if (ch === "'") { activeCode += ch; unquotedCode += " "; state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
+    if (ch === '"') { activeCode += ch; unquotedCode += " "; state.inDoubleQuote = true; i += 1; continue; }
     if (ch === "$") {
       if (hasAmbiguousNumericPrefix(line, i)) {
         throw new Error("Disallowed ambiguous SQL token before dollar delimiter in database dump");
@@ -635,6 +651,7 @@ function scanSqlLineForMetaCommands(line, state) {
         const m = /^\$(?:[A-Za-z_\x80-\xff][A-Za-z0-9_\x80-\xff]*)?\$/.exec(line.slice(i));
         if (m) {
           state.dollarTag = m[0];
+          unquotedCode += " ";
           i += m[0].length;
           continue;
         }
@@ -644,23 +661,41 @@ function scanSqlLineForMetaCommands(line, state) {
       throw new Error("Disallowed psql meta-command in database dump");
     }
     activeCode += ch;
+    unquotedCode += ch;
     i += 1;
   }
   const combinedCode = activeCode + "\n" + dollarCode;
   // Turning standard_conforming_strings off or switching client_encoding to a
   // backslash-bearing multibyte encoding (SJIS/BIG5/GBK/GB18030/UHC) desyncs
   // psql's lexer from the scanner. Also refuse anonymous DO blocks, dynamic
-  // EXECUTE inside dollar-quoted code, and any non-allowlisted set_config token
-  // (including quoted `"set_config"` or split across lines).
+  // EXECUTE inside dollar-quoted code, pg_settings updates (which call set_config
+  // via the pg_settings_u rule), and any non-allowlisted set_config token.
   if (/\bstandard_conforming_strings\b/i.test(combinedCode)) {
     if (!startedClean || !SAFE_STANDARD_CONFORMING_STRINGS_LINE.test(line)) {
       throw new Error("Disallowed standard_conforming_strings setting in database dump");
     }
   }
-  if (/\bclient_encoding\b/i.test(combinedCode) || /\bSET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?NAMES\b/i.test(combinedCode)) {
+  for (const match of unquotedCode.matchAll(/;|[A-Za-z_][A-Za-z0-9_]*/g)) {
+    const tok = match[0].toUpperCase();
+    if (tok === ";") {
+      state.atStatementStart = true;
+      state.pendingSet = false;
+    } else if (state.atStatementStart) {
+      state.atStatementStart = false;
+      state.pendingSet = tok === "SET";
+    } else if (state.pendingSet && tok === "NAMES") {
+      if (!startedClean || !SAFE_CLIENT_ENCODING_LINE.test(line)) {
+        throw new Error("Disallowed client_encoding setting in database dump");
+      }
+    }
+  }
+  if (/\bclient_encoding\b/i.test(combinedCode) || /\bSET\s+(?:(?:SESSION|LOCAL)\s+)?NAMES\b/i.test(dollarCode)) {
     if (!startedClean || !SAFE_CLIENT_ENCODING_LINE.test(line)) {
       throw new Error("Disallowed client_encoding setting in database dump");
     }
+  }
+  if (/\bpg_settings\b/i.test(combinedCode)) {
+    throw new Error("Disallowed pg_settings access in database dump");
   }
   if (/\bset_config\b/i.test(combinedCode)) {
     if (
@@ -673,7 +708,7 @@ function scanSqlLineForMetaCommands(line, state) {
   if (
     /(?:^|;)\s*DO\b/i.test(activeCode) ||
     /\bEXECUTE\b/i.test(dollarCode) ||
-    /\bUESCAPE\b/i.test(combinedCode)
+    /\bUESCAPE\b/i.test(unquotedCode)
   ) {
     throw new Error("Disallowed dynamic SQL block in database dump");
   }
@@ -694,7 +729,7 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false } = {}) 
   return async function* filterPsqlMetaCommands(chunks) {
     let carry = "";
     let inCopyData = false;
-    const sqlState = { inSingleQuote: false, escapeString: false, inDoubleQuote: false, dollarTag: null, blockCommentDepth: 0 };
+    const sqlState = { inSingleQuote: false, escapeString: false, inDoubleQuote: false, dollarTag: null, blockCommentDepth: 0, atStatementStart: true, pendingSet: false };
 
     const inspectLine = (rawLine) => {
       const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
