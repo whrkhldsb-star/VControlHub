@@ -84,11 +84,39 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(runFilter("SELECT $\xc3\xa9$'$\xc3\xa9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
 			await expect(runFilter("SELECT $\xe9$'$\xe9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
 			await expect(runFilter("SELECT $a\xe9$'$a\xe9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
+			// R5: DO blocks with concatenated EXECUTE, multiline/quoted set_config, and non-UTF8 client_encoding
+			await expect(
+				runFilter("DO $$BEGIN EXECUTE 'SET standard_' || 'conforming_strings TO off'; END$$;\nSELECT '\\'' \\! id\n';\n"),
+			).rejects.toThrow(/dynamic SQL|standard_conforming_strings/i);
+			await expect(
+				runFilter("SELECT \"set_config\"('standard_conforming_strings','off',false);\n"),
+			).rejects.toThrow(/set_config|standard_conforming_strings/i);
+			await expect(
+				runFilter("SELECT pg_catalog.set_config\n('standard_' || 'conforming_strings','off',false);\n"),
+			).rejects.toThrow(/set_config/i);
+			await expect(
+				runFilter("SET client_encoding = 'SJIS';\nSELECT E'\\x81\\x5c' \\! id\n';\n"),
+			).rejects.toThrow(/client_encoding/i);
+			await expect(
+				runFilter("SET client_encoding = 'GBK';\n"),
+			).rejects.toThrow(/client_encoding/i);
+			await expect(
+				runFilter("SET NAMES 'SJIS';\nSELECT E'\\x81\\x5c' \\! id\n';\n"),
+			).rejects.toThrow(/client_encoding/i);
+			await expect(
+				runFilter("DO\n$$BEGIN PERFORM 1; END$$;\n"),
+			).rejects.toThrow(/dynamic SQL/i);
 		});
 
-		it("allows standard separated dollar-quoted literals, scientific notation, and parameters", async () => {
-			const sql = "SELECT 1, 1e5, $1, $a$hello$a$, $\xe9$ok$\xe9$, E'line1\\nline2';\n";
+		it("allows standard separated dollar-quoted literals, UTF8 client_encoding, scientific notation, and parameters", async () => {
+			const sql = "SET client_encoding = 'UTF8';\nSELECT 1, 1e5, $1, $a$hello$a$, $\xe9$ok$\xe9$, E'line1\\nline2';\n";
 			await expect(runFilter(sql)).resolves.toBe(sql);
+		});
+
+		it("fails closed in restore.mjs when psql lacks \\restrict unless ALLOW_UNRESTRICTED_PSQL=1 is explicitly set", () => {
+			const src = readRepoFile("scripts/restore.mjs");
+			expect(src).toContain('ALLOW_UNRESTRICTED_PSQL !== "1"');
+			expect(src).toContain("CVE-2025-8714");
 		});
 	});
 

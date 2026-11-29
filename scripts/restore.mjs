@@ -268,6 +268,11 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
   // half-restored database.
   const versionProbe = await runBinary(psql, ["--version"], { env: childEnv }).catch(() => ({ stdout: "" }));
   const useRestrict = psqlSupportsRestrict(versionProbe.stdout);
+  if (!useRestrict && process.env.ALLOW_UNRESTRICTED_PSQL !== "1") {
+    fail(
+      `psql (${versionProbe.stdout.trim() || "unknown version"}) does not support CVE-2025-8714 \\restrict protection (requires 13.22+, 14.19+, 15.14+, 16.10+, 17.6+, or 18+). Upgrade postgresql-client or set ALLOW_UNRESTRICTED_PSQL=1 to override.`,
+    );
+  }
   const child = spawn(psql, ["-X", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-", "-c", verifyRestoreSql(schema), ...connArgs], { stdio: ["pipe", "ignore", "pipe"], env: childEnv });
   child.stdin.write(OFFLINE_GUARD_SQL);
   child.stdin.write(resetSchemaSql(schema));
