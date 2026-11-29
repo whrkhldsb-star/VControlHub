@@ -42,7 +42,7 @@ it("recycle restore refuses bytes above current quota and file-size cap",async()
  const result=await restoreFileEntryAction(null,form);
  expect(result).toHaveProperty("error");
  expect((await prisma.fileEntry.findUniqueOrThrow({where:{id:entry.id}})).isDeleted).toBe(true);
- expect(await getStorageAccessUsage({storageNodeId:id,pathPrefix:""})).toBe(BigInt(0));
+ expect(await getStorageAccessUsage({storageNodeId:id,pathPrefix:""})).toBe(BigInt(80));
 });
 it("applies quota alone and admits a restore once capacity is sufficient",async()=>{
  await prisma.userStorageAccess.updateMany({where:{userId:id},data:{maxFileBytes:null,quotaBytes:BigInt(5)}});

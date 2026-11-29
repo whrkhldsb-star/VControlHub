@@ -166,7 +166,6 @@ export async function updateServerAgentHeartbeat(input: {
 }) {
   const now = new Date();
   const version = input.version?.slice(0, 64);
-  const capabilities = (input.capabilities ?? [...AGENT_CAPABILITIES]).slice(0, 20);
   const lastError = input.error?.slice(0, 1000) || null;
   // An idle Agent polls every 5 s; rewriting the wide servers row (credential
   // columns included) on each poll bloated the table (A2-04). Only a changed
@@ -177,6 +176,11 @@ export async function updateServerAgentHeartbeat(input: {
     select: { agentLastSeenAt: true, agentVersion: true, agentCapabilities: true, agentLastError: true },
   });
   if (!current) return false;
+  // Preserve previously reported capabilities when a lightweight job heartbeat omits them
+  // so Windows or feature-scoped agents are not overwritten with the Linux default set.
+  const capabilities = (
+    input.capabilities ?? (current.agentCapabilities.length > 0 ? current.agentCapabilities : [...AGENT_CAPABILITIES])
+  ).slice(0, 20);
   const heartbeatFresh = current.agentLastSeenAt ? now.getTime() - current.agentLastSeenAt.getTime() < AGENT_HEARTBEAT_WRITE_INTERVAL_MS : false;
   const unchanged = heartbeatFresh
     && (version === undefined || current.agentVersion === version)
@@ -737,7 +741,7 @@ def job_heartbeat(job):
     # A long job keeps the hub's metrics fresh too: without them the node read
     # as offline (metrics older than 3 minutes) while its heartbeat arrived.
     global last_metrics
-    payload={"version":VERSION,"heartbeatJobId":job["id"]}
+    payload={"version":VERSION,"capabilities":CAPABILITIES,"heartbeatJobId":job["id"]}
     if metrics_due():
         last_metrics=time.monotonic()
         raw=collect_metrics()
@@ -780,7 +784,9 @@ def run(job):
             try:
                 heartbeat=post(job_heartbeat(job))
             except HubStatus as exc:
-                if exc.status in (401,403):
+                # Only 401 proves the hub revoked the agent token; 403 may come from
+                # a transient WAF/CDN challenge and must be retried instead of exiting.
+                if exc.status == 401:
                     terminate(proc,(out,err),force=True)
                     sys.exit(0)
                 heartbeat={}
@@ -914,12 +920,13 @@ while True:
             status=getattr(exc,"status",None)
             # A new install starts before SSH confirms it and the hub activates
             # its token. systemd retries a first failure, but leaves a revoked
-            # installation stopped after its first authenticated poll.
-            if status in (401,403):${recoveryScript ? `
+            # installation stopped after its first authenticated poll. Only 401
+            # indicates token revocation; 403 (e.g. Cloudflare/WAF) backs off.
+            if status == 401:${recoveryScript ? `
                 if not authenticated and os.path.isfile(${JSON.stringify(recoveryScript)}):
                     subprocess.call(["systemd-run","--quiet","/bin/sh",${JSON.stringify(recoveryScript)}])` : ""}
                 sys.exit(0 if authenticated else 1)
-            time.sleep(30 if status == 429 else 5)
+            time.sleep(30 if status in (403, 429) else 5)
     except AgentStop:
         shutdown()
 `;
@@ -1124,7 +1131,7 @@ public static class AgentOutput {
     "    if ([DateTime]::UtcNow -ge $deadline) { break }",
     "    if (([DateTime]::UtcNow - $lastHeartbeat).TotalSeconds -ge $HEARTBEAT_SECONDS) {",
     "      try {",
-    "        $beatPayload = @{ version = $VERSION; heartbeatJobId = [string]$Job.id }",
+    "        $beatPayload = @{ version = $VERSION; capabilities = @('metrics', 'command'); heartbeatJobId = [string]$Job.id }",
     "        # A long job keeps the hub's metrics fresh too (they expire after 3 minutes).",
     "        if (([DateTime]::UtcNow - $script:lastMetrics).TotalSeconds -ge 60) {",
     "          $script:lastMetrics = [DateTime]::UtcNow",
@@ -1133,7 +1140,7 @@ public static class AgentOutput {
     "        $beat = Invoke-AgentPost (($beatPayload | ConvertTo-Json -Compress))",
     "        if ($beat -and $beat.cancelled) { $cancelled = $true; break }",
     "      } catch {",
-    "        if ($script:LastStatus -in 401,403) { $cancelled = $true; break }",
+    "        if ($script:LastStatus -eq 401) { $cancelled = $true; break }",
     "      }",
     "      $lastHeartbeat = [DateTime]::UtcNow",
     "    }",
@@ -1167,7 +1174,7 @@ public static class AgentOutput {
     "  $process.StandardOutput.Close()",
     "  $process.StandardError.Close()",
     "  $process.Dispose()",
-    "  if ($script:LastStatus -in 401,403) { throw 'Agent authorization revoked' }",
+    "  if ($script:LastStatus -eq 401) { throw 'Agent authorization revoked' }",
     "  return [ordered]@{ jobId = [string]$Job.id; stdout = (Limit-Text $stdout $OUTPUT_LIMIT); stderr = (Limit-Text $stderr $ERROR_LIMIT); exitCode = $exitCode }",
     "}",
     "",
@@ -1224,8 +1231,8 @@ public static class AgentOutput {
     "      try { $sleepMilliseconds = [Math]::Max(1000, [Math]::Min([int]$message.pollAfterMs, 30000)) } catch { }",
     "    }",
     "  } catch {",
-    "    if ($script:LastStatus -in 401,403) { break }",
-    "    if ($script:LastStatus -eq 429) { $sleepMilliseconds = 30000 }",
+    "    if ($script:LastStatus -eq 401) { break }",
+    "    if ($script:LastStatus -in 403,429) { $sleepMilliseconds = 30000 }",
     "    else { $sleepMilliseconds = 5000 }",
     "  }",
     "  Start-Sleep -Milliseconds $sleepMilliseconds",
@@ -1334,15 +1341,19 @@ export async function installServerAgentUnderLock(serverId: string, teamId?: str
   const stamp = tokenHash(token);
   const identity = { ...scope, id: server.id, teamId: server.teamId, managementMode: "AGENT" as const, agentTokenHash: server.agentTokenHash };
   const recovery = "/opt/vcontrolhub-agent/.install-" + stamp + "/restore.sh";
-  const python = Buffer.from(buildAgentPython(hubUrl, token, recovery)).toString("base64");
+  // Deliver agent.py (containing the bearer token) over SSH stdin rather than
+  // command argv so local users cannot read the token from /proc/<pid>/cmdline.
+  const pythonSource = buildAgentPython(hubUrl, token, recovery);
   const unit = `[Unit]\nDescription=VControlHub Agent\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nType=simple\nExecStart=/usr/bin/python3 /opt/vcontrolhub-agent/agent.py\nRestart=on-failure\nRestartSec=5\nNoNewPrivileges=true\n\n[Install]\nWantedBy=multi-user.target\n`;
   const ssh = await buildSshParamsFromServer(server, server.sshKey, server.teamId);
-  const run = async (script: string, tokenHash = server.agentTokenHash) => {
+  const run = async (script: string, tokenHash = server.agentTokenHash, stdin?: string) => {
     // Once activation succeeds the previous agent identity is obsolete. The
     // cleanup still uses the original pinned SSH connection under the host lock.
     const result = await execRemoteCommand({ ...ssh,
       expectedIdentity: ssh.expectedIdentity && { ...ssh.expectedIdentity, tokenHash },
-      command: asRoot(withLinuxAgentInstallLock(script)), timeout: 60_000 });
+      command: asRoot(withLinuxAgentInstallLock(script)),
+      ...(stdin !== undefined ? { stdin } : {}),
+      timeout: 60_000 });
     if (result.exitCode !== 0) throw new Error(result.stderr || result.stdout || "Agent installation failed");
   };
   const paths = `dir=/opt/vcontrolhub-agent
@@ -1365,7 +1376,8 @@ rm -rf "$candidate"`;
     'command -v python3 >/dev/null || { echo "The Agent needs python3" >&2; exit 1; }',
     'command -v systemctl >/dev/null && command -v systemd-run >/dev/null || { echo "The Agent needs systemd" >&2; exit 1; }',
     'install -d -m 700 "$dir" "$candidate"',
-    `printf %s ${shellQuote(python)} | base64 -d > "$candidate/agent.py"`,
+    'cat > "$candidate/agent.py"',
+    'test -s "$candidate/agent.py" || { echo "Agent payload missing on stdin" >&2; exit 1; }',
     'python3 -m py_compile "$candidate/agent.py"',
     `printf %s ${shellQuote(stamp)} > "$candidate/install-id"`,
     `printf %s ${shellQuote(unit)} > "$candidate/unit"`,
@@ -1385,7 +1397,7 @@ rm -rf "$candidate"`;
   const value = expires + "." + installProof(server, token, expires);
   await prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
   try {
-    await run(script);
+    await run(script, server.agentTokenHash, pythonSource);
     while (Date.now() < expires) {
       if (await prisma.server.findUnique({ where: { id: serverId, agentTokenHash: stamp }, select: { id: true } })) break;
       await delay(500);

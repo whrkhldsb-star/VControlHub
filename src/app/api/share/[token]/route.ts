@@ -488,6 +488,7 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 			}
 			client = await connectSsh({
 				host: credentials.host,
+				pinCustomerHost: credentials.pinCustomerHost,
 				port: credentials.port,
 				username: credentials.username,
 				hostKeySha256: credentials.hostKeySha256,

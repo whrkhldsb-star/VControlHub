@@ -3,7 +3,6 @@ import { execFile } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { promisify } from "node:util";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -58,9 +57,11 @@ describe("Linux Agent install over SSH", () => {
 
   it("runs as root or through passwordless sudo, checks its needs, and restarts a running Agent", async () => {
     mocks.serverFindUnique.mockResolvedValueOnce(linuxServer);
-    mocks.execRemoteCommand.mockImplementationOnce(async ({ command }) => {
-      const encoded = String(command).match(/[A-Za-z0-9+/=]{1000,}/)![0];
-      const token = JSON.parse(Buffer.from(encoded, "base64").toString().match(/^TOKEN=(.+)$/m)![1]!);
+    mocks.execRemoteCommand.mockImplementationOnce(async ({ command, stdin }) => {
+      // Token and agent.py travel over SSH stdin, never in shell command argv.
+      expect(typeof stdin).toBe("string");
+      const token = JSON.parse(String(stdin).match(/^TOKEN=(.+)$/m)![1]!);
+      expect(String(command)).not.toContain(token);
       mocks.serverFindUnique.mockResolvedValueOnce(linuxServer).mockResolvedValueOnce(linuxServer);
       expect(await authenticateServerAgent(token)).toMatchObject({ id: "srv1" });
       mocks.serverFindUnique.mockResolvedValueOnce({ id: "srv1" });
@@ -75,6 +76,7 @@ describe("Linux Agent install over SSH", () => {
     expect(command).toContain("sudo -n sh -c '");
     expect(command).toContain("The Agent needs python3");
     expect(command).toContain("The Agent needs systemd");
+    expect(command).toContain('cat > "$candidate/agent.py"');
     // `enable --now` left an installed Agent running with its revoked token.
     expect(command).toContain("systemctl restart vcontrolhub-agent.service");
     expect(command).toContain("Restart=on-failure");
@@ -111,12 +113,17 @@ describe("Linux Agent install over SSH", () => {
         await chmod(path.join(dir, name), 0o755);
       }
       mocks.serverFindUnique.mockResolvedValueOnce(linuxServer);
-      mocks.execRemoteCommand.mockImplementation(async ({ command }) => {
+      mocks.execRemoteCommand.mockImplementation(async ({ command, stdin }) => {
         const isolated = command.replaceAll("/opt/vcontrolhub-agent", agentDir)
           .replaceAll("/etc/systemd/system/vcontrolhub-agent.service", unit)
           .replaceAll("/run/vcontrolhub-agent-lifecycle.lock", path.join(dir, "lock"));
         try {
-          await promisify(execFile)("sh", ["-c", isolated], { env: { ...process.env, PATH: dir + ":" + process.env.PATH, TEST_STATE: path.join(dir, "state") } });
+          const child = execFile("sh", ["-c", isolated], { env: { ...process.env, PATH: dir + ":" + process.env.PATH, TEST_STATE: path.join(dir, "state") } });
+          if (stdin !== undefined) child.stdin?.end(stdin);
+          await new Promise<void>((resolve, reject) => {
+            child.once("error", reject);
+            child.once("close", (code) => (code === 0 ? resolve() : reject(new Error(`exit ${code}`))));
+          });
           return { exitCode: 0 };
         } catch { return { exitCode: 1, stderr: "restart failed" }; }
       });

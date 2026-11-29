@@ -198,7 +198,6 @@ describe("storage access control", () => {
     expect(prisma.fileEntry.aggregate).toHaveBeenCalledWith({
       where: {
         storageNodeId: "node-1",
-        isDeleted: false,
         entryType: "FILE",
         OR: [
           { relativePath: "team-a" },

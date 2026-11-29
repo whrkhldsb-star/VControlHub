@@ -1,3 +1,4 @@
+import { getRateLimitStore } from "@/lib/rate-limit-store";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, BusinessError } from "@/lib/errors";
@@ -106,15 +107,31 @@ const DINGTALK_REPLAY_TTL_MS = 6 * 60_000;
 const DINGTALK_REPLAY_MAX_ENTRIES = 10_000;
 const seenDingTalkSignatures = new Map<string, number>();
 
-function claimDingTalkReplayNonce(
+async function claimDingTalkReplayNonce(
   connectionId: string,
   headers: { get(name: string): string | null } | null | undefined,
-): { ok: true } | { ok: false; error: string } {
+): Promise<{ ok: true } | { ok: false; error: string }> {
   const timestamp = (headers?.get("timestamp") ?? "").trim();
   const sign = (headers?.get("sign") ?? "").trim();
   if (!timestamp || !sign) return { ok: true };
   const digest = createHash("sha256").update(`${connectionId}\0${timestamp}\0${sign}`).digest("hex");
   const now = Date.now();
+  // Prefer the shared store (Redis when REDIS_URL is set) so multi-instance hubs
+  // cannot replay a captured DingTalk (timestamp, sign) pair against a second pod.
+  try {
+    const store = getRateLimitStore();
+    if (typeof store.claimReplayNonce === "function") {
+      const claimed = await store.claimReplayNonce(`itsm-dingtalk:${digest}`, DINGTALK_REPLAY_TTL_MS);
+      if (!claimed) {
+        return { ok: false, error: "DingTalk signature replay detected" };
+      }
+      // Also mirror in-process so a subsequent Redis blip still catches recent replays.
+      seenDingTalkSignatures.set(digest, now + DINGTALK_REPLAY_TTL_MS);
+      return { ok: true };
+    }
+  } catch {
+    // Fall back to bounded in-process cache if Redis is temporarily unavailable.
+  }
   if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
     for (const [key, expiresAt] of seenDingTalkSignatures) {
       if (expiresAt <= now) seenDingTalkSignatures.delete(key);
@@ -168,7 +185,7 @@ export async function handleInboundWebhook(input: {
   });
   const authOutcome =
     verified.ok && row.provider.toLowerCase() === "dingtalk"
-      ? claimDingTalkReplayNonce(row.id, input.headers)
+      ? await claimDingTalkReplayNonce(row.id, input.headers)
       : verified;
   if (!authOutcome.ok) {
     // The connection id is printed on the ITSM page as the inbound address, so

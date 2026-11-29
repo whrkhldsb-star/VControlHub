@@ -21,6 +21,8 @@ export type OpenRepresentationOptions = {
   metadataOnly?: boolean;
   /** Actor id for per-user remote snapshot concurrency limiting. */
   actorId?: string;
+  /** Team id for per-team remote snapshot concurrency limiting. */
+  teamId?: string | null;
 };
 type Representation = {
   size: number;
@@ -31,30 +33,43 @@ type Representation = {
   close: () => Promise<void>;
 };
 const tag = (version: string) => '"' + createHash("sha256").update(version).digest("hex") + '"';
-const weakTag = (version: string) => 'W/"' + createHash("sha256").update(version).digest("hex") + '"';
+const statTag = (nodeId: string, relativePath: string, size: number, lastModifiedMs?: number) =>
+  tag([nodeId, relativePath, size, lastModifiedMs ?? 0].join(":"));
 
 const MAX_CONCURRENT_SNAPSHOTS = 4;
 const MAX_CONCURRENT_SNAPSHOTS_PER_USER = 2;
+const MAX_CONCURRENT_SNAPSHOTS_PER_TEAM = 3;
 let activeSnapshots = 0;
 let reservedSnapshotBytes = 0;
 const activeSnapshotsByUser = new Map<string, number>();
+const activeSnapshotsByTeam = new Map<string, number>();
 
-function acquireSnapshotSlot(actorId?: string): () => void {
+function acquireSnapshotSlot(actorId?: string, teamId?: string | null): () => void {
   const userKey = actorId ?? "__anonymous__";
+  const teamKey = teamId ?? "__global__";
   const userCount = activeSnapshotsByUser.get(userKey) ?? 0;
-  if (activeSnapshots >= MAX_CONCURRENT_SNAPSHOTS || userCount >= MAX_CONCURRENT_SNAPSHOTS_PER_USER) {
+  const teamCount = activeSnapshotsByTeam.get(teamKey) ?? 0;
+  if (
+    activeSnapshots >= MAX_CONCURRENT_SNAPSHOTS
+    || userCount >= MAX_CONCURRENT_SNAPSHOTS_PER_USER
+    || teamCount >= MAX_CONCURRENT_SNAPSHOTS_PER_TEAM
+  ) {
     throw new BusinessError(t("backend.upload.tooManyConcurrentFinalizations"), undefined, 429);
   }
   activeSnapshots += 1;
   activeSnapshotsByUser.set(userKey, userCount + 1);
+  activeSnapshotsByTeam.set(teamKey, teamCount + 1);
   let released = false;
   return () => {
     if (released) return;
     released = true;
     activeSnapshots = Math.max(0, activeSnapshots - 1);
-    const current = activeSnapshotsByUser.get(userKey) ?? 1;
-    if (current <= 1) activeSnapshotsByUser.delete(userKey);
-    else activeSnapshotsByUser.set(userKey, current - 1);
+    const currentUser = activeSnapshotsByUser.get(userKey) ?? 1;
+    if (currentUser <= 1) activeSnapshotsByUser.delete(userKey);
+    else activeSnapshotsByUser.set(userKey, currentUser - 1);
+    const currentTeam = activeSnapshotsByTeam.get(teamKey) ?? 1;
+    if (currentTeam <= 1) activeSnapshotsByTeam.delete(teamKey);
+    else activeSnapshotsByTeam.set(teamKey, currentTeam - 1);
   };
 }
 
@@ -106,6 +121,7 @@ export async function openRepresentation(
   if (node.driver === "LOCAL") {
     return openLocal(relativePath, undefined, node.basePath);
   }
+  let remoteStatLastModifiedMs: number | undefined;
   if (node.driver === "WEBDAV" || node.driver === "AGENT") {
     const client = createRemoteStorageClient(node);
     const entry = await client.stat(relativePath);
@@ -117,12 +133,12 @@ export async function openRepresentation(
         close: async () => {},
       };
     }
+    remoteStatLastModifiedMs = entry.lastModifiedMs ?? undefined;
     if (options.metadataOnly) {
-      const statVersion = [node.id, relativePath, entry.size, entry.lastModifiedMs ?? 0].join(":");
       return {
         size: entry.size,
-        etag: weakTag(statVersion),
-        lastModified: entry.lastModifiedMs ? new Date(entry.lastModifiedMs) : undefined,
+        etag: statTag(node.id, relativePath, entry.size, remoteStatLastModifiedMs),
+        lastModified: remoteStatLastModifiedMs ? new Date(remoteStatLastModifiedMs) : undefined,
         stream: async () => { throw new ValidationError(t("backend.webdav.fileNotFound")); },
         close: async () => {},
       };
@@ -132,26 +148,27 @@ export async function openRepresentation(
     // Never pull an entire remote SFTP file to hub temp disk just to answer PROPFIND or HEAD.
     const stat = await statBackingObject({ storageNode: node, relativePath });
     if (!stat || stat.isDirectory) throw new NotFoundError(t("backend.webdav.fileNotFound"));
-    const statVersion = [node.id, relativePath, stat.size, stat.lastModifiedMs ?? 0].join(":");
     return {
       size: stat.size,
-      etag: weakTag(statVersion),
+      etag: statTag(node.id, relativePath, stat.size, stat.lastModifiedMs),
+      backingVersion: [stat.size, stat.lastModifiedMs ?? 0].join(":"),
       lastModified: stat.lastModifiedMs ? new Date(stat.lastModifiedMs) : undefined,
       stream: async () => { throw new ValidationError(t("backend.webdav.fileNotFound")); },
       close: async () => {},
     };
   }
   // SFTP timestamps are coarse, and some WebDAV servers supply no validator. A private snapshot
-  // gives the response a strong content digest and permits ranges without reopening the remote path.
-  // Bound concurrency and reserve disk bytes atomically so parallel requests cannot fill hub storage.
-  const releaseSlot = acquireSnapshotSlot(options.actorId);
+  // permits ranges without reopening the remote path, while using the same stat-derived ETag as
+  // PROPFIND/HEAD so conditional GET/PUT/DELETE (If-Match / If-None-Match) agree across verbs.
+  // Bound concurrent remote downloads and release the download slot as soon as the temp file
+  // finishes downloading (keeping only reservedSnapshotBytes held while streaming to the client).
+  const releaseSlot = acquireSnapshotSlot(options.actorId, options.teamId ?? node.teamId);
   let reservedBytes = 0;
-  const releaseReservation = () => {
+  const releaseDiskReserve = () => {
     if (reservedBytes > 0) {
       reservedSnapshotBytes = Math.max(0, reservedSnapshotBytes - reservedBytes);
       reservedBytes = 0;
     }
-    releaseSlot();
   };
   await mkdir(uploadTmpDir(), { recursive: true, mode: 0o700 });
   const tmp = path.join(uploadTmpDir(), WEBDAV_PUT_STAGING_PREFIX + randomUUID() + ".tmp");
@@ -172,18 +189,29 @@ export async function openRepresentation(
       },
     }), createWriteStream(tmp, { flags: "wx", mode: 0o600 }));
     if (received !== source.size) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
-    const snapshot = await openLocal(tmp, '"' + hash.digest("hex") + '"');
-    return { ...snapshot, close: async () => {
-      try { await snapshot.close(); } finally {
-        try { await rm(tmp, { force: true }); } finally { releaseReservation(); }
-      }
-    } };
+    const effectiveLastModifiedMs = ("lastModifiedMs" in source ? source.lastModifiedMs : undefined) ?? remoteStatLastModifiedMs;
+    const consistentEtag =
+      effectiveLastModifiedMs !== undefined || node.driver === "SFTP"
+        ? statTag(node.id, relativePath, source.size, effectiveLastModifiedMs)
+        : '"' + hash.digest("hex") + '"';
+    const snapshot = await openLocal(tmp, consistentEtag);
+    return {
+      ...snapshot,
+      backingVersion: node.driver === "SFTP" ? [source.size, effectiveLastModifiedMs ?? 0].join(":") : undefined,
+      lastModified: effectiveLastModifiedMs ? new Date(effectiveLastModifiedMs) : undefined,
+      close: async () => {
+        try { await snapshot.close(); } finally {
+          try { await rm(tmp, { force: true }); } finally { releaseDiskReserve(); }
+        }
+      },
+    };
   } catch (error) {
     await rm(tmp, { force: true });
-    releaseReservation();
+    releaseDiskReserve();
     throw error;
   } finally {
     source?.close();
+    releaseSlot();
   }
 }
 

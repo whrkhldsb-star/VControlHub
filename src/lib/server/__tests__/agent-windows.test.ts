@@ -53,9 +53,9 @@ describe("Windows agent script generation", () => {
     expect(script.indexOf("-bor 3072")).toBeLessThan(script.indexOf("New-Object System.Net.Http.HttpClient"));
     expect(script).toContain("if ($tlsProtocols -ne 0)");
     expect(script).toContain("'VControlHub-Agent/' + $VERSION + ' (windows)'");
-    expect(script).toContain("if ($script:LastStatus -in 401,403) { $cancelled = $true; break }");
+    expect(script).toContain("if ($script:LastStatus -eq 401) { $cancelled = $true; break }");
     expect(script.indexOf("taskkill /PID ")).toBeLessThan(script.indexOf("throw 'Agent authorization revoked'"));
-    expect(script).toContain("if ($script:LastStatus -in 401,403) { break }");
+    expect(script).toContain("if ($script:LastStatus -eq 401) { break }");
     // A result the hub refuses is replaced once instead of resent forever.
     expect(script).toContain("$script:LastStatus -eq 400 -and $null -ne $pending");
     // Output is cut by its encoded size, not its length.

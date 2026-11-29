@@ -16,6 +16,7 @@ export type SshEndpointIdentity = Prisma.ServerGetPayload<{ select: typeof SSH_E
 export const SSH_CONNECTION_SERVER_SELECT = {
   id: true,
   teamId: true,
+  origin: true,
   host: true,
   port: true,
   username: true,

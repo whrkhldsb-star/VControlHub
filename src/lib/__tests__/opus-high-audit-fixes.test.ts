@@ -244,7 +244,9 @@ describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
 			password: null,
 			hostKeySha256: "SHA256:abc",
 		});
-		expect(pinned.host).toBe("93.184.216.34");
+		expect(pinned.host).toBe("public-vps.example");
+		expect(pinned.connectHost).toBe("93.184.216.34");
+		expect(pinned.pinCustomerHost).toBe(true);
 	});
 
 	it("Shard A P2-5: docker-compose.docker-socket.yml sets group_add for non-root node user", async () => {
@@ -300,7 +302,7 @@ describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
 		const meta = await openRepresentation(sftpNode, "huge.iso", { metadataOnly: true, actorId: "u1" });
 		expect(mocks.streamStorageFile).not.toHaveBeenCalled();
 		expect(meta.size).toBe(1024 * 1024 * 1024);
-		expect(meta.etag).toMatch(/^W\/"[a-f0-9]{64}"$/);
+		expect(meta.etag).toMatch(/^"[a-f0-9]{64}"$/);
 		await meta.close();
 
 		// Concurrent full snapshots per user are capped at 2

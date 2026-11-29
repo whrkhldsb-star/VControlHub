@@ -65,6 +65,7 @@ export const storageFileNodeSelect = {
     select: {
       id: true,
       teamId: true,
+      origin: true,
       host: true,
       port: true,
       username: true,
@@ -117,6 +118,7 @@ export async function readStorageFileBuffer(
     try {
       client = await connectSsh({
         host: credentials.host,
+        pinCustomerHost: credentials.pinCustomerHost,
         port: credentials.port,
         username: credentials.username,
         hostKeySha256: credentials.hostKeySha256,
@@ -179,6 +181,7 @@ export async function streamStorageFile(
     }
     const client = await connectSsh({
       host: credentials.host,
+      pinCustomerHost: credentials.pinCustomerHost,
       port: credentials.port,
       username: credentials.username,
       hostKeySha256: credentials.hostKeySha256,
@@ -194,6 +197,7 @@ export async function streamStorageFile(
       const result = await new Promise<{
         stream: NodeJS.ReadableStream;
         size: number;
+        lastModifiedMs?: number;
       }>((resolve, reject) =>
         client.sftp((err, sftp) => {
           if (err) return reject(err);
@@ -203,6 +207,7 @@ export async function streamStorageFile(
               : resolve({
                   stream: sftp.createReadStream(normalizedRemotePath, range),
                   size: stats.size,
+                  lastModifiedMs: typeof stats.mtime === "number" ? stats.mtime * 1000 : undefined,
                 }),
           );
         }),
@@ -515,6 +520,7 @@ export async function deleteStorageFileBuffer(
     try {
       client = await connectSsh({
         host: credentials.host,
+        pinCustomerHost: credentials.pinCustomerHost,
         port: credentials.port,
         username: credentials.username,
         hostKeySha256: credentials.hostKeySha256,
@@ -609,6 +615,7 @@ export async function copyStorageFile(
     try {
       client = await connectSsh({
         host: credentials.host,
+        pinCustomerHost: credentials.pinCustomerHost,
         port: credentials.port,
         username: credentials.username,
         hostKeySha256: credentials.hostKeySha256,

@@ -256,10 +256,17 @@ const WINDOWS_SAFE_READ_ONLY_PATTERNS = [
 ];
 
 function hasWindowsChainOrPipe(command: string): boolean {
+  const afterPwshFlags = command.replace(
+    /^(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonInteractive|NoLogo|Command|c)\s+)*/i,
+    "",
+  );
   return (
     /[|&;<>`(){}$@\r\n]/.test(command) ||
-    /\\\\/.test(command) ||
-    /(?:^|\s)-(?:wait|computername)\b/i.test(command) ||
+    /\\\\|(?:^|[\s"'=])\/\//.test(command) ||
+    /::/.test(command) ||
+    // Block PowerShell parameter abbreviations/aliases for -Wait and -ComputerName
+    // (e.g. -w, -wa, -wai, -wait, -cn, -c, -co, -comp, -computername, -servername).
+    /(?:^|\s)-(?:w|wa|wai|wait|cn|c|co|com|comp|compu|comput|compute|computer|computern|computerna|computernam|computername|servername)\b/i.test(afterPwshFlags) ||
     /\b(?:iex|Invoke-Expression|Invoke-Command|Start-Process|icm|saps)\b/i.test(command)
   );
 }
