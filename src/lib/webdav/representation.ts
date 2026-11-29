@@ -4,7 +4,7 @@ import { mkdir, open, rm } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
 import { assertUploadDiskReserve } from "@/lib/upload/service";
@@ -12,9 +12,16 @@ import { WEBDAV_PUT_STAGING_PREFIX } from "@/lib/upload/staging";
 import { localObjectVersion } from "@/lib/storage/local-identity";
 import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { streamStorageFile, type StorageFileNode } from "@/lib/storage/file-content";
+import { statBackingObject } from "@/lib/storage/fs-backend";
 import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
 
 type Range = { start: number; end: number };
+export type OpenRepresentationOptions = {
+  /** Metadata-only callers (PROPFIND, HEAD) avoid copying remote SFTP files to hub temp disk. */
+  metadataOnly?: boolean;
+  /** Actor id for per-user remote snapshot concurrency limiting. */
+  actorId?: string;
+};
 type Representation = {
   size: number;
   etag: string;
@@ -24,6 +31,36 @@ type Representation = {
   close: () => Promise<void>;
 };
 const tag = (version: string) => '"' + createHash("sha256").update(version).digest("hex") + '"';
+const weakTag = (version: string) => 'W/"' + createHash("sha256").update(version).digest("hex") + '"';
+
+const MAX_CONCURRENT_SNAPSHOTS = 4;
+const MAX_CONCURRENT_SNAPSHOTS_PER_USER = 2;
+let activeSnapshots = 0;
+let reservedSnapshotBytes = 0;
+const activeSnapshotsByUser = new Map<string, number>();
+
+function acquireSnapshotSlot(actorId?: string): () => void {
+  const userKey = actorId ?? "__anonymous__";
+  const userCount = activeSnapshotsByUser.get(userKey) ?? 0;
+  if (activeSnapshots >= MAX_CONCURRENT_SNAPSHOTS || userCount >= MAX_CONCURRENT_SNAPSHOTS_PER_USER) {
+    throw new BusinessError(t("backend.upload.tooManyConcurrentFinalizations"), undefined, 429);
+  }
+  activeSnapshots += 1;
+  activeSnapshotsByUser.set(userKey, userCount + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeSnapshots = Math.max(0, activeSnapshots - 1);
+    const current = activeSnapshotsByUser.get(userKey) ?? 1;
+    if (current <= 1) activeSnapshotsByUser.delete(userKey);
+    else activeSnapshotsByUser.set(userKey, current - 1);
+  };
+}
+
+export function __getWebDavSnapshotMetricsForTest() {
+  return { activeSnapshots, reservedSnapshotBytes };
+}
 
 async function openLocal(file: string, digest?: string, basePath?: string): Promise<Representation> {
   const handle = await (basePath === undefined ? open(file, "r") : openManagedLocalFile(basePath, file)).catch(error => {
@@ -61,7 +98,11 @@ async function openLocal(file: string, digest?: string, basePath?: string): Prom
 }
 
 /** Range metadata, validator and stream refer to one opened file or pinned remote revision. */
-export async function openRepresentation(node: StorageFileNode, relativePath: string): Promise<Representation> {
+export async function openRepresentation(
+  node: StorageFileNode,
+  relativePath: string,
+  options: OpenRepresentationOptions = {},
+): Promise<Representation> {
   if (node.driver === "LOCAL") {
     return openLocal(relativePath, undefined, node.basePath);
   }
@@ -76,20 +117,56 @@ export async function openRepresentation(node: StorageFileNode, relativePath: st
         close: async () => {},
       };
     }
+    if (options.metadataOnly) {
+      const statVersion = [node.id, relativePath, entry.size, entry.lastModifiedMs ?? 0].join(":");
+      return {
+        size: entry.size,
+        etag: weakTag(statVersion),
+        lastModified: entry.lastModifiedMs ? new Date(entry.lastModifiedMs) : undefined,
+        stream: async () => { throw new ValidationError(t("backend.webdav.fileNotFound")); },
+        close: async () => {},
+      };
+    }
+  }
+  if (options.metadataOnly) {
+    // Never pull an entire remote SFTP file to hub temp disk just to answer PROPFIND or HEAD.
+    const stat = await statBackingObject({ storageNode: node, relativePath });
+    if (!stat || stat.isDirectory) throw new NotFoundError(t("backend.webdav.fileNotFound"));
+    const statVersion = [node.id, relativePath, stat.size, stat.lastModifiedMs ?? 0].join(":");
+    return {
+      size: stat.size,
+      etag: weakTag(statVersion),
+      lastModified: stat.lastModifiedMs ? new Date(stat.lastModifiedMs) : undefined,
+      stream: async () => { throw new ValidationError(t("backend.webdav.fileNotFound")); },
+      close: async () => {},
+    };
   }
   // SFTP timestamps are coarse, and some WebDAV servers supply no validator. A private snapshot
   // gives the response a strong content digest and permits ranges without reopening the remote path.
+  // Bound concurrency and reserve disk bytes atomically so parallel requests cannot fill hub storage.
+  const releaseSlot = acquireSnapshotSlot(options.actorId);
+  let reservedBytes = 0;
+  const releaseReservation = () => {
+    if (reservedBytes > 0) {
+      reservedSnapshotBytes = Math.max(0, reservedSnapshotBytes - reservedBytes);
+      reservedBytes = 0;
+    }
+    releaseSlot();
+  };
   await mkdir(uploadTmpDir(), { recursive: true, mode: 0o700 });
   const tmp = path.join(uploadTmpDir(), WEBDAV_PUT_STAGING_PREFIX + randomUUID() + ".tmp");
-  const source = await streamStorageFile(node, relativePath);
-  const hash = createHash("sha256");
+  let source: Awaited<ReturnType<typeof streamStorageFile>> | null = null;
   try {
-    await assertUploadDiskReserve(source.size);
+    source = await streamStorageFile(node, relativePath);
+    const hash = createHash("sha256");
+    reservedBytes = Math.max(0, source.size);
+    reservedSnapshotBytes += reservedBytes;
+    await assertUploadDiskReserve(reservedSnapshotBytes);
     let received = 0;
     await pipeline(source.stream as Readable, new Transform({
       transform(chunk: Buffer, _encoding, done) {
         received += chunk.length;
-        if (received > source.size) return done(new ConflictError(t("backend.storage.editableFileChangedOnDisk")));
+        if (received > source!.size) return done(new ConflictError(t("backend.storage.editableFileChangedOnDisk")));
         hash.update(chunk);
         done(null, chunk);
       },
@@ -97,10 +174,17 @@ export async function openRepresentation(node: StorageFileNode, relativePath: st
     if (received !== source.size) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
     const snapshot = await openLocal(tmp, '"' + hash.digest("hex") + '"');
     return { ...snapshot, close: async () => {
-      try { await snapshot.close(); } finally { await rm(tmp, { force: true }); }
+      try { await snapshot.close(); } finally {
+        try { await rm(tmp, { force: true }); } finally { releaseReservation(); }
+      }
     } };
-  } catch (error) { await rm(tmp, { force: true }); throw error; }
-  finally { source.close(); }
+  } catch (error) {
+    await rm(tmp, { force: true });
+    releaseReservation();
+    throw error;
+  } finally {
+    source?.close();
+  }
 }
 
 /** RFC 9110 uses strong comparison for If-Match and weak comparison for If-None-Match. */

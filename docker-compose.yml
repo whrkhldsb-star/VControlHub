@@ -63,6 +63,9 @@ services:
     ports:
       - "${APP_BIND_HOST:-127.0.0.1}:${APP_PORT:-3000}:3000"
     volumes:
+      # Upgrading from an older root-running image: ensure existing named volumes
+      # are writable by the container's non-root `node` user (uid/gid 1000), e.g.:
+      #   docker compose run --rm --user root --entrypoint sh app -c 'chown -R 1000:1000 /app/storage /app/uploads /app/downloads /app/backups /app/logs /app/file-versions'
       - app_storage:/app/storage
       - app_uploads:/app/uploads
       - app_downloads:/app/downloads

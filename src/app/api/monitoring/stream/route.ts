@@ -66,7 +66,10 @@ export async function GET(request: Request) {
     async ({ session }) => {
       assertPlatformAdmin(session);
       // Only a signed-in platform administrator can pass the guard above.
-      const token = readCookie(request, getSessionCookieName());
+      const baseSessionName = getSessionCookieName();
+      const token =
+        (!baseSessionName.startsWith("__Host-") ? readCookie(request, `__Host-${baseSessionName}`) : null) ??
+        readCookie(request, baseSessionName);
       const userId = session.userId;
       const activeCount = activeConnectionsByUser.get(userId) ?? 0;
       if (activeCount >= MAX_SSE_CONNECTIONS_PER_USER) {

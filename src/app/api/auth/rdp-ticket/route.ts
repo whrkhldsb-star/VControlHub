@@ -18,7 +18,10 @@ export async function POST(request: NextRequest) {
   // TLS may terminate at the trusted reverse proxy; request.url can be internal HTTP.
   // Trust only explicitly configured public origins, never arbitrary forwarded headers.
   if (!rdpOriginAllowed(origin)) throw new ForbiddenError();
-  const cookie = request.cookies.get(getSessionCookieName())?.value;
+  const baseSessionName = getSessionCookieName();
+  const cookie =
+    (!baseSessionName.startsWith("__Host-") ? request.cookies.get(`__Host-${baseSessionName}`)?.value : undefined) ??
+    request.cookies.get(baseSessionName)?.value;
   if (!cookie) throw new AuthError();
   // API bearer authentication must never substitute for this cookie session.
   if (request.headers.has("authorization")) throw new ForbiddenError();

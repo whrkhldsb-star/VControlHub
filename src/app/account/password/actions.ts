@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import { ZodError } from "zod";
 
 import { config } from "@/lib/config/env";
+import { hostPrefixedCookieName, readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
 import { requireSession } from "@/lib/auth/require-session";
 import {
   createSessionToken,
@@ -67,7 +68,8 @@ async function changePasswordActionImpl(
     // Same sign-in, same lifetime: minting with the default TTL cut a 30-day "remember me" session
     // to 7 days (the 2FA changes already keep the original expiry).
     const cookieStore = await cookies();
-    const expiresAt = sessionTokenExpiresAt(cookieStore.get(getSessionCookieName())?.value);
+    const baseSessionName = getSessionCookieName();
+    const expiresAt = sessionTokenExpiresAt(readPrefixedCookieFromStore(cookieStore, baseSessionName));
     const ttlSeconds = expiresAt
       ? Math.max(1, Math.min(Math.ceil((expiresAt - Date.now()) / 1000), await getConfiguredSessionTtlSeconds(true)))
       : await getConfiguredSessionTtlSeconds(false);
@@ -91,13 +93,23 @@ async function changePasswordActionImpl(
         headers: forwardedProto ? { "x-forwarded-proto": forwardedProto } : {},
       }),
     );
-    cookieStore.set(getSessionCookieName(), refreshedToken, {
+    const sessionWriteName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
+    cookieStore.set(sessionWriteName, refreshedToken, {
       httpOnly: true,
       sameSite: "lax",
       secure: cookieSecure,
       path: "/",
       maxAge: ttlSeconds,
     });
+    if (cookieSecure && sessionWriteName !== baseSessionName) {
+      cookieStore.set(baseSessionName, "", {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: true,
+        path: "/",
+        maxAge: 0,
+      });
+    }
 
     revalidatePath("/");
     revalidatePath("/account/password");

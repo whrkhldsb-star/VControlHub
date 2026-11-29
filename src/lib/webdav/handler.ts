@@ -144,7 +144,7 @@ export async function handleWebDavPropFind(
     if (!entry) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
     const item = toPropFindItem(ctx.storageNodeId, entry);
     if (entry.entryType === "FILE") {
-      const opened = await openRepresentation(node, ctx.relativePath);
+      const opened = await openRepresentation(node, ctx.relativePath, { metadataOnly: true, actorId: ctx.session.userId });
       try {
         item.etag = opened.etag;
         item.contentLength = opened.size;
@@ -227,13 +227,17 @@ export async function handleWebDavGetHead(
 async function serveFileRepresentation(
   node: Awaited<ReturnType<typeof loadNode>>, ctx: WebDavContext, method: "GET" | "HEAD", contentType: string,
 ) {
-  const opened = await openRepresentation(node, ctx.relativePath);
+  const opened = await openRepresentation(node, ctx.relativePath, {
+    metadataOnly: method === "HEAD",
+    actorId: ctx.session.userId,
+  });
   let handedOff = false;
   try {
     const fileSize = opened.size;
     const validator = ctx.ifRange?.trim();
-    const rangeMatches = ctx.ifRange == null || validator === opened.etag ||
-      (opened.lastModified !== undefined && validator === opened.lastModified.toUTCString());
+    const isStrongEtag = !opened.etag.startsWith("W/");
+    const rangeMatches = ctx.ifRange == null || (isStrongEtag && validator === opened.etag) ||
+      (isStrongEtag && opened.lastModified !== undefined && validator === opened.lastModified.toUTCString());
     const range = parseStorageRange(rangeMatches ? ctx.rangeHeader ?? null : null, fileSize);
     if (range instanceof Response) return range;
     const headers: Record<string, string> = {
@@ -366,7 +370,7 @@ export async function handleWebDavPut(
     const conditional = match !== null || none !== null;
     let expectedVersion: string | null | undefined;
     if (conditional) {
-      const current = physical && !physical.isDirectory ? await openRepresentation(node, ctx.relativePath) : null;
+      const current = physical && !physical.isDirectory ? await openRepresentation(node, ctx.relativePath, { actorId: ctx.session.userId }) : null;
       try {
         if (!putConditionsPass(request.headers, Boolean(physical), current?.etag ?? null)) return new Response(null, { status: 412 });
         if (physical && node.driver === "WEBDAV" && !current?.backingVersion) return new Response(null, { status: 412 });
@@ -496,7 +500,7 @@ async function deleteLockedWebDavEntry(ctx: WebDavContext, headers: Headers): Pr
   let expected: string | undefined;
   if (conditional) {
     const physical = await statBackingObject({ storageNode: node, relativePath: ctx.relativePath });
-    const opened = physical && !physical.isDirectory ? await openRepresentation(node, ctx.relativePath) : null;
+    const opened = physical && !physical.isDirectory ? await openRepresentation(node, ctx.relativePath, { actorId: ctx.session.userId }) : null;
     try {
       if (!putConditionsPass(headers, Boolean(physical), opened?.etag ?? null)) return new Response(null, { status: 412 });
       if (!physical) throw new NotFoundError(t("backend.webdav.resourceNotFound"));

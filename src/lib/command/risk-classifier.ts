@@ -170,14 +170,14 @@ const HIGH_RISK_RULES: PatternRule[] = [
     pattern: /\b(?:(?:ba|da|z|k|a)?sh\s+-[a-zA-Z]*c|env\s+\S|xargs\b|find\b[^;&|\n]*-(?:exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)(?=\s|$|['"])|awk\b[^;&|\n]*system\s*\(|(?:python3?|node|ruby|perl|php)\s+-(?:c|e|r)\b)/i,
     reason: "high.shell_or_interpreter_wrapper",
   },
-  // Code execution or arbitrary file-write flags on standard utilities (tar/zip/sort/git/certbot)
+  // Code execution or arbitrary file-write flags on standard utilities (tar/zip/sort/git/certbot/rg)
   {
-    pattern: /\b(?:tar\b[^;&|\n]*(?:--to-command|--checkpoint-action|--use-compress-program|--rsh-command|\s-I(?:\s|$|\S))|zip\b[^;&|\n]*(?:-TT|--unzip-command)|sort\b[^;&|\n]*(?:--compress-program|--output(?:\s|=)|--files0-from|\s-[a-zA-Z]*o(?:\s|\S))|certbot\b[^;&|\n]*--[a-z-]*hook|git\b[^;&|\n]*(?:\s-c(?:\s|=|\S)|\s--config-env|\s--exec-path|\s--upload-pack|\s--receive-pack))/i,
+    pattern: /\b(?:tar\b[^;&|\n]*(?:--to-command|--checkpoint-action|--use-compress-program|--rsh-command|\s-I(?:\s|$|\S))|zip\b[^;&|\n]*(?:-TT|--unzip-command)|sort\b[^;&|\n]*(?:--compress-program|--output(?:\s|=)|--files0-from|\s-[a-zA-Z]*o(?:\s|\S))|certbot\b[^;&|\n]*--[a-z-]*hook|rg\b[^;&|\n]*--pre(?:-glob)?(?:\s|=|$)|git\b[^;&|\n]*(?:\s-c(?:\s|=|\S)|\s--config-env|\s--exec-path|\s--upload-pack|\s--receive-pack|\s--output(?:\s|=)|\s--ext-diff|\s--textconv))/i,
     reason: "high.utility_code_exec_or_write_flag",
   },
   // Interactive / streaming / infinite follow commands (must never auto-run)
   {
-    pattern: /\b(?:tail\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|journalctl\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|docker\s+logs\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|watch\b|top\b(?!\s+[^;&|\n]*-b[^;&|\n]*-n\s*1)|htop\b|vim?\b|nano\b|less\b|more\b)/i,
+    pattern: /\b(?:tail\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|journalctl\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|docker\s+logs\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|dmesg\s+[^;&|\n]*(?:-[a-zA-Z]*[wW]|--follow)|watch\b|top\b(?!\s+[^;&|\n]*-b[^;&|\n]*-n\s*1)|htop\b|vim?\b|nano\b|less\b|more\b)/i,
     reason: "high.interactive_or_follow",
   },
 ];
@@ -192,7 +192,6 @@ const SAFE_READ_ONLY_BINARIES = new Set([
   "grep",
   "egrep",
   "fgrep",
-  "rg",
   "df",
   "du",
   "free",
@@ -202,7 +201,6 @@ const SAFE_READ_ONLY_BINARIES = new Set([
   "id",
   "pwd",
   "wc",
-  "uniq",
   "cut",
   "tr",
   "stat",
@@ -211,7 +209,6 @@ const SAFE_READ_ONLY_BINARIES = new Set([
   "whereis",
   "ps",
   "pgrep",
-  "ss",
   "netstat",
   "lscpu",
   "lsblk",
@@ -261,6 +258,8 @@ const WINDOWS_SAFE_READ_ONLY_PATTERNS = [
 function hasWindowsChainOrPipe(command: string): boolean {
   return (
     /[|&;<>`(){}$@\r\n]/.test(command) ||
+    /\\\\/.test(command) ||
+    /(?:^|\s)-(?:wait|computername)\b/i.test(command) ||
     /\b(?:iex|Invoke-Expression|Invoke-Command|Start-Process|icm|saps)\b/i.test(command)
   );
 }
@@ -276,8 +275,11 @@ function hasWriteRedirection(command: string): boolean {
 }
 
 function hasCommandSubstitutionOrChain(command: string): boolean {
-  return /\$\(|`|;|&&|\|\||\n/.test(command);
+  const stripped = stripBenignNullRedirects(command);
+  return /\$\(|`|[<>]\(|;|&&|\|\||&|\n/.test(stripped);
 }
+
+const SAFE_ENV_PREFIX_NAMES = new Set(["LC_ALL", "LANG", "LC_CTYPE", "LC_MESSAGES", "TZ", "NO_COLOR", "PAGER"]);
 
 /** Classify a single pipeline segment (e.g. `docker ps -a` or `systemctl status nginx`). */
 function classifySingleSegment(segment: string): { level: CommandRiskLevel; reason: string; usedSudo: boolean } {
@@ -293,9 +295,16 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
   }
   if (!rest) return { level: "high", reason: "high.sudo_empty", usedSudo: true };
 
-  // Strip leading VAR=val env assignments
-  while (/^[A-Za-z_][A-Za-z0-9_]*=\S*\s+/.test(rest)) {
-    rest = rest.replace(/^[A-Za-z_][A-Za-z0-9_]*=\S*\s+/, "").trim();
+  // Inspect leading VAR=val env assignments before stripping: hijacking variables
+  // like LD_PRELOAD, PATH, GIT_EXTERNAL_DIFF, BASH_ENV can turn any benign
+  // read-only binary into arbitrary code execution.
+  while (/^([A-Za-z_][A-Za-z0-9_]*)=\S*\s+/.test(rest)) {
+    const match = rest.match(/^([A-Za-z_][A-Za-z0-9_]*)=\S*\s+/)!;
+    const envName = match[1]!;
+    if (!SAFE_ENV_PREFIX_NAMES.has(envName)) {
+      return { level: "high", reason: "high.env_assignment_override", usedSudo };
+    }
+    rest = rest.slice(match[0].length).trim();
   }
 
   const parts = rest.split(/\s+/);
@@ -330,6 +339,13 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
         a.startsWith("--exec-path") ||
         a.startsWith("--upload-pack") ||
         a.startsWith("--receive-pack") ||
+        a === "--output" ||
+        a.startsWith("--output=") ||
+        a === "--ext-diff" ||
+        a === "--textconv" ||
+        a === "-C" ||
+        a.startsWith("--git-dir") ||
+        a.startsWith("--work-tree") ||
         a === "--delete" ||
         a === "-d" ||
         a === "-D" ||
@@ -337,12 +353,58 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
         a === "-M" ||
         a === "-f" ||
         a === "--force" ||
-        a === "--move",
+        a === "--move" ||
+        (sub === "tag" && (a === "-a" || a === "--annotate" || a === "-s" || a === "--sign")),
     );
-    if (!hasMutatingGitFlag && ["status", "log", "diff", "branch", "rev-parse", "show", "tag"].includes(sub)) {
+    if (!hasMutatingGitFlag && ["status", "log", "diff", "rev-parse", "show"].includes(sub)) {
       return { level: "low", reason: "low.readonly_git_inspect", usedSudo };
     }
+    // `git branch` and `git tag` create refs when given any positional argument.
+    if (!hasMutatingGitFlag && (sub === "branch" || sub === "tag")) {
+      const subArgs = args.slice(1);
+      const allowedListFlags = new Set(["-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "-l", "--list", "--show-current", "--no-color", "--sort"]);
+      const readOnlyRefList = subArgs.every((a) => allowedListFlags.has(a) || a.startsWith("--sort=") || a.startsWith("--format="));
+      if (readOnlyRefList) {
+        return { level: "low", reason: "low.readonly_git_inspect", usedSudo };
+      }
+    }
     return { level: "high", reason: "high.git_non_readonly", usedSudo };
+  }
+  if (bin === "rg") {
+    const args = parts.slice(1);
+    const hasPreCommand = args.some((a) => a === "--pre" || a.startsWith("--pre=") || a === "--pre-glob" || a.startsWith("--pre-glob="));
+    return hasPreCommand
+      ? { level: "high", reason: "high.utility_code_exec_or_write_flag", usedSudo }
+      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+  }
+  if (bin === "uniq") {
+    const args = parts.slice(1);
+    const flagsWithValue = new Set(["-f", "--skip-fields", "-s", "--skip-chars", "-w", "--check-chars"]);
+    let positional = 0;
+    for (let i = 0; i < args.length; i++) {
+      const a = args[i]!;
+      if (a === "--") {
+        positional += args.length - i - 1;
+        break;
+      }
+      if (flagsWithValue.has(a)) {
+        i += 1;
+        continue;
+      }
+      if (a.startsWith("-")) continue;
+      positional += 1;
+    }
+    // `uniq INPUT OUTPUT` overwrites the second positional path.
+    return positional >= 2
+      ? { level: "high", reason: "high.file_write_utility", usedSudo }
+      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+  }
+  if (bin === "ss") {
+    const args = parts.slice(1);
+    const killsSockets = args.some((a) => /^-[a-zA-Z]*K/.test(a) || a === "--kill");
+    return killsSockets
+      ? { level: "high", reason: "high.socket_kill", usedSudo }
+      : { level: "low", reason: "low.readonly_network_inspect", usedSudo };
   }
   if (bin === "date") {
     const args = parts.slice(1);
@@ -407,17 +469,19 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
   }
   if (bin === "dmesg") {
     const args = parts.slice(1);
-    const mutatesRing = args.some(
+    const mutatesOrFollows = args.some(
       (a) =>
-        /^-[a-zA-Z]*[cCDEn]/.test(a) ||
+        /^-[a-zA-Z]*[cCDEnwW]/.test(a) ||
         a === "--clear" ||
         a === "--read-clear" ||
         a === "--console-off" ||
         a === "--console-on" ||
         a === "--console-level" ||
-        a.startsWith("--console-level="),
+        a.startsWith("--console-level=") ||
+        a === "--follow" ||
+        a === "--follow-new",
     );
-    return mutatesRing
+    return mutatesOrFollows
       ? { level: "high", reason: "high.kernel_log_mutation", usedSudo }
       : { level: "low", reason: "low.readonly_inspect", usedSudo };
   }

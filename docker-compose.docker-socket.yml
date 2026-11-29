@@ -7,6 +7,10 @@
 #   docker compose -f docker-compose.yml -f docker-compose.docker-socket.yml up -d
 services:
   app:
+    # Match the host's docker group GID so the non-root `node` user can access
+    # the mounted socket (override via DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)).
+    group_add:
+      - "${DOCKER_GID:-999}"
     environment:
       # DOCKER_SOCKET_PATH may point to a rootless daemon on the host.
       DOCKER_HOST: unix:///var/run/docker.sock

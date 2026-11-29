@@ -10,7 +10,7 @@ import { cookies } from "next/headers";
 
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
+import { expireCookieInStore, hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
 import { verifyPending2faToken, createSessionToken, getSessionCookieName, getPending2faCookieName, getConfiguredSessionTtlSeconds } from "@/lib/auth/session";
 import { generateCsrfToken, getCsrfCookieName } from "@/lib/auth/csrf";
 import { isAcceptableTwoFactorCodeShape, verifyTwoFactorChallenge } from "@/lib/auth/two-factor-challenge";
@@ -115,11 +115,12 @@ async function verifyLogin(request: Request) {
 			});
 		}
 
+		const clearPendingInStore = () => expireCookieInStore(cookieStore, basePendingName, { httpOnly: true });
+
 		const sessionPayload = await verifyPending2faToken(pendingCookie.value);
 		if (!sessionPayload) {
-			// Clear the invalid pending cookie
-			cookieStore.delete(basePendingName);
-			if (hostPendingName !== basePendingName) cookieStore.delete(hostPendingName);
+			// Clear the invalid pending cookie (including __Host- with Secure; Path=/)
+			clearPendingInStore();
 			return apiError({
 				code: "PENDING_2FA_EXPIRED",
 				message: apiCopy("apiCopy.session.expired.please.log.in.again.dd2b79a4"),
@@ -146,7 +147,7 @@ async function verifyLogin(request: Request) {
 		});
 
 		if (!user || user.status === "DISABLED") {
-			cookieStore.delete(getPending2faCookieName());
+			clearPendingInStore();
 			return apiError({
 				code: "PENDING_2FA_EXPIRED",
 				message: apiCopy("apiCopy.session.expired.please.log.in.again.dd2b79a4"),
@@ -155,7 +156,7 @@ async function verifyLogin(request: Request) {
 		}
 
 		if (!user.twoFactorEnabled || !user.twoFactorSecret) {
-			cookieStore.delete(getPending2faCookieName());
+			clearPendingInStore();
 			return apiError({
 				code: "TWO_FACTOR_DISABLED",
 				message: apiCopy("apiCopy.two.factor.verification.is.not.enabled.268de26d"),
@@ -170,7 +171,7 @@ async function verifyLogin(request: Request) {
 		// limiter above.
 		const twoFactorLock = await isAccountLockedAsync(user.username, clientIp);
 		if (twoFactorLock.locked) {
-			cookieStore.delete(getPending2faCookieName());
+			clearPendingInStore();
 			return apiError({
 				code: "ACCOUNT_LOCKED",
 				message: apiCopy("apiCopy.too.many.verification.attempts.please.try.again.later.a8754aa7"),
@@ -179,7 +180,7 @@ async function verifyLogin(request: Request) {
 		}
 		const attempt = await reserveLoginAttemptAsync(user.username, clientIp);
 		if (!attempt.reserved) {
-			cookieStore.delete(getPending2faCookieName());
+			clearPendingInStore();
 			return apiError({
 				code: "ACCOUNT_LOCKED",
 				message: apiCopy("apiCopy.too.many.verification.attempts.please.try.again.later.a8754aa7"),
@@ -220,7 +221,7 @@ async function verifyLogin(request: Request) {
 			// rotation reduces 2FA to an offline guess of a 6-digit space.
 			const lockResult = await recordLoginFailureAsync(user.username, clientIp);
 			if (lockResult.locked) {
-				cookieStore.delete(getPending2faCookieName());
+				clearPendingInStore();
 				await auditSystemAction("auth.account_locked", { username: user.username, ip: clientIp, stage: "2fa", scope: lockResult.scope, failCount: lockResult.failCount, accountFailCount: lockResult.accountFailCount }, "WARNING");
 				return apiError({
 					code: "ACCOUNT_LOCKED",
@@ -260,8 +261,7 @@ async function verifyLogin(request: Request) {
 		const cookieSecure = isRequestHttps(request);
 
 		// Clear the pending 2FA cookie
-		cookieStore.delete(basePendingName);
-		if (hostPendingName !== basePendingName) cookieStore.delete(hostPendingName);
+		clearPendingInStore();
 
 		await auditUserAction(
 			sessionPayload.userId,

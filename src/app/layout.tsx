@@ -64,7 +64,11 @@ export default async function RootLayout({
 	const cookieStore = await cookies();
 	const headerStore = await headers();
 	const nonce = headerStore.get("x-nonce") ?? undefined;
-	const hasSessionCookie = Boolean(cookieStore.get(getSessionCookieName())?.value);
+	const baseSessionName = getSessionCookieName();
+	const hasSessionCookie = Boolean(
+		(!baseSessionName.startsWith("__Host-") ? cookieStore.get(`__Host-${baseSessionName}`)?.value : undefined) ??
+		cookieStore.get(baseSessionName)?.value,
+	);
 	const isPublicAuthPage = headerStore.get("x-vcontrolhub-public-auth-page") === "1";
 	const localeCookie = cookieStore.get("vps-locale")?.value;
 	const themeCookie = cookieStore.get("vps-theme")?.value;

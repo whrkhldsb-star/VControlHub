@@ -451,10 +451,19 @@ async function assertShareCreatorAccess(share: {
       throw new NotFoundError(t("backend.shareLink.notFoundOrRevoked"));
     }
     hasManageNode = perms.includes("storage:manage-node");
-  } else if (share.teamId) {
-    // Customer accounts have no platform Role rows; once their teamMembership is
-    // removed, any customer-scoped share link they created must immediately stop working.
-    throw new NotFoundError(t("backend.shareLink.notFoundOrRevoked"));
+  } else {
+    // Creators with no live teamMembership must still hold live `storage:read`
+    // permission (platform admins returned early above), and may never retain
+    // access to customer-scoped shares (`share.teamId`).
+    const perms = resolveSessionPermissions({
+      roles: roleKeys,
+      accountPermissions: getPermissionsFromRoles(roleKeys),
+      identityPermissions: [],
+    });
+    if (share.teamId || !perms.includes("storage:read")) {
+      throw new NotFoundError(t("backend.shareLink.notFoundOrRevoked"));
+    }
+    hasManageNode = perms.includes("storage:manage-node");
   }
   if (!hasManageNode && typeof (prisma as { userStorageAccess?: { count?: unknown } }).userStorageAccess?.count === "function") {
     const nodeGrantCount = await prisma.userStorageAccess.count({ where: { storageNodeId: share.storageNodeId } });

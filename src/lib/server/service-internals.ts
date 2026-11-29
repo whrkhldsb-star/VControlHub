@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError } from "@/lib/errors";
 import { getErrorMessage as getErrorMessageShared } from "@/lib/http/error-message";
 import type { TFn } from "@/lib/i18n/core";
-import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
+import { expandIpv6Address, isBlockedIpAddress } from "@/lib/security/ip-blocklist";
 import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
 import {
   buildSshParamsFromServer,
@@ -220,17 +220,45 @@ export function safeRevalidatePath(path: string) {
   }
 }
 
+function isLocalIpv4Octets(a: number, b: number): boolean {
+  return a === 127 || a === 0 || (a === 169 && b === 254);
+}
+
+/**
+ * Narrow check for the hub's own host / link-local / cloud metadata literals
+ * (localhost, .localhost, 127/8, 0/8, 169.254/16, ::1, ::, fe80::/10,
+ * fd00:ec2::254, and IPv4-mapped/compatible IPv6 equivalents).
+ * Deliberately excludes NAT64 (64:ff9b::/96), 6to4 (2002::/16), RFC1918, etc.
+ * so platform administrators can still register remote VPS nodes on those ranges
+ * without misclassifying them as local hub storage.
+ */
 export function isLocalHostLiteral(host: string) {
   const trimmed = host.trim().replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
   if (!trimmed) return false;
   if (trimmed === "localhost" || trimmed.endsWith(".localhost")) {
     return true;
   }
-  if (isIP(trimmed) !== 0) {
-    // Reject all loopback (127.0.0.0/8, ::1, ::ffff:7f00:1, ::7f00:1),
-    // unspecified (0.0.0.0/8, ::), link-local (169.254/16, fe80::/10), and
-    // cloud metadata (fd00:ec2::254) literals while leaving RFC1918 LAN IPs false.
-    return isBlockedIpAddress(trimmed, { allowPrivate: true, allowLoopback: false });
+  const family = isIP(trimmed);
+  if (family === 4) {
+    const [a, b] = trimmed.split(".").map(Number);
+    return isLocalIpv4Octets(a!, b!);
+  }
+  if (family === 6) {
+    const parts = expandIpv6Address(trimmed);
+    if (!parts) return false;
+    const [first, second] = parts as [number, number, ...number[]];
+    // :: (unspecified) and ::1 (loopback) and IPv4-compatible / IPv4-mapped IPv6
+    if (parts.slice(0, 5).every((word) => word === 0) && (parts[5] === 0 || parts[5] === 0xffff)) {
+      if (parts[5] === 0 && parts[6] === 0 && (parts[7] === 0 || parts[7] === 1)) return true;
+      const highWord = parts[6]!;
+      return isLocalIpv4Octets(highWord >> 8, highWord & 255);
+    }
+    // fe80::/10 link-local
+    if ((first & 0xffc0) === 0xfe80) return true;
+    // EC2 IPv6 metadata endpoint fd00:ec2::254
+    if (first === 0xfd00 && second === 0xec2 && parts.slice(2, 7).every((word) => word === 0) && parts[7] === 0x254) {
+      return true;
+    }
   }
   return false;
 }
@@ -239,7 +267,7 @@ export function isLocalHostLiteral(host: string) {
  * Guard non-admin (customer) server creation/update against targeting the hub's
  * loopback, link-local/cloud metadata, or internal RFC1918/LAN networks — via
  * IP literals (including 127.0.0.2, ::ffff:7f00:1, 10.x, 169.254.169.254) OR
- * hostnames that DNS-resolve to any non-public address.
+ * hostnames that DNS-resolve to any non-public address (or fail to resolve).
  * Platform administrators and system callers (no session) remain allowed to
  * manage private/local infrastructure.
  */
@@ -265,11 +293,11 @@ export async function assertServerHostAllowedForSession(
   try {
     addresses = await resolveOutboundAddresses(trimmed, AbortSignal.timeout(5_000));
   } catch {
-    // Unresolvable hostnames cannot reach local/private targets and will fail
-    // connectivity verification on their own.
-    return;
+    // Fail closed for customer-supplied hostnames: an unresolvable draft domain
+    // could later be pointed at 127.0.0.1 / 10.x / 169.254.169.254.
+    throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
   }
-  if (addresses.some(({ address }) => !isIP(address) || isBlockedIpAddress(address, false))) {
+  if (!addresses.length || addresses.some(({ address }) => !isIP(address) || isBlockedIpAddress(address, false))) {
     throw new ForbiddenError(translate("backend.server.localHostPlatformOnly"));
   }
 }
