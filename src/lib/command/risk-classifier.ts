@@ -261,12 +261,12 @@ function hasWindowsChainOrPipe(command: string): boolean {
     "",
   );
   return (
-    /[|&;<>`(){}$@\r\n]/.test(command) ||
+    /[|&;<>`(){}$@\r\n\u2013\u2014\u2015]/.test(command) ||
     /\\\\|(?:^|[\s"'=])\/\//.test(command) ||
     /::/.test(command) ||
     // Block PowerShell parameter abbreviations/aliases for -Wait and -ComputerName
-    // (e.g. -w, -wa, -wai, -wait, -cn, -c, -co, -comp, -computername, -servername).
-    /(?:^|\s)-(?:w|wa|wai|wait|cn|c|co|com|comp|compu|comput|compute|computer|computern|computerna|computernam|computername|servername)\b/i.test(afterPwshFlags) ||
+    // (including Unicode dashes U+2013/U+2014/U+2015 that PowerShell accepts as `-`).
+    /(?:^|\s)[-\u2013\u2014\u2015](?:w|wa|wai|wait|cn|c|co|com|comp|compu|comput|compute|computer|computern|computerna|computernam|computername|servername)\b/i.test(afterPwshFlags) ||
     /\b(?:iex|Invoke-Expression|Invoke-Command|Start-Process|icm|saps)\b/i.test(command)
   );
 }
@@ -288,53 +288,200 @@ function hasCommandSubstitutionOrChain(command: string): boolean {
 
 const SAFE_ENV_PREFIX_NAMES = new Set(["LC_ALL", "LANG", "LC_CTYPE", "LC_MESSAGES", "TZ", "NO_COLOR", "PAGER"]);
 
-/** Classify a single pipeline segment (e.g. `docker ps -a` or `systemctl status nginx`). */
-function classifySingleSegment(segment: string): { level: CommandRiskLevel; reason: string; usedSudo: boolean } {
-  const trimmed = segment.trim();
-  if (!trimmed) return { level: "high", reason: "high.empty_or_unparseable", usedSudo: false };
+type PosixToken = {
+  value: string;
+  quoted: boolean;
+  escaped: boolean;
+};
 
-  let usedSudo = false;
-  let rest = trimmed;
-  const sudoMatch = rest.match(/^sudo\s+(?:-[a-zA-Z]+\s+)*(?:-u\s+\S+\s+)?(.*)$/);
-  if (sudoMatch) {
-    usedSudo = true;
-    rest = sudoMatch[1]!.trim();
+/**
+ * Real POSIX shell word tokenizer for a single pipeline segment.
+ * Unquotes `'...'`, `"..."`, and backslash escapes so obfuscated flags or binaries
+ * (`find /srv -de''lete`, `rg --p''re=rm`, `sort '-o'`, `find /srv -dele\te`)
+ * are evaluated as bash actually executes them. Returns `null` on unclosed quotes,
+ * ANSI-C `$'...'`, `$` variable/command expansion, or backticks (caller fails closed to `high`).
+ */
+function tokenizePosixSegment(segment: string): PosixToken[] | null {
+  const tokens: PosixToken[] = [];
+  let value = "";
+  let inToken = false;
+  let quoted = false;
+  let escaped = false;
+  let inSingle = false;
+  let inDouble = false;
+  let i = 0;
+
+  while (i < segment.length) {
+    const ch = segment[i]!;
+    if (inSingle) {
+      if (ch === "'") {
+        inSingle = false;
+      } else {
+        value += ch;
+      }
+      i += 1;
+      continue;
+    }
+    if (inDouble) {
+      if (ch === '"') {
+        inDouble = false;
+        i += 1;
+        continue;
+      }
+      if (ch === "$" || ch === "`") return null;
+      if (ch === "\\" && i + 1 < segment.length) {
+        const next = segment[i + 1]!;
+        if (next === '"' || next === "\\" || next === "$" || next === "`" || next === "\n") {
+          value += next;
+          escaped = true;
+          i += 2;
+          continue;
+        }
+      }
+      value += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === "'" ) {
+      inSingle = true;
+      inToken = true;
+      quoted = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      inToken = true;
+      quoted = true;
+      i += 1;
+      continue;
+    }
+    if (ch === "$" || ch === "`") return null;
+    if (ch === "\\") {
+      if (i + 1 >= segment.length) return null;
+      value += segment[i + 1]!;
+      inToken = true;
+      escaped = true;
+      i += 2;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (inToken) {
+        tokens.push({ value, quoted, escaped });
+        value = "";
+        inToken = false;
+        quoted = false;
+        escaped = false;
+      }
+      i += 1;
+      continue;
+    }
+    value += ch;
+    inToken = true;
+    i += 1;
   }
-  if (!rest) return { level: "high", reason: "high.sudo_empty", usedSudo: true };
+
+  if (inSingle || inDouble) return null;
+  if (inToken) tokens.push({ value, quoted, escaped });
+  return tokens;
+}
+
+/** Classify a single pipeline segment (e.g. `docker ps -a` or `systemctl status nginx`). */
+function classifySingleSegment(segment: string): { level: CommandRiskLevel; reason: string; usedSudo: boolean; normalizedText: string | null } {
+  const trimmed = segment.trim();
+  if (!trimmed) return { level: "high", reason: "high.empty_or_unparseable", usedSudo: false, normalizedText: null };
+
+  const tokens = tokenizePosixSegment(trimmed);
+  if (!tokens || tokens.length === 0) {
+    return { level: "high", reason: "high.complex_shell_syntax", usedSudo: false, normalizedText: null };
+  }
+
+  let idx = 0;
+  let usedSudo = false;
+  if (tokens[idx]!.value === "sudo") {
+    if (tokens[idx]!.quoted || tokens[idx]!.escaped) {
+      return { level: "high", reason: "high.obfuscated_flag_or_binary", usedSudo: true, normalizedText: tokens.map((t) => t.value).join(" ") };
+    }
+    usedSudo = true;
+    idx += 1;
+    while (idx < tokens.length && /^-[a-zA-Z]+$/.test(tokens[idx]!.value)) {
+      if (tokens[idx]!.value === "-u" && idx + 1 < tokens.length) {
+        idx += 2;
+      } else {
+        idx += 1;
+      }
+    }
+  }
+  if (idx >= tokens.length) {
+    return { level: "high", reason: "high.sudo_empty", usedSudo, normalizedText: tokens.map((t) => t.value).join(" ") };
+  }
 
   // Inspect leading VAR=val env assignments before stripping: hijacking variables
   // like LD_PRELOAD, PATH, GIT_EXTERNAL_DIFF, BASH_ENV can turn any benign
   // read-only binary into arbitrary code execution.
-  while (/^([A-Za-z_][A-Za-z0-9_]*)=\S*\s+/.test(rest)) {
-    const match = rest.match(/^([A-Za-z_][A-Za-z0-9_]*)=\S*\s+/)!;
+  while (idx < tokens.length && /^([A-Za-z_][A-Za-z0-9_]*)=/.test(tokens[idx]!.value)) {
+    const match = tokens[idx]!.value.match(/^([A-Za-z_][A-Za-z0-9_]*)=/)!;
     const envName = match[1]!;
     if (!SAFE_ENV_PREFIX_NAMES.has(envName)) {
-      return { level: "high", reason: "high.env_assignment_override", usedSudo };
+      return { level: "high", reason: "high.env_assignment_override", usedSudo, normalizedText: tokens.map((t) => t.value).join(" ") };
     }
-    rest = rest.slice(match[0].length).trim();
+    idx += 1;
+  }
+  if (idx >= tokens.length) {
+    return { level: "high", reason: "high.empty_or_unparseable", usedSudo, normalizedText: tokens.map((t) => t.value).join(" ") };
   }
 
-  const parts = rest.split(/\s+/);
+  const cmdTokens = tokens.slice(idx);
+  const normalizedText = cmdTokens.map((t) => t.value).join(" ");
+  const parts = cmdTokens.map((t) => t.value);
+
+  // Quoting/escaping the binary name or any CLI flag (`find /srv -de''lete`,
+  // `sort '-o'`, `rg --p''re=rm`, `find /srv -dele\te`) has no legitimate
+  // read-only use and is a classic filter-evasion technique.
+  if (cmdTokens[0]!.quoted || cmdTokens[0]!.escaped) {
+    return { level: "high", reason: "high.obfuscated_flag_or_binary", usedSudo, normalizedText };
+  }
+  for (const arg of cmdTokens.slice(1)) {
+    if ((arg.quoted || arg.escaped) && arg.value.startsWith("-")) {
+      return { level: "high", reason: "high.obfuscated_flag_or_binary", usedSudo, normalizedText };
+    }
+    // Unquoted brace expansion on flags or paths (e.g. `find /srv -{delete,print}`)
+    if (!arg.quoted && /\{[^}]*,[^}]*\}/.test(arg.value)) {
+      return { level: "high", reason: "high.complex_shell_syntax", usedSudo, normalizedText };
+    }
+  }
+
   const bin = (parts[0] ?? "").replace(/^.*\//, "");
   const sub = parts[1] ?? "";
 
   if (!bin || !/^[A-Za-z0-9._-]+$/.test(bin)) {
-    return { level: "high", reason: "high.unrecognized_command", usedSudo };
+    return { level: "high", reason: "high.unrecognized_command", usedSudo, normalizedText };
   }
+
+  // Re-evaluate high-risk rules against the POSIX-unquoted segment text so
+  // quoted/escaped flags (`rg --p''re=rm`, `sort '-o'`, `tar --to-command=...`)
+  // are never downgraded by the binary fast-paths below.
+  for (const rule of HIGH_RISK_RULES) {
+    if (rule.pattern.test(normalizedText)) {
+      return { level: "high", reason: rule.reason, usedSudo, normalizedText };
+    }
+  }
+
+  const result = (level: CommandRiskLevel, reason: string) => ({ level, reason, usedSudo, normalizedText });
 
   // Read-only subcommands of systemctl / docker / git / nginx / caddy
   if (bin === "systemctl" && ["status", "is-active", "is-enabled", "is-failed", "list-units", "list-unit-files", "list-timers", "show", "cat"].includes(sub)) {
-    return { level: "low", reason: "low.readonly_service_inspect", usedSudo };
+    return result("low", "low.readonly_service_inspect");
   }
   if (bin === "systemctl" && sub === "reload") {
-    return { level: "medium", reason: "medium.service_reload", usedSudo };
+    return result("medium", "medium.service_reload");
   }
   if (bin === "docker" && ["ps", "images", "logs", "inspect", "version", "info", "stats", "top", "port", "network", "volume"].includes(sub)) {
     const sub2 = parts[2] ?? "";
     if ((sub === "network" || sub === "volume") && !["ls", "inspect"].includes(sub2)) {
-      return { level: "high", reason: "high.docker_mutation", usedSudo };
+      return result("high", "high.docker_mutation");
     }
-    return { level: "low", reason: "low.readonly_docker_inspect", usedSudo };
+    return result("low", "low.readonly_docker_inspect");
   }
   if (bin === "git") {
     const args = parts.slice(1);
@@ -364,7 +511,7 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
         (sub === "tag" && (a === "-a" || a === "--annotate" || a === "-s" || a === "--sign")),
     );
     if (!hasMutatingGitFlag && ["status", "log", "diff", "rev-parse", "show"].includes(sub)) {
-      return { level: "low", reason: "low.readonly_git_inspect", usedSudo };
+      return result("low", "low.readonly_git_inspect");
     }
     // `git branch` and `git tag` create refs when given any positional argument.
     if (!hasMutatingGitFlag && (sub === "branch" || sub === "tag")) {
@@ -372,17 +519,17 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
       const allowedListFlags = new Set(["-a", "--all", "-r", "--remotes", "-v", "-vv", "--verbose", "-l", "--list", "--show-current", "--no-color", "--sort"]);
       const readOnlyRefList = subArgs.every((a) => allowedListFlags.has(a) || a.startsWith("--sort=") || a.startsWith("--format="));
       if (readOnlyRefList) {
-        return { level: "low", reason: "low.readonly_git_inspect", usedSudo };
+        return result("low", "low.readonly_git_inspect");
       }
     }
-    return { level: "high", reason: "high.git_non_readonly", usedSudo };
+    return result("high", "high.git_non_readonly");
   }
   if (bin === "rg") {
     const args = parts.slice(1);
     const hasPreCommand = args.some((a) => a === "--pre" || a.startsWith("--pre=") || a === "--pre-glob" || a.startsWith("--pre-glob="));
     return hasPreCommand
-      ? { level: "high", reason: "high.utility_code_exec_or_write_flag", usedSudo }
-      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+      ? result("high", "high.utility_code_exec_or_write_flag")
+      : result("low", "low.readonly_inspect");
   }
   if (bin === "uniq") {
     const args = parts.slice(1);
@@ -403,22 +550,22 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
     }
     // `uniq INPUT OUTPUT` overwrites the second positional path.
     return positional >= 2
-      ? { level: "high", reason: "high.file_write_utility", usedSudo }
-      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+      ? result("high", "high.file_write_utility")
+      : result("low", "low.readonly_inspect");
   }
   if (bin === "ss") {
     const args = parts.slice(1);
     const killsSockets = args.some((a) => /^-[a-zA-Z]*K/.test(a) || a === "--kill");
     return killsSockets
-      ? { level: "high", reason: "high.socket_kill", usedSudo }
-      : { level: "low", reason: "low.readonly_network_inspect", usedSudo };
+      ? result("high", "high.socket_kill")
+      : result("low", "low.readonly_network_inspect");
   }
   if (bin === "date") {
     const args = parts.slice(1);
     const mutatesClock = args.some((a) => a === "-s" || a.startsWith("-s") || a === "--set" || a.startsWith("--set=") || /^\d{8,}$/.test(a));
     return mutatesClock
-      ? { level: "high", reason: "high.clock_mutation", usedSudo }
-      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+      ? result("high", "high.clock_mutation")
+      : result("low", "low.readonly_inspect");
   }
   if (bin === "sort") {
     const args = parts.slice(1);
@@ -435,16 +582,16 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
         a.startsWith("--files0-from"),
     );
     return hasUnsafeSortFlag
-      ? { level: "high", reason: "high.utility_code_exec_or_write_flag", usedSudo }
-      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+      ? result("high", "high.utility_code_exec_or_write_flag")
+      : result("low", "low.readonly_inspect");
   }
   if (bin === "hostname") {
     const args = parts.slice(1);
     const safeFlags = new Set(["-f", "-i", "-I", "-s", "-d", "-a", "-A", "-y", "--fqdn", "--ip-address", "--all-ip-addresses", "--short", "--domain", "--alias"]);
     const allSafe = args.every((a) => safeFlags.has(a));
     return allSafe
-      ? { level: "low", reason: "low.readonly_inspect", usedSudo }
-      : { level: "high", reason: "high.hostname_mutation", usedSudo };
+      ? result("low", "low.readonly_inspect")
+      : result("high", "high.hostname_mutation");
   }
   if (bin === "ip") {
     const args = parts.slice(1).map((a) => a.toLowerCase());
@@ -455,8 +602,8 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
       ["addr", "a", "address", "link", "l", "route", "r", "ro", "neigh", "n", "rule", "ru", "maddr", "tunnel"].includes(a),
     );
     return !hasMutatingIpArg && hasReadOnlyIpObj
-      ? { level: "low", reason: "low.readonly_network_inspect", usedSudo }
-      : { level: "high", reason: "high.network_config_mutation", usedSudo };
+      ? result("low", "low.readonly_network_inspect")
+      : result("high", "high.network_config_mutation");
   }
   if (bin === "ifconfig") {
     const args = parts.slice(1).map((a) => a.toLowerCase());
@@ -464,15 +611,15 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
       args.length === 0 ||
       (args.length === 1 && !["up", "down", "add", "del", "mtu", "hw", "netmask", "broadcast", "promisc", "-promisc", "allmulti"].includes(args[0]!));
     return safeOnly
-      ? { level: "low", reason: "low.readonly_network_inspect", usedSudo }
-      : { level: "high", reason: "high.network_config_mutation", usedSudo };
+      ? result("low", "low.readonly_network_inspect")
+      : result("high", "high.network_config_mutation");
   }
   if (bin === "route") {
     const args = parts.slice(1).map((a) => a.toLowerCase());
     const safeFlags = new Set(["-n", "-e", "-ee", "-c", "-v", "-4", "-6", "-a", "inet", "inet6", "show", "print"]);
     return args.every((a) => safeFlags.has(a))
-      ? { level: "low", reason: "low.readonly_network_inspect", usedSudo }
-      : { level: "high", reason: "high.network_config_mutation", usedSudo };
+      ? result("low", "low.readonly_network_inspect")
+      : result("high", "high.network_config_mutation");
   }
   if (bin === "dmesg") {
     const args = parts.slice(1);
@@ -489,8 +636,8 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
         a === "--follow-new",
     );
     return mutatesOrFollows
-      ? { level: "high", reason: "high.kernel_log_mutation", usedSudo }
-      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+      ? result("high", "high.kernel_log_mutation")
+      : result("low", "low.readonly_inspect");
   }
   if (bin === "journalctl") {
     const args = parts.slice(1);
@@ -507,8 +654,8 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
         a === "--follow",
     );
     return mutatesJournal
-      ? { level: "high", reason: "high.journal_mutation", usedSudo }
-      : { level: "low", reason: "low.readonly_inspect", usedSudo };
+      ? result("high", "high.journal_mutation")
+      : result("low", "low.readonly_inspect");
   }
   if (bin === "redis-cli") {
     const lowerArgs = parts.slice(1).map((a) => a.toLowerCase());
@@ -516,33 +663,36 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
       && lowerArgs.some((a) => ["ping", "info", "dbsize", "time"].includes(a))
       && !lowerArgs.some((a) => ["flushall", "flushdb", "shutdown", "config", "eval", "evalsha", "script", "module", "slaveof", "replicaof", "debug", "save", "bgsave", "migrate", "restore", "acl", "del", "set", "rename"].includes(a));
     return readOnlyRedis
-      ? { level: "medium", reason: "medium.standard_utility", usedSudo }
-      : { level: "high", reason: "high.redis_mutation", usedSudo };
+      ? result("medium", "medium.standard_utility")
+      : result("high", "high.redis_mutation");
   }
   if (bin === "mysqladmin") {
     const lowerArgs = parts.slice(1).map((a) => a.toLowerCase());
     const hasMutatingMysql = lowerArgs.some((a) => ["drop", "shutdown", "kill", "password", "create", "flush-privileges", "reload", "refresh"].includes(a));
     return !hasMutatingMysql && lowerArgs.some((a) => ["ping", "status", "version", "extended-status", "variables", "processlist"].includes(a))
-      ? { level: "medium", reason: "medium.standard_utility", usedSudo }
-      : { level: "high", reason: "high.mysql_mutation", usedSudo };
+      ? result("medium", "medium.standard_utility")
+      : result("high", "high.mysql_mutation");
   }
   if ((bin === "nginx" || bin === "caddy" || bin === "haproxy") && (parts.includes("-t") || sub === "validate" || parts.includes("-c"))) {
-    return { level: "medium", reason: "medium.config_validate", usedSudo };
+    return result("medium", "medium.config_validate");
   }
   if (bin === "top" && parts.includes("-b") && parts.some((p) => p === "-n1" || p === "-n")) {
-    return { level: "low", reason: "low.readonly_inspect", usedSudo };
+    return result("low", "low.readonly_inspect");
   }
-  if (bin === "find" && !/\s-(?:exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)(?=\s|$|['"])/i.test(rest)) {
-    return { level: "low", reason: "low.readonly_find", usedSudo };
+  if (bin === "find") {
+    const hasDangerousFindFlag = parts.slice(1).some((a) => /^-(?:exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)$/i.test(a));
+    return hasDangerousFindFlag
+      ? result("high", "high.shell_or_interpreter_wrapper")
+      : result("low", "low.readonly_find");
   }
   if (SAFE_READ_ONLY_BINARIES.has(bin)) {
-    return { level: "low", reason: "low.readonly_inspect", usedSudo };
+    return result("low", "low.readonly_inspect");
   }
   if (MEDIUM_UTILITY_BINARIES.has(bin)) {
-    return { level: "medium", reason: "medium.standard_utility", usedSudo };
+    return result("medium", "medium.standard_utility");
   }
 
-  return { level: "high", reason: "high.unknown_binary", usedSudo };
+  return result("high", "high.unknown_binary");
 }
 
 function elevateOneLevel(level: CommandRiskLevel): CommandRiskLevel {
@@ -634,6 +784,15 @@ export function classifyCommandRisk(
   let anySudo = false;
   for (const seg of pipeSegments) {
     const segResult = classifySingleSegment(seg);
+    if (segResult.normalizedText) {
+      for (const rule of CRITICAL_DENYLIST_RULES) {
+        if (rule.pattern.test(segResult.normalizedText)) {
+          denylisted = true;
+          level = "critical";
+          reasons.add(rule.reason);
+        }
+      }
+    }
     level = maxRiskLevel(level, segResult.level);
     if (segResult.level !== "low" || reasons.size === 0) {
       reasons.add(segResult.reason);

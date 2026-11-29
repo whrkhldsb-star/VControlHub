@@ -3,7 +3,6 @@ import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@/lib/logging";
 import { extractionJournal } from "@/lib/files/extraction-journal";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { publishLocalFile } from "@/lib/storage/publish-local-file";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -19,7 +18,7 @@ import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { assertNotRecycled, normalizeIndexedPath } from "@/lib/storage/archive-access";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
@@ -181,9 +180,8 @@ export async function POST(request: NextRequest) {
           }
 
           const gzHandle = await openManagedLocalFile(node.basePath, relativePath);
-          let release: (() => Promise<void>) | undefined;
           let unlockJournal: (() => Promise<void>) | undefined;
-          let admission: Awaited<ReturnType<typeof assertStorageAccess>> | undefined;
+          let admission: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
           const staged = path.join(path.dirname(outputPath.path), `.vch-extract-${randomUUID()}.tmp`);
           try {
             unlockJournal = await tryAcquireAdvisoryLock("storage-file-operation", `extract:${node.id}:${relativePath.toLowerCase()}`) ?? undefined;
@@ -202,11 +200,10 @@ export async function POST(request: NextRequest) {
               select: { id: true, size: true, entryType: true },
             });
             if (recovered) {
-              release = await lockStorageFileOverwrite(node.id, outputRelativePath);
+              admission = await lockStorageWriteAccess({ session, storageNodeId: node.id, relativePath: outputRelativePath, operation: "write" });
+              if (!admission.allowed) throw new ForbiddenError(storageAccessDeniedCopy(admission.reason));
               if (!await journal.published(path.dirname(outputPath.path))) throw new Error("Archive output changed: " + outputRelativePath);
               await assertNotRecycled(node.id, outputRelativePath, "write", "LOCAL");
-              admission = await assertStorageAccess({ session, storageNodeId: node.id, relativePath: outputRelativePath, operation: "write" });
-              if (!admission.allowed) throw new ForbiddenError(storageAccessDeniedCopy(admission.reason));
               const size = recovered.members[0]?.size;
               if (size == null || size !== (await fs.lstat(outputPath.path)).size) {
                 await journal.clear().catch(() => undefined);
@@ -241,12 +238,21 @@ export async function POST(request: NextRequest) {
             // the limiter below then writes exactly that much.
             const limitMessage = t("backend.storageHardening.extract.gzOutputTooLarge", locale);
             const declaredSize = await countGunzipOutput(streamFileHandle(gzHandle), MAX_GUNZIP_OUTPUT_BYTES, limitMessage);
-            admission = await assertStorageAccess({ session, storageNodeId: node.id, relativePath: outputRelativePath,
-              operation: "write", writeBytes: declaredSize });
-            if (!admission.allowed) return NextResponse.json({ error: storageAccessDeniedCopy(admission.reason) }, { status: 403 });
+            // Pre-flight quota check without holding the lock during decompression,
+            // then acquire quota + path overwrite lock on ONE connection before publish.
+            const preflight = await assertStorageAccess({
+              session, storageNodeId: node.id, relativePath: outputRelativePath,
+              operation: "write", writeBytes: declaredSize,
+            });
+            if (!preflight.allowed) return NextResponse.json({ error: storageAccessDeniedCopy(preflight.reason) }, { status: 403 });
+            await releaseStorageQuotaGuard(preflight);
             await pipeline(streamFileHandle(gzHandle), createGunzip(), new GunzipOutputLimiter(declaredSize, limitMessage),
               createWriteStream(staged, { flags: "wx", mode: 0o600 }), { signal: request.signal });
-            release = await lockStorageFileOverwrite(node.id, outputRelativePath);
+            admission = await lockStorageWriteAccess({
+              session, storageNodeId: node.id, relativePath: outputRelativePath,
+              operation: "write", writeBytes: declaredSize,
+            });
+            if (!admission.allowed) return NextResponse.json({ error: storageAccessDeniedCopy(admission.reason) }, { status: 403 });
             await assertNotRecycled(node.id, outputRelativePath, "write", "LOCAL");
             const identity = await fs.stat(staged);
             await journal.prepare(outputName, [{ relativePath: outputRelativePath, size: identity.size }], staged);
@@ -276,9 +282,7 @@ export async function POST(request: NextRequest) {
           } finally {
             await gzHandle.close().catch(() => undefined);
             await fs.rm(staged, { force: true }).catch(() => undefined);
-            try { await release?.(); } finally {
-              try { await releaseStorageQuotaGuard(admission); } finally { await unlockJournal?.(); }
-            }
+            try { await releaseStorageQuotaGuard(admission); } finally { await unlockJournal?.(); }
           }
         } else if (archiveKindOf(formatName)) {
           // ZIP and tar are read in-process and written as plain files and

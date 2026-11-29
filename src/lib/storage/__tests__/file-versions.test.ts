@@ -34,7 +34,19 @@ const {
 
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: assertAccessMock,
-  releaseStorageQuotaGuard: vi.fn(async () => undefined),
+  lockStorageWriteAccess: vi.fn(async (input: { storageNodeId: string; relativePath: string }) => {
+    const { lockStorageFileOverwrite } = await import("@/lib/storage/file-overwrite-lock");
+    const release = await lockStorageFileOverwrite(input.storageNodeId, input.relativePath);
+    const decision = await assertAccessMock(input);
+    if (!decision?.allowed) {
+      await release();
+      return decision;
+    }
+    return { ...decision, releaseQuotaGuard: release };
+  }),
+  releaseStorageQuotaGuard: vi.fn(async (decision?: { releaseQuotaGuard?: () => Promise<void> }) => {
+    await decision?.releaseQuotaGuard?.();
+  }),
 }));
 
 vi.mock("@/lib/storage/file-content", () => ({

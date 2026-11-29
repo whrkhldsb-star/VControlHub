@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
     updateMany: vi.fn(async () => ({ count: 0 })),
   },
   assertStorageAccess: vi.fn(),
-  lockStorageFileOverwrite: vi.fn(async (_nodeId?: string, _path?: string) => async () => {}),
+  lockStorageFileOverwrite: vi.fn(async (_nodeId?: string, _path?: string, _source?: string) => async () => {}),
   logError: vi.fn(),
   recycledOnPath: vi.fn(),
   releaseStorageQuotaGuard: vi.fn(),
@@ -91,17 +91,14 @@ vi.mock("@/lib/auth/team-scope", () => ({
 }));
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: mocks.assertStorageAccess,
-  lockStorageWriteAccess: async (input: { storageNodeId: string; relativePath: string }) => {
+  lockStorageWriteAccess: async (input: { storageNodeId: string; relativePath: string; sourcePath?: string }) => {
     const decision = await mocks.assertStorageAccess(input);
     if (!decision?.allowed) return decision;
-    const releaseOverwrite = await mocks.lockStorageFileOverwrite(input.storageNodeId, input.relativePath);
-    return {
-      ...decision,
-      releaseQuotaGuard: async () => {
-        await releaseOverwrite?.();
-        await decision.releaseQuotaGuard?.();
-      },
-    };
+    const releaseOverwrite = input.sourcePath !== undefined
+      ? await mocks.lockStorageFileOverwrite(input.storageNodeId, input.relativePath, input.sourcePath)
+      : await mocks.lockStorageFileOverwrite(input.storageNodeId, input.relativePath);
+    if (decision.releaseQuotaGuard) return decision;
+    return Object.assign(decision, { releaseQuotaGuard: releaseOverwrite });
   },
   releaseStorageQuotaGuard: mocks.releaseStorageQuotaGuard,
 }));

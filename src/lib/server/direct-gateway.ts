@@ -545,12 +545,12 @@ export function buildInstallDirectGatewayCommand(input: {
 IFS= read -r DIRECT_SECRET_INPUT
 [ -n "$DIRECT_SECRET_INPUT" ] || { echo "DIRECT_SECRET missing on stdin" >&2; exit 1; }
 install -m 0600 /dev/null /etc/vcontrolhub-direct.env
-{
-printf 'DIRECT_ROOT=%s\\n' ${shellQuote(shellQuote(rootPath))}
-printf "DIRECT_SECRET='%s'\\n" "$DIRECT_SECRET_INPUT"
-printf 'DIRECT_PORT=%s\\n' ${port}
-printf 'DIRECT_BIND=%s\\n' ${shellQuote(shellQuote(bind))}
-} > /etc/vcontrolhub-direct.env
+cat > /etc/vcontrolhub-direct.env <<'VCH_DIRECT_ENV'
+DIRECT_ROOT=${shellQuote(rootPath)}
+DIRECT_PORT=${port}
+DIRECT_BIND=${shellQuote(bind)}
+VCH_DIRECT_ENV
+printf "DIRECT_SECRET='%s'\\n" "$DIRECT_SECRET_INPUT" >> /etc/vcontrolhub-direct.env
 )`
     : `(umask 077
 install -m 0600 /dev/null /etc/vcontrolhub-direct.env

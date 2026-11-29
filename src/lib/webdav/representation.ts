@@ -27,6 +27,8 @@ export type OpenRepresentationOptions = {
 type Representation = {
   size: number;
   etag: string;
+  /** True only when `etag` is a strong byte-content validator safe for RFC 9110 `If-Range`. */
+  strongForRange?: boolean;
   backingVersion?: string;
   lastModified?: Date;
   stream: (range?: Range) => Promise<Readable>;
@@ -128,7 +130,7 @@ export async function openRepresentation(
     if (!entry || entry.isDirectory) throw new NotFoundError(t("backend.webdav.fileNotFound"));
     if (entry.etag) {
       const version = entry.etag;
-      return { size: entry.size, etag: tag(version), backingVersion: version, lastModified: entry.lastModifiedMs ? new Date(entry.lastModifiedMs) : undefined,
+      return { size: entry.size, etag: tag(version), strongForRange: true, backingVersion: version, lastModified: entry.lastModifiedMs ? new Date(entry.lastModifiedMs) : undefined,
         stream: async range => Readable.fromWeb(await client.stream(relativePath, range, entry.size, version) as import("node:stream/web").ReadableStream),
         close: async () => {},
       };
@@ -138,6 +140,7 @@ export async function openRepresentation(
       return {
         size: entry.size,
         etag: statTag(node.id, relativePath, entry.size, remoteStatLastModifiedMs),
+        strongForRange: false,
         lastModified: remoteStatLastModifiedMs ? new Date(remoteStatLastModifiedMs) : undefined,
         stream: async () => { throw new ValidationError(t("backend.webdav.fileNotFound")); },
         close: async () => {},
@@ -151,6 +154,7 @@ export async function openRepresentation(
     return {
       size: stat.size,
       etag: statTag(node.id, relativePath, stat.size, stat.lastModifiedMs),
+      strongForRange: false,
       backingVersion: [stat.size, stat.lastModifiedMs ?? 0].join(":"),
       lastModified: stat.lastModifiedMs ? new Date(stat.lastModifiedMs) : undefined,
       stream: async () => { throw new ValidationError(t("backend.webdav.fileNotFound")); },
@@ -190,13 +194,16 @@ export async function openRepresentation(
     }), createWriteStream(tmp, { flags: "wx", mode: 0o600 }));
     if (received !== source.size) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
     const effectiveLastModifiedMs = ("lastModifiedMs" in source ? source.lastModifiedMs : undefined) ?? remoteStatLastModifiedMs;
-    const consistentEtag =
-      effectiveLastModifiedMs !== undefined || node.driver === "SFTP"
-        ? statTag(node.id, relativePath, source.size, effectiveLastModifiedMs)
-        : '"' + hash.digest("hex") + '"';
+    const isStatDerived = effectiveLastModifiedMs !== undefined || node.driver === "SFTP";
+    const consistentEtag = isStatDerived
+      ? statTag(node.id, relativePath, source.size, effectiveLastModifiedMs)
+      : '"' + hash.digest("hex") + '"';
     const snapshot = await openLocal(tmp, consistentEtag);
     return {
       ...snapshot,
+      // SFTP / WebDAV 1-second mtimes cannot guarantee byte identity across same-second
+      // overwrites of equal length, so If-Range must fall back to a full 200 response.
+      strongForRange: !isStatDerived,
       backingVersion: node.driver === "SFTP" ? [source.size, effectiveLastModifiedMs ?? 0].join(":") : undefined,
       lastModified: effectiveLastModifiedMs ? new Date(effectiveLastModifiedMs) : undefined,
       close: async () => {

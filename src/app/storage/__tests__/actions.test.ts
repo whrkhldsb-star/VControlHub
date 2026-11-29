@@ -3,10 +3,13 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const { lockPaths, unlockPaths } = vi.hoisted(() => {
   const unlockPaths = vi.fn(async () => undefined);
-  return { lockPaths: vi.fn(async () => unlockPaths), unlockPaths };
+  return { lockPaths: vi.fn(async (_nodeId?: string, _dest?: string, _source?: string) => unlockPaths), unlockPaths };
 });
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: lockPaths }));
-vi.mock("@/lib/concurrency/advisory-lock", () => ({ tryAcquireAdvisoryLock: vi.fn().mockResolvedValue(async () => undefined) }));
+vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
+  tryAcquireAdvisoryLock: vi.fn().mockResolvedValue(async () => undefined),
+}));
 // The user's language as the cookie says it; "zh" is what the real lookup answers outside a request.
 const getServerLocaleMock = vi.hoisted(() => vi.fn(async (): Promise<"zh" | "en"> => "zh"));
 vi.mock("@/lib/i18n/server-locale-cookie", () => ({ getServerLocale: getServerLocaleMock }));
@@ -112,10 +115,37 @@ vi.mock("@/lib/storage/service", () => ({
   updateStorageNode: vi.fn(),
 }));
 
-vi.mock("@/lib/storage/access-control", () => ({
-  assertStorageAccess: vi.fn().mockResolvedValue({ allowed: true, storageNode: { id: "sn_team_alpha", userId: "u_1" } }),
-  releaseStorageQuotaGuard: vi.fn(async () => undefined),
-}));
+vi.mock("@/lib/storage/access-control", async () => {
+  const assertStorageAccess = vi.fn().mockResolvedValue({ allowed: true, storageNode: { id: "sn_team_alpha", userId: "u_1" } });
+  const releaseStorageQuotaGuard = vi.fn(async (decision?: { releaseQuotaGuard?: () => Promise<void> }) => {
+    await decision?.releaseQuotaGuard?.();
+  });
+  return {
+    assertStorageAccess,
+    lockStorageWriteAccess: vi.fn(async (input: { storageNodeId: string; relativePath: string; sourcePath?: string; withOperationLock?: boolean }) => {
+      const decision = await assertStorageAccess(input);
+      if (!decision?.allowed) return decision;
+      let releaseOp: (() => Promise<void>) | null = null;
+      if (input.withOperationLock) {
+        const { tryAcquireAdvisoryLock, AdvisoryLockBusyError } = await import("@/lib/concurrency/advisory-lock");
+        releaseOp = await tryAcquireAdvisoryLock("storage-file-operation", input.storageNodeId);
+        if (!releaseOp) throw new AdvisoryLockBusyError("storage-file-operation", "held", null);
+      }
+      const releasePath = input.sourcePath !== undefined
+        ? await lockPaths(input.storageNodeId, input.relativePath, input.sourcePath)
+        : await lockPaths(input.storageNodeId, input.relativePath);
+      return {
+        ...decision,
+        releaseQuotaGuard: async () => {
+          try { await releasePath?.(); } finally {
+            try { await releaseOp?.(); } finally { await decision.releaseQuotaGuard?.(); }
+          }
+        },
+      };
+    }),
+    releaseStorageQuotaGuard,
+  };
+});
 
 vi.mock("@/lib/server/service", () => ({
   listServerProfiles: vi.fn(),

@@ -28,6 +28,9 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
 }));
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: assertStorageAccessMock,
+  lockStorageWriteAccess: assertStorageAccessMock,
+  getStorageWriteCapacity: vi.fn(async () => ({ remainingBytes: null, maxFileBytes: null })),
+  largestAllowedWrite: vi.fn(() => null),
   releaseStorageQuotaGuard: releaseStorageQuotaGuardMock,
 }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));

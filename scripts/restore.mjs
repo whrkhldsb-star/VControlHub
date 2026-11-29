@@ -33,7 +33,7 @@
  * has already touched, and nothing fences the file phase.
  * Restore runbook: docs/audit-verification-2026-10-12.zh-CN.md (R04).
  */
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
@@ -56,6 +56,7 @@ import {
   findTar,
   makeLogger,
   pgConnection,
+  psqlSupportsRestrict,
   readEnvFile,
   redactConnectionString,
   rejectPsqlMetaCommands,
@@ -264,9 +265,17 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
   // stdin) makes the dump all-or-nothing. ON_ERROR_STOP alone stops at the
   // first error but leaves every DROP/CREATE/COPY before it committed, i.e. a
   // half-restored database.
+  const versionProbe = await runBinary(psql, ["--version"], { env: childEnv }).catch(() => ({ stdout: "" }));
+  const useRestrict = psqlSupportsRestrict(versionProbe.stdout);
   const child = spawn(psql, ["-X", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-", "-c", verifyRestoreSql(schema), ...connArgs], { stdio: ["pipe", "ignore", "pipe"], env: childEnv });
   child.stdin.write(OFFLINE_GUARD_SQL);
   child.stdin.write(resetSchemaSql(schema));
+  if (useRestrict) {
+    // Enable psql's native CVE-2025-8714 restricted mode with an unguessable
+    // session key before streaming any dump bytes so psql itself refuses all
+    // client-side meta-commands regardless of SQL lexing edge cases.
+    child.stdin.write(`\\restrict ${randomBytes(24).toString("hex")}\n`);
+  }
   const source = createReadStream(backupFile);
   const gunzip = backupFile.endsWith(".gz") ? createGunzip() : null;
   const completed = new Promise((resolve, reject) => {

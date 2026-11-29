@@ -237,7 +237,7 @@ async function serveFileRepresentation(
   try {
     const fileSize = opened.size;
     const validator = ctx.ifRange?.trim();
-    const isStrongEtag = !opened.etag.startsWith("W/");
+    const isStrongEtag = opened.strongForRange !== false && !opened.etag.startsWith("W/");
     const rangeMatches = ctx.ifRange == null || (isStrongEtag && validator === opened.etag) ||
       (isStrongEtag && opened.lastModified !== undefined && validator === opened.lastModified.toUTCString());
     const range = parseStorageRange(rangeMatches ? ctx.rangeHeader ?? null : null, fileSize);
@@ -786,12 +786,21 @@ export async function handleWebDavMove(
   const admittedEntry = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
   if (!admittedEntry) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
   const movedBytes = admittedEntry.size ?? BigInt(0);
-  const destinationAccess = await requireAccess(ctx.session, ctx.storageNodeId, destPath, "write", movedBytes, {
-    largestFileBytes: movedBytes, movedFrom: ctx.relativePath, measureMove: moveMeasurement(node, admittedEntry),
+  const destinationAccess = await lockStorageWriteAccess({
+    session: ctx.session,
+    storageNodeId: ctx.storageNodeId,
+    relativePath: destPath,
+    sourcePath: ctx.relativePath,
+    operation: "write",
+    writeBytes: movedBytes,
+    largestFileBytes: movedBytes,
+    movedFrom: ctx.relativePath,
+    measureMove: moveMeasurement(node, admittedEntry),
   });
-  let releaseOverwrite: (() => Promise<void>) | undefined;
+  if (!destinationAccess.allowed) {
+    throw new BusinessError(storageAccessDeniedCopy(destinationAccess.reason));
+  }
   try {
-  releaseOverwrite = await lockStorageFileOverwrite(ctx.storageNodeId, destPath, ctx.relativePath);
   await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write");
   await assertNotRecycled(ctx.storageNodeId, destPath, "write");
   // Quota guards precede overwrite locks on every upload. Re-read the source
@@ -972,7 +981,7 @@ export async function handleWebDavMove(
       ),
     },
   });
-  } finally { await releaseOverwrite?.(); await releaseStorageQuotaGuard(destinationAccess); }
+  } finally { await releaseStorageQuotaGuard(destinationAccess); }
 }
 
 export async function handleWebDavCopy(
@@ -1009,8 +1018,7 @@ export async function handleWebDavCopy(
   await assertNotRecycled(ctx.storageNodeId, destPath, "write");
   const parent = parentRelativePath(destPath);
   const staged = [parent, WEBDAV_STAGE_PREFIX + randomUUID() + ".staged"].filter(Boolean).join("/");
-  let copyAccess: Awaited<ReturnType<typeof requireAccess>> | undefined;
-  let releaseOverwrite: (() => Promise<void>) | undefined;
+  let copyAccess: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
   let stagedCopy = false;
   try {
     const sourceLock = await lockStorageFileOverwrite(ctx.storageNodeId, destPath, ctx.relativePath);
@@ -1026,14 +1034,21 @@ export async function handleWebDavCopy(
       stagedCopy = true;
     } finally { await sourceLock(); }
     validateStorageFileIndex({ storageNodeId: ctx.storageNodeId, relativePath: destPath, mimeType: entry.mimeType, size });
-    copyAccess = await requireAccess(ctx.session, ctx.storageNodeId, destPath, "write", size);
-    releaseOverwrite = await lockStorageFileOverwrite(ctx.storageNodeId, destPath);
+    copyAccess = await lockStorageWriteAccess({
+      session: ctx.session,
+      storageNodeId: ctx.storageNodeId,
+      relativePath: destPath,
+      operation: "write",
+      writeBytes: size,
+    });
+    if (!copyAccess.allowed) {
+      throw new BusinessError(storageAccessDeniedCopy(copyAccess.reason));
+    }
     await assertNotRecycled(ctx.storageNodeId, destPath, "write");
     return await performWebDavCopy({ ctx, request, entry, node, destPath, staged, size });
   } finally {
     if (stagedCopy) await deleteBackingObject({ storageNode: node, relativePath: staged, isDirectory: false, tolerateMissing: true })
       .catch(error => webdavLogger.warn("Could not clean up staged COPY", { error }));
-    await releaseOverwrite?.();
     await releaseStorageQuotaGuard(copyAccess);
   }
 }

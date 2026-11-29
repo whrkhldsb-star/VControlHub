@@ -15,6 +15,7 @@ import {
 import { serviceT } from "@/lib/i18n/service-locale";
 import {
   assertStorageAccess,
+  lockStorageWriteAccess,
   releaseStorageQuotaGuard,
 } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
@@ -25,7 +26,6 @@ import {
 } from "./service-entries";
 import { snapshotFileVersionBeforeOverwrite } from "./file-versions";
 import { validateStorageFileIndex } from "./schema";
-import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import { assertNotRecycled } from "./archive-access";
 import { openManagedLocalFile } from "./open-local-file";
 import { normalizeStorageRelativePath } from "./path-utils";
@@ -62,13 +62,22 @@ async function resolveLocalEditableFileEntry(input: {
   const normalized = normalizeStorageRelativePath(entry.relativePath);
   if (!normalized.ok) throw new ValidationError(normalized.reason);
   const relativePath = normalized.path;
-  const storageAccess = await assertStorageAccess({
-    session: input.session,
-    storageNodeId: entry.storageNode.id,
-    relativePath,
-    operation: input.operation,
-    writeBytes: input.writeBytes,
-  });
+  const storageAccess =
+    input.operation === "write"
+      ? await lockStorageWriteAccess({
+          session: input.session,
+          storageNodeId: entry.storageNode.id,
+          relativePath,
+          operation: "write",
+          writeBytes: input.writeBytes,
+        })
+      : await assertStorageAccess({
+          session: input.session,
+          storageNodeId: entry.storageNode.id,
+          relativePath,
+          operation: input.operation,
+          writeBytes: input.writeBytes,
+        });
   if (!storageAccess.allowed) {
     throw new ForbiddenError(storageAccessDeniedCopy(storageAccess.reason));
   }
@@ -165,11 +174,9 @@ export async function saveLocalEditableFileDraft(input: {
     });
 
   try {
-    const releaseLock = await lockStorageFileOverwrite(entry.storageNode.id, relativePath);
-    try {
-      // Compare against what is current now, under the lock: two saves that
-      // both read the same version before locking must not both pass.
-      const current = await prisma.fileEntry.findUnique({
+    // Compare against what is current now, under the single-connection write+path lock:
+    // two saves that both read the same version before locking must not both pass.
+    const current = await prisma.fileEntry.findUnique({
         where: { id: entry.id, storageNodeId: entry.storageNode.id, relativePath: entry.relativePath },
         select: { updatedAt: true, isDeleted: true, size: true, checksumSha256: true, mimeType: true },
       });
@@ -237,9 +244,6 @@ export async function saveLocalEditableFileDraft(input: {
           updatedAt: updated.updatedAt?.toISOString?.() ?? updated.updatedAt,
         };
       } finally { await rm(temporaryPath, { force: true }).catch(() => undefined); }
-    } finally {
-      await releaseLock();
-    }
   } finally {
     await releaseStorageQuotaGuard(storageAccess);
   }

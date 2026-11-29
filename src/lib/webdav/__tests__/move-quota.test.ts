@@ -67,6 +67,7 @@ vi.mock("@/lib/auth/team-scope", () => ({
 }));
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: mocks.assertStorageAccess,
+  lockStorageWriteAccess: mocks.assertStorageAccess,
   releaseStorageQuotaGuard: mocks.releaseStorageQuotaGuard,
 }));
 vi.mock("@/lib/storage/file-content", async () => {

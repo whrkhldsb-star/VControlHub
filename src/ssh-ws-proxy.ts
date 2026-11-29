@@ -131,6 +131,7 @@ type SessionPayload = {
 export async function resolveServerConnection(
 	serverId: string,
 	session: SessionPayload,
+	options: { skipDnsPin?: boolean } = {},
 ) {
 	// Server rows are security roots: a null teamId is quarantined legacy data,
 	// NOT an implicit shared VPS. This must match `serverTeamWhere()` /
@@ -159,7 +160,10 @@ export async function resolveServerConnection(
 	},
 	});
 	if (!srv || !srv.enabled) return null;
-	const connectHost = srv.origin === "CUSTOMER" ? await resolvePinnedCustomerSshHost(srv.host) : undefined;
+	const connectHost =
+		srv.origin === "CUSTOMER" && !options.skipDnsPin
+			? await resolvePinnedCustomerSshHost(srv.host)
+			: undefined;
 
 	if (srv.operatingSystem === "WINDOWS") {
 	// Windows terminals ride the OpenSSH Server captured by the cloud-storage
@@ -217,6 +221,13 @@ export async function resolveServerConnection(
 // ── Terminal SSH config ─────────────────────────────────────────────
 
 type TerminalConnParams = Awaited<ReturnType<typeof resolveServerConnection>>;
+
+function terminalEndpointHash(connParams: NonNullable<TerminalConnParams>): string {
+	// Exclude ephemeral DNS-resolved `connectHost` so round-robin A/AAAA records
+	// never spuriously drop live customer terminals or reject reconnect/resumes.
+	const { connectHost: _ignoredConnectHost, ...stableIdentity } = connParams;
+	return createHash("sha256").update(JSON.stringify(stableIdentity)).digest("hex");
+}
 
 /**
  * Build the ssh2 connect config for a terminal session.
@@ -974,7 +985,7 @@ wss.on("connection", async (ws, req) => {
 	}
 
 	const terminalRuntimeConfig = await getSshTerminalRuntimeConfigWithFallback();
-	const endpointHash = createHash("sha256").update(JSON.stringify(connParams)).digest("hex");
+	const endpointHash = terminalEndpointHash(connParams);
 	const keepAlive = SSH_DETACH_TTL_MS > 0 && url.searchParams.get("keepAlive") === "1";
 	const resumeId = keepAlive ? url.searchParams.get("resume") : null;
 	// How much of that shell's output the browser already has (absent: an older client).
@@ -1068,8 +1079,8 @@ wss.on("connection", async (ws, req) => {
 							throw error instanceof AuthError ? new TerminalAccessRefused() : error;
 						}
 						if (current.userId !== session.userId || current.currentTeamId !== session.currentTeamId || !canUseSshTerminal(current)) throw new TerminalAccessRefused();
-						const endpoint = await resolveServerConnection(serverId, current);
-						if (!endpoint || createHash("sha256").update(JSON.stringify(endpoint)).digest("hex") !== endpointHash) throw new TerminalAccessRefused();
+						const endpoint = await resolveServerConnection(serverId, current, { skipDnsPin: true });
+						if (!endpoint || terminalEndpointHash(endpoint) !== endpointHash) throw new TerminalAccessRefused();
 					})(),
 					new Promise<never>((_resolve, reject) => { deadline = setTimeout(() => reject(new Error("Authorization unavailable")), 5_000); }),
 				]);

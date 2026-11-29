@@ -263,13 +263,20 @@ export async function assertStorageAccess(input: {
     const quotas = capacityGrants.filter(grant => grant.quotaBytes !== null &&
       (movedFrom === null || !pathMatchesGrant(movedFrom, grant.pathPrefix, caseInsensitive)));
     if (quotas.length) {
+      // If the caller pre-acquired a single-connection path lock WITHOUT the node
+      // quota lock (because no quota grant existed at precheck, then one raced in),
+      // tell `lockStorageWriteAccess` to release and re-acquire with `withQuota: true`
+      // so we never hold two separate lock connections simultaneously.
+      if (input.quotaLock && (input.quotaLock.nodeId !== input.storageNodeId || !input.quotaLock.hasQuotaLock)) {
+        throw new RetryWithQuotaLockError();
+      }
       // Grants on overlapping paths (including different users) count the
       // same files. Serialize by node, never by grant id.
       // Lock is held until the caller releases after FileEntry create/update.
-      const releaseQuotaGuard = input.quotaLock?.nodeId === input.storageNodeId ? async () => {} : await acquireAdvisoryLock(
-        "storage-quota",
-        input.storageNodeId,
-      );
+      const releaseQuotaGuard =
+        input.quotaLock?.nodeId === input.storageNodeId && input.quotaLock.hasQuotaLock
+          ? async () => {}
+          : await acquireAdvisoryLock("storage-quota", input.storageNodeId);
       try {
         // The grant already counts the live file being replaced AND any files currently
         // sitting in the recycle bin. On recycle-bin restore (`operation === "delete"`),
@@ -300,18 +307,55 @@ export async function assertStorageAccess(input: {
   return { allowed: true, matchedGrantId: operationGrant.id, verifyMove };
 }
 
-/** Keep quota admission and the protected path on one connection when the caller already holds a node lock. */
-export async function lockStorageWriteAccess(input: Parameters<typeof assertStorageAccess>[0] & { relativePath: string }) {
-  const lock = await lockStorageWrite(input.storageNodeId, input.relativePath);
-  try {
-    const decision = await assertStorageAccess({ ...input, quotaLock: lock });
-    if (decision.allowed) return { ...decision, releaseQuotaGuard: lock.release };
-    await lock.release();
-    return decision;
-  } catch (error) {
-    await lock.release();
-    throw error;
+class RetryWithQuotaLockError extends Error {}
+
+async function sessionHasQuotaGrantsOnNode(session: SessionPayload, storageNodeId: string): Promise<boolean> {
+  if (isGlobalTeamManager(session) || sessionHasPermission(session, "storage:manage-node")) {
+    return false;
   }
+  const grants = await loadStorageGrants(session.userId, storageNodeId);
+  return grants.some((grant) => grant.quotaBytes !== null);
+}
+
+/**
+ * Keep quota admission and the protected path on ONE dedicated connection.
+ * Only takes the node-wide `storage-quota` lock when the caller actually has
+ * quota-bearing grants on the node so admins and ungranted users can upload
+ * distinct files in parallel without serializing on the whole node.
+ */
+export async function lockStorageWriteAccess(
+  input: Parameters<typeof assertStorageAccess>[0] & {
+    relativePath: string;
+    sourcePath?: string;
+    withOperationLock?: boolean;
+  },
+) {
+  const needsMeteredQuota =
+    (input.writeBytes !== null && input.writeBytes !== undefined) || input.measureMove !== undefined;
+  let withQuota = needsMeteredQuota
+    ? await sessionHasQuotaGrantsOnNode(input.session, input.storageNodeId)
+    : false;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const lock = await lockStorageWrite(input.storageNodeId, input.relativePath, {
+      withQuota,
+      sourcePath: input.sourcePath,
+      withOperationLock: input.withOperationLock,
+    });
+    try {
+      const decision = await assertStorageAccess({ ...input, quotaLock: lock });
+      if (decision.allowed) return { ...decision, releaseQuotaGuard: lock.release };
+      await lock.release();
+      return decision;
+    } catch (error) {
+      await lock.release();
+      if (error instanceof RetryWithQuotaLockError && !withQuota) {
+        withQuota = true;
+        continue;
+      }
+      throw error;
+    }
+  }
+  return { allowed: false, reason: STORAGE_ACCESS_DENIED_REASONS.noAccess } satisfies StorageAccessDecision;
 }
 
 async function loadStorageGrants(userId: string, storageNodeId: string) {

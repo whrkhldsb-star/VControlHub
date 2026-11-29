@@ -485,6 +485,31 @@ const COPY_FROM_STDIN_LINE =
   /^[ \t]*COPY[ \t]+(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+")(?:\.(?:[A-Za-z_][A-Za-z0-9_$]*|"[^"\r\n]+"))?[ \t]*(?:\([^;()\r\n]*\))?[ \t]+FROM[ \t]+stdin[ \t]*;[ \t]*$/i;
 const SAFE_STANDARD_CONFORMING_STRINGS_LINE =
   /^[ \t]*(?:SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?standard_conforming_strings[ \t]*(?:=|TO)[ \t]*'?on'?|SELECT[ \t]+pg_catalog\.set_config\(\s*'standard_conforming_strings'\s*,\s*'on'\s*,\s*(?:true|false)\s*\))[ \t]*;[ \t]*$/i;
+// Explicit allowlist of pg_dump's literal set_config() calls; any other set_config()
+// (including inside DO $$...$$ or with concatenated setting names) is refused so a
+// crafted dump cannot turn standard_conforming_strings off behind the scanner's back.
+const SAFE_PG_DUMP_SET_CONFIG_LINE =
+  /^[ \t]*SELECT[ \t]+pg_catalog\.set_config\(\s*'(?:search_path|check_function_bodies|xmloption|client_min_messages|row_security|lock_timeout|idle_in_transaction_session_timeout|statement_timeout|transaction_timeout|default_tablespace|default_table_access_method)'\s*,\s*'[^'\\]*'\s*,\s*(?:true|false)\s*\)[ \t]*;[ \t]*$/i;
+const SQL_IDENT_CHAR = /[A-Za-z0-9_$\x80-\xff]/;
+
+/**
+ * Returns true if `psql --version` output indicates a PostgreSQL release that
+ * supports the CVE-2025-8714 `\restrict <key>` meta-command (13.22+, 14.19+,
+ * 15.14+, 16.10+, 17.6+, 18+).
+ */
+export function psqlSupportsRestrict(versionOutput) {
+  const match = /\b(\d+)\.(\d+)\b/.exec(String(versionOutput ?? ""));
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  if (major >= 18) return true;
+  if (major === 17) return minor >= 6;
+  if (major === 16) return minor >= 10;
+  if (major === 15) return minor >= 14;
+  if (major === 14) return minor >= 19;
+  if (major === 13) return minor >= 22;
+  return false;
+}
 
 /**
  * Scan a SQL line outside COPY data blocks for unquoted psql backslash
@@ -502,6 +527,7 @@ function scanSqlLineForMetaCommands(line, state) {
     }
   }
   let activeCode = "";
+  let dollarCode = "";
   let i = 0;
   while (i < line.length) {
     const ch = line[i];
@@ -518,6 +544,7 @@ function scanSqlLineForMetaCommands(line, state) {
         state.dollarTag = null;
         continue;
       }
+      dollarCode += ch;
       i += 1;
       continue;
     }
@@ -538,16 +565,27 @@ function scanSqlLineForMetaCommands(line, state) {
     }
     if (ch === "-" && next === "-") break; // rest of line is a SQL line comment
     if (ch === "/" && next === "*") { state.blockCommentDepth = 1; i += 2; continue; }
-    if ((ch === "E" || ch === "e") && next === "'") {
+    // E'...' / e'...' and $tag$...$tag$ are ONLY recognized at identifier boundaries:
+    // PostgreSQL's lexer treats `nonE'\'` as identifier `nonE` + plain string `'\'`
+    // and `x$q$` as identifier `x$q$`, never as an escape or dollar-quoted literal.
+    const atBoundary = i === 0 || !SQL_IDENT_CHAR.test(line[i - 1]);
+    if (atBoundary && (ch === "E" || ch === "e") && next === "'") {
       activeCode += ch + next;
       state.inSingleQuote = true;
       state.escapeString = true;
       i += 2;
       continue;
     }
+    if (atBoundary && (ch === "U" || ch === "u") && next === "&" && line[i + 2] === "'") {
+      activeCode += ch + next + "'";
+      state.inSingleQuote = true;
+      state.escapeString = false;
+      i += 3;
+      continue;
+    }
     if (ch === "'") { activeCode += ch; state.inSingleQuote = true; state.escapeString = false; i += 1; continue; }
     if (ch === '"') { activeCode += ch; state.inDoubleQuote = true; i += 1; continue; }
-    if (ch === "$") {
+    if (atBoundary && ch === "$") {
       const m = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(line.slice(i));
       if (m) {
         state.dollarTag = m[0];
@@ -561,11 +599,21 @@ function scanSqlLineForMetaCommands(line, state) {
     activeCode += ch;
     i += 1;
   }
-  // Turning standard_conforming_strings off changes `\'` inside plain single-quoted
-  // strings into an escape, which would desynchronize psql's lexer from our scanner.
-  if (/\bstandard_conforming_strings\b/i.test(activeCode)) {
+  const combinedCode = activeCode + "\n" + dollarCode;
+  // Turning standard_conforming_strings off (directly via SET, via set_config(),
+  // inside a DO $$...$$ block, or via runtime-concatenated setting names) changes `\'`
+  // inside plain single-quoted strings into an escape, desynchronizing psql's lexer.
+  if (/\bstandard_conforming_strings\b/i.test(combinedCode)) {
     if (!startedClean || !SAFE_STANDARD_CONFORMING_STRINGS_LINE.test(line)) {
       throw new Error("Disallowed standard_conforming_strings setting in database dump");
+    }
+  }
+  if (/\bset_config\s*\(/i.test(combinedCode)) {
+    if (
+      !startedClean ||
+      (!SAFE_STANDARD_CONFORMING_STRINGS_LINE.test(line) && !SAFE_PG_DUMP_SET_CONFIG_LINE.test(line))
+    ) {
+      throw new Error("Disallowed set_config call in database dump");
     }
   }
 }
