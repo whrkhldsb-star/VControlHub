@@ -135,6 +135,9 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(
 				runFilter('SELECT $$a$$U&"x";\n'),
 			).rejects.toThrow(/unicode-escaped identifier/i);
+			await expect(
+				runFilter("SELECT query_to_xml('SELECT 1', false, false, '');\n"),
+			).rejects.toThrow(/dynamic SQL/i);
 		});
 
 		it("allows standard separated dollar-quoted literals, valid server encodings, string comments mentioning uescape, scientific notation, and parameters", async () => {
@@ -142,10 +145,11 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(runFilter(sql)).resolves.toBe(sql);
 		});
 
-		it("fails closed in restore.mjs when psql lacks \\restrict unless ALLOW_UNRESTRICTED_PSQL=1 is explicitly set", () => {
+		it("strictly requires a \\restrict-capable psql in restore.mjs with no unrestricted override", () => {
 			const src = readRepoFile("scripts/restore.mjs");
-			expect(src).toContain('ALLOW_UNRESTRICTED_PSQL !== "1"');
+			expect(src).toContain("psqlSupportsRestrict");
 			expect(src).toContain("CVE-2025-8714");
+			expect(src).not.toContain("ALLOW_UNRESTRICTED_PSQL");
 		});
 	});
 
