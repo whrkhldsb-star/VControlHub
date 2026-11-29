@@ -10,7 +10,11 @@ import { auditUserAction } from "@/lib/audit/service";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isRequestHttps } from "@/lib/http/request-https";
+import { createLogger } from "@/lib/logging";
 import { getClientIp } from "@/lib/rate-limit";
+import { publishUserSignoutAll } from "@/lib/ws/session-signout";
+
+const logger = createLogger("auth:signout-all");
 
 /**
  * POST /api/auth/signout-all — sign out of EVERY device for this account.
@@ -37,6 +41,11 @@ export async function POST(request: Request) {
       }
 
       await bumpUserSessionEpoch(session.userId);
+      try {
+        publishUserSignoutAll(session.userId);
+      } catch (error) {
+        logger.warn("signout-all socket teardown unavailable", error);
+      }
       await auditUserAction(
         session.userId,
         "auth.signout_all",

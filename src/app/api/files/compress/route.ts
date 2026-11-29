@@ -1,10 +1,12 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { localTarForceLocalArgs, resolveLocalTarBinary } from "@/lib/runtime/tar-binary";
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
 import fs from "node:fs/promises";
 import { publishLocalFile } from "@/lib/storage/publish-local-file";
 import path from "node:path";
-import { promisify } from "node:util";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { NextRequest, NextResponse } from "next/server";
 
 import { teamWhere } from "@/lib/auth/team-scope";
@@ -27,7 +29,89 @@ import { localTarExclusion } from "@/lib/storage/archive-stream";
 import { expandStorageBasePath, resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
 import { UPLOAD_DISK_RESERVE_BYTES, freeBytesOn } from "@/lib/upload/limits";
 
-const execFileAsync = promisify(execFile);
+const COMPRESS_TIMEOUT_MS = 600_000;
+
+class CompressOutputLimitError extends Error {
+  constructor(
+    readonly status: 403 | 507,
+    readonly clientMessage: string,
+  ) {
+    super(clientMessage);
+  }
+}
+
+async function runBoundedTarArchive(input: {
+  tarBinary: string;
+  args: string[];
+  archivePath: string;
+  maxBytes: bigint | null;
+  limitStatus: 403 | 507;
+  limitMessage: string;
+  signal: AbortSignal;
+}): Promise<void> {
+  const child = spawn(input.tarBinary, input.args, {
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (chunk: Buffer | string) => {
+    stderr = (stderr + String(chunk)).slice(-16 * 1024);
+  });
+  let limitError: CompressOutputLimitError | null = null;
+  const timeoutController = new AbortController();
+  const timeoutHandle = setTimeout(() => {
+    timeoutController.abort(new Error("Compression timed out"));
+  }, COMPRESS_TIMEOUT_MS);
+  timeoutHandle.unref?.();
+  const combinedSignal = AbortSignal.any([input.signal, timeoutController.signal]);
+  const abortChild = () => {
+    try { child.kill("SIGKILL"); } catch { /* already exited */ }
+  };
+  combinedSignal.addEventListener("abort", abortChild, { once: true });
+
+  const waitForExit = new Promise<void>((resolve, reject) => {
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      if (code === 0) resolve();
+      else reject(new Error(stderr.trim() || `tar exited with ${signal ?? code ?? "error"}`));
+    });
+  });
+
+  let written = BigInt(0);
+  const limiter = new Transform({
+    transform(chunk, _encoding, callback) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      written += BigInt(buf.byteLength);
+      if (input.maxBytes !== null && written > input.maxBytes) {
+        limitError = new CompressOutputLimitError(input.limitStatus, input.limitMessage);
+        abortChild();
+        callback(limitError);
+        return;
+      }
+      callback(null, buf);
+    },
+  });
+
+  try {
+    const [pipeResult, exitResult] = await Promise.allSettled([
+      pipeline(
+        child.stdout,
+        limiter,
+        createWriteStream(input.archivePath, { flags: "wx", mode: 0o600 }),
+        { signal: combinedSignal },
+      ),
+      waitForExit,
+    ]);
+    if (limitError) throw limitError;
+    if (pipeResult.status === "rejected") throw pipeResult.reason;
+    if (exitResult.status === "rejected") throw exitResult.reason;
+  } finally {
+    clearTimeout(timeoutHandle);
+    combinedSignal.removeEventListener("abort", abortChild);
+    if (child.exitCode === null && child.signalCode === null) {
+      abortChild();
+    }
+  }
+}
 
 const MAX_CONCURRENT_COMPRESSIONS = 4;
 const MAX_CONCURRENT_COMPRESSIONS_PER_USER = 2;
@@ -161,19 +245,47 @@ export async function POST(request: NextRequest) {
       if (!releaseSlot) {
         return NextResponse.json({ error: apiCopy("apiCopy.files.op.busy") }, { status: 429 });
       }
-      const stage = await fs.mkdtemp(path.join(path.dirname(outputResolved.path), ".vch-compress-"));
-      const archive = path.join(stage, "archive");
-      const base = path.resolve(expandStorageBasePath(node.basePath));
+      const diskCap = freeBytes !== null ? BigInt(Math.max(0, freeBytes - UPLOAD_DISK_RESERVE_BYTES)) : null;
+      const effectiveCap = maxAllowed !== null && diskCap !== null
+        ? (maxAllowed <= diskCap ? maxAllowed : diskCap)
+        : (maxAllowed ?? diskCap);
+      const grantIsTighter = maxAllowed !== null && (diskCap === null || maxAllowed <= diskCap);
+      const limitStatus: 403 | 507 = grantIsTighter ? 403 : 507;
+      const limitMessage = grantIsTighter
+        ? storageAccessDeniedCopy(
+            capacity.maxFileBytes !== null &&
+            capacity.maxFileBytes === maxAllowed &&
+            (capacity.remainingBytes === null || capacity.maxFileBytes < capacity.remainingBytes)
+              ? "file_too_large"
+              : "quota_exceeded",
+          )
+        : storageAccessDeniedCopy("quota_exceeded");
+      let stage: string | undefined;
       try {
+        stage = await fs.mkdtemp(path.join(path.dirname(outputResolved.path), ".vch-compress-"));
+        const archive = path.join(stage, "archive");
+        const base = path.resolve(expandStorageBasePath(node.basePath));
         const listPath = path.join(stage, "files.txt");
         await fs.writeFile(listPath, inputs.join("\0") + "\0");
         excluded.push(path.relative(base, stage).split(path.sep).join("/"));
         const exclusion = localTarExclusion(excluded, path.join(stage, "exclude.txt"));
         if (exclusion.fileContent !== null) await fs.writeFile(path.join(stage, "exclude.txt"), exclusion.fileContent);
-        await execFileAsync(resolveLocalTarBinary(), ["-czf", archive, "-C", base, ...localTarForceLocalArgs(), ...exclusion.options, "--null", "-T", listPath], {
-          maxBuffer: 10 * 1024 * 1024,
-          timeout: 600_000,
-        });
+        try {
+          await runBoundedTarArchive({
+            tarBinary: resolveLocalTarBinary(),
+            args: ["-czf", "-", "-C", base, ...localTarForceLocalArgs(), ...exclusion.options, "--null", "-T", listPath],
+            archivePath: archive,
+            maxBytes: effectiveCap,
+            limitStatus,
+            limitMessage,
+            signal: request.signal,
+          });
+        } catch (error) {
+          if (error instanceof CompressOutputLimitError) {
+            return NextResponse.json({ error: error.clientMessage }, { status: error.status });
+          }
+          throw error;
+        }
         const { size } = await fs.stat(archive);
         const admission = await lockStorageWriteAccess({
           session,
@@ -198,8 +310,12 @@ export async function POST(request: NextRequest) {
         });
       } finally {
         releaseSlot();
-        for (const name of ["archive", "files.txt", "exclude.txt"]) await fs.rm(path.join(stage, name), { force: true });
-        await fs.rmdir(stage);
+        if (stage) {
+          for (const name of ["archive", "files.txt", "exclude.txt"]) {
+            await fs.rm(path.join(stage, name), { force: true }).catch(() => undefined);
+          }
+          await fs.rmdir(stage).catch(() => undefined);
+        }
       }
     },
   );

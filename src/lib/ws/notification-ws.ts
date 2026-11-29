@@ -29,7 +29,7 @@ import {
 	type OperationTaskInvalidationPayload,
 } from "./operation-task-events";
 import { PreAuthLimiter, upgradeClientAddress } from "./pre-auth-limiter";
-import { deliverSessionSignout, onSessionSignout, sessionTokenHash } from "./session-signout";
+import { ALL_SESSIONS_TOKEN_HASH, deliverSessionSignout, onSessionSignout, sessionTokenHash } from "./session-signout";
 
 const logger = createLogger("ws:notification");
 
@@ -278,10 +278,10 @@ let wss: WebSocketServer | null = null;
 let detachUpgradeHandler: (() => void) | null = null;
 let detachSignoutHandler: (() => void) | null = null;
 
-/** Drop the user's sockets opened with a cookie that was just signed out on some device; their other sessions stay. */
+/** Drop the user's sockets opened with a cookie that was just signed out on some device (or all devices on signout-all). */
 function closeSignedOutSockets(userId: string, tokenHash: string) {
 	for (const ws of [...(userConnections.get(userId) ?? [])]) {
-		if (socketAuth.get(ws)?.tokenHash !== tokenHash) continue;
+		if (tokenHash !== ALL_SESSIONS_TOKEN_HASH && socketAuth.get(ws)?.tokenHash !== tokenHash) continue;
 		recordWsEvent("notification", "reject");
 		ws.terminate();
 	}

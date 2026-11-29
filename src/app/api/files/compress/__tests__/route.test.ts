@@ -1,4 +1,4 @@
-import { access, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import fs, { access, mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { execFile } from "node:child_process";
@@ -9,12 +9,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const {
   requireApiPermissionMock,
   assertStorageAccessMock,
+  getStorageWriteCapacityMock,
+  largestAllowedWriteMock,
   releaseStorageQuotaGuardMock,
   prismaMock,
   createFileEntryMock,
 } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
   assertStorageAccessMock: vi.fn(),
+  getStorageWriteCapacityMock: vi.fn<() => Promise<{ remainingBytes: bigint | null; maxFileBytes: bigint | null }>>(async () => ({ remainingBytes: null, maxFileBytes: null })),
+  largestAllowedWriteMock: vi.fn<(cap?: { remainingBytes: bigint | null; maxFileBytes: bigint | null }) => bigint | null>(() => null),
   releaseStorageQuotaGuardMock: vi.fn(async () => undefined),
   prismaMock: {
     storageNode: { findFirst: vi.fn() },
@@ -29,8 +33,8 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: assertStorageAccessMock,
   lockStorageWriteAccess: assertStorageAccessMock,
-  getStorageWriteCapacity: vi.fn(async () => ({ remainingBytes: null, maxFileBytes: null })),
-  largestAllowedWrite: vi.fn(() => null),
+  getStorageWriteCapacity: getStorageWriteCapacityMock,
+  largestAllowedWrite: largestAllowedWriteMock,
   releaseStorageQuotaGuard: releaseStorageQuotaGuardMock,
 }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
@@ -76,6 +80,8 @@ describe("POST /api/files/compress", () => {
     vi.clearAllMocks();
     requireApiPermissionMock.mockResolvedValue({ session });
     assertStorageAccessMock.mockResolvedValue({ allowed: true });
+    getStorageWriteCapacityMock.mockResolvedValue({ remainingBytes: null, maxFileBytes: null });
+    largestAllowedWriteMock.mockReturnValue(null);
     prismaMock.fileEntry.findFirst.mockResolvedValue(null);
     prismaMock.fileEntry.findMany.mockResolvedValue([]);
     createFileEntryMock.mockResolvedValue({ id: "entry_1" });
@@ -272,5 +278,43 @@ describe("POST /api/files/compress", () => {
 
     expect(response.status).toBe(400);
     expect(createFileEntryMock).not.toHaveBeenCalled();
+  });
+
+  it("releases the compression slot when mkdtemp fails so later requests are not stuck with 429", async () => {
+    await setupLocalNode();
+    const mkdtempSpy = vi.spyOn(fs, "mkdtemp")
+      .mockRejectedValueOnce(Object.assign(new Error("EACCES"), { code: "EACCES" }))
+      .mockRejectedValueOnce(Object.assign(new Error("EACCES"), { code: "EACCES" }));
+    try {
+      const first = await request({ storageNodeId: "node_1", relativePaths: ["docs/a.txt"], targetDir: "docs", outputName: "first" });
+      expect(first.status).toBe(500);
+      const second = await request({ storageNodeId: "node_1", relativePaths: ["docs/a.txt"], targetDir: "docs", outputName: "second" });
+      expect(second.status).toBe(500);
+      // Without freeing the slot inside try/finally, the 3rd request for this user would return 429 forever.
+      const third = await request({ storageNodeId: "node_1", relativePaths: ["docs/a.txt"], targetDir: "docs", outputName: "third" });
+      expect(third.status).toBe(200);
+    } finally {
+      mkdtempSpy.mockRestore();
+    }
+  });
+
+  it("aborts tar streaming immediately with 403 when archive output exceeds remaining grant capacity", async () => {
+    await setupLocalNode();
+    // Write incompressible-enough bytes so the gzipped tar stream easily exceeds 32 bytes.
+    await writeFile(path.join(tempDir, "docs", "big.bin"), Buffer.alloc(64 * 1024, 0x5a).map((v, i) => (v + i * 31) & 0xff));
+    getStorageWriteCapacityMock.mockResolvedValueOnce({ remainingBytes: BigInt(32), maxFileBytes: null });
+    largestAllowedWriteMock.mockReturnValueOnce(BigInt(32));
+
+    const response = await request({
+      storageNodeId: "node_1",
+      relativePaths: ["docs/big.bin"],
+      targetDir: "docs",
+      outputName: "capped",
+    });
+
+    expect(response.status).toBe(403);
+    expect((await response.json()).error).toMatch(/quota/i);
+    expect(createFileEntryMock).not.toHaveBeenCalled();
+    await expect(access(path.join(tempDir, "docs", "capped.tar.gz"))).rejects.toThrow();
   });
 });

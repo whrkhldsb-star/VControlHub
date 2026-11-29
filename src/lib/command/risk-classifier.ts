@@ -445,13 +445,24 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
     if ((arg.quoted || arg.escaped) && arg.value.startsWith("-")) {
       return { level: "high", reason: "high.obfuscated_flag_or_binary", usedSudo, normalizedText };
     }
+    // Unquoted glob characters inside a CLI flag (`find /srv -dele?e`, `-exe[c]`)
+    // can expand against attacker-created cwd filenames like `./-delete`.
+    if (!arg.quoted && arg.value.startsWith("-") && /[*?[\]]/.test(arg.value)) {
+      return { level: "high", reason: "high.complex_shell_syntax", usedSudo, normalizedText };
+    }
     // Unquoted brace expansion on flags or paths (e.g. `find /srv -{delete,print}`)
     if (!arg.quoted && /\{[^}]*,[^}]*\}/.test(arg.value)) {
       return { level: "high", reason: "high.complex_shell_syntax", usedSudo, normalizedText };
     }
   }
 
-  const bin = (parts[0] ?? "").replace(/^.*\//, "");
+  const rawBin = parts[0] ?? "";
+  // Only allow fast-path classification for bare binary names or fixed system
+  // directories; arbitrary paths like `/tmp/cat` may point to a renamed shell.
+  if (rawBin.includes("/") && !/^\/(?:usr\/)?s?bin\/[^/]+$/.test(rawBin)) {
+    return { level: "high", reason: "high.unknown_binary", usedSudo, normalizedText };
+  }
+  const bin = rawBin.replace(/^.*\//, "");
   const sub = parts[1] ?? "";
 
   if (!bin || !/^[A-Za-z0-9._-]+$/.test(bin)) {

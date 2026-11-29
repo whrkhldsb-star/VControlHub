@@ -47,6 +47,7 @@ import {
   acquireRestoreLock,
   checkRestoreSchema,
   checkedDatabaseDump,
+  createPsqlMetaCommandFilter,
   inspectArchive,
   applicationSchema,
   extractRestoreFiles,
@@ -296,10 +297,17 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
   try {
     await Promise.all([
       completed,
-      pipeline(source, ...(gunzip ? [gunzip] : []), rejectPsqlMetaCommands, checkedDatabaseDump, async function* (chunks) {
-        yield* checkRestoreSchema(chunks, schema);
-        yield "\nSET LOCAL vch.restore_complete = 'yes';\n";
-      }, child.stdin),
+      pipeline(
+        source,
+        ...(gunzip ? [gunzip] : []),
+        useRestrict ? createPsqlMetaCommandFilter({ dropRestrictLines: true }) : rejectPsqlMetaCommands,
+        checkedDatabaseDump,
+        async function* (chunks) {
+          yield* checkRestoreSchema(chunks, schema);
+          yield "\nSET LOCAL vch.restore_complete = 'yes';\n";
+        },
+        child.stdin,
+      ),
     ]);
   } finally {
     source.destroy();
