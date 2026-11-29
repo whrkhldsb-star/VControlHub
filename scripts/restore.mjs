@@ -60,7 +60,6 @@ import {
   psqlSupportsRestrict,
   readEnvFile,
   redactConnectionString,
-  rejectPsqlMetaCommands,
   runBinary,
 } from "./lib/backup-common.mjs";
 
@@ -267,21 +266,18 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
   // first error but leaves every DROP/CREATE/COPY before it committed, i.e. a
   // half-restored database.
   const versionProbe = await runBinary(psql, ["--version"], { env: childEnv }).catch(() => ({ stdout: "" }));
-  const useRestrict = psqlSupportsRestrict(versionProbe.stdout);
-  if (!useRestrict && process.env.ALLOW_UNRESTRICTED_PSQL !== "1") {
+  if (!psqlSupportsRestrict(versionProbe.stdout)) {
     fail(
-      `psql (${versionProbe.stdout.trim() || "unknown version"}) does not support CVE-2025-8714 \\restrict protection (requires 13.22+, 14.19+, 15.14+, 16.10+, 17.6+, or 18+). Upgrade postgresql-client or set ALLOW_UNRESTRICTED_PSQL=1 to override.`,
+      `psql (${versionProbe.stdout.trim() || "unknown version"}) does not support CVE-2025-8714 \\restrict protection (requires 13.22+, 14.19+, 15.14+, 16.10+, 17.6+, or 18+). Upgrade postgresql-client before restoring.`,
     );
   }
   const child = spawn(psql, ["-X", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-", "-c", verifyRestoreSql(schema), ...connArgs], { stdio: ["pipe", "ignore", "pipe"], env: childEnv });
   child.stdin.write(OFFLINE_GUARD_SQL);
   child.stdin.write(resetSchemaSql(schema));
-  if (useRestrict) {
-    // Enable psql's native CVE-2025-8714 restricted mode with an unguessable
-    // session key before streaming any dump bytes so psql itself refuses all
-    // client-side meta-commands regardless of SQL lexing edge cases.
-    child.stdin.write(`\\restrict ${randomBytes(24).toString("hex")}\n`);
-  }
+  // Enable psql's native CVE-2025-8714 restricted mode with an unguessable
+  // session key before streaming any dump bytes so psql itself refuses all
+  // client-side meta-commands regardless of SQL lexing or dynamic SQL.
+  child.stdin.write(`\\restrict ${randomBytes(24).toString("hex")}\n`);
   const source = createReadStream(backupFile);
   const gunzip = backupFile.endsWith(".gz") ? createGunzip() : null;
   const completed = new Promise((resolve, reject) => {
@@ -305,7 +301,7 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
       pipeline(
         source,
         ...(gunzip ? [gunzip] : []),
-        useRestrict ? createPsqlMetaCommandFilter({ dropRestrictLines: true }) : rejectPsqlMetaCommands,
+        createPsqlMetaCommandFilter({ dropRestrictLines: true }),
         checkedDatabaseDump,
         async function* (chunks) {
           yield* checkRestoreSchema(chunks, schema);

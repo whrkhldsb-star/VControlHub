@@ -708,7 +708,8 @@ function scanSqlLineForMetaCommands(line, state) {
   if (
     /(?:^|;)\s*DO\b/i.test(activeCode) ||
     /\bEXECUTE\b/i.test(dollarCode) ||
-    /\bUESCAPE\b/i.test(unquotedCode)
+    /\bUESCAPE\b/i.test(unquotedCode) ||
+    /\b(?:query_to_xml(?:_and_xmlschema|schema)?|cursor_to_xml(?:schema)?|ts_stat|ts_rewrite)\b/i.test(unquotedCode)
   ) {
     throw new Error("Disallowed dynamic SQL block in database dump");
   }
