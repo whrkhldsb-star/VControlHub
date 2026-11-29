@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getApiSession } from "@/lib/auth/api-session";
+import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
 import { getCsrfCookieName } from "@/lib/auth/csrf";
 import { getSessionCookieName, revokeSessionToken } from "@/lib/auth/session";
+import { config } from "@/lib/config/env";
 import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -66,26 +68,52 @@ export async function POST(request: Request) {
       // Attributes must match how each cookie was set, or the browser treats the
       // clear as a different cookie and keeps the original. `csrf_token` is the
       // one exception on httpOnly: login sets it readable for the JS header.
-      response.cookies.set(getSessionCookieName(), "", {
+      const baseSessionName = getSessionCookieName();
+      const hostSessionName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
+      const baseCsrfName = getCsrfCookieName();
+      const hostCsrfName = hostPrefixedCookieName(baseCsrfName, cookieSecure);
+      response.cookies.set(baseSessionName, "", {
         httpOnly: true,
         sameSite: "lax",
         secure: cookieSecure,
         path: "/",
         maxAge: 0,
       });
-      response.cookies.set(getCsrfCookieName(), "", {
+      if (cookieSecure && hostSessionName !== baseSessionName) {
+        response.cookies.set(hostSessionName, "", {
+          httpOnly: true,
+          sameSite: "lax",
+          secure: true,
+          path: "/",
+          maxAge: 0,
+        });
+      }
+      response.cookies.set(baseCsrfName, "", {
         httpOnly: false,
         sameSite: "lax",
         secure: cookieSecure,
         path: "/",
         maxAge: 0,
       });
+      if (cookieSecure && hostCsrfName !== baseCsrfName) {
+        response.cookies.set(hostCsrfName, "", {
+          httpOnly: false,
+          sameSite: "lax",
+          secure: true,
+          path: "/",
+          maxAge: 0,
+        });
+      }
       clearPendingLogin(response, cookieSecure);
       try {
         const session = await getApiSession();
         if (session?.userId) {
           // getApiSession verified this very cookie, so only a real session of this user is announced.
-          const token = requestCookie(request, getSessionCookieName())?.trim();
+          const prefixedSessionName = baseSessionName.startsWith("__Host-") ? baseSessionName : `__Host-${baseSessionName}`;
+          const token = (
+            (prefixedSessionName !== baseSessionName ? requestCookie(request, prefixedSessionName) : null) ??
+            requestCookie(request, baseSessionName)
+          )?.trim();
           if (token) {
             // Durable first, so a socket re-check racing the bus message
             // already sees the revocation.

@@ -15,6 +15,7 @@ describe("Docker deployment configuration", () => {
 
     expect(dockerfile).toContain("npm run build:runtime");
     expect(dockerfile).toContain("COPY --from=builder /app/dist ./dist");
+    expect(dockerfile).toContain("USER node");
     expect(dockerfile).toContain('CMD ["./docker-entrypoint.sh"]');
     expect(dockerfile).not.toContain('CMD ["node", "server.js"]');
     expect(dockerfile).not.toContain(".next/standalone");
@@ -60,9 +61,13 @@ describe("Docker deployment configuration", () => {
     expect(compose).toContain("POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?");
     expect(compose).toContain("pg_isready");
     expect(compose).toContain("/api/status");
-    expect(compose).toContain("source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}");
-    expect(compose).toContain("target: /var/run/docker.sock");
-    expect(compose).toContain("read_only: true");
+    expect(compose).toContain("no-new-privileges:true");
+    // Local docker.sock is opt-in via docker-compose.docker-socket.yml (never mounted by default).
+    expect(compose).not.toContain("target: /var/run/docker.sock");
+    const dockerSocketOverride = await readRootFile("docker-compose.docker-socket.yml");
+    expect(dockerSocketOverride).toContain("source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}");
+    expect(dockerSocketOverride).toContain("target: /var/run/docker.sock");
+    expect(dockerSocketOverride).toContain("read_only: true");
     expect(compose).toContain("${APP_BIND_HOST:-127.0.0.1}:${APP_PORT:-3000}:3000");
     // Only the app port is published; the gateway port must never be exposed.
     expect(compose).not.toContain(":3001:3001");

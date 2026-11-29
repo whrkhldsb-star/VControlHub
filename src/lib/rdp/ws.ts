@@ -22,7 +22,11 @@ import { rateLimitIpKey } from "@/lib/rate-limit";
 const logger = createLogger("rdp-ws");
 
 function cookie(req: IncomingMessage) {
- const raw = req.headers.cookie?.split(";").map(v => v.trim()).find(v => v.startsWith(`${getSessionCookieName()}=`));
+ const base = getSessionCookieName();
+ const parts = req.headers.cookie?.split(";").map(v => v.trim()) ?? [];
+ const raw =
+  (!base.startsWith("__Host-") ? parts.find(v => v.startsWith(`__Host-${base}=`)) : undefined) ??
+  parts.find(v => v.startsWith(`${base}=`));
  try { return raw ? decodeURIComponent(raw.slice(raw.indexOf("=") + 1)) : ""; } catch { return ""; }
 }
 /**

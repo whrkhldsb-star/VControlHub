@@ -86,6 +86,12 @@ type TelegramApiResponse = {
 	error_code?: number;
 };
 
+export const TELEGRAM_BOT_TOKEN_PATTERN = /^[A-Za-z0-9:_-]{1,512}$/;
+
+export function isValidTelegramBotToken(token: string): boolean {
+	return TELEGRAM_BOT_TOKEN_PATTERN.test(token.trim());
+}
+
 export async function sendTelegramMessage(
 	chatId: string,
 	text: string,
@@ -93,7 +99,11 @@ export async function sendTelegramMessage(
 	fetcher: TelegramFetch = fetchImpl,
 ): Promise<TelegramDeliveryResult> {
 	return timeDelivery("telegram", async () => {
-		const endpoint = `https://api.telegram.org/bot${options.botToken}/sendMessage`;
+		const token = options.botToken.trim();
+		if (!isValidTelegramBotToken(token)) {
+			throw new ValidationError("Invalid Telegram bot token format");
+		}
+		const endpoint = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
 		const response = await fetcher(endpoint, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },

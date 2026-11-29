@@ -451,7 +451,9 @@ async function assertShareCreatorAccess(share: {
       throw new NotFoundError(t("backend.shareLink.notFoundOrRevoked"));
     }
     hasManageNode = perms.includes("storage:manage-node");
-  } else if (roleKeys.length > 0 && share.teamId) {
+  } else if (share.teamId) {
+    // Customer accounts have no platform Role rows; once their teamMembership is
+    // removed, any customer-scoped share link they created must immediately stop working.
     throw new NotFoundError(t("backend.shareLink.notFoundOrRevoked"));
   }
   if (!hasManageNode && typeof (prisma as { userStorageAccess?: { count?: unknown } }).userStorageAccess?.count === "function") {

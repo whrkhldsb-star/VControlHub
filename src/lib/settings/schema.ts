@@ -240,7 +240,7 @@ export const SETTING_VALUE_SCHEMAS: Partial<Record<SettingKey, z.ZodType<string>
 	"ai.ops.mode": z.enum(["recommendation", "autonomous"]),
 	"ai.ops.provider": z.string().regex(/^[A-Za-z0-9._:-]{0,64}$/),
 	"telegram.enabled": bool,
-	"telegram.botToken": z.string().trim(),
+	"telegram.botToken": z.string().trim().refine((v) => !v || /^[A-Za-z0-9:_-]{1,512}$/.test(v)),
 	"telegram.chatId": separated.refine((v) => v.every((id) => /^-?\d+$|^@[A-Za-z0-9_]{4,}$/.test(id))).transform((v) => v.join(",")),
 	"security.sshEnforceHostKeyPin": optionalBool,
 	"rdp.webpImages": optionalBool,

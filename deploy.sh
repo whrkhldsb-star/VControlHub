@@ -319,6 +319,15 @@ for artifact in .next dist node_modules; do
 	[ ! -e "$APP_DIR/$artifact" ] || mv "$APP_DIR/$artifact" "$rollback_dir/$artifact"
 	mv "$stage_dir/$artifact" "$APP_DIR/$artifact"
 done
+# Harden promoted code artifacts when running as root so a compromised APP_USER
+# cannot overwrite runtime JS or node_modules (Next.js only needs .next/cache writable).
+if [ "$(id -u)" -eq 0 ]; then
+	chown -R root:root "$APP_DIR/dist" "$APP_DIR/node_modules" 2>/dev/null || true
+	chmod -R a+rX,go-w "$APP_DIR/dist" "$APP_DIR/node_modules" 2>/dev/null || true
+	if [ -d "$APP_DIR/.next/cache" ]; then
+		chown -R "$APP_USER:$APP_USER" "$APP_DIR/.next/cache" 2>/dev/null || true
+	fi
+fi
 systemctl reset-failed "$SERVICE_NAME" "$WORKER_SERVICE_NAME" "$SSH_SERVICE_NAME" 2>/dev/null || true
 if [ "$aria2_unit_ready" -eq 1 ]; then
 	systemctl reset-failed "$ARIA2_SERVICE_NAME" 2>/dev/null || true
@@ -336,13 +345,36 @@ done
 if [ -f "$ARIA2_UNIT" ] && ! systemctl is-active --quiet "$ARIA2_SERVICE_NAME"; then
 	echo "  WARNING: $ARIA2_SERVICE_NAME 未 active，磁力/BT 中继不可用（不影响本次部署）"
 fi
-# Run the candidate helper, even when a source-only deploy has not updated it
-# in the live tree yet. The environment is injected without reading sandboxed
-# files as the gateway's dynamic user.
+# Run the gateway probe with least privilege (as APP_USER when deployed by root)
+# and run smoke-test from the trusted APP_DIR rather than the APP_USER-writable stage dir.
 if [ -f "$APP_DIR/.env.runtime" ]; then probe_env="$APP_DIR/.env.runtime"; else probe_env="$APP_DIR/.env.local"; fi
-(set -a; source "$probe_env"; set +a; node "$APP_DIR/scripts/check-ssh-gateway.mjs")
-[ -f "$stage_dir/deploy/smoke-test.sh" ] || { echo "FAIL: smoke test 缺失"; exit 1; }
-APP_DIR="$APP_DIR" bash "$stage_dir/deploy/smoke-test.sh"
+(
+	set -a
+	source "$probe_env"
+	set +a
+	if [ "$(id -u)" -eq 0 ] && [ "$APP_USER" != "root" ] && command -v runuser >/dev/null 2>&1; then
+		runuser -u "$APP_USER" -- env \
+			SSH_WS_HOST="${SSH_WS_HOST:-}" \
+			SSH_WS_PORT="${SSH_WS_PORT:-}" \
+			SSH_WS_SECRET="${SSH_WS_SECRET:-}" \
+			SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" \
+			NODE_ENV="${NODE_ENV:-production}" \
+			node "$APP_DIR/scripts/check-ssh-gateway.mjs"
+	else
+		node "$APP_DIR/scripts/check-ssh-gateway.mjs"
+	fi
+)
+smoke_script="$APP_DIR/deploy/smoke-test.sh"
+[ -f "$smoke_script" ] || { echo "FAIL: smoke test 缺失"; exit 1; }
+if [ "$(id -u)" -eq 0 ]; then
+	smoke_owner="$(stat -c '%u' "$smoke_script" 2>/dev/null || echo "")"
+	smoke_perm="$(stat -c '%a' "$smoke_script" 2>/dev/null || echo "")"
+	if [ "$smoke_owner" != "0" ] || [ -n "$(find "$smoke_script" -perm /022 2>/dev/null)" ]; then
+		echo "FAIL: refusing to run non-root-owned or group/world-writable smoke test ($smoke_script owner=$smoke_owner perm=$smoke_perm)"
+		exit 1
+	fi
+fi
+APP_DIR="$APP_DIR" bash "$smoke_script"
 service_stopped=0
 echo "==> 运行产物回滚目录: $rollback_dir"
 # 每个回滚目录都是一整套 .next/dist/node_modules（几百 MB 到 1 GB），只保留最近 2 个。

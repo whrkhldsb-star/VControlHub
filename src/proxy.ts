@@ -1,6 +1,6 @@
 import { isCrossSiteFormPost } from "@/lib/http/request-origin";
 import { getPending2faCookieName, getSessionCookieName as getRuntimeSessionCookieName } from "@/lib/auth/session";
-import { CSRF_COOKIE_NAME, CSRF_FAILURE_MESSAGE, CSRF_HEADER_NAME, csrfTokensMatch } from "@/lib/auth/csrf-request";
+import { CSRF_COOKIE_NAME, CSRF_FAILURE_MESSAGE, CSRF_HEADER_NAME, HOST_CSRF_COOKIE_NAME, csrfTokensMatch } from "@/lib/auth/csrf-request";
 import { BASE_SECURITY_HEADERS, STRICT_TRANSPORT_SECURITY } from "@/lib/http/security-headers";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { canRouteValidateBearerToken } from "@/lib/auth/bearer-route-policy";
@@ -80,9 +80,17 @@ function getSessionCookieName(): string {
   return getRuntimeSessionCookieName();
 }
 
+function readHostOrBaseCookie(request: NextRequest, baseName: string): string | undefined {
+  if (!baseName.startsWith("__Host-")) {
+    const hostVal = request.cookies.get(`__Host-${baseName}`)?.value;
+    if (hostVal) return hostVal;
+  }
+  return request.cookies.get(baseName)?.value;
+}
+
 function hasValidSessionCookie(request: NextRequest): boolean {
   const cookieName = getSessionCookieName();
-  const token = request.cookies.get(cookieName)?.value;
+  const token = readHostOrBaseCookie(request, cookieName);
   if (!token) return false;
   // Basic format check: base64url.encodedPayload.signature
   // Full HMAC verification happens server-side in requireSession()
@@ -301,7 +309,7 @@ export function proxy(request: NextRequest) {
   // The password stage sets only the pending cookie. Cancellation has no
   // double-submit token yet and requires positive browser origin evidence.
   if (pathname === "/api/auth/signout" && request.method === "POST"
-    && !request.cookies.has(getSessionCookieName()) && request.cookies.get(getPending2faCookieName())?.value) {
+    && !readHostOrBaseCookie(request, getSessionCookieName()) && readHostOrBaseCookie(request, getPending2faCookieName())) {
     const origin = request.headers.get("origin");
     const expectedProtocol = isRequestHttps(request) ? "https:" : "http:";
     let sameOrigin = request.headers.get("sec-fetch-site") === "same-origin";
@@ -347,7 +355,9 @@ export function proxy(request: NextRequest) {
     pathname.startsWith("/api/") &&
     !SAFE_METHODS.has(request.method.toUpperCase())
   ) {
-    const csrfCookie = request.cookies.get(CSRF_COOKIE_NAME)?.value;
+    const csrfCookie =
+      request.cookies.get(HOST_CSRF_COOKIE_NAME)?.value ??
+      request.cookies.get(CSRF_COOKIE_NAME)?.value;
     const csrfHeader = request.headers.get(CSRF_HEADER_NAME);
     // Skip CSRF only for endpoints that issue the csrf cookie or run
     // pre-session (e.g. the login flow). /api/auth/signout intentionally

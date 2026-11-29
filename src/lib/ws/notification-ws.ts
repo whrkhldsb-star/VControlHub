@@ -335,7 +335,11 @@ function resolveUpgradeSessionToken(request: IncomingMessage): string | null {
 	// browser history and Referer, and this upgrade path has no rate limiter.
 	// Browser clients always send cookies on same-origin upgrades; scripted
 	// clients can send the same cookie header.
-	return extractCookie(request.headers.cookie, getSessionCookieName());
+	const base = getSessionCookieName();
+	return (
+		(!base.startsWith("__Host-") ? extractCookie(request.headers.cookie, `__Host-${base}`) : null) ??
+		extractCookie(request.headers.cookie, base)
+	);
 }
 
 /**

@@ -3,7 +3,9 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { authenticateUser } from "@/lib/auth/service";
+import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
 import { createSessionToken, getSessionCookieName, createPending2faToken, getPending2faCookieName, getConfiguredSessionTtlSeconds } from "@/lib/auth/session";
+import { config } from "@/lib/config/env";
 import { auditUserAction, auditSystemAction } from "@/lib/audit/service";
 import { createLogger } from "@/lib/logging";
 import {
@@ -230,13 +232,23 @@ export async function POST(request: Request) {
 			const cookieSecure = isRequestHttps(request);
 			const params = new URLSearchParams({ next: nextPath });
 			const response = redirectWithRelativeLocation(`/login/verify-2fa?${params.toString()}`);
-			response.cookies.set(getPending2faCookieName(), pendingToken, {
+			const pendingCookieName = hostPrefixedCookieName(getPending2faCookieName(), cookieSecure);
+			response.cookies.set(pendingCookieName, pendingToken, {
 				httpOnly: true,
 				sameSite: "lax",
 				secure: cookieSecure,
 				path: "/",
 				maxAge: 5 * 60, // 5-minute expiry for 2FA pending token
 			});
+			if (cookieSecure && pendingCookieName !== getPending2faCookieName()) {
+				response.cookies.set(getPending2faCookieName(), "", {
+					httpOnly: true,
+					sameSite: "lax",
+					secure: true,
+					path: "/",
+					maxAge: 0,
+				});
+			}
 			return response;
 		}
 
@@ -251,22 +263,44 @@ export async function POST(request: Request) {
 
 		const cookieSecure = isRequestHttps(request);
 		const response = redirectWithRelativeLocation(nextPath);
-		response.cookies.set(getSessionCookieName(), token, {
+		const baseSessionName = getSessionCookieName();
+		const sessionWriteName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
+		response.cookies.set(sessionWriteName, token, {
 			httpOnly: true,
 			sameSite: "lax",
 			secure: cookieSecure,
 			path: "/",
 			maxAge: sessionMaxAge,
 		});
+		if (cookieSecure && sessionWriteName !== baseSessionName) {
+			response.cookies.set(baseSessionName, "", {
+				httpOnly: true,
+				sameSite: "lax",
+				secure: true,
+				path: "/",
+				maxAge: 0,
+			});
+		}
 		// Set CSRF token cookie (non-HttpOnly so JS can read it for headers)
 		const csrfToken = generateCsrfToken();
-		response.cookies.set(getCsrfCookieName(), csrfToken, {
+		const baseCsrfName = getCsrfCookieName();
+		const csrfWriteName = hostPrefixedCookieName(baseCsrfName, cookieSecure);
+		response.cookies.set(csrfWriteName, csrfToken, {
 			httpOnly: false,
 			sameSite: "lax",
 			secure: cookieSecure,
 			path: "/",
 			maxAge: sessionMaxAge,
 		});
+		if (cookieSecure && csrfWriteName !== baseCsrfName) {
+			response.cookies.set(baseCsrfName, "", {
+				httpOnly: false,
+				sameSite: "lax",
+				secure: true,
+				path: "/",
+				maxAge: 0,
+			});
+		}
 		clearPendingLogin(response, cookieSecure);
 		await clearLoginFailureAsync(username, clientIp);
 		return response;

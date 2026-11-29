@@ -11,7 +11,7 @@ export const itsmDirectionSchema = z.enum(ITSM_DIRECTION_VALUES);
 export const itsmCredentialsSchema = z
 	.object({
 		webhookSecret: z.string().trim().min(1).max(512).optional(),
-		botToken: z.string().trim().min(1).max(512).optional(),
+		botToken: z.string().trim().min(1).max(512).regex(/^[A-Za-z0-9:_-]+$/, "Invalid Telegram bot token").optional(),
 		signingSecret: z.string().trim().min(1).max(512).optional(),
 		accessToken: z.string().trim().min(1).max(512).optional(),
 	})

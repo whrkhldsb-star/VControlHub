@@ -11,6 +11,7 @@ import type { Permission, RoleKey } from "./rbac";
 import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles } from "./rbac";
 import { resolveSessionPermissions } from "./identity-templates";
 import { decodeBase64Url, signHmacToken, verifyHmacTokenSignature } from "./hmac-token";
+import { HOST_COOKIE_PREFIX, hostPrefixedCookieName } from "./cookie-prefix";
 
 const logger = createLogger("auth:session");
 
@@ -147,6 +148,9 @@ export function getSessionSigningSecret(): string {
   return getSessionSecret();
 }
 
+const PLACEHOLDER_SESSION_SECRET_PATTERN =
+  /(?:REPLACE_WITH|CHANGE_ME|CHANGE_THIS|YOUR_SECRET|dev-only-session-secret|placeholder)/i;
+
 function getSessionSecret() {
   const secret = config.auth.sessionSecret;
   if (!secret) {
@@ -155,6 +159,14 @@ function getSessionSecret() {
     }
     logger.warn("using default development session secret; set AUTH_SESSION_SECRET for production");
     return "dev-only-session-secret-change-me";
+  }
+  if (config.isProduction) {
+    const trimmed = secret.trim();
+    if (Buffer.byteLength(trimmed, "utf8") < 32 || PLACEHOLDER_SESSION_SECRET_PATTERN.test(trimmed)) {
+      throw new Error(
+        "AUTH_SESSION_SECRET in production must be at least 32 bytes and not a placeholder value",
+      );
+    }
   }
   return secret;
 }
@@ -222,8 +234,16 @@ function credentialBindingMatches(
     && binding.epoch === (user.sessionEpoch ?? 0));
 }
 
+export { HOST_COOKIE_PREFIX, hostPrefixedCookieName };
+
 export function getSessionCookieName() {
   return config.auth.sessionCookieName || `${getAppSlug()}_session`;
+}
+
+export function getSessionCookieNameForWrite(isHttps: boolean): string {
+  const base = getSessionCookieName();
+  if (config.auth.sessionCookieName) return base;
+  return hostPrefixedCookieName(base, isHttps);
 }
 
 /**
@@ -237,6 +257,12 @@ export async function bumpUserSessionEpoch(userId: string): Promise<void> {
     where: { id: userId },
     data: { sessionEpoch: { increment: 1 } },
   });
+  if (typeof (prisma as { apiToken?: { updateMany?: unknown } }).apiToken?.updateMany === "function") {
+    await prisma.apiToken.updateMany({
+      where: { createdBy: userId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+  }
 }
 
 function getSessionIdentity() {
@@ -504,6 +530,10 @@ type Pending2faPayload = Pending2faSessionPayload & {
 
 export function getPending2faCookieName() {
   return `${getAppSlug()}_pending_2fa`;
+}
+
+export function getPending2faCookieNameForWrite(isHttps: boolean): string {
+  return hostPrefixedCookieName(getPending2faCookieName(), isHttps);
 }
 
 export async function createPending2faToken(payload: Pending2faSessionPayload, options: {

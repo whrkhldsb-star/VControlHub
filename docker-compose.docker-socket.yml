@@ -1,0 +1,18 @@
+# Opt-in Compose override for managing the hub host's own Docker daemon.
+# WARNING: Mounting docker.sock grants host-root-equivalent control over the
+# Docker daemon. Only enable this file when local Docker management on the hub
+# host is explicitly required (remote VPS Docker management uses SSH/Agent).
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.docker-socket.yml up -d
+services:
+  app:
+    environment:
+      # DOCKER_SOCKET_PATH may point to a rootless daemon on the host.
+      DOCKER_HOST: unix:///var/run/docker.sock
+    volumes:
+      # :ro protects the socket path metadata, not Docker API operations.
+      - type: bind
+        source: ${DOCKER_SOCKET_PATH:-/var/run/docker.sock}
+        target: /var/run/docker.sock
+        read_only: true
