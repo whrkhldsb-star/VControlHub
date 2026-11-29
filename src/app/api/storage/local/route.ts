@@ -11,11 +11,10 @@ import type { SessionPayload } from "@/lib/auth/session";
 
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { logError } from "@/lib/logging";
 import { managedSftpWriteRoot, statBackingObject } from "@/lib/storage/fs-backend";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { validateStorageFileIndex } from "@/lib/storage/schema";
 import { previousFileIndexFields, writeFileIndex } from "@/lib/storage/file-write-index";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
@@ -214,8 +213,9 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
     );
   }
   // Always charge quota against the real body length — never trust client-declared size.
+  // Acquire quota admission and path overwrite lock on ONE connection.
   const byteSize = fileBuffer.byteLength;
-  const accessDecision = await assertStorageAccess({
+  const accessDecision = await lockStorageWriteAccess({
     session,
     storageNodeId,
     relativePath: normalizedRelativePath,
@@ -228,9 +228,7 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
       { status: 403 },
     );
   }
-  let releaseOverwrite: (() => Promise<void>) | undefined;
   try {
-  releaseOverwrite = await lockStorageFileOverwrite(storageNodeId, normalizedRelativePath);
   const index = validateStorageFileIndex({
     storageNodeId, relativePath: normalizedRelativePath, mimeType: file.type, size: byteSize,
   });
@@ -343,7 +341,6 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
     size: byteSize,
   });
   } finally {
-    await releaseOverwrite?.();
     await releaseStorageQuotaGuard(accessDecision);
   }
 }

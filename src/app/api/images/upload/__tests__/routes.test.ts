@@ -85,6 +85,7 @@ vi.mock("@/lib/db", () => {
 
 vi.mock("@/lib/storage/access-control", () => ({
 	assertStorageAccess: mocks.assertStorageAccess,
+	lockStorageWriteAccess: mocks.assertStorageAccess,
 	releaseStorageQuotaGuard: mocks.releaseStorageQuotaGuard,
 }));
 vi.mock("@/lib/image-bed/linked-storage", () => ({

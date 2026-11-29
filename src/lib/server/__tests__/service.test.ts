@@ -161,6 +161,8 @@ describe("server service", () => {
   beforeEach(() => {
     process.env.STORAGE_DIRECT_ACCESS_SECRET = "test-direct-secret";
     vi.clearAllMocks();
+    vi.mocked(prisma.server.findUnique).mockReset();
+    vi.mocked(prisma.server.findFirst).mockReset();
     execRemoteCommandMock.mockImplementation(async (input) => {
       input.onHostKeySha256?.("hk-prod-1 storage");
       return {
@@ -1251,11 +1253,13 @@ describe("server service", () => {
       }),
     );
     vi.unstubAllGlobals();
-    // The gateway receives a key derived for this server, never the hub's shared secret, which root on
-    // any one managed server could otherwise use to sign links for every other server's gateway.
+    // The gateway receives a key derived for this server over stdin (never in the remote command line
+    // or the hub's shared secret), so neither local ps observers nor one managed host can steal secrets.
+    const derivedServerKey = deriveDirectGatewayServerKey("test-direct-secret", "srv_direct");
     expect(execRemoteCommandMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        command: expect.stringContaining(`DIRECT_SECRET='${deriveDirectGatewayServerKey("test-direct-secret", "srv_direct")}'`),
+        stdin: `${derivedServerKey}\n`,
+        command: expect.not.stringContaining(derivedServerKey),
       }),
     );
     expect(execRemoteCommandMock).not.toHaveBeenCalledWith(

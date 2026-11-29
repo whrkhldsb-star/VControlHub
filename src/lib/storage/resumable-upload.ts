@@ -174,13 +174,24 @@ export async function completeStorageFileUpload(params: {
 
   // Quota admission and path overwrite lock share one advisory-lock connection
   // so concurrent finalizations cannot exhaust the lock pool via hold-and-wait.
-  access = await lockStorageWriteAccess({
-    session,
-    storageNodeId: existing.storageNodeId,
-    relativePath: normalizedRelativePath,
-    operation: "write",
-    writeBytes: byteSize,
-  });
+  // If lock acquisition times out before publication begins, return the session
+  // to UPLOADING and keep its chunks so the user can retry without re-uploading.
+  try {
+    access = await lockStorageWriteAccess({
+      session,
+      storageNodeId: existing.storageNodeId,
+      relativePath: normalizedRelativePath,
+      operation: "write",
+      writeBytes: byteSize,
+    });
+  } catch (error) {
+    if (await lease.resumeBeforePublication()) {
+      lease.stop();
+      lease = undefined;
+      await rm(assembled.path, { force: true }).catch(() => undefined);
+    }
+    throw error;
+  }
   if (!access.allowed) {
     throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
   }

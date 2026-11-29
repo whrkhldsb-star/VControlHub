@@ -1,7 +1,6 @@
 import * as crypto from "node:crypto";
 import { joinStoragePath } from "@/lib/storage/path-utils";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import * as path from "node:path";
 
@@ -22,7 +21,7 @@ import {
   MAX_IMAGE_PIXELS,
 } from "@/lib/image/service";
 import { logError } from "@/lib/logging";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import {
   deleteStorageFileBuffer,
@@ -79,8 +78,7 @@ export async function POST(request: Request) {
 }
 
 async function handleUpload(request: Request, userId: string, session: SessionPayload | undefined, locale: Locale) {
-  let releasePath: (() => Promise<void>) | undefined;
-  let storageAccess: Awaited<ReturnType<typeof assertStorageAccess>> | undefined;
+  let storageAccess: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
   try {
     // formData() buffers the whole body before the per-file size checks below,
     // so refuse an oversized / length-undeclared (chunked) body up front.
@@ -207,7 +205,7 @@ async function handleUpload(request: Request, userId: string, session: SessionPa
         }
         const target = joinStoragePath(relativePath, storageKey);
         if (!target.ok) throw new ValidationError(target.reason);
-        storageAccess = await assertStorageAccess({
+        storageAccess = await lockStorageWriteAccess({
           session,
           storageNodeId,
           relativePath: target.path,
@@ -224,7 +222,6 @@ async function handleUpload(request: Request, userId: string, session: SessionPa
         if (!storageNode || (storageNode.driver !== "LOCAL" && storageNode.driver !== "SFTP")) {
           throw new ValidationError(t("backend.storage.uploadNotSupported", locale));
         }
-        releasePath = await lockStorageFileOverwrite(storageNodeId, target.path);
         await assertNotRecycled(storageNodeId, target.path, "write", storageNode.driver);
         linkedStorageRelativePath = target.path;
         linkedStorageNode = storageNode;
@@ -307,6 +304,6 @@ async function handleUpload(request: Request, userId: string, session: SessionPa
     throw new AppError({ code: "INTERNAL_ERROR", message: t("api.image.uploadFailed", locale), status: 500 });
   } finally {
     // Quota readers must see the committed FileEntry, or completed rollback.
-    try { await releasePath?.(); } finally { if (storageAccess) await releaseStorageQuotaGuard(storageAccess); }
+    if (storageAccess) await releaseStorageQuotaGuard(storageAccess);
   }
 }

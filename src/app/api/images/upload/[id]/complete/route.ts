@@ -1,6 +1,5 @@
 import { joinStoragePath } from "@/lib/storage/path-utils";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * TR-009 55c: POST /api/images/upload/[id]/complete — finalize a chunked
@@ -50,7 +49,7 @@ import { UploadOutcomeUnknownError, ForbiddenError, ValidationError } from "@/li
 import { getServerLocale } from "@/lib/i18n/translations";
 import { t } from "@/lib/i18n/service-translations";
 import { MAX_IMAGE_UPLOAD_BYTES } from "@/lib/upload/types";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import {
   storageFileNodeSelect,
@@ -66,8 +65,7 @@ export async function POST(
 ) {
   const { id: sessionId } = await params;
   const locale = await getServerLocale();
-  let releasePath: (() => Promise<void>) | undefined;
-  let storageAccess: Awaited<ReturnType<typeof assertStorageAccess>> | undefined;
+  let storageAccess: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
   return withApiRoute(
     request,
     {
@@ -123,6 +121,7 @@ export async function POST(
       // Freeze the chunks before reading or decoding them. This update and a
       // concurrent chunk replacement acquire the same PostgreSQL row lock.
       const lease = await beginUploadFinalization(sessionId, session.userId, session.currentTeamId ?? null);
+      let resumedForRetry = false;
 
       try {
       let assembled: Buffer;
@@ -186,11 +185,15 @@ export async function POST(
         const target = joinStoragePath(existing.relativePath ?? "", storageKey);
         if (!target.ok) throw new ValidationError(target.reason);
         linkedStorageRelativePath = target.path;
-        storageAccess = await assertStorageAccess({ session, storageNodeId: existing.storageNodeId, relativePath: target.path, operation: "write", writeBytes: assembled.byteLength });
+        try {
+          storageAccess = await lockStorageWriteAccess({ session, storageNodeId: existing.storageNodeId, relativePath: target.path, operation: "write", writeBytes: assembled.byteLength });
+        } catch (error) {
+          resumedForRetry = await lease.resumeBeforePublication().catch(() => false);
+          throw error;
+        }
         if (!storageAccess.allowed) throw new ForbiddenError(storageAccessDeniedCopy(storageAccess.reason));
         const node = await prisma.storageNode.findFirst({ where: { id: existing.storageNodeId, ...teamWhere(session), teamId: existing.teamId }, select: storageFileNodeSelect });
         if (!node || (node.driver !== "LOCAL" && node.driver !== "SFTP")) throw new ValidationError(apiCopy("apiCopy.storage.node.does.not.support.media.uploads.0d4e9d55"));
-        releasePath = await lockStorageFileOverwrite(node.id, target.path);
         await assertNotRecycled(node.id, target.path, "write", node.driver);
         linkedStorageNode = node;
       }
@@ -286,15 +289,17 @@ export async function POST(
         },
       });
       } catch (error) {
-        const failure = await recordFinalizationFailure(lease);
-        if (failure.changed && !failure.review) await cleanupMediaUploadTempDir(sessionId).catch((err) => logError("media-upload:cleanup-failed", err));
-        if (failure.review) throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
+        if (!resumedForRetry) {
+          const failure = await recordFinalizationFailure(lease);
+          if (failure.changed && !failure.review) await cleanupMediaUploadTempDir(sessionId).catch((err) => logError("media-upload:cleanup-failed", err));
+          if (failure.review) throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
+        }
         throw error;
       } finally {
         lease.stop();
       }
     },
   ).finally(async () => {
-    try { await releasePath?.(); } finally { await releaseStorageQuotaGuard(storageAccess); }
+    await releaseStorageQuotaGuard(storageAccess);
   });
 }

@@ -370,6 +370,7 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
       if (!server.password || !server.storageNode?.username) throw new ValidationError(t("backend.server.windowsGatewayRequiresSftpCredentials"));
       ssh = {
         host: server.host,
+        ...(server.origin === "CUSTOMER" ? { pinCustomerHost: true } : {}),
         port: server.storageNode.port ?? 22,
         username: server.storageNode.username,
         password: decryptServerPassword(server.password),
@@ -383,19 +384,36 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
       ssh = await buildSshParamsFromServer(server, server.sshKey, deleted ? undefined : server.teamId);
       if (input.enabled) {
         // The gateway gets a key of its own, never the hub's shared secret (see direct-gateway-key.ts).
-        // Pass DIRECT_SECRET over SSH stdin so local users cannot read it from /proc/<pid>/cmdline.
-        commandStdin = `${deriveDirectGatewayServerKey(getConfiguredDirectAccessSecret(), input.serverId, keyVersion)}\n`;
-        command = buildInstallDirectGatewayCommand({
-          rootPath: basePath,
-          secretFromStdin: true,
-          port: DIRECT_GATEWAY_DEFAULT_PORT,
-          bindAddress,
-          autoReverseProxy,
-          publicPort: autoReverseProxy
-            ? DIRECT_GATEWAY_HTTPS_PUBLIC_PORT
-            : undefined,
-          tlsHost: publicHost,
-        });
+        const directSecret = deriveDirectGatewayServerKey(getConfiguredDirectAccessSecret(), input.serverId, keyVersion);
+        const usesAgentOnlyTransport = Boolean(ssh.agentServerId && !ssh.privateKey && !ssh.password);
+        if (usesAgentOnlyTransport) {
+          // Agent-only servers have no SSH channel for stdin piping; keep the Agent job path working.
+          command = buildInstallDirectGatewayCommand({
+            rootPath: basePath,
+            secret: directSecret,
+            port: DIRECT_GATEWAY_DEFAULT_PORT,
+            bindAddress,
+            autoReverseProxy,
+            publicPort: autoReverseProxy
+              ? DIRECT_GATEWAY_HTTPS_PUBLIC_PORT
+              : undefined,
+            tlsHost: publicHost,
+          });
+        } else {
+          // Over SSH, pass DIRECT_SECRET over stdin so local users cannot read it from /proc/<pid>/cmdline.
+          commandStdin = `${directSecret}\n`;
+          command = buildInstallDirectGatewayCommand({
+            rootPath: basePath,
+            secretFromStdin: true,
+            port: DIRECT_GATEWAY_DEFAULT_PORT,
+            bindAddress,
+            autoReverseProxy,
+            publicPort: autoReverseProxy
+              ? DIRECT_GATEWAY_HTTPS_PUBLIC_PORT
+              : undefined,
+            tlsHost: publicHost,
+          });
+        }
       } else {
         command = `${buildUninstallDirectGatewayCommand()}
 test "$(systemctl show -p ActiveState --value vcontrolhub-direct.service)" = inactive`;

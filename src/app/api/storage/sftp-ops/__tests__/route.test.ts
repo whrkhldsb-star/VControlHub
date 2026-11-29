@@ -14,12 +14,14 @@ const {
   releaseQuotaGuardMock,
   resolveRemoteRealPathMock,
 } = vi.hoisted(() => ({
-  releaseQuotaGuardMock: vi.fn(async () => undefined),
+  releaseQuotaGuardMock: vi.fn(async (decision?: { releaseQuotaGuard?: () => Promise<void> }) => {
+    await decision?.releaseQuotaGuard?.();
+  }),
   resolveRemoteRealPathMock: vi.fn(async ({ remotePath }: { remotePath: string }) => remotePath),
   requireApiSessionMock: vi.fn(),
   sessionHasPermissionMock: vi.fn(() => true),
   assertStorageAccessMock: vi.fn<
-    () => Promise<{ allowed: boolean; reason?: string }>
+    (_input?: unknown) => Promise<{ allowed: boolean; reason?: string; releaseQuotaGuard?: () => Promise<void> }>
   >(() => Promise.resolve({ allowed: true })),
   prismaMock: {
     storageNode: {
@@ -64,10 +66,18 @@ const { snapshotMock } = vi.hoisted(() => ({ snapshotMock: vi.fn(async () => nul
 vi.mock("@/lib/storage/file-versions", () => ({ snapshotFileVersionBeforeOverwrite: snapshotMock }));
 const { fileLockMock, fileUnlockMock } = vi.hoisted(() => {
   const fileUnlockMock = vi.fn(async () => undefined);
-  return { fileUnlockMock, fileLockMock: vi.fn(async () => fileUnlockMock) };
+  return { fileUnlockMock, fileLockMock: vi.fn(async (_nodeId?: string, _dest?: string, _source?: string) => fileUnlockMock) };
 });
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: vi.fn(async () => async () => {}) }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: fileLockMock }));
+vi.mock("@/lib/storage/mutation-lock", () => ({
+  lockStorageWrite: vi.fn(async (nodeId: string, destination: string, options?: { sourcePath?: string }) => {
+    const release = options?.sourcePath !== undefined
+      ? await fileLockMock(nodeId, destination, options.sourcePath)
+      : await fileLockMock(nodeId, destination);
+    return { nodeId, hasQuotaLock: false, release };
+  }),
+}));
 
 vi.mock("@/lib/http/rate-limit-presets", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/http/rate-limit-presets")>()),
@@ -76,6 +86,22 @@ vi.mock("@/lib/http/rate-limit-presets", async (importOriginal) => ({
 
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: assertStorageAccessMock,
+  lockStorageWriteAccess: vi.fn(async (input: { storageNodeId: string; relativePath: string; sourcePath?: string }) => {
+    const decision = await assertStorageAccessMock(input);
+    if (!decision?.allowed) return decision;
+    const releasePath = input.sourcePath !== undefined
+      ? await fileLockMock(input.storageNodeId, input.relativePath, input.sourcePath)
+      : await fileLockMock(input.storageNodeId, input.relativePath);
+    if (!decision.releaseQuotaGuard) {
+      return Object.assign(decision, { releaseQuotaGuard: releasePath });
+    }
+    const prior = decision.releaseQuotaGuard;
+    return Object.assign(decision, {
+      releaseQuotaGuard: async () => {
+        try { await releasePath?.(); } finally { await prior(); }
+      },
+    });
+  }),
   releaseStorageQuotaGuard: releaseQuotaGuardMock,
 }));
 

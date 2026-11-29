@@ -11,11 +11,10 @@ import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { serverT, withServerActionLocale } from "@/lib/i18n/server-locale";
 import { moveMeasurement } from "@/lib/storage/move-capacity";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { createFileEntry } from "@/lib/storage/service";
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
+import { AdvisoryLockBusyError, tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { ConflictError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import {
@@ -284,30 +283,32 @@ async function renameFileEntryActionImpl(
       } satisfies StorageActionState;
     }
 
-    const destinationAccess = await assertStorageAccess({
-      session,
-      storageNodeId: entry.storageNodeId,
-      relativePath: newRelativePath,
-      operation: "write", writeBytes: entry.size, movedFrom: entry.relativePath,
-      measureMove: moveMeasurement(entry.storageNode, entry),
-    });
+    // Serialize quota admission, operation lock, and path overwrite locks on
+    // ONE connection so a rename never deadlocks on separate lock pools.
+    let destinationAccess: Awaited<ReturnType<typeof lockStorageWriteAccess>>;
+    try {
+      destinationAccess = await lockStorageWriteAccess({
+        session,
+        storageNodeId: entry.storageNodeId,
+        relativePath: newRelativePath,
+        sourcePath: entry.relativePath,
+        withOperationLock: true,
+        operation: "write", writeBytes: entry.size, movedFrom: entry.relativePath,
+        measureMove: moveMeasurement(entry.storageNode, entry),
+      });
+    } catch (error) {
+      if (error instanceof AdvisoryLockBusyError) {
+        return { error: apiCopy("apiCopy.files.op.busy") } satisfies StorageActionState;
+      }
+      throw error;
+    }
     if (!destinationAccess.allowed) {
       return {
         error: storageAccessDeniedCopy(destinationAccess.reason),
       } satisfies StorageActionState;
     }
 
-    // Serialize against move/copy/delete on the same node: the physical
-    // rename + index rewrite below is not atomic with respect to those
-    // operations, and the advisory lock is the established coordination
-    // point (executeMoveFile / executeCopyFile / executeDeleteFile).
-    let release;
-    try { release = await tryAcquireAdvisoryLock("storage-file-operation", entry.storageNodeId); }
-    catch (error) { await releaseStorageQuotaGuard(destinationAccess); throw error; }
-    if (!release) { await releaseStorageQuotaGuard(destinationAccess); return { error: apiCopy("apiCopy.files.op.busy") }; }
-    let releasePaths: (() => Promise<void>) | undefined;
     try {
-    releasePaths = await lockStorageFileOverwrite(entry.storageNodeId, newRelativePath, entry.relativePath);
     const sourceIdentity = {
       id: fileEntryId, storageNodeId: entry.storageNodeId,
       relativePath: entry.relativePath, isDeleted: false, updatedAt: entry.updatedAt,
@@ -470,7 +471,7 @@ async function renameFileEntryActionImpl(
 
     return { success: t("storagePage.action.fileRenamed", { name: normalizedNewName }) } satisfies StorageActionState;
     } finally {
-      try { await releasePaths?.(); } finally { try { await release(); } finally { await releaseStorageQuotaGuard(destinationAccess); } }
+      await releaseStorageQuotaGuard(destinationAccess);
     }
   } catch (error) {
     return {

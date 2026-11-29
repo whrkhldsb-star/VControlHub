@@ -30,7 +30,7 @@ import {
   ValidationError,
 } from "@/lib/errors";
 import { logError } from "@/lib/logging";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { statBackingObject } from "@/lib/storage/fs-backend";
 import {
@@ -42,7 +42,6 @@ import { expandStorageBasePath, isCaseInsensitiveStorageNode } from "@/lib/stora
 import { defaultDataRoot } from "@/lib/runtime/platform-paths";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
-import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 
 export const DEFAULT_FILE_VERSION_DIR =
   config.fileVersion.dir ||
@@ -546,9 +545,8 @@ export async function restoreFileVersion(input: {
 
   // A restore is a write of the version's bytes: the grant's maxFileBytes and
   // quota apply as they do today (they may have been lowered since the
-  // version was taken). The quota guard is held until the index carries the
-  // new size, like every other quota-checked write.
-  const quota = await assertStorageAccess({
+  // version was taken). Acquire quota admission and path overwrite lock on ONE connection.
+  const quota = await lockStorageWriteAccess({
     session: input.session,
     storageNodeId: initial.storageNodeId,
     relativePath: initial.relativePath,
@@ -560,11 +558,7 @@ export async function restoreFileVersion(input: {
   }
 
   let restorePoint: FileVersionView | null;
-  let releaseFileLock: (() => Promise<void>) | null = null;
   try {
-    // The editor's lock: a save between our restore point and our write
-    // would succeed, then vanish from both the file and its history.
-    releaseFileLock = await lockStorageFileOverwrite(initial.storageNodeId, initial.relativePath);
     const entry = await resolveAccessibleFileEntry({ fileEntryId: input.fileEntryId, session: input.session, operation: "write" });
     if (entry.storageNodeId !== initial.storageNodeId || entry.relativePath !== initial.relativePath) {
       throw new ConflictError(t("apiCopy.files.op.changed"));
@@ -611,7 +605,6 @@ export async function restoreFileVersion(input: {
       });
     }
   } finally {
-    await releaseFileLock?.();
     await releaseStorageQuotaGuard(quota);
   }
 

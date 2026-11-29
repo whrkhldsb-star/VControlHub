@@ -3,7 +3,6 @@ import { localTarForceLocalArgs, resolveLocalTarBinary } from "@/lib/runtime/tar
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import { publishLocalFile } from "@/lib/storage/publish-local-file";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import path from "node:path";
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
@@ -14,7 +13,13 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { compressFilesBodySchema } from "@/lib/files/schema";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import {
+  assertStorageAccess,
+  getStorageWriteCapacity,
+  largestAllowedWrite,
+  lockStorageWriteAccess,
+  releaseStorageQuotaGuard,
+} from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { createFileEntry } from "@/lib/storage/service";
 import { assertNotRecycled, normalizeIndexedPath, recycledAround } from "@/lib/storage/archive-access";
@@ -23,6 +28,29 @@ import { expandStorageBasePath, resolveStoragePathWithinBase } from "@/lib/stora
 import { UPLOAD_DISK_RESERVE_BYTES, freeBytesOn } from "@/lib/upload/limits";
 
 const execFileAsync = promisify(execFile);
+
+const MAX_CONCURRENT_COMPRESSIONS = 4;
+const MAX_CONCURRENT_COMPRESSIONS_PER_USER = 2;
+let activeCompressions = 0;
+const activeCompressionsByUser = new Map<string, number>();
+
+function acquireCompressionSlot(userId: string): (() => void) | null {
+  const userCount = activeCompressionsByUser.get(userId) ?? 0;
+  if (activeCompressions >= MAX_CONCURRENT_COMPRESSIONS || userCount >= MAX_CONCURRENT_COMPRESSIONS_PER_USER) {
+    return null;
+  }
+  activeCompressions += 1;
+  activeCompressionsByUser.set(userId, userCount + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    activeCompressions = Math.max(0, activeCompressions - 1);
+    const current = activeCompressionsByUser.get(userId) ?? 1;
+    if (current <= 1) activeCompressionsByUser.delete(userId);
+    else activeCompressionsByUser.set(userId, current - 1);
+  };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -118,6 +146,21 @@ export async function POST(request: NextRequest) {
       if (freeBytes !== null && freeBytes < UPLOAD_DISK_RESERVE_BYTES) {
         return NextResponse.json({ error: storageAccessDeniedCopy("quota_exceeded") }, { status: 507 });
       }
+      // Refuse early if the user has zero remaining write capacity under their
+      // grant before spending CPU and temp disk running tar.
+      const capacity = await getStorageWriteCapacity({
+        session,
+        storageNodeId: node.id,
+        relativePath: outputRelativePath,
+      });
+      const maxAllowed = largestAllowedWrite(capacity);
+      if (maxAllowed !== null && maxAllowed <= BigInt(0)) {
+        return NextResponse.json({ error: storageAccessDeniedCopy("quota_exceeded") }, { status: 403 });
+      }
+      const releaseSlot = acquireCompressionSlot(session.userId);
+      if (!releaseSlot) {
+        return NextResponse.json({ error: apiCopy("apiCopy.files.op.busy") }, { status: 429 });
+      }
       const stage = await fs.mkdtemp(path.join(path.dirname(outputResolved.path), ".vch-compress-"));
       const archive = path.join(stage, "archive");
       const base = path.resolve(expandStorageBasePath(node.basePath));
@@ -132,19 +175,20 @@ export async function POST(request: NextRequest) {
           timeout: 600_000,
         });
         const { size } = await fs.stat(archive);
-        const admission = await assertStorageAccess({ session, storageNodeId: node.id, relativePath: outputRelativePath, operation: "write", writeBytes: size });
+        const admission = await lockStorageWriteAccess({
+          session,
+          storageNodeId: node.id,
+          relativePath: outputRelativePath,
+          operation: "write",
+          writeBytes: size,
+        });
         try {
           if (!admission.allowed) return NextResponse.json({ error: storageAccessDeniedCopy(admission.reason) }, { status: 403 });
-          const release = await lockStorageFileOverwrite(node.id, outputRelativePath);
-          try {
-            if (await indexedOutput()) return conflict();
-            await assertNotRecycled(node.id, outputRelativePath, "write", node.driver);
-            await publishLocalFile(archive, outputResolved.path, outputRelativePath);
-            // If indexing fails, preserve the published bytes for reconciliation.
-            await createFileEntry({ storageNodeId: node.id, name: outputName, entryType: "FILE", mimeType: "application/gzip", size, relativePath: outputRelativePath });
-          } finally {
-            await release();
-          }
+          if (await indexedOutput()) return conflict();
+          await assertNotRecycled(node.id, outputRelativePath, "write", node.driver);
+          await publishLocalFile(archive, outputResolved.path, outputRelativePath);
+          // If indexing fails, preserve the published bytes for reconciliation.
+          await createFileEntry({ storageNodeId: node.id, name: outputName, entryType: "FILE", mimeType: "application/gzip", size, relativePath: outputRelativePath });
         } finally {
           await releaseStorageQuotaGuard(admission);
         }
@@ -153,6 +197,7 @@ export async function POST(request: NextRequest) {
           relativePath: outputRelativePath, name: outputName, size,
         });
       } finally {
+        releaseSlot();
         for (const name of ["archive", "files.txt", "exclude.txt"]) await fs.rm(path.join(stage, name), { force: true });
         await fs.rmdir(stage);
       }

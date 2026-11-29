@@ -6,7 +6,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 
 import { isUniqueViolation, prisma } from "@/lib/db";
-import { assertStorageAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import {
   deleteBackingObject,
@@ -28,7 +28,7 @@ import {
   toClientStorageError,
 } from "@/lib/storage/remote-path";
 import { outsideDeleteBatchWhere } from "@/lib/files/recycle-bin";
-import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { lockStorageWrite } from "@/lib/storage/mutation-lock";
 import { previousFileIndexFields, writeFileIndex } from "@/lib/storage/file-write-index";
 import { createLogger } from "@/lib/logging";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -47,7 +47,6 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { findAffectedShareIds } from "@/lib/files/delete-operation";
 import { moveSharePaths } from "@/lib/share-link/follow-path";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
-import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 const logger = createLogger("api:storage:sftp-ops");
 
 /** Hard cap for directory-descendant rewrites. Hitting the cap must fail closed. */
@@ -225,7 +224,7 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
   if (!sessionHasPermission(session, requiredPermission)) {
     throw new ForbiddenError(apiCopy("apiCopy.missing.permission.8af29748"));
   }
-  const accessDecision = await assertStorageAccess({
+  const accessInput = {
     session,
     storageNodeId: node.id,
     relativePath: normalizedRelativePath,
@@ -234,16 +233,18 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
       action === "write" && typeof body.content === "string"
         ? Buffer.byteLength(body.content)
         : null,
-  });
+  } as const;
+  const accessDecision = action === "write"
+    ? await lockStorageWriteAccess(accessInput)
+    : await assertStorageAccess(accessInput);
   if (!accessDecision.allowed) {
     return NextResponse.json(
       { error: storageAccessDeniedCopy(accessDecision.reason) },
       { status: 403 },
     );
   }
-  let renameAdmission: Awaited<ReturnType<typeof assertStorageAccess>> | undefined;
-  let releaseDeleteTreeLock: (() => Promise<void>) | undefined;
-  let releasePathLock: (() => Promise<void>) | undefined;
+  let renameAdmission: Awaited<ReturnType<typeof lockStorageWriteAccess>> | undefined;
+  let releaseDeleteLock: (() => Promise<void>) | undefined;
   // Everything after the access check runs inside the try that releases the
   // grant's quota lock: a containment failure returned (or threw) here and
   // kept that lock — and its pooled connection — until the process restarted.
@@ -262,8 +263,11 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
   try {
     switch (action) {
       case "delete": {
-        releaseDeleteTreeLock = await acquireAdvisoryLock("storage-file-operation", node.id);
-        releasePathLock = await lockStorageFileOverwrite(node.id, normalizedRelativePath);
+        const deleteLock = await lockStorageWrite(node.id, normalizedRelativePath, {
+          withQuota: false,
+          withOperationLock: true,
+        });
+        releaseDeleteLock = deleteLock.release;
         // Trust the live file index for directory vs file when present; never
         // let the client force recursive soft-delete by lying about entryType.
         const isDirectory = await resolveIndexedIsDirectory(
@@ -350,8 +354,9 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
           select: { entryType: true, size: true },
         });
         const size = indexed?.entryType === "FILE" ? indexed.size : null;
-        renameAdmission = await assertStorageAccess({
+        renameAdmission = await lockStorageWriteAccess({
           session, storageNodeId: node.id, relativePath: normalizedNewRelativePath, operation: "write",
+          sourcePath: normalizedRelativePath, withOperationLock: true,
           writeBytes: size, movedFrom: normalizedRelativePath,
           // The SFTP index may omit physical descendants. An unmeasured tree or
           // file can only be moved where no byte-limited grant needs accounting.
@@ -360,8 +365,6 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
         if (!renameAdmission.allowed) {
           return NextResponse.json({ error: storageAccessDeniedCopy(renameAdmission.reason) }, { status: 403 });
         }
-        releaseDeleteTreeLock = await acquireAdvisoryLock("storage-file-operation", node.id);
-        releasePathLock = await lockStorageFileOverwrite(node.id, normalizedNewRelativePath, normalizedRelativePath);
         await assertNotRecycled(node.id, normalizedRelativePath, "write", node.driver, windowsSftp);
         await assertNotRecycled(node.id, normalizedNewRelativePath, "write", node.driver, windowsSftp);
         const { remotePath: source } = await resolveStorageRemotePath(node, normalizedRelativePath, { credentials });
@@ -541,8 +544,7 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
           size: writeBytes, mimeType: guessContentType(normalizedRelativePath),
         });
         // The editor returns the digest of the bytes it loaded. Keep strict mtime checks for older clients.
-        const releaseFileLock = await lockStorageFileOverwrite(node.id, normalizedRelativePath);
-        try {
+        // Path + quota locks are already held on a single connection via lockStorageWriteAccess above.
         await assertNotRecycled(node.id, normalizedRelativePath, "write", node.driver, windowsSftp);
         const previousStat = await statBackingObject({
           storageNode: node,
@@ -620,9 +622,6 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
           contentVersion: createHash("sha256").update(body.content).digest("hex"),
           lastModifiedMs: afterWriteStat?.lastModifiedMs ?? null,
         });
-        } finally {
-          await releaseFileLock();
-        }
       }
 
       default:
@@ -644,8 +643,7 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
     );
   }
   } finally {
-    try { await releasePathLock?.(); } finally {
-      await releaseDeleteTreeLock?.();
+    try { await releaseDeleteLock?.(); } finally {
       if (renameAdmission) await releaseStorageQuotaGuard(renameAdmission);
       await releaseStorageQuotaGuard(accessDecision);
     }

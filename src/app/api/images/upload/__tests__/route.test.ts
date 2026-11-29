@@ -41,6 +41,7 @@ vi.mock("@/lib/auth/bearer-token", () => ({
 }));
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: assertStorageAccessMock,
+  lockStorageWriteAccess: assertStorageAccessMock,
   releaseStorageQuotaGuard: releaseStorageQuotaGuardMock,
 }));
 vi.mock("@/lib/image-bed/linked-storage", () => ({
