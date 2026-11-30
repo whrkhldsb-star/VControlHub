@@ -49,6 +49,10 @@ export async function probeSshHostKey(input: SshConnectionParams): Promise<SshHo
   try {
     const result = await execRemoteCommand({
       host: input.host,
+      // Keep a customer host's DNS pin: dropping it let the probe dial whatever
+      // the hostname resolves to after the create/update host check.
+      ...(input.connectHost ? { connectHost: input.connectHost } : {}),
+      ...(input.pinCustomerHost ? { pinCustomerHost: true } : {}),
       port: input.port,
       username: input.username,
       hostKeySha256: null,

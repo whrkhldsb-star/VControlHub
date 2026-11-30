@@ -21,6 +21,11 @@ const SFTP_NODE_SELECT = {
 		select: {
 			id: true,
 			teamId: true,
+			// resolveStorageSshCredentials reads both (as STORAGE_SSH_SERVER_SELECT has them). Left out, a
+			// customer-origin host was dialled without its re-validated address pin, and every Agent-only
+			// operation was refused as an offline Agent (its expected token hash compared against NULL).
+			origin: true,
+			agentTokenHash: true,
 			host: true,
 			port: true,
 			username: true,

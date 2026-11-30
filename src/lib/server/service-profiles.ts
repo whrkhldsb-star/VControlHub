@@ -144,10 +144,15 @@ function buildPendingServer(
   normalized: ReturnType<typeof normalizeServerInput>,
   sshKey: PreflightSshKey | null,
   teamId: string | null,
+  origin: "PLATFORM" | "CUSTOMER",
 ): ServerWithRelations {
   return {
     id: "__pending__",
     teamId,
+    // The origin the row will be saved with: a customer host is dialled through
+    // its pinned public IP during the preflight too (buildSshParamsFromServer),
+    // not re-resolved after assertServerHostAllowedForSession checked it.
+    origin,
     name: normalized.name,
     host: normalized.host,
     port: normalized.port,
@@ -400,7 +405,7 @@ export async function createServerProfile(
   try {
   await assertNoDuplicateServerHost(normalized, { session: sessionForTeamWhere(session) });
 
-  const pendingServerForPreflight = buildPendingServer(normalized, validatedSshKey, teamData.teamId ?? null);
+  const pendingServerForPreflight = buildPendingServer(normalized, validatedSshKey, teamData.teamId ?? null, session ? serverOriginData(session).origin : "PLATFORM");
   const pendingSsh = await buildSshParamsFromServer(
     { ...pendingServerForPreflight, operatingSystem: "LINUX", managementMode: pendingServerForPreflight.managementMode ?? "DIRECT", hostKeySha256: pendingServerForPreflight.hostKeySha256 ?? null },
     pendingServerForPreflight.sshKey,

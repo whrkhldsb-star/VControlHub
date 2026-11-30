@@ -214,6 +214,10 @@ export async function GET(request: Request) {
       );
       client = await connectArchiveSsh({
         host: credentials.host,
+        // A customer-origin server is dialled at its re-validated public address, as every other storage read
+        // does (file-content, share and media streams): left out, the archive's SSH dial resolved the stored
+        // hostname afresh, so a name that later pointed at a loopback or intranet address was connected to.
+        pinCustomerHost: credentials.pinCustomerHost,
         port: credentials.port,
         username: credentials.username,
         hostKeySha256: credentials.hostKeySha256,

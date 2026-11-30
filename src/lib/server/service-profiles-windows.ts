@@ -40,6 +40,8 @@ export async function createWindowsServerProfile(
   if (payload.windowsSftpEnabled) {
     const ssh = {
       host: payload.host,
+      // The node will be saved as a customer server: dial the host check's public address, not a fresh lookup.
+      ...(session && serverOriginData(session).origin === "CUSTOMER" ? { pinCustomerHost: true } : {}),
       port: payload.windowsSftpPort,
       username: payload.windowsSftpUsername!,
       password: payload.windowsSftpPassword!,
@@ -184,7 +186,10 @@ export async function updateWindowsServerProfile(
   let nextSftpHostKey = current.hostKeySha256;
   if (nextSftp) {
     const sameEndpoint = payload.host === current.host && nextSftp.port === (existingSftp?.port ?? 22);
-    const ssh = { host: payload.host, port: nextSftp.port, username: nextSftp.username, password: nextSftp.password };
+    const ssh = {
+      host: payload.host, port: nextSftp.port, username: nextSftp.username, password: nextSftp.password,
+      ...(current.origin === "CUSTOMER" ? { pinCustomerHost: true } : {}),
+    };
     nextSftpHostKey = await requireApprovedSshHostKey({
       ssh,
       pinnedHostKeySha256: sameEndpoint ? current.hostKeySha256 : null,

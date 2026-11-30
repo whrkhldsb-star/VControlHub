@@ -114,6 +114,10 @@ const mediaStreamItemSelect = {
           id: true,
           name: true,
           teamId: true,
+          // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials):
+          // without them a customer host was dialled unpinned and Agent-only playback was refused.
+          origin: true,
+          agentTokenHash: true,
           host: true,
           port: true,
           username: true,

@@ -11,6 +11,7 @@ import { createLogger } from "@/lib/logging";
 import { notifyCommandResult } from "@/lib/notification/service";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import { decryptServerPassword, decryptStoredSshKey, SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import {
   type SshExecutionResult,
   cancelRunningCommandChild,
@@ -90,6 +91,8 @@ const TARGET_EXECUTION_INCLUDE = {
       managementMode: true,
       operatingSystem: true,
       teamId: true,
+      // A customer-added host is dialled through its pinned public address (see executeTarget).
+      origin: true,
       agentTokenHash: true,
       agentLastSeenAt: true,
       password: true,
@@ -120,6 +123,7 @@ type TargetExecutionRow = Awaited<ReturnType<typeof prisma.commandTarget.findMan
     managementMode: "DIRECT" | "AGENT";
     operatingSystem: string;
     teamId: string | null;
+    origin?: string | null;
     agentTokenHash: string | null;
     hostKeySha256: string | null;
     agentLastSeenAt: Date | null;
@@ -376,6 +380,17 @@ export async function executeTarget(
       });
       if (!current) return failTarget(commandRequestId, target, t("backend.command.connectionChanged"));
     }
+    // Customer-added servers were checked to resolve to a public address when saved; the local ssh/ssh-keyscan
+    // binaries would resolve the hostname again at dispatch, so a re-pointed DNS record reached loopback/LAN hosts.
+    // Dial the address resolvePinnedCustomerSshHost vetted instead, as every ssh2 connection does.
+    let dialHost = target.server.host;
+    if (!result && target.server.origin === "CUSTOMER") {
+      try {
+        dialHost = await resolvePinnedCustomerSshHost(target.server.host);
+      } catch (error) {
+        return failTarget(commandRequestId, target, error instanceof Error ? error.message : t("backend.server.localHostPlatformOnly"));
+      }
+    }
     if (!result && target.server.managementMode === "AGENT") await writeExecutionLog({
       data: { commandRequestId, serverId: target.server.id, summary: `Agent unavailable on ${target.server.name}; falling back to direct SSH.` },
     });
@@ -410,7 +425,7 @@ export async function executeTarget(
     }
     lease?.throwIfAborted();
     result ??= await executeCommandOverSsh({
-      host: target.server.host,
+      host: dialHost,
       port: target.server.port,
       username: target.server.username,
       ...(connectionType === "SSH_KEY" && privateKey ? { privateKey } : {}),

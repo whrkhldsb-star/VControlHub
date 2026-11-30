@@ -207,6 +207,10 @@ export async function ensureDefaultNodeState(
 const HEALTH_PROBE_SERVER_SELECT = {
   id: true,
   teamId: true,
+  // Without these the probe dialled a customer-origin host unpinned, and an Agent-only node's probe
+  // was refused as an offline Agent (its expected token hash compared against NULL).
+  origin: true,
+  agentTokenHash: true,
   host: true,
   port: true,
   username: true,
