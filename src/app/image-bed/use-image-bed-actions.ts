@@ -7,6 +7,7 @@ import { useToast } from "@/components/toast-provider";
 import { escapeHtml } from "@/lib/sanitize/escape-html";
 import { describeFailure } from "@/lib/http/error-message";
 import { copyText as copyToClipboard } from "@/lib/ui/clipboard";
+import { isImageLinkableStorageDriver } from "@/lib/image-bed/linkable-drivers";
 
 import {
 	getErrorMessage,
@@ -99,12 +100,14 @@ export function useImageBedActions({
 	const fetchStorageNodes = useCallback(async (required = true) => {
 		try {
 			const data = await csrfFetch("/api/storage/nodes?operation=write");
-			const nodes = (data.nodes || data || []).map(
-				(n: { id: string; name: string; driver?: string; serverName?: string | null }) => ({
+			// Uploads and publish-from-storage accept LOCAL/SFTP nodes only; a WebDAV or File Agent node was offered
+			// and then refused on every attempt.
+			const nodes = ((data.nodes || data || []) as Array<{ id: string; name: string; driver?: string; serverName?: string | null }>)
+				.filter((n) => !n.driver || isImageLinkableStorageDriver(n.driver))
+				.map((n) => ({
 					id: n.id,
 					name: n.serverName ? `${n.name} · ${n.serverName}` : n.name,
-				}),
-			);
+				}));
 			setStorageNodes(nodes);
 			if (required && nodes.length === 0) showToast(t("imageBed.toast.noPublishNodes"), "alert");
 		} catch (err) {

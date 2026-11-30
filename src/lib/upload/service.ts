@@ -34,6 +34,8 @@ import { captureUploadTarget, type UploadTarget } from "@/lib/storage/upload-tar
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
+import { isImageLinkableStorageDriver } from "@/lib/image-bed/linkable-drivers";
+import { t } from "@/lib/i18n/service-translations";
 
 import {
 	DEFAULT_CHUNK_SIZE,
@@ -200,10 +202,15 @@ export async function initMediaUploadSession(
 		if (prisma.storageNode?.findFirst) {
 			const linkedNode = await prisma.storageNode.findFirst({
 				where: { id: input.storageNodeId, ...activeCustomerTeamWhere(input.session) },
-				select: { id: true, teamId: true },
+				select: { id: true, teamId: true, driver: true },
 			});
 			if (!linkedNode) {
 				throw new MediaUploadError("storage_access_denied", storageAccessDeniedCopy("no_access"));
+			}
+			// The image completion route keeps its storage copy on LOCAL/SFTP only. Refused there, the whole file
+			// had already been sent in chunks; refuse before the first one.
+			if (input.imageDestination && !isImageLinkableStorageDriver(linkedNode.driver)) {
+				throw new MediaUploadError("storage_upload_not_supported", t("backend.storage.uploadNotSupported"));
 			}
 			effectiveTeamId = linkedNode.teamId ?? effectiveTeamId;
 		}
