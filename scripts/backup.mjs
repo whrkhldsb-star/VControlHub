@@ -134,25 +134,7 @@ async function dumpDatabase(outputPath, env, embedded = false) {
   log(`Starting database backup: ${outputPath}`);
   await publishBackup(outputPath, async (temporary) => {
     const schema = applicationSchema(env);
-    let excludedSchemas = [];
-    if (schema === "public") {
-      const psql = await findBinary("psql");
-      if (!psql) fail("psql not found. Install PostgreSQL client tools or set PG_INSTALL_DIR.");
-      const { stdout } = await runBinary(
-        psql,
-        [
-          ...connArgs,
-          "-XAt",
-          "-v",
-          "ON_ERROR_STOP=1",
-          "-c",
-          "SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname <> 'public' AND nspname <> 'information_schema' AND nspname !~ '^pg_' ORDER BY nspname",
-        ],
-        { env: childEnv },
-      );
-      excludedSchemas = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
-    }
-    const schemaArgs = pgDumpSchemaArgs(schema, excludedSchemas);
+    const schemaArgs = pgDumpSchemaArgs(schema);
     const child = trackChild(spawn(pgDump, [...connArgs, ...schemaArgs, "--no-owner", "--no-privileges", "--clean", "--if-exists"], {
       stdio: ["ignore", "pipe", "pipe"],
       env: childEnv,

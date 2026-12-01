@@ -221,6 +221,12 @@ END $vch_offline$;
 function resetSchemaSql(schema) {
   const encoded = Buffer.from(schema).toString("hex");
   return `DO $vch_reset$ DECLARE r record; ext record; s text := convert_from(decode('${encoded}','hex'),'UTF8'); BEGIN
+  -- Ensure custom application schemas exist before replaying filtered dumps
+  -- (target-schema CREATE/DROP/COMMENT statements are stripped from the dump
+  -- stream so non-owner restores into public preserve its owner and ACL).
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = s) THEN
+    EXECUTE format('CREATE SCHEMA %I', s);
+  END IF;
   -- Refuse to drop application tables/types if any object in ANOTHER schema depends on them
   -- (e.g. a reporting view in another schema). Never silently delete cross-schema dependents via CASCADE.
   SELECT dep_ns.nspname AS dep_schema, dep_rel.relname AS dep_name INTO ext

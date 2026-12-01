@@ -631,21 +631,9 @@ export async function extractRestoreFiles(archive, staging, plan) {
   });
 }
 
-export function pgDumpSchemaArgs(schema = "public", excludedSchemas = []) {
+export function pgDumpSchemaArgs(schema = "public") {
   const effective = typeof schema === "string" && schema.trim() ? schema.trim() : "public";
-  const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
-  if (effective === "public") {
-    // Never pass `--schema "public"` with `--clean`: pg_dump then emits
-    // DROP/CREATE/COMMENT ON SCHEMA public, which fails when the app role does
-    // not own `public` (PG 14 default / upgraded PG 15+) and strips PG 15+'s
-    // `pg_database_owner` / PUBLIC USAGE ACL. Exclude every other user schema
-    // instead so pg_dump keeps its built-in preservation of `public`.
-    return excludedSchemas
-      .map((name) => (typeof name === "string" ? name.trim() : ""))
-      .filter((name) => name && name !== "public" && name !== "information_schema" && !name.startsWith("pg_"))
-      .flatMap((name) => ["--exclude-schema", quote(name)]);
-  }
-  return ["--schema", quote(effective)];
+  return ["--schema", '"' + effective.replaceAll('"', '""') + '"'];
 }
 
 export async function* checkRestoreSchema(chunks, schema) {

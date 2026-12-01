@@ -22,7 +22,7 @@
  *   3. Replace `process.env.X` call sites with `config.<ns>.<name>`.
  */
 
-import { resolveDatabaseConnectionString } from "@/lib/db/pg-adapter";
+import { resolveDatabaseConnectionString } from "@/lib/db/connection-string";
 
 // ── Helpers ──────────────────────────────────────────────────────
 

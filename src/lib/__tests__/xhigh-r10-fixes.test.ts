@@ -121,17 +121,18 @@ describe("R10 Part A & Part B regression tests", () => {
 		});
 	});
 
-	// ── B-P1-1 & B-P1-3: pg_dump public exclusion + restore schema guard ───
-	describe("B-P1-1 & B-P1-3 — public schema backup & single-schema restore isolation", () => {
-		it("excludes sibling user schemas for public instead of passing --schema public", () => {
-			expect(pgDumpSchemaArgs("public", [])).toEqual([]);
-			expect(pgDumpSchemaArgs("public", ["tenant_b", "Hub", "public", "pg_temp_1", "information_schema"])).toEqual([
-				"--exclude-schema",
-				'"tenant_b"',
-				"--exclude-schema",
-				'"Hub"',
-			]);
+	// ── B-P1-1 & B-P1-3: pg_dump --schema scoping + restore schema guard ───
+	describe("B-P1-1 & B-P1-3 — single-schema backup & restore isolation", () => {
+		it("always passes --schema (including for public) so database-wide extensions/triggers/LOs are excluded", () => {
+			expect(pgDumpSchemaArgs("public")).toEqual(["--schema", '"public"']);
 			expect(pgDumpSchemaArgs("Hub")).toEqual(["--schema", '"Hub"']);
+			expect(pgDumpSchemaArgs()).toEqual(["--schema", '"public"']);
+		});
+
+		it("creates missing custom target schema in restore.mjs resetSchemaSql before replaying filtered dump", () => {
+			const restore = readText("scripts/restore.mjs");
+			expect(restore).toContain("IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = s) THEN");
+			expect(restore).toContain("EXECUTE format('CREATE SCHEMA %I', s);");
 		});
 
 		it("drops target-schema lifecycle DDL while preserving target objects and COPY data containing schema strings", async () => {
@@ -221,6 +222,20 @@ describe("R10 Part A & Part B regression tests", () => {
 			expect(ep).not.toContain("\r\n");
 			expect(ep).toContain('postgresql://vcontrolhub@postgres:5432/vcontrolhub');
 			expect(ep).toContain('if [ "$#" -gt 0 ]; then\n  exec "$@"\nfi');
+		});
+
+		it("keeps env.ts and logging.ts free of pg/@prisma imports and resolves Compose placeholder in prisma.config.ts", () => {
+			const envSrc = readText("src/lib/config/env.ts");
+			const logSrc = readText("src/lib/logging.ts");
+			const connSrc = readText("src/lib/db/connection-string.ts");
+			for (const src of [envSrc, logSrc, connSrc]) {
+				expect(src).not.toMatch(/from\s+["'](?:@prisma\/|pg\b|@\/lib\/db\/pg-adapter)/);
+			}
+			const prismaCfg = readText("prisma.config.ts");
+			expect(prismaCfg).toContain("VCH_COMPOSE_BUILD_DATABASE_URL");
+			expect(prismaCfg).toContain("postgresql://vcontrolhub@postgres:5432/vcontrolhub");
+			expect(prismaCfg).not.toContain("@/lib/");
+			expect(prismaCfg).not.toContain("./src/");
 		});
 	});
 

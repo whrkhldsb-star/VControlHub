@@ -12,11 +12,10 @@ const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
-	it("P1-1: pgDumpSchemaArgs excludes sibling schemas for public and uses --schema for custom schemas", () => {
-		expect(pgDumpSchemaArgs("public")).toEqual([]);
-		expect(pgDumpSchemaArgs("public", ["tenant_b", "Reporting"])).toEqual(["--exclude-schema", '"tenant_b"', "--exclude-schema", '"Reporting"']);
+	it("P1-1: pgDumpSchemaArgs always passes --schema (including public) so database-wide objects are never dumped", () => {
+		expect(pgDumpSchemaArgs("public")).toEqual(["--schema", '"public"']);
 		expect(pgDumpSchemaArgs("hub_private")).toEqual(["--schema", '"hub_private"']);
-		expect(pgDumpSchemaArgs()).toEqual([]);
+		expect(pgDumpSchemaArgs()).toEqual(["--schema", '"public"']);
 	});
 
 	it("P1-2: restore.mjs resets target schema without CASCADE and checks cross-schema dependents", () => {
