@@ -535,7 +535,7 @@ describe("AI hosted action approvals", () => {
 					},
 				],
 			},
-			select: { id: true, name: true, host: true },
+			select: { id: true, name: true, host: true, teamId: true },
 			orderBy: { name: "asc" },
 			take: 6,
 		});

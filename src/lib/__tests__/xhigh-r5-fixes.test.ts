@@ -117,7 +117,7 @@ describe("Round 5 Opus Convergence Gate fixes", () => {
     const messages = [
       { id: "m-user", role: "user", content: "restart nginx", reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [] },
       { id: "m-asst-1", role: "assistant", content: "trying", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "bad_tool", arguments: "{}" } }]), toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [] },
-      { id: "m-tool-err", role: "tool", content: JSON.stringify({ success: false, data: null, error: "Unknown tool" }), reasoningContent: null, toolCalls: "[]", toolCallId: "call-1", imageUrls: "[]", createdAt: now, hostedActions: [] },
+      { id: "m-tool-err", role: "tool", content: JSON.stringify({ success: false, data: null, error: "Unknown tool", nonDisclosing: true }), reasoningContent: null, toolCalls: "[]", toolCallId: "call-1", imageUrls: "[]", createdAt: now, hostedActions: [] },
       { id: "m-asst-2", role: "assistant", content: "Please approve restarting nginx.", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-2", type: "function", function: { name: "execute_command", arguments: "{}" } }]), toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [approvalCard] },
     ];
     db.aiConversation.findFirst.mockResolvedValue({ id: "conv-1", createdAt: now, updatedAt: now, messages: [...messages].reverse() });
@@ -136,6 +136,7 @@ describe("Round 5 Opus Convergence Gate fixes", () => {
     expect(hostedService).toMatch(/playbookProposal\s*\?\s*playbookProposal\.teamId/);
 
     const orchestrator = readFileSync("src/lib/ai/chat-orchestrator.ts", "utf8");
-    expect(orchestrator).toContain('(!connect || (actionType === "run_playbook" && seesAllCustomers(session))) && teamId === null');
+    expect(orchestrator).toContain("allowsAnyLiveTeamForAction(session, actionType, teamId)");
+    expect(orchestrator).toContain('JSON.stringify([anyTeam ? "__any__" : teamId, connect])');
   });
 });

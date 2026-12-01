@@ -9,7 +9,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { KnowledgeBudget } from "./knowledge";
 import type { Permission } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
-import { playbookTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { playbookTeamWhere, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError } from "@/lib/errors";
@@ -32,11 +32,47 @@ export type HostedActionExecutionContext = {
   locale?: Locale;
 };
 
+export type DisclosedServerRef = {
+  id: string;
+  teamId: string | null;
+};
+
+/**
+ * Business error whose message names specific servers (for example an ambiguous
+ * name match or a Windows node without an Agent), carrying their identities so
+ * live streaming and conversation history can enforce current server visibility.
+ */
+export class HostedServerDisclosureError extends BusinessError {
+  readonly disclosedServers: DisclosedServerRef[];
+
+  constructor(message: string, disclosedServers: DisclosedServerRef[]) {
+    super(message);
+    this.name = "HostedServerDisclosureError";
+    this.disclosedServers = disclosedServers;
+  }
+}
+
 export function sessionForTeamScope(
   session?: HostedActionSession | null,
 ): TeamSession | null {
   if (!session) return null;
   return { ...session, currentTeamId: session.currentTeamId ?? null };
+}
+
+/**
+ * Whether an action row with `teamId === null` may validly reference servers
+ * belonging to any live customer team (all-customers admin read queries and
+ * legacy team-less playbooks).
+ */
+export function allowsAnyLiveTeamForAction(
+  session: HostedActionSession | TeamSession,
+  actionType: string,
+  teamId: string | null,
+): boolean {
+  if (teamId !== null) return false;
+  const scope = sessionForTeamScope(session);
+  if (!scope || !seesAllCustomers(scope)) return false;
+  return actionType === "list_servers" || actionType === "query_traffic" || actionType === "run_playbook";
 }
 
 export function requiredPermissionForAction(actionType: string): Permission {
@@ -109,7 +145,7 @@ export async function resolveServerId(args: Record<string, unknown>, session?: H
   // A name or address picks one server or none, as a playbook name does below. It used to take whichever
   // server the database returned first among all that contained the text ("web" with web-1 and web-2, and "%"
   // matched every server), so a status was read from, or a change proposed for, a server nobody had named.
-  const select = { id: true, name: true, host: true } as const;
+  const select = { id: true, name: true, host: true, teamId: true } as const;
   const exact = await prisma.server.findMany({
     where: { AND: [teamFilter, { OR: [{ id: query }, { name: query }, { host: query }] }] },
     select,
@@ -127,10 +163,13 @@ export async function resolveServerId(args: Record<string, unknown>, session?: H
   if (candidates.length === 0) return null;
   if (candidates.length === 1) return candidates[0]!.id;
   // Told to the model, which can then ask the user or pass the id of the one that is meant.
-  throw new BusinessError(t("backend.ai.serverQueryAmbiguous", {
-    query,
-    servers: candidates.map((server) => `${server.name} (${server.host}, id ${server.id})`).join("; "),
-  }));
+  throw new HostedServerDisclosureError(
+    t("backend.ai.serverQueryAmbiguous", {
+      query,
+      servers: candidates.map((server) => `${server.name} (${server.host}, id ${server.id})`).join("; "),
+    }),
+    candidates.map((server) => ({ id: server.id, teamId: server.teamId ?? null })),
+  );
 }
 
 export async function resolvePlaybookId(args: Record<string, unknown>, session?: HostedActionSession | null) {
@@ -256,7 +295,10 @@ export async function resolveHostedCommandTargets(
   }
   const unmanaged = targets.filter((target) => target.operatingSystem === "WINDOWS" && target.managementMode !== "AGENT");
   if (unmanaged.length > 0) {
-    throw new BusinessError(t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((target) => target.name).join(", ") }));
+    throw new HostedServerDisclosureError(
+      t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((target) => target.name).join(", ") }),
+      unmanaged.map((target) => ({ id: target.id, teamId: target.teamId ?? null })),
+    );
   }
   return targets;
 }

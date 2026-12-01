@@ -21,7 +21,7 @@ import { BusinessError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { createScheduledTask } from "@/lib/scheduled-task/service";
 
-import type { HostedActionSession } from "./hosted-helpers";
+import { HostedServerDisclosureError, type HostedActionSession } from "./hosted-helpers";
 
 const automationProposalSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -192,7 +192,10 @@ export async function materializeAutomationProposal(
   const operatingSystem: "LINUX" | "WINDOWS" = operatingSystems.has("WINDOWS") ? "WINDOWS" : "LINUX";
   const unmanaged = operatingSystem === "WINDOWS" ? servers.filter((server) => server.managementMode !== "AGENT") : [];
   if (unmanaged.length > 0) {
-    throw new BusinessError(t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((server) => server.name).join(", ") }));
+    throw new HostedServerDisclosureError(
+      t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((server) => server.name).join(", ") }),
+      unmanaged.map((server) => ({ id: server.id, teamId: server.teamId ?? null })),
+    );
   }
   servers.sort((a, b) => a.name.localeCompare(b.name));
   if (input.approvalMode === "approve_once") {

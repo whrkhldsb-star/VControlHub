@@ -9,7 +9,7 @@
 import type { AiAutomationMode } from "@prisma/client";
 import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers, visibleTrafficSummary } from "./hosted-snapshot";
 import { sanitizeStoredActionResult } from "./hosted-outcome";
-import { missingHostedPermission } from "./hosted-helpers";
+import { allowsAnyLiveTeamForAction, missingHostedPermission } from "./hosted-helpers";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
@@ -520,8 +520,63 @@ export async function getConversationById(id: string, session: TeamSession, befo
 			select: { id: true, teamId: true, serverId: true, targetServerIds: true, params: true, result: true, actionType: true, toolCallId: true } });
 		for (const row of rows) bindings.set(row.id, row);
 	}
+	type ParsedUnboundToolError =
+		| { kind: "nonDisclosing" }
+		| { kind: "disclosedServers"; servers: Array<{ id: string; teamId: string | null }> };
+	const parseUnboundToolError = (content: string): ParsedUnboundToolError | null => {
+		try {
+			const parsed: unknown = JSON.parse(content);
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+			const record = parsed as Record<string, unknown>;
+			if (record.success !== false || record.data !== null || typeof record.error !== "string") return null;
+			const keys = Object.keys(record);
+			if (
+				record.nonDisclosing === true &&
+				keys.length === 4 &&
+				keys.every((key) => key === "success" || key === "data" || key === "error" || key === "nonDisclosing")
+			) {
+				return { kind: "nonDisclosing" };
+			}
+			if (
+				Array.isArray(record.disclosedServers) &&
+				record.disclosedServers.length > 0 &&
+				keys.length === 4 &&
+				keys.every((key) => key === "success" || key === "data" || key === "error" || key === "disclosedServers")
+			) {
+				const servers: Array<{ id: string; teamId: string | null }> = [];
+				for (const item of record.disclosedServers) {
+					if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+					const entry = item as Record<string, unknown>;
+					if (
+						Object.keys(entry).length !== 2 ||
+						typeof entry.id !== "string" ||
+						!entry.id.trim() ||
+						!(entry.teamId === null || typeof entry.teamId === "string")
+					) {
+						return null;
+					}
+					servers.push({ id: entry.id, teamId: entry.teamId });
+				}
+				return { kind: "disclosedServers", servers };
+			}
+			return null;
+		} catch {
+			return null;
+		}
+	};
 	const allServerIds = new Set<string>();
 	for (const action of bindings.values()) for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
+	const unboundToolErrors = new Map<string, ParsedUnboundToolError>();
+	for (const message of conv.messages) {
+		if (message.role !== "tool") continue;
+		if (bindings.has(toolBindings.get(message.id) ?? "")) continue;
+		const parsedError = parseUnboundToolError(message.content);
+		if (!parsedError) continue;
+		unboundToolErrors.set(message.id, parsedError);
+		if (parsedError.kind === "disclosedServers") {
+			for (const server of parsedError.servers) allServerIds.add(server.id);
+		}
+	}
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const visibleServerTeamById = new Map<string, string | null>();
 	if (canReadServers && allServerIds.size > 0 && typeof prisma.server?.findMany === "function") {
@@ -541,7 +596,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	function visibility(action: Binding) {
 		const ids = collectHostedActionServerIds(action);
 		const allowed = !missingHostedPermission(session, action.actionType);
-		const allowAnyLiveTeam = action.teamId === null && ["list_servers", "query_traffic"].includes(action.actionType) && seesAllCustomers(session);
+		const allowAnyLiveTeam = allowsAnyLiveTeamForAction(session, action.actionType, action.teamId);
 		const visible = new Set(
 			allowed && canReadServers
 				? ids.filter((sid) => visibleServerTeamById.has(sid) && (allowAnyLiveTeam || visibleServerTeamById.get(sid) === action.teamId))
@@ -550,21 +605,6 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		return { visible, allowed, allVisible: allowed && ids.every((sid) => visible.has(sid)) &&
 			(action.actionType !== "query_traffic" || visibleTrafficSummary(action.result, visible, action.actionType)) };
 	}
-	const isNonDisclosingToolError = (content: string): boolean => {
-		try {
-			const parsed: unknown = JSON.parse(content);
-			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
-			const record = parsed as Record<string, unknown>;
-			return (
-				record.success === false &&
-				record.data === null &&
-				typeof record.error === "string" &&
-				Object.keys(record).every((key) => key === "success" || key === "data" || key === "error")
-			);
-		} catch {
-			return false;
-		}
-	};
 	// A page can begin after a tool reply. Without the beginning of that turn we cannot
 	// prove that a generated follow-up (including another tool call) is independent.
 	let withheldInTurn = conv.messages.length === MESSAGE_TAKE;
@@ -575,9 +615,14 @@ export async function getConversationById(id: string, session: TeamSession, befo
 			if (message.role === "user") withheldInTurn = withheldCall = false;
 			if (message.role === "assistant") withheldCall = withheldInTurn;
 			const action = bindings.get(toolBindings.get(message.id) ?? "");
-			const nonDisclosingError = message.role === "tool" && !withheldCall && !action && isNonDisclosingToolError(message.content);
+			const unboundError = message.role === "tool" && !withheldCall && !action ? unboundToolErrors.get(message.id) : undefined;
+			const safeUnboundError = unboundError?.kind === "nonDisclosing" || (
+				unboundError?.kind === "disclosedServers" &&
+				canReadServers &&
+				unboundError.servers.every((server) => visibleServerTeamById.has(server.id) && visibleServerTeamById.get(server.id) === server.teamId)
+			);
 			const hideTool = message.role === "tool" && (withheldCall || !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible);
-			if (hideTool && !nonDisclosingError) withheldInTurn = true;
+			if (hideTool && !safeUnboundError) withheldInTurn = true;
 			const hideAssistant = message.role === "assistant" && withheldInTurn;
 			return {
 				...message,

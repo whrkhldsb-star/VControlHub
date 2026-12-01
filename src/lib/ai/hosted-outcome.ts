@@ -19,7 +19,7 @@ import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { configChangeFromTrailer, configRollbackFromTrailer, parseConfigResultTrailer } from "./hosted-config-change";
-import { type HostedActionSession, missingHostedPermission, sessionForTeamScope } from "./hosted-helpers";
+import { allowsAnyLiveTeamForAction, type HostedActionSession, missingHostedPermission, sessionForTeamScope } from "./hosted-helpers";
 import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers, visibleTrafficSummary } from "./hosted-snapshot";
 
 const CONFIG_ACTION_TYPES = new Set(["modify_config", "rollback_config"]);
@@ -515,7 +515,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
     const visibleServers = await prisma.server.findMany({
       where: {
         id: { in: referencedServerIds },
-        ...(action.teamId !== null || !["list_servers", "query_traffic"].includes(action.actionType) ? { teamId: action.teamId } : {}),
+        ...(allowsAnyLiveTeamForAction(teamScope, action.actionType, action.teamId) ? {} : { teamId: action.teamId }),
         AND: [serverTeamWhere(teamScope)],
       },
       select: { id: true },

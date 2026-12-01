@@ -1,11 +1,17 @@
 import type { AiAutomationMode, CommandRequestStatus, Prisma } from "@prisma/client";
 import { getPermissionsFromRoles, sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
-import { seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
+import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { decideCommandApproval, type ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { getAiInlineWaitSeconds } from "@/lib/runtime-settings/service";
-import { missingHostedPermission, normalizeHostedRollout } from "./hosted-helpers";
+import {
+  allowsAnyLiveTeamForAction,
+  HostedServerDisclosureError,
+  missingHostedPermission,
+  normalizeHostedRollout,
+  type DisclosedServerRef,
+} from "./hosted-helpers";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
 import { collectHostedActionServerIds } from "./hosted-snapshot";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -144,8 +150,8 @@ async function assertToolDisclosure(
     if (!serverIds.length) continue;
     if (!sessionHasPermission(session, "server:read")) throw denied();
     const connect = !["list_servers", "query_traffic"].includes(actionType);
-    const anyTeam = (!connect || (actionType === "run_playbook" && seesAllCustomers(session))) && teamId === null;
-    const key = JSON.stringify([teamId, connect]);
+    const anyTeam = allowsAnyLiveTeamForAction(session, actionType, teamId);
+    const key = JSON.stringify([anyTeam ? "__any__" : teamId, connect]);
     const group = groups.get(key) ?? { ...(anyTeam ? {} : { teamId }), connect, ids: new Set<string>() };
     for (const id of serverIds) group.ids.add(id);
     groups.set(key, group);
@@ -272,11 +278,21 @@ async function processHostedTools(input: HostedStreamIdentity & {
   // later request whose history holds an unanswered call. A call to a tool
   // that does not exist, or one that failed before its result was recorded,
   // is answered with the error, which the model then sees.
-  const answerWithError = async (toolCallId: string, toolName: string, error: string) => {
+  const answerWithError = async (
+    toolCallId: string,
+    toolName: string,
+    error: string,
+    meta?: { nonDisclosing?: true; disclosedServers?: DisclosedServerRef[] },
+  ) => {
     const execution = { success: false, data: null, error };
+    const stored = meta?.nonDisclosing
+      ? { ...execution, nonDisclosing: true as const }
+      : meta?.disclosedServers?.length
+        ? { ...execution, disclosedServers: meta.disclosedServers }
+        : execution;
     input.signal.throwIfAborted();
     await withChatGeneration(input.conversationId, input.userMessageId, (tx) => tx.aiMessage.create({
-      data: { conversationId: input.conversationId, role: "tool", content: JSON.stringify(execution), toolCallId },
+      data: { conversationId: input.conversationId, role: "tool", content: JSON.stringify(stored), toolCallId },
     }), input.leaseToken).catch((recordError) => logger.warn("failed to record a tool call error", {
       toolCallId,
       error: recordError instanceof Error ? recordError.message : String(recordError),
@@ -287,10 +303,10 @@ async function processHostedTools(input: HostedStreamIdentity & {
   const parsedIds = new Set(parsedCalls.map(({ toolCall }) => toolCall.id));
   for (const toolCall of input.toolCalls) {
     if (parsedIds.has(toolCall.id)) continue;
-    await answerWithError(toolCall.id, toolCall.function.name, t("apiAiChat.unknownTool", input.locale, { name: toolCall.function.name }));
+    await answerWithError(toolCall.id, toolCall.function.name, t("apiAiChat.unknownTool", input.locale, { name: toolCall.function.name }), { nonDisclosing: true });
   }
   for (const { toolCall, parsed } of blockedCalls) {
-    await answerWithError(toolCall.id, parsed.tool.name, t("apiAiChat.toolUnavailableInPlanMode", input.locale, { name: parsed.tool.name }));
+    await answerWithError(toolCall.id, parsed.tool.name, t("apiAiChat.toolUnavailableInPlanMode", input.locale, { name: parsed.tool.name }), { nonDisclosing: true });
   }
   // Each action has dependent create/execute/update writes, so this loop is
   // intentionally sequential rather than a batch or Promise.all.
@@ -303,7 +319,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
     // leave an APPROVED→FAILED action behind.
     const missing = missingHostedPermission(session, tool.actionType);
     if (missing) {
-      await answerWithError(toolCallId, tool.name, t("backend.ai.permissionDenied.required", input.locale, { permission: missing }));
+      await answerWithError(toolCallId, tool.name, t("backend.ai.permissionDenied.required", input.locale, { permission: missing }), { nonDisclosing: true });
       continue;
     }
     let answered = false;
@@ -663,7 +679,24 @@ async function processHostedTools(input: HostedStreamIdentity & {
           }
         }
         input.signal.throwIfAborted();
-        if (!(error instanceof HostedStreamAccessError) && !actionId) await answerWithError(toolCallId, tool.name, message);
+        if (!(error instanceof HostedStreamAccessError) && !actionId) {
+          if (error instanceof HostedServerDisclosureError && error.disclosedServers.length > 0) {
+            const errSession = await currentHostedSession(input);
+            const byTeam = new Map<string | null, string[]>();
+            for (const server of error.disclosedServers) {
+              const list = byTeam.get(server.teamId) ?? [];
+              list.push(server.id);
+              byTeam.set(server.teamId, list);
+            }
+            for (const [teamId, serverIds] of byTeam) {
+              input.disclosureScopes.push({ actionType: "list_servers", teamId, serverIds });
+            }
+            await assertToolDisclosure(errSession, input.disclosureScopes, input.locale);
+            await answerWithError(toolCallId, tool.name, message, { disclosedServers: error.disclosedServers });
+          } else {
+            await answerWithError(toolCallId, tool.name, message);
+          }
+        }
       }
       if (error instanceof HostedStreamAccessError) throw error;
     }

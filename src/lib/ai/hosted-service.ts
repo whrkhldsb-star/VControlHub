@@ -49,7 +49,9 @@ import { executeAutomationProposal, materializeAutomationProposal, scheduledAuto
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 
 import {
+  allowsAnyLiveTeamForAction,
   buildAssistantCommandRequestPayload,
+  HostedServerDisclosureError,
   isHostedActionType,
   missingHostedPermission,
   normalizeHostedRollout,
@@ -267,7 +269,10 @@ export async function createHostedAction(input: {
   if (resolvedServer?.operatingSystem === "WINDOWS") {
     if (!windowsSupportsAction(tool.actionType)) throw new BusinessError(windowsToolUnsupportedMessage(tool.actionType));
     if (resolvedServer.managementMode !== undefined && resolvedServer.managementMode !== "AGENT") {
-      throw new BusinessError(t("backend.ai.windowsRequiresAgent", { name: resolvedServer.name }));
+      throw new HostedServerDisclosureError(
+        t("backend.ai.windowsRequiresAgent", { name: resolvedServer.name }),
+        [{ id: resolvedServer.id, teamId: resolvedServer.teamId ?? null }],
+      );
     }
   }
   const snapshot = resolvedServer && { id: resolvedServer.id, name: resolvedServer.name, host: resolvedServer.host };
@@ -1566,8 +1571,9 @@ export async function getPendingActions(session: HostedActionSession, page?: { a
     const actionVisibleIds = new Set<string>();
     if (canReadAction && canReadServers) {
       const expectedTeamId = action.teamId ?? null;
+      const allowAnyLiveTeam = allowsAnyLiveTeamForAction(session, action.actionType, expectedTeamId);
       for (const sid of collectHostedActionServerIds(action)) {
-        if (visibleServerTeamById.has(sid) && visibleServerTeamById.get(sid) === expectedTeamId) {
+        if (visibleServerTeamById.has(sid) && (allowAnyLiveTeam || visibleServerTeamById.get(sid) === expectedTeamId)) {
           actionVisibleIds.add(sid);
         }
       }
