@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findManyMock, findFirstMock, createMock, sessionHasPermissionMock } = vi.hoisted(() => ({
+const { findManyMock, findFirstMock, createMock, teamFindManyMock, teamFindFirstMock, sessionHasPermissionMock } = vi.hoisted(() => ({
   findManyMock: vi.fn(),
   findFirstMock: vi.fn(),
   createMock: vi.fn(),
+  teamFindManyMock: vi.fn(async () => [] as Array<{ id: string }>),
+  teamFindFirstMock: vi.fn(async () => null as { id: string } | null),
   sessionHasPermissionMock: vi.fn(() => false),
 }));
 
@@ -20,6 +22,10 @@ vi.mock("@/lib/db", () => ({
       findMany: vi.fn(async () => []),
       create: vi.fn(),
       findFirst: vi.fn(),
+    },
+    team: {
+      findMany: teamFindManyMock,
+      findFirst: teamFindFirstMock,
     },
   },
 }));
@@ -143,5 +149,29 @@ describe("ITSM team scope", () => {
       }),
     );
     expect(row.teamId).toBe("team_a");
+  });
+
+  it("excludes archived teams from all-customers listing and blocks test delivery on archived teams", async () => {
+    const adminSession = { userId: "admin-1", roles: ["admin" as const], currentTeamId: null };
+    teamFindManyMock.mockResolvedValueOnce([{ id: "team_archived" }]);
+    findManyMock.mockResolvedValueOnce([]);
+    await listItsmConnections(adminSession);
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { OR: [{ teamId: null }, { teamId: { notIn: ["team_archived"] } }] },
+      }),
+    );
+
+    findFirstMock.mockResolvedValueOnce({
+      id: "conn_arch",
+      teamId: "team_archived",
+      enabled: true,
+      direction: "outbound",
+      provider: "generic_webhook",
+      config: { webhookUrl: "https://hooks.example.com/x" },
+      credentialsEnc: "",
+    });
+    teamFindFirstMock.mockResolvedValueOnce({ id: "team_archived" });
+    await expect(testItsmConnection("conn_arch", undefined, adminSession)).rejects.toMatchObject({ name: "NotFoundError" });
   });
 });

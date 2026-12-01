@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 
 import { formatPowerShellCommand } from "../service-commands";
 import { backupRunnerSpec, restoreRunnerSpec } from "../platform-runner";
+import { offlineServiceCommands } from "../service-runtime";
 
 /** Normalize Windows separators so POSIX-shaped regexes assert on both OSes. */
 const toPosix = (value: string) => value.replaceAll("\\", "/");
@@ -390,14 +391,25 @@ describe("backup service", () => {
     expect(mockPrisma.backupRecord.create).not.toHaveBeenCalled();
     expect(plan).toMatchObject({ id: "bak1", type: "DATABASE", component: "database", checksumSha256: expect.stringMatching(/^[a-f0-9]{64}$/) });
     if (process.platform !== "win32") {
-      expect(plan.commands.stopServices).toBe("sudo systemctl stop vcontrolhub-next vcontrolhub-worker vcontrolhub-ssh-ws");
+      expect(plan.commands.stopServices).toContain("sudo systemctl stop vcontrolhub-next vcontrolhub-worker vcontrolhub-ssh-ws");
+      expect(plan.commands.stopServices).toContain("sudo systemctl stop vcontrolhub-backup.timer");
+      expect(plan.commands.stopServices).toContain("sudo systemctl stop vcontrolhub-backup.service");
       // The file the plan just verified, under BACKUP_DIR — not a path
       // relative to the app directory the command runs in.
       expect(plan.commands.restore).toBe("cd '/opt/app' && CONFIRM_RESTORE=1 bash scripts/restore-db.sh '/var/backups/vcontrolhub/backups/database.sql.gz'");
       // Under BACKUP_DIR too (A9-04): a relative path was written under the app directory, where nothing lists or retains it.
       expect(plan.commands.safetySnapshot).toMatch(/^cd '\/opt\/app' && bash deploy\/backup\.sh '\/var\/backups\/vcontrolhub\/pre-restore-bak1-\d+\.sql\.gz'$/);
-      expect(plan.commands.startServices).toBe("sudo systemctl start vcontrolhub-ssh-ws vcontrolhub-worker vcontrolhub-next");
+      expect(plan.commands.startServices).toContain("sudo systemctl start vcontrolhub-ssh-ws vcontrolhub-worker vcontrolhub-next");
+      expect(plan.commands.startServices).toContain("sudo systemctl enable --now vcontrolhub-backup.timer");
     }
+  });
+
+  it("uses the installation prefix for optional backup units and resumes the timer, not the oneshot", () => {
+    const commands = offlineServiceCommands("tenant-console");
+    expect(commands.stopServices).toMatch(/stop tenant-console-backup\.timer.*stop tenant-console-backup\.service.*stop tenant-console-next tenant-console-worker tenant-console-ssh-ws/);
+    expect(commands.startServices).toMatch(/start tenant-console-ssh-ws tenant-console-worker tenant-console-next.*enable --now tenant-console-backup\.timer/);
+    expect(commands.startServices).not.toContain("backup.service");
+    expect(() => offlineServiceCommands("unsafe prefix")).toThrow("Invalid restore service prefix");
   });
 
   it("plans a FULL restore for the chosen component with a matching safety snapshot", async () => {

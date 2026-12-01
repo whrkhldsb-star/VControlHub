@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SessionPayload } from "@/lib/auth/session";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
-import { connectionScope } from "./service-connections";
+import { connectionScope, isArchivedItsmTeam } from "./service-connections";
 import { prisma } from "@/lib/db";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -29,7 +29,9 @@ export async function testItsmConnection(
   const row = await prisma.itsmConnection.findFirst({
     where: { id, ...connectionScope(session) },
   });
-  if (!row) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  if (!row || (await isArchivedItsmTeam(row.teamId))) {
+    throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  }
   if (!row.enabled) throw new ValidationError(t("backend.itsm.connectionIsDisabled"));
   if (!supportsOutbound(row.direction)) {
     throw new ValidationError(t("backend.itsm.connectionDoesNotSupportOutboundDelivery"));

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile } from "node:child_process";
-import { chown, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { chmod, chown, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -50,6 +50,31 @@ describe("restore runner destination and preflight", () => {
     };
   });
   afterEach(async () => { await rm(tmp, { recursive: true, force: true }); });
+
+  it.skipIf(process.platform !== "linux")("runs both promoted Node programs as the service account with the restored DB pinned", async () => {
+    const account = process.getuid?.() === 0 ? "nobody" : os.userInfo().username;
+    const { stdout: uid } = await runFile("id", ["-u", account]);
+    await chmod(tmp, 0o755);
+    for (const dir of ["node_modules/prisma/build", "prisma/migrations", "dist"]) await mkdir(path.join(target, dir), { recursive: true });
+    const log = path.join(target, "child-log");
+    await writeFile(log, "");
+    if (process.getuid?.() === 0) await chown(log, Number(uid.trim()), -1);
+    for (const script of ["node_modules/prisma/build/index.js", "dist/seed.js"]) {
+      await writeFile(path.join(target, script), `require('node:fs').appendFileSync('child-log', JSON.stringify([process.getuid(), process.argv.slice(2), process.env.DATABASE_URL]) + '\\n');`);
+    }
+    await writeFile(path.join(target, ".env.runtime"), "DATABASE_URL=postgresql://different/runtime\n");
+    await runFile(process.execPath, [runner, "database", path.join(source, "database.sql.gz"), target], { env: { ...env, APP_USER: account } });
+    const db = "postgresql://tester:test-secret@127.0.0.1/audit_target";
+    expect((await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line))).toEqual([
+      [Number(uid.trim()), ["migrate", "deploy"], db], [Number(uid.trim()), [], db],
+    ]);
+  });
+
+  it("honors SERVICE_PREFIX before APP_SLUG when checking the installed inventory", async () => {
+    await expect(runFile(process.execPath, [runner, "files", archive, target], { env: {
+      ...env, VCONTROLHUB_SERVICE_UNITS: undefined, SERVICE_PREFIX: "custom-units", APP_SLUG: "different-slug", FAKE_SYSTEMCTL_STATE: "active",
+    } })).rejects.toMatchObject({ stderr: expect.stringContaining("custom-units-next") });
+  });
 
   it.skipIf(posixOnly)("preserves protected destination modes and runtime ownership on restore", async () => {
     const data = path.join(target, "storage");

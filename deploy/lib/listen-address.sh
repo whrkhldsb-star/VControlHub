@@ -65,12 +65,20 @@ listen_setting() {
   load_install_settings "$1" "$2"
 }
 
-web_health_url() {
+listener_host() {
+  case "$1" in \[*\]) printf '%s' "$1" ;; *:*) printf '[%s]' "$1" ;; *) printf '%s' "$1" ;; esac
+}
+
+next_upstream() {
   local app=$1 runtime=$2 host port
   host="${NEXT_HOST:-$(listen_setting "${runtime}" NEXT_HOST)}"
   host="${host:-$(listen_setting "${app}/.env.local" NEXT_HOST)}"
   port="${NEXT_PORT:-$(listen_setting "${runtime}" NEXT_PORT)}"
   port="${port:-$(listen_setting "${app}/.env.local" NEXT_PORT)}"
-  case "${host}" in ''|0.0.0.0) host=127.0.0.1 ;; ::) host='[::1]' ;; \[*\]) ;; *:*) host="[${host}]" ;; esac
-  printf 'http://%s:%s/login' "${host}" "${port:-3000}"
+  case "${host}" in ''|0.0.0.0) host=127.0.0.1 ;; ::|'[::]') host=::1 ;; esac
+  printf '%s:%s' "$(listener_host "$host")" "${port:-3000}"
+}
+
+web_health_url() {
+  printf 'http://%s/login' "$(next_upstream "$1" "$2")"
 }

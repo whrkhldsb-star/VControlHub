@@ -48,30 +48,33 @@ if [ -z "${ENV_FILE}" ]; then
         ENV_FILE="${SMOKE_APP_DIR}/.env.local"
     fi
 fi
+if [ -f "${ENV_FILE}" ] || run_systemd_checks; then
+    source "$(dirname "${BASH_SOURCE[0]}")/lib/listen-address.sh"
+fi
 if [ -f "${ENV_FILE}" ]; then
     # Load install-time port/origin overrides so smoke tests match customized installs.
+    declare -A listen_overrides=()
+    for setting in NEXT_HOST NEXT_PORT SSH_WS_HOST SSH_WS_PORT; do
+        [[ -z ${!setting:-} ]] || listen_overrides[$setting]="${!setting}"
+    done
     set -a
-    # shellcheck disable=SC1090
-    source "$(dirname "${BASH_SOURCE[0]}")/lib/listen-address.sh"
     load_install_settings "${ENV_FILE}"
+    for setting in "${!listen_overrides[@]}"; do printf -v "$setting" '%s' "${listen_overrides[$setting]}"; done
     set +a
 fi
-# The runtime env file leaves the ports out (systemd sets them per unit), so a
-# custom port was checked as 3000. Take them from the install's .env.local
-# when they were not given to this run.
-port_from_env_local() {
-    local file="$1" name="$2" line
-    [ -f "${file}" ] || return 0
-    line="$(grep "^${name}=" "${file}" 2>/dev/null | tail -n 1)" || return 0
-    line="${line#*=}"
-    line="${line%\"}"; line="${line#\"}"
-    line="${line%\'}"; line="${line#\'}"
-    printf '%s' "${line}"
-}
-[ -n "${NEXT_PORT:-}" ] || NEXT_PORT="$(port_from_env_local "${SMOKE_APP_DIR}/.env.local" NEXT_PORT)"
-[ -n "${SSH_WS_PORT:-}" ] || SSH_WS_PORT="$(port_from_env_local "${SMOKE_APP_DIR}/.env.local" SSH_WS_PORT)"
-NEXT_PORT="${NEXT_PORT:-3000}"
-SSH_WS_PORT="${SSH_WS_PORT:-3001}"
+if run_systemd_checks; then
+    # systemd sets some listen settings per unit rather than in .env.runtime.
+    local_env="${SMOKE_APP_DIR}/.env.local"
+    NEXT_HOST="${NEXT_HOST:-$(listen_setting "$local_env" NEXT_HOST)}"
+    NEXT_PORT="${NEXT_PORT:-$(listen_setting "$local_env" NEXT_PORT)}"
+    SSH_WS_HOST="${SSH_WS_HOST:-$(listen_setting "$local_env" SSH_WS_HOST)}"
+    SSH_WS_PORT="${SSH_WS_PORT:-$(listen_setting "$local_env" SSH_WS_PORT)}"
+    NEXT_HOST="${NEXT_HOST:-127.0.0.1}"
+    SSH_WS_HOST="${SSH_WS_HOST:-127.0.0.1}"
+    NEXT_PORT="${NEXT_PORT:-3000}"
+    SSH_WS_PORT="${SSH_WS_PORT:-3001}"
+    NEXT_LOGIN_URL="$(web_health_url "$SMOKE_APP_DIR" "$ENV_FILE")"
+fi
 
 if [ -z "${TARGET}" ] && [ -n "${SMOKE_TARGET:-}" ]; then
     TARGET="${SMOKE_TARGET}"
@@ -127,8 +130,25 @@ unauthenticated_api() {
     status="$(curl -gsSk --proto '=http,https' --max-time 10 -o "${API_RESPONSE}" -w '%{http_code}' -- "${PROXY_PUBLIC_URL}/api/users")" &&
         [[ $status == 401 ]] && grep -qE '"error"[[:space:]]*:[[:space:]]*"[^"[:space:]]' -- "${API_RESPONSE}"
 }
-has_listener() { ss -tlnp | grep -F -- "$1 " >/dev/null; }
-no_public_listener() { local listeners; listeners="$(ss -tlnp)" && ! grep -F -- "0.0.0.0:${NEXT_PORT} " <<< "$listeners" >/dev/null; }
+has_listener() {
+    local host="$1" port="$2" addresses="" addr family
+    case "$host" in
+        '*'|*:*|[0-9]*.*) addresses="$host" ;;
+        *) addresses="$(getent ahosts "$host" | awk '!seen[$1]++ {print $1}')" || return 1 ;;
+    esac
+    while IFS= read -r addr; do
+        [ -n "$addr" ] || continue
+        case "$addr" in *:*) family=-6 ;; *) family=-4 ;; esac
+        ss -H -lnt "$family" | awk -v endpoint="$(listener_host "$addr"):$port" -v wildcard="*:$port" -v host="$addr" '
+            $4 == endpoint || ((host == "::" || host == "[::]" || host == "0.0.0.0") && $4 == wildcard) { found=1 }
+            END { exit !found }' && return 0
+    done <<< "$addresses"
+    return 1
+}
+no_public_listener() {
+    ss -H -lnt4 | awk -v endpoint="0.0.0.0:${NEXT_PORT}" -v wildcard="*:${NEXT_PORT}" '$4 == endpoint || $4 == wildcard { public=1 } END { exit public }'
+}
+ss_http_listener() { ss -H -lnt | awk '$4 ~ /:80$/ { found=1 } END { exit !found }'; }
 allowed_origin() { grep '^SSH_WS_ALLOWED_ORIGINS=' -- "${ENV_FILE}" | grep -F -- "${TARGET}" >/dev/null; }
 no_header_match() { ! grep -i -- "$1" "${SECURITY_HEADERS}" >/dev/null; }
 csp_contains() { grep -i '^content-security-policy:' -- "${SECURITY_HEADERS}" | grep -F -- "$1" >/dev/null; }
@@ -141,7 +161,7 @@ wait_for_systemd_readiness() {
     local local_code="000"
 
     while [ "${SECONDS}" -le "${deadline}" ]; do
-        local_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:${NEXT_PORT}/login" 2>/dev/null || true)"
+        local_code="$(curl -gsS -o /dev/null -w '%{http_code}' --max-time 2 -- "$NEXT_LOGIN_URL" 2>/dev/null || true)"
         if [ "${local_code}" = "200" ]; then
             return 0
         fi
@@ -205,8 +225,8 @@ if run_systemd_checks; then
 
     echo ""
     echo "── 2. Port Binding ──"
-    check "Next.js on 127.0.0.1:${NEXT_PORT}" has_listener "127.0.0.1:${NEXT_PORT}"
-    check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" has_listener "127.0.0.1:${SSH_WS_PORT}"
+    check "Next.js on ${NEXT_HOST}:${NEXT_PORT}" has_listener "$NEXT_HOST" "$NEXT_PORT"
+    check "SSH-WS on ${SSH_WS_HOST}:${SSH_WS_PORT}" has_listener "$SSH_WS_HOST" "$SSH_WS_PORT"
     probe_env=(
         SSH_WS_HOST="${SSH_WS_HOST:-}"
         SSH_WS_PORT="${SSH_WS_PORT:-}"
@@ -221,12 +241,12 @@ if run_systemd_checks; then
         check "SSH gateway WebSocket routing and authentication" env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
     fi
     if run_http_checks; then
-        check "${PROXY_LABEL} on *:80" has_listener ':80'
+        check "${PROXY_LABEL} on *:80" ss_http_listener
     fi
 
     echo ""
     echo "── 3. Local HTTP Response ──"
-    check "Login page (localhost)" http_status "http://localhost:${NEXT_PORT}/login" 200
+    check "Login page (${NEXT_HOST})" http_status "$NEXT_LOGIN_URL" 200
 
     echo ""
     echo "── 4. Local Security ──"
@@ -235,7 +255,6 @@ if run_systemd_checks; then
     echo ""
     echo "── 5. SSH-WS Proxy ──"
     check "SSH-WS service running" systemctl is-active -- "${APP_SLUG}-ssh-ws"
-    check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" has_listener "127.0.0.1:${SSH_WS_PORT}"
     check "SSH_WS_SECRET configured" grep -q '^SSH_WS_SECRET=..' -- "${ENV_FILE}"
     if [ -n "${TARGET}" ] && [ -f "${ENV_FILE}" ]; then
         check "SSH_WS_ALLOWED_ORIGINS has target" allowed_origin

@@ -1,5 +1,5 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { verifyBackupPayload } from "../../../scripts/lib/backup-common.mjs";
+import { restoreServiceUnits, verifyBackupPayload } from "../../../scripts/lib/backup-common.mjs";
 /**
  * Backup service — execution / orchestration layer (R28 god-file split).
  *
@@ -17,6 +17,7 @@ import { verifyBackupPayload } from "../../../scripts/lib/backup-common.mjs";
 import { rm, stat } from "node:fs/promises";
 import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
+import { shellQuote } from "@/lib/shell-quote";
 
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { lockForTransaction, tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -189,9 +190,17 @@ async function logOffsiteUploadResult(backupId: string, projectRoot: string, sig
 	}
 }
 
-/** systemd units that must be stopped for an offline restore (see deploy.sh). */
-// Named after APP_SLUG like the installer renders them (A10-08); a custom slug used to get the wrong units.
-const PLATFORM_SERVICE_UNITS = ["next", "worker", "ssh-ws"].map((unit) => `${config.app.appSlug || "vcontrolhub"}-${unit}`);
+/** Backups are optional on older installations. Stop the timer before the
+ * oneshot it triggers; restore scheduling via the timer, not a new backup run. */
+export function offlineServiceCommands(prefix: string) {
+	const { services, timer, backup } = restoreServiceUnits(prefix);
+	const ifInstalled = (unit: string, action: string) =>
+		`{ [ "$(systemctl show -p LoadState --value ${unit})" = not-found ] || sudo systemctl ${action} ${unit}; }`;
+	return {
+		stopServices: [ifInstalled(timer, "stop"), ifInstalled(backup, "stop"), `sudo systemctl stop ${services.join(" ")}`].join(" && "),
+		startServices: `sudo systemctl start ${services.reverse().join(" ")} && ${ifInstalled(timer, "enable --now")}`,
+	};
+}
 
 export type OfflineRestorePlan = {
 	id: string;
@@ -251,7 +260,9 @@ export async function prepareOfflineRestore(input: {
 	const snapshotType = type === "FULL" ? (component === "database" ? "DATABASE" : component === "files" ? "FILES" : "FULL") : type;
 	// Relative to the backup root; buildPortableBackupCommand makes it absolute (A9-04).
 	const snapshotPath = `pre-restore-${record.id}-${Date.now()}${snapshotType === "DATABASE" ? ".sql.gz" : ".tar.gz"}`;
-	const systemd = !IS_WINDOWS;
+	const prefix = process.env.SERVICE_PREFIX || config.app.appSlug;
+	const serviceCommands = IS_WINDOWS ? { stopServices: null, startServices: null } : offlineServiceCommands(prefix);
+	const restore = buildBackupRestoreCommand({ projectRoot, backupPath: record.filePath, resolvedBackupPath: backupPath, type, component, confirm: true });
 	return {
 		id: record.id,
 		type,
@@ -260,13 +271,13 @@ export async function prepareOfflineRestore(input: {
 		checksumSha256: actualChecksum,
 		checksumVerifiedAt: new Date().toISOString(),
 		commands: {
-			stopServices: systemd ? `sudo systemctl stop ${PLATFORM_SERVICE_UNITS.join(" ")}` : null,
+			...serviceCommands,
 			safetySnapshot: buildPortableBackupCommand({ projectRoot, outputPath: snapshotPath, type: snapshotType, restoreSnapshot: type === "FULL" && component !== "database" }),
 			// The file just verified: records hold a path relative to the backup
 			// storage root (BACKUP_DIR), not to the app directory the command
 			// runs in, so the relative path pointed at a file that is not there.
-			restore: buildBackupRestoreCommand({ projectRoot, backupPath: record.filePath, resolvedBackupPath: backupPath, type, component, confirm: true }),
-			startServices: systemd ? `sudo systemctl start ${[...PLATFORM_SERVICE_UNITS].reverse().join(" ")}` : null,
+			// A custom prefix in the running service need not be exported by the operator's shell.
+			restore: !IS_WINDOWS && process.env.SERVICE_PREFIX ? `(export SERVICE_PREFIX=${shellQuote(prefix)} && ${restore})` : restore,
 		},
 	};
 }

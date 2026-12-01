@@ -494,7 +494,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		},
 	});
 	if (!conv) throw new NotFoundError(t("backend.ai.conversationNotFound"));
-	type Binding = { id: string; teamId: string | null; serverId: string | null; params: string; actionType: string; toolCallId: string | null };
+	type Binding = { id: string; teamId: string | null; serverId: string | null; params: string; result?: string | null; actionType: string; toolCallId: string | null };
 	const bindings = new Map<string, Binding>();
 	for (const message of conv.messages) for (const action of message.hostedActions) bindings.set(action.id, action);
 	const toolBindings = new Map<string, string>();
@@ -516,7 +516,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	if (missing.size) {
 		// The card's assistant message can fall outside this 500-message page.
 		const rows = await prisma.aiHostedAction.findMany({ where: { conversationId: id, id: { in: [...missing] } },
-			select: { id: true, teamId: true, serverId: true, params: true, actionType: true, toolCallId: true } });
+			select: { id: true, teamId: true, serverId: true, params: true, result: true, actionType: true, toolCallId: true } });
 		for (const row of rows) bindings.set(row.id, row);
 	}
 	const allServerIds = new Set<string>();
@@ -540,7 +540,12 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	function visibility(action: Binding) {
 		const ids = collectHostedActionServerIds(action);
 		const allowed = !missingHostedPermission(session, action.actionType);
-		const visible = new Set(allowed && canReadServers ? ids.filter((sid) => visibleServerTeamById.get(sid) === action.teamId) : []);
+		const allowAnyLiveTeam = action.teamId === null && action.actionType === "list_servers" && seesAllCustomers(session);
+		const visible = new Set(
+			allowed && canReadServers
+				? ids.filter((sid) => visibleServerTeamById.has(sid) && (allowAnyLiveTeam || visibleServerTeamById.get(sid) === action.teamId))
+				: [],
+		);
 		return { visible, allVisible: allowed && ids.every((sid) => visible.has(sid)) };
 	}
 	return {

@@ -12,7 +12,7 @@
  *      CONFIRM_RESTORE=1 (every component is destructive), PG_INSTALL_DIR, TAR_BIN,
  *      RESTORE_DATABASE_KEY_SHA256 (files only, when installing the key for a separately restored database),
  *      VCONTROLHUB_SERVICE_UNITS (systemd units that must be stopped; default
- *      "vcontrolhub-next vcontrolhub-worker vcontrolhub-ssh-ws"; "none" when
+ *      SERVICE_PREFIX/APP_SLUG + next, worker, ssh-ws and installed backup units; "none" when
  *      the platform is not run by systemd on this host — the operator then
  *      confirms that every instance is stopped).
  *
@@ -51,20 +51,22 @@ import {
   inspectArchive,
   applicationSchema,
   extractRestoreFiles,
+  extractDatabaseMember,
   ENV_MEMBERS,
   fileVersionDir,
   findBinary,
-  findTar,
+  parseEnvFile,
   makeLogger,
   pgConnection,
   psqlSupportsRestrict,
   readEnvFile,
   redactConnectionString,
+  restoreServiceUnits,
+  restoreNodeInvocation,
   runBinary,
 } from "./lib/backup-common.mjs";
 
 import { applyFileOverlays } from "./lib/restore-file-overlay.mjs";
-import dotenv from "dotenv";
 
 const { log } = makeLogger("restore");
 function fail(message) { throw new Error(message); }
@@ -89,7 +91,7 @@ function assertRestoreConfirmed() {
   }
 }
 
-const OFFLINE_HINT = "Stop every VControlHub service (web, worker, SSH proxy) and any other database client, then retry; start the services again after the restore.";
+const OFFLINE_HINT = "Stop every VControlHub service (web, worker, SSH proxy, backup timer and service) and any other database client, then retry; start the services again after the restore.";
 
 const DEPLOY_LOCK = process.env.DEPLOY_LOCK?.trim() || "/run/lock/vcontrolhub-deploy.lock";
 
@@ -131,8 +133,9 @@ async function assertPlatformServicesStopped(appDir) {
     return;
   }
   const env = configured === undefined ? await readEnvFile(targetEnvPath(appDir)) : null;
-  const slug = env?.APP_SLUG || process.env.APP_SLUG || "vcontrolhub";
-  const units = configured === undefined ? ["next", "worker", "ssh-ws"].map((unit) => `${slug}-${unit}`) : configured.split(/[\s,]+/).filter(Boolean);
+  const runtime = configured === undefined && !process.env.SERVICE_PREFIX ? await readEnvFile(path.join(appDir, ".env.runtime")) : null;
+  const inventory = configured === undefined ? restoreServiceUnits(process.env.SERVICE_PREFIX || runtime?.SERVICE_PREFIX || env?.SERVICE_PREFIX || runtime?.APP_SLUG || env?.APP_SLUG || process.env.APP_SLUG) : null;
+  const units = inventory ? inventory.services : configured.split(/[\s,]+/).filter(Boolean);
   if (units.length === 0) fail(`VCONTROLHUB_SERVICE_UNITS is empty. List the platform's systemd units. ${NON_SYSTEMD_HINT}`);
   const systemctl = process.platform === "win32" ? null : await findBinary("systemctl");
   if (!systemctl) fail(`OFFLINE RESTORE REQUIRED: cannot confirm that ${units.join(", ")} are stopped (systemctl not available). ${NON_SYSTEMD_HINT}`);
@@ -155,8 +158,8 @@ async function assertPlatformServicesStopped(appDir) {
   }
   // When using the default unit set, also refuse if the nightly backup timer or
   // service is installed and still active (or if systemctl itself fails).
-  if (configured === undefined) {
-    for (const unit of [`${slug}-backup.timer`, `${slug}-backup.service`]) {
+  if (inventory) {
+    for (const unit of [inventory.timer, inventory.backup]) {
       const { ok, load, active } = readUnitState(unit);
       if (!ok) {
         unconfirmed.push(`${unit} (state unknown)`);
@@ -341,7 +344,7 @@ async function prepareRecoveryEnvironment(staging, appDir, installKey) {
   for (const name of ENV_MEMBERS) {
     const file = path.join(staging, name);
     if (!(await pathExists(file))) continue;
-    const value = dotenv.parse(await fs.readFile(file)).ENCRYPTION_KEY;
+    const value = parseEnvFile(await fs.readFile(file, "utf8")).ENCRYPTION_KEY;
     if (value) { key = value; sourceMembers.add(name); }
     await fs.unlink(file);
   }
@@ -370,11 +373,11 @@ async function prepareRecoveryEnvironment(staging, appDir, installKey) {
       if (error.code === "ENOENT") return null;
       throw error;
     });
-    const current = previous === null ? undefined : dotenv.parse(previous).ENCRYPTION_KEY;
+    const current = previous === null ? undefined : parseEnvFile(previous).ENCRYPTION_KEY;
     const runtime = name === ".env.local" || name === ".env.runtime";
     if (current === key || !(sourceMembers.has(name) || current !== undefined || (runtime && previous !== null))) continue;
     const merged = setRecoveryKey(previous ?? "", quote + key + quote);
-    if (dotenv.parse(merged).ENCRYPTION_KEY !== key) fail(`Cannot merge the encryption key into ${name}`);
+    if (parseEnvFile(merged).ENCRYPTION_KEY !== key) fail(`Cannot merge the encryption key into ${name}`);
     await fs.writeFile(path.join(staging, name), merged, { mode: 0o600 });
   }
 }
@@ -435,18 +438,6 @@ async function restoreFiles(archive, appDir, databaseTarget, plan) {
   }
 }
 
-async function extractDatabaseMember(archive, targetDir, databaseMember) {
-  const tar = await findTar();
-  const target = path.join(targetDir, "database.sql.gz");
-  await runBinary(tar, ["-xzf", archive, "-C", targetDir, "--no-same-owner", databaseMember]);
-  try {
-    await fs.access(target);
-  } catch {
-    fail("archive does not contain database.sql.gz");
-  }
-  return target;
-}
-
 async function pathExists(target) {
   try { await fs.access(target); return true; } catch { return false; }
 }
@@ -463,21 +454,28 @@ async function pathExists(target) {
 async function upgradeRestoredDatabase({ childEnv, appDir }) {
   const prismaCli = path.join(appDir, "node_modules", "prisma", "build", "index.js");
   const migrations = path.join(appDir, "prisma", "migrations");
-  const manual = `run "npx prisma migrate deploy" and "node dist/seed.js" in the installation directory before starting the platform`;
+  const manual = `run "npx prisma migrate deploy" and "node dist/seed.js" as the service user in the installation directory before starting the platform`;
   if (!(await pathExists(prismaCli)) || !(await pathExists(migrations)) || !childEnv.DATABASE_URL) {
     log(`No Prisma migrations or DATABASE_URL for ${appDir}; the schema was not upgraded: ${manual}.`);
     return;
   }
   try {
+    const runtimeEnv = (await readEnvFile(path.join(appDir, ".env.runtime"))) ?? {};
+    const appUser = process.env.APP_USER || runtimeEnv.APP_USER || childEnv.APP_USER || childEnv.APP_SLUG || "vcontrolhub";
+    const runAppNode = (args, env) => {
+      // runuser sets the account's supplementary groups too. Never retry as
+      // root if the configured account or the privilege drop is unavailable.
+      const [binary, argv] = restoreNodeInvocation(args, appUser, process.getuid?.());
+      return runBinary(binary, argv, { cwd: appDir, env });
+    };
     log("Applying this installation's database migrations to the restored database");
-    await runBinary(process.execPath, [prismaCli, "migrate", "deploy"], { cwd: appDir, env: childEnv });
+    await runAppNode([prismaCli, "migrate", "deploy"], childEnv);
     const seed = path.join(appDir, "dist", "seed.js");
     if (await pathExists(seed)) {
       log("Syncing roles and permissions");
       // The environment deploy.sh seeds with (.env.runtime when present), on
       // the database just restored.
-      const runtimeEnv = (await readEnvFile(path.join(appDir, ".env.runtime"))) ?? {};
-      await runBinary(process.execPath, [seed], { cwd: appDir, env: { ...childEnv, ...runtimeEnv, DATABASE_URL: childEnv.DATABASE_URL } });
+      await runAppNode([seed], { ...childEnv, ...runtimeEnv, DATABASE_URL: childEnv.DATABASE_URL });
     } else {
       log(`No ${seed}: run the role and permission sync before starting the platform.`);
     }

@@ -6,10 +6,12 @@
  * collector reads one Prisma table and strips secrets according to mode/scope.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { PLATFORM_RECEIPT_PREFIX } from "@/lib/backup/service-types";
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
+import { CONFIG_MAX_FILE_BYTES } from "@/lib/system/config-format";
 import { isSensitiveSettingKey } from "@/lib/system/config-schema";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
 
@@ -26,6 +28,45 @@ function teamScopedWhere(teamId: string) {
 
 const EXPORT_PAGE_SIZE = 500;
 
+export class ExportTooLargeError extends Error {
+  readonly limitBytes: number;
+  constructor(limitBytes: number) {
+    super(`System export exceeds maximum size of ${limitBytes} bytes`);
+    this.name = "ExportTooLargeError";
+    this.limitBytes = limitBytes;
+  }
+}
+
+interface ExportByteBudget {
+  readonly maxBytes: number;
+  usedBytes: number;
+  exceeded: boolean;
+}
+
+const exportBudgetStorage = new AsyncLocalStorage<ExportByteBudget>();
+
+/** Run export collectors under a cumulative serialized-byte ceiling to avoid OOM before 413 checks. */
+export function withExportByteBudget<T>(maxBytes: number = CONFIG_MAX_FILE_BYTES, fn: () => Promise<T>): Promise<T> {
+  return exportBudgetStorage.run({ maxBytes, usedBytes: 0, exceeded: false }, fn);
+}
+
+function chargeExportBudget(page: unknown[]): void {
+  const budget = exportBudgetStorage.getStore();
+  if (!budget) return;
+  if (budget.exceeded) throw new ExportTooLargeError(budget.maxBytes);
+  if (page.length === 0) return;
+  // Compact JSON length is a strict lower bound on pretty-printed export JSON;
+  // exceeding it guarantees the final response would exceed maxBytes.
+  budget.usedBytes += Buffer.byteLength(
+    JSON.stringify(page, (_k, value: unknown) => (typeof value === "bigint" ? value.toString() : value)),
+    "utf8",
+  );
+  if (budget.usedBytes > budget.maxBytes) {
+    budget.exceeded = true;
+    throw new ExportTooLargeError(budget.maxBytes);
+  }
+}
+
 type ExportDb = Prisma.TransactionClient;
 
 function paginate<Row, Cursor>(cursorFor: (row: Row) => Cursor) {
@@ -33,7 +74,10 @@ function paginate<Row, Cursor>(cursorFor: (row: Row) => Cursor) {
     const rows: T[] = [];
     let cursor: Cursor | undefined;
     for (;;) {
+      const budget = exportBudgetStorage.getStore();
+      if (budget?.exceeded) throw new ExportTooLargeError(budget.maxBytes);
       const page = await fetchPage({ take: EXPORT_PAGE_SIZE, skip: cursor ? 1 : 0, cursor });
+      chargeExportBudget(page);
       rows.push(...page);
       if (page.length < EXPORT_PAGE_SIZE) return rows;
       cursor = cursorFor(page[page.length - 1]!);

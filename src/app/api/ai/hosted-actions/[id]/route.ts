@@ -49,7 +49,7 @@ async function sanitizePatchActionResponse<
   }
   const canReadAction = !action.actionType || !missingHostedPermission(session, action.actionType);
   const canReadServers = canReadAction && sessionHasPermission(session, "server:read");
-  const normalizedAction = { ...action, params: action.params, serverId: action.serverId ?? null };
+  const normalizedAction = { ...action, params: action.params, serverId: action.serverId ?? null, result: action.result ?? null };
   const referencedIds = collectHostedActionServerIds(normalizedAction);
   const visibleIds = new Set<string>();
   if (canReadServers && referencedIds.length > 0) {
@@ -58,7 +58,7 @@ async function sanitizePatchActionResponse<
       const rows = await prisma.server.findMany({
         where: {
           id: { in: referencedIds },
-          teamId: action.teamId ?? null,
+          ...(action.teamId !== null || action.actionType !== "list_servers" ? { teamId: action.teamId ?? null } : {}),
           AND: [serverTeamWhere(session)],
         },
         select: { id: true },

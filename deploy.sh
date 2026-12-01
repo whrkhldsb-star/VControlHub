@@ -60,11 +60,15 @@ fi
 SERVICE_NAME="${SERVICE_NAME:-vcontrolhub-next}"
 WORKER_SERVICE_NAME="${WORKER_SERVICE_NAME:-vcontrolhub-worker}"
 SSH_SERVICE_NAME="${SSH_SERVICE_NAME:-vcontrolhub-ssh-ws}"
-ARIA2_SERVICE_NAME="${ARIA2_SERVICE_NAME:-vcontrolhub-aria2}"
+ARIA2_SERVICE_NAME="${ARIA2_SERVICE_NAME:-${SERVICE_NAME%-next}-aria2}"
 SYSTEMD_UNIT_DIR="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}"
 stage_dir=""
 rollback_dir=""
 aria2_unit_ready=0
+aria2_changed=0
+aria2_was_active=0
+aria2_was_enabled=0
+aria2_env_targets=()
 artifacts_promoted=0
 units_saved=0
 worker_was_present=0
@@ -88,6 +92,14 @@ on_exit() {
 		done
 	fi
 	if [ "$status" -ne 0 ] && [ "$units_saved" -eq 1 ]; then
+		if (( aria2_changed )); then
+			# Remove new enablement while systemd can still see the candidate unit.
+			(( aria2_was_active )) || systemctl stop "$ARIA2_SERVICE_NAME" || true
+			(( aria2_was_enabled )) || systemctl disable "$ARIA2_SERVICE_NAME" || true
+			for index in "${!aria2_env_targets[@]}"; do
+				cp -a -- "$rollback_dir/units/env-$index" "${aria2_env_targets[index]}"
+			done
+		fi
 		for item in next.service worker.service workers.conf aria2.service; do
 			case "$item" in
 				next.service) target="$SYSTEMD_UNIT_DIR/$SERVICE_NAME.service" ;;
@@ -95,10 +107,12 @@ on_exit() {
 				workers.conf) target="$SYSTEMD_UNIT_DIR/$SERVICE_NAME.service.d/10-workers.conf" ;;
 				aria2.service) target="$SYSTEMD_UNIT_DIR/$ARIA2_SERVICE_NAME.service" ;;
 			esac
+			if [[ $item == aria2.service ]] && (( !aria2_changed )); then continue; fi
 			if [ -f "$rollback_dir/units/$item" ]; then cp -a "$rollback_dir/units/$item" "$target"; else rm -f "$target"; fi
 		done
 		[ ! -f "$rollback_dir/Caddyfile" ] || cp -a "$rollback_dir/Caddyfile" "$CADDY_FILE"
 		systemctl daemon-reload || true
+		if (( aria2_changed && aria2_was_active )); then systemctl restart "$ARIA2_SERVICE_NAME" || true; fi
 	fi
 	if [ "$status" -ne 0 ] && [ "$service_stopped" -eq 1 ]; then
 		systemctl reset-failed "$SERVICE_NAME" "$SSH_SERVICE_NAME" 2>/dev/null || true
@@ -152,7 +166,11 @@ sudo -u "$APP_USER" node deploy/check-upgrade-migrations.mjs
 sudo -u "$APP_USER" npx prisma migrate deploy
 sudo -u "$APP_USER" bash -lc 'set -e; set -a; if [ -f .env.runtime ]; then source .env.runtime; else source .env.local; fi; set +a; node dist/seed.js'
 cd "$APP_DIR"
-rollback_dir="$(mktemp -d "$(dirname "$APP_DIR")/.vcontrolhub-rollback.XXXXXX")"
+# Hash the canonical install path and service name: even names that sanitize
+# identically have separate retention histories under the same parent.
+ROLLBACK_INSTANCE="$(printf '%s\0%s' "$(pwd -P)" "$SERVICE_NAME" | sha256sum | cut -d' ' -f1)"
+rollback_prefix="$(dirname "$APP_DIR")/.vcontrolhub-rollback-$ROLLBACK_INSTANCE"
+rollback_dir="$(mktemp -d "$rollback_prefix.XXXXXX")"
 chmod 700 "$rollback_dir"
 mkdir "$rollback_dir/units"
 # Snapshot the builder's output before privileged maintenance. A rename/chown
@@ -230,6 +248,10 @@ if [ -f "$ARIA2_TEMPLATE" ] && command -v aria2c >/dev/null 2>&1; then
 	runtime_env_file="$(unit_value EnvironmentFile)"
 	[ -n "$runtime_env_file" ] || runtime_env_file="$APP_DIR/.env.runtime"
 	require_maintenance_path "$runtime_env_file"
+	[[ ! -L $ARIA2_UNIT ]] || { echo "FAIL: refusing to replace linked unit $ARIA2_UNIT" >&2; exit 1; }
+	systemctl is-active --quiet "$ARIA2_SERVICE_NAME" && aria2_was_active=1
+	systemctl is-enabled --quiet "$ARIA2_SERVICE_NAME" && aria2_was_enabled=1
+	aria2_changed=1
 	systemd_path="$(sed -n 's|^Environment=PATH=||p' "$NEXT_UNIT" | head -n1)"
 	[ -n "$systemd_path" ] || systemd_path="/usr/local/bin:/usr/bin:/bin"
 	site_name="$(unit_value Description | sed 's/ Next\.js.*$//; s/ application.*$//')"
@@ -256,10 +278,14 @@ if [ -f "$ARIA2_TEMPLATE" ] && command -v aria2c >/dev/null 2>&1; then
 	chmod 0644 "$ARIA2_UNIT"
 	for env_file in "$runtime_env_file" "$APP_DIR/.env.local"; do
 		[ -f "$env_file" ] || continue
-		grep -q '^ARIA2_MANAGED_EXTERNALLY=' "$env_file" || printf 'ARIA2_MANAGED_EXTERNALLY=1\n' >> "$env_file"
+		if ! grep -q '^ARIA2_MANAGED_EXTERNALLY=' "$env_file"; then
+			cp -a -- "$env_file" "$rollback_dir/units/env-${#aria2_env_targets[@]}"
+			aria2_env_targets+=("$env_file")
+			printf '\nARIA2_MANAGED_EXTERNALLY=1\n' >> "$env_file"
+		fi
 	done
 	systemctl daemon-reload
-	systemctl enable "$ARIA2_SERVICE_NAME"
+	(( aria2_was_enabled )) || systemctl enable "$ARIA2_SERVICE_NAME"
 	# Started in step 7, after the application units are stopped: an aria2c the
 	# old build spawned itself lives in their cgroups and still holds the RPC
 	# port until then; starting the unit here would fail to bind.
@@ -269,7 +295,7 @@ fi
 echo "==> [5/8] 检测并更新 Caddy /direct 反代（写入前后校验 + 备份轮转）"
 CADDY_FILE="${CADDY_FILE:-/etc/caddy/Caddyfile}"
 if [ -f "$CADDY_FILE" ]; then
-	if ! grep -q 'reverse_proxy /direct' "$CADDY_FILE"; then
+	if ! grep -Eq '^[[:space:]]*reverse_proxy[[:space:]]+/direct[[:space:]]+' "$CADDY_FILE"; then
 		# R2: 多版本 backup 轮转 (保留最近 5 个 .bak.TS, 删旧的)
 		# 命名格式: Caddyfile.bak.YYYYMMDDHHMMSS (跟旧 deploy.sh 兼容)
 		BACKUP="${CADDY_FILE}.bak.$(date +%Y%m%d%H%M%S)"
@@ -278,16 +304,12 @@ if [ -f "$CADDY_FILE" ]; then
 		ls -1t "${CADDY_FILE}".bak.* 2>/dev/null | tail -n +6 | xargs -r rm -f
 		# R2: 先注入到 .new 文件, validate 通过才覆盖 (避免写一半的 Caddyfile 残留)
 		NEW_FILE="${CADDY_FILE}.new.$$"
-		awk '
-			/reverse_proxy 127\.0\.0\.1:3000/ && !done {
-				print "\n	# TR-002: Direct Gateway 反代 (本机 SFTP node 用)"
-				print "	# 远端 server 的 direct gateway 由各自反向代理/VPN/防火墙保护"
-				print "	reverse_proxy /direct 127.0.0.1:31888"
-				print "	reverse_proxy /direct/* 127.0.0.1:31888"
-				done=1
-			}
-			{ print }
-		' "$BACKUP" > "$NEW_FILE"
+		upstream="$(next_upstream "$APP_DIR" "$APP_DIR/.env.runtime")"
+		if ! caddyfile_with_direct "$BACKUP" "$upstream" > "$NEW_FILE"; then
+			rm -f -- "$NEW_FILE"
+			echo "FAIL: no unambiguous reverse_proxy for Next upstream $upstream; /direct was not installed in $CADDY_FILE" >&2
+			exit 1
+		fi
 		# R2: validate-before-replace: 失败时 .new 不覆盖, 立即回滚到 backup
 		if caddy validate --config "$NEW_FILE" --adapter caddyfile >/dev/null 2>&1; then
 			mv "$NEW_FILE" "$CADDY_FILE"
@@ -406,9 +428,8 @@ APP_DIR="$APP_DIR" APP_USER="$APP_USER" bash "$smoke_script"
 service_stopped=0
 echo "==> 运行产物回滚目录: $rollback_dir"
 # 每个回滚目录都是一整套 .next/dist/node_modules（几百 MB 到 1 GB），只保留最近 2 个。
-for old_rollback in $(ls -dt "$(dirname "$APP_DIR")"/.vcontrolhub-rollback.* 2>/dev/null | tail -n +3); do
-	[ -d "$old_rollback" ] || continue
+while IFS= read -r -d '' old_rollback; do
 	rm -rf -- "$old_rollback" && echo "==> [cleanup] 已删除旧回滚目录 $old_rollback"
-done
+done < <(find "$(dirname "$APP_DIR")" -maxdepth 1 -type d -name ".vcontrolhub-rollback-$ROLLBACK_INSTANCE.??????" -printf '%T@ %p\0' | sort -zrn | tail -z -n +3 | cut -z -d' ' -f2-)
 
 echo "==> 部署完成"

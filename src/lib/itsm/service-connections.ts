@@ -37,6 +37,34 @@ export function connectionScope(session?: ConnectionSession): Record<string, unk
   return { teamId: null, createdById: session.userId };
 }
 
+/** Exclude soft-deleted (archived) customer teams when operating in all-customers mode. */
+async function liveConnectionScope(session?: ConnectionSession): Promise<Record<string, unknown>> {
+  const base = connectionScope(session);
+  if (session && !seesAllCustomers(session)) return base;
+  if (typeof prisma.team?.findMany !== "function") return base;
+  const archived = await prisma.team.findMany({
+    where: { deletedAt: { not: null } },
+    select: { id: true },
+  });
+  if (!Array.isArray(archived) || archived.length === 0) return base;
+  return { ...base, OR: [{ teamId: null }, { teamId: { notIn: archived.map((row) => row.id) } }] };
+}
+
+export async function isArchivedItsmTeam(teamId: string | null | undefined): Promise<boolean> {
+  if (!teamId) return false;
+  if (typeof prisma.team?.findFirst === "function") {
+    const row = await prisma.team.findFirst({
+      where: { id: teamId, deletedAt: { not: null } },
+      select: { id: true },
+    });
+    return Boolean(row);
+  }
+  if (typeof prisma.team?.count === "function") {
+    return (await prisma.team.count({ where: { id: teamId, deletedAt: { not: null } } })) > 0;
+  }
+  return false;
+}
+
 function resolveConnectionTeamId(
   session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> | null | undefined,
   bodyTeamId: string | null | undefined,
@@ -63,6 +91,9 @@ export async function createItsmConnection(
     assertOutboundReady(parsed.provider, config, credentials);
   }
   const teamId = resolveConnectionTeamId(session, parsed.teamId);
+  if (await isArchivedItsmTeam(teamId)) {
+    throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  }
   const row = await prisma.itsmConnection.create({
     data: {
       name: parsed.name,
@@ -82,7 +113,7 @@ export async function listItsmConnections(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
 ): Promise<ItsmConnectionRecord[]> {
   const rows = await prisma.itsmConnection.findMany({
-    where: connectionScope(session),
+    where: await liveConnectionScope(session),
     orderBy: [{ enabled: "desc" }, { updatedAt: "desc" }],
     take: 200,
   });
@@ -96,7 +127,9 @@ export async function getItsmConnection(
   const row = await prisma.itsmConnection.findFirst({
     where: { id, ...connectionScope(session) },
   });
-  if (!row) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  if (!row || (await isArchivedItsmTeam(row.teamId))) {
+    throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  }
   return toConnectionRecord(row);
 }
 
@@ -109,7 +142,9 @@ export async function updateItsmConnection(
   const existing = await prisma.itsmConnection.findFirst({
     where: { id, ...connectionScope(session) },
   });
-  if (!existing) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  if (!existing || (await isArchivedItsmTeam(existing.teamId))) {
+    throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  }
 
   const data: Prisma.ItsmConnectionUpdateManyMutationInput = {};
   if (parsed.name !== undefined) data.name = parsed.name;
@@ -166,7 +201,7 @@ export async function deleteItsmConnection(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
 ): Promise<void> {
   const deleted = await prisma.itsmConnection.deleteMany({
-    where: { id, ...connectionScope(session) },
+    where: { id, ...(await liveConnectionScope(session)) },
   });
   if (deleted.count === 0) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
 }
@@ -178,7 +213,7 @@ export async function listItsmEvents(input?: {
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 }): Promise<ItsmEventRecord[]> {
   const session = input?.session;
-  const owner = !session || seesAllCustomers(session) ? {} : {
+  const owner = !session || seesAllCustomers(session) ? await liveConnectionScope(session) : {
     ownerBound: true,
     teamId: session.currentTeamId ?? null,
     ...(!session.currentTeamId ? { connection: connectionScope(session) } : {}),

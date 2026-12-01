@@ -10,6 +10,27 @@ caddyfile_has_grace_period() {
 	grep -Eq '^[[:space:]]*grace_period[[:space:]]' "$1"
 }
 
+# Prefer the configured upstream over legacy loopback defaults even when a
+# different site appears first. Refuse ambiguous matches instead of editing it.
+caddyfile_with_direct() {
+	awk -v upstream="$2" -v localhost="localhost:${2##*:}" '
+		FNR == NR {
+			if ($1 != "reverse_proxy") next
+			rank = $2 == upstream ? 3 : $2 == localhost ? 2 : $2 == "127.0.0.1:3000" ? 1 : 0
+			if (rank > best) { best=rank; line=FNR; count=1 } else if (rank == best) count++
+			next
+		}
+		FNR == line && count == 1 {
+			print "\t# TR-002: Direct Gateway"
+			print "\treverse_proxy /direct 127.0.0.1:31888"
+			print "\treverse_proxy /direct/* 127.0.0.1:31888"
+			emitted=1
+		}
+		{ print }
+		END { exit !emitted }
+	' "$1" "$1"
+}
+
 # Prints the Caddyfile with grace_period in its global options block,
 # adding the block when the file has none (it must come first).
 caddyfile_with_grace_period() {

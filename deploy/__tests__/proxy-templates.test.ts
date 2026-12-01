@@ -33,11 +33,12 @@ describe("reverse-proxy templates", () => {
 	});
 
 	it("routes the direct gateway exactly as deploy.sh adds it to older Caddyfiles", async () => {
-		const [rawCaddy, deploy] = await Promise.all([read("deploy/Caddyfile.example"), read("deploy.sh")]);
+		const [rawCaddy, render, deploy] = await Promise.all([read("deploy/Caddyfile.example"), read("deploy/lib/caddy-grace-period.sh"), read("deploy.sh")]);
+		expect(deploy).toContain('caddyfile_with_direct "$BACKUP" "$upstream"');
 		const caddy = rawCaddy.replace(/\r\n/g, "\n");
 		for (const line of ["reverse_proxy /direct 127.0.0.1:31888", "reverse_proxy /direct/* 127.0.0.1:31888"]) {
 			expect(caddy).toContain(`\t${line}\n`);
-			expect(deploy).toContain(line);
+			expect(render).toContain(line);
 		}
 	});
 

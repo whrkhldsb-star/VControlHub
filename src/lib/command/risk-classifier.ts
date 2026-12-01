@@ -378,9 +378,54 @@ const MEDIUM_UTILITY_BINARIES = new Set([
   "certbot",
 ]);
 
-const WINDOWS_SAFE_READ_ONLY_PATTERNS = [
-  /^(?:(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonInteractive|NoLogo|Command|c)\s+)*)?(?:Get-(?:Service|Process|ChildItem|Content|Date|ComputerInfo|Volume|Disk|NetIPAddress|NetTCPConnection|EventLog|WinEvent|CimInstance|WmiObject)|hostname|whoami|ipconfig|systeminfo|tasklist|ver|dir|type)\b/i,
-];
+const WINDOWS_PWSH_WRAPPER_RE =
+  /^(?:(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonInteractive|NoLogo|Command|c)\s+)*)/i;
+
+const WINDOWS_SAFE_CMDLET_RE =
+  /^Get-(?:Service|Process|ChildItem|Content|Date|ComputerInfo|Volume|Disk|NetIPAddress|NetTCPConnection|EventLog|WinEvent|CimInstance|WmiObject)(?:\s|$)/i;
+
+const WINDOWS_SAFE_SIMPLE_READ_RE = /^(?:whoami|dir|type)(?:\.exe)?(?:\s|$)/i;
+const WINDOWS_NOARG_READ_RE = /^(?:hostname|ver)(?:\.exe)?(?:\s+\/\?)?\s*$/i;
+const WINDOWS_LOCAL_INFO_RE = /^(?:systeminfo|tasklist)(?:\.exe)?(?:\s+(.*))?$/i;
+const WINDOWS_IPCONFIG_RE = /^ipconfig(?:\.exe)?(?:\s+(.*))?$/i;
+
+function isSafeWindowsIpconfigArgs(rawArgs: string): boolean {
+  const args = rawArgs.trim();
+  if (!args) return true;
+  const tokens = args.split(/\s+/);
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i]!.toLowerCase();
+    if (token === "/all" || token === "/allcompartments" || token === "/displaydns" || token === "/?") {
+      continue;
+    }
+    if ((token === "/showclassid" || token === "/showclassid6") && i + 1 < tokens.length) {
+      const adapter = tokens[i + 1]!;
+      if (!adapter.startsWith("/") && !adapter.startsWith("-")) {
+        i += 1;
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
+function isSafeWindowsReadOnlyCommand(command: string): boolean {
+  const body = command.trim().replace(WINDOWS_PWSH_WRAPPER_RE, "").trim();
+  if (!body) return false;
+  if (WINDOWS_SAFE_CMDLET_RE.test(body)) return true;
+  if (WINDOWS_SAFE_SIMPLE_READ_RE.test(body)) return true;
+  if (WINDOWS_NOARG_READ_RE.test(body)) return true;
+  const ipconfig = WINDOWS_IPCONFIG_RE.exec(body);
+  if (ipconfig) return isSafeWindowsIpconfigArgs(ipconfig[1] ?? "");
+  const localInfo = WINDOWS_LOCAL_INFO_RE.exec(body);
+  if (localInfo) {
+    const args = localInfo[1] ?? "";
+    // Reject remote-host / credential flags (/s, /u, /p) on systeminfo & tasklist.
+    return !/(?:^|\s)[/-](?:s|u|p)(?:\s|$|:)/i.test(args);
+  }
+  return false;
+}
 
 function hasWindowsChainOrPipe(command: string): boolean {
   const afterPwshFlags = command.replace(
@@ -922,7 +967,7 @@ export function classifyCommandRisk(
       !hasWindowsChainOrPipe(command) &&
       !hasCommandSubstitutionOrChain(command) &&
       !hasWriteRedirection(command) &&
-      WINDOWS_SAFE_READ_ONLY_PATTERNS.some((re) => re.test(command));
+      isSafeWindowsReadOnlyCommand(command);
     if (isSafeWinRead) {
       reasons.add("low.windows_readonly");
     } else {

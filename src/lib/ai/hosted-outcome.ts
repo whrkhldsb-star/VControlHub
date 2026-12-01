@@ -426,6 +426,37 @@ export function sanitizeStoredActionResult(
       next.redacted = true;
     }
   }
+  const filterServerList = (rawServers: unknown[]): { filtered: unknown[]; changed: boolean } => {
+    let changed = false;
+    const filtered = rawServers.filter((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+        changed = true;
+        return false;
+      }
+      const sid = typeof (entry as Record<string, unknown>).id === "string"
+        ? ((entry as Record<string, unknown>).id as string)
+        : null;
+      if (!sid || !visibleServerIds.has(sid)) {
+        changed = true;
+        return false;
+      }
+      return true;
+    });
+    return { filtered, changed };
+  };
+  if (Array.isArray(parsed.servers)) {
+    const { filtered, changed } = filterServerList(parsed.servers);
+    next.servers = filtered;
+    if (changed) next.redacted = true;
+  }
+  if (parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data)) {
+    const dataObj = parsed.data as Record<string, unknown>;
+    if (Array.isArray(dataObj.servers)) {
+      const { filtered, changed } = filterServerList(dataObj.servers);
+      next.data = { ...dataObj, servers: filtered };
+      if (changed) next.redacted = true;
+    }
+  }
   return JSON.stringify(next);
 }
 
@@ -481,7 +512,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
     const visibleServers = await prisma.server.findMany({
       where: {
         id: { in: referencedServerIds },
-        teamId: action.teamId,
+        ...(action.teamId !== null || action.actionType !== "list_servers" ? { teamId: action.teamId } : {}),
         AND: [serverTeamWhere(teamScope)],
       },
       select: { id: true },

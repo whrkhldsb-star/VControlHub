@@ -497,7 +497,7 @@ export function isSensitiveRemotePath(rawPath: string): boolean {
 }
 
 const RAW_DRIVE_PATH = /[a-zA-Z]:[\\/].+/;
-const RAW_ENV_TOKEN = /\.env(?:\.[A-Za-z0-9._-]+)?/i;
+const RAW_EMBEDDED_FILENAME = /(?:^|[/\\(=,:])([A-Za-z0-9._-]*\.env(?:\.[A-Za-z0-9._-]+)?)(?=$|[),;:'"`])/i;
 
 function checkRawChunkForSensitivePath(chunk: string): boolean {
   const cleaned = chunk.replace(/^~/, "/root").replace(/[),;:'"`]+$/, "");
@@ -531,9 +531,10 @@ function checkRawChunkForSensitivePath(chunk: string): boolean {
     }
   }
 
-  // Embedded `.env` or `.env.*` token (e.g. `cat(.env.production)`)
-  const envMatch = RAW_ENV_TOKEN.exec(chunk);
-  if (envMatch && isSensitiveRemotePath(envMatch[0])) return true;
+  // Embedded `.env`, `.env.*`, or `*.env` filename (e.g. `cat(.env.production)`, `--env-file=app.env`)
+  // without mistaking substrings like `notes.envelope` for `.env`.
+  const envMatch = RAW_EMBEDDED_FILENAME.exec(chunk);
+  if (envMatch && isSensitiveRemotePath(envMatch[1]!)) return true;
 
   return false;
 }

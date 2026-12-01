@@ -15,6 +15,7 @@ import { auditUserAction } from "@/lib/audit/service";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import {
   buildExportFile,
+  ExportTooLargeError,
   getExportSummary,
   type ExportMode,
   type ExportScope,
@@ -75,6 +76,12 @@ export async function GET(request: Request) {
           },
         });
       } catch (error) {
+        if (error instanceof ExportTooLargeError) {
+          return NextResponse.json(
+            { error: t("systemConfig.import.fileTooLarge", { limit: `${CONFIG_MAX_FILE_BYTES} B` }) },
+            { status: 413 },
+          );
+        }
         if (error instanceof ForbiddenError) {
           return NextResponse.json({ error: error.message }, { status: 403 });
         }

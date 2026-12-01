@@ -97,42 +97,38 @@ export async function POST(
 				throw new ValidationError(t("vpsBackupApi.errorCustomPathsInvalid", locale, { paths: invalidPaths.join(", ") }));
 			}
 
-			const { id: recordId } = await createVpsBackupRecord({
-				serverId,
-				backupType: body.backupType,
-				createdBy: session.userId,
-				...(body.paths?.length ? { paths: body.paths } : {}),
-			});
-
+			let recordId: string;
 			try {
-				await enqueueJob({
-					type: VPS_BACKUP_CREATE_JOB_TYPE,
-					title: `VPS backup: ${body.backupType} (${server.name})`,
-					payload: {
-						recordId,
-						serverId,
-						teamId: session.currentTeamId ?? server.teamId ?? null,
-						...(body.paths?.length ? { paths: body.paths } : {}),
-					},
-					createdBy: session.userId,
-					teamId: session.currentTeamId ?? server.teamId ?? null,
-					maxAttempts: 1,
+				recordId = await prisma.$transaction(async (tx) => {
+					const created = await createVpsBackupRecord(
+						{
+							serverId,
+							backupType: body.backupType,
+							createdBy: session.userId,
+							...(body.paths?.length ? { paths: body.paths } : {}),
+						},
+						tx,
+					);
+					await enqueueJob(
+						{
+							type: VPS_BACKUP_CREATE_JOB_TYPE,
+							title: `VPS backup: ${body.backupType} (${server.name})`,
+							payload: {
+								recordId: created.id,
+								serverId,
+								teamId: session.currentTeamId ?? server.teamId ?? null,
+								...(body.paths?.length ? { paths: body.paths } : {}),
+							},
+							createdBy: session.userId,
+							teamId: session.currentTeamId ?? server.teamId ?? null,
+							maxAttempts: 1,
+						},
+						tx,
+					);
+					return created.id;
 				});
 			} catch (enqueueErr) {
-				// Compensate orphan PENDING row so UI does not show stuck backups;
-				// re-throw as a typed error so the guard serves the localized 500
-				// copy (a plain error would fall back to "Operation failed").
-				await prisma.vpsBackupRecord.update({
-					where: { id: recordId },
-					data: {
-						status: "FAILED",
-						errorMessage:
-							enqueueErr instanceof Error
-								? enqueueErr.message
-								: "Failed to enqueue VPS backup job",
-						completedAt: new Date(),
-					},
-				}).catch(() => undefined);
+				if (enqueueErr instanceof AppError) throw enqueueErr;
 				throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorTriggerFailed", locale), status: 500, cause: enqueueErr });
 			}
 

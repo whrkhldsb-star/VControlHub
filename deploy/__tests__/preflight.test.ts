@@ -1253,9 +1253,9 @@ describeOrSkip("deploy/install.sh", () => {
     expect(script).toContain('load_install_settings "${ENV_FILE}"');
     expect(script).toContain('NEXT_PORT="${NEXT_PORT:-3000}"');
     expect(script).toContain('SSH_WS_PORT="${SSH_WS_PORT:-3001}"');
-    expect(script).toContain("127.0.0.1:${NEXT_PORT}");
-    expect(script).toContain("127.0.0.1:${SSH_WS_PORT}");
-    expect(script).toContain("http://localhost:${NEXT_PORT}/login");
+    expect(script).toContain('has_listener "$NEXT_HOST" "$NEXT_PORT"');
+    expect(script).toContain('has_listener "$SSH_WS_HOST" "$SSH_WS_PORT"');
+    expect(script).toContain('http_status "$NEXT_LOGIN_URL" 200');
     expect(script).not.toContain("127.0.0.1:3000");
     expect(script).not.toContain("127.0.0.1:3001");
     expect(script).not.toContain("localhost:3000/login");

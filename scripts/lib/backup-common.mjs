@@ -10,7 +10,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
-import tarStream from "tar-stream";
 import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
@@ -19,6 +18,23 @@ import os from "node:os";
 import path from "node:path";
 
 export const IS_WINDOWS = process.platform === "win32";
+
+/** Unit names rendered by the systemd installer, shared with the offline runbook. */
+export function restoreServiceUnits(prefix = "vcontrolhub") {
+  prefix ||= "vcontrolhub";
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.@-]*$/.test(prefix)) throw new Error("Invalid restore service prefix");
+  return {
+    services: ["next", "worker", "ssh-ws"].map(suffix => `${prefix}-${suffix}`),
+    timer: `${prefix}-backup.timer`, backup: `${prefix}-backup.service`,
+  };
+}
+
+/** Only an explicitly configured root login may run promoted code as root. */
+export function restoreNodeInvocation(args, appUser, uid) {
+  return uid === 0 && appUser !== "root"
+    ? ["/usr/sbin/runuser", ["-u", appUser, "--", process.execPath, ...args]]
+    : [process.execPath, args];
+}
 
 /** Prefix logger factory: `makeLogger("restore")` → `[restore] ...`. */
 export function makeLogger(label) {
@@ -31,17 +47,22 @@ export function makeLogger(label) {
   };
 }
 
-/** dotenv-style parser: KEY=VALUE lines, comments and blank lines ignored. */
+/** Parse literal dotenv assignments, including recovery keys in older backups.
+ * Node util.parseEnv truncates an escaped quote in a double-quoted key; dotenv
+ * retains it. A changed key would make the restored data unreadable. */
 export function parseEnvFile(content) {
-  const result = {};
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-    const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
-    if (!match) continue;
-    result[match[1]] = match[2].replace(/^['"]|['"]$/g, "");
+  const values = Object.create(null);
+  const records = /^[ \t]*(?:export[ \t]+)?([\w.-]+)(?:[ \t]*=[ \t]*|:[ \t]+)('(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`|[^#\n]*)[ \t]*(?:#[^\n]*)?$/gm;
+  for (const [, key, raw] of content.replace(/\r\n?/g, "\n").matchAll(records)) {
+    let value = raw.trim();
+    if (value.length >= 2 && ['"', "'", "`"].includes(value[0]) && value.at(-1) === value[0]) {
+      const quote = value[0];
+      value = value.slice(1, -1);
+      if (quote === '"') value = value.replaceAll("\\n", "\n").replaceAll("\\r", "\r");
+    }
+    values[key] = value;
   }
-  return result;
+  return values;
 }
 
 /**
@@ -359,23 +380,125 @@ function memberName(raw) {
   return name;
 }
 
+// Offline restore can be running as root with builder-provided node_modules.
+// Read regular ustar/GNU/PAX members with Node built-ins only. Inspection and
+// extraction use this same decoder; no second tar implementation resolves names.
+const tarBlock = 512;
+function tarNumber(field) {
+  const text = field.toString("latin1").replace(/\0.*$/s, "").trim();
+  let value;
+  if (field[0] === 0x80) {
+    value = 0;
+    for (const byte of field.subarray(1)) value = value * 256 + byte;
+  } else if (/^[0-7]*$/.test(text)) value = parseInt(text || "0", 8);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error("invalid tar number");
+  return value;
+}
+const tarText = bytes => bytes.toString("utf8").replace(/\0.*$/s, "");
+
+function paxFields(body) {
+  const fields = Object.create(null);
+  for (let pos = 0; pos < body.length;) {
+    const sep = body.indexOf(32, pos);
+    const lengthText = body.toString("ascii", pos, sep);
+    const end = pos + Number(lengthText);
+    if (sep < 0 || !/^\d+$/.test(lengthText) || end <= sep + 1 || end > body.length || body[end - 1] !== 10) throw new Error("invalid PAX record");
+    const record = body.toString("utf8", sep + 1, end - 1);
+    const eq = record.indexOf("=");
+    if (eq <= 0 || record.startsWith("GNU.sparse.") || record.startsWith("SCHILY.filetype=")) throw new Error("unsupported PAX record");
+    fields[record.slice(0, eq)] = record.slice(eq + 1);
+    pos = end;
+  }
+  return fields;
+}
+
 async function walkArchive(archive, visit) {
-  const extract = tarStream.extract();
-  await Promise.all([
-    pipeline(createReadStream(archive), createGunzip(), extract),
-    (async () => {
-      try {
-        for await (const entry of extract) {
-          const { type, name } = entry.header;
-          if (type !== "file" && type !== "directory") throw new Error("archive links and special files are not supported");
-          const member = memberName(name);
-          if (!member && type !== "directory") throw new Error("unsafe archive member");
-          await visit(entry, member);
-          entry.resume();
+  const file = createReadStream(archive);
+  const chunks = file.pipe(createGunzip());
+  file.on("error", error => chunks.destroy(error));
+  try {
+    const iter = chunks[Symbol.asyncIterator]();
+    let pending = Buffer.alloc(0);
+    async function* take(length) {
+      while (length) {
+        if (!pending.length) {
+          const next = await iter.next();
+          if (next.done) throw new Error("truncated tar archive");
+          pending = next.value;
         }
-      } catch (error) { extract.destroy(error); throw error; }
-    })(),
-  ]);
+        const part = pending.subarray(0, length);
+        pending = pending.subarray(part.length);
+        length -= part.length;
+        yield part;
+      }
+    }
+    async function read(length) {
+      const parts = [];
+      for await (const part of take(length)) parts.push(part);
+      return Buffer.concat(parts, length);
+    }
+    let local = {}, global = {};
+    for (;;) {
+      const header = await read(tarBlock);
+      if (header.every(byte => byte === 0)) {
+        // Drain through the gzip trailer, rejecting a second hidden archive.
+        if (pending.some(Boolean)) throw new Error("unexpected trailing tar data");
+        for (;;) {
+          const next = await iter.next();
+          if (next.done) return;
+          if (next.value.some(Boolean)) throw new Error("unexpected trailing tar data");
+        }
+      }
+      const checksum = tarNumber(header.subarray(148, 156));
+      header.fill(32, 148, 156);
+      if (header.reduce((sum, byte) => sum + byte, 0) !== checksum) throw new Error("invalid tar checksum");
+      const flag = String.fromCharCode(header[156]);
+      const magic = header.toString("latin1", 257, 263);
+      if (magic !== "ustar\0" && magic !== "ustar ") throw new Error("unrecognized tar format");
+      let size = tarNumber(header.subarray(124, 136));
+      if (["L", "x", "g"].includes(flag)) {
+        if (size > 1024 * 1024) throw new Error("oversized tar extension header");
+        const body = await read(size);
+        if (flag === "L") local.path = tarText(body);
+        else if (flag === "g") global = { ...global, ...paxFields(body) };
+        else local = { ...local, ...paxFields(body) };
+      } else {
+        if (!["0", "\0", "5"].includes(flag)) throw new Error("archive links and special files are not supported");
+        const pax = { ...global, ...local };
+        local = {};
+        if (pax.size !== undefined) {
+          size = Number(pax.size);
+          if (!/^\d+$/.test(pax.size) || !Number.isSafeInteger(size)) throw new Error("invalid PAX size");
+        }
+        const prefix = magic === "ustar\0" ? tarText(header.subarray(345, 500)) : "";
+        const name = pax.path ?? (prefix ? prefix + "/" : "") + tarText(header.subarray(0, 100));
+        const type = flag === "5" ? "directory" : "file";
+        const member = memberName(name);
+        if (name.includes("\0") || (!member && type !== "directory")) throw new Error("unsafe archive member");
+        const entry = take(size);
+        entry.header = { type, name, size, mode: tarNumber(header.subarray(100, 108)) };
+        await visit(entry, member);
+        for await (const chunk of entry) void chunk; // drain unselected members
+      }
+      await read((tarBlock - size % tarBlock) % tarBlock);
+    }
+  } finally {
+    chunks.destroy();
+    file.destroy();
+  }
+}
+
+export async function extractDatabaseMember(archive, targetDir, databaseMember) {
+  const target = path.join(targetDir, "database.sql.gz");
+  let found = false;
+  await walkArchive(archive, async (entry, name) => {
+    if (name !== "database.sql.gz") return;
+    if (entry.header.type !== "file" || entry.header.name !== databaseMember) throw new Error("invalid database member");
+    await pipeline(entry, createWriteStream(target, { flags: "wx", mode: 0o600 }));
+    found = true;
+  });
+  if (!found) throw new Error("archive does not contain database.sql.gz");
+  return target;
 }
 
 const withinMember = (name, root) => name === root || name.startsWith(root + "/");
@@ -814,9 +937,7 @@ export async function verifyBackupPayload(type, archive) {
   if (type !== "FULL" || !databaseMember) throw new Error("Expected FULL archive with database.sql.gz");
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), "vch-drill-"));
   try {
-    const tar = await findTar();
-    await runBinary(tar, ["-xzf", archive, "-C", staging, "--no-same-owner", databaseMember], { timeout: 600_000 });
-    await verifySqlGzip(path.join(staging, "database.sql.gz"));
+    await verifySqlGzip(await extractDatabaseMember(archive, staging, databaseMember));
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }

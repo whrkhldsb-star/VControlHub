@@ -131,9 +131,9 @@ describe("Round 2 Half-B: ITSM & Telegram outbound hardening", () => {
   it("refuses new DingTalk fallback replay claims at capacity instead of evicting live markers", async () => {
     __clearDingTalkReplayCacheForTest();
     const rateLimitStoreMod = await import("@/lib/rate-limit-store");
-    const spy = vi.spyOn(rateLimitStoreMod, "getRateLimitStore").mockImplementation(() => {
-      throw new Error("redis offline");
-    });
+    const spy = vi.spyOn(rateLimitStoreMod, "getRateLimitStore").mockReturnValue(
+      {} as ReturnType<typeof rateLimitStoreMod.getRateLimitStore>,
+    );
     try {
       const future = Date.now() + 60_000;
       for (let i = 0; i < __testDingTalkReplay.maxEntries; i++) {

@@ -17,8 +17,8 @@ export function withHostedServerSnapshot<T extends { params: string; serverId: s
   return { ...action, server };
 }
 
-/** Collect all server IDs referenced by an action (primary serverId + multi-target params.serverIds). */
-export function collectHostedActionServerIds(action: { serverId: string | null; params: string }): string[] {
+/** Collect all server IDs referenced by an action (primary serverId, multi-target params, and server inventory results). */
+export function collectHostedActionServerIds(action: { serverId: string | null; params: string; result?: string | null }): string[] {
   const ids = new Set<string>();
   if (action.serverId) ids.add(action.serverId);
   try {
@@ -41,6 +41,36 @@ export function collectHostedActionServerIds(action: { serverId: string | null; 
       }
     }
   } catch { /* ignore malformed params */ }
+  if (action.result) {
+    try {
+      const parsedResult: unknown = JSON.parse(action.result);
+      if (parsedResult && typeof parsedResult === "object" && !Array.isArray(parsedResult)) {
+        const resRecord = parsedResult as Record<string, unknown>;
+        const dataRecord =
+          resRecord.data && typeof resRecord.data === "object" && !Array.isArray(resRecord.data)
+            ? (resRecord.data as Record<string, unknown>)
+            : null;
+        for (const list of [resRecord.servers, dataRecord?.servers]) {
+          if (Array.isArray(list)) {
+            for (const entry of list) {
+              if (entry && typeof entry === "object" && typeof (entry as Record<string, unknown>).id === "string") {
+                const sid = (entry as Record<string, unknown>).id as string;
+                if (sid) ids.add(sid);
+              }
+            }
+          }
+        }
+        if (Array.isArray(resRecord.targets)) {
+          for (const entry of resRecord.targets) {
+            if (entry && typeof entry === "object" && typeof (entry as Record<string, unknown>).serverId === "string") {
+              const sid = (entry as Record<string, unknown>).serverId as string;
+              if (sid) ids.add(sid);
+            }
+          }
+        }
+      }
+    } catch { /* ignore malformed result */ }
+  }
   return [...ids];
 }
 

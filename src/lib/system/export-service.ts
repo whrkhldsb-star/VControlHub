@@ -52,9 +52,13 @@ import {
   exportAiProviders,
   exportAnnouncements,
   exportSnippets,
+  ExportTooLargeError,
+  withExportByteBudget,
 } from "./export-collectors";
+import { CONFIG_MAX_FILE_BYTES } from "./config-format";
 import type { ExportMode, ExportScope } from "./export-types";
 
+export { ExportTooLargeError };
 export type { ExportMode, ExportScope } from "./export-types";
 
 export type ExportOptions = {
@@ -63,6 +67,7 @@ export type ExportOptions = {
   scope?: ExportScope;
   teamId?: string | null;
   session: SessionPayload;
+  maxBytes?: number;
 };
 
 export function resolveExportAuthorization(input: {
@@ -113,10 +118,13 @@ export async function buildExportFile(options: ExportOptions): Promise<ExportFil
     teamId: options.teamId,
   });
 
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SET TRANSACTION READ ONLY`;
-    return collectExport(tx, sourceDomain, mode, scope, teamId);
-  }, { isolationLevel: "RepeatableRead", maxWait: 20_000, timeout: 120_000 });
+  const maxBytes = options.maxBytes ?? CONFIG_MAX_FILE_BYTES;
+  return withExportByteBudget(maxBytes, () =>
+    prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SET TRANSACTION READ ONLY`;
+      return collectExport(tx, sourceDomain, mode, scope, teamId);
+    }, { isolationLevel: "RepeatableRead", maxWait: 20_000, timeout: 120_000 }),
+  );
 }
 
 async function collectExport(tx: Prisma.TransactionClient, sourceDomain: string, mode: ExportMode, scope: ExportScope, teamId: string | null): Promise<ExportFile> {
