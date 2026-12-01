@@ -26,7 +26,15 @@ function reset() {
 const deletedTeams = vi.hoisted(() => new Set<string>());
 vi.mock("@/lib/db", async () => {
 	const prisma: Record<string, unknown> = {
-		$queryRaw: vi.fn(),
+		$queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
+			const sql = Array.isArray(strings) ? strings.join("") : "";
+			if (sql.includes("FROM teams")) {
+				const teamId = typeof values[0] === "string" ? values[0] : "";
+				if (!teamId || deletedTeams.has(teamId)) return [];
+				return [{ id: teamId, name: teamId, slug: teamId, deletedAt: null }];
+			}
+			return [];
+		}),
 		// A distinct client per transaction, backed by the same in-memory stores.
 		$transaction: vi.fn(async (callback: (tx: unknown) => unknown) => {
 			const events = prisma.itsmEvent as { update: (args: unknown) => unknown };

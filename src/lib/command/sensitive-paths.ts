@@ -31,6 +31,10 @@ export const SENSITIVE_FILE_GLOBS = [
   ".env",
   ".env.*",
   "*.env",
+  "*.env.*",
+  ".env~",
+  "*.env~",
+  ".envrc",
   ".htpasswd",
   ".vault-token",
   "*.tfstate",
@@ -133,7 +137,12 @@ const CANONICAL_SENSITIVE_PROBE_NAMES = [
   ".env",
   ".env.local",
   ".env.production",
+  ".env~",
+  ".envrc",
   "app.env",
+  "app.env.local",
+  "app.env.bak",
+  "app.env~",
   ".netrc",
   ".pgpass",
   ".my.cnf",
@@ -143,15 +152,26 @@ const CANONICAL_SENSITIVE_PROBE_NAMES = [
   ".htpasswd",
   ".vault-token",
   "id_rsa",
+  "id_rsa.bak",
   "id_ed25519",
   "id_ecdsa",
   "id_dsa",
   "server.pem",
   "server.key",
+  "client.pfx",
+  "client.p12",
+  "trust.jks",
+  "app.keystore",
+  "vault.kdbx",
+  "remote.rdp",
   "terraform.tfstate",
+  "terraform.tfstate.backup",
   "secrets.tfvars",
   ".bash_history",
   ".zsh_history",
+  ".mysql_history",
+  ".psql_history",
+  ".python_history",
   "agent.py",
   "vcontrolhub-direct.env",
   "ssh_host_ed25519_key",
@@ -172,13 +192,13 @@ function win32Segment(segment: string): string {
   return segment === "." || segment === ".." ? segment : segment.replace(/[. ]+$/, "");
 }
 
-function hasSensitiveSegment(segments: string[]): boolean {
+function hasSensitiveSegment(segments: string[], checkShortNames = false): boolean {
   const lower = segments.map((segment) => segment.toLowerCase());
   return lower.some(
     (segment, index) =>
       SENSITIVE_PATH_SEGMENTS.has(segment) ||
       SENSITIVE_PATH_SEGMENTS.has(`${segment}/${lower[index + 1] ?? ""}`) ||
-      WINDOWS_SHORT_NAME_ALIAS.test(segment),
+      (checkShortNames && WINDOWS_SHORT_NAME_ALIAS.test(segment)),
   );
 }
 
@@ -300,14 +320,91 @@ function matchSimpleGlob(tokens: GlobToken[], target: string): boolean {
   return prev[m] === 1;
 }
 
+function tokenMatchesChar(token: Exclude<GlobToken, { kind: "star" }>, code: number): boolean {
+  if (token.kind === "qmark") return true;
+  if (token.kind === "literal") return token.char.charCodeAt(0) === code;
+  let matched = token.chars.has(String.fromCharCode(code));
+  if (!matched) {
+    for (const [lo, hi] of token.ranges) {
+      if (code >= lo && code <= hi) {
+        matched = true;
+        break;
+      }
+    }
+  }
+  return token.negated ? !matched : matched;
+}
+
+function singleCharTokensOverlap(
+  a: Exclude<GlobToken, { kind: "star" }>,
+  b: Exclude<GlobToken, { kind: "star" }>,
+): boolean {
+  if (a.kind === "qmark" || b.kind === "qmark") return true;
+  if (a.kind === "literal") return tokenMatchesChar(b, a.char.charCodeAt(0));
+  if (b.kind === "literal") return tokenMatchesChar(a, b.char.charCodeAt(0));
+  for (let code = 0x20; code <= 0x7e; code += 1) {
+    if (code === 0x2f || code === 0x5c) continue;
+    if (tokenMatchesChar(a, code) && tokenMatchesChar(b, code)) return true;
+  }
+  return false;
+}
+
+/** O(|a| * |b|) DP deciding whether two filename globs have a non-empty intersection. */
+function globsCanIntersect(a: GlobToken[], b: GlobToken[]): boolean {
+  const n = a.length;
+  const m = b.length;
+  const dp: Uint8Array[] = Array.from({ length: n + 1 }, () => new Uint8Array(m + 1));
+  dp[0]![0] = 1;
+  for (let i = 0; i <= n; i += 1) {
+    for (let j = 0; j <= m; j += 1) {
+      if (!dp[i]![j]) continue;
+      const ta = i < n ? a[i]! : null;
+      const tb = j < m ? b[j]! : null;
+      if (ta?.kind === "star") {
+        dp[i + 1]![j] = 1;
+        if (tb && tb.kind !== "star") dp[i]![j + 1] = 1;
+      }
+      if (tb?.kind === "star") {
+        dp[i]![j + 1] = 1;
+        if (ta && ta.kind !== "star") dp[i + 1]![j] = 1;
+      }
+      if (ta && tb && ta.kind !== "star" && tb.kind !== "star") {
+        if (singleCharTokensOverlap(ta, tb)) dp[i + 1]![j + 1] = 1;
+      }
+    }
+  }
+  return dp[n]![m] === 1;
+}
+
+/**
+ * Policy globs with a concrete sensitive suffix/name (excludes trailing-`*`
+ * globs like `.env.*` that would otherwise intersect generic `*.json` globs).
+ */
+const CONCRETE_SENSITIVE_FILE_GLOB_TOKENS: GlobToken[][] = [
+  ...SENSITIVE_FILE_GLOBS.filter((glob) => !glob.endsWith(".*")),
+  "ssh_host_*_key",
+]
+  .map((glob) => parseSimpleGlob(glob))
+  .filter((tokens): tokens is GlobToken[] => tokens !== null);
+
 function globCouldMatchSensitivePath(rawGlob: string): boolean {
   const cleaned = rawGlob.replace(/^~/, "/root").replace(/\/+/g, "/");
   // Recursive globs or brace expansions on paths can reach arbitrary sensitive files.
   if (cleaned.includes("**") || /[{}]/.test(cleaned)) return true;
   const absolute = cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
-  const matcher = parseSimpleGlob(absolute);
-  if (!matcher) return true;
-  if (CANONICAL_SENSITIVE_PROBE_PATHS.some((probe) => matchSimpleGlob(matcher, probe))) return true;
+  const probePatterns = [absolute];
+  // Rewrite concrete Windows user folder names (`/users/Administrator/...`)
+  // so PowerShell wildcard paths under real usernames match the canonical probes.
+  // (POSIX `*` does not expand leading dotfiles, so `/home/bob/*` stays benign.)
+  const winUserMatch = /^\/users\/([^/]+)(\/.*)$/i.exec(absolute);
+  if (winUserMatch && !/[*?[\]]/.test(winUserMatch[1]!)) {
+    probePatterns.push(`/users/user${winUserMatch[2]!}`);
+  }
+  for (const candidate of probePatterns) {
+    const matcher = parseSimpleGlob(candidate);
+    if (!matcher) return true;
+    if (CANONICAL_SENSITIVE_PROBE_PATHS.some((probe) => matchSimpleGlob(matcher, probe))) return true;
+  }
   // The canonical probes name one user and one application directory. The same
   // credential store under another home or app root (`/home/bob/.ss?/id_rs?`,
   // `/opt/app/*.pe?`) is recognized by its directory and file names instead.
@@ -337,17 +434,22 @@ function globCouldMatchSensitivePath(rawGlob: string): boolean {
       if (matchSimpleGlob(segmentMatcher, second) && firstMatcher && matchSimpleGlob(firstMatcher, first)) return true;
     }
   }
-  // File name globs anywhere (e.g. `.en?`, `id_*`, `*.pe?`, `/home/bob/.bash_histor?`)
+  // File name globs anywhere (e.g. `.en?`, `id_*`, `*.pe?`, `client.pf?`, `/home/bob/.bash_histor?`)
   const basePattern = segments.at(-1) ?? cleaned;
   const baseMatcher = parseSimpleGlob(basePattern);
   if (!baseMatcher) return true;
   // Only flag filename globs that specifically match a sensitive filename
   // without also matching a plain benign log filename like `access.log`.
-  return (
-    !matchSimpleGlob(baseMatcher, "access.log") &&
-    !matchSimpleGlob(baseMatcher, "app.txt") &&
-    CANONICAL_SENSITIVE_PROBE_NAMES.some((name) => matchSimpleGlob(baseMatcher, name))
-  );
+  if (matchSimpleGlob(baseMatcher, "access.log") || matchSimpleGlob(baseMatcher, "app.txt")) {
+    return false;
+  }
+  if (CANONICAL_SENSITIVE_PROBE_NAMES.some((name) => matchSimpleGlob(baseMatcher, name))) {
+    return true;
+  }
+  // A pattern ending in `*` (like `report-*` or `export-2026-*`) matches arbitrary
+  // extensions, so only test policy-extension intersection when the suffix is bounded.
+  if (baseMatcher.at(-1)?.kind === "star") return false;
+  return CONCRETE_SENSITIVE_FILE_GLOB_TOKENS.some((policyTokens) => globsCanIntersect(baseMatcher, policyTokens));
 }
 
 /**
@@ -463,9 +565,10 @@ function extractUnquotedShellWords(command: string) {
  * Returns true if the given POSIX or Windows remote path points to a sensitive
  * credential store, password hash, private key, or pseudo-filesystem.
  */
-export function isSensitiveRemotePath(rawPath: string): boolean {
+export function isSensitiveRemotePath(rawPath: string, operatingSystem = "LINUX"): boolean {
   const trimmed = rawPath.trim();
   if (!trimmed) return false;
+  const windowsOs = operatingSystem.toUpperCase() === "WINDOWS";
 
   // Windows-style paths (drive letter or backslashes)
   if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.includes("\\")) {
@@ -480,7 +583,7 @@ export function isSensitiveRemotePath(rawPath: string): boolean {
     // names the same file on the system drive.
     const winNormalized = `${driveMatch ? driveMatch[1] : "c:"}\\${winSegments.join("\\")}`;
     if (WINDOWS_SENSITIVE_PATHS.test(winNormalized)) return true;
-    if (hasSensitiveSegment(winSegments)) return true;
+    if (hasSensitiveSegment(winSegments, true)) return true;
     return isSensitiveFileName(winSegments.at(-1) ?? "");
   }
 
@@ -488,7 +591,7 @@ export function isSensitiveRemotePath(rawPath: string): boolean {
   const normalized = `/${segments.join("/")}`;
   if (PSEUDO_FILESYSTEM_ROOTS.test(normalized)) return true;
   if (SENSITIVE_SYSTEM_PATHS.test(normalized)) return true;
-  if (hasSensitiveSegment(segments)) return true;
+  if (hasSensitiveSegment(segments, windowsOs)) return true;
   // PowerShell and Win32 accept `/` as a separator, rooted at the current drive.
   const winSegments = collapsePathSegments(segments.map(win32Segment));
   const drive = /^[a-zA-Z]:$/.test(winSegments[0] ?? "") ? winSegments.shift()! : "c:";
@@ -497,44 +600,44 @@ export function isSensitiveRemotePath(rawPath: string): boolean {
 }
 
 const RAW_DRIVE_PATH = /[a-zA-Z]:[\\/].+/;
-const RAW_EMBEDDED_FILENAME = /(?:^|[/\\(=,:])([A-Za-z0-9._-]*\.env(?:\.[A-Za-z0-9._-]+)?)(?=$|[),;:'"`])/i;
+const RAW_EMBEDDED_FILENAME = /(?:^|[/\\(=,:])([A-Za-z0-9._-]*\.env(?![A-Za-z0-9_-])[^\s),;:'"`]*|\.envrc)(?=$|[),;:'"`])/i;
 
-function checkRawChunkForSensitivePath(chunk: string): boolean {
+function checkRawChunkForSensitivePath(chunk: string, operatingSystem: string): boolean {
   const cleaned = chunk.replace(/^~/, "/root").replace(/[),;:'"`]+$/, "");
-  if (cleaned && isSensitiveRemotePath(cleaned)) return true;
+  if (cleaned && isSensitiveRemotePath(cleaned, operatingSystem)) return true;
 
   // Embedded Windows drive path (e.g. `foo=C:\Windows\System32\config\SAM` or `(C:\...)`)
   const drive = RAW_DRIVE_PATH.exec(chunk);
   if (drive) {
     const driveCleaned = drive[0].replace(/[),;:'"`]+$/, "");
-    if (isSensitiveRemotePath(driveCleaned)) return true;
+    if (isSensitiveRemotePath(driveCleaned, operatingSystem)) return true;
   }
 
   // Embedded `~/` home path
   const homeIdx = chunk.indexOf("~/");
   if (homeIdx !== -1) {
     const homeCleaned = `/root${chunk.slice(homeIdx + 1)}`.replace(/[),;:'"`]+$/, "");
-    if (isSensitiveRemotePath(homeCleaned)) return true;
+    if (isSensitiveRemotePath(homeCleaned, operatingSystem)) return true;
   }
 
   // Embedded POSIX path starting at `/` or `.dotdir/` (e.g. `--file=/etc/shadow`, `(.ssh/id_rsa)`)
   const slashIdx = chunk.indexOf("/");
   if (slashIdx !== -1) {
     const absCleaned = chunk.slice(slashIdx).replace(/[),;:'"`]+$/, "");
-    if (isSensitiveRemotePath(absCleaned)) return true;
+    if (isSensitiveRemotePath(absCleaned, operatingSystem)) return true;
     // Walk backward across `[a-zA-Z0-9._-]` to catch `.ssh/id_rsa`, `.aws/credentials`, etc.
     let start = slashIdx;
     while (start > 0 && /[a-zA-Z0-9._-]/.test(chunk[start - 1]!)) start -= 1;
     if (start < slashIdx && chunk[start] === ".") {
       const relCleaned = chunk.slice(start).replace(/[),;:'"`]+$/, "");
-      if (isSensitiveRemotePath(relCleaned)) return true;
+      if (isSensitiveRemotePath(relCleaned, operatingSystem)) return true;
     }
   }
 
-  // Embedded `.env`, `.env.*`, or `*.env` filename (e.g. `cat(.env.production)`, `--env-file=app.env`)
+  // Embedded `.env`, `.env.*`, `*.env`, `*.env.*`, `.env~`, `*.env~`, or `.envrc` filename
   // without mistaking substrings like `notes.envelope` for `.env`.
   const envMatch = RAW_EMBEDDED_FILENAME.exec(chunk);
-  if (envMatch && isSensitiveRemotePath(envMatch[1]!)) return true;
+  if (envMatch && isSensitiveRemotePath(envMatch[1]!, operatingSystem)) return true;
 
   return false;
 }
@@ -550,7 +653,7 @@ export function commandMentionsSensitivePath(command: string, operatingSystem = 
   for (const chunk of command.split(/[\s'"`;&|<>]+/)) {
     if (!chunk || seenRaw.has(chunk)) continue;
     seenRaw.add(chunk);
-    if (checkRawChunkForSensitivePath(chunk)) return true;
+    if (checkRawChunkForSensitivePath(chunk, operatingSystem)) return true;
   }
   // PowerShell cmdlets can interpret wildcards even when the argument is quoted.
   const windows = operatingSystem.toUpperCase() === "WINDOWS";
@@ -571,7 +674,7 @@ export function commandMentionsSensitivePath(command: string, operatingSystem = 
       if (!cleaned) continue;
       if (!seenLiterals.has(cleaned)) {
         seenLiterals.add(cleaned);
-        if (isSensitiveRemotePath(cleaned)) return true;
+        if (isSensitiveRemotePath(cleaned, operatingSystem)) return true;
       }
       if (hasUnquotedGlobOrBrace || windows || programPattern) {
         const pattern = windows || programPattern ? cleaned : shellPattern.slice(offset).trim().replace(/[),;]+$/, "");

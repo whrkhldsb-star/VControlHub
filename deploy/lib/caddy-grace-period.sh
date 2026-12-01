@@ -10,25 +10,45 @@ caddyfile_has_grace_period() {
 	grep -Eq '^[[:space:]]*grace_period[[:space:]]' "$1"
 }
 
-# Prefer the configured upstream over legacy loopback defaults even when a
-# different site appears first. Refuse ambiguous matches instead of editing it.
+# Match a single catch-all proxy in a site or shared route snippet. Track
+# standalone Caddy block delimiters, not braces inside placeholders like {uri}.
+# Refuse conditional/nested upstreams rather than installing a route in a
+# different scope. Never use another port to guess which site to edit.
 caddyfile_with_direct() {
-	awk -v upstream="$2" -v localhost="localhost:${2##*:}" '
-		FNR == NR {
-			if ($1 != "reverse_proxy") next
-			rank = $2 == upstream ? 3 : $2 == localhost ? 2 : $2 == "127.0.0.1:3000" ? 1 : 0
-			if (rank > best) { best=rank; line=FNR; count=1 } else if (rank == best) count++
-			next
+	local upstream=$2 host=${2%:*} localhost=''
+	if [[ $host == localhost || $host == '[::1]' || $host =~ ^127(\.[0-9]{1,3}){3}$ ]]; then
+		localhost="localhost:${upstream##*:}"
+	fi
+	awk -v upstream="$upstream" -v localhost="$localhost" '
+		{
+			lines[NR]=$0
+			sub(/(^|[[:space:]])#.*/, ""); sub(/[[:space:]]+$/, "")
+			# A heredoc may contain arbitrary text resembling sites or directives.
+			if ($0 ~ /(^|[[:space:]])<<[^[:space:]]+/) invalid=1
+			if ($1 == "}") { if (--depth < 0 || NF != 1) invalid=1; next }
+			if ($1 == "reverse_proxy" && ($2 == upstream || (localhost && $2 == localhost))) {
+				if (depth != 1 || !site || (NF != 2 && !(NF == 3 && $3 == "{"))) invalid=1
+				count++; target=site; proxy=NR
+			}
+			if ($1 == "reverse_proxy" && ($2 == "/direct" || $2 == "/direct/*") && NF >= 3) {
+				if (depth != 1) conditional[site]=1
+				if ($2 == "/direct") exact[site]++
+				if ($2 == "/direct/*") subtree[site]++
+			}
+			if ($NF == "{") { if (depth++ == 0) site=(NF > 1 ? NR : 0) }
 		}
-		FNR == line && count == 1 {
-			print "\t# TR-002: Direct Gateway"
-			print "\treverse_proxy /direct 127.0.0.1:31888"
-			print "\treverse_proxy /direct/* 127.0.0.1:31888"
-			emitted=1
+		END {
+			if (invalid || depth || count != 1 || conditional[target] || exact[target] > 1 || subtree[target] > 1) exit 1
+			for (i=1; i<=NR; i++) {
+				if (i == proxy) {
+					match(lines[i], /^[[:space:]]*/); indent=substr(lines[i], 1, RLENGTH)
+					if (!exact[target]) print indent "reverse_proxy /direct 127.0.0.1:31888"
+					if (!subtree[target]) print indent "reverse_proxy /direct/* 127.0.0.1:31888"
+				}
+				print lines[i]
+			}
 		}
-		{ print }
-		END { exit !emitted }
-	' "$1" "$1"
+	' "$1"
 }
 
 # Prints the Caddyfile with grace_period in its global options block,

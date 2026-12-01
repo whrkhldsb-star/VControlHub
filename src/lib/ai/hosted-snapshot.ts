@@ -1,134 +1,86 @@
-/** A deleted server clears the FK, but not the identity recorded in the card. */
-function recordedPrimaryId(params: Record<string, unknown>) {
-  const snapshot = params.serverSnapshot;
-  if (snapshot && typeof snapshot === "object" && "id" in snapshot && typeof snapshot.id === "string") return snapshot.id;
-  return typeof params.serverId === "string" ? params.serverId : null;
+type Fields = Record<string, unknown>;
+type Card = { serverId: string | null; params: string; result?: string | null; targetServerIds?: string[]; serverIds?: string[]; servers?: unknown[] };
+
+function record(value: unknown): Fields {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Fields : {};
+}
+
+function parseRecord(raw?: string | null): Fields {
+  if (!raw) return {};
+  try { return record(JSON.parse(raw)); } catch { return {}; }
+}
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && !!id) : [];
 }
 
 /** Legacy cards have only their original serverId. Never join to today's inventory for history. */
-export function withHostedServerSnapshot<T extends { params: string; serverId: string | null }>(action: T) {
-  let server: { id: string; name: string; host: string } | null = null;
-  try {
-    const snapshot = JSON.parse(action.params).serverSnapshot;
-    if (snapshot && snapshot.id === action.serverId && typeof snapshot.name === "string" && typeof snapshot.host === "string") {
-      server = { id: snapshot.id, name: snapshot.name, host: snapshot.host };
-    }
-  } catch { /* Legacy or malformed params. */ }
+export function withHostedServerSnapshot<T extends Card>(action: T) {
+  const { id, name, host } = record(parseRecord(action.params).serverSnapshot);
+  const server = typeof id === "string" && id === action.serverId && typeof name === "string" && typeof host === "string"
+    ? { id, name, host } : null;
   return { ...action, server };
 }
 
-/** Collect all server IDs referenced by an action (primary serverId, multi-target params, and server inventory results). */
-export function collectHostedActionServerIds(action: { serverId: string | null; params: string; result?: string | null }): string[] {
+/** Inventory, automation and playbook cards record targets in different places, including after FK deletion. */
+export function collectHostedActionServerIds(action: Card): string[] {
   const ids = new Set<string>();
-  if (action.serverId) ids.add(action.serverId);
-  try {
-    const parsed: unknown = JSON.parse(action.params);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const record = parsed as Record<string, unknown>;
-      const primary = recordedPrimaryId(record);
-      if (primary) ids.add(primary);
-      if (Array.isArray(record.serverIds)) {
-        for (const id of record.serverIds) {
-          if (typeof id === "string" && id) ids.add(id);
-        }
-      }
-      if (Array.isArray(record.serverSnapshots)) {
-        for (const snap of record.serverSnapshots) {
-          if (snap && typeof snap === "object" && typeof (snap as Record<string, unknown>).id === "string") {
-            ids.add((snap as Record<string, unknown>).id as string);
-          }
-        }
-      }
+  const add = (value: unknown) => { if (typeof value === "string" && value) ids.add(value); };
+  const params = parseRecord(action.params);
+  const result = parseRecord(action.result);
+  for (const fields of [record(action), params, result, record(result.data)]) {
+    add(fields.serverId);
+    add(record(fields.serverSnapshot).id);
+    add(record(fields.latest).serverId);
+    add(record(fields.latestSample).serverId);
+    for (const key of ["serverIds", "targetServerIds", "contributingServerIds"]) strings(fields[key]).forEach(add);
+    for (const key of ["servers", "serverSnapshots", "targets"]) {
+      const entries = fields[key];
+      if (Array.isArray(entries)) entries.forEach(entry => add(record(entry)[key === "targets" ? "serverId" : "id"]));
     }
-  } catch { /* ignore malformed params */ }
-  if (action.result) {
-    try {
-      const parsedResult: unknown = JSON.parse(action.result);
-      if (parsedResult && typeof parsedResult === "object" && !Array.isArray(parsedResult)) {
-        const resRecord = parsedResult as Record<string, unknown>;
-        const dataRecord =
-          resRecord.data && typeof resRecord.data === "object" && !Array.isArray(resRecord.data)
-            ? (resRecord.data as Record<string, unknown>)
-            : null;
-        for (const list of [resRecord.servers, dataRecord?.servers]) {
-          if (Array.isArray(list)) {
-            for (const entry of list) {
-              if (entry && typeof entry === "object" && typeof (entry as Record<string, unknown>).id === "string") {
-                const sid = (entry as Record<string, unknown>).id as string;
-                if (sid) ids.add(sid);
-              }
-            }
-          }
-        }
-        if (Array.isArray(resRecord.targets)) {
-          for (const entry of resRecord.targets) {
-            if (entry && typeof entry === "object" && typeof (entry as Record<string, unknown>).serverId === "string") {
-              const sid = (entry as Record<string, unknown>).serverId as string;
-              if (sid) ids.add(sid);
-            }
-          }
-        }
-      }
-    } catch { /* ignore malformed result */ }
   }
   return [...ids];
 }
 
-/**
- * Redact stored server-scoped fields (`configPreview`, `content`, `expectedBeforeSha256`,
- * `serverSnapshot`, and out-of-scope entries in `serverSnapshots` / `serverIds`) whenever
- * the viewer no longer has `server:read` access to the referenced server(s).
- */
-export function sanitizeHostedActionForVisibleServers<T extends { params: string; serverId: string | null }>(
-  action: T,
-  visibleServerIds: ReadonlySet<string>,
-) {
-  let primaryVisible = !action.serverId || visibleServerIds.has(action.serverId);
-  let sanitizedParams = action.params;
-  try {
-    const parsed: unknown = JSON.parse(action.params);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      const next: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
-      const primary = recordedPrimaryId(next);
-      if (primary && !visibleServerIds.has(primary)) primaryVisible = false;
-      let changed = false;
-      if (!primaryVisible) {
-        for (const key of ["configPreview", "content", "expectedBeforeSha256", "serverSnapshot"]) {
-          if (key in next) {
-            delete next[key];
-            changed = true;
-          }
-        }
-      }
-      if (Array.isArray(next.serverSnapshots)) {
-        const filtered = next.serverSnapshots.filter(
-          (entry) =>
-            entry &&
-            typeof entry === "object" &&
-            typeof (entry as Record<string, unknown>).id === "string" &&
-            visibleServerIds.has((entry as Record<string, unknown>).id as string),
-        );
-        if (filtered.length !== next.serverSnapshots.length) {
-          next.serverSnapshots = filtered;
-          changed = true;
-        }
-      }
-      if (Array.isArray(next.serverIds)) {
-        const filtered = next.serverIds.filter(
-          (id): id is string => typeof id === "string" && visibleServerIds.has(id),
-        );
-        if (filtered.length !== next.serverIds.length) {
-          next.serverIds = filtered;
-          changed = true;
-        }
-      }
-      if (changed) {
-        sanitizedParams = JSON.stringify(next);
-      }
-    }
-  } catch { if (!primaryVisible) sanitizedParams = "{}"; }
+/** A legacy fleet average can't be authorized from the identity of its newest sample alone. */
+export function visibleTrafficSummary(raw: string | null | undefined, visible: ReadonlySet<string>, actionType?: string) {
+  const result = parseRecord(raw);
+  const data = result.data !== undefined ? record(result.data) : result;
+  if (actionType !== "query_traffic" && !["contributingServerIds", "averageRxBps", "averageTxBps", "latestSample"].some(key => key in data)) return true;
+  return Array.isArray(data.contributingServerIds) && data.contributingServerIds.every(id => typeof id === "string" && visible.has(id)) &&
+    [data.latest, data.latestSample].every(sample => {
+      const { serverId } = record(sample);
+      return serverId == null || (typeof serverId === "string" && visible.has(serverId));
+    });
+}
 
-  const sanitizedAction = sanitizedParams === action.params ? action : { ...action, params: sanitizedParams };
-  const withSnap = withHostedServerSnapshot(sanitizedAction);
-  return primaryVisible ? withSnap : { ...withSnap, server: null };
+/** Free-form params (commands, names, config previews) cannot be split safely across a partially visible proposal. */
+export function sanitizeHostedActionForVisibleServers<T extends Card>(
+  action: T, visible: ReadonlySet<string>, allowParams = true,
+) {
+  const params = parseRecord(action.params);
+  const primaryVisible = allowParams && [action.serverId, params.serverId, record(params.serverSnapshot).id]
+    .every(id => !id || (typeof id === "string" && visible.has(id)));
+  const idsVisible = (value: unknown) => strings(value).filter(id => visible.has(id));
+  const snapshotsVisible = (value: unknown[]) => value.filter(entry => {
+    const { id } = record(entry);
+    return typeof id === "string" && visible.has(id);
+  });
+  const allVisible = allowParams && collectHostedActionServerIds(action).every(id => visible.has(id));
+  const safeParams: Fields = {};
+  if (allowParams && !allVisible) {
+    if (primaryVisible && action.serverId) {
+      safeParams.serverId = action.serverId;
+      safeParams.serverSnapshot = params.serverSnapshot;
+    }
+    for (const key of ["serverIds", "targetServerIds"]) if (Array.isArray(params[key])) safeParams[key] = idsVisible(params[key]);
+    for (const key of ["serverSnapshots", "servers"]) if (Array.isArray(params[key])) safeParams[key] = snapshotsVisible(params[key]);
+  }
+  return withHostedServerSnapshot({ ...action,
+    serverId: primaryVisible ? action.serverId : null,
+    ...(action.targetServerIds && { targetServerIds: allowParams ? idsVisible(action.targetServerIds) : [] }),
+    ...(action.serverIds && { serverIds: allowParams ? idsVisible(action.serverIds) : [] }),
+    ...(action.servers && { servers: allowParams ? snapshotsVisible(action.servers) : [] }),
+    params: allVisible ? action.params : JSON.stringify(safeParams),
+  });
 }

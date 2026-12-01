@@ -13,7 +13,7 @@ import { maskCommandOutput, maskSecretsOnly } from "@/lib/command/output-masker"
 
 /** The masker as it was before the fix, for a differential check on inputs it handles in reasonable time. */
 const LEGACY_PATTERNS: Array<[RegExp, string]> = [
-  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]"],
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, "[REDACTED PRIVATE KEY]"],
   [/(\b(?:Authorization|Proxy-Authorization)\s*:\s*(?:Bearer|Basic|Token)\s+)[^\s'",;]+/gi, "$1[REDACTED]"],
   [/(\bBearer\s+)[A-Za-z0-9._~+/=-]{16,}/g, "$1[REDACTED]"],
   [/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,})\b/g, "[REDACTED_TOKEN]"],
@@ -94,7 +94,8 @@ describe("command output masker (ReDoS fix)", () => {
   it("stays linear on adversarial PEM headers without a footer", () => {
     const output = "-----BEGIN PRIVATE KEY-----\n".repeat(Math.ceil((1024 * 1024) / 28));
     // The former pattern needed ~1.5 s for 256 KiB and grew quadratically (~25 s for this 1 MiB input).
-    expect(timed(() => expect(maskSecretsOnly(output)).toBe(output))).toBeLessThan(2_000);
+    // Unmatched BEGIN headers are also redacted through EOF so truncated keys never leak at rest.
+    expect(timed(() => expect(maskSecretsOnly(output)).toBe("[REDACTED PRIVATE KEY]"))).toBeLessThan(2_000);
   });
 
   it("stays linear on long dotted and dashed runs (minified JS, version strings)", () => {

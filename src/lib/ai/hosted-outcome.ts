@@ -20,7 +20,7 @@ import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { configChangeFromTrailer, configRollbackFromTrailer, parseConfigResultTrailer } from "./hosted-config-change";
 import { type HostedActionSession, missingHostedPermission, sessionForTeamScope } from "./hosted-helpers";
-import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
+import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers, visibleTrafficSummary } from "./hosted-snapshot";
 
 const CONFIG_ACTION_TYPES = new Set(["modify_config", "rollback_config"]);
 
@@ -393,10 +393,12 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
 export function sanitizeStoredActionResult(
   rawResult: string | null | undefined,
   visibleServerIds: ReadonlySet<string> | null,
+  actionType?: string,
 ): string | null {
   if (!rawResult) return rawResult ?? null;
   if (visibleServerIds === null) return rawResult;
   const parsed = parseStoredObject(rawResult);
+  if (!visibleTrafficSummary(rawResult, visibleServerIds, actionType)) return JSON.stringify({ redacted: true });
   // Safe queries can return arbitrary objects, arrays, or legacy malformed
   // text. When no target is visible, never copy the opaque result or errors.
   if (visibleServerIds.size === 0) return JSON.stringify({
@@ -482,6 +484,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
       messageId: true,
       toolCallId: true,
       serverId: true,
+      targetServerIds: true,
       teamId: true,
       actionType: true,
       actionName: true,
@@ -512,14 +515,15 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
     const visibleServers = await prisma.server.findMany({
       where: {
         id: { in: referencedServerIds },
-        ...(action.teamId !== null || action.actionType !== "list_servers" ? { teamId: action.teamId } : {}),
+        ...(action.teamId !== null || !["list_servers", "query_traffic"].includes(action.actionType) ? { teamId: action.teamId } : {}),
         AND: [serverTeamWhere(teamScope)],
       },
       select: { id: true },
     });
     for (const s of visibleServers) visibleServerIds.add(s.id);
   }
-  const allTargetsVisible = referencedServerIds.every((sid) => visibleServerIds.has(sid));
+  const allTargetsVisible = referencedServerIds.every((sid) => visibleServerIds.has(sid)) &&
+    (action.actionType !== "query_traffic" || visibleTrafficSummary(action.result, visibleServerIds, action.actionType));
 
   const storedResult = parseStoredObject(action.result);
   const linkedCommandId =
@@ -649,12 +653,13 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
         result: sanitizeStoredActionResult(
           latest.result,
           effectiveVisibleIds,
+          latest.actionType,
         ),
       }
     : latest;
 
   return {
-    action: sanitizeHostedActionForVisibleServers(sanitizedLatest, effectiveVisibleIds),
+    action: sanitizeHostedActionForVisibleServers(sanitizedLatest, effectiveVisibleIds, canReadAction),
     command,
   };
 }

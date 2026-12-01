@@ -1,11 +1,13 @@
-import type { AiAutomationMode, CommandRequestStatus } from "@prisma/client";
+import type { AiAutomationMode, CommandRequestStatus, Prisma } from "@prisma/client";
 import { getPermissionsFromRoles, sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
+import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { decideCommandApproval, type ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { getAiInlineWaitSeconds } from "@/lib/runtime-settings/service";
 import { missingHostedPermission, normalizeHostedRollout } from "./hosted-helpers";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
+import { collectHostedActionServerIds } from "./hosted-snapshot";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
@@ -128,6 +130,34 @@ type HostedStreamIdentity = {
 
 class HostedStreamAccessError extends ForbiddenError {}
 
+type DisclosureScope = { actionType: string; teamId: string | null; serverIds: string[] };
+
+/** Recheck the frozen target set (including query result provenance) against current grants.
+ * A later round resends earlier results, so check all its inputs, not just the last tool call. */
+async function assertToolDisclosure(
+  session: SessionPayload, scopes: DisclosureScope[], locale: Locale, db: Pick<Prisma.TransactionClient, "server"> = prisma,
+) {
+  const denied = () => new HostedStreamAccessError(t("backend.ai.hostedAuthorizationChanged", locale));
+  const groups = new Map<string, { teamId?: string | null; connect: boolean; ids: Set<string> }>();
+  for (const { actionType, teamId, serverIds } of scopes) {
+    if (missingHostedPermission(session, actionType)) throw denied();
+    if (!serverIds.length) continue;
+    if (!sessionHasPermission(session, "server:read")) throw denied();
+    const connect = !["list_servers", "query_traffic"].includes(actionType);
+    const anyTeam = !connect && teamId === null;
+    const key = JSON.stringify([teamId, connect]);
+    const group = groups.get(key) ?? { ...(anyTeam ? {} : { teamId }), connect, ids: new Set<string>() };
+    for (const id of serverIds) group.ids.add(id);
+    groups.set(key, group);
+  }
+  for (const { teamId, connect, ids } of groups.values()) {
+    const count = await db.server.count({
+      where: { id: { in: [...ids] }, teamId, AND: [serverTeamWhere(session), ...(connect ? [serverTeamWhere(session, "connect")] : [])] },
+    }).catch(() => { throw denied(); });
+    if (count !== ids.size) throw denied();
+  }
+}
+
 async function currentHostedSession(input: HostedStreamIdentity & { locale: Locale }) {
   const original = input.session;
   const current = await input.reloadSession().catch((error: unknown) => {
@@ -204,6 +234,7 @@ async function waitForInlineCommandTerminal(input: {
 }
 
 async function processHostedTools(input: HostedStreamIdentity & {
+  disclosureScopes: DisclosureScope[];
   signal: AbortSignal;
   userMessageId: string;
   leaseToken?: string;
@@ -293,6 +324,9 @@ async function processHostedTools(input: HostedStreamIdentity & {
       });
       actionId = action.id;
       const dispatchSession = await currentHostedSession(input);
+      const scope = { actionType: tool.actionType, teamId: action.teamId, serverIds: collectHostedActionServerIds(action) };
+      input.disclosureScopes.push(scope);
+      await assertToolDisclosure(dispatchSession, input.disclosureScopes, input.locale);
       input.signal.throwIfAborted();
       // Creation rechecks the live mode. A rejected proposal must never appear as awaiting approval.
       input.send({
@@ -396,8 +430,8 @@ async function processHostedTools(input: HostedStreamIdentity & {
             sendComment: input.sendComment,
           });
           if (terminalStatus) {
+            await assertToolDisclosure(await currentHostedSession(input), input.disclosureScopes, input.locale);
             await projectCommandOutcomeToHostedAction(commandRequestId);
-            await currentHostedSession(input);
             const toolMsg = await prisma.aiMessage.findUnique({
               where: { id: action.id },
               select: { content: true },
@@ -416,6 +450,8 @@ async function processHostedTools(input: HostedStreamIdentity & {
                 // keep fallback summary
               }
             }
+            scope.serverIds = collectHostedActionServerIds({ ...action, result: JSON.stringify(projected) });
+            await assertToolDisclosure(await currentHostedSession(input), input.disclosureScopes, input.locale);
             const ok = projected.success === true;
             input.send({
               type: "tool_execution",
@@ -482,6 +518,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
           submitterMayExecute &&
           (!approvalCheck.requiresApproval || canSelfApprove);
 
+        await assertToolDisclosure(await currentHostedSession(input), input.disclosureScopes, input.locale);
         answered = true;
         input.send({
           type: "tool_approval_needed",
@@ -512,6 +549,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
         { actionType: tool.actionType, serverId: action.serverId, teamId: action.teamId, params },
         { session: dispatchSession, locale: input.locale, revalidate, signal: input.signal, knowledgeBudget: input.knowledgeBudget },
       );
+      scope.serverIds = collectHostedActionServerIds({ ...action, result: JSON.stringify(execution.data) });
       // Recheck live session AFTER acquiring the conversation/generation lock and BEFORE
       // persisting remote tool output into conversation history. If permissions/team/session
       // were revoked during execution or while waiting for the lock, still commit the audit
@@ -519,7 +557,8 @@ async function processHostedTools(input: HostedStreamIdentity & {
       const postSessionError = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
         let accessError: HostedStreamAccessError | null = null;
         try {
-          await currentHostedSession(input);
+          const live = await currentHostedSession(input);
+          await assertToolDisclosure(live, input.disclosureScopes, input.locale, tx);
         } catch (err) {
           if (err instanceof HostedStreamAccessError) {
             accessError = err;
@@ -576,7 +615,8 @@ async function processHostedTools(input: HostedStreamIdentity & {
         throw postSessionError;
       }
       // Final authorization check immediately before disclosing tool output over SSE.
-      await currentHostedSession(input);
+      const live = await currentHostedSession(input);
+      await assertToolDisclosure(live, input.disclosureScopes, input.locale);
       input.send({
         type: "tool_result",
         toolCallId,
@@ -702,6 +742,10 @@ function createStreamingResponse(input: HostedStreamIdentity & {
         }
       };
       const mutatingStepsRef = { count: 0 };
+      const disclosureScopes: DisclosureScope[] = [];
+      const revalidateResults = async (tx?: Prisma.TransactionClient) => {
+        await assertToolDisclosure(await currentHostedSession(input), disclosureScopes, input.locale, tx);
+      };
       const turnWaitDeadlineMs = Date.now() + MAX_INLINE_TURN_WAIT_BUDGET_MS;
       const maxRounds = maxToolRoundsForMode(input.automationMode);
       const cleanupOrphanUser = async () => {
@@ -788,6 +832,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
         if (result.readError || cancelled) return;
         const toolResults = input.hostingEnabled
           ? await processHostedTools({
+              disclosureScopes,
               signal: abortController.signal, userMessageId: input.userMessageId, leaseToken: input.leaseToken, knowledgeBudget: input.knowledgeBudget,
               toolCalls: result.toolCalls,
               conversationId: input.conversationId,
@@ -839,8 +884,8 @@ function createStreamingResponse(input: HostedStreamIdentity & {
           let nextCalls: typeof result.toolCalls = [];
           let nextResults: typeof toolResults = [];
           abortController.signal.throwIfAborted();
-          await currentHostedSession(input);
           await withChatGeneration(input.conversationId, input.userMessageId, async () => undefined, input.leaseToken);
+          await revalidateResults();
           abortController.signal.throwIfAborted();
           try {
             const followUp = await sendChatRequest(
@@ -865,7 +910,8 @@ function createStreamingResponse(input: HostedStreamIdentity & {
               const followUpResult = await consumeProviderChatStream({
                 body: followUp.response.body,
                 providerType: followUp.providerType,
-                onEvent: (event: ChatStreamEvent) => send(event),
+                // This text can quote the tool. Release the bounded reply only after the post-provider grant check.
+                onEvent: () => {},
                 signal: abortController.signal,
                 idleTimeoutMs: TOOL_FOLLOW_UP_IDLE_TIMEOUT_MS,
                 totalTimeoutMs: STREAM_TOTAL_TIMEOUT_MS,
@@ -882,23 +928,30 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                 const reasoningContent = followUpResult.reasoning && followUpResult.reasoning.length > MAX_PERSISTED_ASSISTANT_CHARS
                   ? followUpResult.reasoning.slice(0, MAX_PERSISTED_ASSISTANT_CHARS)
                   : followUpResult.reasoning || undefined;
-                const row = await withChatGeneration(input.conversationId, input.userMessageId, (tx) => tx.aiMessage.create({
-                  data: {
-                    conversationId: input.conversationId,
-                    role: "assistant",
-                    content,
-                    reasoningContent,
-                    toolCalls: JSON.stringify(sanitizeToolCallsForProvider(calls)),
-                    model: input.model,
-                    inputTokens: followUpResult.inputTokens,
-                    outputTokens: followUpResult.outputTokens,
-                    latencyMs: Date.now() - followUp.startTime,
-                  },
-                }), input.leaseToken);
+                const row = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
+                  await revalidateResults(tx);
+                  return tx.aiMessage.create({
+                    data: {
+                      conversationId: input.conversationId,
+                      role: "assistant",
+                      content,
+                      reasoningContent,
+                      toolCalls: JSON.stringify(sanitizeToolCallsForProvider(calls)),
+                      model: input.model,
+                      inputTokens: followUpResult.inputTokens,
+                      outputTokens: followUpResult.outputTokens,
+                      latencyMs: Date.now() - followUp.startTime,
+                    },
+                  });
+                }, input.leaseToken);
+                await revalidateResults();
+                if (followUpResult.reasoning) send({ type: "reasoning", content: followUpResult.reasoning });
+                if (followUpResult.content) send({ type: "content", content: followUpResult.content });
                 followUpPersisted = Boolean(followUpResult.content || followUpResult.reasoning);
                 if (calls.length > 0) {
                   nextCalls = calls;
                   nextResults = await processHostedTools({
+                    disclosureScopes,
                     signal: abortController.signal, userMessageId: input.userMessageId, leaseToken: input.leaseToken, knowledgeBudget: input.knowledgeBudget,
                     toolCalls: calls,
                     conversationId: input.conversationId,
@@ -948,21 +1001,26 @@ function createStreamingResponse(input: HostedStreamIdentity & {
           }
           if (!followUpPersisted) {
             const fallback = toolResultFallback(pendingResults, input.locale);
+            await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
+              await revalidateResults(tx);
+              return tx.aiMessage.create({
+                data: {
+                  conversationId: input.conversationId,
+                  role: "assistant",
+                  content: fallback,
+                  model: input.model,
+                  latencyMs: Date.now() - input.startTime,
+                },
+              });
+            }, input.leaseToken);
+            await revalidateResults();
             send({ type: "content", content: fallback });
-            await withChatGeneration(input.conversationId, input.userMessageId, (tx) => tx.aiMessage.create({
-              data: {
-                conversationId: input.conversationId,
-                role: "assistant",
-                content: fallback,
-                model: input.model,
-                latencyMs: Date.now() - input.startTime,
-              },
-            }), input.leaseToken);
           }
           pendingCalls = nextCalls;
           pendingResults = nextResults;
         }
 
+        if (allToolResults.length) await revalidateResults();
         finishedAnswer = true;
         send({
           type: "done",

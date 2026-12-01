@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamCreateData, seesAllCustomers } from "@/lib/auth/team-scope";
+import { lockLiveCustomer, teamCreateData, seesAllCustomers } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -91,21 +91,33 @@ export async function createItsmConnection(
     assertOutboundReady(parsed.provider, config, credentials);
   }
   const teamId = resolveConnectionTeamId(session, parsed.teamId);
-  if (await isArchivedItsmTeam(teamId)) {
-    throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  const createData = {
+    name: parsed.name,
+    provider: parsed.provider,
+    direction,
+    enabled: parsed.enabled ?? true,
+    credentialsEnc: encryptCredentials(credentials),
+    config: config as Prisma.InputJsonValue,
+    teamId,
+    createdById: session?.userId ?? null,
+  };
+  let row;
+  if (teamId) {
+    if (typeof prisma.$transaction === "function") {
+      row = await prisma.$transaction(async (tx) => {
+        await lockLiveCustomer(tx, teamId);
+        return tx.itsmConnection.create({ data: createData });
+      });
+    } else {
+      const live = typeof prisma.team?.findFirst === "function"
+        ? await prisma.team.findFirst({ where: { id: teamId, deletedAt: null }, select: { id: true } })
+        : !(await isArchivedItsmTeam(teamId));
+      if (!live) throw new NotFoundError(t("backend.customer.notFound"));
+      row = await prisma.itsmConnection.create({ data: createData });
+    }
+  } else {
+    row = await prisma.itsmConnection.create({ data: createData });
   }
-  const row = await prisma.itsmConnection.create({
-    data: {
-      name: parsed.name,
-      provider: parsed.provider,
-      direction,
-      enabled: parsed.enabled ?? true,
-      credentialsEnc: encryptCredentials(credentials),
-      config: config as Prisma.InputJsonValue,
-      teamId,
-      createdById: session?.userId ?? null,
-    },
-  });
   return toConnectionRecord(row);
 }
 
@@ -185,14 +197,23 @@ export async function updateItsmConnection(
     }
   }
 
-  const updated = await prisma.itsmConnection.updateMany({
-    where: { ...connectionScope(session), id, teamId: existing.teamId, updatedAt: existing.updatedAt },
-    data,
-  });
-  if (updated.count === 0)
-    throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
-  const row = await prisma.itsmConnection.findUnique({ where: { id } });
-  if (!row) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  const applyUpdate = async (db: Prisma.TransactionClient | typeof prisma) => {
+    const updated = await db.itsmConnection.updateMany({
+      where: { ...connectionScope(session), id, teamId: existing.teamId, updatedAt: existing.updatedAt },
+      data,
+    });
+    if (updated.count === 0)
+      throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+    const row = await db.itsmConnection.findUnique({ where: { id } });
+    if (!row) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+    return row;
+  };
+  const row = existing.teamId && typeof prisma.$transaction === "function"
+    ? await prisma.$transaction(async (tx) => {
+        await lockLiveCustomer(tx, existing.teamId!);
+        return applyUpdate(tx);
+      })
+    : await applyUpdate(prisma);
   return toConnectionRecord(row);
 }
 

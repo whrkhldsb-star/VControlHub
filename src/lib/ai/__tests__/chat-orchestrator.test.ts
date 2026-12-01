@@ -14,6 +14,7 @@ const { mocks } = vi.hoisted(() => ({
     executeSafeAction: vi.fn(),
     parseToolCall: vi.fn(),
     prisma: {
+      server: { count: vi.fn() },
       aiMessage: { upsert: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
       aiHostedAction: { update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
       $transaction: vi.fn(),
@@ -97,6 +98,7 @@ describe("createAiChatResponse", () => {
     mocks.prisma.aiMessage.create.mockResolvedValue({ id: "assistant-message-1" });
     mocks.prisma.aiMessage.deleteMany.mockResolvedValue({ count: 1 });
     mocks.prisma.aiHostedAction.update.mockResolvedValue({ id: "action-1" });
+    mocks.prisma.server.count.mockResolvedValue(1);
     mocks.prisma.$transaction.mockResolvedValue([]);
   });
 
@@ -144,6 +146,68 @@ describe("createAiChatResponse", () => {
     await response.text();
     expect(mocks.executeSafeAction).toHaveBeenCalledTimes(executions);
     expect(mocks.sendChatRequest.mock.calls.at(-1)![0].tools).toBeUndefined();
+  });
+
+  it.each(["remote read", "inventory"])("withholds a %s whose server grant changes during execution, including from storage", async kind => {
+    repeatedTools(1);
+    const remote = kind === "remote read";
+    const original: SessionPayload = { ...session, roles: ["operator"], currentTeamId: "team", permissions: ["ai:chat", "server:read", "server:ssh"] };
+    if (remote) {
+      mocks.parseToolCall.mockImplementation(call => ({ toolCallId: call.id, args: {}, tool: { name: "read_file", actionType: "read_file", autoApproved: true } }));
+      mocks.createHostedAction.mockResolvedValue({ id: "act", params: "{}", serverId: "target", teamId: "team" });
+    }
+    let visible = true;
+    mocks.prisma.server.count.mockImplementation(async () => visible ? 1 : 0);
+    mocks.executeSafeAction.mockImplementation(async () => {
+      visible = false;
+      return { success: true, data: remote ? { stdout: "private-result" } : { servers: [{ id: "target", host: "private-result" }] } };
+    });
+    const response = await createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session: original, reloadSession: async () => original, locale: "en" });
+    const sse = await response.text();
+    expect(sse).toContain("Hosted actions have stopped");
+    expect(sse).not.toContain("private-result");
+    expect(mocks.prisma.aiHostedAction.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ result: null }) }));
+    expect(JSON.stringify(mocks.prisma.aiMessage.create.mock.calls)).not.toContain("private-result");
+    expect(mocks.sendChatRequest).toHaveBeenCalledOnce();
+    const where = JSON.stringify(mocks.prisma.server.count.mock.calls.at(-1));
+    expect(where).toContain("target");
+    expect(where).toContain("canRead");
+    if (remote) expect(where).toContain("canConnect");
+  });
+
+  it.each(["SSE", "provider"])("rechecks returned inventory IDs at the %s boundary after persistence", async boundary => {
+    repeatedTools(1);
+    mocks.executeSafeAction.mockResolvedValue({ success: true, data: { servers: [{ id: "target", host: "private-result" }] } });
+    // Persist authorized output. Lose the grant either before its SSE frame or before the next provider request.
+    mocks.prisma.server.count.mockResolvedValueOnce(1);
+    if (boundary === "provider") mocks.prisma.server.count.mockResolvedValueOnce(1);
+    mocks.prisma.server.count.mockResolvedValue(0);
+    const response = await createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session, reloadSession, locale: "en" });
+    const sse = await response.text();
+    expect(sse).toContain("Hosted actions have stopped");
+    expect(sse.includes("private-result")).toBe(boundary === "provider");
+    expect(JSON.stringify(mocks.prisma.aiMessage.create.mock.calls)).toContain("private-result");
+    expect(mocks.sendChatRequest).toHaveBeenCalledOnce();
+    expect(sse).not.toContain('"type":"done"');
+  });
+
+  it("withholds the provider's quoted follow-up and final result frame if the grant changes during generation", async () => {
+    repeatedTools(1);
+    mocks.executeSafeAction.mockResolvedValue({ success: true, data: { servers: [{ id: "target", host: "authorized-output" }] } });
+    let visible = true;
+    mocks.prisma.server.count.mockImplementation(async () => visible ? 1 : 0);
+    const first = mocks.sendChatRequest.getMockImplementation()!;
+    mocks.sendChatRequest.mockImplementationOnce(first).mockImplementationOnce(async () => {
+      visible = false;
+      return { response: upstreamResponse("private follow-up"), providerType: "OPENAI", startTime: Date.now() };
+    });
+    const response = await createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session, reloadSession, locale: "en" });
+    const sse = await response.text();
+    expect(sse).toContain("authorized-output"); // First result frame, while still authorized.
+    expect(sse).not.toContain("private follow-up");
+    expect(JSON.stringify(mocks.prisma.aiMessage.create.mock.calls)).not.toContain("private follow-up");
+    expect(sse).not.toContain('"type":"done"');
+    expect(mocks.sendChatRequest).toHaveBeenCalledTimes(2);
   });
 
   it("stops a tool batch when a pending read finishes after cancellation", async () => {

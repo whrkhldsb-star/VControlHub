@@ -196,10 +196,21 @@ export function offlineServiceCommands(prefix: string) {
 	const { services, timer, backup } = restoreServiceUnits(prefix);
 	const ifInstalled = (unit: string, action: string) =>
 		`{ [ "$(systemctl show -p LoadState --value ${unit})" = not-found ] || sudo systemctl ${action} ${unit}; }`;
+	// Keep the timer's previous runtime state in the operator's shell. A
+	// disabled timer may be active; never change enablement during recovery.
+	const stopTimer = `if systemctl is-active --quiet ${timer}; then vch_timer_was_active=1 && sudo systemctl stop ${timer}; else vch_timer_was_active=0; fi`;
+	const resumeTimer = `{ [ "\${vch_timer_was_active:?run the stop and start steps in the same shell}" = 0 ] || sudo systemctl start ${timer}; }`;
 	return {
-		stopServices: [ifInstalled(timer, "stop"), ifInstalled(backup, "stop"), `sudo systemctl stop ${services.join(" ")}`].join(" && "),
-		startServices: `sudo systemctl start ${services.reverse().join(" ")} && ${ifInstalled(timer, "enable --now")}`,
+		stopServices: [stopTimer, ifInstalled(backup, "stop"), `sudo systemctl stop ${services.join(" ")}`].join(" && "),
+		startServices: `sudo systemctl start ${services.reverse().join(" ")} && ${resumeTimer}`,
 	};
+}
+
+function restoreWithInstallationIdentity(restore: string) {
+	const { SERVICE_PREFIX, APP_USER } = process.env;
+	if (IS_WINDOWS) return APP_USER ? `$env:APP_USER='${APP_USER.replaceAll("'", "''")}'; ${restore}` : restore;
+	const settings = [SERVICE_PREFIX && `SERVICE_PREFIX=${shellQuote(SERVICE_PREFIX)}`, APP_USER && `APP_USER=${shellQuote(APP_USER)}`].filter(Boolean);
+	return settings.length ? `(export ${settings.join(" ")} && ${restore})` : restore;
 }
 
 export type OfflineRestorePlan = {
@@ -276,8 +287,8 @@ export async function prepareOfflineRestore(input: {
 			// The file just verified: records hold a path relative to the backup
 			// storage root (BACKUP_DIR), not to the app directory the command
 			// runs in, so the relative path pointed at a file that is not there.
-			// A custom prefix in the running service need not be exported by the operator's shell.
-			restore: !IS_WINDOWS && process.env.SERVICE_PREFIX ? `(export SERVICE_PREFIX=${shellQuote(prefix)} && ${restore})` : restore,
+			// The operator's shell need not have the running service's identity settings.
+			restore: restoreWithInstallationIdentity(restore),
 		},
 	};
 }

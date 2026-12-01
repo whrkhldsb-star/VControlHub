@@ -29,6 +29,30 @@ export function restoreServiceUnits(prefix = "vcontrolhub") {
   };
 }
 
+/** An absent optional unit is harmless; masking a running unit does not stop it. */
+export function optionalRestoreUnitStopped({ ok, load, active }) {
+  return ok && (load === "not-found" || (Boolean(load) && (active === "inactive" || active === "failed")));
+}
+
+/** Resolve the OS identity from this installation before importing a database.
+ * Branding and account names are independent, including for a slug of "root". */
+export async function resolveRestoreAppUser({ explicit, runtime, env, prefix, systemd, uid }, run = runBinary) {
+  let appUser = explicit?.trim();
+  if (!appUser && systemd) {
+    const [next] = restoreServiceUnits(prefix).services;
+    const result = await run("systemctl", ["show", "-p", "User", "--value", `${next}.service`]).catch(() => null);
+    appUser = result?.stdout.trim();
+  }
+  appUser ||= runtime?.APP_USER?.trim() || env?.APP_USER?.trim() || "vcontrolhub";
+  if (uid === 0 && appUser !== "root") {
+    const account = await run("id", ["-u", "--", appUser]).catch(() => null);
+    if (!/^[1-9]\d*$/.test(account?.stdout.trim() ?? "")) {
+      throw new Error(`Cannot confirm a non-root service account for APP_USER=${appUser}; check APP_USER before importing the database`);
+    }
+  }
+  return appUser;
+}
+
 /** Only an explicitly configured root login may run promoted code as root. */
 export function restoreNodeInvocation(args, appUser, uid) {
   return uid === 0 && appUser !== "root"

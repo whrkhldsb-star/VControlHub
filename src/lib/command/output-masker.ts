@@ -25,7 +25,7 @@ const DEFAULT_MAX_OUTPUT_CHARS = 8_000;
 const PEM_PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/g;
 const PEM_PRIVATE_KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/g;
 
-/** PEM private key blocks (multiline): each BEGIN header through the nearest END footer after it. */
+/** PEM private key blocks (multiline): each BEGIN header through the nearest END footer (or EOF if truncated). */
 function redactPrivateKeyBlocks(text: string): string {
   let out = "";
   let last = 0;
@@ -35,9 +35,10 @@ function redactPrivateKeyBlocks(text: string): string {
     if (!begin) break;
     PEM_PRIVATE_KEY_END.lastIndex = begin.index + begin[0].length;
     const end = PEM_PRIVATE_KEY_END.exec(text);
-    // No footer after this header means none after any later header either.
-    if (!end) break;
     out += text.slice(last, begin.index) + "[REDACTED PRIVATE KEY]";
+    // If truncated before its footer (e.g. executor output cap), redact through EOF
+    // in O(n) so key body material is never persisted at rest.
+    if (!end) return out;
     last = end.index + end[0].length;
   }
   return last === 0 ? text : out + text.slice(last);

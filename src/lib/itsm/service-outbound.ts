@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SessionPayload } from "@/lib/auth/session";
-import { seesAllCustomers } from "@/lib/auth/team-scope";
+import { lockLiveCustomer, seesAllCustomers } from "@/lib/auth/team-scope";
 import { connectionScope, isArchivedItsmTeam } from "./service-connections";
 import { prisma } from "@/lib/db";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -189,13 +189,15 @@ export async function reconcileDelivery(session: SessionPayload, id: string, rec
   };
   const where = { id, ...owner, ...(seesAllCustomers(session) ? {} : { ownerBound: true }), direction: "outbound" as const };
   // Verify event existence and caller ownership before consuming an advisory-lock connection.
-  const precheck = await prisma.itsmEvent.findFirst({ where, select: { id: true } });
-  if (!precheck) throw new NotFoundError();
+  const precheck = await prisma.itsmEvent.findFirst({ where, select: { id: true, teamId: true } });
+  if (!precheck || (await isArchivedItsmTeam(precheck.teamId))) throw new NotFoundError();
   return withDeliveryLock(id, () => prisma.$transaction(async (tx) => {
     const event = await tx.itsmEvent.findFirst({ where });
     if (!event) throw new NotFoundError();
+    if (event.teamId) await lockLiveCustomer(tx, event.teamId);
     if (!event.ownerBound) {
       const bound = await reconcileLegacyDestination(tx, event, received, session.userId);
+      if (bound.teamId && bound.teamId !== event.teamId) await lockLiveCustomer(tx, bound.teamId);
       if (received) await advanceStream(tx, bound);
       return { id: bound.id, status: bound.status };
     }

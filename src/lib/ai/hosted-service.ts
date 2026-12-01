@@ -1555,8 +1555,9 @@ export async function getPendingActions(session: HostedActionSession, page?: { a
     }
   }
   return actions.map((action) => {
+    const canReadAction = !missingHostedPermission(session, action.actionType);
     const actionVisibleIds = new Set<string>();
-    if (canReadServers) {
+    if (canReadAction && canReadServers) {
       const expectedTeamId = action.teamId ?? null;
       for (const sid of collectHostedActionServerIds(action)) {
         if (visibleServerTeamById.has(sid) && visibleServerTeamById.get(sid) === expectedTeamId) {
@@ -1564,7 +1565,9 @@ export async function getPendingActions(session: HostedActionSession, page?: { a
         }
       }
     }
-    return sanitizeHostedActionForVisibleServers(action, actionVisibleIds);
+    const allowed = canReadAction && collectHostedActionServerIds(action).every(id => actionVisibleIds.has(id));
+    return allowed ? sanitizeHostedActionForVisibleServers(action, actionVisibleIds) :
+      sanitizeHostedActionForVisibleServers({ ...action, result: null, errorMessage: null }, new Set(), false);
   });
 }
 

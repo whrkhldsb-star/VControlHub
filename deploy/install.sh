@@ -696,6 +696,8 @@ sync_installer_env_overrides() {
  # custom APP_SLUG/PG_DB_NAME/port and make fresh installs target the wrong app.
  set_env_var APP_NAME "${APP_NAME}"
  set_env_var APP_SLUG "${APP_SLUG}"
+ set_env_var APP_USER "${APP_USER}"
+ set_env_var SERVICE_PREFIX "${SERVICE_PREFIX}"
  set_env_var SITE_NAME "${SITE_NAME}"
  set_env_var NEXT_HOST "${NEXT_HOST}"
  set_env_var HOSTNAME "${NEXT_HOST}"

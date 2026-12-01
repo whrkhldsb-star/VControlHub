@@ -61,7 +61,9 @@ import {
   psqlSupportsRestrict,
   readEnvFile,
   redactConnectionString,
+  optionalRestoreUnitStopped,
   restoreServiceUnits,
+  resolveRestoreAppUser,
   restoreNodeInvocation,
   runBinary,
 } from "./lib/backup-common.mjs";
@@ -120,6 +122,10 @@ const NON_SYSTEMD_HINT = "If the platform does not run under systemd on this hos
 const STOPPED_ACTIVE_STATES = new Set(["inactive", "failed"]);
 const KNOWN_LOAD_STATES = new Set(["loaded", "masked"]);
 
+function restorePrefix(runtime, env) {
+  return process.env.SERVICE_PREFIX || runtime?.SERVICE_PREFIX || env?.SERVICE_PREFIX || runtime?.APP_SLUG || env?.APP_SLUG || process.env.APP_SLUG;
+}
+
 /**
  * The platform's systemd units; none may be running during a restore. Fails
  * safe: anything but a unit positively reported as stopped refuses. A unit
@@ -134,7 +140,7 @@ async function assertPlatformServicesStopped(appDir) {
   }
   const env = configured === undefined ? await readEnvFile(targetEnvPath(appDir)) : null;
   const runtime = configured === undefined && !process.env.SERVICE_PREFIX ? await readEnvFile(path.join(appDir, ".env.runtime")) : null;
-  const inventory = configured === undefined ? restoreServiceUnits(process.env.SERVICE_PREFIX || runtime?.SERVICE_PREFIX || env?.SERVICE_PREFIX || runtime?.APP_SLUG || env?.APP_SLUG || process.env.APP_SLUG) : null;
+  const inventory = configured === undefined ? restoreServiceUnits(restorePrefix(runtime, env)) : null;
   const units = inventory ? inventory.services : configured.split(/[\s,]+/).filter(Boolean);
   if (units.length === 0) fail(`VCONTROLHUB_SERVICE_UNITS is empty. List the platform's systemd units. ${NON_SYSTEMD_HINT}`);
   const systemctl = process.platform === "win32" ? null : await findBinary("systemctl");
@@ -160,12 +166,8 @@ async function assertPlatformServicesStopped(appDir) {
   // service is installed and still active (or if systemctl itself fails).
   if (inventory) {
     for (const unit of [inventory.timer, inventory.backup]) {
-      const { ok, load, active } = readUnitState(unit);
-      if (!ok) {
-        unconfirmed.push(`${unit} (state unknown)`);
-      } else if (load === "loaded" && !STOPPED_ACTIVE_STATES.has(active)) {
-        unconfirmed.push(`${unit} (${active || "state unknown"})`);
-      }
+      const state = readUnitState(unit);
+      if (!optionalRestoreUnitStopped(state)) unconfirmed.push(`${unit} (${state.active || "state unknown"})`);
     }
   }
   if (unconfirmed.length > 0) {
@@ -252,14 +254,22 @@ async function assertNoOtherDatabaseClients({ psql, connArgs, childEnv }) {
   if (other > 0) fail(`OFFLINE RESTORE REQUIRED: ${other} other client connection(s) to the database. ${OFFLINE_HINT}`);
 }
 
-async function prepareDatabaseRestore(appDir) {
+async function prepareDatabaseRestore(appDir, { importing = false } = {}) {
   assertRestoreConfirmed();
   const envFile = await loadEnvFile(appDir);
   const env = { ...process.env, ...envFile, APP_DIR: appDir };
   const psql = await findBinary("psql");
   if (!psql) fail("psql not found. Install PostgreSQL client tools or set PG_INSTALL_DIR.");
   const { connArgs, childEnv } = pgConnection(env);
-  return { psql, connArgs, childEnv, appDir, schema: applicationSchema(env) };
+  let appUser;
+  if (importing) {
+    const runtime = await readEnvFile(path.join(appDir, ".env.runtime"));
+    const systemd = process.platform !== "win32" && process.env.VCONTROLHUB_SERVICE_UNITS?.trim().toLowerCase() !== "none";
+    appUser = await resolveRestoreAppUser({
+      explicit: process.env.APP_USER, runtime, env: envFile, prefix: restorePrefix(runtime, envFile), systemd, uid: process.getuid?.(),
+    });
+  }
+  return { psql, connArgs, childEnv, appDir, appUser, schema: applicationSchema(env) };
 }
 
 async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema }) {
@@ -451,7 +461,7 @@ async function pathExists(target) {
  * restored. A directory without migrations is not an installation (a restore
  * into a scratch directory): say what to run instead.
  */
-async function upgradeRestoredDatabase({ childEnv, appDir }) {
+async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
   const prismaCli = path.join(appDir, "node_modules", "prisma", "build", "index.js");
   const migrations = path.join(appDir, "prisma", "migrations");
   const manual = `run "npx prisma migrate deploy" and "node dist/seed.js" as the service user in the installation directory before starting the platform`;
@@ -461,7 +471,6 @@ async function upgradeRestoredDatabase({ childEnv, appDir }) {
   }
   try {
     const runtimeEnv = (await readEnvFile(path.join(appDir, ".env.runtime"))) ?? {};
-    const appUser = process.env.APP_USER || runtimeEnv.APP_USER || childEnv.APP_USER || childEnv.APP_SLUG || "vcontrolhub";
     const runAppNode = (args, env) => {
       // runuser sets the account's supplementary groups too. Never retry as
       // root if the configured account or the privilege drop is unavailable.
@@ -526,7 +535,7 @@ async function runRestore(component, archive, componentArg, targetDir) {
   if (component === "database") {
     if (!archive) fail("backup file path is required");
     try { await fs.access(archive); } catch { fail(`Backup file not found: ${archive}`); }
-    const databaseTarget = await prepareDatabaseRestore(targetDir);
+    const databaseTarget = await prepareDatabaseRestore(targetDir, { importing: true });
     await restoreDatabase(archive, databaseTarget);
     await upgradeRestoredDatabase(databaseTarget);
     return;
@@ -550,7 +559,7 @@ async function runRestore(component, archive, componentArg, targetDir) {
   }
 
   // Pin the target connection throughout database import and migration.
-  const databaseTarget = await prepareDatabaseRestore(targetDir);
+  const databaseTarget = await prepareDatabaseRestore(targetDir, { importing: which !== "files" });
   if (which === "database" || which === "all") {
     const staging = await fs.mkdtemp(path.join(os.tmpdir(), "vch-restore-full-"));
     try {

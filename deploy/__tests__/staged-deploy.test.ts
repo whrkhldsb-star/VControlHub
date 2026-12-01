@@ -58,6 +58,22 @@ async function run(env: NodeJS.ProcessEnv) {
 }
 
 describeLinux("staged deployment and recovery", () => {
+	it("uses installed identities and leaves both env files confined if the aria2 unit is unavailable", async () => {
+		const f = await fixture("good");
+		await writeFile(path.join(f.root, "bin/aria2c"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+		await writeFile(path.join(f.app, ".env.runtime"), `APP_USER=${f.env.APP_USER}\nAPP_SLUG=brand\nSERVICE_PREFIX=fixture\nARIA2_MANAGED_EXTERNALLY=false\n`);
+		await writeFile(path.join(f.app, ".env.local"), "ARIA2_MANAGED_EXTERNALLY=1\nARIA2_MANAGED_EXTERNALLY=0\n");
+		await writeFile(path.join(f.app, "deploy/smoke-test.sh"), '[ "$SERVICE_PREFIX" = fixture ]\n');
+		const result = await run({ ...f.env, APP_USER: undefined, SERVICE_PREFIX: undefined, SERVICE_NAME: undefined, WORKER_SERVICE_NAME: undefined, SSH_SERVICE_NAME: undefined });
+		expect(result.code, result.output).toBe(0);
+		expect(result.output).toContain("WARNING: fixture-aria2");
+		for (const file of [".env.runtime", ".env.local"]) {
+			const settings = (await readFile(path.join(f.app, file), "utf8")).match(/^ARIA2_MANAGED_EXTERNALLY=.*$/gm);
+			expect(settings?.length).toBeGreaterThan(0);
+			expect(settings?.every(setting => setting === "ARIA2_MANAGED_EXTERNALLY=1")).toBe(true);
+		}
+		expect(await readFile(path.join(f.units, "fixture-aria2.service"), "utf8")).toContain("ReadWritePaths=-/var/lib/brand ");
+	});
 	it.each([[false, false], [true, false], [true, true]])("restores aria2 env and prior active=%s/enabled=%s state on failure", async (active, enabled) => {
 		const f = await fixture("probe-fail");
 		await writeFile(path.join(f.root, "bin/aria2c"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });

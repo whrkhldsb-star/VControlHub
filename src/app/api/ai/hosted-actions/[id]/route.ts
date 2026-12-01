@@ -73,7 +73,7 @@ async function sanitizePatchActionResponse<
     !allVisible
       ? { ...normalizedAction, errorMessage: null, result: sanitizeStoredActionResult(action.result, visibleIds) }
       : normalizedAction;
-  return sanitizeHostedActionForVisibleServers(nextAction, visibleIds);
+  return sanitizeHostedActionForVisibleServers(nextAction, visibleIds, canReadAction);
 }
 
 export async function GET(
@@ -84,6 +84,7 @@ export async function GET(
     request,
     {
       permission: "ai:chat",
+      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:run", "health:read"],
       rateLimit: GENERAL_READ_LIMIT,
       errorStatus: 404,
       errorMessage: apiCopy("apiCopy.not.found.e3ebaa16"),

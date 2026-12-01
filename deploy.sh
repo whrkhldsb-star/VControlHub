@@ -36,7 +36,6 @@ release_deploy_lock() {
 	flock -u 9 2>/dev/null || true
 }
 
-APP_USER="${APP_USER:-vcontrolhub}"
 APP_DIR="${APP_DIR:-/opt/VControlHub}"
 
 # A restore in progress (scripts/restore.mjs or restore-files.sh) holds
@@ -57,10 +56,6 @@ if [ -d "$RESTORE_LOCK" ]; then
 		exit 75
 	fi
 fi
-SERVICE_NAME="${SERVICE_NAME:-vcontrolhub-next}"
-WORKER_SERVICE_NAME="${WORKER_SERVICE_NAME:-vcontrolhub-worker}"
-SSH_SERVICE_NAME="${SSH_SERVICE_NAME:-vcontrolhub-ssh-ws}"
-ARIA2_SERVICE_NAME="${ARIA2_SERVICE_NAME:-${SERVICE_NAME%-next}-aria2}"
 SYSTEMD_UNIT_DIR="${SYSTEMD_UNIT_DIR:-/etc/systemd/system}"
 stage_dir=""
 rollback_dir=""
@@ -143,6 +138,20 @@ source "$DEPLOY_SCRIPT_DIR/deploy/lib/listen-address.sh"
 # shellcheck source=deploy/lib/caddy-grace-period.sh
 source "$DEPLOY_SCRIPT_DIR/deploy/lib/caddy-grace-period.sh"
 require_maintenance_path "$APP_DIR/.env.runtime"
+require_maintenance_path "$APP_DIR/.env.local"
+installed_setting() {
+	local value
+	value="$(listen_setting "$APP_DIR/.env.runtime" "$1")"
+	printf '%s' "${value:-$(listen_setting "$APP_DIR/.env.local" "$1")}"
+}
+APP_USER="${APP_USER:-$(installed_setting APP_USER)}"
+APP_USER="${APP_USER:-vcontrolhub}"
+APP_SLUG="${APP_SLUG:-$(installed_setting APP_SLUG)}"
+SERVICE_PREFIX="${SERVICE_PREFIX:-$(installed_setting SERVICE_PREFIX)}"
+SERVICE_NAME="${SERVICE_NAME:-${SERVICE_PREFIX:-${APP_SLUG:-vcontrolhub}}-next}"
+WORKER_SERVICE_NAME="${WORKER_SERVICE_NAME:-${SERVICE_NAME%-next}-worker}"
+SSH_SERVICE_NAME="${SSH_SERVICE_NAME:-${SERVICE_NAME%-next}-ssh-ws}"
+ARIA2_SERVICE_NAME="${ARIA2_SERVICE_NAME:-${SERVICE_NAME%-next}-aria2}"
 ensure_runtime_secrets "$APP_DIR/.env.runtime"
 for secret in .env .env.local .env.runtime .env.production; do
 	require_maintenance_path "$APP_DIR/$secret"
@@ -262,7 +271,7 @@ if [ -f "$ARIA2_TEMPLATE" ] && command -v aria2c >/dev/null 2>&1; then
 	aria2_data_paths=""
 	case "$aria2_rpc_dir" in
 		*'$'*|*[[:space:]]*|"") ;;
-		"/var/lib/$service_prefix/"*|"$APP_DIR/tmp/"*) ;;
+		"/var/lib/${APP_SLUG:-$service_prefix}/"*|"$APP_DIR/tmp/"*) ;;
 		/*) aria2_data_paths=" -${aria2_rpc_dir%/}" ;;
 	esac
 	sed \
@@ -272,15 +281,21 @@ if [ -f "$ARIA2_TEMPLATE" ] && command -v aria2c >/dev/null 2>&1; then
 		-e "s|{{RUNTIME_ENV_FILE}}|$runtime_env_file|g" \
 		-e "s|{{SYSTEMD_PATH}}|$systemd_path|g" \
 		-e "s|{{APP_USER}}|$APP_USER|g" \
-		-e "s|{{APP_SLUG}}|$service_prefix|g" \
+		-e "s|{{APP_SLUG}}|${APP_SLUG:-$service_prefix}|g" \
 		-e "s|{{SERVICE_PREFIX}}|$service_prefix|g" \
 		"$ARIA2_TEMPLATE" > "$ARIA2_UNIT"
 	chmod 0644 "$ARIA2_UNIT"
 	for env_file in "$runtime_env_file" "$APP_DIR/.env.local"; do
 		[ -f "$env_file" ] || continue
-		if ! grep -q '^ARIA2_MANAGED_EXTERNALLY=' "$env_file"; then
-			cp -a -- "$env_file" "$rollback_dir/units/env-${#aria2_env_targets[@]}"
-			aria2_env_targets+=("$env_file")
+		# Skip only canonical assignments; dotenv and systemd must agree even
+		# when an old file contains duplicates or an exported/quoted value.
+		aria2_assignment='^[[:blank:]]*(export[[:blank:]]+)?ARIA2_MANAGED_EXTERNALLY[[:blank:]]*='
+		if awk -v key="$aria2_assignment" '$0 ~ key { seen=1; if ($0 != "ARIA2_MANAGED_EXTERNALLY=1") stale=1 } END { exit !(seen && !stale) }' "$env_file"; then continue; fi
+		cp -a -- "$env_file" "$rollback_dir/units/env-${#aria2_env_targets[@]}"
+		aria2_env_targets+=("$env_file")
+		if grep -Eq "$aria2_assignment" "$env_file"; then
+			sed -Ei "s/${aria2_assignment}.*/ARIA2_MANAGED_EXTERNALLY=1/" "$env_file"
+		else
 			printf '\nARIA2_MANAGED_EXTERNALLY=1\n' >> "$env_file"
 		fi
 	done
@@ -295,21 +310,21 @@ fi
 echo "==> [5/8] 检测并更新 Caddy /direct 反代（写入前后校验 + 备份轮转）"
 CADDY_FILE="${CADDY_FILE:-/etc/caddy/Caddyfile}"
 if [ -f "$CADDY_FILE" ]; then
-	if ! grep -Eq '^[[:space:]]*reverse_proxy[[:space:]]+/direct[[:space:]]+' "$CADDY_FILE"; then
+	BACKUP="$rollback_dir/Caddyfile"
+	NEW_FILE="${CADDY_FILE}.new.$$"
+	upstream="$(next_upstream "$APP_DIR" "$APP_DIR/.env.runtime")"
+	if ! caddyfile_with_direct "$BACKUP" "$upstream" > "$NEW_FILE"; then
+		rm -f -- "$NEW_FILE"
+		echo "FAIL: no unambiguous reverse_proxy for Next upstream $upstream; /direct was not installed in $CADDY_FILE" >&2
+		exit 1
+	fi
+	if ! cmp -s "$BACKUP" "$NEW_FILE"; then
 		# R2: 多版本 backup 轮转 (保留最近 5 个 .bak.TS, 删旧的)
 		# 命名格式: Caddyfile.bak.YYYYMMDDHHMMSS (跟旧 deploy.sh 兼容)
 		BACKUP="${CADDY_FILE}.bak.$(date +%Y%m%d%H%M%S)"
 		cp "$CADDY_FILE" "$BACKUP"
 		# 轮转: 只留最近 5 个 .bak.* 备份
 		ls -1t "${CADDY_FILE}".bak.* 2>/dev/null | tail -n +6 | xargs -r rm -f
-		# R2: 先注入到 .new 文件, validate 通过才覆盖 (避免写一半的 Caddyfile 残留)
-		NEW_FILE="${CADDY_FILE}.new.$$"
-		upstream="$(next_upstream "$APP_DIR" "$APP_DIR/.env.runtime")"
-		if ! caddyfile_with_direct "$BACKUP" "$upstream" > "$NEW_FILE"; then
-			rm -f -- "$NEW_FILE"
-			echo "FAIL: no unambiguous reverse_proxy for Next upstream $upstream; /direct was not installed in $CADDY_FILE" >&2
-			exit 1
-		fi
 		# R2: validate-before-replace: 失败时 .new 不覆盖, 立即回滚到 backup
 		if caddy validate --config "$NEW_FILE" --adapter caddyfile >/dev/null 2>&1; then
 			mv "$NEW_FILE" "$CADDY_FILE"
@@ -323,6 +338,7 @@ if [ -f "$CADDY_FILE" ]; then
 			exit 1
 		fi
 	else
+		rm -f -- "$NEW_FILE"
 		echo "  /direct 反代已存在, 跳过"
 	fi
 	# Older installs have no grace_period: a stuck connection then held the
@@ -402,8 +418,10 @@ fi
 # and run smoke-test from the trusted APP_DIR rather than the APP_USER-writable stage dir.
 if [ -f "$APP_DIR/.env.runtime" ]; then probe_env="$APP_DIR/.env.runtime"; else probe_env="$APP_DIR/.env.local"; fi
 (
+	probe_user="$APP_USER"
 	set -a
 	load_install_settings "$probe_env"
+	APP_USER="$probe_user"
 	[ -n "${SSH_WS_PORT:-}" ] || SSH_WS_PORT="$(listen_setting "$APP_DIR/.env.local" SSH_WS_PORT)"
 	[ -n "${SSH_WS_HOST:-}" ] || SSH_WS_HOST="$(listen_setting "$APP_DIR/.env.local" SSH_WS_HOST)"
 	set +a
@@ -424,7 +442,7 @@ if [ "$(id -u)" -eq 0 ]; then
 	require_maintenance_path "$smoke_script"
 	require_maintenance_path "$APP_DIR/deploy/lib/listen-address.sh"
 fi
-APP_DIR="$APP_DIR" APP_USER="$APP_USER" bash "$smoke_script"
+SERVICE_PREFIX="${SERVICE_NAME%-next}" APP_DIR="$APP_DIR" APP_USER="$APP_USER" bash "$smoke_script"
 service_stopped=0
 echo "==> 运行产物回滚目录: $rollback_dir"
 # 每个回滚目录都是一整套 .next/dist/node_modules（几百 MB 到 1 GB），只保留最近 2 个。

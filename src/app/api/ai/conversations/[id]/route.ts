@@ -9,6 +9,7 @@ import {
   updateConversation,
 } from "@/lib/ai/service";
 import { updateConversationSchema } from "@/lib/ai/schema";
+import { hostedTokenPermissions } from "@/lib/ai/hosted-token-permissions";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { z } from "zod";
@@ -24,7 +25,7 @@ export async function GET(
 ) {
   return withApiRoute(
     request,
-    { permission: "ai:chat", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.not.found.e3ebaa16"), errorStatus: 404 },
+    { permission: "ai:chat", optionalTokenPermissions: hostedTokenPermissions, rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.not.found.e3ebaa16"), errorStatus: 404 },
     async ({ session }) => {
       const { id } = await params;
       const { before, beforeId } = parseSearchParams(request, z.object({

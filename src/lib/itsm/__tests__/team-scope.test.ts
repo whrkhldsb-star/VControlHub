@@ -46,6 +46,14 @@ describe("ITSM team scope", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionHasPermissionMock.mockReturnValue(false);
+    teamFindManyMock.mockResolvedValue([]);
+    teamFindFirstMock.mockImplementation(async (args?: { where?: { id?: string; deletedAt?: unknown } }) => {
+      const id = args?.where?.id;
+      if (args?.where?.deletedAt === null) {
+        return id === "team_a" ? { id: "team_a" } : null;
+      }
+      return null;
+    });
   });
 
   it("listItsmConnections uses the exact team for a non-admin session", async () => {
@@ -173,5 +181,20 @@ describe("ITSM team scope", () => {
     });
     teamFindFirstMock.mockResolvedValueOnce({ id: "team_archived" });
     await expect(testItsmConnection("conn_arch", undefined, adminSession)).rejects.toMatchObject({ name: "NotFoundError" });
+
+    // Nonexistent team must be rejected on create rather than creating an orphan connection.
+    sessionHasPermissionMock.mockReturnValueOnce(true);
+    await expect(
+      createItsmConnection(
+        {
+          name: "Ghost team hook",
+          provider: "generic_webhook",
+          direction: "outbound",
+          config: { webhookUrl: "https://hooks.example.com/ghost" },
+          teamId: "team_does_not_exist",
+        },
+        adminSession,
+      ),
+    ).rejects.toMatchObject({ name: "NotFoundError" });
   });
 });

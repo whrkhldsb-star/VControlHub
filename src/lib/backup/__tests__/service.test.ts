@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Readable } from "node:stream";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 
 import { formatPowerShellCommand } from "../service-commands";
 import { backupRunnerSpec, restoreRunnerSpec } from "../platform-runner";
@@ -400,16 +402,45 @@ describe("backup service", () => {
       // Under BACKUP_DIR too (A9-04): a relative path was written under the app directory, where nothing lists or retains it.
       expect(plan.commands.safetySnapshot).toMatch(/^cd '\/opt\/app' && bash deploy\/backup\.sh '\/var\/backups\/vcontrolhub\/pre-restore-bak1-\d+\.sql\.gz'$/);
       expect(plan.commands.startServices).toContain("sudo systemctl start vcontrolhub-ssh-ws vcontrolhub-worker vcontrolhub-next");
-      expect(plan.commands.startServices).toContain("sudo systemctl enable --now vcontrolhub-backup.timer");
+      expect(plan.commands.startServices).toContain("sudo systemctl start vcontrolhub-backup.timer");
     }
   });
 
   it("uses the installation prefix for optional backup units and resumes the timer, not the oneshot", () => {
     const commands = offlineServiceCommands("tenant-console");
     expect(commands.stopServices).toMatch(/stop tenant-console-backup\.timer.*stop tenant-console-backup\.service.*stop tenant-console-next tenant-console-worker tenant-console-ssh-ws/);
-    expect(commands.startServices).toMatch(/start tenant-console-ssh-ws tenant-console-worker tenant-console-next.*enable --now tenant-console-backup\.timer/);
+    expect(commands.startServices).toMatch(/start tenant-console-ssh-ws tenant-console-worker tenant-console-next.*start tenant-console-backup\.timer/);
     expect(commands.startServices).not.toContain("backup.service");
     expect(() => offlineServiceCommands("unsafe prefix")).toThrow("Invalid restore service prefix");
+  });
+
+  it.each(["active", "inactive", "masked", "not-found"])("round-trips the %s timer without changing its enablement", (state) => {
+    const { stopServices, startServices } = offlineServiceCommands("tenant");
+    const sh = process.platform === "win32" ? path.join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe") : "/bin/sh";
+    const result = spawnSync(sh, ["-c", `set -eu
+      systemctl() { case "$1" in is-active) [ "$timer" = active ];; show) echo loaded;; esac; }
+      sudo() { shift; printf '%s\\n' "$*"; case "$*" in 'stop tenant-backup.timer') timer=inactive;; 'start tenant-backup.timer') timer=active;; esac; }
+      timer=$1
+      ${stopServices}
+      [ "$timer" != active ]
+      ${startServices}
+      [ "$timer" = "$1" ]`, "sh", state], { encoding: "utf8" });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).not.toMatch(/enable|disable|mask|start tenant-backup\.service/);
+    expect(result.stdout.includes("start tenant-backup.timer")).toBe(state === "active");
+  });
+
+  it("passes the explicitly configured account to the offline restore command", async () => {
+    vi.stubEnv("APP_USER", "tenant's-account");
+    vi.stubEnv("SERVICE_PREFIX", "tenant-console");
+    try {
+      const { commands } = await prepareOfflineRestore({ id: "bak1", projectRoot: "/opt/app" });
+      if (process.platform === "win32") expect(commands.restore).toContain("$env:APP_USER='tenant''s-account'; ");
+      else {
+        expect(commands.restore).toContain("export SERVICE_PREFIX='tenant-console'");
+        expect(commands.restore).toContain(`APP_USER='tenant'\\''s-account'`);
+      }
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("plans a FULL restore for the chosen component with a matching safety snapshot", async () => {

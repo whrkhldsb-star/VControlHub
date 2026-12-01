@@ -62,12 +62,29 @@ describe("restore runner destination and preflight", () => {
     for (const script of ["node_modules/prisma/build/index.js", "dist/seed.js"]) {
       await writeFile(path.join(target, script), `require('node:fs').appendFileSync('child-log', JSON.stringify([process.getuid(), process.argv.slice(2), process.env.DATABASE_URL]) + '\\n');`);
     }
-    await writeFile(path.join(target, ".env.runtime"), "DATABASE_URL=postgresql://different/runtime\n");
-    await runFile(process.execPath, [runner, "database", path.join(source, "database.sql.gz"), target], { env: { ...env, APP_USER: account } });
+    await writeFile(path.join(target, ".env.runtime"), "DATABASE_URL=postgresql://different/runtime\nSERVICE_PREFIX=custom-unit\nAPP_USER=wrong-user\nAPP_SLUG=root\n");
+    await runFile(process.execPath, [runner, "database", path.join(source, "database.sql.gz"), target], { env: { ...env, APP_USER: undefined, FAKE_SYSTEMCTL_USER: account } });
     const db = "postgresql://tester:test-secret@127.0.0.1/audit_target";
     expect((await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line))).toEqual([
       [Number(uid.trim()), ["migrate", "deploy"], db], [Number(uid.trim()), [], db],
     ]);
+  });
+
+  it.skipIf(process.getuid?.() !== 0).each(["database", "full"])("refuses a missing service account before %s imports anything", async (kind) => {
+    const capture = path.join(tmp, "import.json");
+    const args = kind === "full" ? [archive, "all", target] : [path.join(source, "database.sql.gz"), target];
+    await expect(runFile(process.execPath, [runner, kind, ...args], {
+      env: { ...env, APP_USER: "vch-missing-user-" + process.pid, RESTORE_CAPTURE: capture },
+    })).rejects.toMatchObject({ stderr: expect.stringContaining("check APP_USER before importing") });
+    await expect(readFile(capture)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readdir(target)).toEqual([]);
+  });
+
+  it.skipIf(posixOnly).each(["active", "unknown", "activating"])("refuses a masked backup unit with ActiveState=%s", async (state) => {
+    await expect(runFile(process.execPath, [runner, "files", archive, target], { env: {
+      ...env, SERVICE_PREFIX: "installed", FAKE_BACKUP_LOAD: "masked", FAKE_BACKUP_STATE: state,
+    } })).rejects.toMatchObject({ stderr: expect.stringContaining(`installed-backup.timer (${state})`) });
+    expect(await readdir(target)).toEqual([]);
   });
 
   it("honors SERVICE_PREFIX before APP_SLUG when checking the installed inventory", async () => {

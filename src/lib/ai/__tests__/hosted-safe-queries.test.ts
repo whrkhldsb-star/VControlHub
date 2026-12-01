@@ -41,7 +41,7 @@ vi.mock("@/lib/db", () => ({
 		$queryRaw: mocks.queryTemplates,
 		server: { findMany: mocks.serverFindMany },
 		backupRecord: { findMany: mocks.backupFindMany },
-		trafficSnapshot: { aggregate: mocks.trafficAggregate, findFirst: mocks.trafficFindFirst },
+		trafficSnapshot: { groupBy: mocks.trafficAggregate, findFirst: mocks.trafficFindFirst },
 	},
 }));
 vi.mock("../knowledge", () => ({ searchKnowledge: mocks.searchKnowledge }));
@@ -69,7 +69,7 @@ describe("executeServerlessQuery", () => {
 		for (const m of Object.values(mocks)) m.mockReset();
 		mocks.serverFindMany.mockResolvedValue([]);
 		mocks.backupFindMany.mockResolvedValue([]);
-		mocks.trafficAggregate.mockResolvedValue({ _avg: { rxRateBps: null, txRateBps: null }, _count: { _all: 0 } });
+		mocks.trafficAggregate.mockResolvedValue([]);
 		mocks.trafficFindFirst.mockResolvedValue(null);
 		mocks.searchKnowledge.mockResolvedValue([]);
 		mocks.listScheduledTasks.mockResolvedValue([]);
@@ -205,25 +205,19 @@ describe("executeServerlessQuery", () => {
 
 	describe("query_traffic", () => {
 		it("restricts snapshots to servers visible under the strict server filter", async () => {
-			mocks.serverFindMany.mockResolvedValue([{ id: "srv_1" }, { id: "srv_2" }]);
 			await call("query_traffic");
-			expect(mocks.serverFindMany).toHaveBeenCalledWith(
-				expect.objectContaining({ where: expect.objectContaining({ AND: expect.arrayContaining([{ teamId: "team_1" }]) }) }),
-			);
 			// The same filter for the average and for the latest sample.
 			for (const query of [mocks.trafficAggregate, mocks.trafficFindFirst]) {
-				expect(query.mock.calls[0]![0].where).toMatchObject({ serverId: { in: ["srv_1", "srv_2"] } });
+				expect(query.mock.calls[0]![0].where).toMatchObject({ server: { AND: expect.arrayContaining([{ teamId: "team_1" }]) } });
+				expect(JSON.stringify(query.mock.calls[0]![0].where)).toContain("canRead");
 			}
 		});
 
 		it("returns no Hub rows when a customer has no visible servers", async () => {
-			// The `in: []` branch is omitted deliberately — Prisma would match
-			// nothing, but building `{ in: [] }` alongside `serverId: null` is the
-			// kind of thing a later edit turns into an unfiltered OR.
-			mocks.serverFindMany.mockResolvedValue([]);
 			await call("query_traffic");
 			for (const query of [mocks.trafficAggregate, mocks.trafficFindFirst]) {
-				expect(query.mock.calls[0]![0].where).toMatchObject({ serverId: { in: [] } });
+				expect(query.mock.calls[0]![0].where).toHaveProperty("server");
+				expect(query.mock.calls[0]![0].where).not.toHaveProperty("OR");
 			}
 		});
 
@@ -231,7 +225,7 @@ describe("executeServerlessQuery", () => {
 			// The newest 2,000 rows were read and averaged in memory: a fleet that writes that many in an hour
 			// answered "30d" with the last hour. The database averages the period.
 			mocks.serverFindMany.mockResolvedValue([{ id: "srv_1" }]);
-			mocks.trafficAggregate.mockResolvedValue({ _avg: { rxRateBps: 200.4, txRateBps: 199.6 }, _count: { _all: 86_400 } });
+			mocks.trafficAggregate.mockResolvedValue([{ serverId: "srv_1", _sum: { rxRateBps: 200.4 * 86_400, txRateBps: 199.6 * 86_400 }, _count: { _all: 86_400 } }]);
 			mocks.trafficFindFirst.mockResolvedValue({ source: "agent", serverId: "srv_1", iface: "eth0", rxRateBps: 300, txRateBps: 100, sampledAt: new Date("2026-08-31T12:00:00.000Z") });
 			const res = (await call("query_traffic", { period: "30d" })) as { data: { averageRxBps: number; averageTxBps: number; sampleCount: number; latest: { sampledAt: string } } };
 			expect(res.data.sampleCount).toBe(86_400);

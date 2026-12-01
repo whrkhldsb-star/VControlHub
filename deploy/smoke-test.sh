@@ -2,7 +2,7 @@
 # Post-deploy smoke test — run after every code/config change.
 #
 # Usage:
-#   bash deploy/smoke-test.sh [EXTERNAL_IP_OR_DOMAIN] [APP_SLUG]
+#   bash deploy/smoke-test.sh [EXTERNAL_IP_OR_DOMAIN] [SERVICE_PREFIX]
 #   SMOKE_SCOPE=systemd bash deploy/smoke-test.sh "" vcontrolhub
 #   SMOKE_SCOPE=http bash deploy/smoke-test.sh your-domain.example vcontrolhub
 #
@@ -13,7 +13,8 @@
 set -euo pipefail
 
 TARGET="${1:-}"
-APP_SLUG="${2:-${SERVICE_PREFIX:-vcontrolhub}}"
+SERVICE_PREFIX="${2:-${SERVICE_PREFIX:-}}"
+lookup_prefix="${SERVICE_PREFIX:-${APP_SLUG:-vcontrolhub}}"
 SMOKE_SCOPE="${SMOKE_SCOPE:-full}"
 
 case "${SMOKE_SCOPE}" in
@@ -30,11 +31,11 @@ run_http_checks() { [ "${SMOKE_SCOPE}" = "full" ] || [ "${SMOKE_SCOPE}" = "http"
 # Allow APP_DIR override via env (defaults to /opt/VControlHub for the product
 # slug, or /opt/${APP_SLUG} for custom brands; prefers live systemd WorkingDirectory).
 if [ -z "${APP_DIR:-}" ]; then
-    SMOKE_APP_DIR="$(systemctl show "${APP_SLUG}-next.service" -p WorkingDirectory --value 2>/dev/null || true)"
-    if [ "${APP_SLUG}" = "vcontrolhub" ]; then
+    SMOKE_APP_DIR="$(systemctl show "${lookup_prefix}-next.service" -p WorkingDirectory --value 2>/dev/null || true)"
+    if [ "${APP_SLUG:-$lookup_prefix}" = "vcontrolhub" ]; then
       : "${SMOKE_APP_DIR:=/opt/VControlHub}"
     else
-      : "${SMOKE_APP_DIR:=/opt/${APP_SLUG}}"
+      : "${SMOKE_APP_DIR:=/opt/${APP_SLUG:-$lookup_prefix}}"
     fi
 else
     SMOKE_APP_DIR="${APP_DIR}"
@@ -54,7 +55,7 @@ fi
 if [ -f "${ENV_FILE}" ]; then
     # Load install-time port/origin overrides so smoke tests match customized installs.
     declare -A listen_overrides=()
-    for setting in NEXT_HOST NEXT_PORT SSH_WS_HOST SSH_WS_PORT; do
+    for setting in SERVICE_PREFIX APP_USER NEXT_HOST NEXT_PORT SSH_WS_HOST SSH_WS_PORT; do
         [[ -z ${!setting:-} ]] || listen_overrides[$setting]="${!setting}"
     done
     set -a
@@ -65,6 +66,8 @@ fi
 if run_systemd_checks; then
     # systemd sets some listen settings per unit rather than in .env.runtime.
     local_env="${SMOKE_APP_DIR}/.env.local"
+    SERVICE_PREFIX="${SERVICE_PREFIX:-$(listen_setting "$local_env" SERVICE_PREFIX)}"
+    SERVICE_PREFIX="${SERVICE_PREFIX:-${APP_SLUG:-vcontrolhub}}"
     NEXT_HOST="${NEXT_HOST:-$(listen_setting "$local_env" NEXT_HOST)}"
     NEXT_PORT="${NEXT_PORT:-$(listen_setting "$local_env" NEXT_PORT)}"
     SSH_WS_HOST="${SSH_WS_HOST:-$(listen_setting "$local_env" SSH_WS_HOST)}"
@@ -146,7 +149,15 @@ has_listener() {
     return 1
 }
 no_public_listener() {
-    ss -H -lnt4 | awk -v endpoint="0.0.0.0:${NEXT_PORT}" -v wildcard="*:${NEXT_PORT}" '$4 == endpoint || $4 == wildcard { public=1 } END { exit public }'
+    ss -H -lnt | awk -v port=":${NEXT_PORT}" '
+        $4 ~ (port "$") {
+            host=tolower($4); sub(port "$", "", host)
+            if (host ~ /^\[.*\]$/) host=substr(host, 2, length(host)-2)
+            if (host == "::1") next
+            sub(/^::ffff:/, "", host)
+            if (host !~ /^127\.[0-9]+\.[0-9]+\.[0-9]+$/) exposed=1
+        }
+        END { exit exposed }'
 }
 ss_http_listener() { ss -H -lnt | awk '$4 ~ /:80$/ { found=1 } END { exit !found }'; }
 allowed_origin() { grep '^SSH_WS_ALLOWED_ORIGINS=' -- "${ENV_FILE}" | grep -F -- "${TARGET}" >/dev/null; }
@@ -205,9 +216,9 @@ echo ""
 
 if run_systemd_checks; then
     echo "── 1. System Services ──"
-    check "${APP_SLUG}-next service"   systemctl is-active -- "${APP_SLUG}-next"
-    check "${APP_SLUG}-worker service" systemctl is-active -- "${APP_SLUG}-worker"
-    check "${APP_SLUG}-ssh-ws service" systemctl is-active -- "${APP_SLUG}-ssh-ws"
+    check "${SERVICE_PREFIX}-next service"   systemctl is-active -- "${SERVICE_PREFIX}-next"
+    check "${SERVICE_PREFIX}-worker service" systemctl is-active -- "${SERVICE_PREFIX}-worker"
+    check "${SERVICE_PREFIX}-ssh-ws service" systemctl is-active -- "${SERVICE_PREFIX}-ssh-ws"
     if run_http_checks && [ -z "${SMOKE_PUBLIC_URL}" ]; then
         check "${PROXY_LABEL} service" systemctl is-active -- "${PROXY_SERVICE}"
     elif run_http_checks; then
@@ -254,7 +265,7 @@ if run_systemd_checks; then
 
     echo ""
     echo "── 5. SSH-WS Proxy ──"
-    check "SSH-WS service running" systemctl is-active -- "${APP_SLUG}-ssh-ws"
+    check "SSH-WS service running" systemctl is-active -- "${SERVICE_PREFIX}-ssh-ws"
     check "SSH_WS_SECRET configured" grep -q '^SSH_WS_SECRET=..' -- "${ENV_FILE}"
     if [ -n "${TARGET}" ] && [ -f "${ENV_FILE}" ]; then
         check "SSH_WS_ALLOWED_ORIGINS has target" allowed_origin

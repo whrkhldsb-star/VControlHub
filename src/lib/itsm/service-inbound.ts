@@ -1,3 +1,4 @@
+import { lockLiveCustomer } from "@/lib/auth/team-scope";
 import { getRateLimitStore } from "@/lib/rate-limit-store";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
@@ -272,6 +273,7 @@ export async function handleInboundWebhook(input: {
 
     const event = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM itsm_events WHERE id = ${claimed.claim.id} FOR UPDATE`;
+      if (row.teamId) await lockLiveCustomer(tx, row.teamId);
       const locked = await tx.itsmEvent.findFirst({ where: { id: claimed.claim.id, connectionId: row.id, teamId: row.teamId, ownerBound: true } });
       if (!locked) throw new ConflictError();
       const receipt = toEventRecord(locked);

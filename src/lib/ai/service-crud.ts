@@ -7,7 +7,7 @@
  * module owns the prisma CRUD paths plus the input types.
  */
 import type { AiAutomationMode } from "@prisma/client";
-import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
+import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers, visibleTrafficSummary } from "./hosted-snapshot";
 import { sanitizeStoredActionResult } from "./hosted-outcome";
 import { missingHostedPermission } from "./hosted-helpers";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -469,6 +469,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 							messageId: true,
 							toolCallId: true,
 							serverId: true,
+							targetServerIds: true,
 							teamId: true,
 							actionType: true,
 							actionName: true,
@@ -516,7 +517,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	if (missing.size) {
 		// The card's assistant message can fall outside this 500-message page.
 		const rows = await prisma.aiHostedAction.findMany({ where: { conversationId: id, id: { in: [...missing] } },
-			select: { id: true, teamId: true, serverId: true, params: true, result: true, actionType: true, toolCallId: true } });
+			select: { id: true, teamId: true, serverId: true, targetServerIds: true, params: true, result: true, actionType: true, toolCallId: true } });
 		for (const row of rows) bindings.set(row.id, row);
 	}
 	const allServerIds = new Set<string>();
@@ -540,26 +541,36 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	function visibility(action: Binding) {
 		const ids = collectHostedActionServerIds(action);
 		const allowed = !missingHostedPermission(session, action.actionType);
-		const allowAnyLiveTeam = action.teamId === null && action.actionType === "list_servers" && seesAllCustomers(session);
+		const allowAnyLiveTeam = action.teamId === null && ["list_servers", "query_traffic"].includes(action.actionType) && seesAllCustomers(session);
 		const visible = new Set(
 			allowed && canReadServers
 				? ids.filter((sid) => visibleServerTeamById.has(sid) && (allowAnyLiveTeam || visibleServerTeamById.get(sid) === action.teamId))
 				: [],
 		);
-		return { visible, allVisible: allowed && ids.every((sid) => visible.has(sid)) };
+		return { visible, allowed, allVisible: allowed && ids.every((sid) => visible.has(sid)) &&
+			(action.actionType !== "query_traffic" || visibleTrafficSummary(action.result, visible, action.actionType)) };
 	}
+	// A page can begin after a tool reply. Without the beginning of that turn we cannot
+	// prove that a generated follow-up (including another tool call) is independent.
+	let withheldInTurn = conv.messages.length === MESSAGE_TAKE;
+	let withheldCall = withheldInTurn;
 	return {
 		...conv,
 		messages: conv.messages.reverse().map((message) => {
+			if (message.role === "user") withheldInTurn = withheldCall = false;
+			if (message.role === "assistant") withheldCall = withheldInTurn;
 			const action = bindings.get(toolBindings.get(message.id) ?? "");
-			const hideTool = message.role === "tool" && (!action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible);
+			const hideTool = message.role === "tool" && (withheldCall || !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible);
+			if (hideTool) withheldInTurn = true;
+			const hideAssistant = message.role === "assistant" && withheldInTurn;
 			return {
 				...message,
 				...(hideTool ? { content: JSON.stringify({ redacted: true, data: null }) } : {}),
-				hostedActions: message.hostedActions.map((action) => {
-					const { visible, allVisible } = visibility(action);
-					const nextAction = allVisible ? action : { ...action, errorMessage: null, result: sanitizeStoredActionResult(action.result, visible) };
-					return sanitizeHostedActionForVisibleServers(nextAction, visible);
+				...(hideAssistant ? { content: "", reasoningContent: null, toolCalls: "[]" } : {}),
+				hostedActions: hideAssistant ? [] : message.hostedActions.map((action) => {
+					const { visible, allowed, allVisible } = visibility(action);
+					const nextAction = allVisible ? action : { ...action, errorMessage: null, result: sanitizeStoredActionResult(action.result, visible, action.actionType) };
+					return sanitizeHostedActionForVisibleServers(nextAction, visible, allowed);
 				}),
 			};
 		}),

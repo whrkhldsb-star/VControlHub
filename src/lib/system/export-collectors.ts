@@ -70,15 +70,19 @@ function chargeExportBudget(page: unknown[]): void {
 type ExportDb = Prisma.TransactionClient;
 
 function paginate<Row, Cursor>(cursorFor: (row: Row) => Cursor) {
-  return async function readPages<T extends Row>(fetchPage: (page: { take: number; skip: number; cursor?: Cursor }) => PromiseLike<T[]>) {
-    const rows: T[] = [];
+  return async function readPages<T extends Row, R = T>(
+    fetchPage: (page: { take: number; skip: number; cursor?: Cursor }) => PromiseLike<T[]>,
+    projectPage?: (page: T[]) => R[],
+  ): Promise<R[]> {
+    const rows: R[] = [];
     let cursor: Cursor | undefined;
     for (;;) {
       const budget = exportBudgetStorage.getStore();
       if (budget?.exceeded) throw new ExportTooLargeError(budget.maxBytes);
       const page = await fetchPage({ take: EXPORT_PAGE_SIZE, skip: cursor ? 1 : 0, cursor });
-      chargeExportBudget(page);
-      rows.push(...page);
+      const projected = projectPage ? projectPage(page) : (page as unknown as R[]);
+      chargeExportBudget(projected);
+      rows.push(...projected);
       if (page.length < EXPORT_PAGE_SIZE) return rows;
       cursor = cursorFor(page[page.length - 1]!);
     }
@@ -392,35 +396,37 @@ export async function exportStorageNodes(
   db: ExportDb = prisma,
 ) {
   const where = scope === "team" && teamId ? teamScopedWhere(teamId) : {};
-  const rows = await readAllPages(async (page) => db.storageNode.findMany({
-    where,
-    include: { agentFileShare: { select: { server: { select: { id: true, teamId: true } } } } },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    ...page,
-  }));
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    driver: r.driver,
-    isDefault: r.isDefault,
-    basePath: r.basePath,
-    directAccessMode: r.directAccessMode,
-    publicBaseUrl: r.publicBaseUrl,
-    directAccessExpiresSeconds: r.directAccessExpiresSeconds,
-    host: r.host,
-    port: r.port,
-    username: r.username,
-    serverId: r.driver === "AGENT"
-      ? (r.agentFileShare?.server.teamId === r.teamId ? r.agentFileShare?.server.id ?? null : null)
-      : r.serverId,
-    healthStatus: r.driver === "AGENT" ? "UNKNOWN" as const : r.healthStatus,
-    teamId: r.teamId ?? null,
-    createdAt: dateToISO(r.createdAt)!,
-    hostKeySha256: r.hostKeySha256,
-    // A WebDAV node is unusable without it; it holds credentials, so only a
-    // full export carries it (as server passwords).
-    webdavConfigEncrypted: mode === "full" ? r.webdavConfigEncrypted : null,
-  }));
+  return readAllPages(
+    async (page) => db.storageNode.findMany({
+      where,
+      include: { agentFileShare: { select: { server: { select: { id: true, teamId: true } } } } },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      ...page,
+    }),
+    (page) => page.map((r) => ({
+      id: r.id,
+      name: r.name,
+      driver: r.driver,
+      isDefault: r.isDefault,
+      basePath: r.basePath,
+      directAccessMode: r.directAccessMode,
+      publicBaseUrl: r.publicBaseUrl,
+      directAccessExpiresSeconds: r.directAccessExpiresSeconds,
+      host: r.host,
+      port: r.port,
+      username: r.username,
+      serverId: r.driver === "AGENT"
+        ? (r.agentFileShare?.server.teamId === r.teamId ? r.agentFileShare?.server.id ?? null : null)
+        : r.serverId,
+      healthStatus: r.driver === "AGENT" ? "UNKNOWN" as const : r.healthStatus,
+      teamId: r.teamId ?? null,
+      createdAt: dateToISO(r.createdAt)!,
+      hostKeySha256: r.hostKeySha256,
+      // A WebDAV node is unusable without it; it holds credentials, so only a
+      // full export carries it (as server passwords).
+      webdavConfigEncrypted: mode === "full" ? r.webdavConfigEncrypted : null,
+    })),
+  );
 }
 
 /**
@@ -509,18 +515,22 @@ export async function exportQuickServices(
     // Team scope: this customer's remote services only. Hub-host services
     // (serverId null) are platform definitions and belong to the global
     // package (A9-07); server.teamId==null remotes stay out (cross-tenant leak).
-    const rows = await readAllPages(async (page) => db.quickService.findMany({
-      where: { server: { teamId } },
+    return readAllPages(
+      async (page) => db.quickService.findMany({
+        where: { server: { teamId } },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        ...page,
+      }),
+      (page) => page.map((r) => mapQuickService(r, mode)),
+    );
+  }
+  return readAllPages(
+    async (page) => db.quickService.findMany({
       orderBy: [{ name: "asc" }, { id: "asc" }],
       ...page,
-    }));
-    return rows.map((r) => mapQuickService(r, mode));
-  }
-  const rows = await readAllPages(async (page) => db.quickService.findMany({
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    ...page,
-  }));
-  return rows.map((r) => mapQuickService(r, mode));
+    }),
+    (page) => page.map((r) => mapQuickService(r, mode)),
+  );
 }
 
 function mapQuickService(
@@ -576,24 +586,26 @@ export async function exportPlaybooks(
   db: ExportDb = prisma,
 ) {
   const where = scope === "team" && teamId ? teamScopedWhere(teamId) : {};
-  const rows = await readAllPages(async (page) => db.playbook.findMany({
-    where,
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    ...page,
-  }));
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    description: r.description,
-    triggerType: r.triggerType,
-    triggerConfig: r.triggerConfig,
-    steps: mode === "full" ? r.steps : redactPlaybookWebhooks(r.steps),
-    chainRetry: r.chainRetry,
-    enabled: r.enabled,
-    createdById: r.createdById,
-    teamId: r.teamId ?? null,
-    createdAt: dateToISO(r.createdAt)!,
-  }));
+  return readAllPages(
+    async (page) => db.playbook.findMany({
+      where,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      ...page,
+    }),
+    (page) => page.map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      triggerType: r.triggerType,
+      triggerConfig: r.triggerConfig,
+      steps: mode === "full" ? r.steps : redactPlaybookWebhooks(r.steps),
+      chainRetry: r.chainRetry,
+      enabled: r.enabled,
+      createdById: r.createdById,
+      teamId: r.teamId ?? null,
+      createdAt: dateToISO(r.createdAt)!,
+    })),
+  );
 }
 
 export async function exportAlertRules(
@@ -603,31 +615,33 @@ export async function exportAlertRules(
   db: ExportDb = prisma,
 ) {
   const where = scope === "team" && teamId ? teamScopedWhere(teamId) : {};
-  const rows = await readAllPages(async (page) => db.alertRule.findMany({
-    where,
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    ...page,
-  }));
-  return rows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    metric: r.metric,
-    operator: r.operator,
-    threshold: r.threshold,
-    durationSeconds: r.durationSeconds,
-    serverIds: r.serverIds,
-    notifyChannels: r.notifyChannels,
-    playbookIds: r.playbookIds,
-    // A webhook address usually carries its token: like passwords and keys, only the full export holds it.
-    webhookUrl: mode === "full" ? r.webhookUrl : null,
-    cooldownMinutes: r.cooldownMinutes,
-    silenceWindows: r.silenceWindows,
-    escalationMinutes: r.escalationMinutes,
-    onCallUserIds: r.onCallUserIds,
-    enabled: r.enabled,
-    teamId: r.teamId ?? null,
-    createdAt: dateToISO(r.createdAt)!,
-  }));
+  return readAllPages(
+    async (page) => db.alertRule.findMany({
+      where,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      ...page,
+    }),
+    (page) => page.map((r) => ({
+      id: r.id,
+      name: r.name,
+      metric: r.metric,
+      operator: r.operator,
+      threshold: r.threshold,
+      durationSeconds: r.durationSeconds,
+      serverIds: r.serverIds,
+      notifyChannels: r.notifyChannels,
+      playbookIds: r.playbookIds,
+      // A webhook address usually carries its token: like passwords and keys, only the full export holds it.
+      webhookUrl: mode === "full" ? r.webhookUrl : null,
+      cooldownMinutes: r.cooldownMinutes,
+      silenceWindows: r.silenceWindows,
+      escalationMinutes: r.escalationMinutes,
+      onCallUserIds: r.onCallUserIds,
+      enabled: r.enabled,
+      teamId: r.teamId ?? null,
+      createdAt: dateToISO(r.createdAt)!,
+    })),
+  );
 }
 
 const INTERNAL_SETTING_KEYS = ["ai.ops.providerBinding", "ai.ops.lastScheduledDay"] as const;
@@ -651,23 +665,25 @@ function isInternalSettingKey(key: string): boolean {
 
 export async function exportSettings(mode: ExportMode, scope: ExportScope, db: ExportDb = prisma) {
   if (scope === "team") return [];
-  const rows = await readSettingPages(async (page) => db.setting.findMany({
-    where: {
-      NOT: [
-        { key: { in: [...INTERNAL_SETTING_KEYS] } },
-        ...INTERNAL_SETTING_PREFIXES.map((prefix) => ({ key: { startsWith: prefix } })),
-      ],
-    },
-    orderBy: { key: "asc" },
-    ...page,
-  }));
-  return rows
-    .filter((r) => !isInternalSettingKey(r.key))
-    .map((r) => ({
-      key: r.key,
-      value:
-        mode === "full" ? r.value : isSensitiveSettingKey(r.key) ? "" : r.value,
-    }));
+  return readSettingPages(
+    async (page) => db.setting.findMany({
+      where: {
+        NOT: [
+          { key: { in: [...INTERNAL_SETTING_KEYS] } },
+          ...INTERNAL_SETTING_PREFIXES.map((prefix) => ({ key: { startsWith: prefix } })),
+        ],
+      },
+      orderBy: { key: "asc" },
+      ...page,
+    }),
+    (page) => page
+      .filter((r) => !isInternalSettingKey(r.key))
+      .map((r) => ({
+        key: r.key,
+        value:
+          mode === "full" ? r.value : isSensitiveSettingKey(r.key) ? "" : r.value,
+      })),
+  );
 }
 
 export async function exportAiProviders(mode: ExportMode, scope: ExportScope, db: ExportDb = prisma) {
