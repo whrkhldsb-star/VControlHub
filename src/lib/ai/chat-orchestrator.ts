@@ -8,6 +8,7 @@ import { getAiInlineWaitSeconds } from "@/lib/runtime-settings/service";
 import {
   allowsAnyLiveTeamForAction,
   HostedServerDisclosureError,
+  isNonDisclosingHostedError,
   missingHostedPermission,
   normalizeHostedRollout,
   type DisclosedServerRef,
@@ -693,6 +694,8 @@ async function processHostedTools(input: HostedStreamIdentity & {
             }
             await assertToolDisclosure(errSession, input.disclosureScopes, input.locale);
             await answerWithError(toolCallId, tool.name, message, { disclosedServers: error.disclosedServers });
+          } else if (isNonDisclosingHostedError(error)) {
+            await answerWithError(toolCallId, tool.name, message, { nonDisclosing: true });
           } else {
             await answerWithError(toolCallId, tool.name, message);
           }

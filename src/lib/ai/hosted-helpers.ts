@@ -42,12 +42,39 @@ export type DisclosedServerRef = {
  * name match or a Windows node without an Agent), carrying their identities so
  * live streaming and conversation history can enforce current server visibility.
  */
+const NON_DISCLOSING_ERROR = Symbol("hostedNonDisclosingError");
+
+/**
+ * Business error whose message contains only fixed copy, tool names, constants,
+ * or model-supplied arguments — never server inventory or remote output.
+ */
+export class HostedNonDisclosingError extends BusinessError {
+  readonly [NON_DISCLOSING_ERROR] = true;
+
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+/** Tag an existing Error (such as NotFoundError, ValidationError, or ForbiddenError) as non-disclosing. */
+export function markNonDisclosingError<T extends Error>(error: T): T {
+  (error as T & { [NON_DISCLOSING_ERROR]?: true })[NON_DISCLOSING_ERROR] = true;
+  return error;
+}
+
+export function isNonDisclosingHostedError(error: unknown): boolean {
+  return Boolean(
+    error &&
+    typeof error === "object" &&
+    (error as { [NON_DISCLOSING_ERROR]?: unknown })[NON_DISCLOSING_ERROR] === true,
+  );
+}
+
 export class HostedServerDisclosureError extends BusinessError {
   readonly disclosedServers: DisclosedServerRef[];
 
   constructor(message: string, disclosedServers: DisclosedServerRef[]) {
     super(message);
-    this.name = "HostedServerDisclosureError";
     this.disclosedServers = disclosedServers;
   }
 }
@@ -242,13 +269,13 @@ export function normalizeHostedRollout(args: Record<string, unknown>, targetCoun
 /** Ordered, unique target ids the model named in `serverIds`, or an error to hand back to it. */
 export function normalizeHostedServerIds(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_AI_COMMAND_TARGETS) {
-    throw new BusinessError(t("backend.ai.multiTargetCount", { max: MAX_AI_COMMAND_TARGETS }));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetCount", { max: MAX_AI_COMMAND_TARGETS }));
   }
   const ids: string[] = [];
   for (const value of raw) {
-    if (typeof value !== "string" || !value.trim()) throw new BusinessError(t("backend.ai.invalidActionParameters"));
+    if (typeof value !== "string" || !value.trim()) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
     const id = value.trim();
-    if (ids.includes(id)) throw new BusinessError(t("backend.ai.multiTargetDuplicate", { id }));
+    if (ids.includes(id)) throw new HostedNonDisclosingError(t("backend.ai.multiTargetDuplicate", { id }));
     ids.push(id);
   }
   return ids;
@@ -271,7 +298,7 @@ export async function resolveHostedCommandTargets(
   const byId = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.id, row]));
   const missing = ids.filter((id) => !byId.has(id));
   if (missing.length > 0) {
-    throw new BusinessError(t("backend.ai.multiTargetUnavailable", { ids: missing.join(", ") }));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetUnavailable", { ids: missing.join(", ") }));
   }
   const targets = ids.map((id) => {
     const row = byId.get(id)!;
@@ -287,11 +314,11 @@ export async function resolveHostedCommandTargets(
   });
   const teamId = targets[0]!.teamId;
   if (targets.some((target) => target.teamId !== teamId)) {
-    throw new BusinessError(t("backend.ai.multiTargetSingleCustomer"));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetSingleCustomer"));
   }
   const operatingSystem = targets[0]!.operatingSystem;
   if (targets.some((target) => target.operatingSystem !== operatingSystem)) {
-    throw new BusinessError(t("backend.ai.multiTargetMixedOs"));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetMixedOs"));
   }
   const unmanaged = targets.filter((target) => target.operatingSystem === "WINDOWS" && target.managementMode !== "AGENT");
   if (unmanaged.length > 0) {
@@ -321,9 +348,9 @@ export async function buildAssistantCommandRequestPayload(input: {
       select: { id: true, operatingSystem: true, osDialect: true, teamId: true },
     });
     const list = Array.isArray(rows) ? rows : [];
-    if (list.length !== serverIds.length) throw new BusinessError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
+    if (list.length !== serverIds.length) throw new HostedNonDisclosingError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
     if (new Set(list.map((row) => row.operatingSystem ?? "LINUX")).size > 1) {
-      throw new BusinessError(t("backend.ai.multiTargetMixedOs"));
+      throw new HostedNonDisclosingError(t("backend.ai.multiTargetMixedOs"));
     }
     server = list.find((row) => row.id === serverIds[0]) ?? null;
   } else {
@@ -332,13 +359,13 @@ export async function buildAssistantCommandRequestPayload(input: {
       select: { operatingSystem: true, osDialect: true, teamId: true },
     });
   }
-  if (!server) throw new Error(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
+  if (!server) throw new HostedNonDisclosingError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
   const dialect = server.osDialect ? deserializeDialect(server.osDialect) : undefined;
   const { buildCommand } = await import("./hosted-command-builder");
   const command = buildCommand(input.tool.actionType, input.args, dialect, server.operatingSystem);
   if (!command) {
-    if (server.operatingSystem === "WINDOWS") throw new BusinessError(windowsToolUnsupportedMessage(input.tool.actionType));
-    throw new Error(t("backend.ai.invalidActionParameters"));
+    if (server.operatingSystem === "WINDOWS") throw new HostedNonDisclosingError(windowsToolUnsupportedMessage(input.tool.actionType));
+    throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
   }
   // The model's own words, cut to what a command request takes: a longer reason failed the request after the
   // person had confirmed the action.

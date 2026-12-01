@@ -51,8 +51,10 @@ import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import {
   allowsAnyLiveTeamForAction,
   buildAssistantCommandRequestPayload,
+  HostedNonDisclosingError,
   HostedServerDisclosureError,
   isHostedActionType,
+  markNonDisclosingError,
   missingHostedPermission,
   normalizeHostedRollout,
   normalizeHostedServerIds,
@@ -142,7 +144,7 @@ async function materializePlaybookProposal(
   session: HostedActionSession,
 ): Promise<{ params: Record<string, unknown>; maxRisk: CommandRiskLevel; riskReasons: string[]; teamId: string | null }> {
   const playbook = await resolvePlaybookId(args, session);
-  if (!playbook?.enabled || !Array.isArray(playbook.steps)) throw new BusinessError(t("backend.ai.playbookNotFoundOrOutsideTeamScope"));
+  if (!playbook?.enabled || !Array.isArray(playbook.steps)) throw new HostedNonDisclosingError(t("backend.ai.playbookNotFoundOrOutsideTeamScope"));
   const { assertPlaybookCommandStepsInScope } = await import("@/lib/playbook/service");
   const steps = playbook.steps as unknown as PlaybookStep[];
   await assertPlaybookCommandStepsInScope(steps, sessionForTeamScope(session));
@@ -178,10 +180,10 @@ function withHostedActionMode<T>(
     const [conversation] = await tx.$queryRaw<
       Array<{ hostingEnabled: boolean; automationMode: AiAutomationMode; automationModeExpiresAt?: Date | null }>
     >`SELECT "hostingEnabled", "automationMode", "automationModeExpiresAt" FROM ai_conversations WHERE id = ${conversationId} FOR SHARE`;
-    if (!conversation) throw new NotFoundError(t("backend.ai.conversationNotFound"));
-    if (!conversation.hostingEnabled) throw new BusinessError(t("backend.ai.hostingDisabled"));
+    if (!conversation) throw markNonDisclosingError(new NotFoundError(t("backend.ai.conversationNotFound")));
+    if (!conversation.hostingEnabled) throw new HostedNonDisclosingError(t("backend.ai.hostingDisabled"));
     const tool = HOSTED_TOOLS.find((entry) => entry.actionType === actionType);
-    if (!tool) throw new BusinessError(t("backend.ai.unsupportedActionType"));
+    if (!tool) throw new HostedNonDisclosingError(t("backend.ai.unsupportedActionType"));
     // The layered policy of this action's targets: its ceiling (strictest across them) caps the mode too.
     const scoped = await resolveHostedPolicies({ ...policyScope, fresh: true });
     const resolved = resolveEffectiveAutomationMode({
@@ -193,7 +195,7 @@ function withHostedActionMode<T>(
       viaToken: session ? Boolean(verifiedBearerTokenId(session)) : false,
     });
     if (!toolAvailableInMode(tool, resolved.effectiveMode)) {
-      throw new BusinessError(t("apiAiChat.toolUnavailableInPlanMode", { name: tool.name }));
+      throw new HostedNonDisclosingError(t("apiAiChat.toolUnavailableInPlanMode", { name: tool.name }));
     }
     return write(tx);
   });
@@ -223,7 +225,7 @@ export async function createHostedAction(input: {
     } satisfies HostedActionSession);
   input.signal?.throwIfAborted();
   const missing = missingHostedPermission(session, tool.actionType);
-  if (missing) throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing }));
+  if (missing) throw markNonDisclosingError(new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing })));
   const definition = HOSTED_TOOLS.find((entry) => entry.actionType === tool.actionType)!;
   const properties = definition.parameters.properties as Record<string, { type: string; enum?: string[]; minimum?: number; maximum?: number }>;
   const required = (definition.parameters.required ?? []) as string[];
@@ -233,11 +235,11 @@ export async function createHostedAction(input: {
     const type = Array.isArray(value) ? "array" : typeof value;
     if (field.type === "integer") return typeof value !== "number" || !Number.isSafeInteger(value) || value < (field.minimum ?? -Infinity) || value > (field.maximum ?? Infinity);
     return value === null || type !== field.type || (field.enum && !field.enum.includes(String(value)));
-  })) throw new BusinessError(t("backend.ai.invalidActionParameters"));
+  })) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
   // `serverIds` (an ordered multi-target run) and `serverId` / `serverQuery` (one target) exclude each other.
   const multiTarget = tool.actionType === "execute_command" && Object.hasOwn(input.args, "serverIds");
   if (multiTarget && (Object.hasOwn(input.args, "serverId") || Object.hasOwn(input.args, "serverQuery"))) {
-    throw new BusinessError(t("backend.ai.multiTargetExclusive"));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetExclusive"));
   }
   const automation = tool.actionType === "create_automation_task"
     ? await materializeAutomationProposal(input.args, session)
@@ -263,11 +265,11 @@ export async function createHostedAction(input: {
     where: { id: serverId, enabled: true, AND: [serverTeamWhere(sessionForTeamScope(session)!, "connect")] },
     select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
   }) : null;
-  if (needsServer && !resolvedServer) throw new BusinessError(t("backend.ai.noServerSpecified"));
+  if (needsServer && !resolvedServer) throw new HostedNonDisclosingError(t("backend.ai.noServerSpecified"));
   // Windows nodes are Agent-only and run only the tools that have a Windows form; the rest are refused now,
   // with the tools that do work, instead of failing after a person confirmed.
   if (resolvedServer?.operatingSystem === "WINDOWS") {
-    if (!windowsSupportsAction(tool.actionType)) throw new BusinessError(windowsToolUnsupportedMessage(tool.actionType));
+    if (!windowsSupportsAction(tool.actionType)) throw new HostedNonDisclosingError(windowsToolUnsupportedMessage(tool.actionType));
     if (resolvedServer.managementMode !== undefined && resolvedServer.managementMode !== "AGENT") {
       throw new HostedServerDisclosureError(
         t("backend.ai.windowsRequiresAgent", { name: resolvedServer.name }),
@@ -301,7 +303,7 @@ export async function createHostedAction(input: {
       where: { id: serverId, enabled: true, teamId: resolvedServer.teamId, AND: [access] },
       include: { sshKey: true },
     });
-    if (!probeServer) throw new BusinessError(t("backend.ai.serverNotFound"));
+    if (!probeServer) throw new HostedNonDisclosingError(t("backend.ai.serverNotFound"));
     const prepared = await prepareConfigChange({
       args, server: probeServer, teamId: resolvedServer.teamId, access,
       signal: input.signal, revalidate: input.revalidate,
@@ -334,7 +336,7 @@ export async function createHostedAction(input: {
     const payload = await buildAssistantCommandRequestPayload({ tool, args: params, userId, serverId, teamId: resolvedServer?.teamId ?? null });
     const parsed = createCommandSchema.safeParse(payload);
     if (!parsed.success) {
-      throw new BusinessError(firstSchemaSentence(parsed.error) ?? t("backend.ai.invalidActionParameters"));
+      throw new HostedNonDisclosingError(firstSchemaSentence(parsed.error) ?? t("backend.ai.invalidActionParameters"));
     }
     const assessment = classifyCommandRisk(
       parsed.data.command,
@@ -363,7 +365,7 @@ export async function createHostedAction(input: {
         where: { id: String(input.args.taskId).trim(), ...activeCustomerTeamWhere(sessionForTeamScope(session)!) },
         select: { id: true, teamId: true, approvalRequired: true },
       });
-      if (!frozenTask) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
+      if (!frozenTask) throw markNonDisclosingError(new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound")));
       if (input.args.action === "resume" && frozenTask.approvalRequired === false) {
         effectiveRisk = maxRiskLevel(effectiveRisk, "high");
         riskReasons = Array.from(new Set([...riskReasons, "high.resume_unattended_schedule"]));

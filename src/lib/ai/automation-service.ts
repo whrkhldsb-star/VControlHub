@@ -21,7 +21,7 @@ import { BusinessError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { createScheduledTask } from "@/lib/scheduled-task/service";
 
-import { HostedServerDisclosureError, type HostedActionSession } from "./hosted-helpers";
+import { HostedNonDisclosingError, HostedServerDisclosureError, markNonDisclosingError, type HostedActionSession } from "./hosted-helpers";
 
 const automationProposalSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -75,19 +75,19 @@ function validateBuiltinVariables(
   if (!template?.isBuiltin) return;
   for (const [name, value] of Object.entries(variables)) {
     if (["days", "count", "port"].includes(name) && (!/^\d{1,6}$/.test(value) || (name === "port" && !isValidTcpPort(Number(value))))) {
-      throw new ValidationError(t("backend.ai.automationVariableNumeric", { name }));
+      throw markNonDisclosingError(new ValidationError(t("backend.ai.automationVariableNumeric", { name })));
     }
     if (["service", "container"].includes(name) && !/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}$/.test(value)) {
-      throw new ValidationError(t("backend.ai.automationVariableUnsupported", { name }));
+      throw markNonDisclosingError(new ValidationError(t("backend.ai.automationVariableUnsupported", { name })));
     }
     if (name === "project_dir" && (!/^\/[A-Za-z0-9_./-]+$/.test(value) || value.split("/").includes(".."))) {
-      throw new ValidationError(t("backend.ai.automationProjectDirSafe"));
+      throw markNonDisclosingError(new ValidationError(t("backend.ai.automationProjectDirSafe")));
     }
   }
   if (variables.public_key !== undefined) {
     const key = variables.public_key ?? "";
     if (!/^(ssh-(rsa|ed25519)|ecdsa-sha2-nistp\d+|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/=]+(?: [^\r\n]+)?$/.test(key) || /[\r\n]/.test(key) || utils.parseKey(key) instanceof Error) {
-      throw new ValidationError(t("backend.ai.automationPublicKeyValid"));
+      throw markNonDisclosingError(new ValidationError(t("backend.ai.automationPublicKeyValid")));
     }
   }
 }
@@ -98,30 +98,32 @@ export async function materializeAutomationProposal(
   confirmedTeamId?: string | null,
 ) {
   const t = await serviceT();
-  const input = automationProposalSchema.parse(raw);
-  if (input.targetScope === "selected" && !input.serverIds?.length) throw new ValidationError(t("backend.ai.automationSelectedScopeRequiresTargets"));
-  if (!input.templateId && !input.templateName && !input.command) throw new ValidationError(t("backend.ai.automationTemplateOrCommandRequired"));
-  if (input.executionMode === "once" && !input.runAt) throw new ValidationError(t("backend.ai.automationRunAtRequired"));
-  if (input.executionMode === "daily" && !input.dailyTime) throw new ValidationError(t("backend.ai.automationDailyTimeRequired"));
+  const parsedRaw = automationProposalSchema.safeParse(raw);
+  if (!parsedRaw.success) throw markNonDisclosingError(parsedRaw.error);
+  const input = parsedRaw.data;
+  if (input.targetScope === "selected" && !input.serverIds?.length) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationSelectedScopeRequiresTargets")));
+  if (!input.templateId && !input.templateName && !input.command) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationTemplateOrCommandRequired")));
+  if (input.executionMode === "once" && !input.runAt) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationRunAtRequired")));
+  if (input.executionMode === "daily" && !input.dailyTime) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationDailyTimeRequired")));
   const session = { ...actor, currentTeamId: actor.currentTeamId ?? null };
   if (!sessionHasPermission(actor, "command:create")) {
-    throw new ForbiddenError(t("backend.ai.missingPermissionCommandCreate"));
+    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.missingPermissionCommandCreate")));
   }
   if (!sessionHasPermission(actor, "server:ssh")) {
-    throw new ForbiddenError(t("backend.ai.missingPermissionServerSsh"));
+    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.missingPermissionServerSsh")));
   }
   if (input.approvalMode === "approve_once" && !sessionHasPermission(actor, "command:approve")) {
-    throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
   }
   if (input.approvalMode === "approve_once" && !sessionHasPermission(actor, "command:execute")) {
-    throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
   }
 
   // Fixed here, as an absolute instant, so the plan that is confirmed and the task that is created agree.
   let runAt: string | undefined;
   if (input.executionMode === "once") {
     const at = resolveAutomationRunAt(input.runAt ?? "");
-    if (!at || at.getTime() <= Date.now()) throw new ValidationError(t("backend.scheduled-task.futureOnce"));
+    if (!at || at.getTime() <= Date.now()) throw markNonDisclosingError(new ValidationError(t("backend.scheduled-task.futureOnce")));
     runAt = at.toISOString();
   }
 
@@ -138,7 +140,7 @@ export async function materializeAutomationProposal(
       })
     : null;
   if ((templateId || templateName) && !template) {
-    throw new BusinessError(t("backend.ai.automationTemplateNotFound"));
+    throw new HostedNonDisclosingError(t("backend.ai.automationTemplateNotFound"));
   }
 
   const variables = Object.fromEntries(
@@ -148,9 +150,9 @@ export async function materializeAutomationProposal(
   const requiredVariables = extractTemplateVariables(templateCommand, confirmedTeamId === undefined ? template?.rollbackCommand : input.rollbackCommand);
   const missingVariables = requiredVariables.filter((name) => variables[name] === undefined);
   if (missingVariables.length) {
-    throw new ValidationError(t("backend.ai.automationMissingVariables", {
+    throw markNonDisclosingError(new ValidationError(t("backend.ai.automationMissingVariables", {
       variables: missingVariables.join(", "),
-    }));
+    })));
   }
   validateBuiltinVariables(template, variables, t);
   const command = renderCommand(templateCommand, variables);
@@ -158,11 +160,12 @@ export async function materializeAutomationProposal(
   const rollbackCommand = input.rollbackCommand ?? (confirmedTeamId === undefined && template?.rollbackCommand
     ? renderCommand(template.rollbackCommand, variables) : null);
   if (/\{\{\w+\}\}/.test(command) || (rollbackCommand && /\{\{\w+\}\}/.test(rollbackCommand))) {
-    throw new ValidationError(t("backend.ai.automationUnresolvedVariables"));
+    throw markNonDisclosingError(new ValidationError(t("backend.ai.automationUnresolvedVariables")));
   }
 
   // Validate the rendered plan with the very same limits used to read it back on confirmation.
-  automationProposalSchema.parse({ ...input, command, rollbackCommand });
+  const parsedRendered = automationProposalSchema.safeParse({ ...input, command, rollbackCommand });
+  if (!parsedRendered.success) throw markNonDisclosingError(parsedRendered.error);
   const requestedIds = unique(input.serverIds ?? []);
   const servers: Array<{
     id: string; name: string; host: string; teamId: string | null;
@@ -182,13 +185,13 @@ export async function materializeAutomationProposal(
       ...(cursor ? { cursor, skip: 1 } : {}),
     });
     servers.push(...batch);
-    if (servers.length > 500) throw new ValidationError(t("backend.ai.invalidActionParameters"));
+    if (servers.length > 500) throw markNonDisclosingError(new ValidationError(t("backend.ai.invalidActionParameters")));
     cursor = batch.length === 500 ? { id: batch[batch.length - 1]!.id } : undefined;
   } while (cursor);
   // One automation runs one command on one kind of target: all Linux, or all Agent-managed Windows servers
   // (Windows nodes have no SSH channel). The OS is stamped on the task and checked again before every run.
   const operatingSystems = new Set(servers.map((server) => (server.operatingSystem ?? "LINUX").toUpperCase()));
-  if (operatingSystems.size > 1) throw new BusinessError(t("backend.ai.automationMixedOs"));
+  if (operatingSystems.size > 1) throw new HostedNonDisclosingError(t("backend.ai.automationMixedOs"));
   const operatingSystem: "LINUX" | "WINDOWS" = operatingSystems.has("WINDOWS") ? "WINDOWS" : "LINUX";
   const unmanaged = operatingSystem === "WINDOWS" ? servers.filter((server) => server.managementMode !== "AGENT") : [];
   if (unmanaged.length > 0) {
@@ -209,7 +212,7 @@ export async function materializeAutomationProposal(
       fresh: true,
     });
     if (resolveEffectivePolicyForOrigin(approvalPolicies, "AI_AUTOMATION") === "always") {
-      throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+      throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
     }
     const assessment = classifyCommandRisk(command, operatingSystem);
     const decision = decideCommandApproval({
@@ -221,7 +224,7 @@ export async function materializeAutomationProposal(
       requestedReview: false,
     });
     if (decision.requiresApproval && !maySelfReviewCommands(actor, approvalPolicies.commandSelfReview)) {
-      throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+      throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
     }
   }
   if (confirmedTeamId !== undefined) {
@@ -235,13 +238,13 @@ export async function materializeAutomationProposal(
       throw new BusinessError(t("backend.ai.automationProposalChanged"));
     }
   }
-  if (!servers.length) throw new BusinessError(t("backend.ai.automationNoEnabledTargets"));
+  if (!servers.length) throw new HostedNonDisclosingError(t("backend.ai.automationNoEnabledTargets"));
   if (input.targetScope === "selected" && servers.length !== requestedIds.length) {
-    throw new BusinessError(t("backend.ai.automationSelectedTargetsUnavailable"));
+    throw new HostedNonDisclosingError(t("backend.ai.automationSelectedTargetsUnavailable"));
   }
   const teamId = servers[0]!.teamId;
   if (!teamId || servers.some((server) => server.teamId !== teamId)) {
-    throw new BusinessError(t("backend.ai.automationSingleCustomer"));
+    throw new HostedNonDisclosingError(t("backend.ai.automationSingleCustomer"));
   }
 
   return {
