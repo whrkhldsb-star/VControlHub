@@ -37,11 +37,6 @@ export type DisclosedServerRef = {
   teamId: string | null;
 };
 
-/**
- * Business error whose message names specific servers (for example an ambiguous
- * name match or a Windows node without an Agent), carrying their identities so
- * live streaming and conversation history can enforce current server visibility.
- */
 const NON_DISCLOSING_ERROR = Symbol("hostedNonDisclosingError");
 
 /**
@@ -70,6 +65,11 @@ export function isNonDisclosingHostedError(error: unknown): boolean {
   );
 }
 
+/**
+ * Business error whose message names specific servers (for example an ambiguous
+ * name match or a Windows node without an Agent), carrying their identities so
+ * live streaming and conversation history can enforce current server visibility.
+ */
 export class HostedServerDisclosureError extends BusinessError {
   readonly disclosedServers: DisclosedServerRef[];
 

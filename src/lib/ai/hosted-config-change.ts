@@ -23,6 +23,7 @@ import {
   CONFIG_RESULT_MARKER,
   normalizeConfigContentForWrite,
 } from "./hosted-command-builder";
+import { HostedNonDisclosingError } from "./hosted-helpers";
 import { runHostedServerCommand, type HostedTransportServer } from "./hosted-transport";
 
 export const CONFIG_PREVIEW_MAX_DIFF_CHARS = 24_000;
@@ -182,13 +183,13 @@ export async function prepareConfigChange(input: {
   const locale = input.locale ?? "zh";
   const classification = classifyConfigWritePath(input.args.configPath);
   if (!classification.allowed) {
-    throw new BusinessError(t("backend.ai.configPathRefused", locale, {
+    throw new HostedNonDisclosingError(t("backend.ai.configPathRefused", locale, {
       path: typeof input.args.configPath === "string" ? input.args.configPath.slice(0, 300) : "",
       reason: t(`backend.ai.configPathRefused.${classification.reason}`, locale),
     }));
   }
   const content = normalizeConfigContentForWrite(input.args.content);
-  if (content === null) throw new BusinessError(t("backend.ai.invalidActionParameters", locale));
+  if (content === null) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters", locale));
   const path = classification.path;
   const afterSha256 = sha256Hex(content);
   const changeId = newConfigChangeId();
