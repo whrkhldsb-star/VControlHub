@@ -152,6 +152,7 @@ const sftpNode = {
     password: null,
     sshKey: { privateKey: "PRIVATE KEY" },
     id: "srv-test",
+    origin: "PLATFORM",
     managementMode: "DIRECT",
     operatingSystem: "LINUX",
     hostKeySha256: null,

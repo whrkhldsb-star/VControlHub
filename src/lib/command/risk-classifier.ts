@@ -18,7 +18,7 @@ import { commandMentionsSensitivePath } from "./sensitive-paths";
 
 export type CommandRiskLevel = "low" | "medium" | "high" | "critical";
 
-export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v1";
+export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v2";
 
 const RISK_RANK: Record<CommandRiskLevel, number> = {
   low: 0,
@@ -830,10 +830,18 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
       : result("low", "low.readonly_inspect");
   }
   if (bin === "redis-cli") {
-    const lowerArgs = parts.slice(1).map((a) => a.toLowerCase());
-    const readOnlyRedis = lowerArgs.length > 0 && lowerArgs.every((a) => ["ping", "info", "dbsize", "time", "client", "list", "-h", "-p", "-n", "--version"].includes(a) || /^[a-z0-9._:-]+$/i.test(a))
-      && lowerArgs.some((a) => ["ping", "info", "dbsize", "time"].includes(a))
-      && !lowerArgs.some((a) => ["flushall", "flushdb", "shutdown", "config", "eval", "evalsha", "script", "module", "slaveof", "replicaof", "debug", "save", "bgsave", "migrate", "restore", "acl", "del", "set", "rename"].includes(a));
+    // Connection options consume an operand. Only the command position can establish a read-only operation;
+    // ordinary keys, values and hostnames may themselves be named "info" or "ping".
+    let i = 1;
+    while (["-h", "-p", "-n"].includes(parts[i] ?? "")) {
+      if (!/^[a-z0-9._:][a-z0-9._:-]*$/i.test(parts[i + 1] ?? "")) return result("high", "high.redis_mutation");
+      i += 2;
+    }
+    const command = parts[i]?.toLowerCase();
+    const operands = parts.slice(i + 1);
+    const readOnlyRedis = (command === "ping" && operands.length <= 1) ||
+      (command === "info" && operands.every(section => /^[\w-]+$/.test(section))) ||
+      ((command === "dbsize" || command === "time") && operands.length === 0);
     return readOnlyRedis
       ? result("medium", "medium.standard_utility")
       : result("high", "high.redis_mutation");
@@ -902,7 +910,7 @@ export function classifyCommandRisk(
   }
 
   // 2. Sensitive path references (strip benign 2>/dev/null and 2>&1 first)
-  const sensitivePath = commandMentionsSensitivePath(stripBenignNullRedirects(command));
+  const sensitivePath = commandMentionsSensitivePath(stripBenignNullRedirects(command), operatingSystem);
   if (sensitivePath) {
     level = maxRiskLevel(level, "high");
     reasons.add("high.sensitive_path");

@@ -65,6 +65,14 @@ describe("storage path utils", () => {
     for (const base of ["/data", "/srv/C:/data", "data", "/"]) expect(isWindowsStorageBasePath(base)).toBe(false);
   });
 
+  it("rejects Win32 aliases at any depth without changing Linux names", () => {
+    for (const name of ["docs/report.", "NUL.txt", "dir/Com¹.log", "aux /child"]) {
+      expect(normalizeStorageTargetDirectory(name, true).ok).toBe(false);
+    }
+    for (const name of ["docs/report.", "NUL.txt"]) expect(normalizeStorageTargetDirectory(name, false).ok).toBe(true);
+    expect(normalizeStorageTargetDirectory("auxiliary/com10.log", true).ok).toBe(true);
+  });
+
   it("limits a path by its bytes, since the unique index entry holds 2704 at most", () => {
     // 900 Chinese characters are 2700 bytes: far under the 4096-character limit, but the index write failed.
     const folder = "长".repeat(80);
@@ -139,7 +147,7 @@ describe("storage path utils", () => {
       await mkdir(storageRoot);
       await mkdir(outsideRoot);
       await writeFile(path.join(outsideRoot, "secret.txt"), "secret");
-      await symlink(outsideRoot, path.join(storageRoot, "escape"));
+      await symlink(outsideRoot, path.join(storageRoot, "escape"), process.platform === "win32" ? "junction" : "dir");
 
       expect(
         resolveStoragePathWithinBase(storageRoot, "escape/secret.txt").ok,
@@ -161,7 +169,7 @@ describe("storage path utils", () => {
       expect(localBasePathBelongsToTenant(tenantStorageBasePath("team-b", storageRoot), "team-a", storageRoot)).toBe(false);
       expect(localBasePathBelongsToTenant(path.join(teamRoot, "..", "team-b"), "team-a", storageRoot)).toBe(false);
       await mkdir(teamRoot, { recursive: true });
-      await symlink(tempDir, path.join(teamRoot, "escape"));
+      await symlink(tempDir, path.join(teamRoot, "escape"), process.platform === "win32" ? "junction" : "dir");
       expect(localBasePathBelongsToTenant(path.join(teamRoot, "escape", "secret"), "team-a", storageRoot)).toBe(false);
     } finally {
       await rm(tempDir, { recursive: true, force: true });

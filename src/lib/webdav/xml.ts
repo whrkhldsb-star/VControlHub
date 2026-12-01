@@ -1,5 +1,5 @@
 import { XMLParser, XMLValidator } from "fast-xml-parser";
-import { ValidationError } from "@/lib/errors";
+import { BusinessError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
 /**
@@ -28,9 +28,12 @@ function formatHttpDate(date: Date): string {
   return date.toUTCString();
 }
 
-export function buildPropFindMultistatus(items: PropFindItem[], selection: Selection = "allprop"): string {
+export function buildPropFindMultistatus(items: PropFindItem[], selection: Selection = "allprop", maxBytes = 8 * 1024 * 1024): string {
+  const prefix = '<?xml version="1.0" encoding="utf-8"?>\n<D:multistatus xmlns:D="DAV:">\n';
+  const suffix = '\n</D:multistatus>\n';
+  let bytes = Buffer.byteLength(prefix + suffix);
   const bodies = items
-    .map((item) => {
+    .map((item, index) => {
       const props: string[] = [
         `<D:displayname>${escapeXml(item.displayName)}</D:displayname>`,
         item.isCollection
@@ -60,18 +63,17 @@ export function buildPropFindMultistatus(items: PropFindItem[], selection: Selec
         if (value) ok.push(selection === "propname" ? emptyProperty(name) : value);
         else missing.push(emptyProperty(name));
       }
-      return `  <D:response>
+      const body = `  <D:response>
     <D:href>${escapeXml(item.href)}</D:href>
     ${ok.length || !missing.length ? propstat(ok, "200 OK") : ""}${missing.length ? propstat(missing, "404 Not Found") : ""}
   </D:response>`;
+      bytes += Buffer.byteLength(body) + (index ? 1 : 0);
+      if (bytes > maxBytes) throw new BusinessError(apiCopy("apiCopy.webdav.invalidPropertyDocument"), undefined, 507);
+      return body;
     })
     .join("\n");
 
-  return `<?xml version="1.0" encoding="utf-8"?>
-<D:multistatus xmlns:D="DAV:">
-${bodies}
-</D:multistatus>
-`;
+  return prefix + bodies + suffix;
 }
 
 export function parseDepth(header: string | null): 0 | 1 | "infinity" | null {
@@ -96,9 +98,12 @@ export function parseDavProperties(text: string, method: "PROPFIND" | "PROPPATCH
     return nodes.flatMap(node => {
       const tag = Object.keys(node)[0]!;
       if (tag === "#text" || tag.startsWith("?")) return [];
-      const namespaces = new Map(inherited);
+      let namespaces = inherited;
       for (const [attr, uri] of Object.entries(node[":@"] ?? {})) {
-        if (attr === "@_xmlns" || attr.startsWith("@_xmlns:")) namespaces.set(attr.slice(8), String(uri));
+        if (attr === "@_xmlns" || attr.startsWith("@_xmlns:")) {
+          if (namespaces === inherited) namespaces = new Map(inherited);
+          namespaces.set(attr.slice(8), String(uri));
+        }
       }
       const parts = tag.split(":");
       const local = parts.pop()!;
@@ -109,20 +114,30 @@ export function parseDavProperties(text: string, method: "PROPFIND" | "PROPPATCH
     });
   }
   const roots = elements(raw, new Map(), 0), root = roots[0];
+  function boundedNames(names: Name[]) {
+    // A namespace declared once in the request is serialized for every missing property.
+    if (names.length > 128) return invalid();
+    let bytes = 0;
+    for (const name of names) {
+      bytes += Buffer.byteLength(emptyProperty(name));
+      if (bytes > 64 * 1024) return invalid();
+    }
+    return names;
+  }
   if (roots.length !== 1 || root?.ns !== "DAV:" || root.local !== (method === "PROPFIND" ? "propfind" : "propertyupdate")) return invalid();
   if (method === "PROPFIND") {
     const mode = root.children[0];
     if (root.children.length !== 1 || mode?.ns !== "DAV:") return invalid();
     if ((mode.local === "allprop" || mode.local === "propname") && !mode.children.length) return mode.local;
     if (mode.local !== "prop") return invalid();
-    return mode.children;
+    return boundedNames(mode.children);
   }
   if (!root.children.length) return invalid();
-  return root.children.flatMap(op => {
+  return boundedNames(root.children.flatMap(op => {
     const prop = op.children[0];
     if (op.ns !== "DAV:" || !["set", "remove"].includes(op.local) || op.children.length !== 1 || prop?.ns !== "DAV:" || prop.local !== "prop" || !prop.children.length) return invalid();
     return prop.children;
-  });
+  }));
 }
 
 function emptyProperty(name: Name) {

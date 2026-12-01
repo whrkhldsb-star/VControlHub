@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   options: {} as Record<string, unknown>,
   clients: new Set<{ bufferedAmount: number }>(),
   stream: undefined as unknown as EventEmitter & { write: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn>; pause: ReturnType<typeof vi.fn>; resume: ReturnType<typeof vi.fn> },
-  verify: vi.fn(), server: vi.fn(),
+  verify: vi.fn(), server: vi.fn(), dial: vi.fn(),
   handshakeUserId: "audit-user",
   audit: vi.fn(async () => undefined),
 }));
@@ -31,7 +31,7 @@ vi.mock("ws", async () => {
 vi.mock("ssh2", async () => {
   const { EventEmitter: Emitter } = await import("node:events");
   return { Client: class extends Emitter {
-    connect() { this.emit("ready"); }
+    connect() { state.dial(); this.emit("ready"); }
     shell(_options: unknown, callback: (error: null, stream: unknown) => void) {
       state.stream = Object.assign(new Emitter(), { write: vi.fn(), close: vi.fn(), setWindow: vi.fn(), pause: vi.fn(), resume: vi.fn(), writableLength: 0, stderr: new Emitter() });
       callback(null, state.stream);
@@ -55,7 +55,7 @@ const initialProcessListeners = new Map<string, ReturnType<typeof process.listen
 beforeEach(() => {
   for (const event of ["SIGINT", "SIGTERM", "uncaughtException", "unhandledRejection"]) initialProcessListeners.set(event, process.listeners(event));
   vi.resetModules(); vi.useFakeTimers(); state.clients.clear(); state.verify.mockReset(); state.server.mockReset(); state.audit.mockClear();
-  state.handshakeUserId = "audit-user";
+  state.handshakeUserId = "audit-user"; state.dial.mockClear();
   vi.stubEnv("SSH_WS_SECRET", "fixture-only"); vi.stubEnv("SSH_WS_ALLOWED_ORIGINS", "http://127.0.0.1:15430");
   state.verify.mockResolvedValue({ userId: "audit-user", username: "audit", roles: ["operator"], permissions: ["server:ssh"], currentTeamId: "audit-team", mustChangePassword: false });
   state.server.mockResolvedValue({ id: "audit-server", enabled: true, operatingSystem: "LINUX", host: "192.0.2.2", port: 22, username: "audit", connectionType: "PASSWORD", password: "fixture-only", sshKey: null, hostKeySha256: "fixture-pin", teamId: "audit-team" });
@@ -92,6 +92,18 @@ it("rechecks a detached shell and attributes its close to the team that opened i
   await vi.advanceTimersByTimeAsync(30_001);
   expect(state.stream.close).toHaveBeenCalledTimes(1);
   expect(state.audit).toHaveBeenCalledWith("audit-user", "server.ssh.closed", { serverId: "audit-server" }, undefined, "audit-team");
+});
+
+it("honors the browser closing a terminal while its opening handshake is in flight", async () => {
+  const identity = await state.verify();
+  state.verify.mockImplementationOnce(async () => {
+    const [socket] = state.clients;
+    (socket as unknown as EventEmitter).emit("message", Buffer.from(JSON.stringify({ type: "end" })), false);
+    return identity;
+  });
+  const socket = await connect(false);
+  expect(socket.close).toHaveBeenCalledWith(1000, expect.any(String));
+  expect(state.dial).not.toHaveBeenCalled();
 });
 
 it("allows a single outstanding resume and ignores input and closes from former attachments", async () => {

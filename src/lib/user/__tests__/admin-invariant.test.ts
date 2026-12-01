@@ -115,6 +115,9 @@ describe("assertAdminAccessMayBeRemoved", () => {
       where: {
         id: { not: "u1" },
         status: "ACTIVE",
+        passwordHash: { not: "DISABLED_IMPORT_RESET" },
+        OR: [{ twoFactorEnabled: false }, { twoFactorSecret: { not: "" } }],
+        teamMembership: { is: null },
         roles: { some: { role: { key: "admin" } } },
       },
     });

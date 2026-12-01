@@ -37,6 +37,12 @@ beforeEach(() => {
 });
 
 describe("authenticateUser", () => {
+ it("does not fall back to a password-only login when an enabled factor has lost its seed", async () => {
+   const password = "TestPassword1";
+   vi.mocked(prisma.user.findUnique).mockResolvedValueOnce({ username: "legacy", passwordHash: await hashPassword(password), status: "ACTIVE",
+     roles: [], twoFactorEnabled: true, twoFactorSecret: null } as never);
+   await expect(authenticateUser({ username: "legacy", password })).resolves.toBeNull();
+ });
  it("upgrades a legacy bcrypt hash with CAS and binds the login to the installed hash", async () => {
    const bcrypt = await import("bcrypt");
    const password = "Legacy-Audit-Password-2026!";

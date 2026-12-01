@@ -17,6 +17,7 @@ export async function GET(request: Request) {
     {
       permission: "audit:read",
       optionalTokenPermissions: [
+        "ai:chat",
         "server:read",
         "command:read",
         "command:approve",

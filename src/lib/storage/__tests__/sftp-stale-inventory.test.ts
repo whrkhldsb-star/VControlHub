@@ -38,7 +38,7 @@ const baseNode = {
   hostKeySha256: "STALE-PIN",
   server: {
     teamId: null,
-    id: "srv_1",
+    id: "srv_1", origin: "PLATFORM" as const, agentTokenHash: null,
     host: "203.0.113.10",
     port: 22,
     username: "root",

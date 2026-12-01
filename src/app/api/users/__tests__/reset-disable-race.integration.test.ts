@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
+import { hashApiToken, verifyApiToken } from "@/lib/api-token/service";
 import { createSessionToken, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
 import { deleteTeam, restoreTeam, setCustomerMembership, updateTeamMemberTemplate, removeTeamMember } from "@/lib/team/service";
 
@@ -76,6 +77,18 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("user status
       where: { actorId: adminId, action: { in: ["user.disable", "user.password_reset"] } },
       select: { action: true, teamId: true }, orderBy: { action: "asc" },
     })).toEqual([{ action: "user.disable", teamId: source }, { action: "user.password_reset", teamId: destination }]);
+  });
+
+  it("does not resurrect the old bearer when its owner is enabled again", async () => {
+    await prisma.user.update({ where: { id }, data: { status: "ACTIVE", mustChangePassword: false } });
+    const token = randomUUID();
+    await prisma.apiToken.create({ data: { createdBy: id, teamId: destination, name: "fixture", scopes: ["read"],
+      tokenHash: hashApiToken(token), tokenPrefix: "fixture", tokenSuffix: "test" } });
+    await expect(verifyApiToken(token)).resolves.toMatchObject({ userId: id });
+    for (const action of ["disable", "enable"]) {
+      expect((await PATCH(new Request("http://local/api/users", { method: "PATCH", body: JSON.stringify({ userId: id, action }) }))).status).toBe(200);
+      await expect(verifyApiToken(token)).resolves.toBeNull();
+    }
   });
   it.each(["role", "status", "epoch"])("refuses a reset and membership changes after revocation of %s", async reason => {
     const hashing = Promise.withResolvers<void>();

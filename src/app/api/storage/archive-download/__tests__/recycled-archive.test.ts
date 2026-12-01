@@ -28,7 +28,8 @@ vi.mock("@/lib/db", () => {
     },
     shareAccessLog: { create: mocks.accessLog },
     // The share's customer is live.
-    team: { count: async () => 0 },
+    team: { count: async () => 0, findUnique: async () => ({ deletedAt: null }) },
+    user: { findUnique: async () => ({ id: "u", username: "owner", roles: [{ role: { key: "admin" } }] }) },
   };
   return { prisma: { ...db, $transaction: (work: (tx: typeof db) => unknown) => work(db) } };
 });

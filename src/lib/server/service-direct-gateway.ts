@@ -23,6 +23,7 @@ import { getErrorMessage, safeRevalidatePath } from "./service-internals";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { fetchWithPinnedDns } from "@/lib/security/pinned-fetch";
+import { readResponseTextLimited } from "@/lib/http/response-body";
 import { assertPublicBaseUrlResolvesPublic } from "@/lib/storage/direct-access-url";
 
 const PUBLIC_HEALTH_TIMEOUT_MS = config.test.isVitest ? 400 : 8_000;
@@ -116,7 +117,7 @@ export async function probePublicDirectGatewayHealth(
       );
       lastStatus = response.status;
       if (response.status === 200) {
-        const body = (await response.text()).trim();
+        const body = (await readResponseTextLimited(response, 256)).trim();
         if (body === "ok") {
           return { ok: true, status: 200 };
         }

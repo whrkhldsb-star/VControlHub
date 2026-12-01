@@ -7,7 +7,7 @@ describe("Agent-only storage credentials", () => {
     expect(resolveStorageSshCredentials({
       teamId: null,
       server: { teamId: null,
-        id: "srv_agent",
+        id: "srv_agent", origin: "PLATFORM", agentTokenHash: "paired",
         managementMode: "AGENT",
         host: "203.0.113.10",
         port: 22,
@@ -28,7 +28,7 @@ describe("Agent-only storage credentials", () => {
   it.each([{ host: "storage.example" }, { port: 2202 }, { username: "storage" }])("does not send a separate storage endpoint to the bound Agent (%o)", (override) => {
     const node = {
       teamId: null,
-      server: { teamId: null, id: "srv", managementMode: "AGENT", operatingSystem: "LINUX", host: "server.example", port: 22, username: "root", connectionType: "PASSWORD", password: null, sshKey: null, hostKeySha256: null },
+      server: { teamId: null, id: "srv", origin: "PLATFORM", agentTokenHash: "paired", managementMode: "AGENT", operatingSystem: "LINUX", host: "server.example", port: 22, username: "root", connectionType: "PASSWORD", password: null, sshKey: null, hostKeySha256: null },
       host: null, port: null, username: null, hostKeySha256: null, ...override,
     };
     expect(() => resolveStorageSshCredentials(node)).toThrow();
@@ -39,7 +39,7 @@ describe("Agent-only storage credentials", () => {
     expect(() => resolveStorageSshCredentials({
       teamId: null,
       server: { teamId: null,
-        id: "srv_direct",
+        id: "srv_direct", origin: "PLATFORM", agentTokenHash: null,
         managementMode: "DIRECT",
         host: "203.0.113.11",
         username: "root",
@@ -63,7 +63,7 @@ describe("Agent-only storage credentials", () => {
       username: "storage-user",
       teamId: null,
       server: { teamId: null,
-        id: "srv_windows",
+        id: "srv_windows", origin: "PLATFORM", agentTokenHash: null,
         operatingSystem: "WINDOWS",
         managementMode: "AGENT",
         host: "203.0.113.12",

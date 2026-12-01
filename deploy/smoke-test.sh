@@ -207,10 +207,18 @@ if run_systemd_checks; then
     echo "── 2. Port Binding ──"
     check "Next.js on 127.0.0.1:${NEXT_PORT}" has_listener "127.0.0.1:${NEXT_PORT}"
     check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" has_listener "127.0.0.1:${SSH_WS_PORT}"
+    probe_env=(
+        SSH_WS_HOST="${SSH_WS_HOST:-}"
+        SSH_WS_PORT="${SSH_WS_PORT:-}"
+        SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}"
+        NODE_ENV="${NODE_ENV:-production}"
+    )
+    [ -n "${SSH_GATEWAY_CHECK_URL:-}" ] && probe_env+=(SSH_GATEWAY_CHECK_URL="${SSH_GATEWAY_CHECK_URL}")
+    [ -n "${SSH_GATEWAY_CHECK_WAIT_MS:-}" ] && probe_env+=(SSH_GATEWAY_CHECK_WAIT_MS="${SSH_GATEWAY_CHECK_WAIT_MS}")
     if [[ ${EUID} == 0 && ${APP_USER:-vcontrolhub} != root ]]; then
-        check "SSH gateway WebSocket routing and authentication" runuser -u "${APP_USER:-vcontrolhub}" -- node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
+        check "SSH gateway WebSocket routing and authentication" runuser -u "${APP_USER:-vcontrolhub}" -- env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
     else
-        check "SSH gateway WebSocket routing and authentication" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
+        check "SSH gateway WebSocket routing and authentication" env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
     fi
     if run_http_checks; then
         check "${PROXY_LABEL} on *:80" has_listener ':80'

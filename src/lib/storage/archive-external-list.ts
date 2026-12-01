@@ -6,7 +6,7 @@
  * a file `....A` and leaves the packed size blank inside a solid block, so only directories were listed; unrar 5
  * and later (2013) print `2026-11-11 10:41` with no packed size or ratio, so nothing was listed at all.
  */
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
 
 import type { ArchiveListEntry } from "./archive-extract";
 
@@ -100,23 +100,21 @@ export function parseUnrarTechnicalListing(stdout: string): ArchiveListEntry[] {
 	return entries;
 }
 
-function run(binary: string, args: string[]): Promise<{ stdout: string; stderr: string; failed: boolean; errorCode?: string }> {
+function run(binary: string, args: string[], fd?: number): Promise<{ stdout: string; stderr: string; failed: boolean; errorCode?: string }> {
 	return new Promise((resolve) => {
-		const child = execFile(
-			binary,
-			args,
-			{
-				maxBuffer: LISTING_MAX_BYTES,
-				timeout: LISTING_TIMEOUT_MS,
-				// The service runs in the C locale, where unrar prints every non-ASCII character of a name as "?".
-				env: { ...process.env, LC_ALL: "C.UTF-8", LANG: "C.UTF-8" },
-			},
-			(error, stdout, stderr) => {
-				resolve({ stdout, stderr, failed: Boolean(error), errorCode: error ? String((error as NodeJS.ErrnoException).code ?? "") : undefined });
-			},
-		);
-		// Nothing to type: a tool that asks for a password reads end-of-file at once instead of waiting out the timeout.
-		child.stdin?.end();
+		const child = spawn(binary, args, { stdio: ["ignore", "pipe", "pipe", ...(fd === undefined ? [] : [fd])],
+			timeout: LISTING_TIMEOUT_MS, killSignal: "SIGKILL", env: { ...process.env, LC_ALL: "C.UTF-8", LANG: "C.UTF-8" } });
+		const stdout: Buffer[] = [], stderr: Buffer[] = [];
+		let bytes = 0, errorCode: string | undefined;
+		const collect = (buffers: Buffer[]) => (chunk: Buffer) => {
+			bytes += chunk.length;
+			if (bytes <= LISTING_MAX_BYTES) buffers.push(chunk);
+			else if (!errorCode) { errorCode = "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"; child.kill("SIGKILL"); }
+		};
+		child.stdout!.on("data", collect(stdout));
+		child.stderr!.on("data", collect(stderr));
+		child.on("error", (error: NodeJS.ErrnoException) => { errorCode = error.code ?? "EIO"; });
+		child.on("close", code => resolve({ stdout: Buffer.concat(stdout).toString(), stderr: Buffer.concat(stderr).toString(), failed: code !== 0 || !!errorCode, errorCode }));
 	});
 }
 
@@ -127,7 +125,7 @@ function run(binary: string, args: string[]): Promise<{ stdout: string; stderr: 
 export async function listExternalArchive(
 	kind: ExternalArchiveKind,
 	filePath: string,
-	options: { binary?: string } = {},
+	options: { binary?: string; fd?: number } = {},
 ): Promise<ArchiveListEntry[]> {
 	const binary = options.binary ?? EXTERNAL_ARCHIVE_TOOL[kind];
 	const args = kind === "7z"
@@ -135,7 +133,7 @@ export async function listExternalArchive(
 		? ["l", "-slt", "-sccUTF-8", `-p${NO_PASSWORD}`, "--", filePath]
 		// -p- never asks for a password, -c- leaves the archive comment out.
 		: ["lt", "-p-", "-c-", "--", filePath];
-	const result = await run(binary, args);
+	const result = await run(binary, args, options.fd);
 	const output = `${result.stdout}\n${result.stderr}`;
 	if (result.errorCode === "ENOENT") throw new ExternalArchiveError("toolMissing", kind, binary);
 	if (result.errorCode === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") throw new ExternalArchiveError("listingTooLarge", kind);

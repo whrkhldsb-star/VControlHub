@@ -9,6 +9,7 @@
  * callers use the shared store.
  */
 
+import { isIP } from "node:net";
 import { config } from "@/lib/config/env";
 import { PEER_ADDRESS_HEADER, peerAddressIsStamped } from "@/lib/http/peer-address";
 import { getRateLimitStore } from "@/lib/rate-limit-store";
@@ -81,13 +82,9 @@ export function getClientIp(request: Request): string {
 
 	const forwardedFor = request.headers.get("x-forwarded-for");
 	if (forwardedFor) {
-		const entries = forwardedFor
-			.split(",")
-			.map((entry) => normalizeClientIp(entry))
-			.filter((entry): entry is string => entry !== null);
-		// Rightmost entry is contributed by the nearest trusted proxy.
-		const candidate = entries[entries.length - hops];
-		if (candidate) return candidate;
+		// Select the trusted position before parsing: malformed hops still occupy a slot.
+		const entries = forwardedFor.split(",");
+		return normalizeClientIp(entries[entries.length - hops] ?? "") ?? "unknown";
 	}
 	return "unknown";
 }
@@ -98,19 +95,13 @@ export function getClientIp(request: Request): string {
  * be able to inject unbounded or multi-line data.
  */
 function normalizeClientIp(raw: string): string | null {
-	let candidate = raw.trim();
-	if (!candidate) return null;
-	if (candidate.startsWith("[")) {
-		// "[2001:db8::1]:443" → "2001:db8::1"
-		const close = candidate.indexOf("]");
-		if (close > 0) candidate = candidate.slice(1, close);
-	} else if (candidate.split(":").length === 2) {
-		// "203.0.113.10:54321" → "203.0.113.10"
-		candidate = candidate.slice(0, candidate.lastIndexOf(":"));
-	}
-	candidate = candidate.trim();
-	if (!candidate || candidate.length > 64 || /[\r\n\s]/.test(candidate)) return null;
-	return candidate;
+	const candidate = raw.trim();
+	if (!candidate || candidate.length > 64 || /[\s%]/.test(candidate)) return null;
+	if (isIP(candidate)) return candidate;
+	const bracketed = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(candidate);
+	const withPort = bracketed ?? /^([\d.]+):(\d{1,5})$/.exec(candidate);
+	if (!withPort || Number(withPort[2] ?? 0) > 65535) return null;
+	return isIP(withPort[1]!) === (bracketed ? 6 : 4) ? withPort[1]! : null;
 }
 
 /** Login-specific rate limit: 5 attempts per minute per IP */

@@ -8,7 +8,8 @@
  * real names and the entry types, so links and devices are never extracted.
  */
 import { createReadStream } from "node:fs";
-import { addAbortSignal } from "node:stream";
+import type { FileHandle } from "node:fs/promises";
+import { addAbortSignal, Readable } from "node:stream";
 import { createGunzip } from "node:zlib";
 
 export type TarMemberType = "file" | "directory" | "symlink" | "hardlink" | "other";
@@ -129,18 +130,30 @@ async function readAll(chunks: AsyncIterable<Buffer>, limit: number): Promise<Bu
 	return Buffer.concat(parts);
 }
 
-/**
- * Calls `visit` for every member, with its content as chunks (empty for
- * anything but files). Whatever `visit` leaves unread is skipped.
- */
+/** Read from byte zero on each pass; the caller owns the verified handle. */
+export function streamArchiveHandle(handle: FileHandle) {
+	return Readable.from((async function* () {
+		let offset = 0;
+		for (;;) {
+			const buffer = Buffer.allocUnsafe(64 * 1024);
+			const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+			if (!bytesRead) return;
+			offset += bytesRead;
+			yield buffer.subarray(0, bytesRead);
+		}
+	})(), { objectMode: false });
+}
+
+/** Visit each member, skipping any content the visitor leaves unread. */
 export async function walkTar(
-	filePath: string,
+	filePath: string | FileHandle,
 	gzip: boolean,
 	visit: (member: TarMember, content: AsyncIterable<Buffer>) => Promise<void>,
 	limits: { maxExpandedBytes?: number; maxHeaders?: number; signal?: AbortSignal } = {},
 ): Promise<void> {
 	limits.signal?.throwIfAborted();
-	const file = createReadStream(filePath, { signal: limits.signal });
+	const file = typeof filePath === "string" ? createReadStream(filePath) : streamArchiveHandle(filePath);
+	if (limits.signal) addAbortSignal(limits.signal, file);
 	const source = gzip ? file.pipe(createGunzip()) : file;
 	if (limits.signal && gzip) addAbortSignal(limits.signal, source);
 	if (gzip) file.on("error", (error) => source.destroy(error));

@@ -12,6 +12,7 @@
  * - Only text files are searched (binary files skipped via grep -I)
  */
 import fs from "node:fs/promises";
+import { constants } from "node:fs";
 import { indexedAncestors } from "@/lib/storage/archive-access";
 import { getRuntimeSettingNumberCached } from "@/lib/runtime-settings/cached";
 import path from "node:path";
@@ -33,6 +34,8 @@ type ContentSearchSession = {
 import { execRemoteCommand } from "@/lib/ssh/client";
 import { resolveStorageSshCredentials, STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
 import { resolveLocalAbsolutePath } from "@/lib/storage/service-entries";
+import { openManagedLocalFile, pinLocalArchiveDirectory } from "@/lib/storage/open-local-file";
+import { isStorageStagingPath, storageStagingPatterns } from "@/lib/storage/staging-paths";
 import { expandStorageBasePath, hasCaseInsensitiveLocalPaths } from "@/lib/storage/path-utils";
 import { normalizeRemotePath, normalizeRemoteRelativePath } from "@/lib/storage/remote-path";
 
@@ -97,6 +100,7 @@ const REMOTE_SEARCH_INCLUDES = [
 	...[...SEARCHABLE_EXTENSIONS].map((ext) => `*${ext}`),
 	...[...SEARCHABLE_NO_EXT_NAMES].flatMap((name) => [name, name[0]!.toUpperCase() + name.slice(1), name.toUpperCase()]),
 ].map((glob) => `--include='${glob}'`).join(" ");
+const REMOTE_SEARCH_EXCLUDES = storageStagingPatterns.map(glob => `--exclude=${shellQuote(glob)} --exclude-dir=${shellQuote(glob)}`).join(" ");
 
 function isSearchableFile(filename: string): boolean {
 	const lower = filename.toLowerCase();
@@ -143,6 +147,7 @@ async function searchLocalNode(
 	let truncated = false;
 	const lowerQuery = query.toLowerCase();
 	const nodeRoot = path.resolve(expandStorageBasePath(basePath));
+	const searchDiskRoot = process.platform === "win32" ? await fs.realpath(nodeRoot) : nodeRoot;
 	// No path means the whole node. resolveLocalAbsolutePath rejects the empty
 	// path (it resolves file targets), which made every default search of a
 	// LOCAL node fail and return nothing. A sub-path keeps its containment
@@ -189,6 +194,15 @@ async function searchLocalNode(
 			return;
 		}
 
+		// Windows has no O_NOFOLLOW. Pin this directory chain once, then identify each
+		// opened leaf against a non-following lookup in the pinned parent.
+		if (process.platform !== "win32") return scanDirectory(dir, depth, false);
+		const pinned = await pinLocalArchiveDirectory(basePath, path.relative(nodeRoot, dir).split(path.sep).join("/"))
+			.catch(() => null);
+		if (!pinned?.cwd) { truncated = true; return; }
+		try { await scanDirectory(pinned.cwd, depth, true); } finally { await pinned.close(); }
+	}
+	async function scanDirectory(dir: string, depth: number, pinned: boolean) {
 		let entries: import("node:fs").Dirent[];
 		try {
 			entries = await fs.readdir(dir, { withFileTypes: true });
@@ -201,18 +215,34 @@ async function searchLocalNode(
 			if (await full() || overBudget()) return;
 
 			const fullPath = path.join(dir, entry.name);
+			const relativePath = path.relative(searchDiskRoot, fullPath).split(path.sep).join("/");
+			if (isStorageStagingPath(process.platform === "win32" ? relativePath.toLowerCase() : relativePath)) continue;
 
 			if (entry.isDirectory()) {
 				// Skip hidden directories and common non-searchable dirs
 				if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-				await walk(fullPath, depth + 1);
+				await walk(path.join(nodeRoot, relativePath), depth + 1);
 			} else if (entry.isFile() && isSearchableFile(entry.name)) {
 				try {
-					const stat = await fs.stat(fullPath);
-					if (stat.size > maxFileSizeBytes()) continue;
-
 					filesRead += 1;
-					const content = await fs.readFile(fullPath, "utf-8");
+					const handle = pinned ? await fs.open(fullPath, constants.O_RDONLY) : await openManagedLocalFile(basePath, relativePath);
+					let content: string;
+					try {
+						const stat = await handle.stat({ bigint: true });
+						if (!stat.isFile() || stat.size > maxFileSizeBytes()) continue;
+						if (pinned) {
+							const leaf = await fs.lstat(fullPath, { bigint: true });
+							if (!leaf.isFile() || leaf.ino !== stat.ino || leaf.dev !== stat.dev) continue;
+						}
+						const bytes = Buffer.alloc(Number(stat.size));
+						let used = 0;
+						while (used < bytes.length) {
+							const { bytesRead } = await handle.read(bytes, used, bytes.length - used, used);
+							if (!bytesRead) break;
+							used += bytesRead;
+						}
+						content = bytes.toString("utf8", 0, used);
+					} finally { await handle.close(); }
 					const lines: string[] = content.split("\n");
 					const snippets: string[] = [];
 
@@ -224,7 +254,6 @@ async function searchLocalNode(
 					}
 
 					if (snippets.length > 0) {
-						const relativePath = path.relative(nodeRoot, fullPath).split(path.sep).join("/");
 						results.push({
 							filePath: fullPath,
 							relativePath,
@@ -317,7 +346,7 @@ async function searchSftpNode(
 	].join("\n");
 	// NUL separates complete names, even when a file contains a newline. Base64
 	// carries this list through both SSH and the Agent's text result store.
-	const grepCmd = `${containment}\ngrep -rFIlZ ${REMOTE_SEARCH_INCLUDES} --max-count=${MAX_SNIPPETS_PER_FILE} -- ${shellQuote(sanitizedQuery)} ${shellQuote(remoteSearchPath)} 2>/dev/null | head -z -n ${MAX_RESULTS + 1} | base64`;
+	const grepCmd = `${containment}\ngrep -rFIlZ ${REMOTE_SEARCH_INCLUDES} ${REMOTE_SEARCH_EXCLUDES} --max-count=${MAX_SNIPPETS_PER_FILE} -- ${shellQuote(sanitizedQuery)} ${shellQuote(remoteSearchPath)} 2>/dev/null | head -z -n ${MAX_RESULTS + 1} | base64`;
 
 	logger.debug("Remote content search", { nodeId, remoteSearchPath, query: sanitizedQuery });
 
@@ -352,7 +381,7 @@ async function searchSftpNode(
 			if (!filePath.startsWith(searchPrefix) || /[\r\n]/.test(filePath)) return false;
 			const relative = filePath.slice(rootPrefix.length);
 			try {
-				return normalizeRemoteRelativePath(relative) === relative;
+				return normalizeRemoteRelativePath(relative) === relative && !isStorageStagingPath(relative);
 			} catch {
 				return false;
 			}
@@ -377,11 +406,16 @@ async function searchSftpNode(
 		const batch = liveMatchedFiles;
 
 		if (batch.length > 0) {
-			// -H prefixes every match line with its filename so a single grep
-			// run covers the whole batch and lines can be attributed back.
-			const snippetCmd = `grep -HnIFZ --max-count=${MAX_SNIPPETS_PER_FILE} -- ${shellQuote(sanitizedQuery)} ${batch
-				.map((filePath) => shellQuote(filePath))
-				.join(" ")} 2>/dev/null | head -${batch.length * MAX_SNIPPETS_PER_FILE} | base64`;
+			// --label and -H attribute each match on stdin to the file in the batch.
+			// The listing and snippet reads run in different SSH commands. Read only from
+			// an open descriptor whose kernel-reported location still matches the requested name.
+			const limit = maxFileSizeBytes();
+			const snippetCmd = `${containment}\nfor f in ${batch.map(shellQuote).join(" ")}; do
+				[ -f "$f" ] || continue
+				( exec 3< "$f" || exit; [ -f /proc/self/fd/3 ] && [ "$(readlink -n /proc/self/fd/3 && printf .)" = "\${root%/}/\${f#${shellQuote(rootPrefix)}}." ] || exit
+				  [ "$(stat -Lc %s /proc/self/fd/3)" -le ${limit} ] || exit
+				  head -c ${limit} <&3 | grep -HnIFZ --label="$f" --max-count=${MAX_SNIPPETS_PER_FILE} -- ${shellQuote(sanitizedQuery)} )
+			done 2>/dev/null | base64`;
 			let snippetLines: string[] = [];
 			try {
 				const snippetResult = await execRemoteCommand({
@@ -463,6 +497,7 @@ export async function searchFileContents(params: {
 	for (const node of nodes) {
 		try {
 			const relativePath = node.driver === "SFTP" ? normalizeRemoteRelativePath(searchPath) : searchPath ?? "";
+			if (isStorageStagingPath(pathKey(node.id, relativePath).replace(/\\/g, "/"))) continue;
 			// Path-level ACL: teamWhere only scopes nodes; grants may restrict prefixes.
 			if (session) {
 				const access = await assertStorageAccess({

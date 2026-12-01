@@ -234,6 +234,13 @@ describe("S3Client — operations", () => {
 			expect(e.message).toContain("bucket does not exist");
 		}
 	});
+
+	it.each([["true", "previous"], ["true", ""], ["false", "unexpected"]])("refuses inconsistent or non-advancing listing cursors (%s/%s)", async (truncated, token) => {
+		const xml = `<ListBucketResult><IsTruncated>${truncated}</IsTruncated><NextContinuationToken>${token}</NextContinuationToken></ListBucketResult>`;
+		const { fetchImpl } = makeFetchMock(() => new Response(xml));
+		await expect(new S3Client({ ...basicConfig(), fetchImpl }).listObjects("backup/", 1000, "previous"))
+			.rejects.toMatchObject({ code: "InvalidPagination" });
+	});
 });
 
 describe("randomProbeKey", () => {

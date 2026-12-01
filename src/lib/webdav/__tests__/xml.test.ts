@@ -38,6 +38,19 @@ describe("parseDepth", () => {
 });
 
 describe("buildPropFindMultistatus", () => {
+  it("limits the complete UTF-8 response before returning a partial directory listing", () => {
+    const row = { href: "/", displayName: "目录", isCollection: true };
+    const props = [{ ns: "urn:a&b", local: "missing" }, { ns: "DAV:", local: "displayname" }];
+    const size = Buffer.byteLength(buildPropFindMultistatus([row, row], props));
+    expect(() => buildPropFindMultistatus([row, row], props, size)).not.toThrow();
+    expect(() => buildPropFindMultistatus([row, row], props, size - 1)).toThrow(expect.objectContaining({ status: 507 }));
+  });
+
+  it("charges inherited namespaces against the property-selection budget for both verbs", () => {
+    const prop = `<prop xmlns:p="urn:${"a".repeat(1024)}">${"<p:item/>".repeat(65)}</prop>`;
+    expect(() => parseDavProperties(`<propfind xmlns="DAV:">${prop}</propfind>`, "PROPFIND")).toThrow();
+    expect(() => parseDavProperties(`<propertyupdate xmlns="DAV:"><remove>${prop}</remove></propertyupdate>`, "PROPPATCH")).toThrow();
+  });
   it("marks collections with <D:collection/> and omits a content length", () => {
     const xml = buildPropFindMultistatus([
       { href: "/api/webdav/n1/", displayName: "root", isCollection: true },

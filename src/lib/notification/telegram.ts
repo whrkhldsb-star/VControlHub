@@ -1,7 +1,10 @@
 import { ValidationError } from "@/lib/errors";
+import { readResponseTextLimited } from "@/lib/http/response-body";
 import { timeDelivery } from "@/lib/monitoring/runtime-metrics";
 import { getAllSettings } from "@/lib/settings/service";
 import { t } from "@/lib/i18n/service-translations";
+
+const TELEGRAM_RESPONSE_MAX_BYTES = 64 * 1024;
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -113,28 +116,40 @@ export async function sendTelegramMessage(
 				disable_web_page_preview: true,
 				...(options.parseMode ? { parse_mode: options.parseMode } : {}),
 			}),
+			redirect: "error",
 			signal: AbortSignal.timeout(15_000),
 		});
 
-		if (!response.ok) {
-			let description = `HTTP ${response.status}`;
-			try {
-				const body = (await response.json()) as TelegramApiResponse;
-				if (body?.description) description = body.description;
-			} catch {
-				// 非 JSON 错误响应, 保留 HTTP 状态描述
+		let parsedBody: TelegramApiResponse | null = null;
+		if (response.body && response.headers) {
+			const rawText = await readResponseTextLimited(response, TELEGRAM_RESPONSE_MAX_BYTES).catch(() => "");
+			if (rawText) {
+				try {
+					parsedBody = JSON.parse(rawText) as TelegramApiResponse;
+				} catch {
+					parsedBody = null;
+				}
 			}
+		} else if (typeof response.json === "function") {
+			try {
+				parsedBody = (await response.json()) as TelegramApiResponse;
+			} catch {
+				parsedBody = null;
+			}
+		}
+
+		if (!response.ok) {
+			const description = parsedBody?.description || `HTTP ${response.status}`;
 			throw new Error(`Telegram API error: ${description}`);
 		}
 
-		const payload = (await response.json()) as TelegramApiResponse;
-		if (!payload.ok) {
-			throw new Error(`Telegram API error: ${payload.description ?? "unknown error"}`);
+		if (!parsedBody || !parsedBody.ok) {
+			throw new Error(`Telegram API error: ${parsedBody?.description ?? "unknown error"}`);
 		}
 
 		return {
 			chatId,
-			messageId: payload.result?.message_id,
+			messageId: parsedBody.result?.message_id,
 		};
 	});
 }

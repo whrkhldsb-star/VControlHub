@@ -34,7 +34,6 @@ function isBlockedS3EndpointHost(hostname: string): boolean {
 	return isIP(h) !== 0 && isBlockedIpAddress(h, { allowPrivate: true, allowLoopback: false });
 }
 
-const NATIVE_GLOBAL_FETCH = globalThis.fetch;
 const VALID_S3_BUCKET_PATTERN = /^(?!.*\.\.)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i;
 
 /* ── Public types ────────────────────────────────────────── */
@@ -293,9 +292,6 @@ export class S3Client {
 			if (isBlockedS3EndpointHost(new URL(targetUrl).hostname)) {
 				throw new Error("S3 endpoint points to a blocked loopback or metadata address");
 			}
-			if (globalThis.fetch !== NATIVE_GLOBAL_FETCH) {
-				return globalThis.fetch(input, init);
-			}
 			return fetchWithPinnedDns(targetUrl, init ?? {}, {
 				allowPrivateAddress: true,
 				allowLoopbackAddress: false,
@@ -485,7 +481,13 @@ export class S3Client {
 		});
 		await this.assertOk(res, "LIST", prefix);
 		const xml = await readResponseTextLimited(res, 5 * 1024 * 1024);
-		return parseListV2(xml);
+		const page = parseListV2(xml);
+		// A non-advancing S3-compatible endpoint would keep the retention worker on one page forever.
+		if (page.isTruncated !== Boolean(page.nextContinuationToken) ||
+			(continuationToken !== undefined && page.nextContinuationToken === continuationToken)) {
+			throw new S3Error("Invalid S3 listing continuation", res.status, "InvalidPagination");
+		}
+		return page;
 	}
 
 	/* ── Internals ──────────────────────────────────────── */

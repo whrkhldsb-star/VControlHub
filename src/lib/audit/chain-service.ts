@@ -195,6 +195,11 @@ const CURATED_AUDIT_DETAIL_KEYS = [
   "phase",
 ] as const;
 
+const PRIMARY_SERVER_PARAM_KEYS = new Set([
+  "serverId", "serverQuery", "serverSnapshot", "configPreview", "configPath", "configProtected",
+  "expectedBeforeSha256", "expectedAfterSha256", "changeId", "backupId",
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
@@ -307,7 +312,8 @@ export async function getAuditEvidenceChain(
   const canApprove = sessionHasPermission(session, "command:approve");
   const canReadTickets = sessionHasPermission(session, "ticket:read");
   const canReadDeploys = sessionHasPermission(session, "deploy:read");
-  const bodyReadable = canReadCommandBody(session.userId, request.requesterId, canApprove);
+  const canReadCommands = sessionHasPermission(session, "command:read");
+  const bodyReadable = canReadCommands && canReadCommandBody(session.userId, request.requesterId, canApprove);
 
   // Determine which servers the viewer may actually see (serverTeamWhere + same customer as request).
   const candidateServerIds = canReadServers
@@ -450,7 +456,7 @@ export async function getAuditEvidenceChain(
   let aiOrigin: AuditEvidenceChainDTO["aiOrigin"] = null;
   if (aiAction) {
     const isCreator =
-      Boolean(aiAction.conversation) &&
+      sessionHasPermission(session, "ai:chat") && Boolean(aiAction.conversation) &&
       aiAction.conversation.createdBy === session.userId &&
       aiAction.conversation.teamId === request.teamId;
     const parsedParams = safeJsonParse(aiAction.params);
@@ -485,20 +491,15 @@ export async function getAuditEvidenceChain(
     // creators redact server-scoped fields (`configPreview`, `serverSnapshot`,
     // `expectedBeforeSha256`) when server access was revoked, filter multi-target
     // snapshot lists to currently visible servers, and mask secrets in strings.
-    const primaryServerVisible =
-      canReadServers && (!aiAction.serverId || visibleServerIds.has(aiAction.serverId));
+    // Deletion clears the FK, not the historical params or result. A missing
+    // primary server is not evidence that the reader may see its snapshots.
+    const primaryServerVisible = aiAction.serverId !== null && visibleServerIds.has(aiAction.serverId);
     const paramsSummary = isCreator && parsedParams
       ? Object.fromEntries(
           Object.entries(parsedParams)
             .filter(([key]) => {
               if (key === "content") return false;
-              if (
-                !primaryServerVisible &&
-                (key === "configPreview" || key === "serverSnapshot" || key === "expectedBeforeSha256")
-              ) {
-                return false;
-              }
-              return true;
+              return primaryServerVisible || !PRIMARY_SERVER_PARAM_KEYS.has(key);
             })
             .map(([key, val]) => {
               if (key === "serverSnapshots" && Array.isArray(val)) {
@@ -548,7 +549,7 @@ export async function getAuditEvidenceChain(
     };
   }
 
-  const approvalsVisible = canApprove || request.requesterId === session.userId;
+  const approvalsVisible = canApprove || (canReadCommands && request.requesterId === session.userId);
   const origin = inferCommandOrigin(request);
   const riskReasons = Array.isArray(request.riskReasons)
     ? request.riskReasons.filter((r): r is string => typeof r === "string")

@@ -78,7 +78,7 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
  }
 
  const passwordMatches = await verifyPassword(payload.password, user.passwordHash);
- if (!passwordMatches || user.status === "DISABLED") {
+ if (!passwordMatches || user.status === "DISABLED" || (user.twoFactorEnabled && !user.twoFactorSecret)) {
  return null;
  }
 

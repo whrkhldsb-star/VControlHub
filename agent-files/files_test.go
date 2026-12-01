@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -51,6 +52,24 @@ func TestOutboundPollAndReceipt(t *testing.T) {
 	reply, err = poll(context.Background(), server.Client(), endpoint, credential, rootID, false, &receipt{ID: reply.Job.ID, Result: result{Error: "missing"}})
 	if err != nil || reply.Job != nil {
 		t.Fatal("unacknowledged file receipt", err)
+	}
+}
+
+func TestRejectInheritedWindowsJournal(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows DACL")
+	}
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	s := share{root: root, writable: true, namespace: "fixture"}
+	if err := root.Mkdir(s.stageDir(), 0777); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ensureStageDir(); !errors.Is(err, denied) {
+		t.Fatalf("expected to reject inherited journal permissions: %v", err)
 	}
 }
 

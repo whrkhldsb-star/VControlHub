@@ -271,12 +271,29 @@ function globCouldMatchSensitivePath(rawGlob: string): boolean {
  * Unquote POSIX shell words from a command string so quoted/escaped paths like
  * `/etc/'sh'adow` or `/etc/sh\adow` are inspected as bash actually sees them.
  */
-function extractUnquotedShellWords(command: string): string[] {
-  const words: string[] = [];
+function extractUnquotedShellWords(command: string) {
+  const words: Array<{ value: string; shellPattern: string; hasUnquotedGlobOrBrace: boolean; programPattern: boolean }> = [];
   let current = "";
+  let shellPattern = "";
+  let hasUnquotedGlobOrBrace = false;
   let inToken = false;
   let inSingle = false;
   let inDouble = false;
+  let nextIsPattern = false;
+  const finishWord = () => {
+    if (!inToken) return;
+    // These options interpret the next argument as a filename pattern even when the shell does not.
+    words.push({ value: current, shellPattern, hasUnquotedGlobOrBrace, programPattern: nextIsPattern || /^(?:--(?:include|glob|iglob)=|-g.)/.test(current) });
+    nextIsPattern = /^(?:-i?(?:name|path|wholename|lname)|--(?:include|glob|iglob)|-g)$/.test(current);
+    current = shellPattern = "";
+    hasUnquotedGlobOrBrace = inToken = false;
+  };
+  const literal = (ch: string) => {
+    current += ch;
+    // No canonical probe contains a literal wildcard. Preserve its position without letting
+    // a quoted ** or brace activate the recursive/brace shortcut in a partly unquoted word.
+    shellPattern += /[*?[\]{}]/.test(ch) ? "\0" : ch;
+  };
   let i = 0;
   while (i < command.length) {
     const ch = command[i]!;
@@ -284,7 +301,7 @@ function extractUnquotedShellWords(command: string): string[] {
       if (ch === "'") {
         inSingle = false;
       } else {
-        current += ch;
+        literal(ch);
       }
       i += 1;
       continue;
@@ -292,12 +309,12 @@ function extractUnquotedShellWords(command: string): string[] {
     if (inDouble) {
       if (ch === '"') {
         inDouble = false;
-      } else if (ch === "\\" && i + 1 < command.length) {
-        current += command[i + 1]!;
+      } else if (ch === "\\" && i + 1 < command.length && /["\\$`\n]/.test(command[i + 1]!)) {
+        if (command[i + 1] !== "\n") literal(command[i + 1]!);
         i += 2;
         continue;
       } else {
-        current += ch;
+        literal(ch);
       }
       i += 1;
       continue;
@@ -315,25 +332,23 @@ function extractUnquotedShellWords(command: string): string[] {
       continue;
     }
     if (ch === "\\" && i + 1 < command.length) {
-      current += command[i + 1]!;
-      inToken = true;
+      if (command[i + 1] !== "\n") { literal(command[i + 1]!); inToken = true; }
       i += 2;
       continue;
     }
     if (/[\s;&|<>()]/.test(ch)) {
-      if (inToken) {
-        words.push(current);
-        current = "";
-        inToken = false;
-      }
+      finishWord();
+      if (/[;&|<>()\n]/.test(ch)) nextIsPattern = false;
       i += 1;
       continue;
     }
+    if (ch === "*" || ch === "?" || ch === "[" || ch === "{") hasUnquotedGlobOrBrace = true;
     current += ch;
+    shellPattern += ch;
     inToken = true;
     i += 1;
   }
-  if (inToken) words.push(current);
+  finishWord();
   return words;
 }
 
@@ -422,7 +437,7 @@ function checkRawChunkForSensitivePath(chunk: string): boolean {
  * including POSIX-quoted/escaped variants and wildcard globs (`/etc/shado?`,
  * `/etc/[s]hadow`, `/root/.ss?/id_<star>`, `/<star>/shadow`, `/tmp/../etc/shadow`).
  */
-export function commandMentionsSensitivePath(command: string): boolean {
+export function commandMentionsSensitivePath(command: string, operatingSystem = "LINUX"): boolean {
   // 1. Check raw path-like chunks linearly (avoids quadratic `[^\s]+` regex backtracking).
   const seenRaw = new Set<string>();
   for (const chunk of command.split(/[\s'"`;&|<>]+/)) {
@@ -431,15 +446,27 @@ export function commandMentionsSensitivePath(command: string): boolean {
     if (checkRawChunkForSensitivePath(chunk)) return true;
   }
   // 2. Check POSIX-unquoted words (catches `/etc/'sh'adow`, `/etc/sh\adow`, `flag=/etc/shadow`, and glob patterns)
-  const seenCandidates = new Set<string>();
-  for (const rawWord of extractUnquotedShellWords(command)) {
-    const candidates = rawWord.includes("=") ? [rawWord, rawWord.slice(rawWord.indexOf("=") + 1)] : [rawWord];
-    for (const candidate of candidates) {
-      const cleaned = candidate.trim().replace(/^~/, "/root").replace(/[),;]+$/, "");
-      if (!cleaned || seenCandidates.has(cleaned)) continue;
-      seenCandidates.add(cleaned);
-      if (isSensitiveRemotePath(cleaned)) return true;
-      if (/[*?[\]{}]/.test(cleaned) && globCouldMatchSensitivePath(cleaned)) return true;
+  const seenLiterals = new Set<string>();
+  const seenGlobs = new Set<string>();
+  // PowerShell cmdlets can interpret wildcards even when the argument is quoted.
+  const windows = operatingSystem.toUpperCase() === "WINDOWS";
+  for (const { value, shellPattern, hasUnquotedGlobOrBrace, programPattern } of extractUnquotedShellWords(command)) {
+    const equals = value.indexOf("=");
+    const offsets = equals >= 0 ? [0, equals + 1] : programPattern && value.startsWith("-g") && value.length > 2 ? [0, 2] : [0];
+    for (const offset of offsets) {
+      const cleaned = value.slice(offset).trim().replace(/^~/, "/root").replace(/[),;]+$/, "");
+      if (!cleaned) continue;
+      if (!seenLiterals.has(cleaned)) {
+        seenLiterals.add(cleaned);
+        if (isSensitiveRemotePath(cleaned)) return true;
+      }
+      if (hasUnquotedGlobOrBrace || windows || programPattern) {
+        const pattern = windows || programPattern ? cleaned : shellPattern.slice(offset).trim().replace(/[),;]+$/, "");
+        if (/[*?[\]{}]/.test(pattern) && !seenGlobs.has(pattern)) {
+          seenGlobs.add(pattern);
+          if (globCouldMatchSensitivePath(pattern)) return true;
+        }
+      }
     }
   }
   return false;

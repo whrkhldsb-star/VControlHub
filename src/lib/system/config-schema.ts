@@ -477,6 +477,13 @@ export const exportFileSchema = snapshotSchema.extend({
     })),
   }),
 }).superRefine((file, ctx) => {
+  // Redaction is valid for a standard package, but a credential-bearing
+  // restore must never silently turn an enabled second factor off.
+  file.tables.users.forEach((user, index) => {
+    if ((file.exportMode === "full" || user.passwordHash) && user.twoFactorEnabled && !user.twoFactorSecret?.trim()) {
+      ctx.addIssue({ code: "custom", path: ["tables", "users", index, "twoFactorSecret"] });
+    }
+  });
   if (file.exportMode !== "standard") return;
   const reject = (table: string, index: number, field: string) => ctx.addIssue({ code: "custom", path: ["tables", table, index, field] });
   const sensitive = { users: ["passwordHash", "twoFactorSecret", "twoFactorRecoveryCodes"], servers: ["password", "rdpPassword"],

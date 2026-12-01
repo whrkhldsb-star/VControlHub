@@ -24,6 +24,9 @@ func (s share) stageDir() string { return ".vch-transfers-" + digest([]byte(s.na
 // Resolve one directory at a time and keep the verified object open. os.Root
 // alone permits symlinks whose destination is elsewhere within the same share.
 func (s share) openParent(name string) (*os.Root, error) {
+	if path.Dir(name) == s.stageDir() {
+		return s.openStageDirectory()
+	}
 	current, err := s.root.OpenRoot(".")
 	if err != nil {
 		return nil, err
@@ -143,21 +146,48 @@ func (s share) syncParent(name string) error {
 	return syncRoot(d)
 }
 
-func (s share) ensureStageDir() error {
+func (s share) openStageDirectory() (*os.Root, error) {
+	if s.stage != nil {
+		return s.stage.OpenRoot(".")
+	}
 	dir := s.stageDir()
-	err := s.root.Mkdir(dir, 0700)
-	created := err == nil
-	if err != nil && !errors.Is(err, fs.ErrExist) {
+	trusted, err := openPrivateDirectory(s.root, dir)
+	if err != nil {
+		return nil, err
+	}
+	defer trusted.Close()
+	private, err := s.openDirectoryPinned(dir)
+	if err != nil {
+		return nil, err
+	}
+	want, err := trusted.Stat()
+	got, lookup := private.Stat(".")
+	if err != nil || lookup != nil || !os.SameFile(want, got) {
+		private.Close()
+		return nil, changed
+	}
+	return private, nil
+}
+
+func (s share) ensureStageDir() error {
+	if s.stage != nil {
+		return nil
+	}
+	d, err := s.openStageDirectory()
+	if err != nil {
 		return err
 	}
-	info, err := s.root.Lstat(dir)
-	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 || !exactEntry(s.root, dir, info) {
-		return denied
+	defer d.Close()
+	return syncRoot(s.root)
+}
+
+func (s share) removeMarker(name string) error {
+	d, err := s.openStageDirectory()
+	if err != nil {
+		return err
 	}
-	if created {
-		return syncRoot(s.root)
-	}
-	return nil
+	defer d.Close()
+	return d.Remove(path.Base(name))
 }
 
 type operation struct {
@@ -197,6 +227,7 @@ type result struct {
 }
 type share struct {
 	root      *os.Root
+	stage     *os.Root
 	writable  bool
 	namespace string
 }
@@ -529,7 +560,7 @@ func (s share) handle(op operation) (result, error) {
 		}
 		defer func() {
 			if parent.Remove(path.Base(temporary)) == nil && syncRoot(parent) == nil {
-				s.root.Remove(marker)
+				s.removeMarker(marker)
 			}
 		}()
 		_, err = io.Copy(dest, operationReader{op, src})
@@ -698,11 +729,12 @@ func (s share) handle(op operation) (result, error) {
 func (s share) cleanup(now time.Time) {
 	s.recoverDeletions()
 	stageDir := s.stageDir()
-	info, err := s.root.Lstat(stageDir)
-	if err != nil || !info.IsDir() {
+	private, err := s.openStageDirectory()
+	if err != nil {
 		return
 	}
-	d, err := s.root.Open(stageDir)
+	defer private.Close()
+	d, err := private.Open(".")
 	if err != nil {
 		return
 	}
@@ -710,7 +742,7 @@ func (s share) cleanup(now time.Time) {
 	for {
 		entries, err := d.ReadDir(128)
 		for _, e := range entries {
-			st, err := e.Info()
+			st, err := private.Lstat(e.Name())
 			if err != nil || !st.Mode().IsRegular() {
 				continue
 			}
@@ -725,7 +757,7 @@ func (s share) cleanup(now time.Time) {
 			} else if now.Sub(st.ModTime()) > 48*time.Hour {
 				name := path.Join(stageDir, e.Name())
 				if validDigest(e.Name()) || strings.HasPrefix(e.Name(), "receipt-tmp-") {
-					s.root.Remove(name)
+					s.removeMarker(name)
 				} else if key, ok := strings.CutPrefix(e.Name(), "copy-"); ok && validDigest(key) {
 					s.cleanupCopy(name, key)
 				}

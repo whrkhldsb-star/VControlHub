@@ -293,6 +293,8 @@ type DeletedFileEntryWithNode = Prisma.FileEntryGetPayload<{
           select: {
             id: true;
             teamId: true;
+            origin: true;
+            agentTokenHash: true;
             host: true;
             port: true;
             username: true;

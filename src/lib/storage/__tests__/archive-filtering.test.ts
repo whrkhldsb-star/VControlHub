@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, rename, writeFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Client } from "ssh2";
@@ -16,6 +16,19 @@ import {
 } from "../archive-stream";
 
 const linuxNode = { basePath: "/srv", host: null, port: null, server: { operatingSystem: "LINUX", host: "storage.test", port: 22 } };
+it.skipIf(process.platform !== "win32")("holds the selected directory and its parent names while a pathname-based reader uses them", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "archive-pin-"));
+  const parent = path.join(root, "docs"), leaf = path.join(parent, "sub");
+  try {
+    await mkdir(leaf, { recursive: true });
+    const pin = await pinLocalArchiveDirectory(root, "docs/sub");
+    try {
+      await expect(rename(leaf, leaf + "-other")).rejects.toThrow();
+      await expect(rename(parent, parent + "-other")).rejects.toThrow();
+    } finally { await pin.close(); }
+    await rename(parent, parent + "-other");
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 // The SFTP transport fixture uses /bin/sh. Local archives use the host's native tar on both platforms.
 it.each(process.platform === "win32" ? ["LOCAL", "pinned LOCAL"] : ["LOCAL", "pinned LOCAL", "SFTP"])(
   "%s tar excludes literal deleted paths and entire deleted subtrees",

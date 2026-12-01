@@ -79,6 +79,7 @@ function sftpNode(): StorageFileNode {
 		server: {
 			teamId: null,
 			id: "server_1",
+			origin: "PLATFORM", agentTokenHash: null,
 			host: "127.0.0.1",
 			port: 22,
 			username: "root",

@@ -143,12 +143,7 @@ async function scanOneNode(input: {
   }
 
   return detectAndPruneSftpStaleInventory({
-    // The list helper returns rows with extra healthStatus fields
-    // (UNHEALTHY detection happens in scanOneNode, before this is
-    // called), so the structural shape is compatible with SftpSyncNode.
-    node: input.node as unknown as Parameters<
-      typeof detectAndPruneSftpStaleInventory
-    >[0]["node"],
+    node: input.node,
     maxDepth: input.maxDepth,
     dryRun: input.dryRun,
   });

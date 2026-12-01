@@ -68,14 +68,18 @@ public class ArchiveDirectory {
 $handles=New-Object System.Collections.ArrayList
 try {
   $current=$env:VCH_ARCHIVE_ROOT
-  $parts=@('') + @($env:VCH_ARCHIVE_MEMBER.Split('/'))
-  foreach ($part in $parts) {
+  $parts=@('') + @(([string]$env:VCH_ARCHIVE_MEMBER).Split('/',[StringSplitOptions]::RemoveEmptyEntries))
+  for ($i=0; $i -lt $parts.Length; $i++) {
+    $part=$parts[$i]
     if ($part) { $current=[IO.Path]::Combine($current,$part) }
-    $handle=[ArchiveDirectory]::CreateFile($current,128,1,[IntPtr]::Zero,3,0x02200000,[IntPtr]::Zero)
+    # FILE_READ_DATA (FILE_LIST_DIRECTORY for folders) participates in share-mode checks;
+    # a FILE_READ_ATTRIBUTES-only handle still allows the name to be replaced.
+    $handle=[ArchiveDirectory]::CreateFile($current,129,1,[IntPtr]::Zero,3,0x02200000,[IntPtr]::Zero)
     if ($handle.IsInvalid) { throw 'Could not pin directory' }
     [void]$handles.Add($handle)
     $attributes=[IO.File]::GetAttributes($current)
-    if (!(($attributes -band 16)) -or ($attributes -band 1024)) { throw 'Directory changed' }
+    $wantFile=$env:VCH_ARCHIVE_FILE -eq '1' -and $i -eq ($parts.Length-1)
+    if (([bool]($attributes -band 16) -eq $wantFile) -or ($attributes -band 1024)) { throw 'Archive path changed' }
   }
   [Console]::Write('1')
   [Console]::Out.Flush()
@@ -87,11 +91,18 @@ export async function pinLocalArchiveDirectory(basePath: string, relativePath: s
     const handle = await openManagedLocalFile(basePath, relativePath, true);
     return { fd: handle.fd, cwd: undefined, close: () => handle.close() };
   }
-  const target = resolveStoragePathWithinBase(basePath, relativePath);
-  if (!target.ok) throw new ValidationError(target.reason);
+  return pinWindowsArchivePath(basePath, relativePath, false);
+}
+
+/** External archivers need a filename on Windows; disallow replacement of every component until they exit. */
+export async function pinWindowsArchivePath(basePath: string, relativePath: string, file: boolean) {
+  if (file || relativePath !== "") {
+    const target = resolveStoragePathWithinBase(basePath, relativePath);
+    if (!target.ok) throw new ValidationError(target.reason);
+  }
   const root = await realpath(expandStorageBasePath(basePath));
   const guard = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", pinWindowsDirectory], {
-    env: { ...process.env, VCH_ARCHIVE_ROOT: root, VCH_ARCHIVE_MEMBER: relativePath },
+    env: { ...process.env, VCH_ARCHIVE_ROOT: root, VCH_ARCHIVE_MEMBER: relativePath, VCH_ARCHIVE_FILE: file ? "1" : "0" },
     stdio: ["pipe", "pipe", "ignore"], windowsHide: true,
   });
   guard.stdin.on("error", () => {});

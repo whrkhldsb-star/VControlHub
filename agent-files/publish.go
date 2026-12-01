@@ -28,7 +28,12 @@ func (s share) trackUpload(key, target string) error {
 	name := path.Join(s.stageDir(), "upload-"+key)
 	err := s.saveIntent(name, target)
 	if errors.Is(err, fs.ErrExist) {
-		return s.root.Chtimes(name, time.Now(), time.Now())
+		d, err := s.openStageDirectory()
+		if err != nil {
+			return err
+		}
+		defer d.Close()
+		return d.Chtimes(path.Base(name), time.Now(), time.Now())
 	}
 	return err
 }
@@ -47,7 +52,7 @@ func (s share) relocateLegacyUpload(op operation, key, stage string) (err error)
 	defer func() {
 		err = errors.Join(err, source.Close())
 		if err == nil {
-			err = s.root.Remove(legacy)
+			err = s.removeMarker(legacy)
 		}
 	}()
 	info, err := source.Stat()
@@ -91,7 +96,7 @@ func (s share) expireUpload(marker, key string) {
 		return
 	}
 	if err := s.root.Remove(tmp); err == nil || errors.Is(err, fs.ErrNotExist) {
-		s.root.Remove(marker)
+		s.removeMarker(marker)
 	}
 }
 
@@ -139,8 +144,8 @@ func (s share) recoverUpload(marker, key string) {
 			if syncRoot(parent) != nil {
 				return
 			}
-			s.root.Remove(path.Join(s.stageDir(), "upload-"+upload))
-			s.root.Remove(marker)
+			s.removeMarker("upload-" + upload)
+			s.removeMarker(marker)
 			return
 		}
 	}
@@ -151,5 +156,5 @@ func (s share) recoverUpload(marker, key string) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	s.root.Remove(marker)
+	s.removeMarker(marker)
 }

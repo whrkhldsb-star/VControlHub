@@ -123,7 +123,8 @@ type SessionTokenEnvelope = SessionPayload & {
   sid?: string;
 };
 
-const SID_RE = /^[A-Za-z0-9_-]{22}$/;
+// A reissued pre-sid cookie carries its original database revocation key.
+const SID_RE = /^(?:[A-Za-z0-9_-]{22}|legacy:[a-f0-9]{64})$/;
 
 function newSessionId(): string {
   return randomBytes(16).toString("base64url");
@@ -253,16 +254,13 @@ export function getSessionCookieNameForWrite(isHttps: boolean): string {
  * stolen before 2FA cannot outlive the upgrade.
  */
 export async function bumpUserSessionEpoch(userId: string): Promise<void> {
-  await prisma.user.update({
-    where: { id: userId },
-    data: { sessionEpoch: { increment: 1 } },
-  });
-  if (typeof (prisma as { apiToken?: { updateMany?: unknown } }).apiToken?.updateMany === "function") {
-    await prisma.apiToken.updateMany({
+  await prisma.$transaction(async tx => {
+    await tx.user.update({ where: { id: userId }, data: { sessionEpoch: { increment: 1 } } });
+    await tx.apiToken.updateMany({
       where: { createdBy: userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
-  }
+  });
 }
 
 function getSessionIdentity() {
@@ -323,7 +321,8 @@ export async function createSessionToken(payload: SessionPayload, options: {
  * callers that already authenticated this very cookie and re-mint it.
  */
 export function sessionTokenExpiresAt(token: string | null | undefined): number | null {
-  const [encodedPayload, signature] = (token ?? "").split(".");
+  const [encodedPayload, signature, extra] = (token ?? "").split(".", 3);
+  if (extra !== undefined) return null;
   if (!encodedPayload || !signature || !verifyHmacTokenSignature(encodedPayload, signature, getSessionSecret())) return null;
   try {
     const exp = (JSON.parse(decodeBase64Url(encodedPayload)) as { exp?: unknown }).exp;
@@ -341,16 +340,15 @@ export async function reissueSessionForTeam(token: string, teamId: string | null
   const envelope = JSON.parse(decodeBase64Url(encodedPayload)) as SessionTokenEnvelope;
   const maxAge = Math.max(1, Math.ceil((envelope.exp - Date.now()) / 1000));
   return {
-    // Same sign-in, so the same revocable id; a pre-upgrade cookie gains one here.
-    token: signHmacToken({ ...envelope, currentTeamId: teamId, sid: envelope.sid ?? newSessionId() }, getSessionSecret()),
+    token: signHmacToken({ ...envelope, currentTeamId: teamId, sid: revocationKey(envelope, token) }, getSessionSecret()),
     maxAge,
   };
 }
 
 export async function verifySessionToken(token: string) {
-  const [encodedPayload, providedSignature] = token.split(".");
+  const [encodedPayload, providedSignature, extra] = token.split(".", 3);
 
-  if (!encodedPayload || !providedSignature) {
+  if (!encodedPayload || !providedSignature || extra !== undefined) {
     throw new AuthError(apiCopy("apiCopy.invalid.session.token.format.ab35c21d"));
   }
 
@@ -483,8 +481,8 @@ export async function verifySessionToken(token: string) {
  * revocation was recorded (or already existed).
  */
 export async function revokeSessionToken(token: string, userId: string): Promise<boolean> {
-  const [encodedPayload, signature] = token.split(".");
-  if (!encodedPayload || !signature || !verifyHmacTokenSignature(encodedPayload, signature, getSessionSecret())) {
+  const [encodedPayload, signature, extra] = token.split(".", 3);
+  if (!encodedPayload || !signature || extra !== undefined || !verifyHmacTokenSignature(encodedPayload, signature, getSessionSecret())) {
     return false;
   }
   let payload: { userId?: unknown; exp?: unknown; sid?: unknown };

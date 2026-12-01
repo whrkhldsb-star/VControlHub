@@ -107,6 +107,12 @@ const DINGTALK_REPLAY_TTL_MS = 6 * 60_000;
 const DINGTALK_REPLAY_MAX_ENTRIES = 10_000;
 const seenDingTalkSignatures = new Map<string, number>();
 
+function pruneExpiredDingTalkSignatures(now: number): void {
+  for (const [key, expiresAt] of seenDingTalkSignatures) {
+    if (expiresAt <= now) seenDingTalkSignatures.delete(key);
+  }
+}
+
 async function claimDingTalkReplayNonce(
   connectionId: string,
   headers: { get(name: string): string | null } | null | undefined,
@@ -116,6 +122,10 @@ async function claimDingTalkReplayNonce(
   if (!timestamp || !sign) return { ok: true };
   const digest = createHash("sha256").update(`${connectionId}\0${timestamp}\0${sign}`).digest("hex");
   const now = Date.now();
+  const existingExpiry = seenDingTalkSignatures.get(digest);
+  if (existingExpiry !== undefined && existingExpiry > now) {
+    return { ok: false, error: "DingTalk signature replay detected" };
+  }
   // Prefer the shared store (Redis when REDIS_URL is set) so multi-instance hubs
   // cannot replay a captured DingTalk (timestamp, sign) pair against a second pod.
   try {
@@ -125,25 +135,24 @@ async function claimDingTalkReplayNonce(
       if (!claimed) {
         return { ok: false, error: "DingTalk signature replay detected" };
       }
-      // Also mirror in-process so a subsequent Redis blip still catches recent replays.
-      seenDingTalkSignatures.set(digest, now + DINGTALK_REPLAY_TTL_MS);
+      // Mirror in-process while staying bounded without evicting live replay markers.
+      if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
+        pruneExpiredDingTalkSignatures(now);
+      }
+      if (seenDingTalkSignatures.size < DINGTALK_REPLAY_MAX_ENTRIES) {
+        seenDingTalkSignatures.set(digest, now + DINGTALK_REPLAY_TTL_MS);
+      }
       return { ok: true };
     }
   } catch {
     // Fall back to bounded in-process cache if Redis is temporarily unavailable.
   }
   if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
-    for (const [key, expiresAt] of seenDingTalkSignatures) {
-      if (expiresAt <= now) seenDingTalkSignatures.delete(key);
-    }
+    pruneExpiredDingTalkSignatures(now);
     if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
-      const oldest = seenDingTalkSignatures.keys().next().value;
-      if (oldest) seenDingTalkSignatures.delete(oldest);
+      // Never evict still-live replay markers: fail closed until an entry expires.
+      return { ok: false, error: "DingTalk replay protection capacity reached" };
     }
-  }
-  const existingExpiry = seenDingTalkSignatures.get(digest);
-  if (existingExpiry !== undefined && existingExpiry > now) {
-    return { ok: false, error: "DingTalk signature replay detected" };
   }
   seenDingTalkSignatures.set(digest, now + DINGTALK_REPLAY_TTL_MS);
   return { ok: true };
@@ -152,6 +161,12 @@ async function claimDingTalkReplayNonce(
 export function __clearDingTalkReplayCacheForTest(): void {
   seenDingTalkSignatures.clear();
 }
+
+export const __testDingTalkReplay = {
+  claim: claimDingTalkReplayNonce,
+  map: seenDingTalkSignatures,
+  maxEntries: DINGTALK_REPLAY_MAX_ENTRIES,
+};
 
 export async function handleInboundWebhook(input: {
   connectionId: string;

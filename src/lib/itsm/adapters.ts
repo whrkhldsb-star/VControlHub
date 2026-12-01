@@ -177,6 +177,7 @@ export async function deliverOutbound(input: {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: packed.body,
+				redirect: "error",
 				signal: AbortSignal.timeout(15_000),
 			});
 			const responseBody = stripNul(await readResponseTextLimited(
@@ -207,21 +208,44 @@ export async function deliverOutbound(input: {
 	const syntax = validateWebhookUrlSyntax(webhookUrl);
 	if (!syntax.ok) return { ok: false, error: syntax.error };
 
-	const headers: Record<string, string> = {
-		"Content-Type": packed.contentType,
-		"User-Agent": "VControlHub-ITSM/1.0",
-		...input.config.headers,
-	};
-	if (input.provider === "generic_webhook" && input.payload.eventId) {
-		for (const key of Object.keys(headers)) {
-			if (key.toLowerCase() === "idempotency-key") delete headers[key];
+	const deleteHeaderInsensitive = (target: Record<string, string>, name: string) => {
+		const lower = name.toLowerCase();
+		for (const key of Object.keys(target)) {
+			if (key.toLowerCase() === lower) delete target[key];
 		}
+	};
+
+	const headers: Record<string, string> = {};
+	for (const [key, value] of Object.entries(input.config.headers ?? {})) {
+		const lower = key.toLowerCase();
+		if (
+			lower === "host" ||
+			lower === "content-length" ||
+			lower === "transfer-encoding" ||
+			lower === "connection" ||
+			lower === "keep-alive" ||
+			lower === "cookie" ||
+			lower === "proxy-authorization"
+		) {
+			continue;
+		}
+		headers[key] = value;
+	}
+	deleteHeaderInsensitive(headers, "content-type");
+	headers["Content-Type"] = packed.contentType;
+	if (!Object.keys(headers).some((key) => key.toLowerCase() === "user-agent")) {
+		headers["User-Agent"] = "VControlHub-ITSM/1.0";
+	}
+	if (input.provider === "generic_webhook" && input.payload.eventId) {
+		deleteHeaderInsensitive(headers, "idempotency-key");
 		headers["Idempotency-Key"] = input.payload.eventId;
 	}
 	if (input.credentials.accessToken) {
+		deleteHeaderInsensitive(headers, "authorization");
 		headers.Authorization = `Bearer ${input.credentials.accessToken}`;
 	}
 	if (input.credentials.webhookSecret) {
+		deleteHeaderInsensitive(headers, "x-vcontrolhub-signature");
 		const sig = createHmac("sha256", input.credentials.webhookSecret)
 			.update(packed.body)
 			.digest("hex");

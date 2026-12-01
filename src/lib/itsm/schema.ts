@@ -28,6 +28,31 @@ export const itsmCredentialsSchema = z
  * Create keeps the default (an absent config there really does mean `{}`);
  * update uses this bare version so an absent key stays absent.
  */
+const HEADER_NAME_RE = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/;
+const FORBIDDEN_CUSTOM_HEADERS = new Set([
+	"host",
+	"content-length",
+	"transfer-encoding",
+	"connection",
+	"keep-alive",
+	"cookie",
+	"proxy-authorization",
+]);
+
+const itsmCustomHeadersSchema = z
+	.record(z.string(), z.string().max(512))
+	.refine((headers) => Object.keys(headers).length <= 20, "At most 20 custom headers are allowed")
+	.refine(
+		(headers) =>
+			Object.entries(headers).every(
+				([key, value]) =>
+					HEADER_NAME_RE.test(key) &&
+					!FORBIDDEN_CUSTOM_HEADERS.has(key.toLowerCase()) &&
+					!/[\r\n\0]/.test(value),
+			),
+		"Invalid or forbidden custom header",
+	);
+
 const itsmConfigObjectSchema = z
 	.object({
 		webhookUrl: z.string().trim().max(2048).optional(),
@@ -38,7 +63,7 @@ const itsmConfigObjectSchema = z
 			.optional(),
 		defaultCategory: z.string().trim().max(64).optional(),
 		createOnInbound: z.boolean().optional(),
-		headers: z.record(z.string(), z.string().max(512)).optional(),
+		headers: itsmCustomHeadersSchema.optional(),
 		workspace: z.string().trim().max(128).optional(),
 	})
 	.strict();

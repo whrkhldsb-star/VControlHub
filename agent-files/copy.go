@@ -46,7 +46,7 @@ func (s share) cleanupCopy(marker, key string) {
 	if err := s.root.Remove(path.Join(parent, ".vch-copy-"+key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return
 	}
-	s.root.Remove(marker)
+	s.removeMarker(marker)
 }
 
 // A crash between link and unlink leaves the published inode unreadable until
@@ -65,7 +65,7 @@ func (s share) recoverPlainCopy(marker, key string, stale bool) {
 	stage := path.Join(path.Dir(target), ".vch-copy-"+key)
 	tmp, err := s.root.Lstat(stage)
 	if errors.Is(err, fs.ErrNotExist) && stale {
-		s.root.Remove(marker)
+		s.removeMarker(marker)
 		return
 	}
 	if err != nil || !tmp.Mode().IsRegular() {
@@ -74,7 +74,7 @@ func (s share) recoverPlainCopy(marker, key string, stale bool) {
 	dst, err := s.root.Lstat(target)
 	if err == nil && dst.Mode().IsRegular() && os.SameFile(tmp, dst) {
 		if s.root.Remove(stage) == nil {
-			s.root.Remove(marker)
+			s.removeMarker(marker)
 		}
 	} else if stale {
 		// A private, single-link staging file never reached publication.
@@ -82,7 +82,7 @@ func (s share) recoverPlainCopy(marker, key string, stale bool) {
 		if err == nil {
 			f.Close()
 			if s.root.Remove(stage) == nil {
-				s.root.Remove(marker)
+				s.removeMarker(marker)
 			}
 		}
 	}

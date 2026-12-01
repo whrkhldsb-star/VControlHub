@@ -8,6 +8,7 @@ import {
   captureSessionCredentialBinding,
   assertSessionCredentialBinding,
   reissueSessionForTeam,
+  sessionTokenExpiresAt,
   revokeSessionToken,
 } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
@@ -514,7 +515,7 @@ describe("single-device session revocation", () => {
     await expect(verifySessionToken(switched)).rejects.toThrow();
   });
 
-  it("revokes a pre-upgrade cookie without a session id by its digest, and gives its customer-switched copy a fresh id", async () => {
+  it.each([false, true])("preserves the pre-upgrade revocation key when signing out (switched=%s)", async (fromSwitched) => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue(row as any);
     const legacy = await resignSessionToken(await createSessionToken(payload), (envelope) => {
       delete envelope.sid;
@@ -527,13 +528,23 @@ describe("single-device session revocation", () => {
     });
     await expect(verifySessionToken(legacy)).resolves.toMatchObject({ userId: "u_1" });
     const { token: switched } = await reissueSessionForTeam(legacy, null);
-    expect(sessionEnvelope(switched).sid).toMatch(/^[A-Za-z0-9_-]{22}$/);
+    expect(sessionEnvelope(switched).sid).toMatch(/^legacy:[a-f0-9]{64}$/);
 
-    await expect(revokeSessionToken(legacy, "u_1")).resolves.toBe(true);
+    await expect(revokeSessionToken(fromSwitched ? switched : legacy, "u_1")).resolves.toBe(true);
     const [key] = [...revokedStore.keys()];
     expect(key).toMatch(/^legacy:[a-f0-9]{64}$/);
     await expect(verifySessionToken(legacy)).rejects.toThrow();
+    await expect(verifySessionToken(switched)).rejects.toThrow();
     await expect(verifySessionToken(otherLegacy)).resolves.toMatchObject({ userId: "u_1" });
+  });
+
+  it("requires exactly the two signed fields before a session cookie can be used or revoked", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(row as any);
+    const noncanonical = (await createSessionToken(payload)) + ".";
+    expect(sessionTokenExpiresAt(noncanonical)).toBeNull();
+    await expect(verifySessionToken(noncanonical)).rejects.toThrow(/format/i);
+    await expect(revokeSessionToken(noncanonical, "u_1")).resolves.toBe(false);
+    expect(prisma.revokedSession.findUnique).not.toHaveBeenCalled();
   });
 
   it("rejects a signed token whose session id is malformed before touching the database", async () => {

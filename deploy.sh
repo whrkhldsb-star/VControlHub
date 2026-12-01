@@ -382,12 +382,13 @@ if [ -f "$APP_DIR/.env.runtime" ]; then probe_env="$APP_DIR/.env.runtime"; else 
 (
 	set -a
 	load_install_settings "$probe_env"
+	[ -n "${SSH_WS_PORT:-}" ] || SSH_WS_PORT="$(listen_setting "$APP_DIR/.env.local" SSH_WS_PORT)"
+	[ -n "${SSH_WS_HOST:-}" ] || SSH_WS_HOST="$(listen_setting "$APP_DIR/.env.local" SSH_WS_HOST)"
 	set +a
 	if [ "$(id -u)" -eq 0 ] && [ "$APP_USER" != "root" ]; then
 		runuser -u "$APP_USER" -- env \
 			SSH_WS_HOST="${SSH_WS_HOST:-}" \
 			SSH_WS_PORT="${SSH_WS_PORT:-}" \
-			SSH_WS_SECRET="${SSH_WS_SECRET:-}" \
 			SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" \
 			NODE_ENV="${NODE_ENV:-production}" \
 			node "$APP_DIR/scripts/check-ssh-gateway.mjs"

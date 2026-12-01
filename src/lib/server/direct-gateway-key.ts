@@ -29,6 +29,12 @@ export function needsLegacyGatewayStop(server: { operatingSystem?: string; direc
   return version >= DIRECT_GATEWAY_KEY_PER_SERVER && version <= firstDirectGatewayKeyVersion(server.operatingSystem);
 }
 
+/** A failed install or unverified legacy uninstall may have cleared both public markers. */
+export function mayHaveManagedGateway(server: { operatingSystem: string; directGatewayKeyVersion: number;
+  fileProxyPort: number; publicUrl: string | null; directGatewayDesiredEnabled: boolean }) {
+  return server.fileProxyPort > 0 || Boolean(server.publicUrl) || server.directGatewayDesiredEnabled || needsLegacyGatewayStop(server);
+}
+
 export function deriveDirectGatewayServerKey(
   secret: string,
   serverId: string,

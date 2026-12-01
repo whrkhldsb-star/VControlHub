@@ -433,7 +433,7 @@ describe("R20 post-merge deep audit regressions", () => {
     const conv = await getConversationById("conv-global", {
       userId: "admin-1",
       roles: ["admin"],
-      permissions: ["ai:chat", "server:read", "team:manage"],
+      permissions: ["ai:chat", "server:read", "team:manage", "server:ssh", "command:create"],
       currentTeamId: null,
     });
 

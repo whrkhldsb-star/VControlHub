@@ -5,6 +5,7 @@ import { BusinessError, NotFoundError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { loadServerForDirectGateway, removeDeletedServerGateway } from "./service-direct-gateway";
 import { removeDeletedServerAgent } from "./agent-service";
+import { mayHaveManagedGateway } from "./direct-gateway-key";
 import {
   countActiveFileProxies,
   describeServerDeletionBlockers,
@@ -50,7 +51,7 @@ export async function deleteServerProfile(
         return server;
       }, { isolationLevel: "Serializable" });
       // Use the committed snapshot while the original host is still reserved.
-      const gateway = current.fileProxyPort > 0 && current.storageNode?.driver === "SFTP"
+      const gateway = mayHaveManagedGateway(current) && current.storageNode?.driver === "SFTP"
         ? await removeDeletedServerGateway(current).catch(() => ({ cleanupSkipped: true })) : null;
       const agent = current.managementMode === "AGENT"
         ? await removeDeletedServerAgent(current).catch(() => ({ removed: false })) : null;
