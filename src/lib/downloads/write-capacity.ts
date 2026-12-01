@@ -53,7 +53,8 @@ export async function downloadWriteCapacity(input: Parameters<typeof getStorageW
     if (!prefix.ok) continue;
     const exactPrefix = caseInsensitive ? { equals: prefix.path, mode: "insensitive" as const } : prefix.path;
     const usage = await db.fileEntry.aggregate({
-      where: { storageNodeId: input.storageNodeId, entryType: "FILE", isDeleted: false,
+      // Soft-deleted (recycle-bin) files still occupy disk space under the grant.
+      where: { storageNodeId: input.storageNodeId, entryType: "FILE",
         ...(prefix.path && { OR: [{ relativePath: exactPrefix }, { relativePath: { startsWith: escapeLikeLiteral(prefix.path + "/"), ...mode } }] }) },
       _sum: { size: true },
     });

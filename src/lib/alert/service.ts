@@ -129,10 +129,24 @@ function parseAlertRuleCursor(after?: string): Prisma.AlertRuleWhereInput | null
 
 export async function listAlertRules(session?: TeamSession | null, page?: { after?: string; take: number }) {
 	const cursorWhere = parseAlertRuleCursor(page?.after);
-	return prisma.alertRule.findMany({
+	const rows = await prisma.alertRule.findMany({
 		where: { ...(session ? teamWhere(session) : {}), ...(cursorWhere ?? {}) },
 		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		take: page?.take,
+	});
+	if (!session || isGlobalTeamManager(session) || rows.length === 0) return rows;
+	if (!(await hasDeniedServerReads(session))) return rows;
+	const readableRows = await prisma.server.findMany({
+		where: serverTeamWhere(session),
+		select: { id: true },
+	});
+	const readableIds = new Set(readableRows.map((s) => s.id));
+	// Do not expose rules targeting denied hosts (nor active team-wide rules that cover denied hosts).
+	return rows.filter((rule) => {
+		if (rule.serverIds.length > 0) {
+			return rule.serverIds.every((id) => readableIds.has(id));
+		}
+		return !rule.enabled;
 	});
 }
 
@@ -210,13 +224,22 @@ export async function lockAlertPlaybookBindings(tx: Prisma.TransactionClient, id
 type RuleTargets = Pick<AlertRule, "teamId" | "updatedAt" | "enabled" | "playbookIds" | "serverIds" | "notifyChannels">;
 
 async function assertRuleChangeInScope(db: Prisma.TransactionClient, current: RuleTargets, input: Partial<CreateAlertRuleInput>, session?: TeamSession | null) {
+	// Authorize the rule's existing server coverage before allowing edits, retargeting, or disabling.
+	// Exception: preserve narrowing a disabled, unbound rule (serverIds: [], enabled: false) to explicit readable targets.
+	const narrowingDisabledUnbound =
+		!current.enabled && current.serverIds.length === 0 && Boolean(input.serverIds && input.serverIds.length > 0);
+	if (!narrowingDisabledUnbound) {
+		await assertServerIdsInTeam(current.serverIds, session, db);
+	}
 	const disablingOnly = input.enabled === false && Object.keys(input).length === 1;
 	if (!disablingOnly) {
 		assertChannelsAllowed(input.notifyChannels ?? current.notifyChannels, session);
 		const requiresRun = input.playbookIds !== undefined || (input.enabled ?? current.enabled);
 		await assertPlaybookIdsInTeam(db, input.playbookIds ?? current.playbookIds, session, current.teamId, requiresRun);
 	}
-	await assertServerIdsInTeam(input.serverIds ?? current.serverIds, session, db);
+	if (input.serverIds !== undefined) {
+		await assertServerIdsInTeam(input.serverIds, session, db);
+	}
 }
 
 async function updateScopedAlertRule(
@@ -318,12 +341,17 @@ export async function updateAlertRule(
 export async function deleteAlertRule(id: string, session?: TeamSession | null) {
 	const scope = session ? teamWhere(session) : {};
 	return prisma.$transaction(async (tx) => {
-		const row = await tx.alertRule.findFirst({ where: { id, ...scope }, select: { id: true, teamId: true } });
+		const row = await tx.alertRule.findFirst({ where: { id, ...scope }, select: { id: true, teamId: true, serverIds: true, enabled: true } });
 		if (!row) throw new NotFoundError(t("backend.alert.ruleNotFound"));
-		const deleted = await tx.alertRule.deleteMany({ where: { id, ...scope, teamId: row.teamId } });
+		if (session) {
+			await assertServerIdsInTeam(row.serverIds, session, tx);
+		}
+		const deleted = await tx.alertRule.deleteMany({
+			where: { id, ...scope, teamId: row.teamId, enabled: row.enabled, serverIds: { equals: row.serverIds } },
+		});
 		if (!deleted.count) throw new NotFoundError(t("backend.alert.ruleNotFound"));
 		await tx.setting.deleteMany({ where: { key: { startsWith: intentPrefix(id) } } });
-		return row;
+		return { id: row.id, teamId: row.teamId };
 	});
 }
 

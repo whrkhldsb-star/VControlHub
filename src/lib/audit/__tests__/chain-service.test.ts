@@ -41,11 +41,12 @@ const viewerSession: SessionPayload = {
   mustChangePassword: false,
 };
 
+// The creator still holds what the action needs today (modify_config: server:ssh + command:create).
 const creatorSession: SessionPayload = {
   userId: "user-creator",
   username: "creator",
   roles: ["operator"],
-  permissions: ["audit:read", "ai:chat", "server:read", "command:read", "command:approve", "ticket:read", "deploy:read"],
+  permissions: ["audit:read", "ai:chat", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "ticket:read", "deploy:read"],
   currentTeamId: "team-1",
   mustChangePassword: false,
 };
@@ -130,7 +131,7 @@ const baseRequest = {
 describe("getAuditEvidenceChain (INV-A1..A6)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.prisma.server.findMany.mockResolvedValue([{ id: "srv-1" }]);
+    mocks.prisma.server.findMany.mockResolvedValue([{ id: "srv-1", teamId: "team-1" }]);
     mocks.prisma.aiHostedAction.findFirst.mockResolvedValue({
       id: "act-1",
       conversationId: "conv-1",
@@ -236,7 +237,7 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
 
   it.each(["srv-1", null])("scopes rollback runs and hides target data for an inaccessible or deleted primary server (%j)", async serverId => {
     mocks.prisma.commandRequest.findFirst.mockResolvedValueOnce(baseRequest);
-    mocks.prisma.server.findMany.mockResolvedValueOnce([]);
+    mocks.prisma.server.findMany.mockResolvedValue([]);
     mocks.prisma.aiHostedAction.findFirst.mockResolvedValueOnce({
       id: "act-1",
       conversationId: "conv-1",
@@ -267,7 +268,7 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
       { id: "rb-1", sourceRunId: "run-9", status: "COMPLETED", createdAt: new Date("2026-11-28T01:05:00Z") },
     ]);
 
-    const chain = await getAuditEvidenceChain("cr-1", { ...creatorSession, permissions: ["audit:read", "ai:chat", "server:read", "deploy:read"] });
+    const chain = await getAuditEvidenceChain("cr-1", { ...creatorSession, permissions: ["audit:read", "ai:chat", "server:read", "server:ssh", "command:create", "deploy:read"] });
 
     expect(mocks.prisma.deploymentRollbackRun.findMany).toHaveBeenCalledWith(
       expect.objectContaining({

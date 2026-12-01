@@ -40,7 +40,7 @@ export async function createCostEntry(input: unknown, createdById?: string | nul
 export async function updateCostEntry(id: string, input: unknown, session?: TeamSession | null): Promise<CostEntryRecord> {
 	const parsed = updateCostEntrySchema.parse(input);
 	const teamFilter = session ? teamWhere(session) : {};
-	return prisma.$transaction(async (tx) => {
+	const updated = await prisma.$transaction(async (tx) => {
 		await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${id} FOR UPDATE`;
 		const current = await tx.costEntry.findFirst({ where: { id, ...teamFilter } });
 		if (!current) throw new NotFoundError(t("backend.cost.costEntryNotFound"));
@@ -64,6 +64,8 @@ export async function updateCostEntry(id: string, input: unknown, session?: Team
 		}
 		return toRecord(await tx.costEntry.update({ where: { id, ...teamFilter }, data }));
 	});
+	const [projected] = await projectCostEntriesForViewer([updated], session);
+	return projected ?? updated;
 }
 
 export async function deleteCostEntry(id: string, session?: TeamSession | null): Promise<void> {
@@ -249,6 +251,7 @@ export async function syncServerMonthlyCosts(month = appTimeZoneDateKey().slice(
 	let synced = 0; let skipped = 0; let cursor: { id: string } | undefined;
 	// Skipping silently is a false success: the toast says "synced N, skipped M"
 	// and the user has no way to learn WHICH server needs fixing.
+	const canReadServers = !session || sessionHasPermission(session as SessionPayload, "server:read");
 	const skippedDetails: ServerMonthlyCostSyncSkip[] = [];
 	do {
 		const scope = session ? serverTeamWhere(session) : liveCustomerRowsWhere();
@@ -303,7 +306,7 @@ export async function syncServerMonthlyCosts(month = appTimeZoneDateKey().slice(
 			if (!skipReason) synced += 1;
 			else {
 				skipped += 1;
-				if (skippedDetails.length < 50) skippedDetails.push({ serverId: candidate.id, serverName: candidate.name, reason: skipReason });
+				if (canReadServers && skippedDetails.length < 50) skippedDetails.push({ serverId: candidate.id, serverName: candidate.name, reason: skipReason });
 			}
 		}
 		cursor = servers.length === 1000 ? { id: servers[servers.length - 1]!.id } : undefined;

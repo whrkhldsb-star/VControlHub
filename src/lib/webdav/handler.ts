@@ -25,12 +25,18 @@ import { config } from "@/lib/config/env";
 import {
   BusinessError,
   ConflictError,
+  ForbiddenError,
   NotFoundError,
   ValidationError,
 } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
-import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import {
+  getStorageAccessCapabilities,
+  getStorageAccessCapabilityKey,
+  lockStorageWriteAccess,
+  releaseStorageQuotaGuard,
+} from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 
 const webdavLogger = createLogger("webdav:handler");
@@ -764,6 +770,12 @@ export async function handleWebDavMove(
     ctx.session,
     ctx.storageNodeId,
     ctx.relativePath,
+    "read",
+  );
+  await requireAccess(
+    ctx.session,
+    ctx.storageNodeId,
+    ctx.relativePath,
     "write",
   );
   const destPath = destinationRelativePath(
@@ -810,6 +822,49 @@ export async function handleWebDavMove(
   if (entry.id !== admittedEntry.id || entry.entryType !== admittedEntry.entryType ||
       entry.size !== admittedEntry.size || entry.updatedAt?.getTime() !== admittedEntry.updatedAt?.getTime()) {
     throw new ConflictError(apiCopy("apiCopy.files.op.changed"));
+  }
+  if (entry.entryType === "DIRECTORY") {
+    const descendants = await prisma.fileEntry.findMany({
+      where: {
+        storageNodeId: ctx.storageNodeId,
+        relativePath: {
+          startsWith: escapeLikeLiteral(`${entry.relativePath}/`),
+          ...(caseInsensitive ? { mode: "insensitive" as const } : {}),
+        },
+      },
+      select: { relativePath: true },
+      take: 10_001,
+    });
+    if (descendants.length > 10_000) {
+      throw new BusinessError(t("backend.storageHardening.files.tooManyChildren"));
+    }
+    if (descendants.length > 0) {
+      const sourceTargets = descendants.map((child) => ({
+        storageNodeId: ctx.storageNodeId,
+        relativePath: child.relativePath,
+      }));
+      const destTargets = descendants.map((child) => ({
+        storageNodeId: ctx.storageNodeId,
+        relativePath: destPath + child.relativePath.slice(entry.relativePath.length),
+      }));
+      const capabilities = await getStorageAccessCapabilities({
+        session: ctx.session,
+        targets: [...sourceTargets, ...destTargets],
+      });
+      for (const target of sourceTargets) {
+        const key = getStorageAccessCapabilityKey(target);
+        const cap = key ? capabilities.get(key) : undefined;
+        if (!cap || cap.canRead !== true || cap.canWrite !== true) {
+          throw new ForbiddenError(storageAccessDeniedCopy("no_access"));
+        }
+      }
+      for (const target of destTargets) {
+        const key = getStorageAccessCapabilityKey(target);
+        if (!key || capabilities.get(key)?.canWrite !== true) {
+          throw new ForbiddenError(storageAccessDeniedCopy("no_access"));
+        }
+      }
+    }
   }
   const existingDest = await findEntry(ctx.storageNodeId, destPath, caseInsensitive);
   const overwrite =

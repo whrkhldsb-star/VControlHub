@@ -7,15 +7,30 @@ import { loadOffsiteConfig, validateOffsiteConfigForUse } from "@/lib/storage/of
 import { S3Client } from "@/lib/storage/offsite/s3-client";
 
 /** Full recovery archives contain keys. This independent opt-in stays off by default. */
-export async function uploadRecoveryBackup(input: { directory: string; enabled: boolean }) {
+export async function uploadRecoveryBackup(input: { directory: string; enabled: boolean; filePath?: string }) {
 	if (!input.enabled) return { skipped: true, reason: "recovery_offsite_disabled" } as const;
 	const config = await loadOffsiteConfig();
 	if (!config.enabled) return { skipped: true, reason: "offsite_disabled" } as const;
 	if (validateOffsiteConfigForUse(config).length || new URL(config.endpoint).protocol !== "https:") throw new Error("Recovery offsite upload requires valid S3 configuration and HTTPS");
 	const directory = await realpath(input.directory);
-	const names = (await readdir(directory)).filter(name => /^[a-zA-Z0-9_-]+_full_\d{8}_\d{6}\.tar\.gz$/.test(name)).sort((a, b) => b.slice(-22).localeCompare(a.slice(-22)));
-	if (!names.length) throw new Error("No completed full recovery archive is available");
-	const name = names[0]!;
+	const isFullRecoveryName = (candidate: string) =>
+		!candidate.startsWith(".") &&
+		!candidate.includes("/") &&
+		!candidate.includes("\\") &&
+		!candidate.includes("..") &&
+		/^[^\0/\\]+_full_\d{8}_\d{6}\.tar\.gz$/.test(candidate);
+	let name: string;
+	if (input.filePath) {
+		const resolvedFile = path.resolve(directory, input.filePath);
+		if (path.dirname(resolvedFile) !== directory || !isFullRecoveryName(path.basename(resolvedFile))) {
+			throw new Error("Explicit recovery archive must be a valid full archive inside the backup directory");
+		}
+		name = path.basename(resolvedFile);
+	} else {
+		const names = (await readdir(directory)).filter(isFullRecoveryName).sort((a, b) => b.slice(-22).localeCompare(a.slice(-22)));
+		if (!names.length) throw new Error("No completed full recovery archive is available");
+		name = names[0]!;
+	}
 	const filePath = path.join(directory, name);
 	const info = await lstat(filePath);
 	if (!info.isFile() || info.isSymbolicLink() || info.size < 1) throw new Error("Recovery upload source must be a nonempty regular archive");

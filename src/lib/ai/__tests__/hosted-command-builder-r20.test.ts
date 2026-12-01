@@ -138,7 +138,8 @@ describe("modify_config atomic writer (R20 Item 5)", () => {
     const base = { configPath: "/etc/nginx/nginx.conf", backupId: CHANGE_ID };
     expect(buildCommand("rollback_config", base)).toBeNull();
     const cas = shellWords(buildCommand("rollback_config", { ...base, expectedAfterSha256: SHA })!);
-    expect(cas.slice(4)).toEqual(["restore", "/etc/nginx/nginx.conf", CHANGE_ID, SHA]);
+    // The last word is the server-side protected classification ("0": a standard file gets its original mode back).
+    expect(cas.slice(4)).toEqual(["restore", "/etc/nginx/nginx.conf", CHANGE_ID, SHA, "0"]);
     const program = cas[3]!;
     expect(program).toContain('fail("after_changed"');
     expect(program).toContain('if sha(orig)!=meta.get("sha256"):');

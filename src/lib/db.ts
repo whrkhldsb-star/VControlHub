@@ -1,7 +1,8 @@
 import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import type { PrismaPg } from "@prisma/adapter-pg";
 
 import { config } from "@/lib/config/env";
+import { createPrismaPgAdapter } from "@/lib/db/pg-adapter";
 
 /** Prisma unique-constraint helper shared by storage upsert/create races. */
 export function isUniqueViolation(error: unknown): boolean {
@@ -28,11 +29,9 @@ function getPrismaAdapter() {
 			}
 			return value;
 		};
-		// pg.Pool ignores Prisma-style URL pool parameters. Pass driver options
-		// explicitly, preserving existing URL overrides and the connection cap.
-		global.__appPrismaAdapter__ = new PrismaPg({
-			connectionString: url.toString(),
-			options: "-c timezone=UTC",
+		// pg.Pool ignores Prisma-style URL pool parameters and `?schema=`.
+		// Pass driver pool options, adapter schema, and search_path explicitly.
+		global.__appPrismaAdapter__ = createPrismaPgAdapter(url.toString(), {
 			max: Math.min(
 				poolOption("pool_max", config.db.poolSize),
 				poolOption("connection_limit", config.db.connectionLimit),

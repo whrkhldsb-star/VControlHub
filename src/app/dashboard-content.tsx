@@ -4,7 +4,7 @@ import { listActiveAnnouncements } from "@/lib/announcement/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requireSession } from "@/lib/auth/require-session";
 import { activeCustomerTeamWhere, isGlobalTeamManager, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
-import { canReadCommandBody } from "@/lib/command/visibility";
+import { canReadCommandBody, resolveCommandBodyOwners } from "@/lib/command/visibility";
 import { formatDateTime, formatShortTime } from "@/lib/datetime/format";
 import { buildAttentionChecks } from "@/lib/dashboard/attention";
 import { buildSetupChecklist, countPendingSetupItems, filterSetupChecklist } from "@/lib/dashboard/setup-checklist";
@@ -159,10 +159,11 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		createdAt: log.createdAt.toISOString(),
 		formattedCreatedAt: formatDateTime(log.createdAt, locale),
 	}));
+	const bodyOwners = await resolveCommandBodyOwners(requests);
 	const recentRequests = requests.map((request) => ({
 		id: request.id,
 		title: request.title,
-		command: canReadCommandBody(session.userId, request.requesterId, canApproveCommands) ? request.command : null,
+		command: canReadCommandBody(session.userId, bodyOwners.get(request.id) ?? null, canApproveCommands) ? request.command : null,
 		status: request.status,
 		isAssistantInitiated: request.isAssistantInitiated,
 		requester: request.requester,

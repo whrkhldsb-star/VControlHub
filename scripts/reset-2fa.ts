@@ -1,5 +1,5 @@
 import { Prisma, PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { createPrismaPgAdapter } from "@/lib/db/pg-adapter";
 
 /**
  * Turn two-factor authentication off for one account — for an owner who lost both the authenticator and
@@ -16,7 +16,7 @@ async function reset2fa() {
     process.exitCode = 2;
     return;
   }
-  const adapter = new PrismaPg(process.env.DATABASE_URL!);
+  const adapter = createPrismaPgAdapter(process.env.DATABASE_URL!);
   const prisma = new PrismaClient({ adapter });
   try {
     const user = await prisma.user.findUnique({

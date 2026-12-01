@@ -19,8 +19,9 @@ import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { configChangeFromTrailer, configRollbackFromTrailer, parseConfigResultTrailer } from "./hosted-config-change";
-import { allowsAnyLiveTeamForAction, type HostedActionSession, missingHostedPermission, sessionForTeamScope } from "./hosted-helpers";
-import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers, visibleTrafficSummary } from "./hosted-snapshot";
+import { disclosureCapabilityForAction, loadActionDisclosure, reprojectStoredQueryResult } from "./hosted-disclosure";
+import { type HostedActionSession, missingHostedPermission, sessionForTeamScope } from "./hosted-helpers";
+import { sanitizeHostedActionForVisibleServers, visibleTrafficSummary } from "./hosted-snapshot";
 
 const CONFIG_ACTION_TYPES = new Set(["modify_config", "rollback_config"]);
 
@@ -390,10 +391,52 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
   }
 }
 
+/** Fields of a stored result a partially visible action may still show: identifiers and outcome, never content. */
+const PARTIAL_RESULT_FIELDS = [
+  "commandRequestId", "requiresApproval", "executed", "status", "kind", "scheduledTaskId", "scheduleType", "playbookId", "runId",
+] as const;
+/** Fields of one visible target (its own output stays: the viewer may see that server). */
+const PARTIAL_TARGET_FIELDS = [
+  "targetId", "serverId", "serverName", "status", "exitCode", "outcomeUnknown", "dispatchOrder", "skipReason", "stdout", "stderr",
+] as const;
+
+function pickFields(source: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
+  const picked: Record<string, unknown> = {};
+  for (const field of fields) if (Object.hasOwn(source, field)) picked[field] = source[field];
+  return picked;
+}
+
+/** Rollout totals of the visible targets only; free-text halt details may name hidden servers and are dropped. */
+function visibleRolloutSummary(rollout: unknown, targets: ReadonlyArray<Record<string, unknown>>) {
+  const settings = rollout && typeof rollout === "object" && !Array.isArray(rollout) ? rollout as Record<string, unknown> : {};
+  return {
+    canaryFirst: settings.canaryFirst === true,
+    maxConcurrency: typeof settings.maxConcurrency === "number" ? settings.maxConcurrency : 5,
+    stopOnFailure: settings.stopOnFailure === true,
+    haltReason: null,
+    haltedAt: null,
+    total: targets.length,
+    completed: targets.filter((target) => target.status === "COMPLETED").length,
+    failed: targets.filter((target) => target.status === "FAILED").length,
+    skipped: targets.filter((target) => Boolean(target.skipReason)).length,
+    running: targets.filter((target) => target.status === "RUNNING" || target.status === "APPROVED" || target.status === "CANCELLING").length,
+  };
+}
+
+/**
+ * Project a stored action result for a viewer who may see only `visibleServerIds` of its targets.
+ *
+ * When anything of the action is hidden (the caller says so with `allVisible: false`, the default, or a stored
+ * target is outside the visible set) the result is rebuilt from an explicit allowlist: identifiers, outcome and the
+ * visible targets with their own output. The command text (a second copy of what the card's params withhold), the
+ * first target's exit code and output, and rollout totals over hidden targets are never copied; totals are
+ * recomputed from the visible targets. Inventory listings keep their visible entries.
+ */
 export function sanitizeStoredActionResult(
   rawResult: string | null | undefined,
   visibleServerIds: ReadonlySet<string> | null,
   actionType?: string,
+  options?: { allVisible?: boolean },
 ): string | null {
   if (!rawResult) return rawResult ?? null;
   if (visibleServerIds === null) return rawResult;
@@ -407,27 +450,32 @@ export function sanitizeStoredActionResult(
     stdout: null, stderr: null, redacted: true,
   });
   if (!Object.keys(parsed).length) return JSON.stringify({ redacted: true });
-  const next: Record<string, unknown> = { ...parsed };
+  const partial = options?.allVisible !== true;
   const rawTargets = Array.isArray(parsed.targets) ? parsed.targets : null;
   if (rawTargets) {
-    let anyRedacted = false;
-    const filteredTargets = rawTargets.filter((entry) => {
-      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+    const visibleTargets = rawTargets.flatMap((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return [];
       const target = entry as Record<string, unknown>;
-      const serverId = typeof target.serverId === "string" ? target.serverId : null;
-      if (!serverId || !visibleServerIds.has(serverId)) {
-        anyRedacted = true;
-        return false;
-      }
-      return true;
+      return typeof target.serverId === "string" && visibleServerIds.has(target.serverId) ? [target] : [];
     });
-    next.targets = filteredTargets;
-    if (anyRedacted) {
-      next.stdout = null;
-      next.stderr = null;
-      next.redacted = true;
-    }
+    if (!partial && visibleTargets.length === rawTargets.length) return rawResult;
+    const projected: Record<string, unknown> = {
+      ...pickFields(parsed, PARTIAL_RESULT_FIELDS),
+      targets: visibleTargets.map((target) => pickFields(target, PARTIAL_TARGET_FIELDS)),
+      ...(parsed.rollout !== undefined ? { rollout: visibleRolloutSummary(parsed.rollout, visibleTargets) } : {}),
+      stdout: null,
+      stderr: null,
+      redacted: true,
+    };
+    return JSON.stringify(projected);
   }
+  const hasServerList = Array.isArray(parsed.servers) ||
+    (parsed.data && typeof parsed.data === "object" && !Array.isArray(parsed.data) && Array.isArray((parsed.data as Record<string, unknown>).servers));
+  if (!hasServerList) {
+    if (!partial) return rawResult;
+    return JSON.stringify({ ...pickFields(parsed, PARTIAL_RESULT_FIELDS), stdout: null, stderr: null, redacted: true });
+  }
+  const next: Record<string, unknown> = { ...parsed };
   const filterServerList = (rawServers: unknown[]): { filtered: unknown[]; changed: boolean } => {
     let changed = false;
     const filtered = rawServers.filter((entry) => {
@@ -460,6 +508,48 @@ export function sanitizeStoredActionResult(
     }
   }
   return JSON.stringify(next);
+}
+
+/** What a decision response says about another user's card: its id and outcome, nothing of its targets or content. */
+export type HostedDecisionReceipt = { id: string; status: string };
+
+type ViewerProjectable = {
+  id: string;
+  status: string;
+  requesterId?: string;
+  teamId?: string | null;
+  serverId?: string | null;
+  targetServerIds?: string[];
+  params?: string;
+  result?: string | null;
+  actionType?: string;
+  errorMessage?: string | null;
+};
+
+/**
+ * Project a hosted action for the viewer of a mutation response (a decision, a rollback proposal): the same
+ * live-authorized predicate as every read. Another user's card (an approver deciding a requester's card) is answered
+ * with an allowlisted receipt — never its server, targets, params or result.
+ */
+export async function projectHostedActionForViewer<T extends ViewerProjectable>(
+  action: T,
+  session: HostedActionSession,
+): Promise<T | HostedDecisionReceipt> {
+  if (action.requesterId && action.requesterId !== session.userId) return { id: action.id, status: action.status };
+  if (typeof action.params !== "string" || typeof action.actionType !== "string") return action;
+  const normalized = {
+    ...action,
+    params: action.params,
+    actionType: action.actionType,
+    teamId: action.teamId ?? null,
+    serverId: action.serverId ?? null,
+    result: action.result ?? null,
+  };
+  const disclosure = await loadActionDisclosure(session, normalized);
+  const projected = disclosure.allVisible
+    ? { ...normalized, result: reprojectStoredQueryResult(normalized.actionType, normalized.result, session) ?? null }
+    : { ...normalized, errorMessage: null, result: sanitizeStoredActionResult(normalized.result, disclosure.visible, normalized.actionType) };
+  return sanitizeHostedActionForVisibleServers(projected, disclosure.visible, disclosure.allowed) as unknown as T;
 }
 
 /**
@@ -509,21 +599,13 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
 
   const canReadAction = !missingHostedPermission(session, action.actionType);
   const canReadServers = canReadAction && sessionHasPermission(session, "server:read");
-  const referencedServerIds = collectHostedActionServerIds(action);
-  const visibleServerIds = new Set<string>();
-  if (canReadServers && referencedServerIds.length > 0) {
-    const visibleServers = await prisma.server.findMany({
-      where: {
-        id: { in: referencedServerIds },
-        ...(allowsAnyLiveTeamForAction(teamScope, action.actionType, action.teamId) ? {} : { teamId: action.teamId }),
-        AND: [serverTeamWhere(teamScope)],
-      },
-      select: { id: true },
-    });
-    for (const s of visibleServers) visibleServerIds.add(s.id);
-  }
-  const allTargetsVisible = referencedServerIds.every((sid) => visibleServerIds.has(sid)) &&
-    (action.actionType !== "query_traffic" || visibleTrafficSummary(action.result, visibleServerIds, action.actionType));
+  // The shared predicate: a command action's output and targets need read AND connect on each target.
+  const disclosure = await loadActionDisclosure(session, action);
+  const visibleServerIds = new Set<string>(disclosure.visible);
+  const allTargetsVisible = disclosure.allVisible;
+  const targetGrant = disclosureCapabilityForAction(action.actionType) === "connect"
+    ? { AND: [serverTeamWhere(teamScope), serverTeamWhere(teamScope, "connect")] }
+    : serverTeamWhere(teamScope);
 
   const storedResult = parseStoredObject(action.result);
   const linkedCommandId =
@@ -579,7 +661,8 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
         haltReason: true,
         haltedAt: true,
         targets: {
-          where: canReadServers ? { server: serverTeamWhere(teamScope) } : { id: { in: [] } },
+          // Output tails are read only for targets the viewer may still read and connect to.
+          where: canReadServers ? { server: targetGrant } : { id: { in: [] } },
           orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
           select: {
             id: true,
@@ -617,7 +700,10 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
         origin: cmdRow.origin,
         riskLevel: cmdRow.riskLevel,
         decisionSource: cmdRow.decisionSource,
-        rollout: visibleTargets.length > 1 ? summarizeRollout(cmdRow, visibleTargets) : null,
+        // Totals over the visible targets; halt details (free text that may name a hidden target) only when all are visible.
+        rollout: visibleTargets.length > 1
+          ? summarizeRollout(allTargetsVisible ? cmdRow : { ...cmdRow, haltReason: null, haltedAt: null }, visibleTargets)
+          : null,
         targets: visibleTargets.map((target) => {
           const tail = tails.get(target.id);
           return {
@@ -654,9 +740,10 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
           latest.result,
           effectiveVisibleIds,
           latest.actionType,
+          { allVisible: canReadAction && allTargetsVisible },
         ),
       }
-    : latest;
+    : { ...latest, result: reprojectStoredQueryResult(latest.actionType, latest.result, session) ?? null };
 
   return {
     action: sanitizeHostedActionForVisibleServers(sanitizedLatest, effectiveVisibleIds, canReadAction),

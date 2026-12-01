@@ -9,12 +9,14 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import type { KnowledgeBudget } from "./knowledge";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere, rawTeamScope, seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
+import { redactTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
 
 export type SafeActionResult = { success: boolean; data: unknown; error?: string };
 
-type TeamScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> | null;
+type TeamScope = (Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & Partial<Pick<SessionPayload, "permissions">>) | null;
 
 /** Customer-scoped records need a session to scope them; nothing is listed without one. */
 function scopeRequired(locale: Locale) {
@@ -68,6 +70,8 @@ export async function executeServerlessQuery(
       success: true,
       data: {
         hits: hits.map((h) => ({
+          // Recorded so a replay of this result can re-check that the viewer may still read the knowledge base.
+          knowledgeBaseId: h.knowledgeBaseId,
           knowledgeBase: h.knowledgeBaseName,
           document: h.documentTitle,
           chunkIndex: h.chunkIndex,
@@ -191,7 +195,9 @@ export async function executeServerlessQuery(
     return {
       success: true,
       data: {
-        tasks: tasks.map((task) => ({
+        // The schedule page's projection: another creator's last result (command output) is blanked for a
+        // viewer who may not read that task's body. The creator is recorded so a replay re-projects it.
+        tasks: tasks.map((task) => projectScheduledTask(task, scope)).map((task) => ({
           id: task.id,
           name: task.name,
           cronExpression: task.cronExpression,
@@ -206,6 +212,7 @@ export async function executeServerlessQuery(
             typeof task.lastResult === "string"
               ? task.lastResult.slice(0, 200)
               : task.lastResult,
+          createdById: task.createdById ?? null,
         })),
         count: tasks.length,
       },
@@ -228,7 +235,9 @@ export async function executeServerlessQuery(
     return {
       success: true,
       data: {
-        templates: filtered.map((template) => ({
+        // Another author's command and rollback bodies are read only by their author or a command approver, as
+        // on the templates page. The author is recorded so a replay re-projects the body for the viewer then.
+        templates: filtered.map((template) => redactTemplateBody(template, scope)).map((template) => ({
           id: template.id,
           name: template.name,
           description: template.description,
@@ -237,6 +246,7 @@ export async function executeServerlessQuery(
           variables: template.variables,
           tags: template.tags,
           isBuiltin: template.isBuiltin,
+          createdById: template.createdById ?? null,
         })),
         count: filtered.length,
       },

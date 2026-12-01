@@ -11,6 +11,7 @@ const { mockPrisma, mockTeamWhere, mockDeploymentRunTeamWhere, mockTeamCreateDat
     deploymentSnapshot: { create: vi.fn() },
     deploymentRollbackRun: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     commandRequest: { findUnique: vi.fn(), count: vi.fn() },
+    commandTarget: { findMany: vi.fn() },
     server: { findMany: vi.fn() },
     $transaction: vi.fn(),
   },
@@ -75,6 +76,7 @@ describe("deployment service", () => {
     mockPrisma.deploymentRollbackRun.update.mockImplementation(async ({ where, data }) => ({ id: where.id, ...data }));
     mockPrisma.commandRequest.findUnique.mockResolvedValue(null);
     mockPrisma.commandRequest.count.mockResolvedValue(0);
+    mockPrisma.commandTarget.findMany.mockResolvedValue([]);
   });
 
   it("renders template variables and submits through command approval pipeline", async () => {
@@ -90,7 +92,7 @@ describe("deployment service", () => {
       expect.objectContaining({ submissionMode: "assistant" }),
       undefined,
       undefined,
-      undefined,
+      expect.any(Function),
       { submitterMayExecute: true },
     );
   });
@@ -110,7 +112,7 @@ describe("deployment service", () => {
       expect.objectContaining({ submissionMode: "assistant", requesterId: "u_deploy_only" }),
       undefined,
       undefined,
-      undefined,
+      expect.any(Function),
       { submitterMayExecute: false },
     );
   });
@@ -127,7 +129,7 @@ describe("deployment service", () => {
       expect.objectContaining({ teamId: "team_a", submissionMode: "assistant" }),
       undefined,
       undefined,
-      undefined,
+      expect.any(Function),
       { submitterMayExecute: true },
     );
   });
@@ -176,7 +178,7 @@ describe("deployment service", () => {
       }),
       undefined,
       undefined,
-      undefined,
+      expect.any(Function),
       { submitterMayExecute: true },
     );
   });
@@ -232,7 +234,7 @@ describe("deployment service", () => {
       expect.objectContaining({ serverIds: ["srv1", "srv2"] }),
       undefined,
       undefined,
-      undefined,
+      expect.any(Function),
       { submitterMayExecute: true },
     );
     expect(run.commandRequestId).toBe("cmd1");
@@ -380,7 +382,12 @@ describe("deployment service", () => {
   });
 
   it("propagates source DeploymentRun.teamId onto rollback CommandRequest", async () => {
+    // The source command's targets are the rollback's evidence: this one ran on srv1.
+    mockPrisma.commandTarget.findMany.mockResolvedValue([
+      { serverId: "srv1", status: "COMPLETED", exitCode: 0, outcomeUnknown: false, executionChannel: "SSH", sshDispatchedAt: new Date() },
+    ]);
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      commandRequestId: "cmd_src",
       commandRequest: { status: "COMPLETED" }, status: "RUNNING",
       id: "dep1",
       teamId: "team_a",
@@ -418,7 +425,12 @@ describe("deployment service", () => {
   });
 
   it("creates a real rollback run from the immutable deployment snapshot", async () => {
+    // A failed command that reached srv1 (it exited 1 there) is rolled back on srv1.
+    mockPrisma.commandTarget.findMany.mockResolvedValue([
+      { serverId: "srv1", status: "FAILED", exitCode: 1, outcomeUnknown: false, executionChannel: "SSH", sshDispatchedAt: new Date() },
+    ]);
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      commandRequestId: "cmd_src",
       commandRequest: { status: "FAILED" }, status: "PENDING",
       id: "dep1",
       teamId: null,

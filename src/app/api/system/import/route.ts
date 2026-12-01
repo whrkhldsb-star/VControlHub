@@ -10,7 +10,7 @@ import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/http/api-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { ForbiddenError, ValidationError } from "@/lib/errors";
+import { AuthError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { auditUserAction } from "@/lib/audit/service";
@@ -79,8 +79,13 @@ export async function POST(request: Request) {
         }
       }
 
-      // 实际导入
-      const outcome = await executeImport(file, options).catch(() => { throw new ValidationError("IMPORT_FAILED"); });
+      // 实际导入. The verified session goes in with it: the executor proves the
+      // administrator again inside every transaction attempt before any row is
+      // written, and a demoted, disabled or signed-out actor is answered as such.
+      const outcome = await executeImport(file, options, session).catch((error: unknown) => {
+        if (error instanceof AuthError || error instanceof ForbiddenError) throw error;
+        throw new ValidationError("IMPORT_FAILED");
+      });
       const result = { ...outcome, errors: outcome.errors.map((code) => failureCodes.has(code) ? code : "IMPORT_FAILED.transaction") };
       await auditUserAction(session.userId, "system.import", {
         created: result.created,

@@ -206,11 +206,49 @@ export function offlineServiceCommands(prefix: string) {
 	};
 }
 
-function restoreWithInstallationIdentity(restore: string) {
-	const { SERVICE_PREFIX, APP_USER } = process.env;
-	if (IS_WINDOWS) return APP_USER ? `$env:APP_USER='${APP_USER.replaceAll("'", "''")}'; ${restore}` : restore;
-	const settings = [SERVICE_PREFIX && `SERVICE_PREFIX=${shellQuote(SERVICE_PREFIX)}`, APP_USER && `APP_USER=${shellQuote(APP_USER)}`].filter(Boolean);
-	return settings.length ? `(export ${settings.join(" ")} && ${restore})` : restore;
+function restoreWithInstallationIdentity(command: string) {
+	const { SERVICE_PREFIX, APP_USER, ENV_FILE } = process.env;
+	if (IS_WINDOWS) {
+		const parts = [
+			APP_USER && `$env:APP_USER='${APP_USER.replaceAll("'", "''")}'`,
+			ENV_FILE && `$env:ENV_FILE='${ENV_FILE.replaceAll("'", "''")}'`,
+		].filter(Boolean);
+		return parts.length ? `${parts.join("; ")}; ${command}` : command;
+	}
+	const settings = [
+		SERVICE_PREFIX && `SERVICE_PREFIX=${shellQuote(SERVICE_PREFIX)}`,
+		APP_USER && `APP_USER=${shellQuote(APP_USER)}`,
+		ENV_FILE && `ENV_FILE=${shellQuote(ENV_FILE)}`,
+	].filter(Boolean);
+	return settings.length ? `(export ${settings.join(" ")} && ${command})` : command;
+}
+
+function buildComposeOfflineCommands(input: {
+	type: "DATABASE" | "FILES" | "FULL";
+	component: "database" | "files" | "all";
+	backupPath: string;
+	snapshotPath: string;
+	snapshotType: "DATABASE" | "FILES" | "FULL";
+	restoreSnapshot: boolean;
+}) {
+	const composeRun = "docker compose run --rm --no-deps -e RUN_MIGRATIONS_ON_START=false -e SEED_ON_START=false";
+	const snapshotArgs = [
+		"node", "scripts/backup.mjs",
+		...(input.snapshotType === "FILES" ? ["--files"] : input.snapshotType === "FULL" ? ["--full"] : []),
+		...(input.restoreSnapshot ? ["--restore-snapshot"] : []),
+		`/app/backups/${input.snapshotPath}`,
+	].map(shellQuote).join(" ");
+	const restoreMode = input.type === "FULL" ? "full" : input.type === "FILES" ? "files" : "database";
+	const restoreArgs = [
+		"node", "scripts/restore.mjs", restoreMode, input.backupPath,
+		...(input.type === "FULL" ? [input.component, "/app"] : input.type === "FILES" ? ["/app"] : []),
+	].map(shellQuote).join(" ");
+	return {
+		stopServices: "docker compose stop app",
+		safetySnapshot: `${composeRun} app ${snapshotArgs}`,
+		restore: `${composeRun} -e CONFIRM_RESTORE=1 -e VCONTROLHUB_SERVICE_UNITS=none app ${restoreArgs}`,
+		startServices: "docker compose up -d app",
+	};
 }
 
 export type OfflineRestorePlan = {
@@ -271,9 +309,29 @@ export async function prepareOfflineRestore(input: {
 	const snapshotType = type === "FULL" ? (component === "database" ? "DATABASE" : component === "files" ? "FILES" : "FULL") : type;
 	// Relative to the backup root; buildPortableBackupCommand makes it absolute (A9-04).
 	const snapshotPath = `pre-restore-${record.id}-${Date.now()}${snapshotType === "DATABASE" ? ".sql.gz" : ".tar.gz"}`;
+	const isCompose = process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
+	if (isCompose) {
+		return {
+			id: record.id,
+			type,
+			component,
+			filePath: record.filePath,
+			checksumSha256: actualChecksum,
+			checksumVerifiedAt: new Date().toISOString(),
+			commands: buildComposeOfflineCommands({
+				type,
+				component,
+				backupPath,
+				snapshotPath,
+				snapshotType,
+				restoreSnapshot: type === "FULL" && component !== "database",
+			}),
+		};
+	}
 	const prefix = process.env.SERVICE_PREFIX || config.app.appSlug;
 	const serviceCommands = IS_WINDOWS ? { stopServices: null, startServices: null } : offlineServiceCommands(prefix);
 	const restore = buildBackupRestoreCommand({ projectRoot, backupPath: record.filePath, resolvedBackupPath: backupPath, type, component, confirm: true });
+	const safetySnapshot = buildPortableBackupCommand({ projectRoot, outputPath: snapshotPath, type: snapshotType, restoreSnapshot: type === "FULL" && component !== "database" });
 	return {
 		id: record.id,
 		type,
@@ -283,7 +341,7 @@ export async function prepareOfflineRestore(input: {
 		checksumVerifiedAt: new Date().toISOString(),
 		commands: {
 			...serviceCommands,
-			safetySnapshot: buildPortableBackupCommand({ projectRoot, outputPath: snapshotPath, type: snapshotType, restoreSnapshot: type === "FULL" && component !== "database" }),
+			safetySnapshot: process.env.ENV_FILE ? restoreWithInstallationIdentity(safetySnapshot) : safetySnapshot,
 			// The file just verified: records hold a path relative to the backup
 			// storage root (BACKUP_DIR), not to the app directory the command
 			// runs in, so the relative path pointed at a file that is not there.

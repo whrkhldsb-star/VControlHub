@@ -546,8 +546,14 @@ describe("AI hosted action approvals", () => {
 				serverId: "srv_prod",
 				teamId: "team_a",
 				status: "PENDING_APPROVAL",
-				params: JSON.stringify({ serverQuery: "prod", command: "systemctl restart nginx", reason: "AI requested restart", serverId: "srv_prod", serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" } }),
 			}),
+		});
+		const stored = JSON.parse(prismaMock.aiHostedAction.create.mock.lastCall![0].data.params);
+		expect(stored).toEqual({
+			serverQuery: "prod", command: "systemctl restart nginx", reason: "AI requested restart", serverId: "srv_prod",
+			serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" },
+			// The reviewed endpoint of the bound server, re-checked under lock when the card is confirmed (P1-2).
+			targetEndpointFingerprints: [expect.stringMatching(/^[0-9a-f]{64}$/)],
 		});
 		expect(action).toMatchObject({ id: "action_1", serverId: "srv_prod", status: "PENDING_APPROVAL" });
 	});
@@ -569,9 +575,12 @@ describe("AI hosted action approvals", () => {
 		prismaMock.aiHostedAction.create.mockResolvedValue({ id: "action_1" });
 
 		await createHostedAction({ conversationId: "c", messageId: "m", toolCallId: "t", tool, args: { playbookName: "Nightly cleanup" }, userId: "user_1", session });
-		expect(prismaMock.aiHostedAction.create).toHaveBeenCalledWith(expect.objectContaining({
-			data: expect.objectContaining({ params: JSON.stringify({ playbookName: "Nightly cleanup", playbookId: "pb_9", targetServerIds: [] }) }),
-		}));
+		expect(JSON.parse(prismaMock.aiHostedAction.create.mock.lastCall![0].data.params)).toEqual({
+			playbookName: "Nightly cleanup", playbookId: "pb_9", targetServerIds: [],
+			// What runs is bound to what was reviewed (P1-1, P1-4).
+			definitionSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+			riskInputsSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+		});
 
 		// A name that fits no playbook (or several) is an error for the model to correct, not a card.
 		prismaMock.aiHostedAction.create.mockClear();
@@ -804,6 +813,8 @@ describe("AI hosted action approvals", () => {
 					nextRunAt: "2026-07-02T03:00:00.000Z",
 					lastRunAt: null,
 					lastResult: null,
+					// Recorded so a replay re-projects the last result for whoever reads it then (P2-4).
+					createdById: null,
 				},
 			],
 			count: 1,
@@ -883,7 +894,9 @@ describe("AI hosted action approvals", () => {
 		expect(scheduledTaskServiceMock.toggleScheduledTask).not.toHaveBeenCalled();
 	});
 
-	it("queues a playbook run on confirm for run_playbook without requiring server:ssh", async () => {
+	it("refuses, before any claim, a run_playbook card that froze no reviewed definition", async () => {
+		// A legacy card (no definition / risk digests) cannot prove the playbook it would queue is the reviewed one
+		// (P1-1): it needs a new proposal, and nothing is claimed or queued.
 		const { confirmHostedAction } = await import("../hosted-service");
 		const action = {
 			id: "action_pb",
@@ -897,37 +910,18 @@ describe("AI hosted action approvals", () => {
 			params: JSON.stringify({ playbookId: "pb_1" }),
 		};
 		prismaMock.aiHostedAction.findFirst.mockResolvedValue(action);
-		prismaMock.playbook.findFirst.mockResolvedValue({ id: "pb_1", name: "Restart nginx fleet" });
-		playbookServiceMock.runPlaybook.mockResolvedValue({ id: "run_1", status: "queued" });
+		prismaMock.playbook.findFirst.mockResolvedValue({ id: "pb_1", name: "Restart nginx fleet", steps: [], chainRetry: 0, teamId: "team_a" });
 
-		await confirmHostedAction("action_pb", {
+		await expect(confirmHostedAction("action_pb", {
 			userId: "user_1",
 			roles: [],
 			permissions: ["playbook:run", "command:execute"],
 			currentTeamId: "team_a",
-		});
+		})).rejects.toMatchObject({ name: "BusinessError", message: expect.stringMatching(/重新生成方案|new plan/i) });
 
 		expect(commandServiceMock.createCommandRequest).not.toHaveBeenCalled();
-		expect(playbookServiceMock.runPlaybook).toHaveBeenCalledWith(
-			expect.objectContaining({
-				playbookId: "pb_1",
-				dryRun: false,
-				createdById: "user_1",
-				session: expect.objectContaining({ roles: [], permissions: ["playbook:run", "command:execute"] }),
-			}),
-		);
-		expect(prismaMock.aiHostedAction.update).toHaveBeenCalledWith({
-			where: { id: "action_pb" },
-			data: expect.objectContaining({
-				status: "COMPLETED",
-				result: JSON.stringify({
-					playbookId: "pb_1",
-					playbookName: "Restart nginx fleet",
-					runId: "run_1",
-					status: "queued",
-				}),
-			}),
-		});
+		expect(playbookServiceMock.runPlaybook).not.toHaveBeenCalled();
+		expect(prismaMock.aiHostedAction.updateMany).not.toHaveBeenCalled();
 	});
 
 	it("preserves identity-template permissions when confirming commands", async () => {
@@ -959,16 +953,30 @@ describe("AI hosted action approvals", () => {
 
 	it.each(["execute_command", "run_playbook"])("records failed %s confirmation instead of leaving it approved", async (actionType) => {
 		const { confirmHostedAction } = await import("../hosted-service");
+		const { playbookDefinitionSha256, playbookRiskInputsSha256 } = await import("@/lib/playbook/execution-definition");
+		const playbook = { id: "pb_1", name: "Check status", steps: [], chainRetry: 0, teamId: "team_a" };
 		prismaMock.aiHostedAction.findFirst.mockResolvedValue({
 			id: "action_failed", status: "PENDING_APPROVAL", actionType,
 			actionName: "Check status", riskLevel: "low", autoApproved: false,
 			requesterId: "user_1", serverId: actionType === "run_playbook" ? null : "srv_1", teamId: "team_a",
-			params: JSON.stringify({ command: "uptime", playbookId: "pb_1" }),
+			params: JSON.stringify(actionType === "run_playbook"
+				? {
+					playbookId: "pb_1", targetServerIds: [],
+					definitionSha256: playbookDefinitionSha256({ steps: [], chainRetry: 0, teamId: "team_a" }),
+					riskInputsSha256: playbookRiskInputsSha256([], new Map()),
+				}
+				: { command: "uptime", playbookId: "pb_1" }),
 		});
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
-		prismaMock.playbook.findFirst.mockResolvedValue({ id: "pb_1", name: "Check status" });
-		const executor = actionType === "run_playbook" ? playbookServiceMock.runPlaybook : commandServiceMock.createCommandRequest;
-		executor.mockRejectedValueOnce(new Error("Target no longer available"));
+		prismaMock.playbook.findFirst.mockResolvedValue(playbook);
+		if (actionType === "run_playbook") {
+			// The claim commits; queueing the reviewed run (its own transaction) fails.
+			prismaMock.$transaction
+				.mockImplementationOnce((write) => write(prismaMock))
+				.mockImplementationOnce(() => Promise.reject(new Error("Target no longer available")));
+		} else {
+			commandServiceMock.createCommandRequest.mockRejectedValueOnce(new Error("Target no longer available"));
+		}
 		await expect(confirmHostedAction("action_failed", {
 			userId: "user_1", roles: ["admin"], currentTeamId: "team_a",
 		})).resolves.toBeUndefined();
@@ -1004,7 +1012,8 @@ describe("AI hosted action approvals", () => {
 			if (method === "confirmHostedAction") {
 				await service.confirmHostedAction(card.id, actor, { acknowledgeCritical: true });
 			} else {
-				await service.approveHostedAction(card.id, actor);
+				// A critical card needs the acknowledgement on approval too (P2-5).
+				await service.approveHostedAction(card.id, actor, { acknowledgeCritical: true });
 			}
 			expect(prismaMock.aiHostedAction.update).toHaveBeenCalledWith(expect.objectContaining({
 				data: expect.objectContaining({ status: "FAILED", errorMessage: expect.stringMatching(/新.*方案|new plan/i) }),
@@ -1066,7 +1075,7 @@ describe("AI hosted action approvals", () => {
 		expect(await recoverInterruptedHostedActions(now)).toEqual({ recovered: 7 });
 		expect(prismaMock.aiHostedAction.findMany).toHaveBeenCalledWith(expect.objectContaining({
 			where: { OR: [{ completedAt: null, OR: [
-				{ status: { in: ["FAILED", "COMPLETED"] } },
+				{ status: { in: ["FAILED", "COMPLETED", "REJECTED"] } },
 				{ status: "EXECUTING", executedAt: { lt: cutoff } },
 				{ status: "APPROVED", approvedAt: { lt: cutoff } },
 				{ status: "EXECUTING", executedAt: null, createdAt: { lt: cutoff } },

@@ -743,7 +743,7 @@ describe("tool calls that get no result", () => {
     });
   });
 
-  it("answers a call whose action could not be created with the error", async () => {
+  it("answers a call whose action could not be created with fixed copy, never the unbound error text", async () => {
     mocks.parseToolCall.mockReturnValue({
       toolCallId: "tool-9",
       args: {},
@@ -755,9 +755,13 @@ describe("tool calls that get no result", () => {
     const body = await response.text();
 
     expect(body).toContain('"type":"tool_result"');
+    // An error nothing binds to a grant may carry remote or inventory facts (P2-3): the call is still answered,
+    // with generic copy for the model, the done event and the transcript.
     expect(mocks.prisma.aiMessage.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ role: "tool", toolCallId: "tool-9", content: expect.stringContaining("server not in scope") }),
+      data: expect.objectContaining({ role: "tool", toolCallId: "tool-9", content: expect.stringContaining("Unknown error") }),
     });
+    expect(JSON.stringify(mocks.prisma.aiMessage.create.mock.calls)).not.toContain("server not in scope");
+    expect(body).not.toContain("server not in scope");
   });
 });
 

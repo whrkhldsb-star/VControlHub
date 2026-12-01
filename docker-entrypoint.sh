@@ -1,6 +1,13 @@
 #!/bin/sh
 set -eu
 
+# Construct DATABASE_URL with percent-encoded credentials when Compose supplies raw
+# POSTGRES_* fields so passwords containing /, #, %, @, or : work cleanly.
+if [ "${VCH_COMPOSE_BUILD_DATABASE_URL:-0}" = "1" ] && [ -n "${POSTGRES_PASSWORD:-}" ]; then
+  DATABASE_URL="$(node -e 'const e=process.env;process.stdout.write("postgresql://"+encodeURIComponent(e.POSTGRES_USER||"vcontrolhub")+":"+encodeURIComponent(e.POSTGRES_PASSWORD||"")+"@"+(e.POSTGRES_HOST||"postgres")+":"+(e.POSTGRES_PORT||"5432")+"/"+encodeURIComponent(e.POSTGRES_DB||"vcontrolhub"))')"
+  export DATABASE_URL
+fi
+
 # Serialize prisma migrate deploy + seed across concurrently starting replicas
 # (D-02). A PostgreSQL *session* advisory lock is held for the whole
 # migrate+seed section: whichever replica takes it first becomes the migration

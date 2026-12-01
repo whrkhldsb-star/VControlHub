@@ -183,3 +183,51 @@ export async function enqueueTicketEvent(
     ...(commentBody === undefined ? {} : { commentBody }),
   }, randomUUID());
 }
+
+/**
+ * Repair pending owner-bound outbound outbox heads that have no active
+ * PENDING/RUNNING job (e.g. if an older maintenance pass abandoned their job).
+ * Serializes per ticket under the stream lock and verifies predecessor completion.
+ */
+export async function repairStrandedItsmOutboxHeads(limit = 50): Promise<{ repaired: number }> {
+  const candidates = await prisma.itsmEvent.findMany({
+    where: {
+      direction: "outbound",
+      ownerBound: true,
+      status: "pending",
+      ticketId: { not: null },
+      connectionId: { not: null },
+    },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    take: Math.min(Math.max(limit, 1), 200),
+    select: { id: true, ticketId: true },
+  });
+  let repaired = 0;
+  for (const candidate of candidates) {
+    if (!candidate.ticketId) continue;
+    const didRepair = await prisma.$transaction(async (tx) => {
+      await lockOutboundStream(tx, candidate.ticketId!);
+      const event = await tx.itsmEvent.findUnique({ where: { id: candidate.id } });
+      if (!event || !event.ownerBound || event.direction !== "outbound" || event.status !== "pending") return false;
+      const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
+        ? (event.payload as Prisma.JsonObject)
+        : {};
+      if (typeof payload.predecessor === "string") {
+        const prior = await tx.itsmEvent.findUnique({ where: { id: payload.predecessor }, select: { status: true } });
+        if (prior && prior.status !== "ok" && prior.status !== "ignored") return false;
+      }
+      const existingJob = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM jobs
+        WHERE type = ${ITSM_OUTBOUND_JOB_TYPE}
+          AND status IN ('PENDING', 'RUNNING')
+          AND payload->>'eventId' = ${event.id}
+        LIMIT 1
+      `;
+      if (existingJob.length > 0) return false;
+      await scheduleDelivery(tx, event);
+      return true;
+    });
+    if (didRepair) repaired += 1;
+  }
+  return { repaired };
+}

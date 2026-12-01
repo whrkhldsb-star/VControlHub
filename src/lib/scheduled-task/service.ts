@@ -16,6 +16,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, serverTeamWhere, isGlobalTeamManager, teamCreateData } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
+import { ScheduledTaskDispatchChangedError } from "./dispatch-guard";
 
 const taskLogger = createLogger("scheduled-task");
 
@@ -622,17 +623,25 @@ export interface ScheduledTaskClaim {
 	lease: Date;
 }
 
+/**
+ * Record a dispatched occurrence. Given `tx`, it runs inside the transaction that creates the request: a task gone by
+ * then rolls that request back instead of leaving it to run without its task. Without `tx` it links a request that
+ * already committed (the idempotent recovery path), which a deleted task simply no longer needs.
+ */
 export async function recordTaskDispatch(id: string, commandRequestId: string, manual = false, claim?: ScheduledTaskClaim, tx?: Prisma.TransactionClient) {
-	if (!tx) return prisma.$transaction(db => recordDispatch(db, id, commandRequestId, manual, claim));
-	return recordDispatch(tx, id, commandRequestId, manual, claim);
+	if (!tx) return prisma.$transaction(db => recordDispatch(db, id, commandRequestId, manual, claim, false));
+	return recordDispatch(tx, id, commandRequestId, manual, claim, true);
 }
 
-async function recordDispatch(tx: Prisma.TransactionClient, id: string, commandRequestId: string, manual: boolean, claim?: ScheduledTaskClaim) {
+async function recordDispatch(tx: Prisma.TransactionClient, id: string, commandRequestId: string, manual: boolean, claim: ScheduledTaskClaim | undefined, creating: boolean) {
 	const task = await tx.scheduledTask.findUnique({
 		where: { id },
 		select: { cronExpression: true, scheduleType: true },
 	});
-	if (!task) return null;
+	if (!task) {
+		if (creating) throw new ScheduledTaskDispatchChangedError(id, "deleted");
+		return null;
+	}
 	const dispatchedAt = new Date();
 	const recorded = await tx.scheduledTaskRun.createMany({
 		data: { scheduledTaskId: id, commandRequestId, manual, dispatchedAt },

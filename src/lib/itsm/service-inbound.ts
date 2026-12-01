@@ -10,7 +10,7 @@ import { lockTicket } from "@/lib/ticket/transaction";
 import { normalizeTicketPriority } from "@/lib/ticket/priority";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 
-import { normalizeInboundTicket, verifyInboundSignature } from "./adapters";
+import { decryptFeishuEventPayload, normalizeInboundTicket, verifyInboundSignature } from "./adapters";
 import { inboundSigningSecret } from "./schema";
 import {
   decryptCredentials,
@@ -239,8 +239,20 @@ export async function handleInboundWebhook(input: {
     throw new ForbiddenError(authOutcome.error);
   }
 
-  if (row.provider === "slack" && input.json.type === "url_verification") {
-    const challenge = input.json.challenge;
+  let inboundJson = input.json;
+  const providerLower = row.provider.toLowerCase();
+  if ((providerLower === "feishu" || providerLower === "lark") && typeof inboundJson.encrypt === "string" && inboundJson.encrypt.trim()) {
+    const encryptKey = inboundSigningSecret(row.provider, credentials);
+    if (!encryptKey) throw new ForbiddenError(t("backend.itsm.storedItsmCredentialsAreCorrupt"));
+    try {
+      inboundJson = decryptFeishuEventPayload(inboundJson.encrypt.trim(), encryptKey);
+    } catch {
+      throw new ForbiddenError(t("apiCopy.validation.invalidValue"));
+    }
+  }
+
+  if ((providerLower === "slack" || providerLower === "feishu" || providerLower === "lark") && inboundJson.type === "url_verification") {
+    const challenge = inboundJson.challenge;
     if (typeof challenge !== "string" || !challenge || challenge.length > 4096) {
       throw new ValidationError(t("apiCopy.validation.invalidValue"), { field: "challenge" });
     }
@@ -251,7 +263,7 @@ export async function handleInboundWebhook(input: {
   const systemUserId = input.systemUserId ?? (await input.resolveSystemUserId?.(row.teamId)) ?? null;
   if (!systemUserId) throw new BusinessError(t("backend.itsm.noSystemUserForInbound"), undefined, 503);
 
-  const normalized = normalizeInboundTicket(input.json, row.provider);
+  const normalized = normalizeInboundTicket(inboundJson, row.provider);
   const status = normalizeStatus(normalized.status);
   const eventType = normalized.eventType;
   let ticketId = normalized.ticketId;

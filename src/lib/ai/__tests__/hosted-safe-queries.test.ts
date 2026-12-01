@@ -282,7 +282,8 @@ describe("executeServerlessQuery", () => {
 
 		it("truncates a long lastResult", async () => {
 			mocks.listScheduledTasks.mockResolvedValue([
-				{ id: "t1", name: "n", cronExpression: "* * * * *", status: "ACTIVE", nextRunAt: null, lastRunAt: null, lastResult: "e".repeat(500) },
+				// The operator created it, so its last result is theirs to read (P2-4: another creator's is withheld).
+				{ id: "t1", name: "n", cronExpression: "* * * * *", status: "ACTIVE", nextRunAt: null, lastRunAt: null, lastResult: "e".repeat(500), createdById: operator.userId },
 			]);
 			const res = (await call("list_scheduled_tasks")) as { data: { tasks: Array<{ lastResult: string }> } };
 			expect(res.data.tasks[0]!.lastResult).toHaveLength(200);

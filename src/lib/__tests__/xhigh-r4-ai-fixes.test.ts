@@ -6,6 +6,7 @@ import { getPendingActions } from "@/lib/ai/hosted-service";
 import { getHostedActionLiveStatus } from "@/lib/ai/hosted-outcome";
 import { executeServerlessQuery } from "@/lib/ai/hosted-safe-queries";
 import { buildAiChatMessagePayload } from "@/lib/ai/chat-message-payload";
+import { encodeAssistantDisclosure } from "@/lib/ai/hosted-disclosure";
 import { GET as conversationGet } from "@/app/api/ai/conversations/[id]/route";
 import { GET as pendingGet } from "@/app/api/ai/hosted-actions/route";
 import { GET as statusGet } from "@/app/api/ai/hosted-actions/[id]/route";
@@ -109,12 +110,17 @@ describe("hosted action disclosure", () => {
 });
 
 describe("derived replies and replay", () => {
-  it("withholds every dependent assistant and its generated cards/replies until the next user turn", async () => {
+  it("withholds every dependent assistant and its generated cards/replies; a later reply only by its recorded sources", async () => {
     const a = card("list_servers", {}, { servers: [{ id: "hidden", host: "SECRET" }] });
     const b = { ...card("search_knowledge", { query: "SECRET-copy" }, { hits: ["SECRET-copy"] }), id: "b" };
-    history([msg("user", "u", "lookup"), { ...msg("assistant", "m1", "plan", [a]), toolCalls: calls("{}") }, msg("tool", "a", a.result),
+    const turn = [msg("user", "u", "lookup"), { ...msg("assistant", "m1", "plan", [a]), toolCalls: calls("{}") }, msg("tool", "a", a.result),
       { ...msg("assistant", "m2", "SECRET-answer", [b]), toolCalls: calls("SECRET-args"), reasoningContent: "SECRET-thought" }, msg("tool", "b", b.result),
-      msg("assistant", "m3", "SECRET-after-second-tool"), msg("user", "u2", "unrelated"), msg("assistant", "m4", "independent answer")]);
+      msg("assistant", "m3", "SECRET-after-second-tool"), msg("user", "u2", "unrelated")];
+    // A legacy reply (no recorded sources) after a withheld turn cannot prove it does not quote it (W4 P1-7).
+    history([...turn, msg("assistant", "m4", "legacy answer")]);
+    expect((await getConversationById("c", session)).messages.at(-1)!.content).toBe("");
+    // A reply that recorded its sources (none of them withheld) stays visible in the next turn.
+    history([...turn, { ...msg("assistant", "m4", "independent answer"), imageUrls: encodeAssistantDisclosure({ actions: [], servers: [], knowledgeBases: [] }) }]);
     const conv = await getConversationById("c", session);
     const payload = buildAiChatMessagePayload({ conv, body: { content: "next" }, isVisionCapable: false, locale: "en" });
     for (const view of [conv.messages, payload.historyMessages]) {

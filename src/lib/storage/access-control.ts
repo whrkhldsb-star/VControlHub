@@ -8,7 +8,7 @@ import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { isGlobalTeamManager, storageNodeTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 
@@ -158,11 +158,15 @@ export async function assertStorageAccess(input: {
     return { allowed: false, reason: STORAGE_ACCESS_DENIED_REASONS.missingPermission };
   }
 
-  // Multi-tenant: node must be visible under storageNodeTeamWhere (team:manage
-  // sees all). Unassigned (teamId null) nodes are quarantined legacy data, so a
-  // foreign team's storage_manager cannot authorize them by id — grants and the
-  // legacy fallback cannot reach a quarantined node either.
-  const nodeScope = storageNodeTeamWhere(input.session);
+  // Multi-tenant: node must be visible under the strict customer scope (an
+  // administrator's "all customers" view sees every customer). Unassigned
+  // (teamId null) nodes are quarantined legacy data, so a foreign team's
+  // storage_manager cannot authorize them by id — grants and the legacy
+  // fallback cannot reach a quarantined node either. An archived customer's
+  // files stay unreadable, even to that all-customers view, until it is
+  // restored (activeCustomerTeamWhere); backups and exports do not come
+  // through this operational gate.
+  const nodeScope = activeCustomerTeamWhere(input.session);
   const node = await prisma.storageNode.findFirst({
     where: { id: input.storageNodeId, ...nodeScope },
     select: { id: true, driver: true, basePath: true, server: { select: { operatingSystem: true } } },
@@ -401,7 +405,7 @@ export async function getStorageWriteCapacity(input: {
   const grants = await loadStorageGrants(input.session.userId, input.storageNodeId);
   if (grants.length === 0) return unlimited;
   const node = await prisma.storageNode.findFirst({
-    where: { id: input.storageNodeId, ...storageNodeTeamWhere(input.session) },
+    where: { id: input.storageNodeId, ...activeCustomerTeamWhere(input.session) },
     select: { driver: true, basePath: true, server: { select: { operatingSystem: true } } },
   });
   const caseInsensitive = isCaseInsensitiveStorageNode(node);
@@ -471,7 +475,8 @@ export async function getStorageAccessCapabilities(input: {
   if (uniqueTargets.size === 0) return result;
 
   const candidateNodeIds = [...new Set([...uniqueTargets.values()].map((target) => target.storageNodeId))];
-  const nodeScope = storageNodeTeamWhere(input.session);
+  // Same scope as assertStorageAccess: archived customers' nodes are denied.
+  const nodeScope = activeCustomerTeamWhere(input.session);
   const visibleNodes = await prisma.storageNode.findMany({
     where: { id: { in: candidateNodeIds }, ...nodeScope },
     select: { id: true, driver: true, basePath: true, server: { select: { operatingSystem: true } } },

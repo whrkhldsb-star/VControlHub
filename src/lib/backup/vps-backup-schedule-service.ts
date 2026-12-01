@@ -203,9 +203,10 @@ export async function dispatchDueVpsBackupSchedules(): Promise<number> {
 		where: {
 			status: "ACTIVE",
 			nextRunAt: { lte: now },
-			// A deleted customer's servers are no longer backed up (a system
-			// job, no owner check stopped it): kept for history, not run.
-			server: liveCustomerRowsWhere(),
+			// A deleted customer's or disabled server's schedules are not dispatched.
+			// Filter enabled: true before ordering/limiting so 500 disabled servers
+			// cannot starve eligible schedules behind them.
+			server: { enabled: true, ...liveCustomerRowsWhere() },
 		},
 		include: { server: { select: { id: true, teamId: true, name: true } } },
 		orderBy: { nextRunAt: "asc" },

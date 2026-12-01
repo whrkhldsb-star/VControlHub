@@ -67,6 +67,9 @@ aria2_env_targets=()
 artifacts_promoted=0
 units_saved=0
 worker_was_present=0
+worker_was_active=0
+worker_was_enabled=0
+worker_enabled_by_deploy=0
 service_stopped=0
 DEPLOY_LOCK_RELEASED=0
 
@@ -87,6 +90,9 @@ on_exit() {
 		done
 	fi
 	if [ "$status" -ne 0 ] && [ "$units_saved" -eq 1 ]; then
+		if (( worker_enabled_by_deploy && !worker_was_enabled )); then
+			systemctl disable "$WORKER_SERVICE_NAME" || true
+		fi
 		if (( aria2_changed )); then
 			# Remove new enablement while systemd can still see the candidate unit.
 			(( aria2_was_active )) || systemctl stop "$ARIA2_SERVICE_NAME" || true
@@ -112,7 +118,7 @@ on_exit() {
 	if [ "$status" -ne 0 ] && [ "$service_stopped" -eq 1 ]; then
 		systemctl reset-failed "$SERVICE_NAME" "$SSH_SERVICE_NAME" 2>/dev/null || true
 		systemctl start "$SERVICE_NAME" "$SSH_SERVICE_NAME" || true
-		if [ "$worker_was_present" -eq 1 ]; then systemctl reset-failed "$WORKER_SERVICE_NAME" 2>/dev/null || true; systemctl start "$WORKER_SERVICE_NAME" || true; fi
+		if [ "$worker_was_present" -eq 1 ] && [ "$worker_was_active" -eq 1 ]; then systemctl reset-failed "$WORKER_SERVICE_NAME" 2>/dev/null || true; systemctl start "$WORKER_SERVICE_NAME" || true; fi
 		if [ -f "$rollback_dir/Caddyfile" ]; then systemctl reload caddy || true; fi
 		echo "==> 已恢复运行产物；数据库迁移未自动逆转，必要时按备份流程恢复"
 	fi
@@ -215,7 +221,12 @@ NEXT_UNIT="$SYSTEMD_UNIT_DIR/$SERVICE_NAME.service"
 WORKER_UNIT="$SYSTEMD_UNIT_DIR/$WORKER_SERVICE_NAME.service"
 [ -f "$NEXT_UNIT" ] || { echo "找不到 $NEXT_UNIT"; exit 1; }
 cp -a "$NEXT_UNIT" "$rollback_dir/units/next.service"
-if [ -f "$WORKER_UNIT" ]; then worker_was_present=1; cp -a "$WORKER_UNIT" "$rollback_dir/units/worker.service"; fi
+if [ -f "$WORKER_UNIT" ]; then
+	worker_was_present=1
+	if systemctl is-active --quiet "$WORKER_SERVICE_NAME" 2>/dev/null; then worker_was_active=1; fi
+	if systemctl is-enabled --quiet "$WORKER_SERVICE_NAME" 2>/dev/null; then worker_was_enabled=1; fi
+	cp -a "$WORKER_UNIT" "$rollback_dir/units/worker.service"
+fi
 ARIA2_UNIT="$SYSTEMD_UNIT_DIR/$ARIA2_SERVICE_NAME.service"
 if [ -f "$ARIA2_UNIT" ]; then cp -a "$ARIA2_UNIT" "$rollback_dir/units/aria2.service"; fi
 if [ -f "$SYSTEMD_UNIT_DIR/$SERVICE_NAME.service.d/10-workers.conf" ]; then cp -a "$SYSTEMD_UNIT_DIR/$SERVICE_NAME.service.d/10-workers.conf" "$rollback_dir/units/workers.conf"; fi
@@ -242,7 +253,10 @@ printf '[Service]\nEnvironment=VCONTROLHUB_WORKERS_DISABLED=true\n' \
 	> "$SYSTEMD_UNIT_DIR/${SERVICE_NAME}.service.d/10-workers.conf"
 chmod 0644 "$WORKER_UNIT" "$SYSTEMD_UNIT_DIR/${SERVICE_NAME}.service.d/10-workers.conf"
 systemctl daemon-reload
-systemctl enable "$WORKER_SERVICE_NAME"
+if [ "$worker_was_present" -eq 0 ] || [ "$worker_was_enabled" -eq 1 ]; then
+	systemctl enable "$WORKER_SERVICE_NAME"
+	worker_enabled_by_deploy=1
+fi
 
 # The magnet/BT relay daemon gets its own confined unit (no private-network or
 # metadata egress). Rendered from the maintainer's template with the values the

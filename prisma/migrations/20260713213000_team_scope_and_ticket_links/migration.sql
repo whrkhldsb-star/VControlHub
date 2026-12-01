@@ -18,9 +18,9 @@ BEGIN
     ['ssh_keys', 'SshKey'],
     ['storage_nodes', 'StorageNode']
   ] LOOP
-    IF to_regclass(format('public.%I', pair[1])) IS NOT NULL
-       AND to_regclass(format('public.%I', pair[2])) IS NULL THEN
-      EXECUTE format('ALTER TABLE %I RENAME TO %I', pair[1], pair[2]);
+    IF to_regclass(format('%I.%I', current_schema(), pair[1])) IS NOT NULL
+       AND to_regclass(format('%I.%I', current_schema(), pair[2])) IS NULL THEN
+      EXECUTE format('ALTER TABLE %I.%I RENAME TO %I', current_schema(), pair[1], pair[2]);
     END IF;
   END LOOP;
 END $$;

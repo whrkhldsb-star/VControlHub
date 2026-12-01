@@ -247,9 +247,9 @@ export function ItsmPageClient({
 								</ActionButton>
 							</div>
 						)}
-						{row.config.webhookUrl && (
+						{(row.config.webhookHost || row.config.webhookConfigured) && (
 							<div className="break-all text-xs text-[var(--text-muted)]">
-								{t("itsmPage.field.webhookUrl")}{t("common.colon")}{row.config.webhookUrl}
+								{t("itsmPage.field.webhookUrl")}{t("common.colon")}{row.config.webhookHost ? `https://${row.config.webhookHost}/***` : "***"}
 							</div>
 						)}
 					</ListRow>

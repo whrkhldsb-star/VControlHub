@@ -14,7 +14,8 @@ vi.mock("@/lib/db", () => ({
 	isUniqueViolation: () => false,
 }));
 
-vi.mock("../visibility", () => ({
+vi.mock("../visibility", async (importOriginal) => ({
+	...await importOriginal<typeof import("../visibility")>(),
 	RECENT_COMMAND_LOG_LIMIT: 5,
 	withVisibleCommandLogs: withVisibleCommandLogsMock,
 }));

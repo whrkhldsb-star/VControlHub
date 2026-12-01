@@ -44,7 +44,7 @@ describe("WebDAV authentication against real RBAC", () => {
       userId: "user-1",
       teamId: "team_a",
       tokenId: "token-1",
-      scopes: ["storage:write"],
+      scopes: ["storage:read", "storage:write"],
     });
   });
 

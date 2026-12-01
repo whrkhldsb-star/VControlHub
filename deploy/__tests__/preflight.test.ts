@@ -1388,14 +1388,13 @@ describeOrSkip("deploy/install.sh", () => {
     );
   });
 
-  it("defaults to root for in-place deployments under /root unless APP_USER is explicit", async () => {
+  it("rejects systemd deployments under /root or /home because ProtectHome=true hides them", async () => {
     const script = await readFile(
       path.resolve(__dirname, "../install.sh"),
       "utf8",
     );
-    expect(script).toContain("APP_USER_EXPLICIT");
-    expect(script).toContain("/root|/root/*");
-    expect(script).toContain('APP_USER="root"');
+    expect(script).toContain("/root|/root/*|/home|/home/*|/run/user|/run/user/*");
+    expect(script).toContain("ProtectHome=true");
   });
 });
 

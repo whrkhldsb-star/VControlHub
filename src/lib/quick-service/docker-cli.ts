@@ -23,10 +23,12 @@ import { HUB_HOST_INSTANCE_KEY, isQuickServiceTargetConsistent } from "./target-
 const execFileAsync = promisify(execFile);
 // Node's execFile failure message includes the full argv, including -e values
 // and password-setup arguments. Never let it reach job errors or install notices.
-async function runFile(file: string, args: string[], options: { timeout: number; encoding: "utf8"; maxBuffer?: number }) {
+async function runFile(file: string, args: string[], options: { timeout: number; encoding: "utf8"; maxBuffer?: number; signal?: AbortSignal }) {
   try {
     return await execFileAsync(file, args, options);
   } catch (error) {
+    // Stopped by its caller (a queued operation that lost its job): report that, not a Docker failure.
+    if (options.signal?.aborted) throw options.signal.reason ?? error;
     throw new BusinessError(dockerErrorMessage(error));
   }
 }
@@ -81,23 +83,29 @@ export function dockerExecSync(args: string[], timeout = 30_000): string {
  * froze the whole worker process (commands, playbooks, schedules, heartbeats)
  * for the length of a `docker pull`.
  */
-async function dockerExecLocal(args: string[], timeoutMs: number): Promise<string> {
+async function dockerExecLocal(args: string[], timeoutMs: number, signal?: AbortSignal): Promise<string> {
   const { stdout } = await runFile("docker", args, {
     timeout: timeoutMs,
     encoding: "utf8",
     maxBuffer: 16 * 1024 * 1024,
+    ...(signal ? { signal } : {}),
   });
   return String(stdout);
 }
 
-/** Target-aware docker exec (local async path or remote SSH). */
+/**
+ * Target-aware docker exec (local async path or remote SSH). `signal` stops a long step (an image pull) once its
+ * caller no longer owns the operation; it is not for steps whose half-done state matters (stop, rename, run).
+ */
 export async function dockerExec(
   target: DockerTarget,
   args: string[],
   timeoutMs = 30_000,
+  signal?: AbortSignal,
 ): Promise<string> {
+  signal?.throwIfAborted();
   if (target.kind === "local") {
-    return dockerExecLocal(args, timeoutMs);
+    return dockerExecLocal(args, timeoutMs, signal);
   }
   const { server, ssh } = await loadRemoteTarget(target);
   const command = buildDockerCommand(args);
@@ -111,6 +119,7 @@ export async function dockerExec(
     preferAgent: true,
     command,
     timeout: timeoutMs,
+    ...(signal ? { signal } : {}),
   });
   if (result.exitCode !== 0 && result.exitCode !== null) {
     const msg = (result.stderr || result.stdout || `exit ${result.exitCode}`).trim();
@@ -316,10 +325,12 @@ async function inspectContainerRuntimeState(target: DockerTarget, containerName:
  * pending rather than failed (slow first starts are normal). Returns the
  * observed health ("healthy", "starting", or "running" without a healthcheck).
  */
-export async function assertContainerStarted(target: DockerTarget, containerName: string): Promise<string> {
+export async function assertContainerStarted(target: DockerTarget, containerName: string, signal?: AbortSignal): Promise<string> {
   const deadline = Date.now() + healthGateTimeoutMs();
   await sleep(containerHealthGate.settleMs);
   for (;;) {
+    // A queued operation that lost its job stops waiting here (up to the gate timeout otherwise).
+    signal?.throwIfAborted();
     const state = await inspectContainerRuntimeState(target, containerName);
     if (state.status !== "running") {
       throw new BusinessError(t("backend.quick-service.containerNotRunningAfterStart", { name: containerName, status: state.status || "unknown" }));
@@ -336,6 +347,7 @@ export async function assertContainerStarted(target: DockerTarget, containerName
       // process that dies shortly after start.
       if (Date.now() >= deadline) return "running";
       await sleep(containerHealthGate.settleMs);
+      signal?.throwIfAborted();
       const again = await inspectContainerRuntimeState(target, containerName);
       if (again.status !== "running" || again.restarts > 0) {
         throw new BusinessError(t("backend.quick-service.containerStoppedAfterStart", { name: containerName, status: again.status || "unknown", count: again.restarts }));

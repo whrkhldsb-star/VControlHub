@@ -30,6 +30,8 @@ const {
   jobIds: { next: 1 },
   jobMocks: {
     findFirst: vi.fn(),
+    findMany: vi.fn(),
+    update: vi.fn(),
     updateMany: vi.fn(),
     enqueueJob: vi.fn(),
     claimNextJob: vi.fn(),
@@ -55,10 +57,14 @@ vi.mock("@/lib/logging", () => ({
 vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: async (work: (tx: unknown) => Promise<void>) => work({
-      costSnapshot: { findFirst: lastSnapshot }, job: { findFirst: jobMocks.findFirst }, $queryRaw: existingJobs,
+      costSnapshot: { findFirst: lastSnapshot },
+      job: { findFirst: jobMocks.findFirst, findMany: jobMocks.findMany, update: jobMocks.update },
+      $queryRaw: existingJobs,
     }),
     job: {
       findFirst: jobMocks.findFirst,
+      findMany: jobMocks.findMany,
+      update: jobMocks.update,
       updateMany: jobMocks.updateMany,
     },
     costSnapshot: { findFirst: lastSnapshot },
@@ -143,6 +149,14 @@ describe("cost-snapshot-worker", () => {
     existingJobs.mockResolvedValue([]);
     lastSnapshot.mockResolvedValue(null);
     jobMocks.findFirst.mockResolvedValue(null);
+    jobMocks.findMany.mockImplementation(async (args?: { where?: { status?: unknown } }) => {
+      if (args?.where?.status === "COMPLETED") {
+        const latest = await jobMocks.findFirst(args);
+        return latest ? [latest] : [];
+      }
+      return [];
+    });
+    jobMocks.update.mockResolvedValue({ id: "requeued" });
     jobMocks.enqueueJob.mockImplementation(async (req) => ({
       id: `j-${jobIds.next++}`,
       ...req,

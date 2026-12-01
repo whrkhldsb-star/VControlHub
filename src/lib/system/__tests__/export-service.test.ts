@@ -8,6 +8,7 @@
  * - AiProvider.apiKey → null
  * - Setting sensitive keys → ""
  */
+import { createHash } from "node:crypto";
 import { describe, it, expect, vi } from "vitest";
 
 // Mock prisma
@@ -248,7 +249,7 @@ describe("export-service multi-tenant scope", () => {
     })).toThrow();
   });
 
-  it("team export only queries snippets created by current team members", async () => {
+  it("team export queries snippets owned by the customer, never by today's member list", async () => {
     const { prisma } = await import("@/lib/db");
     vi.mocked(prisma.teamMember.findMany).mockResolvedValueOnce([
       { userId: "u1" },
@@ -268,8 +269,11 @@ describe("export-service multi-tenant scope", () => {
       } as never,
     });
 
+    // The owning customer is recorded in the snippet's immutable id (see
+    // snippet/service): a private snippet a transferred member wrote in
+    // another customer is not this customer's.
     expect(prisma.snippet.findMany).toHaveBeenLastCalledWith({
-      where: { createdBy: { in: ["u1"] } },
+      where: { id: { startsWith: `sn-team-${createHash("sha256").update("team_a").digest("hex")}-` } },
       orderBy: [{ title: "asc" }, { id: "asc" }],
       skip: 0,
       take: 500,

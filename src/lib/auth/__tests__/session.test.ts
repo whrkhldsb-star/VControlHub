@@ -17,8 +17,11 @@ import { prisma } from "@/lib/db";
 // createMany/findUnique so revoke → verify round-trips like the real table.
 const revokedStore = vi.hoisted(() => new Map<string, { userId: string; expiresAt: Date }>());
 
-vi.mock("@/lib/db", () => ({
-  prisma: {
+vi.mock("@/lib/db", () => {
+  const prisma = {
+    // Sign-out records a revocation under the account's user row lock.
+    $transaction: vi.fn(async (operation: (tx: unknown) => Promise<unknown>) => operation(prisma)),
+    $queryRaw: vi.fn(async () => []),
     user: {
       findUnique: vi.fn(),
     },
@@ -40,8 +43,9 @@ vi.mock("@/lib/db", () => ({
     rolePermission: {
       findMany: vi.fn(),
     },
-  },
-}));
+  };
+  return { prisma };
+});
 
 /**
  * Rebuild a token in the pre-fingerprint format: same envelope and same HMAC,

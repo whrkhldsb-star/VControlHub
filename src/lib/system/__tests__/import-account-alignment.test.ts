@@ -67,7 +67,8 @@ describe("imported account types", () => {
   });
 
   it("requires an ACTIVE administrator outside all customers at commit", async () => {
-    const query = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "admin" }]);
+    const admin = { id: "admin", status: "ACTIVE", passwordHash: "hash", twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: null };
+    const query = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([admin]);
     const tx = { $queryRaw: query } as unknown as Tx;
     await expect(assertImportHasActiveAdmin(tx)).rejects.toThrow(ConflictError);
     const sql = (query.mock.calls[0]![0] as TemplateStringsArray).join("?");
@@ -75,6 +76,8 @@ describe("imported account types", () => {
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM team_members m WHERE m."userId" = u.id)');
     expect(sql).toContain("FOR SHARE");
     expect(sql).toContain('NOT u."twoFactorEnabled" OR COALESCE(u."twoFactorSecret", \'\') <> \'\'');
+    // Every candidate's second factor is read: it must open under this instance's key.
+    expect(sql).toContain('u."twoFactorSecret", u."twoFactorRecoveryCodes"');
     await expect(assertImportHasActiveAdmin(tx)).resolves.toBeUndefined();
   });
 });

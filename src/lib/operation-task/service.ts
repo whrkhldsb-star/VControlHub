@@ -4,7 +4,7 @@ import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobSta
 import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { mayCancelCommandRequest } from "@/lib/command/review-scope";
-import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, withVisibleCommandLogs } from "@/lib/command/visibility";
+import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { downloadDriveSelect, resolveTaskDrive, selectedDownloadDrive } from "@/lib/downloads/destination";
@@ -777,10 +777,15 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
     }),
   ]);
 
+  // Whose text each command carries: its requester, except a deployment rollback
+  // someone else started, whose text is the deployment author's (resolveCommandBodyOwners).
+  const bodyOwners = session ? await resolveCommandBodyOwners(commandRows) : new Map<string, string | null>();
+  const canReadCommandText = (item: CommandTaskRow) =>
+    canReadBody(bodyOwners.has(item.id) ? bodyOwners.get(item.id) : item.requesterId);
   // An all-customer administrator can see a transferred server, but its output
   // belongs outside the original customer's command view after the transfer.
   const scopedCommands = commandRows.map(item => {
-    const allowDetails = canReadServers && canReadBody(item.requesterId);
+    const allowDetails = canReadServers && canReadCommandText(item);
     return {
       ...item,
       targets: allowDetails ? (item.targets ?? []).filter(target => target.server.teamId === item.teamId) : [],
@@ -813,7 +818,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
       ...(item.foldedCount ? { foldedCount: item.foldedCount } : {}),
     })),
     ...commands.map((item: CommandTaskRow) => {
-      const bodyReadable = canReadCommands && canReadBody(item.requesterId);
+      const bodyReadable = canReadCommands && canReadCommandText(item);
       const canCancel = !session
         ? ["PENDING_APPROVAL", "APPROVED", "RUNNING"].includes(item.status)
         : mayCancelCommandRequest(session, { status: item.status, requesterId: item.requesterId });

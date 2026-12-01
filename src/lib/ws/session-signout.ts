@@ -13,17 +13,23 @@
  *    detached for a reconnect. Each of those re-checks the session only
  *    periodically, and a detached shell has no socket to re-check at all.
  *
- * For the second, the route then publishes the signed-out cookie's digest on
+ * For the second, the route then publishes the signed-out sign-in's digest on
  * the notification bus (Redis pub/sub, PostgreSQL NOTIFY or in-process,
  * whichever the deployment runs), which every web instance and the terminal
  * gateway subscribe to. Each process hands it to the handlers registered here,
- * and those close what is bound to that exact cookie at once; the user's other
+ * and those close what is bound to that sign-in at once; the user's other
  * sessions stay untouched. Only the digest travels: the cookie itself never
  * leaves the request that carried it. A missed bus message is not a hole: the
  * next periodic re-check hits the durable revocation.
+ *
+ * The digest names the sign-in, not the cookie string: switching customers
+ * re-signs the cookie but keeps its session id, so a terminal or desktop opened
+ * before the switch closes when the switched cookie signs out, exactly as the
+ * durable revocation (keyed the same way) already refuses both copies.
  */
 import { createHash } from "node:crypto";
 
+import { verifiedSessionRevocationKey } from "@/lib/auth/session-revocation-key";
 import { createLogger } from "@/lib/logging";
 import { getNotificationBus } from "./notification-bus";
 
@@ -37,12 +43,21 @@ export const ALL_SESSIONS_TOKEN_HASH = "*";
 
 export type SessionSignoutMessage = { type: typeof SESSION_SIGNOUT_MESSAGE_TYPE; tokenHash: string };
 
-/** The digest sockets and shells are bound to: one-way, so a leaked bus message names no usable credential. */
+/**
+ * The digest sockets and shells are bound to: one-way, so a leaked bus message
+ * names no usable credential. For a cookie this hub signed it is derived from
+ * the sign-in's stable revocation key (its `sid`, see
+ * `session-revocation-key.ts`), so every customer-switched copy of one sign-in
+ * shares it; anything else (never a session) falls back to the raw value.
+ */
 export function sessionTokenHash(token: string): string {
-	return createHash("sha256").update(`vch-session-signout:${token}`).digest("hex");
+	const signIn = verifiedSessionRevocationKey(token);
+	return createHash("sha256")
+		.update(signIn ? `vch-session-signout:sid:${signIn}` : `vch-session-signout:${token}`)
+		.digest("hex");
 }
 
-/** Tell every process that this session cookie was signed out. */
+/** Tell every process that this session cookie's sign-in was signed out. */
 export function publishSessionSignout(userId: string, token: string): void {
 	const message: SessionSignoutMessage = { type: SESSION_SIGNOUT_MESSAGE_TYPE, tokenHash: sessionTokenHash(token) };
 	getNotificationBus().publish(userId, message);

@@ -83,7 +83,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
     expect(createCommandRequest).not.toHaveBeenCalled();
     createCommandRequest.mockImplementationOnce(createRequest);
     await dispatchDueScheduledTasks("fresh");
-    expect(createCommandRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ command: "pwd", approvalRequired: false }), undefined, undefined, expect.any(Function));
+    expect(createCommandRequest).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ command: "pwd", approvalRequired: false }), undefined, undefined, expect.any(Function), { scheduledTaskGuard: expect.any(Function) });
   });
 
   it("recovers the original request after a claimed occurrence was edited", async () => {

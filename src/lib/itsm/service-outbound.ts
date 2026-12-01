@@ -13,7 +13,7 @@ import type { ItsmEvent, Prisma } from "@prisma/client";
 import { assertOutboundReady, deliverOutbound } from "./adapters";
 import {
   decryptCredentials,
-  parseConfig,
+  resolveRuntimeConfig,
   recordEvent,
   supportsOutbound,
 } from "./service-internals";
@@ -36,8 +36,8 @@ export async function testItsmConnection(
   if (!supportsOutbound(row.direction)) {
     throw new ValidationError(t("backend.itsm.connectionDoesNotSupportOutboundDelivery"));
   }
-  const config = parseConfig(row.config);
   const credentials = decryptCredentials(row.credentialsEnc);
+  const config = resolveRuntimeConfig(row.config, credentials);
   assertOutboundReady(row.provider as ItsmProvider, config, credentials);
   const payload = {
     ticketId: "test",
@@ -150,13 +150,13 @@ async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<{
   let credentials;
   let idempotencyScope: string | null;
   try {
-    config = parseConfig(row.config);
+    credentials = decryptCredentials(row.credentialsEnc);
+    config = resolveRuntimeConfig(row.config, credentials);
     // A changed URL, credential, or receiver contract cannot deduplicate an earlier send.
     idempotencyScope = row.provider === "generic_webhook" && config.idempotentDelivery === true
       ? createHash("sha256").update(JSON.stringify([config.webhookUrl, config.headers, row.credentialsEnc])).digest("hex")
       : null;
     if (event.status === "unknown" && (!idempotencyScope || payload.idempotencyScope !== idempotencyScope)) return { sent: 0, failed: 1 };
-    credentials = decryptCredentials(row.credentialsEnc);
     assertOutboundReady(row.provider as ItsmProvider, config, credentials);
   } catch (error) {
     await finish(event.status === "unknown" ? "unknown" : "error", error instanceof Error ? error.message : "Invalid connection configuration");

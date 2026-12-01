@@ -9,7 +9,7 @@
  */
 
 import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { createPrismaPgAdapter } from "../src/lib/db/pg-adapter";
 import { encrypt, isEncrypted } from "../src/lib/crypto/service";
 
 // A one-shot process must never let the development fallback invent an
@@ -19,7 +19,7 @@ if (!process.env.DATABASE_URL || !process.env.ENCRYPTION_KEY?.trim()) {
 	process.exit(1);
 }
 
-const adapter = new PrismaPg(process.env.DATABASE_URL);
+const adapter = createPrismaPgAdapter(process.env.DATABASE_URL);
 const prisma = new PrismaClient({ adapter });
 
 async function main() {

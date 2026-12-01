@@ -53,6 +53,7 @@ import {
   extractRestoreFiles,
   extractDatabaseMember,
   ENV_MEMBERS,
+  RECOVERY_KEY_MEMBER,
   fileVersionDir,
   findBinary,
   parseEnvFile,
@@ -79,12 +80,15 @@ function targetEnvPath(appDir) {
   return path.resolve(appDir, process.env.ENV_FILE?.trim() || ".env.local");
 }
 
-/** Unlike backup, a missing env file is fatal: restore needs the DB target. */
+/** Unlike backup, a missing explicitly named env file is fatal; without ENV_FILE, an explicit process DATABASE_URL is accepted (e.g. Compose recovery container). */
 async function loadEnvFile(appDir) {
   const file = targetEnvPath(appDir);
   const envFile = await readEnvFile(file);
-  if (!envFile) fail(`Missing env file: ${file}`);
-  return envFile;
+  if (envFile) return envFile;
+  if (!process.env.ENV_FILE?.trim() && process.env.DATABASE_URL?.trim()) {
+    return {};
+  }
+  fail(`Missing env file: ${file}`);
 }
 
 function assertRestoreConfirmed() {
@@ -97,23 +101,46 @@ const OFFLINE_HINT = "Stop every VControlHub service (web, worker, SSH proxy, ba
 
 const DEPLOY_LOCK = process.env.DEPLOY_LOCK?.trim() || "/run/lock/vcontrolhub-deploy.lock";
 
+/** For Windows versioned installs (<root>/.vch-releases/current), resolve the stable installation root. */
+function stableInstallRoot(appDir) {
+  const resolved = path.resolve(appDir);
+  if (
+    path.basename(resolved).toLowerCase() === "current" &&
+    path.basename(path.dirname(resolved)).toLowerCase() === ".vch-releases"
+  ) {
+    return path.dirname(path.dirname(resolved));
+  }
+  return resolved;
+}
+
 /**
  * deploy.sh holds DEPLOY_LOCK for its whole run and keeps its PID in it (the
- * PID is cleared on release). Its artifact switch stops the services for a
- * moment, which would satisfy the service check below while a deployment is
- * half done; deploy.sh refuses to start over a restore lock in the same way.
+ * PID is cleared on release). On Windows, publish-release.ps1 holds an
+ * exclusive FileShare.None lock on <installRoot>/.windows-deploy.lock.
  */
-async function assertNoDeploymentRunning() {
+async function assertNoDeploymentRunning(lockRoot) {
   const content = await fs.readFile(DEPLOY_LOCK, "utf8").catch(() => "");
   const pid = Number.parseInt(content.trim(), 10);
-  if (!Number.isInteger(pid) || pid <= 0) return;
-  let alive = true;
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    alive = error?.code === "EPERM";
+  if (Number.isInteger(pid) && pid > 0) {
+    let alive = true;
+    try {
+      process.kill(pid, 0);
+    } catch (error) {
+      alive = error?.code === "EPERM";
+    }
+    if (alive) fail(`a deployment is running (deploy.sh pid ${pid} holds ${DEPLOY_LOCK}); wait for it to finish before restoring`);
   }
-  if (alive) fail(`a deployment is running (deploy.sh pid ${pid} holds ${DEPLOY_LOCK}); wait for it to finish before restoring`);
+  if (lockRoot) {
+    const winLock = path.join(lockRoot, ".windows-deploy.lock");
+    try {
+      const handle = await fs.open(winLock, "r+");
+      await handle.close();
+    } catch (error) {
+      if (error?.code && error.code !== "ENOENT") {
+        fail(`a Windows deployment is running (${winLock} is exclusively locked); wait for it to finish before restoring`);
+      }
+    }
+  }
 }
 
 const NON_SYSTEMD_HINT = "If the platform does not run under systemd on this host, stop every instance yourself and re-run with VCONTROLHUB_SERVICE_UNITS=none.";
@@ -203,9 +230,43 @@ END $vch_offline$;
  */
 function resetSchemaSql(schema) {
   const encoded = Buffer.from(schema).toString("hex");
-  return `DO $vch_reset$ DECLARE r record; s text := convert_from(decode('${encoded}','hex'),'UTF8'); BEGIN
+  return `DO $vch_reset$ DECLARE r record; ext record; s text := convert_from(decode('${encoded}','hex'),'UTF8'); BEGIN
+  -- Refuse to drop application tables/types if any object in ANOTHER schema depends on them
+  -- (e.g. a reporting view in another schema). Never silently delete cross-schema dependents via CASCADE.
+  SELECT dep_ns.nspname AS dep_schema, dep_rel.relname AS dep_name INTO ext
+  FROM pg_depend d
+  JOIN pg_class ref_rel ON d.refclassid = 'pg_class'::regclass AND d.refobjid = ref_rel.oid
+  JOIN pg_namespace ref_ns ON ref_ns.oid = ref_rel.relnamespace
+  LEFT JOIN pg_rewrite rw ON d.classid = 'pg_rewrite'::regclass AND d.objid = rw.oid
+  LEFT JOIN pg_constraint con ON d.classid = 'pg_constraint'::regclass AND d.objid = con.oid
+  JOIN pg_class dep_rel ON dep_rel.oid = COALESCE(rw.ev_class, con.conrelid, CASE WHEN d.classid = 'pg_class'::regclass THEN d.objid END)
+  JOIN pg_namespace dep_ns ON dep_ns.oid = dep_rel.relnamespace
+  WHERE ref_ns.nspname = s
+    AND ref_rel.relowner = current_user::regrole
+    AND dep_ns.nspname <> s
+    AND d.deptype IN ('n', 'a')
+  LIMIT 1;
+  IF FOUND THEN
+    RAISE EXCEPTION 'Refusing restore reset: external object %.% depends on application schema %', ext.dep_schema, ext.dep_name, s;
+  END IF;
+  -- Drop views in the application schema owned by current_user first.
+  FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = s AND c.relkind IN ('v', 'm') AND c.relowner = current_user::regrole LOOP
+    IF r.relkind = 'm' THEN
+      EXECUTE format('DROP MATERIALIZED VIEW IF EXISTS %I.%I RESTRICT', s, r.relname);
+    ELSE
+      EXECUTE format('DROP VIEW IF EXISTS %I.%I RESTRICT', s, r.relname);
+    END IF;
+  END LOOP;
+  -- Drop foreign keys among application tables so tables can be dropped with RESTRICT in any order.
+  FOR r IN SELECT c.conname, rel.relname FROM pg_constraint c
+    JOIN pg_class rel ON rel.oid = c.conrelid
+    JOIN pg_namespace n ON n.oid = rel.relnamespace
+    WHERE n.nspname = s AND c.contype = 'f' AND rel.relowner = current_user::regrole LOOP
+    EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT IF EXISTS %I RESTRICT', s, r.relname, r.conname);
+  END LOOP;
   FOR r IN SELECT tablename FROM pg_tables WHERE schemaname = s AND tableowner = current_user LOOP
-    EXECUTE format('DROP TABLE IF EXISTS %I.%I CASCADE', s, r.tablename);
+    EXECUTE format('DROP TABLE IF EXISTS %I.%I RESTRICT', s, r.tablename);
   END LOOP;
   -- DROP TABLE removed the triggers, but an older dump cannot name their functions.
   FOR r IN SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -219,7 +280,7 @@ function resetSchemaSql(schema) {
   END LOOP;
   FOR r IN SELECT t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
     WHERE n.nspname = s AND t.typtype = 'e' AND t.typowner = (SELECT oid FROM pg_roles WHERE rolname = current_user) LOOP
-    EXECUTE format('DROP TYPE IF EXISTS %I.%I CASCADE', s, r.typname);
+    EXECUTE format('DROP TYPE IF EXISTS %I.%I RESTRICT', s, r.typname);
   END LOOP;
 END $vch_reset$;
 `;
@@ -351,11 +412,26 @@ function setRecoveryKey(content, quotedKey) {
 async function prepareRecoveryEnvironment(staging, appDir, installKey) {
   let key;
   const sourceMembers = new Set();
+  const recoveryKeyFile = path.join(staging, RECOVERY_KEY_MEMBER);
+  if (await pathExists(recoveryKeyFile)) {
+    const parsed = JSON.parse(await fs.readFile(recoveryKeyFile, "utf8"));
+    await fs.unlink(recoveryKeyFile);
+    if (typeof parsed?.key === "string" && parsed.key.trim()) {
+      const expectedSha = typeof parsed.sha256 === "string" ? parsed.sha256.toLowerCase() : "";
+      if (expectedSha && createHash("sha256").update(parsed.key).digest("hex") !== expectedSha) {
+        fail("Archived recovery encryption key checksum mismatch");
+      }
+      key = parsed.key;
+    }
+  }
   for (const name of ENV_MEMBERS) {
     const file = path.join(staging, name);
     if (!(await pathExists(file))) continue;
     const value = parseEnvFile(await fs.readFile(file, "utf8")).ENCRYPTION_KEY;
-    if (value) { key = value; sourceMembers.add(name); }
+    if (value) {
+      if (!key) key = value;
+      sourceMembers.add(name);
+    }
     await fs.unlink(file);
   }
   // Unknown dotenv variants could otherwise override connection settings.
@@ -423,6 +499,16 @@ async function stageFiles(archive, appDir, parent, plan, installKey = false) {
 async function applyStagedFiles(staging, appDir) {
   const versions = `${staging}-file-versions`;
   const overlays = [{ source: staging, destination: appDir }];
+  const installRoot = stableInstallRoot(appDir);
+  if (installRoot !== path.resolve(appDir)) {
+    const stagedEnvLocal = path.join(staging, ".env.local");
+    if (await pathExists(stagedEnvLocal)) {
+      const rootEnvDir = `${staging}-install-root-env`;
+      await fs.mkdir(rootEnvDir, { recursive: true, mode: 0o700 });
+      await fs.copyFile(stagedEnvLocal, path.join(rootEnvDir, ".env.local"));
+      overlays.push({ source: rootEnvDir, destination: installRoot });
+    }
+  }
   let historyTarget;
   if (await pathExists(versions)) {
     const envFile = (await readEnvFile(targetEnvPath(appDir))) ?? {};
@@ -504,9 +590,10 @@ async function main() {
   // its lock first and then checks for ours, so with the same order on both
   // sides one of the two always sees the other.
   const targetDir = await fs.realpath((component === "full" ? appDirArg : componentArg) || APP_DIR);
-  const releaseLock = await acquireRestoreLock(targetDir);
+  const lockRoot = stableInstallRoot(targetDir);
+  const releaseLock = await acquireRestoreLock(lockRoot);
   try {
-    await assertNoDeploymentRunning();
+    await assertNoDeploymentRunning(lockRoot);
     await assertPlatformServicesStopped(targetDir);
   } catch (error) {
     await releaseLock();

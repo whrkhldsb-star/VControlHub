@@ -16,6 +16,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { UPLOAD_DISK_RESERVE_BYTES, freeBytesOn, readStorageUploadMaxBytes, requiredUploadHeadroom } from "./limits";
 import {
+	access,
 	mkdir,
 	readdir,
 	readFile,
@@ -272,11 +273,33 @@ export async function getMediaUploadSession(
 	sessionId: string,
 	userId: string,
 	teamId: string | null = null,
+	allowAllCustomers = false,
 ): Promise<MediaUploadSessionView | null> {
 	const row = await prisma.mediaUploadSession.findFirst({
-		where: { id: sessionId, userId, teamId, teamBound: true },
+		where: { id: sessionId, userId, ...(allowAllCustomers ? {} : { teamId }), teamBound: true },
 	});
 	if (!row) return null;
+	if ((row.status === "PENDING" || row.status === "UPLOADING") && row.receivedChunks.length > 0) {
+		const refs = chunkVersions(row.recoveryMetadata ?? null);
+		const present: number[] = [];
+		for (const idx of row.receivedChunks) {
+			try {
+				await access(storedChunkPath(row.id, idx, refs[String(idx)]));
+				present.push(idx);
+			} catch {
+				// Staged chunk file was lost (e.g. tmp volume wiped); force re-upload on resume.
+			}
+		}
+		if (present.length !== row.receivedChunks.length) {
+			if (prisma.mediaUploadSession?.updateMany) {
+				await prisma.mediaUploadSession.updateMany({
+					where: { id: row.id, status: row.status, updatedAt: row.updatedAt },
+					data: { receivedChunks: present },
+				}).catch(() => undefined);
+			}
+			return toView({ ...row, receivedChunks: present });
+		}
+	}
 	return toView(row);
 }
 
@@ -285,13 +308,14 @@ export async function getMediaUploadSession(
  *  chunk. */
 export async function appendMediaUploadChunk(params: {
 	teamId?: string | null;
+	allowAllCustomers?: boolean;
 	sessionId: string;
 	userId: string;
 	index: number;
 	size: number;
 	buffer: Buffer;
 }): Promise<MediaUploadSessionView> {
-	const { sessionId, userId, teamId = null, index, size, buffer } = params;
+	const { sessionId, userId, teamId = null, allowAllCustomers = false, index, size, buffer } = params;
 	if (!Number.isInteger(index) || index < 0) {
 		throw new MediaUploadError("chunk_index_invalid", "index cannot be negative");
 	}
@@ -303,7 +327,7 @@ export async function appendMediaUploadChunk(params: {
 	}
 
 	const existing = await prisma.mediaUploadSession.findFirst({
-		where: { id: sessionId, userId, teamId, teamBound: true },
+		where: { id: sessionId, userId, ...(allowAllCustomers ? {} : { teamId }), teamBound: true },
 	});
 	if (!existing) {
 		throw new MediaUploadError("session_not_found", "Upload session not found");
@@ -545,19 +569,20 @@ export async function cancelMediaUploadSession(
 	sessionId: string,
 	userId: string,
 	teamId: string | null = null,
+	allowAllCustomers = false,
 ): Promise<MediaUploadSessionView> {
 	// Only active sessions may cancel — refuse flipping COMPLETED/FAILED back.
+	const scope = { id: sessionId, userId, ...(allowAllCustomers ? {} : { teamId }), teamBound: true };
 	const updateResult = await prisma.mediaUploadSession.updateMany({
 		where: {
-			id: sessionId,
-			userId, teamId, teamBound: true,
+			...scope,
 			status: { in: ["PENDING", "UPLOADING"] },
 		},
 		data: { status: "CANCELLED" },
 	});
 	if (updateResult.count === 0) {
 		const existing = await prisma.mediaUploadSession.findFirst({
-			where: { id: sessionId, userId, teamId, teamBound: true },
+			where: scope,
 			select: { status: true },
 		});
 		if (!existing) {

@@ -14,6 +14,7 @@ import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/http/api-guard";
 import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
+import { seesAllCustomers } from "@/lib/auth/team-scope";
 import {
   cancelMediaUploadSession,
   getMediaUploadSession,
@@ -38,7 +39,12 @@ export async function GET(
       errorMessage: apiCopy("apiCopy.failed.to.query.upload.session.1a09e395"),
     },
     async ({ session }) => {
-      const view = await getMediaUploadSession(sessionId, session.userId, session.currentTeamId ?? null);
+      const view = await getMediaUploadSession(
+        sessionId,
+        session.userId,
+        session.currentTeamId ?? null,
+        seesAllCustomers(session),
+      );
       if (!view) {
         throw new NotFoundError(apiCopy("apiCopy.upload.session.not.found.84c8bec0", { v0: String(sessionId) }));
       }
@@ -66,6 +72,7 @@ export async function DELETE(
           sessionId,
           session.userId,
           session.currentTeamId ?? null,
+          seesAllCustomers(session),
         );
         await auditUserAction(
           session.userId,

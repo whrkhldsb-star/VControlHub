@@ -40,14 +40,11 @@ fi
 APP_USER_EXPLICIT="${APP_USER+x}"
 DESTDIR="${DESTDIR:-}"
 APP_USER="${APP_USER:-${APP_SLUG}}"
-if [ -z "${APP_USER_EXPLICIT}" ]; then
+if [ "${SKIP_SYSTEMD:-0}" != "1" ] && [ -z "${DESTDIR:-}" ]; then
   case "${APP_DIR}" in
-    /root|/root/*)
-      # System users cannot traverse /root (0700 on most hosts). When deploying in
-      # place under /root, default to root so systemd can chdir without weakening
-      # /root permissions. Fresh portable installs still default to /opt/<slug>
-      # with an isolated system user.
-      APP_USER="root"
+    /root|/root/*|/home|/home/*|/run/user|/run/user/*)
+      printf 'Refusing APP_DIR=%s: systemd units enforce ProtectHome=true (which hides /root and /home even for root). Install under /opt/<slug> or another non-home path.\n' "${APP_DIR}" >&2
+      exit 1
       ;;
   esac
 fi
@@ -1289,7 +1286,18 @@ install_systemd() {
   local custom_data_paths aria2_data_paths
   # The last two are the application's to place (beside the file history by default); named in the
   # environment file, they must be writable for the web process and the worker, which share them.
-  custom_data_paths="$(custom_data_read_write_paths "${STORAGE_ROOT:-}" "${BACKUP_DIR:-}" "${ARIA2_RPC_DIR:-}" "${FILE_VERSION_DIR:-}" "$(env_file_value MEDIA_UPLOAD_TMP_DIR)" "$(env_file_value MEDIA_THUMB_CACHE_DIR)")"
+  local image_upload_dir vch_storage_root vps_backup_dir=""
+  image_upload_dir="$(env_file_value IMAGE_UPLOAD_DIR)"
+  vch_storage_root="$(env_file_value VCH_STORAGE_ROOT)"
+  if [ -n "${vch_storage_root}" ]; then
+    vps_backup_dir="${vch_storage_root%/}/storage/vps-backups"
+  fi
+  for extra_dir in "${image_upload_dir}" "${vps_backup_dir}"; do
+    if [ -n "${extra_dir}" ] && [[ "${extra_dir}" = /* ]] && [ -z "${DESTDIR}" ]; then
+      install -d -m 0750 -o "${APP_USER}" -g "${APP_USER}" "${extra_dir}"
+    fi
+  done
+  custom_data_paths="$(custom_data_read_write_paths "${STORAGE_ROOT:-}" "${BACKUP_DIR:-}" "${ARIA2_RPC_DIR:-}" "${FILE_VERSION_DIR:-}" "$(env_file_value MEDIA_UPLOAD_TMP_DIR)" "$(env_file_value MEDIA_THUMB_CACHE_DIR)" "${image_upload_dir}" "${vps_backup_dir}")"
   [ -z "${custom_data_paths}" ] || quick_service_read_write_paths="${quick_service_read_write_paths} ${custom_data_paths}"
   aria2_data_paths="$(custom_data_read_write_paths "${ARIA2_RPC_DIR:-}")"
   [ -z "${aria2_data_paths}" ] || aria2_data_paths=" ${aria2_data_paths}"
@@ -1420,15 +1428,20 @@ install_caddy() {
   log "Previous Caddyfile kept as a .bak copy next to it"
  fi
  install -m 0644 "${APP_DIR}/deploy/Caddyfile.example" "${DESTDIR}/etc/caddy/Caddyfile"
- local escaped_domain escaped_next escaped_ssh_ws
+ local escaped_domain next_upstream_host ssh_upstream_host escaped_next escaped_ssh_ws
  escaped_domain="$(shell_escape_sed_replacement "${DOMAIN}")"
- escaped_next="$(shell_escape_sed_replacement "${NEXT_HOST}:${NEXT_PORT}")"
- escaped_ssh_ws="$(shell_escape_sed_replacement "${SSH_WS_HOST}:${SSH_WS_PORT}")"
-sed -i \
+ next_upstream_host="$(listener_host "${NEXT_HOST}")"
+ ssh_upstream_host="$(listener_host "${SSH_WS_HOST}")"
+ escaped_next="$(shell_escape_sed_replacement "${next_upstream_host}:${NEXT_PORT}")"
+ escaped_ssh_ws="$(shell_escape_sed_replacement "${ssh_upstream_host}:${SSH_WS_PORT}")"
+ # Replace literals into distinct tokens first so swapped ports (e.g. Next on 3001) never collide.
+ sed -i \
   -e "s|your-domain.example|${escaped_domain}|g" \
   -e "s|{{APP_SLUG}}|${APP_SLUG}|g" \
-  -e "s|127.0.0.1:3000|${escaped_next}|g" \
-  -e "s|127.0.0.1:3001|${escaped_ssh_ws}|g" \
+  -e "s|127.0.0.1:3000|__VCH_NEXT_UPSTREAM__|g" \
+  -e "s|127.0.0.1:3001|__VCH_SSH_WS_UPSTREAM__|g" \
+  -e "s|__VCH_NEXT_UPSTREAM__|${escaped_next}|g" \
+  -e "s|__VCH_SSH_WS_UPSTREAM__|${escaped_ssh_ws}|g" \
   "${DESTDIR}/etc/caddy/Caddyfile"
  caddy validate --config "${DESTDIR}/etc/caddy/Caddyfile" --adapter caddyfile
  if [ -n "${DESTDIR}" ]; then
@@ -1485,10 +1498,12 @@ install_apache() {
  local apache_dst="${DESTDIR}/etc/apache2/sites-available/next-proxy.conf"
  mkdir -p "$(dirname "${apache_dst}")"
 
- local escaped_server_name escaped_next_host_port escaped_ssh_ws_host_port
+ local escaped_server_name apache_next_host apache_ssh_host escaped_next_host_port escaped_ssh_ws_host_port
  escaped_server_name="$(shell_escape_sed_replacement "${server_name}")"
- escaped_next_host_port="$(shell_escape_sed_replacement "${NEXT_HOST}:${NEXT_PORT}")"
- escaped_ssh_ws_host_port="$(shell_escape_sed_replacement "${SSH_WS_HOST}:${SSH_WS_PORT}")"
+ apache_next_host="$(listener_host "${NEXT_HOST}")"
+ apache_ssh_host="$(listener_host "${SSH_WS_HOST}")"
+ escaped_next_host_port="$(shell_escape_sed_replacement "${apache_next_host}:${NEXT_PORT}")"
+ escaped_ssh_ws_host_port="$(shell_escape_sed_replacement "${apache_ssh_host}:${SSH_WS_PORT}")"
 
 sed \
   -e "s|{{APP_SLUG}}|${APP_SLUG}|g" \
@@ -1548,8 +1563,14 @@ restart_services() {
  fail "Installation failed: Next.js service started but /login never became ready."
  fi
  # An active unit or listening TCP port cannot prove that browser SSH works.
- SSH_WS_HOST="${SSH_WS_HOST}" SSH_WS_PORT="${SSH_WS_PORT}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" \
-   node "${APP_DIR}/scripts/check-ssh-gateway.mjs" || fail "Installation failed: SSH gateway protocol check failed."
+ # Run the dependency-importing probe as APP_USER rather than root.
+ if [ "${EUID}" -eq 0 ] && [ -n "${APP_USER:-}" ] && [ "${APP_USER}" != "root" ] && command -v runuser >/dev/null 2>&1; then
+   runuser -u "${APP_USER}" -- env SSH_WS_HOST="${SSH_WS_HOST}" SSH_WS_PORT="${SSH_WS_PORT}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" \
+     node "${APP_DIR}/scripts/check-ssh-gateway.mjs" || fail "Installation failed: SSH gateway protocol check failed."
+ else
+   SSH_WS_HOST="${SSH_WS_HOST}" SSH_WS_PORT="${SSH_WS_PORT}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" \
+     node "${APP_DIR}/scripts/check-ssh-gateway.mjs" || fail "Installation failed: SSH gateway protocol check failed."
+ fi
  systemctl --no-pager --lines=20 status "${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service" "${SERVICE_PREFIX}-ssh-ws.service" || true
 }
 

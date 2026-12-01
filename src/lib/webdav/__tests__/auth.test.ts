@@ -57,10 +57,11 @@ describe("webDavScopeForMethod", () => {
 });
 
 describe("webDavTokenAllows", () => {
-  it("lets a write or delete scope imply read", () => {
-    expect(webDavTokenAllows(["storage:write"], "read")).toBe(true);
-    expect(webDavTokenAllows(["storage:delete"], "read")).toBe(true);
+  it("requires an explicit read scope for read operations and never lets write or delete imply read", () => {
+    expect(webDavTokenAllows(["storage:read"], "read")).toBe(true);
     expect(webDavTokenAllows(["read"], "read")).toBe(true);
+    expect(webDavTokenAllows(["storage:write"], "read")).toBe(false);
+    expect(webDavTokenAllows(["storage:delete"], "read")).toBe(false);
   });
 
   it("never lets read imply write, nor write imply delete", () => {
@@ -89,7 +90,7 @@ describe("authenticateWebDavRequest", () => {
       userId: "u1",
       teamId: "team_a",
       tokenId: "tok_1",
-      scopes: ["storage:write"],
+      scopes: ["storage:read", "storage:write"],
     });
     mocks.loadApiTokenOwnerSession.mockResolvedValue(OWNER);
     mocks.sessionHasPermission.mockReturnValue(true);

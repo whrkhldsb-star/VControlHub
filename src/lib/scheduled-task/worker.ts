@@ -23,6 +23,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
+import { lockScheduledTaskForDispatch, ScheduledTaskDispatchChangedError } from "./dispatch-guard";
 import { reconcileScheduledTaskRuns, recordTaskDispatch, recordTaskRun } from "./service";
 
 const logger = createLogger("scheduled-task-worker");
@@ -195,6 +196,10 @@ async function dispatchDueTask(task: {
   // recorded. (A 24 h sentinel used to replace nextRunAt here, which skipped
   // the task for a day and lost the original occurrence.)
   const claimLease = new Date(Date.now() + SCHEDULED_TASK_CLAIM_LEASE_MS);
+  // The claim stamps its own revision. A save after it (approval switched on, command or targets
+  // rewritten, paused, deleted) moves updatedAt, and the transaction that creates the command
+  // checks it under a row lock before anything can run.
+  const claimRevision = new Date(Math.max(Date.now(), task.updatedAt.getTime() + 1));
   signal?.throwIfAborted();
   const claim = await prisma.scheduledTask.updateMany({
     where: {
@@ -202,7 +207,7 @@ async function dispatchDueTask(task: {
       status: "ACTIVE",
       ...expected,
     },
-    data: { nextRunAt: claimLease, claimedOccurrenceAt: occurrence },
+    data: { nextRunAt: claimLease, claimedOccurrenceAt: occurrence, updatedAt: claimRevision },
   });
   if (claim.count === 0) {
     // Another worker already claimed this row. Skip silently — the
@@ -221,12 +226,13 @@ async function dispatchDueTask(task: {
     signal?.throwIfAborted();
     let linked = false;
     const claim = { occurrence, lease: claimLease };
+    const createdById = task.createdById;
     const result = await createCommandRequest({
       title: commandRequestTitle("Scheduled task: ", task.name),
       command: task.command,
       reason: task.reason ?? `Triggered by scheduled task ${task.name}`,
       submissionMode: "user",
-      requesterId: task.createdById,
+      requesterId: createdById,
       serverIds: task.serverIds,
       teamId: task.teamId,
       approvalRequired: task.approvalRequired,
@@ -234,6 +240,22 @@ async function dispatchDueTask(task: {
     }, undefined, undefined, async (tx, requestId) => {
       await recordTaskDispatch(task.id, requestId, false, claim, tx);
       linked = true;
+    }, {
+      // In the same transaction as the request, before it is written: the task row is locked and
+      // must still be this claimed definition (else everything rolls back), and its live approval
+      // setting decides whether the request waits for a reviewer.
+      scheduledTaskGuard: (tx) => lockScheduledTaskForDispatch(tx, {
+        taskId: task.id,
+        occurrence,
+        lease: claimLease,
+        revision: claimRevision,
+        command: task.command,
+        serverIds: task.serverIds,
+        approvalRequired: task.approvalRequired,
+        createdById,
+        teamId: task.teamId,
+        expectedOperatingSystem: task.expectedOperatingSystem ?? null,
+      }),
     });
 
     try {
@@ -252,10 +274,14 @@ async function dispatchDueTask(task: {
     // but createCommandRequest still failed. Roll our claim back so a
     // future tick or operator can retry, and let the outer dispatch
     // loop log the failure via recordTaskRun("执行失败: ...").
-    logger.error(
-      "Scheduled task CAS claimed but createCommandRequest failed; rolling claim back",
-      { taskId: task.id, error: error instanceof Error ? error.message : String(error) },
-    );
+    // A task changed under the claim is not a failure: its request was rolled
+    // back with the transaction, and the handed-back occurrence is dispatched
+    // from the saved definition (authorized again) on the next tick, unless the
+    // edit paused, rescheduled or deleted it.
+    const changed = error instanceof ScheduledTaskDispatchChangedError;
+    const detail = { taskId: task.id, error: error instanceof Error ? error.message : String(error) };
+    if (changed) logger.info("Scheduled task changed after its occurrence was claimed; nothing was dispatched", detail);
+    else logger.error("Scheduled task CAS claimed but createCommandRequest failed; rolling claim back", detail);
     try {
       // Hand back only our own claim: an edit saved meanwhile set the
       // schedule the user wants, and restoring the old occurrence undid it.
@@ -275,6 +301,7 @@ async function dispatchDueTask(task: {
         },
       );
     }
+    if (changed) return false;
     throw error;
   }
 }

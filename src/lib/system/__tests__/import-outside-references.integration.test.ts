@@ -7,7 +7,7 @@ import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { exportFileSchema, type ExportFile } from "../config-schema";
 import { buildExportFile } from "../export-service";
 import { sshFixture } from "./ssh-fixture";
-import { createImportAdmin } from "./import-admin-fixture";
+import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
 import { previewImport } from "../import-preview";
 
@@ -78,7 +78,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config impo
 	it("imports the package: the server arrives without a key, the node without a server", async () => {
 		// One missing key used to fail the server insert on its foreign key and
 		// roll the whole package back.
-		const result = await executeImport(file, options);
+		const result = await executeImport(file, options, await importActor(admin.userId));
 		expect(result.errors).toEqual([]);
 		expect(result.rolledBack).toBeUndefined();
 
@@ -90,7 +90,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config impo
 
 	it("restores a local key and clears a foreign storage server binding on overwrite", async () => {
 		// Seed the target even when this test runs on its own.
-		expect((await executeImport(file, options)).errors).toEqual([]);
+		expect((await executeImport(file, options, await importActor(admin.userId))).errors).toEqual([]);
 		await prisma.team.create({ data: { id: `${p}-team-a`, slug: `${p}-a`, name: "A" } });
 		await prisma.sshKey.create({ data: { id: `${p}-key-a`, name: "a-deploy", fingerprint: `SHA256:${p}-a`, publicKey: "ssh-ed25519 AAAA", teamId: `${p}-team-b` } });
 		await prisma.server.create({ data: { id: `${p}-host-a`, name: `${p}-host-a`, host: `${p}-a.test`, username: "root", teamId: `${p}-team-a`, connectionType: "PASSWORD" } });
@@ -101,7 +101,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config impo
 		expect(preview.warnings).not.toContain("systemConfig.import.preview.warning.serverKeysMissing");
 		expect(preview.warnings).toContain("systemConfig.import.preview.warning.storageServersMissing");
 
-		const result = await executeImport(file, overwrite);
+		const result = await executeImport(file, overwrite, await importActor(admin.userId));
 		expect(result.errors).toEqual([]);
 		expect(await prisma.server.findUniqueOrThrow({ where: { id: `${p}-moved` } })).toMatchObject({ sshKeyId: `${p}-key-a` });
 		expect(await prisma.storageNode.findUniqueOrThrow({ where: { id: `${p}-node-foreign` } })).toMatchObject({ serverId: null });

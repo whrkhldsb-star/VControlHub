@@ -1,5 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 
 import { createLogger } from "@/lib/logging";
 import { getAppSlug } from "@/lib/branding";
@@ -12,6 +13,13 @@ import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles } from "./rbac";
 import { resolveSessionPermissions } from "./identity-templates";
 import { decodeBase64Url, signHmacToken, verifyHmacTokenSignature } from "./hmac-token";
 import { HOST_COOKIE_PREFIX, hostPrefixedCookieName } from "./cookie-prefix";
+import {
+  PENDING_2FA_NONCE_RE,
+  SESSION_ID_RE,
+  pending2faRevocationKey,
+  sessionRevocationKey,
+} from "./session-revocation-key";
+import { getSessionSecret } from "./session-secret";
 
 const logger = createLogger("auth:session");
 
@@ -118,26 +126,13 @@ type SessionTokenEnvelope = SessionPayload & {
    * every instance and across restarts while the account's other devices stay
    * signed in. Kept across a customer switch (same sign-in), freshly minted by
    * every login and credential refresh. Missing on pre-upgrade tokens, which
-   * are revoked by digest instead — see {@link revocationKey}.
+   * are revoked by digest instead — see {@link sessionRevocationKey}.
    */
   sid?: string;
 };
 
-// A reissued pre-sid cookie carries its original database revocation key.
-const SID_RE = /^(?:[A-Za-z0-9_-]{22}|legacy:[a-f0-9]{64})$/;
-
 function newSessionId(): string {
   return randomBytes(16).toString("base64url");
-}
-
-/**
- * The `revoked_session_ids` key for a session cookie: its `sid`, or for a
- * cookie minted before `sid` existed a one-way digest of the whole cookie, so
- * signing out on a pre-upgrade cookie is durable too. The `legacy:` prefix
- * cannot collide with a 22-char sid.
- */
-function revocationKey(payload: { sid?: string }, token: string): string {
-  return payload.sid ?? `legacy:${createHash("sha256").update(`vch-session-revoke:${token}`).digest("hex")}`;
 }
 
 /**
@@ -147,29 +142,6 @@ function revocationKey(payload: { sid?: string }, token: string): string {
  */
 export function getSessionSigningSecret(): string {
   return getSessionSecret();
-}
-
-const PLACEHOLDER_SESSION_SECRET_PATTERN =
-  /(?:REPLACE_WITH|CHANGE_ME|CHANGE_THIS|YOUR_SECRET|dev-only-session-secret|placeholder)/i;
-
-function getSessionSecret() {
-  const secret = config.auth.sessionSecret;
-  if (!secret) {
-    if (config.isProduction) {
-      throw new Error("AUTH_SESSION_SECRET must be set in production. Set it in .env.local");
-    }
-    logger.warn("using default development session secret; set AUTH_SESSION_SECRET for production");
-    return "dev-only-session-secret-change-me";
-  }
-  if (config.isProduction) {
-    const trimmed = secret.trim();
-    if (Buffer.byteLength(trimmed, "utf8") < 32 || PLACEHOLDER_SESSION_SECRET_PATTERN.test(trimmed)) {
-      throw new Error(
-        "AUTH_SESSION_SECRET in production must be at least 32 bytes and not a placeholder value",
-      );
-    }
-  }
-  return secret;
 }
 
 /**
@@ -198,14 +170,55 @@ function credentialFingerprint(passwordHash: string): string {
 }
 
 /** The credential state actually proved by a login, before asynchronous work. */
-export type SessionCredentialBinding = { fingerprint: string; epoch: number; expiresAt?: number };
+export type SessionCredentialBinding = {
+  fingerprint: string;
+  epoch: number;
+  expiresAt?: number;
+  /**
+   * The password stage this proof came from, when it is a pending second
+   * factor: minting the full session consumes it (see {@link createSessionToken}),
+   * so one challenge — or a copy of its cookie — signs in at most once.
+   */
+  pendingChallenge?: { nonce: string; expiresAt: number };
+};
+
+/** What `verifySessionToken` proved about one cookie, kept for later re-checks. */
+type VerifiedSessionBinding = SessionCredentialBinding & {
+  expiresAt: number;
+  /** The sign-in's `revoked_session_ids` key (see {@link sessionRevocationKey}). */
+  revocationKey: string;
+};
 
 // Keep the credential proof server-side and out of serialized session props.
 // The same session object flows from the API guard to its handler.
-const verifiedSessionBindings = new WeakMap<SessionPayload, SessionCredentialBinding & { expiresAt: number }>();
+const verifiedSessionBindings = new WeakMap<SessionPayload, VerifiedSessionBinding>();
 
 export function verifiedSessionExpiresAt(session: SessionPayload): number | undefined {
   return verifiedSessionBindings.get(session)?.expiresAt;
+}
+
+/**
+ * Re-check, inside a write transaction that already holds the account's user
+ * row lock, that the cookie behind `session` has neither expired nor been
+ * signed out since it was verified. `revokeSessionToken` records a sign-out
+ * under a share lock on that row, so a read-committed writer holding it (API
+ * token issuance) either commits before the sign-out or sees it; a
+ * serializable writer (a configuration import) sees every sign-out committed
+ * before its snapshot, and re-checks on each retry.
+ */
+export async function assertSessionStillLive(
+  db: Pick<Prisma.TransactionClient, "revokedSession">,
+  session: SessionPayload,
+): Promise<void> {
+  const binding = verifiedSessionBindings.get(session);
+  if (!binding || !Number.isFinite(binding.expiresAt) || binding.expiresAt <= Date.now()) {
+    throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
+  }
+  const revoked = await db.revokedSession.findUnique({
+    where: { sid: binding.revocationKey },
+    select: { sid: true },
+  });
+  if (revoked) throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
 }
 
 export function assertSessionCredentialBinding(
@@ -298,6 +311,18 @@ export async function createSessionToken(payload: SessionPayload, options: {
   if (options.credentialBinding && !credentialBindingMatches(options.credentialBinding, credentialOwner)) {
     throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
+  // A second-factor login spends its password stage here, atomically: the
+  // primary key admits one claim, so a copied pending cookie (or a second
+  // request racing this one) cannot mint another session, and a challenge the
+  // user cancelled on sign-out cannot mint the first.
+  const challenge = options.credentialBinding?.pendingChallenge;
+  if (challenge) {
+    const claimed = await prisma.revokedSession.createMany({
+      data: [{ sid: pending2faRevocationKey(challenge.nonce), userId: payload.userId, expiresAt: new Date(challenge.expiresAt) }],
+      skipDuplicates: true,
+    });
+    if (claimed.count !== 1) throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
+  }
   const envelope: SessionTokenEnvelope = {
     userId: payload.userId,
     username: payload.username,
@@ -340,7 +365,7 @@ export async function reissueSessionForTeam(token: string, teamId: string | null
   const envelope = JSON.parse(decodeBase64Url(encodedPayload)) as SessionTokenEnvelope;
   const maxAge = Math.max(1, Math.ceil((envelope.exp - Date.now()) / 1000));
   return {
-    token: signHmacToken({ ...envelope, currentTeamId: teamId, sid: revocationKey(envelope, token) }, getSessionSecret()),
+    token: signHmacToken({ ...envelope, currentTeamId: teamId, sid: sessionRevocationKey(envelope, token) }, getSessionSecret()),
     maxAge,
   };
 }
@@ -375,9 +400,10 @@ export async function verifySessionToken(token: string) {
     throw new AuthError(apiCopy("apiCopy.session.token.expired.f1044201"));
   }
 
-  if (payload.sid !== undefined && (typeof payload.sid !== "string" || !SID_RE.test(payload.sid))) {
+  if (payload.sid !== undefined && (typeof payload.sid !== "string" || !SESSION_ID_RE.test(payload.sid))) {
     throw new AuthError(apiCopy("apiCopy.invalid.session.token.format.ab35c21d"));
   }
+  const revocationKey = sessionRevocationKey(payload, token);
 
  const [user, revoked] = await Promise.all([prisma.user.findUnique({
    where: { id: payload.userId },
@@ -398,7 +424,7 @@ export async function verifySessionToken(token: string) {
  }),
  // This one cookie was signed out (on any instance, before any restart).
  prisma.revokedSession.findUnique({
-   where: { sid: revocationKey(payload, token) },
+   where: { sid: revocationKey },
    select: { sid: true },
  })]);
 
@@ -465,7 +491,7 @@ export async function verifySessionToken(token: string) {
  mustChangePassword: user.mustChangePassword,
  currentTeamId,
  } satisfies SessionPayload;
- verifiedSessionBindings.set(session, { ...captureSessionCredentialBinding(user), expiresAt: payload.exp });
+ verifiedSessionBindings.set(session, { ...captureSessionCredentialBinding(user), expiresAt: payload.exp, revocationKey });
  return session;
 }
 
@@ -479,6 +505,11 @@ export async function verifySessionToken(token: string) {
  * forged value cannot fill the table. Idempotent: a concurrent double sign-out
  * of the same cookie is a no-op, not a unique-violation. Returns whether a
  * revocation was recorded (or already existed).
+ *
+ * Recorded under a share lock on the account's user row: a credential-bound
+ * write still in flight for this cookie (an API token being issued, see
+ * {@link assertSessionStillLive}) holds that row and either commits first or
+ * reads this revocation — it never succeeds after the sign-out returned.
  */
 export async function revokeSessionToken(token: string, userId: string): Promise<boolean> {
   const [encodedPayload, signature, extra] = token.split(".", 3);
@@ -493,14 +524,15 @@ export async function revokeSessionToken(token: string, userId: string): Promise
   }
   if (!payload || payload.userId !== userId) return false;
   if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp) || payload.exp <= Date.now()) return false;
-  if (payload.sid !== undefined && (typeof payload.sid !== "string" || !SID_RE.test(payload.sid))) return false;
-  await prisma.revokedSession.createMany({
-    data: [{
-      sid: revocationKey({ sid: payload.sid as string | undefined }, token),
-      userId,
-      expiresAt: new Date(payload.exp),
-    }],
-    skipDuplicates: true,
+  if (payload.sid !== undefined && (typeof payload.sid !== "string" || !SESSION_ID_RE.test(payload.sid))) return false;
+  const revocation = {
+    sid: sessionRevocationKey({ sid: payload.sid as string | undefined }, token),
+    userId,
+    expiresAt: new Date(payload.exp),
+  };
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR SHARE`;
+    await tx.revokedSession.createMany({ data: [revocation], skipDuplicates: true });
   });
   return true;
 }
@@ -563,11 +595,13 @@ export async function createPending2faToken(payload: Pending2faSessionPayload, o
   return signHmacToken(envelope, getSessionSecret());
 }
 
-export async function verifyPending2faToken(token: string): Promise<(Pending2faSessionPayload & {
-  credentialBinding: SessionCredentialBinding;
-}) | null> {
-  const [encodedPayload, providedSignature] = token.split(".");
-  if (!encodedPayload || !providedSignature) return null;
+/**
+ * The signed, unexpired envelope of a pending second-factor cookie, before any
+ * database check; null for anything else (a session cookie included).
+ */
+function readPending2faEnvelope(token: string): (Pending2faPayload & { iss: string; aud: string; exp: number }) | null {
+  const [encodedPayload, providedSignature, extra] = token.split(".", 3);
+  if (!encodedPayload || !providedSignature || extra !== undefined) return null;
   if (!verifyHmacTokenSignature(encodedPayload, providedSignature, getSessionSecret())) return null;
 
   let payload: Pending2faPayload & { iss: string; aud: string; exp: number };
@@ -580,16 +614,39 @@ export async function verifyPending2faToken(token: string): Promise<(Pending2faS
   const { issuer, audience } = getSessionIdentity();
   if (payload.iss !== issuer || payload.aud !== `${audience}-pending-2fa`) return null;
   if (!Number.isFinite(payload.exp) || payload.exp <= Date.now()) return null;
-  if (!payload.pending2fa) return null;
+  if (payload.pending2fa !== true) return null;
+  // Every challenge is tracked by its nonce until it expires (see
+  // revokePending2faToken and createSessionToken): one without a well-formed
+  // nonce could be neither cancelled nor spent, so it is not accepted at all.
+  if (typeof payload.nonce !== "string" || !PENDING_2FA_NONCE_RE.test(payload.nonce)) return null;
+  return payload;
+}
+
+export async function verifyPending2faToken(token: string): Promise<(Pending2faSessionPayload & {
+  credentialBinding: SessionCredentialBinding;
+}) | null> {
+  const payload = readPending2faEnvelope(token);
+  if (!payload) return null;
   // Pre-binding pending cookies expire within five minutes. Fail closed so
   // a password reset or "sign out everywhere" also retires that login stage.
   if (typeof payload.cfp !== "string" || !Number.isSafeInteger(payload.sep)) return null;
-  const credentialBinding = { fingerprint: payload.cfp, epoch: payload.sep };
-  const user = await prisma.user.findUnique({
-    where: { id: payload.userId },
-    select: { passwordHash: true, sessionEpoch: true, status: true },
-  });
-  if (!credentialBindingMatches(credentialBinding, user)) return null;
+  const credentialBinding: SessionCredentialBinding = {
+    fingerprint: payload.cfp,
+    epoch: payload.sep,
+    pendingChallenge: { nonce: payload.nonce, expiresAt: payload.exp },
+  };
+  const [user, spent] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: payload.userId },
+      select: { passwordHash: true, sessionEpoch: true, status: true },
+    }),
+    // Cancelled on sign-out, or already exchanged for a session.
+    prisma.revokedSession.findUnique({
+      where: { sid: pending2faRevocationKey(payload.nonce) },
+      select: { sid: true },
+    }),
+  ]);
+  if (spent || !credentialBindingMatches(credentialBinding, user)) return null;
 
   return {
     userId: payload.userId,
@@ -600,4 +657,22 @@ export async function verifyPending2faToken(token: string): Promise<(Pending2faS
     remember: payload.remember === true,
     credentialBinding,
   };
+}
+
+/**
+ * Cancel a pending second-factor login for good: clearing its cookie only
+ * removes this browser's copy, while the signed challenge itself would stay
+ * exchangeable for its remaining five minutes. Recorded in
+ * `revoked_session_ids` under its nonce until it expires. Only a genuine,
+ * unexpired challenge is recorded; idempotent like {@link revokeSessionToken}.
+ * Returns whether the challenge is now cancelled.
+ */
+export async function revokePending2faToken(token: string): Promise<boolean> {
+  const payload = readPending2faEnvelope(token);
+  if (!payload) return false;
+  await prisma.revokedSession.createMany({
+    data: [{ sid: pending2faRevocationKey(payload.nonce), userId: payload.userId, expiresAt: new Date(payload.exp) }],
+    skipDuplicates: true,
+  });
+  return true;
 }

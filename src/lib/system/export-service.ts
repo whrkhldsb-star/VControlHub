@@ -164,7 +164,7 @@ async function collectExport(tx: Prisma.TransactionClient, sourceDomain: string,
     exportApprovalPolicyOverrides(scope, tx),
     exportAiProviders(mode, scope, tx),
     exportAnnouncements(scope, tx),
-    exportSnippets(scope, userIds, tx),
+    exportSnippets(scope, teamId, tx),
   ]);
 
   const storageNodeIds = storageNodes.map((n) => n.id);

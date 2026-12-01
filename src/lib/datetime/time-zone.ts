@@ -210,15 +210,52 @@ export function appTimeZoneDateKey(date = new Date(), timeZone = APP_TIME_ZONE):
   return `${wall.year}-${pad2(wall.month)}-${pad2(wall.day)}`;
 }
 
+/**
+ * Resolve the first valid instant of local calendar date `dateKey` (`YYYY-MM-DD`)
+ * in `timeZone`. On normal days this is `00:00`, while on DST spring-forward days
+ * that skip midnight (e.g. `America/Santiago` on 2026-09-06, which begins at 01:00)
+ * it returns the exact first local instant of that date instead of throwing.
+ */
+function startOfCalendarDateInTimeZone(dateKey: string, timeZone = APP_TIME_ZONE): Date {
+  try {
+    return zonedDateTimeToDate(`${dateKey}T00:00`, timeZone);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+  if (!match) throw new RangeError(`Invalid calendar date key: ${dateKey}`);
+  const utcMidnight = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  // Any IANA timezone offset sits within [-14h, +14h]; scan a safe [-18h, +18h] bracket.
+  let lo = utcMidnight - 18 * 60 * 60 * 1000;
+  let hi = utcMidnight + 18 * 60 * 60 * 1000;
+  while (appTimeZoneDateKey(new Date(lo), timeZone) >= dateKey) {
+    lo -= 6 * 60 * 60 * 1000;
+  }
+  while (appTimeZoneDateKey(new Date(hi), timeZone) < dateKey) {
+    hi += 6 * 60 * 60 * 1000;
+  }
+  while (hi - lo > 1000) {
+    const mid = lo + Math.floor((hi - lo) / 2);
+    if (appTimeZoneDateKey(new Date(mid), timeZone) < dateKey) lo = mid;
+    else hi = mid;
+  }
+  // Align to exact first millisecond (usually whole second) of `dateKey`.
+  let exact = hi;
+  while (exact > lo && appTimeZoneDateKey(new Date(exact - 1), timeZone) === dateKey) {
+    exact -= 1;
+  }
+  return new Date(exact);
+}
+
 /** The instant the application-time-zone day containing `date` starts. */
 export function startOfDayInAppTimeZone(date = new Date(), timeZone = APP_TIME_ZONE): Date {
-  return zonedDateTimeToDate(`${appTimeZoneDateKey(date, timeZone)}T00:00`, timeZone);
+  return startOfCalendarDateInTimeZone(appTimeZoneDateKey(date, timeZone), timeZone);
 }
 
 /** The instant the application-time-zone month containing `date` starts. */
 export function startOfMonthInAppTimeZone(date = new Date(), timeZone = APP_TIME_ZONE): Date {
   const wall = wallClockInAppTimeZone(date, timeZone);
-  return zonedDateTimeToDate(`${wall.year}-${pad2(wall.month)}-01T00:00`, timeZone);
+  return startOfCalendarDateInTimeZone(`${wall.year}-${pad2(wall.month)}-01`, timeZone);
 }
 
 /**
@@ -230,6 +267,6 @@ export function shiftAppTimeZoneDay(date: Date, days: number, timeZone = APP_TIM
   const wall = wallClockInAppTimeZone(date, timeZone);
   const shifted = new Date(Date.UTC(wall.year, wall.month - 1, wall.day + days));
   const key = `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
-  return zonedDateTimeToDate(`${key}T00:00`, timeZone);
+  return startOfCalendarDateInTimeZone(key, timeZone);
 }
 

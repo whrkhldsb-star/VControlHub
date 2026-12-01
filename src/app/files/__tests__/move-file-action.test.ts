@@ -144,7 +144,8 @@ describe("moveFileAction", () => {
       storageNode: { ...baseEntry.storageNode, driver: "SFTP" as const },
     });
     vi.mocked(assertStorageAccess)
-      .mockResolvedValueOnce({ allowed: true }) // source
+      .mockResolvedValueOnce({ allowed: true }) // source read
+      .mockResolvedValueOnce({ allowed: true }) // source write
       .mockResolvedValueOnce({
         allowed: false,
         reason: "no_access",
@@ -164,12 +165,21 @@ describe("moveFileAction", () => {
       expect.objectContaining({
         storageNodeId: "node-1",
         relativePath: "team-a/a.txt",
-        operation: "write",
+        operation: "read",
         session: expect.objectContaining({ userId: "user-1" }),
       }),
     );
     expect(assertStorageAccess).toHaveBeenNthCalledWith(
       2,
+      expect.objectContaining({
+        storageNodeId: "node-1",
+        relativePath: "team-a/a.txt",
+        operation: "write",
+        session: expect.objectContaining({ userId: "user-1" }),
+      }),
+    );
+    expect(assertStorageAccess).toHaveBeenNthCalledWith(
+      3,
       expect.objectContaining({
         storageNodeId: "node-1",
         relativePath: "team-b/a.txt",
@@ -183,7 +193,10 @@ describe("moveFileAction", () => {
   it("holds the destination to the moved bytes and releases its quota lock", async () => {
     mockEntryLookup({ ...baseEntry, size: BigInt(4_096) });
     const destination = { allowed: true as const, matchedGrantId: "grant-b", releaseQuotaGuard: vi.fn() };
-    vi.mocked(assertStorageAccess).mockResolvedValueOnce({ allowed: true }).mockResolvedValueOnce(destination);
+    vi.mocked(assertStorageAccess)
+      .mockResolvedValueOnce({ allowed: true })
+      .mockResolvedValueOnce({ allowed: true })
+      .mockResolvedValueOnce(destination);
     vi.mocked(prisma.fileEntry.update).mockResolvedValueOnce({ id: "file-1" } as never);
     const formData = new FormData();
     formData.set("fileEntryId", "file-1");
@@ -191,7 +204,7 @@ describe("moveFileAction", () => {
 
     await moveFileAction(null, formData);
 
-    expect(assertStorageAccess).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    expect(assertStorageAccess).toHaveBeenNthCalledWith(3, expect.objectContaining({
       relativePath: "team-b/a.txt",
       writeBytes: BigInt(4_096),
       largestFileBytes: BigInt(4_096),
@@ -217,14 +230,17 @@ describe("moveFileAction", () => {
 
   it("requests a physical inventory for a folder moving into a limited grant", async () => {
     mockEntryLookup({ ...baseEntry, name: "dir", relativePath: "team-a/dir", entryType: "DIRECTORY", size: null });
-    vi.mocked(assertStorageAccess).mockResolvedValueOnce({ allowed: true }).mockResolvedValueOnce({ allowed: false, reason: "quota_exceeded" });
+    vi.mocked(assertStorageAccess)
+      .mockResolvedValueOnce({ allowed: true })
+      .mockResolvedValueOnce({ allowed: true })
+      .mockResolvedValueOnce({ allowed: false, reason: "quota_exceeded" });
     const formData = new FormData();
     formData.set("fileEntryId", "file-1");
     formData.set("targetDir", "team-b");
 
     await moveFileAction(null, formData);
 
-    expect(assertStorageAccess).toHaveBeenNthCalledWith(2, expect.objectContaining({ measureMove: expect.any(Function), movedFrom: "team-a/dir", relativePath: "team-b/dir" }));
+    expect(assertStorageAccess).toHaveBeenNthCalledWith(3, expect.objectContaining({ measureMove: expect.any(Function), movedFrom: "team-a/dir", relativePath: "team-b/dir" }));
     expect(moveBackingObjectMock).not.toHaveBeenCalled();
   });
 
@@ -259,10 +275,12 @@ describe("moveFileAction", () => {
 
   it("rejects moves when source path lacks write ACL even if destination is allowed", async () => {
     mockEntryLookup(baseEntry);
-    vi.mocked(assertStorageAccess).mockResolvedValueOnce({
-      allowed: false,
-      reason: "path_not_allowed",
-    });
+    vi.mocked(assertStorageAccess)
+      .mockResolvedValueOnce({ allowed: true })
+      .mockResolvedValueOnce({
+        allowed: false,
+        reason: "path_not_allowed",
+      });
 
     const formData = new FormData();
     formData.set("fileEntryId", "file-1");
@@ -272,8 +290,9 @@ describe("moveFileAction", () => {
 
     // Reason codes map to their own localized copy at the boundary.
     expect(result).toEqual({ error: "请求路径无效或超出授权范围" });
-    expect(assertStorageAccess).toHaveBeenCalledTimes(1);
-    expect(assertStorageAccess).toHaveBeenCalledWith(
+    expect(assertStorageAccess).toHaveBeenCalledTimes(2);
+    expect(assertStorageAccess).toHaveBeenNthCalledWith(
+      2,
       expect.objectContaining({
         relativePath: "team-a/a.txt",
         operation: "write",
@@ -366,7 +385,7 @@ describe("moveFileAction", () => {
     const result = await moveFileAction(null, formData);
 
     expect(result).toEqual({ success: "已移动到 /team-b/a.txt" });
-    expect(assertStorageAccess).toHaveBeenCalledTimes(2);
+    expect(assertStorageAccess).toHaveBeenCalledTimes(3);
     expect(moveBackingObjectMock).toHaveBeenCalledWith({
       storageNode: localEntry.storageNode,
       oldRelativePath: "team-a/a.txt",

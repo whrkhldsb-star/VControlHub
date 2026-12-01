@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { decrypt, isEncrypted } from "@/lib/crypto/service";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import { exportFileSchema } from "../config-schema";
-import { createImportAdmin } from "./import-admin-fixture";
+import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("imported authentication state", () => {
@@ -26,7 +26,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("imported au
   it("revokes an old session when the imported second factor changes", async () => {
     const cookie = await createSessionToken({ userId: id, username: id, roles: [], mustChangePassword: false, currentTeamId: null });
     const bearer = await prisma.apiToken.create({ data: { createdBy: id, teamId: id, name: "fixture", scopes: ["read"], tokenHash: randomUUID(), tokenPrefix: "fixture", tokenSuffix: "test" } });
-    expect((await executeImport(file(true, "new-seed"), options)).errors).toEqual([]);
+    expect((await executeImport(file(true, "new-seed"), options, await importActor(`${id}-admin`))).errors).toEqual([]);
     await expect(verifySessionToken(cookie)).rejects.toThrow();
     const stored = (await prisma.user.findUniqueOrThrow({ where: { id } })).twoFactorSecret!;
     expect(isEncrypted(stored)).toBe(true);
@@ -34,7 +34,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("imported au
     expect((await prisma.apiToken.findUniqueOrThrow({ where: { id: bearer.id } })).revokedAt).toBeInstanceOf(Date);
   });
   it("restores an explicitly disabled factor in a full package", async () => {
-    expect((await executeImport(file(false, null), options)).errors).toEqual([]);
+    expect((await executeImport(file(false, null), options, await importActor(`${id}-admin`))).errors).toEqual([]);
     expect(await prisma.user.findUniqueOrThrow({ where: { id } })).toMatchObject({ twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: null });
   });
   it("retires the previous recovery set when a legacy package replaces the seed without recovery codes", async () => {
@@ -42,7 +42,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("imported au
     const snapshot = file(true, "JBSWY3DPEHPK3PXP");
     delete snapshot.exportMode;
     delete snapshot.tables.users[0]!.twoFactorRecoveryCodes;
-    expect((await executeImport(snapshot, options)).errors).toEqual([]);
+    expect((await executeImport(snapshot, options, await importActor(`${id}-admin`))).errors).toEqual([]);
     const saved = await prisma.user.findUniqueOrThrow({ where: { id } });
     expect(decrypt(saved.twoFactorSecret!)).toBe("JBSWY3DPEHPK3PXP");
     expect(saved.twoFactorRecoveryCodes).toBeNull();
@@ -51,7 +51,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("imported au
     await prisma.user.update({ where: { id }, data: { twoFactorEnabled: true, twoFactorSecret: "keep-seed", twoFactorRecoveryCodes: ["keep-code"] } });
     const snapshot = file(false, redacted, "standard");
     snapshot.tables.users[0]!.twoFactorRecoveryCodes = redacted;
-    expect((await executeImport(snapshot, options)).errors).toEqual([]);
+    expect((await executeImport(snapshot, options, await importActor(`${id}-admin`))).errors).toEqual([]);
     expect(await prisma.user.findUniqueOrThrow({ where: { id } })).toMatchObject({ twoFactorEnabled: true, twoFactorSecret: "keep-seed", twoFactorRecoveryCodes: ["keep-code"] });
   });
 });

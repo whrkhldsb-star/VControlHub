@@ -18,10 +18,14 @@ const mocks = vi.hoisted(() => ({
 	guardCalls: [] as Record<string, unknown>[],
 }));
 
-vi.mock("@/lib/system/export-service", () => ({
-	buildExportFile: mocks.buildExportFile,
-	getExportSummary: mocks.getExportSummary,
-}));
+vi.mock("@/lib/system/export-service", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("@/lib/system/export-service")>();
+	return {
+		...actual,
+		buildExportFile: mocks.buildExportFile,
+		getExportSummary: mocks.getExportSummary,
+	};
+});
 
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 
@@ -200,6 +204,14 @@ describe("GET /api/system/export", () => {
 		mocks.buildExportFile.mockRejectedValue(new ValidationError("no team selected"));
 		const res = await route.GET(get());
 		expect(res.status).toBe(400);
+	});
+
+	it("returns 413 when the export collector hits the streaming byte budget", async () => {
+		const { ExportTooLargeError } = await import("@/lib/system/export-service");
+		mocks.buildExportFile.mockRejectedValue(new ExportTooLargeError(1024 * 1024));
+		const res = await route.GET(get());
+		expect(res.status).toBe(413);
+		expect(mocks.auditUserAction).not.toHaveBeenCalled();
 	});
 
 	it("lets an unexpected failure reach the guard as a 500", async () => {

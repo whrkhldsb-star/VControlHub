@@ -579,8 +579,9 @@ type ShellSession = {
 	id: string;
 	userId: string;
 	/**
-	 * Digest of the session cookie that opened the shell, or last continued it
-	 * (see sessionTokenHash): signing that cookie out ends the shell, kept or not.
+	 * Digest of the sign-in whose cookie opened the shell, or last continued it
+	 * (see sessionTokenHash; a customer-switched copy of that cookie shares it):
+	 * signing that sign-in out ends the shell, kept or not.
 	 */
 	sessionTokenHash: string;
 	serverId: string;

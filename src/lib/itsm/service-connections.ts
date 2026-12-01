@@ -13,6 +13,8 @@ import {
   decryptCredentials,
   encryptCredentials,
   parseConfig,
+  resolveRuntimeConfig,
+  splitConfigSecrets,
   supportsOutbound,
   toConnectionRecord,
   toEventRecord,
@@ -85,10 +87,16 @@ export async function createItsmConnection(
 ): Promise<ItsmConnectionRecord> {
   const parsed = createItsmConnectionSchema.parse(input);
   const direction = parsed.direction ?? "bidirectional";
-  const config = (parsed.config ?? {}) as ItsmConnectionConfig;
-  const credentials = parsed.credentials ?? {};
+  const rawConfig = (parsed.config ?? {}) as ItsmConnectionConfig;
+  const { publicConfig, webhookUrl: secretWebhookUrl, secretHeaders } = splitConfigSecrets(rawConfig);
+  const credentials = {
+    ...(parsed.credentials ?? {}),
+    ...(secretWebhookUrl ? { webhookUrl: secretWebhookUrl } : {}),
+    ...(secretHeaders ? { secretHeaders } : {}),
+  };
+  const runtimeConfig = resolveRuntimeConfig(publicConfig, credentials);
   if (parsed.enabled !== false && supportsOutbound(direction)) {
-    assertOutboundReady(parsed.provider, config, credentials);
+    assertOutboundReady(parsed.provider, runtimeConfig, credentials);
   }
   const teamId = resolveConnectionTeamId(session, parsed.teamId);
   const createData = {
@@ -97,7 +105,7 @@ export async function createItsmConnection(
     direction,
     enabled: parsed.enabled ?? true,
     credentialsEnc: encryptCredentials(credentials),
-    config: config as Prisma.InputJsonValue,
+    config: publicConfig as Prisma.InputJsonValue,
     teamId,
     createdById: session?.userId ?? null,
   };
@@ -165,34 +173,75 @@ export async function updateItsmConnection(
   if (parsed.teamId !== undefined && (!session || sessionHasPermission(session, "team:manage"))) {
     if (parsed.teamId !== existing.teamId) throw new ValidationError(t("backend.itsm.newConnectionForCustomer"));
   }
+  const existingCreds = existing.credentialsEnc ? decryptCredentials(existing.credentialsEnc) : {};
+  const prevRuntimeConfig = resolveRuntimeConfig(existing.config, existingCreds);
+  let nextPublicConfig: ItsmConnectionConfig | undefined;
+  let nextSecretUrl = existingCreds.webhookUrl ?? (typeof prevRuntimeConfig.webhookUrl === "string" ? prevRuntimeConfig.webhookUrl : undefined);
+  let nextSecretHeaders = existingCreds.secretHeaders;
+  let credentialsChanged = parsed.credentials !== undefined;
   if (parsed.config !== undefined) {
-    // Repointing a connection's webhook URL without explicitly re-entering stored
-    // credentials would forward the existing Bearer accessToken / webhookSecret to
-    // a new host (even if credentials: {} is passed or webhookUrl was cleared first).
-    const prevConfig = parseConfig(existing.config);
-    const prevUrl = typeof prevConfig.webhookUrl === "string" ? prevConfig.webhookUrl.trim() : "";
-    const nextUrl = typeof parsed.config.webhookUrl === "string" ? parsed.config.webhookUrl.trim() : "";
+    const prevUrl = typeof prevRuntimeConfig.webhookUrl === "string" ? prevRuntimeConfig.webhookUrl.trim() : "";
+    const split = splitConfigSecrets(parsed.config as ItsmConnectionConfig);
+    const nextUrl = split.webhookUrl ?? "";
     if (nextUrl && nextUrl !== prevUrl) {
-      const existingCreds = decryptCredentials(existing.credentialsEnc);
       const nextCreds = parsed.credentials;
       const missingAccessToken = Boolean(existingCreds.accessToken) && !nextCreds?.accessToken;
       const missingWebhookSecret = Boolean(existingCreds.webhookSecret) && !nextCreds?.webhookSecret;
       if (missingAccessToken || missingWebhookSecret) {
         throw new ValidationError(t("backend.itsm.webhookCredentialsRequiredOnUrlChange"));
       }
+      nextSecretUrl = nextUrl;
+      credentialsChanged = true;
+    } else if (nextUrl) {
+      nextSecretUrl = nextUrl;
+      credentialsChanged = true;
+    } else if (parsed.config.webhookUrl === "") {
+      nextSecretUrl = undefined;
+      credentialsChanged = true;
+    } else if (nextSecretUrl) {
+      // Partial config edit omitted webhookUrl: preserve stored encrypted URL.
+      split.publicConfig.webhookConfigured = true;
+      const prevHost = parseConfig(existing.config).webhookHost;
+      if (prevHost) split.publicConfig.webhookHost = prevHost;
     }
-    data.config = parsed.config as Prisma.InputJsonValue;
+    if (split.secretHeaders) {
+      nextSecretHeaders = split.secretHeaders;
+      credentialsChanged = true;
+    } else if (parsed.config.headers === undefined && nextSecretHeaders && Object.keys(nextSecretHeaders).length > 0) {
+      split.publicConfig.secretHeaderNames = Object.keys(nextSecretHeaders);
+    } else if (parsed.config.headers !== undefined) {
+      // Explicit headers replacement without sensitive entries clears stored secret headers.
+      nextSecretHeaders = undefined;
+      credentialsChanged = true;
+    }
+    nextPublicConfig = split.publicConfig;
+    data.config = nextPublicConfig as Prisma.InputJsonValue;
   }
   const enabled = parsed.enabled ?? existing.enabled;
-  if (enabled || parsed.credentials !== undefined) {
-    const credentials = { ...decryptCredentials(existing.credentialsEnc), ...parsed.credentials };
-    if (parsed.credentials !== undefined) data.credentialsEnc = encryptCredentials(credentials);
+  if (enabled || credentialsChanged) {
+    const credentials = {
+      ...existingCreds,
+      ...parsed.credentials,
+      ...(nextSecretUrl ? { webhookUrl: nextSecretUrl } : { webhookUrl: undefined }),
+      ...(nextSecretHeaders ? { secretHeaders: nextSecretHeaders } : { secretHeaders: undefined }),
+    };
+    if (!credentials.webhookUrl) delete credentials.webhookUrl;
+    if (!credentials.secretHeaders) delete credentials.secretHeaders;
+    if (credentialsChanged) data.credentialsEnc = encryptCredentials(credentials);
     if (enabled) {
       const direction = parsed.direction ?? existing.direction;
-      const config = parsed.config ?? parseConfig(existing.config);
+      const config = resolveRuntimeConfig(nextPublicConfig ?? parseConfig(existing.config), credentials);
+      const { webhookConfigured: _wc, webhookHost: _wh, secretHeaderNames: _sh, ...schemaConfig } = config;
+      const { webhookUrl: _wu, secretHeaders: _shs, ...schemaCredentials } = credentials;
       // Older generic connections used the provider spelling "webhook".
       const provider = existing.provider === "webhook" ? "generic_webhook" : existing.provider;
-      createItsmConnectionSchema.parse({ name: parsed.name ?? existing.name, provider, direction, credentials, config });
+      createItsmConnectionSchema.parse({
+        name: parsed.name ?? existing.name,
+        provider,
+        direction,
+        credentials: schemaCredentials,
+        config: schemaConfig,
+      });
       if (supportsOutbound(direction)) assertOutboundReady(provider as ItsmProvider, config, credentials);
     }
   }

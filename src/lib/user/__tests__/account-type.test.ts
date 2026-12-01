@@ -13,6 +13,7 @@ const { prismaMock, teamServiceMock, assertAdminAccessMayBeRemovedMock, assertPl
 		userServerAccess: { deleteMany: vi.fn() },
 		userStorageAccess: { deleteMany: vi.fn() },
 		userRole: { upsert: vi.fn(), deleteMany: vi.fn() },
+		shareLink: { updateMany: vi.fn() },
 		$transaction: vi.fn(),
 	},
 	teamServiceMock: {
@@ -72,6 +73,21 @@ describe("setAccountType", () => {
 		expect(prismaMock.userServerAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
 		expect(prismaMock.userStorageAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
 		expect(prismaMock.userRole.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: { userId: "u1", roleId: "role_admin" } }));
+		// No customer membership to leave: no share link is touched.
+		expect(prismaMock.shareLink.updateMany).not.toHaveBeenCalled();
+	});
+
+	it("revokes the share links a promoted account created in the customer it leaves", async () => {
+		prismaMock.teamMember.findUnique.mockResolvedValue({ teamId: "team_old" });
+		prismaMock.shareLink.updateMany.mockResolvedValue({ count: 2 });
+		await setAccountType("u1", { type: "admin" }, admin);
+		expect(prismaMock.shareLink.updateMany).toHaveBeenCalledWith({
+			where: { createdBy: "u1", teamId: "team_old", revokedAt: null },
+			data: { revokedAt: expect.any(Date) },
+		});
+		// In the same transaction as the membership removal.
+		expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
+		expect(prismaMock.teamMember.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
 	});
 
 	it.each([

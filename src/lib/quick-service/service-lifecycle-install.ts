@@ -41,6 +41,12 @@ import {
 } from "./service-internals";
 import type { ServiceTemplate } from "./types";
 import { hubHostDockerSocketMount } from "@/lib/runtime/platform-paths";
+import {
+	assertQuickServiceLease,
+	rethrowIfQuickServiceLeaseLost,
+	withQuickServiceLease,
+	type QuickServiceLease,
+} from "./lease";
 
 const { normalizeVolumeEndpoint, splitContainerPathAndOptions, DOCKER_SOCKET, TRUSTED_HOST_MOUNTS } = __internals;
 
@@ -55,13 +61,14 @@ export class ContainerCommittedError extends Error {
 async function rollbackInstallToSnapshot(
 	where: { id: string; instanceKey: string; slug: string; serverId: string | null },
 	before: QuickServiceSnapshot | null,
+	lease?: QuickServiceLease,
 ) {
 	if (!before) {
-		await prisma.quickService.delete({ where });
+		await withQuickServiceLease(lease, (db) => db.quickService.delete({ where }));
 		return { status: "deleted", reason: "fresh-install-failed" };
 	}
 
-	await prisma.quickService.update({
+	await withQuickServiceLease(lease, (db) => db.quickService.update({
 		where,
 		data: {
 			status: before.status,
@@ -76,7 +83,7 @@ async function rollbackInstallToSnapshot(
 			volumesJson: before.volumesJson,
 			error: before.error ?? null,
 		},
-	});
+	}));
 	return { ...before, rollbackReason: "restore-previous-service-row" };
 }
 
@@ -88,6 +95,8 @@ export interface InstallOptions {
 	target?: DockerTarget;
 	installNoticeCredentials?: QuickServiceCredential[];
 	installNoticeNotes?: string[];
+	/** The queued job attempt running the install: container steps and writes are fenced on it. */
+	lease?: QuickServiceLease;
 }
 export async function installService(opts: InstallOptions) {
 	const target: DockerTarget = opts.target ?? { kind: "local" };
@@ -96,7 +105,7 @@ export async function installService(opts: InstallOptions) {
 }
 
 async function installServiceUnlocked(opts: InstallOptions) {
-	const { template, userId, customPort, installNoticeCredentials = [], installNoticeNotes = [] } = opts;
+	const { template, userId, customPort, installNoticeCredentials = [], installNoticeNotes = [], lease } = opts;
 	const target: DockerTarget = opts.target ?? { kind: "local" };
 	const instanceKey = instanceKeyForTarget(target);
 	const serverId = target.kind === "remote" ? target.serverId : null;
@@ -120,6 +129,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 		status: "started",
 		detail: { image: template.image, requestedPort: customPort ?? null },
 		diff: { before, after: null },
+		lease,
 	});
 
 	// Port allocation:
@@ -212,18 +222,19 @@ async function installServiceUnlocked(opts: InstallOptions) {
 			};
 			// A concurrent insert after an empty snapshot must conflict. Updating it
 			// would make our fresh-install rollback delete someone else's row.
-			const saved = before
-				? await prisma.quickService.update({ where: { id: before.id, ...identity, ...ownerScope }, data: configuration })
-				: await prisma.quickService.create({
+			const saved = await withQuickServiceLease(lease, (db) => before
+				? db.quickService.update({ where: { id: before.id, ...identity, ...ownerScope }, data: configuration })
+				: db.quickService.create({
 					data: {
 						instanceKey, slug: template.slug, ...(server && { server: { connect: server } }),
 						...configuration, name: template.name, category: template.category,
 						icon: template.icon, description: template.description, createdBy: userId ?? null,
 					},
-				});
+				}));
 			return { hostPort: chosenPort, svc: saved };
 		} catch (err) {
 			if (reservedPorts.length > 0) releasePortReservations(reservedPorts, owner);
+			rethrowIfQuickServiceLeaseLost(err, lease);
 			// The conditional write failed. Record the pre-install snapshot so
 			// operators can see what state was supposed to be transitioned to.
 			const msg = err instanceof Error ? err.message.slice(0, 500) : String(err);
@@ -243,7 +254,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 	});
 
 	try {
-		return await recreateDockerContainer(svc.id, template, hostPort, { userId, credentials: installNoticeCredentials, notes: installNoticeNotes, target, previousId: before?.containerId });
+		return await recreateDockerContainer(svc.id, template, hostPort, { userId, credentials: installNoticeCredentials, notes: installNoticeNotes, target, previousId: before?.containerId, lease });
 	} catch (err) {
 		if (err instanceof ContainerCommittedError) {
 			// Running and accepted; only its final bookkeeping failed. The row
@@ -257,15 +268,19 @@ async function installServiceUnlocked(opts: InstallOptions) {
 				status: "failed",
 				detail: { image: template.image, port: hostPort, error: msg.slice(0, 500), phase: "finalize", containerId: err.containerId },
 				diff: { before, after: { status: "unknown", containerId: err.containerId } },
+				lease,
 			}).catch(() => undefined);
 			throw new BusinessError(t("backend.quick-service.installFailedWithMessage", { message: msg }));
 		}
+		// Lost the job: no rollback, audit or notice. The row stays "installing" and the
+		// stuck-install sweep records whatever Docker then runs.
+		rethrowIfQuickServiceLeaseLost(err, lease);
 		// recreateDockerContainer already removed any container it created and
 		// restored a previous one; removing the container name again here would
 		// delete that restored container (or a healthy one whose bookkeeping
 		// failed afterwards).
 		const msg = dockerErrorMessage(err);
-		const rollback = await rollbackInstallToSnapshot({ id: svc.id, ...identity, ...ownerScope }, before);
+		const rollback = await rollbackInstallToSnapshot({ id: svc.id, ...identity, ...ownerScope }, before, lease);
 		await writeQuickServiceAudit({
 			target,
 			userId,
@@ -277,6 +292,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 				before,
 				after: rollback,
 			},
+			lease,
 		});
 		await notifyQuickServiceInstallFailure(userId, template, msg, target);
 		if (err instanceof ConflictError) throw err;
@@ -296,10 +312,21 @@ export async function recreateDockerContainer(
 	serviceId: string,
 	tmpl: ServiceTemplate,
 	hostPort: number,
-	notice?: { previousId?: string | null; userId?: string; credentials?: QuickServiceCredential[]; notes?: string[]; target?: DockerTarget; auditAction?: "install" | "start" | "update" },
+	notice?: {
+		previousId?: string | null; userId?: string; credentials?: QuickServiceCredential[]; notes?: string[]; target?: DockerTarget;
+		auditAction?: "install" | "start" | "update";
+		/**
+		 * The queued job attempt running this. Ownership is checked before every step that changes containers
+		 * (rename and stop the current one, create its replacement, remove the old one) and the final state is
+		 * written under the job row's lock: an attempt that lost its job stops at the next step instead of
+		 * replacing a container while another operation runs on the same service.
+		 */
+		lease?: QuickServiceLease;
+	},
 ) {
 	validateTemplate(tmpl);
 	const target: DockerTarget = notice?.target ?? { kind: "local" };
+	const lease = notice?.lease;
 	const containerName = safeContainerName(tmpl.slug);
 	const internalPort = tmpl.internalPort ?? tmpl.defaultPort;
 	const installId = randomUUID();
@@ -341,16 +368,28 @@ export async function recreateDockerContainer(
 	}
 	args.push(tmpl.image, ...parseCommandArgs(tmpl.command));
 
+	await assertQuickServiceLease(lease);
 	await verifyDockerMounts(target, mounts);
 	const backupName = `${containerName}__prev_${installId}`;
 	const previous = await ownedContainer(target, containerName, serviceId, { storedId: notice?.previousId });
 	if (previous) {
+		// About to take the running container out of service.
+		await assertQuickServiceLease(lease);
 		try {
 			await dockerExec(target, ["rename", previous, backupName], 15_000);
 		} catch (error) {
 			// Without the renamed copy there is nothing to roll back to. The
 			// current container is untouched; stop instead of deleting it.
 			throw new BusinessError(t("backend.quick-service.renameForRollbackFailed", { message: dockerErrorMessage(error) }));
+		}
+		try {
+			await assertQuickServiceLease(lease);
+		} catch (error) {
+			// Lost the job between the rename and the stop: the container still runs,
+			// so only the rename is undone (a renamed one would keep its ports while the
+			// service looked gone), and nothing else is touched.
+			await dockerExec(target, ["rename", previous, containerName], 15_000).catch(() => undefined);
+			throw error;
 		}
 		{
 			try {
@@ -373,25 +412,36 @@ export async function recreateDockerContainer(
 	let containerId = "";
 	let health: string;
 	try {
+		await assertQuickServiceLease(lease);
 		const { stdout } = await dockerRun(target, args, 300_000);
 		containerId = stdout.trim();
 		if (!/^[a-f0-9]{64}$/.test(containerId)) throw new BusinessError(t("backend.quickService.targetMismatch"));
+		await assertQuickServiceLease(lease);
 		await applyPostInstallSetup(target, tmpl, containerId);
 		// `docker run -d` succeeds once the container exists. Accept the new
 		// container only if it is actually up (and healthy when it has a
 		// healthcheck); otherwise fall through to the rollback below while the
 		// previous container still exists.
-		health = await assertContainerStarted(target, containerId);
+		health = await assertContainerStarted(target, containerId, lease?.signal);
 	} catch (err) {
+		// Lost the job: leave both containers as they are. Restoring or removing
+		// either one could undo what the operation that owns the service now does;
+		// the stuck-install sweep records whatever then runs under the name.
+		rethrowIfQuickServiceLeaseLost(err, lease);
 		const cleanupNotes: string[] = [];
 		try {
 			const partial = await ownedContainer(target, containerName, serviceId, { installId });
-			if (partial) await dockerExec(target, ["rm", "-f", partial], 15_000);
+			if (partial) {
+				await assertQuickServiceLease(lease);
+				await dockerExec(target, ["rm", "-f", partial], 15_000);
+			}
 		} catch (cleanupErr) {
+			rethrowIfQuickServiceLeaseLost(cleanupErr, lease);
 			cleanupNotes.push(t("backend.quick-service.cleanupLeftoverFailed", { message: dockerErrorMessage(cleanupErr) }));
 		}
 		if (previous) {
 			try {
+				await assertQuickServiceLease(lease);
 				await dockerExec(target, ["rename", previous, containerName], 15_000);
 				try {
 					await dockerExec(target, ["start", previous], 30_000);
@@ -399,6 +449,7 @@ export async function recreateDockerContainer(
 					cleanupNotes.push(t("backend.quick-service.previousRestoredNotStarted", { message: dockerErrorMessage(startErr) }));
 				}
 			} catch (restoreErr) {
+				rethrowIfQuickServiceLeaseLost(restoreErr, lease);
 				cleanupNotes.push(t("backend.quick-service.previousKeptAsBackup", { name: backupName, message: dockerErrorMessage(restoreErr) }));
 			}
 		}
@@ -407,6 +458,8 @@ export async function recreateDockerContainer(
 	}
 
 	if (previous) {
+		// The replacement runs; removing the preserved original is the last destructive step.
+		await assertQuickServiceLease(lease);
 		try {
 			await dockerExec(target, ["rm", "-f", previous], 15_000);
 		} catch {
@@ -423,17 +476,21 @@ export async function recreateDockerContainer(
 		serverId: target.kind === "local" ? null : target.serverId,
 		...(target.kind === "remote" && target.expectedTeamId !== undefined ? { server: { teamId: target.expectedTeamId, ...target.endpoint } } : {}),
 	};
+	const accept = () => withQuickServiceLease(lease, (db) => db.quickService.update({ where, data: { status: "running", containerId, error: null } }));
 	let saved;
 	try {
-		saved = await prisma.quickService.update({ where, data: { status: "running", containerId, error: null } })
-			.catch(async () => {
+		saved = await accept()
+			.catch(async (error: unknown) => {
+				// A lost job is not retried (and not "committed" by this attempt).
+				rethrowIfQuickServiceLeaseLost(error, lease);
 				await new Promise((resolve) => setTimeout(resolve, 500));
-				return prisma.quickService.update({ where, data: { status: "running", containerId, error: null } });
+				return accept();
 			});
 	} catch (error) {
+		rethrowIfQuickServiceLeaseLost(error, lease);
 		// The pre-recreate status already makes this row eligible for recovery
 		// if the database remains offline through this last write.
-		await prisma.quickService.update({ where, data: { status: "installing", containerId } }).catch(() => undefined);
+		await withQuickServiceLease(lease, (db) => db.quickService.update({ where, data: { status: "installing", containerId } })).catch(() => undefined);
 		throw new ContainerCommittedError(containerId, error);
 	}
 	await writeQuickServiceAudit({
@@ -446,8 +503,12 @@ export async function recreateDockerContainer(
 		diff: {
 			after: { status: "running", port: hostPort, containerId, image: tmpl.image },
 		},
+		lease,
 	});
-	await notifyQuickServiceInstallSuccess(notice?.userId, tmpl, hostPort, notice?.credentials ?? [], notice?.notes ?? [], target);
+	// The state is saved; an attempt that has lost its job since sends no notice of it.
+	if (!lease?.signal.aborted) {
+		await notifyQuickServiceInstallSuccess(notice?.userId, tmpl, hostPort, notice?.credentials ?? [], notice?.notes ?? [], target);
+	}
 	return saved;
 }
 

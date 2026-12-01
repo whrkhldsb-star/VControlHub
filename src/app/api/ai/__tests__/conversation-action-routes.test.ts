@@ -105,6 +105,23 @@ describe("AI conversation, hosted action and ops log routes", () => {
 		expect((await hosted.PATCH(req("PATCH", "http://local/api/ai/hosted-actions/c_1", { action: "explode" }), { params })).status).toBe(400);
 	});
 
+	it("answers a decision on another user's card with an allowlisted receipt (P2-8)", async () => {
+		const card = {
+			id: "c_1", status: "APPROVED", requesterId: "someone_else", serverId: "srv_secret", targetServerIds: ["srv_secret", "srv_b"],
+			teamId: "team_1", conversationId: "conv_x", messageId: "msg_x", params: JSON.stringify({ command: "cat /secret" }),
+			result: "{}", errorMessage: "detail", commandRequestId: "cmd_1",
+		};
+		mocks.hostedFindUnique.mockResolvedValueOnce(card);
+		const approved = await hosted.PATCH(req("PATCH", "http://local/api/ai/hosted-actions/c_1", { action: "approve" }), { params });
+		const body = await approved.json();
+		expect(body.action).toEqual({ id: "c_1", status: "APPROVED" });
+		expect(JSON.stringify(body)).not.toMatch(/srv_secret|srv_b|conv_x|cat \/secret|detail/);
+
+		mocks.rejectHostedAction.mockResolvedValueOnce({ ...card, status: "REJECTED" });
+		const rejected = await hosted.PATCH(req("PATCH", "http://local/api/ai/hosted-actions/c_1", { action: "reject", reason: "no" }), { params });
+		expect(await rejected.json()).toEqual({ success: true, action: { id: "c_1", status: "REJECTED" } });
+	});
+
 	it("model probing needs ai:manage and validates the credentials body", async () => {
 		expect((await probe.POST(req("POST", "http://local/api/ai/models/probe", { type: "OPENAI_COMPATIBLE", baseUrl: "https://api.example.test", apiKey: "k" }))).status).toBe(403);
 		routeSession.current = customerSession(["ai:manage"]);

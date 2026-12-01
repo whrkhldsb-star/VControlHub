@@ -199,7 +199,7 @@ export function setupRdpWebSocket(server: HttpServer) {
   * longest, if one has been silent past PONG_TOLERANCE_MS.
   */
  const liveSessions = new Map<string, { userId: string; silentMs: () => number; supersede: (reason?: string) => void }>();
- /** Every connection with the digest of the session cookie it came with (see lib/ws/session-signout). */
+ /** Every connection with the digest of the sign-in its session cookie belongs to (see lib/ws/session-signout). */
  const connections = new Map<WebSocket, { tokenHash: string; getUserId: () => string | undefined; signOut: () => void }>();
  // Signing a cookie out on its device (or signout-all for the account) ends the desktops immediately.
  const detachSignout = onSessionSignout((signedOutUserId, tokenHash) => {

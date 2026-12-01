@@ -84,19 +84,25 @@ export async function POST(request: Request) {
       if (entries.length !== body.fileEntryIds.length)
         throw new ValidationError(apiCopy("apiCopy.files.op.unavailable"));
       for (let offset = 0; offset < entries.length; offset += 20) {
+        const slice = entries.slice(offset, offset + 20);
+        const ops: Array<"read" | "write" | "delete"> =
+          body.action === "copy"
+            ? ["read"]
+            : body.action === "delete"
+              ? ["delete"]
+              : body.action === "move"
+                ? ["read", "write"]
+                : ["write"];
         const access = await Promise.all(
-          entries.slice(offset, offset + 20).map((entry) =>
-            assertStorageAccess({
-              session: session,
-              storageNodeId: entry.storageNodeId,
-              relativePath: entry.relativePath,
-              operation:
-                body.action === "copy"
-                  ? "read"
-                  : body.action === "delete"
-                    ? "delete"
-                    : "write",
-            }),
+          slice.flatMap((entry) =>
+            ops.map((operation) =>
+              assertStorageAccess({
+                session: session,
+                storageNodeId: entry.storageNodeId,
+                relativePath: entry.relativePath,
+                operation,
+              }),
+            ),
           ),
         );
         if (access.some((item) => !item.allowed))

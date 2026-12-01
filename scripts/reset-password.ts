@@ -1,6 +1,6 @@
 import { hashPassword } from "@/lib/auth/password";
 import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { createPrismaPgAdapter } from "@/lib/db/pg-adapter";
 
 /**
  * Reset the platform administrator's password:
@@ -27,7 +27,7 @@ async function resetPassword() {
     process.exitCode = 2;
     return;
   }
-  const adapter = new PrismaPg(process.env.DATABASE_URL!);
+  const adapter = createPrismaPgAdapter(process.env.DATABASE_URL!);
   const prisma = new PrismaClient({ adapter });
   try {
     const hash = await hashPassword(nextPassword);

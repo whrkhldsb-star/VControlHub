@@ -7,6 +7,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import { PLATFORM_RECEIPT_PREFIX } from "@/lib/backup/service-types";
 import type { Prisma } from "@prisma/client";
 
@@ -767,17 +768,29 @@ export async function exportApprovalPolicyOverrides(scope: ExportScope, db: Expo
   }));
 }
 
+/**
+ * The id prefix of every snippet written in customer `teamId`: Snippet has no
+ * owner column, so its immutable, server-generated id records the customer it
+ * was created in (`sn-team-<sha256(teamId)>-…`, see teamSnippetPrefix in
+ * snippet/service; a regression test keeps the two in step).
+ */
+export function teamSnippetIdPrefix(teamId: string): string {
+  return `sn-team-${createHash("sha256").update(teamId).digest("hex")}-`;
+}
+
 export async function exportSnippets(
   scope: ExportScope,
-  memberUserIds: string[],
+  teamId: string | null,
   db: ExportDb = prisma,
 ) {
   if (scope === "team") {
-    if (memberUserIds.length === 0) return [];
+    if (!teamId) return [];
     const rows = await readAllPages(async (page) => db.snippet.findMany({
-      // Snippet has no teamId yet, so team exports must derive ownership from
-      // the creator directory. Public visibility is not export ownership.
-      where: { createdBy: { in: memberUserIds } },
+      // Owned by the customer they were written in, whoever wrote them and
+      // wherever that person is now: a member transferred from another
+      // customer brings no private snippet of that customer into this export.
+      // Legacy and platform rows have no provable customer and stay out.
+      where: { id: { startsWith: teamSnippetIdPrefix(teamId) } },
       orderBy: [{ title: "asc" }, { id: "asc" }],
       ...page,
     }));

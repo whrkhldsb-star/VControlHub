@@ -1,7 +1,7 @@
 // Compare the actual archive bytes to the COPY rows of its own pg_dump snapshot.
 // A second live database query can see a different set of rows after an upload.
 import { createHash } from "node:crypto";
-import { createReadStream } from "node:fs";
+import { createReadStream, realpathSync } from "node:fs";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
@@ -97,13 +97,32 @@ export async function expectedArchiveFiles(dump, env, appDir, roots, versionRoot
   const { data, dumpChecksum } = await readDumpReferences(dump, schema);
   const nodes = new Map(data.StorageNode.map((node) => [node.id, node]));
   const expected = new Map();
+  const realCache = new Map();
+  const canonicalDir = (dir) => {
+    const resolved = path.resolve(dir);
+    if (realCache.has(resolved)) return realCache.get(resolved);
+    let real = resolved;
+    try { real = realpathSync(resolved); } catch { /* absent root stays lexical */ }
+    realCache.set(resolved, real);
+    return real;
+  };
+  const canonicalRoots = roots.map((entry) => ({
+    ...entry,
+    canonicalDirectory: canonicalDir(entry.directory),
+  }));
+  const isWindows = process.platform === "win32";
+  const startsWithDir = (filePath, dirPath) => {
+    const prefix = dirPath.endsWith(path.sep) ? dirPath : `${dirPath}${path.sep}`;
+    return isWindows ? filePath.toLowerCase().startsWith(prefix.toLowerCase()) : filePath.startsWith(prefix);
+  };
   function add(base, relative, size, checksum) {
-    const file = path.resolve(base, relative);
-    const parent = path.relative(base, file);
+    const canonicalBase = canonicalDir(base);
+    const file = path.resolve(canonicalBase, relative);
+    const parent = path.relative(canonicalBase, file);
     if (!parent || parent === ".." || parent.startsWith(`..${path.sep}`) || path.isAbsolute(parent)) throw new Error("Incomplete backup: database references a file outside its storage root");
-    const root = roots.find(({ directory }) => file.startsWith(`${directory}${path.sep}`));
+    const root = canonicalRoots.find(({ canonicalDirectory }) => startsWithDir(file, canonicalDirectory));
     if (!root) throw new Error(`Incomplete backup: database file is outside archive coverage: ${file}`);
-    const member = path.posix.join(root.member, path.relative(root.directory, file).split(path.sep).join("/"));
+    const member = path.posix.join(root.member, path.relative(root.canonicalDirectory, file).split(path.sep).join("/"));
     const previous = expected.get(member);
     if (previous && ((size && previous.size && size !== previous.size) || (checksum && previous.checksum && checksum !== previous.checksum))) {
       throw new Error(`Incomplete backup: conflicting database references for ${member}`);

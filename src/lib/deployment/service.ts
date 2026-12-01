@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import type { Prisma } from "@prisma/client";
 import { renderDeploymentCommand, type DeploymentShell } from "./variables";
+import { deploymentCommandKey, rollbackCommandKey } from "./command-keys";
+import { DISPATCH_EVIDENCE_SELECT, targetMayHaveRun } from "@/lib/command/dispatch-evidence";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -210,7 +213,18 @@ async function createDeploymentRunFromTemplateUnlocked(
           !isDeepStrictEqual(existing.variables, normalized.variables)) {
         throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
       }
-      if (existing.commandRequestId) return existing;
+      // A run that ever submitted its command is never submitted again. The link is
+      // its receipt, written in the command's own transaction; a run that moved past
+      // PENDING took that status from its command, which stays true after
+      // operation-task retention deleted the command and cleared the link
+      // (onDelete: SetNull). Re-submitting such a run executed a finished
+      // deployment a second time.
+      if (existing.commandRequestId || existing.status !== "PENDING") return existing;
+      // Still PENDING and unlinked: either nothing was ever submitted, or an older
+      // release created the command but lost the link. The command key replays
+      // that command (retention keeps it while this run can claim it); only a run
+      // with no command at all submits one, linked in the same transaction.
+      let linkedInTransaction = false;
       const command = await submitDeploymentCommand({
         title: commandRequestTitle("Deployment: ", template.name),
         command: existing.renderedCommand,
@@ -220,9 +234,12 @@ async function createDeploymentRunFromTemplateUnlocked(
         serverIds: existing.serverIds,
         teamId: existing.teamId,
         idempotencyKey: deploymentCommandKey(existing.id, existing.idempotencyKey),
-      }, session);
-      const recovered = await prisma.deploymentRun.updateMany({
-        where: { id: existing.id, teamId: existing.teamId, commandRequestId: null, AND: deploymentRunTeamWhere(session) },
+      }, session, async (tx, commandRequestId) => {
+        await linkSubmittedDeploymentRun(tx, existing, commandRequestId);
+        linkedInTransaction = true;
+      });
+      const recovered = linkedInTransaction ? { count: 1 } : await prisma.deploymentRun.updateMany({
+        where: { id: existing.id, teamId: existing.teamId, commandRequestId: null, status: "PENDING", AND: deploymentRunTeamWhere(session) },
         data: {
           commandRequestId: command.id,
           status: command.status === "PENDING_APPROVAL" ? "PENDING" : "RUNNING",
@@ -275,6 +292,9 @@ async function createDeploymentRunFromTemplateUnlocked(
   try {
     // No session on createCommandRequest: stamp teamId from the DeploymentRun so the
     // spawned CommandRequest is not null-team (shared across all tenants in list views).
+    // The run is linked in the command's own transaction: the link is the durable
+    // receipt that this run submitted a command, so a retry never submits it again.
+    let linkedInTransaction = false;
     const command = await submitDeploymentCommand({
       title: commandRequestTitle("Deployment: ", template.name),
       command: renderedCommand,
@@ -284,16 +304,22 @@ async function createDeploymentRunFromTemplateUnlocked(
       serverIds: normalized.serverIds,
       teamId,
       idempotencyKey: deploymentCommandKey(run.id, idempotencyKey),
-    }, session);
+    }, session, async (tx, commandRequestId) => {
+      await linkSubmittedDeploymentRun(tx, { id: run.id, teamId }, commandRequestId);
+      linkedInTransaction = true;
+    });
+    // A replayed command (created earlier under the same key) is linked here instead.
     // Awaited so a failed link write is settled below too: unawaited, it
     // escaped this catch and left the run PENDING and unlinked for good.
-    const linked = await prisma.deploymentRun.update({
-      where: { id: run.id, teamId, commandRequestId: null },
-      data: {
-        commandRequestId: command.id,
-        status: command.status === "PENDING_APPROVAL" ? "PENDING" : "RUNNING",
-      },
-    });
+    const linked = linkedInTransaction
+      ? await prisma.deploymentRun.findUniqueOrThrow({ where: { id: run.id } })
+      : await prisma.deploymentRun.update({
+        where: { id: run.id, teamId, commandRequestId: null },
+        data: {
+          commandRequestId: command.id,
+          status: command.status === "PENDING_APPROVAL" ? "PENDING" : "RUNNING",
+        },
+      });
     publishOperationTasksUpdated({
       source: "deployment",
       teamId,
@@ -317,12 +343,13 @@ async function createDeploymentRunFromTemplateUnlocked(
 async function submitDeploymentCommand(
   input: Parameters<typeof createCommandRequest>[0],
   session?: SessionScope,
+  recordCreation?: (tx: Prisma.TransactionClient, commandRequestId: string) => Promise<void>,
 ) {
   const internalOptions = session
     ? { submitterMayExecute: sessionHasPermission(session, "command:execute") }
     : undefined;
-  const command = internalOptions
-    ? await createCommandRequest(input, undefined, undefined, undefined, internalOptions)
+  const command = internalOptions || recordCreation
+    ? await createCommandRequest(input, undefined, undefined, recordCreation, internalOptions)
     : await createCommandRequest(input);
   if (command.initiatedByType !== "ASSISTANT" || command.requesterId !== input.requesterId ||
     command.teamId !== (input.teamId ?? null) || command.idempotencyKey !== input.idempotencyKey) {
@@ -331,11 +358,21 @@ async function submitDeploymentCommand(
   return command;
 }
 
-function deploymentCommandKey(runId: string, storedKey: string | null) {
-  // Older requests used their scoped external key. All new command keys bind to the run ID.
-  const legacy = storedKey && !storedKey.startsWith("v2:") ? "deployment:" + storedKey : null;
-  // An oversized old command key could never have created a command.
-  return legacy && legacy.length <= 300 ? legacy : "deployment:" + runId;
+/**
+ * Link a still-PENDING run to the command just created for it, inside that command's transaction. If the run was
+ * linked or settled meanwhile the command rolls back with it instead of running unrecorded.
+ */
+async function linkSubmittedDeploymentRun(
+  tx: Prisma.TransactionClient,
+  run: { id: string; teamId: string | null },
+  commandRequestId: string,
+) {
+  const command = await tx.commandRequest.findUniqueOrThrow({ where: { id: commandRequestId }, select: { status: true } });
+  const linked = await tx.deploymentRun.updateMany({
+    where: { id: run.id, teamId: run.teamId, commandRequestId: null, status: "PENDING" },
+    data: { commandRequestId, status: command.status === "PENDING_APPROVAL" ? "PENDING" : "RUNNING" },
+  });
+  if (linked.count === 0) throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
 }
 
 /**
@@ -523,7 +560,7 @@ export async function listDeploymentRuns(session: SessionScope,
   const repairedCompletion = await clearRecoveredCompletionTimes(runs);
   if (await healUnlinkedDeploymentRuns(runs) || repairedCompletion) runs = await page();
   await refreshDeploymentRollbackStatuses(runs.flatMap((run) => run.rollbackAttempts ?? []));
-  return Promise.all(
+  const resolved = await Promise.all(
     runs.map((run) =>
       persistResolvedDeploymentRunStatus({
         ...run,
@@ -534,6 +571,44 @@ export async function listDeploymentRuns(session: SessionScope,
       }),
     ),
   );
+  return withVisibleDeploymentTargets(resolved, session);
+}
+
+type DeploymentTargetLists = {
+  teamId: string | null;
+  serverIds: string[];
+  snapshot?: { serverIds: string[] } | null;
+  rollbackAttempts?: Array<{ serverIds: string[] }>;
+};
+
+/**
+ * A run, its snapshot and its rollback attempts keep the raw server ids frozen at launch. History lists only the
+ * servers this viewer may read now (server:read and its server scope) that still belong to the run's customer: a
+ * server since moved to another customer, or hidden from this user by a per-server grant, is left out of every list.
+ * Without server:read none are listed. Done after the bookkeeping above, which compares the full lists.
+ */
+async function withVisibleDeploymentTargets<Run extends DeploymentTargetLists>(runs: Run[], session: SessionScope): Promise<Run[]> {
+  const listed = (serverIds: string[] | null | undefined) => (Array.isArray(serverIds) ? serverIds : []);
+  const ids = [...new Set(runs.flatMap((run) => [
+    ...listed(run.serverIds),
+    ...listed(run.snapshot?.serverIds),
+    ...(run.rollbackAttempts ?? []).flatMap((attempt) => listed(attempt.serverIds)),
+  ]))];
+  const readable = ids.length > 0 && sessionHasPermission(session, "server:read")
+    ? await prisma.server.findMany({ where: { id: { in: ids }, AND: serverTeamWhere(session) }, select: { id: true, teamId: true } })
+    : [];
+  const teamOfServer = new Map(readable.map((server) => [server.id, server.teamId ?? null]));
+  return runs.map((run) => {
+    const visible = (serverIds: string[]) => (Array.isArray(serverIds)
+      ? serverIds.filter((id) => teamOfServer.has(id) && teamOfServer.get(id) === (run.teamId ?? null))
+      : serverIds);
+    return {
+      ...run,
+      serverIds: visible(run.serverIds),
+      ...(run.snapshot ? { snapshot: { ...run.snapshot, serverIds: visible(run.snapshot.serverIds) } } : {}),
+      ...(run.rollbackAttempts ? { rollbackAttempts: run.rollbackAttempts.map((attempt) => ({ ...attempt, serverIds: visible(attempt.serverIds) })) } : {}),
+    };
+  });
 }
 
 type RollbackRunWithCommand = {
@@ -582,10 +657,6 @@ async function refreshDeploymentRollbackStatuses(runs: RollbackRunWithCommand[])
 }
 
 const ACTIVE_ROLLBACK_STATUSES = new Set(["PENDING", "APPROVED", "RUNNING"]);
-
-function rollbackCommandKey(rollbackId: string) {
-  return `deployment-rollback:${rollbackId}`;
-}
 
 /**
  * Resolve a rollback whose command creation or link was interrupted. If a
@@ -646,6 +717,28 @@ export function canRollbackSourceCommand(command: { status: string } | null, run
   return runStatus === "COMPLETED";
 }
 
+/**
+ * The snapshot servers a rollback may run on: only those where the deployment can actually have run. A deployment
+ * whose command failed partway (refused on one server before dispatch, a halted canary or rollout, a revoked grant)
+ * never touched some of its targets, and rolling back there runs the undo of something that never happened, on a
+ * server that may hold an unrelated installation. Per-target dispatch evidence decides (see targetMayHaveRun).
+ * A run whose command retention has deleted is rollbackable only when it settled COMPLETED, and a completed command
+ * completed on every target; operation-task retention keeps the command of a FAILED run, whose targets are the only
+ * record of where it ran.
+ */
+async function rollbackTargetServerIds(
+  sourceRun: { status: string; commandRequestId: string | null },
+  snapshotServerIds: string[],
+): Promise<string[]> {
+  if (!sourceRun.commandRequestId) return sourceRun.status === "COMPLETED" ? snapshotServerIds : [];
+  const targets = await prisma.commandTarget.findMany({
+    where: { commandRequestId: sourceRun.commandRequestId },
+    select: DISPATCH_EVIDENCE_SELECT,
+  });
+  const ran = new Set(targets.filter(targetMayHaveRun).map((target) => target.serverId));
+  return snapshotServerIds.filter((serverId) => ran.has(serverId));
+}
+
 export async function createDeploymentRollbackRun(
   input: { sourceRunId: string; requesterId: string; reason?: string },
   session: SessionScope,
@@ -661,13 +754,17 @@ export async function createDeploymentRollbackRun(
   const snapshot = sourceRun.snapshot;
   if (!snapshot) throw new NotFoundError(t("backend.deployment.thisDeploymentHasNoSnapshotAvailableForRollback"));
   if (!snapshot.rollbackCommand?.trim()) throw new ValidationError(t("backend.deployment.thisDeploymentSnapshotHasNoRollbackCommand"));
+  // Only the servers the deployment can have run on; none at all means there is nothing to roll back.
+  const rollbackServerIds = await rollbackTargetServerIds(
+    { status: sourceRun.status, commandRequestId: sourceRun.commandRequestId ?? null },
+    Array.isArray(snapshot.serverIds) ? snapshot.serverIds : [],
+  );
+  if (rollbackServerIds.length === 0) throw new ValidationError(t("backend.deployment.rollbackRequiresExecutedRun"));
   // The snapshot froze raw server ids at launch time. Re-check visibility (not
   // availability — a rollback is exactly what you run when a target is sick) so
   // a server that has since moved to another customer cannot be commanded through an old
   // run.
-  if (Array.isArray(snapshot.serverIds) && snapshot.serverIds.length > 0) {
-    await loadDeploymentServersInScope(snapshot.serverIds, session);
-  }
+  await loadDeploymentServersInScope(rollbackServerIds, session);
 
   // Serialize concurrent rollback POSTs for the same source run.
   const releaseLock = await acquireAdvisoryLock("deployment-rollback", sourceRun.id);
@@ -701,7 +798,7 @@ export async function createDeploymentRollbackRun(
         sourceRunId: sourceRun.id,
         snapshotId: snapshot.id,
         rollbackCommand: snapshot.rollbackCommand,
-        serverIds: snapshot.serverIds,
+        serverIds: rollbackServerIds,
         reason,
         createdBy: input.requesterId,
         status: "PENDING",
@@ -710,13 +807,15 @@ export async function createDeploymentRollbackRun(
 
     try {
       // Propagate parent DeploymentRun.teamId onto the CommandRequest (system path, no session).
+      // The request is the rollback starter's; its text stays the deployment author's
+      // (resolveCommandBodyOwners keeps it from a starter who may not read it).
       const command = await submitDeploymentCommand({
         title: commandRequestTitle("Rollback deployment: ", snapshot.templateName),
         command: snapshot.rollbackCommand,
         reason,
         submissionMode: "assistant",
         requesterId: input.requesterId,
-        serverIds: snapshot.serverIds,
+        serverIds: rollbackServerIds,
         teamId: rollbackTeamId,
         // Stable link from the rollback to its command: recovery finds the
         // command by this key if the link below is never written.

@@ -21,6 +21,7 @@ import { canAlertRuleTargetTeam } from "@/lib/alert/rule-scope";
 import { projectPlaybookJobMessage, redactLegacyPlaybookMessages } from "./legacy-messages";
 import { reconcileTerminalPlaybookJobs } from "./service";
 import { executePlaybookChain } from "./executor";
+import { playbookDefinitionSha256 } from "./execution-definition";
 import { redactWebhookResult } from "./webhook-result";
 import type { PlaybookStep, PlaybookStepResult } from "./types";
 import { toJsonValue } from "@/lib/db/json";
@@ -63,7 +64,12 @@ const PLAYBOOK_RUN_KEEP_LATEST = 25;
 type Payload = { runId: string };
 type ExecutionState =
   | { schemaVersion: 1; stepsSnapshot: PlaybookStep[] }
-  | { schemaVersion: 2; stepsSnapshot: PlaybookStep[]; actorId: string | null; chainRetry: number; sourceRuleTeamId?: string | null };
+  | {
+      schemaVersion: 2; stepsSnapshot: PlaybookStep[]; actorId: string | null; chainRetry: number; sourceRuleTeamId?: string | null;
+      /** A reviewed run (AI proposal): the digest of the definition that was confirmed (run-queue.ts). */
+      definitionSha256?: string;
+      riskInputsSha256?: string;
+    };
 type State = SingletonIntervalWorkerState;
 
 const playbookRunWorker = createSingletonIntervalWorker({
@@ -166,6 +172,12 @@ export async function processPlaybookRun(runId: string, jobId: string, signal?: 
   const steps = state ? state.stepsSnapshot : run.playbook.steps as unknown as PlaybookStep[];
   const chainRetry = state?.schemaVersion === 2 ? state.chainRetry : maxAttempts - 1;
   const sourceTeamId = state?.schemaVersion === 2 ? state.sourceRuleTeamId : undefined;
+  // A reviewed snapshot must still be the definition that was confirmed: a snapshot altered after it was queued
+  // never runs (terminal, like any other authorization failure).
+  if (state?.schemaVersion === 2 && typeof state.definitionSha256 === "string" &&
+      playbookDefinitionSha256({ steps: state.stepsSnapshot, chainRetry: state.chainRetry, teamId: run.teamId ?? null }) !== state.definitionSha256) {
+    throw new PlaybookAuthorizationError(t("backend.ai.automationProposalChanged"));
+  }
   const hasCommandStep = Array.isArray(steps) && steps.some((step) => step?.type === "run_command");
   if (hasCommandStep && !requesterId) {
     throw new Error("playbook command step requires a creator/requester");

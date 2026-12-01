@@ -25,7 +25,9 @@ import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import { t } from "@/lib/i18n/service-translations";
 
 import { classifyConfigWritePath, CONFIG_CHANGE_ID_REGEX, SHA256_HEX_REGEX } from "./config-write-policy";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint, TARGET_ENDPOINTS_PARAM } from "./hosted-endpoint";
 import { buildAssistantCommandRequestPayload, missingHostedPermission, sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
+import { projectHostedActionForViewer } from "./hosted-outcome";
 import { createPageHostedAction } from "./hosted-service";
 import { withHostedServerSnapshot } from "./hosted-snapshot";
 import { getToolByActionType } from "./hosted-tools";
@@ -83,12 +85,14 @@ export async function requestConfigRollback(
   // The server is checked again now: still enabled, still this customer's, still reachable by this account.
   const server = await prisma.server.findFirst({
     where: { id: source.serverId, enabled: true, teamId: source.teamId, AND: [serverTeamWhere(scope, "connect")] },
-    select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
+    select: { ...HOSTED_ENDPOINT_SELECT, name: true, policyTags: true },
   });
   if (!server) throw new BusinessError(t("backend.ai.rollbackServerUnavailable"));
   if (server.operatingSystem === "WINDOWS") throw new BusinessError(t("backend.ai.rollbackServerUnavailable"));
 
   const reason = (options.reason?.trim() || t("backend.ai.rollbackDefaultReason", { path: classification.path })).slice(0, 500);
+  // The restore runs on the endpoint reviewed now: confirming re-reads it under lock and refuses a repointed server.
+  const fingerprints = [hostedEndpointFingerprint(server)];
   const params: Record<string, unknown> = {
     serverId: server.id,
     serverSnapshot: { id: server.id, name: server.name, host: server.host },
@@ -99,6 +103,7 @@ export async function requestConfigRollback(
     rollbackOf: source.id,
     reason,
     configProtected: classification.protected,
+    [TARGET_ENDPOINTS_PARAM]: fingerprints,
   };
 
   // Refuse now what could never become a command request, as a model's card is refused when proposed.
@@ -165,5 +170,7 @@ export async function requestConfigRollback(
       server.teamId,
     );
   }
-  return { created: outcome.created, action: withHostedServerSnapshot(action) };
+  // The card (a new one, or the open one answered instead) goes back through the live-authorized projection every
+  // read uses (P2-8): never more of it than the caller may see now.
+  return { created: outcome.created, action: await projectHostedActionForViewer(withHostedServerSnapshot(action), session) };
 }

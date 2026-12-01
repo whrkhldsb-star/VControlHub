@@ -8,6 +8,7 @@ import { createLogger } from "@/lib/logging";
 import { paginationOffset } from "@/lib/http/parse-search-params";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { stripNulDeep } from "@/lib/text/strip-nul";
+import { redactHiddenCommandTitles } from "./command-title";
 
 const ACTOR_TYPE_VALUES = new Set<ActorType>(["USER", "ASSISTANT", "SYSTEM"]);
 const logger = createLogger("audit");
@@ -20,7 +21,7 @@ function normalizeActorTypeSearch(search: string): ActorType | null {
 // Prisma 7 Json type compatibility — must be JSON-serializable values only
 type PrismaJsonValue = string | number | boolean | null | { [key: string]: PrismaJsonValue } | PrismaJsonValue[];
 
-type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId" | "permissions">;
 
 type WriteAuditLogInput = {
 	actorType: ActorType;
@@ -187,8 +188,10 @@ export async function listAuditLogs(
 		prisma.auditLog.count({ where }),
 	]);
 
+	const entries = logs.map(projectPlaybookAuditEntry) as unknown as AuditLogEntry[];
 	return {
-		logs: logs.map(projectPlaybookAuditEntry) as unknown as AuditLogEntry[],
+		// A title copied from a command the reader may not see is withheld (command-title).
+		logs: input.session ? await redactHiddenCommandTitles(entries, input.session) : entries,
 		total,
 		page,
 		pageSize,
@@ -218,7 +221,9 @@ export async function prepareAuditExport(input: Omit<ListAuditLogsInput, "page" 
 				include: { actor: { select: { username: true, displayName: true } } },
 				orderBy: EXPORT_ORDER, take,
 			});
-			const page = rows.map(projectPlaybookAuditEntry) as unknown as AuditLogEntry[];
+			const projected = rows.map(projectPlaybookAuditEntry) as unknown as AuditLogEntry[];
+			// Same rule as the list: no command-derived title the reader may not see.
+			const page = input.session ? await redactHiddenCommandTitles(projected, input.session, tx) : projected;
 			if (page.length > remaining) {
 				if (remaining > 0) pages.push(page.slice(0, remaining));
 				return { pages, truncated: true };

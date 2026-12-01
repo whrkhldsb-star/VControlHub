@@ -54,9 +54,15 @@ const stubs = {
 };
 
 vi.mock("../import-preview-tables", () => stubs);
+// Whether an administrator can still sign in afterwards has its own tests (projectImportedLogin).
+const administrators = vi.hoisted(() => ({ usable: true }));
+vi.mock("../import-preview-admins", () => ({ previewKeepsUsableAdministrator: vi.fn(async () => administrators.usable) }));
 const alignment = vi.hoisted(() => ({ missing: [] as string[] }));
 // Id alignment has its own tests; here the package is taken as is.
-vi.mock("@/lib/db", () => ({ prisma: {} }));
+const stored = vi.hoisted(() => ({ settings: [] as Array<{ key: string; value: string }>, turnstile: vi.fn() }));
+vi.mock("@/lib/db", () => ({ prisma: { setting: { findMany: async () => stored.settings } } }));
+// Cloudflare's verdict on a Turnstile secret (see turnstile-preflight).
+vi.mock("@/lib/auth/turnstile", () => ({ checkTurnstileSecret: stored.turnstile }));
 vi.mock("../import-id-alignment", () => ({
   alignImportIds: vi.fn(async (_db: unknown, tables: unknown) => tables),
   findMissingTeamIds: vi.fn(async () => alignment.missing),
@@ -117,12 +123,38 @@ function file(over: Record<string, unknown> = {}): ExportFile {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  stored.settings = [];
+  stored.turnstile.mockResolvedValue(null);
+  administrators.usable = true;
   alignment.missing = [];
   table.serverKeysMissing = false;
   table.storageServersMissing = false;
 });
 
 describe("previewImport", () => {
+  it("blocks a package after which no administrator could sign in, and applies nothing", async () => {
+    administrators.usable = false;
+    const preview = await previewImport(file({ exportMode: "full" }), OPTIONS);
+    expect(preview.issues).toContainEqual({ table: "users", id: "admin", reason: "backend.user.cannotRemoveLastAdmin", blocking: true });
+    expect(preview.totalRecords).toBe(0);
+    for (const counts of Object.values(preview.summary)) expect(counts.create + counts.update).toBe(0);
+  });
+  it("blocks a Turnstile secret Cloudflare rejects once the import would turn Turnstile on", async () => {
+    stored.settings = [{ key: "security.turnstileSiteKey", value: "0xSITE" }];
+    stored.turnstile.mockResolvedValue("invalid-secret");
+    const tables = { settings: [{ key: "security.turnstileSecretKey", value: "0xWRONG" }] };
+    const preview = await previewImport(file({ exportMode: "full", tables }), OPTIONS);
+    expect(stored.turnstile).toHaveBeenCalledWith("0xWRONG");
+    expect(preview.issues).toContainEqual({ table: "settings", id: "security.turnstileSecretKey", reason: "backend.settings.turnstileSecretRejected", blocking: true });
+    expect(preview.totalRecords).toBe(0);
+
+    // Not asked at all while Turnstile would stay off, or without importing settings.
+    stored.turnstile.mockClear();
+    stored.settings = [];
+    expect((await previewImport(file({ exportMode: "full", tables }), OPTIONS)).issues ?? []).not.toContainEqual(expect.objectContaining({ id: "security.turnstileSecretKey" }));
+    await previewImport(file({ exportMode: "full", tables }), { ...OPTIONS, importSettings: false });
+    expect(stored.turnstile).not.toHaveBeenCalled();
+  });
   it("warns that unversioned recovery fingerprints need the source session secret", async () => {
     const preview = await previewImport(file({ exportMode: "full", tables: { users: [{ twoFactorRecoveryCodes: ["legacy-hmac-fingerprint"] }] } }), OPTIONS);
     expect(preview.warnings).toContain("systemConfig.import.preview.warning.legacyRecoveryCodes");

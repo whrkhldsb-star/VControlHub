@@ -15,6 +15,7 @@ import {
   extractTemplateVariables,
   renderCommand,
 } from "@/lib/command-template/service";
+import { canReadTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { BusinessError, ForbiddenError, ValidationError } from "@/lib/errors";
@@ -139,7 +140,10 @@ export async function materializeAutomationProposal(
         },
       })
     : null;
-  if ((templateId || templateName) && !template) {
+  // Another author's template body is theirs (and approvers'): it is never rendered into a proposal, a card or a
+  // command request for anyone else — it answers as a template that does not exist, revealing nothing of it. (The
+  // author is always loaded here; the guard matches the deployment and schedule services' use of the same rule.)
+  if ((templateId || templateName) && (!template || (template.createdById !== undefined && !canReadTemplateBody(template, actor)))) {
     throw new HostedNonDisclosingError(t("backend.ai.automationTemplateNotFound"));
   }
 

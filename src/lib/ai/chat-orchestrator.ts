@@ -36,11 +36,26 @@ import {
 import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
 import { requiresConfigExplicitAck } from "./config-write-policy";
 import {
+  decodeAssistantDisclosure,
+  disclosureCapabilityForAction,
+  emptyDisclosureDependencies,
+  encodeAssistantDisclosure,
+  evaluateDisclosureDependencies,
+  hasDisclosureDependencies,
+  loadServerDisclosureGrants,
+  mergeDisclosureDependencies,
+  type DisclosedServerDependency,
+  type DisclosureActionRow,
+  type DisclosureCapability,
+  type DisclosureDependencies,
+} from "./hosted-disclosure";
+import {
   createHostedAction,
   executeAutoHostedCommandAction,
   executeSafeAction,
   parseToolCall,
 } from "./hosted-service";
+import { countTurnAutomaticMutations } from "./turn-budget";
 import { getOpenAIToolsFormat, toolAvailableInMode } from "./hosted-tools";
 import { finishChatGeneration, withChatGeneration } from "./chat-generation";
 import { AiProviderHttpError } from "./provider-errors";
@@ -137,7 +152,8 @@ type HostedStreamIdentity = {
 
 class HostedStreamAccessError extends ForbiddenError {}
 
-type DisclosureScope = { actionType: string; teamId: string | null; serverIds: string[] };
+/** A disclosure the stream made, re-checked before every later release. `capability` overrides the action's. */
+type DisclosureScope = { actionType: string; teamId: string | null; serverIds: string[]; capability?: DisclosureCapability };
 
 /** Recheck the frozen target set (including query result provenance) against current grants.
  * A later round resends earlier results, so check all its inputs, not just the last tool call. */
@@ -146,11 +162,12 @@ async function assertToolDisclosure(
 ) {
   const denied = () => new HostedStreamAccessError(t("backend.ai.hostedAuthorizationChanged", locale));
   const groups = new Map<string, { teamId?: string | null; connect: boolean; ids: Set<string> }>();
-  for (const { actionType, teamId, serverIds } of scopes) {
+  for (const { actionType, teamId, serverIds, capability } of scopes) {
     if (missingHostedPermission(session, actionType)) throw denied();
     if (!serverIds.length) continue;
     if (!sessionHasPermission(session, "server:read")) throw denied();
-    const connect = !["list_servers", "query_traffic"].includes(actionType);
+    // The shared predicate (hosted-disclosure.ts): only inventory and traffic need no connect grant.
+    const connect = (capability ?? disclosureCapabilityForAction(actionType)) === "connect";
     const anyTeam = allowsAnyLiveTeamForAction(session, actionType, teamId);
     const key = JSON.stringify([anyTeam ? "__any__" : teamId, connect]);
     const group = groups.get(key) ?? { ...(anyTeam ? {} : { teamId }), connect, ids: new Set<string>() };
@@ -180,6 +197,108 @@ async function currentHostedSession(input: HostedStreamIdentity & { locale: Loca
   }
   // A stream may use only the roles and grants with which its request started.
   return { ...current, roles: original.roles, permissions };
+}
+
+/**
+ * Re-check every recorded source of the model's context (replayed tool results, earlier replies' sources, knowledge
+ * excerpts) against the viewer's current grants. An "unbounded" record (a legacy reply in the history) is checked
+ * for every source it lists; its transcript projection applies the fail-closed rule for the rest.
+ */
+async function assertDependenciesVisible(
+  session: SessionPayload,
+  deps: DisclosureDependencies,
+  locale: Locale,
+  db?: Prisma.TransactionClient,
+  known?: ReadonlyMap<string, DisclosureActionRow>,
+) {
+  if (deps.actions.length === 0 && deps.servers.length === 0 && deps.knowledgeBases.length === 0) return;
+  const [visible] = await evaluateDisclosureDependencies(session, [{ ...deps, unbounded: false }], db ?? prisma, known)
+    .catch(() => [false]);
+  if (!visible) throw new HostedStreamAccessError(t("backend.ai.hostedAuthorizationChanged", locale));
+}
+
+type ConversationForChat = Awaited<ReturnType<typeof getConversationById>>;
+
+/** The hosted actions the request loaded with its history: their targets are frozen, only grants are re-read. */
+function conversationActions(conversation: ConversationForChat): Map<string, DisclosureActionRow> {
+  const actions = new Map<string, DisclosureActionRow>();
+  for (const message of conversation.messages) for (const action of message.hostedActions ?? []) actions.set(action.id, action);
+  return actions;
+}
+
+function storedRecord(raw: string): Record<string, unknown> | null {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Servers an unbound tool error named (inventory or probe facts), with the grant they need. */
+function disclosedServersOfError(content: string): DisclosedServerDependency[] {
+  const record = storedRecord(content);
+  if (!record || !Array.isArray(record.disclosedServers)) return [];
+  return record.disclosedServers.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const server = entry as Record<string, unknown>;
+    if (typeof server.id !== "string" || !(server.teamId === null || typeof server.teamId === "string")) return [];
+    return [{ id: server.id, teamId: server.teamId, capability: server.capability === "connect" ? "connect" as const : "read" as const }];
+  });
+}
+
+/**
+ * The disclosure dependencies of the history replayed to the provider (P1-6/P1-7): the hosted action behind every
+ * replayed tool result, the servers named by replayed tool errors, and the recorded sources of every replayed reply.
+ * A replayed legacy reply (no record) depends on every source before it on this page, and on everything before the
+ * page when the page does not reach the start of the conversation.
+ */
+function historyDisclosureDependencies(conversation: ConversationForChat, replayed: ConversationForChat["messages"]): DisclosureDependencies {
+  const actionIds = new Set<string>();
+  for (const message of conversation.messages) for (const action of message.hostedActions ?? []) actionIds.add(action.id);
+  const sourcesOf = (message: ConversationForChat["messages"][number]): DisclosureDependencies => {
+    if (message.role !== "tool") return emptyDisclosureDependencies();
+    const record = storedRecord(message.content);
+    // A withheld result is replayed as the redaction marker only: it discloses nothing.
+    if (record?.redacted === true) return emptyDisclosureDependencies();
+    if (actionIds.has(message.id)) return { ...emptyDisclosureDependencies(), actions: [message.id] };
+    if (record && typeof record.actionId === "string" && actionIds.has(record.actionId)) {
+      return { ...emptyDisclosureDependencies(), actions: [record.actionId] };
+    }
+    return { ...emptyDisclosureDependencies(), servers: disclosedServersOfError(message.content) };
+  };
+  const partialPage = conversation.messages.length >= 500;
+  const parts: DisclosureDependencies[] = [];
+  for (const message of replayed) {
+    if (message.role === "tool") {
+      parts.push(sourcesOf(message));
+      continue;
+    }
+    if (message.role !== "assistant") continue;
+    const recorded = decodeAssistantDisclosure(message.imageUrls);
+    if (recorded) {
+      parts.push(recorded);
+      continue;
+    }
+    const index = conversation.messages.indexOf(message);
+    const before = index >= 0 ? conversation.messages.slice(0, index) : conversation.messages;
+    for (const earlier of before) {
+      parts.push(sourcesOf(earlier));
+      for (const action of earlier.hostedActions ?? []) parts.push({ ...emptyDisclosureDependencies(), actions: [action.id] });
+    }
+    if (partialPage) parts.push({ ...emptyDisclosureDependencies(), unbounded: true });
+  }
+  return mergeDisclosureDependencies(...parts);
+}
+
+/** The pins named to the provider: only those the viewer may still read (the stored set keeps scoping execution). */
+async function disclosedPinsFor(conversation: ConversationForChat, session: SessionPayload): Promise<string[]> {
+  const recorded = (conversation as { disclosedPinnedServerIds?: unknown }).disclosedPinnedServerIds;
+  if (Array.isArray(recorded)) return recorded.filter((id): id is string => typeof id === "string");
+  const ids = conversation.pinnedServerIds ?? [];
+  if (ids.length === 0) return [];
+  const grants = await loadServerDisclosureGrants(session, ids).catch(() => null);
+  return grants ? ids.filter((id) => grants.read.has(id)) : [];
 }
 
 const TERMINAL_COMMAND_STATUSES = new Set<CommandRequestStatus>([
@@ -256,6 +375,8 @@ async function processHostedTools(input: HostedStreamIdentity & {
   inlineWaitSeconds: number;
   turnWaitDeadlineMs: number;
   mutatingStepsRef: { count: number };
+  /** Sources this turn added to the model's context, recorded with every later reply of the turn (P1-7). */
+  turnSources: { actions: Set<string>; servers: DisclosedServerDependency[] };
   send: (payload: unknown) => void;
   sendComment: (comment: string) => void;
 }): Promise<ToolResult[]> {
@@ -283,14 +404,24 @@ async function processHostedTools(input: HostedStreamIdentity & {
     toolCallId: string,
     toolName: string,
     error: string,
-    meta?: { nonDisclosing?: true; disclosedServers?: DisclosedServerRef[] },
+    meta?: { nonDisclosing?: true; disclosedServers?: DisclosedServerRef[]; capability?: DisclosureCapability },
   ) => {
     const execution = { success: false, data: null, error };
+    // The binding of a disclosing error travels with it: a connect-capability fact records its capability, so
+    // history and replay re-check the stricter grant (an inventory fact keeps the original two-key shape).
+    const disclosed = meta?.disclosedServers?.map((server) => meta.capability === "connect"
+      ? { id: server.id, teamId: server.teamId, capability: "connect" as const }
+      : { id: server.id, teamId: server.teamId });
     const stored = meta?.nonDisclosing
       ? { ...execution, nonDisclosing: true as const }
-      : meta?.disclosedServers?.length
-        ? { ...execution, disclosedServers: meta.disclosedServers }
+      : disclosed?.length
+        ? { ...execution, disclosedServers: disclosed }
         : execution;
+    if (disclosed?.length) {
+      for (const server of disclosed) {
+        input.turnSources.servers.push({ id: server.id, teamId: server.teamId, capability: meta?.capability ?? "read" });
+      }
+    }
     input.signal.throwIfAborted();
     await withChatGeneration(input.conversationId, input.userMessageId, (tx) => tx.aiMessage.create({
       data: { conversationId: input.conversationId, role: "tool", content: JSON.stringify(stored), toolCallId },
@@ -340,6 +471,8 @@ async function processHostedTools(input: HostedStreamIdentity & {
         revalidate,
       });
       actionId = action.id;
+      // Whatever this action later returns is part of what the turn's replies may quote.
+      input.turnSources.actions.add(action.id);
       const dispatchSession = await currentHostedSession(input);
       const scope = { actionType: tool.actionType, teamId: action.teamId, serverIds: collectHostedActionServerIds(action) };
       input.disclosureScopes.push(scope);
@@ -367,6 +500,11 @@ async function processHostedTools(input: HostedStreamIdentity & {
         const actionPolicies = targetIds.length > 0
           ? (await resolveHostedPolicies({ serverIds: targetIds, fresh: true })).policies
           : input.policies;
+        // The turn's budget is counted durably against its real user message (P2-6): a continuation of the same
+        // turn spends from what earlier streams already used, not from a fresh in-memory counter.
+        const spentThisTurn = input.automationMode === "AUTO" || input.automationMode === "FULL_AUTO"
+          ? Math.max(input.mutatingStepsRef.count, await countTurnAutomaticMutations(prisma, input.conversationId, input.userMessageId))
+          : input.mutatingStepsRef.count;
         const autoDecision = decideAiAutoExecution({
           effectiveMode: input.automationMode,
           actionType: tool.actionType,
@@ -380,18 +518,19 @@ async function processHostedTools(input: HostedStreamIdentity & {
           requiresExplicitAck: requiresConfigExplicitAck(tool.actionType, params),
           pinnedServerIds: input.pinnedServerIds,
           hasSelectedCustomer: Boolean(dispatchSession.currentTeamId),
-          mutatingStepsThisTurn: input.mutatingStepsRef.count,
+          mutatingStepsThisTurn: spentThisTurn,
         });
 
         if (autoDecision.autoRun) {
-          const stepIndexBefore = input.mutatingStepsRef.count;
-          input.mutatingStepsRef.count += 1;
+          const stepIndexBefore = spentThisTurn;
+          input.mutatingStepsRef.count = spentThisTurn + 1;
           const { commandRequestId, requiresApproval } = await executeAutoHostedCommandAction({
             action,
             session: dispatchSession,
             streamStartMode: input.automationMode,
             streamStartPinnedServerIds: input.pinnedServerIds,
             mutatingStepsThisTurn: stepIndexBefore,
+            userMessageId: input.userMessageId,
             decisionSource: autoDecision.decisionSource,
             effectiveRisk: action.effectiveRisk,
             riskReasons: action.riskReasons,
@@ -682,6 +821,8 @@ async function processHostedTools(input: HostedStreamIdentity & {
         input.signal.throwIfAborted();
         if (!(error instanceof HostedStreamAccessError) && !actionId) {
           if (error instanceof HostedServerDisclosureError && error.disclosedServers.length > 0) {
+            // The error names servers (inventory) or repeats what the machine answered (a probe or transport
+            // fact): it is bound to those servers with the grant it needs, and every later release re-checks it.
             const errSession = await currentHostedSession(input);
             const byTeam = new Map<string | null, string[]>();
             for (const server of error.disclosedServers) {
@@ -690,14 +831,23 @@ async function processHostedTools(input: HostedStreamIdentity & {
               byTeam.set(server.teamId, list);
             }
             for (const [teamId, serverIds] of byTeam) {
-              input.disclosureScopes.push({ actionType: "list_servers", teamId, serverIds });
+              input.disclosureScopes.push(error.capability === "connect"
+                ? { actionType: tool.actionType, teamId, serverIds, capability: "connect" }
+                : { actionType: "list_servers", teamId, serverIds, capability: "read" });
             }
             await assertToolDisclosure(errSession, input.disclosureScopes, input.locale);
-            await answerWithError(toolCallId, tool.name, message, { disclosedServers: error.disclosedServers });
+            await answerWithError(toolCallId, tool.name, message, { disclosedServers: error.disclosedServers, capability: error.capability });
           } else if (isNonDisclosingHostedError(error)) {
             await answerWithError(toolCallId, tool.name, message, { nonDisclosing: true });
           } else {
-            await answerWithError(toolCallId, tool.name, message);
+            // An error nothing binds to a grant (a database, transport or unexpected failure) may carry remote or
+            // inventory facts: the model, the done event and the transcript get fixed copy instead (operators keep
+            // the log above). It stays unmarked, so the transcript still treats the turn after it fail-closed.
+            await answerWithError(
+              toolCallId,
+              tool.name,
+              t("backend.ai.executionFailed", input.locale, { error: t("backend.ai.unknownError", input.locale) }),
+            );
           }
         }
       }
@@ -726,6 +876,10 @@ function createStreamingResponse(input: HostedStreamIdentity & {
   userMessageId: string;
   leaseToken?: string;
   providerId: string;
+  /** Protected sources the request already carries (replayed history, knowledge excerpts). */
+  historyDependencies: DisclosureDependencies;
+  /** The hosted actions loaded with that history (their targets are frozen; grants are re-read). */
+  historyActions: ReadonlyMap<string, DisclosureActionRow>;
   messages: Array<{
     role: "user" | "assistant" | "system" | "tool";
     content:
@@ -779,9 +933,20 @@ function createStreamingResponse(input: HostedStreamIdentity & {
       };
       const mutatingStepsRef = { count: 0 };
       const disclosureScopes: DisclosureScope[] = [];
+      const turnSources = { actions: new Set<string>(), servers: [] as DisclosedServerDependency[] };
+      // History and knowledge the request carried: when any is protected, nothing generated from it is persisted
+      // or released before the viewer's grants are checked again (as tool follow-ups always were).
+      const protectedInputs = hasDisclosureDependencies(input.historyDependencies);
       const revalidateResults = async (tx?: Prisma.TransactionClient) => {
-        await assertToolDisclosure(await currentHostedSession(input), disclosureScopes, input.locale, tx);
+        const live = await currentHostedSession(input);
+        await assertToolDisclosure(live, disclosureScopes, input.locale, tx);
+        if (protectedInputs) await assertDependenciesVisible(live, input.historyDependencies, input.locale, tx, input.historyActions);
       };
+      /** What a reply persisted now may quote: the history's sources and everything this turn added so far. */
+      const replyDisclosure = () => encodeAssistantDisclosure(mergeDisclosureDependencies(
+        input.historyDependencies,
+        { actions: [...turnSources.actions], servers: turnSources.servers, knowledgeBases: [] },
+      ));
       const turnWaitDeadlineMs = Date.now() + MAX_INLINE_TURN_WAIT_BUDGET_MS;
       const maxRounds = maxToolRoundsForMode(input.automationMode);
       const cleanupOrphanUser = async () => {
@@ -806,10 +971,22 @@ function createStreamingResponse(input: HostedStreamIdentity & {
           return;
         }
 
+        // A reply generated from protected history or knowledge can quote it: it is held back (keepalives only)
+        // until the grants are checked again, inside the transaction that persists it and once more before release.
+        const heldEvents: ChatStreamEvent[] = [];
+        let lastKeepalive = Date.now();
         const result = await consumeProviderChatStream({
           body: input.upstream.body,
           providerType: input.providerType,
-          onEvent: (event: ChatStreamEvent) => send(event),
+          onEvent: protectedInputs
+            ? (event: ChatStreamEvent) => {
+                heldEvents.push(event);
+                if (Date.now() - lastKeepalive >= SSE_HEARTBEAT_INTERVAL_MS) {
+                  sendComment("keepalive");
+                  lastKeepalive = Date.now();
+                }
+              }
+            : (event: ChatStreamEvent) => send(event),
           signal: abortController.signal,
           idleTimeoutMs: PRIMARY_STREAM_IDLE_TIMEOUT_MS,
           totalTimeoutMs: STREAM_TOTAL_TIMEOUT_MS,
@@ -821,15 +998,16 @@ function createStreamingResponse(input: HostedStreamIdentity & {
           }
           return;
         }
-        if (result.readError) {
-          send({
-            type: "error",
-            error: getErrorMessage(
-              result.readError,
-              t("apiAiChat.streamErrorFallback", input.locale),
-            ),
-          });
-        }
+        const streamError = result.readError
+          ? {
+              type: "error",
+              error: getErrorMessage(
+                result.readError,
+                t("apiAiChat.streamErrorFallback", input.locale),
+              ),
+            }
+          : null;
+        if (streamError && !protectedInputs) send(streamError);
 
         let remainingCalls = MAX_ANSWER_TOOL_CALLS;
         function takeCalls(calls: AiToolCall[]) {
@@ -845,24 +1023,34 @@ function createStreamingResponse(input: HostedStreamIdentity & {
         const clampedReasoning = result.reasoning && result.reasoning.length > MAX_PERSISTED_ASSISTANT_CHARS
           ? result.reasoning.slice(0, MAX_PERSISTED_ASSISTANT_CHARS)
           : result.reasoning;
-        const assistant = await withChatGeneration(input.conversationId, input.userMessageId, (tx) => tx.aiMessage.create({
-          data: {
-            conversationId: input.conversationId,
-            role: "assistant",
-            content:
-              clampedContent ||
-              (result.toolCalls.length > 0
-                ? ""
-                : t("apiAiChat.emptyContent", input.locale)),
-            reasoningContent: clampedReasoning || undefined,
-            toolCalls: JSON.stringify(result.readError ? [] : sanitizeToolCallsForProvider(result.toolCalls)),
-            model: input.model,
-            inputTokens: result.inputTokens,
-            outputTokens: result.outputTokens,
-            latencyMs: Date.now() - input.startTime,
-          },
-        }), input.leaseToken);
+        const assistant = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
+          if (protectedInputs) await revalidateResults(tx);
+          return tx.aiMessage.create({
+            data: {
+              conversationId: input.conversationId,
+              role: "assistant",
+              content:
+                clampedContent ||
+                (result.toolCalls.length > 0
+                  ? ""
+                  : t("apiAiChat.emptyContent", input.locale)),
+              reasoningContent: clampedReasoning || undefined,
+              toolCalls: JSON.stringify(result.readError ? [] : sanitizeToolCallsForProvider(result.toolCalls)),
+              // The sources this reply was generated from, re-checked on every later read and replay (P1-7).
+              imageUrls: replyDisclosure(),
+              model: input.model,
+              inputTokens: result.inputTokens,
+              outputTokens: result.outputTokens,
+              latencyMs: Date.now() - input.startTime,
+            },
+          });
+        }, input.leaseToken);
         assistantPersisted = true;
+        if (protectedInputs) {
+          await revalidateResults();
+          for (const event of heldEvents) send(event);
+          if (streamError) send(streamError);
+        }
         // Partial text is useful history, but an interrupted tool request must
         // never execute or leave an unanswered tool call in the next prompt.
         if (result.readError || cancelled) return;
@@ -882,6 +1070,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
               inlineWaitSeconds: input.inlineWaitSeconds,
               turnWaitDeadlineMs,
               mutatingStepsRef,
+              turnSources,
               send,
               sendComment,
             })
@@ -973,6 +1162,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                       content,
                       reasoningContent,
                       toolCalls: JSON.stringify(sanitizeToolCallsForProvider(calls)),
+                      imageUrls: replyDisclosure(),
                       model: input.model,
                       inputTokens: followUpResult.inputTokens,
                       outputTokens: followUpResult.outputTokens,
@@ -1001,6 +1191,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                     inlineWaitSeconds: input.inlineWaitSeconds,
                     turnWaitDeadlineMs,
                     mutatingStepsRef,
+                    turnSources,
                     send,
                     sendComment,
                   });
@@ -1044,6 +1235,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                   conversationId: input.conversationId,
                   role: "assistant",
                   content: fallback,
+                  imageUrls: replyDisclosure(),
                   model: input.model,
                   latencyMs: Date.now() - input.startTime,
                 },
@@ -1129,6 +1321,8 @@ async function persistInterruptedAssistant(input: {
         conversationId: input.conversationId,
         role: "assistant",
         content: t("apiAiChat.streamInterrupted", input.locale),
+        // Fixed copy: it quotes nothing, so it records no sources (and is never withheld as a legacy reply).
+        imageUrls: encodeAssistantDisclosure(emptyDisclosureDependencies()),
         model: input.model,
       },
     }), input.leaseToken);
@@ -1221,8 +1415,12 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
   const knowledgeBudget: KnowledgeBudget = { seen: new Set() };
   const messages = [...payload.historyMessages];
   if (conversation.hostingEnabled) {
-    messages.unshift({ role: "system", content: buildModeSystemPrompt(effectiveMode, pinnedServerIds) });
+    // The prompt names only pins the viewer may still read; the stored set keeps scoping execution (P2-9).
+    messages.unshift({ role: "system", content: buildModeSystemPrompt(effectiveMode, await disclosedPinsFor(conversation, input.session)) });
   }
+  // What the replayed history discloses (P1-6/P1-7): checked again before submission, persistence and release.
+  let historyDependencies = historyDisclosureDependencies(conversation, payload.replayedMessages);
+  const historyActions = conversationActions(conversation);
   // Resolve fallible policy inputs before reserving the conversation. A failed
   // lookup must not leave an active user turn without a stream to release it.
   const userMessage = await createMessage({
@@ -1234,12 +1432,18 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
     imageUrls: payload.allImageUrls,
   });
   try {
-    const { context } = await buildKnowledgeContextForPrompt({
+    const { context, hits } = await buildKnowledgeContextForPrompt({
       query: payload.userText,
       budget: knowledgeBudget,
       session: input.session,
     });
-    if (context) insertKnowledgeContext(messages, context);
+    if (context) {
+      insertKnowledgeContext(messages, context);
+      historyDependencies = mergeDisclosureDependencies(historyDependencies, {
+        ...emptyDisclosureDependencies(),
+        knowledgeBases: (hits ?? []).map((hit) => hit.knowledgeBaseId),
+      });
+    }
   } catch (error) {
     logger.warn(
       "Knowledge retrieval failed; continuing without context",
@@ -1252,6 +1456,11 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
 
   try {
     input.signal?.throwIfAborted();
+    // Grants may have changed since the history was projected: protected inputs never reach the provider unless
+    // the viewer may still see every one of them.
+    if (hasDisclosureDependencies(historyDependencies)) {
+      await assertDependenciesVisible(await currentHostedSession({ ...input, locale: input.locale }), historyDependencies, input.locale, undefined, historyActions);
+    }
     const chat = await sendChatRequest(
       {
         providerId: conversation.provider.id,
@@ -1292,6 +1501,8 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
       userMessageId: userMessage.id,
       leaseToken: typeof userMessage.toolCallId === "string" ? userMessage.toolCallId : undefined,
       providerId: conversation.provider.id,
+      historyDependencies,
+      historyActions,
       messages,
       temperature: conversation.temperature,
       maxTokens: conversation.maxTokens,
@@ -1352,8 +1563,10 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
   conversation = await getConversationById(input.conversationId, input.session);
   const refreshedNonTool = [...conversation.messages].reverse().find((msg) => msg.role !== "tool");
   const refreshedAssistant = refreshedNonTool?.role === "assistant" ? refreshedNonTool : null;
+  // A REJECTED card is terminal: its reply is written with the rejection. Rows rejected before the rejection
+  // recorded its completion time are tolerated here (the claim below still requires their reply).
   const unsettled = refreshedAssistant?.hostedActions.some((action) =>
-    ["PENDING_APPROVAL", "APPROVED", "EXECUTING"].includes(action.status) || !action.completedAt,
+    ["PENDING_APPROVAL", "APPROVED", "EXECUTING"].includes(action.status) || (!action.completedAt && action.status !== "REJECTED"),
   );
   if (
     !refreshedAssistant ||
@@ -1394,9 +1607,12 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
   if (conversation.hostingEnabled) {
     messages.unshift({
       role: "system",
-      content: buildModeSystemPrompt(effectiveMode, pinnedServerIds),
+      content: buildModeSystemPrompt(effectiveMode, await disclosedPinsFor(conversation, input.session)),
     });
   }
+  // The continuation replays this turn's tool results and replies: the same recorded checks apply (P1-6).
+  const historyDependencies = historyDisclosureDependencies(conversation, payload.replayedMessages);
+  const historyActions = conversationActions(conversation);
 
   const userMessage = await claimContinuationGeneration({
     conversationId: conversation.id,
@@ -1405,6 +1621,9 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
   });
   try {
     input.signal?.throwIfAborted();
+    if (hasDisclosureDependencies(historyDependencies)) {
+      await assertDependenciesVisible(await currentHostedSession({ ...input, locale: input.locale }), historyDependencies, input.locale, undefined, historyActions);
+    }
     const chat = await sendChatRequest(
       {
         providerId: conversation.provider.id,
@@ -1443,6 +1662,8 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
       userMessageId: userMessage.id,
       leaseToken: userMessage.leaseToken,
       providerId: conversation.provider.id,
+      historyDependencies,
+      historyActions,
       messages,
       temperature: conversation.temperature,
       maxTokens: conversation.maxTokens,

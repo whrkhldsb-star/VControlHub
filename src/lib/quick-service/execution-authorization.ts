@@ -6,12 +6,15 @@ import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_ENDPOINT_IDENTITY_SELECT, type SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { instanceKeyForTarget, targetFromService, type DockerTarget } from "./docker-cli";
+import type { QuickServiceLease } from "./lease";
 import { quickServiceCapability, quickServiceEndpointFingerprint, quickServiceRemoteTarget } from "./target-identity";
 
 export type QuickServiceRequester = {
   createdBy?: string | null;
   teamId?: string | null;
   expectedEndpoint?: SshEndpointIdentity;
+  /** The queued job attempt running the operation: its destructive steps and writes are fenced on this lease. */
+  lease?: QuickServiceLease;
 };
 
 /** Queue payloads cannot preserve a permission that the operator has lost. */

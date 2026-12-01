@@ -429,9 +429,11 @@ describe("ITSM service", () => {
 
 		expect(updated.enabled).toBe(false);
 		expect(updated.config).toEqual({
-			webhookUrl: "https://hooks.example.com/x",
+			webhookConfigured: true,
+			webhookHost: "hooks.example.com",
 			createOnInbound: true,
 		});
+		expect(updated.config.webhookUrl).toBeUndefined();
 	});
 
 	it("still replaces the config when one is supplied", async () => {

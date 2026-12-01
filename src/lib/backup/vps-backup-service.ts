@@ -100,16 +100,19 @@ export type VpsOffsiteUploadResult =
 export async function uploadVpsBackupToOffsite(
   recordId: string,
   /** alert: email this record's failure (default; the catch-up sweep sends one summary). */
-  options: { alert?: boolean } = {},
+  options: { alert?: boolean; signal?: AbortSignal } = {},
 ): Promise<VpsOffsiteUploadResult> {
+  options.signal?.throwIfAborted();
   // Serialize the PUT and its receipt with removal of the same archive. A
   // deletion must see an upload that started before its cleanup claim.
   let release: (() => Promise<void>) | null = null;
   try {
     release = await tryAcquireAdvisoryLock("vps-backup-artifact", recordId);
     if (!release) return { ok: true, skipped: true, reason: "backup_busy" };
+    options.signal?.throwIfAborted();
     return await uploadCompletedVpsBackup(recordId, options);
   } catch (error) {
+    if (options.signal?.aborted) throw error;
     // The local backup is already COMPLETED. A catch-up can retry the upload.
     const message = error instanceof Error ? error.message : String(error);
     vpsBackupLogger.warn("Could not prepare VPS offsite upload", { recordId, error: message });
@@ -119,7 +122,7 @@ export async function uploadVpsBackupToOffsite(
   }
 }
 
-async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boolean }): Promise<VpsOffsiteUploadResult> {
+async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boolean; signal?: AbortSignal }): Promise<VpsOffsiteUploadResult> {
   const record = await prisma.vpsBackupRecord.findUnique({
     where: { id: recordId },
     select: {
@@ -176,7 +179,14 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
       ...offsiteConfig,
       timeoutMs: 30 * 60 * 1000,
     });
-    const uploaded = await s3.putFile(offsiteKey, localAbsolutePath, "application/gzip", record.checksumSha256);
+    options.signal?.throwIfAborted();
+    const uploaded = await s3.putFile(
+      offsiteKey,
+      localAbsolutePath,
+      "application/gzip",
+      record.checksumSha256,
+      ...(options.signal ? [options.signal] : []),
+    );
     await prisma.vpsBackupRecord.update({
       where: { id: record.id },
       data: {
@@ -195,6 +205,7 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
       size: localStat.size.toString(),
     };
   } catch (error) {
+    if (options.signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
     const persistedMessage = `[offsite-upload] ${message}`.slice(0, 500);
     vpsBackupLogger.warn("vps offsite upload failed (non-fatal)", {
@@ -218,7 +229,7 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
 }
 
 export async function retryPendingVpsOffsiteUploads(
-  input: { limit?: number } = {},
+  input: { limit?: number; signal?: AbortSignal } = {},
 ) {
   const maxRecords = input.limit === undefined
     ? Number.POSITIVE_INFINITY
@@ -230,6 +241,7 @@ export async function retryPendingVpsOffsiteUploads(
   const errors: string[] = [];
   let after: PendingOffsiteKey | null = null;
   while (observed < maxRecords) {
+    input.signal?.throwIfAborted();
     const take = Math.min(100, maxRecords - observed);
     // Keyset pagination: an uploaded record leaves this filter (see pendingOffsiteAfter).
     const records: PendingOffsiteKey[] = await prisma.vpsBackupRecord.findMany({
@@ -246,7 +258,8 @@ export async function retryPendingVpsOffsiteUploads(
     });
     if (records.length === 0) break;
     for (const record of records) {
-      const result = await uploadVpsBackupToOffsite(record.id, { alert: false });
+      input.signal?.throwIfAborted();
+      const result = await uploadVpsBackupToOffsite(record.id, { alert: false, signal: input.signal });
       if (result.ok && !result.skipped) uploaded += 1;
       else if (result.ok) skipped += 1;
       else {

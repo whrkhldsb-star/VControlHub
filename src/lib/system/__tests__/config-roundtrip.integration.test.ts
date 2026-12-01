@@ -9,7 +9,7 @@ import { exportFileSchema, type ExportFile } from "../config-schema";
 import { buildExportFile } from "../export-service";
 import { sshFixture } from "./ssh-fixture";
 import { decrypt, encrypt } from "@/lib/crypto/service";
-import { createImportAdmin } from "./import-admin-fixture";
+import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
 
 /**
@@ -100,7 +100,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 	});
 
 	it("imports into an instance whose objects carry other ids, keeping every link", async () => {
-		const result = await executeImport(file, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false });
+		const result = await executeImport(file, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false }, await importActor(admin.userId));
 		expect(result).toMatchObject({ errors: [] });
 		expect(result.rolledBack).toBeUndefined();
 
@@ -137,7 +137,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 			announcements: tables.announcements.map((row) => ({ ...row, id: `${row.id}-y`, createdBy: ghost })),
 			snippets: tables.snippets.map((row) => ({ ...row, id: `${row.id}-y`, createdBy: ghost })),
 		} };
-		const result = await executeImport(variant, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false });
+		const result = await executeImport(variant, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false }, await importActor(admin.userId));
 		expect(result.errors).toEqual([]);
 		expect(result.rolledBack).toBeUndefined();
 		expect(await prisma.commandTemplate.findUniqueOrThrow({ where: { id: `${p}-tpl-y` } })).toMatchObject({ createdById: null });
@@ -150,14 +150,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		const standardUser = { ...file.tables.users.find((user) => user.id === `${p}-user`)!, id: `${p}-std`, username: `${p}-std`, passwordHash: null, twoFactorSecret: null, twoFactorRecoveryCodes: null };
 		expect(standardUser.twoFactorEnabled).toBe(true);
 		const redacted = { ...file.tables, ...Object.fromEntries(Object.keys(file.tables).map(key => [key, []])), users: [standardUser] };
-		const result = await executeImport({ ...file, exportMode: "standard", tables: redacted }, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false });
+		const result = await executeImport({ ...file, exportMode: "standard", tables: redacted }, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false }, await importActor(admin.userId));
 		expect(result.errors).toEqual([]);
 		expect(await prisma.user.findUniqueOrThrow({ where: { id: `${p}-std` } })).toMatchObject({ twoFactorEnabled: false, twoFactorSecret: null });
 	});
 
 	it("refuses, with a clear error, a package whose resources name customers that exist nowhere", async () => {
 		const orphan: ExportFile = { ...file, tables: { ...file.tables, teams: [], users: [], teamMembers: [], userRoles: [], servers: file.tables.servers.map((server) => ({ ...server, id: `${server.id}-x`, teamId: `${p}-team-gone` })) } };
-		const result = await executeImport(orphan, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false });
+		const result = await executeImport(orphan, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false }, await importActor(admin.userId));
 		expect(result.rolledBack).toBe(true);
 		expect(result.errors.join(" ")).toContain("IMPORT_FAILED.teams");
 		expect(await prisma.server.count({ where: { id: { endsWith: "-x", startsWith: p } } })).toBe(0);

@@ -11,6 +11,7 @@ const { prismaMock, auditUserActionMock, writeAuditLog } = vi.hoisted(() => ({
 		storageNode: { create: vi.fn() },
 		userServerAccess: { deleteMany: vi.fn() },
 		userStorageAccess: { deleteMany: vi.fn() },
+		shareLink: { updateMany: vi.fn() },
 		$transaction: vi.fn(),
 		$queryRaw: vi.fn(),
 	},
@@ -50,6 +51,7 @@ describe("customer service", () => {
 		prismaMock.$transaction.mockImplementation(async (arg: unknown) => (typeof arg === "function" ? arg(prismaMock) : Promise.all(arg as unknown[])));
 		prismaMock.team.updateManyAndReturn.mockResolvedValue([live()]);
 		prismaMock.team.findUnique.mockImplementation(async ({ where }: { where: { id: string } }) => live(where.id));
+		prismaMock.shareLink.updateMany.mockResolvedValue({ count: 0 });
 	});
 
 	describe("platform-only operations", () => {
@@ -166,6 +168,8 @@ describe("customer service", () => {
 		it("puts an account into a customer with its template and makes it current", async () => {
 			prismaMock.teamMember.findUnique.mockResolvedValue(null);
 			await setCustomerMembership({ teamId: "team_a", userId: "u_x", identityTemplateId: "identity:operator" }, admin);
+			// No customer was left: no share link is touched.
+			expect(prismaMock.shareLink.updateMany).not.toHaveBeenCalled();
 			expect(prismaMock.teamMember.upsert).toHaveBeenCalledWith({
 				where: { userId: "u_x" },
 				create: { teamId: "team_a", userId: "u_x", identityTemplateId: "identity:operator" },
@@ -185,6 +189,11 @@ describe("customer service", () => {
 			expect(prismaMock.teamMember.delete).toHaveBeenCalledWith({ where: { userId: "u_x" } });
 			expect(prismaMock.userServerAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: "u_x" } });
 			expect(prismaMock.userStorageAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: "u_x" } });
+			// The old customer's public links the account created leave with it.
+			expect(prismaMock.shareLink.updateMany).toHaveBeenCalledWith({
+				where: { createdBy: "u_x", teamId: "team_old", revokedAt: null },
+				data: { revokedAt: expect.any(Date) },
+			});
 			expect(prismaMock.teamMember.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ teamId: "team_a" }) }));
 			expect(prismaMock.user.update).toHaveBeenCalledWith({ where: { id: "u_x" }, data: { currentTeamId: "team_a" } });
 		});
@@ -242,6 +251,10 @@ describe("customer service", () => {
 			expect(prismaMock.teamMember.deleteMany).toHaveBeenCalledWith({ where: { teamId: "team_a", userId: "u_x" } });
 			expect(prismaMock.userServerAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: "u_x" } });
 			expect(prismaMock.userStorageAccess.deleteMany).toHaveBeenCalledWith({ where: { userId: "u_x" } });
+			expect(prismaMock.shareLink.updateMany).toHaveBeenCalledWith({
+				where: { createdBy: "u_x", teamId: "team_a", revokedAt: null },
+				data: { revokedAt: expect.any(Date) },
+			});
 			expect(prismaMock.user.update).toHaveBeenCalledWith({ where: { id: "u_x" }, data: { currentTeamId: null } });
 		});
 

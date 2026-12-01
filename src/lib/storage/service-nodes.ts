@@ -4,7 +4,7 @@ import { access, stat } from "node:fs/promises";
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { isGlobalTeamManager, serverProfileTeamWhere, serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, isGlobalTeamManager, seesAllCustomers, serverProfileTeamWhere, serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
 import type { Prisma } from "@prisma/client";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
@@ -614,6 +614,11 @@ export async function listStorageNodes(session: TeamSession, operation: "read" |
   const nodes = await prisma.storageNode.findMany({
     where: {
       ...teamWhere(session),
+      // An administrator's all-customers view lists no archived customer's
+      // storage (its files are not readable until it is restored). A selected
+      // customer is live by construction: verifySessionToken drops an
+      // archived selection or membership.
+      ...(seesAllCustomers(session) ? activeCustomerTeamWhere(session) : {}),
       ...(manage ? {} : { OR: [
         { accessGrants: { none: grant } },
         { accessGrants: { some: { ...grant, [capability]: true } } },

@@ -391,8 +391,9 @@ export async function acquireRestoreLock(appDir) {
 }
 
 export const RESTORE_DATA_ROOTS = ["storage", "uploads", "downloads", "logs"];
+export const RECOVERY_KEY_MEMBER = "recovery-encryption-key.json";
 const codeRoots = ["public", "prisma", "package.json", "package-lock.json"];
-const manifests = [FILE_VERSIONS_MANIFEST, "external-data.json", INTEGRITY_MANIFEST];
+const manifests = [FILE_VERSIONS_MANIFEST, "external-data.json", INTEGRITY_MANIFEST, RECOVERY_KEY_MEMBER];
 
 function memberName(raw) {
   const name = raw.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
@@ -565,7 +566,7 @@ export async function inspectArchive(archive) {
   for (const [name, type] of members) {
     if (RESTORE_DATA_ROOTS.includes(name) && type !== "directory") throw new Error("invalid data directory");
     if (ENV_MEMBERS.includes(name) && type !== "file") throw new Error("invalid environment member");
-    if (RESTORE_DATA_ROOTS.some((r) => withinMember(name, r)) || ENV_MEMBERS.includes(name) || (history && withinMember(name, history))) files.add(name);
+    if (RESTORE_DATA_ROOTS.some((r) => withinMember(name, r)) || ENV_MEMBERS.includes(name) || name === RECOVERY_KEY_MEMBER || (history && withinMember(name, history))) files.add(name);
     else if (name !== "database.sql.gz" && !manifests.includes(name) && !codeRoots.some((r) => withinMember(name, r)) &&
       !roots.some((r) => withinMember(name, r)) && !(type === "directory" && [...roots, history].some((r) => r?.startsWith(name + "/")))) {
       throw new Error("archive contains an unrecognized installation member");
@@ -588,8 +589,9 @@ export async function extractRestoreFiles(archive, staging, plan) {
   });
 }
 
-export function pgDumpSchemaArgs(schema) {
-  return schema === "public" ? [] : ["--schema", '"' + schema.replaceAll('"', '""') + '"'];
+export function pgDumpSchemaArgs(schema = "public") {
+  const effective = typeof schema === "string" && schema.trim() ? schema.trim() : "public";
+  return ["--schema", '"' + effective.replaceAll('"', '""') + '"'];
 }
 
 export async function* checkRestoreSchema(chunks, schema) {

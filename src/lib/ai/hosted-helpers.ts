@@ -18,6 +18,7 @@ import { deserializeDialect } from "@/lib/ssh/os-dialect";
 import { clampRolloutConcurrency, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 
 import { WINDOWS_SUPPORTED_ACTION_TYPES } from "./hosted-command-builder";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint } from "./hosted-endpoint";
 import { DEFAULT_AI_ROLLOUT_CONCURRENCY, HOSTED_TOOLS, MAX_AI_COMMAND_TARGETS, type HostedActionType, type HostedTool } from "./hosted-tools";
 
 export type HostedActionSession = Pick<SessionPayload, "userId" | "roles"> &
@@ -69,13 +70,20 @@ export function isNonDisclosingHostedError(error: unknown): boolean {
  * Business error whose message names specific servers (for example an ambiguous
  * name match or a Windows node without an Agent), carrying their identities so
  * live streaming and conversation history can enforce current server visibility.
+ *
+ * `capability` is the grant the disclosure needs: an inventory fact (a name, an
+ * address, the operating system or management mode the server list shows) needs
+ * read; a fact learned from the machine itself (a config probe's answer, a
+ * transport error) needs read AND connect, as the probe's own output would.
  */
 export class HostedServerDisclosureError extends BusinessError {
   readonly disclosedServers: DisclosedServerRef[];
+  readonly capability: "read" | "connect";
 
-  constructor(message: string, disclosedServers: DisclosedServerRef[]) {
+  constructor(message: string, disclosedServers: DisclosedServerRef[], capability: "read" | "connect" = "read") {
     super(message);
     this.disclosedServers = disclosedServers;
+    this.capability = capability;
   }
 }
 
@@ -206,13 +214,13 @@ export async function resolvePlaybookId(args: Record<string, unknown>, session?:
   const teamFilter = scope ? playbookTeamWhere(scope) : {};
   const explicitId = typeof args.playbookId === "string" ? args.playbookId.trim() : "";
   if (explicitId) {
-    return prisma.playbook.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true, name: true, steps: true, enabled: true, teamId: true } });
+    return prisma.playbook.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true, name: true, steps: true, enabled: true, teamId: true, chainRetry: true } });
   }
   const name = typeof args.playbookName === "string" ? args.playbookName.trim() : "";
   if (!name) return null;
   // A name picks one playbook or none. It used to take the most recently updated of everything that contained the
   // text (and "%" matched them all), so what the user confirmed by name could be another playbook than the one run.
-  const select = { id: true, name: true, steps: true, enabled: true, teamId: true } as const;
+  const select = { id: true, name: true, steps: true, enabled: true, teamId: true, chainRetry: true } as const;
   const named = await prisma.playbook.findMany({ where: { AND: [teamFilter, { OR: [{ id: name }, { name }] }] }, select, take: 2 });
   if (named.length > 0) return named.length === 1 ? named[0]! : null;
   const similar = await prisma.playbook.findMany({
@@ -250,6 +258,8 @@ export type HostedCommandTarget = {
   operatingSystem: string;
   managementMode: string;
   policyTags: string[];
+  /** The endpoint identity of the row as it was resolved (hosted-endpoint.ts), frozen on the card. */
+  endpointFingerprint: string;
 };
 
 /** The rollout a multi-target AI command runs with: canary and stop-on-failure on by default. */
@@ -293,7 +303,7 @@ export async function resolveHostedCommandTargets(
   const scope = sessionForTeamScope(session);
   const rows = await prisma.server.findMany({
     where: { id: { in: [...ids] }, enabled: true, AND: [scope ? serverTeamWhere(scope, "connect") : { teamId: null }] },
-    select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
+    select: { ...HOSTED_ENDPOINT_SELECT, name: true, policyTags: true },
   });
   const byId = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.id, row]));
   const missing = ids.filter((id) => !byId.has(id));
@@ -310,6 +320,7 @@ export async function resolveHostedCommandTargets(
       operatingSystem: row.operatingSystem ?? "LINUX",
       managementMode: row.managementMode ?? "DIRECT",
       policyTags: Array.isArray(row.policyTags) ? row.policyTags : [],
+      endpointFingerprint: hostedEndpointFingerprint(row),
     };
   });
   const teamId = targets[0]!.teamId;

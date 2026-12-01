@@ -12,5 +12,10 @@
 /.next/ export-ignore
 /node_modules/ export-ignore
 /dist/ export-ignore
+# Shell scripts and Prisma migration SQL must always check out with LF so
+# Linux Docker builds and Prisma checksum verification stay consistent across Windows/Linux.
+*.sh text eol=lf
+prisma/migrations/**/*.sql text eol=lf
+
 *.tsbuildinfo export-ignore
 *.log export-ignore

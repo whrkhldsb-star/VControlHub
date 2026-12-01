@@ -112,6 +112,12 @@ export const updateProviderSchema = z.object({
   defaultModel: providerModelIdSchema.optional(),
   isDefault: z.boolean().optional(),
   enabled: z.boolean().optional(),
+}).superRefine((value, ctx) => {
+  // A replacement key for the stored endpoint must name that endpoint (the editor sends what it showed): without
+  // the precondition a concurrent edit could bind the key to another origin. The service enforces it in the write.
+  if (value.apiKey !== undefined && value.baseUrl === undefined && value.type === undefined && !value.expectedEndpoint) {
+    ctx.addIssue({ code: "custom", path: ["expectedEndpoint"] });
+  }
 }).transform(mergeModelLists);
 
 // === Conversation schemas ===

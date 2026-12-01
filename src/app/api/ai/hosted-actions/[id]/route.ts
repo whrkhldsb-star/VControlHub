@@ -7,19 +7,12 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { NextResponse } from "next/server";
 
-import { sessionHasPermission } from "@/lib/auth/authorization";
-import { serverTeamWhere } from "@/lib/auth/team-scope";
-import { getHostedActionLiveStatus, sanitizeStoredActionResult } from "@/lib/ai/hosted-outcome";
-import { missingHostedPermission } from "@/lib/ai/hosted-helpers";
+import { getHostedActionLiveStatus, projectHostedActionForViewer } from "@/lib/ai/hosted-outcome";
 import {
   approveHostedAction,
   confirmHostedAction,
   rejectHostedAction,
 } from "@/lib/ai/hosted-service";
-import {
-  collectHostedActionServerIds,
-  sanitizeHostedActionForVisibleServers,
-} from "@/lib/ai/hosted-snapshot";
 import { hostedActionDecisionSchema } from "@/lib/ai/schema";
 import { NotFoundError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/http/api-guard";
@@ -28,52 +21,24 @@ import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-p
 import { auditUserAction } from "@/lib/audit/service";
 export const dynamic = "force-dynamic";
 
-async function sanitizePatchActionResponse<
-  T extends { requesterId?: string; teamId?: string | null; serverId?: string | null; params?: string; result?: string | null; actionType?: string; errorMessage?: string | null },
->(
+type DecisionAction = {
+  id: string;
+  status: string;
+  requesterId?: string;
+  errorMessage?: string | null;
+  commandRequestId?: string | null;
+};
+
+/**
+ * The card a decision response returns, through the same live-authorized projection as every read (INV-A1, P2-8):
+ * another user's card (an approver's decision) is an allowlisted receipt — id and outcome only, never its server,
+ * targets, params or result; the requester's own card is shown as their current grants allow.
+ */
+async function projectDecisionResponse<T extends DecisionAction>(
   action: T,
-  session: Parameters<typeof sessionHasPermission>[0] & { userId: string; currentTeamId: string | null; roles: Parameters<typeof serverTeamWhere>[0]["roles"] },
-) {
-  // INV-A1: never expose creator's stored params/configPreview/result to a different user (e.g. approver).
-  if (action.requesterId && action.requesterId !== session.userId) {
-    return {
-      ...action,
-      ...("params" in action ? { params: "{}" } : {}),
-      ...("result" in action ? { result: null } : {}),
-      ...("errorMessage" in action ? { errorMessage: null } : {}),
-      ...("server" in action || "serverId" in action ? { server: null } : {}),
-    };
-  }
-  if (typeof action.params !== "string") {
-    return action;
-  }
-  const canReadAction = !action.actionType || !missingHostedPermission(session, action.actionType);
-  const canReadServers = canReadAction && sessionHasPermission(session, "server:read");
-  const normalizedAction = { ...action, params: action.params, serverId: action.serverId ?? null, result: action.result ?? null };
-  const referencedIds = collectHostedActionServerIds(normalizedAction);
-  const visibleIds = new Set<string>();
-  if (canReadServers && referencedIds.length > 0) {
-    const { prisma } = await import("@/lib/db");
-    if (typeof prisma.server?.findMany === "function") {
-      const rows = await prisma.server.findMany({
-        where: {
-          id: { in: referencedIds },
-          ...(action.teamId !== null || action.actionType !== "list_servers" ? { teamId: action.teamId ?? null } : {}),
-          AND: [serverTeamWhere(session)],
-        },
-        select: { id: true },
-      });
-      if (Array.isArray(rows)) {
-        for (const row of rows) visibleIds.add(row.id);
-      }
-    }
-  }
-  const allVisible = canReadAction && referencedIds.every((sid) => visibleIds.has(sid));
-  const nextAction =
-    !allVisible
-      ? { ...normalizedAction, errorMessage: null, result: sanitizeStoredActionResult(action.result, visibleIds) }
-      : normalizedAction;
-  return sanitizeHostedActionForVisibleServers(nextAction, visibleIds, canReadAction);
+  session: Parameters<typeof projectHostedActionForViewer>[1],
+): Promise<DecisionAction> {
+  return projectHostedActionForViewer(action, session);
 }
 
 export async function GET(
@@ -136,7 +101,7 @@ export async function PATCH(
         );
         const { prisma } = await import("@/lib/db");
         const rawAction = await prisma.aiHostedAction.findUnique({ where: { id } });
-        const action = rawAction ? await sanitizePatchActionResponse(rawAction, session) : null;
+        const action = rawAction ? await projectDecisionResponse(rawAction, session) : null;
         if (!action || action.status === "FAILED" || action.status === "CANCELLED" || action.status === "REJECTED") {
           const error = action?.errorMessage || apiCopy("apiCopy.operation.failed.4e1af7c7");
           return NextResponse.json({ accepted: true, completed: false, success: false, error, action }, { status: action ? 422 : 404 });
@@ -157,7 +122,7 @@ export async function PATCH(
         session,
         body.reason,
       );
-      const result = await sanitizePatchActionResponse(rawResult, session);
+      const result = await projectDecisionResponse(rawResult, session);
       await auditUserAction(
         session.userId,
         "ai.hosted-action.update",

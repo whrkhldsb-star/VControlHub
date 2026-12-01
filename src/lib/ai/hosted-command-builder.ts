@@ -138,13 +138,72 @@ function isProtectedSearchRoot(path: string): boolean {
   return SEARCH_PROTECTED_ROOTS.test(path) || path.split("/").some((segment) => SEARCH_EXCLUDED_DIRS.includes(segment));
 }
 
-/** grep flags that keep a recursive search out of credential files and directories. */
-const SEARCH_EXCLUDE_FLAGS = [
-  ...SEARCH_EXCLUDED_DIRS.map((dir) => `--exclude-dir=${shellQuote(dir)}`),
-  ...["shadow", "gshadow", "shadow-", "gshadow-", "sudoers", "master.passwd", "ssh_host_*_key", "*_history", ...SEARCH_EXCLUDED_FILES, ...SENSITIVE_FILE_GLOBS].map(
-    (name) => `--exclude=${shellQuote(name.replace(/[a-z]/g, (c) => `[${c}${c.toUpperCase()}]`))}`,
-  ),
-].join(" ");
+/** File-name globs a recursive search never reads (matched case-insensitively). */
+const SEARCH_EXCLUDED_FILE_GLOBS = [
+  "shadow", "gshadow", "shadow-", "gshadow-", "sudoers", "master.passwd", "ssh_host_*_key", "*_history",
+  ...SEARCH_EXCLUDED_FILES, ...SENSITIVE_FILE_GLOBS,
+].map((glob) => glob.toLowerCase());
+
+/**
+ * The recursive literal search (P1-9). It runs in the directory OPEN_READABLE_TARGET checked and opened, and
+ * applies the shared path policy at every level, by full path, not just by base name:
+ * - every directory is pruned before descent when it is protected: a pseudo filesystem, a SENSITIVE_SYSTEM_PATHS
+ *   tree (the Agent installation, the platform's config-backup tree, sudoers.d, runtime secrets, ...), a
+ *   protected search root, an excluded directory name or a credential-store segment; symlinked directories are
+ *   never followed;
+ * - every matched file is checked by name and full path before it is opened, opened O_NOFOLLOW, and its opened
+ *   descriptor's real path is checked again before a byte is read (a swapped symlink or renamed directory
+ *   cannot redirect the read into a protected tree);
+ * - binary files (NUL in the first 32 KiB) are skipped, output is `path:line:text` (grep -rFn), at most 200 lines.
+ */
+const SEARCH_TREE_PROGRAM = compactPython(`import fnmatch,os,re,stat,sys
+Q=os.fsencode(sys.argv[1])
+P=sys.argv[2]
+D=sys.argv[3]
+XD=set(${JSON.stringify(SEARCH_EXCLUDED_DIRS)})
+XF=${JSON.stringify(SEARCH_EXCLUDED_FILE_GLOBS)}
+SG=${JSON.stringify([...SENSITIVE_PATH_SEGMENTS])}
+def bad(p,isdir):
+    if (re.match(r"${PSEUDO_FILESYSTEM_ROOTS.source}",p) or re.match(r"${SENSITIVE_SYSTEM_PATHS.source}",p) or
+        re.match(r"${SEARCH_PROTECTED_ROOTS.source}",p) or any(x in XD for x in p.split("/")) or
+        any("/"+s+"/" in p+"/" for s in SG)):
+        return True
+    n=os.path.basename(p)
+    return not isdir and (re.fullmatch(r"${SENSITIVE_FILE_NAMES.source}",n,re.IGNORECASE) is not None or
+        any(fnmatch.fnmatchcase(n.lower(),g) for g in XF))
+R=os.getcwd()
+left=200
+def scan(rel):
+    global left
+    try:
+        fd=os.open(rel,os.O_RDONLY|os.O_NONBLOCK|os.O_NOCTTY|os.O_NOFOLLOW)
+    except OSError:
+        return
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode) or bad(os.readlink("/proc/self/fd/"+str(fd)),False):
+            return
+        with os.fdopen(os.dup(fd),"rb") as f:
+            if b"\\0" in f.read(32768):
+                return
+            f.seek(0)
+            for i,line in enumerate(f,1):
+                if Q in line and b"\\0" not in line:
+                    sys.stdout.buffer.write(os.fsencode(D+"/"+rel[2:])+b":"+str(i).encode()+b":"+line.rstrip(b"\\n")+b"\\n")
+                    left-=1
+                    if left<=0:
+                        sys.stdout.flush()
+                        os._exit(0)
+    except OSError:
+        return
+    finally:
+        os.close(fd)
+for top,dirs,files in os.walk("."):
+    base=os.path.normpath(os.path.join(R,top))
+    dirs[:]=sorted(x for x in dirs if not bad(os.path.join(base,x),True))
+    for name in sorted(files):
+        if fnmatch.fnmatchcase(name,P) and not bad(os.path.join(base,name),False):
+            scan(os.path.join(top,name))
+sys.stdout.flush()`);
 
 function normalizeLiteralQuery(value: unknown): string | null {
   if (typeof value !== "string") return null;
@@ -413,6 +472,7 @@ const CONFIG_WRITE_MAIN = `    data=zlib.decompress(base64.b64decode(A[3],valida
 `;
 
 const CONFIG_RESTORE_MAIN = `    cid,exp=A[3],A[4]
+    prot=len(A)<6 or A[5]!="0"
     rfd=broot(False)
     lfd=lock_path(rfd,path)
     try:
@@ -432,7 +492,7 @@ const CONFIG_RESTORE_MAIN = `    cid,exp=A[3],A[4]
             orig=read_backup(cfd,"orig")
             if sha(orig)!=meta.get("sha256"):
                 fail("backup_corrupt")
-            swap(dfd,name,orig,mode&0o7777,meta.get("uid"),meta.get("gid"),cid+"-r-"+str(os.getpid())+"-"+str(time.time_ns()))
+            swap(dfd,name,orig,0o600 if prot or meta.get("protected") is True else mode&0o7777,meta.get("uid"),meta.get("gid"),cid+"-r-"+str(os.getpid())+"-"+str(time.time_ns()))
             rsha=meta.get("sha256")
         else:
             if cur is not None:
@@ -577,6 +637,9 @@ function buildConfigRestoreCommand(params: Record<string, unknown>): string | nu
     shellQuote(classification.path),
     backupId,
     shellQuote(expected),
+    // The server's own classification, never the backup's metadata alone: a protected (credential-shaped) file is
+    // restored with mode 0600 whatever mode the original had; only a standard file gets its original mode back.
+    classification.protected ? "1" : "0",
   ].join(" ");
 }
 
@@ -737,15 +800,11 @@ with os.scandir(".") as entries:
       if (!path || !query || !pattern) return null;
       // Never start a recursive walk inside a secret store or container/cluster state tree (D6-01).
       if (isProtectedSearchRoot(path)) return null;
-      // A recursive grep reads every file below the directory; the credential
-      // files the read tools refuse by name are skipped here too (A7-01).
-      // GNU grep uses the last matching include/exclude flag. Start in a checked
-      // directory and use -r so links discovered during descent are skipped.
-      // Preserve the caller's absolute paths in the search results. normalizeAbsolutePath
-      // permits none of the sed replacement metacharacters (backslash, ampersand, delimiter).
+      // Start in a checked directory; the walker prunes every protected tree on the way down and checks each
+      // file (by name, full path and opened descriptor) before reading it (A7-01, D6-01, P1-9). Results keep the
+      // caller's absolute paths.
       const displayPrefix = path === "/" ? "" : path;
-      const search = `grep -rFInI "$@" . 2>/dev/null | head -200 | sed ${shellQuote(`s|^\\./|${displayPrefix}/|`)}`;
-      return `${openReadableTarget(path, "tree")} sh -c ${shellQuote(search)} sh --include=${shellQuote(pattern)} ${SEARCH_EXCLUDE_FLAGS} -- ${shellQuote(query)}`;
+      return `${openReadableTarget(path, "tree")} python3 -I -c ${shellQuote(SEARCH_TREE_PROGRAM)} ${shellQuote(query)} ${shellQuote(pattern)} ${shellQuote(displayPrefix)}`;
     }
 
     case "read_file": {

@@ -74,7 +74,16 @@ run_pre_upgrade_backup() {
   stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   output="${BACKUP_DIR}/pre-upgrade-${stamp}.sql.gz"
   log "Creating pre-upgrade database backup at ${output}"
-  APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" BACKUP_DIR="${BACKUP_DIR}" "${backup_script}" "${output}"
+  local backup_user="${APP_USER:-}"
+  if [ -z "${backup_user}" ] && command -v systemctl >/dev/null 2>&1; then
+    backup_user="$(systemctl show "${SERVICE_PREFIX:-${APP_SLUG:-vcontrolhub}}-next.service" -p User --value 2>/dev/null || true)"
+  fi
+  if [ "${EUID}" -eq 0 ] && [ -n "${backup_user}" ] && [ "${backup_user}" != "root" ] && command -v runuser >/dev/null 2>&1; then
+    chown "${backup_user}:${backup_user}" "${BACKUP_DIR}" 2>/dev/null || true
+    runuser -u "${backup_user}" -- env APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" BACKUP_DIR="${BACKUP_DIR}" "${backup_script}" "${output}"
+  else
+    APP_DIR="${APP_DIR}" ENV_FILE="${ENV_FILE}" BACKUP_DIR="${BACKUP_DIR}" "${backup_script}" "${output}"
+  fi
 }
 
 # Prisma, npm and the migration preflight do not use Next's environment

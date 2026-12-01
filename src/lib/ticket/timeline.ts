@@ -8,7 +8,7 @@
  * - linked command request lifecycle (created, approvals, execution logs, target finish)
  * - reverse: other tickets that point at the same command
  */
-import { canReadCommandBody } from "@/lib/command/visibility";
+import { canReadCommandBody, resolveCommandBodyOwners } from "@/lib/command/visibility";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Prisma } from "@prisma/client";
@@ -309,7 +309,8 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
         });
 
     if (cmd) {
-      const showBody = !session || canReadCommandBody(session.userId, cmd.requesterId, sessionHasPermission(session, "command:approve"));
+      const bodyOwners = session ? await resolveCommandBodyOwners([cmd]) : null;
+      const showBody = !session || canReadCommandBody(session.userId, bodyOwners?.get(cmd.id) ?? null, sessionHasPermission(session, "command:approve"));
       relatedCommand = {
         id: cmd.id,
         title: cmd.title,

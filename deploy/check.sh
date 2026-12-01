@@ -97,7 +97,15 @@ if [ "${SKIP_LIVE_CHECKS}" != "1" ]; then
     [ "$code" = "200" ] || fail "Local /login returned HTTP ${code:-000}"
     log "Local /login HTTP 200"
 
-    ( set -a; load_install_settings "${ENV_FILE}"; set +a; node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
+    CHECK_APP_USER="${APP_USER:-}"
+    if [ -z "${CHECK_APP_USER}" ] && have_cmd systemctl; then
+      CHECK_APP_USER="$(systemctl show "${SERVICE_PREFIX}-next.service" -p User --value 2>/dev/null || true)"
+    fi
+    if [ "${EUID}" -eq 0 ] && [ -n "${CHECK_APP_USER}" ] && [ "${CHECK_APP_USER}" != "root" ] && have_cmd runuser; then
+      ( set -a; load_install_settings "${ENV_FILE}"; set +a; runuser -u "${CHECK_APP_USER}" -- env SSH_WS_HOST="${SSH_WS_HOST:-127.0.0.1}" SSH_WS_PORT="${SSH_WS_PORT:-3001}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
+    else
+      ( set -a; load_install_settings "${ENV_FILE}"; set +a; node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
+    fi
 
     if [ -n "${CHECK_PUBLIC_URL}" ]; then
       code="$(curl -k -sS -o /dev/null -w '%{http_code}' --max-time 15 "${CHECK_PUBLIC_URL%/}/login" || true)"

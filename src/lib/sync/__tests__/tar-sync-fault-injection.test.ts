@@ -16,8 +16,8 @@ import { buildRsyncCommand, buildSyncGateScript, buildTarSyncCommand, createSync
  * side (disk full). The assertions are about files on disk, not command text.
  */
 const posix = process.platform !== "win32";
-const realTar = spawnSync("sh", ["-c", "command -v tar"], { encoding: "utf8" }).stdout.trim();
-const realMv = spawnSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).stdout.trim();
+const realTar = posix ? (spawnSync("sh", ["-c", "command -v tar"], { encoding: "utf8" }).stdout ?? "").trim() : "";
+const realMv = posix ? (spawnSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).stdout ?? "").trim() : "";
 
 let auth: "credential" | "one-time-key";
 let root: string;

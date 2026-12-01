@@ -25,6 +25,7 @@ import { lockManagedAccount } from "@/lib/user/row-lock";
 import { withAccountTransaction } from "@/lib/user/admin-invariant";
 
 import type { CreateTeamInput, UpdateTeamInput } from "./schema";
+import { revokeDepartingCreatorShareLinks } from "./share-link-exit";
 
 export { lockLiveCustomer } from "@/lib/auth/team-scope";
 
@@ -192,7 +193,8 @@ export async function resolveCustomerMembershipTarget(teamId: string, identityTe
 /**
  * Membership write inside the caller's transaction: moving an account out of
  * another customer drops the per-server and per-storage rows, which belonged
- * to the old customer's resources, and the account's login preference follows.
+ * to the old customer's resources, revokes the share links it created there,
+ * and the account's login preference follows.
  */
 export async function applyCustomerMembership(
   tx: Prisma.TransactionClient,
@@ -203,6 +205,7 @@ export async function applyCustomerMembership(
     await tx.teamMember.delete({ where: { userId: input.userId } });
     await tx.userServerAccess.deleteMany({ where: { userId: input.userId } });
     await tx.userStorageAccess.deleteMany({ where: { userId: input.userId } });
+    await revokeDepartingCreatorShareLinks(tx, input.userId, previous.teamId);
   }
   await tx.teamMember.upsert({
     where: { userId: input.userId },
@@ -261,12 +264,7 @@ export async function removeTeamMember(teamId: string, userId: string, session: 
     if (removed.count === 0) throw new NotFoundError(t("backend.team.thisUserIsNotATeamMember"));
     await tx.userServerAccess.deleteMany({ where: { userId } });
     await tx.userStorageAccess.deleteMany({ where: { userId } });
-    if (typeof (tx as { shareLink?: { updateMany?: unknown } }).shareLink?.updateMany === "function") {
-      await tx.shareLink.updateMany({
-        where: { createdBy: userId, teamId, revokedAt: null },
-        data: { revokedAt: new Date() },
-      });
-    }
+    await revokeDepartingCreatorShareLinks(tx, userId, teamId);
     await tx.user.update({ where: { id: userId }, data: { currentTeamId: null } });
   });
   await auditUserAction(session.userId, "team.member.remove", { teamId, userId }, undefined, teamId);
