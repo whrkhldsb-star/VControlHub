@@ -31,6 +31,13 @@ beforeEach(() => {
 });
 
 describe("container logs", () => {
+	it("handles empty frames, UTF-8 split between frames, and a partial trailing header", () => {
+		const oneByte = (byte: number) => Buffer.concat([Buffer.from([1, 0, 0, 0, 0, 0, 0, 1]), Buffer.from([byte])]);
+		const input = Buffer.concat([Buffer.alloc(8 * 256), ...Array.from(Buffer.from("慢"), oneByte), Buffer.from("end")]);
+		expect(demuxDockerLogs(input)).toBe("慢end");
+		const mixed = Buffer.concat([frame(1, "ok"), Buffer.from("raw after frame")]);
+		expect(demuxDockerLogs(mixed)).toBe(mixed.toString());
+	});
 	it("strips the frame headers of a non-TTY container's log stream", () => {
 		expect(demuxDockerLogs(framed)).toBe(clean);
 	});

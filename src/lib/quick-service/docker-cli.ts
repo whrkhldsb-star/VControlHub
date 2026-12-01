@@ -20,7 +20,16 @@ import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { execRemoteCommand } from "@/lib/ssh/client";
 import { HUB_HOST_INSTANCE_KEY, isQuickServiceTargetConsistent } from "./target-identity";
 
-const runFile = promisify(execFile);
+const execFileAsync = promisify(execFile);
+// Node's execFile failure message includes the full argv, including -e values
+// and password-setup arguments. Never let it reach job errors or install notices.
+async function runFile(file: string, args: string[], options: { timeout: number; encoding: "utf8"; maxBuffer?: number }) {
+  try {
+    return await execFileAsync(file, args, options);
+  } catch (error) {
+    throw new BusinessError(dockerErrorMessage(error));
+  }
+}
 const logger = createLogger("quick-service-docker");
 
 export { HUB_HOST_INSTANCE_KEY };
@@ -138,10 +147,13 @@ export async function dockerRun(
 
 export function dockerErrorMessage(error: unknown): string {
   if (error && typeof error === "object") {
-    const maybe = error as { stderr?: unknown; stdout?: unknown; message?: unknown };
+    const maybe = error as { stderr?: unknown; stdout?: unknown; message?: unknown; cmd?: unknown; code?: unknown };
     const stderr = typeof maybe.stderr === "string" ? maybe.stderr.trim() : "";
     const stdout = typeof maybe.stdout === "string" ? maybe.stdout.trim() : "";
     const message = typeof maybe.message === "string" ? maybe.message.trim() : "";
+    if (typeof maybe.cmd === "string" || message.startsWith("Command failed:")) {
+      return stderr || stdout || (maybe.code === "ENOENT" ? "Docker executable not found" : "Docker command failed");
+    }
     return stderr || stdout || message || String(error);
   }
   return String(error);

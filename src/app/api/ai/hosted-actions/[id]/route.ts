@@ -10,6 +10,7 @@ import { NextResponse } from "next/server";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { getHostedActionLiveStatus, sanitizeStoredActionResult } from "@/lib/ai/hosted-outcome";
+import { missingHostedPermission } from "@/lib/ai/hosted-helpers";
 import {
   approveHostedAction,
   confirmHostedAction,
@@ -28,7 +29,7 @@ import { auditUserAction } from "@/lib/audit/service";
 export const dynamic = "force-dynamic";
 
 async function sanitizePatchActionResponse<
-  T extends { requesterId?: string; teamId?: string | null; serverId?: string | null; params?: string; result?: string | null },
+  T extends { requesterId?: string; teamId?: string | null; serverId?: string | null; params?: string; result?: string | null; actionType?: string; errorMessage?: string | null },
 >(
   action: T,
   session: Parameters<typeof sessionHasPermission>[0] & { userId: string; currentTeamId: string | null; roles: Parameters<typeof serverTeamWhere>[0]["roles"] },
@@ -39,13 +40,15 @@ async function sanitizePatchActionResponse<
       ...action,
       ...("params" in action ? { params: "{}" } : {}),
       ...("result" in action ? { result: null } : {}),
+      ...("errorMessage" in action ? { errorMessage: null } : {}),
       ...("server" in action || "serverId" in action ? { server: null } : {}),
     };
   }
   if (typeof action.params !== "string") {
     return action;
   }
-  const canReadServers = sessionHasPermission(session, "server:read");
+  const canReadAction = !action.actionType || !missingHostedPermission(session, action.actionType);
+  const canReadServers = canReadAction && sessionHasPermission(session, "server:read");
   const normalizedAction = { ...action, params: action.params, serverId: action.serverId ?? null };
   const referencedIds = collectHostedActionServerIds(normalizedAction);
   const visibleIds = new Set<string>();
@@ -65,10 +68,10 @@ async function sanitizePatchActionResponse<
       }
     }
   }
-  const allVisible = canReadServers && referencedIds.every((sid) => visibleIds.has(sid));
+  const allVisible = canReadAction && referencedIds.every((sid) => visibleIds.has(sid));
   const nextAction =
-    !allVisible && typeof action.result === "string"
-      ? { ...normalizedAction, result: sanitizeStoredActionResult(action.result, visibleIds) }
+    !allVisible
+      ? { ...normalizedAction, errorMessage: null, result: sanitizeStoredActionResult(action.result, visibleIds) }
       : normalizedAction;
   return sanitizeHostedActionForVisibleServers(nextAction, visibleIds);
 }

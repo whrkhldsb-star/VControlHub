@@ -32,9 +32,11 @@ vi.mock("@/lib/server/monitor", () => ({
 	collectServerMetrics: collectServerMetricsMock,
 }));
 vi.mock("@/lib/server/connectivity", () => ({ tcpProbe: tcpProbeMock }));
+vi.mock("@/lib/ssh/client", () => ({ resolvePinnedCustomerSshHost: vi.fn() }));
 
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { collectAllHealth } from "../service-collect";
+import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 
 function goodMetrics() {
 	return {
@@ -97,6 +99,18 @@ describe("collectAllHealth — TR-050 TCP probe integration", () => {
 		]);
 		tcpProbeMock.mockResolvedValueOnce({ ok: false, error: "timeout" });
 		expect((await collectAllHealth()).servers[0]).toMatchObject({ status: "offline", probeStatus: "failed" });
+	});
+
+	it("dials only the approved address for customer probes and records refused hosts as offline", async () => {
+		const row = { id: "w1", name: "Windows", host: "customer.example", port: 3389, enabled: true, origin: "CUSTOMER", operatingSystem: "WINDOWS", managementMode: "DIRECT" };
+		prismaMock.server.findMany.mockResolvedValue([row]);
+		vi.mocked(resolvePinnedCustomerSshHost).mockResolvedValueOnce("203.0.113.19").mockRejectedValueOnce(new Error("address refused"));
+		tcpProbeMock.mockResolvedValue({ ok: true, latencyMs: 1 });
+		expect((await collectAllHealth()).online).toBe(1);
+		expect(prismaMock.server.findMany).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ origin: true }) }));
+		expect(tcpProbeMock).toHaveBeenCalledWith("203.0.113.19", 3389, 2_000);
+		expect((await collectAllHealth()).servers[0]).toMatchObject({ host: row.host, status: "offline", probeStatus: "failed" });
+		expect(tcpProbeMock).toHaveBeenCalledTimes(1);
 	});
 
 	it("probes a large fleet a few at a time, not all at once", async () => {

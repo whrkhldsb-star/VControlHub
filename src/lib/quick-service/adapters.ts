@@ -57,6 +57,7 @@ async function fetchCatalogJson(url: string): Promise<unknown> {
 	}
 	const declaredSize = Number(res.headers.get("content-length"));
 	if (Number.isFinite(declaredSize) && declaredSize > APP_SOURCE_MAX_BYTES) {
+		await res.body?.cancel().catch(() => undefined);
 		throw new BusinessError(t("backend.quick-service.appSourceResponseTooLarge"));
 	}
 	let text: string;

@@ -6,6 +6,7 @@ import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { NotFoundError } from "@/lib/errors";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { tcpProbe } from "@/lib/server/connectivity";
+import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
 export const dynamic = "force-dynamic";
@@ -36,13 +37,13 @@ export async function GET(
   return withApiRoute(request, { permission: "server:read", rateLimit: GENERAL_READ_LIMIT }, async ({ session }) => {
     const server = await prisma.server.findFirst({
       where: { AND: [{ id, enabled: true }, serverTeamWhere(session, "read")] },
-      select: { id: true, host: true, port: true, operatingSystem: true },
+      select: { id: true, host: true, port: true, operatingSystem: true, origin: true },
     });
     if (!server || server.operatingSystem !== "WINDOWS") {
       throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
     }
 
-    const cacheKey = `${server.id}:${server.host}:${server.port}`;
+    const cacheKey = `${server.id}:${server.origin}:${server.host}:${server.port}`;
     const useCache = process.env.NODE_ENV !== "test";
     const now = Date.now();
     if (useCache) {
@@ -55,7 +56,17 @@ export async function GET(
     let pending = rdpProbeInFlight.get(cacheKey);
     if (!pending) {
       pending = (async () => {
-        const { ok: reachable, latencyMs } = await tcpProbe(server.host, server.port, PROBE_TIMEOUT_MS);
+        // Apply the same customer-host admission rule as the health TCP probe:
+        // even a legacy/imported Windows row must never dial loopback/LAN/metadata.
+        let dialHost: string;
+        try {
+          dialHost = server.origin === "CUSTOMER"
+            ? await resolvePinnedCustomerSshHost(server.host)
+            : server.host;
+        } catch {
+          return { reachable: false, latencyMs: null } satisfies ProbeResult;
+        }
+        const { ok: reachable, latencyMs } = await tcpProbe(dialHost, server.port, PROBE_TIMEOUT_MS);
         const result: ProbeResult = { reachable, latencyMs: reachable ? latencyMs ?? null : null };
         if (useCache) {
           if (rdpProbeCache.size >= MAX_PROBE_CACHE_ENTRIES) {

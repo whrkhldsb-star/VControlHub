@@ -76,7 +76,9 @@ export function assertServiceNotBusy(svc: { slug: string; status?: string | null
 
 const SAFE_CONTAINER_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 const SAFE_ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const SAFE_IMAGE_RE = /^(?:[a-z0-9]+(?:(?:[._-]|__|[-]*)[a-z0-9]+)*(?::[0-9]+)?\/)?[a-z0-9]+(?:(?:[._-]|__|[-]*)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._-]|__|[-]*)[a-z0-9]+)*)*(?::[A-Za-z0-9_.-]{1,128}|@[A-Za-z0-9_+.-]+:[A-Fa-f0-9=:]+)?$/;
+// A component separator must consume punctuation; it cannot repartition a run of letters.
+const IMAGE_COMPONENT = "[a-z0-9]+(?:(?:\\.|_{1,2}|-+)[a-z0-9]+)*";
+const SAFE_IMAGE_RE = new RegExp(`^(?:${IMAGE_COMPONENT}:[0-9]+/)?${IMAGE_COMPONENT}(?:/${IMAGE_COMPONENT})*(?::[A-Za-z0-9_.-]{1,128}|@[A-Za-z0-9_+.-]+:[A-Fa-f0-9=:]+)?$`);
 const SAFE_VOLUME_OPTION_RE = /^(?:ro|rw|z|Z|cached|delegated|consistent|rshared|rslave|rprivate|shared|slave|private)$/;
 const HOST_VOLUME_ROOTS = ["/opt/", "/srv/"];
 const TRUSTED_HOST_MOUNTS = new Set(["/etc/timezone", "/etc/localtime"]);
@@ -112,7 +114,7 @@ export function assertTcpPort(port: number, label = "Port") {
 }
 
 export function assertImage(image: string) {
-	if (!SAFE_IMAGE_RE.test(image)) throw new ValidationError(t("backend.quick-service.imageNameIsInvalid"));
+	if (typeof image !== "string" || image.length > 1024 || !SAFE_IMAGE_RE.test(image)) throw new ValidationError(t("backend.quick-service.imageNameIsInvalid"));
 }
 
 function normalizeVolumeEndpoint(value: unknown, label: string) {

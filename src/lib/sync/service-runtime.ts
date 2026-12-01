@@ -27,7 +27,7 @@ import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { ForbiddenError } from "@/lib/errors";
 import { formatBytes } from "@/lib/format/bytes";
-import { execRemoteCommand, buildSshParamsFromServer, writeRemoteFile, type SshConnectionParams } from "@/lib/ssh/client";
+import { execRemoteCommand, buildSshParamsFromServer, resolvePinnedCustomerSshHost, writeRemoteFile, type SshConnectionParams } from "@/lib/ssh/client";
 import { logError } from "@/lib/logging";
 import { shellQuote } from "@/lib/shell-quote";
 
@@ -212,6 +212,7 @@ type OneTimeAccess = { revoke: () => Promise<void> };
  * target that cannot take a key fails here with a message that says why.
  */
 async function grantOneTimeTargetAccess(input: {
+	onCleanupPending: () => void;
 	sourceSsh: SshConnectionParams;
 	targetSsh: SshConnectionParams;
 	jobId: string;
@@ -244,9 +245,9 @@ async function grantOneTimeTargetAccess(input: {
 			});
 			assertSyncRemoteSucceeded(result, "removing the one-time sync key");
 		} catch (error) {
-			// It stops working at its expiry time, and the next install on this
-			// host or the stale-run reclaim removes it.
+			input.onCleanupPending();
 			logError(`[Sync] Could not remove the one-time sync key ${run} from ${input.targetLabel}:`, error);
+			throw error;
 		}
 	};
 	try {
@@ -261,7 +262,7 @@ async function grantOneTimeTargetAccess(input: {
 		else logError(`[Sync] ${input.targetLabel} did not report a usable source address; the one-time key stays without from=.`);
 		return { revoke };
 	} catch (error) {
-		await revoke();
+		await revoke().catch(() => {}); // Keep the setup error; revoke already recorded the cleanup obligation.
 		throw error;
 	}
 }
@@ -384,8 +385,10 @@ async function runOneWayRsync(input: {
 }): Promise<{ output: string; stats: OneWaySyncStats }> {
 	await input.checkOwnership();
 	const sourceSsh = { ...(input.sourceConnection ?? await buildSshParamsFromServer(input.sourceServer, input.sourceServer.sshKey, input.sourceServer.teamId)), signal: input.signal };
-	const targetSsh = { ...(input.targetConnection ?? await buildSshParamsFromServer(input.targetServer, input.targetServer.sshKey, input.targetServer.teamId)), signal: input.signal };
-	const targetHost = input.targetServer.host;
+	const targetSsh: SshConnectionParams = { ...(input.targetConnection ?? await buildSshParamsFromServer(input.targetServer, input.targetServer.sshKey, input.targetServer.teamId)), signal: input.signal };
+	// The source opens a separate SSH connection for the transfer, even if hub setup uses the Agent.
+	const targetHost = targetSsh.connectHost ?? (input.targetServer.origin === "CUSTOMER" || targetSsh.pinCustomerHost
+		? await resolvePinnedCustomerSshHost(input.targetServer.host) : input.targetServer.host);
 	const targetPort = input.targetServer.port || 22;
 	const targetUser = input.targetServer.username || "root";
 	const hostKeySha256 = input.targetServer.hostKeySha256;
@@ -440,6 +443,7 @@ async function runOneWayRsync(input: {
 				? buildTarSyncCommand({ ...transport, sourcePath: input.sourcePath })
 				: buildRsyncCommand({ ...transport, sourcePath: input.sourcePath, flags: input.flags });
 			access = await grantOneTimeTargetAccess({
+				onCleanupPending: input.onCleanupPending,
 				sourceSsh,
 				targetSsh,
 				jobId: input.jobId,
@@ -485,15 +489,15 @@ async function runOneWayRsync(input: {
 			},
 		};
 	} finally {
-		await access?.revoke();
-		const [files, receiver] = await Promise.allSettled([
+		const [revocation, files, receiver] = await Promise.allSettled([
+			access?.revoke(),
 			removeEphemeralFiles(sourceSsh, sourceFiles),
 			receiverLease && execRemoteCommand({ ...targetSsh, command: retireSyncReceiverLease(receiverLease), timeout: 15000 })
 				.then(result => assertSyncRemoteSucceeded(result, "releasing receiver lease")),
 		]);
 		if (files.status === "rejected") logError("[Sync] Could not remove temporary SSH credential files:", files.reason);
-		const failure = receiver.status === "rejected" ? receiver : (targetCredentials && files.status === "rejected" ? files : null);
-		if (failure) {
+		const failure = [revocation, files, receiver].find(result => result.status === "rejected");
+		if (failure?.status === "rejected") {
 			input.onCleanupPending();
 			throw failure.reason;
 		}
@@ -891,7 +895,8 @@ async function sweepOneTimeSyncAccess(jobId: string, leaseId: string) {
 		// the original host for this run's cleanup only. An unchanged agent token can still address that agent.
 		const ssh = sameEndpoint ? await buildSshParamsFromServer(live, live.sshKey, live.teamId)
 			: sameAgent ? await buildSshParamsFromServer(server, null, server.teamId)
-			: await buildSshParamsFromServer({ ...server, managementMode: "DIRECT" }, server.sshKey);
+			// Old sealed receipts omitted origin. Require a public address when no live binding can vouch for it.
+			: await buildSshParamsFromServer({ ...server, origin: server.origin ?? "CUSTOMER", managementMode: "DIRECT" }, server.sshKey);
 		const result = await execRemoteCommand({
 			...ssh,
 			command: `${retire}\nrm -f -- ${files.map(shellQuote).join(" ")} || exit 1\n${buildOneTimeKeyRevokeCommand({ jobId: runId })}`,

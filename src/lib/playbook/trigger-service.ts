@@ -112,11 +112,13 @@ async function recordTriggerAudit(
 export async function initializeCronPlaybookSchedule(
   playbookId: string,
   now: Date = new Date(),
+  claim?: SamplingClaim,
 ): Promise<boolean> {
   const release = await tryAcquireAdvisoryLock("playbook-lifecycle", playbookId);
   if (!release) return false;
   try {
     return await prisma.$transaction(async (tx) => {
+      await checkSamplingClaim(tx, claim);
       const playbook = await tx.playbook.findUnique({ where: { id: playbookId } });
       if (
         !playbook
@@ -154,12 +156,14 @@ export async function dispatchDueCronPlaybook(input: {
   playbookId: string;
   dueAt: Date;
   now?: Date;
+  claim?: SamplingClaim;
 }): Promise<{ dispatched: boolean; advanced: boolean }> {
   const now = input.now ?? new Date();
   const release = await tryAcquireAdvisoryLock("playbook-lifecycle", input.playbookId);
   if (!release) return { dispatched: false, advanced: false };
   try {
     const outcome = await prisma.$transaction(async (tx) => {
+      await checkSamplingClaim(tx, input.claim);
       const playbook = await tx.playbook.findUnique({ where: { id: input.playbookId } });
       if (
         !playbook
@@ -250,7 +254,7 @@ export async function dispatchDueCronPlaybook(input: {
   }
 }
 
-export async function initializeUnscheduledCronPlaybooks(now: Date = new Date()): Promise<number> {
+export async function initializeUnscheduledCronPlaybooks(now: Date = new Date(), claim?: SamplingClaim): Promise<number> {
   let initialized = 0;
   // Paged by id, not by cursor: an initialized playbook leaves this filter,
   // and a cursor on a row that no longer matches skips the row after it.
@@ -263,14 +267,15 @@ export async function initializeUnscheduledCronPlaybooks(now: Date = new Date())
       take: MAX_TRIGGER_PLAYBOOKS_PER_TICK,
     });
     for (const row of rows) {
-      if (await forEachPlaybook(row.id, "cron-initialize", () => initializeCronPlaybookSchedule(row.id, now))) initialized += 1;
+      claim?.signal.throwIfAborted();
+      if (await forEachPlaybook(row.id, "cron-initialize", () => initializeCronPlaybookSchedule(row.id, now, claim))) initialized += 1;
     }
     afterId = rows.length === MAX_TRIGGER_PLAYBOOKS_PER_TICK ? rows[rows.length - 1]!.id : undefined;
   } while (afterId);
   return initialized;
 }
 
-export async function dispatchDueCronPlaybooks(now: Date = new Date()): Promise<{
+export async function dispatchDueCronPlaybooks(now: Date = new Date(), claim?: SamplingClaim): Promise<{
   dispatched: number;
   advanced: number;
 }> {
@@ -292,12 +297,14 @@ export async function dispatchDueCronPlaybooks(now: Date = new Date()): Promise<
       take: MAX_TRIGGER_PLAYBOOKS_PER_TICK,
     });
     for (const row of rows) {
+      claim?.signal.throwIfAborted();
       const dueAt = row.nextRunAt;
       if (!dueAt) continue;
       const outcome = await forEachPlaybook(row.id, "cron-dispatch", () => dispatchDueCronPlaybook({
         playbookId: row.id,
         dueAt,
         now,
+        claim,
       }));
       if (outcome?.dispatched) dispatched += 1;
       if (outcome?.advanced) advanced += 1;

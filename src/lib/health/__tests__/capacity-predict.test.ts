@@ -267,7 +267,7 @@ describe("getCapacityForecast service", () => {
 
     const nowMs = Date.parse("2026-07-16T12:00:00.000Z");
     findManyServers.mockResolvedValue([
-      { id: "s1", name: "prod", host: "1.1.1.1", enabled: true },
+      { id: "s1", name: "prod", host: "1.1.1.1", enabled: true, teamId: "original-owner", agentTokenHash: "fixture-agent-hash" },
     ]);
     // Rows as the bucketed query returns them (one per server and time bucket).
     findManySnapshots.mockResolvedValue(
@@ -288,6 +288,10 @@ describe("getCapacityForecast service", () => {
     });
     expect(result.servers).toHaveLength(1);
     expect(result.servers[0]!.serverId).toBe("s1");
+    const binding = await import("../sample-binding");
+    expect(findManyServers).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ teamId: true, agentTokenHash: true }) }));
+    expect(result.servers[0]![binding.sampledEndpoint]).toMatchObject({ teamId: "original-owner", agentTokenHash: "fixture-agent-hash" });
+    expect(JSON.stringify(result)).not.toMatch(/original-owner|fixture-agent-hash/);
     expect(result.servers[0]!.metrics).toHaveLength(3);
     expect(result.summary.serverCount).toBe(1);
     expect(String((findManySnapshots.mock.calls[0]![0] as { sql: string }).sql)).toContain('"isOnline" = true');

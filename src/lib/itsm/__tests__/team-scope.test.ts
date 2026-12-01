@@ -34,7 +34,7 @@ vi.mock("@/lib/crypto/service", () => ({
   isEncrypted: (v: string) => typeof v === "string" && v.startsWith("enc:"),
 }));
 
-import { createItsmConnection, getItsmConnection, listItsmConnections } from "../service";
+import { createItsmConnection, getItsmConnection, listItsmConnections, testItsmConnection } from "../service";
 
 describe("ITSM team scope", () => {
   beforeEach(() => {
@@ -73,6 +73,13 @@ describe("ITSM team scope", () => {
         },
       }),
     );
+  });
+
+  it("uses creator ownership for a legacy connectivity test", async () => {
+    findFirstMock.mockImplementation(async ({ where }) => where.teamId === null && where.createdById === "owner" ? { enabled: false } : null);
+    const session = { userId: "owner", roles: ["operator" as const], currentTeamId: null };
+    await expect(testItsmConnection("legacy", undefined, session)).rejects.toMatchObject({ name: "ValidationError" });
+    await expect(testItsmConnection("legacy", undefined, { ...session, userId: "other" })).rejects.toMatchObject({ name: "NotFoundError" });
   });
 
   it("createItsmConnection assigns currentTeamId when body omits teamId", async () => {

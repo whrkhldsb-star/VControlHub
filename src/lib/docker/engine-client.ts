@@ -24,6 +24,12 @@ export type DockerScope = {
 	warning: string;
 };
 
+/** GET endpoints return a JSON envelope; never turn an upstream error into HTTP success. */
+export function dockerReadStatus(result: DockerEngineResult): number {
+	if (result.ok) return 200;
+	return Number.isInteger(result.status) && result.status >= 400 && result.status <= 599 ? result.status : 502;
+}
+
 /** Hub-host scope (local Docker socket / named pipe, or DOCKER_HOST) */
 export const hubHostDockerScope: DockerScope = {
 	scope: "hub-host",
@@ -64,7 +70,8 @@ const MAX_LOCAL_ENGINE_RESPONSE_BYTES = 32 * 1024 * 1024;
  * A TTY container's raw stream, or anything not framed, is returned as text.
  */
 export function demuxDockerLogs(raw: Buffer): string {
-	const parts: Buffer[] = [];
+	let decoded: Buffer | undefined;
+	let written = 0;
 	let offset = 0;
 	while (offset + 8 <= raw.length) {
 		const stream = raw[offset]!;
@@ -72,14 +79,14 @@ export function demuxDockerLogs(raw: Buffer): string {
 			return raw.toString("utf-8");
 		}
 		const end = Math.min(raw.length, offset + 8 + raw.readUInt32BE(offset + 4));
-		parts.push(raw.subarray(offset + 8, end));
+		// Bound decoder storage by bytes, independent of the number of frames.
+		decoded ??= Buffer.allocUnsafe(raw.length);
+		written += raw.copy(decoded, written, offset + 8, end);
 		offset = end;
 	}
-	if (offset < raw.length) {
-		if (parts.length === 0) return raw.toString("utf-8");
-		parts.push(raw.subarray(offset));
-	}
-	return Buffer.concat(parts).toString("utf-8");
+	if (!decoded) return raw.toString("utf-8");
+	written += raw.copy(decoded, written, offset);
+	return decoded.toString("utf-8", 0, written);
 }
 
 /** How a successful body is read: JSON (the default) or container log text. */

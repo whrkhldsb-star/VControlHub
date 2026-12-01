@@ -34,6 +34,13 @@ describe.skipIf(!existsSync(tsxCli))("i18n:key-check gate", () => {
 		});
 	const source = (body: string) => writeFileSync(path.join(root, "src", "code.ts"), body);
 
+	it("does not count dictionary declarations as references to their own keys", () => {
+		source("export const n = 1;");
+		const result = run();
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stdout).toContain("orphanInDict=1");
+	});
+
 	it("passes when every key that is asked for exists", () => {
 		source(`export const a = t("fixture.known");\nexport const b = apiCopy("fixture.known");\n`);
 		const result = run();

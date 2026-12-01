@@ -141,8 +141,16 @@ export async function GET(request: Request) {
       }, { highWaterMark: 0 });
       return new Response(stream, {
         headers: json
-          ? { "Content-Type": "application/json", "X-Audit-Export-Truncated": String(truncated) }
-          : { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="audit-export-${new Date().toISOString().slice(0, 10)}.csv"` },
+          ? {
+              "Content-Type": "application/json",
+              "X-Audit-Export-Truncated": String(truncated),
+              "Cache-Control": "private, no-store",
+            }
+          : {
+              "Content-Type": "text/csv; charset=utf-8",
+              "Content-Disposition": `attachment; filename="audit-export-${new Date().toISOString().slice(0, 10)}.csv"`,
+              "Cache-Control": "private, no-store",
+            },
       });
     },
   );

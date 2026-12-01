@@ -47,7 +47,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (!ticket) throw new NotFoundError(apiCopy("apiCopy.ticket.not.found.795b9ff3"));
     if (
       !sessionHasPermission(session, "ticket:manage") &&
-      !(await canViewTicket(id, session.userId, session))
+      ticket.createdBy !== session.userId && ticket.assigneeId !== session.userId
     ) {
       throw new ForbiddenError(apiCopy("apiCopy.missing.permission.8af29748"));
     }

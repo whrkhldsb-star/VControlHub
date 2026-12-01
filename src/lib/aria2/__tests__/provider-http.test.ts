@@ -37,6 +37,7 @@ describe("aria2 provider-http adapter", () => {
       const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
       expect(url).toBe("http://127.0.0.1:6800/jsonrpc");
       expect(init.method).toBe("POST");
+      expect(init.redirect).toBe("error");
       expect(init.signal).toBeInstanceOf(AbortSignal);
       expect((init.headers as Record<string, string>)["Content-Type"]).toBe("application/json");
       const body = JSON.parse(init.body as string) as Record<string, unknown>;

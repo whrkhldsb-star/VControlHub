@@ -26,6 +26,7 @@ import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import type { PlaybookStep } from "@/lib/playbook/types";
 import { createCommandRequest } from "@/lib/command/service";
 import { createCommandSchema } from "@/lib/command/schema";
+import { maskSecretsOnly } from "@/lib/command/output-masker";
 import { decideCommandApproval, type CommandDecisionSource } from "@/lib/command/approval-policy";
 import { mayReviewCommandRequest, maySelfReviewCommands } from "@/lib/command/review-scope";
 import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
@@ -516,8 +517,10 @@ export async function executeSafeAction(
     return {
       success: code === 0,
       data: {
-        stdout: result.stdout.slice(-5000),
-        stderr: result.stderr.slice(-2000),
+        // Redact before taking the tail: the key that identifies a secret
+        // may otherwise be just outside the excerpt saved and sent to the model.
+        stdout: (maskSecretsOnly(result.stdout) ?? "").slice(-5000),
+        stderr: (maskSecretsOnly(result.stderr) ?? "").slice(-2000),
         exitCode: code,
         transport,
       },

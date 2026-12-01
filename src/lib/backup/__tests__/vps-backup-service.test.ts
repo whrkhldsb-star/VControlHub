@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { Readable } from "node:stream";
-import { mkdirSync, statSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -290,6 +290,38 @@ describe("runVpsBackupRecord false-success guards", () => {
     expect(completedCalls).toHaveLength(0);
   });
 
+  it("rejects a short clean EOF and removes the incomplete artifact", async () => {
+    mocks.downloadFile.mockResolvedValueOnce({ stream: Readable.from([Buffer.alloc(64)]), size: 128 });
+    const result = await runVpsBackupRecord("rec_1");
+    expect(result).toMatchObject({ success: false, errorMessage: expect.stringContaining("expected 128 bytes, received 64") });
+    expect(existsSync(join(storageRoot, "storage/vps-backups/srv_1/nginx-config-rec_1.tar.gz"))).toBe(false);
+    expect(mocks.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "COMPLETED" }) }));
+  });
+
+  it("releases the remote stream and preserves the existing archive if the local name is taken", async () => {
+    const file = join(storageRoot, "storage/vps-backups/srv_1/nginx-config-rec_1.tar.gz");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "existing");
+    const stream = Readable.from([Buffer.alloc(64)]);
+    mocks.downloadFile.mockResolvedValueOnce({ stream, size: 64 });
+    expect((await runVpsBackupRecord("rec_1")).success).toBe(false);
+    expect(stream.destroyed).toBe(true);
+    expect(readFileSync(file, "utf8")).toBe("existing");
+  });
+
+  it("keeps the locally committed backup when its completion acknowledgement is lost", async () => {
+    const localPath = "storage/vps-backups/srv_1/nginx-config-rec_1.tar.gz";
+    const payload = Buffer.alloc(64, 7);
+    mocks.downloadFile.mockResolvedValueOnce({ stream: Readable.from([payload]), size: payload.length });
+    mocks.updateMany.mockResolvedValueOnce({ count: 1 }).mockRejectedValueOnce(new Error("connection lost after commit"))
+      .mockResolvedValueOnce({ count: 0 });
+    mocks.findUnique.mockImplementation(async ({ select }) => select?.localPath ? {
+      status: "COMPLETED", localPath, fileSize: "64", checksumSha256: "saved-checksum", remotePath: "/tmp/archive",
+    } : baseRecord());
+    expect(await runVpsBackupRecord("rec_1")).toMatchObject({ success: true, localPath, checksumSha256: "saved-checksum" });
+    expect(readFileSync(join(storageRoot, localPath))).toEqual(payload);
+  });
+
   it("uses a single server directory and a private SQL artifact for a database preset", async () => {
     const record = baseRecord();
     record.server.id = record.serverId = "legacy/customer";
@@ -304,6 +336,8 @@ describe("runVpsBackupRecord false-success guards", () => {
   });
 
   it("completes when remote backup + SFTP download succeed", async () => {
+    const record = baseRecord();
+    mocks.findUnique.mockResolvedValue({ ...record, server: { ...record.server, origin: "CUSTOMER" } });
     mocks.execRemoteCommand
       .mockResolvedValueOnce({ stdout: "ok", stderr: "", exitCode: 0 })
       .mockResolvedValue({ stdout: "", stderr: "", exitCode: 0 });
@@ -318,6 +352,10 @@ describe("runVpsBackupRecord false-success guards", () => {
     const result = await runVpsBackupRecord("rec_1");
 
     expect(result.success).toBe(true);
+    expect(mocks.findUnique).toHaveBeenCalledWith(expect.objectContaining({ include: expect.objectContaining({
+      server: { select: expect.objectContaining({ origin: true }) },
+    }) }));
+    expect(mocks.buildSshParamsFromServer).toHaveBeenCalledWith(expect.objectContaining({ origin: "CUSTOMER" }), null, "team_1");
     expect(result.checksumSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(result.localPath).toMatch(/^storage\/vps-backups\/srv_1\//);
     // Completion is a status-guarded CAS (updateMany where status:RUNNING), never a

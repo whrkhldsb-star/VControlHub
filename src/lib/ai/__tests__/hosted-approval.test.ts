@@ -406,6 +406,18 @@ describe("AI hosted action approvals", () => {
 		expect(sshClientMock.execRemoteCommand).not.toHaveBeenCalled();
 	});
 
+	it("masks SSH log output on both channels before producing the tool-result tail", async () => {
+		const { executeSafeAction } = await import("../hosted-service");
+		prismaMock.server.findFirst.mockResolvedValueOnce({
+			id: "srv", teamId: "team_a", operatingSystem: "LINUX", managementMode: "SSH", connectionType: "PASSWORD",
+			password: "fixture", hostKeySha256: "SHA256:test", osDialect: null,
+		});
+		sshClientMock.execRemoteCommand.mockResolvedValueOnce({ stdout: `PASSWORD=${"a".repeat(5100)}\nready`, stderr: "Authorization: Bearer fixture-value", exitCode: 0 });
+		const result = await executeSafeAction({ actionType: "get_docker_logs", serverId: "srv", teamId: "team_a", params: { containerId: "demo" } },
+			{ session: { userId: "operator_1", roles: ["admin"], currentTeamId: "team_a" } });
+		expect(result).toMatchObject({ success: true, data: { stdout: "PASSWORD=[REDACTED]\nready", stderr: "Authorization: Bearer [REDACTED]" } });
+	});
+
 	it("rechecks host, credential and team access before a hosted query falls back to SSH", async () => {
 		const { executeSafeAction } = await import("../hosted-service");
 		const server = {

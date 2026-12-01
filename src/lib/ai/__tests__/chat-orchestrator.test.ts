@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { mocks } = vi.hoisted(() => ({
   mocks: {
     createMessage: vi.fn(),
+    claimContinuationGeneration: vi.fn(),
     generationWrite: vi.fn(),
     getConversationById: vi.fn(),
     sendChatRequest: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("../chat-generation", () => ({
 }));
 vi.mock("@/lib/ai/service", () => ({
   createMessage: mocks.createMessage,
+  claimContinuationGeneration: mocks.claimContinuationGeneration,
   getConversationById: mocks.getConversationById,
   sendChatRequest: mocks.sendChatRequest,
 }));
@@ -46,7 +48,7 @@ vi.mock("@/lib/ai/hosted-service", () => ({
 }));
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma }));
 
-const { createAiChatResponse, insertKnowledgeContext } = await import("../chat-orchestrator");
+const { createAiChatResponse, createAiContinueResponse, insertKnowledgeContext } = await import("../chat-orchestrator");
 
 const session = {
   userId: "user-1",
@@ -113,6 +115,28 @@ describe("createAiChatResponse", () => {
     mocks.createHostedAction.mockImplementation(async ({ toolCallId }) => ({ id: toolCallId, params: "{}", serverId: null }));
     mocks.executeSafeAction.mockResolvedValue({ success: true, data: [] });
   }
+
+  it.each(["new", "continue"])("does not strand a generation lease when %s policy preparation fails", async (kind) => {
+    const policy = vi.spyOn(await import("../hosted-policy"), "resolveHostedPolicies").mockRejectedValueOnce(new Error("policy unavailable"));
+    try {
+      mocks.getConversationById.mockResolvedValue({ ...conversation, messages: [
+        { id: "m", role: "assistant", hostedActions: [{ id: "a", status: "COMPLETED", completedAt: new Date() }] },
+      ] });
+      const call = kind === "new" ? createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session, reloadSession, locale: "en" })
+        : createAiContinueResponse({ conversationId: conversation.id, session, reloadSession, locale: "en" });
+      await expect(call).rejects.toThrow("policy unavailable");
+      expect(mocks.createMessage).not.toHaveBeenCalled();
+      expect(mocks.claimContinuationGeneration).not.toHaveBeenCalled();
+      expect(mocks.sendChatRequest).not.toHaveBeenCalled();
+    } finally { policy.mockRestore(); }
+  });
+
+  it("does not delete another attempt's user turn on late provider failure", async () => {
+    mocks.createMessage.mockResolvedValueOnce({ id: "turn", toolCallId: "original-lease" });
+    mocks.sendChatRequest.mockRejectedValueOnce(new Error("provider offline"));
+    await expect(createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session, reloadSession, locale: "en" })).rejects.toThrow();
+    expect(mocks.prisma.aiMessage.deleteMany).toHaveBeenCalledWith({ where: { id: "turn", conversationId: conversation.id, role: "user", toolCallId: "original-lease" } });
+  });
 
   it.each([[1, 5], [15, 32]])("bounds repeated batches of %i calls to %i executions even when the provider ignores the final tool list", async (batch, executions) => {
     repeatedTools(batch);

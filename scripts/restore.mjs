@@ -404,27 +404,6 @@ async function stageFiles(archive, appDir, parent, plan, installKey = false) {
 }
 
 /**
- * The documented offline restore is run as root (the services are stopped first). Files unpacked and copied by
- * root belong to root, and the service user could then read but not write the restored customer files: uploads,
- * edits, thumbnails and versions failed with EACCES, and a disaster recovery into an empty tree was entirely root's.
- * What was restored goes to the owner of the installation directory; only entries root owns are changed, so nothing
- * given to someone on purpose is touched.
- */
-async function giveToInstallationOwner(appDir, paths) {
-  if (typeof process.getuid !== "function" || process.getuid() !== 0 || paths.length === 0) return;
-  const owner = await fs.stat(appDir);
-  if (owner.uid === 0) return;
-  try {
-    for (const target of paths) {
-      if ((await fs.lstat(target)).uid === 0) await fs.lchown(target, owner.uid, owner.gid);
-    }
-    log(`Owner of the restored files set to ${owner.uid}:${owner.gid}`);
-  } catch (error) {
-    log(`Could not set the owner of the restored files (${error instanceof Error ? error.message : error}); run scripts/fix-ownership.sh`);
-  }
-}
-
-/**
  * Overlay the staged files onto appDir. This merges: files created after the
  * backup are kept, files in the backup overwrite their current versions.
  */
@@ -437,8 +416,7 @@ async function applyStagedFiles(staging, appDir) {
     historyTarget = fileVersionDir({ ...process.env, ...envFile, APP_DIR: appDir });
     overlays.push({ source: versions, destination: historyTarget });
   }
-  const changed = await applyFileOverlays(overlays);
-  await giveToInstallationOwner(appDir, changed);
+  await applyFileOverlays(overlays);
   if (historyTarget) {
     log(`File history restored to ${historyTarget}`);
   }

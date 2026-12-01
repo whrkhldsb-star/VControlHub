@@ -39,7 +39,7 @@ import { downloadFile } from "@/lib/ssh/sftp-service";
 import { createLogger } from "@/lib/logging";
 import { config } from "@/lib/config/env";
 import { pendingOffsiteAfter, sendOffsiteFailureAlert, type PendingOffsiteKey } from "./offsite-uploader";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 const vpsBackupLogger = createLogger("vps-backup");
 
@@ -299,20 +299,8 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
     include: {
       server: {
         select: {
-          id: true,
-          teamId: true,
-          agentTokenHash: true,
+          ...SSH_CONNECTION_SERVER_SELECT,
           team: { select: { deletedAt: true } },
-          operatingSystem: true,
-          host: true,
-          port: true,
-          username: true,
-          sshKeyId: true,
-          password: true,
-          connectionType: true,
-          managementMode: true,
-          hostKeySha256: true,
-          sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
           enabled: true,
         },
       },
@@ -451,8 +439,6 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
       if (!lstatSync(directory).isDirectory()) throw new ValidationError(t("vpsBackupApi.errorPathEscapesRoot"));
     }
 
-    const { stream, size } = await downloadFile(server.id, remoteFilePath, options.signal, sshParams);
-
     // Write stream to local file + compute sha256. Do not swallow pipeline errors —
     // a failed download must not mark the record COMPLETED (false success).
     const hash = createHash("sha256");
@@ -465,23 +451,18 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
     // The file exists from here on: a transfer cut off half-way must still
     // be cleaned up (only a finished one used to be), or the failed record
     // (localPath null) left a partial archive nothing could delete.
-    const fd = openSync(localAbsolutePath, "wx", 0o600);
+    const { stream, size } = await downloadFile(server.id, remoteFilePath, options.signal, sshParams);
+    let fd: number;
+    try { fd = openSync(localAbsolutePath, "wx", 0o600); }
+    catch (error) { stream.destroy(); throw error; }
     const fileStream = createWriteStream(localAbsolutePath, { fd });
     localWritten = true;
     await pipeline(stream, hashTransform, fileStream);
 
     const sha256 = hash.digest("hex");
-    let fileSize: string | null = null;
-    let sizeBytes = 0;
-    try {
-      const stat = statSync(localAbsolutePath);
-      sizeBytes = stat.size;
-      fileSize = stat.size.toString();
-    } catch {
-      // Fallback to SFTP-reported size
-      sizeBytes = size > 0 ? size : 0;
-      fileSize = sizeBytes > 0 ? sizeBytes.toString() : null;
-    }
+    const sizeBytes = fileStream.bytesWritten;
+    const fileSize = sizeBytes.toString();
+    if (sizeBytes !== size) throw new Error(`VPS backup size mismatch: expected ${size} bytes, received ${sizeBytes}`);
 
     // Guard against empty archives from soft remote failures (missing paths,
     // tar no-op, etc.). A 0-byte (or tiny empty gzip) COMPLETED is worse than FAIL.
@@ -600,7 +581,7 @@ async function failRecord(
   const durationMs = existing?.startedAt
     ? failedAt.getTime() - existing.startedAt.getTime()
     : null;
-  await prisma.vpsBackupRecord.updateMany({
+  const failed = await prisma.vpsBackupRecord.updateMany({
     where: { id: recordId, status: { in: ["PENDING", "RUNNING"] } },
     data: {
       status: "FAILED",
@@ -610,6 +591,18 @@ async function failRecord(
       ...(remotePath ? { remotePath } : {}),
     },
   });
+
+  if (!failed.count && localAbsolutePath) {
+    // The completion write may have committed before its acknowledgement was
+    // lost. The database now owns the archive; do not unlink it as a partial.
+    const saved = await prisma.vpsBackupRecord.findUnique({ where: { id: recordId },
+      select: { status: true, fileSize: true, checksumSha256: true, localPath: true, remotePath: true } });
+    if (saved?.status === "COMPLETED") {
+      return { success: true, fileSize: saved.fileSize, checksumSha256: saved.checksumSha256,
+        localPath: saved.localPath, remotePath: saved.remotePath, errorMessage: null };
+    }
+    if (saved?.localPath) localAbsolutePath = undefined;
+  }
 
   // Best-effort remote cleanup
   if (remotePath && sshParams) {

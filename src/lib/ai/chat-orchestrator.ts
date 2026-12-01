@@ -706,7 +706,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
       const maxRounds = maxToolRoundsForMode(input.automationMode);
       const cleanupOrphanUser = async () => {
         if (!input.continuation) {
-          await removeOrphanUserMessage(input.userMessageId, input.conversationId);
+          await removeOrphanUserMessage(input.userMessageId, input.conversationId, input.leaseToken);
         }
       };
       const close = () => {
@@ -1050,10 +1050,11 @@ async function persistInterruptedAssistant(input: {
 async function removeOrphanUserMessage(
   messageId: string,
   conversationId: string,
+  leaseToken?: string,
 ) {
   try {
     await prisma.aiMessage.deleteMany({
-      where: { id: messageId, conversationId, role: "user" },
+      where: { id: messageId, conversationId, role: "user", ...(leaseToken ? { toolCallId: leaseToken } : {}) },
     });
   } catch (error) {
     logger.error("Failed to remove orphan AI user message", error, {
@@ -1105,15 +1106,6 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
     isVisionCapable: conversation.enableVision || detectModelCapabilities(conversation.model).vision,
     locale: input.locale,
   });
-  const userMessage = await createMessage({
-    conversationId: conversation.id,
-    role: "user",
-    expectedUpdatedAt: conversation.updatedAt,
-    content: payload.persistedText,
-    attachmentMetadata: payload.attachmentMetadata,
-    imageUrls: payload.allImageUrls,
-  });
-
   const viaToken = Boolean(verifiedBearerTokenId(input.session));
   const pinnedServerIds = conversation.pinnedServerIds ?? [];
   // The stream's mode is bounded by the layered policy of its pinned servers (none pinned: platform).
@@ -1137,6 +1129,16 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
   if (conversation.hostingEnabled) {
     messages.unshift({ role: "system", content: buildModeSystemPrompt(effectiveMode, pinnedServerIds) });
   }
+  // Resolve fallible policy inputs before reserving the conversation. A failed
+  // lookup must not leave an active user turn without a stream to release it.
+  const userMessage = await createMessage({
+    conversationId: conversation.id,
+    role: "user",
+    expectedUpdatedAt: conversation.updatedAt,
+    content: payload.persistedText,
+    attachmentMetadata: payload.attachmentMetadata,
+    imageUrls: payload.allImageUrls,
+  });
   try {
     const { context } = await buildKnowledgeContextForPrompt({
       query: payload.userText,
@@ -1204,7 +1206,7 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
       presencePenalty: conversation.presencePenalty,
     });
   } catch (error) {
-    await removeOrphanUserMessage(userMessage.id, conversation.id);
+    await removeOrphanUserMessage(userMessage.id, conversation.id, userMessage.toolCallId ?? undefined);
     if (error instanceof AppError) throw error;
     if (error instanceof AiProviderHttpError) {
       throw new AppError({
@@ -1268,12 +1270,6 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
     throw new ConflictError(t("backend.concurrency.lockBusy"));
   }
 
-  const userMessage = await claimContinuationGeneration({
-    conversationId: conversation.id,
-    expectedUpdatedAt: conversation.updatedAt,
-    expectedAssistantMessageId: targetAssistantId,
-  });
-
   const payload = buildAiChatMessagePayload({
     body: {},
     conv: conversation,
@@ -1308,6 +1304,11 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
     });
   }
 
+  const userMessage = await claimContinuationGeneration({
+    conversationId: conversation.id,
+    expectedUpdatedAt: conversation.updatedAt,
+    expectedAssistantMessageId: targetAssistantId,
+  });
   try {
     input.signal?.throwIfAborted();
     const chat = await sendChatRequest(

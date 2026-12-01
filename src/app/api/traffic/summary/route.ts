@@ -19,8 +19,8 @@ import {
   type PersistTrafficSampleInput,
 } from "@/lib/monitoring/traffic";
 import { readLocalNetworkDeviceStats } from "@/lib/monitoring/local-network";
-import { sampleRemoteServersTraffic } from "@/lib/monitoring/remote-traffic";
-import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
+import { sampleRemoteServersTraffic, trafficEndpointKey } from "@/lib/monitoring/remote-traffic";
+import { SSH_CONNECTION_SERVER_SELECT, SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
 import { t } from "@/lib/i18n/service-translations";
 
 /**
@@ -203,16 +203,17 @@ export async function GET(req: NextRequest) {
       const serverFilter = serverTeamWhere(session);
       const readServers = () => prisma.server.findMany({
         where: { enabled: true, ...serverFilter },
-        select: { id: true, name: true, host: true, port: true },
+        select: { id: true, name: true, ...SSH_ENDPOINT_IDENTITY_SELECT, teamId: true, origin: true, operatingSystem: true },
         orderBy: [{ name: "asc" }, { id: "asc" }], take: 201,
       });
       const initial = includeRemote ? await readServers() : [];
+      const bindings = new Map(initial.slice(0, 200).map(server => [server.id, trafficEndpointKey(server)]));
       const sample = includeRemote ? await remoteTrafficFlight.run(
-        JSON.stringify(initial.slice(0, 200).map((server) => server.id).sort()),
+        JSON.stringify([...bindings.values()].sort()),
         () => sampleRemoteServersTraffic(initial.slice(0, 200), (batch) => prisma.server.findMany({
           where: { enabled: true, id: { in: batch.map((server) => server.id) }, ...serverFilter },
           select: { ...SSH_CONNECTION_SERVER_SELECT, name: true }, orderBy: [{ name: "asc" }, { id: "asc" }],
-        })),
+        }).then(rows => rows.filter(row => bindings.get(row.id) === trafficEndpointKey(row)))),
       ) : null;
 
       const storageNodes = sessionHasPermission(session, "storage:read")
@@ -275,7 +276,7 @@ export async function GET(req: NextRequest) {
           // A bound SFTP node can also store a copy of its server endpoint.
           const visibleNode = node.serverId && !server
             ? { ...node, serverId: null, server: null, host: null, port: null }
-            : { ...node, server };
+            : { ...node, server: server && { id: server.id, name: server.name, host: server.host, port: server.port } };
           const source = describeStorageTrafficSource(visibleNode);
           return {
             id: node.id,
@@ -291,7 +292,7 @@ export async function GET(req: NextRequest) {
         }),
         remoteServers: sample?.flatMap((reading) => {
           const server = visibleServers.get(reading.serverId);
-          return server ? [{ ...reading, serverName: server.name, host: server.host }] : [];
+          return server && bindings.get(server.id) === trafficEndpointKey(server) ? [{ ...reading, serverName: server.name, host: server.host }] : [];
         }) ?? null,
         servers: servers.map((s) => ({
           id: s.id,

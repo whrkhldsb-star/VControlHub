@@ -10,7 +10,7 @@ export const MAX_RENDERED_MARKDOWN_CHARS = 512_000;
 /** What a fenced block's language may be: it becomes part of a class name. */
 const FENCE_LANGUAGE = /^[A-Za-z0-9_+#.-]{1,32}$/;
 
-const OPEN_FENCE = /^[ \t]{0,3}(`{3,})(.*)$/;
+const OPEN_FENCE = /^[ \t]{0,3}(`{3,})([\s\S]*)$/;
 const RULE = /^[ \t]{0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/;
 function closesFence(line: string, length: number) {
   const match = /^[ \t]{0,3}(`{3,})[ \t]*$/.exec(line);
@@ -55,7 +55,7 @@ export function renderMarkdown(md: string): string {
     }
 
     // ---- Heading ----
-    const headingMatch = line.match(/^(#{1,6})\s+(.*)$/);
+    const headingMatch = line.match(/^(#{1,6})\s+([\s\S]*)$/);
     if (headingMatch) {
       const level = headingMatch[1]!.length;
       const text = inlineFormat(headingMatch[2]!);
@@ -328,6 +328,36 @@ export function markdownToPlainText(md: string): string {
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
+// An unmatched opening marker used to rescan the rest of the line looking for
+// a non-whitespace closing edge. Each kind now searches only forwards, even
+// when no closer exists. Keep the original longest-marker-first precedence.
+function stripPlainEmphasis(line: string): string {
+  const markers = ["***", "**", "*", "__", "_"];
+  const nextClose = markers.map(() => 0);
+  let copied = 0;
+  let out = "";
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] !== "*" && line[i] !== "_") continue;
+    for (let k = 0; k < markers.length; k++) {
+      const marker = markers[k]!;
+      const start = i + marker.length;
+      if (!line.startsWith(marker, i) || start >= line.length || /\s/.test(line[start]!)) continue;
+      let close = nextClose[k]!;
+      if (close < start + 1) {
+        close = line.indexOf(marker, start + 1);
+        while (close !== -1 && /\s/.test(line[close - 1]!)) close = line.indexOf(marker, close + 1);
+        nextClose[k] = close = close === -1 ? Infinity : close;
+      }
+      if (close === Infinity) continue;
+      out += line.slice(copied, i) + line.slice(start, close);
+      copied = close + marker.length;
+      i = copied - 1;
+      break;
+    }
+  }
+  return copied ? out + line.slice(copied) : line;
+}
+
 function proseToPlainText(text: string): string {
   // Inline code spans are set aside first and put back verbatim.
   const spans: string[] = [];
@@ -336,7 +366,7 @@ function proseToPlainText(text: string): string {
     .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
     .replace(/^[ \t]{0,3}>[ \t]?/gm, "")
     .replace(/^[ \t]*(?:[-*+]|\d+[.)])[ \t]+/gm, "")
-    .replace(/(\*\*\*|\*\*|\*|__|_)(\S(?:.*?\S)?)\1/g, "$2")
+    .replace(/[^\r\n\u2028\u2029]+/g, stripPlainEmphasis)
     .replace(/\|/g, " ")
     .replace(/\u0000(\d+)\u0000/g, (_, index: string) => spans[Number(index)] ?? "");
 }

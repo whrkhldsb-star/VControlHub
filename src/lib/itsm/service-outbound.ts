@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SessionPayload } from "@/lib/auth/session";
-import { seesAllCustomers, teamWhere } from "@/lib/auth/team-scope";
+import { seesAllCustomers } from "@/lib/auth/team-scope";
+import { connectionScope } from "./service-connections";
 import { prisma } from "@/lib/db";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -26,7 +27,7 @@ export async function testItsmConnection(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
 ): Promise<{ ok: boolean; event: ItsmEventRecord; error?: string }> {
   const row = await prisma.itsmConnection.findFirst({
-    where: { id, ...(session ? teamWhere(session) : {}) },
+    where: { id, ...connectionScope(session) },
   });
   if (!row) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
   if (!row.enabled) throw new ValidationError(t("backend.itsm.connectionIsDisabled"));
@@ -65,7 +66,7 @@ export async function testItsmConnection(
     errorMessage: delivery.ok ? null : delivery.error ?? "delivery failed",
   });
   const claimed = await prisma.itsmConnection.updateMany({
-    where: { id: row.id, ...(session ? teamWhere(session) : {}) },
+    where: { id: row.id, ...connectionScope(session), teamId: row.teamId },
     data: {
       lastOutboundAt: new Date(),
       lastError: delivery.ok ? null : delivery.error ?? "delivery failed",

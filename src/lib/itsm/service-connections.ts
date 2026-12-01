@@ -29,7 +29,7 @@ type ConnectionSession = Pick<
   "userId" | "roles" | "currentTeamId"
 >;
 
-function connectionScope(session?: ConnectionSession): Record<string, unknown> {
+export function connectionScope(session?: ConnectionSession): Record<string, unknown> {
   if (!session || seesAllCustomers(session)) return {};
   if (session.currentTeamId) return { teamId: session.currentTeamId };
   // Legacy unassigned connections are private to their creator. They are not

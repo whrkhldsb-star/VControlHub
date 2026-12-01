@@ -86,29 +86,23 @@ export function isChatImageUrl(url: unknown): url is string {
  */
 export function sanitizeToolCallsForProvider(calls: readonly AiToolCall[]): AiToolCall[] {
   return calls.map((call) => {
-    if (call.function?.name !== "modify_config" || typeof call.function.arguments !== "string") {
+    if (call.function?.name !== "modify_config") {
       return call;
     }
+    // A truncated JSON argument can still contain most of the proposed file.
+    // Never keep raw arguments just because the provider produced an invalid call.
+    const marker = "[REDACTED_CONFIG_CONTENT]";
+    let sanitized: Record<string, unknown> = { content: marker };
     try {
       const parsed: unknown = JSON.parse(call.function.arguments);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return call;
-      const record = parsed as Record<string, unknown>;
-      if (typeof record.content !== "string") return call;
-      const sanitized: Record<string, unknown> = {
-        ...record,
-        content: "[REDACTED_CONFIG_CONTENT]",
-        contentLength: record.content.length,
-      };
-      return {
-        ...call,
-        function: {
-          ...call.function,
-          arguments: JSON.stringify(sanitized),
-        },
-      };
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        sanitized = { ...record, content: marker, contentLength: typeof record.content === "string" ? record.content.length : undefined };
+      }
     } catch {
-      return call;
+      // Keep the redacted placeholder and tool-call id for history pairing.
     }
+    return { ...call, function: { ...call.function, arguments: JSON.stringify(sanitized) } };
   });
 }
 

@@ -8,6 +8,8 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
+import { sampledEndpoint, type HealthEndpoint } from "./sample-binding";
 import { getRuntimeSettingNumbers } from "@/lib/runtime-settings/service";
 import { liveCustomerRowsWhere, rawServerScope, serverTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -22,7 +24,7 @@ import {
 
 export type CapacityForecastResult = {
   summary: FleetCapacitySummary;
-  servers: ServerCapacityForecast[];
+  servers: Array<ServerCapacityForecast & { [sampledEndpoint]: HealthEndpoint }>;
 };
 
 export type CapacityForecastOptions = {
@@ -74,12 +76,12 @@ export async function getCapacityForecast(
 
   // Every server in scope: a fixed first page (it was the first 200 by name)
   // left later servers out of the fleet summary and their capacity alerts.
-  const servers: Array<{ id: string; name: string; host: string; enabled: boolean }> = [];
+  const servers: Array<{ id: string; name: string } & HealthEndpoint> = [];
   let cursor: string | undefined;
   do {
     const page = await prisma.server.findMany({
       where: serverWhere,
-      select: { id: true, name: true, host: true, enabled: true },
+      select: { id: true, name: true, teamId: true, enabled: true, ...SSH_ENDPOINT_IDENTITY_SELECT },
       orderBy: { id: "asc" },
       take: SERVER_PAGE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
@@ -136,12 +138,12 @@ export async function getCapacityForecast(
     }
   }
 
-  const forecasts: ServerCapacityForecast[] = servers.map((server) => {
-    const series = byServer.get(server.id) ?? { cpu: [], mem: [], disk: [] };
-    return buildServerForecast({
-      serverId: server.id,
-      serverName: server.name,
-      host: server.host,
+  const forecasts = servers.map(({ id, name, ...endpoint }) => {
+    const series = byServer.get(id) ?? { cpu: [], mem: [], disk: [] };
+    const forecast = buildServerForecast({
+      serverId: id,
+      serverName: name,
+      host: endpoint.host,
       cpu: series.cpu,
       mem: series.mem,
       disk: series.disk,
@@ -149,6 +151,7 @@ export async function getCapacityForecast(
       horizonDays,
       nowMs,
     });
+    return { ...forecast, [sampledEndpoint]: endpoint };
   });
 
   // Sort: critical first, then warning, watch, ok, insufficient

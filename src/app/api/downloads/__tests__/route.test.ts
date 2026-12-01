@@ -201,6 +201,7 @@ const { enqueueDownloadExecutionJobMock } = vi.hoisted(() => {
     const serverForExec = task?.server
       ? {
           id: task.server.id,
+          origin: task.server.origin,
           operatingSystem: "LINUX",
           managementMode: "DIRECT",
           connectionType: task.server.sshKeyId ? "SSH_KEY" : "PASSWORD",
@@ -219,6 +220,7 @@ const { enqueueDownloadExecutionJobMock } = vi.hoisted(() => {
         }
       : {
           id: "srv-fallback",
+          origin: "PLATFORM",
           operatingSystem: "LINUX",
           managementMode: "DIRECT",
           connectionType: "PASSWORD",
@@ -379,6 +381,7 @@ describe("/api/downloads", () => {
         const serverForExec = task?.server
           ? {
               id: task.server.id,
+              origin: task.server.origin,
               operatingSystem: "LINUX",
               managementMode: "DIRECT",
               connectionType: task.server.sshKeyId ? "SSH_KEY" : "PASSWORD",
@@ -397,6 +400,7 @@ describe("/api/downloads", () => {
             }
           : {
               id: "srv-fallback",
+              origin: "PLATFORM",
               operatingSystem: "LINUX",
               managementMode: "DIRECT",
               connectionType: "PASSWORD",

@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { dockerRequest } from "@/lib/docker/engine-client";
+import { dockerReadStatus, dockerRequest } from "@/lib/docker/engine-client";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -47,13 +47,13 @@ export async function GET(req: NextRequest) {
       const { result } = await dockerRequest(name ? `/networks/${encodeURIComponent(name)}` : "/networks", {
         serverId, expectedTeamId, expectedEndpoint, unavailableData: { networks: [], volumes: [] }, loggerScope: "api:docker:resources",
       });
-      return NextResponse.json(result);
+      return NextResponse.json(result, { status: dockerReadStatus(result) });
     }
 
     const { result } = await dockerRequest(name ? `/volumes/${encodeURIComponent(name)}` : "/volumes", {
       serverId, expectedTeamId, expectedEndpoint, unavailableData: { networks: [], volumes: [] }, loggerScope: "api:docker:resources",
     });
-    return NextResponse.json(result);
+    return NextResponse.json(result, { status: dockerReadStatus(result) });
   });
 }
 

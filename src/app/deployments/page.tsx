@@ -7,7 +7,7 @@ import { commandRequestHref } from "@/lib/ui/deep-links";
 import Link from "next/link";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { listDeploymentRuns, listDeploymentTemplates } from "@/lib/deployment/service";
+import { canRollbackSourceCommand, listDeploymentRuns, listDeploymentTemplates } from "@/lib/deployment/service";
 import { PageShell, EmptyState, PageHeader, ListPanel, ListRow, SurfacePanel } from "@/components/page-shell";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Notice } from "@/components/ui-primitives";
@@ -81,7 +81,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 	const requestedId = rawRequestedId && rawRequestedId.length <= 64 ? rawRequestedId : undefined;
 	const onPage = visibleRuns.find(run => run.id === requestedId);
 	const requested = requestedId && !onPage ? await prisma.deploymentRun.findFirst({
-		where: { id: requestedId, ...deploymentRunTeamWhere(session) }, include: { template: true, snapshot: true },
+		where: { id: requestedId, ...deploymentRunTeamWhere(session) }, include: { template: true, snapshot: true, commandRequest: { select: { status: true } } },
 	}) : null;
 	const latestRun = requestedId ? onPage ?? (requested && { ...requested, showBody: canReadBodies(requested.createdBy) }) : page === 1 ? visibleRuns[0] : undefined;
 	return (
@@ -125,7 +125,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 					</div>
 					{latestRun.showBody && <code data-inset="" className="mt-4 block max-h-24 overflow-auto p-3 font-mono text-xs text-[var(--text-secondary)]">{latestRun.snapshot?.rollbackCommand || tr("deploymentsPage.page.latestDeploy.noRollback")}</code>}
 					<div className="mt-4 flex flex-wrap items-center gap-3">
-						{canRun && <RollbackDeployButton runId={latestRun.id} templateName={latestRun.template.name} disabled={!latestRun.snapshot?.rollbackCommand} />}
+						{canRun && <RollbackDeployButton runId={latestRun.id} templateName={latestRun.template.name} disabled={!latestRun.snapshot?.rollbackCommand || !canRollbackSourceCommand(latestRun.commandRequest)} />}
 						{canRun && latestRun.showBody && <ResendDeployButton
 							templateId={latestRun.templateId}
 							variables={latestRun.variables as Record<string, string> | null}
@@ -168,7 +168,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 							{r.showBody && r.errorMessage && <p className="mt-2 text-xs text-[var(--danger)]">{r.errorMessage}</p>}
 							{canRun && (
 								<div className="mt-3 flex flex-wrap gap-2">
-									<RollbackDeployButton runId={r.id} templateName={r.template.name} disabled={!r.snapshot?.rollbackCommand} />
+									<RollbackDeployButton runId={r.id} templateName={r.template.name} disabled={!r.snapshot?.rollbackCommand || !canRollbackSourceCommand(r.commandRequest)} />
 									{r.showBody && <ResendDeployButton
 										templateId={r.templateId}
 										variables={r.variables as Record<string, string> | null}

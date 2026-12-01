@@ -9,6 +9,7 @@
 import type { AiAutomationMode } from "@prisma/client";
 import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
 import { sanitizeStoredActionResult } from "./hosted-outcome";
+import { missingHostedPermission } from "./hosted-helpers";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
@@ -493,12 +494,33 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		},
 	});
 	if (!conv) throw new NotFoundError(t("backend.ai.conversationNotFound"));
-	const allServerIds = new Set<string>();
+	type Binding = { id: string; teamId: string | null; serverId: string | null; params: string; actionType: string; toolCallId: string | null };
+	const bindings = new Map<string, Binding>();
+	for (const message of conv.messages) for (const action of message.hostedActions) bindings.set(action.id, action);
+	const toolBindings = new Map<string, string>();
+	const missing = new Set<string>();
 	for (const message of conv.messages) {
-		for (const action of message.hostedActions) {
-			for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
+		if (message.role !== "tool") continue;
+		let bindingId = message.id;
+		// Current results use the action id as their primary key. Legacy approval
+		// messages recorded it in the envelope; a provider toolCallId is not unique.
+		if (!bindings.has(bindingId)) {
+			try {
+				const stored = JSON.parse(message.content);
+				if (typeof stored?.actionId === "string") bindingId = stored.actionId;
+			} catch { /* no legacy binding */ }
 		}
+		toolBindings.set(message.id, bindingId);
+		if (!bindings.has(bindingId)) missing.add(bindingId);
 	}
+	if (missing.size) {
+		// The card's assistant message can fall outside this 500-message page.
+		const rows = await prisma.aiHostedAction.findMany({ where: { conversationId: id, id: { in: [...missing] } },
+			select: { id: true, teamId: true, serverId: true, params: true, actionType: true, toolCallId: true } });
+		for (const row of rows) bindings.set(row.id, row);
+	}
+	const allServerIds = new Set<string>();
+	for (const action of bindings.values()) for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const visibleServerTeamById = new Map<string, string | null>();
 	if (canReadServers && allServerIds.size > 0 && typeof prisma.server?.findMany === "function") {
@@ -515,30 +537,27 @@ export async function getConversationById(id: string, session: TeamSession, befo
 			}
 		}
 	}
+	function visibility(action: Binding) {
+		const ids = collectHostedActionServerIds(action);
+		const allowed = !missingHostedPermission(session, action.actionType);
+		const visible = new Set(allowed && canReadServers ? ids.filter((sid) => visibleServerTeamById.get(sid) === action.teamId) : []);
+		return { visible, allVisible: allowed && ids.every((sid) => visible.has(sid)) };
+	}
 	return {
 		...conv,
-		messages: conv.messages.reverse().map((message) => ({
-			...message,
-			hostedActions: message.hostedActions.map((action) => {
-				const actionVisibleIds = new Set<string>();
-				if (canReadServers) {
-					const expectedTeamId = action.teamId ?? null;
-					for (const sid of collectHostedActionServerIds(action)) {
-						if (visibleServerTeamById.has(sid) && visibleServerTeamById.get(sid) === expectedTeamId) {
-							actionVisibleIds.add(sid);
-						}
-					}
-				}
-				const referencedIds = collectHostedActionServerIds(action);
-				const allVisible =
-					canReadServers && referencedIds.every((sid) => actionVisibleIds.has(sid));
-				const nextAction =
-					!allVisible && action.result
-						? { ...action, result: sanitizeStoredActionResult(action.result, actionVisibleIds) }
-						: action;
-				return sanitizeHostedActionForVisibleServers(nextAction, actionVisibleIds);
-			}),
-		})),
+		messages: conv.messages.reverse().map((message) => {
+			const action = bindings.get(toolBindings.get(message.id) ?? "");
+			const hideTool = message.role === "tool" && (!action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible);
+			return {
+				...message,
+				...(hideTool ? { content: JSON.stringify({ redacted: true, data: null }) } : {}),
+				hostedActions: message.hostedActions.map((action) => {
+					const { visible, allVisible } = visibility(action);
+					const nextAction = allVisible ? action : { ...action, errorMessage: null, result: sanitizeStoredActionResult(action.result, visible) };
+					return sanitizeHostedActionForVisibleServers(nextAction, visible);
+				}),
+			};
+		}),
 	};
 }
 

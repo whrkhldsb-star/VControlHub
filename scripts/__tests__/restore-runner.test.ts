@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chown, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -50,6 +50,22 @@ describe("restore runner destination and preflight", () => {
     };
   });
   afterEach(async () => { await rm(tmp, { recursive: true, force: true }); });
+
+  it.skipIf(posixOnly)("preserves protected destination modes and runtime ownership on restore", async () => {
+    const data = path.join(target, "storage");
+    await mkdir(data, { mode: 0o750 });
+    const file = path.join(data, "hello.txt");
+    await writeFile(file, "old", { mode: 0o600 });
+    if (process.getuid?.() === 0) {
+      await chown(data, 65534, 65534);
+      await chown(file, 65534, 65534);
+    }
+    const before = await stat(file);
+    await runFile(process.execPath, [runner, "files", archive, target], { env });
+    const after = await stat(file);
+    expect([after.uid, after.gid, after.mode & 0o777]).toEqual([before.uid, before.gid, 0o600]);
+    expect(await readFile(file, "utf8")).toBe("restored fixture");
+  });
 
   it.skipIf(posixOnly)("restores files into the explicit positional destination without touching APP_DIR", async () => {
     await runFile(process.execPath, [runner, "files", archive, target], { env });

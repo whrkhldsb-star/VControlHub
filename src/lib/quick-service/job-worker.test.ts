@@ -133,12 +133,24 @@ describe("QuickService lifecycle job worker observability", () => {
 
 	it("records update progress and a log preview result for task-center triage", async () => {
 		mocks.claimNextJob.mockResolvedValueOnce({ id: "job_update", payload: { action: "update", slug: "alist" } });
-		vi.mocked(quickService.updateService).mockResolvedValueOnce({ status: "running", health: "healthy", logTail: "old line\nservice ready" });
+		vi.mocked(quickService.updateService).mockResolvedValueOnce({ status: "running", health: "healthy", logTail: "startup fixture credential" });
 
 		const ran = await runQuickServiceJobWorkerOnce(undefined, "test");
 		expect(ran).not.toBe(false);
 		expect(quickService.updateService).toHaveBeenCalledWith("alist", "hub-host", expect.objectContaining({ id: "job_update" }));
-		expect(mocks.completeJob).toHaveBeenCalled();
+		const result = mocks.completeJob.mock.calls[0]?.[2];
+		expect(result).toMatchObject({ status: "running", health: "healthy", logPreview: expect.stringContaining("healthy") });
+		expect(JSON.stringify(result)).not.toContain("startup fixture credential");
+	});
+
+	it("does not uninstall when the final pre-dispatch heartbeat no longer owns the attempt", async () => {
+		mocks.claimNextJob.mockResolvedValueOnce({ id: "job_uninstall", attempts: 2, payload: { action: "uninstall", slug: "alist", deleteVolumes: true } });
+		mocks.heartbeatJob.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
+		await runQuickServiceJobWorkerOnce(undefined, "test");
+		expect(mocks.heartbeatJob).toHaveBeenLastCalledWith("job_uninstall", expect.any(String), expect.objectContaining({ attempts: 2 }));
+		expect(quickService.uninstallService).not.toHaveBeenCalled();
+		expect(mocks.completeJob).not.toHaveBeenCalled();
+		expect(mocks.failJob).not.toHaveBeenCalled();
 	});
 });
 

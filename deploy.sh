@@ -77,11 +77,13 @@ on_exit() {
 		echo "==> 部署验证失败，恢复上一版本运行产物"
 		systemctl stop "$SERVICE_NAME" "$WORKER_SERVICE_NAME" "$SSH_SERVICE_NAME" || true
 		for artifact in .next dist node_modules; do
-			if [ -e "$rollback_dir/$artifact" ]; then
+			if [ -e "$rollback_dir/$artifact" ] || [ -L "$rollback_dir/$artifact" ]; then
 				# Keep the rejected candidate for diagnosis; restore the complete
 				# previous artifact instead of restarting a partial build.
-				[ ! -e "$APP_DIR/$artifact" ] || mv "$APP_DIR/$artifact" "$stage_dir/rejected-${artifact#.}"
+				[ ! -e "$APP_DIR/$artifact" ] || mv -T "$APP_DIR/$artifact" "$rollback_dir/rejected-${artifact#.}"
 				mv "$rollback_dir/$artifact" "$APP_DIR/$artifact"
+			elif [ ! -e "$rollback_dir/candidate/$artifact" ] && [ -e "$APP_DIR/$artifact" ]; then
+				mv -T "$APP_DIR/$artifact" "$rollback_dir/rejected-${artifact#.}"
 			fi
 		done
 	fi
@@ -105,7 +107,7 @@ on_exit() {
 		if [ -f "$rollback_dir/Caddyfile" ]; then systemctl reload caddy || true; fi
 		echo "==> 已恢复运行产物；数据库迁移未自动逆转，必要时按备份流程恢复"
 	fi
-	if [ "$status" -eq 0 ] || [ "$artifacts_promoted" -eq 0 ]; then [ -z "$stage_dir" ] || rm -rf "$stage_dir"; fi
+	[ -z "$stage_dir" ] || rm -rf -- "$stage_dir"
 	release_deploy_lock
 	exit "$status"
 }
@@ -123,10 +125,13 @@ tar -C "$APP_DIR" --exclude='./.git' --exclude='./node_modules*' --exclude='./.n
 	--exclude='./coverage' --exclude='./test-results' --exclude='./playwright-report' -cf - . | tar -C "$stage_dir" -xf -
 # Older installs lack secrets added since; generate them before the copy below.
 source "$DEPLOY_SCRIPT_DIR/deploy/lib/runtime-secrets.sh"
+source "$DEPLOY_SCRIPT_DIR/deploy/lib/listen-address.sh"
 # shellcheck source=deploy/lib/caddy-grace-period.sh
 source "$DEPLOY_SCRIPT_DIR/deploy/lib/caddy-grace-period.sh"
+require_maintenance_path "$APP_DIR/.env.runtime"
 ensure_runtime_secrets "$APP_DIR/.env.runtime"
 for secret in .env .env.local .env.runtime .env.production; do
+	require_maintenance_path "$APP_DIR/$secret"
 	if [ -f "$APP_DIR/$secret" ]; then install -m 600 "$APP_DIR/$secret" "$stage_dir/$secret"; fi
 done
 chown -R "$APP_USER:$APP_USER" "$stage_dir"
@@ -136,8 +141,8 @@ cd "$stage_dir"
 echo "==> [2/8] 安装依赖、生成客户端并构建候选运行产物"
 sudo -u "$APP_USER" env NODE_ENV=development bash -lc 'umask 022; npm ci'
 sudo -u "$APP_USER" bash -lc 'umask 022; npx prisma generate'
-sudo -u "$APP_USER" env NODE_OPTIONS="--max-old-space-size=4096" bash -lc 'umask 022; npm run build'
-sudo -u "$APP_USER" bash -lc 'umask 022; npm run build:runtime; npm run verify:deploy-assets'
+sudo -u "$APP_USER" env VCONTROLHUB_ALLOW_BUILD=1 NODE_OPTIONS="--max-old-space-size=4096" bash -lc 'umask 022; npm run build'
+sudo -u "$APP_USER" bash -lc 'set -e; umask 022; npm run build:runtime; npm run verify:deploy-assets'
 for artifact in .next/BUILD_ID dist/server.js dist/worker.js dist/ssh-ws-proxy.js dist/upload-recovery-backup.js; do
 	[ -f "$stage_dir/$artifact" ] || { echo "FAIL: 候选产物缺失: $artifact"; exit 1; }
 done
@@ -150,6 +155,35 @@ cd "$APP_DIR"
 rollback_dir="$(mktemp -d "$(dirname "$APP_DIR")/.vcontrolhub-rollback.XXXXXX")"
 chmod 700 "$rollback_dir"
 mkdir "$rollback_dir/units"
+# Snapshot the builder's output before privileged maintenance. A rename/chown
+# leaves the builder's open descriptors and hard links pointing at live code.
+# The reader has only the builder's privileges; the destination is private.
+mkdir "$rollback_dir/candidate"
+	sudo -u "$APP_USER" tar -C "$stage_dir" --exclude='.next/cache' -cf - -- .next dist node_modules |
+	tar -C "$rollback_dir/candidate" --no-same-owner --no-same-permissions -xf -
+for artifact in .next dist node_modules; do
+	path="$rollback_dir/candidate/$artifact"
+	[[ -d $path && ! -L $path ]] || { echo "FAIL: invalid candidate directory: $artifact"; exit 1; }
+	chmod -R a+rX,go-w,a-s -- "$path"
+done
+# Published package links (for example node_modules/.bin) may only resolve
+# within the captured release. Do not publish references back into scratch or
+# into other installation files under the privileges of a later consumer.
+python3 - "$rollback_dir/candidate" <<'PY'
+import os, sys
+root = sys.argv[1]
+for base, dirs, files in os.walk(root):
+    for name in dirs + files:
+        path = os.path.join(base, name)
+        if os.path.islink(path):
+            if os.path.isabs(os.readlink(path)) or os.path.commonpath([root, os.path.realpath(path)]) != root:
+                sys.exit("Invalid link outside the captured build")
+PY
+for artifact in .next/BUILD_ID dist/server.js dist/worker.js dist/ssh-ws-proxy.js dist/upload-recovery-backup.js; do
+	[[ -f "$rollback_dir/candidate/$artifact" && ! -L "$rollback_dir/candidate/$artifact" ]] || { echo "FAIL: invalid candidate file: $artifact"; exit 1; }
+done
+mkdir -m 750 "$rollback_dir/candidate/.next/cache"
+chown "$APP_USER:$APP_USER" "$rollback_dir/candidate/.next/cache"
 NEXT_UNIT="$SYSTEMD_UNIT_DIR/$SERVICE_NAME.service"
 WORKER_UNIT="$SYSTEMD_UNIT_DIR/$WORKER_SERVICE_NAME.service"
 [ -f "$NEXT_UNIT" ] || { echo "找不到 $NEXT_UNIT"; exit 1; }
@@ -184,16 +218,18 @@ systemctl daemon-reload
 systemctl enable "$WORKER_SERVICE_NAME"
 
 # The magnet/BT relay daemon gets its own confined unit (no private-network or
-# metadata egress). Rendered from the candidate's template with the values the
+# metadata egress). Rendered from the maintainer's template with the values the
 # installed next unit already carries, so an upgrade of an older host picks it
 # up without re-running the installer. The flag tells the application never to
 # spawn an unconfined aria2 of its own.
-ARIA2_TEMPLATE="$stage_dir/deploy/systemd/vcontrolhub-aria2.service.example"
+ARIA2_TEMPLATE="$DEPLOY_SCRIPT_DIR/deploy/systemd/vcontrolhub-aria2.service.example"
 if [ -f "$ARIA2_TEMPLATE" ] && command -v aria2c >/dev/null 2>&1; then
+	require_maintenance_path "$ARIA2_TEMPLATE"
 	echo "==> [4b/8] 安装受限的 aria2 中继 unit（禁止访问内网与元数据地址）"
 	unit_value() { sed -n "s|^$1=||p" "$NEXT_UNIT" | head -n1; }
 	runtime_env_file="$(unit_value EnvironmentFile)"
 	[ -n "$runtime_env_file" ] || runtime_env_file="$APP_DIR/.env.runtime"
+	require_maintenance_path "$runtime_env_file"
 	systemd_path="$(sed -n 's|^Environment=PATH=||p' "$NEXT_UNIT" | head -n1)"
 	[ -n "$systemd_path" ] || systemd_path="/usr/local/bin:/usr/bin:/bin"
 	site_name="$(unit_value Description | sed 's/ Next\.js.*$//; s/ application.*$//')"
@@ -316,17 +352,12 @@ service_stopped=1
 systemctl stop "$SERVICE_NAME" "$WORKER_SERVICE_NAME" "$SSH_SERVICE_NAME"
 artifacts_promoted=1
 for artifact in .next dist node_modules; do
-	[ ! -e "$APP_DIR/$artifact" ] || mv "$APP_DIR/$artifact" "$rollback_dir/$artifact"
-	mv "$stage_dir/$artifact" "$APP_DIR/$artifact"
+	if [[ -e "$APP_DIR/$artifact" || -L "$APP_DIR/$artifact" ]]; then mv -T "$APP_DIR/$artifact" "$rollback_dir/$artifact"; fi
+	mv -T "$rollback_dir/candidate/$artifact" "$APP_DIR/$artifact"
 done
-# Harden promoted code artifacts when running as root so a compromised APP_USER
-# cannot overwrite runtime JS or node_modules (Next.js only needs .next/cache writable).
+# The published trees are now independent of the builder's open descriptors.
 if [ "$(id -u)" -eq 0 ]; then
-	chown -R root:root "$APP_DIR/dist" "$APP_DIR/node_modules" 2>/dev/null || true
-	chmod -R a+rX,go-w "$APP_DIR/dist" "$APP_DIR/node_modules" 2>/dev/null || true
-	if [ -d "$APP_DIR/.next/cache" ]; then
-		chown -R "$APP_USER:$APP_USER" "$APP_DIR/.next/cache" 2>/dev/null || true
-	fi
+	chown -R root:root "$APP_DIR/dist" "$APP_DIR/node_modules"
 fi
 systemctl reset-failed "$SERVICE_NAME" "$WORKER_SERVICE_NAME" "$SSH_SERVICE_NAME" 2>/dev/null || true
 if [ "$aria2_unit_ready" -eq 1 ]; then
@@ -350,9 +381,9 @@ fi
 if [ -f "$APP_DIR/.env.runtime" ]; then probe_env="$APP_DIR/.env.runtime"; else probe_env="$APP_DIR/.env.local"; fi
 (
 	set -a
-	source "$probe_env"
+	load_install_settings "$probe_env"
 	set +a
-	if [ "$(id -u)" -eq 0 ] && [ "$APP_USER" != "root" ] && command -v runuser >/dev/null 2>&1; then
+	if [ "$(id -u)" -eq 0 ] && [ "$APP_USER" != "root" ]; then
 		runuser -u "$APP_USER" -- env \
 			SSH_WS_HOST="${SSH_WS_HOST:-}" \
 			SSH_WS_PORT="${SSH_WS_PORT:-}" \
@@ -367,14 +398,10 @@ if [ -f "$APP_DIR/.env.runtime" ]; then probe_env="$APP_DIR/.env.runtime"; else 
 smoke_script="$APP_DIR/deploy/smoke-test.sh"
 [ -f "$smoke_script" ] || { echo "FAIL: smoke test 缺失"; exit 1; }
 if [ "$(id -u)" -eq 0 ]; then
-	smoke_owner="$(stat -c '%u' "$smoke_script" 2>/dev/null || echo "")"
-	smoke_perm="$(stat -c '%a' "$smoke_script" 2>/dev/null || echo "")"
-	if [ "$smoke_owner" != "0" ] || [ -n "$(find "$smoke_script" -perm /022 2>/dev/null)" ]; then
-		echo "FAIL: refusing to run non-root-owned or group/world-writable smoke test ($smoke_script owner=$smoke_owner perm=$smoke_perm)"
-		exit 1
-	fi
+	require_maintenance_path "$smoke_script"
+	require_maintenance_path "$APP_DIR/deploy/lib/listen-address.sh"
 fi
-APP_DIR="$APP_DIR" bash "$smoke_script"
+APP_DIR="$APP_DIR" APP_USER="$APP_USER" bash "$smoke_script"
 service_stopped=0
 echo "==> 运行产物回滚目录: $rollback_dir"
 # 每个回滚目录都是一整套 .next/dist/node_modules（几百 MB 到 1 GB），只保留最近 2 个。
@@ -382,17 +409,5 @@ for old_rollback in $(ls -dt "$(dirname "$APP_DIR")"/.vcontrolhub-rollback.* 2>/
 	[ -d "$old_rollback" ] || continue
 	rm -rf -- "$old_rollback" && echo "==> [cleanup] 已删除旧回滚目录 $old_rollback"
 done
-
-# 部署成功后清理 webpack 持久化缓存 (deploy 后留 429M+ 没用, 下次 build 重建)
-# 保留 swc cache (12K, 加快 next build 编译)
-echo "==> [cleanup] 清理 .next/cache/webpack（下次构建会按需重建）"
-if [ -d "$APP_DIR/.next/cache/webpack" ]; then
-  size_before=$(du -sm "$APP_DIR/.next/cache/webpack" 2>/dev/null | awk '{print $1}')
-  rm -rf "$APP_DIR/.next/cache/webpack"
-  chown -R "$APP_USER:$APP_USER" "$APP_DIR/.next/cache" 2>/dev/null || true
-  echo "  释放 ${size_before}M"
-else
-  echo "  跳过 (无 webpack cache)"
-fi
 
 echo "==> 部署完成"

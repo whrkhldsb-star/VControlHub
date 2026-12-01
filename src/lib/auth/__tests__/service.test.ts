@@ -6,12 +6,15 @@ import { hashPassword, verifyPassword } from "@/lib/auth/password";
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 
-vi.mock("@/lib/db", () => ({
- prisma: {
+vi.mock("@/lib/db", () => {
+ const prisma = {
  user: {
  findUnique: vi.fn(),
  update: vi.fn(),
  updateMany: vi.fn(),
+ },
+ apiToken: {
+ updateMany: vi.fn(async () => ({ count: 0 })),
  },
  // No cookie in these tests has been signed out.
  revokedSession: { findUnique: vi.fn(async () => null) },
@@ -21,9 +24,13 @@ vi.mock("@/lib/db", () => ({
  auditLog: {
  create: vi.fn(),
  },
- },
+ $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma)),
+ };
+ return {
+ prisma,
  isDatabaseUnavailableError: vi.fn(() => false),
-}));
+ };
+});
 
 beforeEach(() => {
  vi.clearAllMocks();
@@ -134,6 +141,7 @@ describe("changePassword", () => {
  }, session);
 
  expect(result.success).toBe(true);
+ expect(prisma.$transaction).toHaveBeenCalledTimes(1);
  expect(prisma.user.updateMany).toHaveBeenCalledWith(
  expect.objectContaining({
  where: { id: "u_1", passwordHash: currentHash, sessionEpoch: 0, mustChangePassword: true, status: { not: "DISABLED" } },
@@ -141,6 +149,12 @@ describe("changePassword", () => {
  mustChangePassword: false,
  status: "ACTIVE",
  }),
+ }),
+ );
+ expect(prisma.apiToken.updateMany).toHaveBeenCalledWith(
+ expect.objectContaining({
+ where: { createdBy: "u_1", revokedAt: null },
+ data: expect.objectContaining({ revokedAt: expect.any(Date) }),
  }),
  );
  const updateCall = vi.mocked(prisma.user.updateMany).mock.calls[0]?.[0];

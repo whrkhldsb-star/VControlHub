@@ -21,7 +21,7 @@ vi.mock("@/lib/i18n/service-translations", () => ({
 	t: (key: string) => (key === "apiAiChat.attachmentPrefix" ? "\n\n[attachments]\n\n" : key),
 }));
 
-import { AI_HISTORY_CHAR_BUDGET, buildAiChatMessagePayload, fitHistoryToBudget, type HistoryMessage } from "../chat-message-payload";
+import { AI_HISTORY_CHAR_BUDGET, buildAiChatMessagePayload, fitHistoryToBudget, sanitizeToolCallsForProvider, type HistoryMessage } from "../chat-message-payload";
 
 type Conv = Parameters<typeof buildAiChatMessagePayload>[0]["conv"];
 
@@ -126,6 +126,13 @@ describe("buildAiChatMessagePayload", () => {
 		expect(replayedArgs.configPath).toBe("/srv/app/.env");
 		expect(replayedArgs.content).toBe("[REDACTED_CONFIG_CONTENT]");
 		expect(replayedArgs.contentLength).toBe("DB_PASSWORD=top-secret".length);
+	});
+
+	it.each(['{"content":"fixture-secret', JSON.stringify({ content: { value: "fixture-secret" } }), JSON.stringify(["fixture-secret"])])("withholds malformed configuration bodies from stored and replayed tool calls", (args) => {
+		const [call] = sanitizeToolCallsForProvider([{ id: "partial", type: "function", function: { name: "modify_config", arguments: args } }]);
+		expect(call?.id).toBe("partial");
+		expect(JSON.parse(call!.function.arguments).content).toBe("[REDACTED_CONFIG_CONTENT]");
+		expect(call!.function.arguments).not.toContain("fixture-secret");
 	});
 
 	it("replays only the tool calls that got a result", () => {

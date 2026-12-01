@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PwaRegister } from "../pwa-register";
@@ -76,6 +76,14 @@ afterEach(() => {
 });
 
 describe("PwaRegister", () => {
+	it("does not attach update listeners when registration finishes after unmount", async () => {
+		let finish!: (value: unknown) => void;
+		const addEventListener = vi.fn();
+		swState.registerImpl = () => new Promise(resolve => { finish = resolve; });
+		renderPwa().unmount();
+		await act(async () => { finish({ scope: "/", waiting: null, addEventListener }); });
+		expect(addEventListener).not.toHaveBeenCalled();
+	});
 	it("renders no DOM nodes of its own when online and no update is available", () => {
 		const { container } = render(
 			<>

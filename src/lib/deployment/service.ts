@@ -48,6 +48,7 @@ async function getDeploymentRunForSession(
     include: {
       snapshot: include?.snapshot ?? false,
       template: include?.template ?? false,
+      commandRequest: { select: { status: true } },
     },
   });
 }
@@ -633,6 +634,10 @@ async function recoverUnlinkedRollback(rollback: { id: string; createdBy: string
   return retired;
 }
 
+export function canRollbackSourceCommand(command: { status: string } | null) {
+  return command?.status === "COMPLETED" || command?.status === "FAILED";
+}
+
 export async function createDeploymentRollbackRun(
   input: { sourceRunId: string; requesterId: string; reason?: string },
   session: SessionScope,
@@ -642,8 +647,7 @@ export async function createDeploymentRollbackRun(
     template: true,
   });
   if (!sourceRun) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
-  const nonRollbackableStatuses = new Set(["PENDING", "APPROVED", "REJECTED", "CANCELLED", "RUNNING"]);
-  if (sourceRun.status && nonRollbackableStatuses.has(sourceRun.status)) {
+  if (!canRollbackSourceCommand(sourceRun.commandRequest)) {
     throw new ValidationError(t("backend.deployment.rollbackRequiresExecutedRun"));
   }
   const snapshot = sourceRun.snapshot;

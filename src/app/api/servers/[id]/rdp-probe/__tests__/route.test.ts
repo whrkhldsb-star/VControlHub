@@ -11,9 +11,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findFirstMock, probeMock, teamWhereMarker } = vi.hoisted(() => ({
+const { findFirstMock, probeMock, resolvePinnedCustomerSshHostMock, teamWhereMarker } = vi.hoisted(() => ({
   findFirstMock: vi.fn(),
   probeMock: vi.fn(),
+  resolvePinnedCustomerSshHostMock: vi.fn(async (host: string) => host),
   teamWhereMarker: { marker: "team-scope-read" },
 }));
 
@@ -49,6 +50,10 @@ vi.mock("@/lib/server/connectivity", () => ({
   tcpProbe: probeMock,
 }));
 
+vi.mock("@/lib/ssh/client", () => ({
+  resolvePinnedCustomerSshHost: resolvePinnedCustomerSshHostMock,
+}));
+
 import { GET } from "../route";
 
 const windowsServer = {
@@ -56,6 +61,7 @@ const windowsServer = {
   host: "192.0.2.10",
   port: 3389,
   operatingSystem: "WINDOWS",
+  origin: "PLATFORM",
 };
 
 function request(id = "srv_win") {
@@ -127,7 +133,23 @@ describe("GET /api/servers/[id]/rdp-probe", () => {
 
     expect(findFirstMock).toHaveBeenCalledWith({
       where: { AND: [{ id: "srv-42", enabled: true }, teamWhereMarker] },
-      select: { id: true, host: true, port: true, operatingSystem: true },
+      select: { id: true, host: true, port: true, operatingSystem: true, origin: true },
     });
+  });
+
+  it("dials the admitted public IP for a CUSTOMER Windows server and opens no socket on refusal", async () => {
+    findFirstMock.mockResolvedValueOnce({ ...windowsServer, host: "rdp.customer.example", origin: "CUSTOMER" });
+    resolvePinnedCustomerSshHostMock.mockResolvedValueOnce("93.184.216.34");
+    const okRes = await GET(request().req, request().ctx);
+    expect(okRes.status).toBe(200);
+    expect(probeMock).toHaveBeenCalledWith("93.184.216.34", 3389, 5_000);
+
+    probeMock.mockClear();
+    findFirstMock.mockResolvedValueOnce({ ...windowsServer, host: "rdp.customer.example", origin: "CUSTOMER" });
+    resolvePinnedCustomerSshHostMock.mockRejectedValueOnce(new Error("blocked address"));
+    const deniedRes = await GET(request().req, request().ctx);
+    expect(deniedRes.status).toBe(200);
+    expect(await deniedRes.json()).toEqual({ reachable: false, latencyMs: null });
+    expect(probeMock).not.toHaveBeenCalled();
   });
 });

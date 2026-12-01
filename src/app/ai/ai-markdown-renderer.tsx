@@ -49,7 +49,23 @@ export const renderInline = (text: string): React.ReactNode[] => {
  return;
  }
  // Process formatting: **bold**, *italic*, ~~strike~~, [link](url)
- const fmtParts = cp.split(/(\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|\[[^\]]+\]\([^)]+\))/g);
+ // A new '[' starts another candidate; never rescan the remaining paragraph
+ // from every unmatched opener while a reply is streaming.
+ const tokens = /\*\*[^*]+\*\*|\*[^*]+\*|~~[^~]+~~|\[[^\[\]]+\]\(/g;
+ const lastParen = cp.lastIndexOf(")");
+ const fmtParts: string[] = [];
+ let end = 0;
+ for (let match; (match = tokens.exec(cp));) {
+   if (match[0].startsWith("[")) {
+     if (tokens.lastIndex >= lastParen) continue;
+     const close = cp.indexOf(")", tokens.lastIndex);
+     if (close === tokens.lastIndex) continue;
+     tokens.lastIndex = close + 1;
+   }
+   fmtParts.push(cp.slice(end, match.index), cp.slice(match.index, tokens.lastIndex));
+   end = tokens.lastIndex;
+ }
+ fmtParts.push(cp.slice(end));
  fmtParts.forEach((fp, fi) => {
  if (fp.startsWith("**") && fp.endsWith("**")) {
  result.push(<strong key={`b-${ci}-${fi}`}>{fp.slice(2, -2)}</strong>);
@@ -57,8 +73,8 @@ export const renderInline = (text: string): React.ReactNode[] => {
  result.push(<em key={`i-${ci}-${fi}`}>{fp.slice(1, -1)}</em>);
  } else if (fp.startsWith("~~") && fp.endsWith("~~")) {
  result.push(<s key={`s-${ci}-${fi}`}>{fp.slice(2, -2)}</s>);
- } else if (/^\[.+\]\(.+\)$/.test(fp)) {
- const linkMatch = fp.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+ } else if (fp.startsWith("[") && fp.endsWith(")")) {
+ const linkMatch = fp.match(/^\[([^\[\]]+)\]\(([^)]+)\)$/);
  if (linkMatch) {
  const safe = safeMarkdownHref(linkMatch[2] ?? "");
  if (safe) {

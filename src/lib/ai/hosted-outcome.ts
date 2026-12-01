@@ -19,7 +19,7 @@ import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { configChangeFromTrailer, configRollbackFromTrailer, parseConfigResultTrailer } from "./hosted-config-change";
-import { type HostedActionSession, sessionForTeamScope } from "./hosted-helpers";
+import { type HostedActionSession, missingHostedPermission, sessionForTeamScope } from "./hosted-helpers";
 import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
 
 const CONFIG_ACTION_TYPES = new Set(["modify_config", "rollback_config"]);
@@ -397,7 +397,14 @@ export function sanitizeStoredActionResult(
   if (!rawResult) return rawResult ?? null;
   if (visibleServerIds === null) return rawResult;
   const parsed = parseStoredObject(rawResult);
-  if (Object.keys(parsed).length === 0) return rawResult;
+  // Safe queries can return arbitrary objects, arrays, or legacy malformed
+  // text. When no target is visible, never copy the opaque result or errors.
+  if (visibleServerIds.size === 0) return JSON.stringify({
+    ...(typeof parsed.commandRequestId === "string" ? { commandRequestId: parsed.commandRequestId } : {}),
+    ...(typeof parsed.status === "string" && ["COMPLETED", "FAILED", "REJECTED", "CANCELLED"].includes(parsed.status) ? { status: parsed.status } : {}),
+    stdout: null, stderr: null, redacted: true,
+  });
+  if (!Object.keys(parsed).length) return JSON.stringify({ redacted: true });
   const next: Record<string, unknown> = { ...parsed };
   const rawTargets = Array.isArray(parsed.targets) ? parsed.targets : null;
   if (rawTargets) {
@@ -412,20 +419,12 @@ export function sanitizeStoredActionResult(
       }
       return true;
     });
-    if (visibleServerIds.size === 0) {
-      delete next.targets;
-    } else {
-      next.targets = filteredTargets;
-    }
-    if (anyRedacted || visibleServerIds.size === 0) {
+    next.targets = filteredTargets;
+    if (anyRedacted) {
       next.stdout = null;
       next.stderr = null;
       next.redacted = true;
     }
-  } else if (visibleServerIds.size === 0) {
-    next.stdout = null;
-    next.stderr = null;
-    next.redacted = true;
   }
   return JSON.stringify(next);
 }
@@ -474,7 +473,8 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
   });
   if (!action) return null;
 
-  const canReadServers = sessionHasPermission(session, "server:read");
+  const canReadAction = !missingHostedPermission(session, action.actionType);
+  const canReadServers = canReadAction && sessionHasPermission(session, "server:read");
   const referencedServerIds = collectHostedActionServerIds(action);
   const visibleServerIds = new Set<string>();
   if (canReadServers && referencedServerIds.length > 0) {
@@ -488,7 +488,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
     });
     for (const s of visibleServers) visibleServerIds.add(s.id);
   }
-  const boundServerVisible = !action.serverId || visibleServerIds.has(action.serverId);
+  const allTargetsVisible = referencedServerIds.every((sid) => visibleServerIds.has(sid));
 
   const storedResult = parseStoredObject(action.result);
   const linkedCommandId =
@@ -577,7 +577,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
       command = {
         id: cmdRow.id,
         status: cmdRow.status,
-        command: configAction ? (typeof configPath === "string" ? configPath : "") : cmdRow.command,
+        command: !canReadServers || !allTargetsVisible ? "" : configAction ? (typeof configPath === "string" ? configPath : "") : cmdRow.command,
         ...(configAction ? { commandHidden: true } : {}),
         origin: cmdRow.origin,
         riskLevel: cmdRow.riskLevel,
@@ -610,10 +610,11 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
       : action;
 
   const effectiveVisibleIds = canReadServers ? visibleServerIds : new Set<string>();
-  const shouldFilterStoredResult = !canReadServers || !boundServerVisible || Boolean(linkedCommandId);
+  const shouldFilterStoredResult = !canReadAction || !allTargetsVisible || Boolean(linkedCommandId);
   const sanitizedLatest = shouldFilterStoredResult
     ? {
-        ...latest,
+         ...latest,
+         ...(!canReadAction || !allTargetsVisible || (linkedCommandId && !canReadServers) ? { errorMessage: null } : {}),
         result: sanitizeStoredActionResult(
           latest.result,
           effectiveVisibleIds,

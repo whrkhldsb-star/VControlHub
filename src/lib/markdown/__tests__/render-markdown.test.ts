@@ -16,6 +16,11 @@ describe("markdownToPlainText", () => {
 });
 
 describe("markdownExcerpt", () => {
+	it("preserves literal opening markers and accepts Unicode separators within a heading or fence info", () => {
+		expect(markdownExcerpt("Log: *first _second *third")).toBe("Log: *first _second *third");
+		expect(renderMarkdown("# first\u2028second")).toBe("<h1>first\u2028second</h1>");
+		expect(renderMarkdown("```text\u2028notes\n**literal**\n```")).toBe("<pre><code>**literal**</code></pre>");
+	});
 	it("keeps separator-like prose, incomplete table delimiters and text inside fences", () => {
 		const table = "| A | B |\n| --- | keep |";
 		expect(renderMarkdown(table)).toContain("keep");

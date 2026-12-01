@@ -141,61 +141,125 @@ function collapsePathSegments(segments: string[]): string[] {
   return stack;
 }
 
+type GlobToken =
+  | { kind: "star" }
+  | { kind: "qmark" }
+  | { kind: "literal"; char: string }
+  | { kind: "class"; negated: boolean; chars: Set<string>; ranges: Array<[number, number]> };
+
 /**
- * Convert a single POSIX glob pattern (no nested quantifiers) into a RegExp
- * matching one path string so `/etc/shado?`, `/etc/[s]hadow`, `/<star>/shadow`,
- * and `/root/.ss?/id_<star>` are detected without false-positiving on `/var/log/<star>.log`.
+ * Parse a POSIX glob pattern into linear DP tokens so glob matching runs in
+ * guaranteed O(|pattern| * |target|) time with zero RegExp compilation or
+ * catastrophic backtracking (e.g. `*a*a*a*...*z` or repeated glob tokens).
+ * Returns `null` on oversized or malformed bracket patterns (caller fails closed).
  */
-function compileSimpleGlob(pattern: string): RegExp | null {
+function parseSimpleGlob(pattern: string): GlobToken[] | null {
   if (pattern.length > 256) return null;
-  let regex = "^";
+  const lower = pattern.toLowerCase();
+  const tokens: GlobToken[] = [];
   let i = 0;
-  while (i < pattern.length) {
-    const ch = pattern[i]!;
+  while (i < lower.length) {
+    const ch = lower[i]!;
     if (ch === "*") {
-      // Collapse consecutive `*` so no catastrophic backtracking can happen.
-      while (pattern[i + 1] === "*") i += 1;
-      regex += "[^/]*";
+      while (lower[i + 1] === "*") i += 1;
+      tokens.push({ kind: "star" });
     } else if (ch === "?") {
-      regex += "[^/]";
+      tokens.push({ kind: "qmark" });
     } else if (ch === "[") {
-      const close = pattern.indexOf("]", i + 1);
+      const close = lower.indexOf("]", i + 1);
       if (close === -1) return null;
-      let inner = pattern.slice(i + 1, close);
-      if (inner.startsWith("!")) inner = "^" + inner.slice(1);
-      regex += `[${inner.replace(/\\/g, "\\\\")}]`;
+      let inner = lower.slice(i + 1, close);
+      const negated = inner.startsWith("!") || inner.startsWith("^");
+      if (negated) inner = inner.slice(1);
+      if (!inner) return null;
+      const chars = new Set<string>();
+      const ranges: Array<[number, number]> = [];
+      for (let j = 0; j < inner.length; j += 1) {
+        if (j + 2 < inner.length && inner[j + 1] === "-") {
+          const start = inner.charCodeAt(j);
+          const end = inner.charCodeAt(j + 2);
+          if (start > end) return null;
+          ranges.push([start, end]);
+          j += 2;
+        } else {
+          chars.add(inner[j]!);
+        }
+      }
+      tokens.push({ kind: "class", negated, chars, ranges });
       i = close;
     } else {
-      regex += ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      tokens.push({ kind: "literal", char: ch });
     }
     i += 1;
   }
-  regex += "$";
-  try {
-    return new RegExp(regex, "i");
-  } catch {
-    return null;
+  return tokens;
+}
+
+function matchSimpleGlob(tokens: GlobToken[], target: string): boolean {
+  const lower = target.toLowerCase();
+  const m = lower.length;
+  let prev = new Uint8Array(m + 1);
+  let next = new Uint8Array(m + 1);
+  prev[0] = 1;
+
+  for (const token of tokens) {
+    next.fill(0);
+    if (token.kind === "star") {
+      for (let j = 0; j <= m; j += 1) {
+        if (prev[j] === 1 || (j > 0 && next[j - 1] === 1 && lower[j - 1] !== "/")) {
+          next[j] = 1;
+        }
+      }
+    } else if (token.kind === "qmark") {
+      for (let j = 1; j <= m; j += 1) {
+        if (prev[j - 1] === 1 && lower[j - 1] !== "/") next[j] = 1;
+      }
+    } else if (token.kind === "literal") {
+      for (let j = 1; j <= m; j += 1) {
+        if (prev[j - 1] === 1 && lower[j - 1] === token.char) next[j] = 1;
+      }
+    } else {
+      for (let j = 1; j <= m; j += 1) {
+        if (prev[j - 1] !== 1) continue;
+        const ch = lower[j - 1]!;
+        let matched = token.chars.has(ch);
+        if (!matched && token.ranges.length > 0) {
+          const code = ch.charCodeAt(0);
+          for (const [start, end] of token.ranges) {
+            if (code >= start && code <= end) {
+              matched = true;
+              break;
+            }
+          }
+        }
+        if (token.negated ? !matched : matched) next[j] = 1;
+      }
+    }
+    const swap = prev;
+    prev = next;
+    next = swap;
   }
+  return prev[m] === 1;
 }
 
 function globCouldMatchSensitivePath(rawGlob: string): boolean {
   const cleaned = rawGlob.replace(/^~/, "/root").replace(/\/+/g, "/");
   // Recursive globs or brace expansions on paths can reach arbitrary sensitive files.
   if (cleaned.includes("**") || /[{}]/.test(cleaned)) return true;
-  const matcher = compileSimpleGlob(cleaned.startsWith("/") ? cleaned : `/${cleaned}`);
+  const matcher = parseSimpleGlob(cleaned.startsWith("/") ? cleaned : `/${cleaned}`);
   if (!matcher) return true;
-  if (CANONICAL_SENSITIVE_PROBE_PATHS.some((probe) => matcher.test(probe))) return true;
+  if (CANONICAL_SENSITIVE_PROBE_PATHS.some((probe) => matchSimpleGlob(matcher, probe))) return true;
   // Also test bare or relative filename globs (e.g. `.en?`, `id_*`, `*.pe?`)
   if (!cleaned.startsWith("/")) {
     const basePattern = cleaned.split("/").at(-1) ?? cleaned;
-    const baseMatcher = compileSimpleGlob(basePattern);
+    const baseMatcher = parseSimpleGlob(basePattern);
     if (!baseMatcher) return true;
     // Only flag relative/filename globs that specifically match a sensitive filename
     // without also matching a plain benign log filename like `access.log`.
     if (
-      !baseMatcher.test("access.log") &&
-      !baseMatcher.test("app.txt") &&
-      CANONICAL_SENSITIVE_PROBE_NAMES.some((name) => baseMatcher.test(name))
+      !matchSimpleGlob(baseMatcher, "access.log") &&
+      !matchSimpleGlob(baseMatcher, "app.txt") &&
+      CANONICAL_SENSITIVE_PROBE_NAMES.some((name) => matchSimpleGlob(baseMatcher, name))
     ) {
       return true;
     }
@@ -311,26 +375,69 @@ export function isSensitiveRemotePath(rawPath: string): boolean {
   return SENSITIVE_FILE_NAMES.test(name);
 }
 
+const RAW_DRIVE_PATH = /[a-zA-Z]:[\\/].+/;
+const RAW_ENV_TOKEN = /\.env(?:\.[A-Za-z0-9._-]+)?/i;
+
+function checkRawChunkForSensitivePath(chunk: string): boolean {
+  const cleaned = chunk.replace(/^~/, "/root").replace(/[),;:'"`]+$/, "");
+  if (cleaned && isSensitiveRemotePath(cleaned)) return true;
+
+  // Embedded Windows drive path (e.g. `foo=C:\Windows\System32\config\SAM` or `(C:\...)`)
+  const drive = RAW_DRIVE_PATH.exec(chunk);
+  if (drive) {
+    const driveCleaned = drive[0].replace(/[),;:'"`]+$/, "");
+    if (isSensitiveRemotePath(driveCleaned)) return true;
+  }
+
+  // Embedded `~/` home path
+  const homeIdx = chunk.indexOf("~/");
+  if (homeIdx !== -1) {
+    const homeCleaned = `/root${chunk.slice(homeIdx + 1)}`.replace(/[),;:'"`]+$/, "");
+    if (isSensitiveRemotePath(homeCleaned)) return true;
+  }
+
+  // Embedded POSIX path starting at `/` or `.dotdir/` (e.g. `--file=/etc/shadow`, `(.ssh/id_rsa)`)
+  const slashIdx = chunk.indexOf("/");
+  if (slashIdx !== -1) {
+    const absCleaned = chunk.slice(slashIdx).replace(/[),;:'"`]+$/, "");
+    if (isSensitiveRemotePath(absCleaned)) return true;
+    // Walk backward across `[a-zA-Z0-9._-]` to catch `.ssh/id_rsa`, `.aws/credentials`, etc.
+    let start = slashIdx;
+    while (start > 0 && /[a-zA-Z0-9._-]/.test(chunk[start - 1]!)) start -= 1;
+    if (start < slashIdx && chunk[start] === ".") {
+      const relCleaned = chunk.slice(start).replace(/[),;:'"`]+$/, "");
+      if (isSensitiveRemotePath(relCleaned)) return true;
+    }
+  }
+
+  // Embedded `.env` or `.env.*` token (e.g. `cat(.env.production)`)
+  const envMatch = RAW_ENV_TOKEN.exec(chunk);
+  if (envMatch && isSensitiveRemotePath(envMatch[0])) return true;
+
+  return false;
+}
+
 /**
  * Scan arbitrary shell command text for embedded references to sensitive paths,
  * including POSIX-quoted/escaped variants and wildcard globs (`/etc/shado?`,
  * `/etc/[s]hadow`, `/root/.ss?/id_<star>`, `/<star>/shadow`, `/tmp/../etc/shadow`).
  */
 export function commandMentionsSensitivePath(command: string): boolean {
-  // 1. Check raw path-like substrings (covers Windows paths with backslashes & flag=path)
-  const rawTokens = command.match(/(?:[a-zA-Z]:[\\/][^\s'"`;&|<>]+|~\/[^\s'"`;&|<>]+|\/[^\s'"`;&|<>]+|\.[a-zA-Z0-9._-]+\/[^\s'"`;&|<>]+|[^\s'"`;&|<>]+\.(?:pem|key|p12|pfx|jks|keystore|kdbx|tfstate|tfvars|env)|\.env(?:\.[A-Za-z0-9._-]+)?)/gi);
-  if (rawTokens) {
-    for (const token of rawTokens) {
-      const cleaned = token.replace(/^~/, "/root").replace(/[),;:'"`]+$/, "");
-      if (isSensitiveRemotePath(cleaned)) return true;
-    }
+  // 1. Check raw path-like chunks linearly (avoids quadratic `[^\s]+` regex backtracking).
+  const seenRaw = new Set<string>();
+  for (const chunk of command.split(/[\s'"`;&|<>]+/)) {
+    if (!chunk || seenRaw.has(chunk)) continue;
+    seenRaw.add(chunk);
+    if (checkRawChunkForSensitivePath(chunk)) return true;
   }
   // 2. Check POSIX-unquoted words (catches `/etc/'sh'adow`, `/etc/sh\adow`, `flag=/etc/shadow`, and glob patterns)
+  const seenCandidates = new Set<string>();
   for (const rawWord of extractUnquotedShellWords(command)) {
     const candidates = rawWord.includes("=") ? [rawWord, rawWord.slice(rawWord.indexOf("=") + 1)] : [rawWord];
     for (const candidate of candidates) {
       const cleaned = candidate.trim().replace(/^~/, "/root").replace(/[),;]+$/, "");
-      if (!cleaned) continue;
+      if (!cleaned || seenCandidates.has(cleaned)) continue;
+      seenCandidates.add(cleaned);
       if (isSensitiveRemotePath(cleaned)) return true;
       if (/[*?[\]{}]/.test(cleaned) && globCouldMatchSensitivePath(cleaned)) return true;
     }

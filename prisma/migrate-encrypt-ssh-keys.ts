@@ -12,8 +12,10 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { encrypt, isEncrypted } from "../src/lib/crypto/service";
 
-if (!process.env.DATABASE_URL) {
-	console.error("ERROR: DATABASE_URL environment variable is not set.");
+// A one-shot process must never let the development fallback invent an
+// encryption key: after it exits nothing could decrypt the migrated rows.
+if (!process.env.DATABASE_URL || !process.env.ENCRYPTION_KEY?.trim()) {
+	console.error("ERROR: set DATABASE_URL and the installation's persistent ENCRYPTION_KEY before migrating.");
 	process.exit(1);
 }
 
@@ -39,19 +41,20 @@ async function main() {
 		}
 
 		const encrypted = encrypt(pv);
-		await prisma.sshKey.update({
-			where: { id: key.id },
+		const { count } = await prisma.sshKey.updateMany({
+			where: { id: key.id, privateKey: pv },
 			data: { privateKey: encrypted },
 		});
+		if (!count) { skipped++; continue; } // A rotation or deletion won the race.
 		migrated++;
 		console.log(`✅ Encrypted privateKey for SSH key ${key.id}`);
 	}
 
-	console.log(`\nMigration complete: ${migrated} encrypted, ${skipped} already encrypted (skipped), ${keys.length} total.`);
-	await prisma.$disconnect();
+	console.log(`\nMigration complete: ${migrated} encrypted, ${skipped} skipped, ${keys.length} total.`);
 }
 
-main().catch((e) => {
-	console.error("Migration failed:", e);
-	process.exit(1);
-});
+main().catch(() => {
+	// A Prisma error can include the conditional write arguments (plaintext key).
+	console.error("SSH key migration failed; verify the database connection and configuration before retrying.");
+	process.exitCode = 1;
+}).finally(() => prisma.$disconnect());

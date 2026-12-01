@@ -71,6 +71,7 @@ export async function GET(request: Request) {
           headers: {
             "Content-Type": "application/json; charset=utf-8",
             "Content-Disposition": `attachment; filename="${filename}"`,
+            "Cache-Control": "private, no-store",
           },
         });
       } catch (error) {

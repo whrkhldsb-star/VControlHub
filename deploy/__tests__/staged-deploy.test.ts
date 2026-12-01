@@ -9,7 +9,7 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const describeLinux = process.platform === "linux" ? describe : describe.skip;
 
-async function fixture(mode: "build-fail" | "probe-fail" | "good") {
+async function fixture(mode: "build-fail" | "probe-fail" | "invalid-artifact" | "good") {
 	const root = await mkdtemp(path.join(tmpdir(), "vch-staged-deploy-"));
 	roots.push(root);
 	const app = path.join(root, "app");
@@ -31,6 +31,7 @@ async function fixture(mode: "build-fail" | "probe-fail" | "good") {
 	await writeFile(path.join(bin, "systemctl"), '#!/bin/bash\nprintf "systemctl %s\\n" "$*" >> "$DEPLOY_TEST_LOG"\ncase "$*" in *vcontrolhub-direct*) exit 1;; esac\nexit 0\n', { mode: 0o755 });
 	await writeFile(path.join(bin, "sudo"), `#!/bin/bash
 printf 'build %s\\n' "$*" >> "$DEPLOY_TEST_LOG"
+if [ "$3" = tar ]; then shift 2; exec "$@"; fi
 if [[ "$*" == *'npm run build'* && "$*" != *'build:runtime'* ]]; then
   [ "$DEPLOY_TEST_MODE" != 'build-fail' ] || exit 41
   mkdir -p .next
@@ -40,6 +41,7 @@ if [[ "$*" == *'build:runtime'* ]]; then
   mkdir -p dist node_modules
   for name in server worker ssh-ws-proxy upload-recovery-backup; do printf candidate > "dist/$name.js"; done
   for dir in .next dist node_modules; do printf candidate > "$dir/version"; done
+  if [ "$DEPLOY_TEST_MODE" = invalid-artifact ]; then ln -s "$APP_DIR/storage/private-data" node_modules/fixture-link; fi
 fi
 exit 0
 `, { mode: 0o755 });
@@ -56,6 +58,13 @@ async function run(env: NodeJS.ProcessEnv) {
 }
 
 describeLinux("staged deployment and recovery", () => {
+	it("rejects links outside the captured build before stopping the live installation", async () => {
+		const f = await fixture("invalid-artifact");
+		const result = await run(f.env);
+		expect(result.code).not.toBe(0);
+		expect(result.output).toContain("Invalid link outside the captured build");
+		expect(await readFile(f.log, "utf8")).not.toContain("systemctl stop");
+	});
 	it("leaves the live runtime and services untouched when the candidate build fails", async () => {
 		const f = await fixture("build-fail");
 		expect((await run(f.env)).code).toBe(41);

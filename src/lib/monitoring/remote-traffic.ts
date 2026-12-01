@@ -39,6 +39,7 @@ import type { StoredSshKey } from "@/lib/ssh/ssh-key-crypto";
 
 export type RemoteServerInput = {
 	teamId: string | null;
+	origin: string;
 	agentTokenHash: string | null;
 	id: string;
 	name: string;
@@ -92,15 +93,15 @@ const SAMPLE_TIMEOUT_MS = 10_000;
  */
 const REMOTE_SAMPLE_CONCURRENCY = 5;
 
-function sampleKey(serverId: string, iface: string): string {
-	return `remote:${serverId}:${iface}`;
+export function trafficEndpointKey(s: Pick<RemoteServerInput, "id" | "teamId" | "origin" | "host" | "port" | "username" | "hostKeySha256" | "operatingSystem" | "managementMode" | "agentTokenHash">): string {
+	return JSON.stringify([s.id, s.teamId, s.origin, s.host, s.port, s.username, s.hostKeySha256, s.operatingSystem, s.managementMode, s.agentTokenHash]);
 }
 
 function summarizeRemoteInterface(
-	serverId: string,
+	endpointKey: string,
 	sample: NetworkDeviceStats,
 ): RemoteInterfaceTraffic {
-	const key = sampleKey(serverId, sample.iface);
+	const key = JSON.stringify([endpointKey, sample.iface]);
 	const current: TrafficCounterSample = {
 		rxBytes: sample.rxBytes,
 		txBytes: sample.txBytes,
@@ -163,7 +164,8 @@ export async function sampleRemoteServerTraffic(
 		if (interfaces.length === 0) {
 			return { ...base, error: t("backend.traffic.remote.parseFailed") };
 		}
-		const summarized = interfaces.map((item) => summarizeRemoteInterface(server.id, item));
+		const endpointKey = trafficEndpointKey(server);
+		const summarized = interfaces.map((item) => summarizeRemoteInterface(endpointKey, item));
 		const primarySrc = selectPrimaryInterface(interfaces);
 		const primary = primarySrc
 			? summarized.find((item) => item.iface === primarySrc.iface) ?? null

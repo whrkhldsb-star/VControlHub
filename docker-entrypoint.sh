@@ -29,7 +29,9 @@ cleanup_lock_dir() {
 # then holds the session until SIGTERM, which closes the client and ends the
 # session (releasing the lock).
 acquire_migration_lock() {
-  node -e '
+  # The background shell must become the lock owner. Killing a wrapper shell
+  # can leave its Node child holding the PostgreSQL lock for the container's lifetime.
+  exec node -e '
     const { Client } = require("pg");
     const client = new Client({ connectionString: process.env.DATABASE_URL });
     const die = (message) => { console.error("entrypoint migration lock: " + message); process.exit(1); };

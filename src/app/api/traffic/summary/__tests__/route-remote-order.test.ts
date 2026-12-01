@@ -15,7 +15,8 @@ vi.mock("@/lib/monitoring/local-network", () => ({
 		return [{ iface: "eth0", rxBytes: 1_000 * elapsed, txBytes: 500 * elapsed }];
 	},
 }));
-vi.mock("@/lib/monitoring/remote-traffic", () => ({
+vi.mock("@/lib/monitoring/remote-traffic", async original => ({
+	...await original<typeof import("@/lib/monitoring/remote-traffic")>(),
 	sampleRemoteServersTraffic: () => new Promise((resolve) => { remote.release = () => resolve([]); }),
 }));
 vi.mock("@/lib/auth/require-api-permission", () => ({

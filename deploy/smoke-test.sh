@@ -105,19 +105,35 @@ elif systemctl list-unit-files caddy.service >/dev/null 2>&1; then
 fi
 
 check() {
-    local label="$1" cmd="$2" expect="${3:-0}"
-    local result
-    result="$(eval "$cmd" 2>&1)" || result="FAILED"
-    if [ "${expect}" -eq 0 ] && [ "${result}" != "FAILED" ]; then
+    local label="$1"
+    shift
+    if "$@" >/dev/null; then
         printf "  ✅ %s\n" "${label}"
         PASS=$((PASS + 1))
-    elif [ "${expect}" -ne 0 ] && [ "${result}" = "FAILED" ]; then
-        printf "  ✅ %s (expected failure)\n" "${label}"
-        PASS=$((PASS + 1))
     else
-        printf "  ❌ %s — output: %s\n" "${label}" "${result}"
+        printf "  ❌ %s\n" "${label}"
         FAIL=$((FAIL + 1))
     fi
+}
+
+# URLs and values discovered on the wire are always data, including the chunk
+# path extracted from the remote login page. Never parse them as shell syntax.
+http_status() {
+    local status
+    status="$(curl -gsSk --proto '=http,https' --max-time 10 -o /dev/null -w '%{http_code}' -- "$1")" && [[ $status == "$2" ]]
+}
+unauthenticated_api() {
+    local status
+    status="$(curl -gsSk --proto '=http,https' --max-time 10 -o "${API_RESPONSE}" -w '%{http_code}' -- "${PROXY_PUBLIC_URL}/api/users")" &&
+        [[ $status == 401 ]] && grep -qE '"error"[[:space:]]*:[[:space:]]*"[^"[:space:]]' -- "${API_RESPONSE}"
+}
+has_listener() { ss -tlnp | grep -F -- "$1 " >/dev/null; }
+no_public_listener() { local listeners; listeners="$(ss -tlnp)" && ! grep -F -- "0.0.0.0:${NEXT_PORT} " <<< "$listeners" >/dev/null; }
+allowed_origin() { grep '^SSH_WS_ALLOWED_ORIGINS=' -- "${ENV_FILE}" | grep -F -- "${TARGET}" >/dev/null; }
+no_header_match() { ! grep -i -- "$1" "${SECURITY_HEADERS}" >/dev/null; }
+csp_contains() { grep -i '^content-security-policy:' -- "${SECURITY_HEADERS}" | grep -F -- "$1" >/dev/null; }
+public_status_ready() {
+    curl -gsSkf --proto '=http,https' --max-time 2 -- "${PROXY_PUBLIC_URL}/api/status" | grep -E '"overall"\s*:\s*"(healthy|warning|critical)"' >/dev/null
 }
 
 wait_for_systemd_readiness() {
@@ -138,27 +154,25 @@ wait_for_systemd_readiness() {
 
 wait_for_public_readiness() {
     local deadline=$((SECONDS + SMOKE_READY_TIMEOUT_SECONDS))
-    local public_status=""
 
     while [ "${SECONDS}" -le "${deadline}" ]; do
-        public_status="$(curl -sSk --max-time 2 "${PROXY_PUBLIC_URL}/api/status" 2>/dev/null || true)"
         # After TR-053, public /api/status returns {generatedAt, service, summary:{overall}} without literal "healthy"
         # Check that overall field is one of healthy / warning / critical (service is running, not 5xx / 502 dead response)
-        if printf '%s' "${public_status}" | grep -qE '"overall"\s*:\s*"(healthy|warning|critical)"'; then
+        if public_status_ready; then
             return 0
         fi
         sleep 1
     done
 
-    printf "Timed out after %ss (public /api/status=%s)" "${SMOKE_READY_TIMEOUT_SECONDS}" "${public_status:-empty}"
+    printf 'Timed out after %ss (public /api/status)\n' "${SMOKE_READY_TIMEOUT_SECONDS}" >&2
     return 1
 }
 
 check_static_assets() {
     local first_js
-    first_js="$(curl -sSk "${PROXY_PUBLIC_URL}/login" | grep -oP '"/_next/static/chunks/[^"]*\.js"' | head -1 | tr -d '"')"
+    first_js="$(curl -gsSkf --proto '=http,https' --max-time 10 -- "${PROXY_PUBLIC_URL}/login" | grep -oP '"/_next/static/chunks/[^"]*\.js"' | sed -n '1{s/"//g;p;}')" || first_js=""
     if [ -n "${first_js}" ]; then
-        check "JS chunk ${first_js:0:40}..." "curl -sSk -o /dev/null -w '%{http_code}' ${PROXY_PUBLIC_URL}${first_js} | grep 200" 0
+        check "JS chunk" http_status "${PROXY_PUBLIC_URL}${first_js}" 200
     else
         printf "  ⚠️  No JS chunks found in HTML\n"
     fi
@@ -171,62 +185,69 @@ echo ""
 
 if run_systemd_checks; then
     echo "── 1. System Services ──"
-    check "${APP_SLUG}-next service"   "systemctl is-active ${APP_SLUG}-next" 0
-    check "${APP_SLUG}-worker service" "systemctl is-active ${APP_SLUG}-worker" 0
-    check "${APP_SLUG}-ssh-ws service" "systemctl is-active ${APP_SLUG}-ssh-ws" 0
+    check "${APP_SLUG}-next service"   systemctl is-active -- "${APP_SLUG}-next"
+    check "${APP_SLUG}-worker service" systemctl is-active -- "${APP_SLUG}-worker"
+    check "${APP_SLUG}-ssh-ws service" systemctl is-active -- "${APP_SLUG}-ssh-ws"
     if run_http_checks && [ -z "${SMOKE_PUBLIC_URL}" ]; then
-        check "${PROXY_LABEL} service" "systemctl is-active ${PROXY_SERVICE}" 0
+        check "${PROXY_LABEL} service" systemctl is-active -- "${PROXY_SERVICE}"
     elif run_http_checks; then
         printf "  ⚠️  Explicit SMOKE_PUBLIC_URL set; skipping local reverse-proxy service check\n"
     fi
     if systemctl list-unit-files postgresql.service >/dev/null 2>&1; then
-        check "PostgreSQL service" "systemctl is-active postgresql" 0
+        check "PostgreSQL service" systemctl is-active postgresql
     else
         printf "  ⚠️  PostgreSQL service not installed locally; assuming external database\n"
     fi
 
     echo ""
     echo "── 1b. Local Readiness Wait ──"
-    check "Next.js local login ready" "wait_for_systemd_readiness" 0
+    check "Next.js local login ready" wait_for_systemd_readiness
 
     echo ""
     echo "── 2. Port Binding ──"
-    check "Next.js on 127.0.0.1:${NEXT_PORT}" "ss -tlnp | grep '127.0.0.1:${NEXT_PORT}'" 0
-    check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" "ss -tlnp | grep '127.0.0.1:${SSH_WS_PORT}'" 0
-    check "SSH gateway WebSocket routing and authentication" "node \"${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs\"" 0
+    check "Next.js on 127.0.0.1:${NEXT_PORT}" has_listener "127.0.0.1:${NEXT_PORT}"
+    check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" has_listener "127.0.0.1:${SSH_WS_PORT}"
+    if [[ ${EUID} == 0 && ${APP_USER:-vcontrolhub} != root ]]; then
+        check "SSH gateway WebSocket routing and authentication" runuser -u "${APP_USER:-vcontrolhub}" -- node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
+    else
+        check "SSH gateway WebSocket routing and authentication" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
+    fi
     if run_http_checks; then
-        check "${PROXY_LABEL} on *:80" "ss -tlnp | grep ':80 '" 0
+        check "${PROXY_LABEL} on *:80" has_listener ':80'
     fi
 
     echo ""
     echo "── 3. Local HTTP Response ──"
-    check "Login page (localhost)" "curl -sS -o /dev/null -w '%{http_code}' http://localhost:${NEXT_PORT}/login | grep 200" 0
+    check "Login page (localhost)" http_status "http://localhost:${NEXT_PORT}/login" 200
 
     echo ""
     echo "── 4. Local Security ──"
-    check "No direct public Next.js access" "! ss -tlnp | grep -q '0.0.0.0:${NEXT_PORT}'" 0
+    check "No direct public Next.js access" no_public_listener
 
     echo ""
     echo "── 5. SSH-WS Proxy ──"
-    check "SSH-WS service running" "systemctl is-active ${APP_SLUG}-ssh-ws" 0
-    check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" "ss -tlnp | grep '127.0.0.1:${SSH_WS_PORT}'" 0
-    check "SSH_WS_SECRET configured" "grep -q 'SSH_WS_SECRET=..' \"${ENV_FILE}\"" 0
+    check "SSH-WS service running" systemctl is-active -- "${APP_SLUG}-ssh-ws"
+    check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" has_listener "127.0.0.1:${SSH_WS_PORT}"
+    check "SSH_WS_SECRET configured" grep -q '^SSH_WS_SECRET=..' -- "${ENV_FILE}"
     if [ -n "${TARGET}" ] && [ -f "${ENV_FILE}" ]; then
-        check "SSH_WS_ALLOWED_ORIGINS has target" "grep SSH_WS_ALLOWED_ORIGINS \"${ENV_FILE}\" | grep -q \"${TARGET}\"" 0
+        check "SSH_WS_ALLOWED_ORIGINS has target" allowed_origin
     fi
 fi
 
 if run_http_checks; then
     echo ""
     echo "── 6. Public HTTP Readiness ──"
-    check "Public API /api/status ready" "wait_for_public_readiness" 0
+    check "Public API /api/status ready" wait_for_public_readiness
 
     echo ""
     echo "── 7. Public HTTP Response ──"
-    check "Login page (via ${PROXY_LABEL})" "curl -sSk -o /dev/null -w '%{http_code}' ${PROXY_PUBLIC_URL}/login | grep 200" 0
-    check "API /api/status" "curl -sSk ${PROXY_PUBLIC_URL}/api/status | grep -qE '\"overall\"\\s*:\\s*\"(healthy|warning|critical)\"'" 0
-    check "API auth blocks unauth" "curl -sSk -o /tmp/vch-smoke-api-users.json -w '%{http_code}' ${PROXY_PUBLIC_URL}/api/users | grep 401 && grep -qE 'Not logged in|session expired|Not authenticated' /tmp/vch-smoke-api-users.json" 0
-    check "Root redirects to login" "curl -sSk -o /dev/null -w '%{http_code}' ${PROXY_PUBLIC_URL}/ | grep 307" 0
+    check "Login page (via ${PROXY_LABEL})" http_status "${PROXY_PUBLIC_URL}/login" 200
+    check "API /api/status" public_status_ready
+    smoke_tmp="$(mktemp -d)"
+    trap 'rm -rf -- "$smoke_tmp"' EXIT
+    API_RESPONSE="$smoke_tmp/api-users"
+    check "API auth blocks unauth" unauthenticated_api
+    check "Root redirects" http_status "${PROXY_PUBLIC_URL}/" 307
 
     echo ""
     echo "── 8. Static Assets ──"
@@ -234,14 +255,13 @@ if run_http_checks; then
 
     echo ""
     echo "── 9. Public Security Headers ──"
-    SECURITY_HEADERS="$(mktemp)"
-    trap 'rm -f "${SECURITY_HEADERS:-}"' EXIT
-    curl -sSk -D "${SECURITY_HEADERS}" -o /dev/null "${PROXY_PUBLIC_URL}/login" || true
-    check "Security headers present" "grep -i X-Content-Type-Options \"${SECURITY_HEADERS}\"" 0
-    check "Frame header is not DENY" "! grep -iq '^x-frame-options:.*DENY' \"${SECURITY_HEADERS}\"" 0
-    check "Preview CSP allows same-origin media" "grep -i '^content-security-policy:' \"${SECURITY_HEADERS}\" | grep -q \"media-src 'self' blob:\"" 0
-    check "Preview CSP allows frames" "grep -i '^content-security-policy:' \"${SECURITY_HEADERS}\" | grep -q \"frame-src 'self'\"" 0
-    check "Preview CSP avoids external Office frames" "! grep -iq 'view.officeapps.live.com' \"${SECURITY_HEADERS}\"" 0
+    SECURITY_HEADERS="$smoke_tmp/headers"
+    curl -gsSk --proto '=http,https' --max-time 10 -D "${SECURITY_HEADERS}" -o /dev/null -- "${PROXY_PUBLIC_URL}/login" || true
+    check "Security headers present" grep -i X-Content-Type-Options -- "${SECURITY_HEADERS}"
+    check "Frame header is not DENY" no_header_match '^x-frame-options:.*DENY'
+    check "Preview CSP allows same-origin media" csp_contains "media-src 'self' blob:"
+    check "Preview CSP allows frames" csp_contains "frame-src 'self'"
+    check "Preview CSP avoids external Office frames" no_header_match 'view.officeapps.live.com'
 fi
 
 echo ""

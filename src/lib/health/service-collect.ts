@@ -14,7 +14,8 @@ import { Prisma } from "@prisma/client";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
 import { collectServerMetrics, type ServerMetrics } from "@/lib/server/monitor";
-import { tcpProbe } from "@/lib/server/connectivity";
+import { tcpProbe, type TcpProbeResult } from "@/lib/server/connectivity";
+import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import type { HealthOverview, ServerHealth } from "./service-types";
 import { evaluateHealth } from "./service-types";
 import { liveCustomerRowsWhere, serverTeamWhere } from "@/lib/auth/team-scope";
@@ -29,6 +30,15 @@ const TCP_PROBE_TIMEOUT_MS = 2_000;
 const SERVER_PAGE_SIZE = 200;
 /** At most this many servers are probed and collected at once (the sibling fan-outs cap at 5). */
 const HEALTH_CHECK_CONCURRENCY = 8;
+
+async function probeEndpoint(server: { host: string; port: number; origin: string }): Promise<TcpProbeResult> {
+  try {
+    const host = server.origin === "CUSTOMER" ? await resolvePinnedCustomerSshHost(server.host) : server.host;
+    return await tcpProbe(host, server.port, TCP_PROBE_TIMEOUT_MS);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
 
 /**
  * Process-local last-sample cache so network_in/out can be expressed as
@@ -103,6 +113,7 @@ export async function collectAllHealth(
 ): Promise<HealthOverview> {
   const servers: Array<SshEndpointIdentity & {
     id: string;
+    origin: string;
     teamId: string | null;
     name: string;
     host: string;
@@ -122,7 +133,7 @@ export async function collectAllHealth(
       where: options.serverWhere ? {
         AND: [options.serverWhere, liveCustomerRowsWhere(), ...(session ? [serverTeamWhere(session)] : [])],
       } : session ? serverTeamWhere(session) : liveCustomerRowsWhere(),
-      select: { id: true, teamId: true, name: true, ...SSH_ENDPOINT_IDENTITY_SELECT, enabled: true, agentLastSeenAt: true, operatingSystem: true },
+      select: { id: true, teamId: true, name: true, ...SSH_ENDPOINT_IDENTITY_SELECT, origin: true, enabled: true, agentLastSeenAt: true, operatingSystem: true },
       orderBy: { id: "asc" },
       take: SERVER_PAGE_SIZE,
       ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
@@ -155,7 +166,7 @@ export async function collectAllHealth(
     const agentFresh = server.managementMode === "AGENT" && server.agentLastSeenAt && Date.now() - server.agentLastSeenAt.getTime() < 90_000;
     const probe = agentFresh
       ? { ok: true as const, latencyMs: undefined }
-      : await tcpProbe(server.host, server.port, TCP_PROBE_TIMEOUT_MS);
+      : await probeEndpoint(server);
     const probeStatus = agentFresh ? undefined : probe.ok ? ("ok" as const) : ("failed" as const);
     if (!probe.ok) {
       return {

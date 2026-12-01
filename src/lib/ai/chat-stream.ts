@@ -18,6 +18,7 @@ type MutableChatStreamState = Omit<ChatStreamState, "toolCalls"> & {
   toolCalls: Array<AiToolCall | undefined>;
   /** Where the call a provider numbers `index` is kept, when that is not `index` itself (see applyOpenAiEvent). */
   openAiSlots: Map<number, number>;
+  openAiLastSlot?: number;
   emptyAnthropicInputs: Set<number>;
 };
 
@@ -172,7 +173,7 @@ function applyOpenAiEvent(
   // differ: Gemini sends no index, some number every call 0, some repeat the id on each fragment. Read by the
   // index alone, a second call replaced the first, a repeated id threw away what had been collected, and a
   // fragment without an index was dropped. A call is therefore known by its id, and a fragment without one
-  // belongs to the call last started under its index (or to the last call, when there is no index).
+  // belongs to the call last identified under its index (or last identified at all without an index).
   const deltas = Array.isArray(delta?.tool_calls) ? delta.tool_calls : [];
   for (const value of deltas) {
     const toolCall = record(value);
@@ -186,8 +187,11 @@ function applyOpenAiEvent(
     }
 
     if (id) {
-      const known = state.toolCalls.find((call) => call?.id === id);
+      const previous = state.toolCalls.findIndex((call) => call?.id === id);
+      const known = state.toolCalls[previous];
       if (known) {
+        if (providerIndex !== undefined) state.openAiSlots.set(providerIndex, previous);
+        state.openAiLastSlot = previous;
         if (!known.function.name) known.function.name = stringValue(fn?.name);
         known.function.arguments += stringValue(fn?.arguments);
         continue;
@@ -205,14 +209,16 @@ function applyOpenAiEvent(
         },
       };
       if (providerIndex !== undefined) state.openAiSlots.set(providerIndex, slot);
+      state.openAiLastSlot = slot;
       continue;
     }
 
     const slot = providerIndex === undefined
-      ? state.toolCalls.length - 1
+      ? state.openAiLastSlot ?? -1
       : (state.openAiSlots.get(providerIndex) ?? providerIndex);
     const current = state.toolCalls[slot];
     if (current) {
+      state.openAiLastSlot = slot;
       current.function.name += stringValue(fn?.name);
       current.function.arguments += stringValue(fn?.arguments);
     }

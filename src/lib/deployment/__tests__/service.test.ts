@@ -381,6 +381,7 @@ describe("deployment service", () => {
 
   it("propagates source DeploymentRun.teamId onto rollback CommandRequest", async () => {
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      commandRequest: { status: "COMPLETED" }, status: "RUNNING",
       id: "dep1",
       teamId: "team_a",
       template: { id: "tmpl1", name: "Nginx" },
@@ -418,6 +419,7 @@ describe("deployment service", () => {
 
   it("creates a real rollback run from the immutable deployment snapshot", async () => {
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      commandRequest: { status: "FAILED" }, status: "PENDING",
       id: "dep1",
       teamId: null,
       template: { id: "tmpl1", name: "Nginx" },
@@ -452,6 +454,7 @@ describe("deployment service", () => {
 
   it("blocks duplicate active rollback attempts for the same deployment run", async () => {
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      commandRequest: { status: "COMPLETED" }, status: "COMPLETED",
       id: "dep1",
       template: { id: "tmpl1", name: "Nginx" },
       snapshot: {
@@ -472,6 +475,7 @@ describe("deployment service", () => {
     // The previous rollback stayed PENDING until listDeploymentRuns synced it,
     // so retrying right after it ended answered 409 until a page reload.
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      commandRequest: { status: "COMPLETED" }, status: "COMPLETED",
       id: "dep1",
       template: { id: "tmpl1", name: "Nginx" },
       snapshot: { id: "snap1", templateName: "Nginx", rollbackCommand: "apt remove nginx", serverIds: ["srv1"] },
@@ -503,6 +507,7 @@ describe("deployment service", () => {
       failLinkUpdate = false;
       failRecoveryLookup = false;
       mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+        commandRequest: { status: "COMPLETED" }, status: "COMPLETED",
         id: "dep1",
         teamId: null,
         template: { id: "tmpl1", name: "Nginx" },
@@ -588,6 +593,7 @@ describe("deployment service", () => {
 
   it("reports a collision when recovering a rollback with a key occupied by another producer", async () => {
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      commandRequest: { status: "COMPLETED" }, status: "COMPLETED",
       id: "dep1", teamId: "team_a", snapshot: { id: "snap1", templateName: "Web", rollbackCommand: "rollback", serverIds: ["srv1"] },
     });
     mockPrisma.deploymentRollbackRun.findMany.mockResolvedValueOnce([
@@ -612,7 +618,7 @@ describe("deployment service", () => {
     expect(mockDeploymentRunTeamWhere).toHaveBeenCalledWith(teamSession);
     expect(mockPrisma.deploymentRun.findFirst).toHaveBeenCalledWith({
       where: { id: "foreign_dep", teamId: "team_a" },
-      include: { snapshot: true, template: true },
+      include: { snapshot: true, template: true, commandRequest: { select: { status: true } } },
     });
     expect(mockPrisma.deploymentRollbackRun.create).not.toHaveBeenCalled();
   });
@@ -621,6 +627,7 @@ describe("deployment service", () => {
     // The snapshot froze raw server ids at launch; if one has since moved
     // workspaces, replaying it must not become a way to command that VPS.
     mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      commandRequest: { status: "COMPLETED" }, status: "COMPLETED",
       id: "dep1",
       teamId: "team_a",
       template: { id: "tmpl1", name: "Nginx" },
@@ -637,6 +644,16 @@ describe("deployment service", () => {
       createDeploymentRollbackRun({ sourceRunId: "dep1", requesterId: "u1" }, teamSession),
     ).rejects.toMatchObject({ name: "ValidationError" });
 
+    expect(mockPrisma.deploymentRollbackRun.create).not.toHaveBeenCalled();
+    expect(commandService.createCommandRequest).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING", "CANCELLED", "REJECTED"])("refuses rollback of a cached FAILED row with source command %s", async status => {
+    mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      id: "dep1", teamId: "team_a", status: "FAILED", commandRequest: status && { status },
+      snapshot: { id: "snap1", templateName: "Nginx", rollbackCommand: "rollback", serverIds: ["srv1"] },
+    });
+    await expect(createDeploymentRollbackRun({ sourceRunId: "dep1", requesterId: "u1" }, teamSession)).rejects.toMatchObject({ name: "ValidationError" });
     expect(mockPrisma.deploymentRollbackRun.create).not.toHaveBeenCalled();
     expect(commandService.createCommandRequest).not.toHaveBeenCalled();
   });

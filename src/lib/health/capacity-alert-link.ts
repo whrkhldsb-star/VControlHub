@@ -13,6 +13,7 @@ import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
  * resolve any open incident for that fingerprint).
  */
 import { parseAlertMatchState, persistMatchState } from "./alert-match-state";
+import { sampledEndpoint } from "./sample-binding";
 import { prisma } from "@/lib/db";
 import {
   openOrRefreshAlertIncident,
@@ -180,14 +181,15 @@ export async function evaluateCapacityLinkedAlerts(
         ? forecast.servers.filter((s) => rule.serverIds.includes(s.serverId))
         : forecast.servers;
     const allowed = new Set<string>();
-    const candidates = targets.map((server) => server.serverId);
-    for (let offset = 0; offset < candidates.length; offset += 500) {
+    for (let offset = 0; offset < targets.length; offset += 500) {
       options?.claim?.signal.throwIfAborted();
+      const batch = targets.slice(offset, offset + 500);
       const live = await prisma.server.findMany({
         where: {
-          id: { in: candidates.slice(offset, offset + 500) }, enabled: true,
+          enabled: true,
           ...(rule.teamId == null ? {} : { teamId: rule.teamId }), ...liveCustomerRowsWhere(),
-          ...(options?.session ? { AND: [serverTeamWhere(options.session)] } : {}),
+          AND: [{ OR: batch.map(server => ({ id: server.serverId, ...server[sampledEndpoint] })) },
+            ...(options?.session ? [serverTeamWhere(options.session)] : [])],
         },
         select: { id: true },
       });
@@ -211,7 +213,8 @@ export async function evaluateCapacityLinkedAlerts(
 
     for (const server of targets) {
       options?.claim?.signal.throwIfAborted();
-      const evaluation = rule.version ? { version: rule.version, sampledAt: new Date(forecast.summary.generatedAt), claim: options?.claim } : undefined;
+      const evaluation = rule.version ? { version: rule.version, sampledAt: new Date(forecast.summary.generatedAt),
+        claim: options?.claim, [sampledEndpoint]: server[sampledEndpoint] } : undefined;
       if (isSilent(rule.silenceWindows)) break;
       const { value, reason } = daysValueFromServerForecast(server, key);
 

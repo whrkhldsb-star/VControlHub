@@ -40,13 +40,17 @@ export async function POST(
 
 			const server = await prisma.server.findUnique({
 				where: { id: serverId },
-				select: { id: true, name: true, enabled: true, teamId: true },
+				select: { id: true, name: true, enabled: true, teamId: true, operatingSystem: true },
 			});
 			if (!server) {
 				throw new NotFoundError(t("vpsBackupApi.errorServerNotFound", locale));
 			}
 			if (!server.enabled) {
 				throw new ValidationError(t("vpsBackupApi.errorServerDisabled", locale));
+			}
+			// Backup presets are POSIX shell; reject retries on Windows nodes just like trigger/schedule creation.
+			if (server.operatingSystem === "WINDOWS") {
+				throw new ValidationError(t("backend.server.linuxOnly", locale));
 			}
 
 			const original = await prisma.vpsBackupRecord.findFirst({

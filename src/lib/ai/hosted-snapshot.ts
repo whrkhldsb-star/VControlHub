@@ -1,3 +1,10 @@
+/** A deleted server clears the FK, but not the identity recorded in the card. */
+function recordedPrimaryId(params: Record<string, unknown>) {
+  const snapshot = params.serverSnapshot;
+  if (snapshot && typeof snapshot === "object" && "id" in snapshot && typeof snapshot.id === "string") return snapshot.id;
+  return typeof params.serverId === "string" ? params.serverId : null;
+}
+
 /** Legacy cards have only their original serverId. Never join to today's inventory for history. */
 export function withHostedServerSnapshot<T extends { params: string; serverId: string | null }>(action: T) {
   let server: { id: string; name: string; host: string } | null = null;
@@ -18,6 +25,8 @@ export function collectHostedActionServerIds(action: { serverId: string | null; 
     const parsed: unknown = JSON.parse(action.params);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const record = parsed as Record<string, unknown>;
+      const primary = recordedPrimaryId(record);
+      if (primary) ids.add(primary);
       if (Array.isArray(record.serverIds)) {
         for (const id of record.serverIds) {
           if (typeof id === "string" && id) ids.add(id);
@@ -44,12 +53,14 @@ export function sanitizeHostedActionForVisibleServers<T extends { params: string
   action: T,
   visibleServerIds: ReadonlySet<string>,
 ) {
-  const primaryVisible = !action.serverId || visibleServerIds.has(action.serverId);
+  let primaryVisible = !action.serverId || visibleServerIds.has(action.serverId);
   let sanitizedParams = action.params;
   try {
     const parsed: unknown = JSON.parse(action.params);
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       const next: Record<string, unknown> = { ...(parsed as Record<string, unknown>) };
+      const primary = recordedPrimaryId(next);
+      if (primary && !visibleServerIds.has(primary)) primaryVisible = false;
       let changed = false;
       if (!primaryVisible) {
         for (const key of ["configPreview", "content", "expectedBeforeSha256", "serverSnapshot"]) {
@@ -85,7 +96,7 @@ export function sanitizeHostedActionForVisibleServers<T extends { params: string
         sanitizedParams = JSON.stringify(next);
       }
     }
-  } catch { /* ignore malformed params */ }
+  } catch { if (!primaryVisible) sanitizedParams = "{}"; }
 
   const sanitizedAction = sanitizedParams === action.params ? action : { ...action, params: sanitizedParams };
   const withSnap = withHostedServerSnapshot(sanitizedAction);

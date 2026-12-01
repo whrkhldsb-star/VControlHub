@@ -17,6 +17,12 @@ describe("AI markdown renderer", () => {
     expect(container).toHaveTextContent("方案如下：");
   });
 
+  it("preserves incomplete labels as text and renders the complete link after them", () => {
+    const { container } = render(<div>{renderContent("[notes [draft [manual](http://[::1]/manual)")}</div>);
+    expect(container.textContent).toBe("[notes [draft manual");
+    expect(screen.getByRole("link", { name: "manual" })).toHaveAttribute("href", "http://[::1]/manual");
+  });
+
   it("still renders complete table rows as a table", () => {
     const { container } = render(
       <div>{renderContent("| 命令 | 说明 |\n| --- | --- |\n| echo ok | 验证 |")}</div>,

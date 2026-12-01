@@ -27,8 +27,10 @@ export function PwaRegister() {
   const updateRequestedRef = useRef(false);
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setTimeout(() => setIsOffline(!navigator.onLine), 0);
-    setTimeout(() => setIsInstalled(isStandaloneDisplayMode()), 0);
+    const initialize = setTimeout(() => {
+      setIsOffline(!navigator.onLine);
+      setIsInstalled(isStandaloneDisplayMode());
+    }, 0);
     const handleOnline = () => {
       setIsOffline(false);
       addToast("success", t("pwa.status.online"));
@@ -45,6 +47,7 @@ export function PwaRegister() {
     window.addEventListener("offline", handleOffline);
     window.addEventListener("appinstalled", handleAppInstalled);
     return () => {
+      clearTimeout(initialize);
       window.removeEventListener("online", handleOnline);
       window.removeEventListener("offline", handleOffline);
       window.removeEventListener("appinstalled", handleAppInstalled);
@@ -57,6 +60,7 @@ export function PwaRegister() {
       return;
     }
     const sw = navigator.serviceWorker;
+    const lifecycle = new AbortController();
     let refreshing = false;
     const handleControllerChange = () => {
       // A first-time service-worker install also emits controllerchange. Do
@@ -81,23 +85,24 @@ export function PwaRegister() {
         ) {
           notifyUpdateAvailable(installing);
         }
-      });
+      }, { signal: lifecycle.signal });
     };
     sw.register("/sw.js", { scope: "/" })
       .then((registration) => {
+        if (lifecycle.signal.aborted) return;
         logger.info("service worker registered", { scope: registration.scope });
         if (registration.waiting) {
           notifyUpdateAvailable(registration.waiting);
         }
-        registration.addEventListener("updatefound", () =>
-          onUpdateFound(registration),
-        );
+        registration.addEventListener("updatefound", () => onUpdateFound(registration), { signal: lifecycle.signal });
       })
       .catch((err: unknown) => {
+        if (lifecycle.signal.aborted) return;
         logger.error("service worker registration failed", err);
         addToast("error", t("pwa.register.failed"));
       });
     return () => {
+      lifecycle.abort();
       sw.removeEventListener("controllerchange", handleControllerChange);
     };
   }, [addToast, t]);
