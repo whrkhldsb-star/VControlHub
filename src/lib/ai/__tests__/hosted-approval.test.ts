@@ -1025,17 +1025,20 @@ describe("AI hosted action approvals", () => {
 
 	it("leaves a committed schedule recoverable when saving its tool reply fails", async () => {
 		const { confirmHostedAction } = await import("../hosted-service");
+		const { hostedEndpointFingerprint, TARGET_ENDPOINTS_PARAM } = await import("../hosted-endpoint");
 		const actor = { userId: "u1", roles: ["admin"] as RoleKey[], currentTeamId: "team_a" };
+		const serverRow = { id: "srv", name: "One", host: "localhost", teamId: "team_a" };
 		const params = {
 			name: "Daily health", plan: "Read uptime daily", reason: "Health", executionMode: "daily",
 			targetScope: "selected", dailyTime: "02:00", serverIds: ["srv"], teamId: "team_a",
 			command: "uptime", approvalMode: "every_run",
+			[TARGET_ENDPOINTS_PARAM]: [hostedEndpointFingerprint(serverRow)],
 		};
 		prismaMock.aiHostedAction.findFirst.mockResolvedValueOnce({
 			id: "card", actionType: "create_automation_task", teamId: "team_a", status: "PENDING_APPROVAL",
 			params: JSON.stringify(params), toolCallId: "call", conversationId: "conversation",
 		});
-		prismaMock.server.findMany.mockResolvedValueOnce([{ id: "srv", name: "One", host: "localhost", teamId: "team_a" }]);
+		prismaMock.server.findMany.mockResolvedValueOnce([serverRow]);
 		scheduledTaskServiceMock.createScheduledTask.mockResolvedValueOnce({ id: "ai-automation:card", scheduleType: "CRON", nextRunAt: null });
 		prismaMock.aiMessage.updateMany.mockRejectedValueOnce(new Error("connection lost"));
 
