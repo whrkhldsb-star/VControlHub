@@ -63,10 +63,12 @@ import {
   readEnvFile,
   redactConnectionString,
   optionalRestoreUnitStopped,
+  resolveComposeDatabaseUrl,
   restoreServiceUnits,
   resolveRestoreAppUser,
   restoreNodeInvocation,
   runBinary,
+  stableInstallRoot,
 } from "./lib/backup-common.mjs";
 
 import { applyFileOverlays } from "./lib/restore-file-overlay.mjs";
@@ -85,7 +87,7 @@ async function loadEnvFile(appDir) {
   const file = targetEnvPath(appDir);
   const envFile = await readEnvFile(file);
   if (envFile) return envFile;
-  if (!process.env.ENV_FILE?.trim() && process.env.DATABASE_URL?.trim()) {
+  if (!process.env.ENV_FILE?.trim() && resolveComposeDatabaseUrl(process.env)) {
     return {};
   }
   fail(`Missing env file: ${file}`);
@@ -100,18 +102,6 @@ function assertRestoreConfirmed() {
 const OFFLINE_HINT = "Stop every VControlHub service (web, worker, SSH proxy, backup timer and service) and any other database client, then retry; start the services again after the restore.";
 
 const DEPLOY_LOCK = process.env.DEPLOY_LOCK?.trim() || "/run/lock/vcontrolhub-deploy.lock";
-
-/** For Windows versioned installs (<root>/.vch-releases/current), resolve the stable installation root. */
-function stableInstallRoot(appDir) {
-  const resolved = path.resolve(appDir);
-  if (
-    path.basename(resolved).toLowerCase() === "current" &&
-    path.basename(path.dirname(resolved)).toLowerCase() === ".vch-releases"
-  ) {
-    return path.dirname(path.dirname(resolved));
-  }
-  return resolved;
-}
 
 /**
  * deploy.sh holds DEPLOY_LOCK for its whole run and keeps its PID in it (the
@@ -375,7 +365,7 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
       pipeline(
         source,
         ...(gunzip ? [gunzip] : []),
-        createPsqlMetaCommandFilter({ dropRestrictLines: true }),
+        createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema }),
         checkedDatabaseDump,
         async function* (chunks) {
           yield* checkRestoreSchema(chunks, schema);
@@ -466,6 +456,26 @@ async function prepareRecoveryEnvironment(staging, appDir, installKey) {
     if (parseEnvFile(merged).ENCRYPTION_KEY !== key) fail(`Cannot merge the encryption key into ${name}`);
     await fs.writeFile(path.join(staging, name), merged, { mode: 0o600 });
   }
+  // On Windows versioned installs (<root>/.vch-releases/current), merge the
+  // recovered ENCRYPTION_KEY into <root>/.env.local's OWN current contents so
+  // post-publish edits to the canonical root file are never reverted by the
+  // release copy.
+  const installRoot = stableInstallRoot(appDir);
+  if (installRoot !== path.resolve(appDir)) {
+    const rootEnvPath = path.join(installRoot, ".env.local");
+    const previousRoot = await fs.readFile(rootEnvPath, "utf8").catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    const currentRoot = previousRoot === null ? undefined : parseEnvFile(previousRoot).ENCRYPTION_KEY;
+    if (currentRoot !== key && (sourceMembers.has(".env.local") || currentRoot !== undefined || previousRoot !== null)) {
+      const mergedRoot = setRecoveryKey(previousRoot ?? "", quote + key + quote);
+      if (parseEnvFile(mergedRoot).ENCRYPTION_KEY !== key) fail("Cannot merge the encryption key into install root .env.local");
+      const rootEnvDir = `${staging}-install-root-env`;
+      await fs.mkdir(rootEnvDir, { recursive: true, mode: 0o700 });
+      await fs.writeFile(path.join(rootEnvDir, ".env.local"), mergedRoot, { mode: 0o600 });
+    }
+  }
 }
 
 /**
@@ -500,14 +510,9 @@ async function applyStagedFiles(staging, appDir) {
   const versions = `${staging}-file-versions`;
   const overlays = [{ source: staging, destination: appDir }];
   const installRoot = stableInstallRoot(appDir);
-  if (installRoot !== path.resolve(appDir)) {
-    const stagedEnvLocal = path.join(staging, ".env.local");
-    if (await pathExists(stagedEnvLocal)) {
-      const rootEnvDir = `${staging}-install-root-env`;
-      await fs.mkdir(rootEnvDir, { recursive: true, mode: 0o700 });
-      await fs.copyFile(stagedEnvLocal, path.join(rootEnvDir, ".env.local"));
-      overlays.push({ source: rootEnvDir, destination: installRoot });
-    }
+  const rootEnvDir = `${staging}-install-root-env`;
+  if (installRoot !== path.resolve(appDir) && await pathExists(path.join(rootEnvDir, ".env.local"))) {
+    overlays.push({ source: rootEnvDir, destination: installRoot });
   }
   let historyTarget;
   if (await pathExists(versions)) {

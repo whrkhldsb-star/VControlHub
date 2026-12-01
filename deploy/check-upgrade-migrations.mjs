@@ -5,7 +5,7 @@ import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { config as dotenv } from "dotenv";
-import { findBinary, pgConnection, runBinary } from "../scripts/lib/backup-common.mjs";
+import { findBinary, pgConnection, resolveComposeDatabaseUrl, runBinary } from "../scripts/lib/backup-common.mjs";
 
 // D-01: large append-only tables. A plain (non-CONCURRENTLY) CREATE INDEX on
 // any of these takes a lock that blocks writes for the whole index build, and
@@ -190,13 +190,19 @@ export function isAutomaticMigration(sql) {
 
 const COMPATIBLE_APPLIED_CHECKSUMS = new Map([
   ["20260713213000_team_scope_and_ticket_links", new Set(["9f3fc80218bd4541cf1a158229c8846d6d0d672f51275217faae8288955d73a0", "aac79845b10a6ab74350a5bc5a4ec168fc88aac445e70a5d6601136cd37812cb"])],
-  ["20260618100000_add_media_upload_sessions_55c", new Set(["cce7ddbd69e4f2ce966f1da45a1023e6b9ccde44cd5a5a486390f194fc84143e", "46cc4cf1a9335048ee7f3363885ca0975c954899fd0fadbb8e6ac7ac758ea7fc"])],
+  ["20260618100000_add_media_upload_sessions_55c", new Set([
+    "cce7ddbd69e4f2ce966f1da45a1023e6b9ccde44cd5a5a486390f194fc84143e",
+    "46cc4cf1a9335048ee7f3363885ca0975c954899fd0fadbb8e6ac7ac758ea7fc",
+    "726dbc797500287aec89fc333aa12d2a3a8b49eaf655643a9d499df4269e4a17",
+    "187cfea12743a506c609c65acef7d2d35b2d1a1358ab20168bbb58f66075e28b",
+  ])],
 ]);
 
 async function checkPending() {
   for (const file of [".env.runtime", ".env.local", ".env"]) dotenv({ path: file, quiet: true });
-  if (!process.env.DATABASE_URL) throw new Error("DATABASE_URL is required to identify pending migrations");
-  const url = new URL(process.env.DATABASE_URL);
+  const effectiveDatabaseUrl = resolveComposeDatabaseUrl(process.env);
+  if (!effectiveDatabaseUrl) throw new Error("DATABASE_URL is required to identify pending migrations");
+  const url = new URL(effectiveDatabaseUrl);
   const schema = (url.searchParams.get("schema") || "public").replaceAll('"', '""');
   const { connArgs, childEnv } = pgConnection(process.env);
   const schemaName = (url.searchParams.get("schema") || "public").replaceAll("'", "''");

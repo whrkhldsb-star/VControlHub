@@ -190,18 +190,38 @@ export async function enqueueTicketEvent(
  * Serializes per ticket under the stream lock and verifies predecessor completion.
  */
 export async function repairStrandedItsmOutboxHeads(limit = 50): Promise<{ repaired: number }> {
-  const candidates = await prisma.itsmEvent.findMany({
-    where: {
-      direction: "outbound",
-      ownerBound: true,
-      status: "pending",
-      ticketId: { not: null },
-      connectionId: { not: null },
-    },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: Math.min(Math.max(limit, 1), 200),
-    select: { id: true, ticketId: true },
-  });
+  const take = Math.min(Math.max(Math.trunc(limit), 1), 200);
+  // Select only true stranded heads (whose predecessor is absent or already
+  // terminal ok/ignored) that have no active PENDING/RUNNING outbound job, so
+  // queued tail events stuck behind an errored/unknown head can never starve
+  // newer unrelated heads out of the repair window.
+  const candidates = await prisma.$queryRaw<Array<{ id: string; ticketId: string }>>`
+    SELECT e.id, e."ticketId"
+    FROM itsm_events e
+    WHERE e.direction = 'outbound'
+      AND e."ownerBound" = true
+      AND e.status = 'pending'
+      AND e."ticketId" IS NOT NULL
+      AND e."connectionId" IS NOT NULL
+      AND (
+        e.payload->>'predecessor' IS NULL
+        OR NOT EXISTS (
+          SELECT 1
+          FROM itsm_events p
+          WHERE p.id = e.payload->>'predecessor'
+            AND p.status NOT IN ('ok', 'ignored')
+        )
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM jobs j
+        WHERE j.type = ${ITSM_OUTBOUND_JOB_TYPE}
+          AND j.status IN ('PENDING', 'RUNNING')
+          AND j.payload->>'eventId' = e.id
+      )
+    ORDER BY e."createdAt" ASC, e.id ASC
+    LIMIT ${take}
+  `;
   let repaired = 0;
   for (const candidate of candidates) {
     if (!candidate.ticketId) continue;

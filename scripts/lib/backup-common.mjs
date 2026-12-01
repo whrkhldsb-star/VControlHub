@@ -225,16 +225,58 @@ const LIBPQ_URI_PARAMETERS = new Set([
   "min_protocol_version", "max_protocol_version", "require_auth",
 ]);
 
+export const COMPOSE_DATABASE_URL_PLACEHOLDER = "postgresql://vcontrolhub@postgres:5432/vcontrolhub";
+
+/**
+ * Expand Compose's raw POSTGRES_* environment fields into a percent-encoded
+ * DATABASE_URL only when VCH_COMPOSE_BUILD_DATABASE_URL=1, POSTGRES_PASSWORD is
+ * set, and DATABASE_URL is unset or still the shipped placeholder. Custom
+ * operator DATABASE_URL overrides (e.g. an external database) are preserved.
+ */
+export function resolveComposeDatabaseUrl(env) {
+  const raw = typeof env?.DATABASE_URL === "string" ? env.DATABASE_URL.trim() : "";
+  if (
+    env?.VCH_COMPOSE_BUILD_DATABASE_URL === "1" &&
+    typeof env?.POSTGRES_PASSWORD === "string" &&
+    env.POSTGRES_PASSWORD.length > 0 &&
+    (!raw || raw === COMPOSE_DATABASE_URL_PLACEHOLDER)
+  ) {
+    const user = encodeURIComponent(env.POSTGRES_USER || "vcontrolhub");
+    const password = encodeURIComponent(env.POSTGRES_PASSWORD);
+    const host = env.POSTGRES_HOST || "postgres";
+    const port = env.POSTGRES_PORT || "5432";
+    const db = encodeURIComponent(env.POSTGRES_DB || "vcontrolhub");
+    return `postgresql://${user}:${password}@${host}:${port}/${db}`;
+  }
+  return raw;
+}
+
+/** For Windows versioned installs (<root>/.vch-releases/current), resolve the stable installation root. */
+export function stableInstallRoot(appDir) {
+  const resolved = path.resolve(appDir);
+  if (
+    path.basename(resolved).toLowerCase() === "current" &&
+    path.basename(path.dirname(resolved)).toLowerCase() === ".vch-releases"
+  ) {
+    return path.dirname(path.dirname(resolved));
+  }
+  return resolved;
+}
+
 /**
  * Resolve PostgreSQL connection argv from the merged environment:
  * DATABASE_URL wins; otherwise discrete host/port/user/name (+PGPASSWORD).
  */
 export function pgConnection(env) {
-  if (env.DATABASE_URL) {
+  const effectiveUrl = resolveComposeDatabaseUrl(env);
+  if (effectiveUrl) {
     const childEnv = { ...env };
+    if (effectiveUrl !== env.DATABASE_URL) {
+      childEnv.DATABASE_URL = effectiveUrl;
+    }
     let url;
     try {
-      url = new URL(env.DATABASE_URL);
+      url = new URL(effectiveUrl);
       if (!["postgres:", "postgresql:"].includes(url.protocol)) throw new Error();
       if (url.password) childEnv.PGPASSWORD = decodeURIComponent(url.password);
       if (url.searchParams.has("password")) {
@@ -589,9 +631,21 @@ export async function extractRestoreFiles(archive, staging, plan) {
   });
 }
 
-export function pgDumpSchemaArgs(schema = "public") {
+export function pgDumpSchemaArgs(schema = "public", excludedSchemas = []) {
   const effective = typeof schema === "string" && schema.trim() ? schema.trim() : "public";
-  return ["--schema", '"' + effective.replaceAll('"', '""') + '"'];
+  const quote = (name) => '"' + name.replaceAll('"', '""') + '"';
+  if (effective === "public") {
+    // Never pass `--schema "public"` with `--clean`: pg_dump then emits
+    // DROP/CREATE/COMMENT ON SCHEMA public, which fails when the app role does
+    // not own `public` (PG 14 default / upgraded PG 15+) and strips PG 15+'s
+    // `pg_database_owner` / PUBLIC USAGE ACL. Exclude every other user schema
+    // instead so pg_dump keeps its built-in preservation of `public`.
+    return excludedSchemas
+      .map((name) => (typeof name === "string" ? name.trim() : ""))
+      .filter((name) => name && name !== "public" && name !== "information_schema" && !name.startsWith("pg_"))
+      .flatMap((name) => ["--exclude-schema", quote(name)]);
+  }
+  return ["--schema", quote(effective)];
 }
 
 export async function* checkRestoreSchema(chunks, schema) {
@@ -621,7 +675,8 @@ export async function* checkRestoreSchema(chunks, schema) {
 }
 
 export function applicationSchema(env) {
-  const schema = (env.DATABASE_URL && new URL(env.DATABASE_URL).searchParams.get("schema")) || "public";
+  const effectiveUrl = resolveComposeDatabaseUrl(env);
+  const schema = (effectiveUrl && new URL(effectiveUrl).searchParams.get("schema")) || "public";
   if (Buffer.byteLength(schema) > 63 || /[\0-\x1f\x7f]/.test(schema) || /^pg_|^information_schema$/i.test(schema)) throw new Error("Invalid application schema");
   return schema;
 }
@@ -864,6 +919,127 @@ function scanSqlLineForMetaCommands(line, state) {
   }
 }
 
+const PG_IDENT_SRC = `(?:"(?:[^"\\r\\n]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)`;
+const ALLOWED_SYSTEM_SCHEMAS = new Set(["pg_catalog", "information_schema"]);
+
+function decodePgIdent(token) {
+  if (token.startsWith('"') && token.endsWith('"')) {
+    return token.slice(1, -1).replaceAll('""', '"');
+  }
+  return token.toLowerCase();
+}
+
+const SCHEMA_DDL_LINE = new RegExp(
+  `^[ \\t]*(?:DROP[ \\t]+SCHEMA(?:[ \\t]+IF[ \\t]+EXISTS)?|CREATE[ \\t]+SCHEMA(?:[ \\t]+IF[ \\t]+NOT[ \\t]+EXISTS)?|ALTER[ \\t]+SCHEMA|COMMENT[ \\t]+ON[ \\t]+SCHEMA)[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`,
+  "i",
+);
+const SCHEMA_PRIV_LINE = new RegExp(
+  `^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+ON[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`,
+  "i",
+);
+const QUALIFIED_OBJECT_PATTERNS = [
+  // COPY <schema>.<table> ... FROM stdin;
+  new RegExp(`^[ \\t]*COPY[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}(?:[ \\t(;]|$)`, "i"),
+  // CREATE [OR REPLACE] [TEMP|TEMPORARY|UNLOGGED|RECURSIVE|MATERIALIZED] <object> [IF NOT EXISTS] <schema>.<obj>
+  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:OR[ \\t]+REPLACE[ \\t]+)?(?:(?:GLOBAL|LOCAL)[ \\t]+)?(?:(?:TEMP|TEMPORARY|UNLOGGED|RECURSIVE|MATERIALIZED)[ \\t]+)?(?:TABLE|VIEW|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+NOT[ \\t]+EXISTS[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON [ONLY] <schema>.<table>
+  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:UNIQUE[ \\t]+)?INDEX[ \\t]+(?:CONCURRENTLY[ \\t]+)?(?:IF[ \\t]+NOT[ \\t]+EXISTS[ \\t]+)?(?:${PG_IDENT_SRC}[ \\t]+)?ON[ \\t]+(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // CREATE [OR REPLACE] [CONSTRAINT] TRIGGER / RULE / POLICY ... ON <schema>.<table>
+  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:OR[ \\t]+REPLACE[ \\t]+)?(?:CONSTRAINT[ \\t]+)?(?:TRIGGER|RULE|POLICY)[ \\t]+.+?[ \\t]+ON[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // CREATE EXTENSION ... WITH SCHEMA <schema>
+  new RegExp(`^[ \\t]*CREATE[ \\t]+EXTENSION[ \\t]+.+?[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
+  // DROP <object> [IF EXISTS] [ONLY] <schema>.<obj>
+  new RegExp(`^[ \\t]*DROP[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX(?:[ \\t]+CONCURRENTLY)?|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // DROP TRIGGER / RULE / POLICY [IF EXISTS] <name> ON <schema>.<table>
+  new RegExp(`^[ \\t]*DROP[ \\t]+(?:TRIGGER|RULE|POLICY)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?${PG_IDENT_SRC}[ \\t]+ON[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // ALTER <object> [IF EXISTS] [ONLY] <schema>.<obj>
+  new RegExp(`^[ \\t]*ALTER[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // ALTER DEFAULT PRIVILEGES ... IN SCHEMA <schema>
+  new RegExp(`^[ \\t]*ALTER[ \\t]+DEFAULT[ \\t]+PRIVILEGES\\b.*?[ \\t]+IN[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
+  // INSERT INTO / UPDATE / DELETE FROM / TRUNCATE <schema>.<table>
+  new RegExp(`^[ \\t]*(?:INSERT[ \\t]+INTO|UPDATE(?:[ \\t]+ONLY)?|DELETE[ \\t]+FROM(?:[ \\t]+ONLY)?|TRUNCATE(?:[ \\t]+TABLE)?(?:[ \\t]+ONLY)?)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // COMMENT ON <object> <schema>.<obj> or COMMENT ON <subobject> <name> ON <schema>.<table>
+  new RegExp(`^[ \\t]*COMMENT[ \\t]+ON[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLUMN)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  new RegExp(`^[ \\t]*COMMENT[ \\t]+ON[ \\t]+(?:CONSTRAINT|TRIGGER|RULE|POLICY)[ \\t]+${PG_IDENT_SRC}[ \\t]+ON[ \\t]+(?:DOMAIN[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // GRANT / REVOKE ... ON <object> <schema>.<obj> or IN SCHEMA <schema>
+  new RegExp(`^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+ON[ \\t]+(?:TABLE|SEQUENCE|FUNCTION|PROCEDURE|TYPE|DOMAIN)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  new RegExp(`^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+IN[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
+];
+const SETVAL_SCHEMA_LINE = new RegExp(
+  `^[ \\t]*SELECT[ \\t]+(?:pg_catalog\\.)?setval\\(\\s*'(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}'`,
+  "i",
+);
+const SET_SEARCH_PATH_LINE = /^[ \t]*SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?search_path[ \t]*(?:=|TO)[ \t]*(.+?)[ \t]*;[ \t]*$/i;
+const SET_CONFIG_SEARCH_PATH_LINE = /^[ \t]*SELECT[ \t]+pg_catalog\.set_config\(\s*'search_path'\s*,\s*'([^']*)'\s*,\s*(?:true|false)\s*\)[ \t]*;[ \t]*$/i;
+
+function assertSearchPathInScope(rawList, assertInScope) {
+  const trimmed = rawList.trim();
+  if (!trimmed || trimmed === "''" || /^DEFAULT$/i.test(trimmed)) return;
+  for (const part of trimmed.split(",")) {
+    const token = part.trim().replace(/^'|'$/g, "").trim();
+    if (!token || token === "$user") continue;
+    assertInScope(token);
+  }
+}
+
+/**
+ * Enforce single-schema restore isolation on top-level SQL lines outside COPY
+ * data:
+ * - Returns "drop" for exact target-schema lifecycle statements (`DROP SCHEMA`,
+ *   `CREATE SCHEMA`, `ALTER SCHEMA`, `COMMENT ON SCHEMA`, `GRANT/REVOKE ON SCHEMA`)
+ *   so dumps created with `--schema` restore cleanly even when the app role does
+ *   not own `public` and without wiping `public`'s PG 15+ ACL/ownership.
+ * - Throws on any schema-level or schema-qualified statement referencing a
+ *   non-system schema other than `targetSchema` (e.g. legacy unfiltered dumps
+ *   containing sibling schemas).
+ */
+function inspectTargetSchemaLine(line, targetSchema) {
+  const assertInScope = (rawToken) => {
+    const name = decodePgIdent(rawToken);
+    if (name !== targetSchema && !ALLOWED_SYSTEM_SCHEMAS.has(name)) {
+      throw new Error(
+        `Refusing legacy unfiltered dump containing out-of-scope schema "${name}" (target schema is "${targetSchema}")`,
+      );
+    }
+    return name;
+  };
+  const setSearchPath = SET_SEARCH_PATH_LINE.exec(line);
+  if (setSearchPath) {
+    assertSearchPathInScope(setSearchPath[1], assertInScope);
+    return "keep";
+  }
+  const setConfigSearchPath = SET_CONFIG_SEARCH_PATH_LINE.exec(line);
+  if (setConfigSearchPath) {
+    assertSearchPathInScope(setConfigSearchPath[1], assertInScope);
+    return "keep";
+  }
+  const schemaDdl = SCHEMA_DDL_LINE.exec(line);
+  if (schemaDdl) {
+    const name = assertInScope(schemaDdl[1]);
+    if (name === targetSchema) return "drop";
+    return "keep";
+  }
+  const schemaPriv = SCHEMA_PRIV_LINE.exec(line);
+  if (schemaPriv) {
+    const name = assertInScope(schemaPriv[1]);
+    if (name === targetSchema) return "drop";
+    return "keep";
+  }
+  const setvalMatch = SETVAL_SCHEMA_LINE.exec(line);
+  if (setvalMatch) {
+    assertInScope(setvalMatch[1]);
+    return "keep";
+  }
+  for (const pattern of QUALIFIED_OBJECT_PATTERNS) {
+    const match = pattern.exec(line);
+    if (match) {
+      assertInScope(match[1]);
+      return "keep";
+    }
+  }
+  return "keep";
+}
+
 /**
  * Build a stream filter that refuses psql client-side meta-commands (`\!`,
  * `\copy`, `\o`, `\i`, `\gexec`, etc.) outside `COPY ... FROM stdin;` data
@@ -874,8 +1050,15 @@ function scanSqlLineForMetaCommands(line, state) {
  * emitted its own outer `\restrict <random>`), dump-embedded `\restrict` and
  * `\unrestrict` lines are replaced with empty lines so psql 16.10+ does not
  * abort with "backslash commands are restricted; only \unrestrict is allowed".
+ *
+ * When `targetSchema` is provided, also drops target-schema DROP/CREATE/ALTER/
+ * COMMENT/GRANT/REVOKE statements and rejects any statement touching another
+ * non-system schema (refusing legacy unfiltered dumps that would overwrite
+ * sibling schemas).
+ *
+ * @param {{ dropRestrictLines?: boolean, targetSchema?: string | null }} [options]
  */
-export function createPsqlMetaCommandFilter({ dropRestrictLines = false } = {}) {
+export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetSchema = null } = {}) {
   return async function* filterPsqlMetaCommands(chunks) {
     let carry = "";
     let inCopyData = false;
@@ -890,7 +1073,14 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false } = {}) 
       const startedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
       const isAllowedRestrictLine = startedClean && ALLOWED_PSQL_META_LINE.test(line);
       scanSqlLineForMetaCommands(line, sqlState);
-      if (startedClean && !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0 && COPY_FROM_STDIN_LINE.test(line)) {
+      const endedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
+      if (targetSchema && startedClean && !isAllowedRestrictLine) {
+        const schemaAction = inspectTargetSchemaLine(line, targetSchema);
+        if (schemaAction === "drop" && endedClean) {
+          return true;
+        }
+      }
+      if (startedClean && endedClean && COPY_FROM_STDIN_LINE.test(line)) {
         inCopyData = true;
       }
       return dropRestrictLines && isAllowedRestrictLine;

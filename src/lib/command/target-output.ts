@@ -41,10 +41,21 @@ export type OutputTailSessionScope = {
 };
 
 const REDACTED_PRIVATE_KEY = "[REDACTED PRIVATE KEY]";
+const PRIVATE_KEY_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----/;
 const PRIVATE_KEY_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;
 /** Text a masking rule joins to the run after it: a secret's name, an assignment, an auth scheme. */
 const JOINS_NEXT_RUN = /(?:[:=]|\b(?:Bearer|Basic|Token)|PASSWORD|PASSWD|SECRET|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET|Authorization)$/i;
+const JOINER_WORDS = [
+  "bearer", "basic", "token", "authorization",
+  "password", "passwd", "secret", "api_key", "apikey",
+  "access_key", "private_key", "auth_token", "bot_token", "client_secret",
+];
 const STARTS_WITH_ASSIGNMENT = /^\s*[:=]/;
+
+function isJoinerWordSuffix(run: string): boolean {
+  const lower = run.toLowerCase();
+  return lower.length > 0 && JOINER_WORDS.some((word) => word.endsWith(lower));
+}
 
 function isSpace(code: number) {
   return code === 0x20 || (code >= 0x09 && code <= 0x0d) || code === 0xa0 || code === 0xfeff || code === 0x2028 || code === 0x2029;
@@ -59,13 +70,18 @@ function endOfNextRun(text: string, from: number) {
 }
 
 /**
- * A cut window starts at an arbitrary character, possibly inside a secret whose name lies before the cut. Every
- * masking rule's secret is a run without whitespace, so the first run is dropped; then, while the dropped text ends
- * with something a rule joins to the next run (`PASSWORD`, `=`, `Bearer`), or the rest starts with an assignment,
- * that next run goes too.
+ * A cut window starts at an arbitrary character, possibly inside a secret whose name lies before the cut, or inside
+ * a joiner word such as `Bearer`/`Basic`/`Token` (leaving `earer <secret>`). Every masking rule's secret is a run
+ * without whitespace, so the first run is dropped; if that dropped first run could be the tail of a joiner word, the
+ * following run goes too; then, while the dropped text ends with something a rule joins to the next run (`PASSWORD`,
+ * `=`, `Bearer`), or the rest starts with an assignment, that next run goes too.
  */
 function dropLeadingFragment(text: string) {
   let index = endOfNextRun(text, 0);
+  const firstRun = text.slice(0, index).trim();
+  if (index < text.length && isJoinerWordSuffix(firstRun)) {
+    index = endOfNextRun(text, index);
+  }
   while (index < text.length) {
     const dropped = text.slice(Math.max(0, index - 64), index).trimEnd();
     if (!JOINS_NEXT_RUN.test(dropped) && !STARTS_WITH_ASSIGNMENT.test(text.slice(index, index + 64))) break;
@@ -81,12 +97,18 @@ function dropLeadingFragment(text: string) {
 export function maskedTailFromWindow(window: string | null, cut: boolean, insideKey: boolean, maxChars: number): string | null {
   if (window === null) return null;
   let text = window;
-  if (cut && insideKey) {
-    const end = PRIVATE_KEY_END.exec(text);
-    text = REDACTED_PRIVATE_KEY + (end ? text.slice(end.index + end[0].length) : "");
+  const firstEnd = cut ? PRIVATE_KEY_END.exec(text) : null;
+  const firstBegin = cut ? PRIVATE_KEY_BEGIN.exec(text) : null;
+  // When an END footer of a key started before the cut lands inside SQL's lookahead, SQL returns insideKey=false,
+  // leaving the key's trailing base64 lines before that END footer. Any cut window whose first PEM marker is an END
+  // footer started inside a key and must redact from index 0 through that footer.
+  const orphanEnd = Boolean(firstEnd && (!firstBegin || firstEnd.index < firstBegin.index));
+  const startsInsideKey = cut && (insideKey || orphanEnd);
+  if (startsInsideKey) {
+    text = REDACTED_PRIVATE_KEY + (firstEnd ? text.slice(firstEnd.index + firstEnd[0].length) : "");
   }
   let masked = maskSecretsOnly(text) ?? "";
-  if (cut && !insideKey) masked = dropLeadingFragment(masked);
+  if (cut && !startsInsideKey) masked = dropLeadingFragment(masked);
   return masked.length > maxChars ? masked.slice(masked.length - maxChars) : masked;
 }
 

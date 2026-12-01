@@ -765,7 +765,7 @@ describe("F10 — an API token cannot be issued from a cookie signed out on its 
 
 		h.db.$queryRaw.mockClear();
 		await revokeSessionToken(cookie, row.id);
-		expect(sql(h.db.$queryRaw.mock.calls[0]![0])).toMatch(/FROM "User" WHERE id = \? FOR SHARE/);
+		expect(sql(h.db.$queryRaw.mock.calls[0]![0])).toMatch(/UPDATE "User" SET "updatedAt" = "updatedAt" WHERE id = \? RETURNING id/);
 		expect(h.db.$queryRaw.mock.invocationCallOrder[0]!).toBeLessThan(h.db.revokedSession.createMany.mock.invocationCallOrder.at(-1)!);
 	});
 

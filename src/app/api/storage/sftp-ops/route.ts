@@ -739,6 +739,13 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
     // write path's 409 (remote file changed since load) into "node unreachable",
     // which tells the user to check their SSH config instead of reloading.
     if (isAppError(error)) throw error;
+    if (error instanceof FileOperationUncertainError) {
+      logger.error("remote file operation outcome uncertain", error, { action, nodeId });
+      return NextResponse.json(
+        { error: error.message, code: "FILE_OPERATION_UNCERTAIN" },
+        { status: 500 },
+      );
+    }
     logger.error("remote file operation failed", error, { action, nodeId });
     return NextResponse.json(
       toClientStorageError("Remote file operation failed, please check node configuration, path or permissions"),

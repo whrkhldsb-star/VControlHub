@@ -183,11 +183,13 @@ export async function updateItsmConnection(
     const prevUrl = typeof prevRuntimeConfig.webhookUrl === "string" ? prevRuntimeConfig.webhookUrl.trim() : "";
     const split = splitConfigSecrets(parsed.config as ItsmConnectionConfig);
     const nextUrl = split.webhookUrl ?? "";
+    const hasExistingSecretHeaders = Boolean(existingCreds.secretHeaders && Object.keys(existingCreds.secretHeaders).length > 0);
     if (nextUrl && nextUrl !== prevUrl) {
       const nextCreds = parsed.credentials;
       const missingAccessToken = Boolean(existingCreds.accessToken) && !nextCreds?.accessToken;
       const missingWebhookSecret = Boolean(existingCreds.webhookSecret) && !nextCreds?.webhookSecret;
-      if (missingAccessToken || missingWebhookSecret) {
+      const missingSecretHeaders = hasExistingSecretHeaders && parsed.config.headers === undefined;
+      if (missingAccessToken || missingWebhookSecret || missingSecretHeaders) {
         throw new ValidationError(t("backend.itsm.webhookCredentialsRequiredOnUrlChange"));
       }
       nextSecretUrl = nextUrl;

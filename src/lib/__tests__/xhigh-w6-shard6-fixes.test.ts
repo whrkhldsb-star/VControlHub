@@ -12,10 +12,11 @@ const root = process.cwd();
 const readText = (rel: string) => readFileSync(path.join(root, rel), "utf8");
 
 describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
-	it("P1-1: pgDumpSchemaArgs always passes --schema even for public", () => {
-		expect(pgDumpSchemaArgs("public")).toEqual(["--schema", '"public"']);
+	it("P1-1: pgDumpSchemaArgs excludes sibling schemas for public and uses --schema for custom schemas", () => {
+		expect(pgDumpSchemaArgs("public")).toEqual([]);
+		expect(pgDumpSchemaArgs("public", ["tenant_b", "Reporting"])).toEqual(["--exclude-schema", '"tenant_b"', "--exclude-schema", '"Reporting"']);
 		expect(pgDumpSchemaArgs("hub_private")).toEqual(["--schema", '"hub_private"']);
-		expect(pgDumpSchemaArgs()).toEqual(["--schema", '"public"']);
+		expect(pgDumpSchemaArgs()).toEqual([]);
 	});
 
 	it("P1-2: restore.mjs resets target schema without CASCADE and checks cross-schema dependents", () => {
@@ -85,7 +86,7 @@ describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 		const restore = readText("scripts/restore.mjs");
 		expect(restore).toContain("stableInstallRoot");
 		expect(restore).toContain(".windows-deploy.lock");
-		expect(restore).toContain('!process.env.ENV_FILE?.trim() && process.env.DATABASE_URL?.trim()');
+		expect(restore).toContain("!process.env.ENV_FILE?.trim() && resolveComposeDatabaseUrl(process.env)");
 
 		const winPub = readText("deploy/windows/publish-release.ps1");
 		expect(winPub).toContain(".restore.lock");
@@ -98,9 +99,9 @@ describe("W6 — Shard 6 & Backup/Deploy/Prisma/TimeZone audit fixes", () => {
 		expect(m1).not.toContain("public.%I");
 
 		const m2 = readText("prisma/migrations/20260618100000_add_media_upload_sessions_55c/migration.sql");
-		expect(m2).toContain("typnamespace = current_schema()::regnamespace");
+		expect(m2).toContain("typnamespace = (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = current_schema())");
 		expect(m2).toContain("table_schema = current_schema()");
-		expect(m2).toContain("connamespace = current_schema()::regnamespace");
+		expect(m2).toContain("connamespace = (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = current_schema())");
 
 		const checker = readText("deploy/check-upgrade-migrations.mjs");
 		expect(checker).toContain("COMPATIBLE_APPLIED_CHECKSUMS");

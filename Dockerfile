@@ -70,4 +70,4 @@ USER node
 
 EXPOSE 3000 3001
 
-CMD ["./docker-entrypoint.sh"]
+ENTRYPOINT ["./docker-entrypoint.sh"]

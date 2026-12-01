@@ -531,7 +531,11 @@ export async function revokeSessionToken(token: string, userId: string): Promise
     expiresAt: new Date(payload.exp),
   };
   await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR SHARE`;
+    // Update the user row in place (preserving updatedAt) so concurrent
+    // SERIALIZABLE readers holding FOR UPDATE OF u (such as system import)
+    // fail with 40001 and retry on a fresh snapshot that sees the revocation,
+    // while still serializing with READ COMMITTED FOR UPDATE callers.
+    await tx.$queryRaw`UPDATE "User" SET "updatedAt" = "updatedAt" WHERE id = ${userId} RETURNING id`;
     await tx.revokedSession.createMany({ data: [revocation], skipDuplicates: true });
   });
   return true;

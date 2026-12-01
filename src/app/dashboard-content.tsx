@@ -4,6 +4,7 @@ import { listActiveAnnouncements } from "@/lib/announcement/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requireSession } from "@/lib/auth/require-session";
 import { activeCustomerTeamWhere, isGlobalTeamManager, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { canReadCommandBody, resolveCommandBodyOwners } from "@/lib/command/visibility";
 import { formatDateTime, formatShortTime } from "@/lib/datetime/format";
 import { buildAttentionChecks } from "@/lib/dashboard/attention";
@@ -160,15 +161,20 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		formattedCreatedAt: formatDateTime(log.createdAt, locale),
 	}));
 	const bodyOwners = await resolveCommandBodyOwners(requests);
-	const recentRequests = requests.map((request) => ({
-		id: request.id,
-		title: request.title,
-		command: canReadCommandBody(session.userId, bodyOwners.get(request.id) ?? null, canApproveCommands) ? request.command : null,
-		status: request.status,
-		isAssistantInitiated: request.isAssistantInitiated,
-		requester: request.requester,
-		targetCount: request.targetCount,
-	}));
+	const recentRequests = requests.map((request) => {
+		const showBody = canReadCommandBody(session.userId, bodyOwners.get(request.id) ?? null, canApproveCommands);
+		const titleHidden = !showBody && isCommandDerivedTitle(request.title, request.command);
+		return {
+			id: request.id,
+			title: titleHidden ? "" : request.title,
+			titleHidden,
+			command: showBody ? request.command : null,
+			status: request.status,
+			isAssistantInitiated: request.isAssistantInitiated,
+			requester: request.requester,
+			targetCount: request.targetCount,
+		};
+	});
 	// Each row links to the page that completes it; an account without that
 	// permission would only reach "no permission", so it never sees the row.
 	const setupItems = filterSetupChecklist(

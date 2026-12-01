@@ -37,6 +37,7 @@ import {
   redactConnectionString,
   hasLiveRestoreLock,
   runBinary,
+  stableInstallRoot,
   timestamp,
   fileVersionDir,
   FILE_VERSIONS_MANIFEST,
@@ -133,7 +134,25 @@ async function dumpDatabase(outputPath, env, embedded = false) {
   log(`Starting database backup: ${outputPath}`);
   await publishBackup(outputPath, async (temporary) => {
     const schema = applicationSchema(env);
-    const schemaArgs = pgDumpSchemaArgs(schema);
+    let excludedSchemas = [];
+    if (schema === "public") {
+      const psql = await findBinary("psql");
+      if (!psql) fail("psql not found. Install PostgreSQL client tools or set PG_INSTALL_DIR.");
+      const { stdout } = await runBinary(
+        psql,
+        [
+          ...connArgs,
+          "-XAt",
+          "-v",
+          "ON_ERROR_STOP=1",
+          "-c",
+          "SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname <> 'public' AND nspname <> 'information_schema' AND nspname !~ '^pg_' ORDER BY nspname",
+        ],
+        { env: childEnv },
+      );
+      excludedSchemas = stdout.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    }
+    const schemaArgs = pgDumpSchemaArgs(schema, excludedSchemas);
     const child = trackChild(spawn(pgDump, [...connArgs, ...schemaArgs, "--no-owner", "--no-privileges", "--clean", "--if-exists"], {
       stdio: ["ignore", "pipe", "pipe"],
       env: childEnv,
@@ -433,8 +452,14 @@ async function main() {
   }
 
   // Do not race a live offline restore (e.g. nightly timer firing mid-restore),
-  // while ignoring a stale lock left behind by a dead local PID.
-  if (!restoreSnapshot && await hasLiveRestoreLock(APP_DIR)) {
+  // while ignoring a stale lock left behind by a dead local PID. On Windows
+  // versioned installs, restore.mjs locks stableInstallRoot(APP_DIR).
+  const lockRoot = stableInstallRoot(APP_DIR);
+  if (
+    !restoreSnapshot &&
+    ((await hasLiveRestoreLock(APP_DIR)) ||
+      (lockRoot !== path.resolve(APP_DIR) && (await hasLiveRestoreLock(lockRoot))))
+  ) {
     fail("An installation restore is in progress (.restore.lock exists); refusing to run backup");
   }
 

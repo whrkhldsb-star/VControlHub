@@ -22,6 +22,15 @@ import { BusinessError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { createScheduledTask } from "@/lib/scheduled-task/service";
 
+import {
+  assertFrozenHostedEndpoints,
+  frozenEndpointFingerprints,
+  HOSTED_ENDPOINT_SELECT,
+  hostedEndpointFingerprint,
+  hostedEndpointMatches,
+  TARGET_ENDPOINTS_PARAM,
+  type HostedEndpointRow,
+} from "./hosted-endpoint";
 import { HostedNonDisclosingError, HostedServerDisclosureError, markNonDisclosingError, type HostedActionSession } from "./hosted-helpers";
 
 const automationProposalSchema = z.object({
@@ -171,10 +180,12 @@ export async function materializeAutomationProposal(
   const parsedRendered = automationProposalSchema.safeParse({ ...input, command, rollbackCommand });
   if (!parsedRendered.success) throw markNonDisclosingError(parsedRendered.error);
   const requestedIds = unique(input.serverIds ?? []);
-  const servers: Array<{
-    id: string; name: string; host: string; teamId: string | null;
-    operatingSystem?: string | null; managementMode?: string | null; policyTags?: string[] | null;
-  }> = [];
+  const servers: Array<
+    Partial<HostedEndpointRow> & {
+      id: string; name: string; host: string; teamId: string | null;
+      policyTags?: string[] | null;
+    }
+  > = [];
   let cursor: { id: string } | undefined;
   do {
     const batch = await prisma.server.findMany({
@@ -183,7 +194,7 @@ export async function materializeAutomationProposal(
         ...serverTeamWhere(session, "connect"),
         ...(input.targetScope === "selected" ? { id: { in: requestedIds } } : {}),
       },
-      select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
+      select: { ...HOSTED_ENDPOINT_SELECT, name: true, policyTags: true },
       orderBy: { id: "asc" },
       take: 500,
       ...(cursor ? { cursor, skip: 1 } : {}),
@@ -232,12 +243,27 @@ export async function materializeAutomationProposal(
     }
   }
   if (confirmedTeamId !== undefined) {
-    // Confirmation re-reads the template and the current server inventory.
-    const confirmedIds = new Set(Array.isArray(raw.serverIds) ? raw.serverIds : []);
+    // Confirmation re-reads the template and the current server inventory (including frozen endpoint identity).
+    const confirmedServerIds = Array.isArray(raw.serverIds)
+      ? raw.serverIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : [];
+    const confirmedIds = new Set(confirmedServerIds);
+    const confirmedFingerprints = frozenEndpointFingerprints(raw);
+    const frozenByServerId =
+      confirmedFingerprints && confirmedFingerprints.length === confirmedServerIds.length
+        ? new Map(confirmedServerIds.map((id, index) => [id, confirmedFingerprints[index]!]))
+        : null;
     // Cards proposed before Windows targets were supported could only name Linux servers.
     const confirmedOs = raw.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX";
+    const endpointsMatch = Boolean(
+      frozenByServerId &&
+      servers.every((server) => {
+        const frozen = frozenByServerId.get(server.id);
+        return typeof frozen === "string" && hostedEndpointMatches(frozen, server as HostedEndpointRow);
+      }),
+    );
     if (raw.command !== command || raw.teamId !== confirmedTeamId || !servers.length || confirmedOs !== operatingSystem ||
-        confirmedIds.size !== servers.length ||
+        confirmedIds.size !== servers.length || !endpointsMatch ||
         servers.some((server) => server.teamId !== confirmedTeamId || !confirmedIds.has(server.id))) {
       throw new BusinessError(t("backend.ai.automationProposalChanged"));
     }
@@ -261,6 +287,7 @@ export async function materializeAutomationProposal(
     templateName: template?.name ?? null,
     serverIds: servers.map((server) => server.id),
     servers: servers.map(({ id, name, host }) => ({ id, name, host })),
+    [TARGET_ENDPOINTS_PARAM]: servers.map((server) => hostedEndpointFingerprint(server)),
     teamId,
     operatingSystem,
     approvalRequired: input.approvalMode === "every_run",
@@ -282,17 +309,29 @@ export async function executeAutomationProposal(
   const session = { ...actor, currentTeamId: teamId };
   const proposal = await materializeAutomationProposal(raw, session, teamId);
   if (proposal.executionMode === "now") {
-    const request = await createCommandRequest({
-      title: commandRequestTitle("AI automation: ", proposal.name),
-      command: proposal.command,
-      reason: proposal.reason,
-      requesterId: actor.userId,
-      serverIds: proposal.serverIds,
-      submissionMode: "assistant",
-      approvalRequired: proposal.approvalRequired,
-      teamId: proposal.teamId,
-      idempotencyKey: `ai-automation:${hostedActionId}`,
-    }, session);
+    const request = await createCommandRequest(
+      {
+        title: commandRequestTitle("AI automation: ", proposal.name),
+        command: proposal.command,
+        reason: proposal.reason,
+        requesterId: actor.userId,
+        serverIds: proposal.serverIds,
+        submissionMode: "assistant",
+        approvalRequired: proposal.approvalRequired,
+        teamId: proposal.teamId,
+        idempotencyKey: `ai-automation:${hostedActionId}`,
+      },
+      session,
+      undefined,
+      async (tx) => {
+        // Refuse a target repointed since the card was proposed (rows locked FOR SHARE until commit).
+        await assertFrozenHostedEndpoints(tx, null, raw);
+      },
+      {
+        origin: "AI_AUTOMATION",
+        recordEndpointReceipts: true,
+      },
+    );
     return {
       kind: "command_request",
       commandRequestId: request.id,

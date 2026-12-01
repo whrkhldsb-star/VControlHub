@@ -8,6 +8,7 @@
  * - linked command request lifecycle (created, approvals, execution logs, target finish)
  * - reverse: other tickets that point at the same command
  */
+import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { canReadCommandBody, resolveCommandBodyOwners } from "@/lib/command/visibility";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -287,6 +288,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
   let relatedCommand: {
     id: string;
     title: string;
+    titleHidden?: boolean;
     command: string;
     status: string;
     createdAt: string;
@@ -311,9 +313,11 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
     if (cmd) {
       const bodyOwners = session ? await resolveCommandBodyOwners([cmd]) : null;
       const showBody = !session || canReadCommandBody(session.userId, bodyOwners?.get(cmd.id) ?? null, sessionHasPermission(session, "command:approve"));
+      const titleHidden = !showBody && isCommandDerivedTitle(cmd.title, cmd.command);
       relatedCommand = {
         id: cmd.id,
-        title: cmd.title,
+        title: titleHidden ? "" : cmd.title,
+        titleHidden,
         command: showBody ? cmd.command : "",
         status: cmd.status,
         createdAt: cmd.createdAt.toISOString(),
@@ -323,10 +327,10 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
         id: `cmd-created-${cmd.id}`,
         at: cmd.createdAt.toISOString(),
         type: "command.created",
-        title: `Command request: ${cmd.title}`,
+        title: titleHidden ? "Command request" : `Command request: ${cmd.title}`,
         detail: showBody ? cmd.command : null,
         actor: actorName(cmd.requester),
-        meta: { commandRequestId: cmd.id, status: cmd.status },
+        meta: { commandRequestId: cmd.id, status: cmd.status, ...(titleHidden ? { titleHidden: true } : {}) },
       });
 
       for (const approval of showBody ? cmd.approvals : []) {

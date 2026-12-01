@@ -2,10 +2,17 @@
 set -eu
 
 # Construct DATABASE_URL with percent-encoded credentials when Compose supplies raw
-# POSTGRES_* fields so passwords containing /, #, %, @, or : work cleanly.
-if [ "${VCH_COMPOSE_BUILD_DATABASE_URL:-0}" = "1" ] && [ -n "${POSTGRES_PASSWORD:-}" ]; then
+# POSTGRES_* fields and DATABASE_URL is unset or still the shipped placeholder, so
+# passwords containing /, #, %, @, or : work cleanly without clobbering custom URLs.
+if [ "${VCH_COMPOSE_BUILD_DATABASE_URL:-0}" = "1" ] && [ -n "${POSTGRES_PASSWORD:-}" ] && { [ -z "${DATABASE_URL:-}" ] || [ "${DATABASE_URL}" = "postgresql://vcontrolhub@postgres:5432/vcontrolhub" ]; }; then
   DATABASE_URL="$(node -e 'const e=process.env;process.stdout.write("postgresql://"+encodeURIComponent(e.POSTGRES_USER||"vcontrolhub")+":"+encodeURIComponent(e.POSTGRES_PASSWORD||"")+"@"+(e.POSTGRES_HOST||"postgres")+":"+(e.POSTGRES_PORT||"5432")+"/"+encodeURIComponent(e.POSTGRES_DB||"vcontrolhub"))')"
   export DATABASE_URL
+fi
+
+# One-off commands (e.g. `docker compose run --rm app node scripts/backup.mjs`)
+# receive the constructed DATABASE_URL without running migrations or starting services.
+if [ "$#" -gt 0 ]; then
+  exec "$@"
 fi
 
 # Serialize prisma migrate deploy + seed across concurrently starting replicas

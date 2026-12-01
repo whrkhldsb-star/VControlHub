@@ -4,6 +4,7 @@ import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobSta
 import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { mayCancelCommandRequest } from "@/lib/command/review-scope";
+import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
 import { maskCommandOutput } from "@/lib/command/output-masker";
@@ -133,11 +134,19 @@ function deploymentStatusWhere(statuses: ReadonlySet<OperationTaskStatus>): Wher
  * the schedule's name rather than as an anonymous command, and never list the
  * schedule definition itself (an enabled schedule is not a running task).
  */
-function commandTaskOrigin(item: CommandTaskRow) {
+function commandTaskOrigin(item: CommandTaskRow, bodyReadable: boolean) {
   const schedule = item.scheduledTaskRuns?.[0]?.scheduledTask;
-  return schedule
-    ? { id: `scheduled:${item.id}`, source: "scheduled" as const, title: schedule.name, href: "/scheduled-tasks" }
-    : { id: `command:${item.id}`, source: "command" as const, title: item.title, href: commandRequestHref(item.id) };
+  if (schedule) {
+    return { id: `scheduled:${item.id}`, source: "scheduled" as const, title: schedule.name, href: "/scheduled-tasks" };
+  }
+  const titleHidden = !bodyReadable && isCommandDerivedTitle(item.title, item.command);
+  return {
+    id: `command:${item.id}`,
+    source: "command" as const,
+    title: titleHidden ? "" : item.title,
+    ...(titleHidden ? { titleHidden: true } : {}),
+    href: commandRequestHref(item.id),
+  };
 }
 
 /** A sync job that has never run has no outcome yet; IDLE alone is not "completed". */
@@ -823,7 +832,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
         ? ["PENDING_APPROVAL", "APPROVED", "RUNNING"].includes(item.status)
         : mayCancelCommandRequest(session, { status: item.status, requesterId: item.requesterId });
       return {
-        ...commandTaskOrigin(item),
+        ...commandTaskOrigin(item, bodyReadable),
         sourceId: item.id,
         commandRequestId: item.id,
         status: mapOperationStatus(item.status),

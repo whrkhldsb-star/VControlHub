@@ -40,6 +40,7 @@ import { maskCommandOutput } from "./output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
 
 import { approvalEndpointSelect, approvalReceiptId, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
+import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/ai/config-write-policy";
 
 export type CommandConfigReviewPreview = {
@@ -311,9 +312,11 @@ function mapCommandRequest(
     visibleServerIds,
   });
   const commandHidden = viewer?.commandHidden === true;
+  const titleHidden = commandHidden && isCommandDerivedTitle(request.title, request.command);
   return {
     id: request.id,
-    title: request.title,
+    title: titleHidden ? "" : request.title,
+    titleHidden,
     // The text belongs to its body owner (see resolveCommandBodyOwners): left out for anyone else but an approver.
     command: commandHidden ? "" : request.command,
     commandHidden,
@@ -1078,10 +1081,23 @@ export async function reviewCommandRequest(
       const targets = await tx.commandTarget.findMany({
         where: { commandRequestId: request.id }, select: { id: true, serverId: true, server: { select: approvalEndpointSelect } },
       });
-      await tx.executionLog.createMany({ data: targets.map(target => ({
-        id: approvalReceiptId(target.id, target.server), commandRequestId: request.id, serverId: target.serverId,
-        summary: `Approved endpoint ${target.server.username}@${target.server.host}:${target.server.port}`,
-      })) });
+      const existingReceipts = typeof tx.executionLog?.findMany === "function"
+        ? await tx.executionLog.findMany({
+            where: { commandRequestId: request.id, id: { startsWith: "approval-" } },
+            select: { id: true },
+          })
+        : [];
+      if (existingReceipts.length > 0) {
+        const receiptIds = new Set(existingReceipts.map((row) => row.id));
+        if (targets.some((target) => !receiptIds.has(approvalReceiptId(target.id, target.server)))) {
+          throw new ConflictError(t("backend.command.connectionChanged"));
+        }
+      } else if (targets.length > 0) {
+        await tx.executionLog.createMany({ data: targets.map(target => ({
+          id: approvalReceiptId(target.id, target.server), commandRequestId: request.id, serverId: target.serverId,
+          summary: `Approved endpoint ${target.server.username}@${target.server.host}:${target.server.port}`,
+        })) });
+      }
     }
     await tx.commandApproval.create({
       data: {

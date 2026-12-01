@@ -57,8 +57,16 @@ export async function GET(request: Request) {
     const page = filter || origin
       ? await listCommandRequestPage(ctx.session, cursor, undefined, { filter, origin })
       : await listCommandRequestPage(ctx.session, cursor);
-    const requests = page.requests.map((item) =>
-      canReadCommandBody(ctx.session.userId, item.requesterId, canApprove) ? item : { ...item, command: "", commandHidden: true });
+    const requests = page.requests.map((item) => {
+      if (canReadCommandBody(ctx.session.userId, item.requesterId, canApprove)) return item;
+      const titleHidden = item.titleHidden === true || isCommandDerivedTitle(item.title, item.command);
+      return {
+        ...item,
+        ...(titleHidden ? { title: "", titleHidden: true } : {}),
+        command: "",
+        commandHidden: true,
+      };
+    });
     return NextResponse.json({ ...page, requests });
   });
 }
