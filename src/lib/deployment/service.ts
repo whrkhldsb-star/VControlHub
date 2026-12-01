@@ -634,8 +634,16 @@ async function recoverUnlinkedRollback(rollback: { id: string; createdBy: string
   return retired;
 }
 
-export function canRollbackSourceCommand(command: { status: string } | null) {
-  return command?.status === "COMPLETED" || command?.status === "FAILED";
+/**
+ * A run can be rolled back once its command ran. Operation-task retention later
+ * deletes old commands and the link is cleared (SetNull); a run that already
+ * settled COMPLETED got that status only from its command, so it stays
+ * rollbackable. A FAILED run without its command remains refused: that is also
+ * how a run whose command was never created is settled.
+ */
+export function canRollbackSourceCommand(command: { status: string } | null, runStatus?: string | null) {
+  if (command) return command.status === "COMPLETED" || command.status === "FAILED";
+  return runStatus === "COMPLETED";
 }
 
 export async function createDeploymentRollbackRun(
@@ -647,7 +655,7 @@ export async function createDeploymentRollbackRun(
     template: true,
   });
   if (!sourceRun) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
-  if (!canRollbackSourceCommand(sourceRun.commandRequest)) {
+  if (!canRollbackSourceCommand(sourceRun.commandRequest, sourceRun.status)) {
     throw new ValidationError(t("backend.deployment.rollbackRequiresExecutedRun"));
   }
   const snapshot = sourceRun.snapshot;

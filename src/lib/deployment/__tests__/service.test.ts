@@ -658,6 +658,37 @@ describe("deployment service", () => {
     expect(commandService.createCommandRequest).not.toHaveBeenCalled();
   });
 
+  it("still rolls back a COMPLETED run after retention pruned its command (link set to null)", async () => {
+    // operation-task retention deletes terminal commands after 90 days unless they
+    // are among a team's latest 100; the DeploymentRun keeps its settled status.
+    mockPrisma.deploymentRun.findFirst.mockResolvedValue({
+      id: "dep1", teamId: "team_a", status: "COMPLETED", commandRequestId: null, commandRequest: null,
+      template: { id: "tmpl1", name: "Nginx" },
+      snapshot: { id: "snap1", templateName: "Nginx", rollbackCommand: "apt remove nginx", serverIds: ["srv1"] },
+    });
+    mockPrisma.deploymentRollbackRun.create.mockImplementation(async ({ data }: any) => ({ id: "rb1", ...data }));
+    const rollback = await createDeploymentRollbackRun({ sourceRunId: "dep1", requesterId: "u1" }, teamSession);
+    expect(rollback).toMatchObject({ id: "rb1", commandRequestId: expect.any(String) });
+    expect(mockPrisma.deploymentRollbackRun.create).toHaveBeenCalledTimes(1);
+    expect(commandService.createCommandRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ command: "apt remove nginx", serverIds: ["srv1"], teamId: "team_a" }),
+      undefined, undefined, undefined, { submitterMayExecute: true },
+    );
+  });
+
+  it("decides rollback eligibility from the command, else only from a settled COMPLETED run", async () => {
+    const { canRollbackSourceCommand } = await import("../service");
+    expect(canRollbackSourceCommand({ status: "COMPLETED" })).toBe(true);
+    expect(canRollbackSourceCommand({ status: "FAILED" }, "RUNNING")).toBe(true);
+    // A live command is authoritative over the cached run status.
+    expect(canRollbackSourceCommand({ status: "CANCELLED" }, "COMPLETED")).toBe(false);
+    expect(canRollbackSourceCommand({ status: "RUNNING" }, "COMPLETED")).toBe(false);
+    expect(canRollbackSourceCommand(null, "COMPLETED")).toBe(true);
+    for (const status of ["FAILED", "PENDING", "RUNNING", "CANCELLED", "REJECTED", null, undefined]) {
+      expect(canRollbackSourceCommand(null, status)).toBe(false);
+    }
+  });
+
   it("lists templates for the deployment page without rendering secrets", async () => {
     const templates = await listDeploymentTemplates(PLATFORM);
     expect(templates).toEqual([{ id: "tmpl1", name: "Nginx", command: "apt install {{pkg}}", rollbackCommand: "apt remove {{pkg}}", variables: ["pkg"], isBuiltin: true }]);

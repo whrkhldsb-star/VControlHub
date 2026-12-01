@@ -72,13 +72,17 @@ try {
   for ($i=0; $i -lt $parts.Length; $i++) {
     $part=$parts[$i]
     if ($part) { $current=[IO.Path]::Combine($current,$part) }
+    $wantFile=$env:VCH_ARCHIVE_FILE -eq '1' -and $i -eq ($parts.Length-1)
     # FILE_READ_DATA (FILE_LIST_DIRECTORY for folders) participates in share-mode checks;
-    # a FILE_READ_ATTRIBUTES-only handle still allows the name to be replaced.
-    $handle=[ArchiveDirectory]::CreateFile($current,129,1,[IntPtr]::Zero,3,0x02200000,[IntPtr]::Zero)
+    # a FILE_READ_ATTRIBUTES-only handle still allows the name to be replaced. Withholding
+    # FILE_SHARE_DELETE is what keeps a component from being renamed, deleted or replaced.
+    # A folder still shares write access: every rename into a folder opens it for writing,
+    # so withholding that stalled saves, uploads and moves into the node root while pinned.
+    $share=if ($wantFile) { 1 } else { 3 }
+    $handle=[ArchiveDirectory]::CreateFile($current,129,$share,[IntPtr]::Zero,3,0x02200000,[IntPtr]::Zero)
     if ($handle.IsInvalid) { throw 'Could not pin directory' }
     [void]$handles.Add($handle)
     $attributes=[IO.File]::GetAttributes($current)
-    $wantFile=$env:VCH_ARCHIVE_FILE -eq '1' -and $i -eq ($parts.Length-1)
     if (([bool]($attributes -band 16) -eq $wantFile) -or ($attributes -band 1024)) { throw 'Archive path changed' }
   }
   [Console]::Write('1')

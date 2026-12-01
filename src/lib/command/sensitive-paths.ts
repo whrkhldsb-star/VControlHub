@@ -96,7 +96,35 @@ const CANONICAL_SENSITIVE_PROBE_PATHS = [
   "/proc/1/environ",
   "/proc/self/environ",
   "/dev/sda",
+  // Windows targets, drive removed: PowerShell expands wildcards in every path component.
+  "/windows/system32/config/sam",
+  "/windows/ntds/ntds.dit",
+  "/windows/system32/inetsrv/config/applicationhost.config",
+  "/inetpub/wwwroot/web.config",
+  "/programdata/ssh/ssh_host_ed25519_key",
+  "/programdata/vcontrolhub/agent.json",
+  "/users/user/.ssh/id_rsa",
+  "/users/user/.aws/credentials",
+  "/users/user/appdata/roaming/microsoft/credentials/blob",
+  "/users/user/appdata/roaming/microsoft/protect/blob",
+  "/users/user/appdata/roaming/microsoft/windows/powershell/psreadline/consolehost_history.txt",
 ];
+
+/** Directories whose every member is sensitive: a glob reaching any file below one of them counts. */
+const CANONICAL_SENSITIVE_DIRECTORY_PROBES = [
+  "/etc/sudoers.d",
+  "/etc/wireguard",
+  "/opt/vcontrolhub-agent",
+  "/var/backups/vcontrolhub-config",
+  "/run/secrets",
+  "/proc/1",
+  "/proc/self",
+  "/programdata/vcontrolhub",
+  "/windows/ntds",
+];
+
+/** Glob segments that also match an ordinary directory name are too broad to single out a credential store. */
+const BENIGN_DIRECTORY_PROBE_NAMES = ["app", "log", "logs", "data"];
 
 const CANONICAL_SENSITIVE_PROBE_NAMES = [
   "shadow",
@@ -126,7 +154,37 @@ const CANONICAL_SENSITIVE_PROBE_NAMES = [
   ".zsh_history",
   "agent.py",
   "vcontrolhub-direct.env",
+  "ssh_host_ed25519_key",
+  "consolehost_history.txt",
 ];
+
+/** An SSH host private key, wherever it was copied (the `.pub` half stays readable). */
+const SSH_HOST_PRIVATE_KEY_NAME = /^ssh_host_[^/\\]*_key$/i;
+
+/**
+ * An 8.3 short name (`PROGRA~3`, `VCONTR~1`). Windows resolves it to a long
+ * name this matcher cannot see, so a path that uses one fails closed.
+ */
+const WINDOWS_SHORT_NAME_ALIAS = /^[^\s.~\\/]{1,6}~\d{1,6}(?:\.[^\s.\\/]{0,3})?$/;
+
+/** Win32 drops trailing dots and spaces from a path component (`ssh.` opens `ssh`). */
+function win32Segment(segment: string): string {
+  return segment === "." || segment === ".." ? segment : segment.replace(/[. ]+$/, "");
+}
+
+function hasSensitiveSegment(segments: string[]): boolean {
+  const lower = segments.map((segment) => segment.toLowerCase());
+  return lower.some(
+    (segment, index) =>
+      SENSITIVE_PATH_SEGMENTS.has(segment) ||
+      SENSITIVE_PATH_SEGMENTS.has(`${segment}/${lower[index + 1] ?? ""}`) ||
+      WINDOWS_SHORT_NAME_ALIAS.test(segment),
+  );
+}
+
+function isSensitiveFileName(name: string): boolean {
+  return SENSITIVE_FILE_NAMES.test(name) || SSH_HOST_PRIVATE_KEY_NAME.test(name);
+}
 
 function collapsePathSegments(segments: string[]): string[] {
   const stack: string[] = [];
@@ -246,25 +304,74 @@ function globCouldMatchSensitivePath(rawGlob: string): boolean {
   const cleaned = rawGlob.replace(/^~/, "/root").replace(/\/+/g, "/");
   // Recursive globs or brace expansions on paths can reach arbitrary sensitive files.
   if (cleaned.includes("**") || /[{}]/.test(cleaned)) return true;
-  const matcher = parseSimpleGlob(cleaned.startsWith("/") ? cleaned : `/${cleaned}`);
+  const absolute = cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
+  const matcher = parseSimpleGlob(absolute);
   if (!matcher) return true;
   if (CANONICAL_SENSITIVE_PROBE_PATHS.some((probe) => matchSimpleGlob(matcher, probe))) return true;
-  // Also test bare or relative filename globs (e.g. `.en?`, `id_*`, `*.pe?`)
-  if (!cleaned.startsWith("/")) {
-    const basePattern = cleaned.split("/").at(-1) ?? cleaned;
-    const baseMatcher = parseSimpleGlob(basePattern);
-    if (!baseMatcher) return true;
-    // Only flag relative/filename globs that specifically match a sensitive filename
-    // without also matching a plain benign log filename like `access.log`.
-    if (
-      !matchSimpleGlob(baseMatcher, "access.log") &&
-      !matchSimpleGlob(baseMatcher, "app.txt") &&
-      CANONICAL_SENSITIVE_PROBE_NAMES.some((name) => matchSimpleGlob(baseMatcher, name))
-    ) {
-      return true;
+  // The canonical probes name one user and one application directory. The same
+  // credential store under another home or app root (`/home/bob/.ss?/id_rs?`,
+  // `/opt/app/*.pe?`) is recognized by its directory and file names instead.
+  const segments = absolute.split("/").slice(1);
+  for (let length = 1; length < segments.length; length += 1) {
+    const prefix = parseSimpleGlob(`/${segments.slice(0, length).join("/")}`);
+    if (!prefix) return true;
+    if (CANONICAL_SENSITIVE_DIRECTORY_PROBES.some((probe) => matchSimpleGlob(prefix, probe))) return true;
+  }
+  for (const [index, segment] of segments.entries()) {
+    if (!/[*?[\]]/.test(segment)) continue;
+    const segmentMatcher = parseSimpleGlob(segment);
+    if (!segmentMatcher) return true;
+    if (BENIGN_DIRECTORY_PROBE_NAMES.some((name) => matchSimpleGlob(segmentMatcher, name))) continue;
+    const next = segments[index + 1];
+    const previous = segments[index - 1];
+    for (const store of SENSITIVE_PATH_SEGMENTS) {
+      const [first, second] = store.split("/") as [string, string | undefined];
+      if (second === undefined) {
+        if (matchSimpleGlob(segmentMatcher, first)) return true;
+        continue;
+      }
+      // Two-component stores (`.config/gcloud`, `run/secrets`): the glob may sit on either side.
+      const firstMatcher = index > 0 ? parseSimpleGlob(previous!) : null;
+      const nextMatcher = next !== undefined ? parseSimpleGlob(next) : null;
+      if (matchSimpleGlob(segmentMatcher, first) && nextMatcher && matchSimpleGlob(nextMatcher, second)) return true;
+      if (matchSimpleGlob(segmentMatcher, second) && firstMatcher && matchSimpleGlob(firstMatcher, first)) return true;
     }
   }
-  return false;
+  // File name globs anywhere (e.g. `.en?`, `id_*`, `*.pe?`, `/home/bob/.bash_histor?`)
+  const basePattern = segments.at(-1) ?? cleaned;
+  const baseMatcher = parseSimpleGlob(basePattern);
+  if (!baseMatcher) return true;
+  // Only flag filename globs that specifically match a sensitive filename
+  // without also matching a plain benign log filename like `access.log`.
+  return (
+    !matchSimpleGlob(baseMatcher, "access.log") &&
+    !matchSimpleGlob(baseMatcher, "app.txt") &&
+    CANONICAL_SENSITIVE_PROBE_NAMES.some((name) => matchSimpleGlob(baseMatcher, name))
+  );
+}
+
+/**
+ * PowerShell expands `*`, `?` and `[...]` in each component of a path argument
+ * whatever its quoting, and the POSIX word reader treats the backslash
+ * separators as escapes. Present each Windows path as a drive-less `/` glob.
+ */
+function windowsGlobCandidates(chunk: string): string[] {
+  const forward = chunk.replace(/\\/g, "/");
+  const candidates = new Set<string>();
+  const add = (value: string) => {
+    const rooted = value
+      .replace(/^\/\/[?.]\//, "")
+      .replace(/^\/\/[^/]+\/[a-z]\$(?=\/|$)/i, "")
+      .replace(/^[^/:]{1,4}:(?=\/)/, "");
+    if (rooted) candidates.add(rooted.split("/").map(win32Segment).join("/"));
+  };
+  add(forward);
+  // `-Path:C:\...` or `-LiteralPath=C:\...`
+  const parameter = /^-[a-z]+[:=](.+)$/i.exec(forward);
+  if (parameter) add(parameter[1]!);
+  const drive = /[a-z?*[\]]:\/.*$/i.exec(forward);
+  if (drive) add(drive[0]);
+  return [...candidates];
 }
 
 /**
@@ -362,32 +469,31 @@ export function isSensitiveRemotePath(rawPath: string): boolean {
 
   // Windows-style paths (drive letter or backslashes)
   if (/^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.includes("\\")) {
-    const normalizedSlashes = trimmed.replace(/\//g, "\\").replace(/\\+/g, "\\");
+    let normalizedSlashes = trimmed.replace(/\//g, "\\").replace(/^\\\\[?.]\\/, "");
+    // Administrative share of a local drive: \\host\c$\Windows\...
+    const adminShare = /^\\\\[^\\]+\\([a-zA-Z])\$(?:\\|$)(.*)$/.exec(normalizedSlashes);
+    if (adminShare) normalizedSlashes = `${adminShare[1]}:\\${adminShare[2]}`;
+    normalizedSlashes = normalizedSlashes.replace(/\\+/g, "\\");
     const driveMatch = /^([a-zA-Z]:)(.*)$/.exec(normalizedSlashes);
-    const winSegments = collapsePathSegments((driveMatch ? driveMatch[2]! : normalizedSlashes).split("\\"));
-    const winNormalized = driveMatch ? `${driveMatch[1]}\\${winSegments.join("\\")}` : winSegments.join("\\");
+    const winSegments = collapsePathSegments((driveMatch ? driveMatch[2]! : normalizedSlashes).split("\\").map(win32Segment));
+    // A rooted (`\ProgramData\...`) or relative (`..\..\ProgramData\...`) path
+    // names the same file on the system drive.
+    const winNormalized = `${driveMatch ? driveMatch[1] : "c:"}\\${winSegments.join("\\")}`;
     if (WINDOWS_SENSITIVE_PATHS.test(winNormalized)) return true;
-    const lowerSegments = winSegments.map((s) => s.toLowerCase());
-    if (lowerSegments.some((segment) => SENSITIVE_PATH_SEGMENTS.has(segment))) return true;
-    const winName = winSegments.at(-1) ?? "";
-    return SENSITIVE_FILE_NAMES.test(winName);
+    if (hasSensitiveSegment(winSegments)) return true;
+    return isSensitiveFileName(winSegments.at(-1) ?? "");
   }
 
   const segments = collapsePathSegments(trimmed.split("/"));
   const normalized = `/${segments.join("/")}`;
   if (PSEUDO_FILESYSTEM_ROOTS.test(normalized)) return true;
   if (SENSITIVE_SYSTEM_PATHS.test(normalized)) return true;
-  if (
-    segments.some(
-      (segment, index) =>
-        SENSITIVE_PATH_SEGMENTS.has(segment) ||
-        SENSITIVE_PATH_SEGMENTS.has(`${segment}/${segments[index + 1] ?? ""}`),
-    )
-  ) {
-    return true;
-  }
-  const name = segments.at(-1) ?? "";
-  return SENSITIVE_FILE_NAMES.test(name);
+  if (hasSensitiveSegment(segments)) return true;
+  // PowerShell and Win32 accept `/` as a separator, rooted at the current drive.
+  const winSegments = collapsePathSegments(segments.map(win32Segment));
+  const drive = /^[a-zA-Z]:$/.test(winSegments[0] ?? "") ? winSegments.shift()! : "c:";
+  if (WINDOWS_SENSITIVE_PATHS.test(`${drive}\\${winSegments.join("\\")}`)) return true;
+  return isSensitiveFileName(segments.at(-1) ?? "");
 }
 
 const RAW_DRIVE_PATH = /[a-zA-Z]:[\\/].+/;
@@ -445,11 +551,17 @@ export function commandMentionsSensitivePath(command: string, operatingSystem = 
     seenRaw.add(chunk);
     if (checkRawChunkForSensitivePath(chunk)) return true;
   }
+  // PowerShell cmdlets can interpret wildcards even when the argument is quoted.
+  const windows = operatingSystem.toUpperCase() === "WINDOWS";
+  if (windows) {
+    for (const chunk of seenRaw) {
+      if (!/[*?[]/.test(chunk)) continue;
+      if (windowsGlobCandidates(chunk).some(globCouldMatchSensitivePath)) return true;
+    }
+  }
   // 2. Check POSIX-unquoted words (catches `/etc/'sh'adow`, `/etc/sh\adow`, `flag=/etc/shadow`, and glob patterns)
   const seenLiterals = new Set<string>();
   const seenGlobs = new Set<string>();
-  // PowerShell cmdlets can interpret wildcards even when the argument is quoted.
-  const windows = operatingSystem.toUpperCase() === "WINDOWS";
   for (const { value, shellPattern, hasUnquotedGlobOrBrace, programPattern } of extractUnquotedShellWords(command)) {
     const equals = value.indexOf("=");
     const offsets = equals >= 0 ? [0, equals + 1] : programPattern && value.startsWith("-g") && value.length > 2 ? [0, 2] : [0];
