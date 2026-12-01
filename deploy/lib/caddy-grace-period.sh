@@ -28,7 +28,7 @@ caddyfile_with_direct() {
 			if ($1 == "}") { if (--depth < 0 || NF != 1) invalid=1; next }
 			if ($1 == "reverse_proxy" && ($2 == upstream || (localhost && $2 == localhost))) {
 				if (depth != 1 || !site || (NF != 2 && !(NF == 3 && $3 == "{"))) invalid=1
-				count++; target=site; proxy=NR
+				count++; target=site; proxy=NR; matched[site]=1
 			}
 			if ($1 == "reverse_proxy" && ($2 == "/direct" || $2 == "/direct/*") && NF >= 3) {
 				if (depth != 1) conditional[site]=1
@@ -38,7 +38,16 @@ caddyfile_with_direct() {
 			if ($NF == "{") { if (depth++ == 0) site=(NF > 1 ? NR : 0) }
 		}
 		END {
-			if (invalid || depth || count != 1 || conditional[target] || exact[target] > 1 || subtree[target] > 1) exit 1
+			if (invalid || depth || count == 0) exit 1
+			all_routed=1
+			for (s in matched) {
+				if (conditional[s] || exact[s] != 1 || subtree[s] != 1) all_routed=0
+			}
+			if (all_routed) {
+				for (i=1; i<=NR; i++) print lines[i]
+				exit 0
+			}
+			if (count != 1 || conditional[target] || exact[target] > 1 || subtree[target] > 1) exit 1
 			for (i=1; i<=NR; i++) {
 				if (i == proxy) {
 					match(lines[i], /^[[:space:]]*/); indent=substr(lines[i], 1, RLENGTH)

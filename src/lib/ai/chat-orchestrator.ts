@@ -1,7 +1,7 @@
 import type { AiAutomationMode, CommandRequestStatus, Prisma } from "@prisma/client";
 import { getPermissionsFromRoles, sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
-import { serverTeamWhere } from "@/lib/auth/team-scope";
+import { seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
 import { decideCommandApproval, type ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { getAiInlineWaitSeconds } from "@/lib/runtime-settings/service";
@@ -144,7 +144,7 @@ async function assertToolDisclosure(
     if (!serverIds.length) continue;
     if (!sessionHasPermission(session, "server:read")) throw denied();
     const connect = !["list_servers", "query_traffic"].includes(actionType);
-    const anyTeam = !connect && teamId === null;
+    const anyTeam = (!connect || (actionType === "run_playbook" && seesAllCustomers(session))) && teamId === null;
     const key = JSON.stringify([teamId, connect]);
     const group = groups.get(key) ?? { ...(anyTeam ? {} : { teamId }), connect, ids: new Set<string>() };
     for (const id of serverIds) group.ids.add(id);

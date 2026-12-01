@@ -550,6 +550,21 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		return { visible, allowed, allVisible: allowed && ids.every((sid) => visible.has(sid)) &&
 			(action.actionType !== "query_traffic" || visibleTrafficSummary(action.result, visible, action.actionType)) };
 	}
+	const isNonDisclosingToolError = (content: string): boolean => {
+		try {
+			const parsed: unknown = JSON.parse(content);
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+			const record = parsed as Record<string, unknown>;
+			return (
+				record.success === false &&
+				record.data === null &&
+				typeof record.error === "string" &&
+				Object.keys(record).every((key) => key === "success" || key === "data" || key === "error")
+			);
+		} catch {
+			return false;
+		}
+	};
 	// A page can begin after a tool reply. Without the beginning of that turn we cannot
 	// prove that a generated follow-up (including another tool call) is independent.
 	let withheldInTurn = conv.messages.length === MESSAGE_TAKE;
@@ -560,8 +575,9 @@ export async function getConversationById(id: string, session: TeamSession, befo
 			if (message.role === "user") withheldInTurn = withheldCall = false;
 			if (message.role === "assistant") withheldCall = withheldInTurn;
 			const action = bindings.get(toolBindings.get(message.id) ?? "");
+			const nonDisclosingError = message.role === "tool" && !withheldCall && !action && isNonDisclosingToolError(message.content);
 			const hideTool = message.role === "tool" && (withheldCall || !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible);
-			if (hideTool) withheldInTurn = true;
+			if (hideTool && !nonDisclosingError) withheldInTurn = true;
 			const hideAssistant = message.role === "assistant" && withheldInTurn;
 			return {
 				...message,

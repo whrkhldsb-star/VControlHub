@@ -108,7 +108,13 @@ const CANONICAL_SENSITIVE_PROBE_PATHS = [
   "/programdata/ssh/ssh_host_ed25519_key",
   "/programdata/vcontrolhub/agent.json",
   "/users/user/.ssh/id_rsa",
+  "/users/user/.ssh/id_ed25519",
   "/users/user/.aws/credentials",
+  "/users/user/.kube/config",
+  "/users/user/.docker/config.json",
+  "/users/user/.azure/credentials",
+  "/users/user/appdata/roaming/gcloud/credentials.db",
+  "/users/user/appdata/local/gcloud/credentials.db",
   "/users/user/appdata/roaming/microsoft/credentials/blob",
   "/users/user/appdata/roaming/microsoft/protect/blob",
   "/users/user/appdata/roaming/microsoft/windows/powershell/psreadline/consolehost_history.txt",
@@ -392,13 +398,17 @@ function globCouldMatchSensitivePath(rawGlob: string): boolean {
   // Recursive globs or brace expansions on paths can reach arbitrary sensitive files.
   if (cleaned.includes("**") || /[{}]/.test(cleaned)) return true;
   const absolute = cleaned.startsWith("/") ? cleaned : `/${cleaned}`;
-  const probePatterns = [absolute];
-  // Rewrite concrete Windows user folder names (`/users/Administrator/...`)
-  // so PowerShell wildcard paths under real usernames match the canonical probes.
+  const collapsed = `/${collapsePathSegments(absolute.split("/")).join("/")}`;
+  const roots = collapsed !== absolute ? [absolute, collapsed] : [absolute];
+  const probePatterns = [...roots];
+  // Rewrite Windows user folder names (`/users/Administrator/...` or `/users/Administrato?/...`)
+  // so PowerShell wildcard paths under any username (literal or wildcarded) match the canonical probes.
   // (POSIX `*` does not expand leading dotfiles, so `/home/bob/*` stays benign.)
-  const winUserMatch = /^\/users\/([^/]+)(\/.*)$/i.exec(absolute);
-  if (winUserMatch && !/[*?[\]]/.test(winUserMatch[1]!)) {
-    probePatterns.push(`/users/user${winUserMatch[2]!}`);
+  for (const root of roots) {
+    const winUserMatch = /^\/users\/([^/]+)(\/.*)$/i.exec(root);
+    if (winUserMatch) {
+      probePatterns.push(`/users/user${winUserMatch[2]!}`);
+    }
   }
   for (const candidate of probePatterns) {
     const matcher = parseSimpleGlob(candidate);

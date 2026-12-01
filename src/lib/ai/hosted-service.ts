@@ -138,7 +138,7 @@ function playbookTargets(steps: Prisma.JsonValue) {
 async function materializePlaybookProposal(
   args: Record<string, unknown>,
   session: HostedActionSession,
-): Promise<{ params: Record<string, unknown>; maxRisk: CommandRiskLevel; riskReasons: string[] }> {
+): Promise<{ params: Record<string, unknown>; maxRisk: CommandRiskLevel; riskReasons: string[]; teamId: string | null }> {
   const playbook = await resolvePlaybookId(args, session);
   if (!playbook?.enabled || !Array.isArray(playbook.steps)) throw new BusinessError(t("backend.ai.playbookNotFoundOrOutsideTeamScope"));
   const { assertPlaybookCommandStepsInScope } = await import("@/lib/playbook/service");
@@ -157,6 +157,7 @@ async function materializePlaybookProposal(
     params: { ...args, playbookId: playbook.id, playbookName: playbook.name, targetServerIds: playbookTargets(playbook.steps) },
     maxRisk,
     riskReasons: [...reasons],
+    teamId: playbook.teamId ?? null,
   };
 }
 
@@ -270,7 +271,13 @@ export async function createHostedAction(input: {
     }
   }
   const snapshot = resolvedServer && { id: resolvedServer.id, name: resolvedServer.name, host: resolvedServer.host };
-  const teamId = automation ? automation.teamId : resolvedServer ? resolvedServer.teamId : session.currentTeamId ?? null;
+  const teamId = automation
+    ? automation.teamId
+    : playbookProposal
+      ? playbookProposal.teamId
+      : resolvedServer
+        ? resolvedServer.teamId
+        : session.currentTeamId ?? null;
   let params: Record<string, unknown> = { ...args, ...(serverId ? { serverId, serverSnapshot: snapshot } : {}) };
   if (multiTargets) {
     const ids = multiTargets.map((target) => target.id);

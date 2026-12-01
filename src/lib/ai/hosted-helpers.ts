@@ -140,13 +140,13 @@ export async function resolvePlaybookId(args: Record<string, unknown>, session?:
   const teamFilter = scope ? playbookTeamWhere(scope) : {};
   const explicitId = typeof args.playbookId === "string" ? args.playbookId.trim() : "";
   if (explicitId) {
-    return prisma.playbook.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true, name: true, steps: true, enabled: true } });
+    return prisma.playbook.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true, name: true, steps: true, enabled: true, teamId: true } });
   }
   const name = typeof args.playbookName === "string" ? args.playbookName.trim() : "";
   if (!name) return null;
   // A name picks one playbook or none. It used to take the most recently updated of everything that contained the
   // text (and "%" matched them all), so what the user confirmed by name could be another playbook than the one run.
-  const select = { id: true, name: true, steps: true, enabled: true } as const;
+  const select = { id: true, name: true, steps: true, enabled: true, teamId: true } as const;
   const named = await prisma.playbook.findMany({ where: { AND: [teamFilter, { OR: [{ id: name }, { name }] }] }, select, take: 2 });
   if (named.length > 0) return named.length === 1 ? named[0]! : null;
   const similar = await prisma.playbook.findMany({
