@@ -295,7 +295,7 @@ describe("/api/storage/sftp-ops", () => {
     expect(deleteRemoteFileMock).not.toHaveBeenCalled();
   });
 
-  it("rolls back just the SFTP index revision it wrote when publication fails", async () => {
+  it("preserves the new index and reports uncertainty when an existing remote file disappears during write", async () => {
     vi.clearAllMocks();
     requireApiSessionMock.mockResolvedValueOnce(session);
     mockSftpNode();
@@ -309,12 +309,11 @@ describe("/api/storage/sftp-ops", () => {
     prismaMock.fileEntry.update.mockResolvedValueOnce({ id: previous.id, updatedAt: writtenAt });
     writeRemoteFileMock.mockRejectedValueOnce(new Error("write denied"));
 
-    expect((await POST(request({ action: "write", nodeId: "node_1", path: "notes.txt", content: "replacement" }))).status).toBe(502);
+    const response = await POST(request({ action: "write", nodeId: "node_1", path: "notes.txt", content: "replacement" }));
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ code: "FILE_OPERATION_UNCERTAIN" });
     expect(prismaMock.fileEntry.update.mock.invocationCallOrder[0]).toBeLessThan(writeRemoteFileMock.mock.invocationCallOrder[0]!);
-    expect(prismaMock.fileEntry.updateMany).toHaveBeenCalledWith({
-      where: { id: previous.id, storageNodeId: "node_1", relativePath: "notes.txt", entryType: "FILE", isDeleted: false, updatedAt: writtenAt },
-      data: { name: "notes.txt", entryType: "FILE", size: previous.size, mimeType: "text/plain", checksumSha256: "prior", updatedAt: previous.updatedAt },
-    });
+    expect(prismaMock.fileEntry.updateMany).not.toHaveBeenCalled();
   });
 
   it("rejects an invalid index path before an SFTP write or index change", async () => {
@@ -558,7 +557,7 @@ describe("/api/storage/sftp-ops", () => {
     });
   });
 
-  it("soft-deletes the file index only after remote delete succeeds", async () => {
+  it("keeps the remote bytes when moving an indexed file into the recycle bin", async () => {
     vi.clearAllMocks();
     requireApiSessionMock.mockResolvedValueOnce({
       userId: "u_1",
@@ -567,6 +566,8 @@ describe("/api/storage/sftp-ops", () => {
       currentTeamId: null,
     });
     mockSftpNode();
+
+    prismaMock.fileEntry.updateMany.mockResolvedValueOnce({ count: 1 });
 
     const response = await POST(
       request({
@@ -577,16 +578,15 @@ describe("/api/storage/sftp-ops", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(deleteRemoteFileMock).toHaveBeenCalledWith(
-      expect.objectContaining({ remotePath: "/data/files/old/file.txt" }),
-    );
+    expect(deleteRemoteFileMock).not.toHaveBeenCalled();
+    expect(await response.json()).toMatchObject({ physicalDeleted: false, indexDeleted: true });
     expect(prismaMock.fileEntry.updateMany).toHaveBeenCalledWith({
       where: { storageNodeId: "node_1", relativePath: "old/file.txt", isDeleted: false },
       data: { isDeleted: true, deleteBatchId: expect.any(String) },
     });
   });
 
-  it("soft-deletes a SFTP directory and its indexed descendants after remote delete succeeds", async () => {
+  it("keeps the remote directory when any descendant is indexed", async () => {
     vi.clearAllMocks();
     requireApiSessionMock.mockResolvedValueOnce({
       userId: "u_1",
@@ -597,6 +597,7 @@ describe("/api/storage/sftp-ops", () => {
     mockSftpNode();
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ entryType: "DIRECTORY" });
     prismaMock.fileEntry.count.mockResolvedValueOnce(3);
+    prismaMock.fileEntry.updateMany.mockResolvedValueOnce({ count: 3 });
 
     const response = await POST(
       request({
@@ -608,12 +609,7 @@ describe("/api/storage/sftp-ops", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(deleteRemoteFileMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        remotePath: "/data/files/old-folder",
-        isDirectory: true,
-      }),
-    );
+    expect(deleteRemoteFileMock).not.toHaveBeenCalled();
     expect(prismaMock.fileEntry.updateMany).toHaveBeenCalledWith({
       where: {
         storageNodeId: "node_1", isDeleted: false,
@@ -803,6 +799,8 @@ describe("/api/storage/sftp-ops", () => {
     mockSftpNode();
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ entryType: "FILE" });
 
+    prismaMock.fileEntry.updateMany.mockResolvedValueOnce({ count: 1 });
+
     const response = await POST(
       request({
         action: "delete",
@@ -813,12 +811,7 @@ describe("/api/storage/sftp-ops", () => {
     );
 
     expect(response.status).toBe(200);
-    expect(deleteRemoteFileMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        remotePath: "/data/files/old/file.txt",
-        isDirectory: false,
-      }),
-    );
+    expect(deleteRemoteFileMock).not.toHaveBeenCalled();
     expect(prismaMock.fileEntry.updateMany).toHaveBeenCalledWith({
       where: { storageNodeId: "node_1", relativePath: "old/file.txt", isDeleted: false },
       data: { isDeleted: true, deleteBatchId: expect.any(String) },

@@ -458,10 +458,12 @@ describe("F4 — a blank command title never copies the command into the audit t
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe("F5 — a restore cannot leave no administrator able to sign in", () => {
+	const bcryptHash = "$2b$10$ZAk5O217C6lIUnIMqL4ziOWPuJ5vaN..6E03YQfAsRK6QzDusx6lW";
+	const seed = "JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP";
 	it("tells a second factor this instance can verify from one sealed under another key", () => {
 		const { hashes } = createTwoFactorRecoveryCodes(2);
-		expect(twoFactorSeedUsable(encrypt("JBSWY3DPEHPK3PXP"))).toBe(true);
-		expect(twoFactorSeedUsable("JBSWY3DPEHPK3PXP")).toBe(true); // legacy plaintext
+		expect(twoFactorSeedUsable(encrypt(seed))).toBe(true);
+		expect(twoFactorSeedUsable(seed)).toBe(true); // legacy plaintext
 		expect(twoFactorSeedUsable(sealedElsewhere("JBSWY3DPEHPK3PXP"))).toBe(false);
 		expect(usableRecoveryCodeCount(hashes)).toBe(2);
 		expect(usableRecoveryCodeCount(["v2:" + sealedElsewhere("digest"), "legacy-hmac-fingerprint"])).toBe(0);
@@ -475,10 +477,10 @@ describe("F5 — a restore cannot leave no administrator able to sign in", () =>
 	});
 
 	it("rolls the whole import back when the remaining administrators cannot pass their second factor here", async () => {
-		const locked = { id: "a1", status: "ACTIVE", passwordHash: "hash", twoFactorEnabled: true, twoFactorSecret: sealedElsewhere("seed"), twoFactorRecoveryCodes: null };
+		const locked = { id: "a1", username: "admin", status: "ACTIVE", passwordHash: bcryptHash, twoFactorEnabled: true, twoFactorSecret: sealedElsewhere(seed), twoFactorRecoveryCodes: null };
 		const tx = { $queryRaw: vi.fn(async () => [locked]) };
 		await expect(assertImportHasActiveAdmin(tx as never)).rejects.toBeInstanceOf(ConflictError);
-		tx.$queryRaw.mockResolvedValueOnce([locked, { ...locked, id: "a2", twoFactorSecret: encrypt("seed") }]);
+		tx.$queryRaw.mockResolvedValueOnce([locked, { ...locked, id: "a2", twoFactorSecret: encrypt(seed) }]);
 		await expect(assertImportHasActiveAdmin(tx as never)).resolves.toBeUndefined();
 		expect(isUsableAdministrator({ ...locked, twoFactorEnabled: false, twoFactorSecret: null })).toBe(true);
 		expect(isUsableAdministrator({ ...locked, twoFactorEnabled: false, status: "PENDING_PASSWORD_RESET" })).toBe(false);
@@ -486,11 +488,11 @@ describe("F5 — a restore cannot leave no administrator able to sign in", () =>
 
 	type ImportedUser = ExportFile["tables"]["users"][number];
 	const imported = (over: Partial<ImportedUser> = {}): ImportedUser => ({
-		id: "u_admin", username: "admin", displayName: null, passwordHash: "$2b$10$restored", status: "ACTIVE", mustChangePassword: false,
+		id: "u_admin", username: "admin", displayName: null, passwordHash: bcryptHash, status: "ACTIVE", mustChangePassword: false,
 		twoFactorEnabled: true, twoFactorSecret: sealedElsewhere("seed"), twoFactorRecoveryCodes: null, preferences: null, createdAt: at.toISOString(),
 		...over,
 	});
-	const current = { status: "ACTIVE", mustChangePassword: false, passwordHash: "$2b$10$current", twoFactorEnabled: true, twoFactorSecret: encrypt("current-seed"), twoFactorRecoveryCodes: ["v2:kept"] };
+	const current = { username: "admin", status: "ACTIVE", mustChangePassword: false, passwordHash: bcryptHash, twoFactorEnabled: true, twoFactorSecret: encrypt(seed), twoFactorRecoveryCodes: ["v2:kept"] };
 
 	it.each([
 		["full restore over the account", imported(), current, "full"],
@@ -505,7 +507,7 @@ describe("F5 — a restore cannot leave no administrator able to sign in", () =>
 		const tx = {
 			user: {
 				findMany: vi.fn(async ({ where }: { where: { id?: { in: string[] }; username?: { in: string[] } } }) =>
-					existing && (where.id?.in.includes(row.id) || where.username?.in.includes(row.username)) ? [{ id: row.id, username: row.username, ...existing }] : []),
+					existing && (where.id?.in.includes(row.id) || where.username?.in.includes(row.username)) ? [{ id: row.id, ...existing }] : []),
 				createMany: vi.fn(async ({ data }: { data: Row[] }) => { written = data[0]!; return { count: data.length }; }),
 				findFirst: vi.fn(async () => null),
 				update: vi.fn(async ({ data }: { data: Row }) => { written = data; }),
@@ -514,6 +516,7 @@ describe("F5 — a restore cannot leave no administrator able to sign in", () =>
 		await importUsers(tx as never, { users: [row] } as never, { dryRun: false, overwriteExisting: true, importUsers: true, importSettings: false }, { created: 0, updated: 0, skipped: 0 }, mode);
 		const nullish = (value: unknown) => (value === undefined || (value && typeof value === "object" && !Array.isArray(value)) ? null : value);
 		const after = {
+			username: written.username ?? existing?.username,
 			status: written.status ?? existing?.status,
 			passwordHash: written.passwordHash ?? existing?.passwordHash,
 			twoFactorEnabled: written.twoFactorEnabled ?? existing?.twoFactorEnabled,
@@ -528,8 +531,7 @@ describe("F5 — a restore cannot leave no administrator able to sign in", () =>
 
 	it("previews the lockout as blocking: the only administrator restored with a seed from another instance", async () => {
 		h.db.role.findUnique.mockResolvedValue({ id: "role_admin" });
-		h.db.user.findMany.mockResolvedValue([{ id: "u_admin", status: "ACTIVE", passwordHash: "$2b$10$current", twoFactorEnabled: true,
-			twoFactorSecret: encrypt("current-seed"), twoFactorRecoveryCodes: null, teamMembership: null }]);
+		h.db.user.findMany.mockResolvedValue([{ id: "u_admin", ...current, twoFactorRecoveryCodes: null, teamMembership: null }]);
 		const tables = { users: [imported()], userRoles: [], roles: [], teamMembers: [] } as unknown as ExportFile["tables"];
 		const options = { dryRun: true, overwriteExisting: true, importUsers: true, importSettings: false };
 		expect(await previewKeepsUsableAdministrator(tables, options, "full", new Set(["u_admin"]))).toBe(false);
@@ -907,12 +909,12 @@ describe("F13 — an import cannot switch on a Turnstile secret Cloudflare rejec
 		expect(unasked).not.toHaveBeenCalled();
 	});
 
-	it("asks only when the result turns Turnstile on", async () => {
+	it("also checks a staged secret while the site key is absent or the environment override is on", async () => {
 		const fetchMock = cloudflare(["invalid-input-secret"]);
-		expect(await turnstileConfigRejected({ siteKey: "", secretKey: "0xWRONG" })).toBe(false);
+		expect(await turnstileConfigRejected({ siteKey: "", secretKey: "0xWRONG" })).toBe(true);
 		vi.stubEnv("TURNSTILE_DISABLED", "true");
-		expect(await turnstileConfigRejected({ siteKey: "0xSITE", secretKey: "0xWRONG" })).toBe(false);
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(await turnstileConfigRejected({ siteKey: "0xSITE", secretKey: "0xWRONG" })).toBe(true);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 		vi.unstubAllEnvs();
 		expect(await turnstileConfigRejected({ siteKey: "0xSITE", secretKey: "0xWRONG" })).toBe(true);
 	});
@@ -935,6 +937,6 @@ describe("F13 — an import cannot switch on a Turnstile secret Cloudflare rejec
 		await expect(assertImportedTurnstileAccepted(h.db as never, [{ key: "security.turnstileSecretKey", value: "0xWRONG" }], options, "full"))
 			.rejects.toMatchObject({ details: { field: "security.turnstileSecretKey", reason: "backend.settings.turnstileSecretRejected" } });
 		cloudflare(["invalid-input-response"]);
-		await expect(assertImportedTurnstileAccepted(h.db as never, [{ key: "security.turnstileSecretKey", value: "0xRIGHT" }], options, "full")).resolves.toBeUndefined();
+		await expect(assertImportedTurnstileAccepted(h.db as never, [{ key: "security.turnstileSecretKey", value: "0xRIGHT" }], options, "full")).resolves.toEqual({ siteKey: "0xSITE", secretKey: "0xRIGHT" });
 	});
 });

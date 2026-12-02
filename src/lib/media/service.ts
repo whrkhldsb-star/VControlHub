@@ -277,21 +277,23 @@ export async function scanMediaFromFileEntries(
         },
       },
     });
-  const pages: Array<Awaited<ReturnType<typeof fetchScanPage>>> = [];
+  let scanned = 0, upserted = 0, removed = 0;
   let scanCursor: { id: string } | undefined;
   for (;;) {
     const page = await fetchScanPage(scanCursor);
-    pages.push(page);
+    for (const entry of page) {
+      if (isStorageStagingPath(entry.relativePath) || !readableStoragePath(readable, entry.storageNodeId, entry.relativePath)) continue;
+      scanned++;
+      await indexEntry(entry);
+    }
     if (page.length < 1000) break;
     scanCursor = { id: page[page.length - 1]!.id };
   }
-  const entries = pages
-    .flat()
-    .filter((entry) => !isStorageStagingPath(entry.relativePath) && readableStoragePath(readable, entry.storageNodeId, entry.relativePath));
-
   // Same cursor discipline for the stale-row cleanup: without ordering the
   // cleanup only ever saw the first arbitrary 1000 stale rows.
-  const staleFileEntryIds: string[] = [];
+  const removeStale = async (ids: string[]) => {
+    if (ids.length) removed += (await prisma.mediaItem.deleteMany({ where: { ...scopedNode, fileEntryId: { in: ids } } })).count;
+  };
   if (readable === null) {
     let cursor: { id: string } | undefined;
     for (;;) {
@@ -305,7 +307,7 @@ export async function scanMediaFromFileEntries(
         ...(cursor ? { cursor, skip: 1 } : {}),
         select: { id: true },
       });
-      staleFileEntryIds.push(...page.map((entry) => entry.id));
+      await removeStale(page.map(entry => entry.id));
       if (page.length < 1000) break;
       cursor = { id: page[page.length - 1]!.id };
     }
@@ -316,13 +318,12 @@ export async function scanMediaFromFileEntries(
   // Media whose FileEntry no longer exists, or no longer is media, is stale
   // too; media without a FileEntry source is left alone.
   if (readable === null) {
-    let cursor: { id: string } | undefined;
+    let afterId: string | undefined;
     for (;;) {
       const page = await prisma.mediaItem.findMany({
-        where: { fileEntryId: { not: null }, ...scopedNode },
+        where: { fileEntryId: { not: null }, ...scopedNode, ...(afterId && { id: { gt: afterId } }) },
         orderBy: { id: "asc" },
         take: 1000,
-        ...(cursor ? { cursor, skip: 1 } : {}),
         select: { id: true, fileEntryId: true },
       });
       const referenced = page.map((item) => item.fileEntryId!);
@@ -335,34 +336,22 @@ export async function scanMediaFromFileEntries(
           .filter((entry) => classifyMedia(entry.mimeType, entry.name || entry.relativePath))
           .map((entry) => entry.id),
       );
-      staleFileEntryIds.push(...referenced.filter((id) => !live.has(id)));
+      await removeStale(referenced.filter(id => !live.has(id)));
       if (page.length < 1000) break;
-      cursor = { id: page[page.length - 1]!.id };
+      afterId = page[page.length - 1]!.id;
     }
   }
-  const uniqueStaleIds = Array.from(new Set(staleFileEntryIds));
-  const DELETE_BATCH_SIZE = 5_000;
-  let cleanedCount = 0;
-  for (let i = 0; i < uniqueStaleIds.length; i += DELETE_BATCH_SIZE) {
-    const chunk = uniqueStaleIds.slice(i, i + DELETE_BATCH_SIZE);
-    const batch = await prisma.mediaItem.deleteMany({
-      where: { fileEntryId: { in: chunk } },
-    });
-    cleanedCount += batch.count;
-  }
-  const cleanup = { count: cleanedCount };
-
-  let upserted = 0;
+  return { scanned, upserted, removed };
   // N+1 acceptable: Prisma has no batch upsert; each entry needs a per-row
   // create-or-update with a different `where: { fileEntryId }` and computed
   // fields (mediaType, indexedMimeType). The loop cannot be collapsed into
   // updateMany because the "create" path must run when no row exists yet.
-  for (const entry of entries) {
+  async function indexEntry(entry: Awaited<ReturnType<typeof fetchScanPage>>[number]) {
     const mediaType = classifyMedia(
       entry.mimeType,
       entry.name || entry.relativePath,
     );
-    if (!mediaType) continue;
+    if (!mediaType) return;
     const indexedMimeType = inferMediaMimeType({
       mimeType: entry.mimeType,
       name: entry.name,
@@ -395,7 +384,6 @@ export async function scanMediaFromFileEntries(
     upserted += 1;
   }
 
-  return { scanned: entries.length, upserted, removed: cleanup.count };
 }
 
 export async function updateMediaTags(input: {

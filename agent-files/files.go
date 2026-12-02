@@ -339,6 +339,41 @@ func (s share) openRegular(name string, flags int) (*os.File, error) {
 	return f, nil
 }
 
+func (s share) fileDigest(op operation, renameIdentity bool) (result, error) {
+	f, err := s.openRegular(op.Path, os.O_RDONLY)
+	if err != nil {
+		return result{}, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return result{}, err
+	}
+	before, err := s.metadata(op.Path, st, f)
+	// Only the post-rename comparison may start without the original version.
+	if err != nil || ((!renameIdentity || op.Version != "") && before.Version != op.Version) {
+		return result{}, changed
+	}
+	hash := sha256.New()
+	if renameIdentity {
+		id, err := directoryID(f)
+		if err != nil {
+			return result{}, err
+		}
+		// ctime changes on rename. Bind the bytes as well as the inode so a
+		// same-length in-place edit with the original mtime still differs.
+		fmt.Fprintf(hash, "rename:%s:%d:%d\x00", id, st.Size(), st.ModTime().UnixNano())
+	}
+	if _, err = io.Copy(hash, operationReader{op, f}); err != nil {
+		return result{}, err
+	}
+	st, err = f.Stat()
+	if err != nil || !s.matchesVersion(op.Path, st, f, before.Version) {
+		return result{}, changed
+	}
+	return result{Digest: hex.EncodeToString(hash.Sum(nil))}, nil
+}
+
 func (s share) handle(op operation) (result, error) {
 	var out result
 	if op.Path == "" {
@@ -359,6 +394,11 @@ func (s share) handle(op operation) (result, error) {
 	}
 	switch op.Op {
 	case "stat":
+		// An older agent returns ordinary metadata here (no identity digest),
+		// which the hub can distinguish and refuse before staging.
+		if op.Step == "rename-identity" {
+			return s.fileDigest(op, true)
+		}
 		if op.Path == "." {
 			info, err := s.root.Lstat(".")
 			if err != nil {
@@ -438,24 +478,7 @@ func (s share) handle(op operation) (result, error) {
 			items = append(items, e)
 		}
 	case "checksum":
-		f, err := s.openRegular(op.Path, os.O_RDONLY)
-		if err != nil {
-			return out, err
-		}
-		defer f.Close()
-		st, err := f.Stat()
-		if err != nil || !s.matchesVersion(op.Path, st, f, op.Version) {
-			return out, changed
-		}
-		hash := sha256.New()
-		if _, err = io.Copy(hash, operationReader{op, f}); err != nil {
-			return out, err
-		}
-		st, err = f.Stat()
-		if err != nil || !s.matchesVersion(op.Path, st, f, op.Version) {
-			return out, changed
-		}
-		out.Digest = hex.EncodeToString(hash.Sum(nil))
+		return s.fileDigest(op, false)
 	case "read":
 		if op.Offset < 0 || op.Length < 1 || op.Length > chunkSize {
 			return out, invalid

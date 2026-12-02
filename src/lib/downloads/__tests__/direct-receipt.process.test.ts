@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -12,14 +12,16 @@ vi.mock("@/lib/ssh/client", () => ({
   execRemoteCommand: async ({ command }: { command: string }) => promisify(execFile)("sh", ["-c", command]),
 }));
 
-it.skipIf(process.platform !== "linux")("measures the published inode and reserves the no-receipt fallback for legacy tasks", async () => {
+it.skipIf(process.platform !== "linux")("requires a verified inode even when the transfer exited successfully", async () => {
   const taskId = randomUUID();
   const targetPath = await mkdtemp(join(tmpdir(), "direct-receipt-"));
   const output = join(targetPath, "file");
-  const exit = "/tmp/app-dl-" + taskId + ".pid.exit";
+  const control = `/tmp/app-dl-${taskId}.start`;
+  const exit = join(control, "exit");
   const probe = (requiresReceipt: boolean) => probeDirectDownloadRemote({ taskId, pid: null, targetPath, requiresReceipt,
     fileName: "file", url: "https://fixture.invalid/file", sshParams: { host: "fixture", port: 22, username: "fixture" } });
   try {
+    await mkdir(control, { mode: 0o700 });
     await writeFile(output, "published");
     const file = await stat(output, { bigint: true });
     await writeFile(exit, "0\n");
@@ -30,8 +32,8 @@ it.skipIf(process.platform !== "linux")("measures the published inode and reserv
     expect(await probe(false)).toEqual({ state: "UNVERIFIED" });
     await rm(exit + ".publish");
     expect(await probe(true)).toEqual({ state: "UNVERIFIED" });
-    expect(await probe(false)).toMatchObject({ state: "COMPLETED", size: "11" });
+    expect(await probe(false)).toEqual({ state: "UNVERIFIED" });
   } finally {
-    await Promise.all([rm(targetPath, { recursive: true, force: true }), rm(exit, { force: true }), rm(exit + ".publish", { force: true })]);
+    await Promise.all([rm(targetPath, { recursive: true, force: true }), rm(control, { recursive: true, force: true })]);
   }
 });

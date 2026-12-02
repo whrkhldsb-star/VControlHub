@@ -113,6 +113,16 @@ func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.Fi
 		err = changed
 	} else if err = op.beforeWrite(); err == nil {
 		if op.Op == "delete" && op.Recursive && op.Directory {
+			// Refuse a mounted subtree before committing a destructive intent. A
+			// second check on each pinned descent protects removal and recovery
+			// against mounts introduced after this inspection.
+			if err = walkDeletionTree(op, private, entry, false); err != nil {
+				if restore := durableRename(dst, entry, src, name, false); restore != nil {
+					return errors.Join(err, restore)
+				}
+				keepIntent = false
+				return err
+			}
 			// Only a verified recursive delete may be resumed destructively. Once
 			// committed, never restore a tree that may already be partially removed.
 			confirmed := key + ".confirmed"
@@ -139,6 +149,10 @@ func (s share) quarantineAndRemove(parent *os.Root, op operation, original os.Fi
 }
 
 func removeTree(op operation, parent *os.Root, name string) error {
+	return walkDeletionTree(op, parent, name, true)
+}
+
+func walkDeletionTree(op operation, parent *os.Root, name string, remove bool) error {
 	if err := op.beforeWrite(); err != nil {
 		return err
 	}
@@ -147,41 +161,53 @@ func removeTree(op operation, parent *os.Root, name string) error {
 		return err
 	}
 	if st.IsDir() && st.Mode()&os.ModeSymlink == 0 && exactEntry(parent, name, st) {
-		dir, err := parent.OpenRoot(name)
-		if err != nil {
+		if err := walkDeletionDirectory(op, parent, name, st, remove); err != nil {
 			return err
 		}
-		defer dir.Close()
-		actual, err := dir.Stat(".")
-		if err != nil || !os.SameFile(st, actual) {
-			return changed
-		}
-		f, err := dir.Open(".")
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		for {
-			entries, readErr := f.ReadDir(128)
-			for _, child := range entries {
-				if err := removeTree(op, dir, child.Name()); err != nil {
-					return err
-				}
-			}
-			if readErr == io.EOF {
-				break
-			}
-			if readErr != nil {
-				return readErr
-			}
-		}
-		f.Close()
-		dir.Close()
+	} else if err := checkDeletionLeaf(parent, name); err != nil {
+		return err
+	}
+	if !remove {
+		return nil
 	}
 	if err := op.beforeWrite(); err != nil {
 		return err
 	}
 	return parent.Remove(name)
+}
+
+func walkDeletionDirectory(op operation, parent *os.Root, name string, st os.FileInfo, remove bool) error {
+	dir, err := parent.OpenRoot(name)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	actual, err := dir.Stat(".")
+	if err != nil || !os.SameFile(st, actual) {
+		return changed
+	}
+	f, err := dir.Open(".")
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	if err := checkDeletionMount(parent, f); err != nil {
+		return err
+	}
+	for {
+		entries, readErr := f.ReadDir(128)
+		for _, child := range entries {
+			if err := walkDeletionTree(op, dir, child.Name(), remove); err != nil {
+				return err
+			}
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
 }
 
 // Called with the share's executor lock, before polling and between jobs.
@@ -229,7 +255,9 @@ func (s share) recoverDeletion(private *os.Root, src *os.File, marker string) {
 	entry := key + ".entry"
 	_, err := private.Lstat(entry)
 	if err == nil && ext == "confirmed" {
-		err = removeTree(operation{}, private, entry)
+		if err = walkDeletionTree(operation{}, private, entry, false); err == nil {
+			err = removeTree(operation{}, private, entry)
+		}
 	} else if err == nil {
 		parent, lookup := s.openParent(target)
 		if lookup != nil {

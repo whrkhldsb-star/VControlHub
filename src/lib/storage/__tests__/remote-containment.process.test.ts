@@ -55,9 +55,11 @@ beforeAll(async () => {
   writeFileSync(join(sandbox, "root", "..cache", "c.txt"), "dot-dot name");
   writeFileSync(join(sandbox, "root", "b", "b.txt"), "sibling area");
   writeFileSync(join(sandbox, "outside", "secret.txt"), "OUTSIDE");
-  symlinkSync(join(sandbox, "outside"), join(sandbox, "root", "a", "out"));
-  symlinkSync("../b", join(sandbox, "root", "a", "sib"));
-  symlinkSync(join(sandbox, "root"), join(sandbox, "root-alias"));
+  const dirLink = posix ? "dir" : "junction";
+  symlinkSync(join(sandbox, "outside"), join(sandbox, "root", "a", "out"), dirLink);
+  symlinkSync(join(sandbox, "root", "b"), join(sandbox, "root", "a", "sib"), dirLink);
+  symlinkSync(join(sandbox, "root"), join(sandbox, "root-alias"), dirLink);
+  if (!posix) return;
   // A dangling link whose (missing) target is outside the node: writing
   // through it would create that file outside.
   symlinkSync(join(sandbox, "outside", "created-through-link.txt"), join(sandbox, "root", "a", "dangle"));

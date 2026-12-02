@@ -271,6 +271,8 @@ async function renameFileEntryActionImpl(
     // Grant-level path ACL (teamWhere alone is insufficient for restricted prefixes).
     // Require write on BOTH source and destination — same model as moveFileAction /
     // sftp-ops rename — so a grant on one prefix cannot rename out of another.
+    const sourceRead = await assertStorageAccess({ session, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, operation: "read" });
+    if (!sourceRead.allowed) return { error: storageAccessDeniedCopy(sourceRead.reason) };
     const sourceAccess = await assertStorageAccess({
       session,
       storageNodeId: entry.storageNodeId,

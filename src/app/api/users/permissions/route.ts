@@ -190,6 +190,11 @@ export async function GET(request: Request) {
         username: user.username,
         displayName: user.displayName,
         accountType: isAdmin ? "admin" : "customer",
+        // Only a live membership can scope grants. Keep the persisted, inactive
+        // state distinguishable from a destination the administrator selected.
+        inactiveMembership: isAdmin || teamId ? null : membership ? {
+          kind: "archived", teamId: membership.teamId, name: membership.team.name, identityTemplateId: membership.identityTemplateId,
+        } : { kind: "unassigned" },
         teamId,
         identityTemplateId: teamId ? (membership?.identityTemplateId ?? null) : null,
         effectivePermissions,

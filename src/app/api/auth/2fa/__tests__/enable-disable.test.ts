@@ -9,8 +9,7 @@ const { requireSessionMock, verifyTotpMock, prismaMock } = vi.hoisted(() => ({
   requireSessionMock: vi.fn(),
   verifyTotpMock: vi.fn(),
   prismaMock: {
-    $executeRaw: vi.fn().mockResolvedValue(1),
-    $queryRaw: vi.fn(async () => []),
+    $queryRaw: vi.fn(async (sql: TemplateStringsArray) => sql.join("?").includes("RETURNING jsonb_array_length") ? [{ remaining: 1 }] : []),
     $transaction: vi.fn(),
     apiToken: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     user: {
@@ -328,7 +327,7 @@ describe("POST /api/auth/2fa/disable", () => {
     expect(res.status).toBe(200);
     // The code is burned on the way through, even though 2FA is being turned off.
     // The stamp is the database clock in UTC (DB_UTC_NOW), not a bare NOW() read in the session time zone.
-    expect(prismaMock.$executeRaw).toHaveBeenCalledWith(expect.anything(), generated.hashes[0], DB_UTC_NOW, "u1", "sealed:EXISTING_SECRET", generated.hashes[0]);
+    expect(prismaMock.$queryRaw).toHaveBeenCalledWith(expect.anything(), generated.hashes[0], DB_UTC_NOW, "u1", "sealed:EXISTING_SECRET", generated.hashes[0]);
     expect(prismaMock.user.updateMany).toHaveBeenCalled();
   });
 

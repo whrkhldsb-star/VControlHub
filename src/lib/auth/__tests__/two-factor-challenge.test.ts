@@ -6,7 +6,7 @@ const { mocks } = vi.hoisted(() => ({
 
 vi.mock("otplib", () => ({ verify: mocks.verifyTOTP }));
 vi.mock("@/lib/db", () => ({
-  prisma: { $executeRaw: mocks.execute, user: { updateMany: mocks.userUpdateMany } },
+  prisma: { $queryRaw: mocks.execute, user: { updateMany: mocks.userUpdateMany } },
 }));
 
 const { verifyTwoFactorChallenge, isAcceptableTwoFactorCodeShape } = await import(
@@ -31,7 +31,7 @@ describe("isAcceptableTwoFactorCodeShape", () => {
 describe("verifyTwoFactorChallenge", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.execute.mockResolvedValue(1);
+    mocks.execute.mockResolvedValue([{ remaining: 2 }]);
     mocks.userUpdateMany.mockResolvedValue({ count: 1 });
   });
 
@@ -61,7 +61,7 @@ describe("verifyTwoFactorChallenge", () => {
       storedRecoveryCodes: generated.hashes,
     });
 
-    expect(result).toEqual({ valid: true, usedRecoveryCode: true });
+    expect(result).toEqual({ valid: true, usedRecoveryCode: true, remainingRecoveryCodes: 2 });
     expect(mocks.execute).toHaveBeenCalledWith(expect.anything(), generated.hashes[1], DB_UTC_NOW, "u1", "SEED", generated.hashes[1]);
   });
 
@@ -76,7 +76,7 @@ describe("verifyTwoFactorChallenge", () => {
 
   it("loses the race when another request already consumed the same code", async () => {
     mocks.verifyTOTP.mockResolvedValue({ valid: false });
-    mocks.execute.mockResolvedValue(0);
+    mocks.execute.mockResolvedValue([]);
     const generated = createTwoFactorRecoveryCodes(2);
 
     const result = await verifyTwoFactorChallenge({

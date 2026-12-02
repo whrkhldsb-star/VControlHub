@@ -13,6 +13,7 @@
 export const zh: Record<string, string> = {
 	"auth.2fa-cancel": "取消",
 	"auth.2fa-current-password-label": "当前密码（用于确认是你本人）",
+	"auth.2fa-recovery-grace": "你已用完最后一个恢复码。登录后的 10 分钟内，可在此设备上用当前密码重新生成恢复码或关闭双重验证，限一次。",
 	"auth.2fa-code-label": "6位验证码",
 	"auth.2fa-confirm-disable": "确认关闭",
 	"auth.2fa-confirm-enable": "确认启用",
@@ -63,6 +64,7 @@ export const zh: Record<string, string> = {
 export const en: Record<string, string> = {
 	"auth.2fa-cancel": "Cancel",
 	"auth.2fa-current-password-label": "Current password (to confirm it is you)",
+	"auth.2fa-recovery-grace": "You just used your last recovery code. For 10 minutes after sign-in, you can use your current password on this device once to generate new codes or turn off two-factor authentication.",
 	"auth.2fa-code-label": "6-digit code",
 	"auth.2fa-confirm-disable": "Disable 2FA",
 	"auth.2fa-confirm-enable": "Verify and enable",

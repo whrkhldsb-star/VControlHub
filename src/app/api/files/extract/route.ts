@@ -62,6 +62,7 @@ export async function POST(request: NextRequest) {
     request,
     {
       permission: "storage:write",
+      optionalTokenPermissions: ["storage:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.extraction.failed.ed874a99"),
       bodySchema: postSchema,

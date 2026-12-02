@@ -156,6 +156,10 @@ func lockExecutor(f *os.File) error {
 }
 
 // Shares reject reparse points, including child volume mount points.
+func checkDeletionMount(_ *os.Root, _ *os.File) error { return nil }
+
+func checkDeletionLeaf(_ *os.Root, _ string) error { return nil }
+
 func (s share) deletionMountRoot(_ string) (*os.Root, error) { return s.root.OpenRoot(".") }
 
 func (s share) deletionRoots() []string { return []string{"."} }

@@ -13,6 +13,7 @@ const { mockPrisma } = vi.hoisted(() => ({
     shareLink: { create: vi.fn() },
     storageNode: { findUnique: vi.fn() },
     fileEntry: { findFirst: vi.fn() },
+    user: { findUnique: vi.fn() }, team: { findUnique: vi.fn() },
   },
 }));
 
@@ -35,6 +36,11 @@ function nodeOf(teamId: string | null, id = "node_1") {
 beforeEach(() => {
   vi.clearAllMocks();
   mockPrisma.$transaction.mockImplementation(fn => fn(mockPrisma));
+  mockPrisma.team.findUnique.mockResolvedValue({ deletedAt: null });
+  mockPrisma.user.findUnique.mockImplementation(async ({ where: { id } }) => ({ id, username: id,
+    roles: [{ role: { key: id === "u_1" ? "operator" : "admin" } }],
+    teamMembership: { teamId: "team_a", team: { deletedAt: null }, identityTemplate: { permissions: ["share:create", "storage:read"] } },
+  }));
   mockPrisma.shareLink.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "share_1", ...data, createdAt: new Date(), updatedAt: new Date() }));
 });
 

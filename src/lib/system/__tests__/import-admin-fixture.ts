@@ -1,11 +1,13 @@
 import { createSessionToken, verifySessionToken } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
+import { createHash } from "node:crypto";
 
 /** A working import target has a platform administrator outside any customer. */
 export async function createImportAdmin(id: string) {
   const role = await prisma.role.upsert({ where: { key: "admin" }, update: {}, create: { key: "admin", name: "admin" } });
   return prisma.user.create({ data: {
-    id, username: id, status: "ACTIVE", passwordHash: "integration-fixture", mustChangePassword: false,
+    id, username: `admin-${createHash("sha256").update(id).digest("hex").slice(0, 24)}`, status: "ACTIVE",
+    passwordHash: "$2b$10$ZAk5O217C6lIUnIMqL4ziOWPuJ5vaN..6E03YQfAsRK6QzDusx6lW", mustChangePassword: false,
     roles: { create: { roleId: role.id } },
   } });
 }

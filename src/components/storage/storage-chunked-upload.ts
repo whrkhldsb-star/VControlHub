@@ -6,11 +6,12 @@
  *   PUT  /api/images/upload/[id]/chunk
  *   POST /api/storage/upload/[id]/complete
  *
- * Resume via localStorage fingerprint (filename+size+mtime).
+ * Resume via a destination- and content-bound localStorage key.
  */
 "use client";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { uploadContentFingerprint } from "@/lib/upload/content-fingerprint";
 import { ApiError } from "@/lib/http/api-client-error";
 import {
   DEFAULT_CHUNK_SIZE,
@@ -298,6 +299,7 @@ export async function cancelStorageFileUpload(
   relativePath: string,
   scope = "",
 ) {
+  scope = JSON.stringify([scope, await uploadContentFingerprint(file)]);
   const persisted = loadPersistedSession(
     file,
     storageNodeId,
@@ -339,8 +341,9 @@ export async function uploadStorageFileChunked(params: {
     onProgress,
     signal,
     onFinalizing,
-    scope,
+    scope: ownerScope,
   } = params;
+  const scope = JSON.stringify([ownerScope ?? "", await uploadContentFingerprint(file, signal)]);
   const { session, resumed, skipped } = await initOrResumeSession({
     file,
     storageNodeId,

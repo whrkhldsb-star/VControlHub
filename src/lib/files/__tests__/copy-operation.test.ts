@@ -362,8 +362,9 @@ describe("copyFileEntry with real local files", () => {
   it("refuses symbolic links during recursive copy", async () => {
     await mkdir(path.join(root, "folder"));
     await symlink(
-      path.join(root, "source.txt"),
+      path.join(root, process.platform === "win32" ? "destination" : "source.txt"),
       path.join(root, "folder/link"),
+      process.platform === "win32" ? "junction" : "file",
     );
     mocks.first.mockResolvedValue({
       id: "source",

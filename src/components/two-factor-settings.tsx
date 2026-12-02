@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { isAcceptableTwoFactorCodeShape } from "@/lib/auth/two-factor-challenge-shape";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -16,7 +16,7 @@ import { cn } from "@/lib/ui/cn";
 import { getErrorMessage } from "@/lib/http/error-message";
 type Step = "idle" | "setup" | "verify" | "disable" | "regenerate" | "recovery";
 
-export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
+export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: boolean; recoveryGraceUntil?: number }) {
 	const { t } = useI18n();
 	const router = useRouter();
 	const [enabledOverride, setEnabledOverride] = useState<boolean | null>(null);
@@ -30,6 +30,13 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 	const [qrDataUrl, setQrDataUrl] = useState("");
 	const [code, setCode] = useState("");
 	const [currentPassword, setCurrentPassword] = useState("");
+	const [spentGrace, setSpentGrace] = useState(false);
+	const recoveryGrace = Boolean(recoveryGraceUntil) && !spentGrace;
+	useEffect(() => {
+		if (!recoveryGraceUntil) return;
+		const timeout = setTimeout(() => { setSpentGrace(true); setCurrentPassword(""); }, Math.max(0, recoveryGraceUntil - Date.now()));
+		return () => clearTimeout(timeout);
+	}, [recoveryGraceUntil]);
 	const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState("");
@@ -40,7 +47,8 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 	// Disable / regenerate accept an authenticator code OR a recovery code — a user
 	// whose authenticator is gone has no other way off 2FA, and no admin can reset
 	// it for them. Setup/enable stay 6-digit-only: they verify a brand-new seed.
-	const secondFactorOk = isAcceptableTwoFactorCodeShape(code);
+	const secondFactorOk = recoveryGrace ? Boolean(currentPassword) : isAcceptableTwoFactorCodeShape(code);
+	const factorProof = () => recoveryGrace ? { currentPassword } : { code };
 
 	const handleSetup = async () => {
 		setLoading(true);
@@ -108,7 +116,7 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 			const data = await csrfFetch("/api/auth/2fa/recovery-codes", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ code }),
+				body: JSON.stringify(factorProof()),
 			});
 			if (data.error) { setError(data.error); return; }
 			if (!Array.isArray(data.recoveryCodes) || data.recoveryCodes.some((item: unknown) => typeof item !== "string")) {
@@ -116,6 +124,8 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 				return;
 			}
 			setCode("");
+			setCurrentPassword("");
+			setSpentGrace(true);
 			setRecoveryCodes(data.recoveryCodes);
 			setCopyOutcome(null);
 			setStep("recovery");
@@ -131,7 +141,7 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 			const data = await csrfFetch("/api/auth/2fa/disable", {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ code }),
+				body: JSON.stringify(factorProof()),
 			});
 			if (data.error) { setError(data.error); return; }
 			setSecret("");
@@ -139,6 +149,8 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 			setEnrollmentToken("");
 			setCode("");
 			setStep("idle");
+			setCurrentPassword("");
+			setSpentGrace(true);
 			setEnabledOverride(false);
 			router.refresh();
 		} catch (err) { setError(messageFromError(err, t("auth.2fa-error-request-failed"))); }
@@ -157,6 +169,7 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 			{error && (
 				<Notice tone="danger" compact>{error}</Notice>
 			)}
+			{isEnabled && recoveryGrace && <Notice tone="warning" compact>{t("auth.2fa-recovery-grace")}</Notice>}
 
 			{step === "idle" && !isEnabled && (
 				<div>
@@ -182,9 +195,7 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 
 			{step === "idle" && isEnabled && (
 				<div>
-					<p className="text-xs text-[var(--text-secondary)] mb-3">
-						{t("auth.2fa-disable-description")}
-					</p>
+					{!recoveryGrace && <p className="text-xs text-[var(--text-secondary)] mb-3">{t("auth.2fa-disable-description")}</p>}
 					<div className="flex flex-wrap gap-2">
 						<ActionButton size="sm" type="button" variant="secondary" onClick={() => { setStep("regenerate"); setCode(""); setError(""); }}>
 							{t("auth.2fa-regenerate-recovery-codes")}
@@ -247,18 +258,19 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 
 			{step === "disable" && (
 				<div className="space-y-4">
-					<p className="text-xs text-[var(--text-secondary)]">{t("auth.2fa-disable-instruction")}</p>
+					{!recoveryGrace && <p className="text-xs text-[var(--text-secondary)]">{t("auth.2fa-disable-instruction")}</p>}
 					<label htmlFor="two-factor-disable-code" className="ui-label block">
-						{t("auth.2fa-code-or-recovery-label")}
+						{t(recoveryGrace ? "auth.2fa-current-password-label" : "auth.2fa-code-or-recovery-label")}
 					</label>
 					<div className="flex gap-2">
 						<input
 							id="two-factor-disable-code"
-							type="text"
-							maxLength={19}
-							value={code}
-							onChange={(e) => setCode(e.target.value)}
-							placeholder={t("auth.2fa-code-or-recovery-placeholder")}
+							type={recoveryGrace ? "password" : "text"}
+							autoComplete={recoveryGrace ? "current-password" : "one-time-code"}
+							maxLength={recoveryGrace ? 128 : 19}
+							value={recoveryGrace ? currentPassword : code}
+							onChange={(e) => (recoveryGrace ? setCurrentPassword : setCode)(e.target.value)}
+							placeholder={recoveryGrace ? undefined : t("auth.2fa-code-or-recovery-placeholder")}
 							className={cn(UI_INPUT, "flex-1")}
 						/>
 						<ActionButton
@@ -272,7 +284,7 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 					</div>
 					<button
 						type="button"
-						onClick={() => { setStep("idle"); setCode(""); setError(""); }}
+						onClick={() => { setStep("idle"); setCode(""); setCurrentPassword(""); setError(""); }}
 						className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition"
 					>
 						{t("auth.2fa-cancel")}
@@ -282,25 +294,26 @@ export function TwoFactorSettings({ enabled }: { enabled: boolean }) {
 
 			{step === "regenerate" && (
 				<div className="space-y-4">
-					<p className="text-xs text-[var(--text-secondary)]">{t("auth.2fa-regenerate-recovery-description")}</p>
+					{!recoveryGrace && <p className="text-xs text-[var(--text-secondary)]">{t("auth.2fa-regenerate-recovery-description")}</p>}
 					<label htmlFor="two-factor-regenerate-code" className="ui-label block">
-						{t("auth.2fa-code-or-recovery-label")}
+						{t(recoveryGrace ? "auth.2fa-current-password-label" : "auth.2fa-code-or-recovery-label")}
 					</label>
 					<div className="flex gap-2">
 						<input
 							id="two-factor-regenerate-code"
-							type="text"
-							maxLength={19}
-							value={code}
-							onChange={(e) => setCode(e.target.value)}
-							placeholder={t("auth.2fa-code-or-recovery-placeholder")}
+							type={recoveryGrace ? "password" : "text"}
+							autoComplete={recoveryGrace ? "current-password" : "one-time-code"}
+							maxLength={recoveryGrace ? 128 : 19}
+							value={recoveryGrace ? currentPassword : code}
+							onChange={(e) => (recoveryGrace ? setCurrentPassword : setCode)(e.target.value)}
+							placeholder={recoveryGrace ? undefined : t("auth.2fa-code-or-recovery-placeholder")}
 							className={cn(UI_INPUT, "flex-1")}
 						/>
 						<ActionButton size="sm" type="button" onClick={handleRegenerateRecoveryCodes} disabled={loading || !secondFactorOk}>
 							{loading ? t("auth.2fa-verifying") : t("auth.2fa-regenerate-recovery-codes")}
 						</ActionButton>
 					</div>
-					<button type="button" onClick={() => { setStep("idle"); setCode(""); setError(""); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition">
+					<button type="button" onClick={() => { setStep("idle"); setCode(""); setCurrentPassword(""); setError(""); }} className="text-xs text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition">
 						{t("auth.2fa-cancel")}
 					</button>
 				</div>

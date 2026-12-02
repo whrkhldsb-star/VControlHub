@@ -5,6 +5,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { normalizeEndpoint } from "@/lib/storage/offsite/s3-client";
 import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "@/lib/storage/offsite/schema";
 import { isSensitiveKey } from "./schema";
+import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING } from "@/lib/auth/turnstile-preflight";
 
 const bindings = [
 	{ endpoints: ["smtp.host", "smtp.user", "smtp.port", "smtp.requireTls"], secrets: ["smtp.pass"] },
@@ -21,6 +22,10 @@ export function lockSettingBindings(tx: Pick<Prisma.TransactionClient, "$execute
 export function relatedSettingKeys(keys: Iterable<string>): Set<string> {
 	const result = new Set<string>();
 	for (const key of keys) {
+		if (key === TURNSTILE_SITE_KEY_SETTING || key === TURNSTILE_SECRET_KEY_SETTING) {
+			result.add(TURNSTILE_SITE_KEY_SETTING);
+			result.add(TURNSTILE_SECRET_KEY_SETTING);
+		}
 		if (key.startsWith("offsite.")) for (const field of OFFSITE_SETTING_KEYS) result.add(field);
 		if (key === "telegram.enabled" || key === "telegram.chatId") {
 			result.add("telegram.enabled");

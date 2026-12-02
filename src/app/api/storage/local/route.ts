@@ -17,6 +17,8 @@ import { logError } from "@/lib/logging";
 import { managedSftpWriteRoot, statBackingObject } from "@/lib/storage/fs-backend";
 import { validateStorageFileIndex } from "@/lib/storage/schema";
 import { previousFileIndexFields, writeFileIndex } from "@/lib/storage/file-write-index";
+import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
+import { FileOperationUncertainError } from "@/lib/files/operation-schema";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { resolveManagedLocalPath } from "@/lib/storage/managed-path";
 import { isCaseInsensitiveStorageNode, normalizeStorageRelativePath } from "@/lib/storage/path-utils";
@@ -310,6 +312,7 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
         { status: 500 },
       );
     }
+    let remoteWriteAttempted = false;
     try {
       if (absolutePath && stagedLocalPath) {
         await rename(stagedLocalPath, absolutePath);
@@ -318,21 +321,23 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
         await createRemoteDirectory({ ...sftpCredentials, remotePath: path.posix.dirname(remotePath), recursive: true });
         const checked = await assertRemotePathContained(sftpCredentials, storageNode.basePath, normalizeRemoteTargetPath(storageNode.basePath, normalizedRelativePath));
         if (checked !== remotePath) throw new ConflictError(serviceTranslate("backend.storage.editableFileChangedOnDisk"));
+        remoteWriteAttempted = true;
         await writeRemoteFile({ ...sftpCredentials, remotePath, content: fileBuffer,
           root: managedSftpWriteRoot(remotePath, normalizedRelativePath, sftpCredentials.windowsOpenSsh) });
       } else {
+        remoteWriteAttempted = true;
         await writeStorageFileBuffer(storageNode, normalizedRelativePath, fileBuffer);
       }
     } catch (error) {
-      await rollback();
-      if (storageNode.driver === "SFTP") {
-        logError("[/api/storage/local] sftp upload error:", error);
-        return NextResponse.json(
-          { error: getErrorMessage(error, t("api.storage.remoteUploadFailed", locale)) },
-          { status: 502 },
-        );
+      if (!remoteWriteAttempted) { await rollback(); throw error; }
+      try {
+        await reconcileBufferWrite({ storageNode, relativePath: normalizedRelativePath, content: fileBuffer, wasAbsent: backing === null, error, rollback });
+      } catch (failure) {
+        logError("[/api/storage/local] remote upload error:", failure);
+        if (failure instanceof FileOperationUncertainError) return NextResponse.json({ error: failure.message, code: "FILE_OPERATION_UNCERTAIN" }, { status: 500 });
+        if (storageNode.driver === "SFTP") return NextResponse.json({ error: t("api.storage.remoteUploadFailed", locale) }, { status: 502 });
+        throw failure;
       }
-      throw error;
     }
   } finally {
     if (stagedLocalPath) await unlink(stagedLocalPath).catch(() => undefined);

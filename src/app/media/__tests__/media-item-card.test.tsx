@@ -44,7 +44,7 @@ describe("MediaItemCard", () => {
   it("renders image thumbnails and audio icon covers with one visual style", () => {
     render(
       <>
-        <MediaItemCard item={{ ...item, id: "img_1", mediaType: "image", mimeType: "image/png", name: "photo.png", relativePath: "images/photo.png" }} canManage />
+        <MediaItemCard item={{ ...item, id: "img_1", mediaType: "image", mimeType: "image/png", name: "photo.png", relativePath: "images/photo.png" }} canPublish canManage={false} />
         <MediaItemCard item={{ ...item, id: "aud_1", mediaType: "audio", mimeType: "audio/mpeg", name: "song.mp3", relativePath: "audio/song.mp3" }} canManage />
       </>,
     );
@@ -85,7 +85,7 @@ describe("MediaItemCard", () => {
   });
 
   it("offers image-bed publishing only for stored images", () => {
-    render(<MediaItemCard item={{ ...item, mediaType: "image", mimeType: "image/png", name: "photo.png", relativePath: "images/photo.png" }} canManage />);
+    render(<MediaItemCard item={{ ...item, mediaType: "image", mimeType: "image/png", name: "photo.png", relativePath: "images/photo.png" }} canManage={false} canPublish />);
 
     expect(screen.getByRole("button", { name: /图床外链/ })).toBeInTheDocument();
   });
@@ -100,14 +100,14 @@ describe("MediaItemCard", () => {
       // A page with no way to copy (plain HTTP in a browser that refuses the old command as well).
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
       (document as { execCommand?: unknown }).execCommand = () => false;
-      const first = render(<MediaItemCard item={image} canManage />);
+      const first = render(<MediaItemCard item={image} canManage={false} canPublish />);
       await userEvent.click(screen.getByRole("button", { name: /图床外链/ }));
       expect(await screen.findByText(/外链已生成/)).toHaveTextContent(`外链已生成:${window.location.origin}/i/abc.png`);
       first.unmount();
 
       const writeText = vi.fn(async () => undefined);
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
-      render(<MediaItemCard item={image} canManage />);
+      render(<MediaItemCard item={image} canManage={false} canPublish />);
       await userEvent.click(screen.getByRole("button", { name: /图床外链/ }));
       expect(await screen.findByText(/外链已生成并复制/)).toBeInTheDocument();
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/i/abc.png`);

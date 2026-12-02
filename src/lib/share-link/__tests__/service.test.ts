@@ -9,6 +9,7 @@ const { mockPrisma } = vi.hoisted(() => ({
     fileEntry: { findFirst: vi.fn(), findMany: vi.fn() },
     storageNode: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
+    team: { findUnique: vi.fn() },
   },
 }));
 
@@ -32,6 +33,7 @@ describe("share link service", () => {
   beforeEach(() => {
   vi.clearAllMocks();
   mockPrisma.user.findUnique.mockResolvedValue({ id: "owner", username: "owner", roles: [{ role: { key: "admin" } }] });
+  mockPrisma.team.findUnique.mockResolvedValue({ deletedAt: null });
   mockPrisma.fileEntry.findFirst.mockResolvedValue(null);
   mockPrisma.$executeRaw.mockResolvedValue(1);
   mockPrisma.$transaction.mockImplementation(fn => Array.isArray(fn) ? Promise.all(fn) : fn(mockPrisma));
@@ -58,7 +60,7 @@ describe("share link service", () => {
 
   it("discards an in-flight share if its root changed before insert", async () => {
     mockPrisma.storageNode.findUnique.mockResolvedValueOnce({ teamId: "team-1", basePath: "/old" });
-    mockPrisma.$queryRaw.mockResolvedValueOnce([{ id: "node1", teamId: "team-1", basePath: "/new" }]);
+    mockPrisma.$queryRaw.mockResolvedValue([{ id: "node1", teamId: "team-1", basePath: "/new" }]);
     await expect(createShareLink({
       session: { userId: "u1", username: "alice", roles: ["operator"], mustChangePassword: false, currentTeamId: "team-1" },
       storageNodeId: "node1", path: "a.txt",

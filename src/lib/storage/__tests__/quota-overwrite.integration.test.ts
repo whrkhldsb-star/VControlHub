@@ -121,7 +121,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage gra
     expect(readFileSync(join(root, "q/doc.txt"), "utf8")).toBe("x".repeat(20));
 
     await prisma.fileEntry.updateMany({ where: { storageNodeId: prefix, relativePath: "q/other.txt" }, data: { isDeleted: true } });
-    // usage 20; growing to 80 -> 80 <= 100
+    // Recycled files still occupy their bytes. Only a purge frees that quota.
+    await expect(restoreFileVersion({ fileEntryId: entry.id, versionId: v80!.id, session })).rejects.toBeInstanceOf(ForbiddenError);
+    rmSync(join(root, "q/other.txt"));
+    await prisma.fileEntry.delete({ where: { storageNodeId_relativePath: { storageNodeId: prefix, relativePath: "q/other.txt" } } });
     await restoreFileVersion({ fileEntryId: entry.id, versionId: v80!.id, session });
     expect(readFileSync(join(root, "q/doc.txt"), "utf8")).toBe("x".repeat(80));
   });

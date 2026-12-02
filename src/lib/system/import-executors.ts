@@ -113,6 +113,7 @@ export async function executeImport(
   // transaction timeout (P2028). Give operators a realistic window.
   let stage: keyof ExportFile["tables"] | "validation" | "transaction" = "validation";
   let actorRejection: unknown = null;
+  let checkedTurnstile: Awaited<ReturnType<typeof assertImportedTurnstileAccepted>>;
   const write = async (tx: Tx) => {
     const counts: Counts = { created: 0, updated: 0, skipped: 0 };
     // LOCK is a utility command and precedes the first snapshot-taking SELECT.
@@ -178,6 +179,9 @@ export async function executeImport(
     stage = "alertRules";
     await importAlertRules(tx, t, options, counts, file.exportMode);
     stage = "settings";
+    // Recompute the effective pair under the table lock on every attempt.
+    // Reuse the outside verdict only for the exact pair it checked.
+    await assertImportedTurnstileAccepted(tx, t.settings, options, file.exportMode, checkedTurnstile);
     const settings = await importSettings(tx, t, options, counts, file.exportMode);
     stage = "approvalPolicyOverrides";
     const touchedOverrides = await importApprovalPolicyOverrides(tx, t, options, counts);
@@ -194,11 +198,10 @@ export async function executeImport(
 
   try {
     file = parseImportFile(file);
-    // Asked before the transaction: a network round trip must not hold its
-    // locks. A secret Cloudflare rejects would refuse every login, the
-    // importing administrator's included.
+    // Check before taking locks in the common case. If a concurrent writer
+    // changes the planned pair, its replacement is checked under the lock.
     stage = "settings";
-    await assertImportedTurnstileAccepted(prisma, file.tables.settings, options, file.exportMode);
+    checkedTurnstile = await assertImportedTurnstileAccepted(prisma, file.tables.settings, options, file.exportMode);
     stage = "transaction";
     // Acquire the AI Ops settings advisory lock OUTSIDE the Serializable transaction
     // whenever the import can mutate `ai.ops.*` settings or `ai_providers`:

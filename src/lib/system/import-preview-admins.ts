@@ -36,7 +36,7 @@ export async function previewKeepsUsableAdministrator(
   const accounts = await prisma.user.findMany({
     where: { OR: [{ roles: { some: { role: { key: ADMIN_ROLE_KEY } } } }, ...(assigned.length ? [{ id: { in: assigned } }] : [])] },
     select: {
-      id: true, status: true, passwordHash: true, twoFactorEnabled: true, twoFactorSecret: true, twoFactorRecoveryCodes: true,
+      id: true, username: true, status: true, passwordHash: true, twoFactorEnabled: true, twoFactorSecret: true, twoFactorRecoveryCodes: true,
       teamMembership: { select: { teamId: true } },
     },
   });

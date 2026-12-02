@@ -2,6 +2,7 @@
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { requireSession } from "@/lib/auth/require-session";
+import { sessionRecoveryGraceExpiresAt } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
@@ -51,7 +52,7 @@ export default async function AccountSecurityPage() {
           * sit flush, so that the card and its note read as one.
           */}
         <div data-inset className="p-5 [&>[data-inset]]:border-0 [&>[data-inset]]:bg-transparent [&>[data-inset]]:p-0">
-          <TwoFactorSettings enabled={twoFactorEnabled} />
+          <TwoFactorSettings enabled={twoFactorEnabled} recoveryGraceUntil={sessionRecoveryGraceExpiresAt(session)} />
           {twoFactorEnabled ? null : (
             <p className="mt-4 border-t border-[var(--border-subtle)] pt-3 text-xs leading-5 text-[var(--text-muted)]">
               {t("auth.2fa-prerequisite", locale)}

@@ -70,6 +70,8 @@ export type ApiRouteOptions<TBody = unknown, TQuery = unknown> = {
    * Use for self-scoped surfaces: preferences, 2FA, notifications, team switch.
    */
   requireAuth?: boolean;
+  /** Only the two password-proved, final-code recovery writes can precede a forced password change. */
+  allowFinalCodeRecovery?: true;
   rateLimit?: RateLimitConfig;
   errorStatus?: number;
   errorMessage?: string;
@@ -236,7 +238,7 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
         const rejected = apiError({ code: "FORBIDDEN", message: t("api.auth.invalidToken"), status: 403 });
         return attachRequestId(rejected, requestId, dur);
       }
-      const apiSession = await requireApiSession();
+      const apiSession = options.allowFinalCodeRecovery ? await requireApiSession({ allowFinalCodeRecovery: true }) : await requireApiSession();
       if (apiSession instanceof Response) {
         const dur = performance.now() - startTime;
         apiLogger.info("request auth rejected", { method, path, status: apiSession.status, durationMs: Math.round(dur), requestId });

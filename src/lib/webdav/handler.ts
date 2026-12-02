@@ -17,6 +17,7 @@ import { prisma } from "@/lib/db";
 import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { hasCaseInsensitiveLocalPaths, isWindowsStorageBasePath } from "@/lib/storage/path-utils";
 import { createWebDavClient, WebDavHttpError } from "@/lib/storage/webdav-client";
+import { createAgentFileClient } from "@/lib/storage/agent-file-client";
 import { WEBDAV_STAGE_PREFIX } from "@/lib/storage/staging-paths";
 import { writeFileIndex } from "@/lib/storage/file-write-index";
 import { validateStorageFileIndex } from "@/lib/storage/schema";
@@ -511,6 +512,8 @@ async function deleteLockedWebDavEntry(ctx: WebDavContext, headers: Headers): Pr
   const entry = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
   const conditional = headers.has("if-match") || headers.has("if-none-match");
   let expected: string | undefined;
+  let agentIdentity: string | undefined;
+  const agent = node.driver === "AGENT" ? createAgentFileClient(node.id) : null;
   if (conditional) {
     const physical = await statBackingObject({ storageNode: node, relativePath: ctx.relativePath });
     const opened = physical && !physical.isDirectory
@@ -520,6 +523,7 @@ async function deleteLockedWebDavEntry(ctx: WebDavContext, headers: Headers): Pr
       if (!putConditionsPass(headers, Boolean(physical), opened?.etag ?? null)) return new Response(null, { status: 412 });
       if (!physical) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
       expected = opened?.backingVersion ?? opened?.etag;
+      if (agent && expected) agentIdentity = await agent.renameIdentity(entry?.relativePath ?? ctx.relativePath, expected);
       if (opened && node.driver === "WEBDAV" && !opened.backingVersion) return new Response(null, { status: 412 });
     } finally { await opened?.close(); }
   }
@@ -550,7 +554,9 @@ async function deleteLockedWebDavEntry(ctx: WebDavContext, headers: Headers): Pr
   // included) and their version history go with it.
   try {
     // Verify the object actually staged. A rename preserves the local inode and SFTP snapshot bytes.
-    if (expected && node.driver !== "WEBDAV") {
+    if (agent && agentIdentity) {
+      if (await agent.renameIdentity(stagedPath) !== agentIdentity) throw new BusinessError(apiCopy("apiCopy.files.op.changed"), undefined, 412);
+    } else if (expected && node.driver !== "WEBDAV") {
       const staged = await openRepresentation(node, stagedPath);
       try {
         if ((staged.backingVersion ?? staged.etag) !== expected) throw new BusinessError(apiCopy("apiCopy.files.op.changed"), undefined, 412);

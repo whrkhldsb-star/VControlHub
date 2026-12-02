@@ -10,7 +10,7 @@ export const permissionAccountIdentity = {
   roles: { select: { role: { select: { key: true } } } },
   teamMembership: {
     select: {
-      teamId: true, team: { select: { deletedAt: true } }, identityTemplateId: true,
+      teamId: true, team: { select: { name: true, deletedAt: true } }, identityTemplateId: true,
       identityTemplate: { select: { permissions: true } },
     },
   },

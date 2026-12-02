@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ApiError } from "@/lib/http/api-client-error";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { mediaUploadResumeKey } from "@/lib/upload/content-fingerprint";
 import {
 	DEFAULT_CHUNK_SIZE,
 	type MediaUploadSessionView,
@@ -86,8 +87,6 @@ export interface ChunkedUploaderApi extends ChunkedUploadState {
 	reset: () => void;
 }
 
-const STORAGE_PREFIX = "vcMediaUploadSession:";
-
 interface PersistedSession {
 	sessionId: string;
 	filename: string;
@@ -96,16 +95,10 @@ interface PersistedSession {
 	lastModified: number;
 }
 
-function storageKey(filename: string, size: number, lastModified: number): string {
-	// fingerprint = filename + size + mtime — survives across reloads as long
-	// as the user picks the same file again.
-	return `${STORAGE_PREFIX}${filename}:${size}:${lastModified}`;
-}
-
-function loadPersistedSession(file: File): PersistedSession | null {
+function loadPersistedSession(file: File, key: string): PersistedSession | null {
 	if (typeof window === "undefined") return null;
 	try {
-		const raw = window.localStorage.getItem(storageKey(file.name, file.size, file.lastModified));
+		const raw = window.localStorage.getItem(key);
 		if (!raw) return null;
 		const parsed = JSON.parse(raw) as PersistedSession;
 		if (parsed.filename !== file.name || parsed.size !== file.size) return null;
@@ -115,19 +108,19 @@ function loadPersistedSession(file: File): PersistedSession | null {
 	}
 }
 
-function savePersistedSession(file: File, session: PersistedSession): void {
+function savePersistedSession(key: string, session: PersistedSession): void {
 	if (typeof window === "undefined") return;
 	try {
-		window.localStorage.setItem(storageKey(file.name, file.size, file.lastModified), JSON.stringify(session));
+		window.localStorage.setItem(key, JSON.stringify(session));
 	} catch {
 		// best-effort; quota or privacy mode — non-fatal
 	}
 }
 
-function clearPersistedSession(file: File): void {
+function clearPersistedSession(key: string): void {
 	if (typeof window === "undefined") return;
 	try {
-		window.localStorage.removeItem(storageKey(file.name, file.size, file.lastModified));
+		window.localStorage.removeItem(key);
 	} catch {
 		// ignore
 	}
@@ -178,12 +171,13 @@ async function putChunk(
  */
 async function initOrResumeSession(
 	file: File,
+	key: string,
 	storageNodeId: string | undefined,
 	relativePath: string | undefined,
 	copy: { unknown: string; finalizing: string },
 	signal: AbortSignal,
 ): Promise<{ session: MediaUploadSessionView; resumed: boolean; skipped: number }> {
-	const persisted = loadPersistedSession(file);
+	const persisted = loadPersistedSession(file, key);
 	if (persisted?.sessionId) {
 		try {
 			const view = await csrfFetch<{ session: MediaUploadSessionView | null }>(
@@ -206,7 +200,7 @@ async function initOrResumeSession(
 			// A lost response may hide success. Only a confirmed 404 permits re-init.
 			if (!(error instanceof ApiError && error.status === 404)) throw error;
 		}
-		clearPersistedSession(file);
+		clearPersistedSession(key);
 	}
 	const initBody: Record<string, unknown> = {
 		filename: file.name,
@@ -221,7 +215,7 @@ async function initOrResumeSession(
 		signal,
 	});
 	signal.throwIfAborted();
-	savePersistedSession(file, {
+	savePersistedSession(key, {
 		sessionId: init.session.id,
 		filename: file.name,
 		size: file.size,
@@ -285,8 +279,10 @@ export function useChunkedMediaUpload(
 			progressRef.current = null;
 			try {
 				emit({ status: "initialising", progress: null, error: null });
+				const key = await mediaUploadResumeKey(file, storageNodeId, relativePath, signal);
 				const { session, resumed, skipped } = await initOrResumeSession(
 					file,
+					key,
 					storageNodeId,
 					relativePath,
 					{ unknown: t("storageUpload.unknown"), finalizing: t("storageUpload.finalizing") },
@@ -299,7 +295,7 @@ export function useChunkedMediaUpload(
 				const totalBytes = Number(session.totalSize);
 				if (session.status === "COMPLETED") {
 					if (!session.resultImageId) throw new ApiError(409, { code: "UPLOAD_OUTCOME_UNKNOWN", message: t("storageUpload.unknown") });
-					clearPersistedSession(file);
+					clearPersistedSession(key);
 					emit({ status: "success", progress: { totalChunks, receivedChunks: session.receivedChunks, bytesUploaded: totalBytes, totalBytes, percent: 100, resumed, skipped }, error: null });
 					return { session, image: { id: session.resultImageId, publicUrl: `/api/images/${encodeURIComponent(session.resultImageId)}/file` } };
 				}
@@ -404,7 +400,7 @@ export function useChunkedMediaUpload(
 					signal,
 				});
 				signal.throwIfAborted();
-				clearPersistedSession(file);
+				clearPersistedSession(key);
 				emit({
 					status: "success",
 					progress: {

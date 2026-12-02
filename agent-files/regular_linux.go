@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -93,9 +94,52 @@ func mountID(dir *os.File) (uint64, error) {
 	if err := unix.Statx(int(dir.Fd()), "", unix.AT_EMPTY_PATH, unix.STATX_MNT_ID, &stx); err == nil && stx.Mask&unix.STATX_MNT_ID != 0 {
 		return stx.Mnt_id, nil
 	}
-	var st unix.Stat_t
-	err := unix.Fstat(int(dir.Fd()), &st)
-	return uint64(st.Dev), err
+	// Older kernels expose the same mount ID on the open descriptor. Device
+	// numbers alone cannot distinguish bind mounts, so fail closed without it.
+	data, err := os.ReadFile(fmt.Sprintf("/proc/self/fdinfo/%d", dir.Fd()))
+	if err != nil {
+		return 0, err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if id, ok := strings.CutPrefix(line, "mnt_id:"); ok {
+			return strconv.ParseUint(strings.TrimSpace(id), 10, 64)
+		}
+	}
+	return 0, denied
+}
+
+func checkDeletionMount(parent *os.Root, child *os.File) error {
+	p, err := parent.Open(".")
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	a, err := mountID(p)
+	if err != nil {
+		return err
+	}
+	b, err := mountID(child)
+	if err != nil || a != b {
+		return denied
+	}
+	return nil
+}
+
+// A bind mount can also cover a regular file. Inspect the directory entry
+// itself without following a symlink or opening a special device for I/O.
+func checkDeletionLeaf(parent *os.Root, name string) error {
+	p, err := parent.Open(".")
+	if err != nil {
+		return err
+	}
+	defer p.Close()
+	fd, err := unix.Openat(int(p.Fd()), name, unix.O_PATH|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	child := os.NewFile(uintptr(fd), name)
+	defer child.Close()
+	return checkDeletionMount(parent, child)
 }
 
 func (s share) deletionMountRoot(parent string) (*os.Root, error) {

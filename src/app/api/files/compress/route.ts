@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -143,6 +144,7 @@ export async function POST(request: NextRequest) {
     request,
     {
       permission: "storage:write",
+      optionalTokenPermissions: ["storage:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.compression.failed.0dc061b7"),
       bodySchema: compressFilesBodySchema,
@@ -177,7 +179,10 @@ export async function POST(request: NextRequest) {
       if (!outputResolved.ok) return NextResponse.json({ error: outputResolved.reason }, { status: 400 });
 
       const indexedOutput = () => prisma.fileEntry.findFirst({
-        where: { storageNodeId: node.id, relativePath: process.platform === "win32" ? { equals: outputRelativePath, mode: "insensitive" } : outputRelativePath },
+        where: {
+          storageNodeId: node.id,
+          relativePath: process.platform === "win32" ? { equals: escapeLikeLiteral(outputRelativePath), mode: "insensitive" } : outputRelativePath,
+        },
         select: { id: true },
       });
       const conflict = () => NextResponse.json({ error: apiCopy("apiCopy.target.archive.already.exists.18a7a63f", { v0: String(outputRelativePath) }) }, { status: 409 });

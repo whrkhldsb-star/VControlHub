@@ -259,7 +259,7 @@ export async function visibleSyncPaths(jobs: SyncPaths[], session?: SyncSessionS
 		select: { serverId: true, basePath: true, accessGrants: { where: { userId }, select: { pathPrefix: true, canRead: true, canWrite: true, canDelete: true } } },
 	});
 	const byServer = new Map(nodes.map(node => [node.serverId, node]));
-	const canReadStorage = permissions.includes("storage:read") || permissions.includes("storage:write") || permissions.includes("storage:delete");
+	const canReadStorage = permissions.includes("storage:read");
 	const allowed = (serverId: string, path: string, need: SyncPathNeed) => {
 		const node = byServer.get(serverId);
 		const hasPermission = need === "read" ? canReadStorage : permissions.includes(need === "write" ? "storage:write" : "storage:delete");
@@ -306,7 +306,9 @@ export async function filterSyncHistory<T extends HistoryRow>(jobs: T[], session
 
 export async function listSyncJobs(
 	session?: SyncSessionScope,
+	options: { cursor?: string; limit?: number } = {},
 ) {
+	const limit = Math.min(200, Math.max(1, options.limit ?? 200));
 	const page = (cursor?: string) => prisma.syncJob.findMany({
 		where: syncVisibility(session),
 		include: {
@@ -321,14 +323,14 @@ export async function listSyncJobs(
 		take: 200,
 	});
 	const visible: Awaited<ReturnType<typeof page>> = [];
-	let cursor: string | undefined;
+	let cursor = options.cursor;
 	do {
 		const jobs = await page(cursor);
 		visible.push(...jobs.filter(await visibleSyncPaths(jobs, session)));
 		cursor = jobs.length === 200 ? jobs.at(-1)?.id : undefined;
-	} while (cursor && visible.length < 200);
-	const filtered = await filterSyncHistory(visible.slice(0, 200), session);
-	return filtered.map(({ syncLogs: _logs, ...job }) => job);
+	} while (cursor && visible.length <= limit);
+	const filtered = await filterSyncHistory(visible.slice(0, limit), session);
+	return { jobs: filtered.map(({ syncLogs: _logs, ...job }) => job), nextCursor: visible.length > limit ? filtered.at(-1)!.id : null };
 }
 
 /** Endpoint fields the HTTP layer may show; deliberately no credential relation. */

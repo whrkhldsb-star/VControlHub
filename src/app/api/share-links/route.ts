@@ -34,7 +34,7 @@ const shareLinkPostSchema = z.object({
   expiresInHours: z.number().positive().max(24 * 3650).optional(),
   expiresIn: z.number().positive().max(24 * 3650).optional(),
   maxDownloads: z.number().int().positive().max(2_147_483_647).optional().nullable(),
-  password: z.string().min(1).max(128).optional(),
+  password: z.string().max(128).regex(/\S/u, { error: inRequestLanguage("backend.shareLink.passwordRequired") }).optional(),
   permissionLevel: z.enum(["preview", "download"]).optional(),
   quick: z.boolean().optional(),
 })
@@ -78,6 +78,7 @@ export async function POST(request: Request) {
     request,
     {
       permission: "share:create",
+      optionalTokenPermissions: ["storage:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: t("api.share.operationFailed", locale),
       bodySchema: shareLinkPostSchema,

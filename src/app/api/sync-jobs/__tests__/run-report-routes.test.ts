@@ -19,9 +19,10 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 	rateLimitResponse: vi.fn(() => new Response("rate limited", { status: 429 })),
 }));
 
-const mocks = vi.hoisted(() => ({ getSyncJob: vi.fn(), executeSyncJob: vi.fn(), auditUserAction: vi.fn(), buildSyncReportView: vi.fn() }));
-vi.mock("@/lib/sync/service-crud", () => ({ getSyncJob: mocks.getSyncJob }));
-vi.mock("@/lib/sync/service-runtime", () => ({ executeSyncJob: mocks.executeSyncJob }));
+const mocks = vi.hoisted(() => ({ getSyncJob: vi.fn(), claim: vi.fn(), after: vi.fn(), executeSyncJob: vi.fn(), auditUserAction: vi.fn(), buildSyncReportView: vi.fn() }));
+vi.mock("next/server", async original => ({ ...await original<typeof import("next/server")>(), after: mocks.after }));
+vi.mock("@/lib/sync/service-crud", () => ({ getSyncJob: mocks.getSyncJob, assertExistingSyncJobReach: vi.fn() }));
+vi.mock("@/lib/sync/service-runtime", () => ({ claimSyncJob: mocks.claim }));
 vi.mock("@/lib/sync/report", () => ({ buildSyncReportView: mocks.buildSyncReportView }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 
@@ -35,6 +36,7 @@ describe("sync job run and report routes", () => {
 		vi.clearAllMocks();
 		routeSession.current = customerSession(["storage:write", "storage:read"]);
 		mocks.getSyncJob.mockResolvedValue(job);
+		mocks.claim.mockResolvedValue({ runId: "receipt", execute: mocks.executeSyncJob });
 		mocks.executeSyncJob.mockResolvedValue({ ok: true, status: "IDLE", lastSyncResult: "ok" });
 		mocks.buildSyncReportView.mockReturnValue({ summary: "fine" });
 	});
@@ -49,16 +51,19 @@ describe("sync job run and report routes", () => {
 
 	it("runs a job the caller can see, audits it, and reports a failed sync honestly", async () => {
 		const ok = await run.POST(new Request("http://local/api/sync-jobs/sync_1/run", { method: "POST" }), { params });
-		expect(ok.status).toBe(200);
+		expect(ok.status).toBe(202);
 		expect(mocks.getSyncJob).toHaveBeenCalledWith("sync_1", expect.objectContaining({ currentTeamId: "team_1" }), true);
 		// A manual run is authorised as the person running it, not the creator.
-		expect(mocks.executeSyncJob).toHaveBeenCalledWith("sync_1", { actor: expect.objectContaining({ userId: "u_cust" }) });
+		expect(mocks.claim).toHaveBeenCalledWith("sync_1", expect.objectContaining({ actor: expect.objectContaining({ userId: "u_cust" }) }));
+		expect(mocks.executeSyncJob).not.toHaveBeenCalled();
+		await mocks.after.mock.lastCall![0]();
 		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_cust", "sync_job.run", expect.objectContaining({ jobId: "sync_1", ok: true }), undefined, "team_1");
 
 		mocks.executeSyncJob.mockResolvedValue({ ok: false, status: "ERROR", lastSyncResult: "rsync exit 23", errorMessage: "rsync exit 23" });
 		const failed = await run.POST(new Request("http://local/api/sync-jobs/sync_1/run", { method: "POST" }), { params });
-		expect(failed.status).toBeGreaterThanOrEqual(400);
-		expect((await failed.json()).error).toContain("rsync exit 23");
+		expect(failed.status).toBe(202);
+		await mocks.after.mock.lastCall![0]();
+		expect(mocks.auditUserAction.mock.lastCall![2]).toMatchObject({ ok: false, status: "ERROR" });
 
 		mocks.getSyncJob.mockResolvedValue(null);
 		expect((await run.POST(new Request("http://local/api/sync-jobs/sync_1/run", { method: "POST" }), { params })).status).toBe(404);

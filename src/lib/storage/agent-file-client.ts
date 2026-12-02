@@ -130,6 +130,11 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
   }
   return {
     stat,
+    async renameIdentity(path: string, version?: string) {
+      const { digest } = await call("stat", path, { step: "rename-identity", ...(version && { version }) });
+      if (typeof digest !== "string" || !/^[a-f0-9]{64}$/.test(digest)) throw bad();
+      return digest;
+    },
     async matches(path: string, size: number, checksum: string, existing?: WebDavEntry) {
       const entry = existing ?? await stat(path);
       return !!entry?.etag && !entry.isDirectory && entry.size === size &&

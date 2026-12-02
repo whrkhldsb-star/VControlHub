@@ -56,7 +56,9 @@ describe("AI provider credentials", () => {
     const same = await write({ baseUrl: "https://AI.TEST:443/v2" });
     expect(same.data).not.toHaveProperty("apiKey");
     expect(same.data.enabled).toBe(true);
-    expect((await write({ baseUrl: "https://other.test", apiKey: "replacement" })).data).toMatchObject({ apiKey: "replacement", enabled: true });
+    const replaced = (await write({ baseUrl: "https://other.test", apiKey: "replacement" })).data;
+    expect(replaced.enabled).toBe(true);
+    expect(decrypt(replaced.apiKey)).toBe("replacement");
     expect((await write({ baseUrl: "https://other.test", apiKey: encrypt(current.apiKey) })).data).toMatchObject({ apiKey: "", enabled: false });
   });
 });

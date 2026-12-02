@@ -1,4 +1,5 @@
 "use client";
+import { deletionGeneration } from "@/lib/files/deletion-generation";
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -49,7 +50,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
   const [bulk, setBulk] = useState<BulkState>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
-  const visibleEntries = deletedEntries.filter((entry) => !dismissedEntryIds.has(entry.id));
+  const visibleEntries = deletedEntries.filter((entry) => !dismissedEntryIds.has(deletionGeneration(entry)));
   // Only entries the server still lists are subtracted: once a refresh drops
   // them, its total already leaves them out.
   const pendingDismissals = deletedEntries.length - visibleEntries.length;
@@ -61,11 +62,11 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
     onRefresh?.();
     startTransition(() => router.refresh());
   };
-  const handleEntryCompleted = (entryId: string) => {
-    setDismissedEntryIds((current) => new Set(current).add(entryId));
+  const handleEntryCompleted = (entry: DeletedEntryProp) => {
+    setDismissedEntryIds((current) => new Set(current).add(deletionGeneration(entry)));
     setSelected((current) => {
       const next = new Set(current);
-      next.delete(entryId);
+      next.delete(entry.id);
       return next;
     });
     refresh();
@@ -131,7 +132,8 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
       }
       setBulk({ action, done: index + 1, total: targets.length });
     }
-    setDismissedEntryIds((current) => new Set([...current, ...finished]));
+    const dismissed = targets.filter(entry => finished.has(entry.id) || covered.has(entry.id)).map(deletionGeneration);
+    setDismissedEntryIds((current) => new Set([...current, ...dismissed]));
     setSelected(new Set(targets.filter((entry) => !finished.has(entry.id) && !covered.has(entry.id)).map((entry) => entry.id)));
     setErrors(failures);
     setBulk(null);
@@ -143,8 +145,8 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
 
   const actions = (entry: DeletedEntryProp) => canDelete ? (
     <div className="flex flex-wrap items-start gap-2">
-      <RestoreButton deletedAt={entry.deletedAt} deleteBatchId={entry.deleteBatchId} fileEntryId={entry.id} onRefresh={() => handleEntryCompleted(entry.id)} />
-      <PermanentDeleteButton deletedAt={entry.deletedAt} deleteBatchId={entry.deleteBatchId} fileEntryId={entry.id} entryName={entry.name} onRefresh={() => handleEntryCompleted(entry.id)} />
+      <RestoreButton deletedAt={entry.deletedAt} deleteBatchId={entry.deleteBatchId} fileEntryId={entry.id} onRefresh={() => handleEntryCompleted(entry)} />
+      <PermanentDeleteButton deletedAt={entry.deletedAt} deleteBatchId={entry.deleteBatchId} fileEntryId={entry.id} entryName={entry.name} onRefresh={() => handleEntryCompleted(entry)} />
     </div>
   ) : <span className="text-xs text-[var(--text-muted)]">{t("recycleBinSection.noPermission")}</span>;
   const typeLabel = (entry: DeletedEntryProp) => t(entry.entryType === "DIRECTORY" ? "recycleBinSection.entryType.directory" : "recycleBinSection.entryType.file");

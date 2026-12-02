@@ -53,6 +53,7 @@ type PermissionsPayload = PermissionOptionPage & {
     username: string;
     displayName: string | null;
     accountType: AccountType;
+    inactiveMembership: { kind: "unassigned" } | { kind: "archived"; teamId: string; name: string; identityTemplateId: string } | null;
     teamId: string | null;
     identityTemplateId: string | null;
     effectivePermissions: string[];
@@ -131,7 +132,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
   const [accountType, setAccountType] = useState<AccountType>("customer");
   const [teamId, setTeamId] = useState("");
   const [selectedTemplate, setSelectedTemplate] = useState<IdentityTemplateInfo | null>(null);
-  const identityTemplateId = selectedTemplate?.id ?? "identity:viewer";
+  const identityTemplateId = selectedTemplate?.id ?? "";
   const [grants, setGrants] = useState<StorageGrant[]>([]);
   const [newNodeId, setNewNodeId] = useState("");
   const [serverGrants, setServerGrants] = useState<ServerGrant[]>([]);
@@ -147,16 +148,16 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
     const controller = new AbortController();
     const load = async () => {
       const data = await readPermissionPage<PermissionsPayload>(userId, { includeAssigned: "1" }, controller.signal);
-      const id = data.user.identityTemplateId ?? "identity:viewer";
-      const template = data.identityTemplates.find(item => item.id === id)
-        ?? (await readPermissionPage(userId, { resource: "identityTemplates", id, pageSize: "1" }, controller.signal)).identityTemplates.find(item => item.id === id);
+      const id = data.user.identityTemplateId;
+      const template = id ? data.identityTemplates.find(item => item.id === id)
+        ?? (await readPermissionPage(userId, { resource: "identityTemplates", id, pageSize: "1" }, controller.signal)).identityTemplates.find(item => item.id === id) : null;
       if (controller.signal.aborted) return;
       setPayload(data);
       setAccountType(data.user.accountType);
-      setTeamId(data.user.teamId ?? data.customers[0]?.id ?? "");
+      setTeamId(data.user.teamId ?? "");
       // A template can disappear between the initial read and its ID lookup.
       // Preserve the saved ID until the administrator chooses a replacement.
-      setSelectedTemplate(template ?? { id, name: id, isBuiltin: false, permissions: [] });
+      setSelectedTemplate(template ?? (id ? { id, name: id, isBuiltin: false, permissions: [] } : null));
       setGrants(data.user.storageAccess);
       setServerGrants(data.user.serverAccess);
     };
@@ -177,10 +178,12 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
   const newNode = nodesById.get(newNodeId) ?? nodes.options[0];
   const servers = usePermissionOptions(userId, "servers", t("usersPerm.section.servers"), payload, serverGrants.map(grant => grant.server));
   const serverGrantMap = new Map(serverGrants.map(grant => [grant.serverId, grant]));
-  const accountChanged = Boolean(payload) && (
-    accountType !== payload!.user.accountType
-    || (accountType === "customer" && (teamId !== payload!.user.teamId || identityTemplateId !== payload!.user.identityTemplateId))
-  );
+  const saved = payload?.user;
+  const accountChange = !saved ? undefined : accountType === "admin"
+    ? saved.accountType !== "admin" ? { type: "admin" as const } : undefined
+    : teamId && identityTemplateId && (teamId !== saved.teamId || identityTemplateId !== saved.identityTemplateId)
+      ? { type: "customer" as const, teamId, identityTemplateId } : undefined;
+  const incompleteDestination = accountType === "customer" && ((!teamId && saved?.accountType === "admin") || (Boolean(teamId) && !identityTemplateId));
   // Narrowing lists the saved customer's servers; edit it once the customer is saved.
   const narrowingEditable = accountType === "customer" && Boolean(payload?.user.teamId) && teamId === payload?.user.teamId;
   const previewPermissions = accountType === "admin" ? null : groupPermissionsByDomain(selectedTemplate?.permissions ?? []);
@@ -204,7 +207,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
   };
 
   const save = async () => {
-    if (!payload) return;
+    if (!payload || incompleteDestination) return;
     setSaving(true);
     setMessage(null);
     const normalizedGrants = normalizeStorageGrants(grants);
@@ -216,7 +219,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
     try {
       const patch = permissionChanges(payload, {
         userId,
-        account: accountChanged ? (accountType === "admin" ? { type: "admin" } : { type: "customer", teamId, identityTemplateId }) : undefined,
+        account: accountChange,
         ...(narrowingEditable ? {
           storageAccess: normalizedGrants,
           storageAccessScopeIds: [...payload.user.storageAccess, ...grants].map(grant => grant.storageNodeId),
@@ -234,7 +237,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
       });
       addToast("success", t("usersPerm.success.saved"));
       // Moved to another customer (or between administrator and customer): what can be narrowed is different now.
-      if (accountChanged) reload();
+      if (accountChange) reload();
       onSaved();
     } catch (error) {
       setMessage({ type: "error", text: getErrorMessage(error, t("usersPerm.error.saveFailed")) });
@@ -257,7 +260,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
       closeLabel={t("usersPerm.action.close")}
       footer={<>
         <ActionButton variant="secondary" onClick={onClose}>{t("usersPerm.action.cancel")}</ActionButton>
-        {payload ? <ActionButton onClick={save} loading={saving}>{saving ? t("usersPerm.action.saving") : t("usersPerm.action.save")}</ActionButton> : null}
+        {payload ? <ActionButton onClick={save} loading={saving} disabled={incompleteDestination}>{saving ? t("usersPerm.action.saving") : t("usersPerm.action.save")}</ActionButton> : null}
       </>}
     >
         <div ref={bodyTopRef} />
@@ -280,12 +283,15 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
                   <label className="text-sm text-[var(--text-secondary)]">
                     <span className="ui-label mb-1 block">{t("usersPerm.account.customer")}</span>
                     <select value={teamId} onChange={(event) => setTeamId(event.target.value)} className={cn(UI_INPUT, "text-sm")}>
+                      {!payload.user.teamId && <option value="">{payload.user.inactiveMembership?.kind === "archived"
+                        ? t("usersPage.customerDeleted", { name: payload.user.inactiveMembership.name }) : t("usersPage.noCustomer")}</option>}
                       {payload.customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
                     </select>
                   </label>
                   <label className="text-sm text-[var(--text-secondary)]">
                     <span className="ui-label mb-1 block">{t("usersPerm.account.template")}</span>
-                    <select value={identityTemplateId} onChange={(event) => setSelectedTemplate(templates.options.find(item => item.id === event.target.value) ?? null)} className={cn(UI_INPUT, "text-sm")}>
+                    <select value={teamId ? identityTemplateId : ""} disabled={!teamId} onChange={(event) => setSelectedTemplate(templates.options.find(item => item.id === event.target.value) ?? null)} className={cn(UI_INPUT, "text-sm")}>
+                      {(!teamId || !identityTemplateId) && <option value="">—</option>}
                       {templates.options.map((template) => <option key={template.id} value={template.id}>{identityTemplateName(template, t)}</option>)}
                     </select>
                   </label>

@@ -1,4 +1,5 @@
-import { directEndpointChanged, directLaunchReceipt, lockDirectResultBinding } from "./direct-identity";
+import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
+import { completeDirectDownload } from "./direct-publication";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import { relayContentStatus } from "@/lib/downloads/relay-status";
 /**
@@ -23,12 +24,12 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
-import { safeTaskFileStem, shellQuote } from "@/lib/downloads/remote-command";
+import { directExitFile, directStagePath, openLaunchDirectory, safeTaskFileStem, shellQuote } from "@/lib/downloads/remote-command";
 import { ensureAria2Daemon, removeDownload } from "@/lib/aria2/service";
 import { t } from "@/lib/i18n/service-translations";
 import { rm } from "node:fs/promises";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
-import { deriveDownloadFileNameFromUrl, indexDownloadedFileEntry } from "@/lib/downloads/helpers";
+import { deriveDownloadFileNameFromUrl } from "@/lib/downloads/helpers";
 
 // Don't touch a row an open UI is actively refreshing (route-patch bumps
 // updatedAt on every refresh). Past this, no one is watching.
@@ -42,7 +43,7 @@ const UNREACHABLE_FAIL_MS = 6 * 60 * 60_000;
 const DEFAULT_LIMIT = 20;
 
 type ProbeResult =
-  | { state: "COMPLETED"; size: string | null; resolvedFileName: string | null }
+  | { state: "COMPLETED" | "READY"; size: string; resolvedFileName: string }
   | { state: "FAILED" }
   | { state: "RUNNING"; completedBytes: string | null; totalBytes: string | null }
   | { state: "UNKNOWN" }
@@ -66,28 +67,29 @@ export async function probeDirectDownloadRemote(input: {
   requiresReceipt?: boolean;
 }): Promise<ProbeResult> {
   const stem = safeTaskFileStem(input.taskId);
-  const pidFile = `/tmp/app-dl-${stem}.pid`;
-  const exitFile = `${pidFile}.exit`;
+  const pidFile = "/proc/self/fd/9/pid";
+  const exitFile = directExitFile;
   const resolvedName = input.fileName || deriveDownloadFileNameFromUrl(input.url) || "download";
   const outputPath = `${input.targetPath.replace(/\/$/, "")}/${resolvedName}`;
   const output = shellQuote(outputPath);
+  const stage = shellQuote(directStagePath(input.taskId, input.targetPath));
   const probeCommand = [
+    openLaunchDirectory(input.taskId, false),
     `id=${shellQuote(stem)}`,
     'pat="\\\\.vch-$id\\\\.part"',
     `if [ -e ${shellQuote(exitFile + ".publish")} ] || [ -L ${shellQuote(exitFile + ".publish")} ]; then`,
     // Measure the same open regular file whose device/inode matches the durable publication receipt.
     `  if [ ! -L ${output} ] && [ -f ${output} ] && exec 3<${output} && [ ${output} -ef /proc/self/fd/3 ] &&`,
     `    [ "$(stat -Lc '%d:%i' /proc/self/fd/3)" = "$(cat -- ${shellQuote(exitFile + ".publish")})" ] && size=$(stat -Lc %s /proc/self/fd/3); then`,
-    `    printf '%s\\n' COMPLETED "$size" ${output}; else echo UNVERIFIED; fi`,
-    ...(input.requiresReceipt ? [`elif [ "$(cat -- ${shellQuote(exitFile)} 2>/dev/null)" = 0 ]; then echo UNVERIFIED`] : []),
+    `    printf '%s\\n' COMPLETED "$size" ${output}`,
+    `  elif [ -f ${stage} ] && [ ! -L ${stage} ] && exec 3<${stage} && [ "$(stat -Lc '%d:%i' /proc/self/fd/3)" = "$(cat -- ${shellQuote(exitFile + ".publish")})" ]; then`,
+    `    printf '%s\\n' READY "$(stat -Lc %s /proc/self/fd/3)" ${output}; else echo UNVERIFIED; fi`,
     `elif [ -f ${shellQuote(exitFile)} ]; then`,
     "  status=$(cat " + shellQuote(exitFile) + " 2>/dev/null || echo 1)",
-    `  if [ "$status" = 0 ] && [ -f ${output} ] && [ ! -L ${output} ] && size=$(stat -c %s -- ${output}); then`,
-    `    printf '%s\\n' COMPLETED "$size" ${output}`,
-    "  else echo FAILED; fi",
+    '  if [ "$status" = 0 ]; then echo UNVERIFIED; else echo FAILED; fi',
     'elif pgrep -f -- "$pat" >/dev/null 2>&1; then',
     "  echo RUNNING",
-    `  partial=${output}.vch-"$id".part`,
+    `  partial=${stage}`,
     '  if [ -f "$partial" ] && [ ! -L "$partial" ]; then stat -c %s -- "$partial"; else echo 0; fi',
     `  tail -n 1 -- ${shellQuote(pidFile + ".total")} 2>/dev/null || true`,
     'elif [ "$?" -ne 1 ]; then echo UNKNOWN',
@@ -96,20 +98,17 @@ export async function probeDirectDownloadRemote(input: {
     "fi",
   ].join("\n");
 
-  const { stdout } = await execRemoteCommand({
+  const { stdout, exitCode } = await execRemoteCommand({
     ...input.sshParams,
     command: probeCommand,
     timeout: 10000,
   });
+  if (exitCode != null && exitCode !== 0) return { state: "UNVERIFIED" };
   const [remoteState, sizeLine, resolvedPathLine] = stdout.trim().split(/\r?\n/);
-  if (remoteState === "COMPLETED") {
+  if (remoteState === "COMPLETED" || remoteState === "READY") {
     const size = /^\d+$/.test(sizeLine ?? "") ? sizeLine ?? null : null;
     if (size === null) return { state: "FAILED" };
-    const resolvedFileName =
-      input.fileName ||
-      (resolvedPathLine ? resolvedPathLine.split("/").filter(Boolean).pop() ?? null : null) ||
-      deriveDownloadFileNameFromUrl(input.url);
-    return { state: "COMPLETED", size, resolvedFileName };
+    return { state: remoteState, size, resolvedFileName: resolvedName };
   }
   if (remoteState === "UNVERIFIED") return { state: "UNVERIFIED" };
   if (remoteState === "FAILED") return { state: "FAILED" };
@@ -180,8 +179,9 @@ export async function reconcileDirectTask(
   }
   if (directEndpointChanged(task)) return "skipped";
   let probe: ProbeResult;
+  let sshParams: SshParams;
   try {
-    const sshParams = await buildSshParamsFromServer(task.server, task.server.sshKey, task.server.teamId);
+    sshParams = await buildSshParamsFromServer(task.server, task.server.sshKey, task.server.teamId);
     probe = await probeDirectDownloadRemote({
       taskId: task.id,
       pid: task.pid,
@@ -222,29 +222,7 @@ export async function reconcileDirectTask(
     }
     return "skipped";
   }
-  // COMPLETED: finish the task the way a user refresh would have.
-  const size = probe.size;
-  return prisma.$transaction(async (tx) => {
-  if (!await lockDirectResultBinding(tx, task.server, task.transferManifest)) return "skipped";
-  const claimed = await tx.downloadTask.updateMany({
-    where: { id: task.id, status: "RUNNING" },
-    data: {
-      status: "COMPLETED",
-      progress: t("backend.downloads.progress.completed"),
-      ...(probe.resolvedFileName && !task.fileName ? { fileName: probe.resolvedFileName } : {}),
-      ...(size != null ? { fileSize: size, totalBytes: size, completedBytes: size } : {}),
-    },
-  });
-  if (claimed.count === 0) return "skipped";
-  await indexDownloadedFileEntry({
-    preserveRecycled: true,
-    storageNode: task.server.storageNode,
-    targetPath: task.targetPath,
-    fileName: probe.resolvedFileName,
-    size: size != null ? BigInt(size) : null,
-  }, tx);
-  return "completed" as const;
-  });
+  return completeDirectDownload(task, probe, sshParams);
 }
 
 type StaleTaskRow = Prisma.DownloadTaskGetPayload<{

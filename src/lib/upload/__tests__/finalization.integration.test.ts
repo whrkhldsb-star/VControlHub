@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
@@ -10,9 +12,9 @@ import { POST } from "@/app/api/images/upload/[id]/complete/route";
 
 const fixture = vi.hoisted(() => ({
   userId: "", failAfterCompletion: false,
-  directory: `/tmp/vch-finalization-integration-${process.pid}`,
+  directory: "",
 }));
-vi.mock("@/lib/image-bed/constants", () => ({ UPLOAD_DIR: fixture.directory }));
+vi.mock("@/lib/image-bed/constants", () => ({ get UPLOAD_DIR() { return fixture.directory; } }));
 vi.mock("@/lib/http/api-guard", () => ({
   withApiRoute: async (_request: Request, _options: unknown, callback: (context: unknown) => Promise<Response>) => {
     try {
@@ -24,9 +26,6 @@ vi.mock("@/lib/http/api-guard", () => ({
 }));
 vi.mock("@/lib/i18n/translations", () => ({ getServerLocale: async () => "en", t: (key: string) => key }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
-vi.mock("@/lib/storage/access-control", () => ({
-  assertStorageAccess: async () => ({ allowed: true }), releaseStorageQuotaGuard: async () => undefined,
-}));
 vi.mock("@/lib/upload/service", async (original) => {
   const actual = await original<typeof import("../service")>();
   return { ...actual, completeMediaUploadSession: async (params: Parameters<typeof actual.completeMediaUploadSession>[0]) => {
@@ -46,6 +45,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("image final
       throw new Error("Upload integration requires an isolated loopback audit/test database");
     }
     fixture.userId = id;
+    fixture.directory = join(tmpdir(), id);
     await prisma.user.create({ data: { id, username: id, passwordHash: "fixture-not-a-login-hash" } });
     await prisma.storageNode.create({ data: { id, name: id, driver: "LOCAL", basePath: `${fixture.directory}/linked` } });
     ready = true;
@@ -67,7 +67,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("image final
     await prisma.$disconnect();
   });
   const upload = async () => {
-    await mkdir(fixture.directory, { recursive: true });
+    await mkdir(join(fixture.directory, "linked"), { recursive: true });
     const buffer = await sharp({ create: { width: 32, height: 32, channels: 3, background: "#24a887" } }).png().toBuffer();
     const session = await initMediaUploadSession({ userId: id, filename: "fixture.png", mimeType: "image/png", totalSize: buffer.length, chunkSize: buffer.length });
     sessions.push(session.id);

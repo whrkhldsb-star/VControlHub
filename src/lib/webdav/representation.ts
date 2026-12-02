@@ -36,7 +36,7 @@ type Representation = {
 };
 const tag = (version: string) => '"' + createHash("sha256").update(version).digest("hex") + '"';
 const statTag = (nodeId: string, relativePath: string, size: number, lastModifiedMs?: number) =>
-  tag([nodeId, relativePath, size, lastModifiedMs ?? 0].join(":"));
+  "W/" + tag([nodeId, relativePath, size, lastModifiedMs ?? 0].join(":"));
 
 const MAX_CONCURRENT_SNAPSHOTS = 4;
 const MAX_CONCURRENT_SNAPSHOTS_PER_USER = 2;
@@ -233,8 +233,10 @@ export async function openRepresentation(
 export function putConditionsPass(headers: Headers, exists: boolean, etag: string | null) {
   const matches = (value: string, strong: boolean) => {
     if (value.trim() === "*") return exists;
-    const tags = value.match(/(?:W\/)?"[^"]*"/g) ?? [];
-    return exists && etag !== null && tags.some(candidate => (strong ? candidate : candidate.replace(/^W\//, "")) === etag);
+    const tags: readonly string[] = value.match(/(?:W\/)?"[^"]*"/g) ?? [];
+    if (!exists || etag === null) return false;
+    return strong ? !etag.startsWith("W/") && tags.includes(etag)
+      : tags.some(candidate => candidate.replace(/^W\//, "") === etag.replace(/^W\//, ""));
   };
   const match = headers.get("if-match"), none = headers.get("if-none-match");
   return (match === null || matches(match, true)) && (none === null || !matches(none, false));

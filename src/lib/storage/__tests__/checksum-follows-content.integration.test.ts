@@ -77,7 +77,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("file entry 
 	it("drops the checksum when a finished download replaces the file", async () => {
 		await indexWithChecksum("image.iso", "old image");
 
-		await indexDownloadedFileEntry({ storageNode: { id: nodeId, basePath: root }, targetPath: root, fileName: "image.iso", size: 4096 });
+		// Download targets use the remote POSIX namespace, regardless of the test host.
+		await indexDownloadedFileEntry({ storageNode: { id: nodeId, basePath: "/data" }, targetPath: "/data", fileName: "image.iso", size: 4096 });
 
 		expect(await row("image.iso")).toEqual({ size: BigInt(4096), checksumSha256: null });
 	}, 30_000);

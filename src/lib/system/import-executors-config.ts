@@ -11,7 +11,8 @@ import { planAiProviders, planSnippets, ProviderDefaultBusy, writableSetting } f
 import { ValidationError } from "@/lib/errors";
 import { Prisma } from "@prisma/client";
 import type { TurnstileConfig } from "@/lib/auth/turnstile";
-import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING, turnstileConfigRejected } from "@/lib/auth/turnstile-preflight";
+import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING, turnstileConfigRejected, turnstileSecretForWrite } from "@/lib/auth/turnstile-preflight";
+import { encrypt, isEncrypted } from "@/lib/crypto/service";
 import { t as translate } from "@/lib/i18n/service-translations";
 import { relatedSettingKeys, validateSettingBindings } from "@/lib/settings/bindings";
 import { allowsKeylessProvider } from "@/lib/ai/provider-http";
@@ -70,31 +71,32 @@ export async function plannedTurnstileSettings(
   if (rows.length === 0) return null;
   const stored = new Map((await db.setting.findMany({ where: { key: { in: keys } }, select: { key: true, value: true } }))
     .map((row) => [row.key, row.value]));
-  const next = new Map(keys.map((key) => [key, isSensitiveKey(key) ? readStoredSecret(stored.get(key) ?? "") : stored.get(key) ?? ""]));
-  let writes = 0;
+  const writes = new Map<string, string>();
   for (const row of rows) {
     if (!options.overwriteExisting && stored.has(row.key)) continue;
     try {
-      next.set(row.key, importSettingValue(row.key, row.value, mode === "full"));
+      writes.set(row.key, importSettingValue(row.key, row.value, mode === "full"));
     } catch {
       return null;
     }
-    writes++;
   }
-  return writes ? { siteKey: next.get(TURNSTILE_SITE_KEY_SETTING) ?? "", secretKey: next.get(TURNSTILE_SECRET_KEY_SETTING) ?? "" } : null;
+  const secretKey = turnstileSecretForWrite(writes, () => readStoredSecret(stored.get(TURNSTILE_SECRET_KEY_SETTING) ?? ""));
+  return secretKey ? { siteKey: writes.get(TURNSTILE_SITE_KEY_SETTING) ?? stored.get(TURNSTILE_SITE_KEY_SETTING) ?? "", secretKey } : null;
 }
 
 /** The import's Turnstile preflight: a secret Cloudflare rejects would refuse every login once imported. */
 export async function assertImportedTurnstileAccepted(
-  db: Pick<Tx, "setting">, settings: ExportFile["tables"]["settings"], options: ImportOptions, mode?: ExportFile["exportMode"],
-): Promise<void> {
+  db: Pick<Tx, "setting">, settings: ExportFile["tables"]["settings"], options: ImportOptions, mode?: ExportFile["exportMode"], previouslyChecked?: TurnstileConfig | null,
+): Promise<TurnstileConfig | null> {
   const planned = await plannedTurnstileSettings(db, settings, options, mode);
-  if (planned && await turnstileConfigRejected(planned)) {
+  const alreadyChecked = planned && previouslyChecked && planned.siteKey === previouslyChecked.siteKey && planned.secretKey === previouslyChecked.secretKey;
+  if (planned && !alreadyChecked && await turnstileConfigRejected(planned)) {
     throw new ValidationError(translate("backend.settings.turnstileSecretRejected"), {
       field: TURNSTILE_SECRET_KEY_SETTING,
       reason: "backend.settings.turnstileSecretRejected",
     });
   }
+  return planned;
 }
 
 export async function importSettings(
@@ -129,6 +131,23 @@ function providerHttpOrigin(baseUrl: string | undefined, type?: string): string 
   }
 }
 
+/** Full backups can carry portable ciphertext (even when the source key is
+ * not installed here yet). Do not mistake a colon-delimited API key for it. */
+function isProviderKeyEnvelope(key: string): boolean {
+  if (!isEncrypted(key)) return false;
+  const parts = key.split(":");
+  return parts.slice(0, -1).every(part => Buffer.from(part, "base64").length === 16)
+    && parts.every(part => Buffer.from(part, "base64").toString("base64") === part);
+}
+
+function importedProviderKey(key: string): string {
+  return !key || isProviderKeyEnvelope(key) ? key : encrypt(key);
+}
+
+function comparableProviderKey(key: string): string {
+  return isProviderKeyEnvelope(key) ? safeDecryptApiKey(key) : key;
+}
+
 // 15. AiProviders (FK try/catch on create → pre-filter FK validity for createdBy)
 export async function importAiProviders(
   tx: Tx,
@@ -156,13 +175,13 @@ export async function importAiProviders(
       const sameBinding = current.type === r.type && current.createdBy === r.createdBy
         && origin !== null && origin === providerHttpOrigin(r.baseUrl, r.type);
       const clearKey = (mode === "full" && (r.apiKey === null || r.apiKey === "")) || !sameBinding && (!r.apiKey?.trim() || r.apiKey === current.apiKey
-        || safeDecryptApiKey(r.apiKey) === safeDecryptApiKey(current.apiKey));
+        || comparableProviderKey(r.apiKey) === comparableProviderKey(current.apiKey));
       await tx.aiProvider.update({
         where: { id: r.id, createdBy: current.createdBy, type: current.type, baseUrl: current.baseUrl, updatedAt: current.updatedAt },
         data: {
           name: r.name,
           type: r.type as never,
-          ...(clearKey ? { apiKey: "" } : r.apiKey ? { apiKey: r.apiKey } : {}),
+          ...(clearKey ? { apiKey: "" } : r.apiKey ? { apiKey: importedProviderKey(r.apiKey) } : {}),
           baseUrl: r.baseUrl,
           defaultModel: r.defaultModel,
           availableModels: r.availableModels,
@@ -174,7 +193,7 @@ export async function importAiProviders(
       counts.updated++;
     } else {
       await tx.aiProvider.create({ data: {
-        id: r.id, name: r.name, type: r.type as never, apiKey: r.apiKey ?? "", baseUrl: r.baseUrl,
+        id: r.id, name: r.name, type: r.type as never, apiKey: importedProviderKey(r.apiKey ?? ""), baseUrl: r.baseUrl,
         defaultModel: r.defaultModel, availableModels: r.availableModels, isDefault: defaults.get(ownerOf(r)) === r.id,
         enabled: r.enabled && (Boolean(r.apiKey) || allowsKeylessProvider(r.baseUrl, r.type)), settings: r.settings as Prisma.InputJsonValue, createdBy: r.createdBy,
       } });

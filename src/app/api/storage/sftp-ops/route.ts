@@ -36,6 +36,7 @@ import {
 import { outsideDeleteBatchWhere } from "@/lib/files/recycle-bin";
 import { lockStorageWrite } from "@/lib/storage/mutation-lock";
 import { previousFileIndexFields, writeFileIndex } from "@/lib/storage/file-write-index";
+import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
 import { createLogger } from "@/lib/logging";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { guessContentType } from "@/lib/http/mime-types";
@@ -59,11 +60,16 @@ const logger = createLogger("api:storage:sftp-ops");
 /** Hard cap for directory-descendant rewrites. Hitting the cap must fail closed. */
 const DIRECTORY_CHILD_REWRITE_LIMIT = 10_000;
 
+// Prisma emits ILIKE for an insensitive equals, including its wildcard syntax.
+function sftpPathEquals(relativePath: string, caseInsensitive: boolean) {
+  return caseInsensitive ? { equals: escapeLikeLiteral(relativePath), mode: "insensitive" as const } : relativePath;
+}
+
 async function softDeleteSftpIndex(storageNodeId: string, relativePath: string, isDirectory = false, caseInsensitive = false) {
   const normalizedPrefix = relativePath.endsWith("/")
     ? relativePath
     : `${relativePath}/`;
-  const exactPath = caseInsensitive ? { equals: relativePath, mode: "insensitive" as const } : relativePath;
+  const exactPath = sftpPathEquals(relativePath, caseInsensitive);
   const prefixMode = caseInsensitive ? { mode: "insensitive" as const } : {};
   if (isDirectory) {
     // Fail closed for huge trees — same limit as rename rewrites.
@@ -82,7 +88,7 @@ async function softDeleteSftpIndex(storageNodeId: string, relativePath: string, 
       );
     }
   }
-  await prisma.fileEntry.updateMany({
+  return prisma.fileEntry.updateMany({
     where: isDirectory
       ? {
           storageNodeId, isDeleted: false,
@@ -112,7 +118,7 @@ async function resolveIndexedIsDirectory(
   const indexed = await prisma.fileEntry.findFirst({
     where: {
       storageNodeId,
-      relativePath: caseInsensitive ? { equals: relativePath, mode: "insensitive" as const } : relativePath,
+      relativePath: sftpPathEquals(relativePath, caseInsensitive),
       isDeleted: false,
     },
     select: { entryType: true },
@@ -137,7 +143,7 @@ async function renameSftpIndex(
   const newPrefix = newRelativePath.endsWith("/")
     ? newRelativePath
     : `${newRelativePath}/`;
-  const exactOld = caseInsensitive ? { equals: oldRelativePath, mode: "insensitive" as const } : oldRelativePath;
+  const exactOld = sftpPathEquals(oldRelativePath, caseInsensitive);
   const prefixMode = caseInsensitive ? { mode: "insensitive" as const } : {};
   let children: Array<{ id: string; relativePath: string }> = [];
   if (isDirectory) {
@@ -196,7 +202,7 @@ async function sftpIndexHasPath(
     where: {
       storageNodeId,
       OR: [
-        { relativePath: caseInsensitive ? { equals: relativePath, ...mode } : relativePath },
+        { relativePath: sftpPathEquals(relativePath, caseInsensitive) },
         { relativePath: { startsWith: escapeLikeLiteral(`${relativePath}/`), ...mode } },
       ],
     },
@@ -317,54 +323,23 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
             throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${recycled.relativePath}` }));
           }
         }
-        // Index-first: mark DB entries as deleted before removing the physical
-        // backing object. If the physical delete fails, the index is already
-        // soft-deleted so the UI no longer shows the entry — but the file
-        // remains on disk and can be cleaned up manually or by a future
-        // reconciliation pass. This avoids the previous "file gone but index
-        // still shows" inconsistency.
         const affectedShareIds = await findAffectedShareIds({
           storageNodeId: node.id,
           relativePath: normalizedRelativePath,
           isDirectory,
           caseInsensitive: windowsSftp,
         });
-        await softDeleteSftpIndex(node.id, normalizedRelativePath, isDirectory, windowsSftp);
+        const deleted = await softDeleteSftpIndex(node.id, normalizedRelativePath, isDirectory, windowsSftp);
         if (affectedShareIds.length > 0) {
           await prisma.shareLink.updateMany({
             where: { id: { in: affectedShareIds }, revokedAt: null },
             data: { revokedAt: new Date() },
           });
         }
-        let physicalDeleted = true;
-        let physicalErrorMessage: string | null = null;
-        try {
-          await deleteBackingObject({
-            storageNode: node,
-            relativePath: normalizedRelativePath,
-            isDirectory,
-            tolerateMissing: true,
-          });
-        } catch (physicalError) {
-          physicalDeleted = false;
-          physicalErrorMessage =
-            getErrorMessage(physicalError, String(physicalError));
-          logger.warn("physical delete failed after index soft-delete; file may remain on disk", physicalError, { nodeId, relativePath: normalizedRelativePath });
-        }
-        // Index is soft-deleted either way; surface partial success so clients/ops don't assume disk is clean.
-        if (!physicalDeleted) {
-          return NextResponse.json(
-            {
-              success: false,
-              partial: true,
-              indexDeleted: true,
-              physicalDeleted: false,
-              warning: physicalErrorMessage?.slice(0, 300) || "Physical delete failed; index entry was soft-deleted",
-            },
-            { status: 207 },
-          );
-        }
-        return NextResponse.json({ success: true, indexDeleted: true, physicalDeleted: true });
+        // An indexed descendant owns its bytes even if the folder itself was never indexed.
+        if (deleted.count > 0) return NextResponse.json({ success: true, indexDeleted: true, physicalDeleted: false });
+        await deleteBackingObject({ storageNode: node, relativePath: normalizedRelativePath, isDirectory, tolerateMissing: true });
+        return NextResponse.json({ success: true, indexDeleted: false, physicalDeleted: true });
       }
 
       case "rename": {
@@ -379,10 +354,10 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
         const indexed = await prisma.fileEntry.findFirst({
           where: {
             storageNodeId: node.id,
-            relativePath: windowsSftp ? { equals: normalizedRelativePath, mode: "insensitive" as const } : normalizedRelativePath,
+            relativePath: sftpPathEquals(normalizedRelativePath, windowsSftp),
             isDeleted: false,
           },
-          select: { entryType: true, size: true },
+          select: { id: true, entryType: true, size: true },
         });
         const size = indexed?.entryType === "FILE" ? indexed.size : null;
         renameAdmission = await lockStorageWriteAccess({
@@ -406,7 +381,7 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
         }
         if (renameAdmission.matchedGrantId && size != null) {
           const live = await prisma.fileEntry.findFirst({
-            where: { storageNodeId: node.id, relativePath: normalizedRelativePath, isDeleted: false, entryType: "FILE", size },
+            where: { id: indexed!.id, storageNodeId: node.id, relativePath: sftpPathEquals(normalizedRelativePath, windowsSftp), isDeleted: false, entryType: "FILE", size },
             select: { id: true },
           });
           if (!live || stat.type !== "file" || !Number.isSafeInteger(stat.size) || BigInt(stat.size) !== size) {
@@ -513,7 +488,10 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
             try {
               await renameSftpIndex(node.id, normalizedNewRelativePath, normalizedRelativePath, isDirectory, windowsSftp);
             } catch (rollbackError) {
-              logger.error("index rollback failed after physical rename error; index may be inconsistent", rollbackError, { nodeId, oldPath: normalizedRelativePath, newPath: normalizedNewRelativePath });
+              throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.moveUnconfirmed", {
+                v0: normalizedRelativePath, v1: normalizedNewRelativePath,
+                v2: [getErrorMessage(physicalError, String(physicalError)), getErrorMessage(rollbackError, String(rollbackError))].join("; "),
+              }), { cause: new AggregateError([physicalError, rollbackError]) });
             }
             if (destAfter != null) {
               throw new ConflictError(apiCopy("apiCopy.target.file.already.exists.0c91e640", { v0: normalizedNewRelativePath }));
@@ -672,9 +650,7 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
         const indexed = await prisma.fileEntry.findFirst({
           where: {
             storageNodeId: node.id,
-            relativePath: windowsSftp
-              ? { equals: normalizedRelativePath, mode: "insensitive" }
-              : normalizedRelativePath,
+            relativePath: sftpPathEquals(normalizedRelativePath, windowsSftp),
           },
           select: { ...previousFileIndexFields, relativePath: true },
         });
@@ -709,8 +685,7 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
         try {
           await writeBackingObject({ storageNode: node, relativePath: normalizedRelativePath, content: body.content });
         } catch (error) {
-          await rollback();
-          throw error;
+          await reconcileBufferWrite({ storageNode: node, relativePath: normalizedRelativePath, content: Buffer.from(body.content), wasAbsent: previousStat === null, error, rollback });
         }
         // Hand back the post-write mtime so the editor's *next* save carries a
         // token matching what is now on the remote. Reusing the local clock here

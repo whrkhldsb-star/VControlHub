@@ -7,7 +7,7 @@ const { cookiesMock, verifyPending2faTokenMock, createSessionTokenMock, getConfi
 	getConfiguredSessionTtlSecondsMock: vi.fn(),
 	generateCsrfTokenMock: vi.fn(),
 	verifyTotpMock: vi.fn(),
-	prismaMock: { $executeRaw: vi.fn(), user: { findUnique: vi.fn(), updateMany: vi.fn() } },
+	prismaMock: { $transaction: vi.fn(), $queryRaw: vi.fn(), user: { findUnique: vi.fn(), updateMany: vi.fn() } },
 	auditUserActionMock: vi.fn(),
 	auditSystemActionMock: vi.fn(),
 	checkRateLimitMock: vi.fn(),
@@ -95,7 +95,9 @@ describe("POST /api/auth/2fa/verify-login", () => {
 		});
 		verifyTotpMock.mockReturnValue({ valid: true, timeStep: 12345678 });
 		prismaMock.user.updateMany.mockResolvedValue({ count: 1 });
-		prismaMock.$executeRaw.mockResolvedValue(1);
+		prismaMock.$transaction.mockImplementation(fn => fn(prismaMock));
+		prismaMock.$queryRaw.mockResolvedValue([{ remaining: 0 }]);
+		auditUserActionMock.mockResolvedValue(undefined);
 		createSessionTokenMock.mockResolvedValue("session-token");
 		getConfiguredSessionTtlSecondsMock.mockResolvedValue(7 * 24 * 60 * 60);
 		generateCsrfTokenMock.mockReturnValue("csrf-token");
@@ -153,7 +155,7 @@ describe("POST /api/auth/2fa/verify-login", () => {
 				mustChangePassword: false,
 				currentTeamId: null,
 			},
-			{ remember: false, credentialBinding: sessionPayload.credentialBinding },
+			{ remember: false, ttlSeconds: 604800, credentialBinding: sessionPayload.credentialBinding, lastRecoveryCode: false }, prismaMock,
 		);
 		expect(getConfiguredSessionTtlSecondsMock).toHaveBeenCalledWith(false);
 		const setCookies = response.headers.getSetCookie();
@@ -213,7 +215,7 @@ describe("POST /api/auth/2fa/verify-login", () => {
 				mustChangePassword: false,
 				currentTeamId: "team_1",
 			},
-			{ remember: false, credentialBinding: sessionPayload.credentialBinding },
+			{ remember: false, ttlSeconds: 604800, credentialBinding: sessionPayload.credentialBinding, lastRecoveryCode: false }, prismaMock,
 		);
 	});
 
@@ -257,7 +259,7 @@ describe("POST /api/auth/2fa/verify-login", () => {
 				mustChangePassword: false,
 				currentTeamId: null,
 			},
-			{ remember: true, credentialBinding: sessionPayload.credentialBinding },
+			{ remember: true, ttlSeconds: 2592000, credentialBinding: sessionPayload.credentialBinding, lastRecoveryCode: false }, prismaMock,
 		);
 		expect(getConfiguredSessionTtlSecondsMock).toHaveBeenCalledWith(true);
 		const cookies = response.headers.getSetCookie().join("\n");
@@ -276,7 +278,8 @@ describe("POST /api/auth/2fa/verify-login", () => {
 		}));
 
 		expect(response.status).toBe(200);
-		expect(prismaMock.$executeRaw).toHaveBeenCalledWith(expect.anything(), "recovery-hash", DB_UTC_NOW, "u_1", "secret", "recovery-hash");
+		expect(await response.json()).toEqual({ success: true, recoveryGrace: true });
+		expect(prismaMock.$queryRaw).toHaveBeenCalledWith(expect.anything(), "recovery-hash", DB_UTC_NOW, "u_1", "secret", "recovery-hash");
 		expect(auditUserActionMock).toHaveBeenCalledWith(
 			"u_1",
 			"auth.login_2fa_recovery_ok",

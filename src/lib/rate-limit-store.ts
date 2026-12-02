@@ -360,7 +360,8 @@ const CHALLENGE_WINDOW = READ_LOCKOUT + `
 local window, limit, ticket = tonumber(ARGV[1]), tonumber(ARGV[2]), ARGV[3]
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
 if ARGV[4] == 'reserve' then
-  if readLockout(KEYS[2]) or redis.call('ZCARD', KEYS[1]) >= limit then return 0 end
+  local state = readLockout(KEYS[2])
+  if (state and state.lockedUntil ~= cjson.null and state.lockedUntil > now) or redis.call('ZCARD', KEYS[1]) >= limit then return 0 end
   redis.call('ZADD', KEYS[1], now + window, ticket)
   redis.call('PEXPIRE', KEYS[1], window)
   return 1

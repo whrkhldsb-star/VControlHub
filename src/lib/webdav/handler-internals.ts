@@ -93,6 +93,10 @@ export function normalizeWebDavRelativePath(
   return normalized.path;
 }
 
+export function supportsWebDavDriver(driver: string) {
+  return ["LOCAL", "SFTP", "WEBDAV", "AGENT"].includes(driver);
+}
+
 export async function loadNode(
   storageNodeId: string,
   session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
@@ -104,7 +108,7 @@ export async function loadNode(
     where: { id: storageNodeId, ...storageNodeTeamWhere(session) },
     select: { ...storageFileNodeSelect, name: true },
   });
-  if (!node || !["LOCAL", "SFTP", "WEBDAV", "AGENT"].includes(node.driver)) {
+  if (!node || !supportsWebDavDriver(node.driver)) {
     throw new NotFoundError(
       t("backend.webdav.storageNodeNotFoundOrNotWebdavCapable"),
     );
@@ -153,7 +157,7 @@ export async function findEntry(storageNodeId: string, relativePath: string, cas
   return prisma.fileEntry.findFirst({
     where: {
       storageNodeId,
-      relativePath: caseInsensitive ? { equals: relativePath, mode: "insensitive" as const } : relativePath,
+      relativePath: caseInsensitive ? { equals: escapeLikePrefix(relativePath), mode: "insensitive" as const } : relativePath,
       isDeleted: false,
     },
   });
@@ -300,7 +304,7 @@ export async function ensureDirectoryIndexAndBacking(input: {
         const indexed = await prisma.fileEntry.findFirst({
           where: {
             storageNodeId: input.storageNodeId,
-            relativePath: caseInsensitive ? { equals: built, mode: "insensitive" as const } : built,
+            relativePath: caseInsensitive ? { equals: escapeLikePrefix(built), mode: "insensitive" as const } : built,
           },
           select: { id: true },
         }).catch(() => true);

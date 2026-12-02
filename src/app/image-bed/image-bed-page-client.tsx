@@ -54,7 +54,10 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 		deleting,
 		showLegacyUpload,
 		setShowLegacyUpload,
-		storageNodes,
+		storageNodes: uploadNodes,
+		publishNodes,
+		uploadForm,
+		setUploadForm,
 		publishForm,
 		setPublishForm,
 		uploadProgress,
@@ -88,7 +91,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 		<PageShell>
 			<PageHeader eyebrow={t("imageBedPage.hero.eyebrow")} title={t("imageBedPage.hero.title")} description={t("imageBedPage.hero.description")}>
 				{canReadStorage && <ButtonLink variant="secondary" href="/media?type=image"><ImageIcon size={16} aria-hidden />{t("imageBedPage.hero.openMedia")}</ButtonLink>}
-				{canWrite && <ActionButton type="button" onClick={openPublishModal}><HardDrive size={16} aria-hidden />{t("imageBedPage.hero.publishFromStorage")}</ActionButton>}
+				{canWrite && canReadStorage && <ActionButton type="button" onClick={openPublishModal}><HardDrive size={16} aria-hidden />{t("imageBedPage.hero.publishFromStorage")}</ActionButton>}
 				{canWrite && <ActionButton type="button" variant="secondary" aria-expanded={showLegacyUpload} aria-controls="image-bed-upload" onClick={() => { if (!showLegacyUpload) void fetchStorageNodes(false); setShowLegacyUpload(!showLegacyUpload); }}><Plus size={16} aria-hidden />{t("imageBedPage.legacy.title")}</ActionButton>}
 			</PageHeader>
 			<StatGrid cols={3}>
@@ -157,19 +160,19 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 			<section id="image-bed-upload" className="border-b border-[var(--border)] pb-4">
 				<div className="mt-2 grid grid-cols-1 items-center gap-2 text-xs sm:grid-cols-3">
 					<FormField htmlFor="imageBedLegacyNode" label={t("imageBedPage.legacy.nodeLabel")}>
-						<select id="imageBedLegacyNode" value={publishForm.storageNodeId} onChange={(e) => setPublishForm(pf => ({ ...pf, storageNodeId: e.target.value }))} onClick={(e) => e.stopPropagation()} className={UI_INPUT}>
+						<select id="imageBedLegacyNode" value={uploadForm.storageNodeId} onChange={(e) => setUploadForm(form => ({ ...form, storageNodeId: e.target.value }))} onClick={(e) => e.stopPropagation()} className={UI_INPUT}>
 							<option value="">{t("imageBedPage.legacy.defaultNode")}</option>
-							{storageNodes.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
+							{uploadNodes.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
 						</select>
 					</FormField>
 					<FormField htmlFor="imageBedLegacyPath" label={t("imageBedPage.legacy.pathLabel")}>
-						<input id="imageBedLegacyPath" type="text" value={publishForm.relativePath} onChange={(e) => setPublishForm(pf => ({ ...pf, relativePath: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.pathPlaceholder")} className={UI_INPUT} />
+						<input id="imageBedLegacyPath" type="text" value={uploadForm.relativePath} onChange={(e) => setUploadForm(form => ({ ...form, relativePath: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.pathPlaceholder")} className={UI_INPUT} />
 					</FormField>
 					<FormField htmlFor="imageBedUploadAlbum" label={t("imageBedPage.legacy.albumLabel")}>
 						{/* The upload album used to be taken from the search box, which is a
 						    substring query — searching "cover" then dropping files created an
 						    album named "cover". It is its own field now. */}
-						<input id="imageBedUploadAlbum" type="text" value={publishForm.album} onChange={(e) => setPublishForm(pf => ({ ...pf, album: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.albumPlaceholder")} className={UI_INPUT} />
+						<input id="imageBedUploadAlbum" type="text" value={uploadForm.album} onChange={(e) => setUploadForm(form => ({ ...form, album: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.albumPlaceholder")} className={UI_INPUT} />
 					</FormField>
 				</div>
 				<button
@@ -228,7 +231,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 			) : images.length === 0 ? (
 				// "No images yet" under a failed load would be a statement about images nobody could read.
 				listError != null ? null : (
-					<EmptyState icon={<ImageIcon size={24} aria-hidden />} action={search.trim() ? <ActionButton onClick={() => { setSearch(""); void refreshImages(1, ""); }}>{t("imageBedPage.clearSearch")}</ActionButton> : canWrite ? <ActionButton onClick={openPublishModal}>{t("imageBedPage.hero.publishFromStorage")}</ActionButton> : undefined}>
+					<EmptyState icon={<ImageIcon size={24} aria-hidden />} action={search.trim() ? <ActionButton onClick={() => { setSearch(""); void refreshImages(1, ""); }}>{t("imageBedPage.clearSearch")}</ActionButton> : canWrite && canReadStorage ? <ActionButton onClick={openPublishModal}>{t("imageBedPage.hero.publishFromStorage")}</ActionButton> : undefined}>
 						{t(search.trim() ? "imageBedPage.filteredEmpty" : canWrite ? "imageBedPage.empty" : "imageBedPage.readEmpty")}
 					</EmptyState>
 				)
@@ -271,7 +274,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 			{showPublishModal && (
 				<PublishFromStorageModal
 					publishForm={publishForm}
-					storageNodes={storageNodes}
+					storageNodes={publishNodes}
 					handlePublishFromStorage={handlePublishFromStorage}
 					setPublishForm={setPublishForm}
 					onClose={() => {

@@ -23,7 +23,7 @@ vi.mock("@/lib/runtime-settings/service", () => ({
 describe.skipIf(!process.env.TEST_REDIS_URL)("login lockout across Redis clients", () => {
   const account = "login-test-" + randomUUID();
   const ip = "192.0.2.5";
-  const keys = ["rl:lockout:" + account, "rl:lockout:" + account + "@" + ip];
+  const keys = ["rl:lockout:login:account:" + account, "rl:lockout:login:client:" + JSON.stringify([account, ip])];
   let first: typeof import("../rate-limit");
   let second: typeof first;
 
@@ -100,5 +100,31 @@ describe.skipIf(!process.env.TEST_REDIS_URL)("login lockout across Redis clients
     expect(await client!.pExpireTime(keys[1]!)).toBe(deadline);
     await client!.set(keys[0]!, JSON.stringify({ failCount: 24, lockedUntil: null, lastFailureAt: now - 900_001 }), { PX: 10_000 });
     await expect(first.recordLoginFailureAsync(account, ip)).resolves.toMatchObject({ failCount: 7, accountFailCount: 1, scope: "client", lockedUntil: deadline });
+  });
+
+  it("reserves remaining capacity on both instances; only an unexpired lock deadline stops every reservation", async () => {
+    const name = `${account}-budget`;
+    const [client] = clients;
+    const slot = await first.reserveLoginAttemptAsync(name, ip);
+    if (!slot.reserved) throw new Error("Expected an empty reservation window");
+    const key = `rl:lockout:${slot.reservation.clientKey}`;
+    const writeState = (lockedUntil: number | null) => client!.set(key, JSON.stringify({ failCount: 1, lastFailureAt: Date.now(), lockedUntil }), { PX: 60_000 });
+    try {
+      await first.settleLoginAttemptAsync(slot.reservation, true);
+      await writeState(null);
+      const next = await Promise.all([first, second, first, second].map(instance => instance.reserveLoginAttemptAsync(name, ip)));
+      expect(next.filter(result => result.reserved)).toHaveLength(4);
+      await expect(second.reserveLoginAttemptAsync(name, ip)).resolves.toMatchObject({ reserved: false, scope: "client" });
+      await Promise.all(next.map(result => result.reserved && second.settleLoginAttemptAsync(result.reservation, false)));
+      await writeState(Date.now() - 1000);
+      const expired = await second.reserveLoginAttemptAsync(name, ip);
+      expect(expired.reserved).toBe(true);
+      if (expired.reserved) await first.settleLoginAttemptAsync(expired.reservation, false);
+      const deadline = Date.now() + 45_000;
+      await writeState(deadline);
+      await expect(first.reserveLoginAttemptAsync(name, ip)).resolves.toMatchObject({ reserved: false, scope: "client", lockedUntil: deadline });
+    } finally {
+      await first.clearLoginFailureAsync(name, ip);
+    }
   });
 });

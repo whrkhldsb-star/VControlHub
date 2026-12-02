@@ -5,6 +5,7 @@ const { mockPrisma, assertStorageAccess } = vi.hoisted(() => ({
   mockPrisma: {
     shareLink: { create: vi.fn() },
     fileEntry: { findMany: vi.fn() },
+    user: { findUnique: vi.fn() }, team: { findUnique: vi.fn() },
     $transaction: vi.fn(), $queryRaw: vi.fn(),
   },
   assertStorageAccess: vi.fn(),
@@ -30,6 +31,8 @@ const entry = (id: string, name: string, storageNodeId: string, teamId: string |
 beforeEach(() => {
   vi.clearAllMocks();
   assertStorageAccess.mockResolvedValue({ allowed: true });
+  mockPrisma.user.findUnique.mockResolvedValue({ id: "admin_1", username: "root", roles: [{ role: { key: "admin" } }] });
+  mockPrisma.team.findUnique.mockResolvedValue({ deletedAt: null });
   mockPrisma.shareLink.create.mockImplementation(({ data }: { data: Record<string, unknown> }) => Promise.resolve({ id: `share_${String(data.path)}`, ...data, createdAt: new Date(), updatedAt: new Date() }));
   mockPrisma.$transaction.mockImplementation(fn => fn(mockPrisma));
   mockPrisma.$queryRaw.mockImplementation(async (query) => query.sql?.includes("FROM file_entries")
@@ -41,7 +44,8 @@ describe("sharing several files at once", () => {
   it("makes one link per file in the order asked, each with its node's customer, in one transaction", async () => {
     mockPrisma.fileEntry.findMany.mockResolvedValue([entry("f2", "b.pdf", "node_b", null), entry("f1", "a.pdf", "node_a", "team_a")]);
 
-    mockPrisma.$queryRaw.mockResolvedValueOnce([{ id: "node_a", teamId: "team_a" }, { id: "node_b", teamId: null }]);
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ id: "team_a" }]).mockResolvedValueOnce([{ id: "admin_1" }])
+      .mockResolvedValueOnce([{ id: "node_a", teamId: "team_a" }, { id: "node_b", teamId: null }]);
 
     const created = await createShareLinksFromFileEntries({ session: administrator, fileEntryIds: ["f1", "f2", "f1"], expiresInHours: 24 });
 

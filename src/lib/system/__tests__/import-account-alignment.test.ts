@@ -67,7 +67,7 @@ describe("imported account types", () => {
   });
 
   it("requires an ACTIVE administrator outside all customers at commit", async () => {
-    const admin = { id: "admin", status: "ACTIVE", passwordHash: "hash", twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: null };
+    const admin = { id: "admin", username: "admin", status: "ACTIVE", passwordHash: "$2b$10$ZAk5O217C6lIUnIMqL4ziOWPuJ5vaN..6E03YQfAsRK6QzDusx6lW", twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: null };
     const query = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([admin]);
     const tx = { $queryRaw: query } as unknown as Tx;
     await expect(assertImportHasActiveAdmin(tx)).rejects.toThrow(ConflictError);

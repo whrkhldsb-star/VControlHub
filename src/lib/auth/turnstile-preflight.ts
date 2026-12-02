@@ -20,12 +20,16 @@ export async function isTurnstileSecretRejected(secret: string | null | undefine
 }
 
 /**
- * Whether these keys would switch the login check on with a secret Cloudflare
- * rejects. Turnstile is only on with both keys set and TURNSTILE_DISABLED off
- * (see getTurnstileConfig); otherwise the secret is inert and not asked about.
+ * Validate a staged secret as well as an active one. An operator may add the
+ * site key (or remove the emergency environment override) much later.
  */
 export async function turnstileConfigRejected(next: TurnstileConfig): Promise<boolean> {
-  if (process.env.TURNSTILE_DISABLED === "true") return false;
-  if (!next.siteKey.trim() || !next.secretKey.trim()) return false;
   return isTurnstileSecretRejected(next.secretKey);
+}
+
+/** Return the secret that must be checked for these writes; clearing either
+ * key to deactivate the feature must never depend on the old secret. */
+export function turnstileSecretForWrite(writes: ReadonlyMap<string, string>, currentSecret: () => string): string | null {
+  if (writes.has(TURNSTILE_SECRET_KEY_SETTING)) return writes.get(TURNSTILE_SECRET_KEY_SETTING)!.trim() || null;
+  return writes.get(TURNSTILE_SITE_KEY_SETTING)?.trim() ? currentSecret().trim() || null : null;
 }
