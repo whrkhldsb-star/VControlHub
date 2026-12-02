@@ -95,11 +95,12 @@ export async function runPlaybookTriggerTickJobWorkerOnce(reason = "manual"): Pr
     });
     if (!job) return false;
     try {
-      await heartbeatJob(job.id, WORKER_ID, {
+      const lease = await heartbeatJob(job.id, WORKER_ID, {
         attempts: job.attempts,
         leaseMs: LEASE_MS,
         progress: "Dispatching due Playbook Cron triggers",
       });
+      if (lease.count !== 1) return true;
       const result = await runWithLeaseHeartbeat({
         jobId: job.id,
         leaseMs: LEASE_MS,
@@ -108,10 +109,11 @@ export async function runPlaybookTriggerTickJobWorkerOnce(reason = "manual"): Pr
           leaseMs: LEASE_MS,
           progress: "Dispatching due Playbook Cron triggers",
         }),
-        run: async () => {
+        run: async (signal) => {
           const now = new Date();
-          const initialized = await initializeUnscheduledCronPlaybooks(now);
-          const due = await dispatchDueCronPlaybooks(now);
+          const claim = { jobId: job.id, attempts: job.attempts, workerId: WORKER_ID, signal };
+          const initialized = await initializeUnscheduledCronPlaybooks(now, claim);
+          const due = await dispatchDueCronPlaybooks(now, claim);
           return { initialized, ...due };
         },
       });

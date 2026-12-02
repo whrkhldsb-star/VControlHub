@@ -12,6 +12,7 @@ const { requireSessionMock, verifyTotpMock, prismaMock } = vi.hoisted(() => ({
     $executeRaw: vi.fn().mockResolvedValue(1),
     $queryRaw: vi.fn(async () => []),
     $transaction: vi.fn(),
+    apiToken: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     user: {
       update: vi.fn(),
       updateMany: vi.fn(),

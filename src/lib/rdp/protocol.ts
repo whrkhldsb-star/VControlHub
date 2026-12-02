@@ -32,34 +32,51 @@ export function instruction(...elements: string[]) {
 }
 /** Guacamole counts Unicode codepoints, not UTF-8 bytes or UTF-16 code units. */
 export class GuacParser {
- private buffer = "";
+ private prefix = "";
+ private remaining: number | null = null;
+ private element = "";
+ private trailingHighSurrogate = "";
  private elements: string[] = [];
  private instructionLength = 0;
  constructor(private readonly onInstruction: (elements: string[]) => void, private readonly maxInstructionLength = 2_000_000) {}
  feed(chunk: string) {
-  this.buffer += chunk;
-  if (this.buffer.length + this.instructionLength > this.maxInstructionLength) throw new Error("Guacamole frame too large");
-  while (this.buffer) {
-   const dot = this.buffer.indexOf(".");
-   if (dot < 0) { if (!/^\d{0,7}$/.test(this.buffer)) throw new Error("Invalid frame length"); return; }
-   const prefix = this.buffer.slice(0, dot);
-   if (!/^\d{1,7}$/.test(prefix)) throw new Error("Invalid frame length");
-   const length = Number(prefix);
-   if (length > 1_000_000) throw new Error("Guacamole element too large");
-   let end = dot + 1;
-   for (let i = 0; i < length; i++) {
-    if (end >= this.buffer.length) return;
-    const point = this.buffer.codePointAt(end)!;
-    if (point >= 0xd800 && point <= 0xdbff && end + 1 === this.buffer.length) return;
-    end += point > 0xffff ? 2 : 1;
+  chunk = this.trailingHighSurrogate + chunk;
+  this.trailingHighSurrogate = "";
+  let pos = 0;
+  while (pos < chunk.length) {
+   if (this.remaining === null) {
+    const ch = chunk[pos++]!;
+    if (++this.instructionLength > this.maxInstructionLength) throw new Error("Guacamole frame too large");
+    if (ch !== ".") {
+     if (ch < "0" || ch > "9" || this.prefix.length === 7) throw new Error("Invalid frame length");
+     this.prefix += ch;
+     continue;
+    }
+    if (!this.prefix) throw new Error("Invalid frame length");
+    this.remaining = Number(this.prefix);
+    this.prefix = "";
+    if (this.remaining > 1_000_000) throw new Error("Guacamole element too large");
    }
-   if (end >= this.buffer.length) return;
-   const separator = this.buffer[end];
+   // Consume each codepoint once, even when a single element spans many network reads.
+   const start = pos;
+   while (this.remaining > 0 && pos < chunk.length) {
+    const point = chunk.codePointAt(pos)!;
+    if (point >= 0xd800 && point <= 0xdbff && pos + 1 === chunk.length) break;
+    pos += point > 0xffff ? 2 : 1;
+    this.remaining--;
+   }
+   this.instructionLength += pos - start;
+   if (this.instructionLength > this.maxInstructionLength) throw new Error("Guacamole frame too large");
+   this.element += chunk.slice(start, pos);
+   if (this.remaining > 0) { this.trailingHighSurrogate = chunk.slice(pos); return; }
+   if (pos === chunk.length) return;
+   const separator = chunk[pos++];
    if (separator !== "," && separator !== ";") throw new Error("Invalid frame separator");
-   this.instructionLength += end + 1;
-   this.elements.push(this.buffer.slice(dot + 1, end));
+   if (++this.instructionLength > this.maxInstructionLength) throw new Error("Guacamole frame too large");
+   this.elements.push(this.element);
    if (this.elements.length > 256) throw new Error("Too many elements");
-   this.buffer = this.buffer.slice(end + 1);
+   this.element = "";
+   this.remaining = null;
    if (separator === ";") { const row = this.elements; this.elements = []; this.instructionLength = 0; this.onInstruction(row); }
   }
  }

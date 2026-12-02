@@ -9,6 +9,19 @@
 import type { AiAutomationMode } from "@prisma/client";
 import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers } from "./hosted-snapshot";
 import { sanitizeStoredActionResult } from "./hosted-outcome";
+import {
+	actionDisclosure,
+	decodeAssistantDisclosure,
+	DISCLOSURE_ACTION_SELECT,
+	knowledgeBasesOfAction,
+	loadServerDisclosureGrants,
+	loadVisibleKnowledgeBases,
+	reprojectStoredQueryResult,
+	serverDependencyVisible,
+	type DisclosedServerDependency,
+	type DisclosureActionRow,
+	type DisclosureDependencies,
+} from "./hosted-disclosure";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
@@ -311,21 +324,29 @@ export async function updateProvider(id: string, userId: string, input: UpdatePr
 				where: { id, createdBy: userId }, select: { type: true, baseUrl: true, apiKey: true },
 			});
 			if (!current) throw new NotFoundError(t("backend.ai.providerNotFound"));
-			// A key-only edit carries the endpoint shown when the form opened.
-			// A model discovery in another tab can safely refresh the list meanwhile.
+			const nextType = newType ?? current.type;
+			const typeChanged = nextType !== current.type;
+			// A key bound to the stored origin (no new base URL, no type switch to another default endpoint) must
+			// name the endpoint the editor showed: without that precondition a concurrent edit could pair the new
+			// key with a different origin. A model discovery in another tab can safely refresh the list meanwhile.
+			if (input.apiKey !== undefined && input.baseUrl === undefined && !typeChanged && !input.expectedEndpoint) {
+				throw new ConflictError(t("backend.ai.providerKeyForNewEndpoint"));
+			}
 			if (input.expectedEndpoint && (input.expectedEndpoint.type !== current.type || input.expectedEndpoint.baseUrl !== current.baseUrl)) {
 				throw new ConflictError(t("backend.ai.providerKeyForNewEndpoint"));
 			}
-			const nextType = newType ?? current.type;
 			requireModelForProviderType(input.defaultModel, nextType, current.type);
-			const typeChanged = nextType !== current.type;
 			const nextBaseUrl = normalizeProviderBaseUrl(input.baseUrl ?? (typeChanged ? undefined : current.baseUrl), nextType);
 			if (!input.apiKey && (providerEndpointChanged(current, { type: nextType, baseUrl: nextBaseUrl }) || current.apiKey === "")) {
 				if (!allowsKeylessProvider(nextBaseUrl, nextType)) throw new ValidationError(t("backend.ai.providerKeyForNewEndpoint"));
 				data.apiKey = "";
 			}
 			data.baseUrl = nextBaseUrl;
-			endpointGuard = { type: current.type, baseUrl: current.baseUrl, apiKey: current.apiKey };
+			// The conditional write itself carries the precondition: the row must still have the endpoint the
+			// editor saw (and the key that was read), or nothing is written.
+			endpointGuard = input.expectedEndpoint
+				? { type: input.expectedEndpoint.type, baseUrl: input.expectedEndpoint.baseUrl, apiKey: current.apiKey }
+				: { type: current.type, baseUrl: current.baseUrl, apiKey: current.apiKey };
 		}
 		const updated = await tx.aiProvider.updateMany({
 			where: { id, createdBy: userId, ...endpointGuard },
@@ -348,6 +369,45 @@ function conversationOwnerWhere(session: TeamSession) {
 		throw new ForbiddenError(t("backend.team.activeTeamRequired"));
 	}
 	return { createdBy: session.userId, teamId: session.currentTeamId ?? null };
+}
+
+/**
+ * The pinned servers a viewer may see now (a server-read grant, in their scope). Only disclosure uses this list:
+ * the stored pin set keeps scoping AUTO / FULL_AUTO execution, so pins hidden from the viewer never broaden it.
+ */
+export async function disclosablePinnedServerIds(ids: readonly string[], session: TeamSession): Promise<string[]> {
+	if (ids.length === 0) return [];
+	const grants = await loadServerDisclosureGrants(session, ids);
+	return ids.filter((id) => grants.read.has(id));
+}
+
+async function withDisclosablePins<T extends { pinnedServerIds?: string[] | null }>(rows: T[], session: TeamSession): Promise<T[]> {
+	const all = [...new Set(rows.flatMap((row) => row.pinnedServerIds ?? []))];
+	if (all.length === 0) return rows.map((row) => ({ ...row, pinnedServerIds: [] }));
+	const grants = await loadServerDisclosureGrants(session, all);
+	return rows.map((row) => ({ ...row, pinnedServerIds: (row.pinnedServerIds ?? []).filter((id) => grants.read.has(id)) }));
+}
+
+const REDACTED_TOOL_ARGUMENTS = JSON.stringify({ redacted: true });
+
+/** Replace the arguments of each withheld call (id kept, so history still pairs call and reply). */
+function projectToolCalls(raw: string, withheld: (callId: string) => boolean): string {
+	let calls: unknown;
+	try {
+		calls = JSON.parse(raw);
+	} catch {
+		return raw;
+	}
+	if (!Array.isArray(calls)) return raw;
+	let changed = false;
+	const projected = calls.map((call) => {
+		if (!call || typeof call !== "object" || Array.isArray(call)) return call;
+		const record = call as { id?: unknown; function?: Record<string, unknown> };
+		if (typeof record.id !== "string" || !withheld(record.id)) return call;
+		changed = true;
+		return { ...record, function: { ...(record.function ?? {}), arguments: REDACTED_TOOL_ARGUMENTS } };
+	});
+	return changed ? JSON.stringify(projected) : raw;
 }
 
 async function validatePinnedServerIds(rawIds: string[] | undefined, session: TeamSession): Promise<string[] | undefined> {
@@ -407,7 +467,7 @@ export async function createConversation(input: CreateConversationInput, session
 	);
 	const pinnedServerIds = await validatePinnedServerIds(input.pinnedServerIds, session);
 
-	return prisma.aiConversation.create({
+	const created = await prisma.aiConversation.create({
 		data: {
 			title: input.title?.trim() || "New conversation",
 			providerId: input.providerId,
@@ -430,17 +490,21 @@ export async function createConversation(input: CreateConversationInput, session
 			provider: { select: { id: true, name: true, type: true } },
 		},
 	});
+	// Responses disclose only the pins the viewer may see (P2-9).
+	return (await withDisclosablePins([created], session))[0]!;
 }
 
 export async function listConversations(session: TeamSession) {
 	if (!session.currentTeamId && !seesAllCustomers(session)) return [];
 	const limit = await getAiConversationListLimit();
-	return prisma.aiConversation.findMany({
+	const rows = await prisma.aiConversation.findMany({
 		where: conversationOwnerWhere(session),
 		orderBy: { updatedAt: "desc" },
 		take: limit,
 		include: { provider: { select: { id: true, name: true, type: true } } },
 	});
+	// A list item only displays its pins: the ones the viewer may no longer read are left out (P2-9).
+	return withDisclosablePins(Array.isArray(rows) ? rows : [], session);
 }
 
 export async function getConversationById(id: string, session: TeamSession, before?: { createdAt: Date; id: string }) {
@@ -468,6 +532,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 							messageId: true,
 							toolCallId: true,
 							serverId: true,
+							targetServerIds: true,
 							teamId: true,
 							actionType: true,
 							actionName: true,
@@ -493,52 +558,216 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		},
 	});
 	if (!conv) throw new NotFoundError(t("backend.ai.conversationNotFound"));
-	const allServerIds = new Set<string>();
+	type Binding = DisclosureActionRow & { toolCallId: string | null };
+	const bindings = new Map<string, Binding>();
+	for (const message of conv.messages) for (const action of message.hostedActions) bindings.set(action.id, action);
+	const toolBindings = new Map<string, string>();
+	const missing = new Set<string>();
 	for (const message of conv.messages) {
-		for (const action of message.hostedActions) {
-			for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
+		if (message.role !== "tool") continue;
+		let bindingId = message.id;
+		// Current results use the action id as their primary key. Legacy approval
+		// messages recorded it in the envelope; a provider toolCallId is not unique.
+		if (!bindings.has(bindingId)) {
+			try {
+				const stored = JSON.parse(message.content);
+				if (typeof stored?.actionId === "string") bindingId = stored.actionId;
+			} catch { /* no legacy binding */ }
 		}
+		toolBindings.set(message.id, bindingId);
+		if (!bindings.has(bindingId)) missing.add(bindingId);
 	}
-	const canReadServers = sessionHasPermission(session, "server:read");
-	const visibleServerTeamById = new Map<string, string | null>();
-	if (canReadServers && allServerIds.size > 0 && typeof prisma.server?.findMany === "function") {
-		const visibleRows = await prisma.server.findMany({
-			where: {
-				id: { in: [...allServerIds] },
-				AND: [serverTeamWhere(session)],
-			},
-			select: { id: true, teamId: true },
-		});
-		if (Array.isArray(visibleRows)) {
-			for (const row of visibleRows) {
-				visibleServerTeamById.set(row.id, row.teamId ?? null);
+	// Each reply records the sources it was generated from (P1-7); legacy replies recorded none.
+	const envelopes = new Map<string, DisclosureDependencies | null>();
+	for (const message of conv.messages) {
+		if (message.role !== "assistant") continue;
+		const deps = decodeAssistantDisclosure(message.imageUrls);
+		envelopes.set(message.id, deps);
+		for (const actionId of deps?.actions ?? []) if (!bindings.has(actionId)) missing.add(actionId);
+	}
+	if (missing.size) {
+		// The card's assistant message (or a reply's source) can fall outside this 500-message page.
+		const rows = await prisma.aiHostedAction.findMany({ where: { conversationId: id, id: { in: [...missing] } },
+			select: DISCLOSURE_ACTION_SELECT });
+		for (const row of Array.isArray(rows) ? rows : []) bindings.set(row.id, row);
+	}
+	type ParsedUnboundToolError =
+		| { kind: "nonDisclosing" }
+		| { kind: "disclosedServers"; servers: DisclosedServerDependency[] };
+	const parseUnboundToolError = (content: string): ParsedUnboundToolError | null => {
+		try {
+			const parsed: unknown = JSON.parse(content);
+			if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+			const record = parsed as Record<string, unknown>;
+			if (record.success !== false || record.data !== null || typeof record.error !== "string") return null;
+			const keys = Object.keys(record);
+			if (
+				record.nonDisclosing === true &&
+				keys.length === 4 &&
+				keys.every((key) => key === "success" || key === "data" || key === "error" || key === "nonDisclosing")
+			) {
+				return { kind: "nonDisclosing" };
 			}
+			if (
+				Array.isArray(record.disclosedServers) &&
+				record.disclosedServers.length > 0 &&
+				keys.length === 4 &&
+				keys.every((key) => key === "success" || key === "data" || key === "error" || key === "disclosedServers")
+			) {
+				const servers: DisclosedServerDependency[] = [];
+				for (const item of record.disclosedServers) {
+					if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+					const entry = item as Record<string, unknown>;
+					const entryKeys = Object.keys(entry);
+					const capability = entry.capability === undefined ? "read" : entry.capability;
+					if (
+						!(entryKeys.length === 2 || (entryKeys.length === 3 && Object.hasOwn(entry, "capability"))) ||
+						typeof entry.id !== "string" ||
+						!entry.id.trim() ||
+						!(entry.teamId === null || typeof entry.teamId === "string") ||
+						(capability !== "read" && capability !== "connect")
+					) {
+						return null;
+					}
+					servers.push({ id: entry.id, teamId: entry.teamId, capability });
+				}
+				return { kind: "disclosedServers", servers };
+			}
+			return null;
+		} catch {
+			return null;
+		}
+	};
+	const chronological = [...conv.messages].reverse();
+	// A legacy reply after a withheld source cannot prove it does not quote it: withhold it (P1-7). When this page
+	// does not start at the beginning of the conversation, the sources before it decide where that begins.
+	const pageIsPartial = Boolean(before) || conv.messages.length === MESSAGE_TAKE;
+	const hasLegacyReply = chronological.some((message) => message.role === "assistant" && !envelopes.get(message.id));
+	let priorActions: Binding[] = [];
+	let priorToolErrors: Array<{ id: string; content: string }> = [];
+	const first = chronological[0];
+	if (pageIsPartial && hasLegacyReply && first) {
+		const priorWhere = { conversationId: id, OR: [{ createdAt: { lt: first.createdAt } }, { createdAt: first.createdAt, id: { lt: first.id } }] };
+		const actionRows = await prisma.aiHostedAction.findMany({ where: priorWhere, select: DISCLOSURE_ACTION_SELECT });
+		priorActions = Array.isArray(actionRows) ? actionRows : [];
+		const errorRows = typeof prisma.aiMessage?.findMany === "function"
+			? await prisma.aiMessage.findMany({
+				where: { ...priorWhere, role: "tool", id: { notIn: priorActions.map((action) => action.id) }, NOT: { content: { contains: "\"actionId\"" } } },
+				select: { id: true, content: true },
+			})
+			: [];
+		priorToolErrors = Array.isArray(errorRows) ? errorRows : [];
+	}
+	const allServerIds = new Set<string>();
+	for (const action of [...bindings.values(), ...priorActions]) for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
+	const unboundToolErrors = new Map<string, ParsedUnboundToolError>();
+	for (const message of conv.messages) {
+		if (message.role !== "tool") continue;
+		if (bindings.has(toolBindings.get(message.id) ?? "")) continue;
+		const parsedError = parseUnboundToolError(message.content);
+		if (!parsedError) continue;
+		unboundToolErrors.set(message.id, parsedError);
+		if (parsedError.kind === "disclosedServers") {
+			for (const server of parsedError.servers) allServerIds.add(server.id);
 		}
 	}
+	const priorErrors = priorToolErrors.map((message) => parseUnboundToolError(message.content));
+	for (const parsedError of priorErrors) if (parsedError?.kind === "disclosedServers") for (const server of parsedError.servers) allServerIds.add(server.id);
+	for (const deps of envelopes.values()) for (const server of deps?.servers ?? []) allServerIds.add(server.id);
+	// One action-aware predicate (P1-5): command output, previews and targets need read AND connect.
+	const grants = await loadServerDisclosureGrants(session, allServerIds);
+	const canReadServers = sessionHasPermission(session, "server:read");
+	const knowledgeIds = new Set<string>();
+	for (const action of [...bindings.values(), ...priorActions]) for (const kb of knowledgeBasesOfAction(action)) knowledgeIds.add(kb);
+	for (const deps of envelopes.values()) for (const kb of deps?.knowledgeBases ?? []) knowledgeIds.add(kb);
+	const visibleKnowledge = await loadVisibleKnowledgeBases(session, knowledgeIds);
+	function visibility(action: Binding) {
+		const disclosure = actionDisclosure(session, grants, action);
+		return { ...disclosure, allVisible: disclosure.allVisible && knowledgeBasesOfAction(action).every((kb) => visibleKnowledge.has(kb)) };
+	}
+	const safeError = (parsedError: ParsedUnboundToolError | null | undefined) => parsedError?.kind === "nonDisclosing" || (
+		parsedError?.kind === "disclosedServers" && canReadServers && parsedError.servers.every((server) => serverDependencyVisible(grants, server))
+	);
+	const dependenciesVisible = (deps: DisclosureDependencies) => !deps.unbounded &&
+		deps.actions.every((actionId) => {
+			const action = bindings.get(actionId);
+			return Boolean(action && visibility(action).allVisible);
+		}) &&
+		deps.servers.every((server) => canReadServers && serverDependencyVisible(grants, server)) &&
+		deps.knowledgeBases.every((kb) => visibleKnowledge.has(kb));
+	// Sources before this page that are withheld now: every legacy reply after them is withheld too.
+	let withheldSource = priorActions.some((action) => !visibility(action).allVisible) || priorErrors.some((parsedError) => !safeError(parsedError));
+	// First pass: which replies and tool results are withheld. A page can begin after a tool reply. Without the
+	// beginning of that turn we cannot prove that a generated follow-up (including another tool call) is independent.
+	let withheldInTurn = conv.messages.length === MESSAGE_TAKE;
+	let withheldCall = withheldInTurn;
+	// Tool results redacted in the transcript, and those among them that withhold what depends on them (a safe,
+	// non-disclosing error stays redacted but withholds nothing).
+	const hiddenTools = new Set<string>();
+	const withheldTools = new Set<string>();
+	const hiddenAssistants = new Set<string>();
+	for (const message of chronological) {
+		if (message.role === "user") withheldInTurn = withheldCall = false;
+		if (message.role === "assistant") {
+			withheldCall = withheldInTurn;
+			const deps = envelopes.get(message.id);
+			// Recorded sources are re-checked exactly; a legacy reply fails closed after any withheld source, in this
+			// turn or an earlier one (the flag no longer clears on the next user message).
+			if (withheldInTurn || (deps ? !dependenciesVisible(deps) : withheldSource)) hiddenAssistants.add(message.id);
+			continue;
+		}
+		if (message.role !== "tool") continue;
+		const action = bindings.get(toolBindings.get(message.id) ?? "");
+		const unboundError = !withheldCall && !action ? unboundToolErrors.get(message.id) : undefined;
+		// Withheld for the viewer's grants (or an unprovable binding), as opposed to only following a withheld call.
+		const accessHidden = !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible;
+		const hideTool = withheldCall || accessHidden;
+		if (hideTool) hiddenTools.add(message.id);
+		if (hideTool && !safeError(unboundError)) {
+			withheldTools.add(message.id);
+			withheldInTurn = true;
+		}
+		if (accessHidden && !safeError(action ? undefined : unboundToolErrors.get(message.id))) withheldSource = true;
+	}
+	// The pins the viewer may still see (P2-9); the stored set keeps scoping execution.
+	const disclosedPinnedServerIds = await disclosablePinnedServerIds(conv.pinnedServerIds ?? [], session);
 	return {
 		...conv,
-		messages: conv.messages.reverse().map((message) => ({
-			...message,
-			hostedActions: message.hostedActions.map((action) => {
-				const actionVisibleIds = new Set<string>();
-				if (canReadServers) {
-					const expectedTeamId = action.teamId ?? null;
-					for (const sid of collectHostedActionServerIds(action)) {
-						if (visibleServerTeamById.has(sid) && visibleServerTeamById.get(sid) === expectedTeamId) {
-							actionVisibleIds.add(sid);
-						}
-					}
+		disclosedPinnedServerIds,
+		messages: chronological.map((message, index) => {
+			const hideTool = message.role === "tool" && hiddenTools.has(message.id);
+			const hideAssistant = message.role === "assistant" && hiddenAssistants.has(message.id);
+			const boundAction = message.role === "tool" && !hideTool ? bindings.get(toolBindings.get(message.id) ?? "") : undefined;
+			// A call whose action or reply is withheld keeps its id (history pairing) but not its arguments (P2-2):
+			// its action is bound by this assistant message and the call id, never by the call id alone.
+			let toolCalls = message.toolCalls;
+			if (message.role === "assistant" && !hideAssistant) {
+				const replies = new Map<string, string>();
+				for (let j = index + 1; chronological[j]?.role === "tool"; j += 1) {
+					const reply = chronological[j]!;
+					if (reply.toolCallId && !replies.has(reply.toolCallId)) replies.set(reply.toolCallId, reply.id);
 				}
-				const referencedIds = collectHostedActionServerIds(action);
-				const allVisible =
-					canReadServers && referencedIds.every((sid) => actionVisibleIds.has(sid));
-				const nextAction =
-					!allVisible && action.result
-						? { ...action, result: sanitizeStoredActionResult(action.result, actionVisibleIds) }
-						: action;
-				return sanitizeHostedActionForVisibleServers(nextAction, actionVisibleIds);
-			}),
-		})),
+				toolCalls = projectToolCalls(message.toolCalls, (callId) => {
+					const bound = message.hostedActions.find((action) => action.toolCallId === callId);
+					if (bound) return !visibility(bound).allVisible;
+					const replyId = replies.get(callId);
+					return Boolean(replyId && withheldTools.has(replyId));
+				});
+			}
+			return {
+				...message,
+				...(hideTool ? { content: JSON.stringify({ redacted: true, data: null }) } : {}),
+				...(boundAction ? { content: reprojectStoredQueryResult(boundAction.actionType, message.content, session) ?? message.content } : {}),
+				...(hideAssistant ? { content: "", reasoningContent: null, toolCalls: "[]" } : { toolCalls }),
+				hostedActions: hideAssistant ? [] : message.hostedActions.map((action) => {
+					const { visible, allowed, allVisible } = visibility(action);
+					const nextAction = allVisible
+						? { ...action, result: reprojectStoredQueryResult(action.actionType, action.result, session) ?? null }
+						: { ...action, errorMessage: null, result: sanitizeStoredActionResult(action.result, visible, action.actionType) };
+					return sanitizeHostedActionForVisibleServers(nextAction, visible, allowed);
+				}),
+			};
+		}),
 	};
 }
 
@@ -568,7 +797,7 @@ export async function updateConversation(id: string, session: TeamSession, input
 	}
 
 	const owner = conversationOwnerWhere(session);
-	return prisma.$transaction(async (tx) => {
+	const updated = await prisma.$transaction(async (tx) => {
 		const [row] = await tx.$queryRaw<Array<{ updatedAt: Date }>>`SELECT "updatedAt" FROM ai_conversations
 			WHERE id = ${id} AND "createdBy" = ${owner.createdBy} AND "teamId" IS NOT DISTINCT FROM ${owner.teamId} FOR UPDATE`;
 		if (!row) throw new NotFoundError(t("backend.ai.conversationNotFound"));
@@ -577,6 +806,8 @@ export async function updateConversation(id: string, session: TeamSession, input
 			include: { provider: { select: { id: true, name: true, type: true } } },
 		});
 	});
+	// The response discloses only the pins the viewer may still see (P2-9); the stored set is unchanged.
+	return (await withDisclosablePins([updated], session))[0]!;
 }
 
 export async function deleteConversation(id: string, session: TeamSession) {

@@ -164,9 +164,9 @@ describe("BackupsPage", () => {
     expect(screen.getByText(new RegExp(`${backupScript} '[^']*[/\\\\]backups[/\\\\]database\\.sql\\.gz'`))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`${backupScript} ${flag("--files")} '[^']*[/\\\\]backups[/\\\\]files\\.tar\\.gz'`))).toBeInTheDocument();
     expect(screen.getByText(new RegExp(`${backupScript} ${flag("--full")} '[^']*[/\\\\]backups[/\\\\]full\\.tar\\.gz'`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("DATABASE")} 'database' 'backups/database\\.sql\\.gz'` : `${restoreScript("DATABASE")} 'backups/database\\.sql\\.gz'`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("FILES")} 'files'.*'backups/files\\.tar\\.gz'` : `${restoreScript("FILES")}.*'backups/files\\.tar\\.gz'`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("FULL")} 'full'.*'backups/full\\.tar\\.gz'` : `${restoreScript("FULL")}.*'backups/full\\.tar\\.gz'`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("DATABASE")} 'database' '[^']*[/\\\\]backups[/\\\\]database\\.sql\\.gz'` : `${restoreScript("DATABASE")} '[^']*[/\\\\]backups[/\\\\]database\\.sql\\.gz'`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("FILES")} 'files'.*'[^']*[/\\\\]backups[/\\\\]files\\.tar\\.gz'` : `${restoreScript("FILES")}.*'[^']*[/\\\\]backups[/\\\\]files\\.tar\\.gz'`))).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(win32 ? `${restoreScript("FULL")} 'full'.*'[^']*[/\\\\]backups[/\\\\]full\\.tar\\.gz'` : `${restoreScript("FULL")}.*'[^']*[/\\\\]backups[/\\\\]full\\.tar\\.gz'`))).toBeInTheDocument();
     expect(screen.getAllByText("查看命令与高级信息")[0]?.closest("details")).not.toHaveAttribute("open");
     expect(screen.getAllByRole("button", { name: "恢复" })).toHaveLength(5);
     expect(screen.getAllByRole("button", { name: "标记作废" })).toHaveLength(2);

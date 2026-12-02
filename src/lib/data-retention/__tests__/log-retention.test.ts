@@ -12,7 +12,9 @@ const delegates = vi.hoisted(() => {
 		cloudBillingSyncRun: make(),
 	};
 });
-vi.mock("@/lib/db", () => ({ prisma: { ...delegates, $executeRaw: vi.fn() } }));
+const uploadCleanup = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/upload/service", () => ({ cleanupMediaUploadTempDir: uploadCleanup }));
+vi.mock("@/lib/db", () => ({ prisma: { ...delegates, $executeRaw: vi.fn(), $transaction: (fn: (tx: typeof delegates) => Promise<unknown>) => fn(delegates) } }));
 vi.mock("@/lib/config/env", () => ({ config: { retention: { logRetentionDays: null } } }));
 
 import { LOG_RETENTION_TABLES, pruneLogTables } from "../log-retention";
@@ -21,9 +23,10 @@ const NOW = new Date("2026-10-05T00:00:00Z");
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60 * 1000);
 
 beforeEach(() => {
+	uploadCleanup.mockReset().mockResolvedValue(undefined);
 	for (const delegate of Object.values(delegates)) {
 		delegate.findMany.mockReset().mockResolvedValue([]);
-		delegate.deleteMany.mockReset().mockImplementation(async ({ where }) => ({ count: where.id.in.length }));
+		delegate.deleteMany.mockReset().mockImplementation(async ({ where }) => ({ count: typeof where.id === "string" ? 1 : where.id.in.length }));
 	}
 });
 
@@ -61,7 +64,19 @@ describe("pruneLogTables", () => {
 		delegates.mediaUploadSession.findMany.mockResolvedValueOnce([{ id: "m1" }]);
 		await pruneLogTables({ now: NOW });
 		expect(delegates.mediaUploadSession.findMany.mock.calls[0]![0].where.recoveryRequired).toBe(false);
-		expect(delegates.mediaUploadSession.deleteMany).toHaveBeenCalledWith({ where: { id: { in: ["m1"] }, recoveryRequired: false } });
+		expect(delegates.mediaUploadSession.deleteMany).toHaveBeenCalledWith({ where: { ...delegates.mediaUploadSession.findMany.mock.calls[0]![0].where, id: "m1" } });
+		expect(uploadCleanup).toHaveBeenCalledWith("m1");
+	});
+
+	it("only cleans still-expired recovery sessions, and leaves a failed cleanup retryable", async () => {
+		delegates.mediaUploadSession.findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "reviewed" }, { id: "busy" }, { id: "expired" }]);
+		delegates.mediaUploadSession.deleteMany.mockResolvedValueOnce({ count: 0 });
+		uploadCleanup.mockRejectedValueOnce(new Error("file busy"));
+		const result = await pruneLogTables({ now: NOW });
+		expect(uploadCleanup.mock.calls).toEqual([["busy"], ["expired"]]);
+		expect(result.deleted.mediaUploadRecovery).toBe(1);
+		expect(result.failed.mediaUploadRecovery).toBe("file busy");
+		expect(delegates.mediaUploadSession.deleteMany).toHaveBeenCalledWith({ where: { id: "reviewed", status: { in: ["FAILED"] }, updatedAt: { lt: daysAgo(90) }, recoveryRequired: true } });
 	});
 
 	it("works through a backlog in bounded batches and reports the table as truncated", async () => {

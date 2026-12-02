@@ -39,7 +39,8 @@ vi.mock("next/headers", () => ({
   }),
 }));
 
-vi.mock("@/lib/deployment/service", () => ({
+vi.mock("@/lib/deployment/service", async (original) => ({
+  ...(await original<typeof import("@/lib/deployment/service")>()),
   listDeploymentRuns: vi.fn().mockResolvedValue([]),
   listDeploymentTemplates: vi.fn().mockResolvedValue([
     {
@@ -144,6 +145,7 @@ describe("DeploymentsPage deploy-export panel", () => {
       createdAt: new Date("2026-08-09T01:00:00.000Z"),
       status: "PENDING_APPROVAL",
       commandRequestId: "req-1",
+      commandRequest: { status: "PENDING_APPROVAL" },
       snapshotId: "snap-1",
       snapshot: { rollbackCommand: "docker compose down" },
       variables: { project_dir: "/srv/app" },
@@ -160,6 +162,9 @@ describe("DeploymentsPage deploy-export panel", () => {
       expect(link).toHaveAttribute("href", "/requests?requestId=req-1");
     }
     expect(screen.queryByText("cd /srv/app && docker compose up -d")).toBeNull();
+    const rollbacks = screen.getAllByRole("button", { name: "回滚到上一版本" });
+    expect(rollbacks).toHaveLength(2);
+    for (const button of rollbacks) expect(button).toBeDisabled();
     expect(screen.queryByRole("button", { name: "按此记录重发" })).toBeNull();
     // Every status pill on the page comes from the shared badge, not a hand-rolled span.
     expect(screen.getAllByText("等待审批").every((pill) => pill.hasAttribute("data-status-badge"))).toBe(true);

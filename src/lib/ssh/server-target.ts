@@ -21,6 +21,11 @@ const logger = createLogger("ssh-server-target");
 const SSH_SERVER_SELECT = {
   id: true,
   teamId: true,
+  // buildSshParamsFromServer / resolveStorageSshCredentials pin a customer-added
+  // host to its resolved public IP only when they can see origin === "CUSTOMER".
+  // Without it every SFTP/Docker/quick-service connection dialled the hostname
+  // as stored, so a customer re-pointing its DNS reached loopback/LAN targets.
+  origin: true,
   name: true,
   host: true,
   port: true,
@@ -39,6 +44,7 @@ const SSH_SERVER_SELECT = {
 export type SshServerRow = {
   id: string;
   teamId: string | null;
+  origin: string | null;
   name: string;
   host: string;
   port: number;

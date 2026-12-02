@@ -208,7 +208,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 															{t("requestsPage.configChange.protectedNotice", locale)}
 														</Notice>
 													) : request.configChangePreview.diff ? (
-														<pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-sm)] bg-[var(--surface-base)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
+														<pre className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-[var(--radius-sm)] bg-[var(--surface-subtle)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]">
 															{request.configChangePreview.diff}
 														</pre>
 													) : (

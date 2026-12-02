@@ -236,16 +236,8 @@ async function recoverOne(
     targetIds.length > 0 && typeof prisma.serverAgentJob?.findMany === "function"
       ? await prisma.serverAgentJob.findMany({
           where: { commandTargetId: { in: targetIds } },
-          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-          select: {
-            id: true,
-            commandTargetId: true,
-            status: true,
-            stdout: true,
-            stderr: true,
-            exitCode: true,
-            completedAt: true,
-          },
+          select: { id: true },
+          take: 1,
         })
       : [];
 
@@ -335,10 +327,14 @@ async function recoverOne(
         skipReason: true,
       },
     });
+    // Terminal targets already have their result. A nearly finished rollout can
+    // have hundreds of multi-MiB receipts; only unresolved dispatches need one.
+    const unresolvedIds = freshTargets.filter(target => (target.status === "RUNNING" || target.status === "CANCELLING") &&
+      !hasExplicitSshEvidence(target)).map(target => target.id);
     const freshAgentJobs =
-      typeof tx.serverAgentJob?.findMany === "function"
+      unresolvedIds.length && typeof tx.serverAgentJob?.findMany === "function"
         ? await tx.serverAgentJob.findMany({
-            where: { commandTargetId: { in: freshTargets.map((t) => t.id) } },
+            where: { commandTargetId: { in: unresolvedIds } },
             orderBy: [{ createdAt: "asc" }, { id: "asc" }],
             select: {
               id: true,

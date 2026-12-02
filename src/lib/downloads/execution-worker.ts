@@ -198,7 +198,9 @@ async function loadTaskRow(taskId: string) {
 }
 
 function buildServerForExec(
-  server: NonNullable<StorageSshCredentialNode["server"]> & { sshKeyId: string | null; agentTokenHash?: string | null },
+  // Required here (the loaded row always carries the column): an Agent server's
+  // identity check is keyed by its token hash, so a projection must not drop it.
+  server: NonNullable<StorageSshCredentialNode["server"]> & { origin: string; sshKeyId: string | null; agentTokenHash: string | null },
   node: Omit<StorageSshCredentialNode, "server"> & { id: string; basePath: string; driver: string },
   agentDrive: boolean,
 ): DownloadServer {
@@ -207,6 +209,7 @@ function buildServerForExec(
   return {
     id: server.id,
     teamId: server.teamId,
+    origin: server.origin,
     host: credentials?.host ?? server.host,
     port: credentials?.port ?? server.port,
     username: credentials?.username ?? server.username,
@@ -597,8 +600,8 @@ export async function runDownloadExecutionJobWorkerOnce() {
     });
     return false;
   } finally {
-    state.running = false;
     if (counted) activeDownloadJobs -= 1;
+    else state.running = false; // A dispatched job already released its claim guard.
   }
 }
 

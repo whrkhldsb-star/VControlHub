@@ -198,7 +198,13 @@ function integer(min: number, max: number, empty?: string) {
 	return z.string().transform((value) => Math.trunc(Number(value || empty)))
 		.pipe(z.number().int().min(min).max(max)).transform(String);
 }
-const address = /^.+@.+\..+$/;
+// Preserve the simple address shape accepted by the settings form. Searching
+// for its delimiters directly keeps work linear even for malformed imports.
+export function isSettingsEmail(value: string): boolean {
+	if (/[\r\n\u2028\u2029]/.test(value)) return false;
+	const at = value.indexOf("@", 1);
+	return at !== -1 && value.lastIndexOf(".", value.length - 2) > at + 1;
+}
 const separated = z.string().transform((value) => value.split(/[\n,;，；]+/).map((s) => s.trim()).filter(Boolean));
 const turnstile = z.string().trim().max(200).regex(/^\S*$/);
 
@@ -226,8 +232,8 @@ export const SETTING_VALUE_SCHEMAS: Partial<Record<SettingKey, z.ZodType<string>
 	"smtp.enabled": bool,
 	"smtp.requireTls": bool,
 	"smtp.port": integer(1, 65_535, "587"),
-	"smtp.from": z.string().trim().refine((v) => !v || address.test(v)),
-	"smtp.alertRecipients": separated.refine((v) => v.every((email) => address.test(email))).transform((v) => v.join(",")),
+	"smtp.from": z.string().trim().refine((v) => !v || isSettingsEmail(v)),
+	"smtp.alertRecipients": separated.refine((v) => v.every(isSettingsEmail)).transform((v) => v.join(",")),
 	"smtp.host": z.string().trim(),
 	"smtp.user": z.string().trim(),
 	"smtp.pass": z.string().trim(),

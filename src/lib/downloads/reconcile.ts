@@ -179,9 +179,9 @@ export async function reconcileDirectTask(
     return reconcileDirectTask(fresh, false);
   }
   if (directEndpointChanged(task)) return "skipped";
-  const sshParams = await buildSshParamsFromServer(task.server, task.server.sshKey, task.server.teamId);
   let probe: ProbeResult;
   try {
+    const sshParams = await buildSshParamsFromServer(task.server, task.server.sshKey, task.server.teamId);
     probe = await probeDirectDownloadRemote({
       taskId: task.id,
       pid: task.pid,

@@ -6,7 +6,13 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 
 import { isUniqueViolation, prisma } from "@/lib/db";
-import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
+import {
+  assertStorageAccess,
+  getStorageAccessCapabilities,
+  getStorageAccessCapabilityKey,
+  lockStorageWriteAccess,
+  releaseStorageQuotaGuard,
+} from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import {
   deleteBackingObject,
@@ -42,6 +48,7 @@ import {
 } from "@/lib/storage/schema";
 
 import { ConflictError, ForbiddenError, ValidationError, isAppError } from "@/lib/errors";
+import { FileOperationUncertainError } from "@/lib/files/operation-schema";
 import { t } from "@/lib/i18n/service-translations";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { findAffectedShareIds } from "@/lib/files/delete-operation";
@@ -116,7 +123,14 @@ async function resolveIndexedIsDirectory(
   return clientIsDirectory ?? false;
 }
 
-async function renameSftpIndex(storageNodeId: string, oldRelativePath: string, newRelativePath: string, isDirectory = false, caseInsensitive = false) {
+async function renameSftpIndex(
+  storageNodeId: string,
+  oldRelativePath: string,
+  newRelativePath: string,
+  isDirectory = false,
+  caseInsensitive = false,
+  preloadedChildren?: Array<{ id: string; relativePath: string }>,
+) {
   const oldPrefix = oldRelativePath.endsWith("/")
     ? oldRelativePath
     : `${oldRelativePath}/`;
@@ -132,7 +146,7 @@ async function renameSftpIndex(storageNodeId: string, oldRelativePath: string, n
     // removed nothing (isDeleted stays as it is; only the path changes).
     // Fail closed if the directory has more children than we can rewrite
     // in one pass — silent truncation would leave stale relativePath rows.
-    children = await prisma.fileEntry.findMany({
+    children = preloadedChildren ?? await prisma.fileEntry.findMany({
       where: {
         storageNodeId,
         relativePath: { startsWith: escapeLikeLiteral(oldPrefix), ...prefixMode },
@@ -223,6 +237,23 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
         : "storage:write";
   if (!sessionHasPermission(session, requiredPermission)) {
     throw new ForbiddenError(apiCopy("apiCopy.missing.permission.8af29748"));
+  }
+  if (action === "rename") {
+    if (!sessionHasPermission(session, "storage:read")) {
+      throw new ForbiddenError(apiCopy("apiCopy.missing.permission.8af29748"));
+    }
+    const sourceReadDecision = await assertStorageAccess({
+      session,
+      storageNodeId: node.id,
+      relativePath: normalizedRelativePath,
+      operation: "read",
+    });
+    if (!sourceReadDecision.allowed) {
+      return NextResponse.json(
+        { error: storageAccessDeniedCopy(sourceReadDecision.reason) },
+        { status: 403 },
+      );
+    }
   }
   const accessInput = {
     session,
@@ -391,12 +422,65 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
           throw new ConflictError(apiCopy("apiCopy.target.file.already.exists.0c91e640", { v0: normalizedNewRelativePath }));
         }
 
+        let directoryDescendants: Array<{ id: string; relativePath: string }> | undefined;
+        if (isDirectory) {
+          const descendants = await prisma.fileEntry.findMany({
+            where: {
+              storageNodeId: node.id,
+              relativePath: {
+                startsWith: escapeLikeLiteral(`${normalizedRelativePath}/`),
+                ...(windowsSftp ? { mode: "insensitive" as const } : {}),
+              },
+            },
+            select: { id: true, relativePath: true },
+            take: DIRECTORY_CHILD_REWRITE_LIMIT + 1,
+          });
+          if (descendants.length > DIRECTORY_CHILD_REWRITE_LIMIT) {
+            return NextResponse.json(
+              {
+                error: apiCopy("apiCopy.directory.has.too.many.indexed.children.to.rename.safely.limit.r.a9701b8f", {
+                  v0: String(DIRECTORY_CHILD_REWRITE_LIMIT),
+                }),
+              },
+              { status: 400 },
+            );
+          }
+          directoryDescendants = descendants;
+          if (descendants.length > 0) {
+            const sourceTargets = descendants.map((child) => ({
+              storageNodeId: node.id,
+              relativePath: child.relativePath,
+            }));
+            const destTargets = descendants.map((child) => ({
+              storageNodeId: node.id,
+              relativePath: normalizedNewRelativePath + child.relativePath.slice(normalizedRelativePath.length),
+            }));
+            const capabilities = await getStorageAccessCapabilities({
+              session,
+              targets: [...sourceTargets, ...destTargets],
+            });
+            for (const target of sourceTargets) {
+              const key = getStorageAccessCapabilityKey(target);
+              const cap = key ? capabilities.get(key) : undefined;
+              if (!cap || cap.canRead !== true || cap.canWrite !== true) {
+                return NextResponse.json({ error: storageAccessDeniedCopy("no_access") }, { status: 403 });
+              }
+            }
+            for (const target of destTargets) {
+              const key = getStorageAccessCapabilityKey(target);
+              if (!key || capabilities.get(key)?.canWrite !== true) {
+                return NextResponse.json({ error: storageAccessDeniedCopy("no_access") }, { status: 403 });
+              }
+            }
+          }
+        }
+
         // Index-first: update DB entries before renaming the physical file.
         // If the physical rename fails, the index can be rolled back by the
         // caller; if it succeeds but a later error occurs, the index already
         // reflects the correct state.
         try {
-          await renameSftpIndex(node.id, normalizedRelativePath, normalizedNewRelativePath, isDirectory, windowsSftp);
+          await renameSftpIndex(node.id, normalizedRelativePath, normalizedNewRelativePath, isDirectory, windowsSftp, directoryDescendants);
         } catch (indexError) {
           if (indexError instanceof ValidationError) {
             return NextResponse.json({ error: indexError.message }, { status: 400 });
@@ -411,17 +495,36 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
             noReplace: true,
           });
         } catch (physicalError) {
-          // Physical rename failed — roll back the index to the old path.
-          logger.warn("physical rename failed after index update; rolling back index", physicalError, { nodeId, oldPath: normalizedRelativePath, newPath: normalizedNewRelativePath });
-          try {
-            await renameSftpIndex(node.id, normalizedNewRelativePath, normalizedRelativePath, isDirectory, windowsSftp);
-          } catch (rollbackError) {
-            logger.error("index rollback failed after physical rename error; index may be inconsistent", rollbackError, { nodeId, oldPath: normalizedRelativePath, newPath: normalizedNewRelativePath });
+          // A remote rename may have committed before its acknowledgement was lost.
+          // Inspect both paths before deciding whether to keep, roll back, or flag uncertain.
+          logger.warn("physical rename failed after index update; probing remote state", physicalError, { nodeId, oldPath: normalizedRelativePath, newPath: normalizedNewRelativePath });
+          const sourceAfter = await statBackingObject({ storageNode: node, relativePath: normalizedRelativePath }).catch(() => undefined);
+          const destAfter = await statBackingObject({ storageNode: node, relativePath: normalizedNewRelativePath }).catch(() => undefined);
+          if (
+            sourceAfter === null &&
+            destAfter != null &&
+            destAfter.isDirectory === isDirectory &&
+            (isDirectory || destAfter.size === stat.size)
+          ) {
+            // The rename actually succeeded on the remote host; keep the updated index.
+            return NextResponse.json({ success: true });
           }
-          if (await statBackingObject({ storageNode: node, relativePath: normalizedNewRelativePath })) {
-            throw new ConflictError(apiCopy("apiCopy.target.file.already.exists.0c91e640", { v0: normalizedNewRelativePath }));
+          if (sourceAfter != null) {
+            try {
+              await renameSftpIndex(node.id, normalizedNewRelativePath, normalizedRelativePath, isDirectory, windowsSftp);
+            } catch (rollbackError) {
+              logger.error("index rollback failed after physical rename error; index may be inconsistent", rollbackError, { nodeId, oldPath: normalizedRelativePath, newPath: normalizedNewRelativePath });
+            }
+            if (destAfter != null) {
+              throw new ConflictError(apiCopy("apiCopy.target.file.already.exists.0c91e640", { v0: normalizedNewRelativePath }));
+            }
+            throw physicalError;
           }
-          throw physicalError;
+          throw new FileOperationUncertainError(apiCopy("apiCopy.files.op.moveUnconfirmed", {
+            v0: normalizedRelativePath,
+            v1: normalizedNewRelativePath,
+            v2: getErrorMessage(physicalError, "rename outcome unconfirmed"),
+          }));
         }
         return NextResponse.json({ success: true });
       }
@@ -636,6 +739,13 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
     // write path's 409 (remote file changed since load) into "node unreachable",
     // which tells the user to check their SSH config instead of reloading.
     if (isAppError(error)) throw error;
+    if (error instanceof FileOperationUncertainError) {
+      logger.error("remote file operation outcome uncertain", error, { action, nodeId });
+      return NextResponse.json(
+        { error: error.message, code: "FILE_OPERATION_UNCERTAIN" },
+        { status: 500 },
+      );
+    }
     logger.error("remote file operation failed", error, { action, nodeId });
     return NextResponse.json(
       toClientStorageError("Remote file operation failed, please check node configuration, path or permissions"),

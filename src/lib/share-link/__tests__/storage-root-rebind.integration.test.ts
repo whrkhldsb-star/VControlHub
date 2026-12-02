@@ -25,8 +25,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("public shar
     if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || !/audit|test|_ci/.test(url.pathname)) {
       throw new Error("Share rebind test requires an isolated loopback test database");
     }
+    const admin = await prisma.role.upsert({ where: { key: "admin" }, update: {}, create: { key: "admin", name: "admin" } });
     await prisma.$transaction([
-      prisma.user.create({ data: { id, username: id, passwordHash: "unusable" } }),
+      prisma.user.create({ data: { id, username: id, passwordHash: "unusable", mustChangePassword: false, roles: { create: { roleId: admin.id } } } }),
       prisma.storageNode.create({ data: { id, name: id, driver: "LOCAL", basePath: "/old" } }),
       prisma.server.create({ data: {
         id: sftpId, name: sftpId, host: id + ".test", port: 22, username: "files", connectionType: "PASSWORD",

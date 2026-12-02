@@ -313,6 +313,7 @@ describe("useChunkedMediaUpload", () => {
 		const initSession = buildSession({ id: "sess_cancel", totalSize, chunkSize });
 
 		let resolveChunk: ((value: Response) => void) | null = null;
+		let chunkSignal: AbortSignal | null = null;
 		const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = String(input);
 			const method = (init?.method ?? "GET").toUpperCase();
@@ -323,6 +324,7 @@ describe("useChunkedMediaUpload", () => {
 				});
 			}
 			if (url.includes("/chunk") && method === "PUT") {
+				chunkSignal = init?.signal ?? null;
 				return await new Promise<Response>((resolve) => {
 					resolveChunk = resolve;
 				});
@@ -343,6 +345,7 @@ describe("useChunkedMediaUpload", () => {
 
 		await act(async () => {
 			result.current.cancel();
+			expect(chunkSignal?.aborted).toBe(true);
 			resolveChunk?.(
 				new Response(
 					JSON.stringify({

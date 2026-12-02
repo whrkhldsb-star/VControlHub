@@ -26,6 +26,23 @@ $manifest = '.vch-program-files'
 $stateDirs = @('storage', 'uploads', 'downloads', 'backups', 'logs', 'tmp')
 
 $lock = [IO.File]::Open((Join-Path $appDir '.windows-deploy.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+foreach ($restoreLockDir in @((Join-Path $appDir '.restore.lock'), (Join-Path $published '.restore.lock'))) {
+  if (Test-Path -LiteralPath $restoreLockDir -PathType Container) {
+    $ownerFile = Join-Path $restoreLockDir 'owner'
+    $ownerText = if (Test-Path -LiteralPath $ownerFile -PathType Leaf) { Get-Content -LiteralPath $ownerFile -Raw -ErrorAction SilentlyContinue } else { '' }
+    $pidMatch = [regex]::Match($ownerText, '(?m)^pid=(\d+)\s*$')
+    $hostMatch = [regex]::Match($ownerText, '(?m)^host=(.+)\s*$')
+    $sameHost = $hostMatch.Success -and ($hostMatch.Groups[1].Value.Trim() -ieq $env:COMPUTERNAME)
+    $pidAlive = $false
+    if ($sameHost -and $pidMatch.Success) {
+      $pidAlive = $null -ne (Get-Process -Id ([int]$pidMatch.Groups[1].Value) -ErrorAction SilentlyContinue)
+    }
+    if (!$sameHost -or !$pidMatch.Success -or $pidAlive) {
+      $lock.Dispose()
+      throw "An offline restore is in progress ($restoreLockDir); wait for it to finish before publishing."
+    }
+  }
+}
 $work = Join-Path $appDir ('.vch-upgrade-' + [guid]::NewGuid())
 $candidate = Join-Path $work 'new'
 $old = Join-Path $work 'old'
@@ -239,7 +256,7 @@ try {
     $settings = New-ScheduledTaskSettingsSet -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -MultipleInstances IgnoreNew
     $taskPrincipal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -RunLevel Highest
     for ($i = 0; $i -lt $roles.Count; $i++) {
-      $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $runner + '" -Role ' + $roles[$i] + ' -NodeExe "' + $nodeExe + '" -InstallRoot "' + $appDir + '"'
+      $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $runner + '" -Role ' + $roles[$i] + ' -NodeExe "' + $nodeExe + '" -ConfigFile "' + $envFile + '" -InstallRoot "' + $appDir + '"'
       $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument $arguments
       $trigger = New-ScheduledTaskTrigger -AtStartup
       $registered += $taskNames[$i]

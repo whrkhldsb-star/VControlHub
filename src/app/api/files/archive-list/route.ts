@@ -16,6 +16,7 @@ import { prisma } from "@/lib/db";
 import { archiveListQuerySchema } from "@/lib/files/schema";
 import { ArchiveExtractError, archiveKindOf, listArchive } from "@/lib/storage/archive-extract";
 import { ExternalArchiveError, listExternalArchive } from "@/lib/storage/archive-external-list";
+import { openManagedLocalFile, pinWindowsArchivePath } from "@/lib/storage/open-local-file";
 
 import { AppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -85,13 +86,12 @@ export async function GET(request: NextRequest) {
       }
 
       await assertNotRecycled(node.id, relativePath, "read", node.driver);
-      const fullPath = resolvedPath.path;
       // Prefer on-disk basename for format detection; client `name` is only a fallback.
       const formatName = path.basename(relativePath) || name;
 
       try {
         const entries = sanitizeArchiveEntries(
-          await listArchiveContents(formatName, fullPath, request.signal),
+          await listArchiveContents(formatName, node.basePath, relativePath, request.signal),
         );
         return NextResponse.json({ entries });
       } catch (err) {
@@ -111,7 +111,8 @@ export async function GET(request: NextRequest) {
 
 async function listArchiveContents(
   name: string,
-  fullPath: string,
+  basePath: string,
+  relativePath: string,
   signal: AbortSignal,
 ): Promise<ArchiveEntry[]> {
   const ext = path.extname(name.toLowerCase());
@@ -120,21 +121,27 @@ async function listArchiveContents(
   // locale (Ubuntu's unzip dates and GNU tar's escaped Chinese names broke
   // the old parsers), and the Docker image has no unzip at all.
   const kind = archiveKindOf(name);
-  if (kind) return listArchive(fullPath, kind, signal);
+  if (kind) {
+    const handle = await openManagedLocalFile(basePath, relativePath);
+    try { return await listArchive(handle, kind, signal); } finally { await handle.close(); }
+  }
   if (ext === ".gz") {
-    return listGz(fullPath, name);
+    return listGz(name);
   }
-  if (ext === ".7z") {
-    return listExternalArchive("7z", fullPath);
-  }
-  if (ext === ".rar") {
-    return listExternalArchive("rar", fullPath);
+  if (ext === ".7z" || ext === ".rar") {
+    const external = ext === ".7z" ? "7z" : "rar";
+    if (process.platform === "win32") {
+      const pinned = await pinWindowsArchivePath(basePath, relativePath, true);
+      try { return await listExternalArchive(external, pinned.cwd); } finally { await pinned.close(); }
+    }
+    const handle = await openManagedLocalFile(basePath, relativePath);
+    try { return await listExternalArchive(external, process.platform === "linux" ? "/proc/self/fd/3" : "/dev/fd/3", { fd: handle.fd }); }
+    finally { await handle.close(); }
   }
   throw new Error(`Unsupported archive format: ${ext}`);
 }
 
 async function listGz(
-  _filePath: string,
   originalName: string,
 ): Promise<ArchiveEntry[]> {
   // .gz (non-tar) — just a single compressed file

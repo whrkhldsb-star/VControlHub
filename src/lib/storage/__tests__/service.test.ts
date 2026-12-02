@@ -690,7 +690,7 @@ describe("storage service", () => {
     );
   });
 
-  it("does not filter listStorageNodes for administrators viewing all customers", async () => {
+  it("lists every live customer's nodes for administrators viewing all customers, but no archived customer's", async () => {
     vi.clearAllMocks();
     vi.mocked(prisma.storageNode.findMany).mockResolvedValueOnce([]);
 
@@ -700,9 +700,10 @@ describe("storage service", () => {
       currentTeamId: null,
     });
 
+    // No customer filter, only the archived-owner exclusion (unassigned nodes stay listed).
     expect(prisma.storageNode.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {},
+        where: { team: { isNot: { deletedAt: { not: null } } } },
       }),
     );
   });

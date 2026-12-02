@@ -31,6 +31,7 @@ import {
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import type { MediaUploadSessionView } from "@/lib/upload/types";
 import type { SessionPayload } from "@/lib/auth/session";
+import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
 import { beginUploadFinalization, recordFinalizationFailure, type FinalizationLease } from "@/lib/upload/finalization-lease";
 import { logError } from "@/lib/logging";
@@ -95,8 +96,14 @@ export async function completeStorageFileUpload(params: {
 
   let lease: FinalizationLease | undefined;
   const existing = await prisma.mediaUploadSession.findFirst({
-    where: { id: sessionId, userId: session.userId, teamId: session.currentTeamId ?? null, teamBound: true },
+    where: {
+      id: sessionId,
+      userId: session.userId,
+      ...(seesAllCustomers(session) ? {} : { teamId: session.currentTeamId ?? null }),
+      teamBound: true,
+    },
     select: {
+      teamId: true,
       filename: true,
       mimeType: true,
       storageNodeId: true,
@@ -169,7 +176,7 @@ export async function completeStorageFileUpload(params: {
   });
 
   releaseFinalization = acquireFinalizationSlot(session.userId, existing.storageNodeId);
-  lease = await beginUploadFinalization(sessionId, session.userId, session.currentTeamId ?? null);
+  lease = await beginUploadFinalization(sessionId, session.userId, existing.teamId ?? null);
   const assembled = await assembleMediaUploadToFile(sessionId, session.userId);
 
   // Quota admission and path overwrite lock share one advisory-lock connection

@@ -84,6 +84,9 @@ describe("config-schema", () => {
         twoFactorEnabled: false, twoFactorSecret: null, preferences: null, createdAt: "2026-01-01" };
       const legacy = { schemaVersion: 1, exportedAt: "2026-01-01", sourceDomain: "test", tables: { ...empty, users: [user] } };
       expect(exportFileSchema.safeParse(legacy).success).toBe(true);
+      const missingSeed = { ...legacy, tables: { ...empty, users: [{ ...user, twoFactorEnabled: true }] } };
+      expect(exportFileSchema.safeParse({ ...missingSeed, exportMode: "full" }).success).toBe(false);
+      expect(exportFileSchema.safeParse(missingSeed).success).toBe(false);
       expect(exportFileSchema.safeParse({ ...legacy, exportMode: "standard" }).success).toBe(false);
       expect(schema.shape.users.safeParse([{ ...user, status: "unknown" }]).success).toBe(false);
       const server = { id: "server", name: "host", host: "example.test", port: 22, connectionType: "SSH_KEY", username: "root", sshKeyId: null,

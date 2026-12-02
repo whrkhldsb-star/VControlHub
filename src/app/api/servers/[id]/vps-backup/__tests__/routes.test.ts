@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 		server: { findUnique: vi.fn() },
 		vpsBackupRecord: { findFirst: vi.fn(), update: vi.fn() },
 		vpsBackupSchedule: { findFirst: vi.fn() },
+		$transaction: vi.fn(),
 	},
 	teamAccess: vi.fn(),
 	backup: {
@@ -191,6 +192,7 @@ describe("VPS backup routes", () => {
 
 	describe("manual trigger", () => {
 		beforeEach(() => {
+			mocks.prisma.$transaction.mockImplementation(async (fn: (tx: typeof mocks.prisma) => Promise<unknown>) => fn(mocks.prisma));
 			mocks.prisma.server.findUnique.mockResolvedValue({ id: "srv_1", name: "web", enabled: true, teamId: "team_1" });
 			mocks.backup.createVpsBackupRecord.mockResolvedValue({ id: "rec_new" });
 		});
@@ -207,6 +209,7 @@ describe("VPS backup routes", () => {
 					maxAttempts: 1,
 					payload: expect.objectContaining({ recordId: "rec_new", serverId: "srv_1", teamId: "team_1" }),
 				}),
+				expect.anything(),
 			);
 		});
 
@@ -234,18 +237,16 @@ describe("VPS backup routes", () => {
 			expect(mocks.backup.createVpsBackupRecord).not.toHaveBeenCalled();
 		});
 
-		it("marks the new record FAILED when the job cannot be enqueued", async () => {
-			// Otherwise the row sits at PENDING forever and the UI shows a backup that
-			// no worker will ever pick up.
+		it("rolls back the transaction when the job cannot be enqueued", async () => {
+			// Record creation and job enqueue share a transaction so a queue
+			// failure leaves no orphan PENDING row behind.
 			mocks.enqueueJob.mockRejectedValue(new Error("queue down"));
 
 			const response = await records.POST(json("https://a.test/r", "POST", { backupType: "mysql" }), serverParams);
 
 			expect(response.status).toBe(500);
-			expect(mocks.prisma.vpsBackupRecord.update).toHaveBeenCalledWith({
-				where: { id: "rec_new" },
-				data: expect.objectContaining({ status: "FAILED", errorMessage: "queue down" }),
-			});
+			expect(mocks.prisma.$transaction).toHaveBeenCalledTimes(1);
+			expect(mocks.prisma.vpsBackupRecord.update).not.toHaveBeenCalled();
 		});
 
 		it("falls back to the server's own team when the session has no workspace", async () => {
@@ -259,7 +260,7 @@ describe("VPS backup routes", () => {
 
 			// An unstamped job is `teamId: null`, which `teamWhere` reads as
 			// shared-with-everyone.
-			expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ teamId: "team_9" }));
+			expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ teamId: "team_9" }), expect.anything());
 		});
 
 		it("lists records for the scoped server only", async () => {
@@ -283,6 +284,7 @@ describe("VPS backup routes", () => {
 
 	describe("retry", () => {
 		beforeEach(() => {
+			mocks.prisma.$transaction.mockImplementation(async (fn: (tx: typeof mocks.prisma) => Promise<unknown>) => fn(mocks.prisma));
 			mocks.prisma.server.findUnique.mockResolvedValue({ id: "srv_1", name: "web", enabled: true, teamId: "team_1" });
 			mocks.backup.createVpsBackupRecord.mockResolvedValue({ id: "rec_retry" });
 		});
@@ -300,14 +302,18 @@ describe("VPS backup routes", () => {
 			const response = await recordRetry.POST(json("https://a.test/r", "POST"), recordParams);
 
 			expect(response.status).toBe(202);
-			expect(mocks.backup.createVpsBackupRecord).toHaveBeenCalledWith({
-				serverId: "srv_1",
-				backupType: "custom",
-				createdBy: "u_1",
-				paths: ["/etc", "/srv"],
-			});
+			expect(mocks.backup.createVpsBackupRecord).toHaveBeenCalledWith(
+				{
+					serverId: "srv_1",
+					backupType: "custom",
+					createdBy: "u_1",
+					paths: ["/etc", "/srv"],
+				},
+				expect.anything(),
+			);
 			expect(mocks.enqueueJob).toHaveBeenCalledWith(
 				expect.objectContaining({ payload: expect.objectContaining({ paths: ["/etc", "/srv"] }) }),
+				expect.anything(),
 			);
 		});
 
@@ -321,7 +327,7 @@ describe("VPS backup routes", () => {
 			const response = await recordRetry.POST(json("https://a.test/r", "POST"), recordParams);
 
 			expect(response.status).toBe(202);
-			expect(mocks.backup.createVpsBackupRecord).toHaveBeenCalledWith(expect.objectContaining({ scheduleId: "sched_daily" }));
+			expect(mocks.backup.createVpsBackupRecord).toHaveBeenCalledWith(expect.objectContaining({ scheduleId: "sched_daily" }), expect.anything());
 		});
 
 		it.each(["PENDING", "RUNNING", "COMPLETED"])("refuses to retry a %s record", async (status) => {
@@ -342,17 +348,15 @@ describe("VPS backup routes", () => {
 			expect(mocks.prisma.vpsBackupRecord.findFirst).not.toHaveBeenCalled();
 		});
 
-		it("compensates the retry record when the enqueue fails", async () => {
+		it("rolls back the retry transaction when the enqueue fails", async () => {
 			mocks.prisma.vpsBackupRecord.findFirst.mockResolvedValue({ id: "rec_1", status: "FAILED", backupType: "mysql", paths: [] });
 			mocks.enqueueJob.mockRejectedValue(new Error("queue down"));
 
 			const response = await recordRetry.POST(json("https://a.test/r", "POST"), recordParams);
 
 			expect(response.status).toBe(500);
-			expect(mocks.prisma.vpsBackupRecord.update).toHaveBeenCalledWith({
-				where: { id: "rec_retry" },
-				data: expect.objectContaining({ status: "FAILED" }),
-			});
+			expect(mocks.prisma.$transaction).toHaveBeenCalledTimes(1);
+			expect(mocks.prisma.vpsBackupRecord.update).not.toHaveBeenCalled();
 		});
 	});
 

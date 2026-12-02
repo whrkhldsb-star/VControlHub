@@ -32,6 +32,15 @@ describe("pre-session form origin guard", () => {
 	});
 
 	describe("X-Forwarded-Host", () => {
+		it.each(["origin", "referer"])("checks the external scheme as well as host and port for %s", (header) => {
+			const post = (source: string) => new Request("http://internal:3000/api/login", { headers: {
+				"x-forwarded-proto": "https", "x-forwarded-host": "console.example.com:443", [header]: source,
+			} });
+			expect(isCrossSiteFormPost(post("https://console.example.com/"))).toBe(false);
+			expect(isCrossSiteFormPost(formRequest({ [header]: "http://console.example.com" }))).toBe(true);
+			expect(isCrossSiteFormPost(post("https://console.example.com:444"))).toBe(true);
+			expect(isCrossSiteFormPost(post("data:text/plain,login"))).toBe(true);
+		});
 		afterEach(() => vi.unstubAllEnvs());
 		const proxied = (origin: string) => formRequest({ host: "127.0.0.1:3000", "x-forwarded-host": "console.example.com", origin });
 

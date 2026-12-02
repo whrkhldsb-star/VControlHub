@@ -38,7 +38,7 @@ vi.mock("@/lib/ssh/client", () => ({
 }));
 
 const server = {
-  id: "server", teamId: "team", managementMode: "DIRECT", operatingSystem: "LINUX",
+  id: "server", teamId: "team", origin: "CUSTOMER", managementMode: "DIRECT", operatingSystem: "LINUX",
   host: "files.example", port: 22, username: "files", hostKeySha256: "pin",
   connectionType: "PASSWORD", password: "test-password", sshKeyId: null, sshKey: null,
   storageNode: { id: "node", basePath: "/drive" },

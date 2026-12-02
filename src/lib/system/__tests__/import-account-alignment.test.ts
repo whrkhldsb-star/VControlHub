@@ -67,13 +67,17 @@ describe("imported account types", () => {
   });
 
   it("requires an ACTIVE administrator outside all customers at commit", async () => {
-    const query = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "admin" }]);
+    const admin = { id: "admin", status: "ACTIVE", passwordHash: "hash", twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: null };
+    const query = vi.fn().mockResolvedValueOnce([]).mockResolvedValueOnce([admin]);
     const tx = { $queryRaw: query } as unknown as Tx;
     await expect(assertImportHasActiveAdmin(tx)).rejects.toThrow(ConflictError);
     const sql = (query.mock.calls[0]![0] as TemplateStringsArray).join("?");
     expect(sql).toContain("u.status = 'ACTIVE' AND r.key = 'admin'");
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM team_members m WHERE m."userId" = u.id)');
     expect(sql).toContain("FOR SHARE");
+    expect(sql).toContain('NOT u."twoFactorEnabled" OR COALESCE(u."twoFactorSecret", \'\') <> \'\'');
+    // Every candidate's second factor is read: it must open under this instance's key.
+    expect(sql).toContain('u."twoFactorSecret", u."twoFactorRecoveryCodes"');
     await expect(assertImportHasActiveAdmin(tx)).resolves.toBeUndefined();
   });
 });
@@ -106,8 +110,20 @@ describe("redacted account imports", () => {
     await importUsers(db as unknown as Tx, tables({ users: [{ ...user, status, mustChangePassword }] }), options, counts(), "standard");
     const update = db.user.update.mock.calls[0]![0].data;
     expect(update).toMatchObject({ status, mustChangePassword });
-    if (revoke) expect(update.sessionEpoch).toEqual({ increment: 1 });
-    else expect(update).not.toHaveProperty("sessionEpoch");
+    if (revoke) expect(update).toMatchObject({ sessionEpoch: { increment: 1 }, apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: expect.any(Date) } } } });
+    else { expect(update).not.toHaveProperty("sessionEpoch"); expect(update).not.toHaveProperty("apiTokens"); }
+  });
+
+  it("only clears a forced password change when the package actually supplies a replacement hash", async () => {
+    const db = { user: { findMany: vi.fn().mockResolvedValue([{ ...user, mustChangePassword: true, passwordHash: "temporary-hash" }]),
+      findFirst: vi.fn().mockResolvedValue(null), update: vi.fn() } };
+    await importUsers(db as unknown as Tx, tables({ users: [user] }), options, counts(), "standard");
+    expect(db.user.update.mock.calls[0]![0].data.mustChangePassword).toBe(true);
+    await importUsers(db as unknown as Tx, tables({ users: [{ ...user, passwordHash: "temporary-hash" }] }), options, counts(), "full");
+    expect(db.user.update.mock.calls[1]![0].data.mustChangePassword).toBe(true);
+    await importUsers(db as unknown as Tx, tables({ users: [{ ...user, passwordHash: "replacement" }] }), options, counts(), "full");
+    expect(db.user.update.mock.calls[2]![0].data).toMatchObject({ mustChangePassword: false, passwordHash: "replacement",
+      apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: expect.any(Date) } } } });
   });
 });
 

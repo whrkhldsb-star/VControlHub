@@ -15,12 +15,12 @@ export function interpolate(
 	vars?: Record<string, string | number>,
 ): string {
 	if (!vars) return text;
-	let output = text.includes("|")
+	const output = text.includes("|")
 		? text.replace(PLURAL_FORM, (form, name: string, one: string, other: string) =>
 			Object.prototype.hasOwnProperty.call(vars, name) ? (Number(vars[name]) === 1 ? one : other) : form)
 		: text;
-	for (const [key, value] of Object.entries(vars)) {
-		output = output.split(`{${key}}`).join(String(value));
-	}
-	return output;
+	// Interpolate the template once. A value may itself contain literal braces
+	// (remote command output, paths, etc.); never interpret it as template text.
+	return output.replace(/\{([\w.-]+)\}/g, (placeholder, key: string) =>
+		Object.hasOwn(vars, key) ? String(vars[key]) : placeholder);
 }

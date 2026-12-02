@@ -7,7 +7,7 @@ import { QuickServicesClient } from "./quick-services-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function QuickServicesPage({ searchParams }: { searchParams?: Promise<{ server?: string | string[] }> } = {}) {
+export default async function QuickServicesPage({ searchParams }: { searchParams?: Promise<{ server?: string | string[] }> }) {
 	// Every quick-service action needs docker:manage; without it the page
 	// would only render buttons whose requests the API refuses.
 	const session = await requirePagePermission("docker:manage", { redirectTo: "/quick-services" });

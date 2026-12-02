@@ -12,7 +12,7 @@ import { z } from "zod";
 import { isIP } from "node:net";
 
 import { getAllSettings, setManySettings } from "@/lib/settings/service";
-import { MASKED_VALUE } from "@/lib/settings/schema";
+import { isSettingsEmail, MASKED_VALUE } from "@/lib/settings/schema";
 import { normalizeEndpoint } from "./s3-client";
 
 /* ── Schemas ─────────────────────────────────────────────── */
@@ -93,7 +93,7 @@ export function validateOffsiteConfigForUse(config: OffsiteConfig): string[] {
 	}
 	if (
 		config.failureAlertRecipient.trim() &&
-		!/^.+@.+\..+$/.test(config.failureAlertRecipient.trim())
+		!isSettingsEmail(config.failureAlertRecipient.trim())
 	) {
 		issues.push("failureAlertRecipient is not a valid email address");
 	}

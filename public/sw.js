@@ -12,12 +12,9 @@
  * - API/cross-origin/non-GET: never cache.
  */
 
-// v6: the static-asset matcher used a prefix match on "/icon" that grew the
-// runtime cache with any future route starting the same way; it now serves an
-// exact icon set, and /manifest.webmanifest moved to stale-while-revalidate so
-// an offline install can still resolve the manifest from the cache.
+// v7 drops entries saved under the older credentialed static-asset policy.
 const CACHE_PREFIX = "vch-shell-";
-const CACHE_VERSION = `${CACHE_PREFIX}v6`;
+const CACHE_VERSION = `${CACHE_PREFIX}v7`;
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -34,7 +31,7 @@ self.addEventListener("install", (event) => {
 			.open(SHELL_CACHE)
 			// Without cookies: a worker installed while someone is signed in stored the page with their shell,
 			// and any later visitor of that browser saw it offline.
-			.then((cache) => cache.addAll(PRECACHE_URLS.map((url) => new Request(url, { credentials: "omit" }))).catch(() => undefined))
+			.then((cache) => precachePublicShell(cache).catch(() => undefined))
 			.then(() => self.skipWaiting()),
 	);
 });
@@ -70,7 +67,24 @@ function isStaticAsset(url) {
 }
 
 function isManifest(url) {
-	return url.pathname === "/manifest.webmanifest";
+	return url.pathname === "/manifest.webmanifest" && !url.search;
+}
+
+function mayStore(response) {
+	return response.status === 200 && !response.redirected &&
+		!/(?:^|,)\s*(?:private|no-store|no-cache)\b/i.test(response.headers.get("Cache-Control") || "");
+}
+
+async function precachePublicShell(cache) {
+	await Promise.allSettled(PRECACHE_URLS.map(async (url) => {
+		const request = new Request(url, { credentials: "omit", redirect: "error" });
+		const response = await fetch(request);
+		// The offline document is an explicitly guest-only fallback and Next
+		// may mark all dynamic HTML private. Ordinary assets obey HTTP policy.
+		if (mayStore(response) || (url === "/offline" && response.status === 200 && !response.redirected)) {
+			await cache.put(request, response);
+		}
+	}));
 }
 
 const MAX_RUNTIME_ENTRIES = 120;
@@ -134,14 +148,15 @@ self.addEventListener("fetch", (event) => {
 
 	// Same-origin static assets: cache-first.
 	if (isStaticAsset(url)) {
+		if (request.headers.has("range") || request.headers.has("authorization")) return;
+		const publicRequest = new Request(request.url, { credentials: "omit", redirect: "error", integrity: request.integrity });
 		event.respondWith(
-			caches.match(request, { cacheName: SHELL_CACHE }).then(async (precached) => {
-				const cached = precached || await caches.match(request, { cacheName: RUNTIME_CACHE });
+			caches.match(publicRequest, { cacheName: SHELL_CACHE }).then(async (precached) => {
+				const cached = precached || await caches.match(publicRequest, { cacheName: RUNTIME_CACHE });
 				if (cached) return cached;
-				return fetch(request).then((response) => {
-					if (response.ok) {
-						const copy = response.clone();
-						putRuntimeEntry(request, copy).catch(() => undefined);
+				return fetch(publicRequest).then((response) => {
+					if (mayStore(response)) {
+						event.waitUntil(putRuntimeEntry(publicRequest, response.clone()).catch(() => undefined));
 					}
 					return response;
 				});
@@ -155,9 +170,9 @@ self.addEventListener("fetch", (event) => {
 	// (kept alive via event.waitUntil and omitting cookies) refreshes the cache
 	// for the next load.
 	if (isManifest(url)) {
-		const refresh = fetch(new Request(request.url, { credentials: "omit" }))
+		const refresh = fetch(new Request(request.url, { credentials: "omit", redirect: "error" }))
 			.then(async (response) => {
-				if (response.ok) {
+				if (mayStore(response)) {
 					const copy = response.clone();
 					await caches.open(SHELL_CACHE).then((cache) => cache.put(request, copy)).catch(() => undefined);
 				}

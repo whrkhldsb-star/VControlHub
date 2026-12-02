@@ -37,6 +37,9 @@ const THUMBNAIL_NODE_SELECT = {
 			id: true,
 			name: true,
 			teamId: true,
+			// Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
+			origin: true,
+			agentTokenHash: true,
 			host: true,
 			port: true,
 			username: true,

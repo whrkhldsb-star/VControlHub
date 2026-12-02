@@ -37,9 +37,24 @@ vi.mock("@/lib/ssh/server-target", () => ({ loadEnabledServerForSsh: remoteLoade
 vi.mock("@/lib/ssh/client", () => ({ execRemoteCommand: remoteCommandMock }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/audit/service", () => ({ writeAuditLog: writeAuditLogMock }));
+// Host data directories this process sees (device/inode as statDockerHostPaths reports them for
+// the daemon). rmSync removes from it, so the post-deletion check sees the directory gone.
+const { hostDirs, lstatSyncMock } = vi.hoisted(() => {
+	const hostDirs = new Map<string, { dev: bigint; ino: bigint }>();
+	const lstatSyncMock = vi.fn((path: string) => {
+		const entry = hostDirs.get(path);
+		if (!entry) throw Object.assign(new Error(`ENOENT: no such file or directory, lstat '${path}'`), { code: "ENOENT" });
+		return { ...entry, isSymbolicLink: () => false, isDirectory: () => true };
+	});
+	return { hostDirs, lstatSyncMock };
+});
 vi.mock("node:fs", async (importOriginal) => {
 	const actual = await importOriginal<typeof import("node:fs")>();
-	return { ...actual, default: { ...actual, mkdirSync: mkdirSyncMock, rmSync: rmSyncMock }, mkdirSync: mkdirSyncMock, rmSync: rmSyncMock };
+	return {
+		...actual,
+		default: { ...actual, mkdirSync: mkdirSyncMock, rmSync: rmSyncMock, lstatSync: lstatSyncMock },
+		mkdirSync: mkdirSyncMock, rmSync: rmSyncMock, lstatSync: lstatSyncMock,
+	};
 });
 vi.mock("child_process", () => ({
 	default: { execFileSync: execFileSyncMock, execFile: execFileMock, spawnSync: spawnSyncMock },
@@ -78,8 +93,8 @@ vi.mock("node:net", () => {
 	return { default: { createServer }, createServer };
 });
 
-const { ownership, mounts, openProc } = vi.hoisted(() => ({ ownership: vi.fn(), mounts: vi.fn(), openProc: vi.fn() }));
-vi.mock("../mount-check", () => ({ verifyDockerMounts: mounts }));
+const { ownership, mounts, openProc, daemonStat } = vi.hoisted(() => ({ ownership: vi.fn(), mounts: vi.fn(), openProc: vi.fn(), daemonStat: vi.fn() }));
+vi.mock("../mount-check", () => ({ verifyDockerMounts: mounts, statDockerHostPaths: daemonStat }));
 vi.mock("../container-ownership", async (original) => ({
 	...await original<typeof import("../container-ownership")>(),
 	ownedContainer: ownership,
@@ -159,6 +174,18 @@ describe("quick service docker lifecycle", () => {
 		// did not consume used to leak into the next test's first docker call.
 		ownership.mockReset().mockImplementation(async (_target, _name, _serviceId, check) => check.installId ? newId : oldId);
 		mounts.mockReset().mockResolvedValue(undefined);
+		// The Docker daemon and this process see the same host directories by default
+		// (VControlHub running directly on the Docker host).
+		hostDirs.clear();
+		for (const [index, path] of ["/opt/demo/data", "/srv/demo/cache", "/srv/demo"].entries()) {
+			hostDirs.set(path, { dev: BigInt(2049), ino: BigInt(1000 + index) });
+		}
+		daemonStat.mockReset().mockImplementation(async (_target: unknown, paths: string[]) =>
+			paths.map((path) => {
+				const entry = hostDirs.get(path);
+				return entry ? { device: String(entry.dev), inode: String(entry.ino), type: "directory" } : null;
+			}));
+		rmSyncMock.mockReset().mockImplementation((path: string) => { hostDirs.delete(path); });
 		prismaMock.quickService.findMany.mockReset();
 		prismaMock.quickService.update.mockReset().mockResolvedValue({});
 		prismaMock.quickService.create.mockReset();

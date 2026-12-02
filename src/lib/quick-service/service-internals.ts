@@ -15,10 +15,12 @@ import { execFile } from "child_process";
 import net from "node:net";
 import path, { posix } from "node:path";
 import type { Prisma } from "@prisma/client";
-import type { DockerTarget } from "./docker-cli";
+import { dockerErrorMessage, type DockerTarget } from "./docker-cli";
+import { lockQuickServiceLease, withQuickServiceLease, type QuickServiceLease } from "./lease";
+import { statDockerHostPaths, type DockerHostPathIdentity } from "./mount-check";
 import { isQuickServiceTargetConsistent, quickServiceEndpointFingerprint } from "./target-identity";
 import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
-import { realpathSync, rmSync } from "node:fs";
+import { lstatSync, realpathSync, rmSync, type BigIntStats } from "node:fs";
 import { promisify } from "node:util";
 
 import { writeAuditLog } from "@/lib/audit/service";
@@ -76,7 +78,9 @@ export function assertServiceNotBusy(svc: { slug: string; status?: string | null
 
 const SAFE_CONTAINER_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/;
 const SAFE_ENV_KEY_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const SAFE_IMAGE_RE = /^(?:[a-z0-9]+(?:(?:[._-]|__|[-]*)[a-z0-9]+)*(?::[0-9]+)?\/)?[a-z0-9]+(?:(?:[._-]|__|[-]*)[a-z0-9]+)*(?:\/[a-z0-9]+(?:(?:[._-]|__|[-]*)[a-z0-9]+)*)*(?::[A-Za-z0-9_.-]{1,128}|@[A-Za-z0-9_+.-]+:[A-Fa-f0-9=:]+)?$/;
+// A component separator must consume punctuation; it cannot repartition a run of letters.
+const IMAGE_COMPONENT = "[a-z0-9]+(?:(?:\\.|_{1,2}|-+)[a-z0-9]+)*";
+const SAFE_IMAGE_RE = new RegExp(`^(?:${IMAGE_COMPONENT}:[0-9]+/)?${IMAGE_COMPONENT}(?:/${IMAGE_COMPONENT})*(?::[A-Za-z0-9_.-]{1,128}|@[A-Za-z0-9_+.-]+:[A-Fa-f0-9=:]+)?$`);
 const SAFE_VOLUME_OPTION_RE = /^(?:ro|rw|z|Z|cached|delegated|consistent|rshared|rslave|rprivate|shared|slave|private)$/;
 const HOST_VOLUME_ROOTS = ["/opt/", "/srv/"];
 const TRUSTED_HOST_MOUNTS = new Set(["/etc/timezone", "/etc/localtime"]);
@@ -112,7 +116,7 @@ export function assertTcpPort(port: number, label = "Port") {
 }
 
 export function assertImage(image: string) {
-	if (!SAFE_IMAGE_RE.test(image)) throw new ValidationError(t("backend.quick-service.imageNameIsInvalid"));
+	if (typeof image !== "string" || image.length > 1024 || !SAFE_IMAGE_RE.test(image)) throw new ValidationError(t("backend.quick-service.imageNameIsInvalid"));
 }
 
 function normalizeVolumeEndpoint(value: unknown, label: string) {
@@ -207,14 +211,87 @@ export async function assertExclusiveHostVolumes(
 	}
 }
 
-export async function removeExclusiveHostVolumes(serviceId: string, paths: string[]) {
+/** Whether anything (even a dangling link) exists at `path` for this process. */
+function hostPathPresent(path: string) {
+	try {
+		lstatSync(path);
+		return true;
+	} catch (error) {
+		const code = (error as NodeJS.ErrnoException).code;
+		if (code === "ENOENT" || code === "ENOTDIR") return false;
+		throw error;
+	}
+}
+
+function dataDirectoryNotRemovable(path: string, reason: string, containerRemoved = false) {
+	const outcome = containerRemoved
+		? "the container was removed but the data directory remains; delete it on the Docker host."
+		: "nothing was removed. Uninstall again keeping the data, then delete the directory on the Docker host.";
+	return new BusinessError(t("backend.quick-service.uninstallFailedWithMessage", {
+		message: `the data directory ${path} on the Docker host cannot be deleted from VControlHub (${reason}); ${outcome}`,
+	}));
+}
+
+/** What a hub-host uninstall with deleteVolumes will delete (`remove`), and what the Docker host never had (`absent`). */
+export type HostVolumeDeletionPlan = { remove: string[]; absent: string[] };
+
+function sameHostPath(local: BigIntStats, daemon: DockerHostPathIdentity) {
+	return String(local.dev) === daemon.device && String(local.ino) === daemon.inode;
+}
+
+/**
+ * Decide, before the container is touched, which hub-host data directories this process can really delete. The
+ * paths name the Docker daemon's filesystem. When VControlHub itself runs in a container with only the host's Docker
+ * socket mounted, they do not exist in this process's filesystem, or name something else: rmSync({ force: true })
+ * then "removed" nothing and the uninstall reported the data deleted while it stayed on disk. Each path is compared
+ * as the daemon's host sees it (a helper container, statDockerHostPaths) and as this process sees it: both must be the
+ * same file, by device and inode, and not a symbolic link. A path the Docker host does not have holds nothing to
+ * delete (a same-named path here is not the service's data and is left alone). Anything else refuses the deletion.
+ */
+export async function planHubHostVolumeDeletion(target: DockerTarget, paths: string[]): Promise<HostVolumeDeletionPlan> {
+	if (!paths.length) return { remove: [], absent: [] };
+	let onDaemon: Array<DockerHostPathIdentity | null>;
+	try {
+		onDaemon = await statDockerHostPaths(target, paths);
+	} catch (error) {
+		throw dataDirectoryNotRemovable(paths.join(", "), `the Docker host could not be inspected: ${dockerErrorMessage(error).slice(0, 300)}`);
+	}
+	const plan: HostVolumeDeletionPlan = { remove: [], absent: [] };
+	for (const [index, path] of paths.entries()) {
+		const daemon = onDaemon[index] ?? null;
+		let local: BigIntStats | null = null;
+		try {
+			local = lstatSync(path, { bigint: true });
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code !== "ENOENT" && code !== "ENOTDIR") throw dataDirectoryNotRemovable(path, `it cannot be read here: ${code ?? "error"}`);
+		}
+		if (!daemon) {
+			plan.absent.push(path);
+			continue;
+		}
+		if (daemon.type === "symbolic link" || local?.isSymbolicLink()) throw dataDirectoryNotRemovable(path, "it is a symbolic link");
+		if (!local) throw dataDirectoryNotRemovable(path, "it is not visible to VControlHub, which may run in a container without the host directory");
+		if (!sameHostPath(local, daemon)) throw dataDirectoryNotRemovable(path, "VControlHub sees a different directory at that path");
+		plan.remove.push(path);
+	}
+	return plan;
+}
+
+export async function removeExclusiveHostVolumes(serviceId: string, paths: string[], lease?: QuickServiceLease) {
 	if (!paths.length) return;
 	await prisma.$transaction(async (tx) => {
+		// Only the job attempt that still owns this uninstall deletes data.
+		if (lease) await lockQuickServiceLease(tx, lease);
 		// Protect the last reference check and removal against concurrent inserts
 		// and volume changes, including those from another worker.
 		await tx.$executeRaw`LOCK TABLE "quick_services" IN SHARE MODE`;
 		await assertExclusiveHostVolumes(serviceId, paths, tx);
-		for (const path of paths) rmSync(path, { recursive: true, force: true });
+		for (const path of paths) {
+			rmSync(path, { recursive: true, force: true });
+			// planHubHostVolumeDeletion proved the path existed: still there means it was not deleted.
+			if (hostPathPresent(path)) throw dataDirectoryNotRemovable(path, "it is still present after deletion", true);
+		}
 	});
 }
 
@@ -322,6 +399,8 @@ export async function writeQuickServiceAudit(input: {
 	status: "started" | "succeeded" | "failed";
 	detail?: Record<string, string | number | boolean | null>;
 	diff?: QuickServiceDiff | null;
+	/** A queued operation's job attempt: its entries are written only while it still holds the job. */
+	lease?: QuickServiceLease;
 }) {
 	try {
 		type PrismaJsonValue = string | number | boolean | null | { [key: string]: PrismaJsonValue } | PrismaJsonValue[];
@@ -337,18 +416,30 @@ export async function writeQuickServiceAudit(input: {
 			: input.instanceKey && input.instanceKey !== "hub-host"
 			? (await prisma.server.findUnique({ where: { id: input.instanceKey }, select: { teamId: true } }))?.teamId ?? null
 			: undefined;
-		await writeAuditLog({
-			actorType: input.userId ? "USER" : "SYSTEM",
+		const entry = {
+			actorType: input.userId ? "USER" as const : "SYSTEM" as const,
 			actorId: input.userId ?? undefined,
-			action: `quick_service.${input.action}.${input.status}`,
-			severity: input.status === "failed" ? "WARNING" : "INFO",
+			severity: input.status === "failed" ? "WARNING" as const : "INFO" as const,
 			detail,
 			...(teamId !== undefined ? { teamId } : {}),
-		});
+		};
+		if (input.lease) {
+			// An attempt that lost its job writes nothing: another operation may own the service now.
+			await withQuickServiceLease(input.lease, (db) => writeAuditLog({
+				...entry,
+				action: `quick_service.${input.action}.${input.status}`,
+			}, db));
+		} else {
+			await writeAuditLog({
+				...entry,
+				action: `quick_service.${input.action}.${input.status}`,
+			});
+		}
 	} catch {
 		// Audit log failures must not flip an otherwise successful operation
 		// into a perceived failure. The lifecycle module's primary return
-		// value (the prisma row or thrown error) is the source of truth.
+		// value (the prisma row or thrown error) is the source of truth. A lost
+		// lease is caught by the operation's next ownership check.
 	}
 }
 

@@ -26,6 +26,7 @@ import {
 } from "./service";
 import { HUB_HOST_INSTANCE_KEY } from "./docker-cli";
 import { assertQuickServiceExecutionAuthorized } from "./execution-authorization";
+import type { QuickServiceLease } from "./lease";
 import { toJsonValue } from "@/lib/db/json";
 
 const logger = createLogger("quick-service-job-worker");
@@ -227,31 +228,35 @@ export async function enqueueQuickServiceJob(input: {
 	}
 }
 
-async function updateQuickServiceJobProgress(jobId: string, progress: string, attempts?: number) {
-	await heartbeatJob(jobId, QUICK_SERVICE_WORKER_ID, {
-		attempts,
-		leaseMs: QUICK_SERVICE_WORKER_LEASE_MS,
-		progress,
-	});
-}
-
 function quickServiceLogPreview(lines: Array<string | null | undefined>) {
 	return lines.filter((line): line is string => typeof line === "string" && line.trim().length > 0).join("\n");
 }
 
-async function executeQuickServiceJob(job: { id: string; attempts?: number; payload: Prisma.JsonValue; createdBy?: string | null; teamId?: string | null }) {
+async function executeQuickServiceJob(job: { id: string; attempts?: number; payload: Prisma.JsonValue; createdBy?: string | null; teamId?: string | null }, signal: AbortSignal) {
 	const payload = parseQuickServiceJobPayload(job.payload);
-	const execute = () => executeAuthorizedQuickServiceJob(job, payload);
+	const execute = () => executeAuthorizedQuickServiceJob(job, payload, signal);
 	return payload.serverId ? withServerLifecycleLock(payload.serverId, execute) : execute();
 }
 
-async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: number; createdBy?: string | null; teamId?: string | null }, payload: QuickServiceJobPayload) {
+async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: number; createdBy?: string | null; teamId?: string | null }, payload: QuickServiceJobPayload, signal: AbortSignal) {
+	const progress = async (message: string) => {
+		signal.throwIfAborted();
+		const claim = await heartbeatJob(job.id, QUICK_SERVICE_WORKER_ID, { attempts: job.attempts, leaseMs: QUICK_SERVICE_WORKER_LEASE_MS, progress: message });
+		if (claim.count !== 1) throw new LeaseLostError(job.id);
+		signal.throwIfAborted();
+	};
+	signal.throwIfAborted();
 	const target = await assertQuickServiceExecutionAuthorized(job, payload);
-	await updateQuickServiceJobProgress(job.id, `Preparing to execute QuickService ${payload.action}: ${payload.slug}`, job.attempts);
+	await progress(`Preparing to execute QuickService ${payload.action}: ${payload.slug}`);
+	// This attempt's hold on the job. The lifecycle verbs check it before every step
+	// that stops, removes or replaces a container and write the service's state and
+	// audit entries under it: once lost, the job can fail and a new operation start
+	// on the same service elsewhere.
+	const lease: QuickServiceLease = { jobId: job.id, workerId: QUICK_SERVICE_WORKER_ID, attempts: job.attempts, signal };
 
 	if (payload.action === "install") {
 		const instanceKey = payload.instanceKey ?? HUB_HOST_INSTANCE_KEY;
-		await updateQuickServiceJobProgress(job.id, `Installing ${payload.slug} on ${instanceKey}: pulling image and creating container`, job.attempts);
+		await progress(`Installing ${payload.slug} on ${instanceKey}: pulling image and creating container`);
 		const service = await installService({
 			template: payload.template,
 			// Who asked for it: the service's creator and the one told when
@@ -261,6 +266,7 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 			target,
 			installNoticeCredentials: payload.installNoticeCredentials,
 			installNoticeNotes: payload.installNoticeNotes,
+			lease,
 		});
 		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
 			action: payload.action,
@@ -278,9 +284,9 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 		return;
 	}
 
-	const requester = { ...job, expectedEndpoint: target.kind === "remote" ? target.endpoint : undefined };
+	const requester = { ...job, expectedEndpoint: target.kind === "remote" ? target.endpoint : undefined, lease };
 	if (payload.action === "start") {
-		await updateQuickServiceJobProgress(job.id, `Starting ${payload.slug}: starting or recreating container`, job.attempts);
+		await progress(`Starting ${payload.slug}: starting or recreating container`);
 		await startService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
 		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
 			action: payload.action,
@@ -292,7 +298,7 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 	}
 
 	if (payload.action === "stop") {
-		await updateQuickServiceJobProgress(job.id, `Stopping ${payload.slug}: stopping Docker container`, job.attempts);
+		await progress(`Stopping ${payload.slug}: stopping Docker container`);
 		await stopService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
 		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
 			action: payload.action,
@@ -304,7 +310,7 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 	}
 
 	if (payload.action === "sync") {
-		await updateQuickServiceJobProgress(job.id, `Refreshing ${payload.slug}: reading Docker container status`, job.attempts);
+		await progress(`Refreshing ${payload.slug}: reading Docker container status`);
 		const status = await syncServiceStatus(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
 		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
 			action: payload.action,
@@ -316,29 +322,40 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 	}
 
 	if (payload.action === "update") {
-		await updateQuickServiceJobProgress(job.id, `Updating ${payload.slug}: pulling image and recreating container`, job.attempts);
+		await progress(`Updating ${payload.slug}: pulling image and recreating container`);
 		const result = await updateService(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
 		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
 			action: payload.action,
 			slug: payload.slug,
-			...result,
+			// Container startup logs can include unlabeled one-time credentials.
+			// Keep them out of both the durable job result and its completion event.
+			status: result.status,
+			health: result.health,
 			logPreview: quickServiceLogPreview([
 				`Update complete: ${payload.slug}`,
 				result.health ? `Health status: ${result.health}` : null,
-				result.logTail,
 			]),
 		}, job.attempts);
 		return;
 	}
 
 	const options: UninstallServiceOptions = { deleteVolumes: payload.deleteVolumes === true };
-	await updateQuickServiceJobProgress(job.id, options.deleteVolumes ? `Uninstalling ${payload.slug}: removing container and cleaning data directory` : `Uninstalling ${payload.slug}: removing container and keeping data directory`, job.attempts);
-	await uninstallService(payload.slug, { ...options, instanceKey: payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester });
+	await progress(options.deleteVolumes ? `Uninstalling ${payload.slug}: removing container and cleaning data directory` : `Uninstalling ${payload.slug}: removing container and keeping data directory`);
+	const outcome = await uninstallService(payload.slug, { ...options, instanceKey: payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester });
+	// Report what was actually deleted: uninstallService refuses a deletion it cannot
+	// carry out, and a directory the Docker host never had was not "cleaned".
+	const removed = outcome?.removedVolumes ?? [];
 	await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
 		action: payload.action,
 		slug: payload.slug,
 		deleteVolumes: options.deleteVolumes === true,
-		logPreview: quickServiceLogPreview([`Uninstall complete: ${payload.slug}`, options.deleteVolumes ? "Cleaned safely deletable data directories" : "Kept data directory"]),
+		removedVolumes: removed,
+		logPreview: quickServiceLogPreview([
+			`Uninstall complete: ${payload.slug}`,
+			!options.deleteVolumes ? "Kept data directory"
+				: removed.length > 0 ? `Removed data directories: ${removed.join(", ")}`
+				: "No data directory to remove on the Docker host",
+		]),
 	}, job.attempts);
 }
 
@@ -416,7 +433,7 @@ export async function runQuickServiceJobWorkerOnce(state = getWorkerState(), rea
 				jobId: job.id,
 				leaseMs: QUICK_SERVICE_WORKER_LEASE_MS,
 				heartbeat: () => heartbeatJob(job.id, QUICK_SERVICE_WORKER_ID, { attempts: job.attempts, leaseMs: QUICK_SERVICE_WORKER_LEASE_MS }),
-				run: () => executeQuickServiceJob(job),
+				run: (signal) => executeQuickServiceJob(job, signal),
 			});
 		} catch (error) {
 			if (error instanceof LeaseLostError) {

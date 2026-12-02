@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { SessionPayload } from "@/lib/auth/session";
-import { seesAllCustomers, teamWhere } from "@/lib/auth/team-scope";
+import { lockLiveCustomer, seesAllCustomers } from "@/lib/auth/team-scope";
+import { connectionScope, isArchivedItsmTeam } from "./service-connections";
 import { prisma } from "@/lib/db";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -12,7 +13,7 @@ import type { ItsmEvent, Prisma } from "@prisma/client";
 import { assertOutboundReady, deliverOutbound } from "./adapters";
 import {
   decryptCredentials,
-  parseConfig,
+  resolveRuntimeConfig,
   recordEvent,
   supportsOutbound,
 } from "./service-internals";
@@ -26,15 +27,17 @@ export async function testItsmConnection(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
 ): Promise<{ ok: boolean; event: ItsmEventRecord; error?: string }> {
   const row = await prisma.itsmConnection.findFirst({
-    where: { id, ...(session ? teamWhere(session) : {}) },
+    where: { id, ...connectionScope(session) },
   });
-  if (!row) throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  if (!row || (await isArchivedItsmTeam(row.teamId))) {
+    throw new NotFoundError(t("backend.itsm.itsmConnectionNotFound"));
+  }
   if (!row.enabled) throw new ValidationError(t("backend.itsm.connectionIsDisabled"));
   if (!supportsOutbound(row.direction)) {
     throw new ValidationError(t("backend.itsm.connectionDoesNotSupportOutboundDelivery"));
   }
-  const config = parseConfig(row.config);
   const credentials = decryptCredentials(row.credentialsEnc);
+  const config = resolveRuntimeConfig(row.config, credentials);
   assertOutboundReady(row.provider as ItsmProvider, config, credentials);
   const payload = {
     ticketId: "test",
@@ -65,7 +68,7 @@ export async function testItsmConnection(
     errorMessage: delivery.ok ? null : delivery.error ?? "delivery failed",
   });
   const claimed = await prisma.itsmConnection.updateMany({
-    where: { id: row.id, ...(session ? teamWhere(session) : {}) },
+    where: { id: row.id, ...connectionScope(session), teamId: row.teamId },
     data: {
       lastOutboundAt: new Date(),
       lastError: delivery.ok ? null : delivery.error ?? "delivery failed",
@@ -147,13 +150,13 @@ async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<{
   let credentials;
   let idempotencyScope: string | null;
   try {
-    config = parseConfig(row.config);
+    credentials = decryptCredentials(row.credentialsEnc);
+    config = resolveRuntimeConfig(row.config, credentials);
     // A changed URL, credential, or receiver contract cannot deduplicate an earlier send.
     idempotencyScope = row.provider === "generic_webhook" && config.idempotentDelivery === true
       ? createHash("sha256").update(JSON.stringify([config.webhookUrl, config.headers, row.credentialsEnc])).digest("hex")
       : null;
     if (event.status === "unknown" && (!idempotencyScope || payload.idempotencyScope !== idempotencyScope)) return { sent: 0, failed: 1 };
-    credentials = decryptCredentials(row.credentialsEnc);
     assertOutboundReady(row.provider as ItsmProvider, config, credentials);
   } catch (error) {
     await finish(event.status === "unknown" ? "unknown" : "error", error instanceof Error ? error.message : "Invalid connection configuration");
@@ -186,13 +189,15 @@ export async function reconcileDelivery(session: SessionPayload, id: string, rec
   };
   const where = { id, ...owner, ...(seesAllCustomers(session) ? {} : { ownerBound: true }), direction: "outbound" as const };
   // Verify event existence and caller ownership before consuming an advisory-lock connection.
-  const precheck = await prisma.itsmEvent.findFirst({ where, select: { id: true } });
-  if (!precheck) throw new NotFoundError();
+  const precheck = await prisma.itsmEvent.findFirst({ where, select: { id: true, teamId: true } });
+  if (!precheck || (await isArchivedItsmTeam(precheck.teamId))) throw new NotFoundError();
   return withDeliveryLock(id, () => prisma.$transaction(async (tx) => {
     const event = await tx.itsmEvent.findFirst({ where });
     if (!event) throw new NotFoundError();
+    if (event.teamId) await lockLiveCustomer(tx, event.teamId);
     if (!event.ownerBound) {
       const bound = await reconcileLegacyDestination(tx, event, received, session.userId);
+      if (bound.teamId && bound.teamId !== event.teamId) await lockLiveCustomer(tx, bound.teamId);
       if (received) await advanceStream(tx, bound);
       return { id: bound.id, status: bound.status };
     }

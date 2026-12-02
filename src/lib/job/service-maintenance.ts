@@ -171,27 +171,45 @@ export async function pruneTerminalJobs(
     options?.olderThan ??
     new Date(now.getTime() - retentionDays * 24 * 60 * 60 * 1000);
   const batchSize = Math.min(Math.max(options?.batchSize ?? TERMINAL_JOB_PRUNE_BATCH, 1), TERMINAL_JOB_PRUNE_BATCH);
+  // Preserve unresolved ITSM legacy-receipt review jobs until their last reviewEventId is reconciled.
   const where = {
     status: { in: statuses },
     updatedAt: { lt: olderThan },
+    NOT: {
+      AND: [
+        { type: "itsm.outbound" },
+        { payload: { path: ["reviewEventIds"], not: Prisma.DbNull } },
+      ],
+    },
   };
   let count = 0;
   for (;;) {
     const batch = await prisma.job.findMany({
       where,
-      select: { id: true },
+      select: { id: true, type: true, payload: true },
       orderBy: { updatedAt: "asc" },
       take: batchSize,
     });
     if (batch.length === 0) break;
-    const deleted = await prisma.job.deleteMany({
-      where: {
-        ...where,
-        id: { in: batch.map((job) => job.id) },
-      },
-    });
-    count += deleted.count;
-    if (batch.length < batchSize) break;
+    const deletableIds = batch
+      .filter((job) => {
+        if (job.type !== "itsm.outbound") return true;
+        const p = job.payload;
+        if (!p || typeof p !== "object" || Array.isArray(p)) return true;
+        const rev = (p as Record<string, unknown>).reviewEventIds;
+        return !(Array.isArray(rev) && rev.length > 0);
+      })
+      .map((job) => job.id);
+    if (deletableIds.length > 0) {
+      const deleted = await prisma.job.deleteMany({
+        where: {
+          ...where,
+          id: { in: deletableIds },
+        },
+      });
+      count += deleted.count;
+    }
+    if (batch.length < batchSize || deletableIds.length === 0) break;
   }
   return { count };
 }

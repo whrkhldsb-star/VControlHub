@@ -21,12 +21,7 @@ export function webDavTokenAllows(
   needed: "read" | "write" | "delete",
 ): boolean {
   if (needed === "read") {
-    return (
-      scopes.includes("storage:read") ||
-      scopes.includes("read") ||
-      scopes.includes("storage:write") ||
-      scopes.includes("storage:delete")
-    );
+    return scopes.includes("storage:read") || scopes.includes("read");
   }
   if (needed === "write") {
     return scopes.includes("storage:write");

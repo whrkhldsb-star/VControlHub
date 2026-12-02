@@ -23,6 +23,7 @@ import {
   CONFIG_RESULT_MARKER,
   normalizeConfigContentForWrite,
 } from "./hosted-command-builder";
+import { HostedNonDisclosingError, HostedServerDisclosureError } from "./hosted-helpers";
 import { runHostedServerCommand, type HostedTransportServer } from "./hosted-transport";
 
 export const CONFIG_PREVIEW_MAX_DIFF_CHARS = 24_000;
@@ -182,13 +183,13 @@ export async function prepareConfigChange(input: {
   const locale = input.locale ?? "zh";
   const classification = classifyConfigWritePath(input.args.configPath);
   if (!classification.allowed) {
-    throw new BusinessError(t("backend.ai.configPathRefused", locale, {
+    throw new HostedNonDisclosingError(t("backend.ai.configPathRefused", locale, {
       path: typeof input.args.configPath === "string" ? input.args.configPath.slice(0, 300) : "",
       reason: t(`backend.ai.configPathRefused.${classification.reason}`, locale),
     }));
   }
   const content = normalizeConfigContentForWrite(input.args.content);
-  if (content === null) throw new BusinessError(t("backend.ai.invalidActionParameters", locale));
+  if (content === null) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters", locale));
   const path = classification.path;
   const afterSha256 = sha256Hex(content);
   const changeId = newConfigChangeId();
@@ -204,6 +205,10 @@ export async function prepareConfigChange(input: {
 
   const probe = buildConfigProbeCommand(path);
   let answer: ProbeAnswer | null = null;
+  // What the probe learns comes from the machine itself (a symlinked directory, a hard-linked or foreign-owned file,
+  // a transport failure naming the host): it is bound to this server and needs a read AND connect grant wherever it
+  // is shown again, as the probe's own output would.
+  const probedServer = [{ id: input.server.id, teamId: input.server.teamId ?? null }];
   if (probe) {
     try {
       const run = await runHostedServerCommand({
@@ -214,13 +219,18 @@ export async function prepareConfigChange(input: {
       answer = run.ok ? parseConfigProbeOutput(run.result.stdout) : null;
     } catch (error) {
       input.signal?.throwIfAborted();
-      if (error instanceof BusinessError) throw error;
+      if (error instanceof HostedServerDisclosureError) throw error;
+      if (error instanceof BusinessError) throw new HostedServerDisclosureError(error.message, probedServer, "connect");
       answer = null;
     }
   }
 
   if (answer && !answer.ok && BLOCKING_PROBE_ERRORS.has(answer.error)) {
-    throw new BusinessError(t(`backend.ai.configPreviewRefused.${answer.error}`, locale, { path }));
+    throw new HostedServerDisclosureError(
+      t(`backend.ai.configPreviewRefused.${answer.error}`, locale, { path }),
+      probedServer,
+      "connect",
+    );
   }
   if (!answer || !answer.ok) {
     return {

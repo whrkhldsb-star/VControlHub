@@ -22,6 +22,9 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_HOST=0.0.0.0
 ENV PORT=3000
+ENV BACKUP_DIR=/app/backups
+ENV MEDIA_UPLOAD_TMP_DIR=/app/upload-tmp
+ENV VCONTROLHUB_DEPLOY_MODE=compose
 
 # Platform backup and restore run pg_dump / psql. Debian's own client is
 # PostgreSQL 15, which refuses to dump the 16 server of docker-compose.yml,
@@ -60,11 +63,11 @@ COPY --from=builder /app/scripts/backup.mjs /app/scripts/restore.mjs /app/script
 COPY --from=builder /app/scripts/lib/backup-common.mjs /app/scripts/lib/backup-file-integrity.mjs /app/scripts/lib/restore-file-overlay.mjs ./scripts/lib/
 
 RUN chmod +x ./docker-entrypoint.sh \
-    && mkdir -p storage tmp uploads downloads backups logs file-versions .next/cache \
+    && mkdir -p storage tmp uploads downloads backups logs file-versions upload-tmp .next/cache \
     && chown -R node:node /app
 
 USER node
 
 EXPOSE 3000 3001
 
-CMD ["./docker-entrypoint.sh"]
+ENTRYPOINT ["./docker-entrypoint.sh"]

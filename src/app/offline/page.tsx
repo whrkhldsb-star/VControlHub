@@ -37,6 +37,7 @@ export default function OfflinePage() {
               offline, clicking Retry still issues a native navigation reload to the current URL. */}
           <a
             href=""
+            role="button"
             data-action-button=""
             data-variant="primary"
             data-size="lg"

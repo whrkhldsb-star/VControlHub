@@ -9,12 +9,14 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import type { KnowledgeBudget } from "./knowledge";
 import type { SessionPayload } from "@/lib/auth/session";
 import { activeCustomerTeamWhere, rawTeamScope, seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
+import { redactTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
 
 export type SafeActionResult = { success: boolean; data: unknown; error?: string };
 
-type TeamScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> | null;
+type TeamScope = (Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & Partial<Pick<SessionPayload, "permissions">>) | null;
 
 /** Customer-scoped records need a session to scope them; nothing is listed without one. */
 function scopeRequired(locale: Locale) {
@@ -68,6 +70,8 @@ export async function executeServerlessQuery(
       success: true,
       data: {
         hits: hits.map((h) => ({
+          // Recorded so a replay of this result can re-check that the viewer may still read the knowledge base.
+          knowledgeBaseId: h.knowledgeBaseId,
           knowledgeBase: h.knowledgeBaseName,
           document: h.documentTitle,
           chunkIndex: h.chunkIndex,
@@ -139,25 +143,7 @@ export async function executeServerlessQuery(
   if (action.actionType === "query_traffic") {
     if (!scope) return scopeRequired(locale);
     const { since, period } = periodToSince(action.params.period);
-    const visibleServers: Array<{ id: string }> = [];
-    {
-      let serverCursor: { id: string } | undefined;
-      do {
-        const page = await prisma.server.findMany({
-          where: serverTeamWhere(scope),
-          select: { id: true },
-          orderBy: { id: "asc" },
-          take: 500,
-          ...(serverCursor ? { cursor: serverCursor, skip: 1 } : {}),
-        });
-        visibleServers.push(...page);
-        serverCursor = page.length === 500 ? { id: page[page.length - 1]!.id } : undefined;
-      } while (serverCursor);
-    }
-    const visibleServerIds = visibleServers.map((s) => s.id);
-    const serverPredicate = visibleServerIds.length <= 10_000
-      ? { serverId: { in: visibleServerIds } }
-      : { server: serverTeamWhere(scope) };
+    const serverPredicate = { server: serverTeamWhere(scope) };
     const where = {
       sampledAt: { gte: since },
       ...(seesAllCustomers(scope)
@@ -166,22 +152,25 @@ export async function executeServerlessQuery(
     };
     // The whole period, computed by the database. The average used to be taken over the newest 2,000 samples:
     // on a fleet that writes that many in an hour or two, "7d" and "30d" answered with the last hour's average.
-    const [aggregate, latest] = await Promise.all([
-      prisma.trafficSnapshot.aggregate({ where, _avg: { rxRateBps: true, txRateBps: true }, _count: { _all: true } }),
+    const [groups, latest] = await Promise.all([
+      prisma.trafficSnapshot.groupBy({ by: ["serverId"], where, _sum: { rxRateBps: true, txRateBps: true }, _count: { _all: true } }),
       prisma.trafficSnapshot.findFirst({
         where,
         orderBy: { sampledAt: "desc" },
         select: { source: true, serverId: true, iface: true, rxRateBps: true, txRateBps: true, sampledAt: true },
       }),
     ]);
-    const sampleCount = aggregate._count._all;
+    // Take provenance from the very rows that produced the sums. A separate inventory or DISTINCT
+    // lookup could miss a contributor if samples or grants changed between the queries.
+    const sampleCount = groups.reduce((sum, group) => sum + group._count._all, 0);
     return {
       success: true,
       data: {
         period,
         sampleCount,
-        averageRxBps: Math.round(aggregate._avg.rxRateBps ?? 0),
-        averageTxBps: Math.round(aggregate._avg.txRateBps ?? 0),
+        contributingServerIds: groups.flatMap(group => group.serverId ? [group.serverId] : []),
+        averageRxBps: sampleCount ? Math.round(groups.reduce((sum, group) => sum + (group._sum.rxRateBps ?? 0), 0) / sampleCount) : 0,
+        averageTxBps: sampleCount ? Math.round(groups.reduce((sum, group) => sum + (group._sum.txRateBps ?? 0), 0) / sampleCount) : 0,
         latest: latest
           ? {
               source: latest.source,
@@ -206,7 +195,9 @@ export async function executeServerlessQuery(
     return {
       success: true,
       data: {
-        tasks: tasks.map((task) => ({
+        // The schedule page's projection: another creator's last result (command output) is blanked for a
+        // viewer who may not read that task's body. The creator is recorded so a replay re-projects it.
+        tasks: tasks.map((task) => projectScheduledTask(task, scope)).map((task) => ({
           id: task.id,
           name: task.name,
           cronExpression: task.cronExpression,
@@ -221,6 +212,7 @@ export async function executeServerlessQuery(
             typeof task.lastResult === "string"
               ? task.lastResult.slice(0, 200)
               : task.lastResult,
+          createdById: task.createdById ?? null,
         })),
         count: tasks.length,
       },
@@ -243,7 +235,9 @@ export async function executeServerlessQuery(
     return {
       success: true,
       data: {
-        templates: filtered.map((template) => ({
+        // Another author's command and rollback bodies are read only by their author or a command approver, as
+        // on the templates page. The author is recorded so a replay re-projects the body for the viewer then.
+        templates: filtered.map((template) => redactTemplateBody(template, scope)).map((template) => ({
           id: template.id,
           name: template.name,
           description: template.description,
@@ -252,6 +246,7 @@ export async function executeServerlessQuery(
           variables: template.variables,
           tags: template.tags,
           isBuiltin: template.isBuiltin,
+          createdById: template.createdById ?? null,
         })),
         count: filtered.length,
       },

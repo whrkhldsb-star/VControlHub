@@ -1,6 +1,6 @@
 import { hashPassword } from "@/lib/auth/password";
 import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { createPrismaPgAdapter } from "@/lib/db/pg-adapter";
 
 /**
  * Reset the platform administrator's password:
@@ -27,19 +27,26 @@ async function resetPassword() {
     process.exitCode = 2;
     return;
   }
-  const adapter = new PrismaPg(process.env.DATABASE_URL!);
+  const adapter = createPrismaPgAdapter(process.env.DATABASE_URL!);
   const prisma = new PrismaClient({ adapter });
   try {
     const hash = await hashPassword(nextPassword);
-    await prisma.user.update({
-      where: { username: "admin" },
-      data: {
-        passwordHash: hash,
-        mustChangePassword: true,
-        status: "PENDING_PASSWORD_RESET",
-        sessionEpoch: { increment: 1 },
-      },
-    });
+    await prisma.$transaction(async tx => {
+      const [account] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "User" WHERE username = 'admin' FOR UPDATE`;
+      if (!account) throw new Error("Administrator account not found");
+      const { count } = await tx.user.updateMany({
+        where: { id: account.id, username: "admin", status: { not: "DISABLED" }, roles: { some: { role: { key: "admin" } } }, teamMembership: null },
+        data: {
+          passwordHash: hash,
+          mustChangePassword: true,
+          // A recovery is not a fresh bootstrap. Reseeding must leave it alone.
+          status: "ACTIVE",
+          sessionEpoch: { increment: 1 },
+        },
+      });
+      if (count !== 1) throw new Error("No enabled platform administrator named admin; no password was changed");
+      await tx.apiToken.updateMany({ where: { createdBy: account.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    }, { isolationLevel: "ReadCommitted" });
     console.log("Password updated successfully for admin");
   } finally {
     await prisma.$disconnect();

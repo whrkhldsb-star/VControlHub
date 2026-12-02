@@ -80,6 +80,7 @@ async function loadDownloadTeamId(taskId: string): Promise<string | null> {
 
 export type DownloadServer = {
  teamId?: string | null;
+ origin: string;
  agentStorageNodeId?: string;
  agentRootIdentity?: string;
  id: string;

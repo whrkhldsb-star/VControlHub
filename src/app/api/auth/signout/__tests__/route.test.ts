@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 	auditUserAction: vi.fn(),
 	publishSessionSignout: vi.fn(),
 	revokeSessionToken: vi.fn(async (_token: string, _userId: string) => true),
+	revokePending2faToken: vi.fn(async (_token: string) => true),
 	logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
@@ -44,6 +45,7 @@ vi.mock("@/lib/auth/session", () => ({
 	getSessionCookieName: () => "vch_session",
 	getPending2faCookieName: () => "vch_pending_2fa",
 	revokeSessionToken: mocks.revokeSessionToken,
+	revokePending2faToken: mocks.revokePending2faToken,
 }));
 
 vi.mock("@/lib/auth/csrf", () => ({

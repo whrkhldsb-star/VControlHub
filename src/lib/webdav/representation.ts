@@ -166,6 +166,8 @@ export async function openRepresentation(
   // PROPFIND/HEAD so conditional GET/PUT/DELETE (If-Match / If-None-Match) agree across verbs.
   // Bound concurrent remote downloads and release the download slot as soon as the temp file
   // finishes downloading (keeping only reservedSnapshotBytes held while streaming to the client).
+  const directory = uploadTmpDir();
+  const tmp = path.join(directory, WEBDAV_PUT_STAGING_PREFIX + randomUUID() + ".tmp");
   const releaseSlot = acquireSnapshotSlot(options.actorId, options.teamId ?? node.teamId);
   let reservedBytes = 0;
   const releaseDiskReserve = () => {
@@ -174,16 +176,17 @@ export async function openRepresentation(
       reservedBytes = 0;
     }
   };
-  await mkdir(uploadTmpDir(), { recursive: true, mode: 0o700 });
-  const tmp = path.join(uploadTmpDir(), WEBDAV_PUT_STAGING_PREFIX + randomUUID() + ".tmp");
   let source: Awaited<ReturnType<typeof streamStorageFile>> | null = null;
+  let stagingStarted = false;
   try {
+    await mkdir(directory, { recursive: true, mode: 0o700 });
     source = await streamStorageFile(node, relativePath);
     const hash = createHash("sha256");
     reservedBytes = Math.max(0, source.size);
     reservedSnapshotBytes += reservedBytes;
     await assertUploadDiskReserve(reservedSnapshotBytes);
     let received = 0;
+    stagingStarted = true;
     await pipeline(source.stream as Readable, new Transform({
       transform(chunk: Buffer, _encoding, done) {
         received += chunk.length;
@@ -198,13 +201,18 @@ export async function openRepresentation(
     const consistentEtag = isStatDerived
       ? statTag(node.id, relativePath, source.size, effectiveLastModifiedMs)
       : '"' + hash.digest("hex") + '"';
+    const backingVersion = node.driver === "SFTP" ? [source.size, effectiveLastModifiedMs ?? 0].join(":") : undefined;
+    // Finish the remote handle before transferring ownership of the local snapshot to the caller.
+    const finished = source;
+    source = null;
+    finished.close();
     const snapshot = await openLocal(tmp, consistentEtag);
     return {
       ...snapshot,
       // SFTP / WebDAV 1-second mtimes cannot guarantee byte identity across same-second
       // overwrites of equal length, so If-Range must fall back to a full 200 response.
       strongForRange: !isStatDerived,
-      backingVersion: node.driver === "SFTP" ? [source.size, effectiveLastModifiedMs ?? 0].join(":") : undefined,
+      backingVersion,
       lastModified: effectiveLastModifiedMs ? new Date(effectiveLastModifiedMs) : undefined,
       close: async () => {
         try { await snapshot.close(); } finally {
@@ -213,12 +221,11 @@ export async function openRepresentation(
       },
     };
   } catch (error) {
-    await rm(tmp, { force: true });
-    releaseDiskReserve();
+    try { if (stagingStarted) await rm(tmp, { force: true }); }
+    finally { releaseDiskReserve(); }
     throw error;
   } finally {
-    source?.close();
-    releaseSlot();
+    try { source?.close(); } finally { releaseSlot(); }
   }
 }
 

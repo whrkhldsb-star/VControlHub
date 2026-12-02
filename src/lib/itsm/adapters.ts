@@ -7,7 +7,7 @@
  * Live vendor SDKs are intentionally not required: failures surface as explicit
  * errors (no fake success). Tests inject fetch via __setItsmFetch.
  */
-import { createHmac, timingSafeEqual, createHash } from "node:crypto";
+import { createDecipheriv, createHmac, timingSafeEqual, createHash } from "node:crypto";
 
 import { ValidationError } from "@/lib/errors";
 import { fetchWebhookSafely, validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
@@ -177,6 +177,7 @@ export async function deliverOutbound(input: {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: packed.body,
+				redirect: "error",
 				signal: AbortSignal.timeout(15_000),
 			});
 			const responseBody = stripNul(await readResponseTextLimited(
@@ -207,21 +208,44 @@ export async function deliverOutbound(input: {
 	const syntax = validateWebhookUrlSyntax(webhookUrl);
 	if (!syntax.ok) return { ok: false, error: syntax.error };
 
-	const headers: Record<string, string> = {
-		"Content-Type": packed.contentType,
-		"User-Agent": "VControlHub-ITSM/1.0",
-		...input.config.headers,
-	};
-	if (input.provider === "generic_webhook" && input.payload.eventId) {
-		for (const key of Object.keys(headers)) {
-			if (key.toLowerCase() === "idempotency-key") delete headers[key];
+	const deleteHeaderInsensitive = (target: Record<string, string>, name: string) => {
+		const lower = name.toLowerCase();
+		for (const key of Object.keys(target)) {
+			if (key.toLowerCase() === lower) delete target[key];
 		}
+	};
+
+	const headers: Record<string, string> = {};
+	for (const [key, value] of Object.entries(input.config.headers ?? {})) {
+		const lower = key.toLowerCase();
+		if (
+			lower === "host" ||
+			lower === "content-length" ||
+			lower === "transfer-encoding" ||
+			lower === "connection" ||
+			lower === "keep-alive" ||
+			lower === "cookie" ||
+			lower === "proxy-authorization"
+		) {
+			continue;
+		}
+		headers[key] = value;
+	}
+	deleteHeaderInsensitive(headers, "content-type");
+	headers["Content-Type"] = packed.contentType;
+	if (!Object.keys(headers).some((key) => key.toLowerCase() === "user-agent")) {
+		headers["User-Agent"] = "VControlHub-ITSM/1.0";
+	}
+	if (input.provider === "generic_webhook" && input.payload.eventId) {
+		deleteHeaderInsensitive(headers, "idempotency-key");
 		headers["Idempotency-Key"] = input.payload.eventId;
 	}
 	if (input.credentials.accessToken) {
+		deleteHeaderInsensitive(headers, "authorization");
 		headers.Authorization = `Bearer ${input.credentials.accessToken}`;
 	}
 	if (input.credentials.webhookSecret) {
+		deleteHeaderInsensitive(headers, "x-vcontrolhub-signature");
 		const sig = createHmac("sha256", input.credentials.webhookSecret)
 			.update(packed.body)
 			.digest("hex");
@@ -431,13 +455,44 @@ export function normalizeInboundTicket(raw: Record<string, unknown>, provider?: 
 	ticketId: string | null;
 	commentBody: string | null;
 } {
-	if (provider === "telegram" && "update_id" in raw) {
+	const normalizedProvider = (provider ?? "").toLowerCase();
+	if (normalizedProvider === "telegram" && "update_id" in raw) {
 		const message = objectField(raw, "message");
 		raw = { externalId: raw.update_id, text: message.text };
-	} else if (provider === "slack" && raw.type === "event_callback") {
+	} else if (normalizedProvider === "slack" && raw.type === "event_callback") {
 		const event = objectField(raw, "event");
 		const isMessage = (event.type === "message" || event.type === "app_mention") && !event.bot_id && !event.subtype;
 		raw = { externalId: raw.event_id, text: isMessage ? event.text : undefined };
+	} else if (normalizedProvider === "dingtalk" && ("msgId" in raw || (raw.text && typeof raw.text === "object"))) {
+		const textObj = objectField(raw, "text");
+		const content = typeof textObj.content === "string" ? textObj.content : typeof raw.text === "string" ? raw.text : undefined;
+		raw = {
+			eventType: typeof raw.msgtype === "string" ? `dingtalk.${raw.msgtype}` : "dingtalk.message",
+			externalId: raw.msgId ?? raw.eventId ?? raw.id,
+			text: content,
+		};
+	} else if ((normalizedProvider === "feishu" || normalizedProvider === "lark") && ("header" in raw || "event" in raw)) {
+		const header = objectField(raw, "header");
+		const event = objectField(raw, "event");
+		const message = objectField(event, "message");
+		const rawContent = typeof message.content === "string" ? message.content : undefined;
+		let decodedText: string | undefined;
+		if (rawContent) {
+			try {
+				const parsedContent = JSON.parse(rawContent) as Record<string, unknown>;
+				if (typeof parsedContent.text === "string") decodedText = parsedContent.text;
+				else if (typeof parsedContent.title === "string") decodedText = parsedContent.title;
+			} catch {
+				decodedText = rawContent;
+			}
+		} else if (typeof event.text === "string") {
+			decodedText = event.text;
+		}
+		raw = {
+			eventType: typeof header.event_type === "string" ? header.event_type : "feishu.message",
+			externalId: message.message_id ?? header.event_id ?? raw.uuid,
+			text: decodedText,
+		};
 	}
 	const ticket = objectField(raw, "ticket");
 	const comment = objectField(raw, "comment");
@@ -455,6 +510,22 @@ export function normalizeInboundTicket(raw: Record<string, unknown>, provider?: 
 		ticketId: firstText(64, ticket.id, raw.ticketId),
 		commentBody: firstText(10_000, comment.body, raw.commentBody),
 	};
+}
+
+/** Decrypt a Feishu/Lark AES-256-CBC encrypted callback body (`{ encrypt: "<base64>" }`). */
+export function decryptFeishuEventPayload(encrypted: string, encryptKey: string): Record<string, unknown> {
+	const key = createHash("sha256").update(encryptKey).digest();
+	const raw = Buffer.from(encrypted, "base64");
+	if (raw.length <= 16) throw new ValidationError(t("apiCopy.validation.invalidValue"), { field: "encrypt" });
+	const iv = raw.subarray(0, 16);
+	const ciphertext = raw.subarray(16);
+	const decipher = createDecipheriv("aes-256-cbc", key, iv);
+	const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
+	const parsed = JSON.parse(plaintext);
+	if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+		throw new ValidationError(t("apiCopy.validation.invalidValue"), { field: "encrypt" });
+	}
+	return parsed as Record<string, unknown>;
 }
 
 export function assertOutboundReady(provider: ItsmProvider, config: ItsmConnectionConfig, credentials: ItsmCredentials) {

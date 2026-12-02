@@ -86,30 +86,50 @@ export function isChatImageUrl(url: unknown): url is string {
  */
 export function sanitizeToolCallsForProvider(calls: readonly AiToolCall[]): AiToolCall[] {
   return calls.map((call) => {
-    if (call.function?.name !== "modify_config" || typeof call.function.arguments !== "string") {
+    if (call.function?.name !== "modify_config") {
       return call;
     }
+    // A truncated JSON argument can still contain most of the proposed file.
+    // Never keep raw arguments just because the provider produced an invalid call.
+    const marker = "[REDACTED_CONFIG_CONTENT]";
+    let sanitized: Record<string, unknown> = { content: marker };
     try {
       const parsed: unknown = JSON.parse(call.function.arguments);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return call;
-      const record = parsed as Record<string, unknown>;
-      if (typeof record.content !== "string") return call;
-      const sanitized: Record<string, unknown> = {
-        ...record,
-        content: "[REDACTED_CONFIG_CONTENT]",
-        contentLength: record.content.length,
-      };
-      return {
-        ...call,
-        function: {
-          ...call.function,
-          arguments: JSON.stringify(sanitized),
-        },
-      };
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        const record = parsed as Record<string, unknown>;
+        sanitized = { ...record, content: marker, contentLength: typeof record.content === "string" ? record.content.length : undefined };
+      }
     } catch {
-      return call;
+      // Keep the redacted placeholder and tool-call id for history pairing.
     }
+    return { ...call, function: { ...call.function, arguments: JSON.stringify(sanitized) } };
   });
+}
+
+type StoredConversationMessage = ConversationForAiChat["messages"][number];
+
+const REDACTED_TOOL_ARGUMENTS = JSON.stringify({ redacted: true });
+
+/** A replayed tool result the transcript projection withheld (its content is only the redaction marker). */
+function isRedactedReply(content: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(content);
+    return Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed) && (parsed as Record<string, unknown>).redacted === true &&
+      (parsed as Record<string, unknown>).data == null);
+  } catch {
+    return false;
+  }
+}
+
+function storedActionIdOf(reply: StoredConversationMessage, actionIds: ReadonlySet<string>): string | null {
+  if (reply.id && actionIds.has(reply.id)) return reply.id;
+  try {
+    const parsed: unknown = JSON.parse(reply.content);
+    const actionId = parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>).actionId : undefined;
+    return typeof actionId === "string" && actionIds.has(actionId) ? actionId : null;
+  } catch {
+    return null;
+  }
 }
 
 export function buildAiChatMessagePayload(input: {
@@ -118,9 +138,28 @@ export function buildAiChatMessagePayload(input: {
   isVisionCapable: boolean;
   locale: Locale;
   continuation?: boolean;
-}): { allImageUrls: string[]; historyMessages: HistoryMessage[]; userText: string; persistedText: string; attachmentMetadata?: string } {
+}): {
+  allImageUrls: string[];
+  historyMessages: HistoryMessage[];
+  /** The stored messages behind the replayed history (after the budget cut): their sources are what it discloses. */
+  replayedMessages: StoredConversationMessage[];
+  userText: string;
+  persistedText: string;
+  attachmentMetadata?: string;
+} {
   const { body, conv, isVisionCapable, locale } = input;
   const historyMessages: HistoryMessage[] = [];
+  const sources = new Map<HistoryMessage, StoredConversationMessage>();
+  const replay = (entry: HistoryMessage, source: StoredConversationMessage) => {
+    historyMessages.push(entry);
+    sources.set(entry, source);
+  };
+  const replayedOf = (fitted: HistoryMessage[]) => fitted.flatMap((entry) => {
+    const source = sources.get(entry);
+    return source ? [source] : [];
+  });
+  const actionIds = new Set<string>();
+  for (const message of conv.messages) for (const action of message.hostedActions ?? []) actionIds.add(action.id);
 
   if (conv.systemPrompt) {
     historyMessages.push({ role: "system", content: conv.systemPrompt });
@@ -143,15 +182,28 @@ export function buildAiChatMessagePayload(input: {
     if (msg.role === "tool") continue;
     if (msg.role === "assistant") {
       const calls = safeJsonArray<AiToolCall>(msg.toolCalls);
-      const replies = new Map<string, string>();
+      // A reply pairs with a call of THIS assistant message: one bound to another message's action (a provider
+      // call id is not unique across the conversation) is never replayed under this call.
+      const ownActions = new Set((msg.hostedActions ?? []).map((action) => action.id));
+      const replies = new Map<string, StoredConversationMessage>();
       for (let j = index + 1; calls.length && conv.messages[j]?.role === "tool"; j++) {
         const reply = conv.messages[j]!;
-        if (reply.toolCallId) replies.set(reply.toolCallId, reply.content);
+        if (!reply.toolCallId) continue;
+        const bound = storedActionIdOf(reply, actionIds);
+        if (bound && !ownActions.has(bound)) continue;
+        replies.set(reply.toolCallId, reply);
       }
       const answered = calls.filter((call) => replies.has(call.id));
       if (answered.length) {
-        historyMessages.push({ role: "assistant", content: msg.content || "", tool_calls: sanitizeToolCallsForProvider(answered) });
-        for (const call of answered) historyMessages.push({ role: "tool", content: replies.get(call.id)!, tool_call_id: call.id });
+        // A withheld reply also withholds its call's arguments (P2-2): the call id stays for pairing.
+        const projected = answered.map((call) => isRedactedReply(replies.get(call.id)!.content)
+          ? { ...call, function: { ...call.function, arguments: REDACTED_TOOL_ARGUMENTS } }
+          : call);
+        replay({ role: "assistant", content: msg.content || "", tool_calls: sanitizeToolCallsForProvider(projected) }, msg);
+        for (const call of answered) {
+          const reply = replies.get(call.id)!;
+          replay({ role: "tool", content: reply.content, tool_call_id: call.id }, reply);
+        }
         continue;
       }
     }
@@ -160,24 +212,26 @@ export function buildAiChatMessagePayload(input: {
     if (msg.role === "user" && isVisionCapable) {
       const imageUrls = safeJsonArray<string>(msg.imageUrls).filter(isChatImageUrl);
       if (imageUrls.length > 0) {
-        historyMessages.push({
+        replay({
           role: "user",
           content: [
             { type: "text", text: msg.content },
             ...imageUrls.map((url) => ({ type: "image_url" as const, image_url: { url } })),
           ],
-        });
+        }, msg);
         continue;
       }
     }
 
-    historyMessages.push({ role: msg.role as "user" | "assistant", content: msg.content });
+    replay({ role: msg.role as "user" | "assistant", content: msg.content }, msg);
   }
 
   if (input.continuation) {
+    const fitted = fitHistoryToBudget(historyMessages);
     return {
       allImageUrls: [],
-      historyMessages: fitHistoryToBudget(historyMessages),
+      historyMessages: fitted,
+      replayedMessages: replayedOf(fitted),
       userText: "",
       persistedText: "",
       attachmentMetadata: undefined,
@@ -222,5 +276,6 @@ export function buildAiChatMessagePayload(input: {
   // Base64 data is provider-only and must never be persisted in chat history.
   // Text attachments are: `persistedText` is what the model saw this turn, so
   // the next turn (rebuilt from the database) can still refer to the file.
-  return { allImageUrls: [...imageUrls], historyMessages: fitHistoryToBudget(historyMessages), userText, persistedText: fullText, attachmentMetadata };
+  const fitted = fitHistoryToBudget(historyMessages);
+  return { allImageUrls: [...imageUrls], historyMessages: fitted, replayedMessages: replayedOf(fitted), userText, persistedText: fullText, attachmentMetadata };
 }

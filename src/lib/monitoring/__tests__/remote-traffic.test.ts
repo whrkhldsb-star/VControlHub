@@ -43,7 +43,7 @@ function procNetDev(rxBytes: number, txBytes: number): string {
 
 function serverInput(id: string) {
 	return {
-		id, teamId: "team", agentTokenHash: null,
+		id, teamId: "team", origin: "CUSTOMER", agentTokenHash: null,
 		name: `node-${id}`,
 		host: `10.0.0.${id.replace(/\D/g, "") || "1"}`,
 		port: 22,
@@ -85,7 +85,7 @@ describe("sampleRemoteServersTraffic", () => {
 		mocks.execRemoteCommand.mockResolvedValue({ stdout: procNetDev(1000, 2000), stderr: "", exitCode: 0 });
 		await sampleRemoteServersTraffic([serverInput("srv7")]);
 		expect(mocks.buildSshParamsFromServer).toHaveBeenCalledWith(
-			expect.objectContaining({ hostKeySha256: "SHA256:pin-srv7" }),
+			expect.objectContaining({ hostKeySha256: "SHA256:pin-srv7", origin: "CUSTOMER" }),
 			expect.anything(), "team",
 		);
 	});
@@ -161,6 +161,19 @@ describe("sampleRemoteServersTraffic", () => {
 		await new Promise((resolve) => setTimeout(resolve, 1100));
 		const second = await sampleRemoteServersTraffic([serverInput("srv1")]);
 		expect(second[0]?.primaryInterface?.rxRateBytesPerSecond).toBeGreaterThan(0);
+	});
+
+	it.each([{ teamId: "new-owner" }, { host: "replacement.example" }])("starts a fresh interface baseline after a binding change: %o", async (change) => {
+		vi.useFakeTimers();
+		try {
+			const original = serverInput("srv1");
+			mocks.execRemoteCommand.mockResolvedValueOnce({ stdout: procNetDev(1_000, 2_000), exitCode: 0 })
+				.mockResolvedValueOnce({ stdout: procNetDev(11_000, 22_000), exitCode: 0 });
+			await sampleRemoteServersTraffic([original]);
+			vi.advanceTimersByTime(2_000);
+			const [moved] = await sampleRemoteServersTraffic([{ ...original, ...change }]);
+			expect(moved?.primaryInterface).toMatchObject({ rxBytes: 11_000, rxRateBytesPerSecond: 0, txRateBytesPerSecond: 0 });
+		} finally { vi.useRealTimers(); }
 	});
 
 	it("evicts a cached counter once it is older than the TTL, so a deleted server stops holding memory", async () => {

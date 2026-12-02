@@ -183,3 +183,71 @@ export async function enqueueTicketEvent(
     ...(commentBody === undefined ? {} : { commentBody }),
   }, randomUUID());
 }
+
+/**
+ * Repair pending owner-bound outbound outbox heads that have no active
+ * PENDING/RUNNING job (e.g. if an older maintenance pass abandoned their job).
+ * Serializes per ticket under the stream lock and verifies predecessor completion.
+ */
+export async function repairStrandedItsmOutboxHeads(limit = 50): Promise<{ repaired: number }> {
+  const take = Math.min(Math.max(Math.trunc(limit), 1), 200);
+  // Select only true stranded heads (whose predecessor is absent or already
+  // terminal ok/ignored) that have no active PENDING/RUNNING outbound job, so
+  // queued tail events stuck behind an errored/unknown head can never starve
+  // newer unrelated heads out of the repair window.
+  const candidates = await prisma.$queryRaw<Array<{ id: string; ticketId: string }>>`
+    SELECT e.id, e."ticketId"
+    FROM itsm_events e
+    WHERE e.direction = 'outbound'
+      AND e."ownerBound" = true
+      AND e.status = 'pending'
+      AND e."ticketId" IS NOT NULL
+      AND e."connectionId" IS NOT NULL
+      AND (
+        e.payload->>'predecessor' IS NULL
+        OR NOT EXISTS (
+          SELECT 1
+          FROM itsm_events p
+          WHERE p.id = e.payload->>'predecessor'
+            AND p.status NOT IN ('ok', 'ignored')
+        )
+      )
+      AND NOT EXISTS (
+        SELECT 1
+        FROM jobs j
+        WHERE j.type = ${ITSM_OUTBOUND_JOB_TYPE}
+          AND j.status IN ('PENDING', 'RUNNING')
+          AND j.payload->>'eventId' = e.id
+      )
+    ORDER BY e."createdAt" ASC, e.id ASC
+    LIMIT ${take}
+  `;
+  let repaired = 0;
+  for (const candidate of candidates) {
+    if (!candidate.ticketId) continue;
+    const didRepair = await prisma.$transaction(async (tx) => {
+      await lockOutboundStream(tx, candidate.ticketId!);
+      const event = await tx.itsmEvent.findUnique({ where: { id: candidate.id } });
+      if (!event || !event.ownerBound || event.direction !== "outbound" || event.status !== "pending") return false;
+      const payload = event.payload && typeof event.payload === "object" && !Array.isArray(event.payload)
+        ? (event.payload as Prisma.JsonObject)
+        : {};
+      if (typeof payload.predecessor === "string") {
+        const prior = await tx.itsmEvent.findUnique({ where: { id: payload.predecessor }, select: { status: true } });
+        if (prior && prior.status !== "ok" && prior.status !== "ignored") return false;
+      }
+      const existingJob = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM jobs
+        WHERE type = ${ITSM_OUTBOUND_JOB_TYPE}
+          AND status IN ('PENDING', 'RUNNING')
+          AND payload->>'eventId' = ${event.id}
+        LIMIT 1
+      `;
+      if (existingJob.length > 0) return false;
+      await scheduleDelivery(tx, event);
+      return true;
+    });
+    if (didRepair) repaired += 1;
+  }
+  return { repaired };
+}

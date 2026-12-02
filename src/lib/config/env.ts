@@ -22,6 +22,8 @@
  *   3. Replace `process.env.X` call sites with `config.<ns>.<name>`.
  */
 
+import { resolveDatabaseConnectionString } from "@/lib/db/connection-string";
+
 // ── Helpers ──────────────────────────────────────────────────────
 
 function readString(name: string, fallback?: string): string {
@@ -92,7 +94,11 @@ export const config = {
 
 	/** Database. */
 	db: {
-		get url(): string { return readString("DATABASE_URL"); },
+		get url(): string {
+			const resolved = resolveDatabaseConnectionString(readOptionalString("DATABASE_URL"));
+			if (!resolved) throw new Error("Missing required env var: DATABASE_URL");
+			return resolved;
+		},
 		get poolSize(): number { return readInt("DB_POOL_SIZE", 10); },
 		get poolIdleTimeoutMs(): number { return readInt("DB_POOL_IDLE_TIMEOUT_MS", 30_000); },
 		/** Upper bound on the pg pool size, including legacy connection_limit URL overrides. */

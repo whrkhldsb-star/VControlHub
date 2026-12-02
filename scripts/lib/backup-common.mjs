@@ -10,7 +10,6 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import { createReadStream, createWriteStream } from "node:fs";
-import tarStream from "tar-stream";
 import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
@@ -19,6 +18,47 @@ import os from "node:os";
 import path from "node:path";
 
 export const IS_WINDOWS = process.platform === "win32";
+
+/** Unit names rendered by the systemd installer, shared with the offline runbook. */
+export function restoreServiceUnits(prefix = "vcontrolhub") {
+  prefix ||= "vcontrolhub";
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.@-]*$/.test(prefix)) throw new Error("Invalid restore service prefix");
+  return {
+    services: ["next", "worker", "ssh-ws"].map(suffix => `${prefix}-${suffix}`),
+    timer: `${prefix}-backup.timer`, backup: `${prefix}-backup.service`,
+  };
+}
+
+/** An absent optional unit is harmless; masking a running unit does not stop it. */
+export function optionalRestoreUnitStopped({ ok, load, active }) {
+  return ok && (load === "not-found" || (Boolean(load) && (active === "inactive" || active === "failed")));
+}
+
+/** Resolve the OS identity from this installation before importing a database.
+ * Branding and account names are independent, including for a slug of "root". */
+export async function resolveRestoreAppUser({ explicit, runtime, env, prefix, systemd, uid }, run = runBinary) {
+  let appUser = explicit?.trim();
+  if (!appUser && systemd) {
+    const [next] = restoreServiceUnits(prefix).services;
+    const result = await run("systemctl", ["show", "-p", "User", "--value", `${next}.service`]).catch(() => null);
+    appUser = result?.stdout.trim();
+  }
+  appUser ||= runtime?.APP_USER?.trim() || env?.APP_USER?.trim() || "vcontrolhub";
+  if (uid === 0 && appUser !== "root") {
+    const account = await run("id", ["-u", "--", appUser]).catch(() => null);
+    if (!/^[1-9]\d*$/.test(account?.stdout.trim() ?? "")) {
+      throw new Error(`Cannot confirm a non-root service account for APP_USER=${appUser}; check APP_USER before importing the database`);
+    }
+  }
+  return appUser;
+}
+
+/** Only an explicitly configured root login may run promoted code as root. */
+export function restoreNodeInvocation(args, appUser, uid) {
+  return uid === 0 && appUser !== "root"
+    ? ["/usr/sbin/runuser", ["-u", appUser, "--", process.execPath, ...args]]
+    : [process.execPath, args];
+}
 
 /** Prefix logger factory: `makeLogger("restore")` → `[restore] ...`. */
 export function makeLogger(label) {
@@ -31,17 +71,22 @@ export function makeLogger(label) {
   };
 }
 
-/** dotenv-style parser: KEY=VALUE lines, comments and blank lines ignored. */
+/** Parse literal dotenv assignments, including recovery keys in older backups.
+ * Node util.parseEnv truncates an escaped quote in a double-quoted key; dotenv
+ * retains it. A changed key would make the restored data unreadable. */
 export function parseEnvFile(content) {
-  const result = {};
-  for (const rawLine of content.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line || line.startsWith("#")) continue;
-    const match = line.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
-    if (!match) continue;
-    result[match[1]] = match[2].replace(/^['"]|['"]$/g, "");
+  const values = Object.create(null);
+  const records = /^[ \t]*(?:export[ \t]+)?([\w.-]+)(?:[ \t]*=[ \t]*|:[ \t]+)('(?:\\'|[^'])*'|"(?:\\"|[^"])*"|`(?:\\`|[^`])*`|[^#\n]*)[ \t]*(?:#[^\n]*)?$/gm;
+  for (const [, key, raw] of content.replace(/\r\n?/g, "\n").matchAll(records)) {
+    let value = raw.trim();
+    if (value.length >= 2 && ['"', "'", "`"].includes(value[0]) && value.at(-1) === value[0]) {
+      const quote = value[0];
+      value = value.slice(1, -1);
+      if (quote === '"') value = value.replaceAll("\\n", "\n").replaceAll("\\r", "\r");
+    }
+    values[key] = value;
   }
-  return result;
+  return values;
 }
 
 /**
@@ -180,16 +225,58 @@ const LIBPQ_URI_PARAMETERS = new Set([
   "min_protocol_version", "max_protocol_version", "require_auth",
 ]);
 
+export const COMPOSE_DATABASE_URL_PLACEHOLDER = "postgresql://vcontrolhub@postgres:5432/vcontrolhub";
+
+/**
+ * Expand Compose's raw POSTGRES_* environment fields into a percent-encoded
+ * DATABASE_URL only when VCH_COMPOSE_BUILD_DATABASE_URL=1, POSTGRES_PASSWORD is
+ * set, and DATABASE_URL is unset or still the shipped placeholder. Custom
+ * operator DATABASE_URL overrides (e.g. an external database) are preserved.
+ */
+export function resolveComposeDatabaseUrl(env) {
+  const raw = typeof env?.DATABASE_URL === "string" ? env.DATABASE_URL.trim() : "";
+  if (
+    env?.VCH_COMPOSE_BUILD_DATABASE_URL === "1" &&
+    typeof env?.POSTGRES_PASSWORD === "string" &&
+    env.POSTGRES_PASSWORD.length > 0 &&
+    (!raw || raw === COMPOSE_DATABASE_URL_PLACEHOLDER)
+  ) {
+    const user = encodeURIComponent(env.POSTGRES_USER || "vcontrolhub");
+    const password = encodeURIComponent(env.POSTGRES_PASSWORD);
+    const host = env.POSTGRES_HOST || "postgres";
+    const port = env.POSTGRES_PORT || "5432";
+    const db = encodeURIComponent(env.POSTGRES_DB || "vcontrolhub");
+    return `postgresql://${user}:${password}@${host}:${port}/${db}`;
+  }
+  return raw;
+}
+
+/** For Windows versioned installs (<root>/.vch-releases/current), resolve the stable installation root. */
+export function stableInstallRoot(appDir) {
+  const resolved = path.resolve(appDir);
+  if (
+    path.basename(resolved).toLowerCase() === "current" &&
+    path.basename(path.dirname(resolved)).toLowerCase() === ".vch-releases"
+  ) {
+    return path.dirname(path.dirname(resolved));
+  }
+  return resolved;
+}
+
 /**
  * Resolve PostgreSQL connection argv from the merged environment:
  * DATABASE_URL wins; otherwise discrete host/port/user/name (+PGPASSWORD).
  */
 export function pgConnection(env) {
-  if (env.DATABASE_URL) {
+  const effectiveUrl = resolveComposeDatabaseUrl(env);
+  if (effectiveUrl) {
     const childEnv = { ...env };
+    if (effectiveUrl !== env.DATABASE_URL) {
+      childEnv.DATABASE_URL = effectiveUrl;
+    }
     let url;
     try {
-      url = new URL(env.DATABASE_URL);
+      url = new URL(effectiveUrl);
       if (!["postgres:", "postgresql:"].includes(url.protocol)) throw new Error();
       if (url.password) childEnv.PGPASSWORD = decodeURIComponent(url.password);
       if (url.searchParams.has("password")) {
@@ -346,8 +433,9 @@ export async function acquireRestoreLock(appDir) {
 }
 
 export const RESTORE_DATA_ROOTS = ["storage", "uploads", "downloads", "logs"];
+export const RECOVERY_KEY_MEMBER = "recovery-encryption-key.json";
 const codeRoots = ["public", "prisma", "package.json", "package-lock.json"];
-const manifests = [FILE_VERSIONS_MANIFEST, "external-data.json", INTEGRITY_MANIFEST];
+const manifests = [FILE_VERSIONS_MANIFEST, "external-data.json", INTEGRITY_MANIFEST, RECOVERY_KEY_MEMBER];
 
 function memberName(raw) {
   const name = raw.replace(/^(?:\.\/)+/, "").replace(/\/$/, "");
@@ -359,23 +447,125 @@ function memberName(raw) {
   return name;
 }
 
+// Offline restore can be running as root with builder-provided node_modules.
+// Read regular ustar/GNU/PAX members with Node built-ins only. Inspection and
+// extraction use this same decoder; no second tar implementation resolves names.
+const tarBlock = 512;
+function tarNumber(field) {
+  const text = field.toString("latin1").replace(/\0.*$/s, "").trim();
+  let value;
+  if (field[0] === 0x80) {
+    value = 0;
+    for (const byte of field.subarray(1)) value = value * 256 + byte;
+  } else if (/^[0-7]*$/.test(text)) value = parseInt(text || "0", 8);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error("invalid tar number");
+  return value;
+}
+const tarText = bytes => bytes.toString("utf8").replace(/\0.*$/s, "");
+
+function paxFields(body) {
+  const fields = Object.create(null);
+  for (let pos = 0; pos < body.length;) {
+    const sep = body.indexOf(32, pos);
+    const lengthText = body.toString("ascii", pos, sep);
+    const end = pos + Number(lengthText);
+    if (sep < 0 || !/^\d+$/.test(lengthText) || end <= sep + 1 || end > body.length || body[end - 1] !== 10) throw new Error("invalid PAX record");
+    const record = body.toString("utf8", sep + 1, end - 1);
+    const eq = record.indexOf("=");
+    if (eq <= 0 || record.startsWith("GNU.sparse.") || record.startsWith("SCHILY.filetype=")) throw new Error("unsupported PAX record");
+    fields[record.slice(0, eq)] = record.slice(eq + 1);
+    pos = end;
+  }
+  return fields;
+}
+
 async function walkArchive(archive, visit) {
-  const extract = tarStream.extract();
-  await Promise.all([
-    pipeline(createReadStream(archive), createGunzip(), extract),
-    (async () => {
-      try {
-        for await (const entry of extract) {
-          const { type, name } = entry.header;
-          if (type !== "file" && type !== "directory") throw new Error("archive links and special files are not supported");
-          const member = memberName(name);
-          if (!member && type !== "directory") throw new Error("unsafe archive member");
-          await visit(entry, member);
-          entry.resume();
+  const file = createReadStream(archive);
+  const chunks = file.pipe(createGunzip());
+  file.on("error", error => chunks.destroy(error));
+  try {
+    const iter = chunks[Symbol.asyncIterator]();
+    let pending = Buffer.alloc(0);
+    async function* take(length) {
+      while (length) {
+        if (!pending.length) {
+          const next = await iter.next();
+          if (next.done) throw new Error("truncated tar archive");
+          pending = next.value;
         }
-      } catch (error) { extract.destroy(error); throw error; }
-    })(),
-  ]);
+        const part = pending.subarray(0, length);
+        pending = pending.subarray(part.length);
+        length -= part.length;
+        yield part;
+      }
+    }
+    async function read(length) {
+      const parts = [];
+      for await (const part of take(length)) parts.push(part);
+      return Buffer.concat(parts, length);
+    }
+    let local = {}, global = {};
+    for (;;) {
+      const header = await read(tarBlock);
+      if (header.every(byte => byte === 0)) {
+        // Drain through the gzip trailer, rejecting a second hidden archive.
+        if (pending.some(Boolean)) throw new Error("unexpected trailing tar data");
+        for (;;) {
+          const next = await iter.next();
+          if (next.done) return;
+          if (next.value.some(Boolean)) throw new Error("unexpected trailing tar data");
+        }
+      }
+      const checksum = tarNumber(header.subarray(148, 156));
+      header.fill(32, 148, 156);
+      if (header.reduce((sum, byte) => sum + byte, 0) !== checksum) throw new Error("invalid tar checksum");
+      const flag = String.fromCharCode(header[156]);
+      const magic = header.toString("latin1", 257, 263);
+      if (magic !== "ustar\0" && magic !== "ustar ") throw new Error("unrecognized tar format");
+      let size = tarNumber(header.subarray(124, 136));
+      if (["L", "x", "g"].includes(flag)) {
+        if (size > 1024 * 1024) throw new Error("oversized tar extension header");
+        const body = await read(size);
+        if (flag === "L") local.path = tarText(body);
+        else if (flag === "g") global = { ...global, ...paxFields(body) };
+        else local = { ...local, ...paxFields(body) };
+      } else {
+        if (!["0", "\0", "5"].includes(flag)) throw new Error("archive links and special files are not supported");
+        const pax = { ...global, ...local };
+        local = {};
+        if (pax.size !== undefined) {
+          size = Number(pax.size);
+          if (!/^\d+$/.test(pax.size) || !Number.isSafeInteger(size)) throw new Error("invalid PAX size");
+        }
+        const prefix = magic === "ustar\0" ? tarText(header.subarray(345, 500)) : "";
+        const name = pax.path ?? (prefix ? prefix + "/" : "") + tarText(header.subarray(0, 100));
+        const type = flag === "5" ? "directory" : "file";
+        const member = memberName(name);
+        if (name.includes("\0") || (!member && type !== "directory")) throw new Error("unsafe archive member");
+        const entry = take(size);
+        entry.header = { type, name, size, mode: tarNumber(header.subarray(100, 108)) };
+        await visit(entry, member);
+        for await (const chunk of entry) void chunk; // drain unselected members
+      }
+      await read((tarBlock - size % tarBlock) % tarBlock);
+    }
+  } finally {
+    chunks.destroy();
+    file.destroy();
+  }
+}
+
+export async function extractDatabaseMember(archive, targetDir, databaseMember) {
+  const target = path.join(targetDir, "database.sql.gz");
+  let found = false;
+  await walkArchive(archive, async (entry, name) => {
+    if (name !== "database.sql.gz") return;
+    if (entry.header.type !== "file" || entry.header.name !== databaseMember) throw new Error("invalid database member");
+    await pipeline(entry, createWriteStream(target, { flags: "wx", mode: 0o600 }));
+    found = true;
+  });
+  if (!found) throw new Error("archive does not contain database.sql.gz");
+  return target;
 }
 
 const withinMember = (name, root) => name === root || name.startsWith(root + "/");
@@ -418,7 +608,7 @@ export async function inspectArchive(archive) {
   for (const [name, type] of members) {
     if (RESTORE_DATA_ROOTS.includes(name) && type !== "directory") throw new Error("invalid data directory");
     if (ENV_MEMBERS.includes(name) && type !== "file") throw new Error("invalid environment member");
-    if (RESTORE_DATA_ROOTS.some((r) => withinMember(name, r)) || ENV_MEMBERS.includes(name) || (history && withinMember(name, history))) files.add(name);
+    if (RESTORE_DATA_ROOTS.some((r) => withinMember(name, r)) || ENV_MEMBERS.includes(name) || name === RECOVERY_KEY_MEMBER || (history && withinMember(name, history))) files.add(name);
     else if (name !== "database.sql.gz" && !manifests.includes(name) && !codeRoots.some((r) => withinMember(name, r)) &&
       !roots.some((r) => withinMember(name, r)) && !(type === "directory" && [...roots, history].some((r) => r?.startsWith(name + "/")))) {
       throw new Error("archive contains an unrecognized installation member");
@@ -441,8 +631,9 @@ export async function extractRestoreFiles(archive, staging, plan) {
   });
 }
 
-export function pgDumpSchemaArgs(schema) {
-  return schema === "public" ? [] : ["--schema", '"' + schema.replaceAll('"', '""') + '"'];
+export function pgDumpSchemaArgs(schema = "public") {
+  const effective = typeof schema === "string" && schema.trim() ? schema.trim() : "public";
+  return ["--schema", '"' + effective.replaceAll('"', '""') + '"'];
 }
 
 export async function* checkRestoreSchema(chunks, schema) {
@@ -472,7 +663,8 @@ export async function* checkRestoreSchema(chunks, schema) {
 }
 
 export function applicationSchema(env) {
-  const schema = (env.DATABASE_URL && new URL(env.DATABASE_URL).searchParams.get("schema")) || "public";
+  const effectiveUrl = resolveComposeDatabaseUrl(env);
+  const schema = (effectiveUrl && new URL(effectiveUrl).searchParams.get("schema")) || "public";
   if (Buffer.byteLength(schema) > 63 || /[\0-\x1f\x7f]/.test(schema) || /^pg_|^information_schema$/i.test(schema)) throw new Error("Invalid application schema");
   return schema;
 }
@@ -715,6 +907,127 @@ function scanSqlLineForMetaCommands(line, state) {
   }
 }
 
+const PG_IDENT_SRC = `(?:"(?:[^"\\r\\n]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)`;
+const ALLOWED_SYSTEM_SCHEMAS = new Set(["pg_catalog", "information_schema"]);
+
+function decodePgIdent(token) {
+  if (token.startsWith('"') && token.endsWith('"')) {
+    return token.slice(1, -1).replaceAll('""', '"');
+  }
+  return token.toLowerCase();
+}
+
+const SCHEMA_DDL_LINE = new RegExp(
+  `^[ \\t]*(?:DROP[ \\t]+SCHEMA(?:[ \\t]+IF[ \\t]+EXISTS)?|CREATE[ \\t]+SCHEMA(?:[ \\t]+IF[ \\t]+NOT[ \\t]+EXISTS)?|ALTER[ \\t]+SCHEMA|COMMENT[ \\t]+ON[ \\t]+SCHEMA)[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`,
+  "i",
+);
+const SCHEMA_PRIV_LINE = new RegExp(
+  `^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+ON[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`,
+  "i",
+);
+const QUALIFIED_OBJECT_PATTERNS = [
+  // COPY <schema>.<table> ... FROM stdin;
+  new RegExp(`^[ \\t]*COPY[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}(?:[ \\t(;]|$)`, "i"),
+  // CREATE [OR REPLACE] [TEMP|TEMPORARY|UNLOGGED|RECURSIVE|MATERIALIZED] <object> [IF NOT EXISTS] <schema>.<obj>
+  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:OR[ \\t]+REPLACE[ \\t]+)?(?:(?:GLOBAL|LOCAL)[ \\t]+)?(?:(?:TEMP|TEMPORARY|UNLOGGED|RECURSIVE|MATERIALIZED)[ \\t]+)?(?:TABLE|VIEW|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+NOT[ \\t]+EXISTS[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON [ONLY] <schema>.<table>
+  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:UNIQUE[ \\t]+)?INDEX[ \\t]+(?:CONCURRENTLY[ \\t]+)?(?:IF[ \\t]+NOT[ \\t]+EXISTS[ \\t]+)?(?:${PG_IDENT_SRC}[ \\t]+)?ON[ \\t]+(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // CREATE [OR REPLACE] [CONSTRAINT] TRIGGER / RULE / POLICY ... ON <schema>.<table>
+  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:OR[ \\t]+REPLACE[ \\t]+)?(?:CONSTRAINT[ \\t]+)?(?:TRIGGER|RULE|POLICY)[ \\t]+.+?[ \\t]+ON[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // CREATE EXTENSION ... WITH SCHEMA <schema>
+  new RegExp(`^[ \\t]*CREATE[ \\t]+EXTENSION[ \\t]+.+?[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
+  // DROP <object> [IF EXISTS] [ONLY] <schema>.<obj>
+  new RegExp(`^[ \\t]*DROP[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX(?:[ \\t]+CONCURRENTLY)?|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // DROP TRIGGER / RULE / POLICY [IF EXISTS] <name> ON <schema>.<table>
+  new RegExp(`^[ \\t]*DROP[ \\t]+(?:TRIGGER|RULE|POLICY)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?${PG_IDENT_SRC}[ \\t]+ON[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // ALTER <object> [IF EXISTS] [ONLY] <schema>.<obj>
+  new RegExp(`^[ \\t]*ALTER[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // ALTER DEFAULT PRIVILEGES ... IN SCHEMA <schema>
+  new RegExp(`^[ \\t]*ALTER[ \\t]+DEFAULT[ \\t]+PRIVILEGES\\b.*?[ \\t]+IN[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
+  // INSERT INTO / UPDATE / DELETE FROM / TRUNCATE <schema>.<table>
+  new RegExp(`^[ \\t]*(?:INSERT[ \\t]+INTO|UPDATE(?:[ \\t]+ONLY)?|DELETE[ \\t]+FROM(?:[ \\t]+ONLY)?|TRUNCATE(?:[ \\t]+TABLE)?(?:[ \\t]+ONLY)?)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // COMMENT ON <object> <schema>.<obj> or COMMENT ON <subobject> <name> ON <schema>.<table>
+  new RegExp(`^[ \\t]*COMMENT[ \\t]+ON[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLUMN)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  new RegExp(`^[ \\t]*COMMENT[ \\t]+ON[ \\t]+(?:CONSTRAINT|TRIGGER|RULE|POLICY)[ \\t]+${PG_IDENT_SRC}[ \\t]+ON[ \\t]+(?:DOMAIN[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  // GRANT / REVOKE ... ON <object> <schema>.<obj> or IN SCHEMA <schema>
+  new RegExp(`^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+ON[ \\t]+(?:TABLE|SEQUENCE|FUNCTION|PROCEDURE|TYPE|DOMAIN)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
+  new RegExp(`^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+IN[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
+];
+const SETVAL_SCHEMA_LINE = new RegExp(
+  `^[ \\t]*SELECT[ \\t]+(?:pg_catalog\\.)?setval\\(\\s*'(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}'`,
+  "i",
+);
+const SET_SEARCH_PATH_LINE = /^[ \t]*SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?search_path[ \t]*(?:=|TO)[ \t]*(.+?)[ \t]*;[ \t]*$/i;
+const SET_CONFIG_SEARCH_PATH_LINE = /^[ \t]*SELECT[ \t]+pg_catalog\.set_config\(\s*'search_path'\s*,\s*'([^']*)'\s*,\s*(?:true|false)\s*\)[ \t]*;[ \t]*$/i;
+
+function assertSearchPathInScope(rawList, assertInScope) {
+  const trimmed = rawList.trim();
+  if (!trimmed || trimmed === "''" || /^DEFAULT$/i.test(trimmed)) return;
+  for (const part of trimmed.split(",")) {
+    const token = part.trim().replace(/^'|'$/g, "").trim();
+    if (!token || token === "$user") continue;
+    assertInScope(token);
+  }
+}
+
+/**
+ * Enforce single-schema restore isolation on top-level SQL lines outside COPY
+ * data:
+ * - Returns "drop" for exact target-schema lifecycle statements (`DROP SCHEMA`,
+ *   `CREATE SCHEMA`, `ALTER SCHEMA`, `COMMENT ON SCHEMA`, `GRANT/REVOKE ON SCHEMA`)
+ *   so dumps created with `--schema` restore cleanly even when the app role does
+ *   not own `public` and without wiping `public`'s PG 15+ ACL/ownership.
+ * - Throws on any schema-level or schema-qualified statement referencing a
+ *   non-system schema other than `targetSchema` (e.g. legacy unfiltered dumps
+ *   containing sibling schemas).
+ */
+function inspectTargetSchemaLine(line, targetSchema) {
+  const assertInScope = (rawToken) => {
+    const name = decodePgIdent(rawToken);
+    if (name !== targetSchema && !ALLOWED_SYSTEM_SCHEMAS.has(name)) {
+      throw new Error(
+        `Refusing legacy unfiltered dump containing out-of-scope schema "${name}" (target schema is "${targetSchema}")`,
+      );
+    }
+    return name;
+  };
+  const setSearchPath = SET_SEARCH_PATH_LINE.exec(line);
+  if (setSearchPath) {
+    assertSearchPathInScope(setSearchPath[1], assertInScope);
+    return "keep";
+  }
+  const setConfigSearchPath = SET_CONFIG_SEARCH_PATH_LINE.exec(line);
+  if (setConfigSearchPath) {
+    assertSearchPathInScope(setConfigSearchPath[1], assertInScope);
+    return "keep";
+  }
+  const schemaDdl = SCHEMA_DDL_LINE.exec(line);
+  if (schemaDdl) {
+    const name = assertInScope(schemaDdl[1]);
+    if (name === targetSchema) return "drop";
+    return "keep";
+  }
+  const schemaPriv = SCHEMA_PRIV_LINE.exec(line);
+  if (schemaPriv) {
+    const name = assertInScope(schemaPriv[1]);
+    if (name === targetSchema) return "drop";
+    return "keep";
+  }
+  const setvalMatch = SETVAL_SCHEMA_LINE.exec(line);
+  if (setvalMatch) {
+    assertInScope(setvalMatch[1]);
+    return "keep";
+  }
+  for (const pattern of QUALIFIED_OBJECT_PATTERNS) {
+    const match = pattern.exec(line);
+    if (match) {
+      assertInScope(match[1]);
+      return "keep";
+    }
+  }
+  return "keep";
+}
+
 /**
  * Build a stream filter that refuses psql client-side meta-commands (`\!`,
  * `\copy`, `\o`, `\i`, `\gexec`, etc.) outside `COPY ... FROM stdin;` data
@@ -725,8 +1038,15 @@ function scanSqlLineForMetaCommands(line, state) {
  * emitted its own outer `\restrict <random>`), dump-embedded `\restrict` and
  * `\unrestrict` lines are replaced with empty lines so psql 16.10+ does not
  * abort with "backslash commands are restricted; only \unrestrict is allowed".
+ *
+ * When `targetSchema` is provided, also drops target-schema DROP/CREATE/ALTER/
+ * COMMENT/GRANT/REVOKE statements and rejects any statement touching another
+ * non-system schema (refusing legacy unfiltered dumps that would overwrite
+ * sibling schemas).
+ *
+ * @param {{ dropRestrictLines?: boolean, targetSchema?: string | null }} [options]
  */
-export function createPsqlMetaCommandFilter({ dropRestrictLines = false } = {}) {
+export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetSchema = null } = {}) {
   return async function* filterPsqlMetaCommands(chunks) {
     let carry = "";
     let inCopyData = false;
@@ -741,7 +1061,14 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false } = {}) 
       const startedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
       const isAllowedRestrictLine = startedClean && ALLOWED_PSQL_META_LINE.test(line);
       scanSqlLineForMetaCommands(line, sqlState);
-      if (startedClean && !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0 && COPY_FROM_STDIN_LINE.test(line)) {
+      const endedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
+      if (targetSchema && startedClean && !isAllowedRestrictLine) {
+        const schemaAction = inspectTargetSchemaLine(line, targetSchema);
+        if (schemaAction === "drop" && endedClean) {
+          return true;
+        }
+      }
+      if (startedClean && endedClean && COPY_FROM_STDIN_LINE.test(line)) {
         inCopyData = true;
       }
       return dropRestrictLines && isAllowedRestrictLine;
@@ -814,9 +1141,7 @@ export async function verifyBackupPayload(type, archive) {
   if (type !== "FULL" || !databaseMember) throw new Error("Expected FULL archive with database.sql.gz");
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), "vch-drill-"));
   try {
-    const tar = await findTar();
-    await runBinary(tar, ["-xzf", archive, "-C", staging, "--no-same-owner", databaseMember], { timeout: 600_000 });
-    await verifySqlGzip(path.join(staging, "database.sql.gz"));
+    await verifySqlGzip(await extractDatabaseMember(archive, staging, databaseMember));
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }

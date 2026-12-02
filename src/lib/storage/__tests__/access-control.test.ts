@@ -74,6 +74,7 @@ describe("storage access control", () => {
     expect(vi.mocked(prisma.storageNode.findFirst).mock.calls.at(-1)![0]?.where).toEqual({
       id: "legacy-node",
       teamId: "team-a",
+      team: { deletedAt: null },
     });
 
     await assertStorageAccess({
@@ -92,8 +93,10 @@ describe("storage access control", () => {
       relativePath: "docs/a.txt",
       operation: "read",
     });
+    // All customers, but not an archived customer's files until it is restored.
     expect(vi.mocked(prisma.storageNode.findFirst).mock.calls.at(-1)![0]?.where).toEqual({
       id: "legacy-node",
+      team: { isNot: { deletedAt: { not: null } } },
     });
   });
 

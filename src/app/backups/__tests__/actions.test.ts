@@ -7,7 +7,15 @@ const mocks = vi.hoisted(() => ({
   createBackupRecord: vi.fn(),
   enqueueJob: vi.fn(),
   revalidatePath: vi.fn(),
+  tx: {},
+  transaction: vi.fn(),
+  audit: vi.fn(),
+  publish: vi.fn(),
 }));
+
+vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction } }));
+vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: mocks.publish }));
+vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit }));
 
 vi.mock("next/cache", () => ({
   revalidatePath: mocks.revalidatePath,
@@ -33,6 +41,7 @@ const { createBackupAction } = await import("../actions");
 describe("createBackupAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.transaction.mockImplementation(callback => callback(mocks.tx));
     mocks.requireSession.mockResolvedValue({ userId: "u1", currentTeamId: "team_a", roles: ["admin"], permissions: ["backup:create"] });
     mocks.sessionHasPermission.mockReturnValue(true);
     mocks.createBackupRecord.mockResolvedValue({ id: "bak1", status: "PENDING" });
@@ -46,7 +55,7 @@ describe("createBackupAction", () => {
 
     await expect(createBackupAction({ success: false }, formData)).resolves.toEqual({ success: true });
 
-    expect(mocks.createBackupRecord).toHaveBeenCalledWith({ type: "FULL", createdBy: "u1", note: "upgrade canary", teamId: null });
+    expect(mocks.createBackupRecord).toHaveBeenCalledWith({ type: "FULL", createdBy: "u1", note: "upgrade canary", teamId: null }, mocks.tx);
     expect(mocks.enqueueJob).toHaveBeenCalledWith({
       type: "backup.create",
       title: "创建完整备份",
@@ -54,8 +63,25 @@ describe("createBackupAction", () => {
       createdBy: "u1",
       maxAttempts: 1,
       teamId: null,
-    });
+    }, mocks.tx);
     expect(revalidatePath).toHaveBeenCalledWith("/backups");
+  });
+
+  it("propagates an enqueue failure out of the transaction before announcing the backup", async () => {
+    const failed = new Error("queue unavailable");
+    const rolledBack = vi.fn();
+    mocks.transaction.mockImplementationOnce(async callback => {
+      try { return await callback(mocks.tx); }
+      catch (error) { rolledBack(error); throw error; }
+    });
+    mocks.enqueueJob.mockRejectedValueOnce(failed);
+    const form = new FormData();
+    form.set("type", "FULL");
+    expect(await createBackupAction({ success: false }, form)).toEqual({ success: false, error: failed.message });
+    expect(rolledBack).toHaveBeenCalledWith(failed);
+    expect(mocks.publish).not.toHaveBeenCalled();
+    expect(mocks.audit).not.toHaveBeenCalled();
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("rejects invalid backup types before creating records", async () => {

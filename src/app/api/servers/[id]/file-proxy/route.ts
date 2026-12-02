@@ -29,7 +29,7 @@ import {
   decryptServerPassword,
   decryptStoredSshKey,
 } from "@/lib/ssh/ssh-key-crypto";
-import { createVerifiedSshConfig } from "@/lib/ssh/client";
+import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -41,6 +41,7 @@ const FILE_PROXY_TTL_MS = 2 * 60 * 60 * 1000;
 
 type SshExecServer = {
   teamId: string | null;
+  origin?: string | null;
   host: string;
   port: number;
   username: string;
@@ -74,6 +75,9 @@ async function sshExec(
   stdin?: string,
 ): Promise<{ stdout: string; stderr: string; exitCode: number; timedOut?: boolean }> {
   const { Client } = await import("ssh2");
+  // ssh2 dials `host` as given: a customer server is reached through the public
+  // address its hostname was vetted to, never a fresh (re-pointable) lookup.
+  const connectHost = server.origin === "CUSTOMER" ? await resolvePinnedCustomerSshHost(server.host) : undefined;
   const sshClient = new Client();
 
   return new Promise((resolve) => {
@@ -103,6 +107,7 @@ async function sshExec(
 
     const config = createVerifiedSshConfig({
       host: server.host,
+      ...(connectHost ? { connectHost } : {}),
       port: server.port,
       username: server.username,
       hostKeySha256: server.hostKeySha256,

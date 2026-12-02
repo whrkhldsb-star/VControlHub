@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-28T13:23:22.778Z",
+  "generatedAt": "2026-12-01T22:10:11.667Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -1291,6 +1291,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "ai:chat",
         "audit:read",
         "command:approve",
         "command:read",
@@ -3195,6 +3196,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "ai:ops:manage",
         "user:manage"
       ]
     },

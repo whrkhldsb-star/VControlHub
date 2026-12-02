@@ -446,11 +446,12 @@ async function handleJob(job: Awaited<ReturnType<typeof claimNextJob>>) {
           signal?.throwIfAborted();
           const local = await retryPendingOffsiteUploads({
             projectRoot: config.app.appDir,
+            signal,
           });
           signal?.throwIfAborted();
           const { retryPendingVpsOffsiteUploads } =
             await import("@/lib/backup/vps-backup-service");
-          const vps = await retryPendingVpsOffsiteUploads();
+          const vps = await retryPendingVpsOffsiteUploads({ signal });
           return {
             local,
             vps,

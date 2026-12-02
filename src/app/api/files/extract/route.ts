@@ -1,4 +1,4 @@
-import { Readable } from "node:stream";
+import { streamArchiveHandle } from "@/lib/storage/tar-reader";
 import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { randomUUID } from "node:crypto";
 import { createLogger } from "@/lib/logging";
@@ -32,19 +32,6 @@ import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 
 import { ForbiddenError, NotFoundError, ValidationError, isAppError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
-
-function streamFileHandle(handle: Awaited<ReturnType<typeof openManagedLocalFile>>): Readable {
-  return Readable.from((async function* () {
-    const chunk = Buffer.allocUnsafe(64 * 1024);
-    let offset = 0;
-    while (true) {
-      const { bytesRead } = await handle.read(chunk, 0, chunk.length, offset);
-      if (bytesRead === 0) break;
-      offset += bytesRead;
-      yield Buffer.from(chunk.subarray(0, bytesRead));
-    }
-  })());
-}
 
 export const dynamic = "force-dynamic";
 
@@ -237,7 +224,7 @@ export async function POST(request: NextRequest) {
             // only the last member's size, so a multi-member file was refused);
             // the limiter below then writes exactly that much.
             const limitMessage = t("backend.storageHardening.extract.gzOutputTooLarge", locale);
-            const declaredSize = await countGunzipOutput(streamFileHandle(gzHandle), MAX_GUNZIP_OUTPUT_BYTES, limitMessage);
+            const declaredSize = await countGunzipOutput(streamArchiveHandle(gzHandle), MAX_GUNZIP_OUTPUT_BYTES, limitMessage);
             // Pre-flight quota check without holding the lock during decompression,
             // then acquire quota + path overwrite lock on ONE connection before publish.
             const preflight = await assertStorageAccess({
@@ -246,7 +233,7 @@ export async function POST(request: NextRequest) {
             });
             if (!preflight.allowed) return NextResponse.json({ error: storageAccessDeniedCopy(preflight.reason) }, { status: 403 });
             await releaseStorageQuotaGuard(preflight);
-            await pipeline(streamFileHandle(gzHandle), createGunzip(), new GunzipOutputLimiter(declaredSize, limitMessage),
+            await pipeline(streamArchiveHandle(gzHandle), createGunzip(), new GunzipOutputLimiter(declaredSize, limitMessage),
               createWriteStream(staged, { flags: "wx", mode: 0o600 }), { signal: request.signal });
             admission = await lockStorageWriteAccess({
               session, storageNodeId: node.id, relativePath: outputRelativePath,
@@ -296,7 +283,6 @@ export async function POST(request: NextRequest) {
             throw error;
           };
           const archiveHandle = await openManagedLocalFile(node.basePath, relativePath);
-          const pinnedArchivePath = process.platform === "linux" ? `/proc/self/fd/${archiveHandle.fd}` : fullPath;
           let admission: Awaited<ReturnType<typeof assertStorageAccess>> | undefined;
           let unlock: (() => Promise<void>) | undefined;
           try {
@@ -307,7 +293,7 @@ export async function POST(request: NextRequest) {
             const st = await archiveHandle.stat({ bigint: true });
             const journal = extractionJournal(node.id, relativePath, `${st.dev}:${st.ino}:${st.size}:${st.ctimeNs}`, session.userId, session.currentTeamId);
             const recovered = await journal.published(parentDir);
-            const plan = await planExtraction(pinnedArchivePath, kind, request.signal).catch(asValidation);
+            const plan = await planExtraction(archiveHandle, kind, request.signal).catch(asValidation);
             // Pre-flight capacity check before writing extracted files to staging.
             const preflightFolder = path.posix.join(parentRelative, formatName.replace(/\.(?:tar\.(?:gz|bz2|xz)|tgz|tbz2|txz|zip|tar)$/i, "") || "extracted");
             if (!recovered) {
@@ -331,7 +317,7 @@ export async function POST(request: NextRequest) {
             if (recovered) await admit(recovered.folderName, recovered.members);
             const result = recovered ? { ...plan, ...recovered, createdDirectories: recovered.members.filter(m => m.size === null).map(m => path.join(node.basePath, m.relativePath)) }
               : await extractArchive({
-                filePath: pinnedArchivePath, kind, archiveName: formatName, parentDir, parentRelativePath: parentRelative, plan, signal: request.signal,
+                filePath: archiveHandle, kind, archiveName: formatName, parentDir, parentRelativePath: parentRelative, plan, signal: request.signal,
                 beforePublish: async (folderName, members, source) => {
                   await admit(folderName, members);
                   await journal.prepare(folderName, members, source);

@@ -279,7 +279,7 @@ describe("/api/users", () => {
     expect(mocks.assertAdminAccessMayBeRemoved).toHaveBeenCalledBefore(mocks.prisma.user.update);
     expect(mocks.prisma.user.update).toHaveBeenCalledWith({
       where: { id: "user1" },
-      data: { status: "DISABLED", sessionEpoch: { increment: 1 } },
+      data: { status: "DISABLED", sessionEpoch: { increment: 1 }, apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: expect.any(Date) } } } },
     });
   });
 
@@ -349,6 +349,7 @@ describe("/api/users", () => {
         passwordHash: "hashed-password",
         mustChangePassword: true,
         sessionEpoch: { increment: 1 },
+        apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: expect.any(Date) } } },
       },
     });
   });
@@ -366,7 +367,7 @@ describe("/api/users", () => {
     expect(res.status).toBe(200);
     expect(mocks.prisma.user.update).toHaveBeenCalledWith({
       where: { id: "user1" },
-      data: { passwordHash: "hashed-password", mustChangePassword: true, sessionEpoch: { increment: 1 } },
+      data: { passwordHash: "hashed-password", mustChangePassword: true, sessionEpoch: { increment: 1 }, apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: expect.any(Date) } } } },
     });
   });
 

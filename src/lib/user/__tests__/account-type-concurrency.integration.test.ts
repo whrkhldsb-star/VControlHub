@@ -7,6 +7,7 @@ import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { ForbiddenError } from "@/lib/errors";
 import { prisma } from "@/lib/db";
 import { setAccountType } from "../account-type";
+import { assertAdminAccessMayBeRemoved, IMPORT_RESET_PASSWORD_HASH } from "../admin-invariant";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform role grants on PostgreSQL", () => {
   const actorId = `grant-actor-${randomUUID()}`;
@@ -38,6 +39,24 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ro
       await prisma.role.deleteMany({ where: { id: fixtureRoleId, users: { none: {} } } });
     }
     await prisma.$disconnect();
+  });
+
+  it("does not count an active admin with a reset placeholder or missing second factor as a fallback login", async () => {
+    // Other integration suites may have administrators too. Exercise the real
+    // count and NULL semantics, restricted to this suite's two test accounts.
+    const db = prisma.$extends({ query: { user: { count({ args, query }) {
+      return query({ ...args, where: { AND: [args.where ?? {}, { id: { in: [actorId, targetId] } }] } });
+    } } } });
+    await db.$transaction(async tx => {
+      await tx.userRole.create({ data: { userId: targetId, roleId } });
+      for (const data of [{ passwordHash: IMPORT_RESET_PASSWORD_HASH }, { passwordHash: "fixture", twoFactorEnabled: true, twoFactorSecret: null }]) {
+        await tx.user.update({ where: { id: targetId }, data });
+        await expect(assertAdminAccessMayBeRemoved(actorId, tx as unknown as import("@prisma/client").Prisma.TransactionClient)).rejects.toMatchObject({ status: 409 });
+      }
+      await tx.user.update({ where: { id: targetId }, data: { twoFactorEnabled: false } });
+      await expect(assertAdminAccessMayBeRemoved(actorId, tx as unknown as import("@prisma/client").Prisma.TransactionClient)).resolves.toBeUndefined();
+      await tx.userRole.delete({ where: { userId_roleId: { userId: targetId, roleId } } });
+    });
   });
 
   it("rejects a role revoked after the grant transaction took its snapshot, even if the user row did not change", async () => {

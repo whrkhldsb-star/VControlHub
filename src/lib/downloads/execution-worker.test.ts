@@ -137,6 +137,7 @@ function makeTaskRow() {
     createdBy: "u-1",
     server: {
       teamId: "team-1",
+      origin: "CUSTOMER",
       id: "server-1",
       operatingSystem: "LINUX",
       managementMode: "DIRECT",
@@ -284,6 +285,7 @@ describe("download execution durable job worker", () => {
         "task-1",
         expect.objectContaining({
           host: "203.0.113.10",
+          origin: "CUSTOMER",
           port: 22,
           username: "root",
           password: null,
@@ -365,7 +367,7 @@ describe("download execution durable job worker", () => {
       expect(result).toBe(true);
       expect(executeAria2RelayDownloadMock).toHaveBeenCalledWith(
         "task-2",
-        expect.objectContaining({ host: "203.0.113.10" }),
+        expect.objectContaining({ host: "203.0.113.10", origin: "CUSTOMER" }),
         ["magnet:?xt=urn:btih:abcdef"],
         "/srv/cloud/downloads",
         null,
@@ -578,6 +580,23 @@ describe("download execution durable job worker", () => {
 
       releaseClaim(null);
       await first;
+    });
+
+    it("keeps an outstanding claim exclusive when an earlier transfer finishes", async () => {
+      let finish!: () => void;
+      let releaseClaim!: (value: null) => void;
+      claimNextJobMock.mockResolvedValueOnce(makeJob())
+        .mockImplementationOnce(() => new Promise(resolve => { releaseClaim = resolve; }));
+      executeDirectDownloadMock.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+      const transfer = runDownloadExecutionJobWorkerOnce();
+      await vi.waitFor(() => expect(executeDirectDownloadMock).toHaveBeenCalledTimes(1));
+      const next = runDownloadExecutionJobWorkerOnce();
+      try {
+        finish();
+        await transfer;
+        expect(await runDownloadExecutionJobWorkerOnce()).toBe(false);
+        expect(claimNextJobMock).toHaveBeenCalledTimes(2);
+      } finally { releaseClaim(null); await next; }
     });
   });
 

@@ -73,16 +73,74 @@ const costSnapshotWorker = createSingletonIntervalWorker({
   },
 });
 
+const FAILED_DAY_RETRY_BACKOFF_MS = 30 * 60 * 1000;
+
 async function enqueueCostSnapshotJob(reason: string) {
   await prisma.$transaction(async tx => {
     await lockForTransaction(tx, "cost-snapshot-enqueue", "global");
     const now = new Date();
     const today = appTimeZoneDateKey(now);
-    const completed = await tx.job.findFirst({
-      where: { type: COST_SNAPSHOT_JOB_TYPE, status: "COMPLETED" },
-      orderBy: [{ completedAt: "desc" }, { id: "desc" }], select: { payload: true, createdAt: true },
+    const retryCutoff = new Date(now.getTime() - FAILED_DAY_RETRY_BACKOFF_MS);
+
+    // Requeue any failed/cancelled snapshot day that still has no COMPLETED/PENDING/RUNNING
+    // job, keeping its saved step checkpoint in `result` so already-finished steps do not repeat.
+    const unfinished = await tx.job.findMany({
+      where: {
+        type: COST_SNAPSHOT_JOB_TYPE,
+        status: { in: ["FAILED", "CANCELLED"] },
+        updatedAt: { lte: retryCutoff },
+      },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      take: 30,
+      select: { id: true, payload: true, createdAt: true, result: true },
     });
-    let lastDay = completed && jobTargetDay(completed.payload, completed.createdAt);
+    for (const failedJob of unfinished) {
+      const failedDay = jobTargetDay(failedJob.payload, failedJob.createdAt);
+      if (failedDay > today) continue;
+      const start = startOfDayInAppTimeZone(zonedDateTimeToDate(failedDay + "T12:00"));
+      const end = shiftAppTimeZoneDay(zonedDateTimeToDate(failedDay + "T12:00"), 1);
+      const activeOrDone = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM jobs WHERE type = ${COST_SNAPSHOT_JOB_TYPE}
+        AND status IN ('COMPLETED', 'PENDING', 'RUNNING')
+        AND (payload->>'targetDay' = ${failedDay}
+          OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' >= ${start.toISOString()} AND payload->>'requestedAt' < ${end.toISOString()})
+          OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' IS NULL AND "createdAt" >= ${start} AND "createdAt" < ${end}))
+        LIMIT 1`;
+      if (activeOrDone.length) continue;
+      await tx.job.update({
+        where: { id: failedJob.id },
+        data: {
+          status: "PENDING",
+          attempts: 0,
+          availableAt: now,
+          startedAt: null,
+          completedAt: null,
+          cancelledAt: null,
+          workerId: null,
+          workerHeartbeatAt: null,
+          leaseExpiresAt: null,
+          errorMessage: null,
+          // Preserve step checkpoint stored in `result` (monthlySync/snapshot/budgetAlerts).
+        },
+      });
+    }
+
+    // Track the latest consecutive completed day instead of skipping over gaps left by failures.
+    const completedRows = await tx.job.findMany({
+      where: { type: COST_SNAPSHOT_JOB_TYPE, status: "COMPLETED" },
+      orderBy: [{ completedAt: "desc" }, { id: "desc" }],
+      take: 90,
+      select: { payload: true, createdAt: true },
+    });
+    const completedDays = new Set(completedRows.map((row) => jobTargetDay(row.payload, row.createdAt)));
+    let lastDay: string | null = null;
+    if (completedRows.length > 0) {
+      const sorted = [...completedDays].sort();
+      let cursorDay = sorted[0]!;
+      while (cursorDay <= today && completedDays.has(cursorDay)) {
+        lastDay = cursorDay;
+        cursorDay = appTimeZoneDateKey(shiftAppTimeZoneDay(zonedDateTimeToDate(cursorDay + "T12:00"), 1));
+      }
+    }
     if (lastDay === today) return;
     if (!lastDay) {
       // Detached snapshot history survives job retention. A manual snapshot for
@@ -105,11 +163,21 @@ async function enqueueCostSnapshotJob(reason: string) {
       const targetDay = appTimeZoneDateKey(day);
       const start = startOfDayInAppTimeZone(day), end = shiftAppTimeZoneDay(day, 1);
       const existing = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM jobs WHERE type = ${COST_SNAPSHOT_JOB_TYPE}
+        AND status IN ('COMPLETED', 'PENDING', 'RUNNING')
         AND (payload->>'targetDay' = ${targetDay}
           OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' >= ${start.toISOString()} AND payload->>'requestedAt' < ${end.toISOString()})
           OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' IS NULL AND "createdAt" >= ${start} AND "createdAt" < ${end}))
         LIMIT 1`;
       if (existing.length) continue;
+      // Do not duplicate a recently-failed job still in its retry backoff window.
+      const recentFailed = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM jobs WHERE type = ${COST_SNAPSHOT_JOB_TYPE}
+        AND status IN ('FAILED', 'CANCELLED')
+        AND "updatedAt" > ${retryCutoff}
+        AND (payload->>'targetDay' = ${targetDay}
+          OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' >= ${start.toISOString()} AND payload->>'requestedAt' < ${end.toISOString()})
+          OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' IS NULL AND "createdAt" >= ${start} AND "createdAt" < ${end}))
+        LIMIT 1`;
+      if (recentFailed.length) continue;
       await enqueueJob({
         type: COST_SNAPSHOT_JOB_TYPE,
         title: "Cost daily aggregation snapshot",

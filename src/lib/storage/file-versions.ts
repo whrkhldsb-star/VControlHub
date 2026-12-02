@@ -142,6 +142,9 @@ async function resolveAccessibleFileEntry(input: {
             select: {
               id: true,
               teamId: true,
+              // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
+              origin: true,
+              agentTokenHash: true,
               host: true,
               port: true,
               username: true,
@@ -335,6 +338,9 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
             select: {
               id: true,
               teamId: true,
+              // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
+              origin: true,
+              agentTokenHash: true,
               host: true,
               port: true,
               username: true,

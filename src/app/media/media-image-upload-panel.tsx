@@ -15,6 +15,7 @@ import {
 import { getErrorMessage } from "./media-item-helpers";
 import { ActionButton } from "@/components/action-button";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
+import { isImageLinkableStorageDriver } from "@/lib/image-bed/linkable-drivers";
 import { Badge } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -101,7 +102,9 @@ export function MediaImageUploadPanel() {
 		setError(null);
 		try {
 			const data = await csrfFetch<{ nodes?: StorageNodeOption[] }>("/api/storage/nodes?operation=write");
-			const next = data.nodes ?? [];
+			// Image uploads keep their storage copy on LOCAL/SFTP only: a WebDAV or File Agent node (pre-selected
+			// when it was the first one) made every upload fail, a chunked one only after all of its chunks.
+			const next = (data.nodes ?? []).filter((node) => !node.driver || isImageLinkableStorageDriver(node.driver));
 			setNodes(next);
 			setNodesLoaded(true);
 			if (!storageNodeId && next.length > 0) setStorageNodeId(next[0]!.id);

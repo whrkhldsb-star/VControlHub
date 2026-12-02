@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requireSession } from "@/lib/auth/require-session";
 import { auditUserAction } from "@/lib/audit/service";
+import { prisma } from "@/lib/db";
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import { enqueueJob } from "@/lib/job/service";
 import { BACKUP_CREATE_JOB_TYPE } from "@/lib/backup/job-worker";
 import { createBackupSchema } from "@/lib/backup/schema";
@@ -39,38 +41,30 @@ async function createBackupActionImpl(_prev: BackupActionState, formData: FormDa
     return { success: false, error: firstSchemaSentence(parsed.error) ?? tr("backupsPage.action.invalidInput") };
   }
 
-  const backup = await createBackupRecord({
-    type: parsed.data.type,
-    createdBy: session.userId,
-    teamId: null,
-    note: parsed.data.note,
-  });
-  let job;
+  let queued;
   try {
-    job = await enqueueJob({
-      type: BACKUP_CREATE_JOB_TYPE,
-      title: tr("backupsPage.action.jobTitle", { type: tr(`backupsPage.action.typeLabel.${parsed.data.type}`) }),
-      payload: { backupId: backup.id, teamId: null },
-      createdBy: session.userId,
-      teamId: null,
-      maxAttempts: 1,
+    queued = await prisma.$transaction(async (tx) => {
+      const backup = await createBackupRecord({
+        type: parsed.data.type, createdBy: session.userId, teamId: null, note: parsed.data.note,
+      }, tx);
+      const job = await enqueueJob({
+        type: BACKUP_CREATE_JOB_TYPE,
+        title: tr("backupsPage.action.jobTitle", { type: tr(`backupsPage.action.typeLabel.${parsed.data.type}`) }),
+        payload: { backupId: backup.id, teamId: null },
+        createdBy: session.userId, teamId: null, maxAttempts: 1,
+      }, tx);
+      return { backupId: backup.id, jobId: job.id };
     });
   } catch (enqueueErr) {
-    const { updateBackupRecordStatus } = await import("@/lib/backup/service");
-    await updateBackupRecordStatus(backup.id, {
-      status: "FAILED",
-      errorMessage:
-        getErrorMessage(enqueueErr, "Failed to enqueue backup job"),
-      completedAt: new Date(),
-    }).catch(() => undefined);
     return {
       success: false,
       error: getErrorMessage(enqueueErr, tr("backupsPage.action.enqueueFailed")),
     };
   }
+  publishOperationTasksUpdated({ source: "backup", ownerUserId: session.userId, teamId: null });
+  publishOperationTasksUpdated({ source: "job", ownerUserId: session.userId, teamId: null });
   await auditUserAction(session.userId, "backup.create", {
-    backupId: backup.id,
-    jobId: job.id,
+    ...queued,
     async: true,
     via: "server-action",
   }, undefined, null);

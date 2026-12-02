@@ -18,7 +18,7 @@ import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 import { prisma, isUniqueViolation } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import type { SessionPayload } from "@/lib/auth/session";
-import { liveCustomerRowsWhere, rawServerScope, seesAllCustomers } from "@/lib/auth/team-scope";
+import { liveCustomerRowsWhere, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
 import { createNotification, type NotificationType } from "@/lib/notification/service";
@@ -881,11 +881,13 @@ async function scanCursor(kind: string, scope: Record<string, unknown> | undefin
 export async function resolveOrphanedAlertIncidents(options?: {
   claim?: SamplingClaim;
   ruleTeamWhere?: Record<string, unknown>;
+  session?: TeamSession;
 }): Promise<{ resolved: number }> {
   const ruleFilter =
     options?.ruleTeamWhere && Object.keys(options.ruleTeamWhere).length > 0
       ? { rule: options.ruleTeamWhere }
       : {};
+  const scopedSession = options?.session && !seesAllCustomers(options.session) ? options.session : undefined;
   let resolved = 0;
   const cursor = await scanCursor("orphans", options?.ruleTeamWhere, options?.claim);
   let afterId = cursor.afterId;
@@ -919,9 +921,29 @@ export async function resolveOrphanedAlertIncidents(options?: {
         })
       : [];
     const liveServers = new Map(live.map((s) => [s.id, s]));
+    const readableServerIds = scopedSession && serverIds.length
+      ? new Set(
+          (await prisma.server.findMany({
+            where: { id: { in: serverIds }, ...serverTeamWhere(scopedSession) },
+            select: { id: true },
+          })).map((s) => s.id),
+        )
+      : null;
+    const existingServerIds = scopedSession && serverIds.length
+      ? new Set(
+          (await prisma.server.findMany({
+            where: { id: { in: serverIds } },
+            select: { id: true },
+          })).map((s) => s.id),
+        )
+      : null;
     const orphans = active
       .filter((incident) => {
         if (!incident.serverId) return false;
+        // Manual evaluation must never modify incidents on existing hosts outside the caller's read grant.
+        if (readableServerIds && existingServerIds?.has(incident.serverId) && !readableServerIds.has(incident.serverId)) {
+          return false;
+        }
         const server = liveServers.get(incident.serverId);
         if (!server) return true;
         const rule = incident.rule;
@@ -932,12 +954,15 @@ export async function resolveOrphanedAlertIncidents(options?: {
       });
     if (orphans.length) {
       const reviewed = orphans.map((row) => Prisma.sql`(${row.id}, ${row.createdAt}::timestamp, ${row.rule.teamId}::text)`);
+      const hostScopeGuard = scopedSession
+        ? Prisma.sql` AND NOT EXISTS (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND NOT (${rawServerScope(scopedSession, "canRead")}))`
+        : Prisma.empty;
       resolved += await withSamplingClaim(options?.claim, (tx) => tx.$executeRaw`
         UPDATE alert_incidents i SET status = 'RESOLVED', "resolvedAt" = (now() AT TIME ZONE 'UTC'), "updatedAt" = (now() AT TIME ZONE 'UTC'),
           "pendingNotifyChannels" = ARRAY[]::text[], "nextNotifyAt" = NULL
         FROM alert_rules r, (VALUES ${Prisma.join(reviewed)}) v(id, opened, owner)
         WHERE i.id = v.id AND i."createdAt" = v.opened AND i.status IN ('OPEN', 'ACKNOWLEDGED')
-          AND r.id = i."ruleId" AND r."teamId" IS NOT DISTINCT FROM v.owner AND i."serverId" IS NOT NULL
+          AND r.id = i."ruleId" AND r."teamId" IS NOT DISTINCT FROM v.owner AND i."serverId" IS NOT NULL${hostScopeGuard}
           AND NOT (r.enabled AND r.metric = i.metric AND (COALESCE(cardinality(r."serverIds"), 0) = 0 OR i."serverId" = ANY(r."serverIds"))
             AND EXISTS (SELECT 1 FROM servers s LEFT JOIN teams t ON t.id = s."teamId"
               WHERE s.id = i."serverId" AND s.enabled AND t."deletedAt" IS NULL AND (r."teamId" IS NULL OR r."teamId" = s."teamId")))`);
@@ -964,7 +989,9 @@ export async function resolveOrphanedAlertIncidents(options?: {
 export async function escalateOverdueAlertIncidents(options?: {
   claim?: SamplingClaim;
   ruleTeamWhere?: Record<string, unknown>;
+  session?: TeamSession;
 }): Promise<{ escalated: number; notifyFailures: number; orphansResolved: number }> {
+  const scopedSession = options?.session && !seesAllCustomers(options.session) ? options.session : undefined;
   const { resolved: orphansResolved } = await resolveOrphanedAlertIncidents(options);
   let escalated = 0;
   // Escalations that reached zero channels — the caller/cron can surface this.
@@ -1004,10 +1031,18 @@ export async function escalateOverdueAlertIncidents(options?: {
         const rule = incident.rule;
         if (rule.metric !== incident.metric || (rule.serverIds.length && !rule.serverIds.includes(incident.serverId))) continue;
         const host = await prisma.server.findFirst({
-          where: { id: incident.serverId, enabled: true, ...(rule.teamId ? { teamId: rule.teamId } : {}), ...liveCustomerRowsWhere() },
+          where: {
+            id: incident.serverId,
+            enabled: true,
+            ...(rule.teamId ? { teamId: rule.teamId } : {}),
+            ...(scopedSession ? serverTeamWhere(scopedSession) : {}),
+            ...liveCustomerRowsWhere(),
+          },
           select: { id: true },
         });
         if (!host) continue;
+      } else if (scopedSession && incident.rule.teamId !== scopedSession.currentTeamId) {
+        continue;
       }
       const channels = await verifiedRuleChannels(incident.rule);
       const escalatedAt = new Date();
@@ -1028,6 +1063,19 @@ export async function escalateOverdueAlertIncidents(options?: {
       };
       const claimed = await prisma.$transaction(async (tx) => {
         await checkSamplingClaim(tx, options?.claim);
+        if (scopedSession && incident.serverId) {
+          const allowedHost = await tx.server.findFirst({
+            where: {
+              id: incident.serverId,
+              enabled: true,
+              ...(incident.rule.teamId ? { teamId: incident.rule.teamId } : {}),
+              ...serverTeamWhere(scopedSession),
+              ...liveCustomerRowsWhere(),
+            },
+            select: { id: true },
+          });
+          if (!allowedHost) return { count: 0 };
+        }
         const res = await tx.alertIncident.updateMany({
           where: {
             id: incident.id, createdAt: incident.createdAt,

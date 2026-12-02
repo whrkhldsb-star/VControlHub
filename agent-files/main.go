@@ -152,7 +152,12 @@ func run(ctx context.Context, configFile string) error {
 	rootIdentity := "v2:" + digest([]byte(cfg.Token+"\x00"+hostname+"\x00"+rootPath+"\x00"+identity))
 	var pending *receipt
 	if cfg.Writable {
-		if err := s.ensureStageDir(); err != nil {
+		s.stage, err = s.openStageDirectory()
+		if err != nil {
+			return err
+		}
+		defer s.stage.Close()
+		if err := syncRoot(s.root); err != nil {
 			return err
 		}
 		lock, err := s.openRegular(path.Join(s.stageDir(), "executor.lock"), os.O_RDWR|os.O_CREATE)
@@ -182,7 +187,7 @@ func run(ctx context.Context, configFile string) error {
 		}
 		if err == nil {
 			if pending != nil && cfg.Writable {
-				s.root.Remove(path.Join(s.stageDir(), "pending-receipt"))
+				s.removeMarker("pending-receipt")
 			}
 			pending = nil
 			if reply.Job != nil {

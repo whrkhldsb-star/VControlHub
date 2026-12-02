@@ -16,7 +16,7 @@ describe("Docker deployment configuration", () => {
     expect(dockerfile).toContain("npm run build:runtime");
     expect(dockerfile).toContain("COPY --from=builder /app/dist ./dist");
     expect(dockerfile).toContain("USER node");
-    expect(dockerfile).toContain('CMD ["./docker-entrypoint.sh"]');
+    expect(dockerfile).toContain('ENTRYPOINT ["./docker-entrypoint.sh"]');
     expect(dockerfile).not.toContain('CMD ["node", "server.js"]');
     expect(dockerfile).not.toContain(".next/standalone");
     expect(entrypoint).toContain("node dist/server.js");

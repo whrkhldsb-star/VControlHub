@@ -35,7 +35,7 @@ import {
 } from "@/lib/image/service";
 import { logError } from "@/lib/logging";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { seesAllCustomers, teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import {
   assembleMediaUploadChunks,
@@ -85,7 +85,12 @@ export async function POST(
       // Reject legacy sessions created before the image-specific cap without
       // assembling their chunks into memory.
       const existing = await prisma.mediaUploadSession.findFirst({
-        where: { id: sessionId, userId: session.userId, teamId: session.currentTeamId ?? null, teamBound: true },
+        where: {
+          id: sessionId,
+          userId: session.userId,
+          ...(seesAllCustomers(session) ? {} : { teamId: session.currentTeamId ?? null }),
+          teamBound: true,
+        },
         select: {
           teamId: true,
           filename: true,
@@ -120,7 +125,7 @@ export async function POST(
       }
       // Freeze the chunks before reading or decoding them. This update and a
       // concurrent chunk replacement acquire the same PostgreSQL row lock.
-      const lease = await beginUploadFinalization(sessionId, session.userId, session.currentTeamId ?? null);
+      const lease = await beginUploadFinalization(sessionId, session.userId, existing.teamId ?? null);
       let resumedForRetry = false;
 
       try {

@@ -5,15 +5,15 @@ type LogContext = Record<string, unknown>;
 
 const SENSITIVE_KEY_PATTERN = /(?:password|passwd|pwd|secret|token|authorization|cookie|private.?key|database.?url|dsn|credential|api.?key)/i;
 const SECRET_VALUE_PATTERNS = [
-  /postgres(?:ql)?:\/\/[^\s]+/i,
-  /mysql:\/\/[^\s]+/i,
-  /mongodb(?:\+srv)?:\/\/[^\s]+/i,
-  /redis:\/\/[^\s]+/i,
-  /Bearer\s+[A-Za-z0-9._~+/=-]+/i,
-  /password\s*=\s*[^\s,;]+/i,
-  /token\s*=\s*[^\s,;]+/i,
-  /secret\s*=\s*[^\s,;]+/i,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/i,
+  /postgres(?:ql)?:\/\/[^\s]+/gi,
+  /mysql:\/\/[^\s]+/gi,
+  /mongodb(?:\+srv)?:\/\/[^\s]+/gi,
+  /rediss?:\/\/[^\s]+/gi,
+  /Bearer\s+[A-Za-z0-9._~+/=-]+/gi,
+  /password\s*=\s*[^\s,;]+/gi,
+  /token\s*=\s*[^\s,;]+/gi,
+  /secret\s*=\s*[^\s,;]+/gi,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/gi,
 ];
 
 const MAX_DEPTH = 6;
@@ -38,7 +38,7 @@ export function redactSensitiveValue(value: unknown, key = "", depth = 0): unkno
   if (value instanceof Date) return value.toISOString();
   if (value instanceof Error) {
     return {
-      name: value.name,
+      name: redactString(value.name),
       message: redactString(value.message),
       stack: config.isProduction ? undefined : redactString(value.stack ?? ""),
     };
@@ -59,7 +59,7 @@ function emit(level: LogLevel, scope: string, message: string, errorOrContext?: 
   const payload: Record<string, unknown> = {
     level,
     scope,
-    message,
+    message: redactString(message),
     timestamp: new Date().toISOString(),
   };
 

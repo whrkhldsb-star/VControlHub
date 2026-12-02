@@ -133,13 +133,17 @@ describe("hosted AI command builder", () => {
 		}
 		const command = buildCommand("search_files", { path: "/etc", query: "PrivateKey", filePattern: "*" });
 		expect(command).not.toBeNull();
+		// The walker prunes these directory names at any depth, and skips these file names (case-insensitively).
 		for (const dir of ["secrets", "wireguard", "kubernetes", "k3s", "rancher", "kubelet"]) {
-			expect(command).toContain(`--exclude-dir='${dir}'`);
+			expect(command).toContain(`"${dir}"`);
 		}
-		for (const name of ["[aA][dD][mM][iI][nN].[cC][oO][nN][fF]", "[kK]3[sS].[yY][aA][mM][lL]", "[cC][oO][nN][fF][iI][gG].[vV]2.[jJ][sS][oO][nN]"]) {
-			expect(command).toContain(`--exclude='${name}'`);
+		for (const name of ["admin.conf", "k3s.yaml", "config.v2.json"]) {
+			expect(command).toContain(`"${name}"`);
 		}
-		expect(command).toContain("' tree sh -c ");
+		// It also prunes, by full path, every SENSITIVE_SYSTEM_PATHS tree (the Agent and config-backup trees).
+		expect(command).toContain("opt\\/vcontrolhub-agent");
+		expect(command).toContain("var\\/backups\\/vcontrolhub-config");
+		expect(command).toContain("' tree python3 -I -c ");
 		// Listing a parent directory stays allowed; only the recursive read is refused.
 		expect(buildCommand("list_files", { path: "/run" })).not.toBeNull();
 		expect(buildCommand("search_files", { path: "/var/log", query: "error", filePattern: "*.log" })).not.toBeNull();

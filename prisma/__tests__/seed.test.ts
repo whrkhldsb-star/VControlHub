@@ -176,9 +176,7 @@ describe("prisma seed", () => {
     expect(mockPrisma.server.upsert).not.toHaveBeenCalled();
     expect(mockPrisma.storageNode.upsert).toHaveBeenCalledWith({
       where: { id: "node_local_default" },
-      // Re-seeding no longer resets the node's name, direct-access mode, public URL or TTL (A10-04);
-      // it only becomes the default when no node is.
-      update: { driver: "LOCAL", isDefault: true },
+      update: {},
       create: expect.objectContaining({
         id: "node_local_default",
         name: "本机默认存储",
@@ -243,6 +241,16 @@ describe("prisma seed", () => {
         create: expect.objectContaining({ isDefault: false }),
       }),
     );
+  });
+
+  it("leaves quarantined storage unassigned when only one customer remains active", async () => {
+    mockPrisma.team.findMany.mockResolvedValue([{ id: "survivor", slug: "survivor" }]);
+    const { seedDatabase } = await loadSeedModule();
+    await seedDatabase();
+    expect(mockPrisma.storageNode.updateMany).not.toHaveBeenCalled();
+    expect(mockPrisma.storageNode.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      update: {}, create: expect.objectContaining({ teamId: "survivor", driver: "LOCAL" }),
+    }));
   });
 
   it("refreshes the initial admin password while the account still requires first-login rotation", async () => {

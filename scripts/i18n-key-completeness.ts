@@ -22,7 +22,7 @@
  */
 
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import ts from "typescript";
 
 // The repository this file is in; the gate's own test points it at a fixture.
@@ -42,7 +42,7 @@ function walk(dir: string, exts: string[], out: string[] = []): string[] {
 }
 
 const CODE_FILES = walk(SRC, [".ts", ".tsx"]).filter(
-  (p) => !p.includes("/i18n/dictionaries/"),
+  (p) => !p.startsWith(DICT_DIR + sep),
 );
 
 const DICT_FILES = readdirSync(DICT_DIR)

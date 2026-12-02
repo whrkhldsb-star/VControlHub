@@ -17,7 +17,7 @@
  */
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ApiError } from "@/lib/http/api-client-error";
@@ -142,6 +142,7 @@ async function putChunk(
 	index: number,
 	size: number,
 	buffer: ArrayBuffer,
+	signal: AbortSignal,
 ): Promise<MediaUploadSessionView> {
 	const resp = await csrfFetch<Response>(
 		`/api/images/upload/${encodeURIComponent(sessionId)}/chunk?index=${index}&size=${size}`,
@@ -152,6 +153,7 @@ async function putChunk(
 				"Content-Type": "application/octet-stream",
 			},
 			body: buffer,
+			signal,
 		},
 	);
 	if (!resp.ok) {
@@ -179,14 +181,17 @@ async function initOrResumeSession(
 	storageNodeId: string | undefined,
 	relativePath: string | undefined,
 	copy: { unknown: string; finalizing: string },
+	signal: AbortSignal,
 ): Promise<{ session: MediaUploadSessionView; resumed: boolean; skipped: number }> {
 	const persisted = loadPersistedSession(file);
 	if (persisted?.sessionId) {
 		try {
 			const view = await csrfFetch<{ session: MediaUploadSessionView | null }>(
 				`/api/images/upload/${encodeURIComponent(persisted.sessionId)}`,
+				{ signal },
 			);
 			const existing = view.session;
+			signal.throwIfAborted();
 			if (existing?.recoveryRequired) throw new ApiError(409, { code: "UPLOAD_OUTCOME_UNKNOWN", message: copy.unknown });
 			if (existing?.status === "FINALIZING") throw new ApiError(409, { code: "CONFLICT", message: copy.finalizing });
 			if (
@@ -213,7 +218,9 @@ async function initOrResumeSession(
 	const init = await csrfFetch<{ session: MediaUploadSessionView }>("/api/images/upload/init", {
 		method: "POST",
 		body: JSON.stringify(initBody),
+		signal,
 	});
+	signal.throwIfAborted();
 	savePersistedSession(file, {
 		sessionId: init.session.id,
 		filename: file.name,
@@ -244,7 +251,8 @@ export function useChunkedMediaUpload(
 		progress: null,
 		error: null,
 	});
-	const cancelledRef = useRef(false);
+	const active = useRef<AbortController | null>(null);
+	useEffect(() => () => { active.current?.abort(); active.current = null; }, []);
 	/** Latest progress for complete/error paths — avoids stale React state closure. */
 	const progressRef = useRef<ChunkedUploadProgress | null>(null);
 
@@ -258,18 +266,22 @@ export function useChunkedMediaUpload(
 	);
 
 	const cancel = useCallback(() => {
-		cancelledRef.current = true;
+		active.current?.abort();
 	}, []);
 
 	const reset = useCallback(() => {
-		cancelledRef.current = false;
+		active.current?.abort();
+		active.current = null;
 		progressRef.current = null;
 		setState({ status: "idle", progress: null, error: null });
 	}, []);
 
 	const upload = useCallback(
 		async (file: File): Promise<ChunkedUploadResult> => {
-			cancelledRef.current = false;
+			active.current?.abort();
+			const controller = new AbortController();
+			active.current = controller;
+			const { signal } = controller;
 			progressRef.current = null;
 			try {
 				emit({ status: "initialising", progress: null, error: null });
@@ -278,8 +290,9 @@ export function useChunkedMediaUpload(
 					storageNodeId,
 					relativePath,
 					{ unknown: t("storageUpload.unknown"), finalizing: t("storageUpload.finalizing") },
+					signal,
 				);
-				if (cancelledRef.current) throw new Error("cancelled");
+				signal.throwIfAborted();
 
 				const totalChunks = session.totalChunks;
 				const chunkSize = session.chunkSize;
@@ -351,19 +364,19 @@ export function useChunkedMediaUpload(
 				const runWorker = async (): Promise<void> => {
 					try {
 						while (!failed && cursor < todo.length) {
-							if (cancelledRef.current) throw new Error("cancelled");
+							signal.throwIfAborted();
 							const idx = todo[cursor++]!;
 							const start = idx * chunkSize;
 							const end = Math.min(start + chunkSize, file.size);
 							const slice = file.slice(start, end);
 							const buf = await slice.arrayBuffer();
 							if (failed) return;
-							if (cancelledRef.current) throw new Error("cancelled");
-							const view = await putChunk(session.id, idx, buf.byteLength, buf);
+							signal.throwIfAborted();
+							const view = await putChunk(session.id, idx, buf.byteLength, buf, signal);
 							// The server accepted this chunk, so it counts even after a cancel
 							// or a sibling failure. The error state is emitted only after every
 							// worker settles, so this cannot overwrite it.
-							updateProgress(view);
+							if (active.current === controller) updateProgress(view);
 						}
 					} catch (error) {
 						failed = true;
@@ -380,7 +393,7 @@ export function useChunkedMediaUpload(
 				const failure = outcomes.find((outcome) => outcome.status === "rejected");
 				if (failure?.status === "rejected") throw failure.reason;
 
-				if (cancelledRef.current) throw new Error("cancelled");
+				signal.throwIfAborted();
 
 				emit({ status: "completing", progress: progressRef.current, error: null });
 				const complete = await csrfFetch<{
@@ -388,7 +401,9 @@ export function useChunkedMediaUpload(
 					image: { id: string; publicUrl: string };
 				}>(`/api/images/upload/${encodeURIComponent(session.id)}/complete`, {
 					method: "POST",
+					signal,
 				});
+				signal.throwIfAborted();
 				clearPersistedSession(file);
 				emit({
 					status: "success",
@@ -409,13 +424,15 @@ export function useChunkedMediaUpload(
 				// the next upload of the same file can resume server-side chunks.
 				// Only clear on success (above) or when init intentionally discards
 				// an unusable persisted session.
-				const message = getErrorMessage(err, String(err));
-				emit({
+				const error = signal.aborted ? new Error("cancelled") : err;
+				if (active.current === controller) emit({
 					status: "error",
 					progress: progressRef.current,
-					error: message === "cancelled" ? "cancelled" : message,
+					error: getErrorMessage(error, String(error)),
 				});
-				throw err;
+				throw error;
+			} finally {
+				if (active.current === controller) active.current = null;
 			}
 		},
 		[emit, relativePath, storageNodeId, t],

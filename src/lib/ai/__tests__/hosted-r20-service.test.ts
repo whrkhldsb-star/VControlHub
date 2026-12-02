@@ -156,7 +156,10 @@ describe("R20 hosted service", () => {
       await propose("execute_command", { serverId: "srv_a", canaryFirst: true, maxConcurrency: 3, command: "uptime", reason: "r" });
       const data = createdData();
       expect(data).not.toHaveProperty("targetServerIds");
-      expect(data.params).toEqual({ serverId: "srv_a", command: "uptime", reason: "r", serverSnapshot: { id: "srv_a", name: "name-srv_a", host: "10.0.0.5" } });
+      expect(data.params).toEqual({
+        serverId: "srv_a", command: "uptime", reason: "r", serverSnapshot: { id: "srv_a", name: "name-srv_a", host: "10.0.0.5" },
+        targetEndpointFingerprints: [expect.stringMatching(/^[0-9a-f]{64}$/)],
+      });
       const { buildAssistantCommandRequestPayload } = await import("../hosted-helpers");
       const payload = await buildAssistantCommandRequestPayload({ tool: await tool("execute_command"), args: data.params, userId: "u", serverId: "srv_a", teamId: "team_a" });
       expect(payload.serverIds).toEqual(["srv_a"]);
@@ -167,12 +170,19 @@ describe("R20 hosted service", () => {
 
     it("auto-executes a canaried multi-target run in FULL_AUTO and forwards its rollout", async () => {
       const { executeAutoHostedCommandAction } = await import("../hosted-service");
-      prismaMock.$queryRaw.mockResolvedValue([{ hostingEnabled: true, automationMode: "FULL_AUTO", automationModeExpiresAt: new Date(Date.now() + 600_000), pinnedServerIds: [] }]);
+      const { hostedEndpointFingerprint } = await import("../hosted-endpoint");
+      // The creation transaction re-reads the frozen targets FOR SHARE (P1-2): answer that read with the inventory.
+      prismaMock.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => sql.join("?").includes("FROM servers")
+        ? [inventory.srv_a, inventory.srv_b]
+        : [{ hostingEnabled: true, automationMode: "FULL_AUTO", automationModeExpiresAt: new Date(Date.now() + 600_000), pinnedServerIds: [] }]);
       commandServiceMock.createCommandRequest.mockImplementation(async (_payload: unknown, _session: unknown, _source: unknown, record?: (tx: unknown, id: string) => Promise<void>) => {
         await record?.(prismaMock, "cmd_1");
         return { id: "cmd_1", requiresApproval: false, status: "APPROVED" };
       });
-      const params = { serverId: "srv_a", serverIds: ["srv_a", "srv_b"], canaryFirst: true, stopOnFailure: true, maxConcurrency: 2, command: "uptime", reason: "r" };
+      const params = {
+        serverId: "srv_a", serverIds: ["srv_a", "srv_b"], canaryFirst: true, stopOnFailure: true, maxConcurrency: 2, command: "uptime", reason: "r",
+        targetEndpointFingerprints: [hostedEndpointFingerprint(inventory.srv_a!), hostedEndpointFingerprint(inventory.srv_b!)],
+      };
       await executeAutoHostedCommandAction({
         action: { id: "act_1", conversationId: "conv", toolCallId: "call", actionType: "execute_command", actionName: "Execute command", riskLevel: "medium", autoApproved: false, serverId: "srv_a", targetServerIds: ["srv_a", "srv_b"], teamId: "team_a", params: JSON.stringify(params) },
         session: admin, streamStartMode: "FULL_AUTO", decisionSource: "AI_MODE_FULL_AUTO", effectiveRisk: "low", riskReasons: [],

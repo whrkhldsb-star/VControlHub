@@ -25,8 +25,14 @@ export type ItsmEventDirection = (typeof ITSM_EVENT_DIRECTION_VALUES)[number];
 
 /** Plain config (no secrets). */
 export type ItsmConnectionConfig = {
-	/** Outbound HTTPS webhook URL (required for outbound-capable providers). */
+	/** Outbound HTTPS webhook URL (write-only input; redacted in API responses). */
 	webhookUrl?: string;
+	/** Whether an outbound webhook URL is configured (non-secret summary). */
+	webhookConfigured?: boolean;
+	/** Non-secret host label of the configured webhook URL. */
+	webhookHost?: string;
+	/** Names of configured sensitive headers stored encrypted (values never returned). */
+	secretHeaderNames?: string[];
 	/** Generic receiver guarantees deduplication by Idempotency-Key. */
 	idempotentDelivery?: boolean;
 	/** Telegram chat id / Slack channel label / display target */
@@ -52,6 +58,10 @@ export type ItsmCredentials = {
 	signingSecret?: string;
 	/** Optional API token / access key */
 	accessToken?: string;
+	/** Encrypted write-only webhook URL (kept out of plaintext config responses). */
+	webhookUrl?: string;
+	/** Encrypted write-only sensitive headers (e.g. Authorization, X-API-Key). */
+	secretHeaders?: Record<string, string>;
 };
 
 export interface ItsmConnectionRecord {

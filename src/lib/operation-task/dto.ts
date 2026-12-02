@@ -39,6 +39,7 @@ export type OperationTask = {
   source: OperationTaskSource;
   sourceId: string;
   title: string;
+  titleHidden?: boolean;
   status: OperationTaskStatus;
   /** Underlying domain status (e.g. `PENDING_APPROVAL`, `RUNNING`, `FAILED`) when finer than the bucketed status. */
   rawStatus?: string | null;

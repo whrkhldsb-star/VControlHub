@@ -30,10 +30,12 @@ function storedImages(raw: string) {
 }
 
 export function serializeConversation(c: Awaited<ReturnType<typeof getConversationById>>) {
+	// The stored pins scope execution; a response discloses only those the viewer may still read (P2-9).
+	const { disclosedPinnedServerIds, ...conversation } = c;
 	return {
-		...c,
+		...conversation,
 		automationModeExpiresAt: c.automationModeExpiresAt?.toISOString() ?? null,
-		pinnedServerIds: c.pinnedServerIds ?? [],
+		pinnedServerIds: disclosedPinnedServerIds ?? [],
 		createdAt: c.createdAt.toISOString(),
 		updatedAt: c.updatedAt.toISOString(),
 		messages: c.messages.map((m) => {

@@ -6,14 +6,23 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { apiCatch } from "@/lib/http/api-error";
 import type { SessionPayload } from "../session";
-import { captureSessionCredentialBinding, createSessionToken, getSessionCookieName, verifySessionToken } from "../session";
+import { bumpUserSessionEpoch, captureSessionCredentialBinding, createSessionToken, getSessionCookieName, verifySessionToken } from "../session";
 import { createTwoFactorRecoveryCodes } from "../two-factor-recovery";
 import { createTwoFactorEnrollmentToken } from "../two-factor-enrollment";
 import { POST as enable } from "@/app/api/auth/2fa/enable/route";
 import { POST as disable } from "@/app/api/auth/2fa/disable/route";
 import { POST as regenerate } from "@/app/api/auth/2fa/recovery-codes/route";
 
-const state = vi.hoisted(() => ({ session: null as SessionPayload | null }));
+const state = vi.hoisted(() => ({ session: null as SessionPayload | null, refuseTokenWriteFor: "" }));
+vi.mock("@/lib/db", async (original) => {
+  const db = await original<typeof import("@/lib/db")>();
+  return { ...db, prisma: db.prisma.$extends({ query: { apiToken: {
+    async updateMany({ args, query }) {
+      if (args.where?.createdBy === state.refuseTokenWriteFor) throw new Error("injected token retirement failure");
+      return query(args);
+    },
+  } } }) };
+});
 // The route guard and clock-dependent TOTP verification are covered separately.
 // Exercise the actual route mutations, cookie minting and PostgreSQL locks here.
 vi.mock("otplib", () => ({ verify: async () => ({ valid: true, timeStep: 12345678 }) }));
@@ -65,6 +74,22 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
       await prisma.user.delete({ where: { id } });
     }
     await prisma.$disconnect();
+  });
+
+  it.each(["enroll", "sign-out-all"])("rolls back %s if bearer retirement fails", async operation => {
+    state.refuseTokenWriteFor = id;
+    try {
+      if (operation === "enroll") {
+        const result = await enable(request());
+        expect(result.status).toBe(500);
+        expect(result.headers.get("set-cookie")).toBeNull();
+      } else {
+        await expect(bumpUserSessionEpoch(id)).rejects.toThrow("token retirement failure");
+      }
+      expect(await prisma.user.findUniqueOrThrow({ where: { id } })).toMatchObject({ sessionEpoch: 4, twoFactorEnabled: false, twoFactorSecret: null });
+    } finally {
+      state.refuseTokenWriteFor = "";
+    }
   });
 
   async function holdUserLock(mutate?: (tx: Prisma.TransactionClient) => Promise<unknown>) {

@@ -164,7 +164,8 @@ export async function abandonOrphanPendingJobs(options?: {
     status: JobStatus.PENDING,
     OR: [
       { type: { notIn: [...KNOWN_JOB_TYPES] }, updatedAt: { lt: softCutoff }, availableAt: { lt: softCutoff } },
-      { attempts: 0, startedAt: null, updatedAt: { lt: hardCutoff }, availableAt: { lt: hardCutoff } },
+      // Exempt itsm.outbound outbox heads: cancelling a head permanently strands its FIFO successors.
+      { type: { not: "itsm.outbound" }, attempts: 0, startedAt: null, updatedAt: { lt: hardCutoff }, availableAt: { lt: hardCutoff } },
     ],
   };
   const toCancel = await prisma.job.findMany({
@@ -229,6 +230,14 @@ async function tick(reason: string) {
   try {
     await runStep("abandon-orphan-pending-jobs", async () => {
       await abandonOrphanPendingJobs();
+    });
+
+    await runStep("repair-stranded-itsm-outbox", async () => {
+      const { repairStrandedItsmOutboxHeads } = await import("@/lib/itsm/outbox");
+      const res = await repairStrandedItsmOutboxHeads();
+      if (res.repaired > 0) {
+        logger.info("repaired stranded ITSM outbox heads", { workerId: WORKER_ID, repaired: res.repaired });
+      }
     });
 
     // Free concurrency slots held by dead workers: re-queue retryable expired

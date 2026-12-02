@@ -1,8 +1,8 @@
 /**
  * Correlated Audit Evidence Chain service (R20 Item 6).
  *
- * Anchors on `CommandRequest.id` via `commandRequestTeamWhere(session)` and
- * correlates:
+ * Anchors on `CommandRequest.id` via `activeCustomerTeamWhere(session)` (the
+ * strict customer scope, minus archived customers) and correlates:
  *   AiHostedAction / AiConversation (creator-only text & params)
  *   -> CommandRequest (+ sanitized PolicyEvidenceV1 + rollout/halt fields)
  *   -> CommandApproval
@@ -10,11 +10,14 @@
  *   -> ExecutionLog (via `withVisibleCommandLogs`)
  *   -> AuditLog (AND-composed `teamWhere` + `detail.commandRequestId`, capped 100)
  *   -> DeploymentRun / DeploymentRollbackRun (`renderedCommand` gated by bodyReadable)
- *   -> Ticket (`description` gated by `ticket:read`)
+ *   -> Ticket (`ticket:read` plus the ticket list's participant rule, before any field is read)
  *
  * Security invariants enforced (INV-A1..A6, INV-M2):
  * - INV-A1: AI conversation messages & `action.params` are strictly creator-only
- *   (`conversation.createdBy === session.userId`).
+ *   (`conversation.createdBy === session.userId`), and only while the creator
+ *   passes the conversation view's current checks (ai/service-crud).
+ * - A command-derived title (the old blank-title default) is withheld, like
+ *   the body, from viewers who may not read the body (command-title).
  * - INV-A2: Every query is AND-composed with a tenant team predicate.
  * - INV-A3: Out-of-scope or missing `commandRequestId` returns 404 (NotFoundError), never 403.
  * - INV-A4: Every stdout/stderr output passes through `maskCommandOutput` at read time.
@@ -22,10 +25,12 @@
  * - INV-A6: `AuditLog` correlation uses `detail.commandRequestId` AND `teamWhere`, projecting curated detail keys only.
  */
 import type { CommandHaltReason, CommandOrigin } from "@prisma/client";
+import { allowsAnyLiveTeamForAction, missingHostedPermission, requiredPermissionForAction } from "@/lib/ai/hosted-helpers";
+import { collectHostedActionServerIds, visibleTrafficSummary } from "@/lib/ai/hosted-snapshot";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import {
-  commandRequestTeamWhere,
+  activeCustomerTeamWhere,
   deploymentRunTeamWhere,
   isGlobalTeamManager,
   serverTeamWhere,
@@ -36,10 +41,11 @@ import { maskCommandOutput } from "@/lib/command/output-masker";
 import { sanitizePolicyEvidenceForViewer, type PolicyEvidenceV1 } from "@/lib/command/policy-evidence";
 import { clampRolloutConcurrency } from "@/lib/command/schema";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/command/target-output";
-import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, withVisibleCommandLogs } from "@/lib/command/visibility";
+import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { isCommandDerivedTitle, withoutTitle } from "./command-title";
 
 export type AuditChainConfigChangeSummary = {
   v: 1;
@@ -64,7 +70,10 @@ export type AuditEvidenceChainDTO = {
   commandRequestId: string;
   commandRequest: {
     id: string;
+    /** Empty when it repeats a command the viewer may not read (see titleHidden). */
     title: string;
+    /** True when the title was withheld with the command body (always set by the service). */
+    titleHidden?: boolean;
     command: string;
     commandHidden: boolean;
     reason: string | null;
@@ -195,6 +204,11 @@ const CURATED_AUDIT_DETAIL_KEYS = [
   "phase",
 ] as const;
 
+const PRIMARY_SERVER_PARAM_KEYS = new Set([
+  "serverId", "serverQuery", "serverSnapshot", "configPreview", "configPath", "configProtected",
+  "expectedBeforeSha256", "expectedAfterSha256", "changeId", "backupId",
+]);
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value && typeof value === "object" && !Array.isArray(value));
 }
@@ -249,6 +263,76 @@ function projectAuditDetail(raw: unknown): Record<string, unknown> {
   return out;
 }
 
+/**
+ * The ticket list's rule besides the customer boundary (ticket/timeline):
+ * everyone's tickets with `ticket:manage`, otherwise only those the viewer
+ * created or is assigned.
+ */
+function ticketParticipantWhere(session: SessionPayload): Record<string, unknown> {
+  if (sessionHasPermission(session, "ticket:manage")) return {};
+  return { OR: [{ createdBy: session.userId }, { assigneeId: session.userId }] };
+}
+
+/**
+ * The servers of a hosted action the viewer may see today, as the
+ * conversation view decides it (ai/service-crud): a live grant in the action's
+ * own customer (any live customer for the fleet-wide actions), with the
+ * connect grant for actions that ran a shell on the server.
+ */
+async function visibleHostedActionServers(
+  session: SessionPayload,
+  action: { actionType: string; teamId: string | null },
+  serverIds: string[],
+): Promise<Set<string>> {
+  if (serverIds.length === 0) return new Set();
+  const capability = requiredPermissionForAction(action.actionType) === "server:ssh" ? "connect" : "read";
+  const rows = await prisma.server.findMany({
+    where: { id: { in: serverIds }, AND: [serverTeamWhere(session, capability)] },
+    select: { id: true, teamId: true },
+  });
+  const anyLiveTeam = allowsAnyLiveTeamForAction(session, action.actionType, action.teamId);
+  return new Set(rows.filter((row) => anyLiveTeam || row.teamId === action.teamId).map((row) => row.id));
+}
+
+type ConversationMessage = { id: string; role: string; content: string; toolCallId: string | null; createdAt: Date };
+
+/** A stored tool reply answers this action: keyed by its id, or a legacy envelope naming it. */
+function answersAction(message: ConversationMessage, actionId: string): boolean {
+  if (message.id === actionId) return true;
+  try {
+    const stored: unknown = JSON.parse(message.content);
+    return isRecord(stored) && stored.actionId === actionId;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The conversation view's turn rule (ai/service-crud), for the one action this
+ * chain is about: a tool reply is shown only when it answers that action and
+ * the viewer may see all of it today; once a reply in a turn is withheld, the
+ * assistant text that follows it in that turn (which may quote it) is too.
+ */
+function withheldToolReplies(
+  rows: ConversationMessage[],
+  action: { id: string; toolCallId: string | null },
+  actionVisible: boolean,
+): Array<ConversationMessage & { withheld: boolean }> {
+  let withheldInTurn = false;
+  let withheldCall = false;
+  return rows.map((message) => {
+    if (message.role === "user") withheldInTurn = withheldCall = false;
+    if (message.role === "assistant") withheldCall = withheldInTurn;
+    const hideTool = message.role === "tool" && (withheldCall || !actionVisible
+      || !answersAction(message, action.id) || (action.toolCallId ?? null) !== (message.toolCallId ?? null));
+    if (hideTool) withheldInTurn = true;
+    const hideAssistant = message.role === "assistant" && withheldInTurn;
+    if (hideTool) return { ...message, content: JSON.stringify({ redacted: true, data: null }), withheld: true };
+    if (hideAssistant) return { ...message, content: "", withheld: true };
+    return { ...message, withheld: false };
+  });
+}
+
 export async function getAuditEvidenceChain(
   commandRequestId: string,
   session: SessionPayload,
@@ -259,10 +343,12 @@ export async function getAuditEvidenceChain(
   }
 
   // INV-A2 & INV-A3: anchor on CommandRequest with strict customer team scope -> 404 on miss.
+  // An archived customer's command bodies, outputs and approvals stay unreadable,
+  // even in an administrator's all-customers view, until it is restored.
   const request = await prisma.commandRequest.findFirst({
     where: {
       id: crId,
-      ...commandRequestTeamWhere(session),
+      ...activeCustomerTeamWhere(session),
     },
     include: {
       requester: { select: { id: true, username: true, displayName: true } },
@@ -307,7 +393,9 @@ export async function getAuditEvidenceChain(
   const canApprove = sessionHasPermission(session, "command:approve");
   const canReadTickets = sessionHasPermission(session, "ticket:read");
   const canReadDeploys = sessionHasPermission(session, "deploy:read");
-  const bodyReadable = canReadCommandBody(session.userId, request.requesterId, canApprove);
+  const canReadCommands = sessionHasPermission(session, "command:read");
+  const bodyOwners = await resolveCommandBodyOwners([request]);
+  const bodyReadable = canReadCommands && canReadCommandBody(session.userId, bodyOwners.get(request.id) ?? null, canApprove);
 
   // Determine which servers the viewer may actually see (serverTeamWhere + same customer as request).
   const candidateServerIds = canReadServers
@@ -362,7 +450,9 @@ export async function getAuditEvidenceChain(
         id: true,
         conversationId: true,
         messageId: true,
+        toolCallId: true,
         serverId: true,
+        targetServerIds: true,
         actionType: true,
         actionName: true,
         params: true,
@@ -428,29 +518,33 @@ export async function getAuditEvidenceChain(
           select: { id: true, sourceRunId: true, status: true, createdAt: true },
         })
       : Promise.resolve([]),
-    prisma.ticket.findMany({
-      where: {
-        AND: [teamWhere(session), { relatedCommandId: request.id }],
-      },
-      orderBy: { createdAt: "asc" },
-      take: 20,
-      select: {
-        id: true,
-        ticketNo: true,
-        title: true,
-        status: true,
-        priority: true,
-        createdAt: true,
-        ...(canReadTickets ? { description: true } : {}),
-      },
-    }),
+    // Linked tickets follow the ticket list's own rules before any of their
+    // fields is read: `ticket:read`, then the customer boundary and, without
+    // `ticket:manage`, only tickets the viewer created or is assigned.
+    canReadTickets
+      ? prisma.ticket.findMany({
+          where: {
+            AND: [teamWhere(session), ticketParticipantWhere(session), { relatedCommandId: request.id }],
+          },
+          orderBy: { createdAt: "asc" },
+          take: 20,
+          select: {
+            id: true,
+            title: true,
+            status: true,
+            priority: true,
+            description: true,
+            createdAt: true,
+          },
+        })
+      : Promise.resolve([]),
   ]);
 
   // INV-A1: AI conversation text and raw params are strictly creator-only.
   let aiOrigin: AuditEvidenceChainDTO["aiOrigin"] = null;
   if (aiAction) {
     const isCreator =
-      Boolean(aiAction.conversation) &&
+      sessionHasPermission(session, "ai:chat") && Boolean(aiAction.conversation) &&
       aiAction.conversation.createdBy === session.userId &&
       aiAction.conversation.teamId === request.teamId;
     const parsedParams = safeJsonParse(aiAction.params);
@@ -462,6 +556,20 @@ export async function getAuditEvidenceChain(
           ? parsedParams.sourceActionId
           : null;
 
+    // What the creator may see of the action today, decided as the
+    // conversation view decides it (ai/service-crud) — not by what they held
+    // when it ran: the action's own permission (missingHostedPermission),
+    // `server:read`, and a live grant on every server it touched. Its tool
+    // reply and free-form params (the command itself) need all of it.
+    const actionPermitted = isCreator && !missingHostedPermission(session, aiAction.actionType);
+    const actionServerIds = collectHostedActionServerIds(aiAction);
+    const actionVisibleServers = actionPermitted && canReadServers
+      ? await visibleHostedActionServers(session, { actionType: aiAction.actionType, teamId: request.teamId }, actionServerIds)
+      : new Set<string>();
+    const actionFullyVisible = actionPermitted
+      && actionServerIds.every((id) => actionVisibleServers.has(id))
+      && (aiAction.actionType !== "query_traffic" || visibleTrafficSummary(aiAction.result, actionVisibleServers, aiAction.actionType));
+
     let messages: Array<{ id: string; role: string; content: string; createdAt: string }> = [];
     if (isCreator) {
       const msgRows = await prisma.aiMessage.findMany({
@@ -471,34 +579,48 @@ export async function getAuditEvidenceChain(
         },
         orderBy: { createdAt: "asc" },
         take: 10,
-        select: { id: true, role: true, content: true, createdAt: true },
+        select: { id: true, role: true, content: true, toolCallId: true, createdAt: true },
       });
-      messages = msgRows.map((m) => ({
-        id: m.id,
-        role: m.role,
-        content: maskCommandOutput(m.content, 2_000) ?? "",
-        createdAt: m.createdAt.toISOString(),
-      }));
+      messages = withheldToolReplies(msgRows, { id: aiAction.id, toolCallId: aiAction.toolCallId ?? null }, actionFullyVisible)
+        .map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.withheld ? m.content : maskCommandOutput(m.content, 2_000) ?? "",
+          createdAt: m.createdAt.toISOString(),
+        }));
     }
 
     // Never expose raw `params.content` or diff bodies to non-creators; for
     // creators redact server-scoped fields (`configPreview`, `serverSnapshot`,
     // `expectedBeforeSha256`) when server access was revoked, filter multi-target
     // snapshot lists to currently visible servers, and mask secrets in strings.
-    const primaryServerVisible =
-      canReadServers && (!aiAction.serverId || visibleServerIds.has(aiAction.serverId));
-    const paramsSummary = isCreator && parsedParams
-      ? Object.fromEntries(
+    // Deletion clears the FK, not the historical params or result. A missing
+    // primary server is not evidence that the reader may see its snapshots.
+    // A creator who may no longer run the action sees none of it, and one who
+    // no longer sees every server it touched only the server lists, filtered:
+    // free-form params (the command, names, config) cannot be split by server.
+    const primaryServerVisible = aiAction.serverId !== null && visibleServerIds.has(aiAction.serverId);
+    const paramsSummary = !actionPermitted || !parsedParams
+      ? null
+      : !actionFullyVisible
+        ? Object.fromEntries(
+            Object.entries(parsedParams).flatMap(([key, val]): Array<[string, unknown]> => {
+              if ((key === "serverIds" || key === "targetServerIds") && Array.isArray(val)) {
+                return [[key, val.filter((id): id is string => typeof id === "string" && actionVisibleServers.has(id))]];
+              }
+              if ((key === "serverSnapshots" || key === "servers") && Array.isArray(val)) {
+                return [[key, val.filter((entry) => isRecord(entry) && typeof entry.id === "string" && actionVisibleServers.has(entry.id))]];
+              }
+              return [];
+            }),
+          )
+      : Object.fromEntries(
           Object.entries(parsedParams)
             .filter(([key]) => {
               if (key === "content") return false;
-              if (
-                !primaryServerVisible &&
-                (key === "configPreview" || key === "serverSnapshot" || key === "expectedBeforeSha256")
-              ) {
-                return false;
-              }
-              return true;
+              // The same text as the request's body: never shown where that body is hidden.
+              if (key === "command" && !bodyReadable) return false;
+              return primaryServerVisible || !PRIMARY_SERVER_PARAM_KEYS.has(key);
             })
             .map(([key, val]) => {
               if (key === "serverSnapshots" && Array.isArray(val)) {
@@ -521,8 +643,7 @@ export async function getAuditEvidenceChain(
               }
               return [key, typeof val === "string" ? maskCommandOutput(val, 500) : val];
             }),
-        )
-      : null;
+        );
 
     aiOrigin = {
       actionId: aiAction.id,
@@ -548,17 +669,24 @@ export async function getAuditEvidenceChain(
     };
   }
 
-  const approvalsVisible = canApprove || request.requesterId === session.userId;
+  const approvalsVisible = canApprove || (canReadCommands && request.requesterId === session.userId);
   const origin = inferCommandOrigin(request);
   const riskReasons = Array.isArray(request.riskReasons)
     ? request.riskReasons.filter((r): r is string => typeof r === "string")
     : [];
+  // A title that repeats the command is the command: hidden with it.
+  const titleHidden = !bodyReadable && isCommandDerivedTitle(request.title, request.command);
+  const auditDetail = (raw: unknown) => {
+    const detail = projectAuditDetail(raw);
+    return !bodyReadable && isCommandDerivedTitle(detail.title, request.command) ? withoutTitle(detail) : detail;
+  };
 
   return {
     commandRequestId: request.id,
     commandRequest: {
       id: request.id,
-      title: request.title,
+      title: titleHidden ? "" : request.title,
+      titleHidden,
       command: bodyReadable ? request.command : "",
       commandHidden: !bodyReadable,
       reason: bodyReadable ? request.reason : null,
@@ -637,7 +765,7 @@ export async function getAuditEvidenceChain(
       severity: row.severity,
       createdAt: row.createdAt.toISOString(),
       actor: row.actor ?? null,
-      detail: projectAuditDetail(row.detail),
+      detail: auditDetail(row.detail),
     })),
     deployments: {
       runs: deploymentRuns.map((run) => ({
@@ -656,13 +784,12 @@ export async function getAuditEvidenceChain(
     },
     tickets: ticketRows.map((ticket) => ({
       id: ticket.id,
-      ticketNo: ticket.ticketNo,
+      // Tickets carry no separate number; the id is their stable reference.
+      ticketNo: ticket.id,
       title: ticket.title,
       status: ticket.status,
       priority: ticket.priority,
-      ...(canReadTickets && "description" in ticket
-        ? { description: (ticket as { description?: string | null }).description ?? null }
-        : {}),
+      description: ticket.description ?? null,
       createdAt: ticket.createdAt.toISOString(),
     })),
   };

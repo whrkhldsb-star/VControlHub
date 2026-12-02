@@ -8,6 +8,7 @@ import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { applyCustomerMembership, resolveCustomerMembershipTarget } from "@/lib/team/service";
+import { revokeDepartingCreatorShareLinks } from "@/lib/team/share-link-exit";
 import { assertAdminAccessMayBeRemoved, withAdminInvariantLock } from "./admin-invariant";
 import { lockManagedAccount } from "./row-lock";
 
@@ -36,9 +37,13 @@ async function applyAccountType(tx: Prisma.TransactionClient, userId: string, in
   if (input.type === "admin") {
     const role = await tx.role.findUnique({ where: { key: "admin" }, select: { id: true } });
     if (!role) throw new ValidationError(t("backend.user.roleNotFound", { roles: "admin" }));
+    // Leaving the customer for the platform: the share links this account
+    // created there are that customer's public access, not the account's.
+    const previous = await tx.teamMember.findUnique({ where: { userId }, select: { teamId: true } });
     await tx.teamMember.deleteMany({ where: { userId } });
     await tx.userServerAccess.deleteMany({ where: { userId } });
     await tx.userStorageAccess.deleteMany({ where: { userId } });
+    if (previous) await revokeDepartingCreatorShareLinks(tx, userId, previous.teamId);
     await tx.userRole.upsert({
       where: { userId_roleId: { userId, roleId: role.id } },
       update: {}, create: { userId, roleId: role.id },

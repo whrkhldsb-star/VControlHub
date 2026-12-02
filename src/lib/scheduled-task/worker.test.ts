@@ -220,7 +220,8 @@ describe("scheduled-task durable job worker", () => {
       teamId: undefined,
       approvalRequired: true,
       idempotencyKey: "scheduled-task:task-1:2026-01-01T00:00:00.000Z",
-    }, undefined, undefined, expect.any(Function));
+      // The guard locks and re-checks the task inside the request's transaction.
+    }, undefined, undefined, expect.any(Function), { scheduledTaskGuard: expect.any(Function) });
     expect(recordTaskDispatchMock).toHaveBeenCalledWith("task-1", "cmd-1", false, {
       occurrence: new Date("2026-01-01T00:00:00.000Z"),
       lease: expect.any(Date),

@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { findManyMock, findFirstMock, createMock, sessionHasPermissionMock } = vi.hoisted(() => ({
+const { findManyMock, findFirstMock, createMock, teamFindManyMock, teamFindFirstMock, sessionHasPermissionMock } = vi.hoisted(() => ({
   findManyMock: vi.fn(),
   findFirstMock: vi.fn(),
   createMock: vi.fn(),
+  teamFindManyMock: vi.fn(async () => [] as Array<{ id: string }>),
+  teamFindFirstMock: vi.fn(async () => null as { id: string } | null),
   sessionHasPermissionMock: vi.fn(() => false),
 }));
 
@@ -21,6 +23,10 @@ vi.mock("@/lib/db", () => ({
       create: vi.fn(),
       findFirst: vi.fn(),
     },
+    team: {
+      findMany: teamFindManyMock,
+      findFirst: teamFindFirstMock,
+    },
   },
 }));
 
@@ -34,12 +40,20 @@ vi.mock("@/lib/crypto/service", () => ({
   isEncrypted: (v: string) => typeof v === "string" && v.startsWith("enc:"),
 }));
 
-import { createItsmConnection, getItsmConnection, listItsmConnections } from "../service";
+import { createItsmConnection, getItsmConnection, listItsmConnections, testItsmConnection } from "../service";
 
 describe("ITSM team scope", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     sessionHasPermissionMock.mockReturnValue(false);
+    teamFindManyMock.mockResolvedValue([]);
+    teamFindFirstMock.mockImplementation(async (args?: { where?: { id?: string; deletedAt?: unknown } }) => {
+      const id = args?.where?.id;
+      if (args?.where?.deletedAt === null) {
+        return id === "team_a" ? { id: "team_a" } : null;
+      }
+      return null;
+    });
   });
 
   it("listItsmConnections uses the exact team for a non-admin session", async () => {
@@ -73,6 +87,13 @@ describe("ITSM team scope", () => {
         },
       }),
     );
+  });
+
+  it("uses creator ownership for a legacy connectivity test", async () => {
+    findFirstMock.mockImplementation(async ({ where }) => where.teamId === null && where.createdById === "owner" ? { enabled: false } : null);
+    const session = { userId: "owner", roles: ["operator" as const], currentTeamId: null };
+    await expect(testItsmConnection("legacy", undefined, session)).rejects.toMatchObject({ name: "ValidationError" });
+    await expect(testItsmConnection("legacy", undefined, { ...session, userId: "other" })).rejects.toMatchObject({ name: "NotFoundError" });
   });
 
   it("createItsmConnection assigns currentTeamId when body omits teamId", async () => {
@@ -136,5 +157,44 @@ describe("ITSM team scope", () => {
       }),
     );
     expect(row.teamId).toBe("team_a");
+  });
+
+  it("excludes archived teams from all-customers listing and blocks test delivery on archived teams", async () => {
+    const adminSession = { userId: "admin-1", roles: ["admin" as const], currentTeamId: null };
+    teamFindManyMock.mockResolvedValueOnce([{ id: "team_archived" }]);
+    findManyMock.mockResolvedValueOnce([]);
+    await listItsmConnections(adminSession);
+    expect(findManyMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { OR: [{ teamId: null }, { teamId: { notIn: ["team_archived"] } }] },
+      }),
+    );
+
+    findFirstMock.mockResolvedValueOnce({
+      id: "conn_arch",
+      teamId: "team_archived",
+      enabled: true,
+      direction: "outbound",
+      provider: "generic_webhook",
+      config: { webhookUrl: "https://hooks.example.com/x" },
+      credentialsEnc: "",
+    });
+    teamFindFirstMock.mockResolvedValueOnce({ id: "team_archived" });
+    await expect(testItsmConnection("conn_arch", undefined, adminSession)).rejects.toMatchObject({ name: "NotFoundError" });
+
+    // Nonexistent team must be rejected on create rather than creating an orphan connection.
+    sessionHasPermissionMock.mockReturnValueOnce(true);
+    await expect(
+      createItsmConnection(
+        {
+          name: "Ghost team hook",
+          provider: "generic_webhook",
+          direction: "outbound",
+          config: { webhookUrl: "https://hooks.example.com/ghost" },
+          teamId: "team_does_not_exist",
+        },
+        adminSession,
+      ),
+    ).rejects.toMatchObject({ name: "NotFoundError" });
   });
 });

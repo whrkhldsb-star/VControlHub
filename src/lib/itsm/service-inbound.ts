@@ -1,3 +1,4 @@
+import { lockLiveCustomer } from "@/lib/auth/team-scope";
 import { getRateLimitStore } from "@/lib/rate-limit-store";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
@@ -9,7 +10,7 @@ import { lockTicket } from "@/lib/ticket/transaction";
 import { normalizeTicketPriority } from "@/lib/ticket/priority";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 
-import { normalizeInboundTicket, verifyInboundSignature } from "./adapters";
+import { decryptFeishuEventPayload, normalizeInboundTicket, verifyInboundSignature } from "./adapters";
 import { inboundSigningSecret } from "./schema";
 import {
   decryptCredentials,
@@ -100,12 +101,28 @@ const rejectedEventAt = new Map<string, number>();
 /**
  * DingTalk signs only `timestamp + "\n" + secret` (body-independent), so a
  * captured `(timestamp, sign)` pair could otherwise be replayed with forged
- * payloads for the entire ±5-minute timestamp window. Track seen pairs per
- * connection for 6 minutes and refuse any reuse.
+ * payloads for the entire ±5-minute timestamp window. A timestamp 5 minutes
+ * ahead of the hub clock stays valid for 10 minutes from receipt, so retain
+ * each nonce past `timestamp + 5m` (+ 1m buffer, min 6m, max 12m).
  */
-const DINGTALK_REPLAY_TTL_MS = 6 * 60_000;
+const DINGTALK_FRESH_WINDOW_MS = 5 * 60_000;
+const DINGTALK_REPLAY_MIN_TTL_MS = 6 * 60_000;
+const DINGTALK_REPLAY_MAX_TTL_MS = 12 * 60_000;
 const DINGTALK_REPLAY_MAX_ENTRIES = 10_000;
 const seenDingTalkSignatures = new Map<string, number>();
+
+function computeDingTalkReplayTtlMs(timestamp: string, now: number): number {
+  const parsedMs = Number(timestamp);
+  if (!Number.isFinite(parsedMs)) return DINGTALK_REPLAY_MAX_TTL_MS;
+  const remainingValidMs = Math.ceil(parsedMs + DINGTALK_FRESH_WINDOW_MS - now) + 60_000;
+  return Math.max(DINGTALK_REPLAY_MIN_TTL_MS, Math.min(DINGTALK_REPLAY_MAX_TTL_MS, remainingValidMs));
+}
+
+function pruneExpiredDingTalkSignatures(now: number): void {
+  for (const [key, expiresAt] of seenDingTalkSignatures) {
+    if (expiresAt <= now) seenDingTalkSignatures.delete(key);
+  }
+}
 
 async function claimDingTalkReplayNonce(
   connectionId: string,
@@ -116,42 +133,55 @@ async function claimDingTalkReplayNonce(
   if (!timestamp || !sign) return { ok: true };
   const digest = createHash("sha256").update(`${connectionId}\0${timestamp}\0${sign}`).digest("hex");
   const now = Date.now();
-  // Prefer the shared store (Redis when REDIS_URL is set) so multi-instance hubs
-  // cannot replay a captured DingTalk (timestamp, sign) pair against a second pod.
-  try {
-    const store = getRateLimitStore();
-    if (typeof store.claimReplayNonce === "function") {
-      const claimed = await store.claimReplayNonce(`itsm-dingtalk:${digest}`, DINGTALK_REPLAY_TTL_MS);
-      if (!claimed) {
-        return { ok: false, error: "DingTalk signature replay detected" };
-      }
-      // Also mirror in-process so a subsequent Redis blip still catches recent replays.
-      seenDingTalkSignatures.set(digest, now + DINGTALK_REPLAY_TTL_MS);
-      return { ok: true };
-    }
-  } catch {
-    // Fall back to bounded in-process cache if Redis is temporarily unavailable.
-  }
-  if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
-    for (const [key, expiresAt] of seenDingTalkSignatures) {
-      if (expiresAt <= now) seenDingTalkSignatures.delete(key);
-    }
-    if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
-      const oldest = seenDingTalkSignatures.keys().next().value;
-      if (oldest) seenDingTalkSignatures.delete(oldest);
-    }
-  }
+  const ttlMs = computeDingTalkReplayTtlMs(timestamp, now);
   const existingExpiry = seenDingTalkSignatures.get(digest);
   if (existingExpiry !== undefined && existingExpiry > now) {
     return { ok: false, error: "DingTalk signature replay detected" };
   }
-  seenDingTalkSignatures.set(digest, now + DINGTALK_REPLAY_TTL_MS);
+  // Prefer the shared store (Redis when REDIS_URL is set) so multi-instance hubs
+  // cannot replay a captured DingTalk (timestamp, sign) pair against a second pod.
+  // If the shared replay store throws, fail closed rather than degrading to a
+  // process-local map that another instance cannot observe.
+  const store = getRateLimitStore();
+  if (typeof store.claimReplayNonce === "function") {
+    let claimed: boolean;
+    try {
+      claimed = await store.claimReplayNonce(`itsm-dingtalk:${digest}`, ttlMs);
+    } catch {
+      return { ok: false, error: "DingTalk replay protection store is temporarily unavailable" };
+    }
+    if (!claimed) {
+      return { ok: false, error: "DingTalk signature replay detected" };
+    }
+    // Mirror in-process while staying bounded without evicting live replay markers.
+    if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
+      pruneExpiredDingTalkSignatures(now);
+    }
+    if (seenDingTalkSignatures.size < DINGTALK_REPLAY_MAX_ENTRIES) {
+      seenDingTalkSignatures.set(digest, now + ttlMs);
+    }
+    return { ok: true };
+  }
+  if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
+    pruneExpiredDingTalkSignatures(now);
+    if (seenDingTalkSignatures.size >= DINGTALK_REPLAY_MAX_ENTRIES) {
+      // Never evict still-live replay markers: fail closed until an entry expires.
+      return { ok: false, error: "DingTalk replay protection capacity reached" };
+    }
+  }
+  seenDingTalkSignatures.set(digest, now + ttlMs);
   return { ok: true };
 }
 
 export function __clearDingTalkReplayCacheForTest(): void {
   seenDingTalkSignatures.clear();
 }
+
+export const __testDingTalkReplay = {
+  claim: claimDingTalkReplayNonce,
+  map: seenDingTalkSignatures,
+  maxEntries: DINGTALK_REPLAY_MAX_ENTRIES,
+};
 
 export async function handleInboundWebhook(input: {
   connectionId: string;
@@ -209,8 +239,20 @@ export async function handleInboundWebhook(input: {
     throw new ForbiddenError(authOutcome.error);
   }
 
-  if (row.provider === "slack" && input.json.type === "url_verification") {
-    const challenge = input.json.challenge;
+  let inboundJson = input.json;
+  const providerLower = row.provider.toLowerCase();
+  if ((providerLower === "feishu" || providerLower === "lark") && typeof inboundJson.encrypt === "string" && inboundJson.encrypt.trim()) {
+    const encryptKey = inboundSigningSecret(row.provider, credentials);
+    if (!encryptKey) throw new ForbiddenError(t("backend.itsm.storedItsmCredentialsAreCorrupt"));
+    try {
+      inboundJson = decryptFeishuEventPayload(inboundJson.encrypt.trim(), encryptKey);
+    } catch {
+      throw new ForbiddenError(t("apiCopy.validation.invalidValue"));
+    }
+  }
+
+  if ((providerLower === "slack" || providerLower === "feishu" || providerLower === "lark") && inboundJson.type === "url_verification") {
+    const challenge = inboundJson.challenge;
     if (typeof challenge !== "string" || !challenge || challenge.length > 4096) {
       throw new ValidationError(t("apiCopy.validation.invalidValue"), { field: "challenge" });
     }
@@ -221,7 +263,7 @@ export async function handleInboundWebhook(input: {
   const systemUserId = input.systemUserId ?? (await input.resolveSystemUserId?.(row.teamId)) ?? null;
   if (!systemUserId) throw new BusinessError(t("backend.itsm.noSystemUserForInbound"), undefined, 503);
 
-  const normalized = normalizeInboundTicket(input.json, row.provider);
+  const normalized = normalizeInboundTicket(inboundJson, row.provider);
   const status = normalizeStatus(normalized.status);
   const eventType = normalized.eventType;
   let ticketId = normalized.ticketId;
@@ -243,6 +285,7 @@ export async function handleInboundWebhook(input: {
 
     const event = await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM itsm_events WHERE id = ${claimed.claim.id} FOR UPDATE`;
+      if (row.teamId) await lockLiveCustomer(tx, row.teamId);
       const locked = await tx.itsmEvent.findFirst({ where: { id: claimed.claim.id, connectionId: row.id, teamId: row.teamId, ownerBound: true } });
       if (!locked) throw new ConflictError();
       const receipt = toEventRecord(locked);

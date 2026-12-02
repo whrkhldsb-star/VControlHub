@@ -116,6 +116,17 @@ describe("Playbook automatic trigger dispatch", () => {
     }));
   });
 
+  it("cannot advance a schedule or enqueue its run when the claim is gone inside the transaction", async () => {
+    const check = vi.fn().mockResolvedValue([]);
+    mocks.transaction.mockImplementationOnce(async (work) => work({ $queryRaw: check, playbook: { findUnique: mocks.playbookFindUnique } }));
+    const claim = { jobId: "tick", workerId: "worker", attempts: 2, signal: new AbortController().signal };
+    await expect(dispatchDueCronPlaybook({ playbookId: "pb-cron", dueAt, now, claim })).rejects.toMatchObject({ name: "LeaseLostError" });
+    expect(check).toHaveBeenCalled();
+    expect(mocks.playbookUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.queuePlaybookRunWithClient).not.toHaveBeenCalled();
+    expect(mocks.releaseLock).toHaveBeenCalled();
+  });
+
   it("initializes a legacy Cron playbook without replaying historical occurrences", async () => {
     mocks.playbookFindUnique.mockResolvedValue(cronPlaybook({ nextRunAt: null }));
 

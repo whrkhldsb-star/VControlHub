@@ -47,7 +47,7 @@ vi.mock("@/lib/i18n/translations", () => ({
   t: (key: string) => key,
 }));
 vi.mock("@/lib/config/env", () => ({
-  config: { app: { baseUrl: "https://hub.example" } },
+  config: { app: { baseUrl: "https://hub.example" }, auth: { sessionCookieName: "vch_session" } },
 }));
 
 const { changePasswordAction } = await import("../actions");

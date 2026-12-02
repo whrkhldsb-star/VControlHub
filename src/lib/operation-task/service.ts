@@ -4,7 +4,8 @@ import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobSta
 import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { mayCancelCommandRequest } from "@/lib/command/review-scope";
-import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, withVisibleCommandLogs } from "@/lib/command/visibility";
+import { isCommandDerivedTitle } from "@/lib/audit/command-title";
+import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
 import { maskCommandOutput } from "@/lib/command/output-masker";
 import { downloadDriveSelect, resolveTaskDrive, selectedDownloadDrive } from "@/lib/downloads/destination";
@@ -133,11 +134,19 @@ function deploymentStatusWhere(statuses: ReadonlySet<OperationTaskStatus>): Wher
  * the schedule's name rather than as an anonymous command, and never list the
  * schedule definition itself (an enabled schedule is not a running task).
  */
-function commandTaskOrigin(item: CommandTaskRow) {
+function commandTaskOrigin(item: CommandTaskRow, bodyReadable: boolean) {
   const schedule = item.scheduledTaskRuns?.[0]?.scheduledTask;
-  return schedule
-    ? { id: `scheduled:${item.id}`, source: "scheduled" as const, title: schedule.name, href: "/scheduled-tasks" }
-    : { id: `command:${item.id}`, source: "command" as const, title: item.title, href: commandRequestHref(item.id) };
+  if (schedule) {
+    return { id: `scheduled:${item.id}`, source: "scheduled" as const, title: schedule.name, href: "/scheduled-tasks" };
+  }
+  const titleHidden = !bodyReadable && isCommandDerivedTitle(item.title, item.command);
+  return {
+    id: `command:${item.id}`,
+    source: "command" as const,
+    title: titleHidden ? "" : item.title,
+    ...(titleHidden ? { titleHidden: true } : {}),
+    href: commandRequestHref(item.id),
+  };
 }
 
 /** A sync job that has never run has no outcome yet; IDLE alone is not "completed". */
@@ -777,10 +786,15 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
     }),
   ]);
 
+  // Whose text each command carries: its requester, except a deployment rollback
+  // someone else started, whose text is the deployment author's (resolveCommandBodyOwners).
+  const bodyOwners = session ? await resolveCommandBodyOwners(commandRows) : new Map<string, string | null>();
+  const canReadCommandText = (item: CommandTaskRow) =>
+    canReadBody(bodyOwners.has(item.id) ? bodyOwners.get(item.id) : item.requesterId);
   // An all-customer administrator can see a transferred server, but its output
   // belongs outside the original customer's command view after the transfer.
   const scopedCommands = commandRows.map(item => {
-    const allowDetails = canReadServers && canReadBody(item.requesterId);
+    const allowDetails = canReadServers && canReadCommandText(item);
     return {
       ...item,
       targets: allowDetails ? (item.targets ?? []).filter(target => target.server.teamId === item.teamId) : [],
@@ -813,12 +827,12 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
       ...(item.foldedCount ? { foldedCount: item.foldedCount } : {}),
     })),
     ...commands.map((item: CommandTaskRow) => {
-      const bodyReadable = canReadCommands && canReadBody(item.requesterId);
+      const bodyReadable = canReadCommands && canReadCommandText(item);
       const canCancel = !session
         ? ["PENDING_APPROVAL", "APPROVED", "RUNNING"].includes(item.status)
         : mayCancelCommandRequest(session, { status: item.status, requesterId: item.requesterId });
       return {
-        ...commandTaskOrigin(item),
+        ...commandTaskOrigin(item, bodyReadable),
         sourceId: item.id,
         commandRequestId: item.id,
         status: mapOperationStatus(item.status),

@@ -38,37 +38,6 @@ export const dynamic = "force-dynamic";
 
 const logger = createLogger("api:storage:archive-download");
 
-type DirectoryEntry = {
-  id: string;
-  name: string;
-  relativePath: string;
-  entryType: string;
-  mimeType: string | null;
-  storageNode: {
-    id: string;
-    name: string;
-    driver: string;
-    basePath: string;
-    webdavConfigEncrypted: string | null;
-    host: string | null;
-    port: number | null;
-    username: string | null;
-    hostKeySha256: string | null;
-    server: {
-      id: string;
-      host: string;
-      port: number;
-      username: string;
-      connectionType: string;
-      managementMode: string;
-      operatingSystem: string;
-      password: string | null;
-      hostKeySha256: string | null;
-      sshKey: { privateKey: string } | null;
-    } | null;
-  };
-};
-
 async function findDirectoryEntry(
   nodeId: string,
   relativePath: string,
@@ -100,7 +69,7 @@ async function findDirectoryEntry(
         },
       },
     },
-  }) as Promise<DirectoryEntry | null>;
+  });
 }
 
 export async function GET(request: Request) {
@@ -214,6 +183,10 @@ export async function GET(request: Request) {
       );
       client = await connectArchiveSsh({
         host: credentials.host,
+        // A customer-origin server is dialled at its re-validated public address, as every other storage read
+        // does (file-content, share and media streams): left out, the archive's SSH dial resolved the stored
+        // hostname afresh, so a name that later pointed at a loopback or intranet address was connected to.
+        pinCustomerHost: credentials.pinCustomerHost,
         port: credentials.port,
         username: credentials.username,
         hostKeySha256: credentials.hostKeySha256,

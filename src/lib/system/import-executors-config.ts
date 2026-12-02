@@ -10,6 +10,9 @@ import { planAiProviders, planSnippets, ProviderDefaultBusy, writableSetting } f
 
 import { ValidationError } from "@/lib/errors";
 import { Prisma } from "@prisma/client";
+import type { TurnstileConfig } from "@/lib/auth/turnstile";
+import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING, turnstileConfigRejected } from "@/lib/auth/turnstile-preflight";
+import { t as translate } from "@/lib/i18n/service-translations";
 import { relatedSettingKeys, validateSettingBindings } from "@/lib/settings/bindings";
 import { allowsKeylessProvider } from "@/lib/ai/provider-http";
 
@@ -50,6 +53,48 @@ export async function planSettings(tx: Pick<Tx, "setting">, settings: ExportFile
   }
   validateSettingBindings(current, writes, readStoredSecret);
   return { writes, current };
+}
+
+/**
+ * The Turnstile keys the login form would use after this import, when the
+ * import writes either of them (null otherwise, or when a row is unusable —
+ * the import itself then fails on that row). Mirrors planSettings: writable
+ * rows only, and an existing key only when overwriting.
+ */
+export async function plannedTurnstileSettings(
+  db: Pick<Tx, "setting">, settings: ExportFile["tables"]["settings"], options: ImportOptions, mode?: ExportFile["exportMode"],
+): Promise<TurnstileConfig | null> {
+  if (!options.importSettings) return null;
+  const keys = [TURNSTILE_SITE_KEY_SETTING, TURNSTILE_SECRET_KEY_SETTING];
+  const rows = settings.filter((row) => keys.includes(row.key) && writableSetting(row, mode));
+  if (rows.length === 0) return null;
+  const stored = new Map((await db.setting.findMany({ where: { key: { in: keys } }, select: { key: true, value: true } }))
+    .map((row) => [row.key, row.value]));
+  const next = new Map(keys.map((key) => [key, isSensitiveKey(key) ? readStoredSecret(stored.get(key) ?? "") : stored.get(key) ?? ""]));
+  let writes = 0;
+  for (const row of rows) {
+    if (!options.overwriteExisting && stored.has(row.key)) continue;
+    try {
+      next.set(row.key, importSettingValue(row.key, row.value, mode === "full"));
+    } catch {
+      return null;
+    }
+    writes++;
+  }
+  return writes ? { siteKey: next.get(TURNSTILE_SITE_KEY_SETTING) ?? "", secretKey: next.get(TURNSTILE_SECRET_KEY_SETTING) ?? "" } : null;
+}
+
+/** The import's Turnstile preflight: a secret Cloudflare rejects would refuse every login once imported. */
+export async function assertImportedTurnstileAccepted(
+  db: Pick<Tx, "setting">, settings: ExportFile["tables"]["settings"], options: ImportOptions, mode?: ExportFile["exportMode"],
+): Promise<void> {
+  const planned = await plannedTurnstileSettings(db, settings, options, mode);
+  if (planned && await turnstileConfigRejected(planned)) {
+    throw new ValidationError(translate("backend.settings.turnstileSecretRejected"), {
+      field: TURNSTILE_SECRET_KEY_SETTING,
+      reason: "backend.settings.turnstileSecretRejected",
+    });
+  }
 }
 
 export async function importSettings(

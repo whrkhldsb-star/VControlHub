@@ -191,7 +191,10 @@ export async function PATCH(request: Request) {
         if (!target) throw new NotFoundError(t("backend.user.notFound"));
         const teamId = target.teamMembership?.teamId ?? null;
         if (userAction === "disable") await assertAdminAccessMayBeRemoved(userId, tx);
-        await tx.user.update({ where: { id: userId }, data });
+        await tx.user.update({ where: { id: userId }, data: {
+          ...data,
+          ...(userAction !== "enable" ? { apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: new Date() } } } } : {}),
+        } });
         await writeAuditLog({
           actorType: "USER", actorId: session.userId, teamId,
           action: userAction === "reset_password" ? "user.password_reset" : userAction === "disable" ? "user.disable" : "user.enable",

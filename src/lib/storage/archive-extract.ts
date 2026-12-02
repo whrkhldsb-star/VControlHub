@@ -11,7 +11,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { lstat, mkdir, open, readdir, rm } from "node:fs/promises";
+import { lstat, mkdir, open, readdir, rm, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -66,11 +66,11 @@ export function normalizeMemberPath(name: string): string | null {
 	const cleaned = name.replace(/\\/g, "/");
 	if (cleaned.includes("\0") || /^[A-Za-z]:/.test(cleaned)) throw new ArchiveExtractError("unsafePath", name);
 	const segments = cleaned.split("/").filter((segment) => segment !== "" && segment !== ".");
-	for (const segment of segments) {
-		const checked = normalizeStorageEntryName(segment);
-		if (!checked.ok || checked.path !== segment || isStorageStagingPath(segment)) throw new ArchiveExtractError("unsafePath", name);
-	}
-	return segments.length ? segments.join("/") : null;
+	if (!segments.length) return null;
+	const relative = segments.join("/");
+	const checked = normalizeStorageRelativePath(relative);
+	if (!checked.ok || checked.path !== relative || isStorageStagingPath(process.platform === "win32" ? relative.toLowerCase() : relative)) throw new ArchiveExtractError("unsafePath", name);
+	return relative;
 }
 
 function formatError(error: unknown): never {
@@ -80,7 +80,7 @@ function formatError(error: unknown): never {
 
 /* ── Listing ─────────────────────────────────────────────────────────── */
 
-export async function listArchive(filePath: string, kind: ArchiveKind, signal?: AbortSignal): Promise<ArchiveListEntry[]> {
+export async function listArchive(filePath: string | FileHandle, kind: ArchiveKind, signal?: AbortSignal): Promise<ArchiveListEntry[]> {
 	try {
 		if (kind === "zip") {
 			const entries = await readZipEntries(filePath, { maxEntries: MAX_EXTRACT_ENTRIES * 5 });
@@ -125,12 +125,14 @@ export type ExtractionPlan = {
 
 function planner() {
 	const roots = new Set<string>();
+	const directories = new Set<string>();
+	let headers = 0;
 	let rootIsFile = false;
 	const plan: ExtractionPlan = { files: 0, directories: 0, totalBytes: 0, largestFileBytes: 0, skipped: 0, singleRoot: null };
 	return {
 		plan,
 		add(relative: string | null, kind: "file" | "directory" | "skip", size: number) {
-			if (plan.files + plan.directories + plan.skipped >= MAX_EXTRACT_ENTRIES) throw new ArchiveExtractError("tooManyEntries", String(MAX_EXTRACT_ENTRIES));
+			if (++headers > MAX_EXTRACT_ENTRIES) throw new ArchiveExtractError("tooManyEntries", String(MAX_EXTRACT_ENTRIES));
 			if (kind === "skip") {
 				plan.skipped++;
 				return;
@@ -139,8 +141,14 @@ function planner() {
 			const [root, ...rest] = relative.split("/");
 			roots.add(root!);
 			if (kind === "file" && rest.length === 0) rootIsFile = true;
-			if (kind === "directory") plan.directories++;
-			else plan.files++;
+			if (kind === "file") plan.files++;
+			// Recursive mkdir materializes parents even when they have no archive header.
+			let dir = kind === "directory" ? relative : path.posix.dirname(relative);
+			while (dir !== "." && !directories.has(dir)) {
+				directories.add(dir);
+				dir = path.posix.dirname(dir);
+			}
+			plan.directories = directories.size;
 			plan.totalBytes += size;
 			if (kind === "file") plan.largestFileBytes = Math.max(plan.largestFileBytes, size);
 			if (plan.files + plan.directories > MAX_EXTRACT_ENTRIES) throw new ArchiveExtractError("tooManyEntries", String(MAX_EXTRACT_ENTRIES));
@@ -171,7 +179,7 @@ function tarExtractionLimits(signal?: AbortSignal) {
 	};
 }
 
-export async function planExtraction(filePath: string, kind: ArchiveKind, signal?: AbortSignal): Promise<ExtractionPlan> {
+export async function planExtraction(filePath: string | FileHandle, kind: ArchiveKind, signal?: AbortSignal): Promise<ExtractionPlan> {
 	const builder = planner();
 	try {
 		if (kind === "zip") {
@@ -182,8 +190,9 @@ export async function planExtraction(filePath: string, kind: ArchiveKind, signal
 				const memberKind = zipMemberKind(entry);
 				const relative = memberKind === "skip" ? null : normalizeMemberPath(entry.name);
 				if (memberKind === "file" && relative) {
-					if (files.has(relative)) throw new ArchiveExtractError("duplicateName", relative);
-					files.add(relative);
+					const key = process.platform === "win32" ? relative.toLowerCase() : relative;
+					if (files.has(key)) throw new ArchiveExtractError("duplicateName", relative);
+					files.add(key);
 				}
 				builder.add(relative, memberKind, memberKind === "file" ? entry.size : 0);
 			}
@@ -208,11 +217,11 @@ function memberTarget(root: string, relative: string): string {
 	return target;
 }
 
-async function writeMember(root: string, relative: string, content: Readable | AsyncIterable<Buffer>, budget: { left: number; largest: number }) {
+async function writeMember(root: string, relative: string, content: Readable | AsyncIterable<Buffer>, budget: { left: number; largest: number }, replace = false) {
 	const target = memberTarget(root, relative);
 	await mkdir(path.dirname(target), { recursive: true });
-	// A later duplicate replaces an earlier one, as with tar and unzip -o.
-	await rm(target, { force: true, recursive: false }).catch(() => undefined);
+	// TAR permits a later member to replace an earlier one. ZIP promises exclusive names.
+	if (replace) await rm(target, { force: true, recursive: false });
 	const counted = async function* () {
 		let fileBytes = 0;
 		for await (const chunk of content as AsyncIterable<Buffer>) {
@@ -225,48 +234,51 @@ async function writeMember(root: string, relative: string, content: Readable | A
 	await pipeline(Readable.from(counted()), createWriteStream(target, { flags: "wx" }));
 }
 
-async function extractInto(filePath: string, kind: ArchiveKind, root: string, plan: ExtractionPlan, signal?: AbortSignal) {
+async function extractInto(filePath: string | FileHandle, kind: ArchiveKind, root: string, plan: ExtractionPlan, signal?: AbortSignal) {
 	// Same bound as planned: a file rewritten between planning and extraction cannot grow past it.
 	const budget = { left: plan.totalBytes, largest: plan.largestFileBytes };
+	const livePlan = planner();
 	if (kind === "zip") {
-		const handle = await open(filePath, "r");
+		const handle = typeof filePath === "string" ? await open(filePath, "r") : filePath;
 		try {
 			for (const entry of await readZipEntries(handle, { maxEntries: MAX_EXTRACT_ENTRIES })) {
 				const memberKind = zipMemberKind(entry);
 				const relative = memberKind === "skip" ? null : normalizeMemberPath(entry.name);
+				livePlan.add(relative, memberKind, memberKind === "file" ? entry.size : 0);
 				if (!relative) continue;
 				if (memberKind === "directory") await mkdir(memberTarget(root, relative), { recursive: true });
 				else await writeMember(root, relative, await openZipEntryStream(handle, entry), budget);
 			}
 		} finally {
-			await handle.close();
+			if (typeof filePath === "string") await handle.close();
 		}
 		return;
 	}
-	let count = 0;
 	await walkTar(filePath, kind === "tar.gz", async (member, content) => {
-		if (++count > MAX_EXTRACT_ENTRIES) throw new ArchiveExtractError("tooManyEntries", String(count));
-		if (member.type !== "file" && member.type !== "directory") return;
-		const relative = normalizeMemberPath(member.name);
+		const kind = member.type === "file" || member.type === "directory" ? member.type : "skip";
+		const relative = kind === "skip" ? null : normalizeMemberPath(member.name);
+		livePlan.add(relative, kind, member.size);
 		if (!relative) return;
 		if (member.type === "directory") await mkdir(memberTarget(root, relative), { recursive: true });
-		else await writeMember(root, relative, content, budget);
+		else await writeMember(root, relative, content, budget, true);
 	}, tarExtractionLimits(signal));
 }
 
 /** Defence in depth: the staged tree may only hold directories and regular files. */
 async function inspectStagedTree(directory: string, indexedRoot: string) {
 	const validRoot = normalizeStorageRelativePath(indexedRoot);
-	if (!validRoot.ok || validRoot.path !== indexedRoot || isStorageStagingPath(indexedRoot)) throw new ArchiveExtractError("unsafePath", indexedRoot);
+	if (!validRoot.ok || validRoot.path !== indexedRoot || isStorageStagingPath(process.platform === "win32" ? indexedRoot.toLowerCase() : indexedRoot)) throw new ArchiveExtractError("unsafePath", indexedRoot);
 	const directories = [directory];
 	const members: Array<{ relativePath: string; size: number | null }> = [{ relativePath: indexedRoot, size: null }];
 	for (let index = 0; index < directories.length; index++) {
 		for (const entry of await readdir(directories[index]!, { withFileTypes: true })) {
+			// members[0] is the destination wrapper, which need not have an archive header.
+			if (members.length > MAX_EXTRACT_ENTRIES) throw new ArchiveExtractError("tooManyEntries", String(MAX_EXTRACT_ENTRIES));
 			const full = path.join(directories[index]!, entry.name);
 			const relative = path.relative(directory, full).split(path.sep).join("/");
 			const indexed = indexedRoot + "/" + relative;
 			const checked = normalizeStorageRelativePath(indexed);
-			if (!checked.ok || checked.path !== indexed || isStorageStagingPath(indexed)) throw new ArchiveExtractError("unsafePath", relative);
+			if (!checked.ok || checked.path !== indexed || isStorageStagingPath(process.platform === "win32" ? indexed.toLowerCase() : indexed)) throw new ArchiveExtractError("unsafePath", relative);
 			const stat = await lstat(full);
 			if (stat.isDirectory()) directories.push(full);
 			else if (!stat.isFile()) throw new ArchiveExtractError("unsafePath", entry.name);
@@ -300,7 +312,7 @@ export type ExtractionResult = ExtractionPlan & {
  * writes into an existing folder; a taken name gets " (2)", " (3)"….
  */
 export async function extractArchive({ filePath, kind, archiveName, parentDir, parentRelativePath = "", plan, beforePublish, onCollision, signal }: {
-	filePath: string;
+	filePath: string | FileHandle;
 	kind: ArchiveKind;
 	archiveName: string;
 	parentDir: string;
@@ -320,6 +332,7 @@ export async function extractArchive({ filePath, kind, archiveName, parentDir, p
 		}
 		const source = plan.singleRoot ? path.join(staging, plan.singleRoot) : staging;
 		const name = plan.singleRoot ?? archiveBaseName(archiveName);
+		if (!normalizeStorageEntryName(name).ok) throw new ArchiveExtractError("unsafePath", name);
 		for (let attempt = 1; attempt <= 1000; attempt++) {
 			signal?.throwIfAborted();
 			const folderName = attempt === 1 ? name : name + " (" + attempt + ")";

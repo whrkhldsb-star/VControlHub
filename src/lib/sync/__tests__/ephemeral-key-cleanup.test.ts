@@ -20,7 +20,7 @@ const { prismaMock, jobState, platform } = vi.hoisted(() => ({
   prismaMock: {
     $executeRaw: vi.fn(async () => 1),
     syncJob: { findFirst: vi.fn(async () => null), updateMany: vi.fn(), update: vi.fn(), findMany: vi.fn() },
-    syncLog: { findUnique: vi.fn(async () => null), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    syncLog: { findUnique: vi.fn(async (): Promise<{ errorMessage: string } | null> => null), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   },
   jobState: { job: null as Record<string, unknown> | null },
   /** The platform setting sync.targetAuthDefault, and the decrypted stored credential of the target. */
@@ -84,6 +84,7 @@ const writeRemoteFile = vi.fn(async (input: { host: string; remotePath: string; 
   remote.writes.push({ host: input.host, remotePath: input.remotePath, content: String(input.content) });
 });
 vi.mock("@/lib/ssh/client", () => ({
+  resolvePinnedCustomerSshHost: vi.fn(),
   // The hub's own connections. The target's stored credential is used here,
   // for the hub's session to the target, and must go nowhere else.
   buildSshParamsFromServer: vi.fn(async (server: { id: string }) => server.id === "dst"
@@ -94,7 +95,8 @@ vi.mock("@/lib/ssh/client", () => ({
 }));
 
 const { executeSyncJob, reclaimStaleRunningSyncJobs } = await import("../service-runtime");
-const { buildSshParamsFromServer } = await import("@/lib/ssh/client");
+const { assertSyncEndpointsWithinReach } = await import("../service-crud");
+const { buildSshParamsFromServer, resolvePinnedCustomerSshHost } = await import("@/lib/ssh/client");
 
 function useJob(overrides: {
   syncType?: string;
@@ -171,6 +173,27 @@ afterEach(() => {
 });
 
 describe("what the source host receives with a one-time key", () => {
+  it.each([true, false])("uses only the admitted address for peer keyscan, probe and transfer (direct %s)", async direct => {
+    const ip = "2001:db8::17";
+    const host = "customer.example";
+    jobState.job!.targetServer = { ...jobState.job!.targetServer as object, origin: "CUSTOMER", host, hostKeySha256: "SHA256:fixture" };
+    vi.mocked(resolvePinnedCustomerSshHost).mockResolvedValue(ip);
+    vi.mocked(buildSshParamsFromServer)
+      .mockResolvedValueOnce({ host: "source", port: 22, username: "root" })
+      .mockResolvedValueOnce({ host: "target", port: 22, username: "backup", pinCustomerHost: true, ...(direct ? { connectHost: ip } : { agentServerId: "dst" }) });
+    execRemoteCommand.mockResolvedValueOnce({ stdout: `${ip} ssh-ed25519 fixture`, stderr: "", exitCode: 0 })
+      .mockResolvedValueOnce({ stdout: "256 SHA256:fixture target", stderr: "", exitCode: 0 });
+    remote.rsyncInstalled = direct;
+    const result = await executeSyncJob("job-1");
+    expect(result.ok, result.errorMessage).toBe(true);
+    expect(resolvePinnedCustomerSshHost).toHaveBeenCalledTimes(direct ? 0 : 1);
+    const commands = execRemoteCommand.mock.calls.map(([call]) => call.command);
+    for (const prefix of ["ssh-keyscan", "'vch-sync hello'", "trap "]) {
+      const command = commands.find(c => c.includes(prefix));
+      expect(command).toContain(ip);
+      expect(command).not.toContain(host);
+    }
+  });
   it.each([null, "SHA256:fixture"])("requires a saved host key for the peer SSH connection to an Agent-only target (pin %s)", async (pin) => {
     const target = {
       id: "dst", teamId: "team-1", managementMode: "AGENT", operatingSystem: "LINUX", host: "target", port: 22,
@@ -347,6 +370,42 @@ describe("bidirectional jobs", () => {
 });
 
 describe("runs that died", () => {
+  it.each(["CUSTOMER", "PLATFORM", undefined])("retains the original dial policy on cleanup after a move (origin %s)", async origin => {
+    const job = jobState.job!;
+    job.sourceServer = { ...job.sourceServer as object, origin, hostKeySha256: "SHA256:source" };
+    await executeSyncJob("job-1");
+    const { id, errorMessage } = prismaMock.syncLog.create.mock.calls[0]![0].data;
+    prismaMock.syncLog.findUnique.mockResolvedValueOnce({ errorMessage });
+    prismaMock.syncJob.findMany.mockResolvedValueOnce([{ id: "job-1", activeRunId: id }]);
+    job.sourceServer = { ...job.sourceServer as object, host: "replacement.example" };
+    vi.mocked(buildSshParamsFromServer).mockClear();
+    await expect(reclaimStaleRunningSyncJobs()).resolves.toEqual(["job-1"]);
+    expect(buildSshParamsFromServer).toHaveBeenCalledWith(expect.objectContaining({ host: "203.0.113.10", managementMode: "DIRECT", origin: origin ?? "CUSTOMER" }), null);
+  });
+
+  it("stops a storage-confined transfer before any peer dial when host admission fails", async () => {
+    const target = "customer.example";
+    jobState.job!.targetServer = { ...jobState.job!.targetServer as object, host: target };
+    vi.mocked(assertSyncEndpointsWithinReach).mockResolvedValueOnce([
+      { remotePath: "/data/a", credentials: { host: "source", port: 22, username: "root", connectionType: "PASSWORD" } },
+      { remotePath: "/data/b", credentials: { host: target, port: 22, username: "backup", connectionType: "PASSWORD", pinCustomerHost: true } },
+    ]);
+    vi.mocked(resolvePinnedCustomerSshHost).mockRejectedValueOnce(new Error("address not admitted"));
+    expect(await executeSyncJob("job-1")).toMatchObject({ ok: false, errorMessage: "address not admitted" });
+    expect(resolvePinnedCustomerSshHost).toHaveBeenCalledWith(target);
+    expect(buildSshParamsFromServer).not.toHaveBeenCalled();
+    expect(execRemoteCommand).not.toHaveBeenCalled();
+    expect(remote.writes).toEqual([]);
+  });
+
+  it.each(["revocation", "key file"])('retains the cleanup receipt when one-time %s cleanup is not confirmed', async which => {
+    remote.failures = which === "revocation" ? [{ host: "target", pattern: /echo VCH_SYNC_KEY_REVOKED/ }]
+      : [{ host: "source", pattern: /^rm -f -- '\/tmp\/app-sync-rsync-[^&]*$/ }];
+    const result = await executeSyncJob("job-1");
+    expect(result.ok).toBe(false);
+    expect(prismaMock.syncJob.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "RUNNING", activeRunId: expect.stringMatching(/^cleanup:/) }) }));
+    expect(revocations()).toHaveLength(1);
+  });
   it("have their keys and key files removed on both servers by the stale-run reclaim", async () => {
     prismaMock.syncJob.findMany.mockResolvedValueOnce([{ id: "job-1" }]);
 

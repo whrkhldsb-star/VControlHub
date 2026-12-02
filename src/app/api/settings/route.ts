@@ -2,7 +2,7 @@ import { AI_OPS_BINDING_KEY, prepareAiOpsProviderBinding } from "@/lib/ai/ops/pr
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "@/lib/storage/offsite/schema";
-import { checkTurnstileSecret } from "@/lib/auth/turnstile";
+import { isTurnstileSecretRejected, TURNSTILE_SECRET_KEY_SETTING } from "@/lib/auth/turnstile-preflight";
 import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -12,7 +12,7 @@ import {
 	setManySettings,
 	isValidSettingKey,
 } from "@/lib/settings/service";
-import { SettingKey, MASKED_VALUE, isPlatformLogoUrl, isSensitiveKey } from "@/lib/settings/schema";
+import { SettingKey, MASKED_VALUE, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey } from "@/lib/settings/schema";
 import { isRuntimeSettingKey, normalizeRuntimeSettingValue } from "@/lib/runtime-settings/service";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -93,7 +93,7 @@ function normalizeSettingValue(key: string, value: string) {
 			return normalizeIntegerSetting(key, value || "587", t("backend.settings.label.smtpPort"), 1, 65_535);
 		case "smtp.from": {
 			const trimmed = value.trim();
-			if (trimmed && !/^.+@.+\..+$/.test(trimmed)) {
+			if (trimmed && !isSettingsEmail(trimmed)) {
 				throw new ValidationError(t("backend.settings.smtpFromInvalid"));
 			}
 			return { key, value: trimmed };
@@ -103,7 +103,7 @@ function normalizeSettingValue(key: string, value: string) {
 				.split(/[\n,;，；]+/)
 				.map((item) => item.trim())
 				.filter(Boolean);
-			const invalid = recipients.find((recipient) => !/^.+@.+\..+$/.test(recipient));
+			const invalid = recipients.find((recipient) => !isSettingsEmail(recipient));
 			if (invalid) {
 				throw new ValidationError(t("backend.settings.smtpRecipientInvalid", { email: invalid }));
 			}
@@ -310,9 +310,10 @@ export async function PATCH(request: Request) {
 		}
 
 		// A secret Cloudflare does not know would refuse every login, the
-		// administrator's included: check it before it is stored.
-		const turnstileSecret = entries.find((entry) => entry.key === "security.turnstileSecretKey" && entry.value);
-		if (turnstileSecret && (await checkTurnstileSecret(turnstileSecret.value))) {
+		// administrator's included: check it before it is stored (the same
+		// preflight the configuration import runs, see turnstile-preflight).
+		const turnstileSecret = entries.find((entry) => entry.key === TURNSTILE_SECRET_KEY_SETTING && entry.value);
+		if (turnstileSecret && (await isTurnstileSecretRejected(turnstileSecret.value))) {
 			const message = t("backend.settings.turnstileSecretRejected");
 			return NextResponse.json({ error: message, details: [message] }, { status: 400 });
 		}

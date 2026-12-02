@@ -7,7 +7,8 @@ import { describe, expect, it, vi } from "vitest";
 const sampling = vi.hoisted(() => ({ calls: 0, servers: vi.fn(async () => [{ id: "srv_b" }, { id: "srv_a" }]) }));
 
 vi.mock("@/lib/monitoring/local-network", () => ({ readLocalNetworkDeviceStats: () => [] }));
-vi.mock("@/lib/monitoring/remote-traffic", () => ({
+vi.mock("@/lib/monitoring/remote-traffic", async original => ({
+	...await original<typeof import("@/lib/monitoring/remote-traffic")>(),
 	sampleRemoteServersTraffic: async () => { sampling.calls += 1; return [{ serverId: "srv_b", serverName: "old name", host: "old host" }, { serverId: "srv_a" }]; },
 }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
@@ -39,6 +40,16 @@ describe("traffic summary remote sampling is shared", () => {
 		expect(sampling.calls).toBe(count);
 		expect(result.servers).toEqual([{ id: "srv_a" }]);
 		expect(result.remoteServers).toEqual([{ serverId: "srv_a" }]);
+	});
+	it("discards the previous endpoint's sample across a move, even when the server id is unchanged", async () => {
+		const old = { id: "srv_b", teamId: "a", host: "old.example" };
+		const moved = { ...old, teamId: "b", host: "new.example" };
+		sampling.servers.mockResolvedValueOnce([old]).mockResolvedValueOnce([moved]);
+		expect((await (await get()).json()).remoteServers).toEqual([]);
+		const count = sampling.calls;
+		sampling.servers.mockResolvedValueOnce([moved]).mockResolvedValueOnce([moved]);
+		expect((await (await get()).json()).remoteServers).toMatchObject([{ serverId: moved.id, host: moved.host }]);
+		expect(sampling.calls).toBe(count + 1);
 	});
 
 });

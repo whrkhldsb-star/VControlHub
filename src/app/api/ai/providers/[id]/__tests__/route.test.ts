@@ -52,7 +52,8 @@ describe("/api/ai/providers/[id] - ownership enforcement", () => {
   });
 
   it("PATCH calls updateProvider with session.userId (owner-scoped)", async () => {
-    const body: Record<string, unknown> = { name: "openai-v2" };
+    // A replacement key for the stored endpoint names the endpoint the editor showed (P2-10).
+    const body: Record<string, unknown> = { name: "openai-v2", expectedEndpoint: { type: "OPENAI", baseUrl: "https://api.openai.com/v1" } };
     body[KEY_FIELD] = SECRET;
     const req = new Request("http://local/api/ai/providers/p1", {
       method: "PATCH",
@@ -62,6 +63,19 @@ describe("/api/ai/providers/[id] - ownership enforcement", () => {
     const res = await route.PATCH(req, { params: Promise.resolve({ id: "p1" }) });
     expect(res.status).toBe(200);
     expect(mocks.updateProvider).toHaveBeenCalledWith("p1", "user-a", expect.objectContaining({ name: "openai-v2" }));
+  });
+
+  it("PATCH refuses a replacement key for the stored endpoint without the endpoint precondition", async () => {
+    const body: Record<string, unknown> = { name: "openai-v2" };
+    body[KEY_FIELD] = SECRET;
+    const req = new Request("http://local/api/ai/providers/p1", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const res = await route.PATCH(req, { params: Promise.resolve({ id: "p1" }) });
+    expect(res.status).toBe(400);
+    expect(mocks.updateProvider).not.toHaveBeenCalled();
   });
 
   it("DELETE calls deleteProvider with session.userId (owner-scoped)", async () => {

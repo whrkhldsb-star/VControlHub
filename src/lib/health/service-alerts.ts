@@ -60,7 +60,7 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
   // deleted customer's rules would keep notifying its channels (and starting
   // its playbooks) and its open incidents kept escalating after removal.
   const ruleScope = options?.ruleWhere ? { AND: [liveCustomerRowsWhere(), options.ruleWhere] } : liveCustomerRowsWhere();
-  const escalateOptions = { ruleTeamWhere: options?.ruleWhere, claim: options?.claim };
+  const escalateOptions = { ruleTeamWhere: options?.ruleWhere, session: options?.session, claim: options?.claim };
   const rules = [];
   let ruleCursorId: string | undefined;
   for (;;) {

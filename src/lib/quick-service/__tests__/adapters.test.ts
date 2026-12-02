@@ -42,6 +42,15 @@ describe("Quick Services app-source fetch URL boundaries", () => {
 		expect(fetchSpy).not.toHaveBeenCalled();
 	});
 
+	it("cancels the upstream catalog when the header already exceeds the size limit", async () => {
+		const cancel = vi.fn();
+		globalThis.fetch = vi.fn(async () => new Response(new ReadableStream({ cancel }), {
+			headers: { "content-length": String(6 * 1024 * 1024) },
+		}));
+		await expect(fetchSourceApps("catalog", "json", "https://catalog.example/apps.json")).rejects.toThrow();
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+
 	it("namespaces generic app slugs by source and disables redirects", async () => {
 		const fetchMock = vi.fn(async () => new Response(JSON.stringify([
 			{ name: "Demo App", slug: "demo", image: "example/demo:1", port: 8080, volumes: [{ host: "/opt/demo/data", container: "/data" }] },

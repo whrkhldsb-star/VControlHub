@@ -30,7 +30,7 @@ type Pruner = {
 	/** IDs of up to `take` prunable rows older than `before`, oldest first. */
 	find: (before: Date, take: number) => Promise<Array<{ id: string }>>;
 	prepare?: (now: Date) => Promise<unknown>;
-	remove: (ids: string[], before: Date) => Promise<{ count: number }>;
+	remove: (ids: string[], before: Date) => Promise<{ count: number; error?: string }>;
 };
 
 function itsmPruner(days: number, rejected: boolean): Pruner {
@@ -64,6 +64,31 @@ function dateLegacyTerminalEvents(now: Date) {
 	`;
 }
 
+function mediaUploadPruner(days: number, recoveryRequired: boolean): Pruner {
+	const where = (before: Date): Prisma.MediaUploadSessionWhereInput => ({
+		status: { in: recoveryRequired ? ["FAILED"] : ["COMPLETED", "CANCELLED", "FAILED"] }, recoveryRequired, updatedAt: { lt: before },
+	});
+	return {
+		days,
+		find: (before, take) => prisma.mediaUploadSession.findMany({ where: where(before), orderBy: { updatedAt: "asc" }, take, select: { id: true } }),
+		remove: async (ids, before) => {
+			const { cleanupMediaUploadTempDir } = await import("@/lib/upload/service");
+			let count = 0;
+			let error: string | undefined;
+			for (const id of ids) {
+				// Hold the eligible row through its idempotent cleanup. A failed rm rolls
+				// back the deletion; a concurrent review can win before this claim.
+				count += await prisma.$transaction(async tx => {
+					const removed = await tx.mediaUploadSession.deleteMany({ where: { ...where(before), id } });
+					if (removed.count) await cleanupMediaUploadTempDir(id);
+					return removed.count;
+				}).catch(cause => { error ??= cause instanceof Error ? cause.message : String(cause); return 0; });
+			}
+			return { count, error };
+		},
+	};
+}
+
 export const LOG_RETENTION_TABLES = {
 	serverAgentJob: {
 		days: 30,
@@ -73,33 +98,8 @@ export const LOG_RETENTION_TABLES = {
 		}),
 		remove: (ids) => prisma.serverAgentJob.deleteMany({ where: { id: { in: ids } } }),
 	},
-	mediaUploadSession: {
-		days: 30,
-		find: (before, take) => prisma.mediaUploadSession.findMany({
-			// A session awaiting manual recovery (outcome unknown, chunks kept on
-			// disk) is not history: its metadata is what the recovery runbook
-			// lists. It goes only once an administrator resolved it.
-			where: { status: { in: ["COMPLETED", "CANCELLED", "FAILED"] }, recoveryRequired: false, updatedAt: { lt: before } },
-			orderBy: { updatedAt: "asc" }, take, select: { id: true },
-		}),
-		remove: (ids) => prisma.mediaUploadSession.deleteMany({ where: { id: { in: ids }, recoveryRequired: false } }),
-	},
-	mediaUploadRecovery: {
-		// Uploads whose outcome stayed unknown kept their ≤ 2 GiB assembled file
-		// for ever (A4-19). Ninety days is long past any recovery; the temp dir
-		// goes with the row.
-		days: 90,
-		find: (before, take) => prisma.mediaUploadSession.findMany({
-			where: { recoveryRequired: true, updatedAt: { lt: before } },
-			orderBy: { updatedAt: "asc" }, take, select: { id: true },
-		}),
-		remove: async (ids) => {
-			// Loaded on demand: the upload module reads the media config at import time.
-			const { cleanupMediaUploadTempDir } = await import("@/lib/upload/service");
-			for (const id of ids) await cleanupMediaUploadTempDir(id).catch(() => undefined);
-			return prisma.mediaUploadSession.deleteMany({ where: { id: { in: ids }, recoveryRequired: true } });
-		},
-	},
+	mediaUploadSession: mediaUploadPruner(30, false),
+	mediaUploadRecovery: mediaUploadPruner(90, true),
 	playbookRun: {
 		days: 90,
 		find: (before, take) => prisma.playbookRun.findMany({
@@ -159,7 +159,9 @@ export async function pruneLogTables(options: { now?: Date; overrideDays?: numbe
 			for (let batch = 0; batch < MAX_BATCHES_PER_TABLE; batch++) {
 				const rows = await pruner.find(before, BATCH_SIZE);
 				if (rows.length === 0) break;
-				deleted += (await pruner.remove(rows.map((row) => row.id), before)).count;
+				const removed = await pruner.remove(rows.map((row) => row.id), before);
+				deleted += removed.count;
+				if (removed.error !== undefined) { result.failed[name] = removed.error; break; }
 				if (rows.length < BATCH_SIZE) break;
 				if (batch === MAX_BATCHES_PER_TABLE - 1) result.truncated.push(name);
 			}

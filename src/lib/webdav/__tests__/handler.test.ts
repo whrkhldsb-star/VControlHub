@@ -806,6 +806,7 @@ describe("webdav handlers", () => {
 
       expect(response.status).toBe(201);
       expect(accessCalls().map((call) => `${call.operation}:${call.relativePath}`)).toEqual([
+        "read:a.txt",
         "write:a.txt",
         "write:moved/b.txt",
       ]);
@@ -877,7 +878,11 @@ describe("webdav handlers", () => {
       // The caller may write but not delete (once for each of the two attempts below, so nothing leaks into other tests).
       const writeOnly = async (input: { operation: string }) =>
         input.operation === "delete" ? { allowed: false, reason: "no_access" } : { allowed: true };
-      mocks.assertStorageAccess.mockImplementationOnce(writeOnly).mockImplementationOnce(writeOnly).mockImplementationOnce(writeOnly);
+      mocks.assertStorageAccess
+        .mockImplementationOnce(writeOnly)
+        .mockImplementationOnce(writeOnly)
+        .mockImplementationOnce(writeOnly)
+        .mockImplementationOnce(writeOnly);
 
       await expect(
         handleWebDavMove(

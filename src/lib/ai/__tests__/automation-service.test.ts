@@ -58,7 +58,13 @@ describe("generic AI automation proposals", () => {
     }, actor);
     await executeAutomationProposal(card, actor, "hosted_1", card.teamId);
     if (executionMode === "now") {
-      expect(createCommandRequest).toHaveBeenCalledWith(expect.anything(), actor);
+      expect(createCommandRequest).toHaveBeenCalledWith(
+        expect.anything(),
+        actor,
+        undefined,
+        expect.any(Function),
+        { origin: "AI_AUTOMATION", recordEndpointReceipts: true },
+      );
     } else {
       expect(createScheduledTask).toHaveBeenCalledWith(expect.anything(), actor, "ai-automation:hosted_1");
     }
@@ -135,6 +141,9 @@ describe("generic AI automation proposals", () => {
       expect(createCommandRequest).toHaveBeenCalledWith(
         expect.objectContaining({ command: "install-key 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f test'", serverIds: ["srv_1", "srv_2"] }),
         expect.anything(),
+        undefined,
+        expect.any(Function),
+        { origin: "AI_AUTOMATION", recordEndpointReceipts: true },
       );
     });
 

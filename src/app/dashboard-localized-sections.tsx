@@ -247,6 +247,7 @@ type DashboardAuditLog = {
 type DashboardCommandRequest = {
   id: string;
   title: string;
+  titleHidden?: boolean;
   command: string | null;
   status: string;
   isAssistantInitiated: boolean;
@@ -282,7 +283,7 @@ export function DashboardRecentActivity({ recentRequests, recentAuditLogs }: { r
           <article key={request.id} className="px-4 py-3 transition-colors hover:bg-[var(--surface-hover)] sm:px-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0 flex-1">
-                <h3 className="ui-title-group truncate">{request.title}</h3>
+                <h3 className="ui-title-group truncate">{request.titleHidden ? t("dashboard.command-hidden") : request.title}</h3>
                 <p className="mt-0.5 text-xs text-[var(--text-muted)]">
                   {request.requester.displayName || request.requester.username}
                   {request.isAssistantInitiated ? ` · ${assistant}` : ` · ${user}`}

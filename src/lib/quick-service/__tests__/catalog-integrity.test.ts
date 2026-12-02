@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
  * has to be a deliberate, reviewed edit rather than a quiet catalogue append.
  */
 import { SERVICE_CATALOG } from "../catalog";
-import { validateTemplate } from "../service-internals";
+import { assertImage, validateTemplate } from "../service-internals";
 
 /** Templates permitted to mount the Docker socket. Extend only deliberately. */
 const DOCKER_SOCKET_TEMPLATES = [
@@ -34,6 +34,14 @@ const DOCKER_SOCKET_TEMPLATES = [
 ];
 
 describe("quick-service catalogue", () => {
+	it("bounds catalog image references while preserving registry ports, separators and digests", () => {
+		for (const image of ["registry.example:5000/team__one/my---app:v1", "repo/img@sha256:" + "a".repeat(64)]) {
+			expect(() => assertImage(image)).not.toThrow();
+		}
+		for (const image of ["team///name", "team:port/img", "team___name/img", "a".repeat(2048)]) {
+			expect(() => assertImage(image)).toThrow();
+		}
+	});
 	it("is non-empty", () => {
 		expect(SERVICE_CATALOG.length).toBeGreaterThan(0);
 	});

@@ -77,6 +77,15 @@ describe("consumeProviderChatStream", () => {
       delta([{ index: 0, function: { arguments: '{"type":"FULL"}' } }]),
     ])).toEqual(["a:list_servers({})", 'b:list_backups({"type":"FULL"})']);
 
+    // Two calls share an index, then a known id resumes. Both indexed and
+    // unindexed fragments now belong to the resumed call, not the newer one.
+    expect(await calls([
+      delta([{ index: 0, id: "a", function: { name: "first", arguments: "" } }, { index: 0, id: "b", function: { name: "second", arguments: "{}" } }]),
+      delta([{ index: 0, id: "a", function: { arguments: '{"key":' } }]),
+      delta([{ index: 0, function: { arguments: '"value"' } }]),
+      delta([{ function: { arguments: "}" } }]),
+    ])).toEqual(['a:first({"key":"value"})', "b:second({})"]);
+
     // The id repeated on every fragment: each fragment replaced what had been collected.
     expect(await calls([
       delta([{ index: 0, id: "a", function: { name: "read_file", arguments: '{"filePath":' } }]),

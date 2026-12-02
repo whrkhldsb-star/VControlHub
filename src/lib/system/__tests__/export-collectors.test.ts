@@ -1,4 +1,5 @@
 /** @vitest-environment node */
+import { createHash } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -195,10 +196,21 @@ describe("team scope leaves platform-wide tables out entirely", () => {
 
   it("exports nothing user-derived when the team has no members", async () => {
     expect(await exportUserRoles("team", [])).toEqual([]);
-    expect(await exportSnippets("team", [])).toEqual([]);
+    expect(await exportSnippets("team", null)).toEqual([]);
 
     expect(model("userRole").findMany).not.toHaveBeenCalled();
     expect(model("snippet").findMany).not.toHaveBeenCalled();
+  });
+
+  it("exports a customer's snippets by the customer they were written in, not by today's members", async () => {
+    await exportSnippets("team", "team_a");
+    const prefix = `sn-team-${createHash("sha256").update("team_a").digest("hex")}-`;
+    expect(model("snippet").findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: { startsWith: prefix } },
+    }));
+    // Never selected by creator: a member moved in from another customer
+    // brings none of that customer's private snippets along.
+    expect(JSON.stringify(model("snippet").findMany.mock.calls)).not.toContain("createdBy");
   });
 
   it("exports only this team's remote services; hub-host services are platform-wide (A9-07)", async () => {

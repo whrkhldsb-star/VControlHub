@@ -18,7 +18,7 @@ import {
   toggleServerEnabled,
   updateServerProfile,
 } from "@/lib/server/service";
-import { loadServerForDirectGateway } from "../service-direct-gateway";
+import { loadServerForDirectGateway, probePublicDirectGatewayHealth } from "../service-direct-gateway";
 import { deriveDirectGatewayServerKey } from "../direct-gateway-key";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
@@ -234,7 +234,7 @@ describe("server service", () => {
     const current = {
       id: "win", operatingSystem: "WINDOWS", host: "8.8.8.8", port: 3389, name: "Windows", username: "Admin",
       rdpPassword: "retained", rdpDomain: null, rdpIgnoreCertificate: false, tags: [], teamId: null,
-      managementMode: "DIRECT", commandTargets: [], createdAt: new Date(), updatedAt: new Date(), enabled: true,
+      managementMode: "DIRECT", directGatewayKeyVersion: 5, commandTargets: [], createdAt: new Date(), updatedAt: new Date(), enabled: true,
       storageNode: { id: "node-win", driver: "SFTP", host: null, port: 22, username: "files", basePath: "/C:/old" },
     };
     vi.mocked(prisma.server.findUnique).mockResolvedValueOnce(current as never).mockResolvedValueOnce(current as never);
@@ -252,7 +252,47 @@ describe("server service", () => {
       } } }),
     });
     expect(prisma.storageNode.update).toHaveBeenCalledBefore(vi.mocked(prisma.shareLink.updateMany));
+    expect(prisma.server.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ directGatewayKeyVersion: 6 }) }));
   });
+
+  it.each([{ directGatewayDesiredEnabled: true }, { directGatewayKeyVersion: 3 }, { publicUrl: "http://gateway.test" }])(
+    "preserves the Windows gateway cleanup endpoint when only %j indicates an outstanding deployment", async marker => {
+      const current = { id: "win", operatingSystem: "WINDOWS", host: "8.8.8.8", port: 3389, username: "Admin", name: "Windows",
+        tags: [], rdpPassword: "stored", fileProxyPort: 0, directGatewayKeyVersion: 5, ...marker,
+        storageNode: { driver: "SFTP", port: 22, username: "files", basePath: "/C:/files" } };
+      vi.mocked(prisma.server.findUnique).mockResolvedValueOnce(current as never);
+      await expect(updateServerProfile("win", { host: "8.8.4.4", rdpPassword: "new-rdp", windowsSftpEnabled: true,
+        windowsSftpPassword: "new-sftp", approvedHostKeySha256: "SHA256:fixture" })).rejects.toThrow(t("backend.server.windowsDisableGatewayBeforeSftpEdit"));
+      expect(listRemoteDirectory).not.toHaveBeenCalled();
+      expect(prisma.server.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not hydrate a Windows profile under its new owner if it moved just after creation", async () => {
+    const created = { id: "win", operatingSystem: "WINDOWS", host: "8.8.8.8", port: 3389, name: "Windows",
+      username: "Admin", managementMode: "DIRECT", teamId: "original", tags: [], createdAt: new Date(), updatedAt: new Date() };
+    vi.mocked(prisma.server.create).mockResolvedValueOnce(created as never);
+    vi.mocked(prisma.server.findUnique).mockImplementationOnce(({ where }) =>
+      Promise.resolve(where.teamId === created.teamId ? null : { ...created, teamId: "new-owner" }) as unknown as ReturnType<typeof prisma.server.findUnique>);
+    await expect(createServerProfile({ ...created, operatingSystem: "WINDOWS", managementMode: "DIRECT", rdpPassword: "rdp", windowsSftpEnabled: true,
+      windowsSftpPort: 22, windowsSftpUsername: "files", windowsSftpPassword: "sftp", windowsSftpPath: "/C:/files",
+      approvedHostKeySha256: "SHA256:fixture" }, { currentTeamId: "original" })).rejects.toThrow(t("backend.server.nodeNotFound"));
+    expect(prisma.storageNode.create).toHaveBeenCalled();
+  });
+
+  it.each([undefined, { userId: "admin", roles: ["admin" as const], currentTeamId: null }])(
+    "assigns a newly enabled Windows SFTP node to the server owner with session %j", async session => {
+      const current = { id: "win", operatingSystem: "WINDOWS", host: "8.8.8.8", port: 3389, name: "Windows",
+        username: "Admin", managementMode: "DIRECT", rdpPassword: "stored", teamId: "customer", storageNode: null,
+        tags: [], commandTargets: [], createdAt: new Date(), updatedAt: new Date() };
+      if (session) vi.mocked(prisma.server.findFirst).mockResolvedValueOnce(current as never).mockResolvedValueOnce(null).mockResolvedValueOnce(current as never);
+      else vi.mocked(prisma.server.findUnique).mockResolvedValueOnce(current as never).mockResolvedValueOnce(current as never);
+      vi.mocked(prisma.server.update).mockResolvedValueOnce(current as never);
+      await updateServerProfile("win", { windowsSftpEnabled: true, windowsSftpUsername: "files", windowsSftpPassword: "sftp",
+        windowsSftpPath: "/C:/files", approvedHostKeySha256: "SHA256:fixture" }, session);
+      expect(prisma.storageNode.create).toHaveBeenCalledWith({ data: expect.objectContaining({ serverId: "win", teamId: "customer" }) });
+    },
+  );
 
   it("does not keep the host lock when a certificate pin is refused", async () => {
     // The refusal was thrown after the lock was taken and before the block that releases it. Each attempt pinned one
@@ -1734,6 +1774,18 @@ describe("server service", () => {
     expect(prisma.storageNode.updateMany).not.toHaveBeenCalled();
   });
 
+  it("cancels an oversized chunked health response instead of reading through to EOF", async () => {
+    const cancel = vi.fn();
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new Uint8Array(512)); },
+      cancel,
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(stream)));
+    const probe = await probePublicDirectGatewayHealth("https://gateway.example", { attempts: 1 });
+    expect(probe).toMatchObject({ ok: false, status: 200, error: expect.stringContaining("256 bytes") });
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
   it("enables direct gateway only after public health probe succeeds", async () => {
     execRemoteCommandMock.mockReset();
     execRemoteCommandMock.mockResolvedValue({
@@ -2293,6 +2345,18 @@ describe("server service", () => {
     });
   });
 
+  it.each([{ directGatewayDesiredEnabled: true }, { directGatewayKeyVersion: 2 }])(
+    "warns about an unreachable gateway on deletion even after its advertised port was cleared: %j", async marker => {
+      const current = { id: "srv", operatingSystem: "LINUX", host: "203.0.113.10", port: 22, username: "root",
+        connectionType: "SSH_KEY", sshKey: { privateKey: "fixture" }, storageNode: { id: "sn", driver: "SFTP", basePath: "/files" },
+        fileProxyPort: 0, publicUrl: null, ...marker };
+      vi.mocked(prisma.server.findUnique).mockResolvedValueOnce(current as never).mockResolvedValueOnce(current as never);
+      execRemoteCommandMock.mockRejectedValueOnce(new Error("offline"));
+      await expect(deleteServerProfile("srv")).resolves.toEqual({ deleted: true, cleanupSkipped: true });
+      expect(execRemoteCommandMock).toHaveBeenCalledOnce();
+    },
+  );
+
   it("skips remote gateway cleanup for local-only storage when deleting a local server", async () => {
     const snapshot = {
       id: "srv_local",
@@ -2835,6 +2899,18 @@ describe("server service", () => {
     expect(prisma.storageNode.update).toHaveBeenCalledWith({ where: { id: "sn_gw", serverId: "srv_gw", teamId: "team-1" }, data: { directAccessMode: "PROXY" } });
     expect(result.onboardingWarnings.join(" ")).toMatch(/\/data\/new-root/);
   });
+
+  it.each([{ storagePath: "/data/new" }, { port: 2222, password: "new" }])(
+    "preserves the live temporary file proxy's root and stop endpoint during profile edit %j", async change => {
+      const current = { id: "srv", operatingSystem: "LINUX", host: "8.8.8.8", port: 22, username: "root", name: "Linux",
+        tags: [], managementMode: "DIRECT", connectionType: "PASSWORD", password: "saved", storageNode: { driver: "SFTP", basePath: "/data/old" } };
+      vi.mocked(prisma.server.findUnique).mockResolvedValueOnce(current as never);
+      vi.mocked(prisma.serverFileProxy.count).mockResolvedValueOnce(1);
+      await expect(updateServerProfile("srv", change)).rejects.toThrow(t("backend.server.transfer.blocker.fileProxies"));
+      expect(prisma.server.update).not.toHaveBeenCalled();
+      expect(prisma.storageNode.update).not.toHaveBeenCalled();
+    },
+  );
 
   it("returns onboardingWarnings when repairStoragePath remote mkdir fails without rolling back the node update", async () => {
     const current = {

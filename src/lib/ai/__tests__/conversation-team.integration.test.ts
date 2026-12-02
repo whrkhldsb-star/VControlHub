@@ -31,7 +31,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI conversa
   it("denies old history and tool output across customer changes, including mutations", async () => {
     const input = { providerId, model: "fixture" };
     const old = await createConversation(input, original);
-    await prisma.aiMessage.create({ data: { conversationId: old.id, role: "tool", content: "customer A tool output" } });
+    const parent = await prisma.aiMessage.create({ data: { conversationId: old.id, role: "assistant", content: "" } });
+    const action = await prisma.aiHostedAction.create({ data: { conversationId: old.id, messageId: parent.id, requesterId: owner,
+      params: "{}", actionType: "search_knowledge", actionName: "search", toolCallId: "call" } });
+    await prisma.aiMessage.create({ data: { id: action.id, conversationId: old.id, role: "tool", toolCallId: "call", content: "customer A tool output" } });
     const current = await createConversation(input, reassigned);
     const allCustomers = await createConversation(input, global);
     expect([old.teamId, current.teamId, allCustomers.teamId]).toEqual(["customer-a", "customer-b", null]);
@@ -43,7 +46,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI conversa
       await expect(clearConversationMessages(id, reassigned)).rejects.toMatchObject({ name: "NotFoundError" });
       await expect(deleteConversation(id, reassigned)).rejects.toMatchObject({ name: "NotFoundError" });
     }
-    expect((await getConversationById(old.id, original)).messages).toMatchObject([{ content: "customer A tool output" }]);
+    expect((await getConversationById(old.id, original)).messages.find((m) => m.role === "tool")?.content).toBe("customer A tool output");
     await deleteConversation(old.id, original);
     expect(await prisma.aiMessage.count({ where: { conversationId: old.id } })).toBe(0);
     expect(await listConversations({ ...original, currentTeamId: null })).toEqual([]);

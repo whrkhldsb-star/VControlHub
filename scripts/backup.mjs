@@ -15,7 +15,7 @@
  * Exit codes mirror the bash scripts: 0 ok, 1 failure.
  */
 import { spawn } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createWriteStream, rmSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
@@ -37,11 +37,14 @@ import {
   redactConnectionString,
   hasLiveRestoreLock,
   runBinary,
+  stableInstallRoot,
   timestamp,
   fileVersionDir,
   FILE_VERSIONS_MANIFEST,
   ENV_MEMBERS,
   INTEGRITY_MANIFEST,
+  RECOVERY_KEY_MEMBER,
+  inspectArchive,
 } from "./lib/backup-common.mjs";
 
 import { expectedArchiveFiles, verifyArchiveFiles } from "./lib/backup-file-integrity.mjs";
@@ -256,11 +259,32 @@ async function assertScheduledCoverage(env, roots) {
   if (!psql) throw new Error("Cannot verify local storage coverage without psql");
   const { connArgs, childEnv } = pgConnection(env);
   const schema = applicationSchema(env);
-  const table = '"' + schema.replaceAll('"', '""') + '"."StorageNode"';
-  const query = `SELECT COALESCE(json_agg(DISTINCT "basePath"), '[]') FROM ${table} WHERE driver = 'LOCAL'`;
+  const qSchema = '"' + schema.replaceAll('"', '""') + '"';
+  const query = `SELECT COALESCE(json_agg(json_build_object(
+    'basePath', n."basePath",
+    'hasRefs', (
+      EXISTS (SELECT 1 FROM ${qSchema}."file_entries" f WHERE f."storageNodeId" = n.id)
+      OR EXISTS (SELECT 1 FROM ${qSchema}."media_items" m WHERE m."storageNodeId" = n.id)
+    )
+  )), '[]') FROM ${qSchema}."StorageNode" n WHERE n.driver = 'LOCAL'`;
   const { stdout } = await runBinary(psql, [...connArgs, "-XAt", "-v", "ON_ERROR_STOP=1", "-c", query], { env: childEnv });
-  for (const basePath of JSON.parse(stdout)) {
-    const directory = await fs.realpath(expandLocalRoot(basePath, env));
+  for (const row of JSON.parse(stdout)) {
+    const basePath = typeof row === "string" ? row : row.basePath;
+    const hasRefs = typeof row === "string" ? true : Boolean(row.hasRefs);
+    const expanded = expandLocalRoot(basePath, env);
+    let directory;
+    try {
+      directory = await fs.realpath(expanded);
+    } catch (error) {
+      // Newly created customers pre-register their storage directory before the first upload creates it.
+      // Tolerate an absent directory only when its logical path is covered and the DB has zero file/media rows for it.
+      if (error?.code === "ENOENT" && !hasRefs) {
+        const lexical = path.resolve(expanded);
+        if (!roots.some((root) => covers(root, lexical))) throw new Error(`Incomplete backup coverage: ${lexical}`);
+        continue;
+      }
+      throw error;
+    }
     if (!roots.some((root) => covers(root, directory))) throw new Error(`Incomplete backup coverage: ${directory}`);
   }
 }
@@ -333,9 +357,14 @@ async function archivePaths(outputPath, members, extraDir, env, { full = false, 
         if (members.some((name) => member === name || member.startsWith(`${name}/`))) {
           throw new Error("FILE_VERSION_DIR overlaps archive members");
         }
+        const alreadyCoveredByExternal = manifest.some(({ source }) => covers(source, versions));
         roots.push({ directory: versions, member });
         await fs.writeFile(path.join(extraDir, FILE_VERSIONS_MANIFEST), JSON.stringify({ version: 1, source: versions, member }, null, 2), { mode: 0o600 });
-        args.push("-C", root, member, "-C", extraDir, FILE_VERSIONS_MANIFEST);
+        if (alreadyCoveredByExternal) {
+          args.push("-C", extraDir, FILE_VERSIONS_MANIFEST);
+        } else {
+          args.push("-C", root, member, "-C", extraDir, FILE_VERSIONS_MANIFEST);
+        }
       }
     }
     if (restoreSnapshot || env.BACKUP_INCLUDE_ENV === "true") {
@@ -347,6 +376,16 @@ async function archivePaths(outputPath, members, extraDir, env, { full = false, 
         if (!info) continue;
         if (!info.isFile()) throw new Error(`Cannot snapshot non-regular environment file: ${name}`);
         args.push("-C", APP_DIR, name);
+      }
+      if (env.ENCRYPTION_KEY?.trim()) {
+        const key = env.ENCRYPTION_KEY;
+        const payload = {
+          version: 1,
+          key,
+          sha256: createHash("sha256").update(key).digest("hex"),
+        };
+        await fs.writeFile(path.join(extraDir, RECOVERY_KEY_MEMBER), JSON.stringify(payload, null, 2), { mode: 0o600 });
+        args.push("-C", extraDir, RECOVERY_KEY_MEMBER);
       }
     }
     if (full) {
@@ -368,6 +407,8 @@ async function archivePaths(outputPath, members, extraDir, env, { full = false, 
   }
   if (created.code === 1) log(`tar reported files changing while they were archived (exit 1): ${created.stderr.trim().slice(0, 500)}`);
   if (full) {
+    // Run the restore reader's structural validation before publishing so duplicate/invalid members can never be published.
+    await inspectArchive(outputPath);
     const references = await expectedArchiveFiles(path.join(extraDir, "database.sql.gz"), env, APP_DIR, roots, fileVersionDir(env), expandLocalRoot);
     const count = await verifyArchiveFiles(outputPath, references, INTEGRITY_MANIFEST);
     log(`Verified archive integrity against ${count} database file reference(s)`);
@@ -393,15 +434,23 @@ async function main() {
   }
 
   // Do not race a live offline restore (e.g. nightly timer firing mid-restore),
-  // while ignoring a stale lock left behind by a dead local PID.
-  if (!restoreSnapshot && await hasLiveRestoreLock(APP_DIR)) {
+  // while ignoring a stale lock left behind by a dead local PID. On Windows
+  // versioned installs, restore.mjs locks stableInstallRoot(APP_DIR).
+  const lockRoot = stableInstallRoot(APP_DIR);
+  if (
+    !restoreSnapshot &&
+    ((await hasLiveRestoreLock(APP_DIR)) ||
+      (lockRoot !== path.resolve(APP_DIR) && (await hasLiveRestoreLock(lockRoot))))
+  ) {
     fail("An installation restore is in progress (.restore.lock exists); refusing to run backup");
   }
 
-  await fs.mkdir(BACKUP_DIR, { recursive: true });
+  const targetOutput = resolveOutputPath(positional, mode);
+  const targetDir = path.dirname(targetOutput);
+  await fs.mkdir(targetDir, { recursive: true });
   // Reclaim stale interrupted *.partial-* files up front so a previous outage
   // cannot keep the backup volume full before a new archive even starts.
-  await sweepStalePartials([BACKUP_DIR]);
+  await sweepStalePartials([targetDir]);
   const envFile = await loadEnvFile();
   // ENV_FILE historically selects the database. Runtime overrides still
   // select archive directories and the recovery/scheduled-backup options.

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { NextRequest } from "next/server";
@@ -163,7 +163,8 @@ describe("GET /api/files/archive-list", () => {
 
       expect(response.status).toBe(200);
       expect((await response.json()).entries.map((entry: { name: string }) => entry.name)).toEqual(["photos", "photos/夏天.jpg"]);
-      expect(listExternalArchiveMock).toHaveBeenLastCalledWith(kind, path.join(tempDir, file));
+      if (process.platform === "win32") expect(listExternalArchiveMock).toHaveBeenLastCalledWith(kind, path.join(await realpath(tempDir), file));
+      else expect(listExternalArchiveMock).toHaveBeenLastCalledWith(kind, expect.stringMatching(/\/fd\/3$/), { fd: expect.any(Number) });
     }
   });
 
@@ -184,6 +185,20 @@ describe("GET /api/files/archive-list", () => {
     expect(await ask("a.7z", new ExternalArchiveError("passwordProtected", "7z"))).toMatch(/protected by a password/);
     expect(await ask("a.7z", new ExternalArchiveError("unreadable", "7z", "Is not archive"))).toMatch(/damaged/);
     expect(await ask("a.7z", new ExternalArchiveError("listingTooLarge", "7z"))).toMatch(/too many entries/);
+  });
+
+  it.skipIf(process.platform !== "win32")("keeps the external tool's filename pinned until listing finishes", async () => {
+    tempDir = await mkdtemp(path.join(os.tmpdir(), "vch-list-pin-"));
+    const file = path.join(tempDir, "file.7z");
+    await writeFile(file, "archive");
+    prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_1", name: "local", driver: "LOCAL", basePath: tempDir });
+    listExternalArchiveMock.mockImplementationOnce(async () => {
+      await expect(rename(file, file + ".old")).rejects.toThrow();
+      return [];
+    });
+    const response = await GET(new NextRequest("https://app.example.test/api/files/archive-list?nodeId=node_1&relativePath=file.7z&name=file.7z"));
+    expect(response.status).toBe(200);
+    await rename(file, file + ".old");
   });
 
   it("rejects archive listing outside the caller storage grant", async () => {

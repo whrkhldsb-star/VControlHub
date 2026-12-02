@@ -2,7 +2,7 @@
 # Post-deploy smoke test — run after every code/config change.
 #
 # Usage:
-#   bash deploy/smoke-test.sh [EXTERNAL_IP_OR_DOMAIN] [APP_SLUG]
+#   bash deploy/smoke-test.sh [EXTERNAL_IP_OR_DOMAIN] [SERVICE_PREFIX]
 #   SMOKE_SCOPE=systemd bash deploy/smoke-test.sh "" vcontrolhub
 #   SMOKE_SCOPE=http bash deploy/smoke-test.sh your-domain.example vcontrolhub
 #
@@ -13,7 +13,8 @@
 set -euo pipefail
 
 TARGET="${1:-}"
-APP_SLUG="${2:-${SERVICE_PREFIX:-vcontrolhub}}"
+SERVICE_PREFIX="${2:-${SERVICE_PREFIX:-}}"
+lookup_prefix="${SERVICE_PREFIX:-${APP_SLUG:-vcontrolhub}}"
 SMOKE_SCOPE="${SMOKE_SCOPE:-full}"
 
 case "${SMOKE_SCOPE}" in
@@ -30,11 +31,11 @@ run_http_checks() { [ "${SMOKE_SCOPE}" = "full" ] || [ "${SMOKE_SCOPE}" = "http"
 # Allow APP_DIR override via env (defaults to /opt/VControlHub for the product
 # slug, or /opt/${APP_SLUG} for custom brands; prefers live systemd WorkingDirectory).
 if [ -z "${APP_DIR:-}" ]; then
-    SMOKE_APP_DIR="$(systemctl show "${APP_SLUG}-next.service" -p WorkingDirectory --value 2>/dev/null || true)"
-    if [ "${APP_SLUG}" = "vcontrolhub" ]; then
+    SMOKE_APP_DIR="$(systemctl show "${lookup_prefix}-next.service" -p WorkingDirectory --value 2>/dev/null || true)"
+    if [ "${APP_SLUG:-$lookup_prefix}" = "vcontrolhub" ]; then
       : "${SMOKE_APP_DIR:=/opt/VControlHub}"
     else
-      : "${SMOKE_APP_DIR:=/opt/${APP_SLUG}}"
+      : "${SMOKE_APP_DIR:=/opt/${APP_SLUG:-$lookup_prefix}}"
     fi
 else
     SMOKE_APP_DIR="${APP_DIR}"
@@ -48,30 +49,35 @@ if [ -z "${ENV_FILE}" ]; then
         ENV_FILE="${SMOKE_APP_DIR}/.env.local"
     fi
 fi
+if [ -f "${ENV_FILE}" ] || run_systemd_checks; then
+    source "$(dirname "${BASH_SOURCE[0]}")/lib/listen-address.sh"
+fi
 if [ -f "${ENV_FILE}" ]; then
     # Load install-time port/origin overrides so smoke tests match customized installs.
+    declare -A listen_overrides=()
+    for setting in SERVICE_PREFIX APP_USER NEXT_HOST NEXT_PORT SSH_WS_HOST SSH_WS_PORT; do
+        [[ -z ${!setting:-} ]] || listen_overrides[$setting]="${!setting}"
+    done
     set -a
-    # shellcheck disable=SC1090
-    source "$(dirname "${BASH_SOURCE[0]}")/lib/listen-address.sh"
     load_install_settings "${ENV_FILE}"
+    for setting in "${!listen_overrides[@]}"; do printf -v "$setting" '%s' "${listen_overrides[$setting]}"; done
     set +a
 fi
-# The runtime env file leaves the ports out (systemd sets them per unit), so a
-# custom port was checked as 3000. Take them from the install's .env.local
-# when they were not given to this run.
-port_from_env_local() {
-    local file="$1" name="$2" line
-    [ -f "${file}" ] || return 0
-    line="$(grep "^${name}=" "${file}" 2>/dev/null | tail -n 1)" || return 0
-    line="${line#*=}"
-    line="${line%\"}"; line="${line#\"}"
-    line="${line%\'}"; line="${line#\'}"
-    printf '%s' "${line}"
-}
-[ -n "${NEXT_PORT:-}" ] || NEXT_PORT="$(port_from_env_local "${SMOKE_APP_DIR}/.env.local" NEXT_PORT)"
-[ -n "${SSH_WS_PORT:-}" ] || SSH_WS_PORT="$(port_from_env_local "${SMOKE_APP_DIR}/.env.local" SSH_WS_PORT)"
-NEXT_PORT="${NEXT_PORT:-3000}"
-SSH_WS_PORT="${SSH_WS_PORT:-3001}"
+if run_systemd_checks; then
+    # systemd sets some listen settings per unit rather than in .env.runtime.
+    local_env="${SMOKE_APP_DIR}/.env.local"
+    SERVICE_PREFIX="${SERVICE_PREFIX:-$(listen_setting "$local_env" SERVICE_PREFIX)}"
+    SERVICE_PREFIX="${SERVICE_PREFIX:-${APP_SLUG:-vcontrolhub}}"
+    NEXT_HOST="${NEXT_HOST:-$(listen_setting "$local_env" NEXT_HOST)}"
+    NEXT_PORT="${NEXT_PORT:-$(listen_setting "$local_env" NEXT_PORT)}"
+    SSH_WS_HOST="${SSH_WS_HOST:-$(listen_setting "$local_env" SSH_WS_HOST)}"
+    SSH_WS_PORT="${SSH_WS_PORT:-$(listen_setting "$local_env" SSH_WS_PORT)}"
+    NEXT_HOST="${NEXT_HOST:-127.0.0.1}"
+    SSH_WS_HOST="${SSH_WS_HOST:-127.0.0.1}"
+    NEXT_PORT="${NEXT_PORT:-3000}"
+    SSH_WS_PORT="${SSH_WS_PORT:-3001}"
+    NEXT_LOGIN_URL="$(web_health_url "$SMOKE_APP_DIR" "$ENV_FILE")"
+fi
 
 if [ -z "${TARGET}" ] && [ -n "${SMOKE_TARGET:-}" ]; then
     TARGET="${SMOKE_TARGET}"
@@ -105,19 +111,60 @@ elif systemctl list-unit-files caddy.service >/dev/null 2>&1; then
 fi
 
 check() {
-    local label="$1" cmd="$2" expect="${3:-0}"
-    local result
-    result="$(eval "$cmd" 2>&1)" || result="FAILED"
-    if [ "${expect}" -eq 0 ] && [ "${result}" != "FAILED" ]; then
+    local label="$1"
+    shift
+    if "$@" >/dev/null; then
         printf "  ✅ %s\n" "${label}"
         PASS=$((PASS + 1))
-    elif [ "${expect}" -ne 0 ] && [ "${result}" = "FAILED" ]; then
-        printf "  ✅ %s (expected failure)\n" "${label}"
-        PASS=$((PASS + 1))
     else
-        printf "  ❌ %s — output: %s\n" "${label}" "${result}"
+        printf "  ❌ %s\n" "${label}"
         FAIL=$((FAIL + 1))
     fi
+}
+
+# URLs and values discovered on the wire are always data, including the chunk
+# path extracted from the remote login page. Never parse them as shell syntax.
+http_status() {
+    local status
+    status="$(curl -gsSk --proto '=http,https' --max-time 10 -o /dev/null -w '%{http_code}' -- "$1")" && [[ $status == "$2" ]]
+}
+unauthenticated_api() {
+    local status
+    status="$(curl -gsSk --proto '=http,https' --max-time 10 -o "${API_RESPONSE}" -w '%{http_code}' -- "${PROXY_PUBLIC_URL}/api/users")" &&
+        [[ $status == 401 ]] && grep -qE '"error"[[:space:]]*:[[:space:]]*"[^"[:space:]]' -- "${API_RESPONSE}"
+}
+has_listener() {
+    local host="$1" port="$2" addresses="" addr family
+    case "$host" in
+        '*'|*:*|[0-9]*.*) addresses="$host" ;;
+        *) addresses="$(getent ahosts "$host" | awk '!seen[$1]++ {print $1}')" || return 1 ;;
+    esac
+    while IFS= read -r addr; do
+        [ -n "$addr" ] || continue
+        case "$addr" in *:*) family=-6 ;; *) family=-4 ;; esac
+        ss -H -lnt "$family" | awk -v endpoint="$(listener_host "$addr"):$port" -v wildcard="*:$port" -v host="$addr" '
+            $4 == endpoint || ((host == "::" || host == "[::]" || host == "0.0.0.0") && $4 == wildcard) { found=1 }
+            END { exit !found }' && return 0
+    done <<< "$addresses"
+    return 1
+}
+no_public_listener() {
+    ss -H -lnt | awk -v port=":${NEXT_PORT}" '
+        $4 ~ (port "$") {
+            host=tolower($4); sub(port "$", "", host)
+            if (host ~ /^\[.*\]$/) host=substr(host, 2, length(host)-2)
+            if (host == "::1") next
+            sub(/^::ffff:/, "", host)
+            if (host !~ /^127\.[0-9]+\.[0-9]+\.[0-9]+$/) exposed=1
+        }
+        END { exit exposed }'
+}
+ss_http_listener() { ss -H -lnt | awk '$4 ~ /:80$/ { found=1 } END { exit !found }'; }
+allowed_origin() { grep '^SSH_WS_ALLOWED_ORIGINS=' -- "${ENV_FILE}" | grep -F -- "${TARGET}" >/dev/null; }
+no_header_match() { ! grep -i -- "$1" "${SECURITY_HEADERS}" >/dev/null; }
+csp_contains() { grep -i '^content-security-policy:' -- "${SECURITY_HEADERS}" | grep -F -- "$1" >/dev/null; }
+public_status_ready() {
+    curl -gsSkf --proto '=http,https' --max-time 2 -- "${PROXY_PUBLIC_URL}/api/status" | grep -E '"overall"\s*:\s*"(healthy|warning|critical)"' >/dev/null
 }
 
 wait_for_systemd_readiness() {
@@ -125,7 +172,7 @@ wait_for_systemd_readiness() {
     local local_code="000"
 
     while [ "${SECONDS}" -le "${deadline}" ]; do
-        local_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 2 "http://localhost:${NEXT_PORT}/login" 2>/dev/null || true)"
+        local_code="$(curl -gsS -o /dev/null -w '%{http_code}' --max-time 2 -- "$NEXT_LOGIN_URL" 2>/dev/null || true)"
         if [ "${local_code}" = "200" ]; then
             return 0
         fi
@@ -138,27 +185,25 @@ wait_for_systemd_readiness() {
 
 wait_for_public_readiness() {
     local deadline=$((SECONDS + SMOKE_READY_TIMEOUT_SECONDS))
-    local public_status=""
 
     while [ "${SECONDS}" -le "${deadline}" ]; do
-        public_status="$(curl -sSk --max-time 2 "${PROXY_PUBLIC_URL}/api/status" 2>/dev/null || true)"
         # After TR-053, public /api/status returns {generatedAt, service, summary:{overall}} without literal "healthy"
         # Check that overall field is one of healthy / warning / critical (service is running, not 5xx / 502 dead response)
-        if printf '%s' "${public_status}" | grep -qE '"overall"\s*:\s*"(healthy|warning|critical)"'; then
+        if public_status_ready; then
             return 0
         fi
         sleep 1
     done
 
-    printf "Timed out after %ss (public /api/status=%s)" "${SMOKE_READY_TIMEOUT_SECONDS}" "${public_status:-empty}"
+    printf 'Timed out after %ss (public /api/status)\n' "${SMOKE_READY_TIMEOUT_SECONDS}" >&2
     return 1
 }
 
 check_static_assets() {
     local first_js
-    first_js="$(curl -sSk "${PROXY_PUBLIC_URL}/login" | grep -oP '"/_next/static/chunks/[^"]*\.js"' | head -1 | tr -d '"')"
+    first_js="$(curl -gsSkf --proto '=http,https' --max-time 10 -- "${PROXY_PUBLIC_URL}/login" | grep -oP '"/_next/static/chunks/[^"]*\.js"' | sed -n '1{s/"//g;p;}')" || first_js=""
     if [ -n "${first_js}" ]; then
-        check "JS chunk ${first_js:0:40}..." "curl -sSk -o /dev/null -w '%{http_code}' ${PROXY_PUBLIC_URL}${first_js} | grep 200" 0
+        check "JS chunk" http_status "${PROXY_PUBLIC_URL}${first_js}" 200
     else
         printf "  ⚠️  No JS chunks found in HTML\n"
     fi
@@ -171,62 +216,76 @@ echo ""
 
 if run_systemd_checks; then
     echo "── 1. System Services ──"
-    check "${APP_SLUG}-next service"   "systemctl is-active ${APP_SLUG}-next" 0
-    check "${APP_SLUG}-worker service" "systemctl is-active ${APP_SLUG}-worker" 0
-    check "${APP_SLUG}-ssh-ws service" "systemctl is-active ${APP_SLUG}-ssh-ws" 0
+    check "${SERVICE_PREFIX}-next service"   systemctl is-active -- "${SERVICE_PREFIX}-next"
+    check "${SERVICE_PREFIX}-worker service" systemctl is-active -- "${SERVICE_PREFIX}-worker"
+    check "${SERVICE_PREFIX}-ssh-ws service" systemctl is-active -- "${SERVICE_PREFIX}-ssh-ws"
     if run_http_checks && [ -z "${SMOKE_PUBLIC_URL}" ]; then
-        check "${PROXY_LABEL} service" "systemctl is-active ${PROXY_SERVICE}" 0
+        check "${PROXY_LABEL} service" systemctl is-active -- "${PROXY_SERVICE}"
     elif run_http_checks; then
         printf "  ⚠️  Explicit SMOKE_PUBLIC_URL set; skipping local reverse-proxy service check\n"
     fi
     if systemctl list-unit-files postgresql.service >/dev/null 2>&1; then
-        check "PostgreSQL service" "systemctl is-active postgresql" 0
+        check "PostgreSQL service" systemctl is-active postgresql
     else
         printf "  ⚠️  PostgreSQL service not installed locally; assuming external database\n"
     fi
 
     echo ""
     echo "── 1b. Local Readiness Wait ──"
-    check "Next.js local login ready" "wait_for_systemd_readiness" 0
+    check "Next.js local login ready" wait_for_systemd_readiness
 
     echo ""
     echo "── 2. Port Binding ──"
-    check "Next.js on 127.0.0.1:${NEXT_PORT}" "ss -tlnp | grep '127.0.0.1:${NEXT_PORT}'" 0
-    check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" "ss -tlnp | grep '127.0.0.1:${SSH_WS_PORT}'" 0
-    check "SSH gateway WebSocket routing and authentication" "node \"${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs\"" 0
+    check "Next.js on ${NEXT_HOST}:${NEXT_PORT}" has_listener "$NEXT_HOST" "$NEXT_PORT"
+    check "SSH-WS on ${SSH_WS_HOST}:${SSH_WS_PORT}" has_listener "$SSH_WS_HOST" "$SSH_WS_PORT"
+    probe_env=(
+        SSH_WS_HOST="${SSH_WS_HOST:-}"
+        SSH_WS_PORT="${SSH_WS_PORT:-}"
+        SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}"
+        NODE_ENV="${NODE_ENV:-production}"
+    )
+    [ -n "${SSH_GATEWAY_CHECK_URL:-}" ] && probe_env+=(SSH_GATEWAY_CHECK_URL="${SSH_GATEWAY_CHECK_URL}")
+    [ -n "${SSH_GATEWAY_CHECK_WAIT_MS:-}" ] && probe_env+=(SSH_GATEWAY_CHECK_WAIT_MS="${SSH_GATEWAY_CHECK_WAIT_MS}")
+    if [[ ${EUID} == 0 && ${APP_USER:-vcontrolhub} != root ]]; then
+        check "SSH gateway WebSocket routing and authentication" runuser -u "${APP_USER:-vcontrolhub}" -- env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
+    else
+        check "SSH gateway WebSocket routing and authentication" env "${probe_env[@]}" node "${SMOKE_APP_DIR}/scripts/check-ssh-gateway.mjs"
+    fi
     if run_http_checks; then
-        check "${PROXY_LABEL} on *:80" "ss -tlnp | grep ':80 '" 0
+        check "${PROXY_LABEL} on *:80" ss_http_listener
     fi
 
     echo ""
     echo "── 3. Local HTTP Response ──"
-    check "Login page (localhost)" "curl -sS -o /dev/null -w '%{http_code}' http://localhost:${NEXT_PORT}/login | grep 200" 0
+    check "Login page (${NEXT_HOST})" http_status "$NEXT_LOGIN_URL" 200
 
     echo ""
     echo "── 4. Local Security ──"
-    check "No direct public Next.js access" "! ss -tlnp | grep -q '0.0.0.0:${NEXT_PORT}'" 0
+    check "No direct public Next.js access" no_public_listener
 
     echo ""
     echo "── 5. SSH-WS Proxy ──"
-    check "SSH-WS service running" "systemctl is-active ${APP_SLUG}-ssh-ws" 0
-    check "SSH-WS on 127.0.0.1:${SSH_WS_PORT}" "ss -tlnp | grep '127.0.0.1:${SSH_WS_PORT}'" 0
-    check "SSH_WS_SECRET configured" "grep -q 'SSH_WS_SECRET=..' \"${ENV_FILE}\"" 0
+    check "SSH-WS service running" systemctl is-active -- "${SERVICE_PREFIX}-ssh-ws"
+    check "SSH_WS_SECRET configured" grep -q '^SSH_WS_SECRET=..' -- "${ENV_FILE}"
     if [ -n "${TARGET}" ] && [ -f "${ENV_FILE}" ]; then
-        check "SSH_WS_ALLOWED_ORIGINS has target" "grep SSH_WS_ALLOWED_ORIGINS \"${ENV_FILE}\" | grep -q \"${TARGET}\"" 0
+        check "SSH_WS_ALLOWED_ORIGINS has target" allowed_origin
     fi
 fi
 
 if run_http_checks; then
     echo ""
     echo "── 6. Public HTTP Readiness ──"
-    check "Public API /api/status ready" "wait_for_public_readiness" 0
+    check "Public API /api/status ready" wait_for_public_readiness
 
     echo ""
     echo "── 7. Public HTTP Response ──"
-    check "Login page (via ${PROXY_LABEL})" "curl -sSk -o /dev/null -w '%{http_code}' ${PROXY_PUBLIC_URL}/login | grep 200" 0
-    check "API /api/status" "curl -sSk ${PROXY_PUBLIC_URL}/api/status | grep -qE '\"overall\"\\s*:\\s*\"(healthy|warning|critical)\"'" 0
-    check "API auth blocks unauth" "curl -sSk -o /tmp/vch-smoke-api-users.json -w '%{http_code}' ${PROXY_PUBLIC_URL}/api/users | grep 401 && grep -qE 'Not logged in|session expired|Not authenticated' /tmp/vch-smoke-api-users.json" 0
-    check "Root redirects to login" "curl -sSk -o /dev/null -w '%{http_code}' ${PROXY_PUBLIC_URL}/ | grep 307" 0
+    check "Login page (via ${PROXY_LABEL})" http_status "${PROXY_PUBLIC_URL}/login" 200
+    check "API /api/status" public_status_ready
+    smoke_tmp="$(mktemp -d)"
+    trap 'rm -rf -- "$smoke_tmp"' EXIT
+    API_RESPONSE="$smoke_tmp/api-users"
+    check "API auth blocks unauth" unauthenticated_api
+    check "Root redirects" http_status "${PROXY_PUBLIC_URL}/" 307
 
     echo ""
     echo "── 8. Static Assets ──"
@@ -234,14 +293,13 @@ if run_http_checks; then
 
     echo ""
     echo "── 9. Public Security Headers ──"
-    SECURITY_HEADERS="$(mktemp)"
-    trap 'rm -f "${SECURITY_HEADERS:-}"' EXIT
-    curl -sSk -D "${SECURITY_HEADERS}" -o /dev/null "${PROXY_PUBLIC_URL}/login" || true
-    check "Security headers present" "grep -i X-Content-Type-Options \"${SECURITY_HEADERS}\"" 0
-    check "Frame header is not DENY" "! grep -iq '^x-frame-options:.*DENY' \"${SECURITY_HEADERS}\"" 0
-    check "Preview CSP allows same-origin media" "grep -i '^content-security-policy:' \"${SECURITY_HEADERS}\" | grep -q \"media-src 'self' blob:\"" 0
-    check "Preview CSP allows frames" "grep -i '^content-security-policy:' \"${SECURITY_HEADERS}\" | grep -q \"frame-src 'self'\"" 0
-    check "Preview CSP avoids external Office frames" "! grep -iq 'view.officeapps.live.com' \"${SECURITY_HEADERS}\"" 0
+    SECURITY_HEADERS="$smoke_tmp/headers"
+    curl -gsSk --proto '=http,https' --max-time 10 -D "${SECURITY_HEADERS}" -o /dev/null -- "${PROXY_PUBLIC_URL}/login" || true
+    check "Security headers present" grep -i X-Content-Type-Options -- "${SECURITY_HEADERS}"
+    check "Frame header is not DENY" no_header_match '^x-frame-options:.*DENY'
+    check "Preview CSP allows same-origin media" csp_contains "media-src 'self' blob:"
+    check "Preview CSP allows frames" csp_contains "frame-src 'self'"
+    check "Preview CSP avoids external Office frames" no_header_match 'view.officeapps.live.com'
 fi
 
 echo ""

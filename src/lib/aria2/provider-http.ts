@@ -43,6 +43,7 @@ function newRpcId(): string {
 export async function postAria2Rpc(req: Aria2RpcRequest): Promise<unknown> {
   const response = await fetch(req.url, {
     method: "POST",
+    redirect: "error",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       jsonrpc: "2.0",

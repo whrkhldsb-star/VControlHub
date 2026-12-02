@@ -1,7 +1,7 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
-import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, isBackupType, listBackupRecords, summarizeBackupPolicy } from "@/lib/backup/service";
+import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, isBackupType, listBackupRecords, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
 import { getLocalStorageBackupCoverage, type LocalStorageBackupCoverage } from "@/lib/backup/coverage";
 import { config } from "@/lib/config/env";
 import { getServerLocale, t as translate, type TFn } from "@/lib/i18n/translations";
@@ -261,14 +261,23 @@ export default async function BackupsPage() {
 									{canCreate ? <span>{t("backupsPage.records.voidHint")}</span> : null}
 								</p>
 							) : null}
-							{canRestore ? (
-								<Disclosure variant="inset" className="mt-3" title={t("backupsPage.records.showCommands")}>
-									<div className="grid gap-2">
-										<code className="ui-mono block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{buildPortableBackupCommand({ projectRoot, outputPath: b.filePath, type: isBackupType(b.type) ? b.type : undefined })}</code>
-										<code className="ui-mono block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{buildBackupRestoreCommand({ projectRoot, backupPath: b.filePath, type: isBackupType(b.type) ? b.type : undefined })}</code>
-									</div>
-								</Disclosure>
-							) : null}
+							{canRestore ? (() => {
+								const resolvedBackupPath = (() => {
+									try {
+										return resolveBackupPath(projectRoot, b.filePath);
+									} catch {
+										return undefined;
+									}
+								})();
+								return (
+									<Disclosure variant="inset" className="mt-3" title={t("backupsPage.records.showCommands")}>
+										<div className="grid gap-2">
+											<code className="ui-mono block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{buildPortableBackupCommand({ projectRoot, outputPath: b.filePath, type: isBackupType(b.type) ? b.type : undefined })}</code>
+											<code className="ui-mono block overflow-auto rounded-md bg-[var(--surface-elevated)] p-3 text-xs text-[var(--text-secondary)]">{buildBackupRestoreCommand({ projectRoot, backupPath: b.filePath, resolvedBackupPath, type: isBackupType(b.type) ? b.type : undefined })}</code>
+										</div>
+									</Disclosure>
+								);
+							})() : null}
 						</ListRow>
 					))}
 					</PaginatedList>

@@ -68,3 +68,45 @@ func TestUploadAcrossChildMount(t *testing.T) {
 		t.Fatalf("deleted child remains: %v", err)
 	}
 }
+
+func TestStageDirectoryRequiresPrivacyAndPinsJournal(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	s := share{root: root, writable: true, namespace: "journal"}
+	name := s.stageDir()
+	if err := root.Mkdir(name, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Chmod(name, 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ensureStageDir(); err == nil {
+		t.Fatal("non-private journal was accepted")
+	}
+	if err := root.Chmod(name, 0700); err != nil {
+		t.Fatal(err)
+	}
+	s.stage, err = s.openStageDirectory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.stage.Close()
+	if err := root.Rename(name, "original"); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Mkdir(name, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.replaceRecord(name+"/pending-receipt", "job"); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := root.ReadFile("original/pending-receipt"); err != nil || string(data) != "\"job\"\n" {
+		t.Fatalf("pinned receipt: %q, %v", data, err)
+	}
+	if _, err := root.Stat(name + "/pending-receipt"); !os.IsNotExist(err) {
+		t.Fatalf("receipt in replacement journal: %v", err)
+	}
+}

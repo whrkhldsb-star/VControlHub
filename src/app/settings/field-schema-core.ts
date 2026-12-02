@@ -83,7 +83,7 @@ export function parseInteger(value: string, min: number, max: number): FieldVali
 	return null;
 }
 
-export const isValidEmail = (s: string) => /^.+@.+\..+$/.test(s);
+export { isSettingsEmail as isValidEmail } from "@/lib/settings/schema";
 
 export const validateLogoUrl = (value: string): FieldValidationError | null =>
 	isPlatformLogoUrl(value.trim()) ? null : { key: "settingsClient.validate.logoUrl.invalid" };

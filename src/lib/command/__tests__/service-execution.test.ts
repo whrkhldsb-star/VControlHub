@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   notifyCommandResult: vi.fn(() => Promise.resolve()),
   decryptSshPrivateKey: vi.fn((value: string) => value),
   decryptServerPassword: vi.fn((value: string) => value),
+  resolvePinnedCustomerSshHost: vi.fn(async (_host: string): Promise<string> => "93.184.216.34"),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma }));
@@ -51,6 +52,7 @@ vi.mock("../ssh-executor", () => ({
   cancelRunningCommandChild: mocks.cancelRunningCommandChild,
   markCommandTargetCancelled: mocks.markCommandTargetCancelled,
 }));
+vi.mock("@/lib/ssh/client", () => ({ resolvePinnedCustomerSshHost: mocks.resolvePinnedCustomerSshHost }));
 vi.mock("@/lib/audit/service", () => ({ auditSystemAction: mocks.auditSystemAction }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: mocks.notifyCommandResult }));
 vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({
@@ -291,6 +293,43 @@ describe("executeTarget", () => {
     expect(mocks.executeCommandOverSsh).not.toHaveBeenCalled();
     expect(await executeTarget("req-1", target)).toBe(true);
     expect(mocks.executeCommandOverSsh).toHaveBeenCalledWith(expect.objectContaining({ password: " exact " }));
+  });
+
+  it("dials a customer server through its vetted public address, never a fresh lookup of the hostname", async () => {
+    mocks.prisma.commandTarget.findUnique.mockResolvedValue({ id: "target-1", status: "RUNNING", commandRequest: { status: "RUNNING", approvals: [] } });
+    mocks.executeCommandOverSsh.mockResolvedValue({ stdout: "ok", stderr: "", exitCode: 0 });
+    mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
+    const target = buildTarget({ server: { origin: "CUSTOMER", host: "node.customer.example" } });
+
+    expect(await executeTarget("req-1", target)).toBe(true);
+    expect(mocks.resolvePinnedCustomerSshHost).toHaveBeenCalledWith("node.customer.example");
+    expect(mocks.executeCommandOverSsh).toHaveBeenCalledWith(expect.objectContaining({ host: "93.184.216.34" }));
+    // The endpoint fence still compares the stored hostname.
+    expect(mocks.prisma.server.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ host: "node.customer.example" }),
+    }));
+  });
+
+  it("fails a customer target whose hostname now resolves to a blocked address before any SSH dispatch", async () => {
+    mocks.prisma.commandTarget.findUnique.mockResolvedValue({ id: "target-1", status: "RUNNING", commandRequest: { status: "RUNNING", approvals: [] } });
+    mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
+    mocks.resolvePinnedCustomerSshHost.mockRejectedValueOnce(new Error("blocked address"));
+
+    expect(await executeTarget("req-1", buildTarget({ server: { origin: "CUSTOMER", host: "node.customer.example" } }))).toBe(false);
+    expect(mocks.executeCommandOverSsh).not.toHaveBeenCalled();
+    expect(mocks.prisma.commandTarget.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ executionChannel: "SSH" }),
+    }));
+  });
+
+  it("keeps platform servers on their stored host", async () => {
+    mocks.prisma.commandTarget.findUnique.mockResolvedValue({ id: "target-1", status: "RUNNING", commandRequest: { status: "RUNNING", approvals: [] } });
+    mocks.executeCommandOverSsh.mockResolvedValue({ stdout: "ok", stderr: "", exitCode: 0 });
+    mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
+
+    expect(await executeTarget("req-1", buildTarget())).toBe(true);
+    expect(mocks.resolvePinnedCustomerSshHost).not.toHaveBeenCalled();
+    expect(mocks.executeCommandOverSsh).toHaveBeenCalledWith(expect.objectContaining({ host: "203.0.113.10" }));
   });
 
   it("checks live requester grants again after an Agent leaves the job unclaimed", async () => {

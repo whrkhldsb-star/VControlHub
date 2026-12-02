@@ -13,6 +13,7 @@
  * headers and are allowed through.
  */
 import { config } from "@/lib/config/env";
+import { isRequestHttps } from "./request-https";
 
 function expectedRequestHost(request: Request): string {
   // Behind a reverse proxy the authoritative host is x-forwarded-host; the
@@ -32,17 +33,16 @@ function expectedRequestHost(request: Request): string {
   }
 }
 
-function isHostMismatch(request: Request, headerValue: string): boolean {
+function isOriginMismatch(request: Request, headerValue: string): boolean {
   try {
-    const originHost = new URL(headerValue).host.toLowerCase();
-    const expected = expectedRequestHost(request);
-    // An empty expectation means we cannot anchor a comparison; do not reject.
-    if (!originHost || !expected) return false;
-    return originHost !== expected;
+    const source = new URL(headerValue);
+    const scheme = isRequestHttps(request) ? "https:" : "http:";
+    const expected = new URL(`${scheme}//${expectedRequestHost(request)}`);
+    return source.protocol !== scheme || source.host !== expected.host;
   } catch {
     // A browser Origin/Referer should always be a URL. Fail closed when a
     // host is available instead of treating malformed evidence as same-origin.
-    return Boolean(expectedRequestHost(request));
+    return true;
   }
 }
 
@@ -68,12 +68,12 @@ export function isCrossSiteFormPost(request: Request): boolean {
   const origin = request.headers.get("origin");
   if (origin === "null") return true;
   if (origin) {
-    return isHostMismatch(request, origin);
+    return isOriginMismatch(request, origin);
   }
 
   const referer = request.headers.get("referer");
   if (referer) {
-    return isHostMismatch(request, referer);
+    return isOriginMismatch(request, referer);
   }
 
   return false;

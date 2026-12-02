@@ -50,7 +50,7 @@ export interface RateLimitStore {
   deleteLockouts(_keys: string[]): Promise<void>;
   /**
    * Atomically claim a one-time replay nonce for `ttlMs`.
-   * Returns `true` if the nonce was not previously seen, `false` on replay.
+   * Returns `true` only if recorded; `false` on replay or exhausted capacity.
    */
   claimReplayNonce(_key: string, _ttlMs: number): Promise<boolean>;
 }
@@ -94,6 +94,7 @@ class MemoryRateLimitStore implements RateLimitStore {
   private lastLockoutSweepAt = 0;
   private challenges = new Map<string, Map<string, number>>();
   private replayNonces = new Map<string, number>();
+  private nextReplaySweepAt = 0;
 
   constructor() {
     // Periodic cleanup — unref'd so the timer never keeps a process (tests,
@@ -252,18 +253,19 @@ class MemoryRateLimitStore implements RateLimitStore {
   async claimReplayNonce(key: string, ttlMs: number): Promise<boolean> {
     const bounded = boundedKey(key);
     const now = Date.now();
-    if (this.replayNonces.size >= MEMORY_STORE_MAX_KEYS) {
+    const existingExpiry = this.replayNonces.get(bounded);
+    if (existingExpiry !== undefined && existingExpiry > now) return false;
+    if (existingExpiry === undefined && this.replayNonces.size >= MEMORY_STORE_MAX_KEYS) {
+      if (now < this.nextReplaySweepAt) return false;
+      let earliest = Infinity;
       for (const [existing, expiresAt] of this.replayNonces) {
         if (expiresAt <= now) this.replayNonces.delete(existing);
+        else earliest = Math.min(earliest, expiresAt);
       }
       if (this.replayNonces.size >= MEMORY_STORE_MAX_KEYS) {
-        const oldest = this.replayNonces.keys().next().value;
-        if (oldest !== undefined) this.replayNonces.delete(oldest);
+        this.nextReplaySweepAt = earliest;
+        return false;
       }
-    }
-    const existingExpiry = this.replayNonces.get(bounded);
-    if (existingExpiry !== undefined && existingExpiry > now) {
-      return false;
     }
     this.replayNonces.set(bounded, now + Math.max(1, ttlMs));
     return true;

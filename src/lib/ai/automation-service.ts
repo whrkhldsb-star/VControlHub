@@ -15,13 +15,23 @@ import {
   extractTemplateVariables,
   renderCommand,
 } from "@/lib/command-template/service";
+import { canReadTemplateBody } from "@/lib/command-template/visibility";
 import { prisma } from "@/lib/db";
 import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { BusinessError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { createScheduledTask } from "@/lib/scheduled-task/service";
 
-import type { HostedActionSession } from "./hosted-helpers";
+import {
+  assertFrozenHostedEndpoints,
+  frozenEndpointFingerprints,
+  HOSTED_ENDPOINT_SELECT,
+  hostedEndpointFingerprint,
+  hostedEndpointMatches,
+  TARGET_ENDPOINTS_PARAM,
+  type HostedEndpointRow,
+} from "./hosted-endpoint";
+import { HostedNonDisclosingError, HostedServerDisclosureError, markNonDisclosingError, type HostedActionSession } from "./hosted-helpers";
 
 const automationProposalSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -75,19 +85,19 @@ function validateBuiltinVariables(
   if (!template?.isBuiltin) return;
   for (const [name, value] of Object.entries(variables)) {
     if (["days", "count", "port"].includes(name) && (!/^\d{1,6}$/.test(value) || (name === "port" && !isValidTcpPort(Number(value))))) {
-      throw new ValidationError(t("backend.ai.automationVariableNumeric", { name }));
+      throw markNonDisclosingError(new ValidationError(t("backend.ai.automationVariableNumeric", { name })));
     }
     if (["service", "container"].includes(name) && !/^[A-Za-z0-9][A-Za-z0-9_.@-]{0,127}$/.test(value)) {
-      throw new ValidationError(t("backend.ai.automationVariableUnsupported", { name }));
+      throw markNonDisclosingError(new ValidationError(t("backend.ai.automationVariableUnsupported", { name })));
     }
     if (name === "project_dir" && (!/^\/[A-Za-z0-9_./-]+$/.test(value) || value.split("/").includes(".."))) {
-      throw new ValidationError(t("backend.ai.automationProjectDirSafe"));
+      throw markNonDisclosingError(new ValidationError(t("backend.ai.automationProjectDirSafe")));
     }
   }
   if (variables.public_key !== undefined) {
     const key = variables.public_key ?? "";
     if (!/^(ssh-(rsa|ed25519)|ecdsa-sha2-nistp\d+|sk-(ssh-ed25519|ecdsa-sha2-nistp256)@openssh\.com) [A-Za-z0-9+/=]+(?: [^\r\n]+)?$/.test(key) || /[\r\n]/.test(key) || utils.parseKey(key) instanceof Error) {
-      throw new ValidationError(t("backend.ai.automationPublicKeyValid"));
+      throw markNonDisclosingError(new ValidationError(t("backend.ai.automationPublicKeyValid")));
     }
   }
 }
@@ -98,30 +108,32 @@ export async function materializeAutomationProposal(
   confirmedTeamId?: string | null,
 ) {
   const t = await serviceT();
-  const input = automationProposalSchema.parse(raw);
-  if (input.targetScope === "selected" && !input.serverIds?.length) throw new ValidationError(t("backend.ai.automationSelectedScopeRequiresTargets"));
-  if (!input.templateId && !input.templateName && !input.command) throw new ValidationError(t("backend.ai.automationTemplateOrCommandRequired"));
-  if (input.executionMode === "once" && !input.runAt) throw new ValidationError(t("backend.ai.automationRunAtRequired"));
-  if (input.executionMode === "daily" && !input.dailyTime) throw new ValidationError(t("backend.ai.automationDailyTimeRequired"));
+  const parsedRaw = automationProposalSchema.safeParse(raw);
+  if (!parsedRaw.success) throw markNonDisclosingError(parsedRaw.error);
+  const input = parsedRaw.data;
+  if (input.targetScope === "selected" && !input.serverIds?.length) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationSelectedScopeRequiresTargets")));
+  if (!input.templateId && !input.templateName && !input.command) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationTemplateOrCommandRequired")));
+  if (input.executionMode === "once" && !input.runAt) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationRunAtRequired")));
+  if (input.executionMode === "daily" && !input.dailyTime) throw markNonDisclosingError(new ValidationError(t("backend.ai.automationDailyTimeRequired")));
   const session = { ...actor, currentTeamId: actor.currentTeamId ?? null };
   if (!sessionHasPermission(actor, "command:create")) {
-    throw new ForbiddenError(t("backend.ai.missingPermissionCommandCreate"));
+    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.missingPermissionCommandCreate")));
   }
   if (!sessionHasPermission(actor, "server:ssh")) {
-    throw new ForbiddenError(t("backend.ai.missingPermissionServerSsh"));
+    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.missingPermissionServerSsh")));
   }
   if (input.approvalMode === "approve_once" && !sessionHasPermission(actor, "command:approve")) {
-    throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
   }
   if (input.approvalMode === "approve_once" && !sessionHasPermission(actor, "command:execute")) {
-    throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+    throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
   }
 
   // Fixed here, as an absolute instant, so the plan that is confirmed and the task that is created agree.
   let runAt: string | undefined;
   if (input.executionMode === "once") {
     const at = resolveAutomationRunAt(input.runAt ?? "");
-    if (!at || at.getTime() <= Date.now()) throw new ValidationError(t("backend.scheduled-task.futureOnce"));
+    if (!at || at.getTime() <= Date.now()) throw markNonDisclosingError(new ValidationError(t("backend.scheduled-task.futureOnce")));
     runAt = at.toISOString();
   }
 
@@ -137,8 +149,11 @@ export async function materializeAutomationProposal(
         },
       })
     : null;
-  if ((templateId || templateName) && !template) {
-    throw new BusinessError(t("backend.ai.automationTemplateNotFound"));
+  // Another author's template body is theirs (and approvers'): it is never rendered into a proposal, a card or a
+  // command request for anyone else — it answers as a template that does not exist, revealing nothing of it. (The
+  // author is always loaded here; the guard matches the deployment and schedule services' use of the same rule.)
+  if ((templateId || templateName) && (!template || (template.createdById !== undefined && !canReadTemplateBody(template, actor)))) {
+    throw new HostedNonDisclosingError(t("backend.ai.automationTemplateNotFound"));
   }
 
   const variables = Object.fromEntries(
@@ -148,9 +163,9 @@ export async function materializeAutomationProposal(
   const requiredVariables = extractTemplateVariables(templateCommand, confirmedTeamId === undefined ? template?.rollbackCommand : input.rollbackCommand);
   const missingVariables = requiredVariables.filter((name) => variables[name] === undefined);
   if (missingVariables.length) {
-    throw new ValidationError(t("backend.ai.automationMissingVariables", {
+    throw markNonDisclosingError(new ValidationError(t("backend.ai.automationMissingVariables", {
       variables: missingVariables.join(", "),
-    }));
+    })));
   }
   validateBuiltinVariables(template, variables, t);
   const command = renderCommand(templateCommand, variables);
@@ -158,16 +173,19 @@ export async function materializeAutomationProposal(
   const rollbackCommand = input.rollbackCommand ?? (confirmedTeamId === undefined && template?.rollbackCommand
     ? renderCommand(template.rollbackCommand, variables) : null);
   if (/\{\{\w+\}\}/.test(command) || (rollbackCommand && /\{\{\w+\}\}/.test(rollbackCommand))) {
-    throw new ValidationError(t("backend.ai.automationUnresolvedVariables"));
+    throw markNonDisclosingError(new ValidationError(t("backend.ai.automationUnresolvedVariables")));
   }
 
   // Validate the rendered plan with the very same limits used to read it back on confirmation.
-  automationProposalSchema.parse({ ...input, command, rollbackCommand });
+  const parsedRendered = automationProposalSchema.safeParse({ ...input, command, rollbackCommand });
+  if (!parsedRendered.success) throw markNonDisclosingError(parsedRendered.error);
   const requestedIds = unique(input.serverIds ?? []);
-  const servers: Array<{
-    id: string; name: string; host: string; teamId: string | null;
-    operatingSystem?: string | null; managementMode?: string | null; policyTags?: string[] | null;
-  }> = [];
+  const servers: Array<
+    Partial<HostedEndpointRow> & {
+      id: string; name: string; host: string; teamId: string | null;
+      policyTags?: string[] | null;
+    }
+  > = [];
   let cursor: { id: string } | undefined;
   do {
     const batch = await prisma.server.findMany({
@@ -176,23 +194,26 @@ export async function materializeAutomationProposal(
         ...serverTeamWhere(session, "connect"),
         ...(input.targetScope === "selected" ? { id: { in: requestedIds } } : {}),
       },
-      select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
+      select: { ...HOSTED_ENDPOINT_SELECT, name: true, policyTags: true },
       orderBy: { id: "asc" },
       take: 500,
       ...(cursor ? { cursor, skip: 1 } : {}),
     });
     servers.push(...batch);
-    if (servers.length > 500) throw new ValidationError(t("backend.ai.invalidActionParameters"));
+    if (servers.length > 500) throw markNonDisclosingError(new ValidationError(t("backend.ai.invalidActionParameters")));
     cursor = batch.length === 500 ? { id: batch[batch.length - 1]!.id } : undefined;
   } while (cursor);
   // One automation runs one command on one kind of target: all Linux, or all Agent-managed Windows servers
   // (Windows nodes have no SSH channel). The OS is stamped on the task and checked again before every run.
   const operatingSystems = new Set(servers.map((server) => (server.operatingSystem ?? "LINUX").toUpperCase()));
-  if (operatingSystems.size > 1) throw new BusinessError(t("backend.ai.automationMixedOs"));
+  if (operatingSystems.size > 1) throw new HostedNonDisclosingError(t("backend.ai.automationMixedOs"));
   const operatingSystem: "LINUX" | "WINDOWS" = operatingSystems.has("WINDOWS") ? "WINDOWS" : "LINUX";
   const unmanaged = operatingSystem === "WINDOWS" ? servers.filter((server) => server.managementMode !== "AGENT") : [];
   if (unmanaged.length > 0) {
-    throw new BusinessError(t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((server) => server.name).join(", ") }));
+    throw new HostedServerDisclosureError(
+      t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((server) => server.name).join(", ") }),
+      unmanaged.map((server) => ({ id: server.id, teamId: server.teamId ?? null })),
+    );
   }
   servers.sort((a, b) => a.name.localeCompare(b.name));
   if (input.approvalMode === "approve_once") {
@@ -206,7 +227,7 @@ export async function materializeAutomationProposal(
       fresh: true,
     });
     if (resolveEffectivePolicyForOrigin(approvalPolicies, "AI_AUTOMATION") === "always") {
-      throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+      throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
     }
     const assessment = classifyCommandRisk(command, operatingSystem);
     const decision = decideCommandApproval({
@@ -218,27 +239,42 @@ export async function materializeAutomationProposal(
       requestedReview: false,
     });
     if (decision.requiresApproval && !maySelfReviewCommands(actor, approvalPolicies.commandSelfReview)) {
-      throw new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove"));
+      throw markNonDisclosingError(new ForbiddenError(t("backend.ai.automationUnattendedRequiresApprove")));
     }
   }
   if (confirmedTeamId !== undefined) {
-    // Confirmation re-reads the template and the current server inventory.
-    const confirmedIds = new Set(Array.isArray(raw.serverIds) ? raw.serverIds : []);
+    // Confirmation re-reads the template and the current server inventory (including frozen endpoint identity).
+    const confirmedServerIds = Array.isArray(raw.serverIds)
+      ? raw.serverIds.filter((id): id is string => typeof id === "string" && id.length > 0)
+      : [];
+    const confirmedIds = new Set(confirmedServerIds);
+    const confirmedFingerprints = frozenEndpointFingerprints(raw);
+    const frozenByServerId =
+      confirmedFingerprints && confirmedFingerprints.length === confirmedServerIds.length
+        ? new Map(confirmedServerIds.map((id, index) => [id, confirmedFingerprints[index]!]))
+        : null;
     // Cards proposed before Windows targets were supported could only name Linux servers.
     const confirmedOs = raw.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX";
+    const endpointsMatch = Boolean(
+      frozenByServerId &&
+      servers.every((server) => {
+        const frozen = frozenByServerId.get(server.id);
+        return typeof frozen === "string" && hostedEndpointMatches(frozen, server as HostedEndpointRow);
+      }),
+    );
     if (raw.command !== command || raw.teamId !== confirmedTeamId || !servers.length || confirmedOs !== operatingSystem ||
-        confirmedIds.size !== servers.length ||
+        confirmedIds.size !== servers.length || !endpointsMatch ||
         servers.some((server) => server.teamId !== confirmedTeamId || !confirmedIds.has(server.id))) {
       throw new BusinessError(t("backend.ai.automationProposalChanged"));
     }
   }
-  if (!servers.length) throw new BusinessError(t("backend.ai.automationNoEnabledTargets"));
+  if (!servers.length) throw new HostedNonDisclosingError(t("backend.ai.automationNoEnabledTargets"));
   if (input.targetScope === "selected" && servers.length !== requestedIds.length) {
-    throw new BusinessError(t("backend.ai.automationSelectedTargetsUnavailable"));
+    throw new HostedNonDisclosingError(t("backend.ai.automationSelectedTargetsUnavailable"));
   }
   const teamId = servers[0]!.teamId;
   if (!teamId || servers.some((server) => server.teamId !== teamId)) {
-    throw new BusinessError(t("backend.ai.automationSingleCustomer"));
+    throw new HostedNonDisclosingError(t("backend.ai.automationSingleCustomer"));
   }
 
   return {
@@ -251,6 +287,7 @@ export async function materializeAutomationProposal(
     templateName: template?.name ?? null,
     serverIds: servers.map((server) => server.id),
     servers: servers.map(({ id, name, host }) => ({ id, name, host })),
+    [TARGET_ENDPOINTS_PARAM]: servers.map((server) => hostedEndpointFingerprint(server)),
     teamId,
     operatingSystem,
     approvalRequired: input.approvalMode === "every_run",
@@ -272,17 +309,29 @@ export async function executeAutomationProposal(
   const session = { ...actor, currentTeamId: teamId };
   const proposal = await materializeAutomationProposal(raw, session, teamId);
   if (proposal.executionMode === "now") {
-    const request = await createCommandRequest({
-      title: commandRequestTitle("AI automation: ", proposal.name),
-      command: proposal.command,
-      reason: proposal.reason,
-      requesterId: actor.userId,
-      serverIds: proposal.serverIds,
-      submissionMode: "assistant",
-      approvalRequired: proposal.approvalRequired,
-      teamId: proposal.teamId,
-      idempotencyKey: `ai-automation:${hostedActionId}`,
-    }, session);
+    const request = await createCommandRequest(
+      {
+        title: commandRequestTitle("AI automation: ", proposal.name),
+        command: proposal.command,
+        reason: proposal.reason,
+        requesterId: actor.userId,
+        serverIds: proposal.serverIds,
+        submissionMode: "assistant",
+        approvalRequired: proposal.approvalRequired,
+        teamId: proposal.teamId,
+        idempotencyKey: `ai-automation:${hostedActionId}`,
+      },
+      session,
+      undefined,
+      async (tx) => {
+        // Refuse a target repointed since the card was proposed (rows locked FOR SHARE until commit).
+        await assertFrozenHostedEndpoints(tx, null, raw);
+      },
+      {
+        origin: "AI_AUTOMATION",
+        recordEndpointReceipts: true,
+      },
+    );
     return {
       kind: "command_request",
       commandRequestId: request.id,

@@ -31,7 +31,7 @@ vi.mock("@/lib/ssh/server-target", () => ({
 	loadEnabledServerForSsh: async () => ({ server: { id: "s", name: "Fixture" }, ssh: {} }),
 }));
 vi.mock("@/lib/ssh/client", () => ({ execRemoteCommand: async () => ({ exitCode: 0, stdout: "", stderr: "" }) }));
-import { dockerErrorMessage, dockerExec, dockerExecSync, getContainerHealth, getContainerLogTail, getDockerEnvironmentStatus, parseRemoteListeningPorts } from "../docker-cli";
+import { dockerErrorMessage, dockerExec, dockerExecSync, dockerRun, getContainerHealth, getContainerLogTail, getDockerEnvironmentStatus, parseRemoteListeningPorts } from "../docker-cli";
 
 describe("quick-service docker-cli adapter", () => {
 	beforeEach(() => {
@@ -81,6 +81,14 @@ describe("quick-service docker-cli adapter", () => {
 	});
 
 	describe("dockerErrorMessage", () => {
+		it("does not propagate execFile's argv on a silent docker run failure", async () => {
+			const args = ["run", "-e", "PASSWORD=fixture-value", "example/demo"];
+			const cmd = ["docker", ...args].join(" ");
+			execFileMock.mockImplementationOnce((_file, _args, _options, callback) => callback(
+				Object.assign(new Error(`Command failed: ${cmd}`), { cmd, stderr: "", stdout: "" }),
+			));
+			await expect(dockerRun({ kind: "local" }, args)).rejects.toThrow(/^Docker command failed$/);
+		});
 		it("prefers stderr, falls back to stdout, then message, then String(error)", () => {
 			expect(
 				dockerErrorMessage(

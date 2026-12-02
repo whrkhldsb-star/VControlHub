@@ -26,11 +26,26 @@ import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import type { PlaybookStep } from "@/lib/playbook/types";
 import { createCommandRequest } from "@/lib/command/service";
 import { createCommandSchema } from "@/lib/command/schema";
+import { maskSecretsOnly } from "@/lib/command/output-masker";
 import { decideCommandApproval, type CommandDecisionSource } from "@/lib/command/approval-policy";
 import { mayReviewCommandRequest, maySelfReviewCommands } from "@/lib/command/review-scope";
-import { classifyCommandRisk, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
+import { classifyCommandRisk, classifyCommandRiskForTargets, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import { prisma } from "@/lib/db";
-import { BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
+import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import {
+  playbookDefinitionSha256,
+  playbookRiskInputsSha256,
+  renderPlaybookCommands,
+} from "@/lib/playbook/execution-definition";
+import { scheduledTaskRevisionSha256 } from "./hosted-cron";
+import { actionDisclosure, loadServerDisclosureGrants } from "./hosted-disclosure";
+import {
+  assertFrozenHostedEndpoints,
+  HOSTED_ENDPOINT_SELECT,
+  hostedEndpointFingerprint,
+  type HostedEndpointRow,
+  TARGET_ENDPOINTS_PARAM,
+} from "./hosted-endpoint";
 import { deserializeDialect } from "@/lib/ssh/os-dialect";
 import { isProtectedConfigAction, requiresConfigExplicitAck } from "./config-write-policy";
 import { prepareConfigChange } from "./hosted-config-change";
@@ -42,6 +57,7 @@ export { buildCommand } from "./hosted-command-builder";
 import { getToolByName, HOSTED_TOOLS, toolAvailableInMode, type HostedTool } from "./hosted-tools";
 import { executeServerlessQuery } from "./hosted-safe-queries";
 import { decideAiAutoExecution, MODE_RANK, resolveEffectiveAutomationMode } from "./execution-mode";
+import { countTurnAutomaticMutations } from "./turn-budget";
 import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
 import { t } from "@/lib/i18n/service-translations";
 import { executeAutomationProposal, materializeAutomationProposal, scheduledAutomationTaskId } from "./automation-service";
@@ -49,7 +65,10 @@ import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 
 import {
   buildAssistantCommandRequestPayload,
+  HostedNonDisclosingError,
+  HostedServerDisclosureError,
   isHostedActionType,
+  markNonDisclosingError,
   missingHostedPermission,
   normalizeHostedRollout,
   normalizeHostedServerIds,
@@ -69,6 +88,8 @@ import {
 
 /** Which servers' layered policy governs a hosted action: loaded rows, or ids to load. */
 type HostedPolicyScope = { servers?: readonly HostedPolicyServer[]; serverIds?: readonly string[] };
+/** A scope read inside the mode transaction (after the conversation lock), e.g. a task's targets under its row lock. */
+type HostedPolicyScopeSource = HostedPolicyScope | ((tx: Prisma.TransactionClient) => Promise<HostedPolicyScope>);
 
 /** Rollout keys only a multi-target `execute_command` takes; a single-target card stores none of them. */
 const ROLLOUT_ARG_KEYS = ["canaryFirst", "maxConcurrency", "stopOnFailure"] as const;
@@ -134,52 +155,114 @@ function playbookTargets(steps: Prisma.JsonValue) {
   }))].sort();
 }
 
+type PlaybookTargetRow = { id: string; teamId: string | null; operatingSystem: string; policyTags: string[] };
+
+/** The command targets of a playbook the actor may connect to, with what risk and policy resolution read. */
+async function loadPlaybookTargets(
+  ids: readonly string[],
+  session: HostedActionSession,
+  db: Pick<Prisma.TransactionClient, "server"> = prisma,
+): Promise<PlaybookTargetRow[] | null> {
+  if (ids.length === 0) return [];
+  const rows = await db.server.findMany({
+    where: { id: { in: [...ids] }, AND: [serverTeamWhere(sessionForTeamScope(session)!, "connect")] },
+    select: { id: true, teamId: true, operatingSystem: true, policyTags: true },
+  });
+  const list = Array.isArray(rows) ? rows : [];
+  if (list.length !== ids.length) return null;
+  return list.map((row) => ({
+    id: row.id,
+    teamId: row.teamId ?? null,
+    operatingSystem: row.operatingSystem ?? "LINUX",
+    policyTags: Array.isArray(row.policyTags) ? row.policyTags : [],
+  }));
+}
+
+/**
+ * Risk of a playbook run as it will execute: every run_command step rendered with its variables (the executor's
+ * renderer), classified for the operating system of each of its targets. Returns the digest of those inputs.
+ */
+function assessPlaybookRun(steps: readonly PlaybookStep[], targets: readonly PlaybookTargetRow[]) {
+  const operatingSystems = new Map(targets.map((target) => [target.id, target.operatingSystem]));
+  const rendered = renderPlaybookCommands(steps);
+  let maxRisk: CommandRiskLevel = "medium";
+  const reasons = new Set<string>();
+  for (const entry of rendered) {
+    const assessment = classifyCommandRiskForTargets(entry.command, entry.serverIds.map((id) => operatingSystems.get(id) ?? "LINUX"));
+    // A denylisted command is critical whatever else it is: it always needs the critical acknowledgement.
+    maxRisk = maxRiskLevel(maxRisk, assessment.level, assessment.denylisted ? "critical" : null);
+    for (const reason of assessment.reasons) reasons.add(reason);
+  }
+  return { maxRisk, riskReasons: [...reasons], riskInputsSha256: playbookRiskInputsSha256(rendered, operatingSystems) };
+}
+
 async function materializePlaybookProposal(
   args: Record<string, unknown>,
   session: HostedActionSession,
-): Promise<{ params: Record<string, unknown>; maxRisk: CommandRiskLevel; riskReasons: string[] }> {
+): Promise<{
+  params: Record<string, unknown>; maxRisk: CommandRiskLevel; riskReasons: string[]; teamId: string | null;
+  policyServers: PlaybookTargetRow[];
+}> {
   const playbook = await resolvePlaybookId(args, session);
-  if (!playbook?.enabled || !Array.isArray(playbook.steps)) throw new BusinessError(t("backend.ai.playbookNotFoundOrOutsideTeamScope"));
+  if (!playbook?.enabled || !Array.isArray(playbook.steps)) throw new HostedNonDisclosingError(t("backend.ai.playbookNotFoundOrOutsideTeamScope"));
   const { assertPlaybookCommandStepsInScope } = await import("@/lib/playbook/service");
   const steps = playbook.steps as unknown as PlaybookStep[];
-  await assertPlaybookCommandStepsInScope(steps, sessionForTeamScope(session));
-  let maxRisk: CommandRiskLevel = "medium";
-  const reasons = new Set<string>();
-  for (const step of steps) {
-    if (step.type === "run_command" && typeof step.config?.command === "string") {
-      const assessment = classifyCommandRisk(step.config.command);
-      maxRisk = maxRiskLevel(maxRisk, assessment.level);
-      for (const reason of assessment.reasons) reasons.add(reason);
-    }
+  try {
+    await assertPlaybookCommandStepsInScope(steps, sessionForTeamScope(session));
+  } catch (error) {
+    // A local refusal (no command:execute, a step target outside the caller's scope) is fixed copy the model can
+    // act on; a database or unexpected failure stays unmarked and fails closed.
+    if (error instanceof ForbiddenError || error instanceof ValidationError) throw markNonDisclosingError(error);
+    throw error;
   }
+  const targetServerIds = playbookTargets(playbook.steps);
+  const targets = await loadPlaybookTargets(targetServerIds, session);
+  if (!targets) throw new HostedNonDisclosingError(t("backend.ai.automationSelectedTargetsUnavailable"));
+  const assessment = assessPlaybookRun(steps, targets);
+  const chainRetry = playbook.chainRetry;
   return {
-    params: { ...args, playbookId: playbook.id, playbookName: playbook.name, targetServerIds: playbookTargets(playbook.steps) },
-    maxRisk,
-    riskReasons: [...reasons],
+    params: {
+      ...args,
+      playbookId: playbook.id,
+      playbookName: playbook.name,
+      targetServerIds,
+      // What is reviewed is bound to what runs: the queue compares both digests under the playbook lock.
+      definitionSha256: playbookDefinitionSha256({ steps: playbook.steps, chainRetry, teamId: playbook.teamId ?? null }),
+      riskInputsSha256: assessment.riskInputsSha256,
+    },
+    maxRisk: assessment.maxRisk,
+    riskReasons: assessment.riskReasons,
+    teamId: playbook.teamId ?? null,
+    policyServers: targets,
   };
 }
 
 // ── 创建托管操作记录 ──────────────────────────────────────
 
-function withHostedActionMode<T>(
+/**
+ * Inside a transaction: hold the conversation row (FOR SHARE) and require the live mode — bounded by the layered
+ * policy ceiling of the targets in `policyScope`, strictest across all of them — to still offer this tool. Used where
+ * a card is created or claimed and again where a playbook run is queued or a schedule resumed, under their locks.
+ */
+async function assertHostedActionModeInTransaction(
+  tx: Prisma.TransactionClient,
   conversationId: string,
   actionType: string,
-  write: (tx: Prisma.TransactionClient) => Promise<T>,
   session?: HostedActionSession,
-  policyScope?: HostedPolicyScope,
+  policyScope?: HostedPolicyScopeSource,
 ) {
-  return prisma.$transaction(async (tx) => {
-    // A mode switch (or platform ceiling change) and the creation or claim of a card must agree on their order.
-    // Hold the conversation row only for this write, before any external execution.
-    const [conversation] = await tx.$queryRaw<
-      Array<{ hostingEnabled: boolean; automationMode: AiAutomationMode; automationModeExpiresAt?: Date | null }>
-    >`SELECT "hostingEnabled", "automationMode", "automationModeExpiresAt" FROM ai_conversations WHERE id = ${conversationId} FOR SHARE`;
-    if (!conversation) throw new NotFoundError(t("backend.ai.conversationNotFound"));
-    if (!conversation.hostingEnabled) throw new BusinessError(t("backend.ai.hostingDisabled"));
-    const tool = HOSTED_TOOLS.find((entry) => entry.actionType === actionType);
-    if (!tool) throw new BusinessError(t("backend.ai.unsupportedActionType"));
+  // A mode switch (or platform ceiling change) and the creation or claim of a card must agree on their order.
+  // Hold the conversation row only for this write, before any external execution.
+  const [conversation] = await tx.$queryRaw<
+    Array<{ hostingEnabled: boolean; automationMode: AiAutomationMode; automationModeExpiresAt?: Date | null }>
+  >`SELECT "hostingEnabled", "automationMode", "automationModeExpiresAt" FROM ai_conversations WHERE id = ${conversationId} FOR SHARE`;
+  if (!conversation) throw markNonDisclosingError(new NotFoundError(t("backend.ai.conversationNotFound")));
+  if (!conversation.hostingEnabled) throw new HostedNonDisclosingError(t("backend.ai.hostingDisabled"));
+  const tool = HOSTED_TOOLS.find((entry) => entry.actionType === actionType);
+  if (!tool) throw new HostedNonDisclosingError(t("backend.ai.unsupportedActionType"));
+  const assertMode = async (scope: HostedPolicyScope | undefined) => {
     // The layered policy of this action's targets: its ceiling (strictest across them) caps the mode too.
-    const scoped = await resolveHostedPolicies({ ...policyScope, fresh: true });
+    const scoped = await resolveHostedPolicies({ ...scope, fresh: true });
     const resolved = resolveEffectiveAutomationMode({
       requestedMode: conversation.automationMode,
       expiresAt: conversation.automationModeExpiresAt ?? null,
@@ -189,11 +272,45 @@ function withHostedActionMode<T>(
       viaToken: session ? Boolean(verifiedBearerTokenId(session)) : false,
     });
     if (!toolAvailableInMode(tool, resolved.effectiveMode)) {
-      throw new BusinessError(t("apiAiChat.toolUnavailableInPlanMode", { name: tool.name }));
+      throw new HostedNonDisclosingError(t("apiAiChat.toolUnavailableInPlanMode", { name: tool.name }));
     }
+  };
+  if (typeof policyScope === "function") {
+    // Targets read under a lock: refuse on the conversation's own mode first, before anything is read or locked.
+    await assertMode(undefined);
+    await assertMode(await policyScope(tx));
+  } else {
+    await assertMode(policyScope);
+  }
+}
+
+function withHostedActionMode<T>(
+  conversationId: string,
+  actionType: string,
+  write: (tx: Prisma.TransactionClient) => Promise<T>,
+  session?: HostedActionSession,
+  policyScope?: HostedPolicyScopeSource,
+) {
+  return prisma.$transaction(async (tx) => {
+    await assertHostedActionModeInTransaction(tx, conversationId, actionType, session, policyScope);
     return write(tx);
   });
 }
+
+type FrozenScheduledTask = {
+  id: string;
+  teamId: string | null;
+  approvalRequired: boolean;
+  command: string;
+  serverIds: string[];
+  cronExpression: string | null;
+  scheduleType: string | null;
+  runAt: Date | null;
+};
+
+const FROZEN_TASK_SELECT = {
+  id: true, teamId: true, approvalRequired: true, command: true, serverIds: true, cronExpression: true, scheduleType: true, runAt: true,
+} as const;
 
 export async function createHostedAction(input: {
   conversationId: string;
@@ -219,7 +336,7 @@ export async function createHostedAction(input: {
     } satisfies HostedActionSession);
   input.signal?.throwIfAborted();
   const missing = missingHostedPermission(session, tool.actionType);
-  if (missing) throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing }));
+  if (missing) throw markNonDisclosingError(new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing })));
   const definition = HOSTED_TOOLS.find((entry) => entry.actionType === tool.actionType)!;
   const properties = definition.parameters.properties as Record<string, { type: string; enum?: string[]; minimum?: number; maximum?: number }>;
   const required = (definition.parameters.required ?? []) as string[];
@@ -229,11 +346,11 @@ export async function createHostedAction(input: {
     const type = Array.isArray(value) ? "array" : typeof value;
     if (field.type === "integer") return typeof value !== "number" || !Number.isSafeInteger(value) || value < (field.minimum ?? -Infinity) || value > (field.maximum ?? Infinity);
     return value === null || type !== field.type || (field.enum && !field.enum.includes(String(value)));
-  })) throw new BusinessError(t("backend.ai.invalidActionParameters"));
+  })) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
   // `serverIds` (an ordered multi-target run) and `serverId` / `serverQuery` (one target) exclude each other.
   const multiTarget = tool.actionType === "execute_command" && Object.hasOwn(input.args, "serverIds");
   if (multiTarget && (Object.hasOwn(input.args, "serverId") || Object.hasOwn(input.args, "serverQuery"))) {
-    throw new BusinessError(t("backend.ai.multiTargetExclusive"));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetExclusive"));
   }
   const automation = tool.actionType === "create_automation_task"
     ? await materializeAutomationProposal(input.args, session)
@@ -257,19 +374,36 @@ export async function createHostedAction(input: {
   }
   const resolvedServer = multiTargets ? multiTargets[0]! : serverId ? await prisma.server.findFirst({
     where: { id: serverId, enabled: true, AND: [serverTeamWhere(sessionForTeamScope(session)!, "connect")] },
-    select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
+    // The endpoint fields are what the card freezes (hosted-endpoint.ts): the row shown is the row bound.
+    select: { ...HOSTED_ENDPOINT_SELECT, name: true, policyTags: true },
   }) : null;
-  if (needsServer && !resolvedServer) throw new BusinessError(t("backend.ai.noServerSpecified"));
+  if (needsServer && !resolvedServer) throw new HostedNonDisclosingError(t("backend.ai.noServerSpecified"));
   // Windows nodes are Agent-only and run only the tools that have a Windows form; the rest are refused now,
   // with the tools that do work, instead of failing after a person confirmed.
   if (resolvedServer?.operatingSystem === "WINDOWS") {
-    if (!windowsSupportsAction(tool.actionType)) throw new BusinessError(windowsToolUnsupportedMessage(tool.actionType));
+    // The refusal tells the model the target is a Windows node: an inventory fact, bound to the server so live
+    // chat and history show it only while the viewer may still read that server.
+    if (!windowsSupportsAction(tool.actionType)) {
+      throw new HostedServerDisclosureError(
+        windowsToolUnsupportedMessage(tool.actionType),
+        [{ id: resolvedServer.id, teamId: resolvedServer.teamId ?? null }],
+      );
+    }
     if (resolvedServer.managementMode !== undefined && resolvedServer.managementMode !== "AGENT") {
-      throw new BusinessError(t("backend.ai.windowsRequiresAgent", { name: resolvedServer.name }));
+      throw new HostedServerDisclosureError(
+        t("backend.ai.windowsRequiresAgent", { name: resolvedServer.name }),
+        [{ id: resolvedServer.id, teamId: resolvedServer.teamId ?? null }],
+      );
     }
   }
   const snapshot = resolvedServer && { id: resolvedServer.id, name: resolvedServer.name, host: resolvedServer.host };
-  const teamId = automation ? automation.teamId : resolvedServer ? resolvedServer.teamId : session.currentTeamId ?? null;
+  const teamId = automation
+    ? automation.teamId
+    : playbookProposal
+      ? playbookProposal.teamId
+      : resolvedServer
+        ? resolvedServer.teamId
+        : session.currentTeamId ?? null;
   let params: Record<string, unknown> = { ...args, ...(serverId ? { serverId, serverSnapshot: snapshot } : {}) };
   if (multiTargets) {
     const ids = multiTargets.map((target) => target.id);
@@ -288,7 +422,7 @@ export async function createHostedAction(input: {
       where: { id: serverId, enabled: true, teamId: resolvedServer.teamId, AND: [access] },
       include: { sshKey: true },
     });
-    if (!probeServer) throw new BusinessError(t("backend.ai.serverNotFound"));
+    if (!probeServer) throw new HostedNonDisclosingError(t("backend.ai.serverNotFound"));
     const prepared = await prepareConfigChange({
       args, server: probeServer, teamId: resolvedServer.teamId, access,
       signal: input.signal, revalidate: input.revalidate,
@@ -321,7 +455,7 @@ export async function createHostedAction(input: {
     const payload = await buildAssistantCommandRequestPayload({ tool, args: params, userId, serverId, teamId: resolvedServer?.teamId ?? null });
     const parsed = createCommandSchema.safeParse(payload);
     if (!parsed.success) {
-      throw new BusinessError(firstSchemaSentence(parsed.error) ?? t("backend.ai.invalidActionParameters"));
+      throw new HostedNonDisclosingError(firstSchemaSentence(parsed.error) ?? t("backend.ai.invalidActionParameters"));
     }
     const assessment = classifyCommandRisk(
       parsed.data.command,
@@ -330,30 +464,64 @@ export async function createHostedAction(input: {
     effectiveRisk = configRiskFloor(tool.actionType, params, maxRiskLevel(tool.riskLevel, assessment.level));
     riskReasons = withProtectedReason(tool.actionType, params, assessment.reasons);
     denylisted = assessment.denylisted;
+    // Freeze the endpoint of every ordered target, from the rows this proposal resolved: confirming re-reads them
+    // under lock and refuses a repointed one.
+    const fingerprints = multiTargets
+      ? multiTargets.map((target) => target.endpointFingerprint)
+      : resolvedServer ? [hostedEndpointFingerprint(resolvedServer as Partial<HostedEndpointRow> & { id: string })] : [];
+    params = { ...params, [TARGET_ENDPOINTS_PARAM]: fingerprints };
   }
-  // Server-bound actions are gated by their targets' layered ceiling now; automations and playbooks resolve
-  // their targets' policy when they create their command requests and tasks (create_automation_task stays
-  // available even in plan-only mode, so no ceiling can change what it may propose).
-  const policyScope: HostedPolicyScope = multiTargets
-    ? { servers: multiTargets }
-    : resolvedServer
-      ? { servers: [resolvedServer] }
-      : {};
+  // Server-bound actions are gated by their targets' layered ceiling now. A playbook is gated by the ceiling of
+  // every one of its command targets, and resuming a schedule by the ceiling of every target of the task (read
+  // under the conversation lock); automations resolve their targets' policy when they create their command
+  // requests and tasks (create_automation_task stays available even in plan-only mode, so no ceiling can change
+  // what it may propose).
+  let frozenTask: FrozenScheduledTask | null = null;
+  const readFrozenTask = async (tx: Prisma.TransactionClient) => {
+    const task = await tx.scheduledTask.findFirst({
+      where: { id: String(input.args.taskId).trim(), ...activeCustomerTeamWhere(sessionForTeamScope(session)!) },
+      select: FROZEN_TASK_SELECT,
+    });
+    if (!task) throw markNonDisclosingError(new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound")));
+    return task;
+  };
+  const policyScope: HostedPolicyScopeSource = tool.actionType === "manage_cron" && input.args.action === "resume"
+    ? async (tx) => {
+        const task = await readFrozenTask(tx);
+        frozenTask = task;
+        return { serverIds: Array.isArray(task.serverIds) ? task.serverIds : [] };
+      }
+    : tool.actionType === "manage_cron"
+      ? {}
+      : playbookProposal
+      ? { servers: playbookProposal.policyServers }
+      : multiTargets
+        ? { servers: multiTargets }
+        : resolvedServer
+          ? { servers: [resolvedServer] }
+          : {};
   // Resolving a proposal may page through many targets before the card can be written.
   await input.revalidate?.();
   return withHostedActionMode(conversationId, tool.actionType, async (tx) => {
     if (input.userMessageId) await assertChatGeneration(tx, conversationId, input.userMessageId, input.leaseToken);
     input.signal?.throwIfAborted();
-    let frozenTask;
-    if (tool.actionType === "manage_cron") {
-      frozenTask = await tx.scheduledTask.findFirst({
-        where: { id: String(input.args.taskId).trim(), ...activeCustomerTeamWhere(sessionForTeamScope(session)!) },
-        select: { id: true, teamId: true, approvalRequired: true },
-      });
-      if (!frozenTask) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
-      if (input.args.action === "resume" && frozenTask.approvalRequired === false) {
-        effectiveRisk = maxRiskLevel(effectiveRisk, "high");
-        riskReasons = Array.from(new Set([...riskReasons, "high.resume_unattended_schedule"]));
+    let taskParams: Record<string, unknown> | null = null;
+    const task = tool.actionType === "manage_cron"
+      ? (frozenTask as FrozenScheduledTask | null) ?? await readFrozenTask(tx)
+      : null;
+    if (task) {
+      taskParams = { taskId: task.id, teamId: task.teamId };
+      if (input.args.action === "resume") {
+        if (task.approvalRequired === false) {
+          effectiveRisk = maxRiskLevel(effectiveRisk, "high");
+          riskReasons = Array.from(new Set([...riskReasons, "high.resume_unattended_schedule"]));
+        }
+        // What the person reviews is frozen with the card: resuming re-checks it under the task lock.
+        taskParams = {
+          ...taskParams,
+          reviewedApprovalRequired: task.approvalRequired,
+          taskRevisionSha256: scheduledTaskRevisionSha256(task),
+        };
       }
     }
     const action = await tx.aiHostedAction.create({
@@ -363,10 +531,10 @@ export async function createHostedAction(input: {
         toolCallId: input.toolCallId,
         serverId,
         ...(multiTargets ? { targetServerIds: multiTargets.map((target) => target.id) } : {}),
-        teamId: frozenTask ? frozenTask.teamId : teamId,
+        teamId: task ? task.teamId : teamId,
         actionType: tool.actionType,
         actionName: tool.actionName,
-        params: JSON.stringify(frozenTask ? { ...params, taskId: frozenTask.id, teamId: frozenTask.teamId } : params),
+        params: JSON.stringify(taskParams ? { ...params, ...taskParams } : params),
         riskLevel: tool.riskLevel,
         effectiveRisk,
         ...(riskReasons.length > 0 ? { riskReasons } : {}),
@@ -516,8 +684,10 @@ export async function executeSafeAction(
     return {
       success: code === 0,
       data: {
-        stdout: result.stdout.slice(-5000),
-        stderr: result.stderr.slice(-2000),
+        // Redact before taking the tail: the key that identifies a secret
+        // may otherwise be just outside the excerpt saved and sent to the model.
+        stdout: (maskSecretsOnly(result.stdout) ?? "").slice(-5000),
+        stderr: (maskSecretsOnly(result.stderr) ?? "").slice(-2000),
         exitCode: code,
         transport,
       },
@@ -819,7 +989,8 @@ export async function recoverInterruptedHostedActions(now = new Date()) {
     where: {
       OR: [
         { completedAt: null, OR: [
-          { status: { in: ["FAILED", "COMPLETED"] } },
+          // REJECTED: rows rejected before the rejection settled its own completion time (repair them).
+          { status: { in: ["FAILED", "COMPLETED", "REJECTED"] } },
           { status: "EXECUTING", executedAt: { lt: cutoff } },
           { status: "APPROVED", approvedAt: { lt: cutoff } },
           { status: "EXECUTING", executedAt: null, createdAt: { lt: cutoff } },
@@ -854,9 +1025,10 @@ export async function recoverInterruptedHostedActions(now = new Date()) {
         continue;
       }
     }
-    if (!action.completedAt && (action.status === "COMPLETED" || action.status === "FAILED")) {
+    if (!action.completedAt && (action.status === "COMPLETED" || action.status === "FAILED" || action.status === "REJECTED")) {
       const result = storedRecord(action.result);
-      const outcome = action.status === "FAILED" ? { success: false, status: "FAILED", error: action.errorMessage }
+      const outcome = action.status === "FAILED" || action.status === "REJECTED"
+        ? { success: false, status: action.status, error: action.errorMessage }
         : action.actionType === "run_playbook" ? { success: true, status: "COMPLETED", playbookId: result.playbookId, runId: result.runId, runStatus: result.status }
         : { success: true, status: "COMPLETED", data: result };
       const synced = await withHostedToolWrite(action.id, async (tx) => {
@@ -912,11 +1084,14 @@ function claimPendingHostedAction(
 ) {
   const missing = missingHostedPermission(actor, action.actionType);
   if (missing) throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing }));
-  // Server-bound actions are gated by their targets' layered ceiling. Automations, schedules and playbooks
-  // resolve their targets' policy where they create their command requests and tasks.
-  const policyScope: HostedPolicyScope = SERVERLESS_ACTION_TYPES.has(action.actionType)
-    ? {}
-    : { serverIds: hostedActionTargetIds({ serverId: action.serverId ?? null, targetServerIds: action.targetServerIds, params: action.params ?? null }) };
+  // Server-bound actions are gated by their targets' layered ceiling, and so is a playbook by every one of its
+  // command targets (and again under the playbook lock when its run is queued). Automations resolve their
+  // targets' policy where they create their command requests and tasks.
+  const policyScope: HostedPolicyScope = action.actionType === "run_playbook"
+    ? { serverIds: hostedActionTargetIds({ serverId: null, targetServerIds: action.targetServerIds, params: action.params ?? null }) }
+    : SERVERLESS_ACTION_TYPES.has(action.actionType)
+      ? {}
+      : { serverIds: hostedActionTargetIds({ serverId: action.serverId ?? null, targetServerIds: action.targetServerIds, params: action.params ?? null }) };
   return withHostedActionMode(action.conversationId, action.actionType, (tx) => tx.aiHostedAction.updateMany({
     where: { id: action.id, status: "PENDING_APPROVAL", ...actionScope },
     data: {
@@ -948,6 +1123,7 @@ export type HostedCommandDecisionResult = {
   status: string;
 };
 
+
 /**
  * Execute an AI-initiated mutating server action automatically during AUTO /
  * FULL_AUTO streaming, through a durable APPROVED CommandRequest with mode
@@ -971,6 +1147,8 @@ export async function executeAutoHostedCommandAction(input: {
   streamStartMode: AiAutomationMode;
   streamStartPinnedServerIds?: readonly string[];
   mutatingStepsThisTurn?: number;
+  /** The real user message of the turn: its automatic-mutation budget is reserved durably under its row lock. */
+  userMessageId?: string;
   decisionSource: "AI_MODE_AUTO" | "AI_MODE_FULL_AUTO";
   effectiveRisk: CommandRiskLevel;
   riskReasons: string[];
@@ -1021,6 +1199,17 @@ export async function executeAutoHostedCommandAction(input: {
           }>
         >`SELECT "hostingEnabled", "automationMode", "automationModeExpiresAt", "pinnedServerIds" FROM ai_conversations WHERE id = ${action.conversationId} FOR SHARE`;
         if (!conv?.hostingEnabled) throw new BusinessError(t("backend.ai.hostingDisabled"));
+        // The turn's automatic-mutation budget, reserved durably: the user message row lock serializes reservations
+        // of one turn (conversation, then message: the order every generation write takes), and the count includes
+        // claims made by earlier streams of the same turn (a /continue never resets it).
+        let mutatingStepsThisTurn = input.mutatingStepsThisTurn ?? 0;
+        if (input.userMessageId) {
+          await tx.$queryRaw`SELECT id FROM ai_messages WHERE id = ${input.userMessageId} AND "conversationId" = ${action.conversationId} FOR UPDATE`;
+          mutatingStepsThisTurn = Math.max(
+            mutatingStepsThisTurn,
+            await countTurnAutomaticMutations(tx, action.conversationId, input.userMessageId, action.id),
+          );
+        }
         // Live layered policy of every target (customer / tag / customer+tag overrides, strictest wins).
         const scoped = await resolveHostedPolicies({ serverIds: targetIds, fresh: true });
         const livePolicies = scoped.policies;
@@ -1065,17 +1254,19 @@ export async function executeAutoHostedCommandAction(input: {
           requiresExplicitAck: requiresConfigExplicitAck(action.actionType, params),
           pinnedServerIds: effectivePinnedServerIds,
           hasSelectedCustomer: Boolean(session.currentTeamId),
-          mutatingStepsThisTurn: input.mutatingStepsThisTurn ?? 0,
+          mutatingStepsThisTurn,
         });
         if (!recheck.autoRun) {
           throw new BusinessError(t("backend.ai.hostedAuthorizationChanged"));
         }
+        // The targets must still be the endpoints that were reviewed (locked until this request commits).
+        await assertFrozenHostedEndpoints(tx, action.serverId, params);
         await tx.aiHostedAction.updateMany({
           where: { id: action.id },
           data: { commandRequestId, modeAtDecision: resolved.effectiveMode },
         });
       },
-      { origin: "AI_CHAT", decisionSource: input.decisionSource },
+      { origin: "AI_CHAT", decisionSource: input.decisionSource, recordEndpointReceipts: true },
     );
   } catch (error) {
     await recordArtifactCreationError(action, error);
@@ -1105,6 +1296,17 @@ export async function executeAutoHostedCommandAction(input: {
 async function executeConfirmedCronAction(action: ClaimedAction, actor: HostedActionSession, actionScope: Record<string, unknown>) {
   const missing = missingHostedPermission(actor, action.actionType);
   if (missing) throw new ForbiddenError(permissionDeniedMessage(action.actionType));
+  const params = storedRecord(action.params);
+  // Resuming turns runs back on: the strictest ceiling of every target of the task, read under the task's row
+  // lock (the transition below takes the same lock), must still offer the tool.
+  const policyScope = params.action === "resume" && typeof params.taskId === "string"
+    ? async (tx: Prisma.TransactionClient): Promise<HostedPolicyScope> => {
+        const rows = await tx.$queryRaw<Array<{ serverIds: string[] | null }>>`SELECT "serverIds" FROM scheduled_tasks
+          WHERE id = ${String(params.taskId).trim()} AND "teamId" IS NOT DISTINCT FROM ${action.teamId}::text FOR UPDATE`;
+        const serverIds = Array.isArray(rows?.[0]?.serverIds) ? rows[0]!.serverIds!.filter(Boolean) : [];
+        return { serverIds };
+      }
+    : undefined;
   await withHostedActionMode(action.conversationId, action.actionType, async (tx) => {
     const now = new Date();
     const claim = await tx.aiHostedAction.updateMany({
@@ -1112,13 +1314,12 @@ async function executeConfirmedCronAction(action: ClaimedAction, actor: HostedAc
       data: { status: "EXECUTING", approverId: actor.userId, approvedAt: now, executedAt: now },
     });
     if (!claim.count) throw new BusinessError(t("backend.ai.actionIsNotPendingConfirmationMayHaveJust"));
-    const params = storedRecord(action.params);
     const data = await applyHostedCronChange(tx, action.teamId, params, actor);
     await tx.aiHostedAction.update({ where: { id: action.id }, data: {
       status: "COMPLETED", completedAt: now, errorMessage: null, result: JSON.stringify(data),
     } });
     await persistHostedToolOutcome(action, { success: true, status: "COMPLETED", data }, tx);
-  }, actor);
+  }, actor, policyScope);
 }
 
 async function executeConfirmedAutomationAction(
@@ -1175,14 +1376,25 @@ export async function approveHostedAction(
   if (!mayReviewCommandRequest(approver, action.requesterId, null, false, policies.commandSelfReview)) {
     throw new BusinessError(t("backend.command.cannotSelfReview"));
   }
+  // The same mandatory critical acknowledgement as a confirmation, on every branch, after the branch's own
+  // authorization and before any claim or dispatch: a protected config file, or a card whose reviewed risk is
+  // critical (automations, schedules and playbooks included), never runs on an approval that did not acknowledge it.
+  const acknowledged = options?.acknowledgeCritical === true;
+  const requireCriticalAck = () => {
+    if (!acknowledged && (isProtectedConfigAction(action.actionType, storedRecord(action.params)) || action.effectiveRisk === "critical")) {
+      throw new BusinessError(t("backend.ai.criticalAckRequired"));
+    }
+  };
   if (action.actionType === "create_automation_task") {
     if (approver.userId !== action.requesterId) {
       throw new ForbiddenError(t("backend.ai.actionNotFoundOrNotAuthorizedToApprove"));
     }
+    requireCriticalAck();
     await executeConfirmedAutomationAction(action, approver, actionScope);
     return;
   }
   if (action.actionType === "manage_cron") {
+    requireCriticalAck();
     await executeConfirmedCronAction(action, approver, actionScope);
     return;
   }
@@ -1190,17 +1402,16 @@ export async function approveHostedAction(
     if (approver.userId !== action.requesterId) {
       throw new ForbiddenError(t("backend.ai.actionNotFoundOrNotAuthorizedToApprove"));
     }
+    requireCriticalAck();
     await runPlaybookHostedAction(action, approver, actionScope, JSON.parse(action.params) as Record<string, unknown>);
     return;
   }
   const missing = missingHostedPermission(approver, action.actionType);
   if (missing) throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing }));
   if (!action.serverId) throw new BusinessError(t("backend.ai.noTargetVpsBoundCannotCreateCommandRequest"));
+  requireCriticalAck();
 
   const params = JSON.parse(action.params) as Record<string, unknown>;
-  if (isProtectedConfigAction(action.actionType, params) && options?.acknowledgeCritical !== true) {
-    throw new BusinessError(t("backend.ai.criticalAckRequired"));
-  }
   const commandRequestPayload = await buildAssistantCommandRequestPayload({
     tool: hostedActionTool(action),
     args: params,
@@ -1208,6 +1419,25 @@ export async function approveHostedAction(
     serverId: action.serverId,
     teamId: action.teamId ?? approver.currentTeamId ?? null,
   });
+  // The command as it would run now: a denylisted or critical command needs the acknowledgement too, whatever
+  // the card recorded when it was proposed (unknown target systems are classified as Linux).
+  let approvalTargets: Array<{ operatingSystem: string | null }> = [];
+  try {
+    const rows = await prisma.server.findMany({
+      where: { id: { in: commandRequestPayload.serverIds }, teamId: action.teamId ?? approver.currentTeamId ?? null },
+      select: { operatingSystem: true },
+    });
+    approvalTargets = Array.isArray(rows) ? rows : [];
+  } catch {
+    approvalTargets = [];
+  }
+  const approvalAssessment = classifyCommandRiskForTargets(
+    commandRequestPayload.command,
+    approvalTargets.map((server) => server.operatingSystem),
+  );
+  if (!acknowledged && (approvalAssessment.denylisted || approvalAssessment.level === "critical")) {
+    throw new BusinessError(t("backend.ai.criticalAckRequired"));
+  }
 
   const reviewDecisionSource: CommandDecisionSource =
     approver.userId === action.requesterId ? "SELF_REVIEW" : "REVIEWER";
@@ -1235,10 +1465,13 @@ export async function approveHostedAction(
       },
       undefined,
       async (tx, commandRequestId) => {
+        // The endpoint receipts of this approval were read in this transaction: they must be the reviewed ones.
+        await assertFrozenHostedEndpoints(tx, action.serverId, params);
         await tx.aiHostedAction.updateMany({ where: { id: actionId }, data: { commandRequestId } });
       },
       {
         origin: "AI_CHAT",
+        recordEndpointReceipts: true,
         approveOnCreate: {
           approverId: approver.userId,
           decisionSource: reviewDecisionSource,
@@ -1421,10 +1654,13 @@ export async function confirmHostedAction(
       { ...requester, currentTeamId: requester.currentTeamId ?? null },
       undefined,
       async (tx, commandRequestId) => {
+        // Refuse a target repointed since the card was proposed (rows locked until this request commits).
+        await assertFrozenHostedEndpoints(tx, action.serverId, effectiveParams);
         await tx.aiHostedAction.updateMany({ where: { id: actionId }, data: { commandRequestId } });
       },
       {
         origin: "AI_CHAT",
+        recordEndpointReceipts: true,
         ...(runInlineSelfReview
           ? {
               approveOnCreate: {
@@ -1490,6 +1726,9 @@ export async function rejectHostedAction(actionId: string, actor: HostedActionSe
               ? "backend.ai.approvalRejected"
               : "backend.ai.confirmationCancelled",
           ),
+        // The terminal reply is written in this same transaction, so the card is settled now: the turn can be
+        // continued (a REJECTED card with no completion time blocked /continue forever).
+        completedAt: new Date(),
       },
     });
     if (claimed.count === 0) {
@@ -1531,37 +1770,16 @@ export async function getPendingActions(session: HostedActionSession, page?: { a
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: page?.take ?? 200,
   });
-  const canReadServers = sessionHasPermission(session, "server:read");
   const allServerIds = new Set<string>();
   for (const action of actions) {
     for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
   }
-  const visibleServerTeamById = new Map<string, string | null>();
-  if (canReadServers && allServerIds.size > 0 && typeof prisma.server?.findMany === "function") {
-    const visibleRows = await prisma.server.findMany({
-      where: {
-        id: { in: [...allServerIds] },
-        AND: [serverTeamWhere(sessionForTeamScope(session)!)],
-      },
-      select: { id: true, teamId: true },
-    });
-    if (Array.isArray(visibleRows)) {
-      for (const row of visibleRows) {
-        visibleServerTeamById.set(row.id, row.teamId ?? null);
-      }
-    }
-  }
+  // The shared predicate: a card's command, preview and targets need read AND connect on every target.
+  const grants = await loadServerDisclosureGrants(session, allServerIds);
   return actions.map((action) => {
-    const actionVisibleIds = new Set<string>();
-    if (canReadServers) {
-      const expectedTeamId = action.teamId ?? null;
-      for (const sid of collectHostedActionServerIds(action)) {
-        if (visibleServerTeamById.has(sid) && visibleServerTeamById.get(sid) === expectedTeamId) {
-          actionVisibleIds.add(sid);
-        }
-      }
-    }
-    return sanitizeHostedActionForVisibleServers(action, actionVisibleIds);
+    const { visible, allVisible } = actionDisclosure(session, grants, action);
+    return allVisible ? sanitizeHostedActionForVisibleServers(action, visible) :
+      sanitizeHostedActionForVisibleServers({ ...action, result: null, errorMessage: null }, new Set(), false);
   });
 }
 
@@ -1576,11 +1794,25 @@ export async function getPendingActionPage(session: HostedActionSession, after?:
     nextCursor: rows.length > take && last ? last.createdAt.getTime() + "." + last.id : null };
 }
 
-/** Hold the saved definition stable from target comparison until its worker snapshot commits. */
-async function queueReviewedPlaybook(playbookId: string, targets: unknown, actionId: string, actor: HostedActionSession) {
+type ReviewedPlaybookCard = {
+  actionId: string;
+  conversationId: string;
+  playbookId: string;
+  targets: unknown;
+  definitionSha256: string;
+  riskInputsSha256: string;
+};
+
+/**
+ * Hold the saved definition stable from comparison until its worker snapshot commits. Under the playbook lock the
+ * definition, its rendered commands and their targets' operating systems must still be exactly what the card was
+ * reviewed with, and the strictest execution-mode ceiling across every command target must still offer the tool.
+ */
+async function queueReviewedPlaybook(card: ReviewedPlaybookCard, actor: HostedActionSession) {
   const { queuePlaybookRunWithClient } = await import("@/lib/playbook/run-queue");
   const { auditUserAction } = await import("@/lib/audit/service");
   const session = { ...actor, currentTeamId: actor.currentTeamId ?? null };
+  const { playbookId, actionId } = card;
   const { run, teamId, stepCount } = await prisma.$transaction(async (tx) => {
     await lockForTransaction(tx, "playbook-lifecycle", playbookId);
     await tx.$queryRaw`SELECT id FROM playbooks WHERE id = ${playbookId} FOR SHARE`;
@@ -1590,17 +1822,25 @@ async function queueReviewedPlaybook(playbookId: string, targets: unknown, actio
     });
     if (!playbook || !Array.isArray(playbook.steps)) throw new BusinessError(t("backend.ai.automationProposalChanged"));
     const serverIds = playbookTargets(playbook.steps);
-    if (JSON.stringify(targets) !== JSON.stringify(serverIds)) throw new BusinessError(t("backend.ai.automationProposalChanged"));
+    if (JSON.stringify(card.targets) !== JSON.stringify(serverIds)) throw new BusinessError(t("backend.ai.automationProposalChanged"));
     const steps = playbook.steps as unknown as PlaybookStep[];
     if (steps.some((step) => step.type === "run_command") && !sessionHasPermission(session, "command:execute")) {
       throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: "command:execute" }));
     }
-    if (serverIds.length) {
-      const count = await tx.server.count({ where: { id: { in: serverIds }, ...serverTeamWhere(session, "connect") } });
-      if (count !== serverIds.length) throw new BusinessError(t("backend.ai.automationSelectedTargetsUnavailable"));
+    const targetRows = await loadPlaybookTargets(serverIds, session, tx);
+    if (!targetRows) throw new BusinessError(t("backend.ai.automationSelectedTargetsUnavailable"));
+    // The rendered commands and their targets' operating systems the reviewed risk was classified from.
+    if (assessPlaybookRun(steps, targetRows).riskInputsSha256 !== card.riskInputsSha256) {
+      throw new BusinessError(t("backend.ai.automationProposalChanged"));
     }
-    const queued = await queuePlaybookRunWithClient({ client: tx, playbook: { ...playbook, steps }, dryRun: false,
-      createdById: actor.userId, triggerKey: "ai-hosted-action:" + actionId, triggerContext: { source: "ai_hosted_action", hostedActionId: actionId } });
+    // The mode ceiling of every command target, now, under the playbook lock (plan-only excludes the tool).
+    await assertHostedActionModeInTransaction(tx, card.conversationId, "run_playbook", actor, { servers: targetRows });
+    const queued = await queuePlaybookRunWithClient({
+      client: tx, playbook: { ...playbook, steps }, dryRun: false,
+      createdById: actor.userId, triggerKey: "ai-hosted-action:" + actionId,
+      triggerContext: { source: "ai_hosted_action", hostedActionId: actionId },
+      reviewed: { definitionSha256: card.definitionSha256, riskInputsSha256: card.riskInputsSha256 },
+    });
     return { run: queued.run, teamId: playbook.teamId, stepCount: steps.length };
   });
   await auditUserAction(actor.userId, "playbook.run", { playbookId, runId: run.id, dryRun: false, status: run.status, stepCount }, undefined, teamId);
@@ -1625,10 +1865,15 @@ async function runPlaybookHostedAction(
   const playbook = await resolvePlaybookId(params, actor);
   if (!playbook) throw new BusinessError(t("backend.ai.playbookNotFoundOrOutsideTeamScope"));
 
-  if (!Array.isArray(params.targetServerIds) && (params.serverId || params.serverQuery || action.serverId)) {
-    throw new BusinessError(t("backend.ai.automationProposalChanged"));
-  }
-  if (params.targetServerIds && JSON.stringify(params.targetServerIds) !== JSON.stringify(playbookTargets(playbook.steps))) {
+  // Only a card that froze the reviewed definition can be run: one proposed before the digests were recorded (or
+  // one whose playbook has changed since) needs a new proposal. Checked here first so a stale card is refused
+  // before it is claimed, and again under the playbook lock when the run is queued.
+  const definitionSha256 = typeof params.definitionSha256 === "string" ? params.definitionSha256 : null;
+  const riskInputsSha256 = typeof params.riskInputsSha256 === "string" ? params.riskInputsSha256 : null;
+  if (!definitionSha256 || !riskInputsSha256 || !Array.isArray(params.targetServerIds) ||
+      params.serverId || params.serverQuery || action.serverId ||
+      JSON.stringify(params.targetServerIds) !== JSON.stringify(playbookTargets(playbook.steps)) ||
+      playbookDefinitionSha256({ steps: playbook.steps, chainRetry: playbook.chainRetry, teamId: playbook.teamId ?? null }) !== definitionSha256) {
     throw new BusinessError(t("backend.ai.automationProposalChanged"));
   }
   const claimed = await claimPendingHostedAction(action, actor, actionScope, "APPROVED");
@@ -1636,24 +1881,16 @@ async function runPlaybookHostedAction(
     throw new BusinessError(t("backend.ai.actionIsNotPendingConfirmationMayHaveJust"));
   }
 
-  const { runPlaybook } = await import("@/lib/playbook/service");
   let run: { id: string; status: string };
   try {
-    run = Array.isArray(params.targetServerIds)
-      ? await queueReviewedPlaybook(playbook.id, params.targetServerIds, action.id, actor)
-      : await runPlaybook({
+    run = await queueReviewedPlaybook({
+      actionId: action.id,
+      conversationId: action.conversationId,
       playbookId: playbook.id,
-      dryRun: false,
-      createdById: actor.userId,
-      session: {
-        ...actor,
-        currentTeamId: actor.currentTeamId ?? null,
-      },
-      triggerContext: {
-        source: "ai_hosted_action",
-        hostedActionId: action.id,
-      },
-    });
+      targets: params.targetServerIds,
+      definitionSha256,
+      riskInputsSha256,
+    }, actor);
   } catch (error) {
     return recordArtifactCreationError(action, error);
   }

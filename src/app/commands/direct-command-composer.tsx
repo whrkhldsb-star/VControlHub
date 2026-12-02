@@ -42,6 +42,9 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	const names = initial?.fromSnippet ? extractSnippetVariables(command).filter(n => !n.startsWith(".")) : [];
 	const complete = names.every(n => Object.hasOwn(variables, n) && variables[n]?.trim());
 	const body = (names.length ? substituteSnippetVariables(command, variables) : command).trim();
+	// A blank title gets a neutral label, never a piece of the command: titles reach approval lists, notifications
+	// and the audit trail, whose readers may not be allowed to see the command itself.
+	const defaultTitle = t("serversPage.command.title");
 	const [peer, setPeer] = useState(false);
 	const [query, setQuery] = useState("");
 	const [selection, setSelected] = useState(initial?.serverIds ?? []);
@@ -99,7 +102,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	async function dispatch() {
 		if (!ready) return;
 		setSubmitting(true); setError("");
-		const payload = { ...previewPayload, title: title.trim() || body.split(/\r?\n/, 1)[0]!.slice(0, 120), reason: reason.trim() || undefined, submissionMode: "user" };
+		const payload = { ...previewPayload, title: title.trim() || defaultTitle, reason: reason.trim() || undefined, submissionMode: "user" };
 		const fingerprint = JSON.stringify(payload);
 		if (key.current?.fingerprint !== fingerprint) key.current = { fingerprint, id: `command-ui:${randomId()}` };
 		try {
@@ -142,7 +145,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 			<label className="flex items-center gap-2"><input type="checkbox" checked={stopOnFailure} onChange={e => setStopOnFailure(e.target.checked)} />{t("commandsPage.stopOnFailure")}</label>
 		</section>
 		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.command")}</h2>
-			<label className="ui-label grid gap-1">{t("serversPage.command.titleLabel")}<input className={UI_INPUT} maxLength={120} placeholder={t("commandsPage.autoTitle")} value={title} onChange={e => setTitle(e.target.value)} /></label>
+			<label className="ui-label grid gap-1">{t("serversPage.command.titleLabel")}<input className={UI_INPUT} maxLength={120} placeholder={defaultTitle} value={title} onChange={e => setTitle(e.target.value)} /></label>
 			<label className="ui-label grid gap-1">{t("serversPage.command.bodyLabel")}<textarea className={`${UI_INPUT} font-mono`} rows={5} spellCheck={false} ref={editor} required maxLength={MAX_COMMAND_BODY_LENGTH} value={command} onChange={e => setCommand(e.target.value)} /></label>
 			<EditorSnippetPicker editor={editor} onChange={setCommand} mode="immediate" canReadSavedSnippets={canReadSavedSnippets} osHint={homogeneousTargetOs(targets)} />
 			{names.map(n => <label key={n} className="ui-label grid gap-1">{n}<input className={UI_INPUT} required value={Object.hasOwn(variables, n) ? variables[n] : ""} onChange={e => setVariables({ ...variables, [n]: e.target.value })} /></label>)}

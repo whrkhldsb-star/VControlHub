@@ -21,7 +21,7 @@ import {
 } from "./schema";
 import { cancelActiveCommandChild, enqueueApprovedCommandExecution } from "./service-execution";
 import { mayReviewCommandRequest, maySelfReviewCommands } from "./review-scope";
-import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, withVisibleCommandLogs } from "./visibility";
+import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "./visibility";
 import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/server/availability";
@@ -40,6 +40,7 @@ import { maskCommandOutput } from "./output-masker";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
 
 import { approvalEndpointSelect, approvalReceiptId, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
+import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/ai/config-write-policy";
 
 export type CommandConfigReviewPreview = {
@@ -276,7 +277,7 @@ function mapCommandRequest(
     targets: Array<Record<string, unknown>>;
     executionLogs: Array<Record<string, unknown>>;
   },
-  viewer?: { isGlobalAdmin: boolean; configChangePreview?: CommandConfigReviewPreview | null },
+  viewer?: { isGlobalAdmin: boolean; configChangePreview?: CommandConfigReviewPreview | null; commandHidden?: boolean },
 ) {
   const targets = request.targets.map((target) => {
     const server = target.server as { id: string; name: string; host: string; port: number; teamId: string | null } | undefined;
@@ -310,10 +311,15 @@ function mapCommandRequest(
     isGlobalAdmin: viewer?.isGlobalAdmin ?? false,
     visibleServerIds,
   });
+  const commandHidden = viewer?.commandHidden === true;
+  const titleHidden = commandHidden && isCommandDerivedTitle(request.title, request.command);
   return {
     id: request.id,
-    title: request.title,
-    command: request.command,
+    title: titleHidden ? "" : request.title,
+    titleHidden,
+    // The text belongs to its body owner (see resolveCommandBodyOwners): left out for anyone else but an approver.
+    command: commandHidden ? "" : request.command,
+    commandHidden,
     reason: request.reason,
     status: request.status,
     initiatedByType: request.initiatedByType,
@@ -561,9 +567,17 @@ export type CreateCommandInternalOptions = {
     decisionSource: "SELF_REVIEW" | "REVIEWER" | "REQUESTER_CONFIRMED";
     comment?: string;
   };
+  /** Record endpoint receipt rows atomically on creation so dispatch verifies the reviewed endpoints even without human approval rows. */
+  recordEndpointReceipts?: boolean;
   viaToken?: boolean;
   /** Explicit caller `command:execute` status for session-less internal callers (e.g. deployments/rollbacks). */
   submitterMayExecute?: boolean;
+  /**
+   * Scheduled dispatch: runs first in the creating transaction, before the request row is written. It locks the task
+   * row and throws (rolling the request back) unless the task is still the claimed definition this request was built
+   * from; the locked row's approval setting decides whether the request waits for a reviewer.
+   */
+  scheduledTaskGuard?: (tx: Prisma.TransactionClient) => Promise<{ approvalRequired: boolean }>;
 };
 
 export async function previewCommandSubmission(
@@ -777,6 +791,11 @@ export async function createCommandRequest(
 
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
+  // Scheduled task approval is fixed when saved, except global `always` overrides unattended runs.
+  const scheduledTaskApproval = (approvalRequired: boolean | undefined): { requiresApproval: boolean; decisionSource: CommandDecisionSource | null } =>
+    policies.commandApprovalPolicy === "always" || approvalRequired === true
+      ? { requiresApproval: true, decisionSource: null }
+      : { requiresApproval: false, decisionSource: "STANDING_APPROVAL" };
 
   if (internalOptions?.approveOnCreate) {
     if (session) {
@@ -796,13 +815,7 @@ export async function createCommandRequest(
     requiresApproval = false;
     decisionSource = "PLAYBOOK_EXEMPT";
   } else if (origin === "SCHEDULED_TASK") {
-    // Scheduled task approval is fixed when saved, except global `always` overrides unattended runs.
-    if (policies.commandApprovalPolicy === "always") {
-      requiresApproval = true;
-    } else {
-      requiresApproval = payload.approvalRequired ?? false;
-      if (!requiresApproval) decisionSource = "STANDING_APPROVAL";
-    }
+    ({ requiresApproval, decisionSource } = scheduledTaskApproval(payload.approvalRequired));
   } else if (origin === "AI_AUTOMATION" && payload.approvalRequired === false) {
     // Standing approve_once automation: enforce AI policy, risk/denylist, execute permission, and self-review SoD.
     const submitterMayExecute =
@@ -851,13 +864,14 @@ export async function createCommandRequest(
     }
   }
 
-  const status = requiresApproval ? "PENDING_APPROVAL" : "APPROVED";
   const approveOnCreate = !requiresApproval ? internalOptions?.approveOnCreate : undefined;
+  const scheduledTaskGuard = internalOptions?.scheduledTaskGuard;
   let commandRequest: Awaited<ReturnType<typeof prisma.commandRequest.create>> & {
     targets: Prisma.CommandTargetGetPayload<{ select: typeof SUBMISSION_TARGET_SELECT }>[];
   };
   try {
-    const insert = (db: Prisma.TransactionClient) => db.commandRequest.create({
+    // The status is read when the row is written: a scheduled guard may have just decided it from the locked task.
+    const insert = (db: Prisma.TransactionClient, status: "PENDING_APPROVAL" | "APPROVED" = requiresApproval ? "PENDING_APPROVAL" : "APPROVED") => db.commandRequest.create({
       data: {
         title: payload.title,
         command: payload.command,
@@ -888,10 +902,14 @@ export async function createCommandRequest(
       },
       include: { targets: visibleTargets },
     });
-    const needsTransaction = Boolean(recordCreation || approveOnCreate);
+    const needsTransaction = Boolean(recordCreation || approveOnCreate || scheduledTaskGuard || internalOptions?.recordEndpointReceipts);
     commandRequest = needsTransaction ? await prisma.$transaction(async tx => {
+      if (scheduledTaskGuard) {
+        const live = await scheduledTaskGuard(tx);
+        if (origin === "SCHEDULED_TASK") ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired));
+      }
       const created = await insert(tx);
-      if (approveOnCreate) {
+      if (approveOnCreate || internalOptions?.recordEndpointReceipts) {
         const targets = await tx.commandTarget.findMany({
           where: { commandRequestId: created.id },
           select: { id: true, serverId: true, server: { select: approvalEndpointSelect } },
@@ -906,6 +924,8 @@ export async function createCommandRequest(
             })),
           });
         }
+      }
+      if (approveOnCreate) {
         await tx.commandApproval.create({
           data: {
             commandRequestId: created.id,
@@ -1061,10 +1081,23 @@ export async function reviewCommandRequest(
       const targets = await tx.commandTarget.findMany({
         where: { commandRequestId: request.id }, select: { id: true, serverId: true, server: { select: approvalEndpointSelect } },
       });
-      await tx.executionLog.createMany({ data: targets.map(target => ({
-        id: approvalReceiptId(target.id, target.server), commandRequestId: request.id, serverId: target.serverId,
-        summary: `Approved endpoint ${target.server.username}@${target.server.host}:${target.server.port}`,
-      })) });
+      const existingReceipts = typeof tx.executionLog?.findMany === "function"
+        ? await tx.executionLog.findMany({
+            where: { commandRequestId: request.id, id: { startsWith: "approval-" } },
+            select: { id: true },
+          })
+        : [];
+      if (existingReceipts.length > 0) {
+        const receiptIds = new Set(existingReceipts.map((row) => row.id));
+        if (targets.some((target) => !receiptIds.has(approvalReceiptId(target.id, target.server)))) {
+          throw new ConflictError(t("backend.command.connectionChanged"));
+        }
+      } else if (targets.length > 0) {
+        await tx.executionLog.createMany({ data: targets.map(target => ({
+          id: approvalReceiptId(target.id, target.server), commandRequestId: request.id, serverId: target.serverId,
+          summary: `Approved endpoint ${target.server.username}@${target.server.host}:${target.server.port}`,
+        })) });
+      }
     }
     await tx.commandApproval.create({
       data: {
@@ -1269,9 +1302,10 @@ export async function listCommandRequestPage(
   const boundary = filter === "history"
     ? (recent.length > take ? recent[take - 1] : null)
     : (open.length > take ? open[take - 1] : null);
-  const [visibleRows, configActionsByReqId] = await Promise.all([
+  const [visibleRows, configActionsByReqId, bodyOwners] = await Promise.all([
     withVisibleCommandLogs(requests, session),
     loadConfigReviewActionsByRequestId(requests),
+    session ? resolveCommandBodyOwners(requests) : Promise.resolve(new Map<string, string | null>()),
   ]);
   const canApprove = !session || sessionHasPermission(session, "command:approve");
   const isGlobalAdmin = !session || isGlobalTeamManager(session);
@@ -1285,7 +1319,7 @@ export async function listCommandRequestPage(
         });
       }
       const targets = canReadServers ? row.targets.filter(target => target.server.teamId === row.teamId) : [];
-      const bodyReadable = canReadCommandBody(session.userId, row.requesterId, canApprove);
+      const bodyReadable = canReadCommandBody(session.userId, bodyOwners.get(row.id) ?? null, canApprove);
       const visibleServerIds = new Set(targets.map((target) => target.server.id));
       const canSeeDiff =
         bodyReadable &&
@@ -1301,7 +1335,7 @@ export async function listCommandRequestPage(
       return mapCommandRequest({
         ...row, targets, _count: { targets: targets.length },
         executionLogs,
-      }, { isGlobalAdmin, configChangePreview });
+      }, { isGlobalAdmin, configChangePreview, commandHidden: !bodyReadable });
     }),
     nextCursor: boundary ? boundary.createdAt.getTime() + "." + boundary.id : null,
     pendingCount,
@@ -1327,14 +1361,15 @@ export async function getCommandRequestForViewer(session: CommandSessionScope, i
     include,
   });
   if (!row) return null;
-  const [[visibleRow], configActionsByReqId] = await Promise.all([
+  const [[visibleRow], configActionsByReqId, bodyOwners] = await Promise.all([
     withVisibleCommandLogs([row], session),
     loadConfigReviewActionsByRequestId([row]),
+    resolveCommandBodyOwners([row]),
   ]);
   if (!visibleRow) return null;
   const targets = canReadServers ? visibleRow.targets.filter((target) => target.server.teamId === visibleRow.teamId) : [];
   const canApprove = sessionHasPermission(session, "command:approve");
-  const bodyReadable = canReadCommandBody(session.userId, visibleRow.requesterId, canApprove);
+  const bodyReadable = canReadCommandBody(session.userId, bodyOwners.get(visibleRow.id) ?? null, canApprove);
   const linkedConfigAction = configActionsByReqId.get(visibleRow.id);
   const visibleServerIds = new Set(targets.map((target) => target.server.id));
   const canSeeDiff =
@@ -1348,21 +1383,21 @@ export async function getCommandRequestForViewer(session: CommandSessionScope, i
     targets,
     _count: { targets: targets.length },
     executionLogs: canReadServers ? visibleRow.executionLogs : [],
-  }, { isGlobalAdmin: isGlobalTeamManager(session), configChangePreview });
+  }, { isGlobalAdmin: isGlobalTeamManager(session), configChangePreview, commandHidden: !bodyReadable });
 }
 
 /**
  * Safe API serializer for GET /api/commands/[id] and /commands?fromRequestId=:
- * - Enforces commandRequestTeamWhere + canReadCommandBody.
+ * - Enforces commandRequestTeamWhere + canReadCommandBody against the text's owner (resolveCommandBodyOwners: the
+ *   deployment author for a rollback someone else started), not merely the requester.
  * - Masks `command: ""` + `commandHidden: true` and omits logs/outputs for non-owner, non-approver viewers.
  * - Enriches authorized viewers with bounded, secret-masked per-target stdout/stderr + exitCode.
  */
 export async function getCommandRequestDetailForViewer(session: CommandSessionScope, id: string) {
   const request = await getCommandRequestForViewer(session, id);
   if (!request) return null;
-  const canApprove = sessionHasPermission(session, "command:approve");
   const canReadServers = sessionHasPermission(session, "server:read");
-  const bodyReadable = canReadCommandBody(session.userId, request.requesterId, canApprove);
+  const bodyReadable = !request.commandHidden;
 
   if (!bodyReadable) {
     return {

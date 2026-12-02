@@ -8,8 +8,8 @@ import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
 import { exportFileSchema, type ExportFile } from "../config-schema";
 import { buildExportFile } from "../export-service";
 import { sshFixture } from "./ssh-fixture";
-import { encrypt } from "@/lib/crypto/service";
-import { createImportAdmin } from "./import-admin-fixture";
+import { decrypt, encrypt } from "@/lib/crypto/service";
+import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
 
 /**
@@ -51,7 +51,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		await prisma.role.create({ data: { id: `${p}-role-src`, key: `${p}-ops`, name: "Ops" } });
 		await prisma.team.create({ data: { id: `${p}-team-src`, slug: `${p}-acme`, name: "Acme" } });
 		await prisma.user.create({ data: { id: `${p}-user`, username: `${p}-user`, passwordHash: "hash", roles: { create: { roleId: `${p}-role-src` } },
-			twoFactorEnabled: true, twoFactorSecret: "enc:totp", twoFactorRecoveryCodes: ["hash-1", "hash-2"],
+			twoFactorEnabled: true, twoFactorSecret: "JBSWY3DPEHPK3PXP", twoFactorRecoveryCodes: ["hash-1", "hash-2"],
 			teamMembership: { create: { teamId: `${p}-team-src`, identityTemplateId: "identity:customer_admin" } } } });
 		await prisma.sshKey.create({ data: { id: `${p}-key-src`, name: "deploy", ...ssh, teamId: `${p}-team-src` } });
 		await prisma.server.create({ data: { id: `${p}-win`, name: `${p}-win`, host: "203.0.113.8", port: 3389, username: "Administrator", teamId: `${p}-team-src`,
@@ -100,7 +100,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 	});
 
 	it("imports into an instance whose objects carry other ids, keeping every link", async () => {
-		const result = await executeImport(file, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false });
+		const result = await executeImport(file, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false }, await importActor(admin.userId));
 		expect(result).toMatchObject({ errors: [] });
 		expect(result.rolledBack).toBeUndefined();
 
@@ -118,7 +118,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		// A WebDAV node keeps its endpoint, an SFTP node its host-key pin, a 2FA account its recovery codes.
 		expect(await prisma.storageNode.findUniqueOrThrow({ where: { id: `${p}-dav` } })).toMatchObject({ teamId: `${p}-team-dst`, webdavConfigEncrypted: "enc:dav" });
 		expect(await prisma.storageNode.findUniqueOrThrow({ where: { id: `${p}-sftp` } })).toMatchObject({ hostKeySha256: "SHA256:sftp" });
-		expect(await prisma.user.findUniqueOrThrow({ where: { id: `${p}-user` } })).toMatchObject({ twoFactorSecret: "enc:totp", twoFactorRecoveryCodes: ["hash-1", "hash-2"] });
+		expect(decrypt(user.twoFactorSecret!)).toBe("JBSWY3DPEHPK3PXP");
+		expect(user.twoFactorRecoveryCodes).toEqual(["hash-1", "hash-2"]);
 		// Nothing duplicated under the source ids.
 		expect(await prisma.team.count({ where: { id: `${p}-team-src` } })).toBe(0);
 		expect(await prisma.role.count({ where: { id: `${p}-role-src` } })).toBe(0);
@@ -136,7 +137,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 			announcements: tables.announcements.map((row) => ({ ...row, id: `${row.id}-y`, createdBy: ghost })),
 			snippets: tables.snippets.map((row) => ({ ...row, id: `${row.id}-y`, createdBy: ghost })),
 		} };
-		const result = await executeImport(variant, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false });
+		const result = await executeImport(variant, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false }, await importActor(admin.userId));
 		expect(result.errors).toEqual([]);
 		expect(result.rolledBack).toBeUndefined();
 		expect(await prisma.commandTemplate.findUniqueOrThrow({ where: { id: `${p}-tpl-y` } })).toMatchObject({ createdById: null });
@@ -148,14 +149,15 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 	it("does not import a two-factor flag without its secret (standard export)", async () => {
 		const standardUser = { ...file.tables.users.find((user) => user.id === `${p}-user`)!, id: `${p}-std`, username: `${p}-std`, passwordHash: null, twoFactorSecret: null, twoFactorRecoveryCodes: null };
 		expect(standardUser.twoFactorEnabled).toBe(true);
-		const result = await executeImport({ ...file, tables: { ...file.tables, users: [standardUser], userRoles: [], teamMembers: [], userServerAccess: [], userStorageAccess: [] } }, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false });
+		const redacted = { ...file.tables, ...Object.fromEntries(Object.keys(file.tables).map(key => [key, []])), users: [standardUser] };
+		const result = await executeImport({ ...file, exportMode: "standard", tables: redacted }, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false }, await importActor(admin.userId));
 		expect(result.errors).toEqual([]);
 		expect(await prisma.user.findUniqueOrThrow({ where: { id: `${p}-std` } })).toMatchObject({ twoFactorEnabled: false, twoFactorSecret: null });
 	});
 
 	it("refuses, with a clear error, a package whose resources name customers that exist nowhere", async () => {
 		const orphan: ExportFile = { ...file, tables: { ...file.tables, teams: [], users: [], teamMembers: [], userRoles: [], servers: file.tables.servers.map((server) => ({ ...server, id: `${server.id}-x`, teamId: `${p}-team-gone` })) } };
-		const result = await executeImport(orphan, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false });
+		const result = await executeImport(orphan, { dryRun: false, overwriteExisting: false, importUsers: true, importSettings: false }, await importActor(admin.userId));
 		expect(result.rolledBack).toBe(true);
 		expect(result.errors.join(" ")).toContain("IMPORT_FAILED.teams");
 		expect(await prisma.server.count({ where: { id: { endsWith: "-x", startsWith: p } } })).toBe(0);

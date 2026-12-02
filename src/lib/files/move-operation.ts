@@ -115,8 +115,20 @@ export async function executeMoveFile(
     const current = await prisma.fileEntry.findFirst({ where: { id: fileEntryId, isDeleted: false }, select: { relativePath: true } });
     if (!current || current.relativePath !== entry.relativePath) throw new Error(apiCopy("apiCopy.files.op.changed"));
 
-    // Require write on BOTH source and destination. Destination-only ACL would
-    // let a grant on /public pull files out of a restricted source prefix.
+    // Require BOTH read and write on source, plus write on destination.
+    // Write-only source access (drop box) must not allow moving files out into
+    // a readable destination to exfiltrate their contents.
+    const sourceReadAccess = await assertStorageAccess({
+      session,
+      storageNodeId: entry.storageNodeId,
+      relativePath: normalizedCurrentPath.path,
+      operation: "read",
+    });
+    if (!sourceReadAccess.allowed) {
+      return {
+        error: storageAccessDeniedCopy(sourceReadAccess.reason, locale),
+      } satisfies MoveFileActionState;
+    }
     const sourceAccess = await assertStorageAccess({
       session,
       storageNodeId: entry.storageNodeId,
@@ -193,14 +205,26 @@ export async function executeMoveFile(
       throw new BusinessError(tr("backend.storageHardening.files.tooManyChildren"));
     }
     if (descendants.length > 0) {
-      // Source and destination of every descendant in ONE batched check, as the
-      // delete path does: this loop was up to 20 000 round trips (A4-09).
-      const targets = descendants.flatMap((child) => [
-        { storageNodeId: entry.storageNodeId, relativePath: child.relativePath },
-        { storageNodeId: entry.storageNodeId, relativePath: newRelativePath + child.relativePath.slice(entry.relativePath.length) },
-      ]);
-      const capabilities = await getStorageAccessCapabilities({ session, targets });
-      for (const target of targets) {
+      // Source (read + write) and destination (write) of every descendant in
+      // ONE batched check, as the delete path does (A4-09).
+      const sourceTargets = descendants.map((child) => ({
+        storageNodeId: entry.storageNodeId,
+        relativePath: child.relativePath,
+      }));
+      const destTargets = descendants.map((child) => ({
+        storageNodeId: entry.storageNodeId,
+        relativePath: newRelativePath + child.relativePath.slice(entry.relativePath.length),
+      }));
+      const capabilities = await getStorageAccessCapabilities({
+        session,
+        targets: [...sourceTargets, ...destTargets],
+      });
+      for (const target of sourceTargets) {
+        const key = getStorageAccessCapabilityKey(target);
+        const cap = key ? capabilities.get(key) : undefined;
+        if (!cap || cap.canRead !== true || cap.canWrite !== true) throw new ForbiddenError(storageAccessDeniedCopy("no_access", locale));
+      }
+      for (const target of destTargets) {
         const key = getStorageAccessCapabilityKey(target);
         if (!key || capabilities.get(key)?.canWrite !== true) throw new ForbiddenError(storageAccessDeniedCopy("no_access", locale));
       }

@@ -63,6 +63,27 @@ describe("useCostPageState", () => {
 	});
 
 	describe("out-of-order responses", () => {
+		it("never labels the old trend with a newly selected currency, even if the new reads fail", async () => {
+			const { result } = setup();
+			mocks.csrfFetch.mockResolvedValue({ summary: { totalAmount: "90.00" }, entries: [{ id: "aug" }], page: 1, total: 1,
+				snapshots: [{ snapshotDate: "2026-08-01", totalAmount: "90.00" }, { snapshotDate: "2026-08-02", totalAmount: "95.00" }] });
+			await act(() => result.current.refreshAll());
+			expect(result.current.trend).toHaveLength(2);
+			const pending = deferred<unknown>();
+			mocks.csrfFetch.mockReturnValue(pending.promise);
+			let change!: Promise<void>;
+			act(() => { change = result.current.onChangeCurrency("USD"); });
+			expect(result.current.currency).toBe("USD");
+			expect(result.current.trend).toEqual([]);
+			expect(result.current.entries).toHaveLength(1); // Entries each carry their own currency.
+			await act(async () => { pending.reject(refusal("unavailable")); await change; });
+			expect(result.current.summary).toBeNull();
+			expect(result.current.trend).toEqual([]);
+			await act(() => result.current.onChangeMonth("2026-07"));
+			expect(result.current.entries).toEqual([]);
+			expect(result.current.total).toBe(0);
+		});
+
 		it("drops a stale summary so a slow old month cannot repaint the new one", async () => {
 			const slow = deferred<unknown>();
 			mocks.csrfFetch.mockImplementation((url: string) => {

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile, symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -155,6 +155,32 @@ describe("searchFileContents", () => {
 		}
 	});
 
+	it("searches ordinary files without returning rollback or staging data", async () => {
+		const root = await mkdtemp(path.join(os.tmpdir(), "vch-search-private-"));
+		try {
+			await writeFile(path.join(root, "notes.txt"), "needle");
+			await writeFile(path.join(root, ".vch-backup-old.txt"), "needle");
+			await mkdir(path.join(root, ".vch-copy-old"));
+			await writeFile(path.join(root, ".vch-copy-old", "notes.txt"), "needle");
+			findManyMock.mockResolvedValue([{ id: "n", name: "local", driver: "LOCAL", basePath: root }]);
+			expect((await searchFileContents({ query: "needle" })).results.map(row => row.relativePath)).toEqual(["notes.txt"]);
+			expect((await searchFileContents({ query: "needle", searchPath: ".vch-copy-old" })).results).toEqual([]);
+		} finally { await rm(root, { recursive: true, force: true }); }
+	});
+
+	it("checks the physical search directory even when a previously resolved location is stale", async () => {
+		const base = await mkdtemp(path.join(os.tmpdir(), "vch-search-identity-"));
+		try {
+			const root = path.join(base, "node"), outside = path.join(base, "other");
+			await mkdir(root); await mkdir(outside);
+			await writeFile(path.join(outside, "notes.txt"), "needle");
+			await symlink(outside, path.join(root, "docs"), process.platform === "win32" ? "junction" : "dir");
+			findManyMock.mockResolvedValue([{ id: "n", name: "local", driver: "LOCAL", basePath: root }]);
+			// resolveLocalAbsolutePath is the fixture's lexical lookup; the reader must still verify the opened location.
+			expect((await searchFileContents({ query: "needle", searchPath: "docs" })).results).toEqual([]);
+		} finally { await rm(base, { recursive: true, force: true }); }
+	});
+
 	it("does not let recycle-bin matches use up the result cap", async () => {
 		// 101 deleted matches filled the 100 places before the live one was
 		// reached; filtered afterwards, nothing was left.
@@ -217,7 +243,7 @@ describe("searchFileContents", () => {
 				exitCode: 0,
 				stdout: Buffer.from([
 					"/srv/data/docs/a.txt", "/srv/data/docs/a.txt:b.txt", "/srv/data/docs-extra/c.txt",
-					"/srv/data/docs/old\\copy.txt", "",
+					"/srv/data/docs/old\\copy.txt", "/srv/data/docs/.vch-backup-old.txt", "",
 				].join("\0")).toString("base64"),
 				stderr: "",
 			})
@@ -252,6 +278,7 @@ describe("searchFileContents", () => {
 		expect(snippetCommand).toContain("/srv/data/docs/a.txt:b.txt");
 		expect(snippetCommand).not.toContain("copy.txt");
 		expect(snippetCommand).not.toContain("docs-extra");
+		expect(snippetCommand).not.toContain(".vch-backup-old.txt");
 
 		const fullPage = "/srv/data/docs/old\\copy.txt\0".repeat(101);
 		vi.mocked(execRemoteCommand).mockResolvedValueOnce({ exitCode: 0, stdout: Buffer.from(fullPage).toString("base64"), stderr: "" });

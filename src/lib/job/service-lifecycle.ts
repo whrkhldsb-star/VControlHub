@@ -63,16 +63,25 @@ export async function heartbeatJob(
 
 export async function completeJob(jobId: string, workerId: string, result?: JobResult, attempts?: number) {
   const now = new Date();
-  const updated = await prisma.job.updateMany({
-    where: finishableClaim(jobId, workerId, attempts, now),
-    data: {
-      status: JobStatus.COMPLETED,
-      result: result ?? Prisma.JsonNull,
-      completedAt: now,
-      workerHeartbeatAt: now,
-      leaseExpiresAt: null,
-      progress: "100%",
-    },
+  // Commit completion and scrub any quick-service install credentials atomically
+  // (matching failJob/failJobTerminal/cancelJob) so a crash between writes cannot
+  // leave secrets behind in a completed job payload.
+  const updated = await runJobTx(async (tx) => {
+    const res = await tx.job.updateMany({
+      where: finishableClaim(jobId, workerId, attempts, now),
+      data: {
+        status: JobStatus.COMPLETED,
+        result: result ?? Prisma.JsonNull,
+        completedAt: now,
+        workerHeartbeatAt: now,
+        leaseExpiresAt: null,
+        progress: "100%",
+      },
+    });
+    if (res.count > 0) {
+      await scrubQuickServiceJobPayloadSecrets(jobId, tx);
+    }
+    return res;
   });
   if (updated.count > 0) {
     safeRecordJobEvent({

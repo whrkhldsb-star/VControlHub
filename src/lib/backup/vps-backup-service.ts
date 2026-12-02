@@ -39,7 +39,7 @@ import { downloadFile } from "@/lib/ssh/sftp-service";
 import { createLogger } from "@/lib/logging";
 import { config } from "@/lib/config/env";
 import { pendingOffsiteAfter, sendOffsiteFailureAlert, type PendingOffsiteKey } from "./offsite-uploader";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 const vpsBackupLogger = createLogger("vps-backup");
 
@@ -100,16 +100,19 @@ export type VpsOffsiteUploadResult =
 export async function uploadVpsBackupToOffsite(
   recordId: string,
   /** alert: email this record's failure (default; the catch-up sweep sends one summary). */
-  options: { alert?: boolean } = {},
+  options: { alert?: boolean; signal?: AbortSignal } = {},
 ): Promise<VpsOffsiteUploadResult> {
+  options.signal?.throwIfAborted();
   // Serialize the PUT and its receipt with removal of the same archive. A
   // deletion must see an upload that started before its cleanup claim.
   let release: (() => Promise<void>) | null = null;
   try {
     release = await tryAcquireAdvisoryLock("vps-backup-artifact", recordId);
     if (!release) return { ok: true, skipped: true, reason: "backup_busy" };
+    options.signal?.throwIfAborted();
     return await uploadCompletedVpsBackup(recordId, options);
   } catch (error) {
+    if (options.signal?.aborted) throw error;
     // The local backup is already COMPLETED. A catch-up can retry the upload.
     const message = error instanceof Error ? error.message : String(error);
     vpsBackupLogger.warn("Could not prepare VPS offsite upload", { recordId, error: message });
@@ -119,7 +122,7 @@ export async function uploadVpsBackupToOffsite(
   }
 }
 
-async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boolean }): Promise<VpsOffsiteUploadResult> {
+async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boolean; signal?: AbortSignal }): Promise<VpsOffsiteUploadResult> {
   const record = await prisma.vpsBackupRecord.findUnique({
     where: { id: recordId },
     select: {
@@ -176,7 +179,14 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
       ...offsiteConfig,
       timeoutMs: 30 * 60 * 1000,
     });
-    const uploaded = await s3.putFile(offsiteKey, localAbsolutePath, "application/gzip", record.checksumSha256);
+    options.signal?.throwIfAborted();
+    const uploaded = await s3.putFile(
+      offsiteKey,
+      localAbsolutePath,
+      "application/gzip",
+      record.checksumSha256,
+      ...(options.signal ? [options.signal] : []),
+    );
     await prisma.vpsBackupRecord.update({
       where: { id: record.id },
       data: {
@@ -195,6 +205,7 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
       size: localStat.size.toString(),
     };
   } catch (error) {
+    if (options.signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
     const persistedMessage = `[offsite-upload] ${message}`.slice(0, 500);
     vpsBackupLogger.warn("vps offsite upload failed (non-fatal)", {
@@ -218,7 +229,7 @@ async function uploadCompletedVpsBackup(recordId: string, options: { alert?: boo
 }
 
 export async function retryPendingVpsOffsiteUploads(
-  input: { limit?: number } = {},
+  input: { limit?: number; signal?: AbortSignal } = {},
 ) {
   const maxRecords = input.limit === undefined
     ? Number.POSITIVE_INFINITY
@@ -230,6 +241,7 @@ export async function retryPendingVpsOffsiteUploads(
   const errors: string[] = [];
   let after: PendingOffsiteKey | null = null;
   while (observed < maxRecords) {
+    input.signal?.throwIfAborted();
     const take = Math.min(100, maxRecords - observed);
     // Keyset pagination: an uploaded record leaves this filter (see pendingOffsiteAfter).
     const records: PendingOffsiteKey[] = await prisma.vpsBackupRecord.findMany({
@@ -246,7 +258,8 @@ export async function retryPendingVpsOffsiteUploads(
     });
     if (records.length === 0) break;
     for (const record of records) {
-      const result = await uploadVpsBackupToOffsite(record.id, { alert: false });
+      input.signal?.throwIfAborted();
+      const result = await uploadVpsBackupToOffsite(record.id, { alert: false, signal: input.signal });
       if (result.ok && !result.skipped) uploaded += 1;
       else if (result.ok) skipped += 1;
       else {
@@ -299,20 +312,8 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
     include: {
       server: {
         select: {
-          id: true,
-          teamId: true,
-          agentTokenHash: true,
+          ...SSH_CONNECTION_SERVER_SELECT,
           team: { select: { deletedAt: true } },
-          operatingSystem: true,
-          host: true,
-          port: true,
-          username: true,
-          sshKeyId: true,
-          password: true,
-          connectionType: true,
-          managementMode: true,
-          hostKeySha256: true,
-          sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
           enabled: true,
         },
       },
@@ -451,8 +452,6 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
       if (!lstatSync(directory).isDirectory()) throw new ValidationError(t("vpsBackupApi.errorPathEscapesRoot"));
     }
 
-    const { stream, size } = await downloadFile(server.id, remoteFilePath, options.signal, sshParams);
-
     // Write stream to local file + compute sha256. Do not swallow pipeline errors —
     // a failed download must not mark the record COMPLETED (false success).
     const hash = createHash("sha256");
@@ -465,23 +464,18 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
     // The file exists from here on: a transfer cut off half-way must still
     // be cleaned up (only a finished one used to be), or the failed record
     // (localPath null) left a partial archive nothing could delete.
-    const fd = openSync(localAbsolutePath, "wx", 0o600);
+    const { stream, size } = await downloadFile(server.id, remoteFilePath, options.signal, sshParams);
+    let fd: number;
+    try { fd = openSync(localAbsolutePath, "wx", 0o600); }
+    catch (error) { stream.destroy(); throw error; }
     const fileStream = createWriteStream(localAbsolutePath, { fd });
     localWritten = true;
     await pipeline(stream, hashTransform, fileStream);
 
     const sha256 = hash.digest("hex");
-    let fileSize: string | null = null;
-    let sizeBytes = 0;
-    try {
-      const stat = statSync(localAbsolutePath);
-      sizeBytes = stat.size;
-      fileSize = stat.size.toString();
-    } catch {
-      // Fallback to SFTP-reported size
-      sizeBytes = size > 0 ? size : 0;
-      fileSize = sizeBytes > 0 ? sizeBytes.toString() : null;
-    }
+    const sizeBytes = fileStream.bytesWritten;
+    const fileSize = sizeBytes.toString();
+    if (sizeBytes !== size) throw new Error(`VPS backup size mismatch: expected ${size} bytes, received ${sizeBytes}`);
 
     // Guard against empty archives from soft remote failures (missing paths,
     // tar no-op, etc.). A 0-byte (or tiny empty gzip) COMPLETED is worse than FAIL.
@@ -600,7 +594,7 @@ async function failRecord(
   const durationMs = existing?.startedAt
     ? failedAt.getTime() - existing.startedAt.getTime()
     : null;
-  await prisma.vpsBackupRecord.updateMany({
+  const failed = await prisma.vpsBackupRecord.updateMany({
     where: { id: recordId, status: { in: ["PENDING", "RUNNING"] } },
     data: {
       status: "FAILED",
@@ -610,6 +604,18 @@ async function failRecord(
       ...(remotePath ? { remotePath } : {}),
     },
   });
+
+  if (!failed.count && localAbsolutePath) {
+    // The completion write may have committed before its acknowledgement was
+    // lost. The database now owns the archive; do not unlink it as a partial.
+    const saved = await prisma.vpsBackupRecord.findUnique({ where: { id: recordId },
+      select: { status: true, fileSize: true, checksumSha256: true, localPath: true, remotePath: true } });
+    if (saved?.status === "COMPLETED") {
+      return { success: true, fileSize: saved.fileSize, checksumSha256: saved.checksumSha256,
+        localPath: saved.localPath, remotePath: saved.remotePath, errorMessage: null };
+    }
+    if (saved?.localPath) localAbsolutePath = undefined;
+  }
 
   // Best-effort remote cleanup
   if (remotePath && sshParams) {

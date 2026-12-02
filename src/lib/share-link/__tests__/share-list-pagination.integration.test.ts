@@ -21,7 +21,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
       throw new Error("requires an isolated loopback audit/test database");
     }
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
-    await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
+    await prisma.identityTemplate.create({ data: { id: prefix, name: prefix, permissions: ["storage:read"] } });
+    await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash", mustChangePassword: false,
+      teamMembership: { create: { teamId: prefix, identityTemplateId: prefix } } } });
     await prisma.storageNode.create({ data: { id: prefix, name: prefix, driver: "LOCAL", basePath: "/nonexistent-share-fixture", teamId: prefix } });
     const base = Date.parse("2026-01-01T00:00:00Z");
     await prisma.shareLink.createMany({
@@ -43,6 +45,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
     await prisma.storageNode.deleteMany({ where: { id: prefix } });
     await prisma.user.deleteMany({ where: { id: prefix } });
     await prisma.team.deleteMany({ where: { id: prefix } });
+    await prisma.identityTemplate.deleteMany({ where: { id: prefix } });
     await prisma.$disconnect();
   });
 
@@ -157,6 +160,29 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
       expect(revoked).toEqual({ id: share.id, revokedAt: expect.any(Date) });
     } finally {
       await prisma.shareLink.delete({ where: { id: share.id } });
+    }
+  });
+
+  it("applies only the owner's live path grants and stops serving a share when the owner is deleted", async () => {
+    const token = randomUUID();
+    const owner = randomUUID();
+    await prisma.user.create({ data: { id: owner, username: owner, passwordHash: "unused", mustChangePassword: false,
+      teamMembership: { create: { teamId: prefix, identityTemplateId: prefix } } } });
+    const share = await prisma.shareLink.create({ data: { storageNodeId: prefix, path: "docs/file", createdBy: owner, teamId: prefix, tokenHash: hashShareToken(token) } });
+    const otherGrant = await prisma.userStorageAccess.create({ data: { userId: prefix, storageNodeId: prefix, pathPrefix: "other" } });
+    const resolve = () => resolveShareToken(token, undefined, undefined, { authorizedShareId: share.id, claimDownload: false });
+    try {
+      await expect(resolve()).resolves.toMatchObject({ id: share.id });
+      const grant = await prisma.userStorageAccess.create({ data: { userId: owner, storageNodeId: prefix, pathPrefix: "other" } });
+      await expect(resolve()).rejects.toMatchObject({ status: 404 });
+      await prisma.userStorageAccess.delete({ where: { id: grant.id } });
+      await prisma.user.delete({ where: { id: owner } });
+      expect((await prisma.shareLink.findUniqueOrThrow({ where: { id: share.id } })).createdBy).toBeNull();
+      await expect(resolve()).rejects.toMatchObject({ status: 404 });
+    } finally {
+      await prisma.userStorageAccess.delete({ where: { id: otherGrant.id } });
+      await prisma.shareLink.delete({ where: { id: share.id } });
+      await prisma.user.deleteMany({ where: { id: owner } });
     }
   });
 

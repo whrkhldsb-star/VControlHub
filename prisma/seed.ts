@@ -232,10 +232,7 @@ async function seedDefaultLocalStorageNode(teamId: string | null) {
     // Create-time defaults only (A10-04): every deploy re-ran this seed and
     // reset the node's name, direct-access mode, public URL and TTL that an
     // operator had configured, and re-marked it default.
-    update: {
-      driver: "LOCAL",
-      ...(existingDefaultNode ? {} : { isDefault: true }),
-    },
+    update: {},
     create: {
       id: "node_local_default",
       name: "本机默认存储",
@@ -252,12 +249,8 @@ async function seedDefaultLocalStorageNode(teamId: string | null) {
       teamId,
     },
   });
-  if (teamId) {
-    await prisma.storageNode.updateMany({
-      where: { id: "node_local_default", teamId: null },
-      data: { teamId },
-    });
-  }
+  // An unassigned legacy node may contain another customer's files. Only the
+  // one-time ownership migration (or an administrator) may release quarantine.
   seedLog("seedDefaultLocalStorageNode:done");
 }
 

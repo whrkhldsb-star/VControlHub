@@ -39,6 +39,8 @@ type SftpSyncNode = Prisma.StorageNodeGetPayload<{
       select: {
         id: true;
         teamId: true;
+        origin: true;
+        agentTokenHash: true;
         host: true;
         port: true;
         username: true;
@@ -452,6 +454,10 @@ export async function getSftpSyncNode(
         select: {
           id: true,
           teamId: true,
+          // resolveStorageSshCredentials pins a customer-origin host and binds an Agent job to this token
+          // hash: without them an Agent-only node's sync was refused as an offline Agent.
+          origin: true,
+          agentTokenHash: true,
           host: true,
           port: true,
           username: true,

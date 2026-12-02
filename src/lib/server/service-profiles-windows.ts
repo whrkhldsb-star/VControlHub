@@ -12,6 +12,7 @@ import { listRemoteDirectory } from "@/lib/ssh/client";
 import { requireApprovedSshHostKey } from "@/lib/ssh/host-key";
 import { decryptServerPassword, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
+import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-gateway-key";
 import { createServerSchema, type CreateServerInput, type CreateServerPayload } from "./schema";
 import { findServerProfileForSession, savedProfileBinding, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "./service-profile-includes";
 import {
@@ -40,6 +41,8 @@ export async function createWindowsServerProfile(
   if (payload.windowsSftpEnabled) {
     const ssh = {
       host: payload.host,
+      // The node will be saved as a customer server: dial the host check's public address, not a fresh lookup.
+      ...(session && serverOriginData(session).origin === "CUSTOMER" ? { pinCustomerHost: true } : {}),
       port: payload.windowsSftpPort,
       username: payload.windowsSftpUsername!,
       password: payload.windowsSftpPassword!,
@@ -92,11 +95,12 @@ export async function createWindowsServerProfile(
       ? [t("backend.server.agentInstallPending")]
       : [];
     const refreshed = payload.windowsSftpEnabled
-      ? await prisma.server.findUnique({ where: { id: server.id }, include: SERVER_PROFILE_INCLUDE })
+      ? await prisma.server.findUnique({ where: { id: server.id, ...savedProfileBinding(server) }, include: SERVER_PROFILE_INCLUDE })
       : server;
+    if (!refreshed) throw new NotFoundError(t("backend.server.nodeNotFound"));
     safeRevalidatePath("/storage");
     safeRevalidatePath("/files");
-    return { ...await enrichServerForSession(refreshed ?? server, session), onboardingWarnings, draftReason: null };
+    return { ...await enrichServerForSession(refreshed, session), onboardingWarnings, draftReason: null };
   } finally { await release(); }
 }
 
@@ -161,13 +165,13 @@ export async function updateWindowsServerProfile(
   )) {
     throw new ValidationError(t("backend.server.endpointChangeNeedsPassword"));
   }
-  if (current.fileProxyPort && current.fileProxyPort > 0 && (
-    payload.host !== current.host ||
-    (nextSftp && (nextSftp.port !== (existingSftp?.port ?? 22) ||
-      nextSftp.username !== (existingSftp?.username ?? "") ||
-      nextSftp.basePath !== (existingSftp?.basePath ?? "") ||
-      Boolean(input.windowsSftpPassword)))
-  )) {
+  const gatewayEndpointChanged = payload.host !== current.host || Boolean(nextSftp && existingSftp &&
+    (nextSftp.port !== (existingSftp.port ?? 22) || nextSftp.username !== existingSftp.username ||
+      (existingSftp.host != null && existingSftp.host.toLowerCase() !== payload.host.toLowerCase())));
+  // A failed installation can clear the advertised port while the old listener still serves files.
+  const gatewayMayBeRunning = mayHaveManagedGateway(current) || (existingSftp?.publicBaseUrl && existingSftp.directAccessMode !== "PROXY");
+  if (gatewayMayBeRunning && (gatewayEndpointChanged || (nextSftp &&
+    (nextSftp.basePath !== existingSftp?.basePath || input.windowsSftpPassword)))) {
     throw new ValidationError(t("backend.server.windowsDisableGatewayBeforeSftpEdit"));
   }
   if (nextSftp) {
@@ -184,7 +188,10 @@ export async function updateWindowsServerProfile(
   let nextSftpHostKey = current.hostKeySha256;
   if (nextSftp) {
     const sameEndpoint = payload.host === current.host && nextSftp.port === (existingSftp?.port ?? 22);
-    const ssh = { host: payload.host, port: nextSftp.port, username: nextSftp.username, password: nextSftp.password };
+    const ssh = {
+      host: payload.host, port: nextSftp.port, username: nextSftp.username, password: nextSftp.password,
+      ...(current.origin === "CUSTOMER" ? { pinCustomerHost: true } : {}),
+    };
     nextSftpHostKey = await requireApprovedSshHostKey({
       ssh,
       pinnedHostKeySha256: sameEndpoint ? current.hostKeySha256 : null,
@@ -204,12 +211,13 @@ export async function updateWindowsServerProfile(
       if (!cleanup.removed) onboardingWarnings.push(t(cleanup.requested ? "backend.server.agentCleanupRequested" : "backend.server.agentCleanupPending"));
     }
     const updated = await prisma.$transaction(async (tx) => {
-    const saved = await tx.server.update({ where: { id: serverId, teamId: current.teamId, host: current.host, port: current.port, username: current.username, managementMode: current.managementMode, hostKeySha256: current.hostKeySha256, directGatewayKeyVersion: current.directGatewayKeyVersion, enabled: current.enabled, password: current.password, rdpPassword: current.rdpPassword }, data: {
+    const saved = await tx.server.update({ where: { id: serverId, teamId: current.teamId, host: current.host, port: current.port, username: current.username, managementMode: current.managementMode, hostKeySha256: current.hostKeySha256, directGatewayKeyVersion: current.directGatewayKeyVersion, directGatewayDesiredEnabled: current.directGatewayDesiredEnabled, enabled: current.enabled, password: current.password, rdpPassword: current.rdpPassword }, data: {
       ...(reconfigureAgent ? { ...resetAgentForModeChange(), onboardingStatus: "NEEDS_ATTENTION", onboardingLastError: null } : {}),
       name: payload.name, host: payload.host, port: payload.port, username: payload.username,
       description: payload.description, tags: payload.tags,
       ...(authorizedPolicyTags !== undefined ? { policyTags: authorizedPolicyTags } : {}),
       managementMode: nextManagementMode,
+      ...(gatewayEndpointChanged && { directGatewayKeyVersion: Math.max(firstDirectGatewayKeyVersion("WINDOWS"), current.directGatewayKeyVersion) + 1, directGatewayDesiredDomain: null }),
       ...(nextSftp && { hostKeySha256: nextSftpHostKey }),
       ...(nextSftp && input.windowsSftpPassword && { password: encryptServerPassword(nextSftp.password) }),
       ...(rdpInput.rdpPassword !== undefined && { rdpPassword: encrypt(payload.password) }),
@@ -244,7 +252,7 @@ export async function updateWindowsServerProfile(
           name: `${payload.name} storage`, driver: "SFTP", basePath: nextSftp.basePath,
           host: null, port: nextSftp.port, username: nextSftp.username,
           hostKeySha256: nextSftpHostKey, serverId,
-          directAccessMode: "PROXY", ...(session ? teamCreateData(session) : {}),
+          directAccessMode: "PROXY", teamId: current.teamId,
         } });
       }
     }

@@ -4,6 +4,9 @@ import { prisma } from "@/lib/db";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 
+// A redacted import supplies no usable password. Its placeholder is never a fallback login.
+export const IMPORT_RESET_PASSWORD_HASH = "DISABLED_IMPORT_RESET";
+
 function isTransactionConflict(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
   if (error.code === "P2034") return true;
@@ -48,6 +51,9 @@ export async function assertAdminAccessMayBeRemoved(userId: string, db: Prisma.T
     where: {
       id: { not: userId },
       status: "ACTIVE",
+      passwordHash: { not: IMPORT_RESET_PASSWORD_HASH },
+      OR: [{ twoFactorEnabled: false }, { twoFactorSecret: { not: "" } }],
+      teamMembership: { is: null },
       roles: { some: { role: { key: "admin" } } },
     },
   });

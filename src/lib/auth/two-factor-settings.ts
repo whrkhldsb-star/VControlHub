@@ -47,8 +47,9 @@ export async function updateTwoFactorCredentials(
   session: SessionPayload,
   verified: TwoFactorCredentialSnapshot,
   data: FactorUpdate,
-  db: Prisma.TransactionClient = prisma,
-) {
+  db?: Prisma.TransactionClient,
+): Promise<ReturnType<typeof captureSessionCredentialBinding>> {
+  if (!db) return prisma.$transaction(tx => updateTwoFactorCredentials(session, verified, data, tx));
   // A revocation can land after the API guard but before the credential read.
   // That newer database snapshot must not refresh the revoked caller's cookie.
   assertSessionCredentialBinding(session, verified);
@@ -67,12 +68,10 @@ export async function updateTwoFactorCredentials(
     throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
   // Revoke active API bearer tokens alongside cookie sessions whenever 2FA posture changes.
-  if (typeof (db as { apiToken?: { updateMany?: unknown } }).apiToken?.updateMany === "function") {
-    await db.apiToken.updateMany({
-      where: { createdBy: session.userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-  }
+  await db.apiToken.updateMany({
+    where: { createdBy: session.userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
   // Carry the exact state installed by this operation through cookie minting.
   // Re-reading a newer epoch would bless a concurrent reset we never proved.
   return captureSessionCredentialBinding({

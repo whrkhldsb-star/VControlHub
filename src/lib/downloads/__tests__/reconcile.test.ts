@@ -173,6 +173,13 @@ describe("reconcileStaleRunningDownloadTasks — direct", () => {
 
     expect(res.failed).toBe(1);
   });
+
+  it("also applies the unreachable deadline when SSH preparation fails before the probe", async () => {
+    queueStaleTasks([directRow({ updatedAt: new Date(Date.now() - 7 * 60 * 60_000) })]);
+    ssh.buildSshParamsFromServer.mockRejectedValueOnce(new Error("address unavailable"));
+    expect(await reconcileStaleRunningDownloadTasks()).toMatchObject({ failed: 1 });
+    expect(ssh.execRemoteCommand).not.toHaveBeenCalled();
+  });
 });
 
 describe("reconcileStaleRunningDownloadTasks — relay", () => {

@@ -80,7 +80,7 @@ func (s share) replaceRecord(name string, value any) error {
 		err = s.renamePinned(temp, name, true)
 	}
 	if err != nil {
-		s.root.Remove(temp)
+		s.removeMarker(temp)
 	}
 	return err
 }
@@ -99,6 +99,6 @@ func (s share) pendingReceipt() *receipt {
 
 func (s share) expireJob(name string, modified, now time.Time) {
 	if now.Sub(modified) > 48*time.Hour {
-		s.root.Remove(path.Join(s.stageDir(), name))
+		s.removeMarker(name)
 	}
 }

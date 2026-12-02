@@ -29,7 +29,7 @@ vi.mock("@/lib/job/service", () => ({
   pruneCompletedJobsByType: mocks.pruneCompletedJobsByType,
 }));
 vi.mock("@/lib/job/heartbeat-runner", () => ({
-  runWithLeaseHeartbeat: vi.fn(async ({ run }: { run: () => Promise<unknown> }) => run()),
+  runWithLeaseHeartbeat: vi.fn(async ({ run }: { run: (signal: AbortSignal) => Promise<unknown> }) => run(new AbortController().signal)),
 }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
 vi.mock("../trigger-service", () => ({
@@ -77,6 +77,14 @@ describe("Playbook Cron trigger worker", () => {
       expect.stringContaining(":playbook-trigger:"),
       { initialized: 2, dispatched: 1, advanced: 1 },
     );
+  });
+
+  it("does not start either schedule sweep after an unsuccessful initial renewal", async () => {
+    mocks.heartbeatJob.mockResolvedValueOnce({ count: 0 });
+    await expect(runPlaybookTriggerTickJobWorkerOnce("test")).resolves.toBe(true);
+    expect(mocks.initializeUnscheduledCronPlaybooks).not.toHaveBeenCalled();
+    expect(mocks.dispatchDueCronPlaybooks).not.toHaveBeenCalled();
+    expect(mocks.completeJob).not.toHaveBeenCalled();
   });
 
   it("marks the tick retryable when scheduling fails", async () => {

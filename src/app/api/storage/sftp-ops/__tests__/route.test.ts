@@ -103,6 +103,17 @@ vi.mock("@/lib/storage/access-control", () => ({
     });
   }),
   releaseStorageQuotaGuard: releaseQuotaGuardMock,
+  getStorageAccessCapabilityKey: (target: { storageNodeId: string; relativePath: string }) =>
+    `${target.storageNodeId}:${target.relativePath}`,
+  getStorageAccessCapabilities: vi.fn(
+    async ({ targets }: { targets: Array<{ storageNodeId: string; relativePath: string }> }) =>
+      new Map(
+        targets.map((target) => [
+          `${target.storageNodeId}:${target.relativePath}`,
+          { canRead: true, canWrite: true, canDelete: true },
+        ]),
+      ),
+  ),
 }));
 
 vi.mock("@/lib/db", async (importOriginal) => ({
@@ -1205,6 +1216,47 @@ describe("/api/storage/sftp-ops", () => {
         }),
       );
       expect(renameRemoteFileMock).not.toHaveBeenCalled();
+    });
+
+    it("refuses rename from a write-only source path (F-1)", async () => {
+      vi.clearAllMocks();
+      requireApiSessionMock.mockResolvedValueOnce(session);
+      sessionHasPermissionMock.mockReturnValue(true);
+      assertStorageAccessMock.mockImplementation(async (input?: unknown) => {
+        const op = (input as { operation?: string } | undefined)?.operation;
+        return op === "read" ? { allowed: false, reason: "no_access" } : { allowed: true };
+      });
+      mockWindowsSftpNode();
+
+      const res = await POST(request({ nodeId: "node_win", action: "rename", path: "inbox/secret.txt", newPath: "mine/loot.txt" }));
+      expect(res.status).toBe(403);
+      expect(renameRemoteFileMock).not.toHaveBeenCalled();
+    });
+
+    it("keeps the updated index on lost rename acknowledgement when remote source is gone and destination matches (F-5)", async () => {
+      vi.clearAllMocks();
+      requireApiSessionMock.mockResolvedValueOnce(session);
+      sessionHasPermissionMock.mockReturnValue(true);
+      assertStorageAccessMock.mockResolvedValue({ allowed: true });
+      mockWindowsSftpNode();
+      prismaMock.$transaction.mockImplementation(async (fn: (tx: typeof prismaMock) => Promise<unknown>) => fn(prismaMock));
+      // 1: initial stat source, 2: pre-rename statBackingObject dest (missing), 3: post-error sourceAfter (missing), 4: post-error destAfter (file size 42)
+      statRemoteEntryMock
+        .mockResolvedValueOnce({ type: "file", size: 42, modifyTime: 1000 })
+        .mockRejectedValueOnce(Object.assign(new Error("ENOENT"), { code: 2 }))
+        .mockRejectedValueOnce(Object.assign(new Error("ENOENT"), { code: 2 }))
+        .mockResolvedValueOnce({ type: "file", size: 42, modifyTime: 1000 });
+      prismaMock.fileEntry.findFirst
+        .mockResolvedValueOnce({ entryType: "FILE", size: BigInt(42) })
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
+      renameRemoteFileMock.mockRejectedValueOnce(new Error("connection reset"));
+
+      const res = await POST(request({ nodeId: "node_win", action: "rename", path: "a.txt", newPath: "b.txt" }));
+      expect(res.status).toBe(200);
+      // Only the forward index rename transaction ran — no rollback transaction.
+      expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
     });
   });
 });

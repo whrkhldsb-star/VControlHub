@@ -42,6 +42,7 @@ import {
   resetCapacityForecastCache,
 } from "../capacity-alert-link";
 import type { ServerCapacityForecast } from "../capacity-predict";
+import { sampledEndpoint } from "../sample-binding";
 
 function serverForecast(partial: Partial<ServerCapacityForecast> & { serverId: string }): ServerCapacityForecast {
   return {
@@ -92,7 +93,7 @@ describe("evaluateCapacityLinkedAlerts", () => {
     vi.clearAllMocks();
     // The forecast is cached for 15 min in production (A2-11); each case here brings its own.
     resetCapacityForecastCache();
-    teamServersMock.mockImplementation(async ({ where }) => where.id.in.map((id: string) => ({ id })));
+    teamServersMock.mockImplementation(async ({ where }) => where.AND[0].OR.map(({ id }: { id: string }) => ({ id })));
     openOrRefreshMock.mockResolvedValue({
       incidentId: "inc1",
       created: true,
@@ -110,14 +111,26 @@ describe("evaluateCapacityLinkedAlerts", () => {
       enabled: true, durationSeconds: 0, matchState: {}, updatedAt: new Date(), lastMatchedAt: null, lastTriggeredAt: null,
       cooldownMinutes: 0, silenceWindows: [], serverIds: [], notifyChannels: ["in_app"], playbookIds: ["book"], webhookUrl: null, onCallUserIds: [],
     };
-    getCapacityForecastMock.mockResolvedValue({ servers: [serverForecast({ serverId: "host" })] });
-    teamServersMock.mockResolvedValueOnce([{ id: "host" }]).mockResolvedValueOnce([]);
-    expect((await evaluateCapacityLinkedAlerts([rule])).fired).toBe(1);
+    const endpoint = { teamId: "customer", host: "old.example", enabled: true, username: "user", port: 22,
+      hostKeySha256: "pin", agentTokenHash: null, managementMode: "DIRECT" };
+    getCapacityForecastMock.mockResolvedValue({ summary: { generatedAt: new Date().toISOString() },
+      servers: [{ ...serverForecast({ serverId: "host" }), [sampledEndpoint]: endpoint }] });
+    let live = { id: "host", ...endpoint };
+    teamServersMock.mockImplementation(async ({ where }) => {
+      const candidates = where.AND?.[0]?.OR ?? where.id.in.map((id: string) => ({ id }));
+      return candidates.some((candidate: Partial<typeof live>) =>
+        (Object.keys(candidate) as (keyof typeof live)[]).every(key => candidate[key] === live[key])) ? [{ id: live.id }] : [];
+    });
+    expect((await evaluateCapacityLinkedAlerts([{ ...rule, version: "rule-v1" }])).fired).toBe(1);
+    expect(openOrRefreshMock.mock.calls[0]![0].evaluation[sampledEndpoint]).toEqual(endpoint);
+    // Even a platform rule sees this id as enabled after a transfer; a tenant rule still sees a changed host in its own team.
+    live = teamId ? { ...live, host: "replacement.example" } : { ...live, teamId: "replacement-owner" };
     expect((await evaluateCapacityLinkedAlerts([rule])).fired).toBe(0);
     expect(getCapacityForecastMock).toHaveBeenCalledOnce();
     expect(openOrRefreshMock).toHaveBeenCalledOnce();
     expect(teamServersMock).toHaveBeenLastCalledWith({
-      where: { id: { in: ["host"] }, enabled: true, ...(teamId ? { teamId } : {}), OR: [{ teamId: null }, { team: { deletedAt: null } }] },
+      where: { enabled: true, ...(teamId ? { teamId } : {}), OR: [{ teamId: null }, { team: { deletedAt: null } }],
+        AND: [{ OR: [{ id: "host", ...endpoint }] }] },
       select: { id: true },
     });
     const session = { userId: "reader", roles: ["operator" as const], currentTeamId: "customer" };
@@ -125,7 +138,7 @@ describe("evaluateCapacityLinkedAlerts", () => {
     expect(getCapacityForecastMock).toHaveBeenCalledTimes(2);
     expect(getCapacityForecastMock).toHaveBeenLastCalledWith(expect.objectContaining({ session }));
     expect(teamServersMock).toHaveBeenLastCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ AND: [expect.objectContaining({ AND: expect.arrayContaining([{ teamId: "customer" }]) })] }),
+      where: expect.objectContaining({ AND: expect.arrayContaining([expect.objectContaining({ AND: expect.arrayContaining([{ teamId: "customer" }]) })]) }),
     }));
   });
 

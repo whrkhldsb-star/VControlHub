@@ -56,7 +56,8 @@ describe("AI hosted file and Docker tools", () => {
 
   it("builds safe file listing and search commands", () => {
     expect(buildCommand("list_files", { path: "/var/log" })).toContain("'/var/log' directory");
-    expect(buildCommand("search_files", { path: "/var/log", query: "error", filePattern: "*.log" })).toContain("grep -rFInI");
+    // A checked directory, then the walker that prunes protected trees and checks each file before reading it.
+    expect(buildCommand("search_files", { path: "/var/log", query: "error", filePattern: "*.log" })).toContain("'/var/log' tree python3 -I -c ");
     expect(buildCommand("read_file", { filePath: "/etc/hosts", tail: 20 })).toContain("'/etc/hosts' file tail -n 20");
   });
 

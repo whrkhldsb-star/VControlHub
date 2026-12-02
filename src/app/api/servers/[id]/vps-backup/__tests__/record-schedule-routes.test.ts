@@ -25,11 +25,20 @@ vi.mock("@/lib/http/rate-limit-presets", () => ({
 
 const mocks = vi.hoisted(() => ({
 	assertServerTeamAccess: vi.fn(), recordFindFirst: vi.fn(), serverFindUnique: vi.fn(), scheduleFindFirst: vi.fn(),
+	transaction: vi.fn(),
 	deleteVpsBackupRecord: vi.fn(), createVpsBackupRecord: vi.fn(), enqueueJob: vi.fn(),
 	updateVpsBackupSchedule: vi.fn(), deleteVpsBackupSchedule: vi.fn(), auditUserAction: vi.fn(),
 }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: mocks.assertServerTeamAccess }));
-vi.mock("@/lib/db", () => ({ prisma: { vpsBackupRecord: { findFirst: mocks.recordFindFirst }, server: { findUnique: mocks.serverFindUnique }, vpsBackupSchedule: { findFirst: mocks.scheduleFindFirst } } }));
+vi.mock("@/lib/db", () => {
+	const tx = {
+		vpsBackupRecord: { findFirst: mocks.recordFindFirst },
+		server: { findUnique: mocks.serverFindUnique },
+		vpsBackupSchedule: { findFirst: mocks.scheduleFindFirst },
+		$transaction: mocks.transaction,
+	};
+	return { prisma: tx };
+});
 vi.mock("@/lib/backup/vps-backup-service", async (original) => ({ ...((await original()) as Record<string, unknown>), deleteVpsBackupRecord: mocks.deleteVpsBackupRecord, createVpsBackupRecord: mocks.createVpsBackupRecord }));
 vi.mock("@/lib/backup/vps-backup-schedule-service", async (original) => ({ ...((await original()) as Record<string, unknown>), updateVpsBackupSchedule: mocks.updateVpsBackupSchedule, deleteVpsBackupSchedule: mocks.deleteVpsBackupSchedule }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
@@ -46,6 +55,13 @@ const scheduleParams = Promise.resolve({ id: "srv_1", scheduleId: "sch_1" });
 describe("VPS backup record and schedule routes", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		mocks.transaction.mockImplementation(async (fn: (tx: unknown) => Promise<unknown>) =>
+			fn({
+				vpsBackupRecord: { findFirst: mocks.recordFindFirst },
+				server: { findUnique: mocks.serverFindUnique },
+				vpsBackupSchedule: { findFirst: mocks.scheduleFindFirst },
+			}),
+		);
 		routeSession.current = customerSession(["server:write"]);
 		mocks.assertServerTeamAccess.mockResolvedValue({ ok: true });
 		mocks.recordFindFirst.mockResolvedValue({ id: "rec_1", status: "FAILED", backupType: "FULL", paths: ["/srv"] });
@@ -81,8 +97,8 @@ describe("VPS backup record and schedule routes", () => {
 	it("retries a failed record as a fresh record that inherits type and paths", async () => {
 		const res = await retry.POST(req("POST", "http://local/x"), { params: recordParams });
 		expect(res.status).toBeLessThan(300);
-		expect(mocks.createVpsBackupRecord).toHaveBeenCalledWith({ serverId: "srv_1", backupType: "FULL", createdBy: "u_cust", paths: ["/srv"] });
-		expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ recordId: "rec_2", serverId: "srv_1", paths: ["/srv"] }), teamId: "team_1", maxAttempts: 1 }));
+		expect(mocks.createVpsBackupRecord).toHaveBeenCalledWith({ serverId: "srv_1", backupType: "FULL", createdBy: "u_cust", paths: ["/srv"] }, expect.anything());
+		expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({ recordId: "rec_2", serverId: "srv_1", paths: ["/srv"] }), teamId: "team_1", maxAttempts: 1 }), expect.anything());
 		mocks.recordFindFirst.mockResolvedValue({ id: "rec_1", status: "COMPLETED", backupType: "FULL", paths: [] });
 		expect((await retry.POST(req("POST", "http://local/x"), { params: recordParams })).status).toBe(409);
 		mocks.serverFindUnique.mockResolvedValue({ id: "srv_1", name: "web", enabled: false, teamId: "team_1" });

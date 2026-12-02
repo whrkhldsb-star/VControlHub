@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { dockerRequest } from "@/lib/docker/engine-client";
+import { dockerReadStatus, dockerRequest } from "@/lib/docker/engine-client";
 import { parseDockerStats } from "@/lib/docker/stats";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -101,7 +101,7 @@ export async function GET(req: NextRequest) {
           `/containers/${stats}/stats?stream=false`,
           { serverId, expectedTeamId, expectedEndpoint, unavailableData: {}, loggerScope: "api:docker:containers" },
         );
-        if (!statsResult.ok) return NextResponse.json(statsResult);
+        if (!statsResult.ok) return NextResponse.json(statsResult, { status: dockerReadStatus(statsResult) });
         // Engine-unreachable is reported as ok:true + dockerAvailable:false with
         // empty data; surfacing that as a parsed stats object shows fabricated
         // 0% CPU/mem instead of an honest "Docker unavailable" signal.
@@ -120,7 +120,7 @@ export async function GET(req: NextRequest) {
           `/containers/${stats}/json`,
           { serverId, expectedTeamId, expectedEndpoint, unavailableData: {}, loggerScope: "api:docker:containers" },
         );
-        if (!detailResult.ok) return NextResponse.json(detailResult, { status: detailResult.status >= 400 ? detailResult.status : 502 });
+        if (!detailResult.ok) return NextResponse.json(detailResult, { status: dockerReadStatus(detailResult) });
         const detailData =
           detailResult.data && typeof detailResult.data === "object"
             ? (detailResult.data as { Name?: string })
@@ -142,7 +142,7 @@ export async function GET(req: NextRequest) {
           `/containers/${logs}/logs?stdout=true&stderr=true&tail=${tail}`,
           { serverId, expectedTeamId, expectedEndpoint, unavailableData: {}, loggerScope: "api:docker:containers", decode: "docker-logs" },
         );
-        return NextResponse.json({ ...logsResult, dockerScope: logsScope });
+        return NextResponse.json({ ...logsResult, dockerScope: logsScope }, { status: dockerReadStatus(logsResult) });
       }
 
       if (id) {
@@ -168,14 +168,14 @@ export async function GET(req: NextRequest) {
             });
           }
         }
-        return NextResponse.json({ ...inspectResult, dockerScope: inspectScope });
+        return NextResponse.json({ ...inspectResult, dockerScope: inspectScope }, { status: dockerReadStatus(inspectResult) });
       }
 
       const { result: listResult, scope: listScope } = await dockerRequest(
         "/containers/json?all=true",
         { serverId, expectedTeamId, expectedEndpoint, unavailableData: [], loggerScope: "api:docker:containers" },
       );
-      return NextResponse.json({ ...listResult, dockerScope: listScope });
+      return NextResponse.json({ ...listResult, dockerScope: listScope }, { status: dockerReadStatus(listResult) });
     },
   );
 }

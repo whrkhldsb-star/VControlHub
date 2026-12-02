@@ -1,6 +1,20 @@
 #!/bin/sh
 set -eu
 
+# Construct DATABASE_URL with percent-encoded credentials when Compose supplies raw
+# POSTGRES_* fields and DATABASE_URL is unset or still the shipped placeholder, so
+# passwords containing /, #, %, @, or : work cleanly without clobbering custom URLs.
+if [ "${VCH_COMPOSE_BUILD_DATABASE_URL:-0}" = "1" ] && [ -n "${POSTGRES_PASSWORD:-}" ] && { [ -z "${DATABASE_URL:-}" ] || [ "${DATABASE_URL}" = "postgresql://vcontrolhub@postgres:5432/vcontrolhub" ]; }; then
+  DATABASE_URL="$(node -e 'const e=process.env;process.stdout.write("postgresql://"+encodeURIComponent(e.POSTGRES_USER||"vcontrolhub")+":"+encodeURIComponent(e.POSTGRES_PASSWORD||"")+"@"+(e.POSTGRES_HOST||"postgres")+":"+(e.POSTGRES_PORT||"5432")+"/"+encodeURIComponent(e.POSTGRES_DB||"vcontrolhub"))')"
+  export DATABASE_URL
+fi
+
+# One-off commands (e.g. `docker compose run --rm app node scripts/backup.mjs`)
+# receive the constructed DATABASE_URL without running migrations or starting services.
+if [ "$#" -gt 0 ]; then
+  exec "$@"
+fi
+
 # Serialize prisma migrate deploy + seed across concurrently starting replicas
 # (D-02). A PostgreSQL *session* advisory lock is held for the whole
 # migrate+seed section: whichever replica takes it first becomes the migration
@@ -29,7 +43,9 @@ cleanup_lock_dir() {
 # then holds the session until SIGTERM, which closes the client and ends the
 # session (releasing the lock).
 acquire_migration_lock() {
-  node -e '
+  # The background shell must become the lock owner. Killing a wrapper shell
+  # can leave its Node child holding the PostgreSQL lock for the container's lifetime.
+  exec node -e '
     const { Client } = require("pg");
     const client = new Client({ connectionString: process.env.DATABASE_URL });
     const die = (message) => { console.error("entrypoint migration lock: " + message); process.exit(1); };

@@ -49,7 +49,7 @@ describe("/api/tickets/[id]", () => {
         permission === "ticket:create",
     );
     mocks.canViewTicket.mockResolvedValue(true);
-    mocks.getTicketById.mockResolvedValue({ id: "tk1", title: "Need help" });
+    mocks.getTicketById.mockResolvedValue({ id: "tk1", title: "Need help", assigneeId: "u1" });
     mocks.updateTicketStatus.mockResolvedValue({ id: "tk1", status: "RESOLVED" });
     mocks.addTicketComment.mockResolvedValue({ id: "comment1", body: "done" });
   });
@@ -58,13 +58,14 @@ describe("/api/tickets/[id]", () => {
     const response = await route.GET(new Request("http://local/api/tickets/tk1"), params());
 
     expect(response.status).toBe(200);
-    expect(mocks.canViewTicket).toHaveBeenCalledWith("tk1", "u1", viewerSession);
+    expect(mocks.canViewTicket).not.toHaveBeenCalled();
     expect(mocks.getTicketById).toHaveBeenCalledWith("tk1", viewerSession);
-    await expect(response.json()).resolves.toEqual({ ticket: { id: "tk1", title: "Need help" } });
+    await expect(response.json()).resolves.toMatchObject({ ticket: { id: "tk1", title: "Need help" } });
   });
 
-  it("blocks users who are neither managers nor participants", async () => {
-    mocks.canViewTicket.mockResolvedValue(false);
+  it("does not release an earlier non-participant snapshot based on a later assignment", async () => {
+    mocks.getTicketById.mockResolvedValue({ id: "tk1", assigneeId: "other", createdBy: "creator" });
+    mocks.canViewTicket.mockResolvedValue(true);
 
     const response = await route.GET(new Request("http://local/api/tickets/tk1"), params());
 

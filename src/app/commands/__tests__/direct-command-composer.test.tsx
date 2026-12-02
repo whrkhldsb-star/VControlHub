@@ -34,7 +34,9 @@ it("preselects only available targets, confirms multi-server dispatch and uses t
 	fireEvent.click(within(dialog).getByRole("button", { name: "Run command" }));
 	expect(await screen.findByText("PENDING_APPROVAL")).toBeVisible();
 	expect(screen.getByText("Targets: 1")).toBeVisible(); expect(screen.getByText("High")).toBeVisible();
-	expect(command.mock.calls[0]![0]).toMatchObject({ title: "uptime", serverIds: ["a", "b"] });
+	// A blank title is a neutral label, never a copy of the (possibly secret) command line.
+	expect(command.mock.calls[0]![0]).toMatchObject({ title: "Run VPS command", serverIds: ["a", "b"] });
+	expect(command.mock.calls[0]![0].title).not.toContain("uptime");
 	expect(command.mock.calls[0]![0]).not.toHaveProperty("approvalRequired");
 	expect(screen.getByRole("link", { name: "View request details" })).toHaveAttribute("href", "/requests?requestId=cmd%2F1");
 	expect(screen.getByRole("link", { name: "View operation tasks" })).toHaveAttribute("href", "/operation-tasks");

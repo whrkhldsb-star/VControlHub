@@ -18,9 +18,114 @@ function iso(d: Date | null | undefined): string | null {
   return d ? d.toISOString() : null;
 }
 
+const SENSITIVE_HEADER_RE = /^(?:authorization|proxy-authorization|cookie|x-api-key|api-key|x-auth-token|x-access-token|x-webhook-secret|x-secret|x-token)$|(?:secret|token|apikey|api-key|password|authorization)/i;
+
+export function isSensitiveHeaderName(name: string): boolean {
+  return SENSITIVE_HEADER_RE.test(name.trim());
+}
+
+function safeWebhookHost(url?: string): string | undefined {
+  if (!url?.trim()) return undefined;
+  try {
+    return new URL(url.trim()).host || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function parseConfig(raw: Prisma.JsonValue | null | undefined): ItsmConnectionConfig {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   return raw as ItsmConnectionConfig;
+}
+
+/**
+ * Split credential-bearing fields (webhookUrl and sensitive custom headers) out of
+ * plaintext config so they are persisted inside encrypted credentialsEnc and never
+ * returned to API callers.
+ */
+export function splitConfigSecrets(
+  input: ItsmConnectionConfig,
+): {
+  publicConfig: ItsmConnectionConfig;
+  webhookUrl?: string;
+  secretHeaders?: Record<string, string>;
+} {
+  const { webhookUrl, headers, webhookConfigured: _wc, webhookHost: _wh, secretHeaderNames: _sh, ...rest } = input;
+  const publicConfig: ItsmConnectionConfig = { ...rest };
+  const trimmedUrl = typeof webhookUrl === "string" && webhookUrl.trim() ? webhookUrl.trim() : undefined;
+  if (trimmedUrl) {
+    publicConfig.webhookConfigured = true;
+    const host = safeWebhookHost(trimmedUrl);
+    if (host) publicConfig.webhookHost = host;
+  }
+  const publicHeaders: Record<string, string> = {};
+  const secretHeaders: Record<string, string> = {};
+  if (headers && typeof headers === "object") {
+    for (const [k, v] of Object.entries(headers)) {
+      if (isSensitiveHeaderName(k)) secretHeaders[k] = v;
+      else publicHeaders[k] = v;
+    }
+  }
+  if (Object.keys(publicHeaders).length > 0) publicConfig.headers = publicHeaders;
+  const secretHeaderNames = Object.keys(secretHeaders);
+  if (secretHeaderNames.length > 0) publicConfig.secretHeaderNames = secretHeaderNames;
+  return {
+    publicConfig,
+    ...(trimmedUrl ? { webhookUrl: trimmedUrl } : {}),
+    ...(secretHeaderNames.length > 0 ? { secretHeaders } : {}),
+  };
+}
+
+/** Rehydrate runtime config (including legacy plaintext rows and encrypted credentials). */
+export function resolveRuntimeConfig(
+  rawConfig: Prisma.JsonValue | ItsmConnectionConfig | null | undefined,
+  credentials: ItsmCredentials,
+): ItsmConnectionConfig {
+  const base = parseConfig(rawConfig as Prisma.JsonValue | null | undefined);
+  const effectiveUrl = credentials.webhookUrl?.trim() || base.webhookUrl?.trim() || undefined;
+  const mergedHeaders =
+    base.headers || credentials.secretHeaders
+      ? { ...(base.headers ?? {}), ...(credentials.secretHeaders ?? {}) }
+      : undefined;
+  return {
+    ...base,
+    ...(effectiveUrl ? { webhookUrl: effectiveUrl } : {}),
+    ...(mergedHeaders && Object.keys(mergedHeaders).length > 0 ? { headers: mergedHeaders } : {}),
+  };
+}
+
+function sanitizeConfigForResponse(
+  rawConfig: Prisma.JsonValue | null | undefined,
+  credentialsEnc: string,
+): ItsmConnectionConfig {
+  const base = parseConfig(rawConfig);
+  let creds: ItsmCredentials = {};
+  if (credentialsEnc) {
+    try {
+      creds = decryptCredentials(credentialsEnc);
+    } catch {
+      creds = {};
+    }
+  }
+  const { publicConfig } = splitConfigSecrets(base);
+  const effectiveUrl = creds.webhookUrl?.trim() || base.webhookUrl?.trim();
+  if (effectiveUrl) {
+    publicConfig.webhookConfigured = true;
+    const host = safeWebhookHost(effectiveUrl);
+    if (host) publicConfig.webhookHost = host;
+  } else if (base.webhookConfigured) {
+    publicConfig.webhookConfigured = true;
+    if (base.webhookHost) publicConfig.webhookHost = base.webhookHost;
+  }
+  const secretNames = new Set([
+    ...(publicConfig.secretHeaderNames ?? []),
+    ...Object.keys(creds.secretHeaders ?? {}),
+    ...(base.secretHeaderNames ?? []),
+  ]);
+  if (secretNames.size > 0) {
+    publicConfig.secretHeaderNames = [...secretNames];
+  }
+  return publicConfig;
 }
 
 export function encryptCredentials(creds: ItsmCredentials): string {
@@ -54,7 +159,7 @@ export function toConnectionRecord(row: {
     provider: row.provider as ItsmProvider,
     direction: row.direction as ItsmDirection,
     enabled: row.enabled,
-    config: parseConfig(row.config),
+    config: sanitizeConfigForResponse(row.config, row.credentialsEnc),
     hasCredentials: Boolean(row.credentialsEnc),
     teamId: row.teamId,
     lastOutboundAt: iso(row.lastOutboundAt),

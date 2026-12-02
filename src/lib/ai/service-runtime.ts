@@ -145,9 +145,11 @@ export async function claimContinuationGeneration(input: {
 				where: { conversationId: input.conversationId, messageId: input.expectedAssistantMessageId },
 				select: { id: true, status: true, toolCallId: true, completedAt: true },
 			});
+			// A REJECTED card is terminal and its reply is written with the rejection; rows rejected before the
+			// rejection recorded a completion time are settled once that reply is there (checked just below).
 			if (
 				actions.length === 0 ||
-				actions.some((action) => NON_TERMINAL_HOSTED_STATUSES.has(action.status) || action.completedAt === null)
+				actions.some((action) => NON_TERMINAL_HOSTED_STATUSES.has(action.status) || (action.completedAt === null && action.status !== "REJECTED"))
 			) {
 				throw new ConflictError(t("backend.concurrency.lockBusy"));
 			}

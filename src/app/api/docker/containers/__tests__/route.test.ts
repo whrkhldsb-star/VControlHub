@@ -242,6 +242,17 @@ describe("/api/docker/containers audit coverage", () => {
     expect(await response.json()).toMatchObject({ ok: false });
   });
 
+  it.each(["", "&id=app", "&stats=app", "&logs=app"])("preserves an engine failure on container reads (%s)", async (query) => {
+    const request = vi.spyOn(engine, "dockerRequest").mockResolvedValueOnce({ scope: engine.remoteVpsDockerScope("srv", "server"), result: { ok: false, status: 404, data: { message: "gone" } } });
+    try {
+      const response = await route.GET(new NextRequest(`http://local/api/docker/containers?serverId=srv${query}`));
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ ok: false });
+    } finally {
+      request.mockRestore();
+    }
+  });
+
   it("removes entire multiline values from inspect for a connect-only operator", async () => {
     mocks.assertServerTeamAccess.mockResolvedValueOnce({ ok: true, server: { id: "srv", teamId: "team-a" } })
       .mockResolvedValueOnce({ ok: false, response: Response.json({}, { status: 404 }) });

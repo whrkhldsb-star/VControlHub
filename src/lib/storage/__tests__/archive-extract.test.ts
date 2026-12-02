@@ -1,8 +1,8 @@
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
 	ArchiveExtractError,
@@ -66,6 +66,7 @@ describe("archive names", () => {
 		for (const unsafe of ["../evil", "a/../../evil", "C:/Windows/x", "a\0b", "a/\u0007b"]) {
 			expect(() => normalizeMemberPath(unsafe), unsafe).toThrow(ArchiveExtractError);
 		}
+		expect(() => normalizeMemberPath(Array(9).fill("界".repeat(80)).join("/"))).toThrow(ArchiveExtractError);
 	});
 });
 
@@ -139,6 +140,47 @@ describe("listing", () => {
 });
 
 describe("extraction", () => {
+	it.each(["zip", "tar", "tar.gz"] as const)("uses the opened %s through listing, planning and extraction", async kind => {
+		const fixture = (text: string) => {
+			const entries = [{ name: `${text}.txt`, data: text }];
+			return kind === "zip" ? zipFixture(entries) : kind === "tar" ? tarFixture(entries) : gzipSync(tarFixture(entries));
+		};
+		const file = await write("file." + kind, fixture("first"));
+		const handle = await open(file, "r");
+		try {
+			await rename(file, file + ".old");
+			await writeFile(file, fixture("other"));
+			expect((await listArchive(handle, kind)).map(entry => entry.name)).toEqual(["first.txt"]);
+			const plan = await planExtraction(handle, kind);
+			const result = await extractArchive({ filePath: handle, kind, archiveName: "file." + kind, parentDir: dir, plan });
+			expect(await readFile(path.join(dir, result.folderName, "first.txt"), "utf8")).toBe("first");
+		} finally { await handle.close(); }
+	});
+	it.each(["zip", "tar"] as const)("counts shared implicit parents exactly once in %s admission", async kind => {
+		const fixture = kind === "zip" ? zipFixture : tarFixture;
+		const file = await write("parents." + kind, fixture([{ name: "one/two/a", data: "a" }, { name: "one/two/b", data: "b" }]));
+		expect(await planExtraction(file, kind)).toMatchObject({ files: 2, directories: 2 });
+	});
+
+	it("refuses the entry limit before materializing implicit folders", async () => {
+		const entries = Array.from({ length: 200 }, (_, index) => ({ name: `${index}/${"a/".repeat(100)}file.txt` }));
+		const file = await write("parents.zip", zipFixture(entries));
+		await expect(planExtraction(file, "zip")).rejects.toMatchObject({ code: "tooManyEntries" });
+		expect(await readdir(dir)).toEqual(["parents.zip"]);
+	});
+
+	it("does not publish a loose archive under a reserved rollback directory name", async () => {
+		const name = process.platform === "win32" ? ".VCH-BACKUP-old.zip" : ".vch-backup-old.zip";
+		await expect(extract(name, zipFixture([{ name: "notes.txt" }]), "zip")).rejects.toMatchObject({ code: "unsafePath" });
+		expect(await readdir(dir)).toEqual([name]);
+	});
+
+	it("refuses ZIP files that would overwrite each other on a Windows volume", async () => {
+		const file = await write("case.zip", zipFixture([{ name: "docs/A.txt", data: "one" }, { name: "Docs/a.txt", data: "two" }]));
+		const platform = vi.spyOn(process, "platform", "get").mockReturnValue("win32");
+		try { await expect(planExtraction(file, "zip")).rejects.toMatchObject({ code: "duplicateName" }); }
+		finally { platform.mockRestore(); }
+	});
 	it("extracts a ZIP with one top-level folder as that folder", async () => {
 		const result = await extract("project.zip", zipFixture([
 			{ name: "project/", directory: true },

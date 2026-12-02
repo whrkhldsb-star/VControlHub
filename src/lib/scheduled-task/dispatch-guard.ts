@@ -1,0 +1,71 @@
+import type { Prisma } from "@prisma/client";
+
+/**
+ * What the worker built one occurrence's command from, and the claim it holds on that occurrence. The claim writes
+ * `revision` as the task's `updatedAt`, so any save after the claim moves it.
+ */
+export type ScheduledDispatchExpectation = {
+	taskId: string;
+	occurrence: Date | null;
+	lease: Date;
+	revision: Date;
+	command: string;
+	serverIds: string[];
+	approvalRequired: boolean;
+	createdById: string | null;
+	teamId: string | null;
+	expectedOperatingSystem: string | null;
+};
+
+/** The task was deleted, paused, edited or claimed again after this worker claimed the occurrence. */
+export class ScheduledTaskDispatchChangedError extends Error {
+	constructor(readonly taskId: string, readonly reason: string) {
+		super(`Scheduled task ${taskId} changed before its occurrence was dispatched (${reason})`);
+		this.name = "ScheduledTaskDispatchChangedError";
+	}
+}
+
+function sameInstant(a: Date | null, b: Date | null) {
+	return (a?.getTime() ?? null) === (b?.getTime() ?? null);
+}
+
+function sameServerIds(a: readonly string[], b: readonly string[]) {
+	return a.length === b.length && a.every((id, index) => id === b[index]);
+}
+
+/**
+ * Runs inside the transaction that creates the occurrence's command, before the request row is inserted. The task
+ * row is locked (`SELECT ... FOR UPDATE`): an edit, pause or delete either committed before this read and is seen
+ * here, or waits for this transaction and then finds the row changed. Anything other than the definition this command
+ * was built from, still claimed by this worker, throws and rolls the whole transaction back. No executable request
+ * outlives a deleted task, and none runs unattended after its task was switched to need approval.
+ *
+ * Returns the locked row's approval setting: the request's approval is decided from it, not from the copy the worker
+ * read before claiming.
+ */
+export async function lockScheduledTaskForDispatch(tx: Prisma.TransactionClient, expected: ScheduledDispatchExpectation) {
+	await tx.$queryRaw`SELECT id FROM scheduled_tasks WHERE id = ${expected.taskId} FOR UPDATE`;
+	const live = await tx.scheduledTask.findUnique({
+		where: { id: expected.taskId },
+		select: {
+			status: true, nextRunAt: true, claimedOccurrenceAt: true, updatedAt: true, command: true, serverIds: true,
+			approvalRequired: true, createdById: true, teamId: true, expectedOperatingSystem: true,
+		},
+	});
+	const changed = (reason: string) => new ScheduledTaskDispatchChangedError(expected.taskId, reason);
+	if (!live) throw changed("deleted");
+	if (live.status !== "ACTIVE") throw changed(`status ${live.status}`);
+	if (!sameInstant(live.nextRunAt, expected.lease) || !sameInstant(live.claimedOccurrenceAt, expected.occurrence)) throw changed("claim");
+	if (live.updatedAt.getTime() !== expected.revision.getTime()) throw changed("revision");
+	if (live.approvalRequired !== expected.approvalRequired) throw changed("approval");
+	if (
+		live.command !== expected.command ||
+		live.createdById !== expected.createdById ||
+		live.teamId !== expected.teamId ||
+		(live.expectedOperatingSystem ?? null) !== (expected.expectedOperatingSystem ?? null) ||
+		!sameServerIds(live.serverIds, expected.serverIds)
+	) {
+		throw changed("definition");
+	}
+	return { approvalRequired: live.approvalRequired };
+}

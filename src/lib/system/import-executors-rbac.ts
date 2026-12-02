@@ -6,6 +6,10 @@
  */
 
 import { Prisma } from "@prisma/client";
+import { isEncrypted } from "@/lib/crypto/service";
+import { sealTwoFactorSecret } from "@/lib/auth/two-factor-secret";
+import { canPassSecondFactor, type StoredSecondFactor } from "@/lib/auth/two-factor-usability";
+import { IMPORT_RESET_PASSWORD_HASH as RESET_HASH } from "@/lib/user/admin-invariant";
 
 import { ConflictError, ValidationError } from "@/lib/errors";
 import { t as translate } from "@/lib/i18n/service-translations";
@@ -144,7 +148,56 @@ export async function importRolePermissions(
   counts.skipped += validRecords.length - result.count;
 }
 
-const RESET_HASH = "DISABLED_IMPORT_RESET";
+function importedFactorSeed(row: ExportFile["tables"]["users"][number]) {
+  if (!row.twoFactorEnabled || !row.twoFactorSecret) return null;
+  return isEncrypted(row.twoFactorSecret) ? row.twoFactorSecret : sealTwoFactorSecret(row.twoFactorSecret);
+}
+
+/** The columns that decide whether an account can sign in. */
+export type ImportedLoginState = StoredSecondFactor & { status: string; passwordHash: string };
+
+/**
+ * The sign-in columns an imported user row leaves behind: what importUsers
+ * writes over `current`, or creates when `current` is null. The preview uses
+ * it to tell whether an administrator can still sign in after the import;
+ * keep it in step with importUsers (a regression test compares the two).
+ */
+export function projectImportedLogin(
+  r: ExportFile["tables"]["users"][number],
+  current: ImportedLoginState | null,
+  exportMode?: ExportFile["exportMode"],
+): ImportedLoginState {
+  if (!current) {
+    return {
+      passwordHash: r.passwordHash || RESET_HASH,
+      status: (r.passwordHash && r.passwordHash !== RESET_HASH) || r.status === "DISABLED" ? r.status : "PENDING_PASSWORD_RESET",
+      twoFactorEnabled: r.twoFactorEnabled && Boolean(r.twoFactorSecret),
+      twoFactorSecret: importedFactorSeed(r),
+      twoFactorRecoveryCodes: r.twoFactorEnabled && r.twoFactorSecret ? (r.twoFactorRecoveryCodes ?? null) : null,
+    };
+  }
+  const needsReset = (r.passwordHash || current.passwordHash) === RESET_HASH;
+  const restoresFactor = exportMode === "full" || Boolean(r.twoFactorSecret);
+  const suppliesRecoveryCodes = r.twoFactorRecoveryCodes != null && r.twoFactorRecoveryCodes !== "";
+  return {
+    passwordHash: r.passwordHash || current.passwordHash,
+    status: needsReset && r.status !== "DISABLED" ? "PENDING_PASSWORD_RESET" : r.status,
+    twoFactorEnabled: restoresFactor ? r.twoFactorEnabled && Boolean(r.twoFactorSecret) : current.twoFactorEnabled,
+    twoFactorSecret: restoresFactor ? importedFactorSeed(r) : current.twoFactorSecret,
+    twoFactorRecoveryCodes: restoresFactor || suppliesRecoveryCodes
+      ? (suppliesRecoveryCodes && (!restoresFactor || (r.twoFactorEnabled && r.twoFactorSecret)) ? r.twoFactorRecoveryCodes : null)
+      : current.twoFactorRecoveryCodes,
+  };
+}
+
+/**
+ * An administrator who can still complete a sign-in on this instance: active,
+ * with a usable password, and a second factor this instance can verify (a TOTP
+ * seed or recovery code sealed under another ENCRYPTION_KEY cannot be).
+ */
+export function isUsableAdministrator(user: ImportedLoginState): boolean {
+  return user.status === "ACTIVE" && user.passwordHash !== RESET_HASH && canPassSecondFactor(user);
+}
 
 // 4. Users (可选，条件性密码处理)
 export async function importUsers(
@@ -183,12 +236,11 @@ export async function importUsers(
             passwordHash: r.passwordHash || RESET_HASH,
             status: ((r.passwordHash && r.passwordHash !== RESET_HASH) || r.status === "DISABLED" ? r.status : "PENDING_PASSWORD_RESET") as never,
             mustChangePassword: r.passwordHash && r.passwordHash !== RESET_HASH ? r.mustChangePassword : true,
-            // A standard export leaves the secret out. "Enabled" without a
-            // secret is no second factor at all: login skips it, yet the
-            // account page shows it on and setup refused to enrol again.
+            // A new account from a standard package needs new credentials;
+            // its redacted seed cannot be enrolled on the target.
             twoFactorEnabled: r.twoFactorEnabled && Boolean(r.twoFactorSecret),
-            twoFactorSecret: r.twoFactorSecret,
-            twoFactorRecoveryCodes: (r.twoFactorRecoveryCodes ?? undefined) as Prisma.InputJsonValue | undefined,
+            twoFactorSecret: importedFactorSeed(r),
+            twoFactorRecoveryCodes: r.twoFactorEnabled && r.twoFactorSecret ? (r.twoFactorRecoveryCodes ?? undefined) as Prisma.InputJsonValue | undefined : undefined,
             preferences: r.preferences as Prisma.InputJsonValue | undefined,
           })),
           skipDuplicates: true,
@@ -205,6 +257,8 @@ export async function importUsers(
       const current = previous.get(r.id)!;
       const needsReset = (r.passwordHash || current.passwordHash) === RESET_HASH;
       const restricted = (r.status === "DISABLED" && current.status !== "DISABLED") || (r.mustChangePassword && !current.mustChangePassword);
+      const restoresFactor = exportMode === "full" || Boolean(r.twoFactorSecret);
+      const suppliesRecoveryCodes = r.twoFactorRecoveryCodes != null && r.twoFactorRecoveryCodes !== "";
       await tx.user.update({
         where: { id: r.id },
         data: {
@@ -213,21 +267,24 @@ export async function importUsers(
           // In full mode, restore password hash; otherwise keep existing
           ...(r.passwordHash ? { passwordHash: r.passwordHash } : {}),
           status: (needsReset && r.status !== "DISABLED" ? "PENDING_PASSWORD_RESET" : r.status) as never,
-          mustChangePassword: needsReset || r.mustChangePassword,
+          // A redacted restore cannot vouch for the existing password. In
+          // particular, it must not unrestrict an administrator-issued temporary one.
+          mustChangePassword: needsReset || r.mustChangePassword || ((!r.passwordHash || r.passwordHash === current.passwordHash) && current.mustChangePassword),
           // Full mode's null means explicitly cleared, not redacted. Old
           // packages without a mode retain their historical null semantics.
-          ...(exportMode === "full" || r.twoFactorSecret !== null ? {
+          ...(restoresFactor ? {
             twoFactorEnabled: r.twoFactorEnabled && Boolean(r.twoFactorSecret),
-            twoFactorSecret: r.twoFactorEnabled ? r.twoFactorSecret : null,
+            twoFactorSecret: importedFactorSeed(r),
           } : {}),
-          ...(exportMode === "full" || r.twoFactorRecoveryCodes != null ? {
-            twoFactorRecoveryCodes: exportMode === "full" && (!r.twoFactorEnabled || !r.twoFactorSecret)
-              ? Prisma.DbNull
-              : r.twoFactorRecoveryCodes == null ? Prisma.DbNull : r.twoFactorRecoveryCodes as Prisma.InputJsonValue,
+          // Recovery codes belong to that enrollment. A legacy package which
+          // replaces the seed but predates recovery codes must retire the old set.
+          ...(restoresFactor || suppliesRecoveryCodes ? {
+            twoFactorRecoveryCodes: suppliesRecoveryCodes && (!restoresFactor || (r.twoFactorEnabled && r.twoFactorSecret))
+              ? r.twoFactorRecoveryCodes as Prisma.InputJsonValue : Prisma.DbNull,
           } : {}),
           // Retire sessions atomically for new restrictions and credential restores.
-          ...(restricted || r.passwordHash || exportMode === "full" || r.twoFactorSecret !== null || r.twoFactorRecoveryCodes != null
-            ? { sessionEpoch: { increment: 1 } } : {}),
+          ...(restricted || r.passwordHash || restoresFactor || suppliesRecoveryCodes
+            ? { sessionEpoch: { increment: 1 }, apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: new Date() } } } } : {}),
           // Mirror createMany: restore UI prefs / locale / layout on overwrite
           ...(r.preferences !== undefined
             ? { preferences: r.preferences as Prisma.InputJsonValue }
@@ -302,14 +359,22 @@ export async function importUserRoles(
 }
 
 /** A locking read also invalidates a serializable snapshot if the previous
- * administrator-lock holder changed the selected user or role during lock acquisition. */
+ * administrator-lock holder changed the selected user or role during lock acquisition.
+ *
+ * Runs last, inside the import transaction: a package that would leave no
+ * administrator able to sign in — every one disabled, reset, or holding a
+ * second factor sealed under another instance's ENCRYPTION_KEY — rolls back
+ * whole, the session retirements it wrote included. */
 export async function assertImportHasActiveAdmin(tx: Tx) {
-  const admins = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT u.id FROM "User" u
+  const admins = await tx.$queryRaw<Array<ImportedLoginState & { id: string }>>`
+    SELECT u.id, u.status, u."passwordHash", u."twoFactorEnabled", u."twoFactorSecret", u."twoFactorRecoveryCodes"
+    FROM "User" u
     JOIN "UserRole" ur ON ur."userId" = u.id
     JOIN "Role" r ON r.id = ur."roleId"
     WHERE u.status = 'ACTIVE' AND r.key = 'admin' AND u."passwordHash" <> ${RESET_HASH}
+      AND (NOT u."twoFactorEnabled" OR COALESCE(u."twoFactorSecret", '') <> '')
       AND NOT EXISTS (SELECT 1 FROM team_members m WHERE m."userId" = u.id)
-    LIMIT 1 FOR SHARE OF u, ur, r`;
-  if (!admins.length) throw new ConflictError(translate("backend.user.cannotRemoveLastAdmin"));
+    ORDER BY u."twoFactorEnabled", u.id
+    FOR SHARE OF u, ur, r`;
+  if (!admins.some(isUsableAdministrator)) throw new ConflictError(translate("backend.user.cannotRemoveLastAdmin"));
 }

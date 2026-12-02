@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawn } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,10 +9,10 @@ const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const describeLinux = process.platform === "linux" ? describe : describe.skip;
 
-async function fixture(mode: "build-fail" | "probe-fail" | "good") {
+async function fixture(mode: "build-fail" | "probe-fail" | "invalid-artifact" | "good", rootDir?: string, instance = "app") {
 	const root = await mkdtemp(path.join(tmpdir(), "vch-staged-deploy-"));
 	roots.push(root);
-	const app = path.join(root, "app");
+	const app = path.join(rootDir ?? root, instance);
 	const bin = path.join(root, "bin");
 	const units = path.join(root, "units");
 	for (const dir of [app, bin, units, path.join(app, "scripts"), path.join(app, "deploy")]) await mkdir(dir, { recursive: true });
@@ -28,9 +28,10 @@ async function fixture(mode: "build-fail" | "probe-fail" | "good") {
 	await writeFile(path.join(units, "fixture-next.service"), "Description=previous\nExecStart=/opt/fixture/dist/server.js\n");
 	await writeFile(path.join(units, "fixture-worker.service"), "Description=custom-worker-preserved\n");
 	const log = path.join(root, "commands.log");
-	await writeFile(path.join(bin, "systemctl"), '#!/bin/bash\nprintf "systemctl %s\\n" "$*" >> "$DEPLOY_TEST_LOG"\ncase "$*" in *vcontrolhub-direct*) exit 1;; esac\nexit 0\n', { mode: 0o755 });
+	await writeFile(path.join(bin, "systemctl"), '#!/bin/bash\nprintf "systemctl %s\\n" "$*" >> "$DEPLOY_TEST_LOG"\ncase "$*" in *vcontrolhub-direct*) exit 1;; "is-active --quiet fixture-aria2") [ "$WAS_ACTIVE" = 1 ]; exit;; "is-enabled --quiet fixture-aria2") [ "$WAS_ENABLED" = 1 ]; exit;; esac\nexit 0\n', { mode: 0o755 });
 	await writeFile(path.join(bin, "sudo"), `#!/bin/bash
 printf 'build %s\\n' "$*" >> "$DEPLOY_TEST_LOG"
+if [ "$3" = tar ]; then shift 2; exec "$@"; fi
 if [[ "$*" == *'npm run build'* && "$*" != *'build:runtime'* ]]; then
   [ "$DEPLOY_TEST_MODE" != 'build-fail' ] || exit 41
   mkdir -p .next
@@ -40,6 +41,7 @@ if [[ "$*" == *'build:runtime'* ]]; then
   mkdir -p dist node_modules
   for name in server worker ssh-ws-proxy upload-recovery-backup; do printf candidate > "dist/$name.js"; done
   for dir in .next dist node_modules; do printf candidate > "$dir/version"; done
+  if [ "$DEPLOY_TEST_MODE" = invalid-artifact ]; then ln -s "$APP_DIR/storage/private-data" node_modules/fixture-link; fi
 fi
 exit 0
 `, { mode: 0o755 });
@@ -56,6 +58,69 @@ async function run(env: NodeJS.ProcessEnv) {
 }
 
 describeLinux("staged deployment and recovery", () => {
+	it("uses installed identities and leaves both env files confined if the aria2 unit is unavailable", async () => {
+		const f = await fixture("good");
+		await writeFile(path.join(f.root, "bin/aria2c"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+		await writeFile(path.join(f.app, ".env.runtime"), `APP_USER=${f.env.APP_USER}\nAPP_SLUG=brand\nSERVICE_PREFIX=fixture\nARIA2_MANAGED_EXTERNALLY=false\n`);
+		await writeFile(path.join(f.app, ".env.local"), "ARIA2_MANAGED_EXTERNALLY=1\nARIA2_MANAGED_EXTERNALLY=0\n");
+		await writeFile(path.join(f.app, "deploy/smoke-test.sh"), '[ "$SERVICE_PREFIX" = fixture ]\n');
+		const result = await run({ ...f.env, APP_USER: undefined, SERVICE_PREFIX: undefined, SERVICE_NAME: undefined, WORKER_SERVICE_NAME: undefined, SSH_SERVICE_NAME: undefined });
+		expect(result.code, result.output).toBe(0);
+		expect(result.output).toContain("WARNING: fixture-aria2");
+		for (const file of [".env.runtime", ".env.local"]) {
+			const settings = (await readFile(path.join(f.app, file), "utf8")).match(/^ARIA2_MANAGED_EXTERNALLY=.*$/gm);
+			expect(settings?.length).toBeGreaterThan(0);
+			expect(settings?.every(setting => setting === "ARIA2_MANAGED_EXTERNALLY=1")).toBe(true);
+		}
+		expect(await readFile(path.join(f.units, "fixture-aria2.service"), "utf8")).toContain("ReadWritePaths=-/var/lib/brand ");
+	});
+	it.each([[false, false], [true, false], [true, true]])("restores aria2 env and prior active=%s/enabled=%s state on failure", async (active, enabled) => {
+		const f = await fixture("probe-fail");
+		await writeFile(path.join(f.root, "bin/aria2c"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+		const runtime = "STORAGE_DIRECT_ACCESS_SECRET=existing\n";
+		const local = active ? "ARIA2_MANAGED_EXTERNALLY=0\n" : "SAVED=value";
+		await writeFile(path.join(f.app, ".env.runtime"), runtime);
+		await writeFile(path.join(f.app, ".env.local"), local);
+		const unit = path.join(f.units, "fixture-aria2.service");
+		if (active) await writeFile(unit, "previous aria2 unit\n");
+		const result = await run({ ...f.env, ARIA2_SERVICE_NAME: "fixture-aria2", WAS_ACTIVE: String(+active), WAS_ENABLED: String(+enabled) });
+		expect(result.code, result.output).toBe(1);
+		expect(await readFile(path.join(f.app, ".env.runtime"), "utf8")).toBe(runtime);
+		expect(await readFile(path.join(f.app, ".env.local"), "utf8")).toBe(local);
+		const commands = await readFile(f.log, "utf8");
+		expect(commands).toContain("probe ");
+		const rollback = commands.slice(commands.indexOf("probe "));
+		expect(rollback).toContain(`systemctl ${active ? "restart" : "stop"} fixture-aria2`);
+		expect(rollback.includes("systemctl disable fixture-aria2")).toBe(!enabled);
+		if (active) expect(await readFile(unit, "utf8")).toBe("previous aria2 unit\n");
+		else await expect(stat(unit)).rejects.toMatchObject({ code: "ENOENT" });
+	});
+
+	it("retains other installations' and legacy rollbacks while pruning this installation", async () => {
+		const a = await fixture("good");
+		const b = await fixture("good", a.root, "app two");
+		const legacy = ".vcontrolhub-rollback.legacy";
+		await mkdir(path.join(a.root, legacy));
+		const rollbacks = async () => (await readdir(a.root)).filter(name => name.startsWith(".vcontrolhub-rollback-"));
+		const first = await run(a.env);
+		expect(first.code, first.output).toBe(0);
+		const [other] = await rollbacks();
+		await utimes(path.join(a.root, other!), 1, 1);
+		for (let i = 0; i < 3; ++i) {
+			const result = await run(b.env);
+			expect(result.code, result.output).toBe(0);
+		}
+		expect(await rollbacks()).toHaveLength(3);
+		expect(await rollbacks()).toContain(other);
+		expect(await readdir(a.root)).toContain(legacy);
+	}, 30_000);
+	it("rejects links outside the captured build before stopping the live installation", async () => {
+		const f = await fixture("invalid-artifact");
+		const result = await run(f.env);
+		expect(result.code).not.toBe(0);
+		expect(result.output).toContain("Invalid link outside the captured build");
+		expect(await readFile(f.log, "utf8")).not.toContain("systemctl stop");
+	});
 	it("leaves the live runtime and services untouched when the candidate build fails", async () => {
 		const f = await fixture("build-fail");
 		expect((await run(f.env)).code).toBe(41);

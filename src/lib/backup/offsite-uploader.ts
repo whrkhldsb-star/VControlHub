@@ -269,8 +269,8 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 		input.signal?.throwIfAborted();
 		const client = new S3Client(clientConfig);
 		const { etag, versionId } = uploadPath
-			? await client.putFile(key, uploadPath, contentType, compressed ? undefined : record.checksumSha256)
-			: await client.putObject(key, body!, contentType);
+			? await client.putFile(key, uploadPath, contentType, compressed ? undefined : record.checksumSha256, ...(input.signal ? [input.signal] : []))
+			: await client.putObject(key, body!, contentType, ...(input.signal ? [input.signal] : []));
 		// 7. 写 DB (always persist receipt once the remote object upload succeeded)
 		const uploadedAt = new Date();
 		const receiptKey = PLATFORM_RECEIPT_PREFIX + record.id;
@@ -324,6 +324,7 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 export async function retryPendingOffsiteUploads(input: {
 	projectRoot?: string;
 	limit?: number;
+	signal?: AbortSignal;
 } = {}) {
 	const maxRecords = input.limit === undefined
 		? Number.POSITIVE_INFINITY
@@ -335,6 +336,7 @@ export async function retryPendingOffsiteUploads(input: {
 	const errors: string[] = [];
 	let after: PendingOffsiteKey | null = null;
 	while (observed < maxRecords) {
+		input.signal?.throwIfAborted();
 		const take = Math.min(100, maxRecords - observed);
 		const records: PendingOffsiteKey[] = await prisma.backupRecord.findMany({
 			where: { status: "COMPLETED", offsiteKey: null, offsiteSize: null, ...pendingOffsiteAfter(after) },
@@ -344,10 +346,12 @@ export async function retryPendingOffsiteUploads(input: {
 		});
 		if (records.length === 0) break;
 		for (const record of records) {
+			input.signal?.throwIfAborted();
 			const result = await uploadBackupToOffsite({
 				backupId: record.id,
 				projectRoot: input.projectRoot,
 				alert: false,
+				signal: input.signal,
 			});
 			if (result.ok && !result.skipped) uploaded += 1;
 			else if (result.ok) skipped += 1;

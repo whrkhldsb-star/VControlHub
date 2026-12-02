@@ -13,6 +13,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { prisma } from "@/lib/db";
 import { withApiRoute } from "@/lib/http/api-guard";
+import { buildContentDisposition } from "@/lib/http/content-disposition";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { createLogger } from "@/lib/logging";
@@ -54,7 +55,8 @@ async function streamOffsiteFallback(
 		return new Response(object.body, {
 			headers: {
 				"Content-Type": "application/gzip",
-				"Content-Disposition": `attachment; filename="${filename}"`,
+				"Content-Disposition": buildContentDisposition("attachment", filename),
+				"Cache-Control": "no-store",
 				...(object.size ? { "Content-Length": object.size.toString() } : {}),
 				// Signal this is the offsite copy so ops/telemetry can tell them apart.
 				"X-VCH-Backup-Source": "offsite",
@@ -116,8 +118,9 @@ export async function GET(
 				return new Response(nodeStreamToWeb(stream), {
 					headers: {
 						"Content-Type": "application/gzip",
-						"Content-Disposition": `attachment; filename="${filename}"`,
+						"Content-Disposition": buildContentDisposition("attachment", filename),
 						"Content-Length": stat.size.toString(),
+						"Cache-Control": "no-store",
 					},
 				});
 			} catch (err) {

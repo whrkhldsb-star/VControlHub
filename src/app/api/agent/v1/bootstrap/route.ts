@@ -41,6 +41,10 @@ export async function GET(request: Request) {
   const installer = buildWindowsAgentInstaller(hubUrl, token);
   return new NextResponse(installer, {
     status: 200,
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      // The installer embeds the live agent Bearer token; never allow HTTP caches to retain it.
+      "Cache-Control": "no-store",
+    },
   });
 }

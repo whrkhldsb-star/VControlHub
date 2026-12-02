@@ -154,6 +154,10 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
         select: {
           id: true,
           teamId: true,
+          // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials): without
+          // them an upload dialled a customer host unpinned and an Agent-only node's write was refused.
+          origin: true,
+          agentTokenHash: true,
           host: true,
           port: true,
           username: true,

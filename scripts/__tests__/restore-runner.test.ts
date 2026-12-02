@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { execFile } from "node:child_process";
-import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, chown, mkdtemp, mkdir, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -50,6 +50,64 @@ describe("restore runner destination and preflight", () => {
     };
   });
   afterEach(async () => { await rm(tmp, { recursive: true, force: true }); });
+
+  it.skipIf(process.platform !== "linux")("runs both promoted Node programs as the service account with the restored DB pinned", async () => {
+    const account = process.getuid?.() === 0 ? "nobody" : os.userInfo().username;
+    const { stdout: uid } = await runFile("id", ["-u", account]);
+    await chmod(tmp, 0o755);
+    for (const dir of ["node_modules/prisma/build", "prisma/migrations", "dist"]) await mkdir(path.join(target, dir), { recursive: true });
+    const log = path.join(target, "child-log");
+    await writeFile(log, "");
+    if (process.getuid?.() === 0) await chown(log, Number(uid.trim()), -1);
+    for (const script of ["node_modules/prisma/build/index.js", "dist/seed.js"]) {
+      await writeFile(path.join(target, script), `require('node:fs').appendFileSync('child-log', JSON.stringify([process.getuid(), process.argv.slice(2), process.env.DATABASE_URL]) + '\\n');`);
+    }
+    await writeFile(path.join(target, ".env.runtime"), "DATABASE_URL=postgresql://different/runtime\nSERVICE_PREFIX=custom-unit\nAPP_USER=wrong-user\nAPP_SLUG=root\n");
+    await runFile(process.execPath, [runner, "database", path.join(source, "database.sql.gz"), target], { env: { ...env, APP_USER: undefined, FAKE_SYSTEMCTL_USER: account } });
+    const db = "postgresql://tester:test-secret@127.0.0.1/audit_target";
+    expect((await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line))).toEqual([
+      [Number(uid.trim()), ["migrate", "deploy"], db], [Number(uid.trim()), [], db],
+    ]);
+  });
+
+  it.skipIf(process.getuid?.() !== 0).each(["database", "full"])("refuses a missing service account before %s imports anything", async (kind) => {
+    const capture = path.join(tmp, "import.json");
+    const args = kind === "full" ? [archive, "all", target] : [path.join(source, "database.sql.gz"), target];
+    await expect(runFile(process.execPath, [runner, kind, ...args], {
+      env: { ...env, APP_USER: "vch-missing-user-" + process.pid, RESTORE_CAPTURE: capture },
+    })).rejects.toMatchObject({ stderr: expect.stringContaining("check APP_USER before importing") });
+    await expect(readFile(capture)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readdir(target)).toEqual([]);
+  });
+
+  it.skipIf(posixOnly).each(["active", "unknown", "activating"])("refuses a masked backup unit with ActiveState=%s", async (state) => {
+    await expect(runFile(process.execPath, [runner, "files", archive, target], { env: {
+      ...env, SERVICE_PREFIX: "installed", FAKE_BACKUP_LOAD: "masked", FAKE_BACKUP_STATE: state,
+    } })).rejects.toMatchObject({ stderr: expect.stringContaining(`installed-backup.timer (${state})`) });
+    expect(await readdir(target)).toEqual([]);
+  });
+
+  it("honors SERVICE_PREFIX before APP_SLUG when checking the installed inventory", async () => {
+    await expect(runFile(process.execPath, [runner, "files", archive, target], { env: {
+      ...env, VCONTROLHUB_SERVICE_UNITS: undefined, SERVICE_PREFIX: "custom-units", APP_SLUG: "different-slug", FAKE_SYSTEMCTL_STATE: "active",
+    } })).rejects.toMatchObject({ stderr: expect.stringContaining("custom-units-next") });
+  });
+
+  it.skipIf(posixOnly)("preserves protected destination modes and runtime ownership on restore", async () => {
+    const data = path.join(target, "storage");
+    await mkdir(data, { mode: 0o750 });
+    const file = path.join(data, "hello.txt");
+    await writeFile(file, "old", { mode: 0o600 });
+    if (process.getuid?.() === 0) {
+      await chown(data, 65534, 65534);
+      await chown(file, 65534, 65534);
+    }
+    const before = await stat(file);
+    await runFile(process.execPath, [runner, "files", archive, target], { env });
+    const after = await stat(file);
+    expect([after.uid, after.gid, after.mode & 0o777]).toEqual([before.uid, before.gid, 0o600]);
+    expect(await readFile(file, "utf8")).toBe("restored fixture");
+  });
 
   it.skipIf(posixOnly)("restores files into the explicit positional destination without touching APP_DIR", async () => {
     await runFile(process.execPath, [runner, "files", archive, target], { env });

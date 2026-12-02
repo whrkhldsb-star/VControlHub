@@ -77,6 +77,7 @@ const { buildDirectDownloadCommand } = await import("@/lib/downloads/remote-comm
 
 const server = {
   id: "srv-1",
+  origin: "PLATFORM",
   host: "h",
   port: 22,
   username: "u",

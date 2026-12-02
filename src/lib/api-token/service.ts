@@ -4,7 +4,7 @@ import { encodePageCursor, readPageCursor } from "@/lib/http/page-cursor";
 import type { Prisma } from "@prisma/client";
 import { resolveSessionPermissions } from "@/lib/auth/identity-templates";
 import { getPermissionsFromRoles, type RoleKey } from "@/lib/auth/rbac";
-import { assertSessionCredentialBinding, type SessionPayload } from "@/lib/auth/session";
+import { assertSessionCredentialBinding, assertSessionStillLive, type SessionPayload } from "@/lib/auth/session";
 import { writeAuditLog } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
 import { AuthError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -91,6 +91,12 @@ export async function createApiToken(input: {
       throw new AuthError(t("api.auth.sessionExpired"));
     }
     assertSessionCredentialBinding(session, owner);
+    // The cookie itself, not only the account: signing this one device out
+    // (its sid) or reaching its expiry while the request was in flight must
+    // not leave a fresh bearer credential behind. Sign-out records the
+    // revocation under the user row lock held above, so it is serialized
+    // with this check.
+    await assertSessionStillLive(tx, session);
 
     // RBAC imports can change the role key independently of its assigned users.
     const [adminGrant] = await tx.$queryRaw<Array<{ id: string }>>`

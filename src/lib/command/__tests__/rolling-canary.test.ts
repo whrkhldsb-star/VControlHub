@@ -140,6 +140,20 @@ it("reconciles completed Agent receipts even when the claimed target had outcome
 	);
 });
 
+it("recovers the last active Agent without retrieving output from already settled peers", async () => {
+	const f = fixture(3);
+	Object.assign(f.targets[0]!, { status: "COMPLETED", exitCode: 0 });
+	Object.assign(f.targets[2]!, { status: "RUNNING", executionChannel: "AGENT", outcomeUnknown: true });
+	mocks.db.serverAgentJob.findMany.mockImplementation(({ where, select }) => {
+		if (!select.stdout && !select.stderr) return [{ id: "job-0" }];
+		if (where.commandTargetId.in.includes("t0")) throw new Error("read output of a settled target");
+		return [{ id: "job-2", commandTargetId: "t2", status: "COMPLETED", exitCode: 0, stdout: "last result", stderr: "", completedAt: new Date() }];
+	});
+	expect(await recoverStaleRunningCommandRequests()).toEqual({ recovered: 1 });
+	expect(f.targets[2]).toMatchObject({ status: "COMPLETED", outcomeUnknown: false, stdout: "last result" });
+	expect(mocks.enqueue).toHaveBeenCalledTimes(1);
+});
+
 it("latches AUTHORIZATION_REVOKED when Agent claim is denied for revoked authorization", async () => {
 	const f = fixture(2, { maxConcurrency: 1 });
 	mocks.agent.mockReset().mockResolvedValueOnce({

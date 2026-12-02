@@ -31,7 +31,8 @@ import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { applyServerDirectGatewayState, applyServerDirectGatewayStateUnderLock } from "./service-direct-gateway";
 import { installServerAgent, installServerAgentUnderLock, removeAgentFromHost, resetAgentForModeChange, withServerLifecycleLock } from "./agent-service";
 import { createWindowsServerProfile, updateWindowsServerProfile } from "./service-profiles-windows";
-import { needsLegacyGatewayStop, firstDirectGatewayKeyVersion } from "./direct-gateway-key";
+import { mayHaveManagedGateway, firstDirectGatewayKeyVersion } from "./direct-gateway-key";
+import { countActiveFileProxies } from "./service-deletion-impact";
 import { lockForTransaction, acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import {
   assertNoDuplicateServerHost,
@@ -144,10 +145,15 @@ function buildPendingServer(
   normalized: ReturnType<typeof normalizeServerInput>,
   sshKey: PreflightSshKey | null,
   teamId: string | null,
+  origin: "PLATFORM" | "CUSTOMER",
 ): ServerWithRelations {
   return {
     id: "__pending__",
     teamId,
+    // The origin the row will be saved with: a customer host is dialled through
+    // its pinned public IP during the preflight too (buildSshParamsFromServer),
+    // not re-resolved after assertServerHostAllowedForSession checked it.
+    origin,
     name: normalized.name,
     host: normalized.host,
     port: normalized.port,
@@ -400,7 +406,7 @@ export async function createServerProfile(
   try {
   await assertNoDuplicateServerHost(normalized, { session: sessionForTeamWhere(session) });
 
-  const pendingServerForPreflight = buildPendingServer(normalized, validatedSshKey, teamData.teamId ?? null);
+  const pendingServerForPreflight = buildPendingServer(normalized, validatedSshKey, teamData.teamId ?? null, session ? serverOriginData(session).origin : "PLATFORM");
   const pendingSsh = await buildSshParamsFromServer(
     { ...pendingServerForPreflight, operatingSystem: "LINUX", managementMode: pendingServerForPreflight.managementMode ?? "DIRECT", hostKeySha256: pendingServerForPreflight.hostKeySha256 ?? null },
     pendingServerForPreflight.sshKey,
@@ -647,9 +653,12 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
   // (A key is safe to keep: the server only ever sees a signature.)
   const endpointChanged =
     normalized.host !== current.host || normalized.port !== current.port || normalized.username !== current.username;
-  if (endpointChanged && (needsLegacyGatewayStop(current) || current.fileProxyPort > 0 || current.publicUrl ||
-    current.directGatewayDesiredEnabled || (priorNode?.publicBaseUrl && priorNode.directAccessMode !== "PROXY"))) {
+  if (endpointChanged && (mayHaveManagedGateway(current) || (priorNode?.publicBaseUrl && priorNode.directAccessMode !== "PROXY"))) {
     throw new BusinessError(t("backend.server.transfer.disableGateway"));
+  }
+  // The temporary proxy holds its original directory open. Its PID can only be checked or stopped on that endpoint.
+  if ((endpointChanged || moveRoot) && await countActiveFileProxies(serverId, prisma)) {
+    throw new BusinessError(t("backend.server.transfer.blocker.fileProxies"));
   }
   if (normalized.connectionType === "PASSWORD" && endpointChanged && !input.password) {
     throw new ValidationError(t("backend.server.endpointChangeNeedsPassword"));

@@ -34,7 +34,6 @@ function isBlockedS3EndpointHost(hostname: string): boolean {
 	return isIP(h) !== 0 && isBlockedIpAddress(h, { allowPrivate: true, allowLoopback: false });
 }
 
-const NATIVE_GLOBAL_FETCH = globalThis.fetch;
 const VALID_S3_BUCKET_PATTERN = /^(?!.*\.\.)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i;
 
 /* ── Public types ────────────────────────────────────────── */
@@ -293,9 +292,6 @@ export class S3Client {
 			if (isBlockedS3EndpointHost(new URL(targetUrl).hostname)) {
 				throw new Error("S3 endpoint points to a blocked loopback or metadata address");
 			}
-			if (globalThis.fetch !== NATIVE_GLOBAL_FETCH) {
-				return globalThis.fetch(input, init);
-			}
 			return fetchWithPinnedDns(targetUrl, init ?? {}, {
 				allowPrivateAddress: true,
 				allowLoopbackAddress: false,
@@ -305,7 +301,8 @@ export class S3Client {
 	}
 
 	/** PUT an object (Buffer or string). */
-	async putObject(key: string, body: Buffer | string, contentType?: string): Promise<{ etag: string; versionId?: string }> {
+	async putObject(key: string, body: Buffer | string, contentType?: string, externalSignal?: AbortSignal): Promise<{ etag: string; versionId?: string }> {
+		externalSignal?.throwIfAborted();
 		const buf = typeof body === "string" ? Buffer.from(body, "utf8") : body;
 		const url = this.buildUrl(key, new URLSearchParams());
 		const headers: Record<string, string> = {
@@ -314,12 +311,14 @@ export class S3Client {
 			"x-amz-server-side-encryption": "AES256",
 		};
 		const signed = this.sign("PUT", url, headers, buf);
+		const timeoutSignal = AbortSignal.timeout(this.timeoutMs);
+		const signal = externalSignal ? AbortSignal.any([timeoutSignal, externalSignal]) : timeoutSignal;
 		const res = await this.fetchImpl(url.toString(), {
 			method: "PUT",
 			redirect: "error",
 			headers: signed.headers,
 			body: new Uint8Array(buf),
-			signal: AbortSignal.timeout(this.timeoutMs),
+			signal,
 		});
 		await this.assertOk(res, "PUT", key);
 		const etag = res.headers.get("etag") ?? "";
@@ -327,10 +326,12 @@ export class S3Client {
 	}
 
 	/** PUT a local file without hydrating the complete artifact into memory. */
-	async putFile(key: string, filePath: string, contentType?: string, expectedSha256?: string | null): Promise<{ etag: string; versionId?: string }> {
+	async putFile(key: string, filePath: string, contentType?: string, expectedSha256?: string | null, externalSignal?: AbortSignal): Promise<{ etag: string; versionId?: string }> {
+		externalSignal?.throwIfAborted();
 		const info = await stat(filePath);
 		if (!info.isFile()) throw new S3Error("upload source must be a regular file", 0, "InvalidUploadSource");
 		const bodyHash = await sha256File(filePath);
+		externalSignal?.throwIfAborted();
 		verifyRecordedChecksum(bodyHash, expectedSha256);
 		const url = this.buildUrl(key, new URLSearchParams());
 		const headers: Record<string, string> = {
@@ -344,7 +345,8 @@ export class S3Client {
 		// the budget is a connect + idle deadline instead: the clock resets on
 		// every body chunk, so a slow-but-advancing upload runs as long as it
 		// keeps moving, while a stalled connection still fails in-budget.
-		const { signal, noteActivity, dispose } = createIdleTimeoutSignal(this.timeoutMs);
+		const { signal: idleSignal, noteActivity, dispose } = createIdleTimeoutSignal(this.timeoutMs);
+		const signal = externalSignal ? AbortSignal.any([idleSignal, externalSignal]) : idleSignal;
 		const body = (
 			Readable.toWeb(createReadStream(filePath)) as ReadableStream<Uint8Array>
 		).pipeThrough(
@@ -485,7 +487,13 @@ export class S3Client {
 		});
 		await this.assertOk(res, "LIST", prefix);
 		const xml = await readResponseTextLimited(res, 5 * 1024 * 1024);
-		return parseListV2(xml);
+		const page = parseListV2(xml);
+		// A non-advancing S3-compatible endpoint would keep the retention worker on one page forever.
+		if (page.isTruncated !== Boolean(page.nextContinuationToken) ||
+			(continuationToken !== undefined && page.nextContinuationToken === continuationToken)) {
+			throw new S3Error("Invalid S3 listing continuation", res.status, "InvalidPagination");
+		}
+		return page;
 	}
 
 	/* ── Internals ──────────────────────────────────────── */

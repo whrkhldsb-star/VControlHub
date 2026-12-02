@@ -40,6 +40,7 @@ describe("docker-entrypoint.sh migration/seed serialization (D-02)", () => {
     expect(key2).toBe(0);
     expect(key1).toBeLessThan(45057);
     expect(entrypoint).toContain("pg_advisory_lock($1, $2)");
+    expect(entrypoint).toMatch(/acquire_migration_lock\(\) \{\n(?: *#[^\n]*\n)* *exec node /);
   });
 
   it("takes the advisory lock and reports READY before holding the session open", async () => {

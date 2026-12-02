@@ -3,7 +3,7 @@ import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { NextResponse } from "next/server";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { teamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -39,7 +39,9 @@ export async function handleLocalStorageGet(
       relativePath: normalizedDownloadPath.path,
       isDeleted: false,
       storageNodeId,
-      storageNode: { driver: "LOCAL", ...teamWhere(session) },
+      // An archived customer's files are not served, even to an administrator
+      // viewing all customers, until the customer is restored.
+      storageNode: { driver: "LOCAL", ...activeCustomerTeamWhere(session) },
     },
     include: {
       storageNode: {

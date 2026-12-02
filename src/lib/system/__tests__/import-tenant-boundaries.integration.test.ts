@@ -10,7 +10,7 @@ import { prisma } from "@/lib/db";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { EXPORT_SCHEMA_VERSION, exportFileSchema, type ExportFile } from "../config-schema";
 import { sshFixture } from "./ssh-fixture";
-import { createImportAdmin } from "./import-admin-fixture";
+import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
 import { previewImport } from "../import-preview";
 
@@ -68,7 +68,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
       { created: 0, updated: 0, skipped: 0 },
     );
     expect(total.created + total.updated + total.skipped).toBe(Object.values(file.tables).reduce((n, rows) => n + rows.length, 0));
-    expect(await executeImport(file, config)).toEqual({ ...total, errors: [] });
+    expect(await executeImport(file, config, await importActor(id("admin")))).toEqual({ ...total, errors: [] });
     return preview;
   }
 
@@ -122,11 +122,11 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
       { teamId: a, userId: foreign.id, joinedAt: stamp, identityTemplateId: template },
     ] });
     await expect(previewImport(file, { ...options, overwriteExisting: false })).rejects.toThrow();
-    expect(await executeImport(file, { ...options, overwriteExisting: false })).toMatchObject({ rolledBack: true, created: 0 });
+    expect(await executeImport(file, { ...options, overwriteExisting: false }, await importActor(id("admin")))).toMatchObject({ rolledBack: true, created: 0 });
     expect(await prisma.snippet.findUnique({ where: { id: snippet.id } })).toBeNull();
     const admin = await prisma.user.findUniqueOrThrow({ where: { id: id("admin") } });
     const stale = bundle({ users: [{ ...account(admin.id, admin.username), passwordHash: "snapshot-password-hash" }] });
-    expect(await executeImport({ ...stale, exportMode: "full" }, options)).toMatchObject({ rolledBack: true });
+    expect(await executeImport({ ...stale, exportMode: "full" }, options, await importActor(id("admin")))).toMatchObject({ rolledBack: true });
     expect((await prisma.user.findUniqueOrThrow({ where: { id: admin.id } })).passwordHash).toBe(admin.passwordHash);
   });
 
@@ -164,7 +164,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
     expect(decryptServerPassword(stored.password!)).toBe(server.password);
     const invalid = bundle({ sshKeys: [{ ...row, fingerprint: sshFixture().fingerprint }] });
     expect(await previewImport(invalid, options)).toMatchObject({ totalRecords: 0, issues: [{ table: "sshKeys", blocking: true }] });
-    expect((await executeImport(invalid, options)).rolledBack).toBe(true);
+    expect((await executeImport(invalid, options, await importActor(id("admin")))).rolledBack).toBe(true);
     const stripped = bundle({ sshKeys: [{ ...row, publicKey: saved.publicKey, privateKey: null }] });
     await comparePreviewAndImport({ ...stripped, exportMode: "standard" });
     expect((await prisma.sshKey.findUniqueOrThrow({ where: { id: row.id } })).privateKey).toBe(saved.privateKey);
@@ -185,12 +185,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
       const blocked = bundle({ settings: [{ key: "smtp.host", value: "new-mail.test" }, strict] });
       const settingsOptions = { ...options, importSettings: true };
       expect(await previewImport(blocked, settingsOptions)).toMatchObject({ totalRecords: 0, issues: [{ table: "settings", id: "smtp.pass", reason: "backend.settings.importCredentialRequired", blocking: true }] });
-      expect((await executeImport(blocked, settingsOptions)).rolledBack).toBe(true);
+      expect((await executeImport(blocked, settingsOptions, await importActor(id("admin")))).rolledBack).toBe(true);
       expect(getSshEnforceHostKeyPin()).toBe(false);
-      expect((await executeImport(bundle({ settings: [strict] }), settingsOptions)).errors).toEqual([]);
+      expect((await executeImport(bundle({ settings: [strict] }), settingsOptions, await importActor(id("admin")))).errors).toEqual([]);
       expect(getSshEnforceHostKeyPin()).toBe(true);
       const [enable, clear] = await Promise.allSettled([
-        executeImport(bundle({ settings: [{ key: "telegram.enabled", value: "true" }] }), settingsOptions),
+        executeImport(bundle({ settings: [{ key: "telegram.enabled", value: "true" }] }), settingsOptions, await importActor(id("admin"))),
         setManySettings([{ key: "telegram.chatId", value: "" }]),
       ]);
       expect(enable.status).toBe("fulfilled");
@@ -212,7 +212,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
       const file = bundle({ announcements: [row], snippets: [{ id: id("window-note"), title: "Note", content: "text", language: "text",
         tags: [], description: null, createdBy: userA, isPrivate: false, createdAt: stamp }] });
       expect(await previewImport(file, options)).toMatchObject({ totalRecords: 0, issues: [{ table: "announcements", id: row.id, blocking: true }] });
-      expect(await executeImport(file, options)).toMatchObject({ created: 0, updated: 0, rolledBack: true });
+      expect(await executeImport(file, options, await importActor(id("admin")))).toMatchObject({ created: 0, updated: 0, rolledBack: true });
     } finally {
       await prisma.announcement.delete({ where: { id: row.id } });
     }
@@ -439,7 +439,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
       await lockForTransaction(tx, "ai-provider-default", owner);
       const create = () => tx.aiProvider.create({ data: { name: "Concurrent", apiKey: "", isDefault: true, createdBy: owner } });
       if (order === "before") await create();
-      imported = executeImport(bundle({ aiProviders: [row] }), options);
+      imported = executeImport(bundle({ aiProviders: [row] }), options, await importActor(id("admin")));
       // Release the writer only once the import is waiting. No timing guess
       // about which transaction gets the older snapshot.
       await vi.waitFor(async () => {
@@ -483,7 +483,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
         bundle({ storageNodes: [{ ...storageRow(nodeA, a, null), isDefault: false }] })];
       for (const file of files) {
         expect(await previewImport(file, options)).toMatchObject({ totalRecords: 0, issues: [expect.objectContaining({ blocking: true })] });
-        expect(await executeImport(file, options)).toMatchObject({ created: 0, updated: 0, rolledBack: true });
+        expect(await executeImport(file, options, await importActor(id("admin")))).toMatchObject({ created: 0, updated: 0, rolledBack: true });
       }
       expect(await prisma.storageNode.findUniqueOrThrow({ where: { id: nodeA } })).toMatchObject({ isDefault: true, teamId: a });
       expect(await prisma.userStorageAccess.findUniqueOrThrow({ where: { id: grant.id } })).toMatchObject({ userId: userB, storageNodeId: nodeB });
@@ -500,7 +500,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("tenant-scop
     for (const row of [serverA, nodeB, key.id]) expect(preview.issues).toContainEqual(expect.objectContaining({ id: row, blocking: true }));
     for (const table of ["servers", "storageNodes", "sshKeys"] as const) {
       const role = { id: id("rollback-role"), key: id("rollback-role"), name: "Rollback", description: null };
-      expect(await executeImport(bundle({ roles: [role], [table]: file.tables[table] }), options)).toMatchObject({ rolledBack: true, created: 0, updated: 0 });
+      expect(await executeImport(bundle({ roles: [role], [table]: file.tables[table] }), options, await importActor(id("admin")))).toMatchObject({ rolledBack: true, created: 0, updated: 0 });
       expect(await prisma.role.count({ where: { id: role.id } })).toBe(0);
     }
   });

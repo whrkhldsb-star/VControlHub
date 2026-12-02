@@ -9,7 +9,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { KnowledgeBudget } from "./knowledge";
 import type { Permission } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
-import { playbookTeamWhere, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { playbookTeamWhere, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError } from "@/lib/errors";
@@ -18,6 +18,7 @@ import { deserializeDialect } from "@/lib/ssh/os-dialect";
 import { clampRolloutConcurrency, COMMAND_REASON_MAX_LENGTH } from "@/lib/command/schema";
 
 import { WINDOWS_SUPPORTED_ACTION_TYPES } from "./hosted-command-builder";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointFingerprint } from "./hosted-endpoint";
 import { DEFAULT_AI_ROLLOUT_CONCURRENCY, HOSTED_TOOLS, MAX_AI_COMMAND_TARGETS, type HostedActionType, type HostedTool } from "./hosted-tools";
 
 export type HostedActionSession = Pick<SessionPayload, "userId" | "roles"> &
@@ -32,11 +33,81 @@ export type HostedActionExecutionContext = {
   locale?: Locale;
 };
 
+export type DisclosedServerRef = {
+  id: string;
+  teamId: string | null;
+};
+
+const NON_DISCLOSING_ERROR = Symbol("hostedNonDisclosingError");
+
+/**
+ * Business error whose message contains only fixed copy, tool names, constants,
+ * or model-supplied arguments — never server inventory or remote output.
+ */
+export class HostedNonDisclosingError extends BusinessError {
+  readonly [NON_DISCLOSING_ERROR] = true;
+
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+/** Tag an existing Error (such as NotFoundError, ValidationError, or ForbiddenError) as non-disclosing. */
+export function markNonDisclosingError<T extends Error>(error: T): T {
+  (error as T & { [NON_DISCLOSING_ERROR]?: true })[NON_DISCLOSING_ERROR] = true;
+  return error;
+}
+
+export function isNonDisclosingHostedError(error: unknown): boolean {
+  return Boolean(
+    error &&
+    typeof error === "object" &&
+    (error as { [NON_DISCLOSING_ERROR]?: unknown })[NON_DISCLOSING_ERROR] === true,
+  );
+}
+
+/**
+ * Business error whose message names specific servers (for example an ambiguous
+ * name match or a Windows node without an Agent), carrying their identities so
+ * live streaming and conversation history can enforce current server visibility.
+ *
+ * `capability` is the grant the disclosure needs: an inventory fact (a name, an
+ * address, the operating system or management mode the server list shows) needs
+ * read; a fact learned from the machine itself (a config probe's answer, a
+ * transport error) needs read AND connect, as the probe's own output would.
+ */
+export class HostedServerDisclosureError extends BusinessError {
+  readonly disclosedServers: DisclosedServerRef[];
+  readonly capability: "read" | "connect";
+
+  constructor(message: string, disclosedServers: DisclosedServerRef[], capability: "read" | "connect" = "read") {
+    super(message);
+    this.disclosedServers = disclosedServers;
+    this.capability = capability;
+  }
+}
+
 export function sessionForTeamScope(
   session?: HostedActionSession | null,
 ): TeamSession | null {
   if (!session) return null;
   return { ...session, currentTeamId: session.currentTeamId ?? null };
+}
+
+/**
+ * Whether an action row with `teamId === null` may validly reference servers
+ * belonging to any live customer team (all-customers admin read queries and
+ * legacy team-less playbooks).
+ */
+export function allowsAnyLiveTeamForAction(
+  session: HostedActionSession | TeamSession,
+  actionType: string,
+  teamId: string | null,
+): boolean {
+  if (teamId !== null) return false;
+  const scope = sessionForTeamScope(session);
+  if (!scope || !seesAllCustomers(scope)) return false;
+  return actionType === "list_servers" || actionType === "query_traffic" || actionType === "run_playbook";
 }
 
 export function requiredPermissionForAction(actionType: string): Permission {
@@ -109,7 +180,7 @@ export async function resolveServerId(args: Record<string, unknown>, session?: H
   // A name or address picks one server or none, as a playbook name does below. It used to take whichever
   // server the database returned first among all that contained the text ("web" with web-1 and web-2, and "%"
   // matched every server), so a status was read from, or a change proposed for, a server nobody had named.
-  const select = { id: true, name: true, host: true } as const;
+  const select = { id: true, name: true, host: true, teamId: true } as const;
   const exact = await prisma.server.findMany({
     where: { AND: [teamFilter, { OR: [{ id: query }, { name: query }, { host: query }] }] },
     select,
@@ -127,10 +198,13 @@ export async function resolveServerId(args: Record<string, unknown>, session?: H
   if (candidates.length === 0) return null;
   if (candidates.length === 1) return candidates[0]!.id;
   // Told to the model, which can then ask the user or pass the id of the one that is meant.
-  throw new BusinessError(t("backend.ai.serverQueryAmbiguous", {
-    query,
-    servers: candidates.map((server) => `${server.name} (${server.host}, id ${server.id})`).join("; "),
-  }));
+  throw new HostedServerDisclosureError(
+    t("backend.ai.serverQueryAmbiguous", {
+      query,
+      servers: candidates.map((server) => `${server.name} (${server.host}, id ${server.id})`).join("; "),
+    }),
+    candidates.map((server) => ({ id: server.id, teamId: server.teamId ?? null })),
+  );
 }
 
 export async function resolvePlaybookId(args: Record<string, unknown>, session?: HostedActionSession | null) {
@@ -140,13 +214,13 @@ export async function resolvePlaybookId(args: Record<string, unknown>, session?:
   const teamFilter = scope ? playbookTeamWhere(scope) : {};
   const explicitId = typeof args.playbookId === "string" ? args.playbookId.trim() : "";
   if (explicitId) {
-    return prisma.playbook.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true, name: true, steps: true, enabled: true } });
+    return prisma.playbook.findFirst({ where: { id: explicitId, ...teamFilter }, select: { id: true, name: true, steps: true, enabled: true, teamId: true, chainRetry: true } });
   }
   const name = typeof args.playbookName === "string" ? args.playbookName.trim() : "";
   if (!name) return null;
   // A name picks one playbook or none. It used to take the most recently updated of everything that contained the
   // text (and "%" matched them all), so what the user confirmed by name could be another playbook than the one run.
-  const select = { id: true, name: true, steps: true, enabled: true } as const;
+  const select = { id: true, name: true, steps: true, enabled: true, teamId: true, chainRetry: true } as const;
   const named = await prisma.playbook.findMany({ where: { AND: [teamFilter, { OR: [{ id: name }, { name }] }] }, select, take: 2 });
   if (named.length > 0) return named.length === 1 ? named[0]! : null;
   const similar = await prisma.playbook.findMany({
@@ -184,6 +258,8 @@ export type HostedCommandTarget = {
   operatingSystem: string;
   managementMode: string;
   policyTags: string[];
+  /** The endpoint identity of the row as it was resolved (hosted-endpoint.ts), frozen on the card. */
+  endpointFingerprint: string;
 };
 
 /** The rollout a multi-target AI command runs with: canary and stop-on-failure on by default. */
@@ -203,13 +279,13 @@ export function normalizeHostedRollout(args: Record<string, unknown>, targetCoun
 /** Ordered, unique target ids the model named in `serverIds`, or an error to hand back to it. */
 export function normalizeHostedServerIds(raw: unknown): string[] {
   if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_AI_COMMAND_TARGETS) {
-    throw new BusinessError(t("backend.ai.multiTargetCount", { max: MAX_AI_COMMAND_TARGETS }));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetCount", { max: MAX_AI_COMMAND_TARGETS }));
   }
   const ids: string[] = [];
   for (const value of raw) {
-    if (typeof value !== "string" || !value.trim()) throw new BusinessError(t("backend.ai.invalidActionParameters"));
+    if (typeof value !== "string" || !value.trim()) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
     const id = value.trim();
-    if (ids.includes(id)) throw new BusinessError(t("backend.ai.multiTargetDuplicate", { id }));
+    if (ids.includes(id)) throw new HostedNonDisclosingError(t("backend.ai.multiTargetDuplicate", { id }));
     ids.push(id);
   }
   return ids;
@@ -227,12 +303,12 @@ export async function resolveHostedCommandTargets(
   const scope = sessionForTeamScope(session);
   const rows = await prisma.server.findMany({
     where: { id: { in: [...ids] }, enabled: true, AND: [scope ? serverTeamWhere(scope, "connect") : { teamId: null }] },
-    select: { id: true, name: true, host: true, teamId: true, operatingSystem: true, managementMode: true, policyTags: true },
+    select: { ...HOSTED_ENDPOINT_SELECT, name: true, policyTags: true },
   });
   const byId = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.id, row]));
   const missing = ids.filter((id) => !byId.has(id));
   if (missing.length > 0) {
-    throw new BusinessError(t("backend.ai.multiTargetUnavailable", { ids: missing.join(", ") }));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetUnavailable", { ids: missing.join(", ") }));
   }
   const targets = ids.map((id) => {
     const row = byId.get(id)!;
@@ -244,19 +320,23 @@ export async function resolveHostedCommandTargets(
       operatingSystem: row.operatingSystem ?? "LINUX",
       managementMode: row.managementMode ?? "DIRECT",
       policyTags: Array.isArray(row.policyTags) ? row.policyTags : [],
+      endpointFingerprint: hostedEndpointFingerprint(row),
     };
   });
   const teamId = targets[0]!.teamId;
   if (targets.some((target) => target.teamId !== teamId)) {
-    throw new BusinessError(t("backend.ai.multiTargetSingleCustomer"));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetSingleCustomer"));
   }
   const operatingSystem = targets[0]!.operatingSystem;
   if (targets.some((target) => target.operatingSystem !== operatingSystem)) {
-    throw new BusinessError(t("backend.ai.multiTargetMixedOs"));
+    throw new HostedNonDisclosingError(t("backend.ai.multiTargetMixedOs"));
   }
   const unmanaged = targets.filter((target) => target.operatingSystem === "WINDOWS" && target.managementMode !== "AGENT");
   if (unmanaged.length > 0) {
-    throw new BusinessError(t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((target) => target.name).join(", ") }));
+    throw new HostedServerDisclosureError(
+      t("backend.ai.windowsRequiresAgent", { name: unmanaged.map((target) => target.name).join(", ") }),
+      unmanaged.map((target) => ({ id: target.id, teamId: target.teamId ?? null })),
+    );
   }
   return targets;
 }
@@ -279,9 +359,9 @@ export async function buildAssistantCommandRequestPayload(input: {
       select: { id: true, operatingSystem: true, osDialect: true, teamId: true },
     });
     const list = Array.isArray(rows) ? rows : [];
-    if (list.length !== serverIds.length) throw new BusinessError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
+    if (list.length !== serverIds.length) throw new HostedNonDisclosingError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
     if (new Set(list.map((row) => row.operatingSystem ?? "LINUX")).size > 1) {
-      throw new BusinessError(t("backend.ai.multiTargetMixedOs"));
+      throw new HostedNonDisclosingError(t("backend.ai.multiTargetMixedOs"));
     }
     server = list.find((row) => row.id === serverIds[0]) ?? null;
   } else {
@@ -290,13 +370,13 @@ export async function buildAssistantCommandRequestPayload(input: {
       select: { operatingSystem: true, osDialect: true, teamId: true },
     });
   }
-  if (!server) throw new Error(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
+  if (!server) throw new HostedNonDisclosingError(t("backend.ai.serverNotFoundOrOutsideTeamScope"));
   const dialect = server.osDialect ? deserializeDialect(server.osDialect) : undefined;
   const { buildCommand } = await import("./hosted-command-builder");
   const command = buildCommand(input.tool.actionType, input.args, dialect, server.operatingSystem);
   if (!command) {
-    if (server.operatingSystem === "WINDOWS") throw new BusinessError(windowsToolUnsupportedMessage(input.tool.actionType));
-    throw new Error(t("backend.ai.invalidActionParameters"));
+    if (server.operatingSystem === "WINDOWS") throw new HostedNonDisclosingError(windowsToolUnsupportedMessage(input.tool.actionType));
+    throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
   }
   // The model's own words, cut to what a command request takes: a longer reason failed the request after the
   // person had confirmed the action.

@@ -20,4 +20,7 @@ describe("interpolate", () => {
 	it("leaves a form alone when its number is not given", () => {
 		expect(interpolate("{count|item|items} of {total}", { total: 4 })).toBe("{count|item|items} of 4");
 	});
+	it("preserves braces in user-supplied text regardless of argument order", () => {
+		expect(interpolate("{command} ({count})", { command: "echo {count}", count: 3 })).toBe("echo {count} (3)");
+	});
 });

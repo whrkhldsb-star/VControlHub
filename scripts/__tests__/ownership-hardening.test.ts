@@ -28,6 +28,8 @@ describe("ownership / deploy lock hardening", () => {
     expect(sh).toMatch(/APP_USER="\$\{APP_USER:-vcontrolhub\}"/);
     expect(sh).toMatch(/--dry-run/);
     expect(sh).toMatch(/--clear-stale-deploy-lock/);
+    expect(sh).not.toContain('rm -f "$DEPLOY_LOCK"');
+    expect(sh.indexOf("os.ftruncate(fd, 0)")).toBeLessThan(sh.indexOf("fcntl.LOCK_UN"));
     expect(sh).toMatch(/chown -R "\$APP_USER:\$APP_USER"/);
     expect(sh).toMatch(/storage/);
     expect(sh).toMatch(/chmod 600/);

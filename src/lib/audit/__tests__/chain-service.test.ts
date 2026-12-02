@@ -41,11 +41,12 @@ const viewerSession: SessionPayload = {
   mustChangePassword: false,
 };
 
+// The creator still holds what the action needs today (modify_config: server:ssh + command:create).
 const creatorSession: SessionPayload = {
   userId: "user-creator",
   username: "creator",
   roles: ["operator"],
-  permissions: ["audit:read", "server:read", "command:approve", "ticket:read", "deploy:read"],
+  permissions: ["audit:read", "ai:chat", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "ticket:read", "deploy:read"],
   currentTeamId: "team-1",
   mustChangePassword: false,
 };
@@ -130,11 +131,12 @@ const baseRequest = {
 describe("getAuditEvidenceChain (INV-A1..A6)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.prisma.server.findMany.mockResolvedValue([{ id: "srv-1" }]);
+    mocks.prisma.server.findMany.mockResolvedValue([{ id: "srv-1", teamId: "team-1" }]);
     mocks.prisma.aiHostedAction.findFirst.mockResolvedValue({
       id: "act-1",
       conversationId: "conv-1",
       messageId: "msg-1",
+      serverId: "srv-1",
       actionType: "modify_config",
       actionName: "Update nginx",
       params: JSON.stringify({ path: "/etc/nginx/app.conf", content: "secret-body-never-for-others", rollbackOf: "act-0" }),
@@ -223,18 +225,29 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
     expect(chain.approvals.items).toHaveLength(1);
   });
 
-  it("queries deploymentRollbackRun via sourceRun relation and strips creator configPreview when server access is revoked", async () => {
+  it("does not promote an audit reader to command or private chat access through the owner's identity", async () => {
     mocks.prisma.commandRequest.findFirst.mockResolvedValueOnce(baseRequest);
-    mocks.prisma.server.findMany.mockResolvedValueOnce([]);
+    const chain = await getAuditEvidenceChain("cr-1", { ...creatorSession, roles: [], permissions: ["audit:read", "server:read"] });
+    expect(chain.aiOrigin).toMatchObject({ conversationVisible: false, conversationTitle: null, messages: [], paramsSummary: null });
+    expect(chain.commandRequest).toMatchObject({ command: "", commandHidden: true, reason: null });
+    expect(chain.approvals.items).toEqual([]);
+    expect(mocks.prisma.aiMessage.findMany).not.toHaveBeenCalled();
+    expect(mocks.fetchTargetOutputTails).not.toHaveBeenCalled();
+  });
+
+  it.each(["srv-1", null])("scopes rollback runs and hides target data for an inaccessible or deleted primary server (%j)", async serverId => {
+    mocks.prisma.commandRequest.findFirst.mockResolvedValueOnce(baseRequest);
+    mocks.prisma.server.findMany.mockResolvedValue([]);
     mocks.prisma.aiHostedAction.findFirst.mockResolvedValueOnce({
       id: "act-1",
       conversationId: "conv-1",
       messageId: "msg-1",
-      serverId: "srv-1",
+      serverId,
       actionType: "modify_config",
       actionName: "Modify config",
       params: JSON.stringify({
-        configPath: "/etc/nginx/app.conf",
+        serverId: "srv-1", serverQuery: "web-1",
+        configPath: "/etc/nginx/app.conf", expectedAfterSha256: "bbb", backupId: "chg-1",
         content: "secret-body",
         configPreview: { v: 1, status: "diff", path: "/etc/nginx/app.conf", diff: "+secret" },
         serverSnapshot: { id: "srv-1", name: "web-1", host: "10.0.0.1" },
@@ -244,7 +257,7 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
       effectiveRisk: "high",
       decisionSource: "REVIEWER",
       modeAtDecision: "CONFIRM",
-      result: JSON.stringify({}),
+      result: JSON.stringify({ configChange: { path: "/etc/nginx/app.conf" }, rollback: { backupId: "chg-1" } }),
       createdAt: new Date("2026-11-28T00:59:00Z"),
       approvedAt: new Date("2026-11-28T01:01:00Z"),
       executedAt: new Date("2026-11-28T01:02:00Z"),
@@ -255,7 +268,7 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
       { id: "rb-1", sourceRunId: "run-9", status: "COMPLETED", createdAt: new Date("2026-11-28T01:05:00Z") },
     ]);
 
-    const chain = await getAuditEvidenceChain("cr-1", { ...creatorSession, permissions: ["audit:read", "server:read", "deploy:read"] });
+    const chain = await getAuditEvidenceChain("cr-1", { ...creatorSession, permissions: ["audit:read", "ai:chat", "server:read", "server:ssh", "command:create", "deploy:read"] });
 
     expect(mocks.prisma.deploymentRollbackRun.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -269,5 +282,12 @@ describe("getAuditEvidenceChain (INV-A1..A6)", () => {
     ]);
     expect(chain.aiOrigin?.paramsSummary).not.toHaveProperty("configPreview");
     expect(chain.aiOrigin?.paramsSummary).not.toHaveProperty("serverSnapshot");
+    expect(chain.aiOrigin?.paramsSummary).not.toHaveProperty("serverId");
+    expect(chain.aiOrigin?.paramsSummary).not.toHaveProperty("serverQuery");
+    expect(chain.aiOrigin?.paramsSummary).not.toHaveProperty("configPath");
+    expect(chain.aiOrigin?.paramsSummary).not.toHaveProperty("expectedAfterSha256");
+    expect(chain.aiOrigin?.paramsSummary).not.toHaveProperty("backupId");
+    expect(chain.aiOrigin).toMatchObject({ configChange: null, rollback: null });
+    expect(chain.aiOrigin?.paramsSummary).not.toBeNull();
   });
 });

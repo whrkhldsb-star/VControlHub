@@ -35,7 +35,7 @@ export type StorageSshCredentialNode = {
   server: {
     id: string;
     teamId?: string | null;
-    origin?: string | null;
+    origin: string | null;
     agentTokenHash?: string | null;
     managementMode: string;
     operatingSystem: string;

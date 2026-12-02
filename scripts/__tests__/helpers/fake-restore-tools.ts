@@ -26,9 +26,12 @@ process.stdin.on("end", () => {
   process.exit(0);
 });
 `;
-const SYSTEMCTL = `const state = process.env.FAKE_SYSTEMCTL_STATE || "inactive";
-const load = process.env.FAKE_SYSTEMCTL_LOAD || "loaded";
+const SYSTEMCTL = `const unit = process.argv.at(-1);
+const backup = /-backup\\.(timer|service)$/.test(unit);
+const state = (backup && process.env.FAKE_BACKUP_STATE) || process.env.FAKE_SYSTEMCTL_STATE || "inactive";
+const load = (backup && process.env.FAKE_BACKUP_LOAD) || process.env.FAKE_SYSTEMCTL_LOAD || "loaded";
 if (process.env.FAKE_SYSTEMCTL_FAIL === "1") { process.stderr.write("Failed to connect to bus\\n"); process.exit(1); }
+if (process.argv.includes("User")) { process.stdout.write(process.env.FAKE_SYSTEMCTL_USER ?? require("node:os").userInfo().username); process.exit(0); }
 if (process.argv[2] === "show") { process.stdout.write("LoadState=" + load + "\\nActiveState=" + state + "\\n"); process.exit(0); }
 process.stdout.write(state + "\\n");
 process.exit(state === "active" ? 0 : 3);

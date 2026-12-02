@@ -4,6 +4,8 @@ import type { Permission, RoleKey } from "@/lib/auth/rbac";
 const prismaMock = vi.hoisted(() => ({
   $transaction: vi.fn(),
   $queryRaw: vi.fn(),
+  aiConversation: { findFirst: vi.fn() },
+  server: { findMany: vi.fn() },
   aiHostedAction: {
     findFirst: vi.fn(),
     findMany: vi.fn(),
@@ -66,7 +68,7 @@ describe("R19 Phase 4 review hardening", () => {
       id: "cmd_plain",
       status: "COMPLETED",
     });
-    prismaMock.aiHostedAction.findMany.mockResolvedValueOnce([]);
+    prismaMock.aiHostedAction.findFirst.mockResolvedValueOnce(null);
 
     const projected = await projectCommandOutcomeToHostedAction("cmd_plain");
     expect(projected).toBe(false);
@@ -95,7 +97,7 @@ describe("R19 Phase 4 review hardening", () => {
         stderr: "ERR_SECRET",
         targets: [{ id: "t1", stdout: "LEAK" }],
       }),
-      errorMessage: null,
+      errorMessage: "ERR_SECRET",
       createdAt: new Date("2026-11-28T00:00:00Z"),
       approvedAt: null,
       executedAt: null,
@@ -123,6 +125,8 @@ describe("R19 Phase 4 review hardening", () => {
     expect(live).not.toBeNull();
     if (!live) throw new Error("expected live status");
     expect(live.command?.targets).toEqual([]);
+    expect(live.command?.command).toBe("");
+    expect(live.action.errorMessage).toBeNull();
     expect(live.action.server).toBeNull();
     // Without server:read, target selection is forced to an empty set so no server names or stdout/stderr are ever loaded.
     expect(prismaMock.commandRequest.findFirst).toHaveBeenCalledWith(
@@ -142,6 +146,44 @@ describe("R19 Phase 4 review hardening", () => {
     expect(parsed.stdout).toBeNull();
     expect(parsed.stderr).toBeNull();
     expect(parsed.targets).toBeUndefined();
+  });
+
+  it.each([false, true])("scopes paired tool content when its card is outside the page (visible=%s)", async (visible) => {
+    const { getConversationById } = await import("../service-crud");
+    const action = { id: "a", teamId: "t", serverId: "s", params: "{}", actionType: "read_file", toolCallId: "call" };
+    prismaMock.aiConversation.findFirst.mockResolvedValueOnce({ messages: [
+      { id: "a", role: "tool", toolCallId: "call", content: "resource output", hostedActions: [] },
+    ] });
+    prismaMock.aiHostedAction.findMany.mockResolvedValueOnce([action]);
+    prismaMock.server.findMany.mockResolvedValueOnce([{ id: "s", teamId: visible ? "t" : "new-team" }]);
+    const result = await getConversationById("c", { userId: "u", currentTeamId: "t", roles: ["admin"] });
+    expect(prismaMock.aiHostedAction.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { conversationId: "c", id: { in: ["a"] } } }));
+    expect(result.messages[0]).toMatchObject({ toolCallId: "call", content: visible ? "resource output" : JSON.stringify({ redacted: true, data: null }) });
+  });
+
+  it("withholds serverless backup output and copied errors after a permission change", async () => {
+    const { getConversationById } = await import("../service-crud");
+    const action = { id: "a", teamId: "t", serverId: null, params: "{}", actionType: "list_backups", toolCallId: "call",
+      errorMessage: "fixture-backup-detail", result: JSON.stringify({ backups: [{ note: "fixture-backup-detail" }] }) };
+    prismaMock.aiConversation.findFirst.mockResolvedValueOnce({ messages: [
+      { id: "a", role: "tool", toolCallId: "call", content: action.result, hostedActions: [] },
+      { id: "m", role: "assistant", content: "", hostedActions: [action] },
+    ] });
+    const session = { userId: "u", currentTeamId: "t", roles: [], permissions: ["ai:chat"] as Permission[] };
+    expect(JSON.stringify(await getConversationById("c", session))).not.toContain("fixture-backup-detail");
+    prismaMock.aiHostedAction.findFirst.mockResolvedValueOnce(action);
+    expect(JSON.stringify(await getHostedActionLiveStatus("a", session))).not.toContain("fixture-backup-detail");
+  });
+
+  it("does not treat a deleted server's stored config preview as serverless", async () => {
+    const action = { id: "a", teamId: "t", serverId: null, actionType: "modify_config", status: "COMPLETED",
+      params: JSON.stringify({ serverSnapshot: { id: "gone", host: "fixture-host" }, configPreview: { diff: "fixture-config" } }),
+      result: JSON.stringify({ stdout: "fixture-output" }) };
+    prismaMock.aiHostedAction.findFirst.mockResolvedValueOnce(action);
+    prismaMock.server.findMany.mockResolvedValueOnce([]);
+    const live = await getHostedActionLiveStatus("a", { userId: "u", currentTeamId: "t", roles: ["admin"] });
+    expect(live).not.toBeNull();
+    expect(JSON.stringify(live)).not.toContain("fixture-");
   });
 
   it("maps tool_execution awaiting_review frames to awaiting state instead of running (Astra P2-1)", () => {

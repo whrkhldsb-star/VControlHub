@@ -34,7 +34,7 @@ export function ReviewCommandForm({
       </label>
 
       {requiresCriticalAck ? (
-        <label className="mt-3 flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--danger)]/40 bg-[var(--danger-muted)]/30 p-3 text-xs text-[var(--text-primary)]">
+        <label className="mt-3 flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--danger)]/40 bg-[var(--danger-bg)] p-3 text-xs text-[var(--text-primary)]">
           <input
             type="checkbox"
             name="acknowledgeCritical"

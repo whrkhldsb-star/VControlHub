@@ -9,7 +9,7 @@
     "dev": "next dev",
     "prebuild": "npm run route:catalog",
     "build": "node scripts/guard-live-next-build.mjs && node scripts/run-with-build-memory.mjs next/dist/bin/next build --webpack",
-    "build:runtime": "esbuild src/server.ts src/worker.ts src/ssh-ws-proxy.ts prisma/seed.ts scripts/upload-recovery-backup.ts --bundle --platform=node --target=node22 --format=cjs --outdir=dist --entry-names=[name] --packages=external --tsconfig=tsconfig.json && esbuild next.config.ts --format=esm --outfile=dist/next.config.mjs",
+    "build:runtime": "esbuild src/server.ts src/worker.ts src/ssh-ws-proxy.ts prisma/seed.ts scripts/upload-recovery-backup.ts scripts/reset-password.ts scripts/reset-2fa.ts scripts/upload-recovery.ts prisma/migrate-encrypt-ssh-keys.ts --bundle --platform=node --target=node22 --format=cjs --outdir=dist --entry-names=[name] --packages=external --tsconfig=tsconfig.json && esbuild next.config.ts --format=esm --outfile=dist/next.config.mjs",
     "postinstall": "node scripts/patch-minimatch-legacy.mjs",
     "start": "node dist/server.js",
     "start:ssh-ws": "node dist/ssh-ws-proxy.js",
@@ -51,9 +51,9 @@
     "compose:validate": "node scripts/validate-compose.mjs docker-compose.yml",
     "rbac:audit": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/rbac-audit.ts",
     "admin:consistency-check": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/admin-consistency-check.ts",
-    "admin:reset-password": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/reset-password.ts",
-    "admin:reset-2fa": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/reset-2fa.ts",
-    "db:migrate-ssh-keys": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime prisma/migrate-encrypt-ssh-keys.ts",
+    "admin:reset-password": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');const args=process.argv.slice(1);const envFlags=['.env','.env.local','.env.runtime'].flatMap(f=>fs.existsSync(f)?['--env-file='+f]:[]);const argv=fs.existsSync('dist/reset-password.js')?[...envFlags,'dist/reset-password.js',...args]:[require.resolve('tsx/cli'),...envFlags.map(f=>f.replace('--env-file=','--env-file-if-exists=')),'scripts/reset-password.ts',...args];process.exit(cp.spawnSync(process.execPath,argv,{stdio:'inherit'}).status??1);\" --",
+    "admin:reset-2fa": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');const args=process.argv.slice(1);const envFlags=['.env','.env.local','.env.runtime'].flatMap(f=>fs.existsSync(f)?['--env-file='+f]:[]);const argv=fs.existsSync('dist/reset-2fa.js')?[...envFlags,'dist/reset-2fa.js',...args]:[require.resolve('tsx/cli'),...envFlags.map(f=>f.replace('--env-file=','--env-file-if-exists=')),'scripts/reset-2fa.ts',...args];process.exit(cp.spawnSync(process.execPath,argv,{stdio:'inherit'}).status??1);\" --",
+    "db:migrate-ssh-keys": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');const args=process.argv.slice(1);const envFlags=['.env','.env.local','.env.runtime'].flatMap(f=>fs.existsSync(f)?['--env-file='+f]:[]);const argv=fs.existsSync('dist/migrate-encrypt-ssh-keys.js')?[...envFlags,'dist/migrate-encrypt-ssh-keys.js',...args]:[require.resolve('tsx/cli'),...envFlags.map(f=>f.replace('--env-file=','--env-file-if-exists=')),'prisma/migrate-encrypt-ssh-keys.ts',...args];process.exit(cp.spawnSync(process.execPath,argv,{stdio:'inherit'}).status??1);\" --",
     "audit:high": "npm audit --audit-level=high --omit=dev",
     "toolchain:security": "node scripts/verify-toolchain-security.mjs",
     "share:password-audit": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/audit-share-password-hashes.ts",
@@ -71,7 +71,7 @@
     "restore": "node scripts/restore.mjs",
     "guide:build": "node scripts/project-guide.mjs --write",
     "guide:check": "node scripts/project-guide.mjs",
-    "upload:recovery": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local --env-file-if-exists=.env.runtime scripts/upload-recovery.ts"
+    "upload:recovery": "node -e \"const fs=require('node:fs'),cp=require('node:child_process');const args=process.argv.slice(1);const envFlags=['.env','.env.local','.env.runtime'].flatMap(f=>fs.existsSync(f)?['--env-file='+f]:[]);const argv=fs.existsSync('dist/upload-recovery.js')?[...envFlags,'dist/upload-recovery.js',...args]:[require.resolve('tsx/cli'),...envFlags.map(f=>f.replace('--env-file=','--env-file-if-exists=')),'scripts/upload-recovery.ts',...args];process.exit(cp.spawnSync(process.execPath,argv,{stdio:'inherit'}).status??1);\" --"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

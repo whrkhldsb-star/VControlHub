@@ -268,14 +268,16 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("hosted chat
     }
   });
 
-  it("shows recorded server identity in history and approvals after a transfer, including legacy cards", async () => {
+  it("shows recorded server identity only while the original target is visible, including legacy cards", async () => {
     const input = await proposal();
     await prisma.server.create({ data: { id, name: "original", host: "original.test", username: "fixture", teamId: id } });
     const card = await createHostedAction({ ...input, tool: getToolByName("execute_command")!, args: { command: "uptime", reason: "inspect", serverId: id } });
-    await prisma.server.update({ where: { id }, data: { name: "transferred", host: "new.test", teamId: id + "-next" } });
     const history = () => getConversationById(input.conversationId, session);
     expect((await history()).messages.flatMap((m) => m.hostedActions)[0]?.server).toEqual({ id, name: "original", host: "original.test" });
     expect((await getPendingActions(session)).find((a) => a.id === card.id)?.server?.name).toBe("original");
+    await prisma.server.update({ where: { id }, data: { name: "transferred", host: "new.test", teamId: id + "-next" } });
+    expect((await history()).messages.flatMap((m) => m.hostedActions)[0]?.server).toBeNull();
+    expect((await getPendingActions(session)).find((a) => a.id === card.id)?.server).toBeNull();
     await prisma.aiHostedAction.update({ where: { id: card.id }, data: { params: "{}" } });
     expect((await history()).messages.flatMap((m) => m.hostedActions)[0]?.server).toBeNull();
     expect((await getPendingActions(session)).find((a) => a.id === card.id)?.server).toBeNull();

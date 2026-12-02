@@ -40,13 +40,17 @@ export async function POST(
 
 			const server = await prisma.server.findUnique({
 				where: { id: serverId },
-				select: { id: true, name: true, enabled: true, teamId: true },
+				select: { id: true, name: true, enabled: true, teamId: true, operatingSystem: true },
 			});
 			if (!server) {
 				throw new NotFoundError(t("vpsBackupApi.errorServerNotFound", locale));
 			}
 			if (!server.enabled) {
 				throw new ValidationError(t("vpsBackupApi.errorServerDisabled", locale));
+			}
+			// Backup presets are POSIX shell; reject retries on Windows nodes just like trigger/schedule creation.
+			if (server.operatingSystem === "WINDOWS") {
+				throw new ValidationError(t("backend.server.linuxOnly", locale));
 			}
 
 			const original = await prisma.vpsBackupRecord.findFirst({
@@ -62,47 +66,41 @@ export async function POST(
 				throw new ConflictError(t("vpsBackupApi.errorRetryNotFailed", locale));
 			}
 
-			const { id: newRecordId } = await createVpsBackupRecord({
-				serverId,
-				backupType: original.backupType,
-				createdBy: session.userId,
-				...(original.paths?.length ? { paths: original.paths } : {}),
-				// A retried scheduled run stays that schedule's: its retention
-				// prunes it, not the manual-backup rule.
-				...(original.scheduleId ? { scheduleId: original.scheduleId } : {}),
-			});
-
+			let newRecordId: string;
 			try {
-				await enqueueJob({
-					type: VPS_BACKUP_CREATE_JOB_TYPE,
-					title: `VPS backup retry: ${original.backupType} (${server.name})`,
-					payload: {
-						recordId: newRecordId,
-						serverId,
-						teamId: session.currentTeamId ?? server.teamId ?? null,
-						...(original.paths?.length ? { paths: original.paths } : {}),
-					},
-					createdBy: session.userId,
-					teamId: session.currentTeamId ?? server.teamId ?? null,
-					maxAttempts: 1,
+				newRecordId = await prisma.$transaction(async (tx) => {
+					const created = await createVpsBackupRecord(
+						{
+							serverId,
+							backupType: original.backupType,
+							createdBy: session.userId,
+							...(original.paths?.length ? { paths: original.paths } : {}),
+							// A retried scheduled run stays that schedule's: its retention
+							// prunes it, not the manual-backup rule.
+							...(original.scheduleId ? { scheduleId: original.scheduleId } : {}),
+						},
+						tx,
+					);
+					await enqueueJob(
+						{
+							type: VPS_BACKUP_CREATE_JOB_TYPE,
+							title: `VPS backup retry: ${original.backupType} (${server.name})`,
+							payload: {
+								recordId: created.id,
+								serverId,
+								teamId: session.currentTeamId ?? server.teamId ?? null,
+								...(original.paths?.length ? { paths: original.paths } : {}),
+							},
+							createdBy: session.userId,
+							teamId: session.currentTeamId ?? server.teamId ?? null,
+							maxAttempts: 1,
+						},
+						tx,
+					);
+					return created.id;
 				});
 			} catch (enqueueErr) {
-				// Compensate the orphan PENDING row so the UI does not show a
-				// second stuck backup when enqueue fails; re-throw as a typed
-				// error so the guard serves the localized 500 copy.
-				await prisma.vpsBackupRecord
-					.update({
-						where: { id: newRecordId },
-						data: {
-							status: "FAILED",
-							errorMessage:
-								enqueueErr instanceof Error
-									? enqueueErr.message
-									: "Failed to enqueue VPS backup retry job",
-							completedAt: new Date(),
-						},
-					})
-					.catch(() => undefined);
+				if (enqueueErr instanceof AppError) throw enqueueErr;
 				throw new AppError({ code: "INTERNAL_ERROR", message: t("vpsBackupApi.errorTriggerFailed", locale), status: 500, cause: enqueueErr });
 			}
 

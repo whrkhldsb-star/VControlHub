@@ -78,7 +78,7 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
  }
 
  const passwordMatches = await verifyPassword(payload.password, user.passwordHash);
- if (!passwordMatches || user.status === "DISABLED") {
+ if (!passwordMatches || user.status === "DISABLED" || (user.twoFactorEnabled && !user.twoFactorSecret)) {
  return null;
  }
 
@@ -168,32 +168,37 @@ export async function changePassword(input: ChangePasswordInput, session: Sessio
 
   const nextPasswordHash = await hashPassword(payload.newPassword);
 
-  const updated = await prisma.user.updateMany({
-    where: {
-      id: session.userId,
-      passwordHash: user.passwordHash,
-      sessionEpoch: user.sessionEpoch ?? 0,
-      mustChangePassword: user.mustChangePassword,
-      status: { not: "DISABLED" },
-    },
-    data: {
-      passwordHash: nextPasswordHash,
-      mustChangePassword: false,
-      status: "ACTIVE",
-      sessionEpoch: { increment: 1 },
-    },
-  });
-  if (updated.count !== 1) {
-    return { success: false, error: t("backend.auth.sessionCredentialsChanged") };
-  }
-
-  // Revoke active API bearer tokens issued by this account alongside cookie sessions
-  // so a compromised credential cannot outlive a password rotation.
-  if (typeof (prisma as { apiToken?: { updateMany?: unknown } }).apiToken?.updateMany === "function") {
-    await prisma.apiToken.updateMany({
-      where: { createdBy: session.userId, revokedAt: null },
-      data: { revokedAt: new Date() },
+  // Rotate the password hash / sessionEpoch and revoke all active API bearer tokens
+  // atomically so a transient failure cannot commit a password rotation while leaving
+  // previously issued bearer tokens live.
+  const rotated = await prisma.$transaction(async (tx) => {
+    const updated = await tx.user.updateMany({
+      where: {
+        id: session.userId,
+        passwordHash: user.passwordHash,
+        sessionEpoch: user.sessionEpoch ?? 0,
+        mustChangePassword: user.mustChangePassword,
+        status: { not: "DISABLED" },
+      },
+      data: {
+        passwordHash: nextPasswordHash,
+        mustChangePassword: false,
+        status: "ACTIVE",
+        sessionEpoch: { increment: 1 },
+      },
     });
+    if (updated.count !== 1) return false;
+
+    if (typeof (tx as { apiToken?: { updateMany?: unknown } }).apiToken?.updateMany === "function") {
+      await tx.apiToken.updateMany({
+        where: { createdBy: session.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+    return true;
+  });
+  if (!rotated) {
+    return { success: false, error: t("backend.auth.sessionCredentialsChanged") };
   }
 
   // Account-level, deliberately unstamped — see auth.password_change_skipped.

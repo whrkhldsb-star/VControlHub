@@ -33,7 +33,7 @@
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'MediaUploadSessionStatus') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'MediaUploadSessionStatus' AND typnamespace = (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = current_schema())) THEN
         CREATE TYPE "MediaUploadSessionStatus" AS ENUM (
             'PENDING',
             'UPLOADING',
@@ -46,7 +46,7 @@ END$$;
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'media_upload_sessions') THEN
+    IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'media_upload_sessions') THEN
         CREATE TABLE "media_upload_sessions" (
             "id" TEXT NOT NULL,
             "userId" TEXT NOT NULL,
@@ -76,7 +76,7 @@ CREATE INDEX IF NOT EXISTS "media_upload_sessions_status_expiresAt_idx" ON "medi
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_upload_sessions_userId_fkey') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_upload_sessions_userId_fkey' AND connamespace = (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = current_schema())) THEN
         ALTER TABLE "media_upload_sessions" ADD CONSTRAINT "media_upload_sessions_userId_fkey"
             FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
     END IF;
@@ -84,7 +84,7 @@ END$$;
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_upload_sessions_storageNodeId_fkey') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_upload_sessions_storageNodeId_fkey' AND connamespace = (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = current_schema())) THEN
         ALTER TABLE "media_upload_sessions" ADD CONSTRAINT "media_upload_sessions_storageNodeId_fkey"
             FOREIGN KEY ("storageNodeId") REFERENCES "StorageNode"("id") ON DELETE SET NULL ON UPDATE CASCADE;
     END IF;
@@ -92,7 +92,7 @@ END$$;
 
 DO $$
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_upload_sessions_resultImageId_fkey') THEN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_upload_sessions_resultImageId_fkey' AND connamespace = (SELECT oid FROM pg_catalog.pg_namespace WHERE nspname = current_schema())) THEN
         ALTER TABLE "media_upload_sessions" ADD CONSTRAINT "media_upload_sessions_resultImageId_fkey"
             FOREIGN KEY ("resultImageId") REFERENCES "image_uploads"("id") ON DELETE SET NULL ON UPDATE CASCADE;
     END IF;

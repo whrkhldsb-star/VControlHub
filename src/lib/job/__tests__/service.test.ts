@@ -418,19 +418,45 @@ describe("durable job service", () => {
     const result = await pruneTerminalJobs({ now, batchSize: 5 });
 
     expect(mockPrisma.job.findMany).toHaveBeenCalledWith({
-      where: { status: { in: ["FAILED", "CANCELLED"] }, updatedAt: { lt: cutoff } },
-      select: { id: true },
+      where: expect.objectContaining({
+        status: { in: ["FAILED", "CANCELLED"] },
+        updatedAt: { lt: cutoff },
+        NOT: expect.objectContaining({
+          AND: expect.arrayContaining([
+            { type: "itsm.outbound" },
+          ]),
+        }),
+      }),
+      select: { id: true, type: true, payload: true },
       orderBy: { updatedAt: "asc" },
       take: 5,
     });
     expect(mockPrisma.job.deleteMany).toHaveBeenCalledWith({
-      where: {
+      where: expect.objectContaining({
         status: { in: ["FAILED", "CANCELLED"] },
         updatedAt: { lt: cutoff },
         id: { in: ["j-failed", "j-cancelled"] },
-      },
+      }),
     });
     expect(result).toEqual({ count: 2 });
+  });
+
+  it("pruneTerminalJobs preserves unresolved ITSM review jobs even when past retention", async () => {
+    const now = new Date("2026-06-08T09:00:00Z");
+    mockPrisma.job.findMany.mockResolvedValueOnce([
+      { id: "j-review", type: "itsm.outbound", payload: { reviewEventIds: ["evt-1"] } },
+      { id: "j-normal", type: "command.execution", payload: {} },
+    ]);
+    mockPrisma.job.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+    const result = await pruneTerminalJobs({ now, batchSize: 5 });
+
+    expect(mockPrisma.job.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        id: { in: ["j-normal"] },
+      }),
+    });
+    expect(result).toEqual({ count: 1 });
   });
 
   it("pruneTerminalJobs keeps batching until a short page and re-asserts the terminal predicate", async () => {

@@ -4,8 +4,7 @@
 # Problem this solves:
 # - Hermes/agent often runs as root with umask 077 → source files become 600 root:root
 # - Manual VPS backup probes under storage/vps-backups can land as root-owned
-# - Stale /run/lock/vcontrolhub-deploy.lock files mislead operators (flock is gone
-#   but the empty file remains); this script only reports / clears when free
+# - A dead deploy can leave a stale diagnostic PID; clear it under the flock.
 #
 # Usage:
 #   sudo bash scripts/fix-ownership.sh
@@ -155,10 +154,10 @@ echo "  mode-600 under src: $mode600"
 
 echo "==> [4/4] deploy lock status"
 if [ -e "$DEPLOY_LOCK" ]; then
-  if python3 - "$DEPLOY_LOCK" <<'PY'
+  if python3 - "$DEPLOY_LOCK" "$CLEAR_STALE_LOCK" "$DRY_RUN" <<'PY'
 import fcntl, os, sys
 path = sys.argv[1]
-fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o644)
+fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW)
 try:
     fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except BlockingIOError:
@@ -166,6 +165,8 @@ except BlockingIOError:
     os.close(fd)
     sys.exit(2)
 else:
+    if sys.argv[2:] == ['1', '0']:
+        os.ftruncate(fd, 0)
     fcntl.flock(fd, fcntl.LOCK_UN)
     os.close(fd)
     print("FREE")
@@ -177,10 +178,9 @@ PY
   fi
   echo "  $DEPLOY_LOCK state=$lock_state"
   if [ "$lock_state" = "FREE" ] && [ "$CLEAR_STALE_LOCK" -eq 1 ]; then
-    run rm -f "$DEPLOY_LOCK"
-    echo "  cleared stale lock file"
+    echo "  stale PID clear requested (dry_run=$DRY_RUN); lock inode retained"
   elif [ "$lock_state" = "FREE" ]; then
-    echo "  (pass --clear-stale-deploy-lock to remove empty leftover file)"
+    echo "  (pass --clear-stale-deploy-lock to clear a leftover PID)"
   else
     echo "  WARNING: lock is held — a deploy is actually running; not removing"
   fi

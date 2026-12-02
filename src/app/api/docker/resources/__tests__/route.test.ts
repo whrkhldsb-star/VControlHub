@@ -66,6 +66,13 @@ function mockDockerResponse(statusCode: number, data: unknown) {
 }
 
 describe("/api/docker/resources", () => {
+  it.each([["networks", 403, 403], ["volumes", 301, 502]] as const)("surfaces upstream failures for %s instead of returning an empty success", async (type, upstream, expected) => {
+    mockDockerResponse(upstream, { message: "upstream declined" });
+    const response = await route.GET(new NextRequest(`http://local/api/docker/resources?type=${type}`));
+    expect(response.status).toBe(expected);
+    expect(await response.json()).toMatchObject({ ok: false, data: { message: "upstream declined" } });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireApiPermission.mockResolvedValue({ session });

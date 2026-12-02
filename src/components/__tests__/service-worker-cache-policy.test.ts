@@ -2,11 +2,35 @@ import fs from "node:fs";
 import path from "node:path";
 import { runInNewContext } from "node:vm";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 const swSource = fs.readFileSync(path.join(process.cwd(), "public/sw.js"), "utf8");
 
 describe("public/sw.js PWA cache policy", () => {
+	it("only stores anonymous public static responses, and leaves manifest query variants to the network", async () => {
+		const origin = "https://fixture.test";
+		const put = vi.fn();
+		let policy = "private, no-store";
+		const fetch = vi.fn(async (_request: Request) => new Response("fixture", { headers: { "Cache-Control": policy } }));
+		type FetchEvent = { request: Request; respondWith: (r: Promise<Response>) => void; waitUntil: (work: Promise<unknown>) => void };
+		const listeners = new Map<string, (event: FetchEvent) => void>();
+		runInNewContext(swSource, { URL, Request, Response, fetch, self: { location: { origin }, addEventListener: listeners.set.bind(listeners) },
+			caches: { match: async () => undefined, open: async () => ({ put, keys: async () => [] }) } });
+		const dispatch = async (path: string) => {
+			const pending: Promise<unknown>[] = [];
+			const respondWith = vi.fn((work: Promise<Response>) => { pending.push(work); });
+			listeners.get("fetch")!({ request: new Request(origin + path), respondWith, waitUntil: work => { pending.push(work); } });
+			for (const work of pending) await work;
+			return respondWith;
+		};
+		expect(await dispatch("/manifest.webmanifest?variant=fixture")).not.toHaveBeenCalled();
+		await dispatch("/_next/static/chunks/app.js");
+		expect(fetch.mock.calls[0]?.[0]).toMatchObject({ credentials: "omit", redirect: "error" });
+		expect(put).not.toHaveBeenCalled();
+		policy = "public, max-age=3600";
+		await dispatch("/_next/static/chunks/app.js");
+		expect(put).toHaveBeenCalledTimes(1);
+	});
 	it("does not pre-cache authenticated app pages during install", () => {
 		const precacheBlock = swSource.slice(
 			swSource.indexOf("const PRECACHE_URLS"),
@@ -20,11 +44,27 @@ describe("public/sw.js PWA cache policy", () => {
 	});
 
 	it("pre-caches without the visitor's cookies, so the offline page never holds someone's signed-in shell", () => {
-		const installBlock = swSource.slice(
-			swSource.indexOf('self.addEventListener("install"'),
-			swSource.indexOf('self.addEventListener("activate"'),
-		);
+		const installBlock = swSource.slice(swSource.indexOf("async function precachePublicShell"), swSource.indexOf("const MAX_RUNTIME_ENTRIES"));
 		expect(installBlock).toContain('credentials: "omit"');
+	});
+	it("a failed icon cannot prevent the guest offline document from being installed", async () => {
+		const origin = "https://fixture.test";
+		class WorkerRequest extends Request { constructor(url: string, init: RequestInit) { super(new URL(url, origin), init); } }
+		const writes: string[] = [];
+		let install!: (event: { waitUntil: (task: Promise<void>) => void }) => void;
+		runInNewContext(swSource, { Request: WorkerRequest,
+			self: { addEventListener(type: string, fn: typeof install) { if (type === "install") install = fn; }, skipWaiting() {} },
+			caches: { open: async () => ({ put: async (r: Request) => { writes.push(new URL(r.url).pathname); } }) },
+			fetch: async (r: Request) => {
+				expect(r.credentials).toBe("omit");
+				if (r.url.endsWith("/icon.png")) throw Error("missing fixture icon");
+				return new Response("fixture", { headers: { "Cache-Control": "private" } });
+			},
+		});
+		let work!: Promise<void>;
+		install({ waitUntil: task => { work = task; } });
+		await work;
+		expect(writes).toEqual(["/offline"]);
 	});
 
 	it("never stores authenticated navigation responses", () => {
@@ -45,7 +85,7 @@ describe("public/sw.js PWA cache policy", () => {
 	});
 
 	it("limits cache cleanup on activation and sign-out to VControlHub caches", async () => {
-		const names = new Set(["vch-shell-v4-shell", "vch-shell-v5-shell", "vch-shell-v5-runtime", "vch-shell-v6-shell", "vch-shell-v6-runtime", "other-app-offline"]);
+		const names = new Set(["vch-shell-v6-shell", "vch-shell-v6-runtime", "vch-shell-v7-shell", "vch-shell-v7-runtime", "other-app-offline"]);
 		type WorkerEvent = { data?: { type: string }; waitUntil: (work: Promise<unknown>) => void };
 		const listeners = new Map<string, (event: WorkerEvent) => void>();
 		runInNewContext(swSource, {
@@ -56,7 +96,7 @@ describe("public/sw.js PWA cache policy", () => {
 			let work: Promise<unknown> | undefined;
 			listeners.get(event)!({ data: { type: "VCH_PWA_CLEAR_CACHES" }, waitUntil: (task) => { work = task; } });
 			await work;
-			expect([...names]).toEqual(event === "activate" ? ["vch-shell-v6-shell", "vch-shell-v6-runtime", "other-app-offline"] : ["other-app-offline"]);
+			expect([...names]).toEqual(event === "activate" ? ["vch-shell-v7-shell", "vch-shell-v7-runtime", "other-app-offline"] : ["vch-shell-v7-shell", "other-app-offline"]);
 		}
 	});
 
@@ -84,6 +124,6 @@ describe("public/sw.js PWA cache policy", () => {
 	});
 
 	it("bumps the cache version so old prefixed-match caches are dropped on activate", () => {
-		expect(swSource).toContain('`${CACHE_PREFIX}v6`');
+		expect(swSource).toContain('`${CACHE_PREFIX}v7`');
 	});
 });

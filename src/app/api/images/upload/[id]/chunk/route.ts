@@ -18,6 +18,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/http/api-guard";
+import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { UPLOAD_CHUNK_LIMIT } from "@/lib/http/rate-limit-presets";
 import { appendMediaChunkSchema } from "@/lib/upload/schema";
 import {
@@ -67,6 +68,7 @@ export async function PUT(
           sessionId,
           userId: session.userId,
           teamId: session.currentTeamId ?? null,
+          allowAllCustomers: seesAllCustomers(session),
           index: query.index,
           size: query.size,
           buffer,

@@ -53,6 +53,9 @@ const SFTP_STALE_INVENTORY_NODE_SELECT = {
     select: {
       id: true,
       teamId: true,
+      // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
+      origin: true,
+      agentTokenHash: true,
       host: true,
       port: true,
       username: true,
@@ -81,6 +84,8 @@ type SftpSyncNode = Prisma.StorageNodeGetPayload<{
       select: {
         id: true;
         teamId: true;
+        origin: true;
+        agentTokenHash: true;
         host: true;
         port: true;
         username: true;

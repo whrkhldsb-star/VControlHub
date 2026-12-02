@@ -1,10 +1,36 @@
+import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, seesAllCustomers, serverTeamWhere } from "@/lib/auth/team-scope";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { canonicalJson } from "@/lib/playbook/execution-definition";
 import { computeNextRun } from "@/lib/scheduled-task/service";
 import { sessionForTeamScope, type HostedActionSession } from "./hosted-helpers";
+
+/** The execution-relevant revision of a scheduled task a resume card was reviewed against. */
+export type ScheduledTaskRevision = {
+  command: string;
+  serverIds: readonly string[];
+  cronExpression: string | null;
+  scheduleType: string | null;
+  runAt: Date | string | null;
+  approvalRequired: boolean;
+};
+
+/** Digest of what a resumed task will run: command, ordered targets, schedule and approval mode. */
+export function scheduledTaskRevisionSha256(task: ScheduledTaskRevision): string {
+  const runAt = task.runAt instanceof Date ? task.runAt.toISOString() : task.runAt ?? null;
+  return createHash("sha256").update(canonicalJson({
+    v: 1,
+    command: task.command,
+    serverIds: [...(task.serverIds ?? [])],
+    cronExpression: task.cronExpression ?? null,
+    scheduleType: task.scheduleType ?? null,
+    runAt,
+    approvalRequired: task.approvalRequired,
+  })).digest("hex");
+}
 
 /** The caller commits the approval, task transition and tool reply together. */
 export async function applyHostedCronChange(
@@ -24,6 +50,15 @@ export async function applyHostedCronChange(
     AND "teamId" IS NOT DISTINCT FROM ${teamId}::text FOR UPDATE`;
   const task = await tx.scheduledTask.findFirst({ where });
   if (!task) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
+  if (params.action === "resume") {
+    // A resume card may only turn on the schedule that was reviewed: the same command, targets, schedule and
+    // approval mode (an every-run card must never become approval of unattended runs). A card proposed before
+    // the revision was frozen cannot be verified and needs a new proposal.
+    if (typeof params.taskRevisionSha256 !== "string" || params.reviewedApprovalRequired !== task.approvalRequired ||
+        scheduledTaskRevisionSha256(task) !== params.taskRevisionSha256) {
+      throw new BusinessError(t("backend.ai.automationProposalChanged"));
+    }
+  }
   if (!task.approvalRequired && !sessionHasPermission(actor, "command:execute")) {
     throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
   }

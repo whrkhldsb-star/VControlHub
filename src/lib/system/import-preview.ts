@@ -13,11 +13,14 @@
  *  → Setting → AiProvider → Announcement → Snippet
  */
 
+import { TURNSTILE_SECRET_KEY_SETTING, turnstileConfigRejected } from "@/lib/auth/turnstile-preflight";
 import { decrypt, isEncrypted } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
 import { parseImportFile, type ExportFile, type ImportIssue, type ImportOptions, type ImportPreview } from "@/lib/system/config-schema";
 
+import { plannedTurnstileSettings } from "./import-executors-config";
 import { alignImportIds, findMissingTeamIds } from "./import-id-alignment";
+import { previewKeepsUsableAdministrator } from "./import-preview-admins";
 
 import {
   previewPermissions,
@@ -204,6 +207,13 @@ export async function previewImport(
     totalRecords += r.create + r.update;
   }
 
+  // ── Administrators ── The import rolls back when no administrator could
+  // sign in afterwards (a restored second factor sealed under another
+  // ENCRYPTION_KEY included): say so before it is attempted.
+  if (!(await previewKeepsUsableAdministrator(t, options, file.exportMode, applied.users))) {
+    issues.push({ table: "users", id: "admin", reason: "backend.user.cannotRemoveLastAdmin", blocking: true });
+  }
+
   // ── SshKeys ──
   {
     const r = await previewSshKeys(t, options, issues, applied.sshKeys);
@@ -273,6 +283,12 @@ export async function previewImport(
       const r = await previewSettings(t, options, file.exportMode, issues, applied.settings);
       summary[T.settings] = r;
       totalRecords += r.create + r.update;
+      // The same Turnstile preflight the settings page and the import run: a
+      // secret Cloudflare rejects would refuse every password login.
+      const turnstile = await plannedTurnstileSettings(prisma, t.settings, options, file.exportMode);
+      if (turnstile && await turnstileConfigRejected(turnstile)) {
+        issues.push({ table: "settings", id: TURNSTILE_SECRET_KEY_SETTING, reason: "backend.settings.turnstileSecretRejected", blocking: true });
+      }
     } else {
       summary[T.settings] = { create: 0, update: 0, skip: t.settings.length };
       warnings.push(W.settingsSkipped);

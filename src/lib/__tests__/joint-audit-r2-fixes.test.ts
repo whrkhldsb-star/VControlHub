@@ -58,9 +58,9 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			).rejects.toThrow(/meta-command/i);
 		});
 
-		it("wires createPsqlMetaCommandFilter({ dropRestrictLines: true }) in scripts/restore.mjs", () => {
+		it("wires createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema }) in scripts/restore.mjs", () => {
 			const src = readRepoFile("scripts/restore.mjs");
-			expect(src).toContain("createPsqlMetaCommandFilter({ dropRestrictLines: true })");
+			expect(src).toContain("createPsqlMetaCommandFilter({ dropRestrictLines: true, targetSchema: schema })");
 		});
 	});
 

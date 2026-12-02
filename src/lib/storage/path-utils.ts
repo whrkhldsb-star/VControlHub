@@ -51,6 +51,8 @@ const INVALID_SEGMENT_CHARS = /[\u0000-\u001f\u007f\\]/;
  * and refusing it everywhere left such files out of local sync and unopenable.
  */
 const WINDOWS_INVALID_SEGMENT_CHARS = /[:*?"<>|]/;
+// Win32 trims trailing dots and maps DOS device stems even when they have a file extension.
+const WINDOWS_ALIAS_SEGMENT = /(?:\.$|^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[1-9¹²³]) *(?:\.|$))/i;
 
 /** A storage root on a Windows host: "C:/data", "/C:/data" or "C:\\data". */
 export function isWindowsStorageBasePath(basePath: string): boolean {
@@ -78,7 +80,7 @@ export function isCaseInsensitiveStorageNode(node: {
 
 /** True when a name or relative path holds a character Windows does not allow in names. */
 export function hasWindowsInvalidNameChars(relativePath: string): boolean {
-  return WINDOWS_INVALID_SEGMENT_CHARS.test(relativePath);
+  return WINDOWS_INVALID_SEGMENT_CHARS.test(relativePath) || relativePath.split("/").some(part => WINDOWS_ALIAS_SEGMENT.test(part));
 }
 const INVALID_ARCHIVE_ENTRY_CHARS = /[\u0000-\u001f\u007f]/;
 const MAX_PATH_LENGTH = 4096;

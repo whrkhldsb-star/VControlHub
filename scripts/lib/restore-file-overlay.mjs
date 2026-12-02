@@ -3,6 +3,7 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { ENV_MEMBERS } from "./backup-common.mjs";
 
 async function existing(target) {
   return fs.lstat(target).catch((error) => {
@@ -13,13 +14,29 @@ async function existing(target) {
 
 export async function applyFileOverlays(overlays) {
   const changes = [];
+  // On a protected install, the checkout and env files belong to root but the
+  // data roots belong to the service user. Keep each target's access boundary
+  // inside the rollback window; never trust account IDs from the archive.
+  async function setMetadata(target, previous, directory) {
+    if (typeof process.getuid !== "function") return;
+    const parent = await fs.stat(path.dirname(target));
+    const owner = previous ?? parent;
+    const mode = previous ? previous.mode & (ENV_MEMBERS.includes(path.basename(target)) ? 0o640 : 0o777)
+      : directory ? parent.mode & 0o770 : null;
+    const handle = await fs.open(target, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+    try {
+      if (process.getuid() === 0) await handle.chown(owner.uid, owner.gid);
+      if (mode !== null) await handle.chmod(mode);
+    } finally { await handle.close(); }
+  }
   async function ensureDirectory(target) {
     const info = await existing(target);
     if (info?.isDirectory()) return;
     if (info) throw new Error(`Restore target is not a directory: ${target}`);
     await ensureDirectory(path.dirname(target));
-    await fs.mkdir(target);
+    await fs.mkdir(target, { mode: 0o700 });
     changes.push({ target, directory: true });
+    await setMetadata(target, null, true);
   }
 
   async function copyDirectory(source, destination) {
@@ -40,6 +57,7 @@ export async function applyFileOverlays(overlays) {
       }
       changes.push({ target, saved });
       await fs.copyFile(file, target, fs.constants.COPYFILE_EXCL);
+      await setMetadata(target, previous, false);
     }
   }
 

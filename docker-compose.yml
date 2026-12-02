@@ -36,12 +36,22 @@ services:
       # gateway is never exposed to the host network.
       SSH_WS_HOST: 127.0.0.1
       SSH_WS_PORT: 3001
-      DATABASE_URL: postgresql://${POSTGRES_USER:-vcontrolhub}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-vcontrolhub}
+      POSTGRES_USER: ${POSTGRES_USER:-vcontrolhub}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-vcontrolhub}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      VCH_COMPOSE_BUILD_DATABASE_URL: "1"
+      DATABASE_URL: postgresql://vcontrolhub@postgres:5432/vcontrolhub
       AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET:?set AUTH_SESSION_SECRET in .env}
       ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:?set ADMIN_INITIAL_PASSWORD in .env}
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env}
       SSH_WS_SECRET: ${SSH_WS_SECRET:?set SSH_WS_SECRET in .env}
+      STORAGE_DIRECT_ACCESS_SECRET: ${STORAGE_DIRECT_ACCESS_SECRET:-}
       SSH_WS_ALLOWED_ORIGINS: ${SSH_WS_ALLOWED_ORIGINS:-http://localhost:3000}
+      BACKUP_DIR: /app/backups
+      MEDIA_UPLOAD_TMP_DIR: /app/upload-tmp
+      VCONTROLHUB_DEPLOY_MODE: compose
       # Only the app port is published (no reverse-proxy container in this
       # compose file); the SSH gateway rides /ssh on the same port via the
       # in-process upgrade forwarder. Because the app is exposed directly,
@@ -72,6 +82,7 @@ services:
       - app_backups:/app/backups
       - app_logs:/app/logs
       - app_file_versions:/app/file-versions
+      - app_upload_tmp:/app/upload-tmp
       # Local docker.sock is intentionally NOT mounted by default (host-root equivalent).
       # To opt in, run: docker compose -f docker-compose.yml -f docker-compose.docker-socket.yml up -d
     healthcheck:
@@ -89,3 +100,4 @@ volumes:
   app_backups:
   app_logs:
   app_file_versions:
+  app_upload_tmp:

@@ -10,6 +10,7 @@ import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { COMMAND_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/audit/service";
+import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 
 export const dynamic = "force-dynamic";
 
@@ -56,8 +57,16 @@ export async function GET(request: Request) {
     const page = filter || origin
       ? await listCommandRequestPage(ctx.session, cursor, undefined, { filter, origin })
       : await listCommandRequestPage(ctx.session, cursor);
-    const requests = page.requests.map((item) =>
-      canReadCommandBody(ctx.session.userId, item.requesterId, canApprove) ? item : { ...item, command: "", commandHidden: true });
+    const requests = page.requests.map((item) => {
+      if (canReadCommandBody(ctx.session.userId, item.requesterId, canApprove)) return item;
+      const titleHidden = item.titleHidden === true || isCommandDerivedTitle(item.title, item.command);
+      return {
+        ...item,
+        ...(titleHidden ? { title: "", titleHidden: true } : {}),
+        command: "",
+        commandHidden: true,
+      };
+    });
     return NextResponse.json({ ...page, requests });
   });
 }
@@ -83,7 +92,9 @@ export async function POST(request: Request) {
       const command = await createCommandRequest(parsed, session, "api");
       await auditUserAction(session.userId, "command.submit", {
         commandRequestId: command.id,
-        title: command.title,
+        // Audit readers need not be allowed to read the command: a title that
+        // repeats it (an API client's first-line default) is not copied here.
+        ...(isCommandDerivedTitle(command.title, command.command) ? { titleHidden: true } : { title: command.title }),
         status: command.status,
         targetCount: parsed.serverIds.length,
         requiresApproval: Boolean(command.requiresApproval),

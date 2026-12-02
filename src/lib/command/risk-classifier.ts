@@ -18,7 +18,7 @@ import { commandMentionsSensitivePath } from "./sensitive-paths";
 
 export type CommandRiskLevel = "low" | "medium" | "high" | "critical";
 
-export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v1";
+export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v2";
 
 const RISK_RANK: Record<CommandRiskLevel, number> = {
   low: 0,
@@ -50,134 +50,261 @@ export interface CommandRiskAssessment {
 }
 
 type PatternRule = {
-  pattern: RegExp;
+  test: (command: string) => boolean;
   reason: string;
 };
+
+const RM_START = /(?:^|[\s(!'"`])rm\s+/i;
+const RM_FLAG_WORD = /^-[a-zA-Z]*[rf][a-zA-Z]*$/i;
+const RM_RF_WORD = /^[a-zA-Z]*[rf][a-zA-Z]*$/i;
+const RM_CRITICAL_TARGET =
+  /^(?:\/(?:$|\*|['"`])|\/(?:etc|usr|var|bin|sbin|lib|lib64|boot|root|home|opt|srv|sys|proc|dev)(?:\/?\*|$|['"`])|~(?:\/?\*|$|['"`]))/i;
+
+/**
+ * Linear-time check for `rm ... -rf ... / | /<sysdir> | ~` (and `sudo ... rm ...`).
+ * Replaces the former `-(?:[a-zA-Z]*[rf][a-zA-Z]*\s+)*` regex, which backtracked
+ * exponentially (2^n) on repeated `rf` tokens and blocked the Node event loop.
+ */
+function matchesDestructiveRmRoot(command: string): boolean {
+  for (const seg of command.split(/[;&|\n]/)) {
+    const start = RM_START.exec(seg);
+    if (!start) continue;
+    const tokens = seg.slice(start.index + start[0].length).split(/\s+/);
+    for (let i = 0; i < tokens.length; i += 1) {
+      if (!RM_FLAG_WORD.test(tokens[i]!)) continue;
+      let j = i + 1;
+      while (j < tokens.length && RM_RF_WORD.test(tokens[j]!)) j += 1;
+      if (j < tokens.length && tokens[j]!.toLowerCase() === "--no-preserve-root") j += 1;
+      if (j < tokens.length && RM_CRITICAL_TARGET.test(tokens[j]!)) return true;
+      i = j - 1;
+    }
+  }
+  return false;
+}
+
+/**
+ * Linear-time segment scan: returns true if any `[;&|\n]`-delimited statement
+ * matches `head` followed later in the same statement by `tail`. Avoids O(n^2)
+ * backtracking from `head[^;&|\n]*tail` when `head` repeats without `tail`.
+ */
+function matchesInStatement(command: string, head: RegExp, tail: RegExp): boolean {
+  for (const seg of command.split(/[;&|\n]/)) {
+    const first = head.exec(seg);
+    if (!first) continue;
+    if (tail.test(seg.slice(first.index + first[0].length))) return true;
+  }
+  return false;
+}
+
+const PIPE_SHELL_TARGET = /^(?:ba|da|z|k|a)?sh\b/i;
+
+/**
+ * Linear-time check for `<source> ... | [sudo -flags...] sh` on a single line.
+ * Avoids O(n^2) backtracking from `source[^|\n]*\|...` and repeated `sudo -x`.
+ */
+function matchesPipeToShell(command: string, source: RegExp): boolean {
+  for (const line of command.split("\n")) {
+    const parts = line.split("|");
+    for (let i = 0; i + 1 < parts.length; i += 1) {
+      if (!source.test(parts[i]!)) continue;
+      const rhs = parts[i + 1]!.trimStart();
+      if (PIPE_SHELL_TARGET.test(rhs)) return true;
+      if (/^sudo\s+/i.test(rhs)) {
+        const tokens = rhs.split(/\s+/);
+        let idx = 1;
+        while (idx < tokens.length && tokens[idx]!.startsWith("-")) idx += 1;
+        if (idx < tokens.length && PIPE_SHELL_TARGET.test(tokens[idx]!)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+const WINDOWS_DESTRUCTIVE_SIMPLE =
+  /\b(?:format\s+[a-z]:|diskpart\b|bcdedit\b|rd\s+\/s\s+\/q\s+[a-z]:\\(?:\s|$)|Stop-Computer\b|Restart-Computer\b|shutdown\s+\/[rs]\b)/i;
+
+/**
+ * Linear-time check for Windows destructive commands, including
+ * `Remove-Item ... -Recurse ... <drive>:\` without nested `[^;&|\n]*` backtracking.
+ */
+function matchesWindowsDestructive(command: string): boolean {
+  if (WINDOWS_DESTRUCTIVE_SIMPLE.test(command)) return true;
+  for (const seg of command.split(/[;&|\n]/)) {
+    const rm = /\bRemove-Item\s+/i.exec(seg);
+    if (!rm) continue;
+    const afterRm = seg.slice(rm.index + rm[0].length);
+    const rec = /-Recurse\s+/i.exec(afterRm);
+    if (!rec) continue;
+    if (/[a-z]:\\(?:\s|$|\*)/i.test(afterRm.slice(rec.index + rec[0].length))) return true;
+  }
+  return false;
+}
 
 const CRITICAL_DENYLIST_RULES: PatternRule[] = [
   // rm -rf / or /* or system directories or ~
   {
-    pattern:
-      /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?rm\s+(?:[^;&|\n]*\s)?-(?:[a-zA-Z]*[rf][a-zA-Z]*\s+)*[a-zA-Z]*[rf][a-zA-Z]*(?:\s+--no-preserve-root)?\s+(?:\/(?:\s|$|\*|[;&|'"`])|\/(?:etc|usr|var|bin|sbin|lib|lib64|boot|root|home|opt|srv|sys|proc|dev)(?:\/?\*|\s|$|[;&|'"`])|~(?:\/?\*|\s|$|[;&|'"`]))/i,
+    test: matchesDestructiveRmRoot,
     reason: "critical.destructive_rm_root",
   },
   // Disk/partition destruction tools
   {
-    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?(?:mkfs(?:\.[a-z0-9]+)?|wipefs|shred|fdisk|sfdisk|parted|gdisk|blkdiscard)\b/i,
+    test: (command) => /(?:^|[;&|(\s!'"`])(?:mkfs(?:\.[a-z0-9]+)?|wipefs|shred|fdisk|sfdisk|parted|gdisk|blkdiscard)\b/i.test(command),
     reason: "critical.disk_format_or_wipe",
   },
   {
-    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?dd\b[^;&|\n]*\bof=\/dev\//i,
+    test: (command) => matchesInStatement(command, /(?:^|[\s(!'"`])dd\b/i, /\bof=\/dev\//i),
     reason: "critical.dd_raw_device",
   },
   // Fork bomb
   {
-    pattern: /:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;?\s*:/,
+    test: (command) => /:\s*\(\s*\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;?\s*:/.test(command),
     reason: "critical.fork_bomb",
   },
   // Host power / reboot / halt
   {
-    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?(?:shutdown|reboot|halt|poweroff|init\s+[06]|telinit\s+[06]|systemctl\s+(?:reboot|poweroff|halt|kexec))\b/i,
+    test: (command) =>
+      /(?:^|[;&|(\s!'"`])(?:shutdown|reboot|halt|poweroff|init\s+[06]|telinit\s+[06]|systemctl\s+(?:reboot|poweroff|halt|kexec))\b/i.test(command),
     reason: "critical.host_power_control",
   },
   // Firewall flush / reset
   {
-    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?(?:iptables(?:-restore)?\s+[^;&|\n]*(?:-F|--flush|-X)|ufw\s+(?:reset|disable)|nft\s+flush\s+ruleset)\b/i,
+    test: (command) =>
+      /(?:^|[;&|(\s!'"`])(?:ufw\s+(?:reset|disable)|nft\s+flush\s+ruleset)\b/i.test(command) ||
+      matchesInStatement(command, /(?:^|[\s(!'"`])iptables(?:-restore)?\s+/i, /(?:-F|--flush|-X)\b/i),
     reason: "critical.firewall_flush",
   },
   // Crontab wipe
   {
-    pattern: /(?:^|[;&|(\s!'"`])(?:sudo\s+(?:-\S+\s+)*)?crontab\s+[^;&|\n]*-r\b/i,
+    test: (command) => matchesInStatement(command, /(?:^|[\s(!'"`])crontab\s+/i, /-r\b/i),
     reason: "critical.crontab_remove",
   },
   // Destructive SQL
   {
-    pattern: /\b(?:DROP\s+(?:DATABASE|SCHEMA|TABLE)|TRUNCATE\s+TABLE)\b/i,
+    test: (command) => /\b(?:DROP\s+(?:DATABASE|SCHEMA|TABLE)|TRUNCATE\s+TABLE)\b/i.test(command),
     reason: "critical.destructive_sql",
   },
   // Docker prune / volume removal
   {
-    pattern: /\bdocker\s+(?:system\s+prune|volume\s+(?:rm|prune))\b/i,
+    test: (command) => /\bdocker\s+(?:system\s+prune|volume\s+(?:rm|prune))\b/i.test(command),
     reason: "critical.docker_prune_or_volume_rm",
   },
   // Remote code piped to shell or eval
   {
-    pattern: /\b(?:curl|wget|fetch)\b[^|\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|da|z|k|a)?sh\b/i,
+    test: (command) => matchesPipeToShell(command, /\b(?:curl|wget|fetch)\b/i),
     reason: "critical.remote_pipe_to_shell",
   },
   {
-    pattern: /\bbase64\s+(?:-d|--decode)\b[^|\n]*\|\s*(?:sudo\s+(?:-\S+\s+)*)?(?:ba|da|z|k|a)?sh\b/i,
+    test: (command) => matchesPipeToShell(command, /\bbase64\s+(?:-d|--decode)\b/i),
     reason: "critical.encoded_pipe_to_shell",
   },
   {
-    pattern: /(?:^|[;&|(\s!'"`])eval\s+/i,
+    test: (command) => /(?:^|[;&|(\s!'"`])eval\s+/i.test(command),
     reason: "critical.shell_eval",
   },
   // Windows destructive commands
   {
-    pattern: /\b(?:format\s+[a-z]:|diskpart|bcdedit|Remove-Item\s+[^;&|\n]*-Recurse\s+[^;&|\n]*[a-z]:\\(?:\s|$|\*)|rd\s+\/s\s+\/q\s+[a-z]:\\(?:\s|$)|Stop-Computer|Restart-Computer|shutdown\s+\/[rs])\b/i,
+    test: matchesWindowsDestructive,
     reason: "critical.windows_destructive",
   },
   // Opaque encoded PowerShell payloads (cannot be inspected statically)
   {
-    pattern: /(?:^|[;&|(\s!'"`])(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+(?:[^;&|\n]*\s)?-(?:e|ec|enc|encodedcommand)\b/i,
+    test: (command) =>
+      matchesInStatement(command, /(?:^|[\s(!'"`])(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\s+/i, /(?:^|\s)-(?:e|ec|enc|encodedcommand)\b/i),
     reason: "critical.windows_encoded_command",
   },
 ];
 
+function matchesInteractiveTop(command: string): boolean {
+  for (const seg of command.split(/[;&|\n]/)) {
+    const matcher = /\btop\b/gi;
+    let lastEnd = -1;
+    let m: RegExpExecArray | null;
+    while ((m = matcher.exec(seg)) !== null) {
+      lastEnd = m.index + m[0].length;
+    }
+    if (lastEnd === -1) continue;
+    // If the last `top` in the statement does not have `-b ... -n 1` after it,
+    // at least one `top` invocation is interactive (blocking).
+    const afterLastTop = seg.slice(lastEnd);
+    const batch = /^\s+/.test(afterLastTop) ? /-b/.exec(afterLastTop) : null;
+    if (!batch || !/-n\s*1/i.test(afterLastTop.slice(batch.index + 2))) return true;
+  }
+  return false;
+}
+
 const HIGH_RISK_RULES: PatternRule[] = [
   // Package managers
   {
-    pattern: /\b(?:apt(?:-get)?|yum|dnf|apk|zypper|pacman|brew|pip3?|npm|pnpm|yarn|gem|cargo|choco|winget)\s+(?:install|remove|purge|uninstall|upgrade|dist-upgrade|autoremove|add|del)\b/i,
+    test: (command) =>
+      /\b(?:apt(?:-get)?|yum|dnf|apk|zypper|pacman|brew|pip3?|npm|pnpm|yarn|gem|cargo|choco|winget)\s+(?:install|remove|purge|uninstall|upgrade|dist-upgrade|autoremove|add|del)\b/i.test(command),
     reason: "high.package_management",
   },
   // Service mutations
   {
-    pattern: /\b(?:systemctl|service|rc-service|supervisorctl)\s+(?:restart|stop|start|disable|enable|mask|kill)\b/i,
+    test: (command) =>
+      /\b(?:systemctl|service|rc-service|supervisorctl)\s+(?:restart|stop|start|disable|enable|mask|kill)\b/i.test(command),
     reason: "high.service_mutation",
   },
   // Docker mutations
   {
-    pattern: /\bdocker(?:\s+compose|-compose)?\s+(?:run|rm|stop|kill|restart|exec|up|down|build|push|pull|network\s+rm|image\s+rm|rmi)\b/i,
+    test: (command) =>
+      /\bdocker(?:\s+compose|-compose)?\s+(?:run|rm|stop|kill|restart|exec|up|down|build|push|pull|network\s+rm|image\s+rm|rmi)\b/i.test(command),
     reason: "high.docker_mutation",
   },
   // Config/file mutation under /etc or in-place edits
   {
-    pattern: /(?:^|[;&|(\s])(?:tee|sed\s+[^;&|\n]*-i|perl\s+[^;&|\n]*-i)\b/i,
+    test: (command) =>
+      /(?:^|[;&|(\s])tee\b/i.test(command) ||
+      matchesInStatement(command, /(?:^|[\s(])(?:sed|perl)\s+/i, /-i\b/i),
     reason: "high.file_write_utility",
   },
   {
-    pattern: /(?:^|[;&|(\s])(?:cp|mv|ln|install)\b[^;&|\n]*\/etc\//i,
+    test: (command) => matchesInStatement(command, /(?:^|[\s(])(?:cp|mv|ln|install)\b/i, /\/etc\//i),
     reason: "high.etc_modification",
   },
   // Recursive permission/ownership changes
   {
-    pattern: /\b(?:chmod|chown|chgrp)\s+[^;&|\n]*(?:-[a-zA-Z]*R|--recursive)\b/i,
+    test: (command) => matchesInStatement(command, /\b(?:chmod|chown|chgrp)\s+/i, /(?:-[a-zA-Z]*R|--recursive)\b/i),
     reason: "high.recursive_permission_change",
   },
   // Process termination / kernel / mounts / file deletion
   {
-    pattern: /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?(?:kill|killall|pkill|rm|rmdir|unlink|mount|umount|sysctl\s+-w|useradd|userdel|usermod|passwd|visudo)\b/i,
+    test: (command) =>
+      /(?:^|[;&|(\s])(?:kill|killall|pkill|rm|rmdir|unlink|mount|umount|sysctl\s+-w|useradd|userdel|usermod|passwd|visudo)\b/i.test(command),
     reason: "high.system_or_file_mutation",
   },
   // Network transfer / exfiltration tools
   {
-    pattern: /(?:^|[;&|(\s])(?:sudo\s+(?:-\S+\s+)*)?(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|rsync|ssh|ftp|telnet)\b/i,
+    test: (command) =>
+      /(?:^|[;&|(\s])(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|rsync|ssh|ftp|telnet)\b/i.test(command),
     reason: "high.network_tool",
   },
   // Shell wrappers / arbitrary code execution / utility hook flags
   {
-    pattern: /\b(?:(?:ba|da|z|k|a)?sh\s+-[a-zA-Z]*c|env\s+\S|xargs\b|find\b[^;&|\n]*-(?:exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)(?=\s|$|['"])|awk\b[^;&|\n]*system\s*\(|(?:python3?|node|ruby|perl|php)\s+-(?:c|e|r)\b)/i,
+    test: (command) =>
+      /\b(?:(?:ba|da|z|k|a)?sh\s+-[a-zA-Z]*c|env\s+\S|xargs\b|(?:python3?|node|ruby|perl|php)\s+-(?:c|e|r)\b)/i.test(command) ||
+      matchesInStatement(command, /\bfind\b/i, /-(?:exec|execdir|ok|okdir|delete|fls|fprint0?|fprintf)(?=\s|$|['"])/i) ||
+      matchesInStatement(command, /\bawk\b/i, /system\s*\(/i),
     reason: "high.shell_or_interpreter_wrapper",
   },
   // Code execution or arbitrary file-write flags on standard utilities (tar/zip/sort/git/certbot/rg)
   {
-    pattern: /\b(?:tar\b[^;&|\n]*(?:--to-command|--checkpoint-action|--use-compress-program|--rsh-command|\s-I(?:\s|$|\S))|zip\b[^;&|\n]*(?:-TT|--unzip-command)|sort\b[^;&|\n]*(?:--compress-program|--output(?:\s|=)|--files0-from|\s-[a-zA-Z]*o(?:\s|\S))|certbot\b[^;&|\n]*--[a-z-]*hook|rg\b[^;&|\n]*--pre(?:-glob)?(?:\s|=|$)|git\b[^;&|\n]*(?:\s-c(?:\s|=|\S)|\s--config-env|\s--exec-path|\s--upload-pack|\s--receive-pack|\s--output(?:\s|=)|\s--ext-diff|\s--textconv))/i,
+    test: (command) =>
+      matchesInStatement(command, /\btar\b/i, /(?:--to-command|--checkpoint-action|--use-compress-program|--rsh-command|\s-I(?:\s|$|\S))/i) ||
+      matchesInStatement(command, /\bzip\b/i, /(?:-TT|--unzip-command)/i) ||
+      matchesInStatement(command, /\bsort\b/i, /(?:--compress-program|--output(?:\s|=)|--files0-from|\s-[a-zA-Z]*o(?:\s|\S))/i) ||
+      matchesInStatement(command, /\bcertbot\b/i, /--[a-z-]*hook/i) ||
+      matchesInStatement(command, /\brg\b/i, /--pre(?:-glob)?(?:\s|=|$)/i) ||
+      matchesInStatement(command, /\bgit\b/i, /(?:\s-c(?:\s|=|\S)|\s--config-env|\s--exec-path|\s--upload-pack|\s--receive-pack|\s--output(?:\s|=)|\s--ext-diff|\s--textconv)/i),
     reason: "high.utility_code_exec_or_write_flag",
   },
   // Interactive / streaming / infinite follow commands (must never auto-run)
   {
-    pattern: /\b(?:tail\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|journalctl\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|docker\s+logs\s+[^;&|\n]*(?:-[a-zA-Z]*f|--follow)|dmesg\s+[^;&|\n]*(?:-[a-zA-Z]*[wW]|--follow)|watch\b|top\b(?!\s+[^;&|\n]*-b[^;&|\n]*-n\s*1)|htop\b|vim?\b|nano\b|less\b|more\b)/i,
+    test: (command) =>
+      /\b(?:watch|htop|vim?|nano|less|more)\b/i.test(command) ||
+      matchesInStatement(command, /\b(?:tail|journalctl|docker\s+logs)\s+/i, /(?:-[a-zA-Z]*f|--follow)/i) ||
+      matchesInStatement(command, /\bdmesg\s+/i, /(?:-[a-zA-Z]*[wW]|--follow)/i) ||
+      matchesInteractiveTop(command),
     reason: "high.interactive_or_follow",
   },
 ];
@@ -251,9 +378,150 @@ const MEDIUM_UTILITY_BINARIES = new Set([
   "certbot",
 ]);
 
-const WINDOWS_SAFE_READ_ONLY_PATTERNS = [
-  /^(?:(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonInteractive|NoLogo|Command|c)\s+)*)?(?:Get-(?:Service|Process|ChildItem|Content|Date|ComputerInfo|Volume|Disk|NetIPAddress|NetTCPConnection|EventLog|WinEvent|CimInstance|WmiObject)|hostname|whoami|ipconfig|systeminfo|tasklist|ver|dir|type)\b/i,
-];
+const WINDOWS_PWSH_WRAPPER_RE =
+  /^(?:(?:powershell|pwsh)(?:\.exe)?\s+(?:-(?:NoProfile|NonInteractive|NoLogo|Command|c)\s+)*)/i;
+
+const WINDOWS_SAFE_CMDLET_RE =
+  /^Get-(?:Service|Process|ChildItem|Content|Date|ComputerInfo|Volume|Disk|NetIPAddress|NetTCPConnection|EventLog|WinEvent|CimInstance|WmiObject)(?:\s|$)/i;
+
+const WINDOWS_SAFE_SIMPLE_READ_RE = /^(?:whoami|dir|type)(?:\.exe)?(?:\s|$)/i;
+const WINDOWS_NOARG_READ_RE = /^(?:hostname|ver)(?:\.exe)?(?:\s+\/\?)?\s*$/i;
+const WINDOWS_SYSTEMINFO_RE = /^systeminfo(?:\.exe)?(?:\s+(.*))?$/i;
+const WINDOWS_TASKLIST_RE = /^tasklist(?:\.exe)?(?:\s+(.*))?$/i;
+const WINDOWS_IPCONFIG_RE = /^ipconfig(?:\.exe)?(?:\s+(.*))?$/i;
+const WINDOWS_SAFE_FORMATS = new Set(["table", "list", "csv"]);
+
+/** Tokenize simple Windows CLI arguments; rejects cmd escapes (`^`) or unmatched quotes. */
+function tokenizeSimpleWindowsArgs(rawArgs: string): Array<{ value: string; quoted: boolean }> | null {
+  const args = rawArgs.trim();
+  if (!args) return [];
+  if (args.includes("^")) return null;
+  const out: Array<{ value: string; quoted: boolean }> = [];
+  let i = 0;
+  while (i < args.length) {
+    while (i < args.length && /\s/.test(args[i]!)) i += 1;
+    if (i >= args.length) break;
+    const ch = args[i]!;
+    if (ch === '"' || ch === "'") {
+      const close = args.indexOf(ch, i + 1);
+      if (close === -1) return null;
+      const val = args.slice(i + 1, close);
+      i = close + 1;
+      if (i < args.length && !/\s/.test(args[i]!)) return null;
+      out.push({ value: val, quoted: true });
+    } else {
+      let end = i;
+      while (end < args.length && !/\s/.test(args[end]!)) {
+        if (args[end] === '"' || args[end] === "'") return null;
+        end += 1;
+      }
+      out.push({ value: args.slice(i, end), quoted: false });
+      i = end;
+    }
+  }
+  return out;
+}
+
+function isSafeWindowsIpconfigArgs(rawArgs: string): boolean {
+  const tokens = tokenizeSimpleWindowsArgs(rawArgs);
+  if (!tokens) return false;
+  for (let i = 0; i < tokens.length; i++) {
+    const { value, quoted } = tokens[i]!;
+    if (quoted) return false;
+    const token = value.toLowerCase();
+    if (token === "/all" || token === "/allcompartments" || token === "/displaydns" || token === "/?") {
+      continue;
+    }
+    if ((token === "/showclassid" || token === "/showclassid6") && i + 1 < tokens.length) {
+      const adapter = tokens[i + 1]!.value;
+      if (adapter && !adapter.startsWith("/") && !adapter.startsWith("-")) {
+        i += 1;
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
+function isSafeWindowsSysteminfoArgs(rawArgs: string): boolean {
+  const tokens = tokenizeSimpleWindowsArgs(rawArgs);
+  if (!tokens) return false;
+  for (let i = 0; i < tokens.length; i++) {
+    const { value, quoted } = tokens[i]!;
+    if (quoted) return false;
+    const token = value.toLowerCase();
+    if (token === "/nh" || token === "-nh" || token === "/?") continue;
+    if ((token === "/fo" || token === "-fo") && i + 1 < tokens.length) {
+      const fmt = tokens[i + 1]!;
+      if (!fmt.quoted && WINDOWS_SAFE_FORMATS.has(fmt.value.toLowerCase())) {
+        i += 1;
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
+function isSafeWindowsTasklistArgs(rawArgs: string): boolean {
+  const tokens = tokenizeSimpleWindowsArgs(rawArgs);
+  if (!tokens) return false;
+  for (let i = 0; i < tokens.length; i++) {
+    const { value, quoted } = tokens[i]!;
+    if (quoted) return false;
+    const token = value.toLowerCase();
+    if (
+      token === "/svc" || token === "-svc" ||
+      token === "/apps" || token === "-apps" ||
+      token === "/v" || token === "-v" ||
+      token === "/nh" || token === "-nh" ||
+      token === "/?"
+    ) {
+      continue;
+    }
+    if (token === "/m" || token === "-m") {
+      if (i + 1 < tokens.length) {
+        const next = tokens[i + 1]!;
+        if (!next.quoted && !next.value.startsWith("/") && !next.value.startsWith("-")) {
+          i += 1;
+        }
+      }
+      continue;
+    }
+    if ((token === "/fo" || token === "-fo") && i + 1 < tokens.length) {
+      const fmt = tokens[i + 1]!;
+      if (!fmt.quoted && WINDOWS_SAFE_FORMATS.has(fmt.value.toLowerCase())) {
+        i += 1;
+        continue;
+      }
+    }
+    if ((token === "/fi" || token === "-fi") && i + 1 < tokens.length) {
+      const filter = tokens[i + 1]!.value.trim();
+      if (filter && !filter.startsWith("/") && !filter.startsWith("-")) {
+        i += 1;
+        continue;
+      }
+    }
+    return false;
+  }
+  return true;
+}
+
+function isSafeWindowsReadOnlyCommand(command: string): boolean {
+  const body = command.trim().replace(WINDOWS_PWSH_WRAPPER_RE, "").trim();
+  if (!body) return false;
+  if (WINDOWS_SAFE_CMDLET_RE.test(body)) return true;
+  if (WINDOWS_SAFE_SIMPLE_READ_RE.test(body)) return true;
+  if (WINDOWS_NOARG_READ_RE.test(body)) return true;
+  const ipconfig = WINDOWS_IPCONFIG_RE.exec(body);
+  if (ipconfig) return isSafeWindowsIpconfigArgs(ipconfig[1] ?? "");
+  const sysinfo = WINDOWS_SYSTEMINFO_RE.exec(body);
+  if (sysinfo) return isSafeWindowsSysteminfoArgs(sysinfo[1] ?? "");
+  const tasklist = WINDOWS_TASKLIST_RE.exec(body);
+  if (tasklist) return isSafeWindowsTasklistArgs(tasklist[1] ?? "");
+  return false;
+}
 
 function hasWindowsChainOrPipe(command: string): boolean {
   const afterPwshFlags = command.replace(
@@ -507,7 +775,7 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
   // quoted/escaped flags (`rg --p''re=rm`, `sort '-o'`, `tar --to-command=...`)
   // are never downgraded by the binary fast-paths below.
   for (const rule of HIGH_RISK_RULES) {
-    if (rule.pattern.test(normalizedText)) {
+    if (rule.test(normalizedText)) {
       return { level: "high", reason: rule.reason, usedSudo, normalizedText };
     }
   }
@@ -703,10 +971,18 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
       : result("low", "low.readonly_inspect");
   }
   if (bin === "redis-cli") {
-    const lowerArgs = parts.slice(1).map((a) => a.toLowerCase());
-    const readOnlyRedis = lowerArgs.length > 0 && lowerArgs.every((a) => ["ping", "info", "dbsize", "time", "client", "list", "-h", "-p", "-n", "--version"].includes(a) || /^[a-z0-9._:-]+$/i.test(a))
-      && lowerArgs.some((a) => ["ping", "info", "dbsize", "time"].includes(a))
-      && !lowerArgs.some((a) => ["flushall", "flushdb", "shutdown", "config", "eval", "evalsha", "script", "module", "slaveof", "replicaof", "debug", "save", "bgsave", "migrate", "restore", "acl", "del", "set", "rename"].includes(a));
+    // Connection options consume an operand. Only the command position can establish a read-only operation;
+    // ordinary keys, values and hostnames may themselves be named "info" or "ping".
+    let i = 1;
+    while (["-h", "-p", "-n"].includes(parts[i] ?? "")) {
+      if (!/^[a-z0-9._:][a-z0-9._:-]*$/i.test(parts[i + 1] ?? "")) return result("high", "high.redis_mutation");
+      i += 2;
+    }
+    const command = parts[i]?.toLowerCase();
+    const operands = parts.slice(i + 1);
+    const readOnlyRedis = (command === "ping" && operands.length <= 1) ||
+      (command === "info" && operands.every(section => /^[\w-]+$/.test(section))) ||
+      ((command === "dbsize" || command === "time") && operands.length === 0);
     return readOnlyRedis
       ? result("medium", "medium.standard_utility")
       : result("high", "high.redis_mutation");
@@ -767,7 +1043,7 @@ export function classifyCommandRisk(
 
   // 1. Critical denylist (always checked first, across all OSes)
   for (const rule of CRITICAL_DENYLIST_RULES) {
-    if (rule.pattern.test(command)) {
+    if (rule.test(command)) {
       denylisted = true;
       level = "critical";
       reasons.add(rule.reason);
@@ -775,7 +1051,7 @@ export function classifyCommandRisk(
   }
 
   // 2. Sensitive path references (strip benign 2>/dev/null and 2>&1 first)
-  const sensitivePath = commandMentionsSensitivePath(stripBenignNullRedirects(command));
+  const sensitivePath = commandMentionsSensitivePath(stripBenignNullRedirects(command), operatingSystem);
   if (sensitivePath) {
     level = maxRiskLevel(level, "high");
     reasons.add("high.sensitive_path");
@@ -787,7 +1063,7 @@ export function classifyCommandRisk(
       !hasWindowsChainOrPipe(command) &&
       !hasCommandSubstitutionOrChain(command) &&
       !hasWriteRedirection(command) &&
-      WINDOWS_SAFE_READ_ONLY_PATTERNS.some((re) => re.test(command));
+      isSafeWindowsReadOnlyCommand(command);
     if (isSafeWinRead) {
       reasons.add("low.windows_readonly");
     } else {
@@ -805,7 +1081,7 @@ export function classifyCommandRisk(
 
   // 4. High-risk pattern rules
   for (const rule of HIGH_RISK_RULES) {
-    if (rule.pattern.test(command)) {
+    if (rule.test(command)) {
       level = maxRiskLevel(level, "high");
       reasons.add(rule.reason);
     }
@@ -831,7 +1107,7 @@ export function classifyCommandRisk(
     const segResult = classifySingleSegment(seg);
     if (segResult.normalizedText) {
       for (const rule of CRITICAL_DENYLIST_RULES) {
-        if (rule.pattern.test(segResult.normalizedText)) {
+        if (rule.test(segResult.normalizedText)) {
           denylisted = true;
           level = "critical";
           reasons.add(rule.reason);

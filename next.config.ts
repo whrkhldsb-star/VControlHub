@@ -37,6 +37,9 @@ const nextConfig: NextConfig = {
 		// Allowing arbitrary hostnames ("**") creates an SSRF vector via
 		// /_next/image?url=https://internal-service/...
 		remotePatterns: [],
+		// Application routes can serve revocable images (including signed shares).
+		// The optimizer's independent public cache cannot recheck their visibility.
+		localPatterns: [{ pathname: "/_next/static/media/**", search: "" }],
 		minimumCacheTTL: 3600,
 	},
 	// Performance: enable gzip/brotli compression

@@ -22,6 +22,9 @@ vi.mock("../schema", async (importOriginal) => {
 		loadOffsiteConfig: mocks.loadOffsiteConfig,
 	};
 });
+vi.mock("@/lib/security/pinned-fetch", () => ({
+	fetchWithPinnedDns: (url: string, init: RequestInit) => globalThis.fetch(url, init),
+}));
 
 const { runOffsiteDryRun } = await import("../dry-run");
 const { S3Error } = await import("../s3-client");
@@ -86,8 +89,7 @@ describe("runOffsiteDryRun", () => {
 			if (method === "DELETE") { present = false; return new Response(null, { status: 204 }); }
 			return new Response("", { status: 200 });
 		});
-		// Inject fetchImpl into the S3Client constructed inside runOffsiteDryRun
-		// by stubbing global fetch (S3Client falls back to globalThis.fetch).
+		// The mocked pinned transport delegates to the test's fetch implementation.
 		const originalFetch = globalThis.fetch;
 		globalThis.fetch = fetchImpl as unknown as typeof fetch;
 		try {

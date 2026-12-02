@@ -40,7 +40,7 @@ export function readSyncRun(value?: string | null, forCleanup = false): SyncRunR
 
 /** Freeze only the connection fields used by the cleanup transport. */
 export function cleanupEndpoint(server: CleanupEndpoint): CleanupEndpoint {
-	const { id, teamId, managementMode, operatingSystem, agentTokenHash, host, port, username, connectionType, sshKeyId, hostKeySha256, password, sshKey } = server;
-	return { id, teamId, managementMode, operatingSystem, agentTokenHash, host, port, username, connectionType, sshKeyId, hostKeySha256, password,
+	const { id, teamId, origin, managementMode, operatingSystem, agentTokenHash, host, port, username, connectionType, sshKeyId, hostKeySha256, password, sshKey } = server;
+	return { id, teamId, origin, managementMode, operatingSystem, agentTokenHash, host, port, username, connectionType, sshKeyId, hostKeySha256, password,
 		sshKey: sshKey && { teamId: sshKey.teamId, privateKey: sshKey.privateKey, passphrase: sshKey.passphrase } };
 }

@@ -190,22 +190,35 @@ export function useCostPageState(options: {
 
   const onChangeMonth = useCallback(
     async (m: string) => {
+      if (m !== filters.current.month) {
+        setSummary(null);
+        setEntries([]);
+        setTotal(0);
+        setEntryPage(1);
+        setSnapshots([]);
+      }
       filters.current.month = m;
       setMonth(m);
       // The trend chart must follow the selected month too, otherwise it keeps
       // rendering "last 30 days" next to a historical summary.
-      await Promise.all([fetchSummary(m, currency), fetchEntries(m), fetchSnapshots(currency, m)]);
+      const c = filters.current.currency;
+      await Promise.all([fetchSummary(m, c), fetchEntries(m), fetchSnapshots(c, m)]);
     },
-    [currency, fetchSummary, fetchEntries, fetchSnapshots],
+    [fetchSummary, fetchEntries, fetchSnapshots],
   );
 
   const onChangeCurrency = useCallback(
     async (c: CostCurrency) => {
+      if (c !== filters.current.currency) {
+        setSummary(null);
+        setSnapshots([]);
+      }
       filters.current.currency = c;
       setCurrency(c);
-      await Promise.all([fetchSummary(month, c), fetchSnapshots(c, month)]);
+      const m = filters.current.month;
+      await Promise.all([fetchSummary(m, c), fetchSnapshots(c, m)]);
     },
-    [month, fetchSummary, fetchSnapshots],
+    [fetchSummary, fetchSnapshots],
   );
 
   const openCreate = () => {

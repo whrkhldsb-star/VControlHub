@@ -67,6 +67,7 @@ import {
   importAlertRules,
 } from "./import-executors-automation";
 import {
+  assertImportedTurnstileAccepted,
   importSettings,
   importApprovalPolicyOverrides,
   importAiProviders,
@@ -75,7 +76,9 @@ import {
 } from "./import-executors-config";
 import { importIdentityTemplates, importTeamMembers, importTeams, importUserServerAccess } from "./import-executors-tenancy";
 import { alignImportIds, findMissingTeamIds } from "./import-id-alignment";
-import { ValidationError } from "@/lib/errors";
+import { assertImportActor } from "./import-actor";
+import type { SessionPayload } from "@/lib/auth/session";
+import { AuthError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
 import { t as translate } from "@/lib/i18n/service-translations";
 
@@ -83,21 +86,33 @@ const importLogger = createLogger("system-import");
 
 function isSerializationConflict(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
-  const candidate = error as { code?: unknown; meta?: { code?: unknown } };
-  return candidate.code === "P2034" || candidate.code === "40001" || candidate.meta?.code === "40001";
+  const candidate = error as { code?: unknown; meta?: { code?: unknown; driverAdapterError?: { cause?: { originalCode?: unknown } } } };
+  if (candidate.code === "P2034" || candidate.code === "40001" || candidate.meta?.code === "40001") return true;
+  // The pg adapter reports SQLSTATE 40001/40P01 from a raw row lock (the
+  // actor and administrator checks) as a P2010: retry it on a fresh snapshot.
+  const sqlState = candidate.meta?.driverAdapterError?.cause?.originalCode;
+  return candidate.code === "P2010" && (sqlState === "40001" || sqlState === "40P01");
 }
 
 /**
  * 按依赖顺序事务性导入所有配置表。
  * 整个导入在一个 Prisma 事务中完成，任一步骤失败则全部回滚。
+ *
+ * `actor` is the verified session of the administrator running the import. It
+ * is proved again inside every transaction attempt, retries included, before
+ * any row is written (see import-actor); a rejected actor is thrown as the
+ * AuthError/ForbiddenError it is, not reported as an import failure. Without
+ * an actor nothing is written: the import is refused the same way.
  */
 export async function executeImport(
   file: ExportFile,
   options: ImportOptions,
+  actor?: SessionPayload,
 ): Promise<ImportResult> {
   // Large multi-table imports easily exceed Prisma's default 5s interactive
   // transaction timeout (P2028). Give operators a realistic window.
   let stage: keyof ExportFile["tables"] | "validation" | "transaction" = "validation";
+  let actorRejection: unknown = null;
   const write = async (tx: Tx) => {
     const counts: Counts = { created: 0, updated: 0, skipped: 0 };
     // LOCK is a utility command and precedes the first snapshot-taking SELECT.
@@ -109,6 +124,16 @@ export async function executeImport(
     }
     if (options.importSettings && relatedSettingKeys(file.tables.settings.map((row) => row.key)).size) await lockSettingBindings(tx);
     await lockForTransaction(tx, "user-admin-invariant", "global");
+    // Account changes take the same advisory lock before the user rows, so the
+    // actor's row and role grant are locked here, in that order, on every
+    // attempt: a demotion, disable, credential reset or sign-out that won the
+    // race is seen (or fails this snapshot and is seen by the retry).
+    try {
+      await assertImportActor(tx, actor);
+    } catch (error) {
+      if (error instanceof AuthError || error instanceof ForbiddenError) actorRejection = error;
+      throw error;
+    }
     // 0. Take this instance's ids for objects it already has under the same
     //    business key, and refuse references to customers that exist nowhere.
     stage = "users";
@@ -169,6 +194,11 @@ export async function executeImport(
 
   try {
     file = parseImportFile(file);
+    // Asked before the transaction: a network round trip must not hold its
+    // locks. A secret Cloudflare rejects would refuse every login, the
+    // importing administrator's included.
+    stage = "settings";
+    await assertImportedTurnstileAccepted(prisma, file.tables.settings, options, file.exportMode);
     stage = "transaction";
     // Acquire the AI Ops settings advisory lock OUTSIDE the Serializable transaction
     // whenever the import can mutate `ai.ops.*` settings or `ai_providers`:
@@ -204,6 +234,8 @@ export async function executeImport(
       await releaseAiOpsLock?.();
     }
   } catch (error) {
+    // Not an import failure: the administrator may no longer run it at all.
+    if (actorRejection !== null && error === actorRejection) throw error;
     importLogger.error("System configuration import failed and rolled back", {
       stage,
       error: error instanceof Error ? error.message : String(error),

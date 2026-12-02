@@ -19,6 +19,7 @@ import {
   listRemoteDirectoryPage,
   readRemoteFile,
   renameRemoteFile,
+  resolvePinnedCustomerSshHost,
   statRemoteEntry,
   statRemoteTargetTypes,
   writeRemoteFile,
@@ -177,7 +178,15 @@ type SftpSession = {
   close: () => void;
 };
 
-async function openSftpSession(conn: SshConnectionParams, signal?: AbortSignal): Promise<SftpSession> {
+async function openSftpSession(rawConn: SshConnectionParams, signal?: AbortSignal): Promise<SftpSession> {
+  signal?.throwIfAborted();
+  // ssh2's Client.connect dials `host` as given: the customer DNS pin that
+  // connectSsh/withReusableSshClient apply must be resolved here as well, or a
+  // customer server (Windows OpenSSH, Agent-managed with SSH credentials) is
+  // reached through whatever its hostname resolves to right now.
+  const conn = rawConn.pinCustomerHost && !rawConn.connectHost
+    ? { ...rawConn, connectHost: await resolvePinnedCustomerSshHost(rawConn.host) }
+    : rawConn;
   signal?.throwIfAborted();
   const client = new Client();
   let closed = false;

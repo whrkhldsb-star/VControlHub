@@ -17,6 +17,7 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { recordJobEvent } from "@/lib/job/events";
 import { createNotification } from "@/lib/notification/service";
 import { fetchPlaybookWebhook } from "./webhook-dispatch";
+import { renderPlaybookCommand } from "./execution-definition";
 
 import type { PlaybookRecord, PlaybookStep, PlaybookStepResult } from "./types";
 import { describeWebhookStep, redactWebhookResult } from "./webhook-result";
@@ -102,12 +103,6 @@ async function persistProgress(runId: string, results: PlaybookStepResult[], ver
   });
   if (persisted.count !== 1 && version !== undefined) throw new LeaseLostError(runId);
   if (persisted.count !== 1) throw new NonRetryableStepError("Playbook run is no longer running");
-}
-
-function substituteVariables(command: string, variables: Record<string, string>): string {
-  return command.replace(/\{\{\s*([A-Za-z0-9_.-]+)\s*\}\}/g, (match, key: string) =>
-    Object.prototype.hasOwnProperty.call(variables, key) ? variables[key]! : match,
-  );
 }
 
 type CommandWait = {
@@ -322,7 +317,8 @@ async function dispatchStep(input: {
         if (Date.now() >= deadline) throw new Error("Command attempt deadline expired");
         const payload = {
           title: commandRequestTitle(`Playbook ${input.playbookId}: `, step.name || step.id),
-          command: substituteVariables(step.config.command, step.config.variables ?? {}),
+          // The renderer the proposal classified the command with (execution-definition.ts).
+          command: renderPlaybookCommand(step.config.command, step.config.variables),
           reason: `Playbook run ${input.runId}, step ${step.id}, attempt ${input.attempt + 1}`,
           submissionMode: "user" as const,
           requesterId: input.requesterId,

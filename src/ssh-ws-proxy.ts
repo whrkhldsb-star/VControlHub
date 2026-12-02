@@ -579,8 +579,9 @@ type ShellSession = {
 	id: string;
 	userId: string;
 	/**
-	 * Digest of the session cookie that opened the shell, or last continued it
-	 * (see sessionTokenHash): signing that cookie out ends the shell, kept or not.
+	 * Digest of the sign-in whose cookie opened the shell, or last continued it
+	 * (see sessionTokenHash; a customer-switched copy of that cookie shares it):
+	 * signing that sign-in out ends the shell, kept or not.
 	 */
 	sessionTokenHash: string;
 	serverId: string;
@@ -1381,6 +1382,8 @@ wss.on("connection", async (ws, req) => {
 	// only on the connect path, so a resumed shell lost the browser's first resize (A3-09).
 	ws.off("message", bufferEarlyMessage);
 	for (const [raw, binary] of earlyMessages.splice(0)) ws.emit("message", raw, binary);
+	// A buffered end frame can synchronously tear down the shell and release its registration.
+	if (stopped || !ownsClaim() || ws.readyState !== WebSocket.OPEN) return;
 	if (replay) {
 		// The shell is live: hand over what this browser has not seen yet.
 		announceShell(replay.from, replay.truncated);
