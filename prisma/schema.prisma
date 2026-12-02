@@ -899,36 +899,38 @@ model JobEvent {
 }
 
 model ScheduledTask {
-  id                      String              @id @default(cuid())
-  name                    String
-  cronExpression          String
-  scheduleType            ScheduledTaskType   @default(CRON)
-  runAt                   DateTime?
-  command                 String
-  reason                  String?
-  plan                    String?
-  verificationCommand     String?
-  rollbackCommand         String?
-  approvalRequired        Boolean             @default(true)
-  source                  String              @default("MANUAL")
-  templateId              String?
-  status                  ScheduledTaskStatus @default(ACTIVE)
-  serverIds               String[]
-  expectedOperatingSystem String?
-  createdById             String?
-  lastRunAt               DateTime?
-  nextRunAt               DateTime?
+  id                           String              @id @default(cuid())
+  name                         String
+  cronExpression               String
+  scheduleType                 ScheduledTaskType   @default(CRON)
+  runAt                        DateTime?
+  command                      String
+  reason                       String?
+  plan                         String?
+  verificationCommand          String?
+  rollbackCommand              String?
+  approvalRequired             Boolean             @default(true)
+  source                       String              @default("MANUAL")
+  templateId                   String?
+  status                       ScheduledTaskStatus @default(ACTIVE)
+  serverIds                    String[]
+  expectedOperatingSystem      String?
+  expectedEndpointFingerprints Json?
+  definitionVersion            Int                 @default(1)
+  createdById                  String?
+  lastRunAt                    DateTime?
+  nextRunAt                    DateTime?
   /// Occurrence a worker has claimed but not yet recorded as dispatched. While
   /// set, nextRunAt holds the claim's lease expiry; a worker that finds the
   /// lease expired re-dispatches this same occurrence (same idempotency key).
-  claimedOccurrenceAt     DateTime?
-  lastResult              String?
-  runCount                Int                 @default(0)
-  createdAt               DateTime            @default(now())
-  updatedAt               DateTime            @updatedAt
-  creator                 User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
-  runs                    ScheduledTaskRun[]
-  template                CommandTemplate?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  claimedOccurrenceAt          DateTime?
+  lastResult                   String?
+  runCount                     Int                 @default(0)
+  createdAt                    DateTime            @default(now())
+  updatedAt                    DateTime            @updatedAt
+  creator                      User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  runs                         ScheduledTaskRun[]
+  template                     CommandTemplate?    @relation(fields: [templateId], references: [id], onDelete: SetNull)
 
   teamId String? // TR-030: 多租户资源隔离
   team   Team?   @relation("TeamScheduledTasks", fields: [teamId], references: [id], onDelete: SetNull)
