@@ -35,8 +35,9 @@ import {
 } from "./approval-policy";
 import { getApprovalPolicySettings, getScopedApprovalPolicies } from "./approval-policy-settings";
 import { sanitizePolicyEvidenceForViewer } from "./policy-evidence";
-import { classifyCommandRiskForTargets, type CommandRiskLevel } from "./risk-classifier";
+import { classifyCommandRiskForTargets, isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-classifier";
 import { maskCommandOutput } from "./output-masker";
+import { maskOutputAtRestFor } from "./output-masker-settings";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
 
 import { approvalEndpointSelect, approvalReceiptId, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
@@ -482,7 +483,7 @@ export async function cancelCommandRequest(input: {
   const now = new Date();
   const reason = input.reason?.trim();
 
-  const stderr = `Command cancellation requested.${reason ? ` Reason: ${reason}` : ""}`;
+  const { stderr } = await maskOutputAtRestFor({ stdout: null, stderr: `Command cancellation requested.${reason ? ` Reason: ${reason}` : ""}` });
   await prisma.$transaction(async tx => {
     // CAS claim FIRST so a concurrent finalize/recovery that already moved the
     // request to COMPLETED/FAILED/CANCELLED does not get SIGTERM while history
@@ -577,7 +578,7 @@ export type CreateCommandInternalOptions = {
    * row and throws (rolling the request back) unless the task is still the claimed definition this request was built
    * from; the locked row's approval setting decides whether the request waits for a reviewer.
    */
-  scheduledTaskGuard?: (tx: Prisma.TransactionClient) => Promise<{ approvalRequired: boolean; recordEndpointReceipts?: boolean }>;
+  scheduledTaskGuard?: (tx: Prisma.TransactionClient) => Promise<{ approvalRequired: boolean; aiSchedule?: boolean; recordEndpointReceipts?: boolean }>;
   /** Lock and reclassify the reviewed playbook snapshot before granting a command-step exemption (including retries). */
   reviewedPlaybookGuard?: (tx: Prisma.TransactionClient, command: string, serverIds: string[]) => Promise<string[]>;
 };
@@ -794,10 +795,12 @@ export async function createCommandRequest(
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
   // Scheduled task approval is fixed when saved, except global `always` overrides unattended runs.
-  const scheduledTaskApproval = (approvalRequired: boolean | undefined): { requiresApproval: boolean; decisionSource: CommandDecisionSource | null } =>
-    policies.commandApprovalPolicy === "always" || approvalRequired === true
-      ? { requiresApproval: true, decisionSource: null }
-      : { requiresApproval: false, decisionSource: "STANDING_APPROVAL" };
+  const scheduledTaskApproval = (approvalRequired: boolean | undefined, aiSchedule = false): { requiresApproval: boolean; decisionSource: CommandDecisionSource | null } => {
+    const needsReview = aiSchedule ? decideCommandApproval({ policies, origin: "AI_AUTOMATION", riskLevel: assessment.level,
+      denylisted: assessment.denylisted, submitterMayExecute: true, requestedReview: approvalRequired }).requiresApproval
+      : policies.commandApprovalPolicy === "always" || approvalRequired === true;
+    return { requiresApproval: needsReview, decisionSource: needsReview ? null : "STANDING_APPROVAL" };
+  };
 
   if (internalOptions?.approveOnCreate) {
     if (session) {
@@ -842,6 +845,56 @@ export async function createCommandRequest(
     } else {
       requiresApproval = false;
       decisionSource = "STANDING_APPROVAL";
+    }
+  } else if (
+    origin === "AI_CHAT" &&
+    (internalOptions?.decisionSource === "AI_MODE_FULL_AUTO" ||
+      internalOptions?.decisionSource === "AI_MODE_AUTO")
+  ) {
+    // Trusted inline AUTO / FULL_AUTO path from executeAutoHostedCommandAction:
+    // re-verify permissions, target policy ceiling, risk threshold, and transaction guard before bypassing approval.
+    const submitterMayExecute =
+      internalOptions?.submitterMayExecute !== undefined
+        ? internalOptions.submitterMayExecute
+        : session
+          ? sessionHasPermission(session, "command:execute")
+          : false;
+    const isFullAuto = internalOptions.decisionSource === "AI_MODE_FULL_AUTO";
+    const hasModePermission = Boolean(
+      session && sessionHasPermission(session, isFullAuto ? "ai:action:full-auto" : "ai:action:auto"),
+    );
+    const effectiveAiPolicy = resolveEffectivePolicyForOrigin(policies, origin);
+    const ceilingAllows = isFullAuto
+      ? policies.aiMaxAutomationMode === "full_auto"
+      : policies.aiMaxAutomationMode === "auto" || policies.aiMaxAutomationMode === "full_auto";
+    const riskAllowed = isFullAuto
+      ? assessment.level !== "critical" || policies.aiFullAutoAllowCritical
+      : !isHighOrCriticalRisk(assessment.level);
+    if (
+      Boolean(recordCreation) &&
+      payload.approvalRequired !== true &&
+      submitterMayExecute &&
+      hasModePermission &&
+      !assessment.denylisted &&
+      effectiveAiPolicy !== "always" &&
+      ceilingAllows &&
+      riskAllowed
+    ) {
+      requiresApproval = false;
+      decisionSource = internalOptions.decisionSource;
+    } else {
+      const decision = decideCommandApproval({
+        policies,
+        origin,
+        riskLevel: assessment.level,
+        denylisted: assessment.denylisted,
+        submitterMayExecute,
+        requestedReview: payload.approvalRequired === true,
+      });
+      requiresApproval = decision.requiresApproval;
+      if (!requiresApproval) {
+        decisionSource = "POLICY_DIRECT";
+      }
     }
   } else {
     const submitterMayExecute =
@@ -916,7 +969,10 @@ export async function createCommandRequest(
       if (scheduledTaskGuard) {
         const live = await scheduledTaskGuard(tx);
         recordReceipts ||= Boolean(live.recordEndpointReceipts);
-        if (origin === "SCHEDULED_TASK") ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired));
+        if (origin === "SCHEDULED_TASK") {
+          ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired, live.aiSchedule));
+          if (live.aiSchedule) policyEvidence.effectivePolicy = resolveEffectivePolicyForOrigin(policies, "AI_AUTOMATION");
+        }
       }
       const created = await insert(tx);
       if (recordReceipts) {

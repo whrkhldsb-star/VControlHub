@@ -289,17 +289,19 @@ describe("/api/commands audit coverage", () => {
   });
 
   // The approvals page showed command text to reviewers and the submitter only; the list gave it to every reader.
-  it("leaves other people's command text out of the list for a member who cannot approve", async () => {
+  it("preserves the service's body-owner projection, including rollback text owned by a non-requester", async () => {
     mocks.sessionHasPermission.mockImplementation((_session: unknown, permission: string) => permission === "command:read");
     mocks.listCommandRequests.mockResolvedValue([
       { id: "mine", requesterId: "u1", command: "systemctl restart nginx" },
-      { id: "theirs", requesterId: "u2", command: "rm -rf /srv/cache" },
+      { id: "theirs", requesterId: "u2", command: "", commandHidden: true },
+      { id: "rollback", requesterId: "u2", command: "restore", commandHidden: false },
     ]);
     const response = await route.GET(new Request("http://local/api/commands"));
     const { requests } = await response.json();
     expect(requests).toEqual([
       { id: "mine", requesterId: "u1", command: "systemctl restart nginx" },
       { id: "theirs", requesterId: "u2", command: "", commandHidden: true },
+      { id: "rollback", requesterId: "u2", command: "restore", commandHidden: false },
     ]);
   });
 });

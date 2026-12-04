@@ -298,6 +298,30 @@ describe("runVpsBackupRecord false-success guards", () => {
     expect(mocks.updateMany).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "COMPLETED" }) }));
   });
 
+  it("S6-P1-4: rejects a size-matched Docker download without the verified remote digest", async () => {
+    mocks.findUnique.mockResolvedValue({ ...baseRecord(), backupType: "docker-volumes" });
+    mocks.downloadFile.mockResolvedValueOnce({ stream: Readable.from([Buffer.alloc(64)]), size: 64 });
+    expect(await runVpsBackupRecord("rec_1")).toMatchObject({ success: false, errorMessage: expect.stringContaining("inventory") });
+  });
+
+  it("S6-P2-4: aborts the immediate S3 transfer on lease loss and retains the committed local archive", async () => {
+    const controller = new AbortController();
+    const localPath = "storage/vps-backups/srv_1/nginx-config-rec_1.tar.gz";
+    mocks.findUnique.mockImplementation(async ({ select }) => select?.localPath ? {
+      ...baseRecord(), status: "COMPLETED", localPath, offsiteKey: null, offsiteSize: null,
+    } : baseRecord());
+    const payload = Buffer.alloc(64, 7);
+    mocks.downloadFile.mockResolvedValueOnce({ stream: Readable.from([payload]), size: 64 });
+    offsiteMocks.loadConfig.mockResolvedValueOnce(ENABLE_OFFSITE_CONFIG);
+    offsiteMocks.putFile.mockImplementationOnce(async (...args) => {
+      expect(args.at(-1)).toBe(controller.signal);
+      controller.abort(new Error("lease lost"));
+      controller.signal.throwIfAborted();
+    });
+    await expect(runVpsBackupRecord("rec_1", { signal: controller.signal })).rejects.toThrow("lease lost");
+    expect(readFileSync(join(storageRoot, localPath))).toEqual(payload);
+  });
+
   it("releases the remote stream and preserves the existing archive if the local name is taken", async () => {
     const file = join(storageRoot, "storage/vps-backups/srv_1/nginx-config-rec_1.tar.gz");
     mkdirSync(dirname(file), { recursive: true });

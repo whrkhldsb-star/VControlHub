@@ -54,6 +54,11 @@ export type UpdateScheduledTaskInput = Partial<Omit<CreateScheduledTaskInput, "e
 
 const ONCE_CRON_PLACEHOLDER = "0 0 1 1 *";
 
+function assertUnattendedAuthority(session: SessionScope) {
+	if (!sessionHasPermission(session, "command:approve")) throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
+	if (!sessionHasPermission(session, "command:execute")) throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
+}
+
 function resolveSchedule(input: Pick<CreateScheduledTaskInput, "scheduleType" | "cronExpression" | "runAt">) {
 	const scheduleType = input.scheduleType ?? "CRON";
 	if (scheduleType === "ONCE") {
@@ -154,6 +159,7 @@ export async function createScheduledTask(
 	id?: string,
 ) {
 	const schedule = resolveSchedule(input);
+	if (input.approvalRequired === false) assertUnattendedAuthority(session);
 	// An explicit teamId (the AI automation passes the target server's) wins; only without one does the caller
 	// need a selected customer. teamCreateData throws in "all customers" mode, which failed those confirmations.
 	const teamId =
@@ -271,6 +277,7 @@ async function assertScheduledTaskEditAllowed(
 		await assertTemplateInScope(input.templateId === undefined ? existing.templateId : input.templateId, teamId, session);
 	}
 	const effectiveApprovalRequired = input.approvalRequired ?? existing.approvalRequired;
+	if (!effectiveApprovalRequired && (existing.approvalRequired || changesWhatRuns(existing, input) || input.teamId !== undefined || input.expectedOperatingSystem !== undefined)) assertUnattendedAuthority(session);
 	const needsUnattendedPolicyCheck = !effectiveApprovalRequired && (existing.approvalRequired || changesWhatRuns(existing, input));
 	let scopedServers: Array<{ id: string; operatingSystem?: string | null; teamId?: string | null; policyTags?: string[] | null }> | null = null;
 	if (!effectiveApprovalRequired && (changesSchedule || existing.approvalRequired)) {
@@ -414,6 +421,8 @@ export async function updateScheduledTask(
 		data.status = input.status;
 	}
 	if (input.teamId !== undefined) data.teamId = input.teamId;
+	if (!Object.keys(data).length) return getScheduledTask(id, session);
+	data.definitionVersion = { increment: 1 };
 	const updated = await prisma.scheduledTask.updateMany({
 		where: { id, ...activeCustomerTeamWhere(session), approvalRequired: existing.approvalRequired, updatedAt: existing.updatedAt },
 		data,
@@ -525,7 +534,7 @@ export async function toggleScheduledTask(
 	}
 	const updated = await prisma.scheduledTask.updateMany({
 		where: { id, ...activeCustomerTeamWhere(session), status: current.status, updatedAt: current.updatedAt, approvalRequired: current.approvalRequired },
-		data: statusTransitionData({ ...current, status: newStatus }),
+		data: { ...statusTransitionData({ ...current, status: newStatus }), definitionVersion: { increment: 1 } },
 	});
 	if (updated.count === 0) {
 		const latest = await requireScheduledTask(id, session);
@@ -558,9 +567,9 @@ export async function assertScheduledTaskOperatingSystem(task: {
 		const byId = new Map(servers.map(server => [server.id, server]));
 		if (!task.serverIds.every((id, i) => byId.has(id) && hostedEndpointMatches(reviewed[i]!, byId.get(id)!))) throw hostedEndpointChangedError();
 	}
-	if (expectedOs && servers.length !== new Set(task.serverIds).size) {
+	if (servers.length !== new Set(task.serverIds).size) {
 		throw new BusinessError(
-			t("backend.scheduled-task.osTargetUnavailable", { expectedOs }),
+			expectedOs ? t("backend.scheduled-task.osTargetUnavailable", { expectedOs }) : apiCopy("apiCopy.one.or.more.target.servers.were.not.found.or.are.outside.your.te.8f5645a2"),
 		);
 	}
 	const seenOs = new Set<string>();
@@ -628,8 +637,8 @@ export async function retryScheduledTask(
 		if (!changed.count) throw new ConflictError(t("backend.scheduled-task.taskChangedRetry"));
 		await tx.scheduledTaskRun.create({ data: { scheduledTaskId: id, commandRequestId, dispatchedAt, manual: true } });
 		dispatchedTask = await tx.scheduledTask.findUniqueOrThrow({ where: { id } });
-	}, ...(reviewedScheduleEndpoints(task) ? [{ scheduledTaskGuard: async (tx: Prisma.TransactionClient) => ({
-		approvalRequired: task.approvalRequired, recordEndpointReceipts: await lockScheduledEndpoints(tx, task),
+	}, ...(task.source === "AI" || reviewedScheduleEndpoints(task) ? [{ origin: "SCHEDULED_TASK", scheduledTaskGuard: async (tx: Prisma.TransactionClient) => ({
+		approvalRequired: task.approvalRequired, aiSchedule: task.source === "AI", recordEndpointReceipts: await lockScheduledEndpoints(tx, task),
 	}) }] as const : []));
 	return (await visibleScheduledTargets([dispatchedTask], session))[0]!;
 }
@@ -639,6 +648,7 @@ export async function retryScheduledTask(
  * `claimedOccurrenceAt` the occurrence. Editing the schedule replaces both.
  */
 export interface ScheduledTaskClaim {
+	definitionVersion?: number;
 	occurrence: Date | null;
 	lease: Date;
 }
@@ -681,7 +691,7 @@ async function recordDispatch(tx: Prisma.TransactionClient, id: string, commandR
 	// the current holder advances the occurrence, even if it was already linked.
 	if (!manual && claim) {
 		await tx.scheduledTask.updateMany({
-			where: { id, status: "ACTIVE", nextRunAt: claim.lease, claimedOccurrenceAt: claim.occurrence },
+			where: { id, status: "ACTIVE", nextRunAt: claim.lease, claimedOccurrenceAt: claim.occurrence, definitionVersion: claim.definitionVersion },
 			data: {
 				claimedOccurrenceAt: null,
 				nextRunAt: task.scheduleType === "ONCE" ? null : computeNextRun(task.cronExpression),
@@ -798,7 +808,7 @@ export async function recordTaskRun(
 	id: string,
 	result: string,
 	outcome: ScheduledTaskRunOutcome = "completed",
-	expected?: { nextRunAt: Date | null; claimedOccurrenceAt: Date | null },
+	expected?: { nextRunAt: Date | null; claimedOccurrenceAt: Date | null; definitionVersion?: number },
 ) {
 	const task = await prisma.scheduledTask.findUnique({
 		where: { id },

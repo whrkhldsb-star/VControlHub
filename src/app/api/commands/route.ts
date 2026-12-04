@@ -2,7 +2,6 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import type { CommandOrigin } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { canReadCommandBody } from "@/lib/command/visibility";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { cancelCommandRequest, createCommandRequest, listCommandRequestPage, type CommandRequestListFilter } from "@/lib/command/service";
 import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/schema";
@@ -43,7 +42,6 @@ export async function GET(request: Request) {
   return withApiRoute(request, { permission: "command:read", optionalTokenPermissions: ["server:read", "command:approve"] }, async (ctx) => {
     // The approvals page shows a command's text to reviewers and to whoever submitted it; this list gave every
     // reader all of them. Someone else's text is left out here too.
-    const canApprove = sessionHasPermission(ctx.session, "command:approve");
     const params = new URL(request.url).searchParams;
     const cursor = params.get("cursor") || undefined;
     const rawFilter = params.get("filter") === "all_open" ? "open" : (params.get("filter") || undefined);
@@ -57,17 +55,7 @@ export async function GET(request: Request) {
     const page = filter || origin
       ? await listCommandRequestPage(ctx.session, cursor, undefined, { filter, origin })
       : await listCommandRequestPage(ctx.session, cursor);
-    const requests = page.requests.map((item) => {
-      if (canReadCommandBody(ctx.session.userId, item.requesterId, canApprove)) return item;
-      const titleHidden = item.titleHidden === true || isCommandDerivedTitle(item.title, item.command);
-      return {
-        ...item,
-        ...(titleHidden ? { title: "", titleHidden: true } : {}),
-        command: "",
-        commandHidden: true,
-      };
-    });
-    return NextResponse.json({ ...page, requests });
+    return NextResponse.json(page);
   });
 }
 

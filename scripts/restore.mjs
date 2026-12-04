@@ -39,7 +39,7 @@ import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createGunzip } from "node:zlib";
 import { pipeline } from "node:stream/promises";
 
@@ -192,8 +192,8 @@ async function assertPlatformServicesStopped(appDir) {
   }
 }
 
-const OTHER_CLIENTS_SQL =
-  "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend'";
+export const OTHER_CLIENTS_SQL =
+  "SELECT count(*) FROM pg_catalog.pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND (backend_type IS NULL OR backend_type NOT IN ('autovacuum worker'))";
 
 /**
  * First statement of the import transaction. A web/worker process (or another
@@ -218,7 +218,7 @@ END $vch_offline$;
  * transaction, so a dump that fails still leaves everything as it was. Only
  * objects owned by this role in the configured application schema.
  */
-function resetSchemaSql(schema) {
+export function resetSchemaSql(schema) {
   const encoded = Buffer.from(schema).toString("hex");
   return `DO $vch_reset$ DECLARE r record; ext record; s text := convert_from(decode('${encoded}','hex'),'UTF8'); BEGIN
   -- Ensure custom application schemas exist before replaying filtered dumps
@@ -226,6 +226,15 @@ function resetSchemaSql(schema) {
   -- stream so non-owner restores into public preserve its owner and ACL).
   IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_namespace WHERE nspname = s) THEN
     EXECUTE format('CREATE SCHEMA %I', s);
+  END IF;
+  -- Shared databases require a role scoped to this installation. Reject a
+  -- superuser or inherited writes to sibling schemas instead of relying on
+  -- parsing alone to sandbox server-side triggers or extension behavior.
+  IF EXISTS (SELECT FROM pg_namespace n WHERE n.nspname <> s AND n.nspname !~ '^pg_' AND n.nspname <> 'information_schema'
+    AND (has_schema_privilege(n.oid, 'CREATE') OR EXISTS (SELECT FROM pg_class c WHERE c.relnamespace = n.oid
+      AND ((c.relkind = 'S' AND has_sequence_privilege(c.oid, 'UPDATE,USAGE')) OR (c.relkind IN ('r','p','v','m','f')
+      AND (has_table_privilege(c.oid, 'INSERT,UPDATE,DELETE,TRUNCATE,TRIGGER') OR has_any_column_privilege(c.oid, 'INSERT,UPDATE'))))))) THEN
+    RAISE EXCEPTION 'Shared database restore requires a dedicated role with no write privileges in sibling schemas';
   END IF;
   -- Refuse to drop application tables/types if any object in ANOTHER schema depends on them
   -- (e.g. a reporting view in another schema). Never silently delete cross-schema dependents via CASCADE.
@@ -246,14 +255,23 @@ function resetSchemaSql(schema) {
     RAISE EXCEPTION 'Refusing restore reset: external object %.% depends on application schema %', ext.dep_schema, ext.dep_name, s;
   END IF;
   -- Drop views in the application schema owned by current_user first.
-  FOR r IN SELECT c.relname, c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-    WHERE n.nspname = s AND c.relkind IN ('v', 'm') AND c.relowner = current_user::regrole LOOP
+  LOOP
+    SELECT c.relname, c.relkind INTO r FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = s AND c.relkind IN ('v', 'm') AND c.relowner = current_user::regrole
+        AND NOT EXISTS (SELECT FROM pg_depend d JOIN pg_rewrite w ON w.oid = d.objid
+          WHERE d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass
+          AND d.refobjid = c.oid AND w.ev_class <> c.oid) LIMIT 1;
+    EXIT WHEN NOT FOUND;
     IF r.relkind = 'm' THEN
       EXECUTE format('DROP MATERIALIZED VIEW IF EXISTS %I.%I RESTRICT', s, r.relname);
     ELSE
       EXECUTE format('DROP VIEW IF EXISTS %I.%I RESTRICT', s, r.relname);
     END IF;
   END LOOP;
+  IF EXISTS (SELECT FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = s AND c.relkind IN ('v','m') AND c.relowner = current_user::regrole) THEN
+    RAISE EXCEPTION 'Cannot safely remove dependent views in schema %', s;
+  END IF;
   -- Drop foreign keys among application tables so tables can be dropped with RESTRICT in any order.
   FOR r IN SELECT c.conname, rel.relname FROM pg_constraint c
     JOIN pg_class rel ON rel.oid = c.conrelid
@@ -342,8 +360,13 @@ async function restoreDatabase(backupFile, { psql, connArgs, childEnv, schema })
     );
   }
   const child = spawn(psql, ["-X", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "-", "-c", verifyRestoreSql(schema), ...connArgs], { stdio: ["pipe", "ignore", "pipe"], env: childEnv });
+  // Use a dedicated restore role owning only this installation's objects. In
+  // shared databases it must not be a superuser or have writes in sibling schemas.
+  child.stdin.write("SET LOCAL search_path = pg_catalog;\n");
   child.stdin.write(OFFLINE_GUARD_SQL);
+  child.stdin.write("SET LOCAL standard_conforming_strings = on;\n");
   child.stdin.write(resetSchemaSql(schema));
+  child.stdin.write(`SET LOCAL search_path = pg_catalog, "${schema.replaceAll('"', '""')}", pg_temp;\n`);
   // Enable psql's native CVE-2025-8714 restricted mode with an unguessable
   // session key before streaming any dump bytes so psql itself refuses all
   // client-side meta-commands regardless of SQL lexing or dynamic SQL.
@@ -405,7 +428,7 @@ function setRecoveryKey(content, quotedKey) {
 // The archive's deployment settings belong to its source host. Render only
 // the data-encryption key into the target's own environment text. Defer this
 // preparation until the archive has been validated, before any database write.
-async function prepareRecoveryEnvironment(staging, appDir, installKey) {
+export async function prepareRecoveryEnvironment(staging, appDir, installKey) {
   let key;
   const sourceMembers = new Set();
   const recoveryKeyFile = path.join(staging, RECOVERY_KEY_MEMBER);
@@ -436,6 +459,14 @@ async function prepareRecoveryEnvironment(staging, appDir, installKey) {
   }
   // For a split restore, the operator supplies the known fingerprint of the
   // key for the restored database. Keep the current environment by default.
+  if (installKey && isComposeRestore()) {
+    const runtime = process.env.ENCRYPTION_KEY;
+    const fingerprint = value => createHash("sha256").update(value).digest("hex");
+    if (!key || !runtime || fingerprint(key) !== fingerprint(runtime)) {
+      fail("Cannot verify the archived ENCRYPTION_KEY against the recovery container. Set ENCRYPTION_KEY in the host Compose .env (or its overriding shell environment) to the original backup key, then retry before starting app.");
+    }
+    return; // Compose injects the verified host key; container env files are not authoritative.
+  }
   if (!installKey) {
     const expected = process.env.RESTORE_DATABASE_KEY_SHA256;
     if (expected === undefined) return;
@@ -590,6 +621,23 @@ async function upgradeRestoredDatabase({ childEnv, appDir, appUser }) {
   }
 }
 
+const isComposeRestore = () => process.env.VCONTROLHUB_DEPLOY_MODE?.toLowerCase() === "compose";
+
+// flock operates on the inherited open file description. The parent retains
+// the descriptor until the restore ends; SIGKILL/container exit releases it.
+// Never unlink the inode: every recovery container must lock the same file.
+export async function acquireComposeLock() {
+  const dir = process.env.VCH_RESTORE_LOCK_DIR;
+  if (!dir || !path.isAbsolute(dir)) fail("Configure VCH_RESTORE_LOCK_DIR on the shared Compose backup volume");
+  const fd = await fs.open(path.join(dir, ".restore.flock"), "a", 0o600);
+  const result = spawnSync("flock", ["-n", "3"], { stdio: ["ignore", "ignore", "inherit", fd.fd] });
+  if (result.error || result.status !== 0) {
+    await fd.close();
+    fail("Cannot acquire shared Compose restore lock; check flock is installed and no other restore is running");
+  }
+  return () => fd.close();
+}
+
 async function main() {
   const [component, archive, componentArg, appDirArg] = process.argv.slice(2);
   if (!["database", "files", "full"].includes(component ?? "")) {
@@ -602,7 +650,7 @@ async function main() {
   // sides one of the two always sees the other.
   const targetDir = await fs.realpath((component === "full" ? appDirArg : componentArg) || APP_DIR);
   const lockRoot = stableInstallRoot(targetDir);
-  const releaseLock = await acquireRestoreLock(lockRoot);
+  const releaseLock = isComposeRestore() ? await acquireComposeLock() : await acquireRestoreLock(lockRoot);
   try {
     await assertNoDeploymentRunning(lockRoot);
     await assertPlatformServicesStopped(targetDir);
@@ -667,9 +715,13 @@ async function runRestore(component, archive, componentArg, targetDir) {
       // extract + vet the files, then the all-or-nothing database transaction.
       // Only after the database committed are the staged files copied in, so a
       // failing dump leaves both database and files exactly as they were.
-      const stagedFiles = which === "all" ? await stageFiles(archive, targetDir, staging, plan, true) : null;
+      // Even a database-only import from a FULL archive must verify its key.
+      // Extract only key material for that case, not the full file tree.
+      const keyOnly = { ...plan, files: new Set([...ENV_MEMBERS, RECOVERY_KEY_MEMBER]), history: null };
+      const stagedFiles = which === "all" || isComposeRestore()
+        ? await stageFiles(archive, targetDir, staging, which === "all" ? plan : keyOnly, true) : null;
       await restoreDatabase(databaseDump, databaseTarget);
-      if (stagedFiles) {
+      if (which === "all" && stagedFiles) {
         try {
           // The database transaction proved nothing else was connected when it
           // started; prove it again before the file phase, which no table lock
@@ -690,7 +742,7 @@ async function runRestore(component, archive, componentArg, targetDir) {
   }
 }
 
-main().catch((error) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((error) => {
   console.error(`[restore] ${redactConnectionString(error instanceof Error ? error.message : String(error))}`);
   process.exitCode = 1;
 });

@@ -42,6 +42,27 @@ async function writeExecutionLog(args: Prisma.ExecutionLogCreateArgs) {
 
 export const COMMAND_WORKER_ID = `${process.pid}-${randomUUID()}`;
 
+async function lockDispatchParent(tx: Prisma.TransactionClient, id: string) {
+  if (typeof tx.$queryRaw === "function") {
+    await lockForTransaction(tx, "command-dispatch", id);
+    await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${id} FOR UPDATE`;
+  }
+}
+
+function reservationFence(target: { startedAt: Date | null }, epoch?: number): Prisma.CommandTargetWhereInput {
+  return epoch === undefined ? {} : { startedAt: target.startedAt, commandRequest: { executionEpoch: epoch, workerId: COMMAND_WORKER_ID } };
+}
+
+/** Take the same parent row lock as recovery before inspecting/updating a reservation. A relation
+ * predicate alone could use a pre-recovery snapshot while waiting on the child row. */
+async function writeReservation(id: string, epoch: number | undefined, args: Prisma.CommandTargetUpdateManyArgs) {
+  if (epoch === undefined) return prisma.commandTarget.updateMany(args);
+  return prisma.$transaction(async tx => {
+    await lockDispatchParent(tx, id);
+    return tx.commandTarget.updateMany(args);
+  });
+}
+
 export function cancelActiveCommandChild(targetId: string) {
   return cancelRunningCommandChild(targetId);
 }
@@ -147,9 +168,7 @@ export async function latchCommandHalt(
 ): Promise<boolean> {
   if (typeof prisma.$transaction !== "function") return false;
   return prisma.$transaction(async (tx) => {
-    if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
-      await lockForTransaction(tx, "command-dispatch", commandRequestId);
-    }
+    await lockDispatchParent(tx, commandRequestId);
     const req = await tx.commandRequest.findUnique({
       where: { id: commandRequestId },
       select: { id: true, status: true, executionEpoch: true, haltReason: true },
@@ -160,7 +179,7 @@ export async function latchCommandHalt(
     const effectiveReason = req.haltReason ?? reason;
     const now = new Date();
     if (!req.haltReason) {
-      await tx.commandRequest.updateMany({
+      const won = await tx.commandRequest.updateMany({
         where: {
           id: commandRequestId,
           haltReason: null,
@@ -168,6 +187,7 @@ export async function latchCommandHalt(
         },
         data: { haltReason: effectiveReason, haltedAt: now },
       });
+      if (!won.count) return false;
     }
     // Cancel ONLY unreserved queued targets — never touch RUNNING peers, and
     // leave skipped rows with no startedAt / executionChannel / exitCode / outcomeUnknown.
@@ -201,30 +221,36 @@ export async function latchCommandHalt(
  * wins), masks stderr at rest when enabled, mirrors the summary into the
  * execution log when the CAS matched, and always yields `false`.
  */
-async function failTarget(
+async function settleFailedTarget(
   commandRequestId: string,
-  target: { id: string; server: { id: string } },
+  target: TargetExecutionRow,
   summary: string,
+  epoch?: number,
+  revoked = false,
 ): Promise<boolean> {
   const masked = await maskOutputAtRestFor({ stdout: null, stderr: summary });
-  const failed = await prisma.commandTarget.updateMany({
-    where: {
-      id: target.id,
-      status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] },
-    },
-    data: {
-      status: "FAILED",
-      stdout: null,
-      stderr: masked.stderr,
-      exitCode: 255,
-      finishedAt: new Date(),
-    },
-  });
-  if (failed.count > 0) {
-    await writeExecutionLog({
-      data: { commandRequestId, serverId: target.server.id, summary },
+  const settle = async (db: Prisma.TransactionClient) => {
+    if (revoked || epoch !== undefined) await lockDispatchParent(db, commandRequestId);
+    const failed = await db.commandTarget.updateMany({
+      where: { id: target.id, ...reservationFence(target, epoch), status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] } },
+      data: { status: "FAILED", ...(revoked && { skipReason: "AUTHORIZATION_REVOKED" }), stdout: null, stderr: masked.stderr, exitCode: 255, finishedAt: new Date() },
     });
+    if (failed.count && revoked) {
+      const now = new Date();
+      const won = await db.commandRequest.updateMany({ where: { id: commandRequestId, executionEpoch: epoch }, data: { haltReason: "AUTHORIZATION_REVOKED", haltedAt: now } });
+      if (!won.count) throw new LeaseLostError(commandRequestId);
+      await db.commandTarget.updateMany({ where: { commandRequestId, status: { in: ["APPROVED", "PENDING_APPROVAL"] } }, data: { status: "CANCELLED", skipReason: "AUTHORIZATION_REVOKED", finishedAt: now } });
+    }
+    return failed.count;
+  };
+  let won: number;
+  try { won = revoked || epoch !== undefined ? await prisma.$transaction(settle) : await settle(prisma); }
+  catch (error) {
+    // A failed atomic halt cannot be downgraded by the caller's generic target-failure handler.
+    if (revoked) throw new LeaseLostError(commandRequestId);
+    throw error;
   }
+  if (won) await writeExecutionLog({ data: { commandRequestId, serverId: target.server.id, summary: masked.stderr ?? "" } });
   return false;
 }
 
@@ -235,6 +261,8 @@ export async function executeTarget(
   expectedEpoch?: number,
 ) {
   lease?.throwIfAborted();
+  const fence = reservationFence(target, expectedEpoch);
+  const failTarget = (id: string, row: TargetExecutionRow, message: string, revoked = false) => settleFailedTarget(id, row, message, expectedEpoch, revoked);
   // Cancel / recovery may have terminalized the target (or whole request)
   // after executeTargets loaded the snapshot but before SSH spawn. Skip
   // remote work entirely — late CAS alone still opens a network session.
@@ -280,8 +308,8 @@ export async function executeTarget(
   }
 
   if (live.status === "CANCELLING" || live.commandRequest.status === "CANCELLING") {
-    await prisma.commandTarget.updateMany({
-      where: { id: target.id, status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] } },
+    await writeReservation(commandRequestId, expectedEpoch, {
+      where: { id: target.id, ...fence, status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] } },
       data: { status: "CANCELLED", exitCode: 130, stderr: "Cancelled before dispatch", finishedAt: new Date() },
     });
     return false;
@@ -293,10 +321,7 @@ export async function executeTarget(
   );
   const authorization = await authorizeDispatch();
   if (!authorization.ok) {
-    await failTarget(commandRequestId, target, `Command dispatch denied: ${authorization.reason}`);
-    // INV-C1 / Phase 2 A.1: mid-flight authorization revocation halts further waves even if stopOnFailure=false.
-    await latchCommandHalt(commandRequestId, "AUTHORIZATION_REVOKED", expectedEpoch).catch(() => undefined);
-    return false;
+    return failTarget(commandRequestId, target, `Command dispatch denied: ${authorization.reason}`, true);
   }
 
   // Removing an approver can cascade the approval row. The endpoint receipt still fences dispatch.
@@ -317,12 +342,14 @@ export async function executeTarget(
       const agentResult = await executeCommandWithAgent({
         serverId: target.server.id,
         commandTargetId: target.id,
+        ...(expectedEpoch !== undefined && { reservation: { commandRequestId, epoch: expectedEpoch, workerId: COMMAND_WORKER_ID, startedAt: target.startedAt } }),
         expectedIdentity: { tokenHash: target.server.agentTokenHash, teamId: target.server.teamId, endpoint: target.server },
         onUnavailable: (reason) => { fallbackReason = reason; },
         command: target.commandRequest.command,
         timeoutMs: runtime.executionTimeoutMs,
         signal,
       }).catch((error): SshExecutionResult & { authzRevoked?: boolean } => {
+        if (error instanceof LeaseLostError) throw error;
         return {
           stdout: "",
           stderr: error instanceof Error ? error.message : "Agent execution failed",
@@ -332,9 +359,7 @@ export async function executeTarget(
         };
       });
       if (agentResult && "authzRevoked" in agentResult && agentResult.authzRevoked) {
-        await failTarget(commandRequestId, target, agentResult.stderr || "Command dispatch denied");
-        await latchCommandHalt(commandRequestId, "AUTHORIZATION_REVOKED", expectedEpoch).catch(() => undefined);
-        return false;
+        return failTarget(commandRequestId, target, agentResult.stderr || "Command dispatch denied", true);
       }
       result = agentResult;
       if (result) await writeExecutionLog({
@@ -397,37 +422,38 @@ export async function executeTarget(
       data: { commandRequestId, serverId: target.server.id, summary: `Agent unavailable on ${target.server.name}; falling back to direct SSH.` },
     });
 
-    if (!result) {
-      if (target.server.managementMode === "AGENT") {
-        // Waiting for an unclaimed Agent job can outlive the requester's grant.
-        const fallbackAuthorization = await authorizeDispatch();
-        if (!fallbackAuthorization.ok) {
-          await failTarget(commandRequestId, target, `Command dispatch denied: ${fallbackAuthorization.reason}`);
-          await latchCommandHalt(commandRequestId, "AUTHORIZATION_REVOKED", expectedEpoch).catch(() => undefined);
-          return false;
-        }
+    if (!result && target.server.managementMode === "AGENT") {
+      // Waiting for an unclaimed Agent job can outlive the requester's grant.
+      const fallbackAuthorization = await authorizeDispatch();
+      if (!fallbackAuthorization.ok) {
+        return failTarget(commandRequestId, target, `Command dispatch denied: ${fallbackAuthorization.reason}`, true);
       }
-      const dispatched = await prisma.commandTarget.updateMany({
+    }
+    let sshMarked = false;
+    let lostReservation = false;
+    const beforeDispatch = async () => {
+      signal.throwIfAborted();
+      const dispatched = await writeReservation(commandRequestId, expectedEpoch, {
         where: {
           id: target.id,
           status: { in: ["RUNNING", "APPROVED", "PENDING_APPROVAL"] },
-          ...(expectedEpoch !== undefined ? { commandRequest: { executionEpoch: expectedEpoch } } : {}),
+          ...fence,
         },
         // Persist explicit SSH dispatch marker BEFORE opening SSH. Only a durable result clears uncertainty.
         data: { executionChannel: "SSH", fallbackReason, outcomeUnknown: true, sshDispatchedAt: new Date() },
       });
       if (!dispatched.count) {
-        await prisma.commandTarget.updateMany({
-          where: { id: target.id, status: "CANCELLING" },
-          data: { status: "CANCELLED", exitCode: 130, finishedAt: new Date() },
-        });
-        await writeExecutionLog({ data: { commandRequestId, serverId: target.server.id, summary: "Skipped SSH: target cancelling or already terminal." } });
-        return false;
+        const cancelled = await writeReservation(commandRequestId, expectedEpoch, { where: { id: target.id, status: "CANCELLING", ...fence }, data: { status: "CANCELLED", exitCode: 130, finishedAt: new Date() } });
+        if (cancelled.count) controller.abort(); else lostReservation = true;
+        throw new LeaseLostError(commandRequestId);
       }
-    }
+      sshMarked = true;
+    };
     lease?.throwIfAborted();
+    const usedSsh = !result;
     result ??= await executeCommandOverSsh({
       host: dialHost,
+      beforeDispatch,
       port: target.server.port,
       username: target.server.username,
       ...(connectionType === "SSH_KEY" && privateKey ? { privateKey } : {}),
@@ -441,10 +467,12 @@ export async function executeTarget(
       stderr: error instanceof Error ? error.message : "SSH execution failed",
       exitCode: controller.signal.aborted ? 130 : 255,
       cancelled: controller.signal.aborted,
-      outcomeUnknown: true,
+      outcomeUnknown: sshMarked,
     }));
 
     lease?.throwIfAborted();
+    if (lostReservation) throw new LeaseLostError(commandRequestId);
+    if (usedSsh && !sshMarked) result = { ...result, exitCode: result.cancelled ? 130 : 255, outcomeUnknown: false };
     const stoppedUnverified = Boolean(result.cancelled) && controller.signal.reason instanceof CommandCancellationStateUnknownError;
     const cancelled = Boolean(result.cancelled) && !stoppedUnverified;
     const succeeded = !result.cancelled && !result.outcomeUnknown && result.exitCode === 0;
@@ -458,9 +486,10 @@ export async function executeTarget(
       stdout: result.stdout || null,
       stderr: rawStderr,
     });
-    const targetUpdate = await prisma.commandTarget.updateMany({
+    const targetUpdate = await writeReservation(commandRequestId, expectedEpoch, {
       where: {
         id: target.id,
+        ...fence,
         status: { in: ["RUNNING", "CANCELLING", "APPROVED", "PENDING_APPROVAL"] },
       },
       data: {
@@ -474,13 +503,6 @@ export async function executeTarget(
     });
 
     if (targetUpdate.count === 0) {
-      await writeExecutionLog({
-        data: {
-          commandRequestId,
-          serverId: target.server.id,
-          summary: `SSH process for ${target.server.name} (${target.server.host}:${target.server.port}) finished after the target was already terminal (cancel/recovery); left existing status unchanged.`,
-        },
-      });
       return false;
     }
 
@@ -516,12 +538,13 @@ async function reconcileRejectedTarget(
   commandRequestId: string,
   target: TargetExecutionRow,
   reasonValue: unknown,
+  epoch?: number,
 ) {
   const reason = reasonValue instanceof Error ? reasonValue.message : String(reasonValue);
   const summary = `Command executor threw on ${target.server.name} (${target.server.host}:${target.server.port}): ${reason}`;
   const masked = await maskOutputAtRestFor({ stdout: null, stderr: summary.slice(0, 4000) });
-  await prisma.commandTarget.updateMany({
-    where: { id: target.id, status: { in: ["RUNNING", "CANCELLING"] } },
+  const won = await writeReservation(commandRequestId, epoch, {
+    where: { id: target.id, ...reservationFence(target, epoch), status: { in: ["RUNNING", "CANCELLING"] } },
     data: {
       status: "FAILED",
       stderr: masked.stderr,
@@ -529,11 +552,11 @@ async function reconcileRejectedTarget(
       finishedAt: new Date(),
     },
   });
-  await writeExecutionLog({
+  if (won.count) await writeExecutionLog({
     data: {
       commandRequestId,
       serverId: target.server.id,
-      summary: summary.slice(0, 2000),
+      summary: (masked.stderr ?? "").slice(0, 2000),
     },
   });
 }
@@ -560,9 +583,7 @@ async function reserveNextEligibleTargets(
   activeTargetIds: ReadonlySet<string>,
 ): Promise<ReservedBatch> {
   const reservedIds = await prisma.$transaction(async (tx) => {
-    if (typeof (tx as { $queryRaw?: unknown }).$queryRaw === "function") {
-      await lockForTransaction(tx, "command-dispatch", commandRequestId);
-    }
+    await lockDispatchParent(tx, commandRequestId);
     const req = await tx.commandRequest.findUnique({
       where: { id: commandRequestId },
       select: {
@@ -607,7 +628,7 @@ async function reserveNextEligibleTargets(
     const agentLookupIds = foreignRunning.filter((target) => target.sshDispatchedAt == null).map((target) => target.id);
     if (agentLookupIds.length > 0 && typeof tx.serverAgentJob?.findMany === "function") {
       const existingAgentJobs = await tx.serverAgentJob.findMany({
-        where: { commandTargetId: { in: agentLookupIds } },
+        where: { commandTargetId: { in: agentLookupIds }, NOT: { status: "CANCELLED", claimedAt: null, completedAt: { not: null } } },
         select: { commandTargetId: true },
       });
       for (const job of Array.isArray(existingAgentJobs) ? existingAgentJobs : []) {
@@ -623,10 +644,11 @@ async function reserveNextEligibleTargets(
       const now = new Date();
       const effectiveReason = req.haltReason ?? reason;
       if (!req.haltReason) {
-        await tx.commandRequest.updateMany({
-          where: { id: commandRequestId, haltReason: null },
+        const won = await tx.commandRequest.updateMany({
+          where: { id: commandRequestId, executionEpoch: req.executionEpoch, haltReason: null },
           data: { haltReason: effectiveReason, haltedAt: now },
         });
+        if (!won.count) throw new LeaseLostError(commandRequestId);
       }
       const skipped = await tx.commandTarget.updateMany({
         where: {
@@ -842,7 +864,7 @@ export async function executeTargets(
             return { targetId: target.id, succeeded: false, error };
           }
           // Reconcile immediately instead of leaving the target RUNNING until page end.
-          await reconcileRejectedTarget(commandRequestId, target, error).catch(() => undefined);
+          await reconcileRejectedTarget(commandRequestId, target, error, expectedEpoch);
           return { targetId: target.id, succeeded: false };
         });
       active.set(target.id, promise);
@@ -905,7 +927,7 @@ async function executeTargetPage(
         const target = targets[index];
         const settled = results[index];
         if (!target || !settled || settled.status !== "rejected") return;
-        await reconcileRejectedTarget(commandRequestId, target, settled.reason);
+        await reconcileRejectedTarget(commandRequestId, target, settled.reason, expectedEpoch);
       }),
     );
   }

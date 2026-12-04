@@ -9,6 +9,7 @@ const { prismaMock, execFileSyncMock, execFileMock, spawnSyncMock, mkdirSyncMock
 			findUnique: vi.fn(),
 			create: vi.fn(),
 			update: vi.fn(),
+			updateMany: vi.fn(async () => ({ count: 1 })),
 			delete: vi.fn(),
 		},
 		server: { findFirst: vi.fn() },
@@ -819,13 +820,14 @@ describe("quick service docker lifecycle", () => {
 	it("status sync records the container that runs now, clearing a stuck install", async () => {
 		// An install whose final save failed left "installing" and the replaced container's id.
 		prismaMock.quickService.findUnique.mockResolvedValueOnce({ ...hubIdentity, id: "svc-sync", slug: "demo", status: "installing", containerId: "oldcontainer1" });
-		execFileSyncMock.mockImplementationOnce(() => "running|newcontainer1234abcd\n");
+		ownership.mockResolvedValueOnce(newId);
+		execFileSyncMock.mockImplementationOnce(() => `running|${newId}\n`);
 		prismaMock.quickService.update.mockResolvedValueOnce({});
 
 		await expect(syncServiceStatus("demo")).resolves.toBe("running");
 		expect(prismaMock.quickService.update).toHaveBeenCalledWith({
 			where: { instanceKey_slug: { instanceKey: "hub-host", slug: "demo" } },
-			data: { status: "running", error: null, containerId: "newcontainer1234abcd" },
+			data: { status: "running", error: null, containerId: newId },
 		});
 	});
 

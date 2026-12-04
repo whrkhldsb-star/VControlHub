@@ -17,7 +17,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
 import { prisma } from "@/lib/db";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
 import { syncBuiltinIdentityTemplates } from "@/lib/auth/identity-template-service";
-import { executeTargets } from "../service-execution";
+import { COMMAND_WORKER_ID, executeTargets } from "../service-execution";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued command execution revocation", () => {
   const created: Array<{ user: string; team: string; server: string; request: string }> = [];
@@ -47,7 +47,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash", status: "ACTIVE", mustChangePassword: false, currentTeamId: prefix,
       teamMembership: { create: { teamId: prefix, identityTemplateId: "identity:customer_admin" } } } });
     await prisma.server.create({ data: { id: prefix, name: prefix, host: "192.0.2.5", username: "audit", tags: [], teamId: prefix, connectionType: "PASSWORD", password: "audit-only", hostKeySha256: "SHA256:audit-only" } });
-    await prisma.commandRequest.create({ data: { id: prefix, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER", status: "APPROVED",
+    await prisma.commandRequest.create({ data: { id: prefix, title: "Audit harmless command", command: "printf audit", requesterId: prefix, teamId: prefix, initiatedByType: "USER", status: "RUNNING", workerId: COMMAND_WORKER_ID,
       targets: { create: { id: prefix, serverId: prefix, status: "APPROVED" } } } });
     expect(await assertRequesterMayExecuteCommand(prefix, prefix)).toEqual({ ok: true });
     if (revocation === "disabled-user") await prisma.user.update({ where: { id: prefix }, data: { status: "DISABLED" } });
@@ -55,9 +55,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("queued comm
     if (revocation === "disabled-node") await prisma.server.update({ where: { id: prefix }, data: { enabled: false } });
     if (revocation !== "disabled-node") expect((await assertRequesterMayExecuteCommand(prefix, prefix)).ok).toBe(false);
     state.ssh.mockResolvedValue({ stdout: "audit", stderr: "", exitCode: 0 });
-    await executeTargets(prefix);
+    await executeTargets(prefix, undefined, 0);
     expect(state.ssh).not.toHaveBeenCalled();
-    expect(await prisma.commandTarget.findUnique({ where: { id: prefix }, select: { status: true } })).toEqual({ status: "FAILED" });
+    expect(await prisma.commandTarget.findUnique({ where: { id: prefix }, select: { status: true, skipReason: true } })).toEqual({ status: "FAILED", skipReason: "AUTHORIZATION_REVOKED" });
+    expect(await prisma.commandRequest.findUnique({ where: { id: prefix }, select: { haltReason: true } })).toEqual({ haltReason: "AUTHORIZATION_REVOKED" });
   });
 
   it("judges an administrator's command by the command's customer, not the one selected in the console now", async () => {

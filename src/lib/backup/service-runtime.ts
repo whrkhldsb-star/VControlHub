@@ -247,7 +247,9 @@ function buildComposeOfflineCommands(input: {
 		stopServices: "docker compose stop app",
 		safetySnapshot: `${composeRun} app ${snapshotArgs}`,
 		restore: `${composeRun} -e CONFIRM_RESTORE=1 -e VCONTROLHUB_SERVICE_UNITS=none app ${restoreArgs}`,
-		startServices: "docker compose up -d app",
+		startServices: input.type === "FULL" && input.component !== "files"
+			? "docker compose up -d --force-recreate app"
+			: "docker compose up -d app",
 	};
 }
 

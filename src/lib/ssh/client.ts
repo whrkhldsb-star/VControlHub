@@ -1,4 +1,5 @@
 import { NO_REPLACE_RENAME_PYTHON } from "./rename-exclusive";
+import { canonicalHostKeyFingerprint } from "./fingerprint";
 import { Client, type ConnectConfig } from "ssh2";
 import { getSshEnforceHostKeyPin } from "@/lib/settings/cached-flags";
 import { uploadStageName, atomicSftpWrite, sftpDeadline, sftpRequest } from "./sftp-operations";
@@ -72,7 +73,7 @@ export type SftpStatEntry = {
  * prefix — same old name, opposite behaviour, hence the split names.)
  */
 function stripHostKeyFingerprintPrefix(fingerprint?: string | null): string | null {
- const value = fingerprint?.trim();
+ const value = canonicalHostKeyFingerprint(fingerprint);
  if (!value) return null;
  return value.replace(/^SHA256:/i, "");
 }

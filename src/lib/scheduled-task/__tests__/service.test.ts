@@ -86,7 +86,7 @@ describe("scheduled task service", () => {
       where.id.in.includes("visible") ? [{ id: "visible" }] : []);
     expect(await service.listScheduledTasks(10, teamSession)).toMatchObject([{ serverIds: ["visible"] }]);
     expect(await service.updateScheduledTask(task.id, { name: "renamed", serverIds: ["visible"] }, teamSession)).toMatchObject({ serverIds: ["visible"] });
-    expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { name: "renamed" } }));
+    expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { definitionVersion: { increment: 1 }, name: "renamed" } }));
   });
 
   it("stores scheduled task target server ids exactly once after trimming blanks", async () => {
@@ -175,7 +175,7 @@ describe("scheduled task service", () => {
 
     expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith({
       where: { id: "task1", team: { isNot: { deletedAt: { not: null } } }, approvalRequired: true, updatedAt },
-      data: { serverIds: ["srv1", "srv2"], createdById: PLATFORM.userId },
+      data: { definitionVersion: { increment: 1 }, serverIds: ["srv1", "srv2"], createdById: PLATFORM.userId },
     });
   });
 
@@ -389,7 +389,7 @@ describe("scheduled task service", () => {
 
     expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "task1", teamId: "team_a", status: "ACTIVE" }),
-      data: { status: "PAUSED", claimedOccurrenceAt: null, nextRunAt: null },
+      data: { definitionVersion: { increment: 1 }, status: "PAUSED", claimedOccurrenceAt: null, nextRunAt: null },
     });
   });
 
@@ -486,7 +486,7 @@ describe("scheduled task service", () => {
 
     it("keeps a due occurrence and its lease on an equivalent schedule edit", async () => {
       await service.updateScheduledTask("task1", { name: "rename", cronExpression: "  0  2 * * *  " }, createOnly);
-      expect(mockPrisma.scheduledTask.updateMany.mock.calls[0]?.[0].data).toEqual({ name: "rename" });
+      expect(mockPrisma.scheduledTask.updateMany.mock.calls[0]?.[0].data).toEqual({ definitionVersion: { increment: 1 }, name: "rename" });
     });
 
     it("checks the final customer's template and targets even for an all-customer admin", async () => {
@@ -513,14 +513,15 @@ describe("scheduled task service", () => {
     });
 
     it("lets an approver change them, and anyone change what does not alter what runs", async () => {
-      await service.updateScheduledTask("task1", { command: "systemctl restart app2" }, approver);
+      await expect(service.updateScheduledTask("task1", { command: "systemctl restart app2" }, approver)).rejects.toMatchObject({ name: "ForbiddenError" });
+      await service.updateScheduledTask("task1", { command: "systemctl restart app2" }, { ...approver, permissions: [...approver.permissions!, "command:execute"] });
       // The approver who rewrote the command now files its runs.
-      expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { command: "systemctl restart app2", createdById: "u3" } }));
+      expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { definitionVersion: { increment: 1 }, command: "systemctl restart app2", createdById: "u3" } }));
 
       // A form that resends the unchanged command and targets (in another order) with a new name.
       await service.updateScheduledTask("task1", { name: "Nightly restart", command: unattended.command, serverIds: ["srv2", "srv1"] }, createOnly);
       expect(mockPrisma.scheduledTask.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-        data: { name: "Nightly restart", command: unattended.command, serverIds: ["srv2", "srv1"] },
+        data: { definitionVersion: { increment: 1 }, name: "Nightly restart", command: unattended.command, serverIds: ["srv2", "srv1"] },
       }));
     });
 
@@ -544,7 +545,7 @@ describe("scheduled task service", () => {
 
       expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledExactlyOnceWith({
         where: { id: "task1", teamId: "team_a", team: { deletedAt: null }, approvalRequired: true, updatedAt },
-        data: { command: "uptime", createdById: createOnly.userId },
+        data: { definitionVersion: { increment: 1 }, command: "uptime", createdById: createOnly.userId },
       });
       expect(mockPrisma.scheduledTask.findFirst).toHaveBeenNthCalledWith(2, { where: { id: "task1", teamId: "team_a", team: { deletedAt: null } } });
     });
@@ -577,7 +578,7 @@ describe("scheduled task service", () => {
       expect(mockPrisma.scheduledTask.updateMany).not.toHaveBeenCalled();
 
       await service.updateScheduledTask("task1", { command: "uptime" }, createOnly);
-      expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { command: "uptime", createdById: "u2" } }));
+      expect(mockPrisma.scheduledTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { definitionVersion: { increment: 1 }, command: "uptime", createdById: "u2" } }));
     });
 
     it("refuses switching approval off for a member who cannot approve, even when called without the route", async () => {

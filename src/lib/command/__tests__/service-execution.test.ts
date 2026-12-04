@@ -36,7 +36,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma }));
 vi.mock("../service-ssh", () => ({
-  executeCommandOverSsh: mocks.executeCommandOverSsh,
+  executeCommandOverSsh: async (input: { beforeDispatch?: () => Promise<void> }) => { await input.beforeDispatch?.(); return mocks.executeCommandOverSsh(input); },
   getCommandRuntimeConfigValues: mocks.getCommandRuntimeConfigValues,
   setPasswordExecutorMode: vi.fn(),
   shouldUseSsh2PasswordExecutor: vi.fn(() => false),
@@ -62,6 +62,8 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
 
 import {
   cancelActiveCommandChild,
+  COMMAND_WORKER_ID,
+  latchCommandHalt,
   enqueueApprovedCommandExecution,
   executeAndFinalizeCommand,
   executeTarget,
@@ -170,6 +172,26 @@ describe("markTargetsRunning", () => {
 });
 
 describe("executeTarget", () => {
+  it("settles a revoked reservation and skips its queued peers inside the same transaction", async () => {
+    const target = { ...buildTarget(), startedAt: new Date() };
+    mocks.prisma.commandTarget.findUnique.mockResolvedValueOnce({ status: "RUNNING", commandRequest: { status: "RUNNING", executionEpoch: 4, approvals: [] } });
+    mocks.assertRequesterMayExecuteCommand.mockResolvedValueOnce({ ok: false, reason: "revoked" });
+    const tx = { commandTarget: { updateMany: vi.fn(async () => ({ count: 1 })) }, commandRequest: { updateMany: vi.fn(async () => ({ count: 1 })) } };
+    mocks.prisma.$transaction.mockImplementationOnce(work => work(tx));
+    await expect(executeTarget("request", target, undefined, 4)).resolves.toBe(false);
+    expect(tx.commandTarget.updateMany).toHaveBeenNthCalledWith(1, expect.objectContaining({ where: expect.objectContaining({ startedAt: target.startedAt, commandRequest: { executionEpoch: 4, workerId: COMMAND_WORKER_ID } }), data: expect.objectContaining({ status: "FAILED", skipReason: "AUTHORIZATION_REVOKED" }) }));
+    expect(tx.commandRequest.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "request", executionEpoch: 4 }, data: { haltReason: "AUTHORIZATION_REVOKED", haltedAt: expect.any(Date) } }));
+    expect(tx.commandTarget.updateMany).toHaveBeenNthCalledWith(2, expect.objectContaining({ data: expect.objectContaining({ status: "CANCELLED", skipReason: "AUTHORIZATION_REVOKED" }) }));
+    expect(mocks.prisma.commandTarget.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("does not skip peers or log a halt when the epoch-fenced parent update loses", async () => {
+    mocks.prisma.commandRequest.findUnique.mockResolvedValueOnce({ status: "RUNNING", executionEpoch: 4, haltReason: null });
+    mocks.prisma.commandRequest.updateMany.mockResolvedValueOnce({ count: 0 });
+    await expect(latchCommandHalt("request", "TARGET_FAILED", 4)).resolves.toBe(false);
+    expect(mocks.prisma.commandTarget.updateMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.executionLog.create).not.toHaveBeenCalled();
+  });
   it("runs every target of a large request, reading them in pages", async () => {
     const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ ...buildTarget(), id: `t-${String(from + i).padStart(4, "0")}` }));
     mocks.prisma.commandTarget.findMany.mockResolvedValueOnce(page(0, 500)).mockResolvedValueOnce(page(500, 500)).mockResolvedValueOnce(page(1000, 1));
@@ -556,8 +578,9 @@ describe("executeTarget", () => {
     // The monitor stops a command whose cancellation state it cannot read. That was recorded as CANCELLED /
     // exit 130 / "cancelled by the operator", and the request ended CANCELLED with nobody having cancelled it.
     const { CommandCancellationStateUnknownError, monitorCommandCancellation } = await import("../cancellation");
+    let abortMonitor!: () => void;
     vi.mocked(monitorCommandCancellation).mockImplementationOnce(async (_targetId, controller) => {
-      controller.abort(new CommandCancellationStateUnknownError());
+      abortMonitor = () => controller.abort(new CommandCancellationStateUnknownError());
       return () => {};
     });
     mocks.prisma.commandTarget.findUnique.mockResolvedValue({
@@ -565,7 +588,7 @@ describe("executeTarget", () => {
       status: "RUNNING",
       commandRequest: { status: "RUNNING", approvals: [] },
     });
-    mocks.executeCommandOverSsh.mockResolvedValue({ stdout: "half", stderr: "Command has been cancelled; SSH subprocess terminated.", exitCode: 130, cancelled: true, outcomeUnknown: true });
+    mocks.executeCommandOverSsh.mockImplementationOnce(async () => { abortMonitor(); return { stdout: "half", stderr: "Command has been cancelled; SSH subprocess terminated.", exitCode: 130, cancelled: true, outcomeUnknown: true }; });
     mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
     mocks.prisma.executionLog.create.mockResolvedValue({});
 
@@ -581,10 +604,10 @@ describe("executeTarget", () => {
 
     // A command that had already finished when the monitor gave up keeps its own result.
     vi.mocked(monitorCommandCancellation).mockImplementationOnce(async (_targetId, controller) => {
-      controller.abort(new CommandCancellationStateUnknownError());
+      abortMonitor = () => controller.abort(new CommandCancellationStateUnknownError());
       return () => {};
     });
-    mocks.executeCommandOverSsh.mockResolvedValue({ stdout: "done", stderr: "", exitCode: 0, cancelled: false });
+    mocks.executeCommandOverSsh.mockImplementationOnce(async () => { abortMonitor(); return { stdout: "done", stderr: "", exitCode: 0, cancelled: false }; });
     expect(await executeTarget("req-1", buildTarget())).toBe(true);
     expect(mocks.prisma.commandTarget.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
       data: expect.objectContaining({ status: "COMPLETED", exitCode: 0, stderr: null }),
@@ -605,11 +628,7 @@ describe("executeTarget", () => {
     const result = await executeTarget("req-1", buildTarget());
 
     expect(result).toBe(false);
-    expect(mocks.prisma.executionLog.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        summary: expect.stringContaining("already terminal"),
-      }),
-    });
+    expect(mocks.prisma.executionLog.create).not.toHaveBeenCalled();
   });
 });
 

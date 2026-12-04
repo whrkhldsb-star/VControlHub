@@ -20,6 +20,12 @@ import { createCommandSchema } from "@/lib/command/schema";
 import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
 import { describeCron } from "@/lib/scheduled-task/describe-cron";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
+import { zonedDateTimeToDate } from "@/lib/datetime/time-zone";
+
+const runAtSchema = z.string().transform(value => {
+  if (/(?:Z|[+-]\d\d:?\d\d)$/i.test(value)) return new Date(value);
+  try { return zonedDateTimeToDate(value); } catch { return new Date(NaN); }
+}).pipe(z.date());
 
 // The limits of the command request each run creates (createCommandSchema): a reason over 500 or a command over
 // 10,000 characters was accepted here and failed at every run. The title ("Scheduled task retry: <name>") is cut
@@ -27,7 +33,7 @@ import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 const scheduledTaskPostSchema = z.object({
   name: z.string().min(1).max(100),
   scheduleType: z.enum(["CRON", "ONCE"]).optional(),
-  runAt: z.coerce.date().optional(),
+  runAt: runAtSchema.optional(),
   cron: z.string().min(1).max(120).optional(),
   command: createCommandSchema.shape.command,
   serverId: z.string().min(1).optional(),
@@ -56,7 +62,7 @@ const scheduledTaskPatchSchema = z.object({
   description: z.string().max(500).optional(),
   status: z.enum(["ACTIVE", "PAUSED", "DISABLED"]).optional(),
   scheduleType: z.enum(["CRON", "ONCE"]).optional(),
-  runAt: z.coerce.date().nullable().optional(),
+  runAt: runAtSchema.nullable().optional(),
   plan: z.string().max(10000).optional(),
   verificationCommand: z.string().max(10000).optional(),
   rollbackCommand: z.string().max(10000).optional(),

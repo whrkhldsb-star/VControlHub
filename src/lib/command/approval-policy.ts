@@ -151,7 +151,7 @@ export const DEFAULT_APPROVAL_POLICIES: ApprovalPolicySnapshot = {
   deployApprovalPolicy: "always",
   commandSelfReview: "platform_admins",
   aiMaxAutomationMode: "full_auto",
-  aiFullAutoAllowCritical: false,
+  aiFullAutoAllowCritical: true,
 };
 
 /** Fail-closed values used whenever DB settings cannot be read or contain invalid data. */

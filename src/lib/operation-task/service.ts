@@ -690,7 +690,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
       ? [{ targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }]
       : [{ AND: [{ requesterId: session.userId }, { targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }] }])
     : [];
-  const commandSearchWhere: WhereClause = !ci || "command".includes(needleLower) || "scheduled".includes(needleLower)
+  const commandSearchWhere: WhereClause = !ci || "command".includes(needleLower)
     ? {}
     : {
       OR: [
@@ -699,6 +699,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
         { workerId: ci },
         { requester: creatorCi },
         { scheduledTaskRuns: { some: { scheduledTask: { name: ci } } } },
+        ...("scheduled".includes(needleLower) ? [{ scheduledTaskRuns: { some: {} } }] : []),
         ...commandServerSearch,
       ],
     };

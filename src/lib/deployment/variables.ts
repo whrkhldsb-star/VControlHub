@@ -42,9 +42,17 @@ export function renderDeploymentCommand(template: string, variables: Record<stri
   const program = template.replace(/\bcat\s+<<'([A-Za-z_]\w*)'\n\{\{(\w+)\}\}\n\1(?=\n|$)/g,
     (_, _delimiter: string, name: string) => "printf '%s\\n' \"" + parameter(name) + "\"");
   let quote = "";
+  let comment = false;
+  let wordStart = true;
   let body = "";
   for (const match of program.matchAll(/\\[\s\S]|['"]|\{\{(\w+)\}\}|[\s\S]/g)) {
     const token = match[0];
+    if (comment || (!quote && wordStart && token === "#")) {
+      body += token;
+      comment = !token.endsWith("\n");
+      wordStart = !comment;
+      continue;
+    }
     if (match[1]) {
       const arg = parameter(match[1]);
       body += quote === '"' ? arg : quote === "'" ? "'\"" + arg + "\"'" : '"' + arg + '"';
@@ -53,6 +61,7 @@ export function renderDeploymentCommand(template: string, variables: Record<stri
       if (token === quote) quote = "";
       else if (!quote && (token === '"' || token === "'")) quote = token;
     }
+    if (token !== "\\\n") wordStart = !quote && /^[ \t\n;&|()<>]$/.test(token);
   }
   const bindings = values.map((_, i) => `readonly ${prefix}${i + 1}="\${${i + 1}}"`);
   const command = ["sh", "-c", shellQuote([...bindings, body].join("\n")), "deploy", ...values.map(shellQuote)].join(" ");

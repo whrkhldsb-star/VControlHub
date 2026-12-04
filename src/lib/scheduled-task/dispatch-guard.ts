@@ -26,6 +26,7 @@ export type ScheduledDispatchExpectation = {
 	occurrence: Date | null;
 	lease: Date;
 	revision: Date;
+	definitionVersion?: number;
 	command: string;
 	serverIds: string[];
 	approvalRequired: boolean;
@@ -66,7 +67,7 @@ export async function lockScheduledTaskForDispatch(tx: Prisma.TransactionClient,
 	const live = await tx.scheduledTask.findUnique({
 		where: { id: expected.taskId },
 		select: {
-			status: true, nextRunAt: true, claimedOccurrenceAt: true, updatedAt: true, command: true, serverIds: true,
+			definitionVersion: true, status: true, nextRunAt: true, claimedOccurrenceAt: true, updatedAt: true, command: true, serverIds: true,
 			approvalRequired: true, createdById: true, teamId: true, expectedOperatingSystem: true, source: true, expectedEndpointFingerprints: true,
 		},
 	});
@@ -75,6 +76,7 @@ export async function lockScheduledTaskForDispatch(tx: Prisma.TransactionClient,
 	if (live.status !== "ACTIVE") throw changed(`status ${live.status}`);
 	if (!sameInstant(live.nextRunAt, expected.lease) || !sameInstant(live.claimedOccurrenceAt, expected.occurrence)) throw changed("claim");
 	if (live.updatedAt.getTime() !== expected.revision.getTime()) throw changed("revision");
+	if (expected.definitionVersion !== undefined && live.definitionVersion !== expected.definitionVersion) throw changed("definition");
 	if (live.approvalRequired !== expected.approvalRequired) throw changed("approval");
 	if (
 		live.command !== expected.command ||
@@ -87,5 +89,5 @@ export async function lockScheduledTaskForDispatch(tx: Prisma.TransactionClient,
 		throw changed("definition");
 	}
 	const reviewed = await lockScheduledEndpoints(tx, live);
-	return { approvalRequired: live.approvalRequired, ...(reviewed && { recordEndpointReceipts: true }) };
+	return { approvalRequired: live.approvalRequired, ...(live.source === "AI" && { aiSchedule: true }), ...(reviewed && { recordEndpointReceipts: true }) };
 }

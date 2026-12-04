@@ -13,7 +13,7 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 
@@ -737,7 +737,7 @@ export function psqlSupportsRestrict(versionOutput) {
  * SQL comments across lines so legitimate string contents pass while CVE-2025-8714
  * style command injections fail fast before psql reads them.
  */
-function scanSqlLineForMetaCommands(line, state) {
+function scanSqlLineForMetaCommands(line, state, terminators) {
   const startedClean = !state.inSingleQuote && !state.inDoubleQuote && !state.dollarTag && state.blockCommentDepth === 0;
   if (startedClean) {
     if (ALLOWED_PSQL_META_LINE.test(line)) return;
@@ -852,10 +852,15 @@ function scanSqlLineForMetaCommands(line, state) {
     if (ch === "\\") {
       throw new Error("Disallowed psql meta-command in database dump");
     }
+    if (ch === ";") terminators?.push(i);
     activeCode += ch;
     unquotedCode += ch;
     i += 1;
   }
+  // The schema-aware path validates settings, function bodies and statement
+  // types against a complete grammar. Its lexer need not guess them from
+  // individual physical lines. Keep the drill-only filter's legacy checks.
+  if (terminators) return;
   const combinedCode = activeCode + "\n" + dollarCode;
   // Turning standard_conforming_strings off or switching client_encoding to a
   // backslash-bearing multibyte encoding (SJIS/BIG5/GBK/GB18030/UHC) desyncs
@@ -908,7 +913,6 @@ function scanSqlLineForMetaCommands(line, state) {
 }
 
 const PG_IDENT_SRC = `(?:"(?:[^"\\r\\n]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)`;
-const ALLOWED_SYSTEM_SCHEMAS = new Set(["pg_catalog", "information_schema"]);
 
 function decodePgIdent(token) {
   if (token.startsWith('"') && token.endsWith('"')) {
@@ -917,115 +921,169 @@ function decodePgIdent(token) {
   return token.toLowerCase();
 }
 
-const SCHEMA_DDL_LINE = new RegExp(
-  `^[ \\t]*(?:DROP[ \\t]+SCHEMA(?:[ \\t]+IF[ \\t]+EXISTS)?|CREATE[ \\t]+SCHEMA(?:[ \\t]+IF[ \\t]+NOT[ \\t]+EXISTS)?|ALTER[ \\t]+SCHEMA|COMMENT[ \\t]+ON[ \\t]+SCHEMA)[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`,
-  "i",
-);
-const SCHEMA_PRIV_LINE = new RegExp(
-  `^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+ON[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`,
-  "i",
-);
-const QUALIFIED_OBJECT_PATTERNS = [
-  // COPY <schema>.<table> ... FROM stdin;
-  new RegExp(`^[ \\t]*COPY[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}(?:[ \\t(;]|$)`, "i"),
-  // CREATE [OR REPLACE] [TEMP|TEMPORARY|UNLOGGED|RECURSIVE|MATERIALIZED] <object> [IF NOT EXISTS] <schema>.<obj>
-  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:OR[ \\t]+REPLACE[ \\t]+)?(?:(?:GLOBAL|LOCAL)[ \\t]+)?(?:(?:TEMP|TEMPORARY|UNLOGGED|RECURSIVE|MATERIALIZED)[ \\t]+)?(?:TABLE|VIEW|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+NOT[ \\t]+EXISTS[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  // CREATE [UNIQUE] INDEX [CONCURRENTLY] [IF NOT EXISTS] [name] ON [ONLY] <schema>.<table>
-  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:UNIQUE[ \\t]+)?INDEX[ \\t]+(?:CONCURRENTLY[ \\t]+)?(?:IF[ \\t]+NOT[ \\t]+EXISTS[ \\t]+)?(?:${PG_IDENT_SRC}[ \\t]+)?ON[ \\t]+(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  // CREATE [OR REPLACE] [CONSTRAINT] TRIGGER / RULE / POLICY ... ON <schema>.<table>
-  new RegExp(`^[ \\t]*CREATE[ \\t]+(?:OR[ \\t]+REPLACE[ \\t]+)?(?:CONSTRAINT[ \\t]+)?(?:TRIGGER|RULE|POLICY)[ \\t]+.+?[ \\t]+ON[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  // CREATE EXTENSION ... WITH SCHEMA <schema>
-  new RegExp(`^[ \\t]*CREATE[ \\t]+EXTENSION[ \\t]+.+?[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
-  // DROP <object> [IF EXISTS] [ONLY] <schema>.<obj>
-  new RegExp(`^[ \\t]*DROP[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX(?:[ \\t]+CONCURRENTLY)?|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  // DROP TRIGGER / RULE / POLICY [IF EXISTS] <name> ON <schema>.<table>
-  new RegExp(`^[ \\t]*DROP[ \\t]+(?:TRIGGER|RULE|POLICY)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?${PG_IDENT_SRC}[ \\t]+ON[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  // ALTER <object> [IF EXISTS] [ONLY] <schema>.<obj>
-  new RegExp(`^[ \\t]*ALTER[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLLATION|CONVERSION|OPERATOR(?:[ \\t]+CLASS|[ \\t]+FAMILY)?|TEXT[ \\t]+SEARCH[ \\t]+(?:CONFIGURATION|DICTIONARY|PARSER|TEMPLATE)|FOREIGN[ \\t]+TABLE|STATISTICS)[ \\t]+(?:IF[ \\t]+EXISTS[ \\t]+)?(?:ONLY[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  // ALTER DEFAULT PRIVILEGES ... IN SCHEMA <schema>
-  new RegExp(`^[ \\t]*ALTER[ \\t]+DEFAULT[ \\t]+PRIVILEGES\\b.*?[ \\t]+IN[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
-  // INSERT INTO / UPDATE / DELETE FROM / TRUNCATE <schema>.<table>
-  new RegExp(`^[ \\t]*(?:INSERT[ \\t]+INTO|UPDATE(?:[ \\t]+ONLY)?|DELETE[ \\t]+FROM(?:[ \\t]+ONLY)?|TRUNCATE(?:[ \\t]+TABLE)?(?:[ \\t]+ONLY)?)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  // COMMENT ON <object> <schema>.<obj> or COMMENT ON <subobject> <name> ON <schema>.<table>
-  new RegExp(`^[ \\t]*COMMENT[ \\t]+ON[ \\t]+(?:TABLE|MATERIALIZED[ \\t]+VIEW|VIEW|INDEX|SEQUENCE|TYPE|DOMAIN|FUNCTION|PROCEDURE|AGGREGATE|COLUMN)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  new RegExp(`^[ \\t]*COMMENT[ \\t]+ON[ \\t]+(?:CONSTRAINT|TRIGGER|RULE|POLICY)[ \\t]+${PG_IDENT_SRC}[ \\t]+ON[ \\t]+(?:DOMAIN[ \\t]+)?(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  // GRANT / REVOKE ... ON <object> <schema>.<obj> or IN SCHEMA <schema>
-  new RegExp(`^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+ON[ \\t]+(?:TABLE|SEQUENCE|FUNCTION|PROCEDURE|TYPE|DOMAIN)[ \\t]+(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}`, "i"),
-  new RegExp(`^[ \\t]*(?:GRANT|REVOKE)[ \\t]+.+?[ \\t]+IN[ \\t]+SCHEMA[ \\t]+(${PG_IDENT_SRC})(?:[ \\t;]|$)`, "i"),
-];
-const SETVAL_SCHEMA_LINE = new RegExp(
-  `^[ \\t]*SELECT[ \\t]+(?:pg_catalog\\.)?setval\\(\\s*'(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}'`,
-  "i",
-);
-const SET_SEARCH_PATH_LINE = /^[ \t]*SET[ \t]+(?:(?:SESSION|LOCAL)[ \t]+)?search_path[ \t]*(?:=|TO)[ \t]*(.+?)[ \t]*;[ \t]*$/i;
-const SET_CONFIG_SEARCH_PATH_LINE = /^[ \t]*SELECT[ \t]+pg_catalog\.set_config\(\s*'search_path'\s*,\s*'([^']*)'\s*,\s*(?:true|false)\s*\)[ \t]*;[ \t]*$/i;
+// Dump input is data, not a migration language. Recognize only complete
+// pg_dump productions used by this application. Do not pass arbitrary DDL
+// expressions or stored code through just because the first target is local.
+const triggerBodies = new Map(Object.entries({
+  vch_cancel_disabled_agent_jobs: "e5f217086e59794f150f6e27cedefe4d12a1b375bf04a9e8b38be24bf67b5952",
+  vch_record_command_success: "3e93f625359f06d9492e207db14b09de226a01b71da3c492230495bc95966ff4",
+  vch_remove_detached_file_share: "774660b160419a43a4eb03ac904984fd27498773c263040c11c73a0ac66e2d77",
+  vch_reset_connection_evidence: "e05f4d084c7ad3dcc1a21597617fbcef34faef652f44c696cb8c31b9b0ff7a8a",
+  vch_reset_storage_evidence: "0b60b398e4b6938361d69a8c8b0a21d55c5b4725258f905b5911475747ab52da",
+  vch_revoke_file_shares: "8714d779a46b884e7fc1045dbe3f40516d706e13f0bba71d27fb5890a98ba8b5",
+  enforce_team_member_policy_group: "27786c0021669cc8fbf97ba9f176891ec8b9e8cafa32f55a9cbfef33fecfc105",
+  enforce_assigned_template_stays_policy_group: "3e4f806de7e32aaa9a843514d9e42b144f5401bf3f04e97dd6241e6eb2ff72f2",
+}));
+const dumpToken = /[ \t\r\n]+|--[^\r\n]*|\/\*|"(?:[^"]|"")*"|'(?:[^']|'')*'|\$(?:[A-Za-z_]\w*)?\$|[a-zA-Z_][\w$]*|\d+(?:\.\d+)?|::|<>|[(),.\[\];=~-]/gy;
 
-function assertSearchPathInScope(rawList, assertInScope) {
-  const trimmed = rawList.trim();
-  if (!trimmed || trimmed === "''" || /^DEFAULT$/i.test(trimmed)) return;
-  for (const part of trimmed.split(",")) {
-    const token = part.trim().replace(/^'|'$/g, "").trim();
-    if (!token || token === "$user") continue;
-    assertInScope(token);
+function inspectDumpStatement(sql, schema, enums) {
+  const t = [];
+  const reject = () => { throw new Error("Unrecognized or unsafe SQL statement in database dump"); };
+  for (let at = 0; at < sql.length;) {
+    dumpToken.lastIndex = at;
+    const m = dumpToken.exec(sql);
+    if (!m) reject();
+    at = dumpToken.lastIndex;
+    const v = m[0];
+    if (v.startsWith("/*")) {
+      let depth = 1;
+      while (depth && at < sql.length) {
+        if (sql.startsWith("/*", at)) { depth++; at += 2; }
+        else if (sql.startsWith("*/", at)) { depth--; at += 2; }
+        else at++;
+      }
+      if (depth) reject();
+    } else if (v.startsWith("$")) {
+      const end = sql.indexOf(v, at);
+      if (end < 0) reject();
+      t.push({ body: sql.slice(at, end) }); at = end + v.length;
+    } else if (!/^[ \t\r\n]|^--/.test(v)) t.push(v);
   }
-}
-
-/**
- * Enforce single-schema restore isolation on top-level SQL lines outside COPY
- * data:
- * - Returns "drop" for exact target-schema lifecycle statements (`DROP SCHEMA`,
- *   `CREATE SCHEMA`, `ALTER SCHEMA`, `COMMENT ON SCHEMA`, `GRANT/REVOKE ON SCHEMA`)
- *   so dumps created with `--schema` restore cleanly even when the app role does
- *   not own `public` and without wiping `public`'s PG 15+ ACL/ownership.
- * - Throws on any schema-level or schema-qualified statement referencing a
- *   non-system schema other than `targetSchema` (e.g. legacy unfiltered dumps
- *   containing sibling schemas).
- */
-function inspectTargetSchemaLine(line, targetSchema) {
-  const assertInScope = (rawToken) => {
-    const name = decodePgIdent(rawToken);
-    if (name !== targetSchema && !ALLOWED_SYSTEM_SCHEMAS.has(name)) {
-      throw new Error(
-        `Refusing legacy unfiltered dump containing out-of-scope schema "${name}" (target schema is "${targetSchema}")`,
-      );
-    }
-    return name;
+  if (!t.length) return "trivia";
+  let pos = 0;
+  const peek = () => t[pos];
+  const take = word => {
+    if (typeof peek() !== "string" || peek().toUpperCase() !== word) return false;
+    pos++;
+    return true;
   };
-  const setSearchPath = SET_SEARCH_PATH_LINE.exec(line);
-  if (setSearchPath) {
-    assertSearchPathInScope(setSearchPath[1], assertInScope);
-    return "keep";
-  }
-  const setConfigSearchPath = SET_CONFIG_SEARCH_PATH_LINE.exec(line);
-  if (setConfigSearchPath) {
-    assertSearchPathInScope(setConfigSearchPath[1], assertInScope);
-    return "keep";
-  }
-  const schemaDdl = SCHEMA_DDL_LINE.exec(line);
-  if (schemaDdl) {
-    const name = assertInScope(schemaDdl[1]);
-    if (name === targetSchema) return "drop";
-    return "keep";
-  }
-  const schemaPriv = SCHEMA_PRIV_LINE.exec(line);
-  if (schemaPriv) {
-    const name = assertInScope(schemaPriv[1]);
-    if (name === targetSchema) return "drop";
-    return "keep";
-  }
-  const setvalMatch = SETVAL_SCHEMA_LINE.exec(line);
-  if (setvalMatch) {
-    assertInScope(setvalMatch[1]);
-    return "keep";
-  }
-  for (const pattern of QUALIFIED_OBJECT_PATTERNS) {
-    const match = pattern.exec(line);
-    if (match) {
-      assertInScope(match[1]);
-      return "keep";
+  const need = word => { if (!take(word)) reject(); };
+  const any = (...words) => words.some(take);
+  const ident = () => {
+    const v = t[pos++];
+    if (typeof v !== "string" || !/^(?:[a-zA-Z_][\w$]*|"(?:[^"]|"")+")$/.test(v)) reject();
+    return decodePgIdent(v);
+  };
+  const scope = name => { if (name !== schema) throw new Error(`Refusing out-of-scope schema (target schema is "${schema}")`); };
+  const object = () => { scope(ident()); need("."); return ident(); };
+  const string = () => { const v = t[pos++]; if (typeof v !== "string" || !v.startsWith("'")) reject(); return v.slice(1, -1).replaceAll("''", "'"); };
+  const number = () => { if (typeof peek() !== "string" || !/^\d+(?:\.\d+)?$/.test(t[pos++])) reject(); };
+  const list = (item, open = "(", close = ")") => { need(open); if (!take(close)) { do { item(); } while (take(",")); need(close); } };
+  const args = () => { need("("); need(")"); };
+  const ifExists = () => { if (take("IF")) need("EXISTS"); };
+  const type = () => {
+    if (t[pos + 1] === ".") { if (!enums.has(object())) reject(); }
+    else if (take("DOUBLE")) need("PRECISION");
+    else if (take("TIMESTAMP")) {
+      if (take("(")) { number(); need(")"); }
+      if (any("WITH", "WITHOUT")) { need("TIME"); need("ZONE"); }
+    } else if (take("CHARACTER")) { need("VARYING"); if (take("(")) { number(); need(")"); } }
+    else if (take("NUMERIC")) { if (take("(")) { number(); if (take(",")) number(); need(")"); } }
+    else if (!any("INTEGER", "INT", "BIGINT", "BOOLEAN", "TEXT", "JSONB", "DATE", "BYTEA")) reject();
+    if (take("[")) need("]");
+  };
+  const literal = () => {
+    if (typeof peek() === "string" && peek().startsWith("'")) string();
+    else if (take("NOW")) args();
+    else if (!any("CURRENT_TIMESTAMP", "FALSE", "TRUE", "NULL")) { take("-"); number(); }
+    if (take("::")) type();
+  };
+  // Boolean operators only, with no general SQL function/subquery escape.
+  const atom = () => {
+    if (take("(")) { expression(); need(")"); }
+    else if (take("NOT")) atom();
+    else if (take("ANY")) { need("("); need("ARRAY"); list(literal, "[", "]"); need(")"); }
+    else if (any("OLD", "NEW")) { need("."); ident(); }
+    else if (/^(?:'|\d|false$|true$)/i.test(peek())) literal();
+    else ident();
+  };
+  const expression = () => {
+    atom();
+    while (true) {
+      if (take("IS")) { take("NOT"); if (take("NULL")) continue; need("DISTINCT"); need("FROM"); }
+      else if (!any("AND", "OR", "=", "<>", "~")) return;
+      atom();
     }
+  };
+  const predicate = () => { need("("); expression(); need(")"); };
+  const column = () => {
+    if (take("CONSTRAINT")) { ident(); need("CHECK"); predicate(); return; }
+    ident(); type();
+    if (take("DEFAULT")) {
+      if (take("ARRAY")) { list(literal, "[", "]"); if (take("::")) type(); } else literal();
+    }
+    if (take("NOT")) need("NULL");
+  };
+  let action = "keep";
+  if (take("COPY")) {
+    object(); if (peek() === "(") list(ident); need("FROM"); need("STDIN"); action = "copy";
+  } else if (take("CREATE")) {
+    if (take("SCHEMA")) { scope(ident()); action = "drop"; }
+    else if (take("TYPE")) { const name = object(); need("AS"); need("ENUM"); list(string); enums.add(name); }
+    else if (take("FUNCTION")) {
+      const fn = object(); args(); need("RETURNS"); need("TRIGGER"); need("LANGUAGE"); need("PLPGSQL"); need("AS");
+      const body = t[pos++]?.body;
+      if (typeof body !== "string" || createHash("sha256").update(body.replaceAll("\r\n", "\n")).digest("hex") !== triggerBodies.get(fn)) reject();
+    } else if (take("TRIGGER")) {
+      ident(); if (!any("AFTER", "BEFORE")) reject();
+      do { if (!any("INSERT", "UPDATE", "DELETE")) reject(); if (take("OF")) { do { ident(); } while (take(",")); } } while (take("OR"));
+      need("ON"); object(); need("FOR"); need("EACH"); need("ROW"); if (take("WHEN")) predicate();
+      need("EXECUTE"); if (!any("FUNCTION", "PROCEDURE") || !triggerBodies.has(object())) reject(); args();
+    } else if (any("UNIQUE", "INDEX")) {
+      if (t[pos-1].toUpperCase() === "UNIQUE") need("INDEX");
+      ident(); need("ON"); object(); if (take("USING")) need("BTREE"); list(ident);
+    } else { take("UNLOGGED"); need("TABLE"); object(); list(column); }
+  } else if (take("DROP")) {
+    if (take("SCHEMA")) { ifExists(); scope(ident()); action = "drop"; }
+    else if (take("TRIGGER")) { ifExists(); ident(); need("ON"); object(); }
+    else { const fn = take("FUNCTION"); if (!fn && !any("TABLE", "INDEX", "TYPE", "SEQUENCE", "VIEW")) reject(); ifExists(); object(); if (fn) args(); }
+  } else if (take("ALTER")) {
+    if (take("SCHEMA")) { scope(ident()); need("OWNER"); need("TO"); ident(); action = "drop"; }
+    else {
+      need("TABLE"); ifExists(); take("ONLY"); object();
+      if (take("DROP")) { need("CONSTRAINT"); ifExists(); ident(); }
+      else {
+        need("ADD"); if (take("CONSTRAINT")) ident();
+        if (take("FOREIGN")) { need("KEY"); list(ident); need("REFERENCES"); object(); list(ident);
+          while (take("ON")) { if (!any("DELETE", "UPDATE")) reject(); if (take("SET")) need("NULL"); else if (take("NO")) need("ACTION"); else if (!any("CASCADE", "RESTRICT")) reject(); }
+        } else { if (take("PRIMARY")) need("KEY"); else need("UNIQUE"); list(ident); }
+      }
+    }
+  } else if (take("COMMENT")) { need("ON"); need("SCHEMA"); scope(ident()); need("IS"); string(); action = "drop"; }
+  else if (any("GRANT", "REVOKE")) {
+    const grant = t[pos - 1].toUpperCase() === "GRANT";
+    do { if (take("ALL")) take("PRIVILEGES"); else if (!any("USAGE", "CREATE")) reject(); } while (take(","));
+    need("ON"); need("SCHEMA"); scope(ident()); need(grant ? "TO" : "FROM");
+    do { ident(); } while (take(","));
+    if (grant && take("WITH")) { need("GRANT"); need("OPTION"); }
+    action = "drop";
   }
-  return "keep";
+  else if (take("SELECT")) {
+    if (!take("1")) {
+      need("PG_CATALOG"); need(".");
+      if (take("SET_CONFIG")) { need("("); if (string() !== "search_path") reject(); need(","); if (string() !== "") reject(); need(","); need("FALSE"); need(")"); action = "drop"; }
+      else { need("SETVAL"); need("("); const ref = new RegExp(`^(${PG_IDENT_SRC})\\.${PG_IDENT_SRC}$`).exec(string()); if (!ref) reject(); scope(decodePgIdent(ref[1])); need(","); number(); need(","); if (!any("TRUE", "FALSE")) reject(); need(")"); }
+    }
+  } else if (take("SET")) {
+    if (take("SEARCH_PATH")) { if (!any("=", "TO")) reject(); do { const name = ident(); if (name !== "pg_catalog") scope(name); } while (take(",")); action = "drop"; }
+    else {
+      const setting = ident(); need("=");
+      const allowed = new Map(Object.entries({ statement_timeout: "0", lock_timeout: "0", idle_in_transaction_session_timeout: "0", transaction_timeout: "0", client_encoding: "'UTF8'", standard_conforming_strings: "ON", check_function_bodies: "FALSE", xmloption: "CONTENT", client_min_messages: "WARNING", row_security: "OFF", default_tablespace: "''", default_table_access_method: "HEAP" }));
+      if (!allowed.has(setting)) reject(); need(allowed.get(setting));
+    }
+  } else reject();
+  need(";"); if (pos !== t.length) reject();
+  return action;
 }
 
 /**
@@ -1050,28 +1108,52 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetS
   return async function* filterPsqlMetaCommands(chunks) {
     let carry = "";
     let inCopyData = false;
+    let statement = "";
+    const enums = new Set();
     const sqlState = { inSingleQuote: false, escapeString: false, inDoubleQuote: false, dollarTag: null, blockCommentDepth: 0, atStatementStart: true, pendingSet: false };
 
     const inspectLine = (rawLine) => {
-      const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+      // Windows pg_dump can produce CRCRLF for stored function sources that
+      // already use CRLF. Treat trailing CRs as physical line endings only.
+      const line = rawLine.replace(/\r+$/, "");
+      if (targetSchema && /[\0\r]/.test(line)) throw new Error("Unexpected control byte in database dump");
       if (inCopyData) {
         if (line === "\\.") inCopyData = false;
-        return false;
+        return rawLine;
       }
       const startedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
       const isAllowedRestrictLine = startedClean && ALLOWED_PSQL_META_LINE.test(line);
-      scanSqlLineForMetaCommands(line, sqlState);
+      const ends = [];
+      scanSqlLineForMetaCommands(line, sqlState, targetSchema ? ends : null);
       const endedClean = !sqlState.inSingleQuote && !sqlState.inDoubleQuote && !sqlState.dollarTag && sqlState.blockCommentDepth === 0;
-      if (targetSchema && startedClean && !isAllowedRestrictLine) {
-        const schemaAction = inspectTargetSchemaLine(line, targetSchema);
-        if (schemaAction === "drop" && endedClean) {
-          return true;
+      if (targetSchema) {
+        if (isAllowedRestrictLine) {
+          if (statement.trim()) throw new Error("Unexpected dump meta-command inside SQL statement");
+          return dropRestrictLines ? "" : rawLine;
         }
+        if (!statement && startedClean && /^[ \t]*(?:--|$)/.test(line)) return rawLine;
+        let start = 0, out = "";
+        for (const end of ends) {
+          statement += line.slice(start, end + 1);
+          const action = inspectDumpStatement(Buffer.from(statement, "latin1").toString("utf8"), targetSchema, enums);
+          if (action !== "drop") out += statement;
+          statement = ""; start = end + 1;
+          if (action === "copy") {
+            if (line.slice(start).trim()) throw new Error("Unexpected SQL after COPY header");
+            inCopyData = true;
+          }
+        }
+        statement += line.slice(start) + "\n";
+        if (statement.length > 4 * 1024 * 1024) throw new Error("Oversized dump statement");
+        if (endedClean && /^[ \t\n]*(?:--[^\n]*)?\n$/.test(statement)) { out += statement.slice(0, -1); statement = ""; }
+        // The caller supplies the physical newline. Do not synthesize one in
+        // the middle of buffered literals or emit unvalidated SQL fragments.
+        return out;
       }
       if (startedClean && endedClean && COPY_FROM_STDIN_LINE.test(line)) {
         inCopyData = true;
       }
-      return dropRestrictLines && isAllowedRestrictLine;
+      return dropRestrictLines && isAllowedRestrictLine ? "" : rawLine;
     };
 
     for await (const chunk of chunks) {
@@ -1082,8 +1164,7 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetS
       let out = "";
       while (nl !== -1) {
         const rawLine = text.slice(start, nl);
-        const dropped = inspectLine(rawLine);
-        out += dropped ? "\n" : `${rawLine}\n`;
+        out += inspectLine(rawLine) + "\n";
         start = nl + 1;
         nl = text.indexOf("\n", start);
       }
@@ -1095,11 +1176,9 @@ export function createPsqlMetaCommandFilter({ dropRestrictLines = false, targetS
       carry = text.slice(start);
     }
     if (carry.length > 0) {
-      const dropped = inspectLine(carry);
-      if (!dropped) {
-        yield Buffer.from(carry, "latin1");
-      }
+      yield Buffer.from(inspectLine(carry), "latin1");
     }
+    if (targetSchema && (inCopyData || (statement && inspectDumpStatement(statement, targetSchema, enums) !== "trivia"))) throw new Error("Incomplete database dump statement");
   };
 }
 

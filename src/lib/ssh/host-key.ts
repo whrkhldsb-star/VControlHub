@@ -1,6 +1,7 @@
 import { BusinessError, ConflictError, ValidationError } from "@/lib/errors";
 import { execRemoteCommand, type SshConnectionParams } from "./client";
 import { t } from "@/lib/i18n/service-translations";
+import { canonicalHostKeyFingerprint } from "./fingerprint";
 
 export class SshHostKeyApprovalRequiredError extends BusinessError {
   readonly hostKeySha256: string;
@@ -32,17 +33,6 @@ export type SshHostKeyProbeResult = {
   exitCode: number | null;
 };
 
-/**
- * Canonicalise an OpenSSH fingerprint: trim, and normalise a `SHA256:` prefix
- * (any case) to the canonical uppercase form. Returns null for empty input.
- * (The inverse of `stripHostKeyFingerprintPrefix` in ./client, which removes
- * the prefix — same old name, opposite behaviour, hence the split names.)
- */
-function canonicalHostKeyFingerprint(value?: string | null) {
-  const trimmed = value?.trim();
-  if (!trimmed) return null;
-  return trimmed.replace(/^SHA256:/i, "SHA256:");
-}
 
 export async function probeSshHostKey(input: SshConnectionParams): Promise<SshHostKeyProbeResult> {
   let captured: string | null = null;

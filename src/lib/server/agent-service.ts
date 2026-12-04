@@ -1,4 +1,6 @@
 import { withServerLifecycleLock } from "./lifecycle-lock";
+import { agentAttemptEpoch, agentAttemptId } from "@/lib/command/agent-attempt";
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { guardedLinuxAgentRemoval, linuxAgentSelfRemoval, windowsAgentSelfRemoval, withLinuxAgentInstallLock, withWindowsAgentInstallLock } from "./agent-lifecycle-scripts";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
@@ -394,7 +396,7 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
     if (!next || Date.now() - next.createdAt.getTime() > next.timeoutMs + AGENT_PENDING_GRACE_MS) return null;
     if (next.commandTargetId) {
       const target = await tx.commandTarget.findUnique({
-        where: { id: next.commandTargetId, serverId, status: "RUNNING", commandRequest: { status: "RUNNING" } },
+        where: { id: next.commandTargetId, serverId, status: "RUNNING", commandRequest: { status: "RUNNING", executionEpoch: agentAttemptEpoch(next.id) } },
         select: { commandRequest: { select: {
           requesterId: true, teamId: true,
           approvals: { where: { approved: true }, select: { id: true }, take: 1 },
@@ -427,7 +429,7 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
     if (claimed.count !== 1) return null;
     if (next.commandTargetId) {
       const dispatched = await tx.commandTarget.updateMany({
-        where: { id: next.commandTargetId, serverId, status: "RUNNING", commandRequest: { status: "RUNNING" } },
+        where: { id: next.commandTargetId, serverId, status: "RUNNING", commandRequest: { status: "RUNNING", executionEpoch: agentAttemptEpoch(next.id) } },
         data: { executionChannel: "AGENT", outcomeUnknown: true },
       });
       if (!dispatched.count) {
@@ -445,6 +447,7 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
 export async function executeCommandWithAgent(input: {
   serverId: string;
   commandTargetId?: string;
+  reservation?: { commandRequestId: string; epoch: number; workerId: string; startedAt: Date | null };
   expectedIdentity?: Pick<NonNullable<import("@/lib/ssh/client").SshConnectionParams["expectedIdentity"]>, "tokenHash" | "teamId" | "endpoint">;
   onUnavailable?: (reason: "AGENT_OFFLINE" | "AGENT_UNCLAIMED") => void;
   command: string;
@@ -458,6 +461,12 @@ export async function executeCommandWithAgent(input: {
   // Write the parent in the enqueue transaction. A serializable transfer with an older
   // snapshot must retry if a job was just inserted, even one without a CommandTarget.
   const job = await prisma.$transaction(async (tx) => {
+    const attempt = input.reservation;
+    if (attempt) {
+      await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${attempt.commandRequestId} FOR SHARE`;
+      const owned = input.commandTargetId && await tx.commandTarget.findFirst({ where: { id: input.commandTargetId, commandRequestId: attempt.commandRequestId, serverId: input.serverId, status: "RUNNING", startedAt: attempt.startedAt, commandRequest: { status: "RUNNING", executionEpoch: attempt.epoch, workerId: attempt.workerId } }, select: { id: true } });
+      if (!owned) throw new LeaseLostError(attempt.commandRequestId);
+    }
     const live = await tx.$queryRaw<{ id: string }[]>`
       UPDATE servers SET "updatedAt" = ${DB_UTC_NOW}
       WHERE id = ${input.serverId} AND "managementMode" = 'AGENT'
@@ -471,7 +480,7 @@ export async function executeCommandWithAgent(input: {
       RETURNING id`;
     if (!live.length || input.signal?.aborted) return null;
     return tx.serverAgentJob.create({
-      data: { serverId: input.serverId, commandTargetId: input.commandTargetId, command: input.command, timeoutMs: input.timeoutMs },
+      data: { ...(attempt && input.commandTargetId && { id: agentAttemptId(attempt.epoch, input.commandTargetId) }), serverId: input.serverId, commandTargetId: input.commandTargetId, command: input.command, timeoutMs: input.timeoutMs },
     });
   });
   if (!job) {

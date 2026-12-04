@@ -7,7 +7,7 @@ import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-a
 import { loadJobOwnerSession } from "@/lib/api-token/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
-import { AppError } from "@/lib/errors";
+import { AppError, BusinessError } from "@/lib/errors";
 import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import {
@@ -106,12 +106,13 @@ async function dispatchDueTask(task: {
   createdById: string | null;
   nextRunAt: Date | null;
   updatedAt: Date;
+  definitionVersion: number;
   claimedOccurrenceAt?: Date | null;
   approvalRequired: boolean;
   /** Propagate parent ScheduledTask.teamId so the spawned CommandRequest is not global (null = shared). */
   teamId: string | null;
 }, signal?: AbortSignal): Promise<boolean> {
-  const expected = { updatedAt: task.updatedAt, approvalRequired: task.approvalRequired, nextRunAt: task.nextRunAt, claimedOccurrenceAt: task.claimedOccurrenceAt ?? null };
+  const expected = { definitionVersion: task.definitionVersion, updatedAt: task.updatedAt, approvalRequired: task.approvalRequired, nextRunAt: task.nextRunAt, claimedOccurrenceAt: task.claimedOccurrenceAt ?? null };
   const occurrence = task.claimedOccurrenceAt ?? task.nextRunAt;
   const idempotencyKey = `scheduled-task:${task.id}:${occurrence?.toISOString() ?? "manual"}`;
   // Recover the immutable receipt before considering the edited plan or its current author.
@@ -120,7 +121,7 @@ async function dispatchDueTask(task: {
       where: { idempotencyKey, teamId: task.teamId }, select: { id: true },
     });
     if (receipt) {
-      await recordTaskDispatch(task.id, receipt.id, false, { occurrence, lease: task.nextRunAt })
+      await recordTaskDispatch(task.id, receipt.id, false, { occurrence, lease: task.nextRunAt, definitionVersion: task.definitionVersion })
         .catch(error => { throw new DispatchLinkError(receipt.id, error); });
       return true;
     }
@@ -167,6 +168,8 @@ async function dispatchDueTask(task: {
     try {
       await assertScheduledTaskOperatingSystem(task);
     } catch (osError) {
+      // The validator's business errors are positive identity/OS mismatches. A failed query proves nothing.
+      if (!(osError instanceof BusinessError)) throw new ScheduledLookupError({ cause: osError });
       const reason = osError instanceof Error ? osError.message : "target OS mismatch";
       await recordTaskRun(
         task.id,
@@ -227,7 +230,7 @@ async function dispatchDueTask(task: {
     // listCommandRequests(teamWhere) does not treat the request as shared null-team.
     signal?.throwIfAborted();
     let linked = false;
-    const claim = { occurrence, lease: claimLease };
+    const claim = { occurrence, lease: claimLease, definitionVersion: task.definitionVersion };
     const createdById = task.createdById;
     const result = await createCommandRequest({
       title: commandRequestTitle("Scheduled task: ", task.name),
@@ -251,6 +254,7 @@ async function dispatchDueTask(task: {
         occurrence,
         lease: claimLease,
         revision: claimRevision,
+        definitionVersion: task.definitionVersion,
         command: task.command,
         serverIds: task.serverIds,
         approvalRequired: task.approvalRequired,
@@ -314,6 +318,7 @@ async function dispatchDueTask(task: {
  * Refusals (a disabled server, a missing permission, invalid input) are AppErrors and stay the task's outcome.
  */
 export function isTransientDispatchError(error: unknown): boolean {
+  if (error instanceof ScheduledLookupError) return true;
   if (error instanceof AppError) return false;
   const code = (error as { code?: unknown } | null)?.code;
   // P1xxx: cannot reach / authenticate to the database; P2024: pool timeout; P2034: transaction conflict.
@@ -324,6 +329,10 @@ export function isTransientDispatchError(error: unknown): boolean {
 }
 
 /** The command request was created but linking it to its task failed. */
+class ScheduledLookupError extends Error {
+  constructor(options: ErrorOptions) { super("Scheduled target lookup failed", options); }
+}
+
 export class DispatchLinkError extends Error {
   constructor(readonly commandRequestId: string, cause: unknown) {
     super(`Command request ${commandRequestId} created but not linked: ${cause instanceof Error ? cause.message : String(cause)}`);
@@ -366,6 +375,7 @@ export async function dispatchDueScheduledTasks(reason: string, signal?: AbortSi
         // Structured "failed" outcome — the prefix on this string is display
         // copy only; failure detection must never parse it (see recordTaskRun).
         await recordTaskRun(task.id, `Execution failed: ${message}`, "failed", {
+          definitionVersion: task.definitionVersion,
           nextRunAt: task.claimedOccurrenceAt ?? task.nextRunAt, claimedOccurrenceAt: null,
         });
       } catch (recordError) {

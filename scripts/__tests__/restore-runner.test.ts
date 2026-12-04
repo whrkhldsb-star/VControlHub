@@ -150,7 +150,7 @@ describe("restore runner destination and preflight", () => {
     expect(connection.password).toBe("target-secret");
     // The import opens with the offline guard inside its single transaction.
     expect(connection.args).toEqual(expect.arrayContaining(["--single-transaction", "-f", "-"]));
-    expect(connection.sql).toMatch(/^DO \$vch_offline\$/);
+    expect(connection.sql).toMatch(/^SET LOCAL search_path = pg_catalog;\s+DO \$vch_offline\$/);
     const local = await readFile(path.join(target, ".env.local"), "utf8");
     expect(local).toContain("/audit_target");
     expect(local).not.toContain("archive_database");

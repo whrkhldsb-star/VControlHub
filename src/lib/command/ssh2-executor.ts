@@ -25,6 +25,7 @@ import {
 const logger = createLogger("ssh2-executor");
 
 export type Ssh2ExecutionInput = {
+  beforeDispatch?: () => Promise<void>;
   host: string;
   port: number;
   username: string;
@@ -131,33 +132,33 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
       const cancelled = input.signal?.aborted || marked;
       if (cancelled) {
         stderrCollector.push("\nCommand has been cancelled; SSH subprocess terminated.");
-        stderrCollector.push(STOPPED_LOCALLY_NOTICE);
+        if (dispatched) stderrCollector.push(STOPPED_LOCALLY_NOTICE);
         finish({
           stdout: stdoutCollector.finish(),
           stderr: stderrCollector.finish(),
           exitCode: 130,
           timedOut,
           cancelled: true,
-          outcomeUnknown: true,
+          outcomeUnknown: dispatched,
         });
       } else if (timedOut) {
-        stderrCollector.push(STOPPED_LOCALLY_NOTICE);
+        if (dispatched) stderrCollector.push(STOPPED_LOCALLY_NOTICE);
         finish({
           stdout: stdoutCollector.finish(),
           stderr: stderrCollector.finish(),
           exitCode: 124,
           timedOut: true,
-          outcomeUnknown: true,
+          outcomeUnknown: dispatched,
         });
       } else {
         // External cancel (not via markCommandTargetCancelled): terminate like SIGKILL.
-        stderrCollector.push(STOPPED_LOCALLY_NOTICE);
+        if (dispatched) stderrCollector.push(STOPPED_LOCALLY_NOTICE);
         finish({
           stdout: stdoutCollector.finish(),
           stderr: stderrCollector.finish(),
           exitCode: 137,
           cancelled: true,
-          outcomeUnknown: true,
+          outcomeUnknown: dispatched,
         });
       }
       return true;
@@ -183,7 +184,10 @@ export function runSsh2Command(input: Ssh2ExecutionInput): Promise<SshExecutionR
       });
       finishAnswers((prompts ?? []).map(() => ""));
     });
-    client.on("ready", () => {
+    client.on("ready", async () => {
+      if (input.beforeDispatch && !settled) {
+        try { await input.beforeDispatch(); } catch (error) { connectionLost(error instanceof Error ? error.message : String(error)); return; }
+      }
       if (settled) return;
       dispatched = true;
       client.exec(command, (error, stream) => {

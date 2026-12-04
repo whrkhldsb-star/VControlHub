@@ -20,7 +20,7 @@ const { docker, prismaMock, faults } = vi.hoisted(() => ({
 		newContainer: { state: "running", health: "", restarts: 0 } as Pick<Container, "state" | "health" | "restarts">,
 	},
 	prismaMock: {
-		quickService: { findUnique: vi.fn(), update: vi.fn(), upsert: vi.fn(), delete: vi.fn() },
+		quickService: { findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })), upsert: vi.fn(), delete: vi.fn() },
 		auditLog: { findMany: vi.fn() },
 	},
 }));
@@ -39,6 +39,7 @@ function dockerSync(args: string[]): string {
 			const container = docker.get(name);
 			if (!container) throw dockerError(`Error: No such object: ${name}`);
 			if (rest.includes("--type=container")) return [container.id, String(container.managed !== false), container.instance ?? "", container.install ?? ""].join("|");
+			if (rest[0] === "--format={{.State.Status}}|{{.Id}}") return `${container.state}|${container.id}\n`;
 			if (String(rest[0]).includes("{{.State.Status}}|")) return `${container.state}|${container.health}|${container.restarts}\n`;
 			return `${container.id}\n`;
 		}
@@ -102,7 +103,7 @@ vi.mock("child_process", () => {
 	return { default: { execFileSync, execFile, spawnSync }, execFileSync, execFile, spawnSync };
 });
 
-import { resetQuickServiceProcessStateForTests, startService, updateService } from "../service";
+import { resetQuickServiceProcessStateForTests, startService, syncServiceStatus, updateService } from "../service";
 import { containerHealthGate } from "../docker-cli";
 
 const serviceRow = {
@@ -149,6 +150,15 @@ beforeEach(() => {
 });
 
 describe("quick-service update keeps the previous container on failure", () => {
+	it("recovers a preserved original by identity when nothing exists under the canonical name", async () => {
+		const install = "00000000-0000-4000-8000-000000000002", backup = `qs-demo__prev_${install}`;
+		docker.set(backup, docker.get("qs-demo")!);
+		docker.delete("qs-demo");
+		prismaMock.quickService.findUnique.mockResolvedValue({ ...serviceRow, status: "installing", error: `replacement:v1:preserving:${install}:${serviceRow.containerId}` });
+		await expect(syncServiceStatus("demo")).resolves.toBe("running");
+		oldContainerIsBackAndRunning();
+		expect(prismaMock.quickService.update).not.toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ containerId: null }) }));
+	});
 	it("preserves a same-name container without our instance identity", async () => {
 		docker.get("qs-demo")!.managed = false;
 		await expect(updateService("demo")).rejects.toMatchObject({ status: 409 });

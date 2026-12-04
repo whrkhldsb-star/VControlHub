@@ -1181,7 +1181,7 @@ describe("command service execution flow", () => {
         }),
       ]),
     );
-    expect(mockPrisma.executionLog.create).toHaveBeenCalledWith(
+    expect(mockPrisma.executionLog.create).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           commandRequestId: "req_cancel_race",

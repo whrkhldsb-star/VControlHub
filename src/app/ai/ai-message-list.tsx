@@ -131,6 +131,7 @@ export function AiMessageList({
   const riskDisplayName = (riskLevel: string) => label(`aiPage.risk.${riskLevel}`, riskLevel);
   // Cancelling needs command:execute (a submitter without it may only withdraw a request still under review).
   const canCancel = capabilities.canExecute;
+  const canReviewOwn = capabilities.canApprove && (capabilities.isPlatformAdmin || capabilities.selfReviewPolicy === "approvers");
   const cancel = (actionId: string) => onCancelAction?.(actionId);
   // Tool-role rows are never rendered; filter once per messages change —
   // re-running this on every stream chunk was pure waste, and the index math
@@ -292,6 +293,7 @@ export function AiMessageList({
                     {tracked && (tracked.phase !== "settled" || tracked.live) ? (
                       <AiLiveActionPanel
                         action={tracked}
+                        canReviewOwn={canReviewOwn}
                         canCancel={canCancel || tracked.phase === "review"}
                         onCancel={cancel}
                         onRollback={onRollbackAction}
@@ -438,6 +440,7 @@ export function AiMessageList({
             {streamSteps.length > 0 ? (
               <AiStreamSteps
                 steps={streamSteps}
+                canReviewOwn={canReviewOwn}
                 separated={Boolean(streamContent)}
                 trackedActions={trackedActions}
                 canCancel={canCancel}

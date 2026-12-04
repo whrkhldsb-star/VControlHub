@@ -259,7 +259,7 @@ export function decideAiAutoExecution(input: {
     return { autoRun: false, reason: "target_outside_pinned_servers" };
   }
   // FULL_AUTO with no active customer requires pinned servers so platform admin cannot span all customers blindly
-  if (effectiveMode === "FULL_AUTO" && !input.hasSelectedCustomer && input.pinnedServerIds.length === 0) {
+  if (effectiveMode === "FULL_AUTO" && targets.length > 1 && !input.hasSelectedCustomer && input.pinnedServerIds.length === 0) {
     return { autoRun: false, reason: "full_auto_requires_customer_or_pins" };
   }
   if (targets.length > 1) {
