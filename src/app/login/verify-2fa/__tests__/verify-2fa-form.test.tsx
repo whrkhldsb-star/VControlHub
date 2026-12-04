@@ -45,6 +45,15 @@ describe("two-factor verification feedback", () => {
 		expect(screen.getByRole("button", { name: /^Verify$/i })).toBeEnabled();
 	});
 
+	it("sends a last-code sign-in to account security before its requested destination", async () => {
+		fetchMock.mockResolvedValueOnce({ success: true, recoveryGrace: true });
+		render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/account/password" /></I18nProvider>);
+		fireEvent.click(screen.getByText("Use a recovery code"));
+		fireEvent.change(screen.getByRole("textbox", { name: "Recovery code" }), { target: { value: "ABCD-EFGH-JKLM" } });
+		fireEvent.click(screen.getByRole("button", { name: "Verify" }));
+		await waitFor(() => expect(assignMock).toHaveBeenCalledWith("/account/security"));
+	});
+
 	it("draws the verify button as a button", () => {
 		// It carried a variant without the marker every button style hangs on, so it was bare text under the boxes.
 		render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/" /></I18nProvider>);

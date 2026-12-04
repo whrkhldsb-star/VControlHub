@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
-import { buildDirectDownloadCommand } from "../remote-command";
+import { buildDirectDownloadCommand, publishDirectDownloadCommand } from "../remote-command";
 
 /**
  * Real bash and curl: a direct download is held to the creator's storage
@@ -39,9 +39,6 @@ describe.skipIf(!supported)("direct download size limit (real bash/curl processe
   afterEach(() => {
     for (const id of taskIds.splice(0)) {
       rmSync(`/tmp/app-dl-${id}.start`, { recursive: true, force: true });
-      for (const suffix of [".pid", ".pid.total", ".pid.exit", ".pid.exit.publish", ".pid.exit.lock", ".log", ".cancel"]) {
-        rmSync(`/tmp/app-dl-${id}${suffix}`, { force: true });
-      }
     }
     if (targetDir) rmSync(targetDir, { recursive: true, force: true });
   });
@@ -63,9 +60,16 @@ describe.skipIf(!supported)("direct download size limit (real bash/curl processe
       sourceResolution: { hostname: "127.0.0.1", address: "127.0.0.1", port: port as 80 },
       maxBytes,
     })], { encoding: "utf8", timeout: 30_000 });
-    const exitFile = `/tmp/app-dl-${id}.pid.exit`;
+    const exitFile = `/tmp/app-dl-${id}.start/exit`;
     for (let i = 0; i < 200 && !existsSync(exitFile); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
-    return { status: Number(readFileSync(exitFile, "utf8").trim()), files: readdirSync(targetDir), log: readFileSync(`/tmp/app-dl-${id}.log`, "utf8") };
+    const status = Number(readFileSync(exitFile, "utf8").trim());
+    if (!status) {
+      expect(existsSync(join(targetDir, file))).toBe(false);
+      expect(readdirSync(targetDir)).toEqual([`.vch-transfers-${id}.part`]);
+      const publish = spawnSync("sh", ["-c", publishDirectDownloadCommand(id, targetDir, file)], { encoding: "utf8" });
+      expect(publish.stdout.trim()).toBe("PUBLISHED");
+    }
+    return { status, files: readdirSync(targetDir), log: readFileSync(`/tmp/app-dl-${id}.start/log`, "utf8") };
   }
 
   it("fails before spawning when the publication lock tool is unavailable", () => {
@@ -95,7 +99,7 @@ describe.skipIf(!supported)("direct download size limit (real bash/curl processe
     if (link === "directory") symlinkSync(outside, folder);
     else {
       mkdirSync(folder);
-      symlinkSync(preserved, join(folder, link === "staging" ? `file.bin.vch-${id}.part` : "file.bin"));
+      symlinkSync(preserved, join(folder, link === "staging" ? `.vch-transfers-${id}.part` : "file.bin"));
     }
     const result = spawnSync("sh", ["-c", buildDirectDownloadCommand({
       taskId: id, basePath: drive, targetPath: folder, physicalTargetDir: folder, fileName: "file.bin",
@@ -104,7 +108,7 @@ describe.skipIf(!supported)("direct download size limit (real bash/curl processe
     })], { timeout: 30_000 });
     if (link === "directory") expect(result.status).toBe(65);
     else {
-      const exitFile = `/tmp/app-dl-${id}.pid.exit`;
+      const exitFile = `/tmp/app-dl-${id}.start/exit`;
       for (let i = 0; i < 200 && !existsSync(exitFile); i++) await new Promise(resolve => setTimeout(resolve, 50));
       expect(Number(readFileSync(exitFile, "utf8"))).not.toBe(0);
     }

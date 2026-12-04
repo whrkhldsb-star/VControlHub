@@ -13,7 +13,7 @@ import { Prisma, type AlertIncident } from "@prisma/client";
 import { canAlertRuleTargetTeam } from "./rule-scope";
 import { queueIncidentRemediation } from "./remediation";
 import { checkSamplingClaim, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
-import { currentDeliveryChannels, encodeDeliveryIntent, intentKey, readDeliveryIntent, type AlertEvaluation, type DeliveryTarget } from "./delivery-intent";
+import { claimInboxReceipt, currentDeliveryChannels, encodeDeliveryIntent, intentKey, readDeliveryIntent, type AlertEvaluation, type DeliveryTarget, type DeliveryRound } from "./delivery-intent";
 import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 import { prisma, isUniqueViolation } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
@@ -21,7 +21,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { liveCustomerRowsWhere, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
-import { createNotification, type NotificationType } from "@/lib/notification/service";
+import { createNotificationOnce, type NotificationType } from "@/lib/notification/service";
 import { sendAlertEmail } from "@/lib/notification/email";
 import { sendAlertTelegram } from "@/lib/notification/telegram";
 import { fetchWebhookSafely } from "@/lib/security/webhook-url";
@@ -116,6 +116,7 @@ export interface AlertDispatchResult {
   delivered: string[];
   /** Channels that were configured but failed, with the reason. */
   failed: { channel: string; error: string }[];
+  deferred?: string[];
 }
 
 /** In-app copy for an incident event, rendered in each viewer's language. */
@@ -145,6 +146,7 @@ function incidentNotice(
 
 async function dispatchChannels(input: {
   target: DeliveryTarget;
+  round: DeliveryRound;
   userIds: string[];
   type: NotificationType;
   /** Localizable in-app copy; title/message remain the text for other channels. */
@@ -160,18 +162,31 @@ async function dispatchChannels(input: {
 }): Promise<AlertDispatchResult> {
   const delivered: string[] = [];
   const failed: { channel: string; error: string }[] = [];
+  const deferred: string[] = [];
 
   async function claim(channel: string) {
     if (!input.notifyChannels.includes(channel)) return false;
-    const channels = await prisma.$transaction((tx) => currentDeliveryChannels(tx, input.target), { isolationLevel: "RepeatableRead" });
+    const channels = await prisma.$transaction((tx) => currentDeliveryChannels(tx, input.target, input.round), { isolationLevel: "RepeatableRead" });
     input.target.evaluation?.claim?.signal.throwIfAborted();
+    if (channels === "silenced") { deferred.push(channel); return false; }
     return channels?.includes(channel) ?? false;
   }
 
   if (await claim("in_app")) {
+    // The receipt and notification commit together. Deleting a successful inbox
+    // item while another recipient is pending must not cause it to be sent again.
+    const { id, status, level, lastNotifiedAt, resolvedAt } = input.round;
+    const recipients = input.userIds.map(userId => ({ userId,
+      key: `${intentKey(input.target.ruleId, id)}.inbox.${createHash("sha256").update(userId).digest("hex")}`,
+      deliveryId: "alert-" + createHash("sha256").update(JSON.stringify([id, status, level, lastNotifiedAt, resolvedAt, userId])).digest("hex"),
+    }));
+    const previous = (input.round.notifyAttempts ?? 1) > 1 && recipients.length ? await prisma.setting.findMany({
+      where: { key: { in: recipients.map(r => r.key) } }, select: { value: true },
+    }) : [];
+    const deliveredIds = new Set(previous.map(row => row.value));
     const results = await Promise.allSettled(
-      input.userIds.map((userId) =>
-        createNotification({
+      recipients.filter(r => !deliveredIds.has(r.deliveryId)).map(({ userId, key, deliveryId }) =>
+        createNotificationOnce({
           userId,
           type: input.type,
           notice: input.notice,
@@ -179,14 +194,14 @@ async function dispatchChannels(input: {
           message: input.message,
           actionUrl: input.actionUrl,
           teamId: input.teamId ?? null,
-        }),
+        }, deliveryId, tx => claimInboxReceipt(tx, input.round, key, deliveryId)),
       ),
     );
     // No recipients at all is a silent failure too: the rule looks armed but
     // nobody is on call.
     if (input.userIds.length === 0) {
       failed.push({ channel: "in_app", error: "no recipients resolved" });
-    } else if (results.some((r) => r.status === "fulfilled")) {
+    } else if (results.every((r) => r.status === "fulfilled")) {
       delivered.push("in_app");
     } else {
       const first = results.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
@@ -293,7 +308,7 @@ async function dispatchChannels(input: {
     }
   }
 
-  return { delivered, failed };
+  return { delivered, failed, deferred };
 }
 
 /** Fallback when the `alerts.notifyMaxAttempts` setting cannot be read. */
@@ -313,13 +328,14 @@ function summarizeFailures(failed: { channel: string; error: string }[]): string
 }
 
 /** Delivery bookkeeping after an attempt; nothing pending → no retry scheduled. */
-function deliveryState(now: Date, attempts: number, failed: { channel: string; error: string }[], maxAttempts = MAX_NOTIFY_ATTEMPTS) {
-  const pending = Array.from(new Set(failed.map((item) => item.channel)));
+function deliveryState(now: Date, attempts: number, { failed, deferred = [] }: AlertDispatchResult, maxAttempts = MAX_NOTIFY_ATTEMPTS) {
+  const pending = Array.from(new Set([...failed.map((item) => item.channel), ...deferred]));
+  if (deferred.length) attempts = Math.max(0, attempts - 1);
   return {
     pendingNotifyChannels: pending,
     notifyAttempts: attempts,
     nextNotifyAt: pending.length > 0 && attempts < maxAttempts ? nextNotifyRetryAt(now, attempts) : null,
-    lastNotifyError: pending.length > 0 ? summarizeFailures(failed) : null,
+    lastNotifyError: failed.length > 0 ? summarizeFailures(failed) : null,
   };
 }
 
@@ -344,11 +360,11 @@ function initialDeliveryState(now: Date, notifyChannels: string[]) {
   };
 }
 
-type FireDispatchInput = AlertFireInput & { incidentId: string };
+type FireDispatchInput = AlertFireInput & { incidentId: string; round: DeliveryRound };
 
 function dispatchFiredNotice(input: FireDispatchInput, notifyChannels: string[]) {
   return resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId).then((userIds) => dispatchChannels({
-    target: input, userIds,
+    target: input, round: input.round, userIds,
     type: "server_alert",
     notice: incidentNotice("fired", input),
     title: input.title,
@@ -370,6 +386,7 @@ function dispatchFiredNotice(input: FireDispatchInput, notifyChannels: string[])
 }
 
 type EscalationDispatchInput = {
+  round: DeliveryRound;
   target: DeliveryTarget;
   openedAt: Date | null;
   incident: { id: string; title: string; message: string; serverName: string; metric: string; createdAt: Date };
@@ -379,12 +396,12 @@ type EscalationDispatchInput = {
 };
 
 /** Escalation copy to on-call plus the notification managers of the same scope. */
-async function dispatchEscalationNotice({ incident, rule, level, minutes, target, openedAt }: EscalationDispatchInput, notifyChannels: string[]) {
+async function dispatchEscalationNotice({ incident, rule, level, minutes, target, openedAt, round }: EscalationDispatchInput, notifyChannels: string[]) {
   const userIds = await resolveNotifyUserIds(rule.onCallUserIds, rule.teamId, target.serverId);
   // On L2+, also include notification:manage users in the same team scope.
   const adminIds = await resolveNotifyUserIds([], rule.teamId, target.serverId);
   return dispatchChannels({
-    target, userIds: Array.from(new Set([...userIds, ...adminIds])),
+    target, round, userIds: Array.from(new Set([...userIds, ...adminIds])),
     type: "server_alert",
     notice: incidentNotice("escalated", { ...incident, ruleName: rule.name }, { level, minutes }),
     title: incident.title,
@@ -454,9 +471,10 @@ async function retryPendingIncidentDelivery(
     data: { notifyAttempts: attempts + 1, nextNotifyAt: nextNotifyRetryAt(now, attempts + 1) },
   }));
   if (claimed.count === 0) return { delivered: [], failed: [], attempted: false };
+  const claimedRound = { ...round, notifyAttempts: attempts + 1 };
   const dispatch = existing.level > 1
     ? await dispatchEscalationNotice({
-        target: input, incident: existing, openedAt: intent?.openedAt ?? null,
+        target: input, round: claimedRound, incident: existing, openedAt: intent?.openedAt ?? null,
         rule: {
           name: input.ruleName,
           teamId: input.teamId ?? null,
@@ -468,13 +486,13 @@ async function retryPendingIncidentDelivery(
         // rule's current value for incidents that predate the column.
         minutes: Math.max(1, existing.escalationMinutes ?? input.escalationMinutes ?? (await getRuntimeSettingNumber("alerts.defaultEscalationMinutes").catch(() => 30))),
       }, pending)
-    : await dispatchFiredNotice({ ...input, incidentId: existing.id }, pending);
+    : await dispatchFiredNotice({ ...input, incidentId: existing.id, round: claimedRound }, pending);
   // Only for the round it sent: an escalation in the meantime replaced the
   // pending state, and this late level-N result must not clear it — nor the
   // state of a later opening of the same incident (same id, OPEN, level 1).
   await withSamplingClaim(input.evaluation?.claim, (tx) => tx.alertIncident.updateMany({
     where: { ...round, notifyAttempts: attempts + 1 },
-    data: deliveryState(now, attempts + 1, dispatch.failed, maxAttempts),
+    data: deliveryState(now, attempts + 1, dispatch, maxAttempts),
   }));
   if (dispatch.failed.length > 0) {
     logger.warn("alert incident notification retry failed", { incidentId: existing.id, attempt: attempts + 1, failed: dispatch.failed });
@@ -672,7 +690,7 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
   // claim its opening and remediation together when the window ends.
   if (!incident) return { incidentId: null, created: false, fired: false, notified: false, level: 1 };
   const incidentId = incident.id;
-  const dispatch = await dispatchFiredNotice({ ...input, incidentId }, input.notifyChannels);
+  const dispatch = await dispatchFiredNotice({ ...input, incidentId, round: { id: incidentId, status: "OPEN", level: 1, lastNotifiedAt: now, notifyAttempts: 1 } }, input.notifyChannels);
   // Delivery state is kept apart from the incident state so a failed channel
   // is retried by later evaluations instead of being forgotten. Best effort:
   // losing this bookkeeping must not turn a recorded fire into a failure — the
@@ -684,7 +702,7 @@ export async function openOrRefreshAlertIncident(input: AlertFireInput): Promise
     const maxAttempts = await notifyMaxAttempts();
     await withSamplingClaim(input.evaluation?.claim, (tx) => tx.alertIncident.updateMany({
       where: { id: incidentId, status: "OPEN", level: 1, lastNotifiedAt: now, notifyAttempts: 1 },
-      data: deliveryState(now, 1, dispatch.failed, maxAttempts),
+      data: deliveryState(now, 1, dispatch, maxAttempts),
     }));
   } catch (error) {
     if (error instanceof LeaseLostError) throw error;
@@ -758,7 +776,7 @@ export async function resolveAlertIncident(input: {
 
   const userIds = await resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId);
   const dispatch = await dispatchChannels({
-    target: input, userIds,
+    target: input, round: { id: existing.id, status: "RESOLVED", resolvedAt: now, level: existing.level, lastNotifiedAt: existing.lastNotifiedAt }, userIds,
     type: "alert_resolved",
     notice: input.ruleName ? incidentNotice("resolved", { ...existing, ruleName: input.ruleName }) : undefined,
     title: input.title,
@@ -1102,6 +1120,7 @@ export async function escalateOverdueAlertIncidents(options?: {
       if (claimed.count !== 1) continue;
 
       const escalationDispatch = await dispatchEscalationNotice({
+        round: { id: incident.id, status: "OPEN", level: nextLevel, lastNotifiedAt: escalatedAt, notifyAttempts: 1 },
         incident, target, openedAt,
         rule: { ...incident.rule, teamId: incident.rule.teamId ?? null },
         level: nextLevel,
@@ -1112,7 +1131,7 @@ export async function escalateOverdueAlertIncidents(options?: {
       try {
         await withSamplingClaim(options?.claim, (tx) => tx.alertIncident.updateMany({
           where: { id: incident.id, status: "OPEN", level: nextLevel, lastNotifiedAt: escalatedAt, notifyAttempts: 1 },
-          data: deliveryState(escalatedAt, 1, escalationDispatch.failed, maxAttempts),
+          data: deliveryState(escalatedAt, 1, escalationDispatch, maxAttempts),
         }));
       } catch (error) {
         if (error instanceof LeaseLostError) throw error;

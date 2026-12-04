@@ -7,7 +7,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { syncCloudBillingAccount } from "@/lib/cost/cloud-billing/service";
+import { CsvDuplicateConfirmationRequired, syncCloudBillingAccount } from "@/lib/cost/cloud-billing/service";
 import { syncCloudBillingSchema } from "@/lib/cost/cloud-billing/schema";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -28,7 +28,12 @@ export async function POST(request: Request, context: RouteContext) {
 			errorMessage: apiCopy("apiCopy.failed.to.sync.cloud.billing.account.abbc5a5c"),
 		},
 		async ({ session, body }) => {
-			const result = await syncCloudBillingAccount(id, body.month, session, body.confirmLegacyDuplicates);
+			let result;
+			try { result = await syncCloudBillingAccount(id, body.month, session, body.confirmLegacyDuplicates); }
+			catch (error) {
+				if (error instanceof CsvDuplicateConfirmationRequired) return NextResponse.json({ code: "CONFLICT", message: error.message, error: error.message, confirmLegacyDuplicates: true }, { status: 409 });
+				throw error;
+			}
 			await auditUserAction(session.userId, "cost.billing_account.sync", {
 				accountId: id,
 				month: result.run.month,

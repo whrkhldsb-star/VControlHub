@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { CommandHaltReason, CommandOrigin, CommandRequestStatus, Prisma } from "@prisma/client";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { loadJobOwnerSession } from "@/lib/api-token/authorization";
 import type { RoleKey } from "@/lib/auth/rbac";
 import { commandRequestTeamWhere, isGlobalTeamManager, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
 import { prisma, isUniqueViolation } from "@/lib/db";
@@ -35,11 +36,12 @@ import {
 } from "./approval-policy";
 import { getApprovalPolicySettings, getScopedApprovalPolicies } from "./approval-policy-settings";
 import { sanitizePolicyEvidenceForViewer } from "./policy-evidence";
-import { classifyCommandRiskForTargets, type CommandRiskLevel } from "./risk-classifier";
+import { classifyCommandRiskForTargets, isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-classifier";
 import { maskCommandOutput } from "./output-masker";
+import { maskOutputAtRestFor } from "./output-masker-settings";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
 
-import { approvalEndpointSelect, approvalReceiptId, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
+import { approvalEndpointSelect, approvalReceiptId, matchingApprovalReceiptIds, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/ai/config-write-policy";
 
@@ -482,7 +484,7 @@ export async function cancelCommandRequest(input: {
   const now = new Date();
   const reason = input.reason?.trim();
 
-  const stderr = `Command cancellation requested.${reason ? ` Reason: ${reason}` : ""}`;
+  const { stderr } = await maskOutputAtRestFor({ stdout: null, stderr: `Command cancellation requested.${reason ? ` Reason: ${reason}` : ""}` });
   await prisma.$transaction(async tx => {
     // CAS claim FIRST so a concurrent finalize/recovery that already moved the
     // request to COMPLETED/FAILED/CANCELLED does not get SIGTERM while history
@@ -577,7 +579,9 @@ export type CreateCommandInternalOptions = {
    * row and throws (rolling the request back) unless the task is still the claimed definition this request was built
    * from; the locked row's approval setting decides whether the request waits for a reviewer.
    */
-  scheduledTaskGuard?: (tx: Prisma.TransactionClient) => Promise<{ approvalRequired: boolean }>;
+  scheduledTaskGuard?: (tx: Prisma.TransactionClient) => Promise<{ approvalRequired: boolean; aiSchedule?: boolean; recordEndpointReceipts?: boolean }>;
+  /** Lock and reclassify the reviewed playbook snapshot before granting a command-step exemption (including retries). */
+  reviewedPlaybookGuard?: (tx: Prisma.TransactionClient, command: string, serverIds: string[]) => Promise<string[]>;
 };
 
 export async function previewCommandSubmission(
@@ -774,7 +778,7 @@ export async function createCommandRequest(
     storedKey,
     submissionMode: payload.submissionMode,
   });
-  const assessment = classifyCommandRiskForTargets(
+  let assessment = classifyCommandRiskForTargets(
     payload.command,
     targetServers.map((server) => server.operatingSystem),
   );
@@ -792,10 +796,13 @@ export async function createCommandRequest(
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
   // Scheduled task approval is fixed when saved, except global `always` overrides unattended runs.
-  const scheduledTaskApproval = (approvalRequired: boolean | undefined): { requiresApproval: boolean; decisionSource: CommandDecisionSource | null } =>
-    policies.commandApprovalPolicy === "always" || approvalRequired === true
-      ? { requiresApproval: true, decisionSource: null }
-      : { requiresApproval: false, decisionSource: "STANDING_APPROVAL" };
+  const standingApproval = (needsReview: boolean) => ({ requiresApproval: needsReview, decisionSource: needsReview ? null : "STANDING_APPROVAL" as const });
+  const scheduledTaskApproval = (requested?: boolean) => standingApproval(policies.commandApprovalPolicy === "always" || requested === true);
+  const aiStandingApproval = (requested: boolean, submitterMayExecute: boolean, canSelfApprove: boolean) => {
+    const decision = decideCommandApproval({ policies, origin: "AI_AUTOMATION", riskLevel: assessment.level,
+      denylisted: assessment.denylisted, submitterMayExecute, requestedReview: requested });
+    return standingApproval(requested || decision.effectivePolicy === "always" || !submitterMayExecute || (decision.requiresApproval && !canSelfApprove));
+  };
 
   if (internalOptions?.approveOnCreate) {
     if (session) {
@@ -822,24 +829,57 @@ export async function createCommandRequest(
       internalOptions?.submitterMayExecute !== undefined
         ? internalOptions.submitterMayExecute
         : !session || sessionHasPermission(session, "command:execute");
-    const decision = decideCommandApproval({
-      policies,
-      origin: "AI_AUTOMATION",
-      riskLevel: assessment.level,
-      denylisted: assessment.denylisted,
-      submitterMayExecute,
-      requestedReview: false,
-    });
     const canSelfApprove = !session || maySelfReviewCommands(session, policies.commandSelfReview);
+    ({ requiresApproval, decisionSource } = aiStandingApproval(false, submitterMayExecute, canSelfApprove));
+  } else if (
+    origin === "AI_CHAT" &&
+    (internalOptions?.decisionSource === "AI_MODE_FULL_AUTO" ||
+      internalOptions?.decisionSource === "AI_MODE_AUTO")
+  ) {
+    // Trusted inline AUTO / FULL_AUTO path from executeAutoHostedCommandAction:
+    // re-verify permissions, target policy ceiling, risk threshold, and transaction guard before bypassing approval.
+    const submitterMayExecute =
+      internalOptions?.submitterMayExecute !== undefined
+        ? internalOptions.submitterMayExecute
+        : session
+          ? sessionHasPermission(session, "command:execute")
+          : false;
+    const isFullAuto = internalOptions.decisionSource === "AI_MODE_FULL_AUTO";
+    const hasModePermission = Boolean(
+      session && sessionHasPermission(session, isFullAuto ? "ai:action:full-auto" : "ai:action:auto"),
+    );
+    const effectiveAiPolicy = resolveEffectivePolicyForOrigin(policies, origin);
+    const ceilingAllows = isFullAuto
+      ? policies.aiMaxAutomationMode === "full_auto"
+      : policies.aiMaxAutomationMode === "auto" || policies.aiMaxAutomationMode === "full_auto";
+    const riskAllowed = isFullAuto
+      ? assessment.level !== "critical" || policies.aiFullAutoAllowCritical
+      : !isHighOrCriticalRisk(assessment.level);
     if (
-      decision.effectivePolicy === "always" ||
-      !submitterMayExecute ||
-      (decision.requiresApproval && !canSelfApprove)
+      Boolean(recordCreation) &&
+      payload.approvalRequired !== true &&
+      submitterMayExecute &&
+      hasModePermission &&
+      !assessment.denylisted &&
+      effectiveAiPolicy !== "always" &&
+      ceilingAllows &&
+      riskAllowed
     ) {
-      requiresApproval = true;
-    } else {
       requiresApproval = false;
-      decisionSource = "STANDING_APPROVAL";
+      decisionSource = internalOptions.decisionSource;
+    } else {
+      const decision = decideCommandApproval({
+        policies,
+        origin,
+        riskLevel: assessment.level,
+        denylisted: assessment.denylisted,
+        submitterMayExecute,
+        requestedReview: payload.approvalRequired === true,
+      });
+      requiresApproval = decision.requiresApproval;
+      if (!requiresApproval) {
+        decisionSource = "POLICY_DIRECT";
+      }
     }
   } else {
     const submitterMayExecute =
@@ -902,18 +942,35 @@ export async function createCommandRequest(
       },
       include: { targets: visibleTargets },
     });
-    const needsTransaction = Boolean(recordCreation || approveOnCreate || scheduledTaskGuard || internalOptions?.recordEndpointReceipts);
+    const playbookGuard = internalOptions?.reviewedPlaybookGuard;
+    const needsTransaction = Boolean(recordCreation || approveOnCreate || scheduledTaskGuard || playbookGuard || internalOptions?.recordEndpointReceipts);
     commandRequest = needsTransaction ? await prisma.$transaction(async tx => {
+      let recordReceipts = Boolean(approveOnCreate || internalOptions?.recordEndpointReceipts);
+      if (playbookGuard) {
+        const operatingSystems = await playbookGuard(tx, payload.command, payload.serverIds);
+        assessment = classifyCommandRiskForTargets(payload.command, operatingSystems);
+        recordReceipts = true;
+      }
       if (scheduledTaskGuard) {
         const live = await scheduledTaskGuard(tx);
-        if (origin === "SCHEDULED_TASK") ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired));
+        recordReceipts ||= Boolean(live.recordEndpointReceipts);
+        if (origin === "SCHEDULED_TASK") {
+          if (live.aiSchedule) {
+            const creator = live.approvalRequired ? null : await loadJobOwnerSession(payload.requesterId, teamId, tx);
+            ({ requiresApproval, decisionSource } = aiStandingApproval(live.approvalRequired, !!creator && sessionHasPermission(creator, "command:execute"), maySelfReviewCommands(creator, policies.commandSelfReview)));
+            policyEvidence.effectivePolicy = resolveEffectivePolicyForOrigin(policies, "AI_AUTOMATION");
+          } else {
+            ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired));
+          }
+        }
       }
       const created = await insert(tx);
-      if (approveOnCreate || internalOptions?.recordEndpointReceipts) {
+      if (recordReceipts) {
         const targets = await tx.commandTarget.findMany({
           where: { commandRequestId: created.id },
           select: { id: true, serverId: true, server: { select: approvalEndpointSelect } },
         });
+        if (targets.length !== payload.serverIds.length) throw new ConflictError(t("backend.command.connectionChanged"));
         if (targets.length > 0) {
           await tx.executionLog.createMany({
             data: targets.map((target) => ({
@@ -1089,7 +1146,7 @@ export async function reviewCommandRequest(
         : [];
       if (existingReceipts.length > 0) {
         const receiptIds = new Set(existingReceipts.map((row) => row.id));
-        if (targets.some((target) => !receiptIds.has(approvalReceiptId(target.id, target.server)))) {
+        if (targets.some((target) => !matchingApprovalReceiptIds(target.id, target.server).some(id => receiptIds.has(id)))) {
           throw new ConflictError(t("backend.command.connectionChanged"));
         }
       } else if (targets.length > 0) {

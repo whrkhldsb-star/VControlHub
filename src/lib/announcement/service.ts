@@ -24,9 +24,9 @@ export async function createAnnouncement(input: { title: string; body: string; l
 	return prisma.announcement.create({ data: { title: input.title.trim(), body: input.body.trim(), level: input.level ?? "info", pinned: input.pinned ?? false, published: input.published ?? false, startsAt, expiresAt, createdBy: input.createdBy ?? null } });
 }
 
-export async function listActiveAnnouncements(now = new Date()) {
+export async function listActiveAnnouncements(now = new Date(), levels?: string[]) {
 	return prisma.announcement.findMany({
-		where: { published: true, startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+		where: { published: true, ...(levels && { level: { in: levels } }), startsAt: { lte: now }, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
 		orderBy: [{ pinned: "desc" }, { startsAt: "desc" }],
 		take: 50,
 		select: { id: true, title: true, body: true, level: true, pinned: true, createdAt: true, startsAt: true, expiresAt: true },

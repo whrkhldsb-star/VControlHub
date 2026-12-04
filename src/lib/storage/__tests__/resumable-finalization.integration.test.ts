@@ -3,15 +3,11 @@ import { randomUUID, createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { initMediaUploadSession, appendMediaUploadChunk, cleanupMediaUploadTempDir } from "@/lib/upload/service";
 import { completeStorageFileUpload } from "../resumable-upload";
-
-vi.mock("@/lib/storage/access-control", () => ({
-  assertStorageAccess: async () => ({ allowed: true }), releaseStorageQuotaGuard: async () => undefined,
-}));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("storage finalization PostgreSQL and filesystem", () => {
   const id = `storage-finalize-${randomUUID()}`;

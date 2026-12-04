@@ -21,7 +21,7 @@ import { canAlertRuleTargetTeam } from "@/lib/alert/rule-scope";
 import { projectPlaybookJobMessage, redactLegacyPlaybookMessages } from "./legacy-messages";
 import { reconcileTerminalPlaybookJobs } from "./service";
 import { executePlaybookChain } from "./executor";
-import { playbookDefinitionSha256 } from "./execution-definition";
+import { playbookDefinitionSha256, reviewedPlaybookGuards } from "./execution-definition";
 import { redactWebhookResult } from "./webhook-result";
 import type { PlaybookStep, PlaybookStepResult } from "./types";
 import { toJsonValue } from "@/lib/db/json";
@@ -174,10 +174,17 @@ export async function processPlaybookRun(runId: string, jobId: string, signal?: 
   const sourceTeamId = state?.schemaVersion === 2 ? state.sourceRuleTeamId : undefined;
   // A reviewed snapshot must still be the definition that was confirmed: a snapshot altered after it was queued
   // never runs (terminal, like any other authorization failure).
-  if (state?.schemaVersion === 2 && typeof state.definitionSha256 === "string" &&
-      playbookDefinitionSha256({ steps: state.stepsSnapshot, chainRetry: state.chainRetry, teamId: run.teamId ?? null }) !== state.definitionSha256) {
+  const hosted = run.triggerKey?.startsWith("ai-hosted-action:") || (run.triggerContext && typeof run.triggerContext === "object" && !Array.isArray(run.triggerContext) && run.triggerContext.source === "ai_hosted_action");
+  const reviewed = state?.schemaVersion === 2 && (hosted || state.definitionSha256 !== undefined || state.riskInputsSha256 !== undefined) ? state : null;
+  if ((hosted && !reviewed) || (reviewed && (typeof reviewed.riskInputsSha256 !== "string" ||
+      playbookDefinitionSha256({ steps, chainRetry, teamId: run.teamId ?? null }) !== reviewed.definitionSha256))) {
     throw new PlaybookAuthorizationError(t("backend.ai.automationProposalChanged"));
   }
+  const guards = reviewed ? reviewedPlaybookGuards(steps, reviewed.riskInputsSha256!) : null;
+  if (guards) await prisma.$transaction(guards.checkRun).catch(error => {
+    if (error instanceof ForbiddenError) throw new PlaybookAuthorizationError(error.message);
+    throw error;
+  });
   const hasCommandStep = Array.isArray(steps) && steps.some((step) => step?.type === "run_command");
   if (hasCommandStep && !requesterId) {
     throw new Error("playbook command step requires a creator/requester");
@@ -256,6 +263,7 @@ export async function processPlaybookRun(runId: string, jobId: string, signal?: 
     };
     const chain = await executePlaybookChain({
       signal, version, checkLease,
+      reviewedCommand: guards?.checkCommand,
       checkWrite: async (tx) => {
         signal?.throwIfAborted();
         if (attempts !== undefined && signal) await checkSamplingClaim(tx, { jobId, workerId: WORKER_ID, attempts, signal });

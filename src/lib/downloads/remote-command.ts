@@ -18,17 +18,35 @@ export function safeTaskFileStem(taskId: string): string {
   return taskId.replace(/[^A-Za-z0-9_-]/g, "_");
 }
 
-function cancelFileFor(safeTaskId: string) {
-  return `/tmp/app-dl-${safeTaskId}.cancel`;
-}
+// Every control-file access uses this pinned, owner/mode-verified descriptor.
+export const DIRECT_CONTROL = "/proc/self/fd/9";
+const pidFile = DIRECT_CONTROL + "/pid";
+export const directExitFile = DIRECT_CONTROL + "/exit";
 
-function openLaunchDirectory(taskId: string, create: boolean) {
+/** Old launchers wrote their status and inode receipt in sticky /tmp. Pin and
+ * validate the files before reading; never use the old path for writes. */
+export function legacyDownloadProbe(taskId: string, output: string) {
+  const exit = `/tmp/app-dl-${safeTaskFileStem(taskId)}.pid.exit`;
+  return [
+    `legacy_exit=${shellQuote(exit)}`, 'legacy_pub="$legacy_exit.publish"',
+    'safe_receipt() { [ ! -L "$1" ] && [ -f "$1" ] && exec 7<"$1" && [ ! -L "$1" ] && [ "$1" -ef /proc/self/fd/7 ] && [ -f /proc/self/fd/7 ] && [ "$(stat -Lc %u:%h /proc/self/fd/7)" = "$(id -u):1" ] && [ $((0$(stat -Lc %a /proc/self/fd/7) & 022)) -eq 0 ] && [ "$(stat -Lc %s /proc/self/fd/7)" -le 64 ]; }',
+    'if [ -e "$legacy_pub" ] || [ -L "$legacy_pub" ]; then',
+    `  if safe_receipt "$legacy_pub" && [ ! -L ${output} ] && [ -f ${output} ] && exec 3<${output} && [ ! -L ${output} ] && [ ${output} -ef /proc/self/fd/3 ] && [ "$(cat <&7)" = "$(stat -Lc %d:%i /proc/self/fd/3)" ]; then`,
+    `    printf '%s\\n' LEGACY_COMPLETED "$(stat -Lc %s /proc/self/fd/3)"; else echo UNVERIFIED; fi; exit 0`,
+    'elif [ -e "$legacy_exit" ] || [ -L "$legacy_exit" ]; then',
+    '  if safe_receipt "$legacy_exit"; then case "$(cat <&7)" in 0|""|*[!0-9]*) echo UNVERIFIED;; *) echo FAILED;; esac; else echo UNVERIFIED; fi; exit 0',
+    'fi',
+  ].join("\n");
+}
+const cancelFile = DIRECT_CONTROL + "/cancel";
+
+export function openLaunchDirectory(taskId: string, create: boolean) {
   const directory = shellQuote("/tmp/app-dl-" + safeTaskFileStem(taskId) + ".start");
   return [
     `launch_dir=${directory}`,
     create ? 'mkdir -m 700 -- "$launch_dir" 2>/dev/null || [ -d "$launch_dir" ] || exit 65'
       : '[ -e "$launch_dir" ] || { [ ! -L "$launch_dir" ] && exit 0; exit 1; }',
-    'exec 9<"$launch_dir" && [ ! -L "$launch_dir" ] && [ -d /proc/self/fd/9 ] && [ "$launch_dir" -ef /proc/self/fd/9 ] || exit 65',
+    '[ -d "$launch_dir" ] && [ ! -L "$launch_dir" ] && exec 9<"$launch_dir" && [ ! -L "$launch_dir" ] && [ -d /proc/self/fd/9 ] && [ "$launch_dir" -ef /proc/self/fd/9 ] || exit 65',
     '[ "$(stat -Lc %u:%a /proc/self/fd/9)" = "$(id -u):700" ] || exit 65',
   ].join("\n");
 }
@@ -69,9 +87,8 @@ export function buildDirectDownloadCommand({
   maxSpeedKb = null,
 }: DirectDownloadCommandInput): string {
   const safeTaskId = safeTaskFileStem(taskId);
-  const pidFile = `/tmp/app-dl-${safeTaskId}.pid`;
-  const logFile = `/tmp/app-dl-${safeTaskId}.log`;
-  const exitFile = `${pidFile}.exit`;
+  const logFile = DIRECT_CONTROL + "/log";
+  const exitFile = directExitFile;
   const name = fileName || new URL(url).pathname.split("/").pop() || "download";
   if (!isPlainDownloadName(name)) throw new Error("Invalid download file name");
   const resolvedAddress = sourceResolution.address.includes(":")
@@ -84,6 +101,7 @@ export function buildDirectDownloadCommand({
   const lengthFilter = `awk 'BEGIN { IGNORECASE=0 } /^HTTP\\// { n="" } tolower($1)=="content-length:" { n=$2; sub(/\\r$/, "", n) } /^\\r?$/ && n ~ /^[0-9]+$/ { print n; fflush() }' >"$pid_file.total"`;
   const script = [
     "set +e",
+    "umask 077",
     `download_url=${shellQuote(url)}`,
     `target_dir=${shellQuote(targetPath)}`,
     `output_path=${shellQuote("./" + name)}`,
@@ -96,18 +114,21 @@ export function buildDirectDownloadCommand({
     // The detached process persists its own identity, even if the controller
     // dies before it can store the SSH response in PostgreSQL.
     'echo $$ >/proc/self/fd/9/starting && mv -fT -- /proc/self/fd/9/starting /proc/self/fd/9/started || exit 1',
-    'exec 9>&-',
+    'flock -u 9 || exit 1',
     'echo $$ >"$pid_file"',
     // A cancel that ran before this process existed left a tombstone: never
     // start the transfer (see buildDirectDownloadStopCommand).
-    `cancel_file=${shellQuote(cancelFileFor(safeTaskId))}`,
+    `cancel_file=${shellQuote(cancelFile)}`,
     'if [ -e "$cancel_file" ]; then rm -f "$pid_file"; exit 130; fi',
     `partial_suffix=${shellQuote(`.vch-${safeTaskId}.part`)}`,
-    'partial_path=$output_path$partial_suffix',
+    `stage_dir=${shellQuote(`./.vch-transfers-${safeTaskId}.part`)}`,
+    'partial_path=/proc/self/fd/8/body',
     // Pin the staging inode before curl starts. Never reopen its pathname for writing.
     'transfer() {',
     '  [ "$(pwd -P)" = "$expected_dir" ] && [ "$(realpath -e -- "$target_dir")" = "$expected_dir" ] || return 1',
-    '  [ ! -L "$output_path" ] && [ ! -e "$partial_path" ] && [ ! -L "$partial_path" ] || return 1',
+    '  [ ! -L "$output_path" ] && mkdir -m 700 -- "$stage_dir" || return 1',
+    '  exec 8<"$stage_dir" && [ ! -L "$stage_dir" ] && [ "$stage_dir" -ef /proc/self/fd/8 ] && [ "$(stat -Lc %u:%a /proc/self/fd/8)" = "$(id -u):700" ] || return 1',
+    '  stat -c "%d:%i" . >/proc/self/fd/9/parent && stat -Lc "%d:%i" /proc/self/fd/8 >/proc/self/fd/9/stage && printf "%s\\n" "$expected_dir" >/proc/self/fd/9/physical || return 1',
     '  set -C',
     '  exec 3>"$partial_path" || return 1',
     '  set +C',
@@ -124,11 +145,13 @@ export function buildDirectDownloadCommand({
     '  [ ! -e "$cancel_file" ] || return 130',
     '  receipt=$(mktemp -- "$exit_file.publish.XXXXXX") || return 1',
     '  stat -Lc "%d:%i" /proc/self/fd/3 >"$receipt" && mv -fT -- "$receipt" "$exit_file.publish" || return 1',
-    '  mv -fT -- "$partial_path" "$output_path" && [ ! -L "$output_path" ] && [ "$output_path" -ef /proc/self/fd/3 ]',
+    // Only the controller may rename the ready inode, under the storage path lock.
+    '  return 0',
     '}',
     'transfer',
     'status=$?',
     'if [ "$status" != 0 ] && [ ! -L "$partial_path" ] && [ "$partial_path" -ef /proc/self/fd/3 ]; then rm -f -- "$partial_path"; fi',
+    'if [ "$status" != 0 ] && [ "$stage_dir" -ef /proc/self/fd/8 ]; then rmdir -- "$stage_dir"; fi',
     'echo $status >"$exit_file.tmp" && mv -f -- "$exit_file.tmp" "$exit_file"',
     'rm -f "$pid_file" "$pid_file.total"',
     "exit $status",
@@ -153,6 +176,40 @@ export function buildDirectDownloadCommand({
 
 export type DirectDownloadStopState = "STOPPED" | "NOT_RUNNING" | "PUBLISHED";
 
+// Pin the same parent and private staging directory the downloader recorded.
+// Use a keyset of inode receipts rather than trusting a caller-writable path.
+function enterDownloadParent(targetPath: string) {
+  return [`target_dir=${shellQuote(targetPath)}`,
+    'cd -P -- "$target_dir" && [ "$(pwd -P)" = "$(cat /proc/self/fd/9/physical)" ] && [ "$(stat -c %d:%i .)" = "$(cat /proc/self/fd/9/parent)" ] || exit 65'];
+}
+
+function enterStagedDownload(taskId: string) {
+  return [
+    `stage_dir=${shellQuote("./.vch-transfers-" + safeTaskFileStem(taskId) + ".part")}`,
+    'exec 8<"$stage_dir" && [ ! -L "$stage_dir" ] && [ "$stage_dir" -ef /proc/self/fd/8 ] && [ "$(stat -Lc %u:%a /proc/self/fd/8)" = "$(id -u):700" ] && [ "$(stat -Lc %d:%i /proc/self/fd/8)" = "$(cat /proc/self/fd/9/stage)" ] || exit 65',
+  ];
+}
+
+export function directStagePath(taskId: string, targetPath: string) {
+  return toRemoteChildPath(targetPath, `.vch-transfers-${safeTaskFileStem(taskId)}.part/body`);
+}
+
+export function publishDirectDownloadCommand(taskId: string, targetPath: string, fileName: string) {
+  if (!isPlainDownloadName(fileName)) throw new Error("Invalid download file name");
+  const output = shellQuote("./" + fileName);
+  return [openLaunchDirectory(taskId, false),
+    'exec 4>>/proc/self/fd/9/exit.lock && flock -x 4 && [ ! -e /proc/self/fd/9/cancel ] || exit 65',
+    ...enterDownloadParent(targetPath),
+    `if ${directPublishReceiptMatches(directExitFile, output)}; then echo PUBLISHED; exit 0; fi`,
+    ...enterStagedDownload(taskId),
+    `[ ! -L ${output} ] && [ ! -d ${output} ] && [ ! -L /proc/self/fd/8/body ] && exec 3</proc/self/fd/8/body || exit 65`,
+    '[ "$(stat -Lc %d:%i /proc/self/fd/3)" = "$(cat /proc/self/fd/9/exit.publish)" ] && [ /proc/self/fd/8/body -ef /proc/self/fd/3 ] && [ "$(realpath -e -- "$target_dir")" = "$(pwd -P)" ] || exit 65',
+    `mv -fT -- /proc/self/fd/8/body ${output} && [ ! -L ${output} ] && [ ${output} -ef /proc/self/fd/3 ] || exit 65`,
+    '[ ! "$stage_dir" -ef /proc/self/fd/8 ] || rmdir -- "$stage_dir"',
+    'echo PUBLISHED',
+  ].join("\n");
+}
+
 /**
  * Stop every process of one direct download and confirm none is left.
  *
@@ -174,8 +231,8 @@ export function buildDirectDownloadStopCommand(
   options: { cancel?: boolean; fileName?: string | null } = {},
 ): string {
   const safeTaskId = safeTaskFileStem(taskId);
-  const pidFile = `/tmp/app-dl-${safeTaskId}.pid`;
   return [
+    openLaunchDirectory(taskId, true),
     `id=${shellQuote(safeTaskId)}`,
     `target_dir=${shellQuote(targetPath ?? "")}`,
     // A user cancel first leaves a task-owned tombstone, then looks for
@@ -183,13 +240,12 @@ export function buildDirectDownloadStopCommand(
     // in its command line from the start); one that starts afterwards sees the
     // tombstone and exits before curl. So a cancel reported as confirmed can
     // no longer race a worker that dies between spawning and recording the pid.
-    `exec 4>>${shellQuote(pidFile + ".exit.lock")} && flock -x 4 || exit 5`,
-    `if [ "$(cat ${shellQuote(pidFile + ".exit")} 2>/dev/null)" = 0 ]; then echo PUBLISHED; exit 0; fi`,
+    `exec 4>>${shellQuote(directExitFile + ".lock")} && flock -x 4 || exit 5`,
     ...(targetPath && options.fileName && isPlainDownloadName(options.fileName)
-      ? [`if ${directPublishReceiptMatches(pidFile + ".exit", shellQuote(toRemoteChildPath(targetPath, options.fileName)))}; then echo PUBLISHED; exit 0; fi`]
+      ? [`if ${directPublishReceiptMatches(directExitFile, shellQuote(toRemoteChildPath(targetPath, options.fileName)))}; then echo PUBLISHED; exit 0; fi`]
       : []),
     ...(options.cancel
-      ? [`if ! : >${shellQuote(cancelFileFor(safeTaskId))} 2>/dev/null; then echo NO_TOMBSTONE; exit 5; fi`]
+      ? [`if ! : >${shellQuote(cancelFile)} 2>/dev/null; then echo NO_TOMBSTONE; exit 5; fi`]
       : []),
     'pat="\\.vch-$id\\.part"',
     "command -v pgrep >/dev/null 2>&1 && command -v pkill >/dev/null 2>&1 || { echo NO_PGREP; exit 3; }",
@@ -204,8 +260,9 @@ export function buildDirectDownloadStopCommand(
     '  if alive; then pkill -KILL -f -- "$pat" 2>/dev/null; sleep 1; fi',
     "  if alive; then echo STILL_RUNNING; exit 4; fi",
     "fi",
-    'if [ -n "$target_dir" ] && [ -d "$target_dir" ]; then find "$target_dir" -maxdepth 1 -type f -name "*.vch-$id.part" -delete 2>/dev/null; fi',
-    `rm -f -- ${shellQuote(pidFile)} ${shellQuote(`${pidFile}.exit`)} ${shellQuote(`${pidFile}.total`)}`,
+    ...(targetPath ? ['if [ -s /proc/self/fd/9/stage ] && [ -d "$target_dir/.vch-transfers-$id.part" ]; then',
+      ...enterDownloadParent(targetPath), ...enterStagedDownload(taskId), 'rm -f -- /proc/self/fd/8/body && rmdir -- "$stage_dir" || exit 65', 'fi'] : []),
+    `rm -f -- ${shellQuote(pidFile)} ${shellQuote(directExitFile)} ${shellQuote(`${pidFile}.total`)}`,
     'echo "$state"',
   ].join("\n");
 }
@@ -218,6 +275,5 @@ export function parseDirectDownloadStopResult(result: { stdout: string; exitCode
 }
 
 export function getDirectDownloadLogCommand(taskId: string): string {
-  const safeTaskId = safeTaskFileStem(taskId);
-  return `tail -5 -- ${shellQuote(`/tmp/app-dl-${safeTaskId}.log`)} 2>/dev/null`;
+  return openLaunchDirectory(taskId, false) + "\ntail -5 -- /proc/self/fd/9/log 2>/dev/null";
 }

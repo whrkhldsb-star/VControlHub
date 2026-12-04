@@ -44,13 +44,13 @@ it("matches grants, replaced files, and quota sums case-insensitively on Windows
   });
   expect(db.fileEntry.findFirst).toHaveBeenCalledWith(expect.objectContaining({
     where: expect.objectContaining({
-      relativePath: { equals: "docs/sub/Report.txt", mode: "insensitive" },
+      relativePath: { in: ["docs/sub/Report.txt"], mode: "insensitive" },
     }),
   }));
   expect(db.fileEntry.aggregate).toHaveBeenCalledWith(expect.objectContaining({
     where: expect.objectContaining({
       OR: [
-        { relativePath: { equals: "Docs", mode: "insensitive" } },
+        { relativePath: { in: ["Docs"], mode: "insensitive" } },
         { relativePath: { startsWith: "Docs/", mode: "insensitive" } },
       ],
     }),

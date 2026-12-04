@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getApiSession } from "@/lib/auth/api-session";
-import { hostPrefixedCookieName } from "@/lib/auth/cookie-prefix";
+import { hostPrefixedCookieName, readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
 import { getCsrfCookieName } from "@/lib/auth/csrf";
 import { getPending2faCookieName, getSessionCookieName, revokePending2faToken, revokeSessionToken } from "@/lib/auth/session";
 import { config } from "@/lib/config/env";
@@ -48,27 +48,6 @@ import { publishSessionSignout } from "@/lib/ws/session-signout";
  */
 const logger = createLogger("auth:signout");
 const signoutBodySchema = z.undefined();
-
-function requestCookie(request: Request, name: string): string | null {
-  const prefix = `${name}=`;
-  for (const part of (request.headers.get("cookie") ?? "").split(";")) {
-    const trimmed = part.trim();
-    if (!trimmed.startsWith(prefix)) continue;
-    const value = trimmed.slice(prefix.length);
-    try {
-      return decodeURIComponent(value);
-    } catch {
-      return value;
-    }
-  }
-  return null;
-}
-
-/** `__Host-<name>` first, then `<name>`, as every server-side reader does. */
-function prefixedRequestCookie(request: Request, baseName: string): string | null {
-  const prefixed = baseName.startsWith("__Host-") ? baseName : `__Host-${baseName}`;
-  return ((prefixed !== baseName ? requestCookie(request, prefixed) : null) ?? requestCookie(request, baseName))?.trim() || null;
-}
 
 /** Expire every cookie login can set, with the attributes each was set with. */
 function clearAuthCookies(response: NextResponse, cookieSecure: boolean) {
@@ -121,8 +100,11 @@ export async function POST(request: Request) {
     async () => {
       const wantsJson = request.headers.get("accept")?.includes("application/json");
       const cookieSecure = isRequestHttps(request);
-      const sessionToken = prefixedRequestCookie(request, getSessionCookieName());
-      const pendingToken = prefixedRequestCookie(request, getPending2faCookieName());
+      // Next's cookie parser keeps the last value of a duplicate name. Capture
+      // it once: verification, durable revocation and socket teardown must agree.
+      const incoming = "cookies" in request ? (request as NextRequest).cookies : new NextRequest(request.url, { headers: request.headers }).cookies;
+      const sessionToken = readPrefixedCookieFromStore(incoming, getSessionCookieName()) ?? null;
+      const pendingToken = readPrefixedCookieFromStore(incoming, getPending2faCookieName());
       // Whether every server-side revocation this sign-out owes was durably
       // written. Unconfirmed is reported, never presented as a clean sign-out.
       let revocationConfirmed = true;
@@ -138,7 +120,7 @@ export async function POST(request: Request) {
 
       let session: Awaited<ReturnType<typeof getApiSession>> = null;
       try {
-        session = await getApiSession();
+        session = await getApiSession(sessionToken);
       } catch (error) {
         // The cookie could not be checked (database unavailable), so it could not be revoked either.
         if (sessionToken) revocationConfirmed = false;
@@ -150,7 +132,7 @@ export async function POST(request: Request) {
           // Durable first, so a socket re-check racing the bus message
           // already sees the revocation.
           try {
-            await revokeSessionToken(sessionToken, session.userId);
+            if (!await revokeSessionToken(sessionToken, session.userId)) revocationConfirmed = false;
           } catch (error) {
             revocationConfirmed = false;
             logger.error("signout revocation could not be persisted", error);

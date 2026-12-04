@@ -44,7 +44,7 @@ const h = vi.hoisted(() => {
     deploymentSnapshot: { create: fn() },
     deploymentRollbackRun: { findMany: fn(), findFirst: fn(), create: fn(), update: fn(), updateMany: fn() },
     commandTemplate: { findFirst: fn() },
-    quickService: { findUnique: fn(), findMany: fn(), update: fn(), delete: fn(), create: fn() },
+    quickService: { findUnique: fn(), findMany: fn(), update: fn(), updateMany: fn(), delete: fn(), create: fn() },
     job: { findMany: fn(), groupBy: fn() },
     downloadTask: { findMany: fn(), deleteMany: fn(), groupBy: fn() },
     syncJob: { findMany: fn(), groupBy: fn() },
@@ -180,6 +180,7 @@ beforeEach(() => {
   h.prisma.$transaction.mockReset().mockImplementation(async (arg: unknown) =>
     typeof arg === "function" ? (arg as AnyFn)(h.prisma) : Promise.all(arg as unknown[]));
   h.leaseChecksLeft.value = Number.POSITIVE_INFINITY;
+  h.prisma.quickService.updateMany.mockResolvedValue({ count: 1 });
   h.leaseQueries.length = 0;
   h.tailRows = [];
   h.prisma.$queryRaw.mockReset().mockImplementation(async (first: unknown, ...values: unknown[]) => {
@@ -603,28 +604,30 @@ describe("P2: a quick-service operation that lost its job lease stops touching t
   });
 
   it("recreate: a lease lost after the old container was stopped creates no replacement and restores nothing", async () => {
+    h.dockerExec.mockResolvedValueOnce(`running|${"b".repeat(64)}`);
     h.ownedContainer.mockResolvedValueOnce("b".repeat(64)); // the running container to replace
-    h.leaseChecksLeft.value = 3; // first check, before rename, before stop
+    h.leaseChecksLeft.value = 4; // first check, journal, before rename, before stop
     await expect(recreateDockerContainer("svc1", {
       slug: "demo", name: "Demo", category: "other", icon: "x", description: "", image: "example/demo:latest", defaultPort: 12345, path: "/",
       envJson: {}, volumesJson: [], internalPort: 80,
     }, 12345, { target: { kind: "local" }, previousId: "b".repeat(64), lease: leaseFor() })).rejects.toBeInstanceOf(LeaseLostError);
-    expect(h.dockerExec.mock.calls.map(([, args]) => (args as string[])[0])).toEqual(["rename", "stop"]);
+    expect(h.dockerExec.mock.calls.map(([, args]) => (args as string[])[0])).toEqual(["inspect", "rename", "stop"]);
     expect(h.dockerRun).not.toHaveBeenCalled();
     expect(h.prisma.quickService.update).not.toHaveBeenCalled();
   });
 
-  it("recreate: a lease lost between the rename and the stop only undoes the rename", async () => {
+  it("recreate: a lease lost between the rename and the stop hands the renamed original to recovery", async () => {
     const running = "b".repeat(64);
+    h.dockerExec.mockResolvedValueOnce(`running|${running}`);
     h.ownedContainer.mockResolvedValueOnce(running);
-    h.leaseChecksLeft.value = 2; // first check and the one before the rename; lost before the stop
+    h.leaseChecksLeft.value = 3; // first check, journal, before rename; lost before stop
     await expect(recreateDockerContainer("svc1", {
       slug: "demo", name: "Demo", category: "other", icon: "x", description: "", image: "example/demo:latest", defaultPort: 12345, path: "/",
       envJson: {}, volumesJson: [], internalPort: 80,
     }, 12345, { target: { kind: "local" }, previousId: running, lease: leaseFor() })).rejects.toBeInstanceOf(LeaseLostError);
     const steps = h.dockerExec.mock.calls.map(([, args]) => args as string[]);
-    expect(steps.map((args) => args[0])).toEqual(["rename", "rename"]);
-    expect(steps[1]).toEqual(["rename", running, "qs-demo"]); // back under its own name, still running
+    expect(steps.map((args) => args[0])).toEqual(["inspect", "rename"]);
+    expect(h.prisma.quickService.updateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: expect.objectContaining({ containerId: running, error: expect.stringMatching(/^replacement:v2:preserving:.*:running$/) }) }));
     expect(h.dockerRun).not.toHaveBeenCalled();
   });
 

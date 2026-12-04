@@ -77,7 +77,7 @@ describe("DownloadsPage", () => {
           },
         ],
       },
-      orderBy: { name: "asc" },
+      orderBy: [{ name: "asc" }, { id: "asc" }],
       take: 200,
       select: expect.objectContaining({
         id: true,

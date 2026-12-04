@@ -16,6 +16,7 @@ const { prismaMock, pushUnreadCountMock, pushNotificationMock } = vi.hoisted(() 
     },
     // readUnreadCount: one statement returning the count and its read time.
     $queryRaw: vi.fn(),
+    $executeRaw: vi.fn(),
   },
   pushUnreadCountMock: vi.fn(),
   pushNotificationMock: vi.fn(),
@@ -31,13 +32,13 @@ const { announceStoredNotifications, listUserNotifications, getUnreadCount, read
 const { setBackgroundCopyLocale } = await import("@/lib/i18n/api-copy");
 
 const customer = { userId: "u_1", roles: [], currentTeamId: "team_a" };
-const announcement = { teamId: null, type: "announcement" };
-const customerWhere = { userId: "u_1", OR: [{ teamId: "team_a" }, announcement] };
 
 describe("notification service state synchronization", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     prismaMock.notification.count.mockResolvedValue(0);
+    prismaMock.notification.findMany.mockResolvedValue([]);
+    prismaMock.$executeRaw.mockResolvedValue(1);
     prismaMock.user.findUnique.mockResolvedValue({
       roles: [], teamMembership: { teamId: "team_a", team: { deletedAt: null } },
     });
@@ -77,13 +78,19 @@ describe("notification service state synchronization", () => {
     await markAsRead("one", customer);
     await markAllAsRead(customer);
     await deleteNotification("two", customer);
-    expect(prismaMock.notification.updateMany).toHaveBeenCalledWith({ where: { ...customerWhere, id: "one" }, data: { isRead: true } });
-    expect(prismaMock.notification.updateMany).toHaveBeenCalledWith({ where: { ...customerWhere, isRead: false }, data: { isRead: true } });
-    expect(prismaMock.notification.deleteMany).toHaveBeenCalledWith({ where: { ...customerWhere, id: "two" } });
+    const filters = prismaMock.$executeRaw.mock.calls.map(([, filter]) => filter);
+    expect(filters).toHaveLength(3);
+    for (const filter of filters) {
+      expect(filter.text).toContain("user_server_access");
+      expect(filter.values).toEqual(expect.arrayContaining(["u_1", "team_a", "announcement"]));
+    }
+    expect(filters[0].values).toContain("one");
+    expect(filters[1].text).toContain('NOT n."isRead"');
+    expect(filters[2].values).toContain("two");
   });
 
   it("scopes id-only page and socket reads to live membership, including after a transfer", async () => {
-    prismaMock.user.findUnique.mockResolvedValue({ roles: [], teamMembership: { teamId: "team_b", team: { deletedAt: null } } });
+    prismaMock.user.findUnique.mockResolvedValue({ id: "u_1", roles: [], teamMembership: { teamId: "team_b", team: { deletedAt: null }, identityTemplate: { permissions: [] } } });
     await listUserNotifications("u_1");
     expect(prismaMock.$queryRaw.mock.calls[0]![1].values).toContain("team_b");
     await readUnreadCount("u_1");
@@ -106,7 +113,7 @@ describe("notification service state synchronization", () => {
     const updatePromise = new Promise<{ count: number }>((resolve) => {
       resolveUpdate = resolve;
     });
-    prismaMock.notification.updateMany.mockReturnValueOnce(updatePromise);
+    prismaMock.$executeRaw.mockReturnValueOnce(updatePromise.then(r => r.count));
     prismaMock.notification.count.mockResolvedValueOnce(3);
 
     const resultPromise = markAsRead("n_1", customer);
@@ -125,7 +132,7 @@ describe("notification service state synchronization", () => {
   });
 
   it("rejects mark-as-read when the notification does not belong to the user", async () => {
-    prismaMock.notification.updateMany.mockResolvedValueOnce({ count: 0 });
+    prismaMock.$executeRaw.mockResolvedValueOnce(0);
 
     await expect(markAsRead("n_missing", customer)).rejects.toThrow("通知不存在或无权访问");
     expect(prismaMock.notification.count).not.toHaveBeenCalled();
@@ -137,7 +144,7 @@ describe("notification service state synchronization", () => {
     const updatePromise = new Promise<{ count: number }>((resolve) => {
       resolveUpdate = resolve;
     });
-    prismaMock.notification.updateMany.mockReturnValueOnce(updatePromise);
+    prismaMock.$executeRaw.mockReturnValueOnce(updatePromise.then(r => r.count));
 
     const resultPromise = markAllAsRead(customer);
     await Promise.resolve();
@@ -152,7 +159,7 @@ describe("notification service state synchronization", () => {
   it("after mark-all, pushes the count as it is then, not a blanket zero", async () => {
     // A notification created while the update ran is still unread; a late
     // "0" overwrote the badge that had just announced it.
-    prismaMock.notification.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaMock.$executeRaw.mockResolvedValueOnce(1);
     prismaMock.notification.count.mockResolvedValueOnce(1);
     await markAllAsRead(customer);
     expect(prismaMock.notification.count).toHaveBeenCalledWith({ where: { userId: "u_1", isRead: false } });
@@ -164,7 +171,7 @@ describe("notification service state synchronization", () => {
     const deletePromise = new Promise<{ count: number }>((resolve) => {
       resolveDelete = resolve;
     });
-    prismaMock.notification.deleteMany.mockReturnValueOnce(deletePromise);
+    prismaMock.$executeRaw.mockReturnValueOnce(deletePromise.then(r => r.count));
     prismaMock.notification.count.mockResolvedValueOnce(2);
 
     const resultPromise = deleteNotification("n_1", customer);
@@ -179,7 +186,7 @@ describe("notification service state synchronization", () => {
   });
 
   it("rejects delete when the notification does not belong to the user", async () => {
-    prismaMock.notification.deleteMany.mockResolvedValueOnce({ count: 0 });
+    prismaMock.$executeRaw.mockResolvedValueOnce(0);
 
     await expect(deleteNotification("n_missing", customer)).rejects.toThrow("通知不存在或无权访问");
     expect(prismaMock.notification.count).not.toHaveBeenCalled();
@@ -188,7 +195,7 @@ describe("notification service state synchronization", () => {
 
   it("notifyCommandPending notifies administrators and the customer's approvers when teamId set", async () => {
     prismaMock.user.findMany.mockResolvedValueOnce([{ id: "a1" }, { id: "a2" }]);
-    prismaMock.notification.create.mockImplementation(async ({ data }: any) => ({ id: "n", ...data, createdAt: new Date() }));
+    prismaMock.notification.create.mockImplementation(async ({ data }) => ({ id: "n", ...data, createdAt: new Date() }));
     prismaMock.notification.count.mockResolvedValue(0);
 
     await notifyCommandPending("requester", "reboot edge", "team_a");
@@ -196,10 +203,10 @@ describe("notification service state synchronization", () => {
     expect(prismaMock.user.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          OR: [
+          AND: ["command:approve", "command:read"].map(permission => ({ OR: [
             { roles: { some: { role: { key: "admin" } } } },
-            { teamMembership: { is: { teamId: "team_a", team: { deletedAt: null }, identityTemplate: { permissions: { has: "command:approve" } } } } },
-          ],
+            { teamMembership: { is: { teamId: "team_a", team: { deletedAt: null }, identityTemplate: { permissions: { has: permission } } } } },
+          ] })),
         }),
       }),
     );
@@ -207,7 +214,7 @@ describe("notification service state synchronization", () => {
 
   it("notifyCommandPending restricts null-team requests to platform administrators", async () => {
     prismaMock.user.findMany.mockResolvedValueOnce([{ id: "a1" }]);
-    prismaMock.notification.create.mockImplementation(async ({ data }: any) => ({ id: "n", ...data, createdAt: new Date() }));
+    prismaMock.notification.create.mockImplementation(async ({ data }) => ({ id: "n", ...data, createdAt: new Date() }));
     prismaMock.notification.count.mockResolvedValue(0);
 
     await notifyCommandPending("requester", "reboot edge", null);
@@ -215,7 +222,8 @@ describe("notification service state synchronization", () => {
     const where = prismaMock.user.findMany.mock.calls.at(-1)![0].where;
     // No broadcast to any customer's approvers; only platform administrators.
     expect(where.OR).toBeUndefined();
-    expect(where.roles).toEqual({ some: { role: { key: "admin" } } });
+    const adminOnly = { roles: { some: { role: { key: "admin" } } } };
+    expect(where.AND).toEqual([adminOnly, adminOnly]);
   });
 
   it("stores the fallback text in the process's language", () => {

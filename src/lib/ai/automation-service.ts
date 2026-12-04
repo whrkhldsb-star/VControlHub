@@ -152,7 +152,7 @@ export async function materializeAutomationProposal(
   // Another author's template body is theirs (and approvers'): it is never rendered into a proposal, a card or a
   // command request for anyone else — it answers as a template that does not exist, revealing nothing of it. (The
   // author is always loaded here; the guard matches the deployment and schedule services' use of the same rule.)
-  if ((templateId || templateName) && (!template || (template.createdById !== undefined && !canReadTemplateBody(template, actor)))) {
+  if ((templateId || templateName) && (!template || !canReadTemplateBody(template, actor))) {
     throw new HostedNonDisclosingError(t("backend.ai.automationTemplateNotFound"));
   }
 
@@ -263,10 +263,13 @@ export async function materializeAutomationProposal(
       }),
     );
     if (raw.command !== command || raw.teamId !== confirmedTeamId || !servers.length || confirmedOs !== operatingSystem ||
-        confirmedIds.size !== servers.length || !endpointsMatch ||
+        confirmedIds.size !== confirmedServerIds.length || confirmedIds.size !== servers.length || !endpointsMatch ||
         servers.some((server) => server.teamId !== confirmedTeamId || !confirmedIds.has(server.id))) {
       throw new BusinessError(t("backend.ai.automationProposalChanged"));
     }
+    // A display-name change need not invalidate the endpoints, but must not reorder a reviewed dispatch.
+    const positions = new Map(confirmedServerIds.map((id, index) => [id, index]));
+    servers.sort((a, b) => positions.get(a.id)! - positions.get(b.id)!);
   }
   if (!servers.length) throw new HostedNonDisclosingError(t("backend.ai.automationNoEnabledTargets"));
   if (input.targetScope === "selected" && servers.length !== requestedIds.length) {
@@ -285,6 +288,7 @@ export async function materializeAutomationProposal(
     verificationCommand: input.verificationCommand ?? null,
     templateId: template?.id ?? null,
     templateName: template?.name ?? null,
+    ...(template && { templateBodySource: { isBuiltin: template.isBuiltin === true, createdById: template.createdById ?? null } }),
     serverIds: servers.map((server) => server.id),
     servers: servers.map(({ id, name, host }) => ({ id, name, host })),
     [TARGET_ENDPOINTS_PARAM]: servers.map((server) => hostedEndpointFingerprint(server)),
@@ -356,7 +360,7 @@ export async function executeAutomationProposal(
     source: "AI",
     templateId: proposal.templateId,
     serverIds: proposal.serverIds,
-    // Every later run refuses targets whose operating system (or Windows Agent mode) has drifted.
+    expectedEndpointFingerprints: proposal[TARGET_ENDPOINTS_PARAM],
     expectedOperatingSystem: proposal.operatingSystem,
     createdById: actor.userId,
     teamId: proposal.teamId,

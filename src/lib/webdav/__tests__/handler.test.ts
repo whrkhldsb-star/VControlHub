@@ -185,13 +185,13 @@ function txClient() {
 
 /** The index rows at a path and below it, as the handlers select them. */
 function atOrBelow(relativePath: string, caseInsensitive = false) {
-  const exact = caseInsensitive ? { equals: relativePath, mode: "insensitive" as const } : relativePath;
+  const exact = caseInsensitive ? { in: [relativePath], mode: "insensitive" as const } : relativePath;
   const mode = caseInsensitive ? { mode: "insensitive" as const } : {};
   return { OR: [{ relativePath: exact }, { relativePath: { startsWith: `${relativePath}/`, ...mode } }] };
 }
 
 function shareRevokeWhere(relativePath: string, caseInsensitive = false) {
-  const exact = caseInsensitive ? { equals: relativePath, mode: "insensitive" as const } : relativePath;
+  const exact = caseInsensitive ? { in: [relativePath], mode: "insensitive" as const } : relativePath;
   const mode = caseInsensitive ? { mode: "insensitive" as const } : {};
   return { storageNodeId: "n1", revokedAt: null, OR: [{ path: exact }, { path: { startsWith: `${relativePath}/`, ...mode } }] };
 }
@@ -646,6 +646,16 @@ describe("webdav handlers", () => {
   });
 
   describe("DELETE", () => {
+    it.each([["docs/my_file.txt", "docs/my\\_file.txt/"], ["docs/%", "docs/\\%/"]])("keeps siblings such as docs/my-file.txt out of DELETE for %s on Windows SFTP", async (relativePath, prefix) => {
+      mocks.storageNodeFindFirst.mockResolvedValue({ id: "n1", driver: "SFTP", basePath: "/C:/files" });
+      mocks.fileEntryFindFirst.mockResolvedValue({ id: "f1", entryType: "FILE", relativePath });
+      mocks.transaction.mockImplementation(async fn => fn(txClient()));
+      expect((await handleWebDavDelete(context(relativePath))).status).toBe(204);
+      const exact = { in: [relativePath], mode: "insensitive" };
+      const subtree = { startsWith: prefix, mode: "insensitive" };
+      expect(mocks.shareLink.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ OR: [{ path: exact }, { path: subtree }] }) }));
+      expect(mocks.fileVersionFindMany).toHaveBeenCalledWith(expect.objectContaining({ where: { fileEntry: { storageNodeId: "n1", OR: [{ relativePath: exact }, { relativePath: subtree }] } } }));
+    });
     it("asks for delete access, not write access", async () => {
       mocks.fileEntryFindFirst.mockResolvedValue({
         id: "f1",

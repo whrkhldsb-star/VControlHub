@@ -2,7 +2,6 @@ import { AI_OPS_BINDING_KEY, prepareAiOpsProviderBinding } from "@/lib/ai/ops/pr
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "@/lib/storage/offsite/schema";
-import { isTurnstileSecretRejected, TURNSTILE_SECRET_KEY_SETTING } from "@/lib/auth/turnstile-preflight";
 import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -307,15 +306,6 @@ export async function PATCH(request: Request) {
 				success: true,
 				message: t("backend.settings.noValidUpdates"),
 			});
-		}
-
-		// A secret Cloudflare does not know would refuse every login, the
-		// administrator's included: check it before it is stored (the same
-		// preflight the configuration import runs, see turnstile-preflight).
-		const turnstileSecret = entries.find((entry) => entry.key === TURNSTILE_SECRET_KEY_SETTING && entry.value);
-		if (turnstileSecret && (await isTurnstileSecretRejected(turnstileSecret.value))) {
-			const message = t("backend.settings.turnstileSecretRejected");
-			return NextResponse.json({ error: message, details: [message] }, { status: 400 });
 		}
 
 		const auditedChanges: Record<string, { before: string; after: string }> = {};

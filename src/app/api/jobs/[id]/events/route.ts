@@ -7,6 +7,8 @@ import { withApiRoute } from "@/lib/http/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { prisma } from "@/lib/db";
 import { listJobEvents } from "@/lib/job/events";
+import { FILE_OPERATION_JOB_TYPE } from "@/lib/files/operation-schema";
+import { projectFileOperationEvents } from "@/lib/files/operation-job";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 
@@ -37,7 +39,7 @@ export async function GET(
 ) {
   return withApiRoute(
     request,
-    { permission: "task:read", errorMessage: apiCopy("apiCopy.failed.to.fetch.task.events.b6f1aa39") },
+    { permission: "task:read", optionalTokenPermissions: ["team:manage", "storage:read", "storage:manage-node"], errorMessage: apiCopy("apiCopy.failed.to.fetch.task.events.b6f1aa39") },
     async ({ session }) => {
       const { id: rawId } = await params;
       const id = rawId?.trim();
@@ -53,7 +55,8 @@ export async function GET(
         throw new NotFoundError(apiCopy("apiCopy.task.not.found.b19fa293"));
       }
       const { limit, beforeId } = parseSearchParams(request, eventsQuerySchema);
-      const events = await listJobEvents({ jobId: id, limit, beforeId });
+      const raw = await listJobEvents({ jobId: id, limit, beforeId });
+      const events = job.type === FILE_OPERATION_JOB_TYPE ? await projectFileOperationEvents(raw, session) : raw;
       return NextResponse.json({
         jobId: id,
         events: events.map((event) => ({

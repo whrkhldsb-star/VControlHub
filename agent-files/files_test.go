@@ -17,6 +17,54 @@ import (
 	"time"
 )
 
+func TestConditionalDeleteRenameIdentity(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	s := share{root: root, writable: true, namespace: "rename-test"}
+	timestamp := time.Unix(1600000000, 0)
+	for _, name := range []string{"document", "replacement"} {
+		if err := root.WriteFile(name, []byte("equal bytes"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := root.Chtimes(name, timestamp, timestamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st, err := s.handle(operation{Op: "stat", Path: "document"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity := func(name, version string) string {
+		r, err := s.handle(operation{Op: "stat", Path: name, Version: version, Step: "rename-identity"})
+		if err != nil || len(r.Digest) != 64 {
+			t.Fatalf("%s identity: %q, %v", name, r.Digest, err)
+		}
+		return r.Digest
+	}
+	before := identity("document", st.Entry.Version)
+	if err := root.Rename("document", "staged"); err != nil {
+		t.Fatal(err)
+	}
+	if identity("staged", "") != before || identity("replacement", "") == before {
+		t.Fatal("staging must preserve identity; a replacement inode must differ")
+	}
+	if _, err := s.handle(operation{Op: "stat", Path: "replacement", Version: st.Entry.Version, Step: "rename-identity"}); !errors.Is(err, changed) {
+		t.Fatalf("stale initial validator accepted: %v", err)
+	}
+	if err := root.WriteFile("staged", []byte("other bytes"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.Chtimes("staged", timestamp, timestamp); err != nil {
+		t.Fatal(err)
+	}
+	if identity("staged", "") == before {
+		t.Fatal("the same inode, size and timestamp no longer contain the original bytes")
+	}
+}
+
 func TestOutboundPollAndReceipt(t *testing.T) {
 	const rootID = "test-shared-directory"
 	const credential = "test-only-file-credential"

@@ -91,7 +91,8 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
       if (name.trim()) body.name = name.trim();
       if (expiresIn) body.expiresInHours = Number(expiresIn);
       if (maxDownloads) body.maxDownloads = Number(maxDownloads);
-      if (password.trim()) body.password = password.trim();
+      if (password && !password.trim()) { setError(t("backend.shareLink.passwordRequired")); return; }
+      if (password) body.password = password;
       const data = await csrfFetch<{ token: string }>("/api/share-links", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

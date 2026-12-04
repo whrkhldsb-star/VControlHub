@@ -8,7 +8,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 const uploadedKeys: string[] = [];
 const remote = vi.hoisted(() => ({
 	bucket: "backups",
-	list: vi.fn(async () => ({ objects: [] as { key: string; size: number; lastModified: string }[] })),
+	list: vi.fn(async () => ({ objects: [] as { key: string; size: number; lastModified: string; etag?: string }[] })),
+	head: vi.fn(async () => null),
 	remove: vi.fn(async (_key: string, _version?: string) => "deleted"),
 }));
 
@@ -33,6 +34,7 @@ vi.mock("@/lib/storage/offsite/s3-client", async (original) => ({
 	S3Error: class S3Error extends Error {},
 	S3Client: class {
 		listObjects = remote.list;
+		headObject = remote.head;
 		deleteObject = remote.remove;
 		async putObject(key: string) {
 			uploadedKeys.push(key);
@@ -148,6 +150,35 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("offsite cat
 			}
 		} finally {
 			remote.bucket = "backups";
+		}
+	});
+	it("S6-P2-3: retries a committed unversioned deletion after S3 loses its acknowledgement and no longer lists the object", async () => {
+		const id = prefix + "-lost-ack";
+		const key = "catch-up-test/" + id;
+		const destination = JSON.stringify(["s3", "https://s3.example.test", "us-east-1", remote.bucket]);
+		const rows = [id, id + "-latest"];
+		await prisma.server.create({ data: { id, name: id, host: "127.0.0.1", username: "test" } });
+		try {
+			for (const [i, rid] of rows.entries()) await prisma.vpsBackupRecord.create({ data: {
+				id: rid, serverId: id, backupType: "custom", status: "COMPLETED", offsiteKey: "catch-up-test/" + rid,
+				offsiteUploadedAt: new Date(Date.UTC(2020, 0, i + 1)), offsiteDestination: destination,
+			} });
+			remote.list.mockResolvedValue({ objects: [{ key, size: 42, lastModified: "2020-01-01", etag: "old" }] });
+			remote.remove.mockImplementationOnce(async () => {
+				// Separate Prisma query observes already-committed expiry *during* S3 delete.
+				expect(await prisma.vpsBackupRecord.findUniqueOrThrow({ where: { id } })).toMatchObject({ offsiteKey: null, offsiteSize: "42" });
+				throw new Error("acknowledgement lost");
+			});
+			expect((await pruneOffsiteObjects()).errors).toEqual([key + ": acknowledgement lost"]);
+			expect(await prisma.setting.count({ where: { value: { contains: JSON.stringify(key) } } })).toBe(1);
+			remote.list.mockResolvedValue({ objects: [] });
+			expect((await pruneOffsiteObjects()).errors).toEqual([]);
+			expect(await prisma.setting.count({ where: { value: { contains: JSON.stringify(key) } } })).toBe(0);
+			expect(remote.remove.mock.calls.filter(([k]) => k === key)).toHaveLength(1);
+		} finally {
+			await prisma.setting.deleteMany({ where: { value: { contains: JSON.stringify(key) } } });
+			await prisma.vpsBackupRecord.deleteMany({ where: { id: { in: rows } } });
+			await prisma.server.delete({ where: { id } });
 		}
 	});
 

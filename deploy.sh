@@ -177,7 +177,20 @@ for artifact in .next/BUILD_ID dist/server.js dist/worker.js dist/ssh-ws-proxy.j
 done
 
 echo "==> [3/8] 候选构建通过后应用迁移并同步角色权限"
-sudo -u "$APP_USER" node deploy/check-upgrade-migrations.mjs
+preflight=0
+sudo -u "$APP_USER" node deploy/check-upgrade-migrations.mjs --signal-pending-ddl || preflight=$?
+if (( preflight == 75 )); then
+	# Fail closed on unknown/transitional states. The offline upgrade path
+	# manages stop/restart and rollback; never wait on DDL behind live writers.
+	for unit in "$SERVICE_NAME.service" "$WORKER_SERVICE_NAME.service" "$SSH_SERVICE_NAME.service" "${SERVICE_NAME%-next}-backup.timer" "${SERVICE_NAME%-next}-backup.service"; do
+		load=$(systemctl show -p LoadState --value "$unit") || [[ $load == not-found ]] || exit 1
+		[[ $load != not-found ]] || continue
+		state=$(systemctl show -p ActiveState --value "$unit") || exit 1
+		case "$state" in inactive|failed) ;; *) echo "Pending migrations require offline cutover. Stop all writers (including $unit) or use deploy/upgrade.sh." >&2; exit 75;; esac
+	done
+elif (( preflight != 0 )); then
+	exit "$preflight"
+fi
 sudo -u "$APP_USER" npx prisma migrate deploy
 sudo -u "$APP_USER" bash -lc 'set -e; set -a; if [ -f .env.runtime ]; then source .env.runtime; else source .env.local; fi; set +a; node dist/seed.js'
 cd "$APP_DIR"

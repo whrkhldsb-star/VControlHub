@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,83 @@ import (
 
 	"golang.org/x/sys/unix"
 )
+
+// Exercise descriptor mount IDs on an unprivileged Linux builder, too.
+func TestDeletionMountBoundary(t *testing.T) {
+	parent, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer parent.Close()
+	same, err := parent.Open(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer same.Close()
+	if err := checkDeletionMount(parent, same); err != nil {
+		t.Fatalf("same mount: %v", err)
+	}
+	other, err := os.Open("/proc/self")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	if err := checkDeletionMount(parent, other); !errors.Is(err, denied) {
+		t.Fatalf("foreign mount: %v", err)
+	}
+}
+
+func TestRecursiveDeleteRefusesNestedMounts(t *testing.T) {
+	if os.Getenv("VCH_FILE_AGENT_TEST_PRIVATE_MOUNT") != "1" {
+		t.Skip("requires a private mount namespace")
+	}
+	for _, kind := range []string{"tmpfs", "bind"} {
+		t.Run(kind, func(t *testing.T) {
+			base := t.TempDir()
+			mount := filepath.Join(base, "tree", "nested")
+			if err := os.MkdirAll(mount, 0700); err != nil {
+				t.Fatal(err)
+			}
+			source, fs, flags := "tmpfs", "tmpfs", uintptr(unix.MS_NODEV)
+			if kind == "bind" {
+				source, fs, flags = t.TempDir(), "", unix.MS_BIND
+			}
+			if err := unix.Mount(source, mount, fs, flags, ""); err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if err := unix.Unmount(mount, 0); err != nil {
+					t.Error(err)
+				}
+			}()
+			root, err := os.OpenRoot(base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			s := share{root: root, writable: true, namespace: "mount-test"}
+			files := []string{"tree/ordinary", "tree/nested/other-volume"}
+			for _, file := range files {
+				if err := root.WriteFile(file, []byte(file), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			st, err := s.handle(operation{Op: "stat", Path: "tree"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.handle(operation{Op: "delete", Path: "tree", Directory: true, Recursive: true, Version: st.Entry.Version}); !errors.Is(err, denied) {
+				t.Fatalf("mounted tree was not refused: %v", err)
+			}
+			s.recoverDeletions()
+			for _, file := range files {
+				if data, err := root.ReadFile(file); err != nil || string(data) != file {
+					t.Fatalf("%s not preserved: %q, %v", file, data, err)
+				}
+			}
+		})
+	}
+}
 
 func TestUploadAcrossChildMount(t *testing.T) {
 	if os.Getenv("VCH_FILE_AGENT_TEST_PRIVATE_MOUNT") != "1" {

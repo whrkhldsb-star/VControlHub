@@ -98,6 +98,19 @@ describe("/api/users/permissions", () => {
     expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
   });
 
+  it.each([false, true])("preserves an inactive membership without offering its resources (archived=%s)", async archived => {
+    mocks.prisma.user.findUnique.mockResolvedValueOnce({ ...initialAccount, teamMembership: archived ? {
+      ...initialAccount.teamMembership, team: { name: "Old customer", deletedAt: new Date() },
+    } : null });
+    const res = await route.GET(new Request("http://local/api/users/permissions?userId=user1&includeAssigned=1"));
+    expect((await res.json()).user).toMatchObject({ accountType: "customer", teamId: null, identityTemplateId: null,
+      inactiveMembership: archived ? { kind: "archived", teamId: "team-a", name: "Old customer", identityTemplateId: "identity:operator" } : { kind: "unassigned" },
+      storageAccess: [], serverAccess: [],
+    });
+    expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
+    expect(mocks.prisma.storageNode.findMany).not.toHaveBeenCalled();
+  });
+
   it("refuses a stale or missing read version before touching either grant family", async () => {
     const first = await (await route.GET(new Request("http://local/api/users/permissions?userId=user1"))).json();
     mocks.prisma.user.findUnique.mockResolvedValue({ ...initialAccount, serverAccess: [{ serverId: "new-deny", canRead: false }] });

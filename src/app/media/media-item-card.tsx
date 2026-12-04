@@ -37,10 +37,12 @@ export type { MediaItem } from "./media-item-helpers";
 export function MediaItemCard({
   item,
   canManage,
+  canPublish = false,
   listHref,
 }: {
   item: MediaItem;
   canManage: boolean;
+  canPublish?: boolean;
   /** URL of the list (filters and page) this card is shown in. */
   listHref?: string;
 }) {
@@ -225,7 +227,7 @@ export function MediaItemCard({
             {t("mediaItemCard.sourceFileButton")}
           </ButtonLink>
         ) : null}
-        {canManage && item.mediaType ==="image" && item.storageNode ? (
+        {canPublish && item.mediaType ==="image" && item.storageNode ? (
           <ActionButton
             size="xs"
             variant="success"

@@ -6,14 +6,16 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { apiCatch } from "@/lib/http/api-error";
 import type { SessionPayload } from "../session";
-import { bumpUserSessionEpoch, captureSessionCredentialBinding, createSessionToken, getSessionCookieName, verifySessionToken } from "../session";
+import { bumpUserSessionEpoch, captureSessionCredentialBinding, createPending2faToken, createSessionToken, getPending2faCookieName, getSessionCookieName, revokePending2faToken, sessionRecoveryGraceExpiresAt, verifySessionToken } from "../session";
 import { createTwoFactorRecoveryCodes } from "../two-factor-recovery";
 import { createTwoFactorEnrollmentToken } from "../two-factor-enrollment";
 import { POST as enable } from "@/app/api/auth/2fa/enable/route";
 import { POST as disable } from "@/app/api/auth/2fa/disable/route";
 import { POST as regenerate } from "@/app/api/auth/2fa/recovery-codes/route";
+import { POST as verifyLogin } from "@/app/api/auth/2fa/verify-login/route";
 
-const state = vi.hoisted(() => ({ session: null as SessionPayload | null, refuseTokenWriteFor: "" }));
+const state = vi.hoisted(() => ({ session: null as SessionPayload | null, refuseTokenWriteFor: "", pending: "" }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === getPending2faCookieName() && state.pending ? { value: state.pending } : undefined }) }));
 vi.mock("@/lib/db", async (original) => {
   const db = await original<typeof import("@/lib/db")>();
   return { ...db, prisma: db.prisma.$extends({ query: { apiToken: {
@@ -27,6 +29,7 @@ vi.mock("@/lib/db", async (original) => {
 // Exercise the actual route mutations, cookie minting and PostgreSQL locks here.
 vi.mock("otplib", () => ({ verify: async () => ({ valid: true, timeStep: 12345678 }) }));
 vi.mock("@/lib/http/api-guard", () => ({
+  requestLocale: async () => "en",
   withApiRoute: async (
     request: Request,
     _options: unknown,
@@ -57,12 +60,13 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
     if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
       throw new Error("Two-factor integration requires an isolated loopback audit/test database");
     }
-    await prisma.user.create({ data: { id, username: id, passwordHash: originalHash, sessionEpoch: 4, status: "ACTIVE" } });
+    await prisma.user.create({ data: { id, username: id, passwordHash: originalHash, sessionEpoch: 4, status: "ACTIVE", mustChangePassword: false } });
     ready = true;
   });
   beforeEach(async () => {
+    state.pending = "";
     await prisma.user.update({ where: { id }, data: {
-      passwordHash: originalHash, sessionEpoch: 4, status: "ACTIVE", lastAcceptedTotpStep: null,
+      passwordHash: originalHash, sessionEpoch: 4, status: "ACTIVE", mustChangePassword: false, lastAcceptedTotpStep: null,
       twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: Prisma.DbNull,
     } });
     const token = await createSessionToken({ userId: id, username: id, roles: [], mustChangePassword: false, currentTeamId: null });
@@ -70,6 +74,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
   });
   afterAll(async () => {
     if (ready) {
+      await prisma.revokedSession.deleteMany({ where: { userId: id } });
       await prisma.auditLog.deleteMany({ where: { actorId: id } });
       await prisma.user.delete({ where: { id } });
     }
@@ -242,5 +247,67 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("two-factor 
       expect(result.status).toBe(401);
       expect((await prisma.user.findUniqueOrThrow({ where: { id } })).twoFactorRecoveryCodes).toEqual(hashes);
     }
+  });
+
+  async function prepareLogin(codeCount: number, forcePassword = false) {
+    const recovery = createTwoFactorRecoveryCodes(codeCount);
+    await prisma.user.update({ where: { id }, data: {
+      passwordHash: "$2b$10$ZAk5O217C6lIUnIMqL4ziOWPuJ5vaN..6E03YQfAsRK6QzDusx6lW", mustChangePassword: forcePassword,
+      twoFactorEnabled: true, twoFactorSecret: "JBSWY3DPEHPK3PXP", twoFactorRecoveryCodes: recovery.hashes,
+    } });
+    state.pending = await createPending2faToken({ ...state.session!, mustChangePassword: forcePassword });
+    return recovery;
+  }
+  const exchange = (code: string, ip: string) => verifyLogin(new Request("http://localhost/api/auth/2fa/verify-login", {
+    method: "POST", headers: { "x-forwarded-for": ip }, body: JSON.stringify({ code }),
+  }));
+
+  it.each(["TOTP", "recovery"])("rolls back the %s spend if sign-out cancels the pending login while its factor row is locked", async factor => {
+    const { codes, hashes } = await prepareLogin(1);
+    const lock = await holdUserLock();
+    const login = exchange(factor === "TOTP" ? "123456" : codes[0]!, "192.0.2.41");
+    try {
+      await waitForWriters(lock.blocker, 1);
+      expect(await revokePending2faToken(state.pending)).toBe(true);
+    } finally { await lock.release(); }
+    const response = await login;
+    expect(response.status).toBe(401);
+    expect(response.headers.get("set-cookie")).toBeNull();
+    expect(await prisma.user.findUniqueOrThrow({ where: { id } })).toMatchObject({ lastAcceptedTotpStep: null, twoFactorRecoveryCodes: hashes });
+  });
+
+  it("spends only the winning code when two different codes exchange the same pending cookie", async () => {
+    const { codes, hashes } = await prepareLogin(2);
+    const lock = await holdUserLock();
+    const logins = Promise.all(codes.map(code => exchange(code, "192.0.2.42")));
+    try { await waitForWriters(lock.blocker, 2); } finally { await lock.release(); }
+    const responses = await logins;
+    expect(responses.map(r => r.status).sort()).toEqual([200, 401]);
+    const winner = responses.findIndex(r => r.status === 200);
+    expect(await responses[winner]!.json()).toEqual({ success: true });
+    expect((await prisma.user.findUniqueOrThrow({ where: { id } })).twoFactorRecoveryCodes).toEqual([hashes[1 - winner]]);
+  });
+
+  it("commits one of two simultaneous password-proved repairs on a final-code forced-password session", async () => {
+    const { codes } = await prepareLogin(1, true);
+    const login = await exchange(codes[0]!, "192.0.2.43");
+    expect(await login.json()).toEqual({ success: true, recoveryGrace: true });
+    const token = (login as NextResponse).cookies.get(getSessionCookieName())!.value;
+    state.session = await verifySessionToken(token);
+    expect(state.session.mustChangePassword).toBe(true);
+    expect(sessionRecoveryGraceExpiresAt(state.session)).toBeGreaterThan(Date.now());
+    const lock = await holdUserLock();
+    const writes = Promise.all([disable, regenerate].map(write => write(new Request("http://localhost/api/auth/2fa", {
+      method: "POST", body: JSON.stringify({ currentPassword: "Correct-Horse-2026!" }),
+    }))));
+    try { await waitForWriters(lock.blocker, 2); } finally { await lock.release(); }
+    const results = await writes;
+    expect(results.map(r => r.status).sort()).toEqual([200, 401]);
+    expect(await prisma.revokedSession.count({ where: { userId: id, sid: { startsWith: "2fa-recovery:" } } })).toBe(1);
+    await expect(verifySessionToken(token)).rejects.toThrow();
+    const repaired = results.find(r => r.status === 200) as NextResponse;
+    const fresh = await verifySessionToken(repaired.cookies.get(getSessionCookieName())!.value);
+    expect(fresh.mustChangePassword).toBe(true);
+    expect(sessionRecoveryGraceExpiresAt(fresh)).toBeUndefined();
   });
 });

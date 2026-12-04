@@ -1,4 +1,5 @@
 import { isCaseInsensitiveStorageNode } from "./path-utils";
+import { isMissingBackingObjectError } from "./fs-backend";
 import { localRootIdentity, localPathVersion } from "./local-identity";
 import { getReadableStorageScope, readableStorageScopeWhere, readableStorageScopeSql } from "./readable-scope";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
@@ -16,8 +17,7 @@ import { prisma, isUniqueViolation } from "@/lib/db";
 import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { t } from "@/lib/i18n/service-translations";
-import { listRemoteDirectory } from "@/lib/ssh/client";
-import { normalizeRemotePath } from "@/lib/storage/remote-path";
+import { statRemoteEntry } from "@/lib/ssh/client";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
 import { resolveStorageSshCredentials, resolveStorageSshPort } from "@/lib/storage/ssh-credentials";
 import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
@@ -313,8 +313,12 @@ type DeletedFileEntryWithNode = Prisma.FileEntryGetPayload<{
 
 export type { DeletedFileEntryWithNode };
 
-async function assertDeletedEntryStillExists(entry: Pick<DeletedFileEntryWithNode, "storageNode" | "entryType" | "relativePath" | "deletedAgentRoot" | "storageVersion">) {
+async function measureDeletedEntry(entry: Pick<DeletedFileEntryWithNode, "storageNode" | "entryType" | "relativePath" | "deletedAgentRoot" | "storageVersion">) {
   const t = await serviceT();
+  function fileSize(size: number) {
+    if (!Number.isSafeInteger(size) || size < 0) throw new BusinessError(t("backend.storage.remoteFileCheckFailed"));
+    return BigInt(size);
+  }
   const agent = entry.storageNode.driver === "AGENT";
   if (entry.storageNode.driver !== "LOCAL" && (agent || entry.deletedAgentRoot) && (!agent || !entry.deletedAgentRoot || !entry.storageVersion ||
       entry.storageNode.agentFileShare?.rootIdentity !== entry.deletedAgentRoot)) {
@@ -323,7 +327,7 @@ async function assertDeletedEntryStillExists(entry: Pick<DeletedFileEntryWithNod
   if (entry.storageNode.driver === "WEBDAV" || agent) {
     let remoteEntry;
     try {
-      remoteEntry = await createRemoteStorageClient({ ...entry.storageNode, expectedRoot: entry.deletedAgentRoot ?? undefined }).stat(entry.relativePath, true);
+      remoteEntry = await createRemoteStorageClient({ ...entry.storageNode, expectedRoot: entry.deletedAgentRoot ?? undefined }).stat(entry.relativePath, true, true);
     } catch {
       throw new BusinessError(t("backend.storage.remoteFileCheckFailed"));
     }
@@ -335,7 +339,7 @@ async function assertDeletedEntryStillExists(entry: Pick<DeletedFileEntryWithNod
     if (entry.entryType === "FILE" && remoteEntry.isDirectory) {
       throw new BusinessError(t("backend.storage.remotePathNotFile"));
     }
-    return;
+    return remoteEntry.isDirectory ? null : { size: fileSize(remoteEntry.size), storageVersion: remoteEntry.etag ?? null, checksumSha256: null };
   }
   if (entry.storageNode.driver === "LOCAL") {
     const absolutePath = resolveLocalAbsolutePath(
@@ -359,35 +363,17 @@ async function assertDeletedEntryStillExists(entry: Pick<DeletedFileEntryWithNod
     if (entry.entryType === "FILE" && !fileStat.isFile()) {
       throw new BusinessError(t("backend.storage.originalPathNotFile"));
     }
-    return;
+    return fileStat.isDirectory() ? null : { size: fileSize(fileStat.size) };
   }
-
-  const parentRelativePath = path.posix.dirname(entry.relativePath);
-  const normalizedParent = parentRelativePath === "." ? "" : parentRelativePath;
-  try {
-    normalizeRemotePath(entry.storageNode.basePath, normalizedParent);
-  } catch {
-    throw new BusinessError(t("backend.storage.remotePathInvalid"));
-  }
-
   const credentials = resolveStorageSshCredentials(entry.storageNode);
-  // The parent's physical location must be the same place inside the node.
-  const remoteParentPath = (await resolveStorageRemotePath(entry.storageNode, normalizedParent, { allowRoot: true, credentials })).remotePath;
-  let entries;
+  const { remotePath } = await resolveStorageRemotePath(entry.storageNode, entry.relativePath, { credentials });
+  let remoteEntry;
   try {
-    entries = await listRemoteDirectory({
-      ...credentials,
-      remotePath: remoteParentPath,
-      requireComplete: true,
-    });
-  } catch {
+    remoteEntry = await statRemoteEntry({ ...credentials, remotePath });
+  } catch (error) {
+    if (isMissingBackingObjectError(error)) throw new BusinessError(t("backend.storage.remoteFileMissing"));
     throw new BusinessError(t("backend.storage.remoteFileCheckFailed"));
   }
-
-  const expectedName = path.posix.basename(entry.relativePath);
-  const remoteEntry = entries.find(
-    (candidate) => candidate.name === expectedName,
-  );
   if (!remoteEntry) {
     throw new BusinessError(t("backend.storage.remoteFileMissing"));
   }
@@ -398,6 +384,7 @@ async function assertDeletedEntryStillExists(entry: Pick<DeletedFileEntryWithNod
   if (entry.entryType === "FILE" && remoteEntry.type !== "file") {
     throw new BusinessError(t("backend.storage.remotePathNotFile"));
   }
+  return remoteEntry.type === "directory" ? null : { size: fileSize(remoteEntry.size), storageVersion: null, checksumSha256: null };
 }
 
 export async function restoreFileEntry(
@@ -482,18 +469,24 @@ export async function restoreFileEntry(
       }
     }
   }
-  const files = [current, ...children].filter((row) => row.entryType === "FILE");
-  const bytes = files.reduce((sum, row) => sum + (row.size ?? BigInt(0)), BigInt(0));
-  const largest = files.reduce((max, row) => (row.size ?? BigInt(0)) > max ? row.size! : max, BigInt(0));
-  const capacity = await lockStorageWriteAccess({ session: actor, storageNodeId: current.storageNodeId, relativePath: current.relativePath, operation: "delete", writeBytes: bytes, largestFileBytes: largest, writeMembers: files });
+  const batch = [current, ...children];
+  const measured = new Map<string, NonNullable<Awaited<ReturnType<typeof measureDeletedEntry>>>>();
+  const measureRestore = async () => {
+    const files = [];
+    for (const member of batch) {
+      const metadata = await measureDeletedEntry({ ...member, storageNode: current.storageNode });
+      if (metadata) {
+        measured.set(member.id, metadata);
+        files.push({ relativePath: member.relativePath, size: metadata.size, indexedSize: member.size ?? null });
+      }
+    }
+    return files;
+  };
+  const capacity = await lockStorageWriteAccess({ session: actor, storageNodeId: current.storageNodeId, relativePath: current.relativePath, operation: "delete", measureRestore });
   if (!capacity.allowed) throw new BusinessError(storageAccessDeniedCopy(capacity.reason));
   try {
     const slash = current.relativePath.lastIndexOf("/");
     if (slash >= 0) await assertNotRecycled(current.storageNodeId, current.relativePath.slice(0, slash), "write", current.storageNode.driver);
-    const batch = [current, ...children];
-    for (const member of batch) {
-      await assertDeletedEntryStillExists({ ...member, storageNode: current.storageNode });
-    }
     const restoreWhere = {
       storageNodeId: current.storageNodeId,
       storageNode: {
@@ -507,17 +500,16 @@ export async function restoreFileEntry(
     const data = { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null };
     if (children.length) {
       return await prisma.$transaction(async (tx) => {
-        const restored = await tx.fileEntry.updateMany({
-          where: { ...restoreWhere, OR: batch.map(({ id, relativePath, updatedAt }) => ({ id, relativePath, updatedAt })) },
-          data,
-        });
-        if (restored.count !== batch.length) throw new ConflictError(t("backend.storage.recycleBatchChanged"));
+        for (const { id, relativePath, updatedAt } of batch) {
+          const restored = await tx.fileEntry.updateMany({ where: { ...restoreWhere, id, relativePath, updatedAt }, data: { ...data, ...measured.get(id) } });
+          if (restored.count !== 1) throw new ConflictError(t("backend.storage.recycleBatchChanged"));
+        }
         return tx.fileEntry.findUniqueOrThrow({ where: { id: current.id } });
-      });
+      }, { timeout: 60_000 });
     }
     return await prisma.fileEntry.update({
       where: { ...restoreWhere, id: current.id, relativePath: current.relativePath, updatedAt: current.updatedAt },
-      data,
+      data: { ...data, ...measured.get(current.id) },
     });
   } finally {
     await releaseStorageQuotaGuard(capacity);

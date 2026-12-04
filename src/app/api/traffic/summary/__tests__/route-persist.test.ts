@@ -19,7 +19,7 @@ vi.mock("@/lib/monitoring/local-network", () => ({
 
 vi.mock("@/lib/auth/require-api-permission", () => ({
 	requireApiPermission: vi.fn(async () => ({
-		session: { userId: "u1", roles: ["viewer"] },
+		session: { userId: "u1", roles: ["admin"], currentTeamId: null },
 	})),
 }));
 

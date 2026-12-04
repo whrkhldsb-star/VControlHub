@@ -336,6 +336,7 @@ export default async function Page({
                 key={m.id}
                 item={m}
                 canManage={canManageMedia}
+                canPublish={sessionHasPermission(session, "image:write")}
                 listHref={mediaHref({ ...filters, page })}
               />
             ))}

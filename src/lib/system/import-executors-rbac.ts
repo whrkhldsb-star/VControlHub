@@ -8,7 +8,7 @@
 import { Prisma } from "@prisma/client";
 import { isEncrypted } from "@/lib/crypto/service";
 import { sealTwoFactorSecret } from "@/lib/auth/two-factor-secret";
-import { canPassSecondFactor, type StoredSecondFactor } from "@/lib/auth/two-factor-usability";
+import { isUsableAdministrator, type AdministratorLogin } from "@/lib/auth/administrator-usability";
 import { IMPORT_RESET_PASSWORD_HASH as RESET_HASH } from "@/lib/user/admin-invariant";
 
 import { ConflictError, ValidationError } from "@/lib/errors";
@@ -154,7 +154,8 @@ function importedFactorSeed(row: ExportFile["tables"]["users"][number]) {
 }
 
 /** The columns that decide whether an account can sign in. */
-export type ImportedLoginState = StoredSecondFactor & { status: string; passwordHash: string };
+export type ImportedLoginState = AdministratorLogin;
+export { isUsableAdministrator };
 
 /**
  * The sign-in columns an imported user row leaves behind: what importUsers
@@ -169,6 +170,7 @@ export function projectImportedLogin(
 ): ImportedLoginState {
   if (!current) {
     return {
+      username: r.username,
       passwordHash: r.passwordHash || RESET_HASH,
       status: (r.passwordHash && r.passwordHash !== RESET_HASH) || r.status === "DISABLED" ? r.status : "PENDING_PASSWORD_RESET",
       twoFactorEnabled: r.twoFactorEnabled && Boolean(r.twoFactorSecret),
@@ -180,6 +182,7 @@ export function projectImportedLogin(
   const restoresFactor = exportMode === "full" || Boolean(r.twoFactorSecret);
   const suppliesRecoveryCodes = r.twoFactorRecoveryCodes != null && r.twoFactorRecoveryCodes !== "";
   return {
+    username: r.username,
     passwordHash: r.passwordHash || current.passwordHash,
     status: needsReset && r.status !== "DISABLED" ? "PENDING_PASSWORD_RESET" : r.status,
     twoFactorEnabled: restoresFactor ? r.twoFactorEnabled && Boolean(r.twoFactorSecret) : current.twoFactorEnabled,
@@ -188,15 +191,6 @@ export function projectImportedLogin(
       ? (suppliesRecoveryCodes && (!restoresFactor || (r.twoFactorEnabled && r.twoFactorSecret)) ? r.twoFactorRecoveryCodes : null)
       : current.twoFactorRecoveryCodes,
   };
-}
-
-/**
- * An administrator who can still complete a sign-in on this instance: active,
- * with a usable password, and a second factor this instance can verify (a TOTP
- * seed or recovery code sealed under another ENCRYPTION_KEY cannot be).
- */
-export function isUsableAdministrator(user: ImportedLoginState): boolean {
-  return user.status === "ACTIVE" && user.passwordHash !== RESET_HASH && canPassSecondFactor(user);
 }
 
 // 4. Users (可选，条件性密码处理)
@@ -367,7 +361,7 @@ export async function importUserRoles(
  * whole, the session retirements it wrote included. */
 export async function assertImportHasActiveAdmin(tx: Tx) {
   const admins = await tx.$queryRaw<Array<ImportedLoginState & { id: string }>>`
-    SELECT u.id, u.status, u."passwordHash", u."twoFactorEnabled", u."twoFactorSecret", u."twoFactorRecoveryCodes"
+    SELECT u.id, u.username, u.status, u."passwordHash", u."twoFactorEnabled", u."twoFactorSecret", u."twoFactorRecoveryCodes"
     FROM "User" u
     JOIN "UserRole" ur ON ur."userId" = u.id
     JOIN "Role" r ON r.id = ur."roleId"

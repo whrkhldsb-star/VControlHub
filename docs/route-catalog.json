@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-01T22:10:11.667Z",
+  "generatedAt": "2026-12-04T03:10:01.797Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -581,6 +581,7 @@
       "inSidebarSystem": false,
       "declaredPermissions": [
         "image:read",
+        "image:write",
         "media:manage",
         "storage:read"
       ],
@@ -1001,6 +1002,7 @@
         "command:execute",
         "command:read",
         "health:read",
+        "playbook:read",
         "playbook:run",
         "server:read",
         "server:ssh"
@@ -1014,7 +1016,17 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:chat"
+        "ai:action:approve",
+        "ai:chat",
+        "command:approve",
+        "command:create",
+        "command:execute",
+        "command:read",
+        "health:read",
+        "playbook:read",
+        "playbook:run",
+        "server:read",
+        "server:ssh"
       ]
     },
     {
@@ -1027,7 +1039,17 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:chat"
+        "ai:action:approve",
+        "ai:chat",
+        "command:approve",
+        "command:create",
+        "command:execute",
+        "command:read",
+        "health:read",
+        "playbook:read",
+        "playbook:run",
+        "server:read",
+        "server:ssh"
       ]
     },
     {
@@ -1071,6 +1093,7 @@
         "command:execute",
         "command:read",
         "health:read",
+        "playbook:read",
         "playbook:run",
         "server:read",
         "server:ssh"
@@ -1084,7 +1107,17 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
-        "ai:chat"
+        "ai:action:approve",
+        "ai:chat",
+        "command:approve",
+        "command:create",
+        "command:execute",
+        "command:read",
+        "health:read",
+        "playbook:read",
+        "playbook:run",
+        "server:read",
+        "server:ssh"
       ]
     },
     {
@@ -1791,7 +1824,8 @@
       "declaredPermissions": [
         "command:approve",
         "command:read",
-        "deploy:run"
+        "deploy:run",
+        "server:read"
       ]
     },
     {
@@ -1806,7 +1840,8 @@
         "command:approve",
         "command:read",
         "deploy:read",
-        "deploy:run"
+        "deploy:run",
+        "server:read"
       ]
     },
     {
@@ -1952,6 +1987,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "storage:read",
         "storage:write"
       ]
     },
@@ -1976,6 +2012,7 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "storage:read",
         "storage:write"
       ]
     },
@@ -2276,6 +2313,8 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "storage:manage-node",
+        "storage:read",
         "task:read",
         "team:manage"
       ]
@@ -2870,7 +2909,8 @@
       "declaredPermissions": [
         "share:create",
         "share:manage",
-        "share:read"
+        "share:read",
+        "storage:read"
       ]
     },
     {
@@ -3129,9 +3169,11 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "server:read",
         "server:ssh",
         "storage:delete",
         "storage:manage-node",
+        "storage:read",
         "storage:write"
       ]
     },
@@ -3146,6 +3188,7 @@
         "server:ssh",
         "storage:delete",
         "storage:manage-node",
+        "storage:read",
         "storage:write"
       ]
     },

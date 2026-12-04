@@ -7,6 +7,7 @@ import { AiLiveActionPanel } from "../ai-live-action-panel";
 import { AiMessageList } from "../ai-message-list";
 import type { HostedActionLive, HostedActionLiveTarget, Message, StreamStep } from "../ai-types";
 import type { TrackedAction } from "../hooks/use-hosted-action-tracker";
+vi.mock("../../requests/actions", () => ({ reviewCommandAction: vi.fn() }));
 
 const live = (status: HostedActionLive["action"]["status"], target: Partial<HostedActionLiveTarget> = {}): HostedActionLive => ({
 	action: { id: "act-1", status, commandRequestId: "cmd-1" },
@@ -39,6 +40,19 @@ const tracked = (overrides: Partial<TrackedAction> = {}): TrackedAction => ({
 });
 
 describe("AiLiveActionPanel", () => {
+	it("lets an entitled reviewer decide a fully disclosed pending command in chat", async () => {
+		const pending = live("APPROVED");
+		pending.command!.status = "PENDING_APPROVAL";
+		pending.command!.riskLevel = "critical";
+		const action = tracked({ phase: "review", live: pending });
+		const { rerender } = render(<AiLiveActionPanel action={action} canCancel canReviewOwn onCancel={vi.fn()} />);
+		expect(screen.getByText("df -h")).toBeInTheDocument();
+		expect(screen.getByText("web-1")).toBeInTheDocument();
+		expect(await screen.findByRole("checkbox")).not.toBeChecked();
+		expect(document.querySelector('[value="approve"]')).toBeDisabled();
+		rerender(<AiLiveActionPanel action={action} canCancel onCancel={vi.fn()} />);
+		expect(document.querySelector('[value="approve"]')).toBeNull();
+	});
 	it("shows a running command's target, masked output and a Cancel button", () => {
 		const onCancel = vi.fn();
 		render(<AiLiveActionPanel action={tracked()} canCancel onCancel={onCancel} />);

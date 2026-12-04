@@ -28,6 +28,11 @@ vi.mock("@/lib/db", async () => {
 	const prisma: Record<string, unknown> = {
 		$queryRaw: vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
 			const sql = Array.isArray(strings) ? strings.join("") : "";
+			if (sql.includes("FROM itsm_connections")) {
+				const [id, direction, provider, teamId, enc] = values;
+				const row = connectionStore.get(String(id));
+				return row?.enabled && row.direction === direction && row.provider === provider && row.teamId === teamId && row.credentialsEnc === enc ? [{ config: row.config }] : [];
+			}
 			if (sql.includes("FROM teams")) {
 				const teamId = typeof values[0] === "string" ? values[0] : "";
 				if (!teamId || deletedTeams.has(teamId)) return [];
@@ -81,6 +86,10 @@ vi.mock("@/lib/db", async () => {
 				}) => {
 					const prev = connectionStore.get(where.id);
 					if (!prev) return { count: 0 };
+					if (failNextConnectionAcknowledgment && data.lastInboundAt && data.lastError === null) {
+						failNextConnectionAcknowledgment = false;
+						throw new Error("event store unavailable");
+					}
 					connectionStore.set(where.id, {
 						...prev,
 						...data,
@@ -436,20 +445,20 @@ describe("ITSM service", () => {
 		expect(updated.config.webhookUrl).toBeUndefined();
 	});
 
-	it("still replaces the config when one is supplied", async () => {
+	it("preserves disabled inbound creation on a partial config update", async () => {
 		const conn = await createItsmConnection({
 			name: "Inbound only",
 			provider: "slack",
 			direction: "inbound",
 			credentials: { webhookSecret: "secret" },
-			config: { defaultCategory: "ops", createOnInbound: true },
+			config: { defaultCategory: "ops", createOnInbound: false },
 		});
 
 		const updated = await updateItsmConnection(conn.id, {
 			config: { defaultCategory: "billing" },
 		});
 
-		expect(updated.config).toEqual({ defaultCategory: "billing" });
+		expect(updated.config).toEqual({ defaultCategory: "billing", createOnInbound: false });
 	});
 
 	it("rejects a PATCH with no fields at all", async () => {
@@ -655,6 +664,7 @@ describe("ITSM service", () => {
 		expect(conn.teamId).toBe("team_ops");
 		const rawBody = JSON.stringify({
 			eventType: "ticket.create",
+			externalId: "team-create",
 			ticket: { title: "Scoped", description: "from team conn" },
 		});
 		const sig = createHmac("sha256", "sec").update(rawBody).digest("hex");
@@ -690,6 +700,7 @@ describe("ITSM service", () => {
 		});
 		const rawBody = JSON.stringify({
 			eventType: "ticket.comment",
+			externalId: "team-comment",
 			ticketId: "tk_foreign",
 			comment: { body: "cross-team poke" },
 		});
@@ -787,21 +798,11 @@ describe("ITSM service", () => {
 		expect(ticketStore.get(ticketId)?.status).toBe("IN_PROGRESS");
 	});
 
-	it("records the combined update marker even without a sender event ID", async () => {
+	it("rejects unkeyed mutating generic callbacks before recording any side effect", async () => {
 		const request = await combinedUpdateRequest();
-		const { ticketId } = request.json;
-		const first = await handleInboundWebhook(request);
-		expect(first.event).toMatchObject({ externalId: null, ticketId, payload: { applied: true, action: "comment_status_update" } });
-		const tx = vi.mocked(addTicketComment).mock.calls[0]![0].db;
-		expect(tx?.itsmEvent.update).toHaveBeenCalledWith({
-			where: { id: first.event.id }, data: expect.objectContaining({ ticketId, status: "ok", payload: expect.objectContaining({ applied: true, action: "comment_status_update", sourceConnectionId: request.connectionId }) }),
-		});
-		// A second unkeyed delivery is a new comment with the already-current status.
-		const second = await handleInboundWebhook(request);
-		expect(second.action).toBe("comment");
-		expect(second.event.id).not.toBe(first.event.id);
-		expect(addTicketComment).toHaveBeenCalledTimes(2);
-		expect(updateTicketStatus).toHaveBeenCalledTimes(1);
+		await expect(handleInboundWebhook(request)).rejects.toMatchObject({ status: 400 });
+		expect(addTicketComment).not.toHaveBeenCalled();
+		expect(updateTicketStatus).not.toHaveBeenCalled();
 	});
 
 	it("ignores non-admin body.teamId spoof on create", async () => {

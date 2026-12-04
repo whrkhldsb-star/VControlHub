@@ -39,6 +39,7 @@ const {
   assertStorageAccessMock: vi.fn<(input: { relativePath?: string | null }) => Promise<StorageAccessDecision>>(() => Promise.resolve({ allowed: true })),
   prismaMock: {
     userStorageAccess: { findMany: vi.fn() },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     server: { findUnique: vi.fn() },
     downloadTask: {
@@ -107,6 +108,7 @@ vi.mock("@/lib/storage/access-control", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
+vi.mock("@/lib/downloads/publication-lock", () => ({ lockDownloadPublication: vi.fn(async () => Object.assign(vi.fn(), { assertHeld: vi.fn(), signal: new AbortController().signal })) }));
 vi.mock("@/lib/logging", () => ({ logError: logErrorMock, createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }) }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: auditUserActionMock }));
 vi.mock("@/lib/downloads/redirect-chain", () => ({
@@ -347,6 +349,8 @@ describe("/api/downloads", () => {
     assertStorageAccessMock.mockReset();
     assertStorageAccessMock.mockResolvedValue({ allowed: true });
     prismaMock.$transaction.mockImplementation((work) => work(prismaMock));
+    const server = serverFixture();
+    prismaMock.$queryRaw.mockResolvedValue([{ ...server, nodeId: server.storageNode.id, basePath: server.storageNode.basePath }]);
     prismaMock.server.findUnique.mockResolvedValue(serverFixture());
     prismaMock.downloadTask.create.mockReset();
     prismaMock.downloadTask.create.mockResolvedValue({ id: "task_1" });
@@ -933,7 +937,7 @@ describe("/api/downloads", () => {
     expect(again.tasks.find((row) => row.id === "task_gone")?.status).toBe("RUNNING");
   });
 
-  it("refreshes a completed direct download from the remote process exit state", async () => {
+  it("publishes a ready direct download during refresh before returning its download link", async () => {
     prismaMock.downloadTask.findFirst.mockResolvedValueOnce({
       id: "task_direct",
       createdBy: "u_1",
@@ -947,7 +951,7 @@ describe("/api/downloads", () => {
       fileName: "file.iso",
       server: serverFixture(),
     });
-    execRemoteCommandMock.mockResolvedValueOnce({ stdout: "COMPLETED\n2048\n", stderr: "", exitCode: 0 });
+    execRemoteCommandMock.mockResolvedValueOnce({ stdout: "READY\n2048\n", stderr: "", exitCode: 0 }).mockResolvedValueOnce({ stdout: "PUBLISHED", exitCode: 0 });
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 1 });
 
     const response = await PATCH(new Request("https://example.com/api/downloads", {
@@ -972,10 +976,10 @@ describe("/api/downloads", () => {
       },
     });
     expect(execRemoteCommandMock).toHaveBeenCalledWith(expect.objectContaining({
-      command: expect.stringContaining("app-dl-task_direct.pid.exit"),
+      command: expect.stringContaining("/proc/self/fd/9/exit.publish"),
     }));
     expect(prismaMock.downloadTask.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "task_direct", status: { in: ["PENDING", "RUNNING"] } },
+      where: { id: "task_direct", status: "RUNNING" },
       data: expect.objectContaining({
         status: "COMPLETED",
         progress: "下载完成",
@@ -1500,7 +1504,7 @@ describe("/api/downloads", () => {
     }));
     expect(execRemoteCommandMock.mock.calls[0]![0].command).toContain("task_nopid");
     // A user cancel leaves the tombstone before it looks for processes.
-    expect(execRemoteCommandMock.mock.calls[0]![0].command).toContain("/tmp/app-dl-task_nopid.cancel");
+    expect(execRemoteCommandMock.mock.calls[0]![0].command).toContain("/proc/self/fd/9/cancel");
   });
 
   it("keeps cancellation pending without sending a probe to a rebound host", async () => {

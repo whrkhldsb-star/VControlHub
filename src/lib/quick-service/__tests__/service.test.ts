@@ -9,6 +9,7 @@ const { prismaMock, execFileSyncMock, execFileMock, spawnSyncMock, mkdirSyncMock
 			findUnique: vi.fn(),
 			create: vi.fn(),
 			update: vi.fn(),
+			updateMany: vi.fn(async () => ({ count: 1 })),
 			delete: vi.fn(),
 		},
 		server: { findFirst: vi.fn() },
@@ -139,8 +140,10 @@ function dockerRunArgs(): string[] {
 }
 
 /** The post-start acceptance check's `docker inspect` (status|health|restarts). */
-function isStateInspect(args: string[]) {
-	return args[0] === "inspect" && String(args[1]).includes("{{.State.Status}}|");
+function stateInspectResult(args: string[], health = "") {
+	if (args[0] !== "inspect") return "";
+	if (args[1] === "--format={{.State.Status}}|{{.Id}}") return `running|${args[2]}\n`;
+	return String(args[1]).includes("{{.State.Status}}|") ? `running|${health}|0\n` : "";
 }
 
 /** execFile routing helper: default success, with per-argv overrides. */
@@ -201,7 +204,7 @@ describe("quick service docker lifecycle", () => {
 		containerHealthGate.timeoutMs = 0;
 		// Every container reports "running, no healthcheck, no restarts" to the
 		// post-start acceptance check unless a test says otherwise.
-		execFileSyncMock.mockImplementation((_file: string, args: string[]) => isStateInspect(args) ? "running||0\n" : "");
+		execFileSyncMock.mockImplementation((_file: string, args: string[]) => stateInspectResult(args));
 		routeExecFile({});
 		spawnSyncMock.mockImplementation((file: string, args: string[]) => {
 			// Route docker logs through the same fixture surface as execFileSync
@@ -656,7 +659,7 @@ describe("quick service docker lifecycle", () => {
 		});
 		prismaMock.quickService.update.mockResolvedValue({});
 		execFileSyncMock.mockImplementation((file: string, args: string[]) => {
-			if (file === "docker" && isStateInspect(args)) return "running|healthy|0\n";
+			if (file === "docker" && stateInspectResult(args)) return stateInspectResult(args, "healthy");
 			if (file === "docker" && args[0] === "inspect") return "healthy\n";
 			if (file === "docker" && args[0] === "logs") return "old line\nservice ready\n";
 			return "";
@@ -819,13 +822,14 @@ describe("quick service docker lifecycle", () => {
 	it("status sync records the container that runs now, clearing a stuck install", async () => {
 		// An install whose final save failed left "installing" and the replaced container's id.
 		prismaMock.quickService.findUnique.mockResolvedValueOnce({ ...hubIdentity, id: "svc-sync", slug: "demo", status: "installing", containerId: "oldcontainer1" });
-		execFileSyncMock.mockImplementationOnce(() => "running|newcontainer1234abcd\n");
+		ownership.mockResolvedValueOnce(newId);
+		execFileSyncMock.mockImplementationOnce(() => `running|${newId}\n`);
 		prismaMock.quickService.update.mockResolvedValueOnce({});
 
 		await expect(syncServiceStatus("demo")).resolves.toBe("running");
 		expect(prismaMock.quickService.update).toHaveBeenCalledWith({
 			where: { instanceKey_slug: { instanceKey: "hub-host", slug: "demo" } },
-			data: { status: "running", error: null, containerId: "newcontainer1234abcd" },
+			data: { status: "running", error: null, containerId: newId },
 		});
 	});
 
@@ -991,7 +995,7 @@ describe("quick service docker lifecycle", () => {
 		prismaMock.quickService.findUnique.mockResolvedValueOnce({ ...hubIdentity, id: "svc-upd", slug: "demo", name: "Demo", category: "other", icon: "pkg", description: "Demo", image: "example/demo:new", port: 18080, path: "/demo/", envJson: "{}", volumesJson: "[]", internalPort: null, extraPortsJson: "[]", command: null, status: "running" });
 		prismaMock.quickService.update.mockResolvedValue({});
 		execFileSyncMock.mockImplementation((file: string, args: string[]) => {
-			if (file === "docker" && isStateInspect(args)) return "running|healthy|0\n";
+			if (file === "docker" && stateInspectResult(args)) return stateInspectResult(args, "healthy");
 			if (file === "docker" && args[0] === "inspect") return "healthy\n";
 			if (file === "docker" && args[0] === "logs") return "ready\n";
 			return "";

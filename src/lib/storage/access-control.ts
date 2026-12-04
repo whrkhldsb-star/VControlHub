@@ -13,6 +13,7 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 
 export type StorageAccessOperation = "read" | "write" | "delete";
+type WriteMember = { relativePath: string; size: number | bigint | null; indexedSize?: number | bigint | null };
 
 /**
  * Stable machine-readable denial codes carried in `StorageAccessDecision.reason`.
@@ -87,7 +88,7 @@ export function parseNullableBigIntInput(value: unknown): bigint | null {
 async function getGrantUsageBytes(input: { storageNodeId: string; pathPrefix: string; caseInsensitive?: boolean }) {
   const normalizedPrefix = normalizeAccessPath(input.pathPrefix);
   if (normalizedPrefix === null) return BigInt(0);
-  const exact = input.caseInsensitive ? { equals: normalizedPrefix, mode: "insensitive" as const } : normalizedPrefix;
+  const exact = input.caseInsensitive ? { equals: escapeLikeLiteral(normalizedPrefix), mode: "insensitive" as const } : normalizedPrefix;
   const mode = input.caseInsensitive ? { mode: "insensitive" as const } : {};
   const usage = await prisma.fileEntry.aggregate({
     where: {
@@ -116,7 +117,7 @@ async function getReplacedFileBytes(storageNodeId: string, targetPath: string, c
   const existing = await prisma.fileEntry.findFirst({
     where: {
       storageNodeId,
-      relativePath: caseInsensitive ? { equals: targetPath, mode: "insensitive" as const } : targetPath,
+      relativePath: caseInsensitive ? { equals: escapeLikeLiteral(targetPath), mode: "insensitive" as const } : targetPath,
       isDeleted: false,
       entryType: "FILE",
     },
@@ -126,7 +127,7 @@ async function getReplacedFileBytes(storageNodeId: string, targetPath: string, c
 }
 
 /**
- * Quota semantics: a grant's quotaBytes bounds the live file bytes under its
+ * Quota semantics: a grant's quotaBytes bounds live and recycled file bytes under its
  * pathPrefix on that node, whoever wrote them — users with grants on the same
  * directory share what is stored there, each measured against their own
  * grant. writeBytes is the full size of the file being written; overwriting
@@ -140,7 +141,7 @@ export async function assertStorageAccess(input: {
   writeBytes?: number | bigint | null;
   /** Directory sync cannot account for files before they are written. */
   unmeteredTreeWrite?: boolean;
-  writeMembers?: ReadonlyArray<{ relativePath: string; size: number | bigint | null }>;
+  writeMembers?: ReadonlyArray<WriteMember>;
   quotaLock?: Awaited<ReturnType<typeof lockStorageWrite>>;
   measureMove?: () => Promise<{ bytes: bigint; largest: bigint; version: string }>;
   /** A directory arriving at once: the per-file limit applies to its largest file, the quota to writeBytes. */
@@ -150,11 +151,9 @@ export async function assertStorageAccess(input: {
    * grant's prefix, they are counted there and the move does not grow it.
    */
   movedFrom?: string | null;
-}): Promise<StorageAccessDecision> {
+}, db: Pick<Prisma.TransactionClient, "storageNode" | "userStorageAccess"> = prisma): Promise<StorageAccessDecision> {
   const requiredPermission = input.operation === "delete" ? "storage:delete" : input.operation === "read" ? "storage:read" : "storage:write";
-  const hasPermission = sessionHasPermission(input.session, requiredPermission)
-    || (input.operation === "read" && (sessionHasPermission(input.session, "storage:write") || sessionHasPermission(input.session, "storage:delete")));
-  if (!hasPermission) {
+  if (!sessionHasPermission(input.session, requiredPermission)) {
     return { allowed: false, reason: STORAGE_ACCESS_DENIED_REASONS.missingPermission };
   }
 
@@ -167,7 +166,7 @@ export async function assertStorageAccess(input: {
   // restored (activeCustomerTeamWhere); backups and exports do not come
   // through this operational gate.
   const nodeScope = activeCustomerTeamWhere(input.session);
-  const node = await prisma.storageNode.findFirst({
+  const node = await db.storageNode.findFirst({
     where: { id: input.storageNodeId, ...nodeScope },
     select: { id: true, driver: true, basePath: true, server: { select: { operatingSystem: true } } },
   });
@@ -189,7 +188,7 @@ export async function assertStorageAccess(input: {
     return { allowed: true };
   }
 
-  const grants = await loadStorageGrants(input.session.userId, input.storageNodeId);
+  const grants = await loadStorageGrants(input.session.userId, input.storageNodeId, db);
 
   // Path grants narrow a customer account, like per-server rows: without any
   // grant on this node the identity template's permissions apply to all of it.
@@ -290,7 +289,10 @@ export async function assertStorageAccess(input: {
         const replacedBytes = isRecycleRestore || members ? BigInt(0) : await getReplacedFileBytes(input.storageNodeId, targetPath, caseInsensitive);
         for (const grant of quotas) {
           const usedBytes = await getGrantUsageBytes({ storageNodeId: input.storageNodeId, pathPrefix: grant.pathPrefix, caseInsensitive });
-          const addedBytes = isRecycleRestore ? BigInt(0) : charges.get(grant.id)!.bytes;
+          // The bin already pays for indexed sizes. Restore charges just the change on disk, per grant.
+          const addedBytes = isRecycleRestore ? (members ?? []).reduce((delta, member) =>
+            member.indexedSize !== undefined && pathMatchesGrant(member.relativePath, grant.pathPrefix, caseInsensitive)
+              ? delta + BigInt(member.size ?? 0) - BigInt(member.indexedSize ?? 0) : delta, BigInt(0)) : charges.get(grant.id)!.bytes;
           if (usedBytes - replacedBytes + addedBytes > grant.quotaBytes!) {
             await releaseQuotaGuard();
             return { allowed: false, reason: STORAGE_ACCESS_DENIED_REASONS.quotaExceeded, matchedGrantId: grant.id };
@@ -332,10 +334,11 @@ export async function lockStorageWriteAccess(
     relativePath: string;
     sourcePath?: string;
     withOperationLock?: boolean;
+    measureRestore?: () => Promise<WriteMember[]>;
   },
 ) {
   const needsMeteredQuota =
-    (input.writeBytes !== null && input.writeBytes !== undefined) || input.measureMove !== undefined;
+    (input.writeBytes !== null && input.writeBytes !== undefined) || input.measureMove !== undefined || input.measureRestore !== undefined;
   let withQuota = needsMeteredQuota
     ? await sessionHasQuotaGrantsOnNode(input.session, input.storageNodeId)
     : false;
@@ -346,7 +349,12 @@ export async function lockStorageWriteAccess(
       withOperationLock: input.withOperationLock,
     });
     try {
-      const decision = await assertStorageAccess({ ...input, quotaLock: lock });
+      let decision = await assertStorageAccess({ ...input, quotaLock: lock });
+      if (decision.allowed && input.measureRestore) {
+        const members = await input.measureRestore();
+        decision = await assertStorageAccess({ ...input, quotaLock: lock, writeMembers: members,
+          writeBytes: members.reduce((sum, member) => sum + BigInt(member.size ?? 0), BigInt(0)) });
+      }
       if (decision.allowed) return { ...decision, releaseQuotaGuard: lock.release };
       await lock.release();
       return decision;
@@ -362,11 +370,11 @@ export async function lockStorageWriteAccess(
   return { allowed: false, reason: STORAGE_ACCESS_DENIED_REASONS.noAccess } satisfies StorageAccessDecision;
 }
 
-async function loadStorageGrants(userId: string, storageNodeId: string) {
+async function loadStorageGrants(userId: string, storageNodeId: string, db: Pick<Prisma.TransactionClient, "userStorageAccess"> = prisma) {
   const grants: StorageAccessGrantRow[] = [];
   let grantCursor: { id: string } | undefined;
   do {
-    const page = await prisma.userStorageAccess.findMany({
+    const page = await db.userStorageAccess.findMany({
       where: { userId, storageNodeId },
       orderBy: { id: "asc" },
       take: 500,

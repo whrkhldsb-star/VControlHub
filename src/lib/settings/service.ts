@@ -1,5 +1,6 @@
 import { lockSettingBindings, relatedSettingKeys, validateSettingBindings, publicOffsiteEndpoint } from "./bindings";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
+import { isTurnstileSecretRejected, turnstileSecretForWrite, TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING } from "@/lib/auth/turnstile-preflight";
 import { getAppName } from "@/lib/branding";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -15,6 +16,7 @@ import { rememberRuntimeSettingNumber } from "@/lib/runtime-settings/cached";
 import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
 import { invalidateApprovalPolicyCache, isApprovalPolicySettingKey } from "@/lib/command/approval-policy-settings";
+import { DEFAULT_APPROVAL_POLICIES as policyDefaults } from "@/lib/command/approval-policy";
 import {
 	invalidateMaskOutputAtRestCache,
 	MASK_OUTPUT_AT_REST_SETTING_KEY,
@@ -93,13 +95,13 @@ const DEFAULTS: Record<string, string> = {
 	// Sync login to target servers that follow the platform setting: the way it always worked unless changed.
 	"sync.targetAuthDefault": "credential",
 	// R19: Command & AI approval policy defaults
-	"command.approvalPolicy": "never",
-	"ai.commandApprovalPolicy": "high_risk",
-	"deploy.approvalPolicy": "always",
-	"command.selfReview": "platform_admins",
+	"command.approvalPolicy": policyDefaults.commandApprovalPolicy,
+	"ai.commandApprovalPolicy": policyDefaults.aiCommandApprovalPolicy,
+	"deploy.approvalPolicy": policyDefaults.deployApprovalPolicy,
+	"command.selfReview": policyDefaults.commandSelfReview,
 	"command.maskOutputAtRest": "true",
-	"ai.maxAutomationMode": "full_auto",
-	"ai.fullAutoAllowCritical": "false",
+	"ai.maxAutomationMode": policyDefaults.aiMaxAutomationMode,
+	"ai.fullAutoAllowCritical": String(policyDefaults.aiFullAutoAllowCritical),
 	...Object.fromEntries(
 		Object.entries(RUNTIME_SETTING_DEFINITIONS).map(([key, definition]) => [key, String(definition.defaultValue)])
 	),
@@ -284,6 +286,7 @@ export async function setManySettings(
 ): Promise<void> {
 	const normalized = entries.map(({ key, value }) => ({ key, value: normalizeStoredSetting(key, value) }));
 	const related = relatedSettingKeys(normalized.map((row) => row.key));
+	const writes = new Map(normalized.map(({ key, value }) => [key, value]));
 	const touchesAiOps = normalized.some((row) => AI_OPS_BINDING_SETTING_KEYS.has(row.key));
 	await prisma.$transaction(async (tx) => {
 		if (touchesAiOps) {
@@ -292,13 +295,16 @@ export async function setManySettings(
 		if (related.size) {
 			await lockSettingBindings(tx);
 			const rows = await tx.setting.findMany({ where: { key: { in: [...related] } }, select: { key: true, value: true } });
-			validateSettingBindings(new Map(rows.map((r) => [r.key, r.value])), new Map(normalized.map((r) => [r.key, r.value])), readStoredSecret);
+			const current = new Map(rows.map((r) => [r.key, r.value]));
+			validateSettingBindings(current, writes, readStoredSecret);
+			const secret = turnstileSecretForWrite(writes, () => readStoredSecret(current.get(TURNSTILE_SECRET_KEY_SETTING) ?? ""));
+			if (secret && await isTurnstileSecretRejected(secret)) throw new ValidationError(t("backend.settings.turnstileSecretRejected"));
 		}
 		for (const { key, value } of normalized) {
 			const stored = { value: toStoredValue(key, value), updatedBy: actorId };
 			await tx.setting.upsert({ where: { key }, create: { key, ...stored }, update: stored });
 		}
-	});
+	}, related.has(TURNSTILE_SITE_KEY_SETTING) ? { timeout: 20_000 } : undefined);
 	rememberSaved(normalized);
 }
 

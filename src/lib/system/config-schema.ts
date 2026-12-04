@@ -189,6 +189,8 @@ const userServerAccessExportSchema = z.object({
 
 const storageNodeExportSchema = z.object({
   teamId: z.string().nullable().optional(),
+  // Older packages predate this hint and are recognized by their shipped layouts.
+  generatedCustomerRoot: z.literal(true).optional(),
 
   id: z.string(),
   name: z.string(),

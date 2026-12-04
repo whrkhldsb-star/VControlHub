@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * relativePath *and* album (see `/api/images/list`), so after searching for
  * "cover" every subsequent upload was filed into an album literally named
  * "cover" — silently, with no field on screen saying so. The album now comes
- * from `publishForm.album`, which has its own input.
+ * from `uploadForm.album`, which has its own input.
  *
  * Beyond that, the destructive paths get the attention: batch delete must refuse
  * an empty selection, must not fire twice on a double click, and a failed single
@@ -127,7 +127,7 @@ describe("useImageBedActions", () => {
 		it("uses the dedicated album field when one is set", async () => {
 			const { args } = setup({ search: "cover" });
 			const { result } = renderHook(() => useImageBedActions(args as never));
-			act(() => { result.current.setPublishForm((pf) => ({ ...pf, album: "  vacation  " })); });
+			act(() => { result.current.setUploadForm((form) => ({ ...form, album: "  vacation  " })); });
 			await act(async () => { await result.current.handleUpload(fileList([imageFile()])); });
 			const call = mocks.csrfFetch.mock.calls.find((c) => c[0] === "/api/images/upload");
 			expect((call![1].body as FormData).get("album")).toBe("vacation");
@@ -136,7 +136,7 @@ describe("useImageBedActions", () => {
 		it("omits a whitespace-only album rather than creating one named ' '", async () => {
 			const { args } = setup();
 			const { result } = renderHook(() => useImageBedActions(args as never));
-			act(() => { result.current.setPublishForm((pf) => ({ ...pf, album: "   " })); });
+			act(() => { result.current.setUploadForm((form) => ({ ...form, album: "   " })); });
 			await act(async () => { await result.current.handleUpload(fileList([imageFile()])); });
 			const call = mocks.csrfFetch.mock.calls.find((c) => c[0] === "/api/images/upload");
 			expect((call![1].body as FormData).get("album")).toBeNull();
@@ -146,7 +146,7 @@ describe("useImageBedActions", () => {
 			const { args } = setup();
 			const { result } = renderHook(() => useImageBedActions(args as never));
 			act(() => {
-				result.current.setPublishForm((pf) => ({ ...pf, storageNodeId: "node_1", relativePath: "img/2026" }));
+				result.current.setUploadForm((form) => ({ ...form, storageNodeId: "node_1", relativePath: "img/2026" }));
 			});
 			await act(async () => { await result.current.handleUpload(fileList([imageFile()])); });
 			const body = mocks.csrfFetch.mock.calls.find((c) => c[0] === "/api/images/upload")![1].body as FormData;

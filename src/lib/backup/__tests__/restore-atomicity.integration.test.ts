@@ -79,7 +79,7 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
     writeFileSync(join(work, ".env.restore"), `DATABASE_URL=${url}\n`);
     // A dump that dies after its schema and data statements have executed.
     failingDump = join(work, "database.sql.gz");
-    writeFileSync(failingDump, gzipSync(`${dump.stdout}\nSELECT 1/0;\n`));
+    writeFileSync(failingDump, gzipSync(`${dump.stdout}\nCOPY public.probe (id) FROM stdin;\nnot-an-integer\n\\.\n`));
   });
 
   afterAll(() => {
@@ -103,7 +103,7 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
     mkdirSync(appDir);
     const result = runRestore(["database", failingDump], appDir);
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toMatch(/division by zero/);
+    expect(result.stderr).toMatch(/invalid input syntax for type integer/);
     expect(psql(url, "SELECT v FROM probe WHERE id = 1")).toBe("live-data");
     expect(psql(url, "SELECT to_regclass('public.created_after_backup') IS NOT NULL")).toBe("t");
   });
@@ -122,7 +122,7 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
 
     const result = runRestore(["full", archive, "all", appDir], appDir);
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("division by zero");
+    expect(result.stderr).toContain("invalid input syntax for type integer");
     expect(readFileSync(join(appDir, "storage", "state.txt"), "utf8")).toBe("live");
     expect(psql(url, "SELECT v FROM probe WHERE id = 1")).toBe("live-data");
   });
@@ -197,6 +197,8 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
 
   it("backs up and restores a quoted non-public application schema without resetting public", () => {
     const scratch = database + "_custom";
+    const role = database + "_writer";
+    const password = createHash("sha256").update(work + role).digest("hex");
     psql(adminUrl("postgres"), "CREATE DATABASE " + scratch);
     try {
       const conn = adminUrl(scratch);
@@ -204,15 +206,18 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
       mkdirSync(install);
       const schema = "Application Data";
       const withSchema = new URL(conn);
+      withSchema.username = role;
+      withSchema.password = password;
       withSchema.searchParams.set("schema", schema);
       const envFile = join(install, ".env.local");
       writeFileSync(envFile, "DATABASE_URL=" + withSchema.toString() + "\n");
       const env = { ...restoreEnv(install, envFile), DATABASE_URL: withSchema.toString() };
-      psql(conn, 'CREATE SCHEMA "Application Data"; SET search_path = "Application Data"; CREATE TABLE "User"(id int); INSERT INTO "User" VALUES (1); CREATE TABLE "Role"(id int); INSERT INTO "Role" VALUES (1); CREATE TABLE "StorageNode"(id int); CREATE TABLE servers(id int); CREATE TABLE public.outside_app(id int)');
+      psql(conn, `CREATE ROLE ${role} LOGIN PASSWORD '${password}'; REVOKE CREATE ON SCHEMA public FROM PUBLIC; CREATE TABLE public.outside_app(id int);
+        CREATE SCHEMA "Application Data" AUTHORIZATION ${role}; SET ROLE ${role}; SET search_path = "Application Data"; CREATE TABLE "User"(id int); INSERT INTO "User" VALUES (1); CREATE TABLE "Role"(id int); INSERT INTO "Role" VALUES (1); CREATE TABLE "StorageNode"(id int); CREATE TABLE servers(id int)`);
       const archive = join(work, "custom.sql.gz");
       const backup = spawnSync(process.execPath, [join(REPO_ROOT, "scripts/backup.mjs"), archive], { encoding: "utf8", env });
       expect(backup.status, backup.stderr).toBe(0);
-      psql(conn, 'DELETE FROM "Application Data"."User"; CREATE TABLE "Application Data".extra(id int); INSERT INTO public.outside_app VALUES (7)');
+      psql(conn, `INSERT INTO public.outside_app VALUES (7); SET ROLE ${role}; DELETE FROM "Application Data"."User"; CREATE TABLE "Application Data".extra(id int)`);
       const restored = spawnSync(process.execPath, [RESTORE_SCRIPT, "database", archive], { encoding: "utf8", env });
       expect(restored.status, restored.stderr).toBe(0);
       expect(psql(conn, 'SELECT id FROM "Application Data"."User"')).toBe("1");
@@ -220,15 +225,25 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
       expect(psql(conn, "SELECT count(*) FROM pg_tables WHERE schemaname = 'Application Data' AND tablename = 'extra'")).toBe("0");
     } finally {
       psql(adminUrl("postgres"), "DROP DATABASE " + scratch + " WITH (FORCE)");
+      psql(adminUrl("postgres"), "DROP ROLE IF EXISTS " + role);
     }
   });
 
   it("restores the application's real migrated schema inside one transaction", () => {
     // The dump flags match scripts/backup.mjs; DATABASE_URL is the migrated test database.
-    const source = spawnSync("pg_dump", [process.env.DATABASE_URL!, "--no-owner", "--no-privileges", "--clean", "--if-exists"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
+    const source = spawnSync("pg_dump", [process.env.DATABASE_URL!, "--schema=public", "--no-owner", "--no-privileges", "--clean", "--if-exists"], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 });
     expect(source.status, source.stderr).toBe(0);
     const dumpFile = join(work, "app-schema.sql.gz");
-    writeFileSync(dumpFile, gzipSync(source.stdout + installedRows));
+    // Seed the fixture through COPY, exactly as pg_dump does. Never append
+    // arbitrary application SQL to the stream accepted by offline recovery.
+    const seeded = source.stdout.replace(/COPY public\."(User|Role)" \(([^\n]+)\) FROM stdin;\r?\n\\\./g,
+      (_, table: string, fields: string) => {
+        // Get an actual row with every database default materialized. The source
+        // transaction rolls back and a populated source needs no fixture at all.
+        const row = psql(process.env.DATABASE_URL!, `BEGIN; ${installedRows} COPY (SELECT ${fields} FROM public."${table}" LIMIT 1) TO STDOUT; ROLLBACK;`);
+        return `COPY public."${table}" (${fields}) FROM stdin;\n${row}\n\\.`;
+      });
+    writeFileSync(dumpFile, gzipSync(seeded));
     const scratch = `${database}_schema`;
     psql(adminUrl("postgres"), `CREATE DATABASE ${scratch}`);
     try {
@@ -351,10 +366,11 @@ describe.skipIf(!enabled)("restore.mjs atomicity against PostgreSQL", () => {
       const dump = spawnSync("pg_dump", [scratchUrl, "--no-owner", "--no-privileges", "--clean", "--if-exists"], { encoding: "utf8" });
       psql(scratchUrl, "UPDATE probe SET v = 'live-data'");
       const slowDump = join(work, "slow.sql.gz");
-      // Hold the import transaction open after its DROP/CREATE/COPY ran.
-      writeFileSync(slowDump, gzipSync(`${dump.stdout}
-SELECT pg_sleep(3);
-`));
+      // A test-only event trigger holds the transaction after COPY. The
+      // restore grammar must never accept ad-hoc sleep calls from the archive.
+      psql(scratchUrl, `CREATE FUNCTION pause_test_index() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(3); END $$;
+        CREATE EVENT TRIGGER pause_restore ON ddl_command_end WHEN TAG IN ('CREATE INDEX') EXECUTE FUNCTION pause_test_index()`);
+      writeFileSync(slowDump, gzipSync(`${dump.stdout}\nCREATE INDEX pause_probe ON public.probe USING btree (id);\n`));
       writeFileSync(join(work, ".env.race"), `DATABASE_URL=${scratchUrl}
 `);
       const appDir = join(work, "app-race");

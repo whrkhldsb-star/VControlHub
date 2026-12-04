@@ -136,8 +136,7 @@ const ACCOUNT_FAILURE_RETENTION_MS = 15 * 60 * 1000;
 export type LockoutScope = "client" | "account";
 
 function lockoutKey(username: string) {
-	// Match the trimmed, case-sensitive username used by authenticateUser.
-	return username.trim().slice(0, 64);
+	return `login:account:${username.trim().slice(0, 64)}`;
 }
 
 /**
@@ -165,7 +164,7 @@ export function rateLimitIpKey(clientIp: string | null | undefined): string {
 }
 
 function clientLockoutKey(username: string, clientIp: string | null | undefined) {
-	return `${lockoutKey(username)}@${rateLimitIpKey(clientIp)}`;
+	return `login:client:${JSON.stringify([username.trim().slice(0, 64), rateLimitIpKey(clientIp)])}`;
 }
 
 async function readLock(key: string) {
@@ -229,7 +228,7 @@ const UNKNOWN_CREDENTIAL_LOCK_MS = 5 * 60 * 1000;
 
 function credentialClientKey(scope: string, clientIp: string): string | null {
 	const address = rateLimitIpKey(clientIp);
-	// ":" keeps these apart from login counters: a username cannot contain one.
+	// This prefix is distinct from every login counter, regardless of submitted names.
 	return address && address !== "unknown" ? `credential:${scope}@${address}` : null;
 }
 
@@ -278,7 +277,7 @@ export async function recordLoginFailureAsync(
 function attemptLockoutKey(key: string) {
 	// Separate from `recordFailures` lockout keys so settling a reserved
 	// challenge never double-increments `recordLoginFailureAsync`'s failCount.
-	return `attempt:${key}`;
+	return `login:reservation:${key}`;
 }
 
 export type LoginAttemptReservation = {

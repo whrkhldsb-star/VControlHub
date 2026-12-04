@@ -300,6 +300,9 @@ async function recoverOne(
   const maskedUnknownStderr = (await maskOutputAtRestFor({ stdout: null, stderr: STALE_UNKNOWN_STDERR })).stderr ?? STALE_UNKNOWN_STDERR;
 
   return prisma.$transaction(async (tx) => {
+    // Halt and reservation writes lock the parent before touching any target. Read the current
+    // halt reason under the same lock: the scan that found the stale heartbeat may predate it.
+    const locked = typeof tx.$queryRaw === "function" ? await tx.$queryRaw<{ haltReason: CommandHaltReason | null }[]>`SELECT "haltReason" FROM command_requests WHERE id = ${request.id} FOR UPDATE` : [];
     const claimed = await tx.commandRequest.updateMany({
       where: stillStale(request),
       data: {
@@ -357,10 +360,11 @@ async function recoverOne(
     }
 
     const isCancelling = request.status === "CANCELLING";
-    let haltReason: CommandHaltReason | null = request.haltReason ?? null;
+    let haltReason: CommandHaltReason | null = locked[0]?.haltReason ?? request.haltReason ?? null;
     const setHalt = (reason: CommandHaltReason) => {
       if (!haltReason) haltReason = reason;
     };
+    if (freshTargets.some(target => target.skipReason === "AUTHORIZATION_REVOKED")) haltReason = "AUTHORIZATION_REVOKED";
 
     const resolvedState = new Map<
       string,
@@ -406,13 +410,17 @@ async function recoverOne(
         continue;
       }
 
-      const tJobs = jobsByTarget.get(target.id) ?? [];
+      const receipts = jobsByTarget.get(target.id) ?? [];
+      const relevant = receipts.filter(job => !(job.status === "CANCELLED" && job.completedAt && job.claimedAt == null));
+      // A previous epoch may have explicitly cancelled its unclaimed attempt. Only jobs that could
+      // have run can contradict one another. Keep one negative receipt when they all prove non-dispatch.
+      const tJobs = relevant.length ? relevant : receipts.slice(-1);
       if (tJobs.length === 1) {
         const job = tJobs[0]!;
         if (job.completedAt && ["COMPLETED", "FAILED", "CANCELLED"].includes(job.status)) {
           // An Agent job that expired unclaimed (exitCode 124, never claimed by any Agent)
           // never executed remotely: requeue cleanly instead of recording a false cancellation.
-          if (job.status === "CANCELLED" && job.claimedAt == null && job.exitCode === 124) {
+          if (job.status === "CANCELLED" && job.claimedAt == null) {
             if (isCancelling) {
               await tx.commandTarget.update({
                 where: { id: target.id },

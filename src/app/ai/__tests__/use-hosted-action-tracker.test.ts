@@ -94,6 +94,13 @@ describe("useHostedActionTracker", () => {
 		expect(result.current.tracked["act-1"]).toMatchObject({ phase: "running", status: "APPROVED" });
 	});
 
+	it("does not show execution progress while the command still awaits review", async () => {
+		fetchMock.mockResolvedValue(liveAnswer("EXECUTING", "PENDING_APPROVAL"));
+		const { result } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });
+		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+		expect(result.current.tracked["act-1"]).toMatchObject({ phase: "review" });
+	});
+
 	it("lets a final transcript win over an older poll answer", async () => {
 		fetchMock.mockResolvedValue(liveAnswer("EXECUTING"));
 		const { result, rerender } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });

@@ -39,7 +39,7 @@ const createDeploymentSchema = z.object({
 export async function GET(request: Request) {
   return withApiRoute(
     request,
-    { permission: "deploy:read", rateLimit: GENERAL_READ_LIMIT, optionalTokenPermissions: ["command:read", "command:approve"], errorMessage: apiCopy("apiCopy.failed.to.fetch.deployment.list.fa66fa85") },
+    { permission: "deploy:read", rateLimit: GENERAL_READ_LIMIT, optionalTokenPermissions: ["server:read", "command:read", "command:approve"], errorMessage: apiCopy("apiCopy.failed.to.fetch.deployment.list.fa66fa85") },
     async ({ session }) => {
       const [deployments, templates] = await Promise.all([
         listDeploymentRuns(session),

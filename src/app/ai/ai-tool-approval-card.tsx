@@ -129,6 +129,8 @@ export function AiToolApprovalCard({
 	const confirmDisabled = busy || emptyDraft || (critical && !acknowledged);
 	const reasons = draftAssessment ? draftAssessment.reasons : (approval.riskReasons ?? []);
 	const isAutomation = approval.actionType === "create_automation_task";
+	const reviewSteps = approval.actionType === "run_playbook" && Array.isArray(approval.params.reviewSteps)
+		? approval.params.reviewSteps.filter((step): step is Record<string, unknown> => step && typeof step === "object") : [];
 	const configPreview = approval.actionType === "modify_config" ? configPreviewOf(approval.params) : null;
 	const multi = approval.actionType === "execute_command" ? multiTargetSummary(approval.params) : null;
 	const forcedRollback = approval.actionType === "rollback_config" && approval.params.force === true;
@@ -268,6 +270,19 @@ export function AiToolApprovalCard({
 						);
 					})()
 				)}
+				{reviewSteps.length > 0 && <section className="mt-2 space-y-1 text-xs" aria-label={t("playbooksPage.createForm.stepsTitle")}>
+					<p>{t("aiPage.approvalCard.chainRetries", { count: Number(approval.params.reviewChainRetry) || 0 })}</p>
+					<ol className="list-decimal space-y-2 pl-5">{reviewSteps.map((step, index) => <li key={String(step.id ?? index)}>
+						<strong>{t(`playbooksPage.stepType.${step.type}`)} · {String(step.name ?? "")}</strong>
+						<p>{t("aiPage.approvalCard.stepBudget", { retries: Number(step.retry), seconds: Number(step.timeoutSec) })}</p>
+						{typeof step.command === "string" && <><p>{t("aiPage.automationTargets")}{t("common.colon")}{Array.isArray(step.serverIds) && step.serverIds.join(t("common.listSeparator"))}</p>
+							<pre data-inset="" className="overflow-auto whitespace-pre-wrap break-all p-2 font-mono">{String(step.command ?? "")}</pre></>}
+						{typeof step.recipient === "string" && <><p>{t("aiPage.approvalCard.recipient", { id: step.recipient })}</p>
+							<p className="whitespace-pre-wrap break-words">{String(step.subject)}<br />{String(step.body)}</p></>}
+						{typeof step.host === "string" && <><p>{String(step.method)} {step.host}</p>
+							{step.hasHeaders === true && <p>{t("aiPage.approvalCard.webhookHeaders")}</p>}{step.hasBody === true && <p>{t("aiPage.approvalCard.webhookBody")}</p>}</>}
+					</li>)}</ol>
+				</section>}
 				{configPreview ? <AiConfigDiff preview={configPreview} /> : null}
 				{multi && multi.targets.length > 1 ? <AiMultiTargetPlan summary={multi} /> : null}
 				{approval.actionType === "rollback_config" ? (

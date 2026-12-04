@@ -17,6 +17,7 @@ import { isSensitiveSettingKey } from "@/lib/system/config-schema";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
 
 import { redactPlaybookWebhooks } from "./playbook-webhooks";
+import { isGeneratedCustomerRoot } from "./customer-storage-root";
 import type { ExportMode, ExportScope } from "./export-types";
 
 function dateToISO(d: Date | null | undefined): string | null {
@@ -410,6 +411,7 @@ export async function exportStorageNodes(
       driver: r.driver,
       isDefault: r.isDefault,
       basePath: r.basePath,
+      ...(isGeneratedCustomerRoot(r) ? { generatedCustomerRoot: true as const } : {}),
       directAccessMode: r.directAccessMode,
       publicBaseUrl: r.publicBaseUrl,
       directAccessExpiresSeconds: r.directAccessExpiresSeconds,
@@ -654,6 +656,7 @@ const INTERNAL_SETTING_PREFIXES = [
   "alerts.defaultRulesSeeded",
   "alerts.scan.",
   "agent.install.",
+  "quick-service.reveal.",
   "file-agent-write:",
 ] as const;
 

@@ -99,24 +99,20 @@ export function pruneHistoryScope(
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
 }
 
-async function pruneJobsInScope(type: string, status: Prisma.JobWhereInput["status"], keepLatest: number, olderThan?: Date) {
-  const result = await pruneHistoryScope(
-    tx => tx.job.findMany({
-      where: { type, status }, select: { id: true }, take: keepLatest,
-      orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-    }),
-    (tx, retainedIds) => tx.job.deleteMany({ where: { type, status,
-      ...(retainedIds.length ? { id: { notIn: retainedIds } } : {}),
-      ...(olderThan ? { completedAt: { lt: olderThan } } : {}),
-    } }),
-  );
-  return { count: result.deleted };
+async function pruneJobsInScope(type: string, statuses: JobStatus[], keepLatest: number, olderThan?: Date) {
+  const status = Prisma.sql`status IN (${Prisma.join(statuses.map(s => Prisma.sql`${s}::"JobStatus"`))})`;
+  const count = await prisma.$executeRaw`WITH ranked AS (
+    SELECT id, row_number() OVER (PARTITION BY "teamId" ORDER BY "completedAt" DESC, "createdAt" DESC, id DESC) AS n
+    FROM jobs WHERE type = ${type} AND ${status})
+    DELETE FROM jobs j USING ranked r WHERE j.id = r.id AND r.n > ${keepLatest} AND ${status}
+    ${olderThan ? Prisma.sql`AND j."completedAt" < ${olderThan}` : Prisma.empty}`;
+  return { count };
 }
 
 export async function pruneCompletedJobsByType(options: PruneCompletedJobsByTypeOptions) {
   const type = options.type.trim();
   if (!type) return { count: 0 };
-  return pruneJobsInScope(type, JobStatus.COMPLETED, Math.max(1, Math.floor(options.keepLatest ?? 25)), options.olderThan);
+  return pruneJobsInScope(type, [JobStatus.COMPLETED], Math.max(1, Math.floor(options.keepLatest ?? 25)), options.olderThan);
 }
 
 /**
@@ -140,7 +136,7 @@ export async function pruneTerminalJobsByType(options: PruneTerminalJobsByTypeOp
   );
   if (!type || statuses.length === 0) return { count: 0 };
   const keepLatest = Math.max(1, Math.floor(options.keepLatest ?? 25));
-  return pruneJobsInScope(type, { in: statuses }, keepLatest, options.olderThan);
+  return pruneJobsInScope(type, statuses, keepLatest, options.olderThan);
 }
 
 /** Default retention for terminal job rows, aligned with pruneJobEvents' 30d window. */

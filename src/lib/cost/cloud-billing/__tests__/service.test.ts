@@ -30,7 +30,8 @@ const { acquireLockMock, lockAcquisitions } = vi.hoisted(() => {
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    $transaction: (run: (tx: Prisma.TransactionClient) => unknown) => run(prisma),
+		$transaction: (run: (tx: Prisma.TransactionClient) => unknown) => run(prisma),
+		$executeRaw: vi.fn(async () => 1),
     cloudBillingAccount: {
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         seq += 1;

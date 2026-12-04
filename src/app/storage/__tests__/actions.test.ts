@@ -647,8 +647,9 @@ describe("SFTP file entry actions", () => {
 
     expect(renameExclusiveMock).not.toHaveBeenCalled();
     expect(result.success).toContain("new.txt");
+    expect(assertStorageAccess).toHaveBeenNthCalledWith(1, expect.objectContaining({ relativePath: "docs/old.txt", operation: "read" }));
     expect(assertStorageAccess).toHaveBeenNthCalledWith(
-      1,
+      2,
       expect.objectContaining({
         storageNodeId: "node-sftp",
         relativePath: "docs/old.txt",
@@ -657,7 +658,7 @@ describe("SFTP file entry actions", () => {
       }),
     );
     expect(assertStorageAccess).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         storageNodeId: "node-sftp",
         relativePath: "docs/new.txt",
@@ -694,12 +695,12 @@ describe("SFTP file entry actions", () => {
 
   it("refuses a directory rename into a limited prefix when the remote inventory cannot be verified", async () => {
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(sftpEntry({ name: "old", relativePath: "old", entryType: "DIRECTORY", size: null }));
-    vi.mocked(assertStorageAccess).mockResolvedValueOnce({ allowed: true }).mockImplementationOnce(async input => {
+    vi.mocked(assertStorageAccess).mockResolvedValueOnce({ allowed: true }).mockResolvedValueOnce({ allowed: true }).mockImplementationOnce(async input => {
       await input.measureMove!();
       return { allowed: true };
     });
     const result = await renameFileEntryAction(null, entryForm("entry-1", { newName: "limited" }));
-    expect(assertStorageAccess).toHaveBeenNthCalledWith(2, expect.objectContaining({ relativePath: "limited", movedFrom: "old", measureMove: expect.any(Function) }));
+    expect(assertStorageAccess).toHaveBeenNthCalledWith(3, expect.objectContaining({ relativePath: "limited", movedFrom: "old", measureMove: expect.any(Function) }));
     expect(result.error).toBe(storageAccessDeniedCopy("unmetered_tree_write"));
     expect(renameRemoteFileMock).not.toHaveBeenCalled();
     expect(prismaMock.fileEntry.update).not.toHaveBeenCalled();
@@ -742,7 +743,7 @@ describe("SFTP file entry actions", () => {
     });
   });
 
-  it("rejects rename when source path lacks write ACL even if destination would be allowed", async () => {
+  it("rejects rename when source path lacks read ACL even if destination would be allowed", async () => {
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(sftpEntry());
     vi.mocked(assertStorageAccess).mockResolvedValueOnce({
       allowed: false,
@@ -759,7 +760,7 @@ describe("SFTP file entry actions", () => {
     expect(assertStorageAccess).toHaveBeenCalledWith(
       expect.objectContaining({
         relativePath: "docs/old.txt",
-        operation: "write",
+        operation: "read",
       }),
     );
     expect(renameRemoteFileMock).not.toHaveBeenCalled();
@@ -770,6 +771,7 @@ describe("SFTP file entry actions", () => {
   it("rejects rename when destination path lacks write ACL", async () => {
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(sftpEntry());
     vi.mocked(assertStorageAccess)
+      .mockResolvedValueOnce({ allowed: true })
       .mockResolvedValueOnce({ allowed: true })
       .mockResolvedValueOnce({
         allowed: false,
@@ -782,9 +784,9 @@ describe("SFTP file entry actions", () => {
     );
 
     expect(result).toEqual({ error: "没有此存储节点或路径的访问授权" });
-    expect(assertStorageAccess).toHaveBeenCalledTimes(2);
+    expect(assertStorageAccess).toHaveBeenCalledTimes(3);
     expect(assertStorageAccess).toHaveBeenNthCalledWith(
-      2,
+      3,
       expect.objectContaining({
         relativePath: "docs/new.txt",
         operation: "write",

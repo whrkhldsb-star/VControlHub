@@ -43,6 +43,7 @@ function apply(row: Row, data: Record<string, unknown>) {
 vi.mock("@/lib/db", () => ({
 	isUniqueViolation: () => false,
 	prisma: {
+		setting: { findMany: vi.fn(async () => []) },
 		$queryRaw: vi.fn(async (sql: TemplateStringsArray, ...args: unknown[]) => {
 			const row = [...store.values()].find((item) => args.includes(item.id));
 			if (row && sql[0]?.startsWith("UPDATE")) apply(row, { status: "ACKNOWLEDGED", nextNotifyAt: null });
@@ -93,7 +94,7 @@ vi.mock("@/lib/alert/delivery-intent", async (original) => ({
 	...await original<typeof import("@/lib/alert/delivery-intent")>(),
 	currentDeliveryChannels: async () => ["in_app", "webhook", "email", "telegram"],
 }));
-vi.mock("@/lib/notification/service", () => ({ createNotification: vi.fn(async () => ({})) }));
+vi.mock("@/lib/notification/service", () => ({ createNotificationOnce: vi.fn(async () => undefined) }));
 vi.mock("@/lib/notification/email", () => ({ sendAlertEmail: sendEmail }));
 vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: vi.fn() }));
 vi.mock("@/lib/security/webhook-url", () => ({ fetchWebhookSafely: webhook }));

@@ -203,7 +203,7 @@ function makePrismaMock() {
 }
 
 vi.mock("@/lib/db", () => ({ prisma: makePrismaMock() }));
-const freeBytes = vi.hoisted(() => ({ value: null as number | null }));
+const freeBytes = vi.hoisted(() => ({ value: Number.MAX_SAFE_INTEGER as number | null }));
 vi.mock("../limits", async (importOriginal) => ({
 	...(await importOriginal<typeof import("../limits")>()),
 	freeBytesOn: vi.fn(async () => freeBytes.value),
@@ -271,7 +271,7 @@ describe("initMediaUploadSession", () => {
 				initMediaUploadSession({ userId: TEST_USER, filename: "small.txt", mimeType: "text/plain", totalSize: 1024 }),
 			).resolves.toMatchObject({ status: "PENDING" });
 		} finally {
-			freeBytes.value = null;
+			freeBytes.value = Number.MAX_SAFE_INTEGER;
 		}
 	});
 
@@ -773,7 +773,7 @@ describe("streamed upload assembly", () => {
 			await expect(appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 1, size: 10, buffer: Buffer.alloc(10) })).rejects.toMatchObject({ code: "insufficient_storage" });
 			// Nothing of the refused chunk was written, and the session can go on once there is room.
 			expect(await readSessionTempDir(view.id)).toEqual([expect.stringMatching(/^chunk-0\.[a-f0-9-]{36}$/)]);
-			freeBytes.value = null;
+			freeBytes.value = Number.MAX_SAFE_INTEGER;
 			await appendMediaUploadChunk({ sessionId: view.id, userId: TEST_USER, index: 1, size: 10, buffer: Buffer.alloc(10) });
 			store.sessions.get(view.id)!.status = "FINALIZING";
 			freeBytes.value = 512 * 1024 * 1024 + 19;
@@ -782,7 +782,7 @@ describe("streamed upload assembly", () => {
 			freeBytes.value = 512 * 1024 * 1024 + 20;
 			await expect(assembleMediaUploadToFile(view.id, TEST_USER)).resolves.toMatchObject({ size: 20 });
 		} finally {
-			freeBytes.value = null;
+			freeBytes.value = Number.MAX_SAFE_INTEGER;
 		}
 	});
 	it("requires finalization ownership before touching chunk files", async () => {

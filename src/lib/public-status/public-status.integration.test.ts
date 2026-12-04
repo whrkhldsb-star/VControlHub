@@ -78,6 +78,7 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 		] });
 		const publish = async (serverId: string, name: string, published = true) => {
 			const saved = await updateNodePublication(serverId, {
+				expectedTeamId: serverId === ids.legacy ? null : serverId === ids.goneTeam ? teamGone : teamA,
 				// Keep this group on the board when the attention suite publishes 5,000 other nodes.
 				displayName: name, groupName: prefix, region: "R", tags: ["t"], sortOrder: -1, note: null, maintenance: false, published,
 			}, "integration-admin");
@@ -179,29 +180,19 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 		expect(await readPublicHistory(publicId, "24h")).toBeNull();
 		const board = await readPublicBoard({ ...DEFAULT_BOARD_QUERY, q: prefix, pageSize: 100 });
 		expect(board?.nodes.map((node) => node.id)).not.toContain(publicId);
-		await applyNodeBatch({ action: "publish", serverIds: [ids.metrics] }, "integration-admin");
+		await applyNodeBatch({ action: "publish", serverIds: [ids.metrics], expectedOwners: { [ids.metrics]: teamA } }, "integration-admin");
 	});
 
-	it("batch publish is all-or-nothing when a node disappears part-way", async () => {
+	it("batch publish is all-or-nothing when a selected owner's confirmation is stale", async () => {
 		const publicId = publicIdOf.get(ids.metrics)!;
 		await applyNodeBatch({ action: "unpublish", serverIds: [ids.metrics] }, "integration-admin");
-		// The node row of the second target is gone by the time it is written
-		// (as when its server is deleted concurrently): a real P2025 from PostgreSQL.
-		const ghost = `${prefix}-ghost`;
-		const findMany = prisma.publicStatusNode.findMany.bind(prisma.publicStatusNode);
-		const spy = vi.spyOn(prisma.publicStatusNode, "findMany").mockImplementationOnce(((args: Parameters<typeof findMany>[0]) =>
-			findMany(args).then((rows) => [...rows, { serverId: ghost, displayName: "Ghost", server: { host: "missing.test", teamId: teamA } }])) as never);
-		try {
-			await expect(applyNodeBatch({ action: "publish", serverIds: [ids.metrics, ghost] }, "integration-admin")).rejects.toMatchObject({ code: "P2025" });
-		} finally {
-			spy.mockRestore();
-		}
+		await expect(applyNodeBatch({ action: "publish", serverIds: [ids.metrics, ids.moved], expectedOwners: { [ids.metrics]: teamA, [ids.moved]: teamA } }, "integration-admin")).rejects.toMatchObject({ status: 409 });
 		const row = await prisma.publicStatusNode.findUnique({ where: { serverId: ids.metrics }, select: { published: true, publishedAt: true } });
 		expect(row).toEqual({ published: false, publishedAt: null });
 		invalidatePublicStatusCache();
 		expect(await readPublicNode(publicId)).toBeNull();
 
-		await expect(applyNodeBatch({ action: "publish", serverIds: [ids.metrics] }, "integration-admin")).resolves.toEqual({ changed: 1, skipped: [] });
+		await expect(applyNodeBatch({ action: "publish", serverIds: [ids.metrics], expectedOwners: { [ids.metrics]: teamA } }, "integration-admin")).resolves.toEqual({ changed: 1, skipped: [] });
 		invalidatePublicStatusCache();
 		expect(await readPublicNode(publicId)).not.toBeNull();
 	});
@@ -255,7 +246,7 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 			await prisma.publicStatusNode.update({ where: { serverId: ids.pub }, data: { [field]: field === "note" ? replacement : [replacement] } });
 			await applyNodeBatch({ action: "unpublish", serverIds: [ids.pub] }, "admin");
 			for (const action of ["publish", "publish_named"] as const) {
-				await expect(applyNodeBatch({ action, serverIds: [ids.pub] }, "admin")).resolves.toEqual({ changed: 0, skipped: [ids.pub] });
+				await expect(applyNodeBatch({ action, serverIds: [ids.pub], expectedOwners: { [ids.pub]: teamA } }, "admin")).resolves.toEqual({ changed: 0, skipped: [ids.pub] });
 			}
 			expect((await prisma.publicStatusNode.findUniqueOrThrow({ where: { serverId: ids.pub } })).published).toBe(false);
 		} finally {

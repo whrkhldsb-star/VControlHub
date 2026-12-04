@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { supportsWebDavDriver } from "@/lib/webdav/handler-internals";
 
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { listStorageNodes } from "@/lib/storage/service";
@@ -35,7 +36,7 @@ export default async function FilesWebDavPage() {
         <WebDavSetupPanel
           origin={origin}
           nodes={nodes
-            .filter((n) => n.driver === "LOCAL" || n.driver === "SFTP")
+            .filter((n) => supportsWebDavDriver(n.driver))
             .map((n) => ({ id: n.id, name: n.name, driver: n.driver }))}
         />
       </SurfacePanel>

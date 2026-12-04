@@ -20,7 +20,8 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    setting: { findUnique: mocks.settingFindUnique },
+    $transaction<T>(fn: (tx: unknown) => T) { return fn(this); },
+    setting: { findUnique: mocks.settingFindUnique, deleteMany: vi.fn(async () => ({ count: 0 })) },
     auditLog: { findMany: mocks.auditLogFindMany },
     job: {
       findMany: mocks.findMany,

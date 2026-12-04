@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { ValidationError } from "@/lib/errors";
+import { encrypt } from "@/lib/crypto/service";
 import type { ExportFile, ImportOptions } from "@/lib/system/config-schema";
 import type { Counts, Tx } from "../import-executors-helpers";
 import { importPermissions } from "../import-executors-rbac";
@@ -66,7 +67,7 @@ describe("importAiProviders credential ownership", () => {
 
   it("compares the live endpoint and key when a full import supplies a replacement", async () => {
     const { write, update } = importer();
-    const patch = { baseUrl: "https://two.example/v1", apiKey: "new-ciphertext" };
+    const patch = { baseUrl: "https://two.example/v1", apiKey: encrypt("new-key") };
     await write(patch);
     expect(update).toHaveBeenLastCalledWith(expect.objectContaining({
       where: { id: current.id, createdBy: current.createdBy, type: current.type, baseUrl: current.baseUrl, updatedAt: current.updatedAt },

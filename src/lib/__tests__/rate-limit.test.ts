@@ -88,14 +88,14 @@ describe("account lockout shared store", () => {
   it("keeps the legacy shared bucket when no client address is known", async () => {
     for (let i = 0; i < 5; i += 1) await rate.recordLoginFailureAsync("bob");
     expect(await rate.isAccountLockedAsync("bob")).toMatchObject({ locked: true, scope: "client" });
-    expect(await store.getLockout("bob@unknown")).toMatchObject({ failCount: 5 });
+    expect(await store.getLockout('login:client:["bob","unknown"]')).toMatchObject({ failCount: 5 });
   });
 
   it("expires a lock after its window", async () => {
     for (let i = 0; i < 5; i += 1) await rate.recordLoginFailureAsync("bob", "203.0.113.5");
     vi.spyOn(Date, "now").mockReturnValue(50_000 + 15 * 60 * 1_000 + 1);
     expect(await rate.isAccountLockedAsync("bob", "203.0.113.5")).toMatchObject({ locked: false });
-    expect(await store.getLockout("bob@203.0.113.5")).toBeNull();
+    expect(await store.getLockout('login:client:["bob","203.0.113.5"]')).toBeNull();
   });
 
   it("collapses routed IPv6 addresses to /64 prefixes so one host cannot rotate buckets", async () => {
@@ -151,7 +151,7 @@ describe("account lockout shared store", () => {
   it("clears both the client and the account-wide counters on the shared store", async () => {
     await rate.recordLoginFailureAsync("bob", "203.0.113.5");
     await rate.clearLoginFailureAsync("bob", "203.0.113.5");
-    expect(await store.getLockout("bob")).toBeNull();
-    expect(await store.getLockout("bob@203.0.113.5")).toBeNull();
+    expect(await store.getLockout("login:account:bob")).toBeNull();
+    expect(await store.getLockout('login:client:["bob","203.0.113.5"]')).toBeNull();
   });
 });

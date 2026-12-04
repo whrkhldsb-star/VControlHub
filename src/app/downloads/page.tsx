@@ -20,7 +20,7 @@ export default async function DownloadsPage() {
 
 	// Strict server scope (null teamId is quarantined legacy data); AND-compose so
 	// the credential OR below is not overwritten.
-	const servers = await prisma.server.findMany({
+	const fetchServers = (cursor?: string) => prisma.server.findMany({
 		where: {
 			AND: [
 				serverTeamWhere(session, "connect"),
@@ -33,6 +33,7 @@ export default async function DownloadsPage() {
 			],
 		},
 		take: 200,
+		...(cursor && { cursor: { id: cursor }, skip: 1 }),
 		select: {
 			id: true,
 			teamId: true,
@@ -42,12 +43,12 @@ export default async function DownloadsPage() {
 			managementMode: true,
 			agentFileShares: { orderBy: { storageNodeId: "asc" }, select: { teamId: true, node: { select: { ...downloadDriveSelect, teamId: true } } } },
 		},
-		orderBy: { name: "asc" },
+		orderBy: [{ name: "asc" }, { id: "asc" }],
 	});
 
 	const readable = await readableBoundDriveIds(session);
 	const viewConnection = sessionHasPermission(session, "storage:manage-node");
-	const serverList = servers.flatMap(server => {
+	const destinations = (servers: Awaited<ReturnType<typeof fetchServers>>) => servers.flatMap(server => {
 		const drives = [
 			...(server.storageNode ? [server.storageNode] : []),
 			...(server.managementMode === "AGENT" ? server.agentFileShares.filter(share => share.teamId === server.teamId).map(share => share.node) : []),
@@ -89,6 +90,14 @@ export default async function DownloadsPage() {
 			accessDescription,
 		};
 	});
+
+	const serverList: ReturnType<typeof destinations> = [];
+	let cursor: string | undefined;
+	do {
+		const page = await fetchServers(cursor);
+		serverList.push(...destinations(page));
+		cursor = page.length === 200 ? page.at(-1)?.id : undefined;
+	} while (cursor);
 
 	return (
 		<PageShell>

@@ -50,6 +50,8 @@ services:
       STORAGE_DIRECT_ACCESS_SECRET: ${STORAGE_DIRECT_ACCESS_SECRET:-}
       SSH_WS_ALLOWED_ORIGINS: ${SSH_WS_ALLOWED_ORIGINS:-http://localhost:3000}
       BACKUP_DIR: /app/backups
+      # Recovery containers share the archive volume and its kernel restore lock.
+      VCH_RESTORE_LOCK_DIR: /app/backups
       MEDIA_UPLOAD_TMP_DIR: /app/upload-tmp
       VCONTROLHUB_DEPLOY_MODE: compose
       # Only the app port is published (no reverse-proxy container in this

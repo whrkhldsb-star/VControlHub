@@ -22,6 +22,7 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   return withApiRoute(request, { requireAuth: true }, async ({ session }) => {
     const manage = sessionHasPermission(session, "announcement:manage");
+    if (new URL(request.url).searchParams.get("view") === "health") return NextResponse.json({ announcements: await listActiveAnnouncements(new Date(), ["urgent", "warning"]) });
     return NextResponse.json({ announcements: manage ? await listAnnouncements() : await listActiveAnnouncements() });
   });
 }

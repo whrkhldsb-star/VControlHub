@@ -2,6 +2,7 @@ import { ForbiddenError, ValidationError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { projectTicket, projectTicketLinks } from "./visible-links";
 import { prisma } from "@/lib/db";
+import { historyQuery, historyPage, type HistoryCursor } from "./history-page";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { lockTicket, withTicketTransaction } from "./transaction";
 import { enqueueTicketEvent } from "@/lib/itsm/outbox";
@@ -57,8 +58,9 @@ async function assertRelatedResourcesInTeamScope(
     if (!sessionHasPermission(session, "server:read")) {
       throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "server:read" }));
     }
+    await tx.$queryRaw`SELECT id FROM servers WHERE id = ${input.relatedServerId} FOR SHARE`;
     const server = await tx.server.findFirst({
-      where: { id: input.relatedServerId, ...serverTeamWhere(session) },
+      where: { id: input.relatedServerId, ...serverTeamWhere(session), teamId: session.currentTeamId },
       select: { id: true },
     });
     if (!server) throw new ValidationError(t("backend.ticket.relatedServerNotFound"));
@@ -67,8 +69,9 @@ async function assertRelatedResourcesInTeamScope(
     if (!sessionHasPermission(session, "command:read")) {
       throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "command:read" }));
     }
+    await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${input.relatedCommandId} FOR SHARE`;
     const cmd = await tx.commandRequest.findFirst({
-      where: { id: input.relatedCommandId, ...scope },
+      where: { id: input.relatedCommandId, ...scope, teamId: session.currentTeamId },
       select: { id: true },
     });
     if (!cmd) throw new ValidationError(t("backend.ticket.relatedCommandRequestNotFound"));
@@ -232,33 +235,38 @@ export async function countTickets(input?: TicketListInput) {
  * (including managers who only have ticket:manage on their own team).
  * System/internal callers may omit session for unscoped lookup.
  */
-export async function getTicketById(id: string, session?: TeamSession | null) {
+export async function getTicketById(id: string, session?: TeamSession | null, cursor?: HistoryCursor) {
   const teamFilter = ticketTeamFilter(session);
   if (session) {
     const row = await prisma.ticket.findFirst({
-      where: { id, ...teamFilter },
+      where: { id, AND: [teamFilter, ...(sessionHasPermission(session, "ticket:manage") ? [] : [{ OR: [{ createdBy: session.userId }, { assigneeId: session.userId }] }])] },
       include: {
         creator: { select: { id: true, username: true, displayName: true } },
         assignee: { select: { id: true, username: true, displayName: true } },
         comments: {
           include: { author: { select: { id: true, username: true, displayName: true } } },
-          orderBy: { createdAt: "asc" },
+          ...historyQuery("c", cursor),
         },
       },
     });
-    return row ? projectTicket(row, session) : null;
+    if (!row) return null;
+    const { comments, nextCursor } = historyPage(row.comments, []);
+    return projectTicket({ ...row, comments: comments.reverse(), nextCursor }, session);
   }
-  return prisma.ticket.findUnique({
+  const row = await prisma.ticket.findUnique({
     where: { id },
     include: {
       creator: { select: { id: true, username: true, displayName: true } },
       assignee: { select: { id: true, username: true, displayName: true } },
       comments: {
         include: { author: { select: { id: true, username: true, displayName: true } } },
-        orderBy: { createdAt: "asc" },
+        ...historyQuery("c", cursor),
       },
     },
   });
+  if (!row) return null;
+  const { comments, nextCursor } = historyPage(row.comments, []);
+  return { ...row, comments: comments.reverse(), nextCursor };
 }
 
 /**

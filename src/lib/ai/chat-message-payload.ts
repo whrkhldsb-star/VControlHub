@@ -111,11 +111,11 @@ type StoredConversationMessage = ConversationForAiChat["messages"][number];
 const REDACTED_TOOL_ARGUMENTS = JSON.stringify({ redacted: true });
 
 /** A replayed tool result the transcript projection withheld (its content is only the redaction marker). */
-function isRedactedReply(content: string): boolean {
+export function isContentFreeRedaction(content: string): boolean {
   try {
     const parsed: unknown = JSON.parse(content);
     return Boolean(parsed && typeof parsed === "object" && !Array.isArray(parsed) && (parsed as Record<string, unknown>).redacted === true &&
-      (parsed as Record<string, unknown>).data == null);
+      (parsed as Record<string, unknown>).data === null && Object.keys(parsed).length === 2);
   } catch {
     return false;
   }
@@ -196,7 +196,7 @@ export function buildAiChatMessagePayload(input: {
       const answered = calls.filter((call) => replies.has(call.id));
       if (answered.length) {
         // A withheld reply also withholds its call's arguments (P2-2): the call id stays for pairing.
-        const projected = answered.map((call) => isRedactedReply(replies.get(call.id)!.content)
+        const projected = answered.map((call) => isContentFreeRedaction(replies.get(call.id)!.content)
           ? { ...call, function: { ...call.function, arguments: REDACTED_TOOL_ARGUMENTS } }
           : call);
         replay({ role: "assistant", content: msg.content || "", tool_calls: sanitizeToolCallsForProvider(projected) }, msg);

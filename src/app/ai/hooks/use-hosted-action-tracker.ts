@@ -74,6 +74,7 @@ const RUNNING_COMMAND_STATUSES = new Set(["APPROVED", "RUNNING", "CANCELLING"]);
 
 function phaseOf(status: HostedActionStatus | null, live: HostedActionLive | null, mode: "run" | "review"): TrackedPhase {
   if (isTerminalActionStatus(status)) return "settled";
+  if (live?.command?.status === "PENDING_APPROVAL") return "review";
   if (status === "EXECUTING") return "running";
   if (status === "APPROVED") {
     // Filed for review; once a reviewer approved it, the command runs while the card still says APPROVED.

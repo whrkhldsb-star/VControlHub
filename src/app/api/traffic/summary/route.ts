@@ -182,7 +182,8 @@ export async function GET(req: NextRequest) {
       const includeRemote =
         (q.include ?? "").split(",").map((token) => token.trim()).includes("remote");
 
-      const interfaces = await readLocalNetworkDeviceStats();
+      const hubVisible = isGlobalTeamManager(session);
+      const interfaces = hubVisible ? await readLocalNetworkDeviceStats() : [];
       // Summarize each local interface once per request. Calling summarize twice
       // for the primary iface advanced the previousSamples cache mid-request and
       // made primary rates nearly always 0 after the first poll. And do it now,
@@ -260,7 +261,6 @@ export async function GET(req: NextRequest) {
 
       const visibleServers = new Map(servers.map((server) => [server.id, server]));
       // The hub host's own interfaces belong to the platform, like /api/monitoring/stats: a customer sees its servers.
-      const hubVisible = isGlobalTeamManager(session);
       return NextResponse.json({
         timestamp: new Date().toISOString(),
         truncated: { servers: serversTruncated, storageNodes: storageNodesTruncated },

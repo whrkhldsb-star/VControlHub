@@ -25,6 +25,7 @@ const logger = createLogger("auth:session");
 
 const DEFAULT_SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const REMEMBER_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
+const FINAL_CODE_RECOVERY_TTL_MS = 10 * 60_000;
 
 function readPositiveIntEnv(name: string, fallback: number) {
   const raw = process.env[name]?.trim();
@@ -129,6 +130,8 @@ type SessionTokenEnvelope = SessionPayload & {
    * are revoked by digest instead — see {@link sessionRevocationKey}.
    */
   sid?: string;
+  /** Only a sign-in that spent the final recovery code receives this signed grant. */
+  recoveryGraceUntil?: number;
 };
 
 function newSessionId(): string {
@@ -187,6 +190,8 @@ type VerifiedSessionBinding = SessionCredentialBinding & {
   expiresAt: number;
   /** The sign-in's `revoked_session_ids` key (see {@link sessionRevocationKey}). */
   revocationKey: string;
+  userId: string;
+  recoveryGraceUntil?: number;
 };
 
 // Keep the credential proof server-side and out of serialized session props.
@@ -195,6 +200,26 @@ const verifiedSessionBindings = new WeakMap<SessionPayload, VerifiedSessionBindi
 
 export function verifiedSessionExpiresAt(session: SessionPayload): number | undefined {
   return verifiedSessionBindings.get(session)?.expiresAt;
+}
+
+export function sessionRecoveryGraceExpiresAt(session: SessionPayload): number | undefined {
+  const binding = verifiedSessionBindings.get(session);
+  const until = binding?.userId === session.userId ? binding.recoveryGraceUntil : undefined;
+  return until && until > Date.now() ? until : undefined;
+}
+
+/** Called under the user lock, in the same transaction as the password-proved factor change. */
+export async function consumeSessionRecoveryGrace(db: Pick<Prisma.TransactionClient, "revokedSession">, session: SessionPayload): Promise<boolean> {
+  const binding = verifiedSessionBindings.get(session);
+  if (!binding?.recoveryGraceUntil || binding.userId !== session.userId) return false;
+  await assertSessionStillLive(db, session);
+  if (binding.recoveryGraceUntil <= Date.now()) return false;
+  const claimed = await db.revokedSession.createMany({ data: [{
+    sid: `2fa-recovery:${binding.revocationKey}`, userId: binding.userId, expiresAt: new Date(binding.recoveryGraceUntil),
+  }], skipDuplicates: true });
+  if (claimed.count !== 1) return false;
+  if (binding.recoveryGraceUntil <= Date.now()) throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
+  return true;
 }
 
 /**
@@ -211,14 +236,14 @@ export async function assertSessionStillLive(
   session: SessionPayload,
 ): Promise<void> {
   const binding = verifiedSessionBindings.get(session);
-  if (!binding || !Number.isFinite(binding.expiresAt) || binding.expiresAt <= Date.now()) {
+  if (!binding || binding.userId !== session.userId || !Number.isFinite(binding.expiresAt) || binding.expiresAt <= Date.now()) {
     throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
   const revoked = await db.revokedSession.findUnique({
     where: { sid: binding.revocationKey },
     select: { sid: true },
   });
-  if (revoked) throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
+  if (revoked || binding.expiresAt <= Date.now()) throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
 }
 
 export function assertSessionCredentialBinding(
@@ -226,7 +251,7 @@ export function assertSessionCredentialBinding(
   user: { passwordHash: string; sessionEpoch: number },
 ): void {
   const binding = verifiedSessionBindings.get(session);
-  if (!binding || binding.fingerprint !== credentialFingerprint(user.passwordHash)
+  if (!binding || binding.userId !== session.userId || binding.fingerprint !== credentialFingerprint(user.passwordHash)
     || binding.epoch !== user.sessionEpoch) {
     throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
@@ -286,23 +311,26 @@ function getSessionIdentity() {
 export async function createSessionToken(payload: SessionPayload, options: {
   remember?: boolean;
   credentialBinding?: SessionCredentialBinding;
+  /** The TTL already resolved before opening the second-factor exchange transaction. */
+  ttlSeconds?: number;
+  lastRecoveryCode?: boolean;
   /**
    * Keep this expiry (epoch ms) instead of starting a new lifetime: a cookie
    * re-minted after a password or 2FA change belongs to the same sign-in.
    * Never later than a remember-me lifetime from now.
    */
   expiresAt?: number | null;
-} = {}) {
+} = {}, db: Pick<Prisma.TransactionClient, "user" | "revokedSession"> = prisma) {
   const now = Date.now();
   // Credential refreshes inherit the lifetime of the session that authorized the change.
   const expiresAt = options.credentialBinding?.expiresAt ?? options.expiresAt;
   const ttlMs = expiresAt !== undefined
     ? Math.min((expiresAt ?? now) - now, (await getConfiguredSessionTtlSeconds(true)) * 1000)
-    : (await getConfiguredSessionTtlSeconds(options.remember === true)) * 1000;
+    : (options.ttlSeconds ?? await getConfiguredSessionTtlSeconds(options.remember === true)) * 1000;
   const { issuer, audience } = getSessionIdentity();
   // Read here rather than taking it as a parameter so every existing call site
   // keeps working unchanged. This runs once per login, not per request.
-  const credentialOwner = await prisma.user.findUnique({
+  const credentialOwner = await db.user.findUnique({
     where: { id: payload.userId },
     select: { passwordHash: true, sessionEpoch: true, status: true },
   });
@@ -317,11 +345,11 @@ export async function createSessionToken(payload: SessionPayload, options: {
   // user cancelled on sign-out cannot mint the first.
   const challenge = options.credentialBinding?.pendingChallenge;
   if (challenge) {
-    const claimed = await prisma.revokedSession.createMany({
+    const claimed = await db.revokedSession.createMany({
       data: [{ sid: pending2faRevocationKey(challenge.nonce), userId: payload.userId, expiresAt: new Date(challenge.expiresAt) }],
       skipDuplicates: true,
     });
-    if (claimed.count !== 1) throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
+    if (claimed.count !== 1 || challenge.expiresAt <= Date.now()) throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
   const envelope: SessionTokenEnvelope = {
     userId: payload.userId,
@@ -336,6 +364,7 @@ export async function createSessionToken(payload: SessionPayload, options: {
     ...(credentialOwner ? { cfp: credentialFingerprint(credentialOwner.passwordHash) } : {}),
     sep: credentialOwner?.sessionEpoch ?? 0,
     sid: newSessionId(),
+    ...(challenge && options.lastRecoveryCode ? { recoveryGraceUntil: now + Math.min(ttlMs, FINAL_CODE_RECOVERY_TTL_MS) } : {}),
   };
 
   return signHmacToken(envelope, getSessionSecret());
@@ -491,7 +520,9 @@ export async function verifySessionToken(token: string) {
  mustChangePassword: user.mustChangePassword,
  currentTeamId,
  } satisfies SessionPayload;
- verifiedSessionBindings.set(session, { ...captureSessionCredentialBinding(user), expiresAt: payload.exp, revocationKey });
+ verifiedSessionBindings.set(session, { ...captureSessionCredentialBinding(user), userId: user.id, expiresAt: payload.exp, revocationKey,
+    ...(payload.sid && typeof payload.recoveryGraceUntil === "number" && Number.isFinite(payload.recoveryGraceUntil)
+      ? { recoveryGraceUntil: Math.min(payload.recoveryGraceUntil, payload.exp) } : {}) });
  return session;
 }
 

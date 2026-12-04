@@ -105,7 +105,7 @@ const SECRET_STEPS: Array<(text: string) => string> = [
   redactUrlCredentials,
   // Env / config assignments like PASSWORD=..., API_KEY=..., SECRET_TOKEN=...
   (text) => text.replace(
-    /(\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\s*[:=]\s*["']?)([^\s'"`,;]{4,})(["']?)/gi,
+    /(\b[A-Za-z0-9_]*(?:PASSWORD|PASSWD|SECRET|SECRET_TOKEN|API_KEY|APIKEY|ACCESS_KEY|PRIVATE_KEY|AUTH_TOKEN|BOT_TOKEN|CLIENT_SECRET)\s*[:=]\s*["']?)([^\s'"`,;]{4,})(["']?)/gi,
     "$1[REDACTED]$3",
   ),
 ];

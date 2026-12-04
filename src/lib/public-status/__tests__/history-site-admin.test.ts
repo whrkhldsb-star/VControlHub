@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const prismaMock = vi.hoisted(() => ({
 	server: { findUnique: vi.fn(), findMany: vi.fn() },
 	publicStatusNode: { findUnique: vi.fn(), upsert: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-	$transaction: vi.fn(async (operations: unknown[]) => Promise.all(operations)),
+	$queryRaw: vi.fn(), $transaction: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 
@@ -115,12 +115,13 @@ describe("site settings", () => {
 describe("node publication (admin)", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		prismaMock.server.findUnique.mockResolvedValue({ id: "s1", name: "internal-db-01", host: "203.0.113.7", teamId: "team_a" });
+		prismaMock.$transaction.mockImplementation(work => work(prismaMock));
+		prismaMock.$queryRaw.mockResolvedValue([{ id: "s1", host: "203.0.113.7", teamId: "team_a" }]);
 		prismaMock.publicStatusNode.findUnique.mockResolvedValue(null);
 		prismaMock.publicStatusNode.upsert.mockResolvedValue({ publicId: "abcdefghijkl", published: true });
 	});
 
-	const input = { displayName: "Tokyo", groupName: null, region: "JP", tags: [" a ", "a", "b"], sortOrder: 1, note: null, maintenance: false, published: true };
+	const input = { expectedTeamId: "team_a", displayName: "Tokyo", groupName: null, region: "JP", tags: [" a ", "a", "b"], sortOrder: 1, note: null, maintenance: false, published: true };
 
 	it("issues unrelated 12-character public ids", () => {
 		const ids = new Set(Array.from({ length: 200 }, () => generatePublicId()));
@@ -158,17 +159,16 @@ describe("node publication (admin)", () => {
 	});
 
 	it("404s an unknown server", async () => {
-		prismaMock.server.findUnique.mockResolvedValueOnce(null);
+		prismaMock.$queryRaw.mockResolvedValueOnce([]);
 		await expect(updateNodePublication("nope", input, "admin")).rejects.toMatchObject({ code: "NOT_FOUND" });
 	});
 
 	it("batch publish skips servers without a configured public name", async () => {
 		prismaMock.publicStatusNode.findMany.mockResolvedValue([{ serverId: "s1", displayName: "Tokyo", server: { host: "node.test", teamId: "team_a" } }]);
 		prismaMock.publicStatusNode.update.mockResolvedValue({});
-		const result = await applyNodeBatch({ action: "publish", serverIds: ["s1", "s2"] }, "admin");
+		const result = await applyNodeBatch({ action: "publish", serverIds: ["s1", "s2"], expectedOwners: { s1: "team_a", s2: null } }, "admin");
 		expect(result).toEqual({ changed: 1, skipped: ["s2"] });
 		expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
-		expect(prismaMock.$transaction.mock.calls[0]![0]).toHaveLength(1);
 		expect(prismaMock.publicStatusNode.update).toHaveBeenCalledWith(expect.objectContaining({ where: { serverId: "s1" }, data: expect.objectContaining({ published: true, publishedTeamId: "team_a" }) }));
 	});
 
@@ -185,7 +185,7 @@ describe("node publication (admin)", () => {
 			{ id: "s2", name: "osaka-2", host: "203.0.113.8", teamId: "team_a", publicStatusNode: null },
 			{ id: "s3", name: "web 203.0.113.9", host: "203.0.113.9", teamId: null, publicStatusNode: { displayName: "" } },
 		]);
-		const result = await applyNodeBatch({ action: "publish_named", serverIds: ["s1", "s2", "s3", "gone"] }, "admin");
+		const result = await applyNodeBatch({ action: "publish_named", serverIds: ["s1", "s2", "s3", "gone"], expectedOwners: { s1: "team_a", s2: "team_a", s3: null, gone: null } }, "admin");
 		expect(result).toEqual({ changed: 2, skipped: ["gone", "s3"] });
 		const calls = prismaMock.publicStatusNode.upsert.mock.calls.map((call) => call[0]);
 		expect(calls).toHaveLength(2);

@@ -42,7 +42,7 @@ import {
 	writeQuickServiceAudit,
 	type HostVolumeDeletionPlan,
 } from "./service-internals";
-import { ContainerCommittedError, installService, recreateDockerContainer } from "./service-lifecycle-install";
+import { ContainerCommittedError, ReplacementPendingError, replacementJournal, restoreOriginalRunningState, installService, recreateDockerContainer } from "./service-lifecycle-install";
 import { resolveQuickServiceExecutionTarget, type QuickServiceRequester } from "./execution-authorization";
 import { assertQuickServiceLease, rethrowIfQuickServiceLeaseLost, withQuickServiceLease, type QuickServiceLease } from "./lease";
 import { SERVICE_CATALOG } from "./catalog";
@@ -319,7 +319,7 @@ export async function startService(slug: string, instanceKey: string = HUB_HOST_
 					lease,
 				});
 			} catch (err) {
-				if (err instanceof ContainerCommittedError) throw err;
+				if (err instanceof ContainerCommittedError || err instanceof ReplacementPendingError) throw err;
 				rethrowIfQuickServiceLeaseLost(err, lease);
 				const msg = dockerErrorMessage(err);
 				await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "error", error: msg });
@@ -419,7 +419,7 @@ export async function updateService(slug: string, instanceKey: string = HUB_HOST
 			});
 			return { status: "running", health, logTail };
 		} catch (err) {
-			if (err instanceof ContainerCommittedError) throw err;
+			if (err instanceof ContainerCommittedError || err instanceof ReplacementPendingError) throw err;
 			// Lost the job: record nothing; the next owner (or the stuck-install sweep) reads Docker.
 			rethrowIfQuickServiceLeaseLost(err, lease);
 			const msg = dockerErrorMessage(err);
@@ -495,6 +495,10 @@ export async function stopService(slug: string, instanceKey: string = HUB_HOST_I
 }
 
 export async function syncServiceStatus(slug: string, instanceKey: string = HUB_HOST_INSTANCE_KEY, requester?: QuickServiceRequester) {
+	return withServiceOperationLock(`${instanceKey}:${slug}`, "sync", () => syncServiceStatusUnlocked(slug, instanceKey, requester));
+}
+
+async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requester?: QuickServiceRequester) {
 	const lease = requester?.lease;
 	const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
 	if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
@@ -510,8 +514,43 @@ export async function syncServiceStatus(slug: string, instanceKey: string = HUB_
 	});
 
 	const containerName = safeContainerName(svc.slug);
+	const journal = replacementJournal(svc.error);
+	let reconciledId: string | null = null;
+	if (journal) {
+		// Check both identities. A healthy process is not proof that post-install setup completed.
+		const original = await ownedContainer(target, journal.previousId, svc.id, { storedId: journal.previousId });
+		const current = await ownedContainer(target, containerName, svc.id, { storedId: journal.previousId, reconcile: true });
+		const backupName = `${containerName}__prev_${journal.installId}`;
+		if (current && current !== original) {
+			if (await ownedContainer(target, containerName, svc.id, { storedId: current, installId: journal.installId }) !== current) throw new ConflictError(t("backend.quickService.targetMismatch"));
+		}
+		if (original && current !== original) {
+			const backup = await ownedContainer(target, backupName, svc.id, { storedId: journal.previousId });
+			if (backup !== original) throw new ConflictError(t("backend.quickService.targetMismatch"));
+			if (current && journal.phase === "accepted") {
+				await assertContainerStarted(target, current, lease?.signal);
+				await assertQuickServiceLease(lease);
+				await dockerExec(target, ["rm", "-f", original], 15_000);
+				reconciledId = current;
+			} else {
+				if (current) {
+					await assertQuickServiceLease(lease);
+					await dockerExec(target, ["rm", "-f", current], 15_000);
+				}
+				await assertQuickServiceLease(lease);
+				await dockerExec(target, ["rename", original, containerName], 15_000);
+				reconciledId = original;
+			}
+		} else if (original || (current && journal.phase === "accepted")) {
+			reconciledId = original ?? current;
+		} else {
+			throw new ConflictError(t("backend.quickService.targetMismatch"));
+		}
+		// Also covers interruption after rename and before start, with the original already canonical.
+		if (original && reconciledId === original && journal.previousState === "running") await restoreOriginalRunningState(target, original, lease);
+	}
 	async function missing() {
-		await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "stopped", containerId: null });
+		await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "stopped", containerId: null, ...(journal && { error: null }) });
 		await writeQuickServiceAudit({
 			target,
 			action: "sync",
@@ -526,11 +565,19 @@ export async function syncServiceStatus(slug: string, instanceKey: string = HUB_
 	try {
 		// The container that exists now, with its id: an install whose final
 		// save failed left the row "installing" with the replaced container's id.
-		const id = await ownedContainer(target, containerName, svc.id, { storedId: svc.containerId, reconcile: svc.status === "installing" });
+		let id = await ownedContainer(target, containerName, svc.id, { storedId: svc.containerId, reconcile: svc.status === "installing" });
+		if (journal && id !== reconciledId) throw new ConflictError(t("backend.quickService.targetMismatch"));
+		if (!id && svc.containerId) {
+			// Includes interrupted replacements written before the journal existed.
+			id = await ownedContainer(target, svc.containerId, svc.id, { storedId: svc.containerId });
+			if (id) throw new ConflictError(t("backend.quickService.targetMismatch"));
+		}
 		if (!id) return missing();
 		const [state = "", containerId = ""] = (await dockerExec(target, ["inspect", "--format={{.State.Status}}|{{.Id}}", id], 10_000)).trim().split("|");
+		if (containerId !== id || !state) throw new ConflictError(t("backend.quickService.targetMismatch"));
 		const status = state === "running" ? "running" : "stopped";
-		await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status, error: null, ...(containerId ? { containerId: containerId.slice(0, 64) } : {}) });
+		if (id === journal?.previousId && journal.previousState === "running" && status !== "running") throw new ConflictError(t("backend.quickService.targetMismatch"));
+		await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status, error: null, containerId: id });
 		await writeQuickServiceAudit({
 			target,
 			action: "sync",
@@ -543,6 +590,7 @@ export async function syncServiceStatus(slug: string, instanceKey: string = HUB_
 		return status;
 	} catch (error) {
 		rethrowIfQuickServiceLeaseLost(error, lease);
+		if (journal) throw error;
 		// Only Docker saying the container does not exist means stopped. A
 		// timeout or an unreachable host says nothing about the container:
 		// keep the recorded status, record why, and let the refresh fail.

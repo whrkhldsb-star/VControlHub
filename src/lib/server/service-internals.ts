@@ -32,6 +32,8 @@ type ServerCommandTarget = {
   commandRequest: {
     id: string;
     title: string;
+    command: string;
+    requesterId: string;
     initiatedByType: string;
     status: string;
     createdAt: Date | string;
@@ -412,7 +414,7 @@ export async function enrichServerForSession(server: ServerWithRelations, sessio
 
 export function enrichServer(
   server: ServerWithRelations,
-  commandCounts: { total: number; pending: number } | undefined,
+  commandCounts: { total: number; pending: number; hiddenTitles?: Set<string> } | undefined,
   options?: { includePolicyTags?: boolean },
 ) {
   const lastSuccess = (at: Date | string | null | undefined, channel: string | null | undefined) =>
@@ -507,7 +509,7 @@ export function enrichServer(
     // that customer's history; the card must not carry their titles across (A2-03).
     latestCommands: (commandCounts ? server.commandTargets ?? [] : []).filter((target) => (target.commandRequest.teamId ?? null) === (server.teamId ?? null)).map((target) => ({
       id: target.commandRequest.id,
-      title: target.commandRequest.title,
+      title: commandCounts?.hiddenTitles?.has(target.commandRequest.id) ? "" : target.commandRequest.title,
       initiatedByType: target.commandRequest.initiatedByType,
       requestStatus: target.commandRequest.status,
       targetStatus: target.status,

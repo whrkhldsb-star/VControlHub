@@ -9,12 +9,13 @@ const { mocks } = vi.hoisted(() => ({
     setManySettings: vi.fn(),
     isValidSettingKey: vi.fn(),
     getSetting: vi.fn(),
+    transaction: vi.fn(),
     auditUserAction: vi.fn(),
     checkTurnstileSecret: vi.fn(async () => null as "invalid-secret" | null),
   },
 }));
 
-vi.mock("@/lib/db", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/db")>()), prisma: { aiProvider: { findFirst: mocks.provider }, setting: { findMany: mocks.currentSettings } } }));
+vi.mock("@/lib/db", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/db")>()), prisma: { aiProvider: { findFirst: mocks.provider }, setting: { findMany: mocks.currentSettings }, $transaction: mocks.transaction } }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
 vi.mock("@/lib/settings/service", () => ({
   getAllSettingsMasked: mocks.getAllSettingsMasked,
@@ -31,6 +32,7 @@ vi.mock("@/lib/settings/schema", async (importOriginal) => {
 });
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/auth/turnstile", () => ({ checkTurnstileSecret: mocks.checkTurnstileSecret }));
+vi.mock("@/lib/http/rate-limit-presets", async (original) => ({ ...await original<typeof import("@/lib/http/rate-limit-presets")>(), withRateLimit: async () => ({ allowed: true }) }));
 
 const route = await import("../route");
 
@@ -345,6 +347,10 @@ describe("/api/settings audit coverage", () => {
   });
 
   it("does not store a Turnstile secret Cloudflare does not know: it would refuse every login", async () => {
+    const service = await vi.importActual<typeof import("@/lib/settings/service")>("@/lib/settings/service");
+    const tx = { $executeRaw: vi.fn(), setting: { findMany: vi.fn().mockResolvedValue([]), upsert: vi.fn() } };
+    mocks.transaction.mockImplementation(fn => fn(tx));
+    mocks.setManySettings.mockImplementation(service.setManySettings);
     const save = (body: Record<string, string>) => route.PATCH(new Request("http://local/api/settings", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
@@ -354,7 +360,14 @@ describe("/api/settings audit coverage", () => {
     const refused = await save({ "security.turnstileSiteKey": "0xSITE", "security.turnstileSecretKey": " 0xWRONG " });
     expect(refused.status).toBe(400);
     expect(mocks.checkTurnstileSecret).toHaveBeenCalledWith("0xWRONG");
-    expect(mocks.setManySettings).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).toHaveBeenCalledBefore(tx.setting.findMany);
+    expect(tx.setting.upsert).not.toHaveBeenCalled();
+
+    tx.setting.findMany.mockResolvedValueOnce([{ key: "security.turnstileSecretKey", value: "previously-staged" }]);
+    mocks.checkTurnstileSecret.mockResolvedValueOnce("invalid-secret");
+    expect((await save({ "security.turnstileSiteKey": "activate" })).status).toBe(400);
+    expect(mocks.checkTurnstileSecret).toHaveBeenLastCalledWith("previously-staged");
+    expect(tx.setting.upsert).not.toHaveBeenCalled();
 
     const saved = await save({ "security.turnstileSiteKey": "0xSITE", "security.turnstileSecretKey": "0xRIGHT" });
     expect(saved.status).toBe(200);

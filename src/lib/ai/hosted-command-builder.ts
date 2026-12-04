@@ -120,10 +120,11 @@ path = os.path.realpath(sys.argv[1])
 check(path)
 fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOCTTY | os.O_NOFOLLOW)
 check(os.readlink("/proc/self/fd/" + str(fd)))
-mode = os.fstat(fd).st_mode
+opened = os.fstat(fd)
+mode = opened.st_mode
 if sys.argv[2] in ("directory", "tree") and stat.S_ISDIR(mode):
     os.fchdir(fd)
-elif sys.argv[2] == "file" and stat.S_ISREG(mode):
+elif sys.argv[2] == "file" and stat.S_ISREG(mode) and opened.st_nlink == 1:
     os.dup2(fd, 0)
 else:
     sys.exit("Unexpected file type")
@@ -180,7 +181,8 @@ def scan(rel):
     except OSError:
         return
     try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode) or bad(os.readlink("/proc/self/fd/"+str(fd)),False):
+        s=os.fstat(fd)
+        if not stat.S_ISREG(s.st_mode) or s.st_nlink!=1 or bad(os.readlink("/proc/self/fd/"+str(fd)),False):
             return
         with os.fdopen(os.dup(fd),"rb") as f:
             if b"\\0" in f.read(32768):
@@ -254,9 +256,10 @@ function compactPython(source: string): string {
  * - Backup root and per-change directory: created 0700, owned by the effective user (checked with fstat).
  *   `orig` and `meta.json`: created O_EXCL|O_NOFOLLOW, 0600, and every backup file opened later must be a
  *   regular file, `st_nlink == 1` and owned by `geteuid()`.
- * - Write: compare-and-swap against the reviewed `beforeSha256` (or "absent", or "*" when no preview was taken),
+ * - Write: compare against the reviewed `beforeSha256` (or "absent", or "*" when no preview was taken),
  *   back the original up and verify the backup's digest, then a temp file in the target directory, fsync,
- *   `os.replace`, and fsync of the directory. Restore: compare-and-swap against the change's `afterSha256`
+ *   recheck identity and digest immediately before replace, then fsync the directory. An unrelated writer that
+ *   ignores the path lock can still race the final syscall. Restore: compare against the change's `afterSha256`
  *   (unless forced), verify `meta.sha256` of the backup, then the same atomic replace (or removal of a file the
  *   change created).
  * - The target directory is opened O_DIRECTORY|O_NOFOLLOW and must resolve to itself; every later operation
@@ -354,7 +357,18 @@ def put_backup(dfd,name,data):
         os.fsync(fd)
     finally:
         os.close(fd)
-def swap(dfd,name,data,mode,uid,gid,tag):
+def verify(dfd,name,st,digest):
+    b,s=read_target(dfd,name)
+    actual=None if b is None else sha(b)
+    try:
+        last=os.stat(name,dir_fd=dfd,follow_symlinks=False)
+    except FileNotFoundError:
+        last=None
+    def ident(v):
+        return (v.st_dev,v.st_ino,v.st_ctime_ns,v.st_nlink) if v else None
+    if actual!=digest or ident(st)!=ident(s) or ident(s)!=ident(last):
+        fail("before_changed" if OP=="write" else "after_changed",path=A[2],**({"actualBeforeSha256":actual} if OP=="write" else {"currentSha256":actual}))
+def swap(dfd,name,data,mode,uid,gid,tag,st,digest):
     tmp=".vch-"+tag+".tmp"
     fd=os.open(tmp,os.O_WRONLY|os.O_CREAT|os.O_EXCL|NF,0o600,dir_fd=dfd)
     try:
@@ -369,7 +383,15 @@ def swap(dfd,name,data,mode,uid,gid,tag):
             os.fsync(fd)
         finally:
             os.close(fd)
-        os.replace(tmp,name,src_dir_fd=dfd,dst_dir_fd=dfd)
+        verify(dfd,name,st,digest)
+        if st is None:
+            try:
+                os.link(tmp,name,src_dir_fd=dfd,dst_dir_fd=dfd,follow_symlinks=False)
+            except FileExistsError:
+                fail("before_changed" if OP=="write" else "after_changed",path=A[2])
+            os.unlink(tmp,dir_fd=dfd)
+        else:
+            os.replace(tmp,name,src_dir_fd=dfd,dst_dir_fd=dfd)
     except BaseException:
         try:
             os.unlink(tmp,dir_fd=dfd)
@@ -465,7 +487,7 @@ const CONFIG_WRITE_MAIN = `    data=zlib.decompress(base64.b64decode(A[3],valida
         put_backup(cfd,"meta.json",json.dumps(meta,sort_keys=True).encode())
         os.fsync(cfd)
         os.fsync(rfd)
-        swap(dfd,name,data,mode,uid,gid,cid)
+        swap(dfd,name,data,mode,uid,gid,cid,st,bsha)
         out(ok=True,op=OP,status="applied",path=path,protected=prot,existed=before is not None,beforeSha256=bsha,afterSha256=asha,backupId=cid)
     finally:
         os.close(lfd)
@@ -484,7 +506,7 @@ const CONFIG_RESTORE_MAIN = `    cid,exp=A[3],A[4]
         mode=meta.get("mode")
         if meta.get("v")!=1 or meta.get("path")!=path or not isinstance(mode,int):
             fail("backup_mismatch")
-        cur,_=read_target(dfd,name)
+        cur,st=read_target(dfd,name)
         csha=None if cur is None else sha(cur)
         if exp!="*" and (csha!=exp or exp!=meta.get("afterSha256")):
             fail("after_changed",path=path,currentSha256=csha)
@@ -492,9 +514,10 @@ const CONFIG_RESTORE_MAIN = `    cid,exp=A[3],A[4]
             orig=read_backup(cfd,"orig")
             if sha(orig)!=meta.get("sha256"):
                 fail("backup_corrupt")
-            swap(dfd,name,orig,0o600 if prot or meta.get("protected") is True else mode&0o7777,meta.get("uid"),meta.get("gid"),cid+"-r-"+str(os.getpid())+"-"+str(time.time_ns()))
+            swap(dfd,name,orig,0o600 if prot or meta.get("protected") is True else mode&0o7777,meta.get("uid"),meta.get("gid"),cid+"-r-"+str(os.getpid())+"-"+str(time.time_ns()),st,csha)
             rsha=meta.get("sha256")
         else:
+            verify(dfd,name,st,csha)
             if cur is not None:
                 os.unlink(name,dir_fd=dfd)
                 os.fsync(dfd)

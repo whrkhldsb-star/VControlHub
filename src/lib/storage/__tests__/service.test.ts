@@ -12,7 +12,7 @@ import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it, vi } from "vitest";
 
-const { mockPrisma, listRemoteDirectoryMock, assertStorageAccessMock } =
+const { mockPrisma, listRemoteDirectoryMock, statRemoteEntryMock, assertStorageAccessMock } =
   vi.hoisted(() => ({
     mockPrisma: {
       $executeRaw: vi.fn(),
@@ -42,6 +42,7 @@ const { mockPrisma, listRemoteDirectoryMock, assertStorageAccessMock } =
       },
     },
     listRemoteDirectoryMock: vi.fn(),
+    statRemoteEntryMock: vi.fn(),
     assertStorageAccessMock: vi.fn(async (): Promise<{ allowed: boolean; reason?: string; releaseQuotaGuard?: () => Promise<void> }> => ({ allowed: true })),
   }));
 // Default-node changes run in a transaction; the mock runs it against itself.
@@ -61,10 +62,15 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/ssh/client", () => ({
   resolveRemoteRealPath: vi.fn(async ({ remotePath }: { remotePath: string }) => remotePath),
   listRemoteDirectory: listRemoteDirectoryMock,
+  statRemoteEntry: statRemoteEntryMock,
 }));
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: assertStorageAccessMock,
-  lockStorageWriteAccess: assertStorageAccessMock,
+  lockStorageWriteAccess: async (input: { measureRestore?: () => Promise<unknown> }) => {
+    const access = await assertStorageAccessMock();
+    if (access.allowed) await input.measureRestore?.();
+    return access;
+  },
   releaseStorageQuotaGuard: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
@@ -1379,7 +1385,7 @@ describe("storage service", () => {
           id: "file_restore_local",
           storageNode: { teamId: "team-1", driver: "LOCAL", basePath: tempRoot },
         }),
-        data: { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null },
+        data: { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null, size: BigInt(10) },
       });
     } finally {
       await rm(tempRoot, { recursive: true, force: true });
@@ -1460,16 +1466,7 @@ describe("storage service", () => {
         },
       },
     } as any);
-    listRemoteDirectoryMock.mockResolvedValueOnce([
-      {
-        name: "report.pdf",
-        longname: "",
-        type: "file",
-        size: 123,
-        modifyTime: 0,
-        accessTime: 0,
-      },
-    ]);
+    statRemoteEntryMock.mockResolvedValueOnce({ type: "file", size: 456 });
     vi.mocked(prisma.fileEntry.update).mockResolvedValueOnce({
       id: "file_restore_sftp",
       isDeleted: false,
@@ -1477,12 +1474,12 @@ describe("storage service", () => {
 
     await restoreFileEntry({ fileEntryId: "file_restore_sftp" }, teamStorageSession);
 
-    expect(listRemoteDirectoryMock).toHaveBeenCalledWith(
+    expect(statRemoteEntryMock).toHaveBeenCalledWith(
       expect.objectContaining({
         host: "203.0.113.10",
         port: 2222,
         username: "deploy",
-        remotePath: "/data/files/team",
+        remotePath: "/data/files/team/report.pdf",
         password: "decrypted:cipher",
       }),
     );
@@ -1491,7 +1488,7 @@ describe("storage service", () => {
         id: "file_restore_sftp",
         storageNode: { teamId: "team-1" },
       }),
-      data: { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null },
+      data: { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null, size: BigInt(456), checksumSha256: null, storageVersion: null },
     });
   });
 
@@ -1529,7 +1526,7 @@ describe("storage service", () => {
         },
       },
     } as any);
-    listRemoteDirectoryMock.mockResolvedValueOnce([]);
+    statRemoteEntryMock.mockRejectedValueOnce(Object.assign(new Error("missing"), { code: "ENOENT" }));
 
     await expect(
       restoreFileEntry({ fileEntryId: "file_missing_sftp" }, teamStorageSession),

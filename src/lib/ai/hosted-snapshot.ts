@@ -14,6 +14,13 @@ function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string" && !!id) : [];
 }
 
+/** These bind the internal review; none is a user-facing approval detail. */
+export function publicHostedParams(params: Fields): Fields {
+  const { templateBodySource: _template, targetEndpointFingerprints: _endpoints,
+    definitionSha256: _definition, riskInputsSha256: _risk, ...visible } = params;
+  return visible;
+}
+
 /** Legacy cards have only their original serverId. Never join to today's inventory for history. */
 export function withHostedServerSnapshot<T extends Card>(action: T) {
   const { id, name, host } = record(parseRecord(action.params).serverSnapshot);
@@ -81,6 +88,6 @@ export function sanitizeHostedActionForVisibleServers<T extends Card>(
     ...(action.targetServerIds && { targetServerIds: allowParams ? idsVisible(action.targetServerIds) : [] }),
     ...(action.serverIds && { serverIds: allowParams ? idsVisible(action.serverIds) : [] }),
     ...(action.servers && { servers: allowParams ? snapshotsVisible(action.servers) : [] }),
-    params: allVisible ? action.params : JSON.stringify(safeParams),
+    params: JSON.stringify(allVisible ? publicHostedParams(params) : safeParams),
   });
 }

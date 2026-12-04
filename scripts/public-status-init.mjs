@@ -18,7 +18,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-import { readEnvFile } from "./lib/backup-common.mjs";
+import { applicationSchema, readEnvFile, resolveComposeDatabaseUrl } from "./lib/backup-common.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const APP_DIR = process.env.APP_DIR?.trim() || path.resolve(SCRIPT_DIR, "..");
@@ -34,11 +34,16 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
   const title = (argument("--title") ?? "VControlHub").trim().slice(0, 80) || "VControlHub";
   const env = { ...((await readEnvFile(ENV_FILE)) ?? {}), ...process.env };
-  if (!env.DATABASE_URL) throw new Error("DATABASE_URL is not set (ENV_FILE or environment)");
-  const client = new pg.Client({ connectionString: env.DATABASE_URL });
+  const resolved = resolveComposeDatabaseUrl(env);
+  if (!resolved) throw new Error("DATABASE_URL is not set (ENV_FILE or environment)");
+  const schema = applicationSchema(env);
+  const url = new URL(resolved);
+  url.searchParams.delete("schema");
+  const client = new pg.Client({ connectionString: url.toString() });
   await client.connect();
   try {
     await client.query("BEGIN");
+    await client.query("SELECT pg_catalog.set_config('search_path', pg_catalog.format('pg_catalog, %I, pg_temp', $1::text), true)", [schema]);
     // Serialise concurrent runs; a row created meanwhile is then respected.
     await client.query("SELECT pg_advisory_xact_lock(hashtext('public_status_sites.initialize'))");
     const existing = await client.query(`SELECT enabled, "updatedAt" FROM public_status_sites WHERE id = 'default'`);

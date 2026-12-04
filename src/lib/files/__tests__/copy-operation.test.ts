@@ -39,8 +39,8 @@ vi.mock("@/lib/db", () => ({
           }
           return wanted.map((name) => index.get(name)).find((entry) => entry?.isDeleted) ?? null;
         }
-        if (query.where.relativePath && typeof query.where.relativePath === "object" && "equals" in query.where.relativePath) {
-          const target = query.where.relativePath.equals ?? "";
+        if (query.where.relativePath?.in?.length === 1) {
+          const target = query.where.relativePath.in[0]!;
           const insensitive = query.where.relativePath.mode === "insensitive";
           const matches = [...index.values()].filter((entry) =>
             insensitive ? entry.relativePath.toLowerCase() === target.toLowerCase() : entry.relativePath === target,
@@ -362,8 +362,9 @@ describe("copyFileEntry with real local files", () => {
   it("refuses symbolic links during recursive copy", async () => {
     await mkdir(path.join(root, "folder"));
     await symlink(
-      path.join(root, "source.txt"),
+      path.join(root, process.platform === "win32" ? "destination" : "source.txt"),
       path.join(root, "folder/link"),
+      process.platform === "win32" ? "junction" : "file",
     );
     mocks.first.mockResolvedValue({
       id: "source",

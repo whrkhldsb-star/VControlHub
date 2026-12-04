@@ -93,12 +93,27 @@ function ttlExpiry(ttlMs: number): Date {
  */
 export async function assertUploadDiskReserve(bytes: number): Promise<void> {
 	const freeBytes = await freeBytesOn(uploadTmpDir());
-	if (freeBytes !== null && freeBytes < bytes + UPLOAD_DISK_RESERVE_BYTES) {
+	if (freeBytes !== null && freeBytes < bytes + outstandingAssemblyBytes + UPLOAD_DISK_RESERVE_BYTES) {
 		throw new MediaUploadError(
 			"insufficient_storage",
 			`Not enough free disk space to continue this upload (${freeBytes} bytes free)`,
 		);
 	}
+}
+
+// The process has one upload temp volume. Record the claim before yielding to statfs;
+// a concurrent admission includes our entire claim even while its sample is in flight.
+let outstandingAssemblyBytes = 0;
+export async function reserveUploadAssembly(bytes: number) {
+	outstandingAssemblyBytes += bytes;
+	const required = UPLOAD_DISK_RESERVE_BYTES + outstandingAssemblyBytes;
+	let released = false;
+	const release = () => { if (!released) { released = true; outstandingAssemblyBytes -= bytes; } };
+	try {
+		const free = await freeBytesOn(uploadTmpDir());
+		if (free === null || free < required) throw new MediaUploadError("insufficient_storage", t("backend.downloads.relayDiskInsufficient"));
+		return release;
+	} catch (error) { release(); throw error; }
 }
 
 function assertSessionAcceptsChunks(row: { status: string; expiresAt: Date }): void {
@@ -333,6 +348,7 @@ export async function appendMediaUploadChunk(params: {
 		throw new MediaUploadError("session_not_found", "Upload session not found");
 	}
 	assertSessionAcceptsChunks(existing);
+	const owner = { id: sessionId, userId, teamBound: true, teamId: existing.teamId };
 	if (index >= existing.totalChunks) {
 		throw new MediaUploadError(
 			"chunk_index_out_of_range",
@@ -365,10 +381,10 @@ export async function appendMediaUploadChunk(params: {
 		const result = await prisma.$transaction(async (tx) => {
 			await tx.$queryRaw`
 				SELECT id FROM media_upload_sessions
-				WHERE id = ${sessionId} AND "userId" = ${userId} AND "teamBound" AND "teamId" IS NOT DISTINCT FROM ${teamId}
+				WHERE id = ${sessionId} AND "userId" = ${userId} AND "teamBound" AND "teamId" IS NOT DISTINCT FROM ${owner.teamId}
 				FOR UPDATE
 			`;
-			const snapshot = await tx.mediaUploadSession.findFirst({ where: { id: sessionId, userId, teamId, teamBound: true } });
+			const snapshot = await tx.mediaUploadSession.findFirst({ where: owner });
 			if (!snapshot) throw new MediaUploadError("session_not_found", "Upload session not found");
 			assertSessionAcceptsChunks(snapshot);
 			const refs = chunkVersions(snapshot.recoveryMetadata);
@@ -376,7 +392,7 @@ export async function appendMediaUploadChunk(params: {
 			const nextReceived = Array.from(new Set([...snapshot.receivedChunks, index])).sort((a, b) => a - b);
 			const updated = await tx.mediaUploadSession.updateMany({
 				where: {
-					id: sessionId, userId,
+					...owner,
 					status: { in: ["PENDING", "UPLOADING"] },
 					expiresAt: { gt: new Date() },
 				},
@@ -386,7 +402,7 @@ export async function appendMediaUploadChunk(params: {
 				} },
 			});
 			if (updated.count !== 1) {
-				const current = await tx.mediaUploadSession.findFirst({ where: { id: sessionId, userId, teamId, teamBound: true } });
+				const current = await tx.mediaUploadSession.findFirst({ where: owner });
 				if (!current) throw new MediaUploadError("session_not_found", "Upload session not found");
 				assertSessionAcceptsChunks(current);
 				throw new MediaUploadError("chunk_append_conflict", "Upload session changed; please retry");
@@ -474,7 +490,6 @@ export async function assembleMediaUploadToFile(sessionId: string, userId: strin
 	const refs = chunkVersions(row.recoveryMetadata);
 	const received = new Set(row.receivedChunks);
 	// The assembled copy is as large as the upload again.
-	await assertUploadDiskReserve(totalSize);
 	const assembledPath = path.join(sessionDir(sessionId), `assembled-${crypto.randomUUID()}.tmp`);
 	const hash = crypto.createHash("sha256");
 	async function* chunks() {
@@ -496,13 +511,14 @@ export async function assembleMediaUploadToFile(sessionId: string, userId: strin
 			if (bytes !== expected) throw new MediaUploadError("chunk_size_unexpected", `Invalid stored chunk ${index}`);
 		}
 	}
+	const release = await reserveUploadAssembly(totalSize);
 	try {
 		await pipeline(Readable.from(chunks()), createWriteStream(assembledPath, { flags: "wx", mode: 0o600 }));
 		return { path: assembledPath, size: totalSize, checksum: hash.digest("hex") };
 	} catch (error) {
 		await rm(assembledPath, { force: true }).catch(() => undefined);
 		throw error;
-	}
+	} finally { release(); }
 }
 
 /** Mark a session COMPLETED. Computes sha256 of the assembled buffer.

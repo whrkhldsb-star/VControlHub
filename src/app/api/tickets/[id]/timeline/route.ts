@@ -5,15 +5,12 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *      { action: "link_command"|"unlink_command"|"link_server"|"unlink_server", commandRequestId?, serverId? }
  */
 import { NextResponse } from "next/server";
+import { requestHistoryCursor } from "@/lib/ticket/history-page";
 import { z } from "zod";
 
-import { sessionHasPermission } from "@/lib/auth/authorization";
-import type { SessionPayload } from "@/lib/auth/session";
 import { auditUserAction } from "@/lib/audit/service";
-import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { canViewTicket, getTicketById } from "@/lib/ticket/service";
 import {
   getTicketTimeline,
   linkTicketCommand,
@@ -37,17 +34,6 @@ const postSchema = z.discriminatedUnion("action", [
   }),
 ]);
 
-async function assertCanAccess(ticketId: string, session: SessionPayload) {
-  // Team-scoped existence first — ticket:manage is not a cross-tenant superpower.
-  const ticket = await getTicketById(ticketId, session);
-  if (!ticket) throw new ForbiddenError(apiCopy("apiCopy.you.cannot.access.this.ticket.bd7d15a8"));
-  const canManage = sessionHasPermission(session, "ticket:manage");
-  if (!canManage && !(await canViewTicket(ticketId, session.userId, session))) {
-    throw new ForbiddenError(apiCopy("apiCopy.you.cannot.access.this.ticket.bd7d15a8"));
-  }
-  return canManage;
-}
-
 export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> },
@@ -62,8 +48,8 @@ export async function GET(
     },
     async ({ session }) => {
       const { id } = await context.params;
-      await assertCanAccess(id, session);
-      const timeline = await getTicketTimeline(id, session);
+      const cursor = requestHistoryCursor(request);
+      const timeline = cursor ? await getTicketTimeline(id, session, cursor) : await getTicketTimeline(id, session);
       return NextResponse.json(timeline);
     },
   );
@@ -84,7 +70,6 @@ export async function POST(
     },
     async ({ session, body }) => {
       const { id } = await context.params;
-      await assertCanAccess(id, session);
 
       if (body.action === "link_command") {
         await linkTicketCommand({

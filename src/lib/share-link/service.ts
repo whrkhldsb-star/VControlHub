@@ -1,12 +1,15 @@
 import { isWindowsStorageBasePath } from "@/lib/storage/path-utils";
 import { noRecycledAncestorSql } from "@/lib/storage/archive-access";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
 /** Async scrypt: runs on the libuv pool instead of blocking the event loop (~90 ms per call). */
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
-import { shareLinkTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, lockLiveCustomer, shareLinkTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";
+import { PERMISSIONS } from "@/lib/auth/rbac";
+import { withAccountTransaction } from "@/lib/user/admin-invariant";
 
 import { Prisma } from "@prisma/client";
 import { usesWindowsOpenSsh, type StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
@@ -171,6 +174,7 @@ type SharePolicy = {
 
 /** A preview-only link has no downloads to count or to protect. */
 async function assertSharePolicy(policy: SharePolicy) {
+  if (policy.password !== undefined && !policy.password.trim()) throw new ValidationError(t("backend.shareLink.passwordRequired"));
   if (policy.permissionLevel === "preview" && (policy.password || policy.maxDownloads != null)) {
     const translate = await serviceT();
     throw new ValidationError(translate("api.share.previewPolicyConflict"));
@@ -232,8 +236,23 @@ type ShareEntryBinding = { id: string; storageNodeId: string; relativePath: stri
 type ShareNode = Prisma.StorageNodeGetPayload<{ select: typeof shareNodeSelect }>;
 
 /** Hold the authorized roots until insert commits. A concurrent rebind either revokes these links or wins first. */
-async function insertShareRows(rows: ReturnType<typeof newShareRow>[], bindings: Map<string, ShareNode>, entries: ShareEntryBinding[] = []) {
-  return prisma.$transaction(async (tx) => {
+async function insertShareRows(session: SessionPayload, rows: ReturnType<typeof newShareRow>[], bindings: Map<string, ShareNode>, entries: ShareEntryBinding[] = []) {
+  return withAccountTransaction(async (tx) => {
+    // Membership exit locks customers, then the account. Serializable isolation
+    // also fences a removal whose snapshot predates our committed inserts.
+    const teams = [...new Set(rows.map(row => row.data.teamId))];
+    for (const teamId of teams.filter((id): id is string => id !== null).sort()) await lockLiveCustomer(tx, teamId);
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${session.userId} FOR SHARE`;
+    for (const teamId of teams) {
+      const live = await loadJobOwnerSession(session.userId, teamId, tx);
+      if (!live || !sessionHasPermission(live, "share:create") || !sessionHasPermission(session, "share:create")) throw new ForbiddenError(storageAccessDeniedCopy("no_access"));
+      const actor = { ...live, roles: live.roles.filter(role => session.roles.includes(role)),
+        permissions: PERMISSIONS.filter(p => sessionHasPermission(live, p) && sessionHasPermission(session, p)) };
+      for (const { data } of rows.filter(row => row.data.teamId === teamId)) {
+        const access = await assertStorageAccess({ session: actor, storageNodeId: data.storageNodeId, relativePath: data.path, operation: "read" }, tx);
+        if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
+      }
+    }
     // Server profile updates take the server lock before updating any bound node. Use the same order.
     const sftp = [...bindings.values()].filter(node => node.driver === "SFTP" && node.serverId);
     if (sftp.length) {
@@ -308,7 +327,7 @@ async function createShareForNode(input: CreateShareInput, node: ShareNode | nul
     policy: input,
     passwordHash: input.password ? await hashSharePassword(input.password) : null,
   });
-  const [share] = await insertShareRows([{ token, data }], new Map([[input.storageNodeId, node]]), entry ? [entry] : []);
+  const [share] = await insertShareRows(input.session, [{ token, data }], new Map([[input.storageNodeId, node]]), entry ? [entry] : []);
   return { share: withoutShareSecrets(share!), token };
 }
 
@@ -357,7 +376,7 @@ export async function createShareLinksFromFileEntries(input: SharePolicy & {
     policy: input,
     passwordHash,
   }));
-  const shares = await insertShareRows(rows, new Map(entries.map((entry) => [entry.storageNodeId, entry.storageNode])), entries);
+  const shares = await insertShareRows(input.session, rows, new Map(entries.map((entry) => [entry.storageNodeId, entry.storageNode])), entries);
   return shares.map((share, index) => ({ fileEntryId: ids[index]!, share: withoutShareSecrets(share), token: rows[index]!.token }));
 }
 
@@ -519,7 +538,7 @@ function shareLinkFilterWhere(options: ShareLinkListOptions, now: Date) {
 export async function listShareLinkPage(session: ShareListSession, options: ShareLinkListOptions = {}) {
   const pageSize = Math.min(Math.max(Math.trunc(options.pageSize ?? SHARE_LINK_PAGE_SIZE), 1), SHARE_LINK_MAX_PAGE_SIZE);
   const page = Math.max(Math.trunc(options.page ?? 1), 1);
-  const clauses: Record<string, unknown>[] = [shareLinkTeamWhere(session), ...shareLinkFilterWhere(options, new Date())];
+  const clauses: Record<string, unknown>[] = [activeCustomerTeamWhere(session), ...shareLinkFilterWhere(options, new Date())];
   if (
     !sessionHasPermission(session, "share:manage")
     && typeof (prisma as { userStorageAccess?: { findMany?: unknown } }).userStorageAccess?.findMany === "function"
@@ -530,12 +549,11 @@ export async function listShareLinkPage(session: ShareListSession, options: Shar
         ...(readable.nodesWithoutGrants.length > 0 ? [{ storageNodeId: { in: readable.nodesWithoutGrants } }] : []),
         ...readable.grantRules.map((rule) => {
           if (!rule.pathPrefix) return { storageNodeId: rule.storageNodeId };
-          const mode = rule.caseInsensitive ? { mode: "insensitive" as const } : {};
           return {
             storageNodeId: rule.storageNodeId,
             OR: [
-              { path: rule.caseInsensitive ? { equals: rule.pathPrefix, mode: "insensitive" as const } : rule.pathPrefix },
-              { path: { startsWith: `${escapeLikeLiteral(rule.pathPrefix)}/`, ...mode } },
+              { path: pathEquals(rule.pathPrefix, rule.caseInsensitive) },
+              { path: pathStartsWith(`${rule.pathPrefix}/`, rule.caseInsensitive) },
             ],
           };
         }),
@@ -795,7 +813,7 @@ export async function listShareAccessLogs(
   take = 100,
 ) {
   const share = await prisma.shareLink.findFirst({
-    where: { id: shareLinkId, ...shareLinkTeamWhere(session) },
+    where: { id: shareLinkId, ...activeCustomerTeamWhere(session) },
     select: { id: true, createdBy: true },
   });
   if (!share) throw new NotFoundError(t("backend.shareLink.notFound"));
@@ -804,7 +822,7 @@ export async function listShareAccessLogs(
     throw new ForbiddenError(t("backend.shareLink.missingLogPermission"));
   }
   return prisma.shareAccessLog.findMany({
-    where: { shareLinkId },
+    where: { shareLinkId, shareLink: activeCustomerTeamWhere(session) },
     orderBy: { accessedAt: "desc" },
     take,
   });
@@ -825,7 +843,7 @@ export async function getShareAccessReport(input: {
   const where = {
     accessedAt: { gte: since },
     ...(action === "all" ? {} : { action }),
-    shareLink: shareLinkTeamWhere(input.session),
+    shareLink: activeCustomerTeamWhere(input.session),
   };
   const [logs, grouped, uniqueIpGroups] = await Promise.all([
     prisma.shareAccessLog.findMany({
@@ -847,7 +865,7 @@ export async function getShareAccessReport(input: {
   ]);
   const shareIds = Array.from(new Set(grouped.map((row) => row.shareLinkId)));
   const shares = shareIds.length > 0 ? await prisma.shareLink.findMany({
-    where: { id: { in: shareIds }, ...shareLinkTeamWhere(input.session) },
+    where: { id: { in: shareIds }, ...activeCustomerTeamWhere(input.session) },
     select: { id: true, name: true, path: true, permissionLevel: true, revokedAt: true },
   }) : [];
   const shareMap = new Map(shares.map((share) => [share.id, share]));

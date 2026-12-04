@@ -12,7 +12,9 @@
  * Legacy recovery codes (an HMAC under AUTH_SESSION_SECRET) cannot be checked
  * without the code itself, so they never count as proof here.
  */
-import { decrypt, isEncrypted } from "@/lib/crypto/service";
+import { generateSync } from "otplib";
+import { decrypt } from "@/lib/crypto/service";
+import { openTwoFactorSecret } from "./two-factor-secret";
 
 /** Prefix of a portable recovery fingerprint (see createTwoFactorRecoveryCodes). */
 const RECOVERY_V2_PREFIX = "v2:";
@@ -23,25 +25,28 @@ export type StoredSecondFactor = {
   twoFactorRecoveryCodes: unknown;
 };
 
-/** The stored seed opens under the current key (a legacy plaintext seed always does). */
+/** Exercise the same Base32 decoder, key-length guardrails and TOTP algorithm as sign-in. */
 export function twoFactorSeedUsable(stored: string | null | undefined): boolean {
   if (!stored) return false;
-  if (!isEncrypted(stored)) return true;
   try {
-    return decrypt(stored).length > 0;
+    generateSync({ secret: openTwoFactorSecret(stored) });
+    return true;
   } catch {
     return false;
   }
 }
 
-/** How many stored recovery fingerprints the current key can read. */
-export function usableRecoveryCodeCount(stored: unknown): number {
+/** A legacy HMAC is potentially usable at login, but cannot prove usability on a restored instance. */
+export function usableRecoveryCodeCount(stored: unknown, { includeLegacy = false } = {}): number {
   if (!Array.isArray(stored)) return 0;
   let usable = 0;
   for (const entry of stored) {
-    if (typeof entry !== "string" || !entry.startsWith(RECOVERY_V2_PREFIX)) continue;
+    if (typeof entry !== "string") continue;
+    const sealed = entry.startsWith(RECOVERY_V2_PREFIX);
+    if (!sealed && !includeLegacy) continue;
     try {
-      if (decrypt(entry.slice(RECOVERY_V2_PREFIX.length))) usable += 1;
+      const digest = sealed ? decrypt(entry.slice(RECOVERY_V2_PREFIX.length)) : entry;
+      if (digest.length === 43 && Buffer.from(digest, "base64url").toString("base64url") === digest) usable += 1;
     } catch {
       // Sealed under another instance's key.
     }

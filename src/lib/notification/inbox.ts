@@ -1,5 +1,11 @@
 import { Prisma } from "@prisma/client";
-import { isGlobalTeamManager, rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
+import { commandRequestTeamWhere, isGlobalTeamManager, rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { loadApiTokenOwnerSession } from "@/lib/api-token/authorization";
+import { isCommandDerivedTitle, canViewerReadCommandBody } from "@/lib/audit/command-title";
+import { resolveCommandBodyOwners } from "@/lib/command/visibility";
+import { backgroundCopyLocale } from "@/lib/i18n/api-copy";
+import { renderNotificationFallback, type NotificationMessageCode, type NotificationParams } from "./message";
 import { prisma } from "@/lib/db";
 
 export const PLATFORM_ANNOUNCEMENT = "announcement";
@@ -81,7 +87,7 @@ function incidentReadable(hostScope: Prisma.Sql) {
 			AND (i."serverId" IS NULL OR EXISTS (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND ${hostScope}))))`;
 }
 
-function customerInbox(session: TeamSession) {
+export function customerInbox(session: TeamSession) {
 	return Prisma.sql`FROM notifications n WHERE n."userId" = ${session.userId}
 		AND (n."teamId" = ${session.currentTeamId} OR (n."teamId" IS NULL AND n.type = ${PLATFORM_ANNOUNCEMENT}))
 		AND ${incidentReadable(rawServerScope(session, "canRead"))}`;
@@ -100,26 +106,70 @@ function liveInbox(userId: string) {
 		)`;
 }
 
+const commandCodes: Record<string, NotificationMessageCode> = { command_pending: "commandPending", command_approved: "commandApproved", command_rejected: "commandRejected", command_completed: "commandCompleted", command_failed: "commandFailed" };
+
+function requestId(row: StoredNotification) {
+	if (!Object.hasOwn(commandCodes, row.type)) return null;
+	const params = row.messageParams as Record<string, unknown> | null;
+	if (typeof params?.requestId === "string") return params.requestId;
+	return row.actionUrl?.startsWith("/requests?") ? new URLSearchParams(row.actionUrl.slice(10)).get("requestId") : null;
+}
+
+export function protectedNotice(row: StoredNotification) {
+	return Object.hasOwn(commandCodes, row.type) || row.messageCode === "quickServiceInstalled" || row.messageCode === "quickServiceInstallFailed" || (row.type === "system" && row.actionUrl === "/quick-services" && !row.messageCode);
+}
+
+/** Never trust the historical rendered fallback or title parameter. Rebuild from the referenced resource. */
+export async function projectInboxRows<R extends StoredNotification>(rows: R[], session: TeamSession, db: Prisma.TransactionClient) {
+	if (!rows.some(protectedNotice)) return rows;
+	const ids = [...new Set(rows.flatMap(r => requestId(r) ?? []))];
+	const live = ids.length ? await loadApiTokenOwnerSession(session.userId, undefined, db) : null;
+	const commands = live && sessionHasPermission(live, "command:read") && sessionHasPermission(session, "command:read") ? await db.commandRequest.findMany({
+		where: { id: { in: ids }, AND: [commandRequestTeamWhere(session), commandRequestTeamWhere(live)] },
+		select: { id: true, title: true, command: true, requesterId: true, teamId: true, origin: true, idempotencyKey: true },
+	}) : [];
+	const byId = new Map(commands.map(row => [row.id, row]));
+	const owners = await resolveCommandBodyOwners(commands);
+	return rows.map(row => {
+		if (!protectedNotice(row)) return row;
+		const id = requestId(row);
+		const cmd = id ? byId.get(id) : null;
+		const owner = id ? owners.get(id) : null;
+		const quick = !Object.hasOwn(commandCodes, row.type);
+		const code = quick ? row.messageCode === "quickServiceInstallFailed" ? "quickServiceInstallFailed" : "quickServiceInstalled" : row.messageCode === "commandCancelled" ? "commandCancelled" : commandCodes[row.type]!;
+		const params: NotificationParams = quick ? { name: typeof (row.messageParams as { name?: unknown })?.name === "string" ? (row.messageParams as { name: string }).name : "", ...(code === "quickServiceInstallFailed" && { errorKey: "qsPage.reveal.failureDetail" }) }
+			: cmd && cmd.teamId === row.teamId && (!isCommandDerivedTitle(cmd.title, cmd.command) || (live && canViewerReadCommandBody(live, owner) && canViewerReadCommandBody(session, owner)))
+				? { title: cmd.title } : { titleKey: "notification.command.generic" };
+		return { ...row, ...renderNotificationFallback({ code, params }, backgroundCopyLocale() ?? "zh"), messageCode: code, messageParams: params };
+	});
+}
+
 export async function getVisibleNotificationForPush(userId: string, id: string) {
-	const [row] = await prisma.$queryRaw<StoredNotification[]>`SELECT n.* ${liveInbox(userId)} AND n.id = ${id}`;
-	return row ? pushPayload(row) : null;
+	return prisma.$transaction(async db => {
+		const [row] = await db.$queryRaw<StoredNotification[]>`SELECT n.* ${liveInbox(userId)} AND n.id = ${id}`;
+		if (!row) return null;
+		if (!protectedNotice(row)) return pushPayload(row);
+		const session = await loadApiTokenOwnerSession(userId, undefined, db);
+		if (!session) return null;
+		return pushPayload((await projectInboxRows([row], session, db))[0]!);
+	}, { isolationLevel: "RepeatableRead" });
 }
 
 export async function listUserNotifications(viewer: TeamSession | string, opts?: { unreadOnly?: boolean; limit?: number; skip?: number }) {
-	const session = typeof viewer === "string" ? await currentRecipient(viewer) : viewer;
+	const session = typeof viewer === "string" ? await loadApiTokenOwnerSession(viewer) : viewer;
 	if (!session) return [];
 	if (!isGlobalTeamManager(session)) {
 		return prisma.$transaction(async (tx) => {
 			const ids = await tx.$queryRaw<{ id: string }[]>`SELECT n.id ${customerInbox(session)}
 				${opts?.unreadOnly ? Prisma.sql`AND NOT n."isRead"` : Prisma.empty}
 				ORDER BY n."createdAt" DESC, n.id DESC LIMIT ${opts?.limit ?? 50} OFFSET ${opts?.skip ?? 0}`;
-			return tx.notification.findMany({
+			return projectInboxRows(await tx.notification.findMany({
 				where: { id: { in: ids.map((row) => row.id) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 				include: { team: { select: { name: true } } },
-			});
+			}), session, tx);
 		}, { isolationLevel: "RepeatableRead" });
 	}
-	return prisma.notification.findMany({
+	return prisma.$transaction(async tx => projectInboxRows(await tx.notification.findMany({
 		where: {
 			...inboxWhere(session),
 			...(opts?.unreadOnly ? { isRead: false } : {}),
@@ -130,7 +180,7 @@ export async function listUserNotifications(viewer: TeamSession | string, opts?:
 		...(opts?.skip && opts.skip > 0 ? { skip: opts.skip } : {}),
 		// Administrators receive notifications from every customer; name the source.
 		include: { team: { select: { name: true } } },
-	});
+	}), session, tx), { isolationLevel: "RepeatableRead" });
 }
 
 export async function getUnreadCount(viewer: TeamSession | string): Promise<number> {

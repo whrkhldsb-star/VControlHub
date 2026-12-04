@@ -109,7 +109,8 @@ export function readableStorageScopeWhere(scope: ReadableStorageScope) {
         ? {
             storageNodeId: rule.storageNodeId,
             OR: [
-              { relativePath: rule.caseInsensitive ? { equals: rule.pathPrefix, mode: "insensitive" as const } : rule.pathPrefix },
+              // Prisma uses ILIKE even for a case-insensitive `equals`.
+              { relativePath: rule.caseInsensitive ? { equals: escapeLikeLiteral(rule.pathPrefix), mode: "insensitive" as const } : rule.pathPrefix },
               { relativePath: { startsWith: escapeLikeLiteral(`${rule.pathPrefix}/`), ...(rule.caseInsensitive ? { mode: "insensitive" as const } : {}) } },
             ],
           }

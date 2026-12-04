@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ findFirst: vi.fn(), findMany: vi.fn(), transaction: vi.fn(), update: vi.fn(), stat: vi.fn(), ssh: vi.fn(), agent: vi.fn() }));
 vi.mock("@/lib/storage/access-control", () => ({
-  lockStorageWriteAccess: async () => ({ allowed: true }),
+  lockStorageWriteAccess: async (input: { measureRestore: () => Promise<unknown> }) => { await input.measureRestore(); return { allowed: true }; },
   releaseStorageQuotaGuard: async () => {},
   getStorageAccessCapabilityKey: () => "child",
   getStorageAccessCapabilities: async () => new Map([["child", { canDelete: true }]]),
@@ -18,7 +18,7 @@ const row = { id: "deleted-file", isDeleted: true, entryType: "FILE", relativePa
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.findFirst.mockImplementation(async ({ where }) => where.id ? row : null);
-  mocks.stat.mockResolvedValue({ isDirectory: false });
+  mocks.stat.mockResolvedValue({ isDirectory: false, size: 57 });
 });
 describe("WebDAV recycle-bin restore", () => {
   it("refuses to restore a file separately while its parent remains in the bin", async () => {
@@ -28,10 +28,10 @@ describe("WebDAV recycle-bin restore", () => {
   });
   it("checks the backing object with the WebDAV adapter before restoring", async () => {
     await restoreFileEntry({ fileEntryId: row.id }, session);
-    expect(mocks.stat).toHaveBeenCalledWith("docs/report.txt", true);
+    expect(mocks.stat).toHaveBeenCalledWith("docs/report.txt", true, true);
     expect(mocks.ssh).not.toHaveBeenCalled();
     expect(mocks.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: row.id, storageNode: { teamId: "team-a" } } }));
-    expect(mocks.update).toHaveBeenCalledWith({ where: expect.objectContaining({ id: row.id, isDeleted: true, storageNode: { teamId: "team-a" } }), data: { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null } });
+    expect(mocks.update).toHaveBeenCalledWith({ where: expect.objectContaining({ id: row.id, isDeleted: true, storageNode: { teamId: "team-a" } }), data: { isDeleted: false, deleteBatchId: null, deletedAgentRoot: null, size: BigInt(57), checksumSha256: null, storageVersion: null } });
   });
   it.each([null, { isDirectory: true }])("rejects a missing or mismatched backing file (%s)", async (entry) => {
     mocks.stat.mockResolvedValue(entry);
@@ -55,7 +55,7 @@ it("checks each recycled child before reviving the directory batch", async () =>
   mocks.findMany.mockResolvedValue([{ ...row, id: "child" }]);
   mocks.stat.mockResolvedValueOnce({ isDirectory: true }).mockResolvedValueOnce(null);
   await expect(restoreFileEntry({ fileEntryId: row.id }, session)).rejects.toThrow();
-  expect(mocks.stat.mock.calls).toEqual([["docs", true], ["docs/report.txt", true]]);
+  expect(mocks.stat.mock.calls).toEqual([["docs", true, true], ["docs/report.txt", true, true]]);
   expect(mocks.transaction).not.toHaveBeenCalled();
 });
 

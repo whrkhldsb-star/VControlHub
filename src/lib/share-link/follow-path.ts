@@ -29,7 +29,7 @@ export async function moveSharePaths(db: ShareLinkClient, input: {
       storageNodeId: input.storageNodeId,
       revokedAt: null,
       OR: [
-        { path: input.caseInsensitive ? { equals: input.oldPath, mode: "insensitive" as const } : input.oldPath },
+        { path: input.caseInsensitive ? { equals: escapeLikeLiteral(input.oldPath), mode: "insensitive" as const } : input.oldPath },
         ...(input.isDirectory ? [{ path: { startsWith: escapeLikeLiteral(oldPrefix), ...mode } }] : []),
       ],
     },

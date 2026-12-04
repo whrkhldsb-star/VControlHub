@@ -1,5 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { syncEndpointPathSchema } from "@/lib/sync/path-schema";
+import { serializeSyncJob } from "@/lib/sync/serialize-job";
 /**
  * PATCH  /api/sync-jobs/[id] — update schedule / name / paths
  * DELETE /api/sync-jobs/[id] — delete team-scoped sync job
@@ -33,7 +34,7 @@ export async function PATCH(
     request,
     {
       permission: "storage:write",
-      optionalTokenPermissions: ["server:ssh", "storage:delete", "storage:manage-node"],
+      optionalTokenPermissions: ["storage:read", "server:read", "server:ssh", "storage:delete", "storage:manage-node"],
       rateLimit: GENERAL_WRITE_LIMIT,
       bodySchema: patchSchema,
       errorMessage: apiCopy("apiCopy.failed.to.update.sync.job.bf8ef139"),
@@ -61,7 +62,7 @@ export async function PATCH(
         jobId: id,
         schedule: body.schedule ?? null,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ success: true, job });
+      return NextResponse.json({ success: true, job: serializeSyncJob(job, session) });
     },
   );
 }
@@ -75,7 +76,7 @@ export async function DELETE(
     request,
     {
       permission: "storage:write",
-      optionalTokenPermissions: ["server:ssh", "storage:delete", "storage:manage-node"],
+      optionalTokenPermissions: ["storage:read", "server:ssh", "storage:delete", "storage:manage-node"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.failed.to.delete.sync.job.5c1dd345"),
     },

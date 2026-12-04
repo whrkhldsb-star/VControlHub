@@ -1,5 +1,7 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { prisma } from "@/lib/db";
+import { resolveCommandBodyOwners, canReadCommandBody } from "@/lib/command/visibility";
+import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { serverProfileTeamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import type { Prisma, Server } from "@prisma/client";
@@ -47,6 +49,7 @@ export const SERVER_PROFILE_INCLUDE = {
         select: {
           id: true,
           title: true,
+          command: true, requesterId: true, origin: true, idempotencyKey: true,
           initiatedByType: true,
           status: true,
           createdAt: true,
@@ -95,10 +98,13 @@ export function findServerProfileForSession(
 }
 
 /** Count the current customer's full history independently of the three-card preview. */
-export async function serverCommandCounts(servers: { id: string; teamId?: string | null }[], session?: Pick<SessionPayload, "roles"> | null) {
-  const counts = new Map<string, { total: number; pending: number }>();
+export async function serverCommandCounts(servers: { id: string; teamId?: string | null; commandTargets?: Array<{ commandRequest: { id: string; title: string; command: string; requesterId: string; origin?: import("@prisma/client").CommandOrigin | null; idempotencyKey?: string | null } }> }[], session?: Pick<SessionPayload, "roles"> & Partial<Pick<SessionPayload, "userId">> | null) {
+  const counts = new Map<string, { total: number; pending: number; hiddenTitles: Set<string> }>();
   if (!servers.length || (session && !sessionHasPermission(session, "command:read"))) return counts;
-  for (const server of servers) counts.set(server.id, { total: 0, pending: 0 });
+  const derived = session && !sessionHasPermission(session, "command:approve") ? servers.flatMap(server => (server.commandTargets ?? []).map(t => t.commandRequest)).filter(r => isCommandDerivedTitle(r.title, r.command)) : [];
+  const owners = await resolveCommandBodyOwners(derived);
+  const hiddenTitles = new Set(derived.filter(r => !canReadCommandBody(session?.userId ?? "", owners.get(r.id) ?? null, false)).map(r => r.id));
+  for (const server of servers) counts.set(server.id, { total: 0, pending: 0, hiddenTitles });
   const groups = await prisma.commandTarget.groupBy({
     by: ["serverId", "status"], where: { OR: servers.map(server => ({
       serverId: server.id, commandRequest: { teamId: server.teamId ?? null },

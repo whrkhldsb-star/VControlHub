@@ -16,6 +16,7 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref } from "@/lib/ui/deep-links";
 import { cn } from "@/lib/ui/cn";
+import { lazy, Suspense } from "react";
 
 import { canRollbackConfig } from "./ai-hosted-action-utils";
 import { useLabel } from "./ai-tool-approval-card";
@@ -23,6 +24,7 @@ import type { HostedRolloutSummary } from "./ai-types";
 import type { RollbackState, TrackedAction } from "./hooks/use-hosted-action-tracker";
 
 const OUTPUT_TAIL_CHARS = 4_000;
+const InlineReview = lazy(() => import("../requests/review-command-form").then(module => ({ default: module.ReviewCommandForm })));
 
 function tail(text: string | null | undefined): string {
 	if (!text) return "";
@@ -84,6 +86,7 @@ export function AiRolloutSummary({ rollout }: { rollout: HostedRolloutSummary })
 export function AiLiveActionPanel({
 	action,
 	canCancel,
+	canReviewOwn = false,
 	onCancel,
 	onRollback,
 	rollbackState = "idle",
@@ -92,6 +95,7 @@ export function AiLiveActionPanel({
 	action: TrackedAction;
 	/** The account may stop (or withdraw) the command; the server decides in the end. */
 	canCancel: boolean;
+	canReviewOwn?: boolean;
 	onCancel: (actionId: string) => void;
 	/** Propose a restore of a completed config change (omitted where the page offers none). */
 	onRollback?: (actionId: string, options?: { force?: boolean }) => void;
@@ -108,6 +112,10 @@ export function AiLiveActionPanel({
 	const cancelRequested = action.cancel === "requested" || command?.status === "CANCELLING";
 
 	if (action.phase === "review") {
+		// Reuse the Requests decision form and its server-side authorization. Only show it for
+		// a live, fully disclosed command; a config preview or a stale receipt is insufficient.
+		const review = canReviewOwn && command?.id === requestId && command?.status === "PENDING_APPROVAL" &&
+			command.origin === "AI_CHAT" && !command.commandHidden && command.command && command.targets.length > 0 ? command : null;
 		return (
 			<div
 				role="status"
@@ -116,9 +124,13 @@ export function AiLiveActionPanel({
 			>
 				<div className="flex items-center gap-1.5 font-medium text-[var(--accent)]">
 					<Clock size={13} aria-hidden />
-					{t("aiPage.live.reviewTitle")}
+					{t(review ? "aiPage.live.inlineReviewTitle" : "aiPage.live.reviewTitle")}
 				</div>
-				<p className="mt-1 text-[var(--text-secondary)]">{t("aiPage.live.reviewBody")}</p>
+				{review ? <>
+					<pre className="mt-2 whitespace-pre-wrap break-all">{review.command}</pre>
+					<p className="mt-1">{review.targets.map(target => target.serverName ?? target.serverId).join(", ")}</p>
+					<Suspense fallback={null}><InlineReview key={review.id} commandRequestId={review.id} requiresCriticalAck={review.riskLevel === "critical" || action.live?.action.effectiveRisk === "critical"} /></Suspense>
+				</> : <p className="mt-1 text-[var(--text-secondary)]">{t("aiPage.live.reviewBody")}</p>}
 				<div className="mt-2 flex flex-wrap items-center gap-2">
 					{requestId ? (
 						<ButtonLink href={commandRequestHref(requestId)} size="xs" variant="secondary">

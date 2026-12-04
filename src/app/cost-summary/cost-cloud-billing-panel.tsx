@@ -20,6 +20,7 @@ import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { inputClass } from "./cost-page-shared";
 import { formatDateTime } from "@/lib/datetime/format";
 import { describeFailure, getErrorMessage } from "@/lib/http/error-message";
+import { ApiError } from "@/lib/http/api-client-error";
 
 const PROVIDERS: CloudBillingProvider[] = ["aws", "aliyun", "tencent", "generic_csv"];
 
@@ -99,6 +100,7 @@ export function CostCloudBillingPanel({
 	const [accounts, setAccounts] = useState(initialAccounts);
 	const [busy, setBusy] = useState(false);
 	const [syncingId, setSyncingId] = useState<string | null>(null);
+	const [review, setReview] = useState<{ id: string; month: string } | null>(null);
 	const [togglingId, setTogglingId] = useState<string | null>(null);
 	const [pendingDelete, setPendingDelete] = useState<CloudBillingAccountRecord | null>(null);
 	const [submitting, setSubmitting] = useState(false);
@@ -243,13 +245,13 @@ export function CostCloudBillingPanel({
 		}
 	};
 
-	const sync = async (id: string) => {
+	const sync = async (id: string, billingMonth = month, confirmed = false) => {
 		setSyncingId(id);
 		try {
 			const data = (await csrfFetch(`/api/cost/billing-accounts/${id}/sync`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ month }),
+				body: JSON.stringify({ month: billingMonth, ...(confirmed && { confirmLegacyDuplicates: true }) }),
 			})) as {
 				result: { imported: number; skipped: number; warnings?: string[] };
 			};
@@ -262,7 +264,8 @@ export function CostCloudBillingPanel({
 			);
 			onImported?.();
 		} catch (error) {
-			addToast("error", describeFailure(t("costPage.billing.syncError"), error));
+			if (!confirmed && error instanceof ApiError && error.status === 409 && error.body.confirmLegacyDuplicates === true) setReview({ id, month: billingMonth });
+			else addToast("error", describeFailure(t("costPage.billing.syncError"), error));
 			await reload();
 		} finally {
 			setSyncingId(null);
@@ -271,6 +274,9 @@ export function CostCloudBillingPanel({
 
 	return (
 		<section data-card className="p-5">
+			<ConfirmDialog open={!!review} title={t("costPage.billing.reconcileTitle")} description={t("costPage.billing.reconcileDescription", { month: review?.month ?? "", name: accounts.find(a => a.id === review?.id)?.name ?? "" })}
+				cancelLabel={t("costPage.billing.deleteCancel")} confirmLabel={t("costPage.billing.reconcileConfirm")} onCancel={() => setReview(null)}
+				onConfirm={() => { if (review && canManage) { setReview(null); void sync(review.id, review.month, true); } }} />
 			<ConfirmDialog
 				open={pendingDelete !== null}
 				title={t("costPage.billing.deleteTitle")}

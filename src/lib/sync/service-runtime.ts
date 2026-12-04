@@ -519,7 +519,7 @@ export type ExecuteSyncJobResult = {
  * surface failures instead of always returning success:true after a
  * swallowed catch.
  */
-export async function executeSyncJob(
+export async function claimSyncJob(
 	jobId: string,
 	options?: {
 		onClaimed?: () => void | Promise<void>;
@@ -527,7 +527,7 @@ export async function executeSyncJob(
 		/** Who runs it now (a manual run); a scheduled run acts as the job's creator. */
 		actor?: SessionPayload;
 	},
-): Promise<ExecuteSyncJobResult> {
+) {
 	const job = await getSyncJobForExecution(jobId);
 	if (!job) throw new Error("Sync job not found");
 
@@ -576,6 +576,15 @@ export async function executeSyncJob(
 		});
 	};
 	emitSyncInvalidation();
+	return { runId: leaseId, execute: () => executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, emitSyncInvalidation, onClaimed: options?.onClaimed }) };
+}
+
+async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, emitSyncInvalidation, onClaimed }: {
+	job: NonNullable<Awaited<ReturnType<typeof getSyncJobForExecution>>>; jobId: string; runId: string;
+	owner: { id: string; status: "RUNNING"; activeRunId: string }; receipt: SyncRunReceipt; manualActor?: SessionPayload;
+	emitSyncInvalidation: () => void; onClaimed?: () => void | Promise<void>;
+}): Promise<ExecuteSyncJobResult> {
+	const leaseId = owner.activeRunId;
 
 	let cleanupPending = false;
 	const onCleanupPending = () => { cleanupPending = true; };
@@ -612,7 +621,7 @@ export async function executeSyncJob(
 		// scheduler's findMany only selects IDLE/ERROR rows — so a caller's
 		// cross-process mutual-exclusion lock is now redundant and must not pin a
 		// scarce advisory-lock connection for the full (possibly hours-long) rsync.
-		if (options?.onClaimed) await options.onClaimed();
+		if (onClaimed) await onClaimed();
 		// Authorised when created is not authorised now: the runner (or the
 		// creator, for a scheduled run) must still reach both enabled servers.
 		const actor = manualActor ?? await loadExecutionActor(job.createdBy, job.teamId);
@@ -684,14 +693,14 @@ export async function executeSyncJob(
 				const current = await getSyncJobForExecution(jobId);
 				if (!current || current.teamId !== job.teamId || current.createdBy !== job.createdBy ||
 					current.syncType !== job.syncType || current.sourcePath !== job.sourcePath || current.targetPath !== job.targetPath ||
-					endpointIdentity(current) !== endpointsAtClaim) {
+					endpointIdentity(current) !== endpointIdentity(job)) {
 					throw new ForbiddenError(t("backend.command.connectionChanged"));
 				}
-				const account = await loadExecutionActor(options?.actor?.userId ?? job.createdBy, job.teamId);
+				const account = await loadExecutionActor(manualActor?.userId ?? job.createdBy, job.teamId);
 				let live = account;
-				if (account && options?.actor) {
+				if (account && manualActor) {
 					// A limited token must not acquire all the live account's permissions on the return leg.
-					const manual = options.actor;
+					const manual = manualActor;
 					live = { ...account, permissions: PERMISSIONS.filter(p => sessionHasPermission(account, p) && sessionHasPermission(manual, p)),
 						roles: account.roles.filter(role => manual.roles.includes(role)) };
 				}
@@ -780,6 +789,10 @@ export async function executeSyncJob(
 	} finally {
 		clearInterval(heartbeat);
 	}
+}
+
+export async function executeSyncJob(...args: Parameters<typeof claimSyncJob>): Promise<ExecuteSyncJobResult> {
+	return (await claimSyncJob(...args)).execute();
 }
 
 /** RUNNING without completion after this age is treated as abandoned (OOM/kill). */

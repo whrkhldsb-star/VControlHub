@@ -59,7 +59,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("command and
     expect(await read()).toMatchObject({ status: "APPROVED", targets: [{ status: "APPROVED" }], executionLogs: [] });
     const results = await Promise.all([enqueueApprovedCommandExecution(row.id, "a"), enqueueApprovedCommandExecution(row.id, "b")]);
     expect(results.sort()).toEqual([false, true]);
-    expect(await read()).toMatchObject({ status: "RUNNING", targets: [{ status: "RUNNING" }] });
+    // Enqueue owns the parent; only the rollout worker reserves targets.
+    expect(await read()).toMatchObject({ status: "RUNNING", targets: [{ status: "APPROVED", startedAt: null }] });
     expect(await prisma.job.count({ where: { payload: { path: ["commandRequestId"], equals: row.id } } })).toBe(1);
   });
 

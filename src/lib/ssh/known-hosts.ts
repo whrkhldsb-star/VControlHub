@@ -3,12 +3,12 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { SshHostKeyChangedError } from "./host-key";
+import { canonicalHostKeyFingerprint } from "./fingerprint";
 
 const runFile = promisify(execFile);
 
 export function normalizeHostKeyFingerprint(value: string) {
-  const trimmed = value.trim();
-  return trimmed.replace(/^SHA256:/i, "SHA256:");
+  return canonicalHostKeyFingerprint(value) ?? "";
 }
 
 export function fingerprintKnownHostsLine(line: string): string | null {

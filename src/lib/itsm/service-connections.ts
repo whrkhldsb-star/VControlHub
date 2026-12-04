@@ -217,6 +217,9 @@ export async function updateItsmConnection(
       credentialsChanged = true;
     }
     nextPublicConfig = split.publicConfig;
+    if (parsed.config.createOnInbound === undefined && prevRuntimeConfig.createOnInbound !== undefined) {
+      nextPublicConfig.createOnInbound = prevRuntimeConfig.createOnInbound;
+    }
     data.config = nextPublicConfig as Prisma.InputJsonValue;
   }
   const enabled = parsed.enabled ?? existing.enabled;

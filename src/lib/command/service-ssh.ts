@@ -108,6 +108,7 @@ async function withSshTempDir<T>(prefix: string, run: (tempDir: string) => Promi
 }
 
 async function executeCommandOverSshWithKey(input: {
+  beforeDispatch?: () => Promise<void>;
   host: string;
   port: number;
   username: string;
@@ -131,18 +132,21 @@ async function executeCommandOverSshWithKey(input: {
       ...buildSshCommonArgs(input, pinned),
       input.command,
     ];
+    const runtimeConfig = await getCommandRuntimeConfigValues();
+    await input.beforeDispatch?.();
     return await runSshCommandProcess({
       command: "ssh",
       args,
       env: process.env,
       targetId: input.targetId,
       signal: input.signal,
-      runtimeConfig: await getCommandRuntimeConfigValues(),
+      runtimeConfig,
     });
   });
 }
 
 async function executeCommandOverSshWithPassword(input: {
+  beforeDispatch?: () => Promise<void>;
   host: string;
   port: number;
   username: string;
@@ -154,6 +158,7 @@ async function executeCommandOverSshWithPassword(input: {
 }): Promise<SshExecutionResult> {
   if (shouldUseSsh2PasswordExecutor()) {
     return runSsh2Command({
+      beforeDispatch: input.beforeDispatch,
       host: input.host,
       port: input.port,
       username: input.username,
@@ -181,18 +186,21 @@ async function executeCommandOverSshWithPassword(input: {
       ...buildSshCommonArgs(input, pinned),
       input.command,
     ];
+    const runtimeConfig = await getCommandRuntimeConfigValues();
+    await input.beforeDispatch?.();
     return await runSshCommandProcess({
       command: "sshpass",
       args: ["-e", "ssh", ...args],
       env: { ...process.env, SSHPASS: input.password },
       targetId: input.targetId,
       signal: input.signal,
-      runtimeConfig: await getCommandRuntimeConfigValues(),
+      runtimeConfig,
     });
   });
 }
 
 export async function executeCommandOverSsh(input: {
+  beforeDispatch?: () => Promise<void>;
   host: string;
   port: number;
   username: string;

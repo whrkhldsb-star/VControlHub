@@ -9,8 +9,13 @@
  * what runs.
  */
 import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { hostedEndpointFingerprint, type HostedEndpointRow } from "@/lib/ai/hosted-endpoint";
+import { ForbiddenError } from "@/lib/errors";
+import { t } from "@/lib/i18n/service-translations";
 
 import type { PlaybookStep } from "./types";
+import { projectWebhookConfig } from "./webhook-result";
 
 /** `{{ name }}` placeholders a run_command step's variables fill in. An unknown name is left as written. */
 export function renderPlaybookCommand(command: string, variables: Record<string, string> | undefined): string {
@@ -47,6 +52,7 @@ export function playbookDefinitionSha256(definition: PlaybookExecutionDefinition
 }
 
 export type RenderedPlaybookCommand = { stepId: string; command: string; serverIds: string[] };
+export type PlaybookRiskTarget = HostedEndpointRow & { policyTags: string[] };
 
 /** Every run_command step rendered with its own variables, in step order. */
 export function renderPlaybookCommands(steps: readonly PlaybookStep[]): RenderedPlaybookCommand[] {
@@ -60,20 +66,66 @@ export function renderPlaybookCommands(steps: readonly PlaybookStep[]): Rendered
 }
 
 /**
- * Digest of the risk inputs a proposal was classified from: each rendered command and the operating system of
- * each of its targets. A target whose operating system changed (which changes how a command is classified) or a
- * rendered command that changed makes the reviewed risk stale.
+ * A reviewed run binds the rendered commands, target order, connection identities, operating systems and policy tags.
  */
 export function playbookRiskInputsSha256(
   rendered: readonly RenderedPlaybookCommand[],
-  operatingSystems: ReadonlyMap<string, string>,
+  targets: ReadonlyMap<string, PlaybookRiskTarget | string>,
 ): string {
   return sha256(canonicalJson({
-    v: 1,
+    v: 2,
     commands: rendered.map((entry) => ({
       stepId: entry.stepId,
       command: entry.command,
-      targets: entry.serverIds.map((id) => [id, operatingSystems.get(id) ?? null]),
+      targets: entry.serverIds.map((id) => {
+        const row = targets.get(id);
+        // An OS-only legacy snapshot can never match a reviewed endpoint.
+        return row && typeof row !== "string"
+          ? [id, row.operatingSystem, hostedEndpointFingerprint(row), [...row.policyTags].sort()]
+          : [id, row ?? null, null];
+      }),
     })),
   }));
+}
+
+/** Freeze only the details a reviewer may see. In particular webhook credentials never enter the card. */
+export function playbookReviewSteps(steps: readonly PlaybookStep[], mayReadDefinition: boolean) {
+  return steps.map(step => {
+    const common = { id: step.id, type: step.type, retry: step.retry, timeoutSec: step.timeoutSec };
+    if (!mayReadDefinition) return common;
+    if (step.type === "run_command") return { ...common, name: step.name,
+      command: renderPlaybookCommand(step.config.command, step.config.variables), serverIds: [...step.config.serverIds] };
+    if (step.type === "send_notification") return { ...common, name: step.name, recipient: step.config.recipientUserId,
+      subject: step.config.subject, body: step.config.body };
+    const webhook = projectWebhookConfig(step);
+    return { ...common, name: /https?:\/\//i.test(step.name) ? webhook.host : step.name, ...webhook };
+  });
+}
+
+/** Lock all risk inputs in deterministic order; a review covers the whole chain, even on a later step or retry. */
+export async function lockReviewedPlaybookRisk(tx: Prisma.TransactionClient, rendered: RenderedPlaybookCommand[], digest: string) {
+  const ids = [...new Set(rendered.flatMap(step => step.serverIds))];
+  const rows = ids.length ? await tx.$queryRaw<PlaybookRiskTarget[]>`
+    SELECT id, host, port, username, "connectionType", "sshKeyId", "managementMode", "agentTokenHash", "operatingSystem", "teamId", "hostKeySha256", "policyTags"
+    FROM servers WHERE enabled AND id IN (${Prisma.join(ids)}) ORDER BY id FOR SHARE` : [];
+  const targets = new Map(rows.map(row => [row.id, row]));
+  if (!ids.every(id => targets.has(id)) || playbookRiskInputsSha256(rendered, targets) !== digest) {
+    throw new ForbiddenError(t("backend.ai.automationProposalChanged"));
+  }
+  return targets;
+}
+
+/** Input for the command-creation transaction, for both initial attempts and retries. */
+export function reviewedPlaybookGuards(steps: PlaybookStep[], digest: string) {
+  const rendered = renderPlaybookCommands(steps);
+  const checkRun = (tx: Prisma.TransactionClient) => lockReviewedPlaybookRisk(tx, rendered, digest);
+  const checkCommand = async (tx: Prisma.TransactionClient, stepId: string, command: string, ids: string[]) => {
+    const step = rendered.find(item => item.stepId === stepId);
+    if (!step || step.command !== command || JSON.stringify(step.serverIds) !== JSON.stringify(ids)) {
+      throw new ForbiddenError(t("backend.ai.automationProposalChanged"));
+    }
+    const rows = await checkRun(tx);
+    return ids.map(id => rows.get(id)!.operatingSystem);
+  };
+  return { checkRun, checkCommand };
 }

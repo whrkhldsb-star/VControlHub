@@ -12,6 +12,7 @@ import type { CostCategory, CostCurrency, CostCurrencyBucket, CostEntryRecord, C
 import { COST_CATEGORY_VALUES, isSourceManagedCost } from "./types";
 import { CostDecimal, DEFAULT_CURRENCY, DEFAULT_LIST_LIMIT, addDecimal, automaticTags, emptyByCategory, endOfMonthUtc, isoDateOnly, lastDayIsoOfMonth, startOfMonthUtc, toRecord, toSnapshot, type TeamSession } from "./service-internals";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
+import { markCostDaysChanged } from "./service-snapshots";
 
 export async function createCostEntry(input: unknown, createdById?: string | null, session?: TeamSession | null): Promise<CostEntryRecord> {
 	const parsed = createCostEntrySchema.parse(input);
@@ -22,18 +23,21 @@ export async function createCostEntry(input: unknown, createdById?: string | nul
 		notes: parsed.notes ?? null, sourceType: "manual", sourceRef: null,
 		tags: automaticTags("manual", parsed.category, parsed.provider), createdById: createdById ?? null, teamId: teamId ?? null,
 	};
-	if (!parsed.adjustmentForId) return toRecord(await prisma.costEntry.create({ data }));
 	const sourceId = parsed.adjustmentForId;
 	return prisma.$transaction(async (tx) => {
-		await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${sourceId} FOR UPDATE`;
-		const source = await tx.costEntry.findFirst({
-			where: { id: sourceId, ...(session ? teamWhere(session) : {}), sourceType: { in: ["server_monthly", "cloud_billing"] } },
-			select: { teamId: true },
-		});
-		if (!source) throw new NotFoundError(t("backend.cost.costEntryNotFound"));
-		return toRecord(await tx.costEntry.create({ data: {
-			...data, teamId: source.teamId, tags: [...automaticTags("manual", parsed.category, parsed.provider), `adjustment-for:${sourceId}`],
-		} }));
+		if (sourceId) {
+			await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${sourceId} FOR UPDATE`;
+			const source = await tx.costEntry.findFirst({
+				where: { id: sourceId, ...(session ? teamWhere(session) : {}), sourceType: { in: ["server_monthly", "cloud_billing"] } },
+				select: { teamId: true },
+			});
+			if (!source) throw new NotFoundError(t("backend.cost.costEntryNotFound"));
+			data.teamId = source.teamId;
+			data.tags = [...automaticTags("manual", parsed.category, parsed.provider), `adjustment-for:${sourceId}`];
+		}
+		const entry = await tx.costEntry.create({ data });
+		await markCostDaysChanged(tx, [parsed.effectiveDate]);
+		return toRecord(entry);
 	});
 }
 
@@ -62,6 +66,7 @@ export async function updateCostEntry(id: string, input: unknown, session?: Team
 				parsed.provider ?? current.provider, current.sourceType === "server_monthly" ? current.sourceRef : null);
 			data.tags = [...new Set([...labels, ...current.tags.filter(tag => !/^(source|category|provider):/.test(tag))])];
 		}
+		await markCostDaysChanged(tx, [isoDateOnly(current.effectiveDate), parsed.effectiveDate ?? isoDateOnly(current.effectiveDate)]);
 		return toRecord(await tx.costEntry.update({ where: { id, ...teamFilter }, data }));
 	});
 	const [projected] = await projectCostEntriesForViewer([updated], session);
@@ -72,11 +77,12 @@ export async function deleteCostEntry(id: string, session?: TeamSession | null):
 	await prisma.$transaction(async (tx) => {
 		await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${id} FOR UPDATE`;
 		const where = { id, ...(session ? teamWhere(session) : {}) };
-		const source = await tx.costEntry.findFirst({ where, select: { id: true } });
+		const source = await tx.costEntry.findFirst({ where, select: { id: true, effectiveDate: true } });
 		if (!source) throw new NotFoundError(t("backend.cost.costEntryNotFound"));
 		if (await tx.costEntry.count({ where: { tags: { has: `adjustment-for:${id}` } } })) {
 			throw new ConflictError(costMessage("linkedAdjustments", currentCopyLocale()));
 		}
+		await markCostDaysChanged(tx, [isoDateOnly(source.effectiveDate)]);
 		await tx.costEntry.delete({ where });
 	});
 }
@@ -85,10 +91,10 @@ export async function deleteCostEntry(id: string, session?: TeamSession | null):
 export async function transferMonthlyCost(tx: Prisma.TransactionClient, serverId: string, month: string, teamId: string) {
 	const start = startOfMonthUtc(month);
 	const sources = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM cost_entries WHERE "sourceType" = 'server_monthly'
-		AND "sourceRef" = ${serverId} AND "effectiveDate" = ${start} FOR UPDATE`;
+		AND "sourceRef" = ${serverId} AND "effectiveDate" >= ${start} ORDER BY id FOR UPDATE`;
 	if (!sources.length) return;
-	const id = sources[0]!.id;
-	await tx.costEntry.updateMany({ where: { OR: [{ id }, { tags: { has: `adjustment-for:${id}` } }] }, data: { teamId } });
+	const ids = sources.map(row => row.id);
+	await tx.costEntry.updateMany({ where: { OR: [{ id: { in: ids } }, { tags: { hasSome: ids.map(id => `adjustment-for:${id}`) } }] }, data: { teamId } });
 }
 
 async function projectCostEntriesForViewer(records: CostEntryRecord[], session?: TeamSession | null): Promise<CostEntryRecord[]> {
@@ -280,7 +286,7 @@ export async function syncServerMonthlyCosts(month = appTimeZoneDateKey().slice(
 				const where = { sourceType_sourceRef_effectiveDate: source };
 				const currentMonth = appTimeZoneDateKey().slice(0, 7);
 				const historical = month < currentMonth;
-				if (month !== currentMonth) {
+				if (historical) {
 					const existing = await tx.costEntry.findUnique({ where, select: { teamId: true } });
 					if (existing && existing.teamId !== teamId) return "ownership_changed";
 					if (historical && existing) return "already_recorded";
@@ -298,9 +304,12 @@ export async function syncServerMonthlyCosts(month = appTimeZoneDateKey().slice(
 				const create = { ...source, ...fields, teamId, category: "vps", createdById: null };
 				if (historical) {
 					const inserted = await tx.costEntry.createMany({ data: create, skipDuplicates: true });
+					if (inserted.count) await markCostDaysChanged(tx, [isoDateOnly(effectiveDate)]);
 					return inserted.count ? null : "already_recorded";
 				}
-				await tx.costEntry.upsert({ where, create, update: { ...fields, teamId } });
+				const charge = await tx.costEntry.upsert({ where, create, update: { ...fields, teamId }, select: { id: true } });
+				await tx.costEntry.updateMany({ where: { tags: { has: `adjustment-for:${charge.id}` } }, data: { teamId } });
+				await markCostDaysChanged(tx, [isoDateOnly(effectiveDate)]);
 				return null;
 			});
 			if (!skipReason) synced += 1;

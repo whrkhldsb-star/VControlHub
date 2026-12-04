@@ -19,8 +19,8 @@ import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "@/lib/
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { configChangeFromTrailer, configRollbackFromTrailer, parseConfigResultTrailer } from "./hosted-config-change";
-import { disclosureCapabilityForAction, loadActionDisclosure, reprojectStoredQueryResult } from "./hosted-disclosure";
-import { type HostedActionSession, missingHostedPermission, sessionForTeamScope } from "./hosted-helpers";
+import { ASSISTANT_ORIGIN_SELECT, disclosureCapabilityForAction, loadActionDisclosure, reprojectStoredQueryResult } from "./hosted-disclosure";
+import { type HostedActionSession, sessionForTeamScope } from "./hosted-helpers";
 import { sanitizeHostedActionForVisibleServers, visibleTrafficSummary } from "./hosted-snapshot";
 
 const CONFIG_ACTION_TYPES = new Set(["modify_config", "rollback_config"]);
@@ -516,6 +516,8 @@ export type HostedDecisionReceipt = { id: string; status: string };
 type ViewerProjectable = {
   id: string;
   status: string;
+  messageId?: string;
+  message?: unknown;
   requesterId?: string;
   teamId?: string | null;
   serverId?: string | null;
@@ -536,19 +538,22 @@ export async function projectHostedActionForViewer<T extends ViewerProjectable>(
   session: HostedActionSession,
 ): Promise<T | HostedDecisionReceipt> {
   if (action.requesterId && action.requesterId !== session.userId) return { id: action.id, status: action.status };
-  if (typeof action.params !== "string" || typeof action.actionType !== "string") return action;
+  // The loaded parent is an authorization input, never part of the decision DTO.
+  const { message: _origin, ...fields } = action;
+  if (typeof action.params !== "string" || typeof action.actionType !== "string") return fields as T;
   const normalized = {
-    ...action,
+    ...fields,
     params: action.params,
     actionType: action.actionType,
     teamId: action.teamId ?? null,
     serverId: action.serverId ?? null,
     result: action.result ?? null,
   };
-  const disclosure = await loadActionDisclosure(session, normalized);
+  const message = action.messageId ? await prisma.aiMessage.findFirst({ where: { id: action.messageId, role: "assistant" }, select: ASSISTANT_ORIGIN_SELECT }) : undefined;
+  const disclosure = await loadActionDisclosure(session, { ...normalized, message: message ?? (action.messageId ? {} : undefined) });
   const projected = disclosure.allVisible
     ? { ...normalized, result: reprojectStoredQueryResult(normalized.actionType, normalized.result, session) ?? null }
-    : { ...normalized, errorMessage: null, result: sanitizeStoredActionResult(normalized.result, disclosure.visible, normalized.actionType) };
+    : { ...normalized, ...(disclosure.sourceHidden && { commandRequestId: null }), errorMessage: null, result: disclosure.allowed ? sanitizeStoredActionResult(normalized.result, disclosure.visible, normalized.actionType, { allVisible: false }) : null };
   return sanitizeHostedActionForVisibleServers(projected, disclosure.visible, disclosure.allowed) as unknown as T;
 }
 
@@ -572,6 +577,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
       id: true,
       conversationId: true,
       messageId: true,
+      message: { select: ASSISTANT_ORIGIN_SELECT },
       toolCallId: true,
       serverId: true,
       targetServerIds: true,
@@ -597,10 +603,10 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
   });
   if (!action) return null;
 
-  const canReadAction = !missingHostedPermission(session, action.actionType);
-  const canReadServers = canReadAction && sessionHasPermission(session, "server:read");
   // The shared predicate: a command action's output and targets need read AND connect on each target.
   const disclosure = await loadActionDisclosure(session, action);
+  const canReadAction = disclosure.allowed;
+  const canReadServers = canReadAction && sessionHasPermission(session, "server:read");
   const visibleServerIds = new Set<string>(disclosure.visible);
   const allTargetsVisible = disclosure.allVisible;
   const targetGrant = disclosureCapabilityForAction(action.actionType) === "connect"
@@ -637,7 +643,7 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
     }>;
   } | null = null;
 
-  if (linkedCommandId) {
+  if (linkedCommandId && !disclosure.sourceHidden) {
     // Self-heal projection if CommandRequest reached a terminal state before this poll.
     if (NON_TERMINAL_ACTION_STATUSES.includes(action.status)) {
       await projectCommandOutcomeToHostedAction(linkedCommandId);
@@ -726,24 +732,27 @@ export async function getHostedActionLiveStatus(actionId: string, session: Hoste
 
   // Reload the action if projection just transitioned it to terminal.
   const latest =
-    linkedCommandId && NON_TERMINAL_ACTION_STATUSES.includes(action.status)
+    linkedCommandId && !disclosure.sourceHidden && NON_TERMINAL_ACTION_STATUSES.includes(action.status)
       ? (await prisma.aiHostedAction.findUnique({ where: { id: action.id } })) ?? action
       : action;
 
   const effectiveVisibleIds = canReadServers ? visibleServerIds : new Set<string>();
   const shouldFilterStoredResult = !canReadAction || !allTargetsVisible || Boolean(linkedCommandId);
+  // Never serialize the parent disclosure envelope: it names protected source IDs.
+  const { message: _origin, ...latestFields } = { ...latest, message: action.message };
   const sanitizedLatest = shouldFilterStoredResult
     ? {
-         ...latest,
+        ...latestFields,
+        ...(disclosure.sourceHidden && { commandRequestId: null }),
          ...(!canReadAction || !allTargetsVisible || (linkedCommandId && !canReadServers) ? { errorMessage: null } : {}),
-        result: sanitizeStoredActionResult(
+        result: disclosure.sourceHidden ? null : sanitizeStoredActionResult(
           latest.result,
           effectiveVisibleIds,
           latest.actionType,
           { allVisible: canReadAction && allTargetsVisible },
         ),
       }
-    : { ...latest, result: reprojectStoredQueryResult(latest.actionType, latest.result, session) ?? null };
+    : { ...latestFields, result: reprojectStoredQueryResult(latest.actionType, latest.result, session) ?? null };
 
   return {
     action: sanitizeHostedActionForVisibleServers(sanitizedLatest, effectiveVisibleIds, canReadAction),

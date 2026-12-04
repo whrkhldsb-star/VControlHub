@@ -72,7 +72,9 @@ export function useImageBedActions({
 	const [publishing, setPublishing] = useState(false);
 	const [showLegacyUpload, setShowLegacyUpload] = useState(false);
 	const [storageNodes, setStorageNodes] = useState<Array<{ id: string; name: string }>>([]);
+	const [publishNodes, setPublishNodes] = useState<Array<{ id: string; name: string }>>([]);
 	const [publishForm, setPublishForm] = useState<PublishForm>(EMPTY_PUBLISH_FORM);
+	const [uploadForm, setUploadForm] = useState({ storageNodeId: "", relativePath: "", album: "" });
 	const [uploadProgress, setUploadProgress] = useState<UploadProgress>(null);
 	const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
@@ -97,9 +99,9 @@ export function useImageBedActions({
 		}
 	}, [showToast, t]);
 
-	const fetchStorageNodes = useCallback(async (required = true) => {
+	const loadNodes = useCallback(async (operation: "read" | "write", required: boolean) => {
 		try {
-			const data = await csrfFetch("/api/storage/nodes?operation=write");
+			const data = await csrfFetch(`/api/storage/nodes?operation=${operation}`);
 			// Uploads and publish-from-storage accept LOCAL/SFTP nodes only; a WebDAV or File Agent node was offered
 			// and then refused on every attempt.
 			const nodes = ((data.nodes || data || []) as Array<{ id: string; name: string; driver?: string; serverName?: string | null }>)
@@ -108,12 +110,15 @@ export function useImageBedActions({
 					id: n.id,
 					name: n.serverName ? `${n.name} · ${n.serverName}` : n.name,
 				}));
-			setStorageNodes(nodes);
-			if (required && nodes.length === 0) showToast(t("imageBed.toast.noPublishNodes"), "alert");
+			if (operation === "write") setStorageNodes(nodes);
+			else setPublishNodes(nodes);
+			if (required && !nodes.length) showToast(t("imageBed.toast.noPublishNodes"), "alert");
 		} catch (err) {
 			showToast(getErrorMessage(err, t("imageBed.toast.fetchNodesFailed")), "alert");
 		}
 	}, [showToast, t]);
+
+	const fetchStorageNodes = useCallback((required = true) => loadNodes("write", required), [loadNodes]);
 
 	const handleUpload = useCallback(
 		async (files: FileList | File[]) => {
@@ -200,9 +205,9 @@ export function useImageBedActions({
 				// here filed uploads into an album literally named after whatever the
 				// user last typed to *find* something — e.g. searching "cover" then
 				// dropping files created an album called "cover".
-				if (publishForm.album.trim()) formData.append("album", publishForm.album.trim());
-				if (publishForm.storageNodeId) formData.append("storageNodeId", publishForm.storageNodeId);
-				if (publishForm.relativePath) formData.append("relativePath", publishForm.relativePath);
+				if (uploadForm.album.trim()) formData.append("album", uploadForm.album.trim());
+				if (uploadForm.storageNodeId) formData.append("storageNodeId", uploadForm.storageNodeId);
+				if (uploadForm.relativePath) formData.append("relativePath", uploadForm.relativePath);
 				try {
 					await csrfFetch("/api/images/upload", { method: "POST", body: formData });
 					success++;
@@ -261,7 +266,7 @@ export function useImageBedActions({
 				);
 			}
 		},
-		[fetchImages, publishForm.album, publishForm.relativePath, publishForm.storageNodeId, showToast, t],
+		[fetchImages, uploadForm, showToast, t],
 	);
 
 	const requestDelete = useCallback((img: ImageItem) => {
@@ -434,9 +439,9 @@ export function useImageBedActions({
 	);
 
 	const openPublishModal = useCallback(() => {
-		void fetchStorageNodes();
 		setShowPublishModal(true);
-	}, [fetchStorageNodes]);
+		return loadNodes("read", true);
+	}, [loadNodes]);
 
 	return {
 		// state
@@ -460,6 +465,9 @@ export function useImageBedActions({
 		showLegacyUpload,
 		setShowLegacyUpload,
 		storageNodes,
+		publishNodes,
+		uploadForm,
+		setUploadForm,
 		publishForm,
 		setPublishForm,
 		uploadProgress,

@@ -10,7 +10,7 @@
  */
 import type { Prisma } from "@prisma/client";
 
-import { assertSessionStillLive, type SessionPayload } from "@/lib/auth/session";
+import type { SessionPayload } from "@/lib/auth/session";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { assertCurrentUserManager } from "@/lib/user/row-lock";
@@ -21,8 +21,6 @@ export async function assertImportActor(tx: Prisma.TransactionClient, actor: Ses
   if (!actor) throw new ForbiddenError(t("backend.system.configImportRequiresPlatformAdmin"));
   // Locks the actor's user row and its `admin` role grant, then requires the
   // account to be active, free of a forced password change, and still bound
-  // to the credentials and session epoch this session was minted against.
+  // to the credentials, epoch and live sign-in that authorized the import.
   await assertCurrentUserManager(tx, actor);
-  // The same cookie must not have expired or been signed out on its device.
-  await assertSessionStillLive(tx, actor);
 }

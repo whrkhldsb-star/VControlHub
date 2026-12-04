@@ -11,9 +11,14 @@ import { collectHostedActionServerIds, sanitizeHostedActionForVisibleServers } f
 import { sanitizeStoredActionResult } from "./hosted-outcome";
 import {
 	actionDisclosure,
+	cardSourceDependencies,
 	decodeAssistantDisclosure,
 	DISCLOSURE_ACTION_SELECT,
+	evaluateDisclosureDependencies,
 	knowledgeBasesOfAction,
+	legacyAssistantCouldQuote,
+	listingFieldsStillVisible,
+	listingBodiesVisible,
 	loadServerDisclosureGrants,
 	loadVisibleKnowledgeBases,
 	reprojectStoredQueryResult,
@@ -507,7 +512,9 @@ export async function listConversations(session: TeamSession) {
 	return withDisclosablePins(Array.isArray(rows) ? rows : [], session);
 }
 
-export async function getConversationById(id: string, session: TeamSession, before?: { createdAt: Date; id: string }) {
+export async function getConversationById(id: string, session: TeamSession, before?: { createdAt: Date; id: string },
+	/** Internal-only original receipts, separate from the public card and tool projections. */
+	replaySources?: Map<string, DisclosureActionRow>) {
 	// Cap message payload size for long threads (chat path loads conversation often).
 	const MESSAGE_TAKE = 500;
 	const conv = await prisma.aiConversation.findFirst({
@@ -560,7 +567,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	if (!conv) throw new NotFoundError(t("backend.ai.conversationNotFound"));
 	type Binding = DisclosureActionRow & { toolCallId: string | null };
 	const bindings = new Map<string, Binding>();
-	for (const message of conv.messages) for (const action of message.hostedActions) bindings.set(action.id, action);
+	for (const message of conv.messages) for (const action of message.hostedActions) bindings.set(action.id, { ...action, message });
 	const toolBindings = new Map<string, string>();
 	const missing = new Set<string>();
 	for (const message of conv.messages) {
@@ -678,25 +685,38 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	const grants = await loadServerDisclosureGrants(session, allServerIds);
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const knowledgeIds = new Set<string>();
-	for (const action of [...bindings.values(), ...priorActions]) for (const kb of knowledgeBasesOfAction(action)) knowledgeIds.add(kb);
+	for (const action of [...bindings.values(), ...priorActions]) for (const kb of knowledgeBasesOfAction(action) ?? []) knowledgeIds.add(kb);
+	// Legacy tool rows may be the only surviving copy of the hits. Never infer provenance from an empty action result.
+	const toolKnowledge = new Map<string, string[] | null>();
+	for (const message of conv.messages) {
+		if (message.role !== "tool" || bindings.get(toolBindings.get(message.id) ?? "")?.actionType !== "search_knowledge") continue;
+		const bases = knowledgeBasesOfAction({ actionType: "search_knowledge", result: message.content });
+		toolKnowledge.set(message.id, bases);
+		for (const kb of bases ?? []) knowledgeIds.add(kb);
+	}
 	for (const deps of envelopes.values()) for (const kb of deps?.knowledgeBases ?? []) knowledgeIds.add(kb);
-	const visibleKnowledge = await loadVisibleKnowledgeBases(session, knowledgeIds);
+	const rows = [...bindings.values(), ...priorActions];
+	const [visibleKnowledge, origins] = await Promise.all([loadVisibleKnowledgeBases(session, knowledgeIds),
+		evaluateDisclosureDependencies(session, rows.map(cardSourceDependencies), prisma, bindings)]);
+	const hiddenOrigins = new Set(rows.filter((_, i) => !origins[i]).map(row => row.id));
+	for (const [id, action] of bindings) replaySources?.set(id, action);
 	function visibility(action: Binding) {
 		const disclosure = actionDisclosure(session, grants, action);
-		return { ...disclosure, allVisible: disclosure.allVisible && knowledgeBasesOfAction(action).every((kb) => visibleKnowledge.has(kb)) };
+		if (hiddenOrigins.has(action.id)) return { visible: new Set<string>(), allowed: false, allVisible: false, sourceHidden: true };
+		return disclosure;
 	}
 	const safeError = (parsedError: ParsedUnboundToolError | null | undefined) => parsedError?.kind === "nonDisclosing" || (
 		parsedError?.kind === "disclosedServers" && canReadServers && parsedError.servers.every((server) => serverDependencyVisible(grants, server))
 	);
-	const dependenciesVisible = (deps: DisclosureDependencies) => !deps.unbounded &&
+	const dependenciesVisible = (deps: DisclosureDependencies) => !deps.unbounded && listingBodiesVisible(deps, session) &&
 		deps.actions.every((actionId) => {
 			const action = bindings.get(actionId);
-			return Boolean(action && visibility(action).allVisible);
+			return Boolean(action && visibility(action).allVisible && (deps.projectedListings?.includes(actionId) || listingFieldsStillVisible(action, session)));
 		}) &&
 		deps.servers.every((server) => canReadServers && serverDependencyVisible(grants, server)) &&
 		deps.knowledgeBases.every((kb) => visibleKnowledge.has(kb));
 	// Sources before this page that are withheld now: every legacy reply after them is withheld too.
-	let withheldSource = priorActions.some((action) => !visibility(action).allVisible) || priorErrors.some((parsedError) => !safeError(parsedError));
+	let withheldSource = priorActions.some((action) => !visibility(action).allVisible || !listingFieldsStillVisible(action, session)) || priorErrors.some((parsedError) => !safeError(parsedError));
 	// First pass: which replies and tool results are withheld. A page can begin after a tool reply. Without the
 	// beginning of that turn we cannot prove that a generated follow-up (including another tool call) is independent.
 	let withheldInTurn = conv.messages.length === MESSAGE_TAKE;
@@ -711,16 +731,19 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		if (message.role === "assistant") {
 			withheldCall = withheldInTurn;
 			const deps = envelopes.get(message.id);
-			// Recorded sources are re-checked exactly; a legacy reply fails closed after any withheld source, in this
-			// turn or an earlier one (the flag no longer clears on the next user message).
-			if (withheldInTurn || (deps ? !dependenciesVisible(deps) : withheldSource)) hiddenAssistants.add(message.id);
+			// Pre-envelope generated prose could quote automatic retrieval without a hosted search or citation.
+			if (withheldInTurn || (deps ? !dependenciesVisible(deps) : withheldSource || legacyAssistantCouldQuote(message))) {
+				hiddenAssistants.add(message.id);
+				withheldCall = true;
+			}
 			continue;
 		}
 		if (message.role !== "tool") continue;
 		const action = bindings.get(toolBindings.get(message.id) ?? "");
 		const unboundError = !withheldCall && !action ? unboundToolErrors.get(message.id) : undefined;
 		// Withheld for the viewer's grants (or an unprovable binding), as opposed to only following a withheld call.
-		const accessHidden = !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible;
+		const accessHidden = !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible ||
+			(toolKnowledge.has(message.id) && !toolKnowledge.get(message.id)?.every(kb => visibleKnowledge.has(kb)));
 		const hideTool = withheldCall || accessHidden;
 		if (hideTool) hiddenTools.add(message.id);
 		if (hideTool && !safeError(unboundError)) {
@@ -728,6 +751,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 			withheldInTurn = true;
 		}
 		if (accessHidden && !safeError(action ? undefined : unboundToolErrors.get(message.id))) withheldSource = true;
+		if (action && !listingFieldsStillVisible(action, session)) withheldSource = true;
 	}
 	// The pins the viewer may still see (P2-9); the stored set keeps scoping execution.
 	const disclosedPinnedServerIds = await disclosablePinnedServerIds(conv.pinnedServerIds ?? [], session);
@@ -756,14 +780,16 @@ export async function getConversationById(id: string, session: TeamSession, befo
 			}
 			return {
 				...message,
+				replayActionType: boundAction?.actionType,
+				replayKnowledgeBases: boundAction ? toolKnowledge.get(message.id) ?? [] : [],
 				...(hideTool ? { content: JSON.stringify({ redacted: true, data: null }) } : {}),
 				...(boundAction ? { content: reprojectStoredQueryResult(boundAction.actionType, message.content, session) ?? message.content } : {}),
 				...(hideAssistant ? { content: "", reasoningContent: null, toolCalls: "[]" } : { toolCalls }),
 				hostedActions: hideAssistant ? [] : message.hostedActions.map((action) => {
-					const { visible, allowed, allVisible } = visibility(action);
+					const { visible, allowed, allVisible, sourceHidden } = visibility(action);
 					const nextAction = allVisible
 						? { ...action, result: reprojectStoredQueryResult(action.actionType, action.result, session) ?? null }
-						: { ...action, errorMessage: null, result: sanitizeStoredActionResult(action.result, visible, action.actionType) };
+						: { ...action, ...(sourceHidden && { commandRequestId: null }), errorMessage: null, result: allowed ? sanitizeStoredActionResult(action.result, visible, action.actionType, { allVisible: false }) : null };
 					return sanitizeHostedActionForVisibleServers(nextAction, visible, allowed);
 				}),
 			};

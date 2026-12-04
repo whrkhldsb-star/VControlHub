@@ -1,6 +1,6 @@
 import { matchTargetMode } from "@/lib/storage/local-permissions";
 import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { mkdir, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -14,9 +14,12 @@ import { prisma } from "@/lib/db";
 import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { logError } from "@/lib/logging";
-import { managedSftpWriteRoot, statBackingObject } from "@/lib/storage/fs-backend";
+import { managedSftpWriteRoot, readBackingObject, statBackingObject } from "@/lib/storage/fs-backend";
 import { validateStorageFileIndex } from "@/lib/storage/schema";
 import { previousFileIndexFields, writeFileIndex } from "@/lib/storage/file-write-index";
+import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
+import { pathEquals } from "@/lib/storage/path-filter";
+import { FileOperationUncertainError } from "@/lib/files/operation-schema";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { resolveManagedLocalPath } from "@/lib/storage/managed-path";
 import { isCaseInsensitiveStorageNode, normalizeStorageRelativePath } from "@/lib/storage/path-utils";
@@ -240,9 +243,7 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   const existingEntryForVersion = await prisma.fileEntry.findFirst({
     where: {
       storageNodeId,
-      relativePath: caseInsensitive
-        ? { equals: normalizedRelativePath, mode: "insensitive" as const }
-        : normalizedRelativePath,
+      relativePath: pathEquals(normalizedRelativePath, caseInsensitive),
     },
     select: previousFileIndexFields,
   });
@@ -254,14 +255,13 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   if (existingEntryForVersion?.isDeleted) throw new ConflictError(serviceTranslate("backend.webdav.destinationHeldByRecycleBin", { path: `/${normalizedRelativePath}` }));
   await assertNotRecycled(storageNodeId, normalizedRelativePath, "write", storageNode.driver, caseInsensitive);
   await assertCanonicalWritePath(storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
-  if (existingEntryForVersion) {
-    await snapshotFileVersionBeforeOverwrite({
+  const originalVersion = existingEntryForVersion
+    ? await snapshotFileVersionBeforeOverwrite({
       fileEntryId: existingEntryForVersion.id,
       userId: session.userId,
       reason: "UPLOAD",
       note: "Before single-shot upload overwrite",
-    });
-  }
+    }) : null;
 
   // Resolve remote containment and check for a collection before recording the new metadata.
   let sftpCredentials: ReturnType<typeof resolveStorageSshCredentials> | undefined;
@@ -287,6 +287,11 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   }
 
   let stagedLocalPath: string | undefined;
+  let originalChecksum = originalVersion?.checksumSha256;
+  if (!absolutePath && !originalChecksum && backing?.size === fileBuffer.length) {
+    const previous = await readBackingObject({ storageNode, relativePath: normalizedRelativePath, maxBytes: fileBuffer.length });
+    originalChecksum = createHash("sha256").update(previous).digest("hex");
+  }
   try {
     if (absolutePath) {
       const parent = path.dirname(absolutePath);
@@ -310,6 +315,7 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
         { status: 500 },
       );
     }
+    let remoteWriteAttempted = false;
     try {
       if (absolutePath && stagedLocalPath) {
         await rename(stagedLocalPath, absolutePath);
@@ -318,21 +324,24 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
         await createRemoteDirectory({ ...sftpCredentials, remotePath: path.posix.dirname(remotePath), recursive: true });
         const checked = await assertRemotePathContained(sftpCredentials, storageNode.basePath, normalizeRemoteTargetPath(storageNode.basePath, normalizedRelativePath));
         if (checked !== remotePath) throw new ConflictError(serviceTranslate("backend.storage.editableFileChangedOnDisk"));
+        remoteWriteAttempted = true;
         await writeRemoteFile({ ...sftpCredentials, remotePath, content: fileBuffer,
           root: managedSftpWriteRoot(remotePath, normalizedRelativePath, sftpCredentials.windowsOpenSsh) });
       } else {
+        remoteWriteAttempted = true;
         await writeStorageFileBuffer(storageNode, normalizedRelativePath, fileBuffer);
       }
     } catch (error) {
-      await rollback();
-      if (storageNode.driver === "SFTP") {
-        logError("[/api/storage/local] sftp upload error:", error);
-        return NextResponse.json(
-          { error: getErrorMessage(error, t("api.storage.remoteUploadFailed", locale)) },
-          { status: 502 },
-        );
+      if (!remoteWriteAttempted) { await rollback(); throw error; }
+      try {
+        await reconcileBufferWrite({ storageNode, relativePath: normalizedRelativePath, content: fileBuffer, wasAbsent: backing === null,
+          original: backing && { ...backing, checksum: originalChecksum }, error, rollback });
+      } catch (failure) {
+        logError("[/api/storage/local] remote upload error:", failure);
+        if (failure instanceof FileOperationUncertainError) return NextResponse.json({ error: failure.message, code: "FILE_OPERATION_UNCERTAIN" }, { status: 500 });
+        if (storageNode.driver === "SFTP") return NextResponse.json({ error: t("api.storage.remoteUploadFailed", locale) }, { status: 502 });
+        throw failure;
       }
-      throw error;
     }
   } finally {
     if (stagedLocalPath) await unlink(stagedLocalPath).catch(() => undefined);

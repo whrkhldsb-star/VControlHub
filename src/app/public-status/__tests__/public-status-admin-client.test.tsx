@@ -16,6 +16,7 @@ vi.mock("@/lib/http/api-client", async (original) => ({
 const ROW = {
 	serverId: "srv_1",
 	serverName: "internal-db-01",
+	teamId: "team_acme",
 	customerName: "Acme",
 	enabled: true,
 	managementMode: "DIRECT" as const,
@@ -98,7 +99,7 @@ describe("PublicStatusAdminClient", () => {
 		renderAdmin();
 		await user.click(await screen.findByRole("checkbox", { name: "Select internal-db-01" }));
 		await user.click(screen.getByRole("button", { name: "Unpublish" }));
-		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/admin/public-status/nodes", { action: "unpublish", serverIds: ["srv_1"] }));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/admin/public-status/nodes", { action: "unpublish", serverIds: ["srv_1"], expectedOwners: { srv_1: "team_acme" } }));
 	});
 
 	it("keeps the selected page when the initial search delay elapses without input", async () => {

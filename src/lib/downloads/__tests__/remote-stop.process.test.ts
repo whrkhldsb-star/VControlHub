@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -42,11 +42,7 @@ describe.skipIf(!supported)("direct download stop command (real bash/curl proces
   afterEach(() => {
     for (const id of taskIds.splice(0)) {
       spawnSync("pkill", ["-KILL", "-f", `\\.vch-${id}\\.part`]);
-      rmSync(`/tmp/app-dl-${id}.pid`, { force: true });
       rmSync(`/tmp/app-dl-${id}.start`, { recursive: true, force: true });
-      for (const suffix of ["", ".publish", ".lock"]) rmSync(`/tmp/app-dl-${id}.pid.exit${suffix}`, { force: true });
-      rmSync(`/tmp/app-dl-${id}.log`, { force: true });
-      rmSync(`/tmp/app-dl-${id}.cancel`, { force: true });
     }
     if (targetDir) rmSync(targetDir, { recursive: true, force: true });
   });
@@ -57,11 +53,12 @@ describe.skipIf(!supported)("direct download stop command (real bash/curl proces
     const output = join(targetDir, "file");
     writeFileSync(output, "published");
     const st = statSync(output);
-    writeFileSync(`/tmp/app-dl-${id}.pid.exit.publish`, `${st.dev}:${st.ino}\n`);
-    if (marked) writeFileSync(`/tmp/app-dl-${id}.pid.exit`, "0\n");
+    mkdirSync(`/tmp/app-dl-${id}.start`, { mode: 0o700 });
+    writeFileSync(`/tmp/app-dl-${id}.start/exit.publish`, `${st.dev}:${st.ino}\n`);
+    if (marked) writeFileSync(`/tmp/app-dl-${id}.start/exit`, "0\n");
     const result = spawnSync("sh", ["-c", buildDirectDownloadStopCommand(id, targetDir, { cancel: true, fileName: "file" })], { encoding: "utf8" });
     expect(parseDirectDownloadStopResult({ stdout: result.stdout, exitCode: result.status })).toBe("PUBLISHED");
-    expect(existsSync(`/tmp/app-dl-${id}.cancel`)).toBe(false);
+    expect(existsSync(`/tmp/app-dl-${id}.start/cancel`)).toBe(false);
   });
 
   afterAll(async () => {
@@ -95,7 +92,7 @@ describe.skipIf(!supported)("direct download stop command (real bash/curl proces
     });
     const pid = Number(runRemote(command).stdout.trim());
     expect(pid).toBeGreaterThan(0);
-    await waitFor(() => curlRunning(id) && readdirSync(targetDir).some((name) => name.endsWith(`.vch-${id}.part`)));
+    await waitFor(() => curlRunning(id) && existsSync(join(targetDir, `.vch-transfers-${id}.part/body`)));
     return { id, pid };
   }
 
@@ -106,12 +103,12 @@ describe.skipIf(!supported)("direct download stop command (real bash/curl proces
     expect(downloadProcesses(id)).toEqual([]);
     expect(curlRunning(id)).toBe(false);
     expect(readdirSync(targetDir)).toEqual([]);
-    expect(existsSync(`/tmp/app-dl-${id}.pid`)).toBe(false);
+    expect(existsSync(`/tmp/app-dl-${id}.start/pid`)).toBe(false);
   });
 
   it("finds the download without the pid (controller died before storing it)", async () => {
     const { id } = await startDownload();
-    rmSync(`/tmp/app-dl-${id}.pid`, { force: true });
+    rmSync(`/tmp/app-dl-${id}.start/pid`, { force: true });
     expect(parseDirectDownloadStopResult(runRemote(buildDirectDownloadStopCommand(id, targetDir)))).toBe("STOPPED");
     expect(curlRunning(id)).toBe(false);
   });
@@ -131,7 +128,8 @@ describe.skipIf(!supported)("direct download stop command (real bash/curl proces
     targetDir = mkdtempSync(join(tmpdir(), "vch-dl-stop-"));
     const unrelated = spawn("sleep", ["30"], { stdio: "ignore" });
     try {
-      writeFileSync(`/tmp/app-dl-${id}.pid`, `${unrelated.pid}\n`);
+      mkdirSync(`/tmp/app-dl-${id}.start`, { mode: 0o700 });
+      writeFileSync(`/tmp/app-dl-${id}.start/pid`, `${unrelated.pid}\n`);
       expect(parseDirectDownloadStopResult(runRemote(buildDirectDownloadStopCommand(id, targetDir)))).toBe("NOT_RUNNING");
       expect(unrelated.exitCode).toBeNull();
       expect(() => process.kill(unrelated.pid!, 0)).not.toThrow();

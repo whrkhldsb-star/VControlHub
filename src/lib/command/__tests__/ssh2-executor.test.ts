@@ -109,12 +109,13 @@ describe("ssh2-executor (Windows password transport)", () => {
     });
   });
 
-  it("reports exitCode 124 and ends the client when the timeout fires", async () => {
+  it.each([false, true])("records timeout uncertainty only after exec (dispatched=%s)", async dispatched => {
     vi.useFakeTimers();
     const promise = runSsh2Command(input({ runtimeConfig: { executionTimeoutMs: 200, outputLimitBytes: 4096 } }));
     await vi.advanceTimersByTimeAsync(0);
     await vi.waitFor(() => expect(instances.length).toBeGreaterThan(0));
     const client = instances[instances.length - 1]!;
+    if (dispatched) client.emit("ready");
     await vi.advanceTimersByTimeAsync(200);
     const result = await promise;
     expect(result.exitCode).toBe(124);
@@ -122,7 +123,7 @@ describe("ssh2-executor (Windows password transport)", () => {
     expect(result.stderr).toContain("Command execution exceeded 200ms");
     expect(client.ended).toBe(true);
     // Closing the connection does not stop the remote command: its outcome is unknown, so nothing retries it beside it.
-    expect(result.outcomeUnknown).toBe(true);
+    expect(result.outcomeUnknown).toBe(dispatched);
     vi.useRealTimers();
   });
 

@@ -28,6 +28,7 @@ export function AiStreamSteps({
 	separated,
 	trackedActions = {},
 	canCancel = false,
+	canReviewOwn = false,
 	onCancelAction,
 }: {
 	steps: StreamStep[];
@@ -35,6 +36,7 @@ export function AiStreamSteps({
 	separated: boolean;
 	trackedActions?: Record<string, TrackedAction>;
 	canCancel?: boolean;
+	canReviewOwn?: boolean;
 	onCancelAction?: (actionId: string) => void;
 }) {
 	const { t } = useI18n();
@@ -87,7 +89,7 @@ export function AiStreamSteps({
 						) : null}
 						{tracked ? (
 							<div className="ml-[18px]">
-								<AiLiveActionPanel action={tracked} canCancel={canCancel} onCancel={(id) => onCancelAction?.(id)} compact />
+								<AiLiveActionPanel action={tracked} canCancel={canCancel} canReviewOwn={canReviewOwn} onCancel={(id) => onCancelAction?.(id)} compact />
 							</div>
 						) : null}
 					</li>

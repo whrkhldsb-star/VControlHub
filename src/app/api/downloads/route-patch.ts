@@ -1,4 +1,5 @@
-import { directEndpointChanged, directLaunchReceipt, lockDirectResultBinding } from "@/lib/downloads/direct-identity";
+import { directEndpointChanged, directLaunchReceipt } from "@/lib/downloads/direct-identity";
+import { completeDirectDownload } from "@/lib/downloads/direct-publication";
 import { Prisma } from "@prisma/client";
 import { enqueueDownloadExecutionJob, DOWNLOAD_EXECUTION_JOB_TYPE } from "@/lib/downloads/execution-worker";
 import { RELAY_PAUSE_MS, parseTransferManifest, relayMetadataGid, relayPauseDeadline, relayState, relayPauseReceipt } from "@/lib/downloads/transfer-manifest";
@@ -19,11 +20,9 @@ import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directProgress, probeDirectDownloadRemote } from "@/lib/downloads/reconcile";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import {
-  deriveDownloadFileNameFromUrl,
   isMagnetLink,
   mapAria2RelayStatus,
   buildProgressText,
-  indexDownloadedFileEntry,
 } from "@/lib/downloads/helpers";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -263,7 +262,7 @@ export async function PATCH(request: Request) {
       // Non-aria2 refresh: inspect the real remote process/exit marker before reporting status.
       if (action === "refresh") {
         if (directEndpointChanged(task) || (task.directStorageNodeId && !task.server.storageNode)) return currentOutcome();
-        if (task.pid && task.status === "RUNNING") {
+        if ((task.pid || directLaunchReceipt(task.transferManifest)) && task.status === "RUNNING") {
           try {
             const sshParams = await buildSshParamsFromServer(
               task.server,
@@ -277,12 +276,11 @@ export async function PATCH(request: Request) {
               fileName: task.fileName ?? null,
               targetPath: task.targetPath,
               sshParams,
-              requiresReceipt: Boolean(directLaunchReceipt(task.transferManifest)),
+              legacyReceipt: (directLaunchReceipt(task.transferManifest)?.receiptVersion ?? 1) === 1,
             });
-            if (probe.state === "COMPLETED") {
+            if (probe.state === "COMPLETED" || probe.state === "READY") {
               const size = probe.size;
-              const resolvedFileName =
-                probe.resolvedFileName ?? deriveDownloadFileNameFromUrl(task.url);
+              const resolvedFileName = probe.resolvedFileName;
               const data = {
                 status: "COMPLETED" as const,
                 progress: t("apiDownloads.completed", locale),
@@ -293,20 +291,7 @@ export async function PATCH(request: Request) {
               };
               // The probe took a while: a task cancelled meanwhile keeps its
               // outcome (and gets no file index), like the aria2 branch above.
-              const won = await prisma.$transaction(async (tx) => {
-                if (!await lockDirectResultBinding(tx, task.server, task.transferManifest)) return false;
-                const changed = await tx.downloadTask.updateMany({ where: whileActive, data });
-                if (!changed.count) return false;
-                await indexDownloadedFileEntry({
-                  preserveRecycled: true,
-                  storageNode: task.server.storageNode,
-                  targetPath: task.targetPath,
-                  fileName: resolvedFileName,
-                  size: size ? BigInt(size) : null,
-                }, tx);
-                return true;
-              });
-              if (!won) return currentOutcome();
+              if (await completeDirectDownload(task, probe, sshParams, data.progress) !== "completed") return currentOutcome();
               const downloadAccess = taskDownloadAccess({
                 ...task,
                 locale,

@@ -21,7 +21,9 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/command/approval-policy-settings", () => ({ getApprovalPolicySettings: mocks.getApprovalPolicySettings }));
 vi.mock("@/lib/ai/service", async () => {
 	const serialize = await vi.importActual<typeof import("@/lib/ai/service-serialize")>("@/lib/ai/service-serialize");
+	const { disclosablePinnedServerIds } = await vi.importActual<typeof import("@/lib/ai/service-crud")>("@/lib/ai/service-crud");
 	return {
+		disclosablePinnedServerIds,
 		listProviders: mocks.listProviders,
 		listChatProviders: mocks.listChatProviders,
 		listConversations: mocks.listConversations,
@@ -140,6 +142,21 @@ describe("/ai page", () => {
 		expect(beyondPage.props.initialPinnedServerId).toBe("srv-150");
 		expect(beyondPage.props.pinnedServerRejected).toBe(false);
 		expect(beyondPage.props.servers.map((s: { id: string }) => s.id)).toContain("srv-150");
+	});
+
+	it("S2-P2-6: projects an off-sidebar ?c= conversation's pins before handing it to the client", async () => {
+		const row = { id: "old-thread", pinnedServerIds: ["readable", "revoked-pin"], createdAt: new Date(), updatedAt: new Date() };
+		mocks.findConversation.mockResolvedValue(row);
+		mocks.listChatProviders.mockResolvedValue([]);
+		mocks.requirePagePermission.mockResolvedValue({ userId: "u1", currentTeamId: "team", roles: [], permissions: ["ai:chat", "server:read"] });
+		mocks.findServers.mockImplementation(async ({ where }) => where.id ? [{ id: "readable", teamId: "team" }] : []);
+		const load = () => AiPage({ searchParams: Promise.resolve({ c: "old-thread" }) });
+		const first = await load();
+		expect(mocks.findConversation).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "old-thread", createdBy: "u1", teamId: "team" } }));
+		expect(first.props.initialConversations[0].pinnedServerIds).toEqual(["readable"]);
+		expect(JSON.stringify(first.props)).not.toContain("revoked-pin");
+		mocks.requirePagePermission.mockResolvedValue({ userId: "u1", currentTeamId: "team", roles: [], permissions: ["ai:chat"] });
+		expect((await load()).props.initialConversations[0].pinnedServerIds).toEqual([]);
 	});
 
 	it("lists no servers (and pins none) without server:read", async () => {

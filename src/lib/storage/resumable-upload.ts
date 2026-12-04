@@ -1,3 +1,4 @@
+import { pathEquals } from "./path-filter";
 import { isCaseInsensitiveStorageNode } from "./path-utils";
 import { captureUploadTarget } from "./upload-target";
 import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
@@ -217,7 +218,7 @@ export async function completeStorageFileUpload(params: {
   const existingEntry = await prisma.fileEntry.findFirst({
     where: {
       storageNodeId: existing.storageNodeId,
-      relativePath: caseInsensitive ? { equals: normalizedRelativePath, mode: "insensitive" } : normalizedRelativePath,
+      relativePath: pathEquals(normalizedRelativePath, caseInsensitive),
     },
     select: { id: true, entryType: true, isDeleted: true, updatedAt: true },
   });

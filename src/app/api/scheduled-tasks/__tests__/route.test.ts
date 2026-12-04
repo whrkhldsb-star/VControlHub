@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -104,6 +105,14 @@ describe("/api/scheduled-tasks audit coverage", () => {
     expect(await response.json()).toMatchObject({ tasks: [{ serverIds: ["visible"] }] });
     expect(mocks.authenticateBearer).toHaveBeenCalledWith(request, ["command:read"], ["server:read", "command:approve"]);
     expect(mocks.listScheduledTasks).toHaveBeenCalledWith(200, tokenSession);
+  });
+
+  it.each(["POST", "PATCH"] as const)("%s interprets a one-off wall-clock time in the configured timezone", async method => {
+    const body = { id: "task1", name: "clock", scheduleType: "ONCE", command: "uptime", serverIds: ["srv1"], runAt: "2031-06-15T09:30", approvalRequired: true };
+    const res = await route[method](new Request("http://local/api/scheduled-tasks", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }));
+    expect(res.ok).toBe(true);
+    const call = (method === "POST" ? mocks.createScheduledTask : mocks.updateScheduledTask).mock.lastCall!;
+    expect(call[method === "POST" ? 0 : 1].runAt).toEqual(zonedDateTimeToDate(body.runAt));
   });
 
   it("serializes cron descriptions for refreshed scheduled task lists", async () => {

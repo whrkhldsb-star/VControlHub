@@ -1,5 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { projectTicket } from "@/lib/ticket/visible-links";
+import { requestHistoryCursor } from "@/lib/ticket/history-page";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -43,7 +44,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   return withApiRoute(_request, { permission: "ticket:read", optionalTokenPermissions: ["ticket:manage", "server:read", "command:read", "command:approve"] }, async ({ session }) => {
     const { id } = await params;
     // Team-scoped load first (ticket:manage is not cross-tenant).
-    const ticket = await getTicketById(id, session);
+    const cursor = requestHistoryCursor(_request, true);
+    const ticket = cursor ? await getTicketById(id, session, cursor) : await getTicketById(id, session);
     if (!ticket) throw new NotFoundError(apiCopy("apiCopy.ticket.not.found.795b9ff3"));
     if (
       !sessionHasPermission(session, "ticket:manage") &&
@@ -51,7 +53,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     ) {
       throw new ForbiddenError(apiCopy("apiCopy.missing.permission.8af29748"));
     }
-    return NextResponse.json({ ticket });
+    return NextResponse.json({ ticket, nextCursor: ticket.nextCursor });
   });
 }
 

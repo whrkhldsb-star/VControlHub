@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 
 import { RdpExtraKeys } from "@/components/rdp-extra-keys";
 import { RdpPanControl } from "@/components/rdp-pan-control";
@@ -229,6 +229,18 @@ export function RemoteDesktopPanel({
 	// Browser-to-hub round trip, from the tunnel's own keep-alive pings.
 	const [latency, setLatency] = useState<number | null>(null);
 	const visibleRef = useRef(visible);
+	const clipboardGeneration = useRef(0);
+	useLayoutEffect(() => {
+		visibleRef.current = visible;
+		const invalidate = () => { clipboardGeneration.current++; };
+		window.addEventListener("blur", invalidate);
+		document.addEventListener("visibilitychange", invalidate);
+		return () => {
+			invalidate();
+			window.removeEventListener("blur", invalidate);
+			document.removeEventListener("visibilitychange", invalidate);
+		};
+	}, [visible]);
 	const connected = phase === "connected";
 
 	const status: TerminalStatus = connected
@@ -491,11 +503,15 @@ export function RemoteDesktopPanel({
 				applyTouchMode.current = () => display.showCursor(touch && touchModeRef.current === "touchpad");
 				applyTouchMode.current();
 				client.onclipboard = (stream, mimetype) => {
+					const generation = clipboardGeneration.current;
+					const active = () => !disposed && visibleRef.current && generation === clipboardGeneration.current && document.visibilityState !== "hidden" && document.hasFocus();
+					if (!active()) { stream.sendAck("Inactive", G.Status.Code.UNSUPPORTED); return; }
 					if (mimetype.split(";")[0] !== "text/plain") { stream.sendAck("Text only", G.Status.Code.UNSUPPORTED); return; }
 					const reader = new G.StringReader(stream);
 					let text: string | null = "";
 					reader.ontext = chunk => {
 						if (text === null) return;
+						if (!active()) { text = null; stream.sendAck("Inactive", G.Status.Code.UNSUPPORTED); return; }
 						if (text.length + chunk.length > MAX_CLIPBOARD_CHARS) {
 							text = null;
 							setClipboardError("rdp.error.clipboardSize");
@@ -507,7 +523,7 @@ export function RemoteDesktopPanel({
 						stream.sendAck("OK", G.Status.Code.SUCCESS);
 					};
 					reader.onend = () => {
-						if (text === null || !document.hasFocus()) return;
+						if (text === null || !active()) return;
 						if (!navigator.clipboard) { setClipboardError("rdp.error.clipboardWrite"); return; }
 						void navigator.clipboard.writeText(text).then(
 							() => setClipboardError(null),
@@ -903,7 +919,6 @@ export function RemoteDesktopPanel({
 
 	// A tab shown again (or the window resized while it was hidden) is fitted now.
 	useEffect(() => {
-		visibleRef.current = visible;
 		// A hidden tab lets go of what it holds: a modifier held while switching tabs stayed down on the remote side.
 		if (!visible) { releaseInput.current(); return; }
 		refit.current();

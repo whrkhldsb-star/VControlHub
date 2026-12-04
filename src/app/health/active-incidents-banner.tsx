@@ -19,7 +19,7 @@ type ActiveAnnouncement = {
 	pinned: boolean;
 };
 
-const INCIDENT_LEVELS = new Set(["incident", "maintenance"]);
+const INCIDENT_LEVELS = new Set(["urgent", "warning"]);
 
 export function ActiveIncidentsBanner() {
 	const { t, locale } = useI18n();
@@ -29,7 +29,7 @@ export function ActiveIncidentsBanner() {
 
 	const fetchIncidents = useCallback(async () => {
 		try {
-			const result = await csrfFetch<{ announcements: ActiveAnnouncement[] }>("/api/announcements");
+			const result = await csrfFetch<{ announcements: ActiveAnnouncement[] }>("/api/announcements?view=health");
 			const now = new Date();
 			const active = (result.announcements ?? []).filter(
 				(a) =>
@@ -55,9 +55,7 @@ export function ActiveIncidentsBanner() {
 	if (visible.length === 0 && !loadFailed) return null;
 
 	function levelLabel(level: string) {
-		if (level === "incident") return t("healthPage.incident.level.incident");
-		if (level === "maintenance") return t("healthPage.incident.level.maintenance");
-		return level;
+		return level === "urgent" ? t("announcementsPage.level.urgent") : t("announcementsPage.level.warning");
 	}
 
 	return (
@@ -74,10 +72,10 @@ export function ActiveIncidentsBanner() {
 			{visible.map((item) => (
 				<Notice
 					key={item.id}
-					tone={item.level === "incident" ? "warning" : "info"}
+					tone={item.level === "urgent" ? "danger" : "warning"}
 					title={
 						<span className="inline-flex flex-wrap items-center gap-2">
-							<StatusBadge tone={item.level === "incident" ? "warning" : "info"} size="sm">
+							<StatusBadge tone={item.level === "urgent" ? "danger" : "warning"} size="sm">
 								{levelLabel(item.level)}
 							</StatusBadge>
 							<span className="break-words">{item.title}</span>

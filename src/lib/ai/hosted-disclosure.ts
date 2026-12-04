@@ -84,6 +84,7 @@ export type DisclosableAction = {
   params: string;
   result?: string | null;
   targetServerIds?: string[];
+  message?: AssistantOrigin | null;
 };
 
 export type ActionDisclosure = {
@@ -93,6 +94,8 @@ export type ActionDisclosure = {
   allowed: boolean;
   /** Every target (and, for traffic, every contributing server) is visible: nothing has to be withheld. */
   allVisible: boolean;
+  /** Originating context or a protected body is withheld, including any linked command DTO. */
+  sourceHidden?: true;
 };
 
 /** The shared predicate: what of this action the viewer may see now. */
@@ -102,7 +105,8 @@ export function actionDisclosure(
   action: DisclosableAction,
 ): ActionDisclosure {
   const ids = collectHostedActionServerIds(action);
-  const allowed = !missingHostedPermission(session, action.actionType);
+  const bodyVisible = cardBodyVisible(action, session);
+  const allowed = !missingHostedPermission(session, action.actionType) && bodyVisible;
   const capable = disclosureCapabilityForAction(action.actionType) === "connect" ? grants.connect : grants.read;
   const anyTeam = allowsAnyLiveTeamForAction(session, action.actionType, action.teamId);
   const visible = new Set(
@@ -112,17 +116,20 @@ export function actionDisclosure(
   );
   const allVisible = allowed && ids.every((id) => visible.has(id)) &&
     (action.actionType !== "query_traffic" || visibleTrafficSummary(action.result, visible, action.actionType));
-  return { visible, allowed, allVisible };
+  return { visible, allowed, allVisible, ...(!bodyVisible && { sourceHidden: true as const }) };
 }
 
 /** Convenience for one action: load the grants it needs and apply the predicate. */
 export async function loadActionDisclosure(
   session: HostedActionSession,
   action: DisclosableAction,
-  db: ServerGrantDb = prisma,
+  db: DependencyDb = prisma,
 ): Promise<ActionDisclosure> {
-  const grants = await loadServerDisclosureGrants(session, collectHostedActionServerIds(action), db);
-  return actionDisclosure(session, grants, action);
+  const [grants, [sourcesVisible]] = await Promise.all([
+    loadServerDisclosureGrants(session, collectHostedActionServerIds(action), db),
+    evaluateDisclosureDependencies(session, [cardSourceDependencies(action)], db),
+  ]);
+  return sourcesVisible ? actionDisclosure(session, grants, action) : { allowed: false, allVisible: false, visible: new Set(), sourceHidden: true };
 }
 
 /** A server named by an unbound tool error, with the grant its disclosure needs. */
@@ -142,6 +149,10 @@ export type DisclosureDependencies = {
   servers: DisclosedServerDependency[];
   /** Knowledge bases whose excerpts were in the model's context. */
   knowledgeBases: string[];
+  /** Listing results replayed through their public-field projection (never their masked command/output fields). */
+  projectedListings?: string[];
+  /** Protected fields actually retained in a re-projected listing (another row in the same listing may be blank). */
+  listingBodies?: ListingBody[];
   /** The sources could not be recorded (legacy history, or too many): it depends on everything before it. */
   unbounded?: boolean;
 };
@@ -154,18 +165,21 @@ export function emptyDisclosureDependencies(): DisclosureDependencies {
 }
 
 export function hasDisclosureDependencies(deps: DisclosureDependencies): boolean {
-  return Boolean(deps.unbounded) || deps.actions.length > 0 || deps.servers.length > 0 || deps.knowledgeBases.length > 0;
+  return Boolean(deps.unbounded || deps.listingBodies?.length) || deps.actions.length > 0 || deps.servers.length > 0 || deps.knowledgeBases.length > 0;
 }
 
 export function mergeDisclosureDependencies(...list: Array<DisclosureDependencies | null | undefined>): DisclosureDependencies {
   const actions = new Set<string>();
+  const full = new Set<string>();
   const servers = new Map<string, DisclosedServerDependency>();
   const knowledgeBases = new Set<string>();
+  const bodies = new Map<string, ListingBody>();
   let unbounded = false;
   for (const deps of list) {
     if (!deps) continue;
     unbounded ||= Boolean(deps.unbounded);
-    for (const id of deps.actions) actions.add(id);
+    const projected = new Set(deps.projectedListings);
+    for (const id of deps.actions) { actions.add(id); if (!projected.has(id)) full.add(id); }
     for (const server of deps.servers) {
       const key = JSON.stringify([server.id, server.teamId]);
       const known = servers.get(key);
@@ -173,12 +187,12 @@ export function mergeDisclosureDependencies(...list: Array<DisclosureDependencie
       if (!known || (known.capability === "read" && server.capability === "connect")) servers.set(key, server);
     }
     for (const id of deps.knowledgeBases) knowledgeBases.add(id);
+    for (const body of deps.listingBodies ?? []) bodies.set(JSON.stringify(body), body);
   }
   const merged: DisclosureDependencies = { actions: [...actions], servers: [...servers.values()], knowledgeBases: [...knowledgeBases] };
-  // Too many sources to record: depends on everything before it (the recorded envelope keeps only the flag).
-  if (merged.actions.length + merged.servers.length + merged.knowledgeBases.length > MAX_RECORDED_DISCLOSURE_SOURCES) {
-    return { ...emptyDisclosureDependencies(), unbounded: true };
-  }
+  const projected = merged.actions.filter(id => !full.has(id));
+  if (projected.length) merged.projectedListings = projected;
+  if (bodies.size) merged.listingBodies = [...bodies.values()];
   // The known sources stay listed next to the flag: a live re-check still verifies each of them.
   return unbounded ? { ...merged, unbounded: true } : merged;
 }
@@ -191,13 +205,17 @@ export function mergeDisclosureDependencies(...list: Array<DisclosureDependencie
 const ENVELOPE_KEY = "disclosure";
 
 export function encodeAssistantDisclosure(deps: DisclosureDependencies): string {
-  if (deps.unbounded) return JSON.stringify({ [ENVELOPE_KEY]: { v: 1, u: true } });
+  if (deps.unbounded || deps.actions.length + deps.servers.length + deps.knowledgeBases.length + (deps.listingBodies?.length ?? 0) > MAX_RECORDED_DISCLOSURE_SOURCES) {
+    return JSON.stringify({ [ENVELOPE_KEY]: { v: 1, u: true } });
+  }
   return JSON.stringify({
     [ENVELOPE_KEY]: {
       v: 1,
       a: deps.actions,
       s: deps.servers.map((server) => [server.id, server.teamId, server.capability]),
       k: deps.knowledgeBases,
+      ...(deps.projectedListings?.length && { p: deps.projectedListings }),
+      ...(deps.projectedListings?.length || deps.listingBodies?.length ? { b: deps.listingBodies ?? [] } : {}),
     },
   });
 }
@@ -217,7 +235,7 @@ export function decodeAssistantDisclosure(raw: string | null | undefined): Discl
   const record = envelope as Record<string, unknown>;
   if (record.v !== 1) return null;
   if (record.u === true) return { ...emptyDisclosureDependencies(), unbounded: true };
-  const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.length > 0) : null;
+  const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === "string" && item.length > 0) ? value as string[] : null;
   const actions = strings(record.a);
   const knowledgeBases = strings(record.k);
   if (!actions || !knowledgeBases || !Array.isArray(record.s)) return { ...emptyDisclosureDependencies(), unbounded: true };
@@ -229,7 +247,29 @@ export function decodeAssistantDisclosure(raw: string | null | undefined): Discl
     }
     servers.push({ id: entry[0], teamId: entry[1], capability: entry[2] });
   }
-  return { actions, servers, knowledgeBases };
+  const projected = record.p === undefined ? [] : strings(record.p);
+  if (!projected || projected.some(id => !actions.includes(id))) return { ...emptyDisclosureDependencies(), unbounded: true };
+  const bodies = record.b ?? (projected.length ? null : []);
+  if (!Array.isArray(bodies) || bodies.some(body => !Array.isArray(body) || body.length !== 2 ||
+      (body[0] !== "template" && body[0] !== "task") || !(body[1] === null || typeof body[1] === "string"))) {
+    return { ...emptyDisclosureDependencies(), unbounded: true };
+  }
+  return { actions, servers, knowledgeBases, ...(projected.length && { projectedListings: projected }), ...(bodies.length && { listingBodies: bodies as ListingBody[] }) };
+}
+
+export const ASSISTANT_ORIGIN_SELECT = { imageUrls: true, content: true, reasoningContent: true, toolCalls: true } as const;
+type AssistantOrigin = Partial<Record<keyof typeof ASSISTANT_ORIGIN_SELECT, string | null>>;
+
+/** Even without a hosted search, automatic retrieval could have supplied free-form prose, reasoning or arguments. */
+export function legacyAssistantCouldQuote(origin: AssistantOrigin): boolean {
+  if (origin.content || origin.reasoningContent || origin.content === undefined) return true;
+  try {
+    const calls: unknown = JSON.parse(origin.toolCalls ?? "[]");
+    return !Array.isArray(calls) || calls.some(call => {
+      const args = typeof call?.function?.arguments === "string" ? parseObject(call.function.arguments) : null;
+      return !args || Object.keys(args).length > 0;
+    });
+  } catch { return true; }
 }
 
 /** The fields of a hosted action the predicate reads. */
@@ -244,6 +284,7 @@ export const DISCLOSURE_ACTION_SELECT = {
   targetServerIds: true,
   params: true,
   result: true,
+  message: { select: ASSISTANT_ORIGIN_SELECT },
 } as const;
 
 export type DisclosureActionRow = DisclosableAction & {
@@ -259,20 +300,48 @@ type DependencyDb = ServerGrantDb & {
 };
 
 /** Knowledge bases a search_knowledge result came from (recorded on each hit). */
-export function knowledgeBasesOfAction(action: { actionType: string; result?: string | null }): string[] {
-  if (action.actionType !== "search_knowledge" || !action.result) return [];
+export function knowledgeBasesOfAction(action: { actionType: string; result?: string | null }): string[] | null {
+  if (action.actionType !== "search_knowledge") return [];
+  if (!action.result) return null;
   try {
     const parsed: unknown = JSON.parse(action.result);
     const record = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
     const data = record.data && typeof record.data === "object" && !Array.isArray(record.data) ? record.data as Record<string, unknown> : record;
-    const hits = Array.isArray(data.hits) ? data.hits : [];
-    return hits.flatMap((hit) => {
+    if (!Array.isArray(data.hits)) return null;
+    const ids = new Set<string>();
+    for (const hit of data.hits) {
       const id = hit && typeof hit === "object" ? (hit as Record<string, unknown>).knowledgeBaseId : undefined;
-      return typeof id === "string" && id ? [id] : [];
-    });
+      if (typeof id !== "string" || !id.trim()) return null;
+      ids.add(id);
+    }
+    return [...ids];
   } catch {
-    return [];
+    return null;
   }
+}
+
+/** The parent FK binds even pre-upgrade cards to the reply that supplied their arguments. Never expose its envelope. */
+export function cardSourceDependencies(action: DisclosableAction): DisclosureDependencies {
+  const bases = knowledgeBasesOfAction(action);
+  const origin = decodeAssistantDisclosure(action.message?.imageUrls);
+  return mergeDisclosureDependencies(origin, { ...emptyDisclosureDependencies(), knowledgeBases: bases ?? [],
+    ...(bases === null || (action.message && !origin && legacyAssistantCouldQuote(action.message)) ? { unbounded: true } : {}) });
+}
+
+export function cardBodyVisible(action: Pick<DisclosableAction, "actionType" | "params">, session: HostedActionSession): boolean {
+  if (action.actionType !== "create_automation_task" && action.actionType !== "run_playbook") return true;
+  const params = parseObject(action.params);
+  if (!params) return false;
+  if (action.actionType === "run_playbook") {
+    const steps = params.reviewSteps;
+    if (!Array.isArray(steps)) return true;
+    return !steps.some(step => step?.name !== undefined) || (sessionHasPermission(session, "playbook:read") &&
+      (!steps.some(step => step?.type === "run_command") || sessionHasPermission(session, "command:execute") || sessionHasPermission(session, "command:approve")));
+  }
+  if (!params.templateId && !params.templateName) return true;
+  const source = params.templateBodySource as { isBuiltin?: boolean; createdById?: string | null } | undefined;
+  // A legacy template card did not identify its author. Only an approver can verify body access in that case.
+  return canReadTemplateBody({ isBuiltin: source?.isBuiltin === true, createdById: typeof source?.createdById === "string" ? source.createdById : null }, session);
 }
 
 /** Knowledge bases the viewer may currently read (team scope, live customer). */
@@ -306,43 +375,61 @@ export async function evaluateDisclosureDependencies(
   const actionIds = new Set<string>();
   for (const deps of list) for (const id of deps.actions) actionIds.add(id);
   const actions = new Map<string, DisclosureActionRow>();
-  const missing: string[] = [];
-  for (const id of actionIds) {
-    const row = known.get(id);
-    if (row) actions.set(id, row);
-    else missing.push(id);
-  }
+  const origins = new Map<string, DisclosureDependencies>();
   const findActions = db.aiHostedAction?.findMany as undefined | ((args: unknown) => Promise<unknown>);
-  if (missing.length && typeof findActions === "function") {
-    const rows = await findActions.call(db.aiHostedAction, { where: { id: { in: missing } }, select: DISCLOSURE_ACTION_SELECT });
-    for (const row of Array.isArray(rows) ? rows as DisclosureActionRow[] : []) actions.set(row.id, row);
+  let frontier = [...actionIds];
+  while (frontier.length) {
+    const missing = frontier.filter(id => !known.has(id));
+    if (missing.length && typeof findActions === "function") {
+      const rows = await findActions.call(db.aiHostedAction, { where: { id: { in: missing } }, select: DISCLOSURE_ACTION_SELECT });
+      for (const row of Array.isArray(rows) ? rows as DisclosureActionRow[] : []) actions.set(row.id, row);
+    }
+    const next: string[] = [];
+    for (const id of frontier) {
+      const row = known.get(id) ?? actions.get(id);
+      if (!row) continue;
+      actions.set(id, row);
+      const deps = cardSourceDependencies(row);
+      origins.set(id, deps);
+      for (const source of deps.actions) if (!actionIds.has(source)) { actionIds.add(source); next.push(source); }
+    }
+    frontier = next;
   }
   const serverIds = new Set<string>();
   const knowledgeIds = new Set<string>();
   for (const action of actions.values()) {
     for (const id of collectHostedActionServerIds(action)) serverIds.add(id);
-    for (const id of knowledgeBasesOfAction(action)) knowledgeIds.add(id);
   }
-  for (const deps of list) {
+  for (const deps of [...list, ...origins.values()]) {
     for (const server of deps.servers) serverIds.add(server.id);
     for (const id of deps.knowledgeBases) knowledgeIds.add(id);
   }
-  const grants = await loadServerDisclosureGrants(session, serverIds, db);
-  const knowledge = await loadVisibleKnowledgeBases(session, knowledgeIds, db);
+  const [grants, knowledge] = await Promise.all([loadServerDisclosureGrants(session, serverIds, db), loadVisibleKnowledgeBases(session, knowledgeIds, db)]);
   const actionVisible = new Map<string, boolean>();
+  const fullListingVisible = new Map<string, boolean>();
   for (const [id, action] of actions) {
-    actionVisible.set(id, actionDisclosure(session, grants, action).allVisible &&
-      knowledgeBasesOfAction(action).every((kb) => knowledge.has(kb)));
+    fullListingVisible.set(id, listingFieldsStillVisible(action, session));
   }
-  return list.map((deps) => !deps.unbounded &&
-    deps.actions.every((id) => actionVisible.get(id) === true) &&
+  const visible = (deps: DisclosureDependencies): boolean => !deps.unbounded &&
+    listingBodiesVisible(deps, session) &&
+    deps.actions.every((id) => visibleAction(id) && (fullListingVisible.get(id) === true || deps.projectedListings?.includes(id))) &&
     deps.servers.every((server) => sessionHasPermission(session, "server:read") && serverDependencyVisible(grants, server)) &&
-    deps.knowledgeBases.every((id) => knowledge.has(id)));
+    deps.knowledgeBases.every((id) => knowledge.has(id));
+  function visibleAction(id: string): boolean {
+    if (actionVisible.has(id)) return actionVisible.get(id)!;
+    const row = actions.get(id);
+    actionVisible.set(id, false); // A malformed dependency cycle cannot establish visibility.
+    const ok = Boolean(row && actionDisclosure(session, grants, row).allVisible && visible(origins.get(id)!));
+    actionVisible.set(id, ok);
+    return ok;
+  }
+  return list.map(visible);
 }
 
 /* ── Stored listing re-projection ───────────────────────────────────── */
 
 type Viewer = HostedActionSession;
+type ListingBody = [kind: "task" | "template", owner: string | null];
 
 function parseObject(raw: string): Record<string, unknown> | null {
   try {
@@ -366,6 +453,40 @@ function ownerOf(entry: Record<string, unknown>): string | null {
   return typeof entry.createdById === "string" ? entry.createdById : null;
 }
 
+function bodyVisible([kind, owner]: ListingBody, viewer: Viewer) {
+  return kind === "template" ? canReadTemplateBody({ createdById: owner }, viewer) : projectScheduledTask({
+    createdById: owner, command: "", reason: null, plan: null, verificationCommand: null, rollbackCommand: null, lastResult: "probe",
+  }, teamScope(viewer)).lastResult !== null;
+}
+
+export function listingBodiesVisible(deps: DisclosureDependencies, viewer: Viewer) {
+  return (deps.listingBodies ?? []).every(body => bodyVisible(body, viewer));
+}
+
+/** Compute receipts from the exact listing sent to the provider, after masking inaccessible rows. */
+export function replayedListing(actionType: string, raw: string, actionId: string): DisclosureDependencies | undefined {
+  const kind = actionType === "list_command_templates" ? "template" : actionType === "list_scheduled_tasks" ? "task" : null;
+  if (!kind) return;
+  const key = kind === "template" ? "templates" : "tasks";
+  const entries = listContainer(parseObject(raw) ?? {}, key)?.holder[key];
+  if (!Array.isArray(entries)) return { ...emptyDisclosureDependencies(), unbounded: true };
+  const bodies: ListingBody[] = [];
+  for (const entry of entries) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return { ...emptyDisclosureDependencies(), unbounded: true };
+    if (kind === "task" ? Boolean(entry.lastResult) : entry.isBuiltin !== true && (entry.command || entry.rollbackCommand)) bodies.push([kind, ownerOf(entry)]);
+  }
+  return { ...emptyDisclosureDependencies(), actions: [actionId], projectedListings: [actionId], listingBodies: bodies };
+}
+
+/** The stored listing is the original disclosure receipt: only a nonempty protected field needs its body grant. */
+export function listingFieldsStillVisible(action: Pick<DisclosableAction, "actionType" | "result">, viewer: Viewer): boolean {
+  if (!["list_scheduled_tasks", "list_command_templates"].includes(action.actionType)) return true;
+  if (!action.result) return false;
+  const original = parseObject(action.result);
+  if (!original) return false;
+  return reprojectStoredQueryResult(action.actionType, action.result, viewer) === JSON.stringify(original);
+}
+
 /**
  * Re-project a stored `list_scheduled_tasks` / `list_command_templates` result (the action's result or its tool
  * reply) for the viewer reading it now: a template body or a task's last result the viewer may not read is
@@ -374,24 +495,21 @@ function ownerOf(entry: Record<string, unknown>): string | null {
 export function reprojectStoredQueryResult(actionType: string, raw: string | null | undefined, viewer: Viewer): string | null | undefined {
   if (!raw || (actionType !== "list_scheduled_tasks" && actionType !== "list_command_templates")) return raw;
   const record = parseObject(raw);
-  if (!record) return raw;
+  const redacted = JSON.stringify({ redacted: true, data: null });
+  if (!record) return redacted;
   const key = actionType === "list_scheduled_tasks" ? "tasks" : "templates";
   const container = listContainer(record, key);
-  if (!container) return raw;
-  const session = teamScope(viewer);
+  if (!container || (container.holder[key] as unknown[]).some(item => !item || typeof item !== "object" || Array.isArray(item))) return redacted;
   const entries = (container.holder[key] as unknown[]).map((item) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return item;
     const entry = item as Record<string, unknown>;
     if (actionType === "list_scheduled_tasks") {
       // The listing's own rule, applied to a probe: it blanks the last result of a task the viewer may not read.
-      const readable = projectScheduledTask({
-        command: "", createdById: ownerOf(entry), reason: null, plan: null, verificationCommand: null, rollbackCommand: null,
-        lastResult: "probe",
-      }, session).lastResult !== null;
+      const readable = bodyVisible(["task", ownerOf(entry)], viewer);
       return readable || entry.lastResult === null || entry.lastResult === undefined ? entry : { ...entry, lastResult: null };
     }
-    const readable = canReadTemplateBody({ isBuiltin: entry.isBuiltin === true, createdById: ownerOf(entry) }, session);
-    return readable ? entry : { ...entry, command: "", rollbackCommand: null };
+    const readable = entry.isBuiltin === true || bodyVisible(["template", ownerOf(entry)], viewer);
+    return readable || (!entry.command && !entry.rollbackCommand) ? entry : { ...entry, command: "", rollbackCommand: null };
   });
   const holder = { ...container.holder, [key]: entries };
   return JSON.stringify(container.nested ? { ...record, data: holder } : holder);

@@ -6,6 +6,7 @@
  */
 
 export const zh: Record<string, string> = {
+  "ticketsDetail.loadEarlier": "加载更早的记录",
 	"ticketsDetail.timelineTitle": "双向时间线",
 	"ticketsDetail.timelineDesc": "工单状态、评论与关联命令审批/执行事件按时间合并展示。",
 	"ticketsDetail.timelineEmpty": "暂无时间线事件",
@@ -81,6 +82,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "ticketsDetail.loadEarlier": "Load earlier",
 	"ticketsDetail.timelineTitle": "Bidirectional timeline",
 	"ticketsDetail.timelineDesc": "Ticket status, comments, and linked command approval/execution events in one stream.",
 	"ticketsDetail.timelineEmpty": "No timeline events yet",

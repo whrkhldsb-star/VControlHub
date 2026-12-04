@@ -2,6 +2,7 @@ import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { Prisma } from "@prisma/client";
 import { moveMeasurement } from "@/lib/storage/move-capacity";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import type { SessionPayload } from "@/lib/auth/session";
 import { lockStorageMove } from "@/lib/storage/mutation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -179,7 +180,7 @@ export async function executeMoveFile(
     const occupant = await prisma.fileEntry.findFirst({
       where: {
         storageNodeId: entry.storageNodeId,
-        relativePath: caseInsensitive ? { equals: newRelativePath, mode: "insensitive" } : newRelativePath,
+        relativePath: pathEquals(newRelativePath, caseInsensitive),
         id: { not: fileEntryId },
       },
       select: { id: true, isDeleted: true },
@@ -198,7 +199,7 @@ export async function executeMoveFile(
       return { error: tr("filesPage.move.errorTargetExists", { path: `/${newRelativePath}` }) };
     }
     const descendants = entry.entryType === "DIRECTORY" ? await prisma.fileEntry.findMany({
-      where: { storageNodeId: entry.storageNodeId, relativePath: { startsWith: escapeLikeLiteral(`${entry.relativePath}/`), ...(caseInsensitive ? { mode: "insensitive" as const } : {}) } },
+      where: { storageNodeId: entry.storageNodeId, relativePath: pathStartsWith(`${entry.relativePath}/`, caseInsensitive) },
       select: { id: true, relativePath: true }, take: 10001,
     }) : [];
     if (descendants.length > 10000) {

@@ -46,7 +46,8 @@ vi.mock("@/lib/http/api-guard", () => ({
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: async () => ({ allowed: true }),
 }));
-vi.mock("@/lib/auth/team-scope", () => ({
+vi.mock("@/lib/auth/team-scope", async original => ({
+  ...await original<typeof import("@/lib/auth/team-scope")>(),
   teamWhere: () => ({ teamId: "team" }),
   teamCreateData: () => ({ teamId: "team" }),
   // share-link/service now branches on the global-team-manager role check.

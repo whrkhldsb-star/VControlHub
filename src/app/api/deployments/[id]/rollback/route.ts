@@ -21,7 +21,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     request,
     {
       permission: "deploy:run",
-      optionalTokenPermissions: ["command:read", "command:approve"],
+      optionalTokenPermissions: ["server:read", "command:read", "command:approve"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.rollback.failed.69b0b69b"),
       bodySchema: rollbackSchema,

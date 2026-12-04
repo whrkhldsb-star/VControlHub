@@ -80,7 +80,7 @@ export function Verify2faForm({ nextPath, error }: Verify2faFormProps) {
 				// A full navigation, not router.push: the root layout decides on the server whether to draw the signed-in
 				// shell, and this page was rendered without it. A client-side push kept that layout, so the landing page
 				// had no sidebar, top bar or mobile navigation until the user reloaded.
-				window.location.assign(safeRelativeRedirectPath(nextPath));
+				window.location.assign(data.recoveryGrace === true ? "/account/security" : safeRelativeRedirectPath(nextPath));
 				return;
 			}
 

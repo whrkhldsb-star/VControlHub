@@ -21,7 +21,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
       throw new Error("requires an isolated loopback audit/test database");
     }
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
-    await prisma.identityTemplate.create({ data: { id: prefix, name: prefix, permissions: ["storage:read"] } });
+    await prisma.identityTemplate.create({ data: { id: prefix, name: prefix, permissions: ["storage:read", "share:create"] } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash", mustChangePassword: false,
       teamMembership: { create: { teamId: prefix, identityTemplateId: prefix } } } });
     await prisma.storageNode.create({ data: { id: prefix, name: prefix, driver: "LOCAL", basePath: "/nonexistent-share-fixture", teamId: prefix } });
@@ -126,7 +126,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("share list 
         const [locker] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid FROM file_entries WHERE id = ${file.id} FOR UPDATE`;
         await tx.$queryRaw`SELECT id FROM share_links WHERE id = ${share.id} FOR UPDATE`;
         queued = operation === "create"
-          ? createShareLinkFromFileEntry({ session: { ...session, roles: ["admin"], username: prefix, mustChangePassword: false }, fileEntryId: file.id })
+          ? createShareLinkFromFileEntry({ session: { ...session, permissions: ["storage:read", "share:create"], username: prefix, mustChangePassword: false }, fileEntryId: file.id })
               .then(row => row.share.path, error => error.status === 404 ? "stale" : Promise.reject(error))
           : resolveShareToken(token).then(row => row.path);
         await vi.waitFor(async () => {

@@ -13,7 +13,8 @@ import { prisma } from "@/lib/db";
 import { ConflictError, BusinessError } from "@/lib/errors";
 import { createNotification } from "@/lib/notification/service";
 import { t } from "@/lib/i18n/service-translations";
-import { buildInstallNotice, formatInstallNoticeMessage, type QuickServiceCredential } from "./install-notice";
+import { buildInstallNotice, type QuickServiceCredential } from "./install-notice";
+import { issueInstallReveal } from "./install-reveal";
 import {
 	dockerErrorMessage,
 	dockerExec,
@@ -56,6 +57,29 @@ export class ContainerCommittedError extends Error {
 		super("Quick service container is running but its final state could not be saved");
 		this.name = "ContainerCommittedError";
 	}
+}
+
+export class ReplacementPendingError extends BusinessError {}
+
+export function replacementJournal(error: string | null) {
+	const match = /^replacement:(v1|v2):(preserving|replacing|accepted):([0-9a-f-]{36}):([0-9a-f]{64})(?::(running|stopped))?$/.exec(error ?? "");
+	if (!match || (match[1] === "v2") !== Boolean(match[5])) return null;
+	return { phase: match[2]!, installId: match[3]!, previousId: match[4]!, ...(match[5] && { previousState: match[5] }) };
+}
+
+/** Inspect the original by immutable ID before the journal authorizes any rename or stop. */
+async function originalContainerState(target: DockerTarget, id: string) {
+	const raw = (await dockerExec(target, ["inspect", "--format={{.State.Status}}|{{.Id}}", id], 10_000)).trim();
+	if (raw === `running|${id}`) return "running";
+	if (raw === `exited|${id}` || raw === `created|${id}`) return "stopped";
+	throw new ConflictError(t("backend.quickService.targetMismatch"));
+}
+
+export async function restoreOriginalRunningState(target: DockerTarget, id: string, lease?: QuickServiceLease) {
+	if (await originalContainerState(target, id) === "running") return;
+	await assertQuickServiceLease(lease);
+	await dockerExec(target, ["start", id], 30_000);
+	if (await originalContainerState(target, id) !== "running") throw new ConflictError(t("backend.quickService.targetMismatch"));
 }
 
 async function rollbackInstallToSnapshot(
@@ -256,6 +280,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 	try {
 		return await recreateDockerContainer(svc.id, template, hostPort, { userId, credentials: installNoticeCredentials, notes: installNoticeNotes, target, previousId: before?.containerId, lease });
 	} catch (err) {
+		if (err instanceof ReplacementPendingError) throw err;
 		if (err instanceof ContainerCommittedError) {
 			// Running and accepted; only its final bookkeeping failed. The row
 			// already holds the new configuration: keep it, do not roll back.
@@ -372,7 +397,18 @@ export async function recreateDockerContainer(
 	await verifyDockerMounts(target, mounts);
 	const backupName = `${containerName}__prev_${installId}`;
 	const previous = await ownedContainer(target, containerName, serviceId, { storedId: notice?.previousId });
+	const previousState = previous ? await originalContainerState(target, previous) : null;
+	const where = {
+		id: serviceId, slug: tmpl.slug, instanceKey: instanceKeyForTarget(target),
+		serverId: target.kind === "local" ? null : target.serverId,
+		...(target.kind === "remote" && target.expectedTeamId !== undefined ? { server: { teamId: target.expectedTeamId, ...target.endpoint } } : {}),
+	};
+	const journal = (phase: "preserving" | "replacing" | "accepted") => withQuickServiceLease(lease, async db => {
+		const saved = await db.quickService.updateMany({ where, data: { status: "installing", containerId: previous, error: `replacement:v2:${phase}:${installId}:${previous}:${previousState}` } });
+		if (!saved.count) throw new ConflictError(t("backend.quickService.targetMismatch"));
+	});
 	if (previous) {
+		await journal("preserving");
 		// About to take the running container out of service.
 		await assertQuickServiceLease(lease);
 		try {
@@ -382,16 +418,8 @@ export async function recreateDockerContainer(
 			// current container is untouched; stop instead of deleting it.
 			throw new BusinessError(t("backend.quick-service.renameForRollbackFailed", { message: dockerErrorMessage(error) }));
 		}
-		try {
-			await assertQuickServiceLease(lease);
-		} catch (error) {
-			// Lost the job between the rename and the stop: the container still runs,
-			// so only the rename is undone (a renamed one would keep its ports while the
-			// service looked gone), and nothing else is touched.
-			await dockerExec(target, ["rename", previous, containerName], 15_000).catch(() => undefined);
-			throw error;
-		}
-		{
+		await assertQuickServiceLease(lease);
+		if (previousState === "running") {
 			try {
 				// Renaming does not release published ports. Stop the preserved
 				// container before starting its replacement, then restart it only
@@ -399,10 +427,12 @@ export async function recreateDockerContainer(
 				await dockerExec(target, ["stop", previous], 30_000);
 			} catch (error) {
 				try {
+					await assertQuickServiceLease(lease);
 					await dockerExec(target, ["rename", previous, containerName], 15_000);
-					await dockerExec(target, ["start", previous], 30_000);
-				} catch {
-					// Surface the original stop failure; recovery is best effort.
+					await restoreOriginalRunningState(target, previous, lease);
+				} catch (restoreError) {
+					rethrowIfQuickServiceLeaseLost(restoreError, lease);
+					throw new ReplacementPendingError(t("backend.quick-service.previousKeptAsBackup", { name: backupName, message: dockerErrorMessage(restoreError) }));
 				}
 				throw error;
 			}
@@ -412,6 +442,7 @@ export async function recreateDockerContainer(
 	let containerId = "";
 	let health: string;
 	try {
+		if (previous) await journal("replacing");
 		await assertQuickServiceLease(lease);
 		const { stdout } = await dockerRun(target, args, 300_000);
 		containerId = stdout.trim();
@@ -444,8 +475,9 @@ export async function recreateDockerContainer(
 				await assertQuickServiceLease(lease);
 				await dockerExec(target, ["rename", previous, containerName], 15_000);
 				try {
-					await dockerExec(target, ["start", previous], 30_000);
+					if (previousState === "running") await restoreOriginalRunningState(target, previous, lease);
 				} catch (startErr) {
+					rethrowIfQuickServiceLeaseLost(startErr, lease);
 					cleanupNotes.push(t("backend.quick-service.previousRestoredNotStarted", { message: dockerErrorMessage(startErr) }));
 				}
 			} catch (restoreErr) {
@@ -454,16 +486,21 @@ export async function recreateDockerContainer(
 			}
 		}
 		if (cleanupNotes.length === 0) throw err;
+		if (previous) throw new ReplacementPendingError(t("backend.quick-service.failureWithCleanupNotes", { message: dockerErrorMessage(err), notes: cleanupNotes.join("; ") }));
 		throw new BusinessError(t("backend.quick-service.failureWithCleanupNotes", { message: dockerErrorMessage(err), notes: cleanupNotes.join("; ") }));
 	}
 
 	if (previous) {
 		// The replacement runs; removing the preserved original is the last destructive step.
+		try { await journal("accepted"); } catch (error) {
+			rethrowIfQuickServiceLeaseLost(error, lease);
+			throw new ReplacementPendingError(t("backend.quick-service.previousKeptAsBackup", { name: backupName, message: dockerErrorMessage(error) }));
+		}
 		await assertQuickServiceLease(lease);
 		try {
 			await dockerExec(target, ["rm", "-f", previous], 15_000);
-		} catch {
-			// ignore leftover backup
+		} catch (error) {
+			throw new ReplacementPendingError(t("backend.quick-service.previousKeptAsBackup", { name: backupName, message: dockerErrorMessage(error) }));
 		}
 	}
 
@@ -471,11 +508,6 @@ export async function recreateDockerContainer(
 	// database failure must not be "undone" by restoring the old row (it
 	// would describe a container that no longer exists). Retry once, then
 	// tell the caller the container is committed.
-	const where = {
-		id: serviceId, slug: tmpl.slug, instanceKey: instanceKeyForTarget(target),
-		serverId: target.kind === "local" ? null : target.serverId,
-		...(target.kind === "remote" && target.expectedTeamId !== undefined ? { server: { teamId: target.expectedTeamId, ...target.endpoint } } : {}),
-	};
 	const accept = () => withQuickServiceLease(lease, (db) => db.quickService.update({ where, data: { status: "running", containerId, error: null } }));
 	let saved;
 	try {
@@ -506,8 +538,8 @@ export async function recreateDockerContainer(
 		lease,
 	});
 	// The state is saved; an attempt that has lost its job since sends no notice of it.
-	if (!lease?.signal.aborted) {
-		await notifyQuickServiceInstallSuccess(notice?.userId, tmpl, hostPort, notice?.credentials ?? [], notice?.notes ?? [], target);
+	if (!lease?.signal.aborted && (!notice?.auditAction || notice.auditAction === "install")) {
+		await notifyQuickServiceInstallSuccess(notice?.userId, tmpl, hostPort, notice?.credentials ?? [], notice?.notes ?? [], target, containerId);
 	}
 	return saved;
 }
@@ -522,7 +554,7 @@ async function applyPostInstallSetup(target: DockerTarget, tmpl: ServiceTemplate
 	}
 }
 
-async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget) {
+async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget, containerId: string) {
 	if (!userId) return;
 	try {
 		const remoteHost = target.kind === "remote"
@@ -530,32 +562,30 @@ async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl
 			: null;
 		if (target.kind === "remote" && !remoteHost) return;
 		const notice = buildInstallNotice(tmpl, hostPort, credentials, notes, remoteHost ? { host: remoteHost, protocol: "http:" } : undefined);
+		const serverId = target.kind === "remote" ? target.serverId : null;
+		const teamId = target.kind === "remote" ? target.expectedTeamId ?? null : null;
+		const ref = await issueInstallReveal({ userId, teamId, serverId, slug: tmpl.slug }, containerId, notice);
+		const query = new URLSearchParams({ reveal: ref, service: tmpl.slug, ...(serverId && { server: serverId }) });
 		await createNotification({
 			userId,
 			teamId: target.kind === "remote" ? target.expectedTeamId : null,
 			type: "system",
 			notice: { code: "quickServiceInstalled", params: { name: tmpl.name } },
-			message: formatInstallNoticeMessage(tmpl.name, notice),
-			// The access URL is an external http://host:port link; the notification
-			// action guard (getSafeNotificationActionUrl) rejects off-origin URLs, so
-			// linking it here would dead-end at /notifications. The URL is already
-			// shown as text in the message body — click-through goes to the internal
-			// service list instead.
-			actionUrl: "/quick-services",
+			actionUrl: `/quick-services?${query}`,
 		});
 	} catch {
 		// Notification delivery should never flip a successfully started container into a failed install.
 	}
 }
 
-async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, message: string, target?: DockerTarget) {
+async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, _message: string, target?: DockerTarget) {
 	if (!userId) return;
 	try {
 		await createNotification({
 			userId,
 			teamId: target?.kind === "remote" ? target.expectedTeamId : null,
 			type: "system",
-			notice: { code: "quickServiceInstallFailed", params: { name: tmpl.name, error: message } },
+			notice: { code: "quickServiceInstallFailed", params: { name: tmpl.name, errorKey: "qsPage.reveal.failureDetail" } },
 			actionUrl: "/quick-services",
 		});
 	} catch {

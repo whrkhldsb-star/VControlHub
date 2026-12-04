@@ -41,11 +41,18 @@ vi.mock("@/lib/settings/service", () => ({
 	setSetting: vi.fn(async () => undefined),
 }));
 
-const { createAlertRule, updateAlertRule, toggleAlertRule, testAlertRule, ensureDefaultAlertRules } = await import("../service");
+const { listAlertRules, createAlertRule, updateAlertRule, toggleAlertRule, testAlertRule, ensureDefaultAlertRules } = await import("../service");
 const { withApiCopyLocale } = await import("@/lib/i18n/api-copy");
 
 
 describe("alert service", () => {
+  it("continues after an entire hidden batch and returns the visible lookahead", async () => {
+    const row = (id: string, visible: boolean) => ({ id, createdAt: new Date(1), serverIds: visible ? [] : ["denied"], enabled: false, teamId: "t" });
+    prismaMock.server.findMany.mockResolvedValue([]);
+    prismaMock.alertRule.findMany.mockResolvedValueOnce([row("z", false), row("y", false)]).mockResolvedValueOnce([row("x", true), row("w", false)]).mockResolvedValueOnce([row("v", true)]);
+    expect((await listAlertRules({ roles: [], currentTeamId: "t", userId: "u" }, { take: 2 })).map(r => r.id)).toEqual(["x", "v"]);
+    expect(prismaMock.alertRule.findMany.mock.calls[2]?.[0].where.OR[1]).toEqual({ createdAt: new Date(1), id: { lt: "w" } });
+  });
 	beforeEach(() => {
 		vi.clearAllMocks();
 		createNotificationMock.mockResolvedValue({ id: "n1" });

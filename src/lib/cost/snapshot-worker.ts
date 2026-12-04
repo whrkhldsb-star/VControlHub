@@ -12,7 +12,8 @@
  *   - minute polling, durable daily targets and outage catch-up
  *   - globalThis state mirror for re-entrancy
  */
-import { appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
+import { APP_TIME_ZONE, appTimeZoneDateKey, shiftAppTimeZoneDay, startOfDayInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
+import { DIRTY_DAY_PREFIX } from "./service-snapshots";
 import { CostDecimal } from "./service-internals";
 import { isCalendarDate } from "./calendar-date";
 import { z } from "zod";
@@ -75,54 +76,33 @@ const costSnapshotWorker = createSingletonIntervalWorker({
 
 const FAILED_DAY_RETRY_BACKOFF_MS = 30 * 60 * 1000;
 
+/** Reuse the most recent failed checkpoint for each uncovered, closed day. */
+export async function recoverFailedSnapshotDays(tx: Prisma.TransactionClient, now: Date, lastClosedDay: string, retryCutoff: Date) {
+  const unfinished = await tx.$queryRaw<{ id: string }[]>`WITH days AS (
+    SELECT id, status, "updatedAt", COALESCE(payload->>'targetDay', to_char(
+      COALESCE((payload->>'requestedAt')::timestamptz, "createdAt" AT TIME ZONE 'UTC') AT TIME ZONE ${APP_TIME_ZONE}, 'YYYY-MM-DD')) AS day
+    FROM jobs WHERE type = ${COST_SNAPSHOT_JOB_TYPE}
+  ), uncovered AS (
+    SELECT DISTINCT ON (day) id, day, "updatedAt" FROM days f WHERE f.status IN ('FAILED','CANCELLED')
+    AND f.day <= ${lastClosedDay} AND NOT EXISTS (SELECT 1 FROM days covered WHERE covered.day = f.day AND covered.status IN ('COMPLETED','PENDING','RUNNING'))
+    ORDER BY day, "updatedAt" DESC, id DESC
+  ) SELECT id FROM uncovered WHERE "updatedAt" <= ${retryCutoff} ORDER BY day, id LIMIT 30`;
+  if (unfinished.length) await tx.job.updateMany({
+    where: { id: { in: unfinished.map(row => row.id) }, status: { in: ["FAILED", "CANCELLED"] } },
+    // Leave the step checkpoint in `result` in place.
+    data: { status: "PENDING", attempts: 0, availableAt: now, startedAt: null, completedAt: null,
+      cancelledAt: null, workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null, errorMessage: null },
+  });
+}
+
 async function enqueueCostSnapshotJob(reason: string) {
   await prisma.$transaction(async tx => {
     await lockForTransaction(tx, "cost-snapshot-enqueue", "global");
     const now = new Date();
-    const today = appTimeZoneDateKey(now);
+    const lastClosed = shiftAppTimeZoneDay(now, -1);
+    const today = appTimeZoneDateKey(lastClosed);
     const retryCutoff = new Date(now.getTime() - FAILED_DAY_RETRY_BACKOFF_MS);
-
-    // Requeue any failed/cancelled snapshot day that still has no COMPLETED/PENDING/RUNNING
-    // job, keeping its saved step checkpoint in `result` so already-finished steps do not repeat.
-    const unfinished = await tx.job.findMany({
-      where: {
-        type: COST_SNAPSHOT_JOB_TYPE,
-        status: { in: ["FAILED", "CANCELLED"] },
-        updatedAt: { lte: retryCutoff },
-      },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-      take: 30,
-      select: { id: true, payload: true, createdAt: true, result: true },
-    });
-    for (const failedJob of unfinished) {
-      const failedDay = jobTargetDay(failedJob.payload, failedJob.createdAt);
-      if (failedDay > today) continue;
-      const start = startOfDayInAppTimeZone(zonedDateTimeToDate(failedDay + "T12:00"));
-      const end = shiftAppTimeZoneDay(zonedDateTimeToDate(failedDay + "T12:00"), 1);
-      const activeOrDone = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM jobs WHERE type = ${COST_SNAPSHOT_JOB_TYPE}
-        AND status IN ('COMPLETED', 'PENDING', 'RUNNING')
-        AND (payload->>'targetDay' = ${failedDay}
-          OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' >= ${start.toISOString()} AND payload->>'requestedAt' < ${end.toISOString()})
-          OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' IS NULL AND "createdAt" >= ${start} AND "createdAt" < ${end}))
-        LIMIT 1`;
-      if (activeOrDone.length) continue;
-      await tx.job.update({
-        where: { id: failedJob.id },
-        data: {
-          status: "PENDING",
-          attempts: 0,
-          availableAt: now,
-          startedAt: null,
-          completedAt: null,
-          cancelledAt: null,
-          workerId: null,
-          workerHeartbeatAt: null,
-          leaseExpiresAt: null,
-          errorMessage: null,
-          // Preserve step checkpoint stored in `result` (monthlySync/snapshot/budgetAlerts).
-        },
-      });
-    }
+    await recoverFailedSnapshotDays(tx, now, today, retryCutoff);
 
     // Track the latest consecutive completed day instead of skipping over gaps left by failures.
     const completedRows = await tx.job.findMany({
@@ -150,34 +130,26 @@ async function enqueueCostSnapshotJob(reason: string) {
       });
       lastDay = snapshot?.snapshotDate.toISOString().slice(0, 10) ?? null;
     }
-    let day = now;
+    let day = lastClosed;
     if (lastDay && lastDay < today) {
       day = shiftAppTimeZoneDay(zonedDateTimeToDate(lastDay + "T12:00"), 1);
     } else if (!lastDay) {
       // An installation can fail its first job before writing a snapshot.
       const first = await tx.job.findFirst({ where: { type: COST_SNAPSHOT_JOB_TYPE }, orderBy: { createdAt: "asc" },
         select: { payload: true, createdAt: true } });
-      if (first) day = zonedDateTimeToDate(jobTargetDay(first.payload, first.createdAt) + "T12:00");
+      if (first && jobTargetDay(first.payload, first.createdAt) < today) day = zonedDateTimeToDate(jobTargetDay(first.payload, first.createdAt) + "T12:00");
     }
     for (; appTimeZoneDateKey(day) <= today; day = shiftAppTimeZoneDay(day, 1)) {
       const targetDay = appTimeZoneDateKey(day);
       const start = startOfDayInAppTimeZone(day), end = shiftAppTimeZoneDay(day, 1);
+      // Any existing job covers the day here. Recovery above resumes failed checkpoints
+      // in bounded batches, including the ones still in backoff or beyond today's batch.
       const existing = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM jobs WHERE type = ${COST_SNAPSHOT_JOB_TYPE}
-        AND status IN ('COMPLETED', 'PENDING', 'RUNNING')
         AND (payload->>'targetDay' = ${targetDay}
           OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' >= ${start.toISOString()} AND payload->>'requestedAt' < ${end.toISOString()})
           OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' IS NULL AND "createdAt" >= ${start} AND "createdAt" < ${end}))
         LIMIT 1`;
       if (existing.length) continue;
-      // Do not duplicate a recently-failed job still in its retry backoff window.
-      const recentFailed = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM jobs WHERE type = ${COST_SNAPSHOT_JOB_TYPE}
-        AND status IN ('FAILED', 'CANCELLED')
-        AND "updatedAt" > ${retryCutoff}
-        AND (payload->>'targetDay' = ${targetDay}
-          OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' >= ${start.toISOString()} AND payload->>'requestedAt' < ${end.toISOString()})
-          OR (payload->>'targetDay' IS NULL AND payload->>'requestedAt' IS NULL AND "createdAt" >= ${start} AND "createdAt" < ${end}))
-        LIMIT 1`;
-      if (recentFailed.length) continue;
       await enqueueJob({
         type: COST_SNAPSHOT_JOB_TYPE,
         title: "Cost daily aggregation snapshot",
@@ -196,12 +168,12 @@ function jobTargetDay(payload: Prisma.JsonValue, createdAt: Date): string {
   return appTimeZoneDateKey(createdAt);
 }
 
-async function buildDailySnapshot(targetDay: string) {
+async function buildDailySnapshot(targetDay: string, db: Prisma.TransactionClient) {
   const dayStart = new Date(targetDay);
   const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
 
   // DB-side aggregation — never silently drop rows beyond a take:N cap.
-  const grouped = await prisma.costEntry.groupBy({
+  const grouped = await db.costEntry.groupBy({
     by: ["category"],
     where: {
       effectiveDate: { gte: dayStart, lt: dayEnd },
@@ -237,6 +209,34 @@ async function buildDailySnapshot(targetDay: string) {
   };
 }
 
+async function finalizeDay(day: string) {
+  return prisma.$transaction(async tx => {
+    await lockForTransaction(tx, "cost-snapshot-finalize", day);
+    return upsertDailySnapshot(await buildDailySnapshot(day, tx), tx, true);
+  });
+}
+
+export async function refreshChangedDays() {
+  const today = appTimeZoneDateKey();
+  const days = await prisma.$queryRaw<{ day: string }[]>`SELECT day FROM (
+    SELECT substring(key FROM ${DIRTY_DAY_PREFIX.length + 1}::int) AS day FROM settings
+      WHERE key LIKE ${DIRTY_DAY_PREFIX + "%"} AND key < ${DIRTY_DAY_PREFIX + today}
+    UNION SELECT to_char("snapshotDate", 'YYYY-MM-DD') FROM cost_snapshots WHERE "snapshotDate" < ${today}::date AND NOT ("byCategory" ? 'closedDay')
+  ) dirty ORDER BY day LIMIT 5`;
+  for (const { day } of days) {
+    if (!isCalendarDate(day)) continue;
+    const key = DIRTY_DAY_PREFIX + day;
+    // Also give pre-upgrade snapshots a durable marker. A failure, crash, or a ledger
+    // change during either step leaves work for the next tick. Budget receipts dedupe alerts.
+    const { value } = await prisma.setting.upsert({ where: { key }, create: { key, value: day }, update: {}, select: { value: true } });
+    await finalizeDay(day);
+    // Migration markers use the day itself; real ledger changes carry a UUID.
+    // This distinction survives a crash between finalizing and clearing the marker.
+    if (value !== day) await checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`));
+    await prisma.setting.deleteMany({ where: { key, value } });
+  }
+}
+
 const snapshotProgress = z.object({
   day: z.string(),
   monthlySync: z.object({ month: z.string(), synced: z.number(), skipped: z.number() }),
@@ -262,6 +262,7 @@ export async function runCostSnapshotWorkerOnce(
   state.running = true;
   try {
     await enqueueCostSnapshotJob(reason);
+    await refreshChangedDays();
     let processed = false;
     do {
       if (!await processNextSnapshotJob(reason)) break;
@@ -280,6 +281,15 @@ async function processNextSnapshotJob(reason: string) {
     leaseMs: COST_SNAPSHOT_LEASE_MS,
   });
   if (!job) return false;
+  const day = jobTargetDay(job.payload, job.createdAt);
+  if (day >= appTimeZoneDateKey()) {
+    // An older worker may already have enqueued the open day. Return it to the queue until midnight.
+    await prisma.job.updateMany({ where: activeJobClaim(job.id, COST_SNAPSHOT_WORKER_ID, job.attempts), data: {
+      status: "PENDING", availableAt: shiftAppTimeZoneDay(zonedDateTimeToDate(day + "T12:00"), 1), attempts: 0,
+      workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null, startedAt: null,
+    } });
+    return true;
+  }
 
   try {
     const lease = await heartbeatJob(job.id, COST_SNAPSHOT_WORKER_ID, {
@@ -299,7 +309,6 @@ async function processNextSnapshotJob(reason: string) {
       }),
       run: async (signal) => {
         signal?.throwIfAborted();
-        const day = jobTargetDay(job.payload, job.createdAt);
         const prior = snapshotProgress.safeParse(job.result);
         const saved = prior.success && prior.data.day === day ? prior.data : undefined;
         const monthlySync = saved?.monthlySync ?? await syncServerMonthlyCosts(day.slice(0, 7));
@@ -307,7 +316,7 @@ async function processNextSnapshotJob(reason: string) {
         // Completed effects are idempotent after a crash. On an ordinary failure,
         // checkpoint the successful sibling so a budget-only retry is independent.
         const [snapshot, alerts] = await Promise.allSettled([
-          saved?.snapshot ?? buildDailySnapshot(day).then(upsertDailySnapshot),
+          finalizeDay(day),
           saved?.budgetAlerts ?? checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`)),
         ]);
         if (snapshot.status === "rejected" || alerts.status === "rejected") {

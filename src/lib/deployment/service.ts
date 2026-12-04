@@ -184,6 +184,27 @@ async function createDeploymentRunFromTemplateUnlocked(
   legacyKey?: string,
 ) {
   const normalized = normalizeDeploymentInput(input);
+  const teamId = teamCreateData(session).teamId ?? null;
+  const idempotencyKey = input.idempotencyKey?.trim() || null;
+  const existing = idempotencyKey ? await prisma.deploymentRun.findFirst({
+    where: { idempotencyKey: { in: legacyKey ? [idempotencyKey, legacyKey] : [idempotencyKey] }, teamId, ...deploymentRunTeamWhere(session) },
+  }) : null;
+  if (existing) {
+    if (existing.createdBy !== normalized.requesterId || existing.templateId !== normalized.templateId ||
+        !sameTargets(existing.serverIds, normalized.serverIds) || !isDeepStrictEqual(existing.variables, normalized.variables)) {
+      throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
+    }
+    if (existing.commandRequestId || existing.status !== "PENDING") return existing;
+    // Also recover a legacy command whose creation committed before its link. This is bookkeeping,
+    // not permission to dispatch another command against a changed endpoint.
+    const receipt = await linkExistingDeploymentCommand(existing);
+    if (receipt === "collision") throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
+    if (receipt === "linked") {
+      const linked = await prisma.deploymentRun.findFirst({ where: { id: existing.id, ...deploymentRunTeamWhere(session) } });
+      if (!linked) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
+      return linked;
+    }
+  }
   const shell = await deploymentShellForServers(normalized.serverIds, session);
   const template = await prisma.commandTemplate.findFirst({ where: { id: normalized.templateId, ...commandTemplateScopeWhere(session) } });
   if (!template) throw new NotFoundError(t("backend.deployment.deploymentTemplateNotFound"));
@@ -201,63 +222,28 @@ async function createDeploymentRunFromTemplateUnlocked(
     ? renderDeploymentCommand(template.rollbackCommand, normalized.variables, shell)
     : null;
 
-  const teamId = teamCreateData(session).teamId ?? null;
-  const idempotencyKey = input.idempotencyKey?.trim() || null;
-  if (idempotencyKey) {
-    const existing = await prisma.deploymentRun.findFirst({
-      where: { idempotencyKey: { in: legacyKey ? [idempotencyKey, legacyKey] : [idempotencyKey] }, teamId, ...deploymentRunTeamWhere(session) },
+  if (existing) {
+    // Still pending with no matching command: this is a new dispatch, linked in the creating transaction.
+    let linkedInTransaction = false;
+    const command = await submitDeploymentCommand({
+      title: commandRequestTitle("Deployment: ", template.name), command: existing.renderedCommand,
+      reason: normalized.reason || "Recovered deployment request", submissionMode: "assistant",
+      requesterId: normalized.requesterId, serverIds: existing.serverIds, teamId: existing.teamId,
+      idempotencyKey: deploymentCommandKey(existing.id, existing.idempotencyKey),
+    }, session, async (tx, commandRequestId) => {
+      await linkSubmittedDeploymentRun(tx, existing, commandRequestId);
+      linkedInTransaction = true;
     });
-    if (existing) {
-      if (existing.createdBy !== normalized.requesterId || existing.templateId !== template.id ||
-          !sameTargets(existing.serverIds, normalized.serverIds) ||
-          !isDeepStrictEqual(existing.variables, normalized.variables)) {
-        throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
-      }
-      // A run that ever submitted its command is never submitted again. The link is
-      // its receipt, written in the command's own transaction; a run that moved past
-      // PENDING took that status from its command, which stays true after
-      // operation-task retention deleted the command and cleared the link
-      // (onDelete: SetNull). Re-submitting such a run executed a finished
-      // deployment a second time.
-      if (existing.commandRequestId || existing.status !== "PENDING") return existing;
-      // Still PENDING and unlinked: either nothing was ever submitted, or an older
-      // release created the command but lost the link. The command key replays
-      // that command (retention keeps it while this run can claim it); only a run
-      // with no command at all submits one, linked in the same transaction.
-      let linkedInTransaction = false;
-      const command = await submitDeploymentCommand({
-        title: commandRequestTitle("Deployment: ", template.name),
-        command: existing.renderedCommand,
-        reason: normalized.reason || "Recovered deployment request",
-        submissionMode: "assistant",
-        requesterId: existing.createdBy,
-        serverIds: existing.serverIds,
-        teamId: existing.teamId,
-        idempotencyKey: deploymentCommandKey(existing.id, existing.idempotencyKey),
-      }, session, async (tx, commandRequestId) => {
-        await linkSubmittedDeploymentRun(tx, existing, commandRequestId);
-        linkedInTransaction = true;
-      });
-      const recovered = linkedInTransaction ? { count: 1 } : await prisma.deploymentRun.updateMany({
+    if (!linkedInTransaction) {
+      const recovered = await prisma.deploymentRun.updateMany({
         where: { id: existing.id, teamId: existing.teamId, commandRequestId: null, status: "PENDING", AND: deploymentRunTeamWhere(session) },
-        data: {
-          commandRequestId: command.id,
-          status: command.status === "PENDING_APPROVAL" ? "PENDING" : "RUNNING",
-          completedAt: null,
-          errorMessage: null,
-        },
+        data: { commandRequestId: command.id, status: command.status === "PENDING_APPROVAL" ? "PENDING" : "RUNNING", completedAt: null, errorMessage: null },
       });
-      if (recovered.count === 0) {
-        throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
-      }
-      const recoveredRun = await prisma.deploymentRun.findFirst({
-        where: { id: existing.id, ...deploymentRunTeamWhere(session) },
-      });
-      if (!recoveredRun) {
-        throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
-      }
-      return recoveredRun;
+      if (!recovered.count) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
     }
+    const recoveredRun = await prisma.deploymentRun.findFirst({ where: { id: existing.id, ...deploymentRunTeamWhere(session) } });
+    if (!recoveredRun) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
+    return recoveredRun;
   }
 
   const run = await prisma.$transaction(async (tx) => {
@@ -390,7 +376,7 @@ function sameTargets(expected: string[], actual: string[]) {
 
 const recoveryCommandSelect = { id: true, status: true, targets: { select: { serverId: true } } } as const;
 
-async function linkOrFailDeploymentRun(run: RecoveryRun, failureMessage: string) {
+async function linkExistingDeploymentCommand(run: RecoveryRun) {
   const runId = run.id;
   const commandKey = deploymentCommandKey(runId, run.idempotencyKey);
   const command = run.createdBy ? await prisma.commandRequest.findUnique({
@@ -413,9 +399,16 @@ async function linkOrFailDeploymentRun(run: RecoveryRun, failureMessage: string)
         completedAt: TERMINAL_DEPLOYMENT_STATUSES.has(resolved.status) ? new Date() : null,
       },
     });
-    return;
+    return "linked";
   }
-  const collision = command !== null || await prisma.commandRequest.count({ where: { idempotencyKey: commandKey } }) > 0;
+  return command ? "collision" : "missing";
+}
+
+async function linkOrFailDeploymentRun(run: RecoveryRun, failureMessage: string) {
+  const receipt = await linkExistingDeploymentCommand(run);
+  if (receipt === "linked") return;
+  const runId = run.id;
+  const collision = receipt === "collision" || await prisma.commandRequest.count({ where: { idempotencyKey: deploymentCommandKey(runId, run.idempotencyKey) } }) > 0;
   const message = collision ? t("backend.command.idempotencyKeyInUse") : failureMessage;
   await prisma.deploymentRun.updateMany({
     where: { id: runId, teamId: run.teamId, commandRequestId: null },
@@ -822,7 +815,7 @@ export async function createDeploymentRollbackRun(
         idempotencyKey: rollbackCommandKey(rollback.id),
       }, session);
 
-      return await prisma.deploymentRollbackRun.update({
+      const saved = await prisma.deploymentRollbackRun.update({
         where: { id: rollback.id, commandRequestId: null, sourceRun: { teamId: rollbackTeamId } },
         data: {
           commandRequestId: command.id,
@@ -830,6 +823,8 @@ export async function createDeploymentRollbackRun(
         },
         include: { commandRequest: { select: { status: true } }, snapshot: true },
       });
+      const [visible] = await withVisibleDeploymentTargets([{ ...saved, teamId: rollbackTeamId }], session);
+      return { ...saved, serverIds: visible!.serverIds, snapshot: visible!.snapshot };
     } catch (error) {
       // The command may exist although this call failed (created, then the
       // link failed). Marking the rollback FAILED would then allow a second

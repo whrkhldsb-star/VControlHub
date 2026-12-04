@@ -4,10 +4,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { reconcileStaleRunningDownloadTasks } from "../reconcile";
 
-const fixture = vi.hoisted(() => ({ failIndex: false }));
+const fixture = vi.hoisted(() => ({ failIndex: false, published: false, renames: 0 }));
 vi.mock("@/lib/ssh/client", () => ({
   buildSshParamsFromServer: async () => ({}),
-  execRemoteCommand: async () => ({ stdout: "COMPLETED\n0\n/data/empty.bin", exitCode: 0 }),
+  execRemoteCommand: async ({ command }: { command: string }) => {
+    if (command.includes("mv -fT -- /proc/self/fd/8/body")) {
+      if (!fixture.published) fixture.renames++;
+      fixture.published = true;
+      return { stdout: "PUBLISHED", exitCode: 0 };
+    }
+    return { stdout: `${fixture.published ? "COMPLETED" : "READY"}\n0\n/data/empty.bin`, exitCode: 0 };
+  },
 }));
 vi.mock("@/lib/downloads/helpers", async (original) => {
   const actual = await original<typeof import("../helpers")>();
@@ -46,6 +53,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download re
     expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 0, failed: 0, ids: [] });
     expect((await prisma.downloadTask.findUniqueOrThrow({ where: { id } })).status).toBe("RUNNING");
     expect(await prisma.fileEntry.count({ where: { storageNodeId: id } })).toBe(0);
+    expect(fixture.published).toBe(true);
 
     fixture.failIndex = false;
     expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 1, failed: 0, ids: [id] });
@@ -53,5 +61,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("download re
     expect(await prisma.fileEntry.findFirst({ where: { storageNodeId: id } })).toMatchObject({ relativePath: "empty.bin", size: BigInt(0) });
     expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 0, failed: 0, ids: [] });
     expect(await prisma.fileEntry.count({ where: { storageNodeId: id } })).toBe(1);
+    expect(fixture.renames).toBe(1);
   });
 });

@@ -7,7 +7,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { sessionHasPermission } from "@/lib/auth/authorization";
+import { serializeSyncJob } from "@/lib/sync/serialize-job";
+import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { createSyncJob, listSyncJobs } from "@/lib/sync/service-crud";
@@ -43,30 +44,9 @@ export async function GET(request: Request) {
       errorMessage: apiCopy("apiCopy.failed.to.list.sync.jobs.293dd5ca"),
     },
     async ({ session }) => {
-      const jobs = await listSyncJobs(session);
-      const canSeeHost = sessionHasPermission(session, "server:read") || sessionHasPermission(session, "storage:manage-node");
-      return NextResponse.json({
-        jobs: jobs.map((j) => ({
-          id: j.id,
-          name: j.name,
-          sourceServerId: j.sourceServerId,
-          targetServerId: j.targetServerId,
-          sourcePath: j.sourcePath,
-          targetPath: j.targetPath,
-          syncType: j.syncType,
-          status: j.status,
-          schedule: j.schedule,
-          deleteOrphans: j.deleteOrphans,
-          compress: j.compress,
-          lastSyncAt: j.lastSyncAt?.toISOString() ?? null,
-          lastSyncResult: j.lastSyncResult,
-          sourceServer: j.sourceServer ? { ...j.sourceServer, host: canSeeHost ? j.sourceServer.host : null } : null,
-          targetServer: j.targetServer ? { ...j.targetServer, host: canSeeHost ? j.targetServer.host : null } : null,
-          logCount: j._count.syncLogs,
-          teamId: j.teamId,
-          createdAt: j.createdAt.toISOString(),
-        })),
-      });
+      const page = parseSearchParams(request, z.object({ cursor: z.string().min(1).max(200).optional(), limit: z.coerce.number().int().min(1).max(200).optional() }));
+      const { jobs, nextCursor } = await listSyncJobs(session, page);
+      return NextResponse.json({ jobs: jobs.map(job => serializeSyncJob(job, session)), nextCursor });
     },
   );
 }
@@ -76,7 +56,7 @@ export async function POST(request: Request) {
     request,
     {
       permission: "storage:write",
-      optionalTokenPermissions: ["server:ssh", "storage:delete", "storage:manage-node"],
+      optionalTokenPermissions: ["storage:read", "server:read", "server:ssh", "storage:delete", "storage:manage-node"],
       rateLimit: GENERAL_WRITE_LIMIT,
       bodySchema: createSchema,
       errorMessage: apiCopy("apiCopy.failed.to.create.sync.job.87fb8a7f"),
@@ -104,7 +84,7 @@ export async function POST(request: Request) {
         sourceServerId: job.sourceServerId,
         targetServerId: job.targetServerId,
       }, undefined, session.currentTeamId);
-      return NextResponse.json({ job }, { status: 201 });
+      return NextResponse.json({ job: serializeSyncJob(job, session) }, { status: 201 });
     },
   );
 }

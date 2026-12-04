@@ -144,7 +144,7 @@ export function createWebDavClient(node: WebDavStorageNode, dependencies: { tran
     if (!response.ok) { await response.body?.cancel().catch(() => undefined); throw new WebDavHttpError(response.status); }
     return response;
   }
-  async function propfind(path: string, depth: "0" | "1", requireResourceType = false): Promise<WebDavEntry[]> {
+  async function propfind(path: string, depth: "0" | "1", requireResourceType = false, requireSize = false): Promise<WebDavEntry[]> {
     const response = await request("PROPFIND", path, { Depth: depth, "Content-Type": "application/xml; charset=utf-8" }, '<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/></d:prop></d:propfind>');
     // Depth 0 stats a single entry; cap it at 256 KiB instead of buffering 32 MiB.
     const byteLimit = depth === "0" ? Math.min(XML_LIMIT, 256 * 1024) : XML_LIMIT;
@@ -189,6 +189,8 @@ export function createWebDavClient(node: WebDavStorageNode, dependencies: { tran
         throw new WebDavHttpError(Number.isInteger(status) && status >= 400 ? status : 502);
       }
       if (requireResourceType && !Object.hasOwn(props, "resourcetype")) throw new WebDavHttpError(502);
+      if (requireSize && !Object.hasOwn(object(props.resourcetype), "collection") &&
+          !/^\d+$/.test(String(props.getcontentlength ?? ""))) throw new WebDavHttpError(502);
       const size = Number(props.getcontentlength ?? 0);
       if (!Number.isSafeInteger(size) || size < 0) throw new BusinessError(apiCopy("apiCopy.invalid.webdav.file.size.088f4b9f"));
       // Only a single strong, quoted validator can identify a version for If-Match.
@@ -213,7 +215,7 @@ export function createWebDavClient(node: WebDavStorageNode, dependencies: { tran
       if (!entries.some((e) => e.relativePath === key && e.isDirectory)) throw new WebDavHttpError(502);
       return entries.filter((e) => e.relativePath !== key);
     },
-    async stat(path: string, requireResourceType = false): Promise<WebDavEntry | null> { try { const entries = await propfind(path, "0", requireResourceType); if (!entries[0] || (requireResourceType && entries.length !== 1)) throw new BusinessError(apiCopy("apiCopy.empty.webdav.stat.response.3856e537")); return entries[0]; } catch (e) { if (e instanceof WebDavHttpError && e.status === 404) return null; throw e; } },
+    async stat(path: string, requireResourceType = false, requireSize = false): Promise<WebDavEntry | null> { try { const entries = await propfind(path, "0", requireResourceType, requireSize); if (!entries[0] || (requireResourceType && entries.length !== 1)) throw new BusinessError(apiCopy("apiCopy.empty.webdav.stat.response.3856e537")); return entries[0]; } catch (e) { if (e instanceof WebDavHttpError && e.status === 404) return null; throw e; } },
     async read(path: string, maxBytes = READ_LIMIT): Promise<Buffer> { return limited(await request("GET", path), maxBytes); },
     async stream(path: string, range?: { start: number; end: number }, expectedSize?: number, etag?: string): Promise<ReadableStream<Uint8Array>> {
       if (range && (!Number.isSafeInteger(range.start) || !Number.isSafeInteger(range.end) || range.start < 0 || range.end < range.start || !Number.isSafeInteger(range.end + 1))) throw new ValidationError(t("backend.webdav.rangeInvalid"));

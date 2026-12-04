@@ -107,6 +107,7 @@ export default async function RootLayout({
 			lang={initialLocale === "zh" ? "zh-CN" : "en"}
 			className={`${geistSans.variable} ${geistMono.variable} h-full antialiased ${initialTheme === "light" ? "light" : ""}`}
 			data-preferences-user={session?.userId ?? ""}
+			data-preferences-team={session?.currentTeamId ?? ""}
 			data-sidebar={sidebarCollapsed ? "collapsed" : "expanded"}
 			suppressHydrationWarning
 		>

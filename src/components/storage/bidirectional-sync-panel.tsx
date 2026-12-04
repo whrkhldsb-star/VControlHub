@@ -95,12 +95,14 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const [reportJobId, setReportJobId] = useState<string | null>(null);
   const [report, setReport] = useState<ReportPayload["report"] | null>(null);
 
+  const [pages, setPages] = useState<string[]>([]);
+  const cursor = pages.at(-1);
   const fetchJobs = useCallback(async () => {
-    const data = await api.get<{ jobs?: SyncJobRow[] }>("/api/sync-jobs");
+    const data = await api.get<{ jobs?: SyncJobRow[]; nextCursor?: string | null }>(`/api/sync-jobs${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`);
     const jobs = data.jobs ?? [];
     setHasRunning(jobs.some((job) => job.status === "RUNNING"));
-    return jobs;
-  }, []);
+    return { jobs, nextCursor: data.nextCursor, cursor };
+  }, [cursor]);
   const getLoadError = useCallback(
     (cause: unknown) => getErrorMessage(cause, t("filesPage.syncJobs.loadFailed")),
     [t],
@@ -110,7 +112,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     intervalSeconds: hasRunning ? 5 : 0,
     getErrorMessage: getLoadError,
   });
-  const jobs = data ?? [];
+  const jobs = data?.cursor === cursor ? data?.jobs ?? [] : [];
   const error = actionError ?? loadError;
 
   const endpoint = (server: ServerOption | null | undefined, path: string) => {
@@ -434,6 +436,8 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
           ))
         )}
       </div>
+      {pages.length > 0 && <ActionButton size="sm" onClick={() => setPages(p => p.slice(0, -1))}>{t("storagePage.syncPrevious")}</ActionButton>}
+      {data?.cursor === cursor && data?.nextCursor && <ActionButton size="sm" onClick={() => setPages(p => [...p, data.nextCursor!])}>{t("storagePage.syncNext")}</ActionButton>}
       <ConfirmDialog
         open={Boolean(pendingDelete)}
         title={t("filesPage.syncJobs.delete")}

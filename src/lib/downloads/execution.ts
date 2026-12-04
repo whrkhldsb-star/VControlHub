@@ -637,7 +637,7 @@ signal?: AbortSignal,
  const teamId = await loadDownloadTeamId(taskId);
  let sshParams: Awaited<ReturnType<typeof buildSshParamsFromServer>> | null = null;
  const directEndpoint = directEndpointIdentity(server);
- const reserved = { directEndpoint, phase: "reserved", cleanupComplete: true };
+ const reserved = { directEndpoint, phase: "reserved", cleanupComplete: true, receiptVersion: 2 };
  let recoveringReservation = false;
  let awaitingLaunchReceipt = false;
  let spawnAttempted = false;
@@ -670,8 +670,9 @@ signal?: AbortSignal,
    if (exitCode !== 0) throw new Error("Cannot read download start receipt");
    if (stdout.trim() && !/^[1-9]\d*$/.test(stdout.trim())) throw new Error("Invalid download start receipt");
    if (stdout.trim()) {
-    await prisma.downloadTask.updateMany({ where: { id: taskId, status: "RUNNING", transferManifest: { equals: reserved } },
-     data: { pid: Number(stdout.trim()), transferManifest: { ...reserved, phase: "dispatched" } } });
+    const prior = current.transferManifest as Prisma.InputJsonObject;
+    await prisma.downloadTask.updateMany({ where: { id: taskId, status: "RUNNING", transferManifest: { equals: prior } },
+     data: { pid: Number(stdout.trim()), transferManifest: { ...prior, phase: "dispatched" } } });
     return;
    }
    recoveringReservation = false;

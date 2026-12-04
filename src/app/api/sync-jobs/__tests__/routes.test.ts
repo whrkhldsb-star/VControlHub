@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
 	deleteSyncJob: vi.fn(),
 	getSyncJob: vi.fn(),
 	executeSyncJob: vi.fn(),
+	claim: vi.fn(), reach: vi.fn(), after: vi.fn(),
 	buildSyncReportView: vi.fn(),
 	auditUserAction: vi.fn(),
 	guardCalls: [] as Record<string, unknown>[],
@@ -28,8 +29,10 @@ vi.mock("@/lib/sync/service-crud", () => ({
 	updateSyncJob: mocks.updateSyncJob,
 	deleteSyncJob: mocks.deleteSyncJob,
 	getSyncJob: mocks.getSyncJob,
+	assertExistingSyncJobReach: mocks.reach,
 }));
-vi.mock("@/lib/sync/service-runtime", () => ({ executeSyncJob: mocks.executeSyncJob }));
+vi.mock("@/lib/sync/service-runtime", () => ({ claimSyncJob: mocks.claim }));
+vi.mock("next/server", async original => ({ ...await original<typeof import("next/server")>(), after: mocks.after }));
 vi.mock("@/lib/sync/report", () => ({ buildSyncReportView: mocks.buildSyncReportView }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 vi.mock("@/lib/i18n/translations", () => ({
@@ -119,7 +122,8 @@ describe("sync-job routes", () => {
 			if (typeof (stub as any).mockReset === "function") (stub as any).mockReset();
 		}
 		mocks.guardCalls.length = 0;
-		mocks.listSyncJobs.mockResolvedValue([jobRow]);
+		mocks.listSyncJobs.mockResolvedValue({ jobs: [jobRow], nextCursor: null });
+		mocks.claim.mockResolvedValue({ runId: "run-1", execute: mocks.executeSyncJob });
 		mocks.createSyncJob.mockResolvedValue(jobRow);
 		mocks.updateSyncJob.mockResolvedValue(jobRow);
 		mocks.deleteSyncJob.mockResolvedValue({ id: "job_1" });
@@ -148,7 +152,7 @@ describe("sync-job routes", () => {
 	describe("GET /api/sync-jobs", () => {
 		it("forwards the session so the list stays team-scoped", async () => {
 			await collection.GET(req("GET"));
-			expect(mocks.listSyncJobs).toHaveBeenCalledWith(session);
+			expect(mocks.listSyncJobs).toHaveBeenCalledWith(session, {});
 		});
 
 		it("projects each job without leaking the server relations wholesale", async () => {
@@ -322,7 +326,7 @@ describe("sync-job routes", () => {
 			expect(mocks.auditUserAction).not.toHaveBeenCalled();
 		});
 
-		it("returns the refreshed job on success", async () => {
+		it("acknowledges the durable run before starting the transfer", async () => {
 			mocks.getSyncJob
 				.mockResolvedValueOnce(jobRow)
 				.mockResolvedValueOnce({ ...jobRow, status: "IDLE", lastSyncResult: "SUCCESS" });
@@ -330,19 +334,21 @@ describe("sync-job routes", () => {
 			const res = await run.POST(req("POST"), idParams);
 			const json = await res.json();
 
-			expect(res.status).toBe(200);
+			expect(res.status).toBe(202);
 			expect(json.success).toBe(true);
+			expect(json.runId).toBe("run-1");
 			expect(json.job).toEqual({
 				id: "job_1",
-				status: "IDLE",
+				status: "RUNNING",
 				lastSyncAt: "2026-08-30T02:00:00.000Z",
 				lastSyncResult: "SUCCESS",
 				syncType: "MIRROR",
 			});
-			expect(mocks.executeSyncJob).toHaveBeenCalledWith("job_1", { actor: expect.objectContaining({ userId: expect.any(String) }) });
+			expect(mocks.claim).toHaveBeenCalledWith("job_1", expect.objectContaining({ actor: session }));
+			expect(mocks.executeSyncJob).not.toHaveBeenCalled();
 		});
 
-		it("reports a failed rsync as a failure, not success with status ERROR", async () => {
+		it("records the failed transfer against the accepted run", async () => {
 			mocks.executeSyncJob.mockResolvedValue({
 				ok: false,
 				status: "ERROR",
@@ -356,8 +362,9 @@ describe("sync-job routes", () => {
 			const res = await run.POST(req("POST"), idParams);
 			const json = await res.json();
 
-			expect(res.status).toBe(422);
-			expect(json.error).toBe("rsync exited 23");
+			expect(res.status).toBe(202);
+			expect(json.job.status).toBe("RUNNING");
+			await mocks.after.mock.lastCall![0]();
 			// The attempt is still audited — the failure is the outcome, not a skip.
 			expect(mocks.auditUserAction).toHaveBeenCalledWith(
 				"u_1",
@@ -368,22 +375,18 @@ describe("sync-job routes", () => {
 			);
 		});
 
-		it("truncates a runaway rsync error message", async () => {
-			mocks.executeSyncJob.mockResolvedValue({
-				ok: false,
-				status: "ERROR",
-				lastSyncResult: "FAILED",
-				errorMessage: "x".repeat(1000),
-			});
+		it("does not dispatch when a competing runner already claimed the row", async () => {
+			mocks.claim.mockRejectedValueOnce(Object.assign(new Error(), { status: 409 }));
 			const res = await run.POST(req("POST"), idParams);
-			const json = await res.json();
-			expect(json.error).toHaveLength(300);
+			expect(res.status).toBe(409);
+			expect(mocks.after).not.toHaveBeenCalled();
 		});
 
-		it("falls back to a generic message when the runner gave none", async () => {
-			mocks.executeSyncJob.mockResolvedValue({ ok: false, status: "ERROR", lastSyncResult: "FAILED" });
+		it("rejects lost endpoint access before claiming", async () => {
+			mocks.reach.mockRejectedValueOnce(Object.assign(new Error(), { status: 403 }));
 			const res = await run.POST(req("POST"), idParams);
-			expect(await res.json()).toMatchObject({ error: "api.syncJobRunFailed" });
+			expect(res.status).toBe(403);
+			expect(mocks.claim).not.toHaveBeenCalled();
 		});
 	});
 

@@ -135,25 +135,24 @@ describe("ticket timeline + SLA escalation routes", () => {
 			expect(mocks.getTicketTimeline).toHaveBeenCalledWith("tkt_1", ticketManager);
 		});
 
-		it("403s a ticket outside the caller's team even for ticket:manage", async () => {
-			// getTicketById is team-scoped; a null means "not in your tenant".
-			mocks.getTicketById.mockResolvedValue(null);
+		it("returns the scoped timeline lookup's 404 for another customer", async () => {
+			mocks.getTicketTimeline.mockRejectedValue(Object.assign(new Error("absent"), { status: 404 }));
 
 			const res = await timeline.GET(req("GET"), idParams);
 
-			expect(res.status).toBe(403);
+			expect(res.status).toBe(404);
 			expect(mocks.canViewTicket).not.toHaveBeenCalled();
-			expect(mocks.getTicketTimeline).not.toHaveBeenCalled();
+			expect(mocks.getTicketById).not.toHaveBeenCalled();
 		});
 
-		it("403s a reporter who is not a participant on the ticket", async () => {
+		it("passes a reporter's scope to the participant-filtered lookup", async () => {
 			currentSession = reporter;
-			mocks.canViewTicket.mockResolvedValue(false);
+			mocks.getTicketTimeline.mockRejectedValue(Object.assign(new Error("absent"), { status: 404 }));
 
 			const res = await timeline.GET(req("GET"), idParams);
 
-			expect(res.status).toBe(403);
-			expect(mocks.getTicketTimeline).not.toHaveBeenCalled();
+			expect(res.status).toBe(404);
+			expect(mocks.getTicketTimeline).toHaveBeenCalledWith("tkt_1", reporter);
 		});
 
 		it("lets a participating reporter through", async () => {
@@ -163,7 +162,7 @@ describe("ticket timeline + SLA escalation routes", () => {
 			const res = await timeline.GET(req("GET"), idParams);
 
 			expect(res.status).toBe(200);
-			expect(mocks.canViewTicket).toHaveBeenCalledWith("tkt_1", "u_1", reporter);
+			expect(mocks.getTicketById).not.toHaveBeenCalled();
 		});
 	});
 
@@ -177,15 +176,15 @@ describe("ticket timeline + SLA escalation routes", () => {
 		});
 
 		it("re-checks ticket access before linking", async () => {
-			mocks.getTicketById.mockResolvedValue(null);
+			mocks.linkTicketCommand.mockRejectedValue(Object.assign(new Error("absent"), { status: 404 }));
 
 			const res = await timeline.POST(
 				req("POST", { action: "link_command", commandRequestId: "cmd_1" }),
 				idParams,
 			);
 
-			expect(res.status).toBe(403);
-			expect(mocks.linkTicketCommand).not.toHaveBeenCalled();
+			expect(res.status).toBe(404);
+			expect(mocks.auditUserAction).not.toHaveBeenCalled();
 		});
 
 		it("links a command and audits it", async () => {

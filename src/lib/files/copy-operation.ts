@@ -1,5 +1,5 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { copyWorkspace } from "./copy-workspace";
@@ -257,7 +257,7 @@ export async function copyFileEntry(input: {
       where: {
         storageNodeId: node.id,
         isDeleted: true,
-        relativePath: { startsWith: escapeLikeLiteral(`${source.path}/`), ...(caseInsensitive ? { mode: "insensitive" as const } : {}) },
+        relativePath: pathStartsWith(`${source.path}/`, caseInsensitive),
       },
       select: { relativePath: true },
       take: 10001,
@@ -331,7 +331,7 @@ export async function copyFileEntry(input: {
         ? await prisma.fileEntry.findFirst({
             where: {
               storageNodeId: node.id,
-              relativePath: { equals: root, mode: "insensitive" as const },
+              relativePath: pathEquals(root, true),
             },
             orderBy: [{ isDeleted: "desc" }],
           })
@@ -459,7 +459,7 @@ export async function copyFileEntry(input: {
             try {
               const indexed = caseInsensitive
                 ? await prisma.fileEntry.findFirst({
-                    where: { storageNodeId: node.id, relativePath: { equals: destination, mode: "insensitive" as const } },
+                    where: { storageNodeId: node.id, relativePath: pathEquals(destination, true) },
                     select: { id: true },
                   })
                 : await prisma.fileEntry.findUnique({
@@ -509,7 +509,7 @@ export async function copyFileEntry(input: {
         try {
           occupant = (caseInsensitive
             ? await prisma.fileEntry.findFirst({
-                where: { storageNodeId: node.id, relativePath: { equals: destination, mode: "insensitive" as const } },
+                where: { storageNodeId: node.id, relativePath: pathEquals(destination, true) },
                 select: { id: true, relativePath: true, entryType: true, isDeleted: true },
                 orderBy: [{ isDeleted: "desc" }],
               })

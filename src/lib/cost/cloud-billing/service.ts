@@ -20,6 +20,7 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { decryptJsonCredentials, encryptJsonCredentials } from "@/lib/crypto/json-credentials";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { costMessage } from "../messages";
+import { markCostDaysChanged } from "../service-snapshots";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -305,6 +306,8 @@ export async function syncCloudBillingAccount(
 type ImportLine = { item: CloudBillingLineItem; sourceRef: string };
 const FRACTIONAL_TAG = "csv-fractional-cent";
 
+export class CsvDuplicateConfirmationRequired extends ConflictError {}
+
 async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, teamId: string | null, month: string,
 	lines: ImportLine[], incomplete: boolean, confirmDuplicates: boolean) {
 	if (!lines.some(({ item }) => item.externalId.startsWith("csv:"))) return;
@@ -351,6 +354,7 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 	}
 	const aliasTargets = new Set(moves.values());
 	const removed = new Set<string>();
+	let requiresConfirmation = false;
 	for (const [prefix, group] of naturalGroups) {
 		const rows = existingGroups.get(prefix) ?? [];
 		if (!rows.length) continue;
@@ -364,7 +368,8 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 			const sameKey = candidates.find(row => row.sourceRef === line.sourceRef);
 			const unchanged = !partial && sameKey?.tags.includes(NATURAL_ORDINAL_TAG);
 			const row = candidates.length === 1 ? candidates[0] : unchanged ? sameKey
-				: confirmDuplicates && sameKey && !incomplete ? sameKey : undefined;
+				: sameKey && !incomplete ? sameKey : undefined;
+			if (candidates.length > 1 && !unchanged && row) requiresConfirmation = true;
 			if (candidates.length && !row) throw review();
 			if (row) {
 				assigned.push({ line, row });
@@ -380,7 +385,7 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 			const duplicates = assigned.filter(({ line }) => matches(row, line.item));
 			const duplicate = duplicates[0];
 			if (!duplicate && partial) continue;
-			if (!confirmDuplicates || incomplete || duplicates.length !== 1 || !duplicate || row.tags.includes(NATURAL_ORDINAL_TAG)) {
+			if (incomplete || duplicates.length !== 1 || !duplicate || row.tags.includes(NATURAL_ORDINAL_TAG)) {
 				throw review();
 			}
 			const sameProduct = lines.filter(({ item }) => item.effectiveDate === duplicate.line.item.effectiveDate
@@ -390,10 +395,13 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 			const explicitRefs = new Set(sameProduct.map(line => line.sourceRef));
 			if (existing.some(other => +other.effectiveDate === +row.effectiveDate && other.provider === row.provider &&
 				other.sourceRef?.startsWith(accountId + ":csv:id:") && !explicitRefs.has(other.sourceRef))) throw review();
-			await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${row.id} FOR UPDATE`;
-			await tx.$executeRaw`UPDATE cost_entries SET tags = array_replace(tags, ${"adjustment-for:" + row.id}, ${"adjustment-for:" + duplicate.row.id})
-				WHERE ${"adjustment-for:" + row.id} = ANY(tags)`;
-			await tx.costEntry.delete({ where: { id: row.id } });
+			requiresConfirmation = true;
+			if (confirmDuplicates) {
+				await tx.$queryRaw`SELECT id FROM cost_entries WHERE id = ${row.id} FOR UPDATE`;
+				await tx.$executeRaw`UPDATE cost_entries SET tags = array_replace(tags, ${"adjustment-for:" + row.id}, ${"adjustment-for:" + duplicate.row.id})
+					WHERE ${"adjustment-for:" + row.id} = ANY(tags)`;
+				await tx.costEntry.delete({ where: { id: row.id } });
+			}
 			removed.add(row.id);
 		}
 		for (const { line, row } of assigned) {
@@ -415,6 +423,7 @@ async function reconcileCsv(tx: Prisma.TransactionClient, accountId: string, tea
 		&& !resolved.has(storedKey(row))))) {
 		throw new ConflictError(costMessage("fractionalCsv", currentCopyLocale()));
 	}
+	if (requiresConfirmation && !confirmDuplicates) throw new CsvDuplicateConfirmationRequired(costMessage("reviewCsv", currentCopyLocale()));
 	for (const [id] of moves) await tx.costEntry.update({ where: { id }, data: { sourceRef: `${accountId}:migration:${id}` } });
 	for (const [id, sourceRef] of moves) await tx.costEntry.update({ where: { id }, data: { sourceRef } });
 }
@@ -560,6 +569,7 @@ async function runCloudBillingSync(
 					},
 				});
 			}
+			await markCostDaysChanged(tx, [...entries.values()].map(line => line.item.effectiveDate));
 			const partial = (warnings.length > 0 && !entries.size) || Boolean(fetched.rejectedRows) || invalidDates > 0;
 			const published = await finish(tx, partial ? "partial" : "ok", entries.size, skipped,
 				partial ? warnings.join("; ").slice(0, 1000) || null : null, fetched.rowIssues);

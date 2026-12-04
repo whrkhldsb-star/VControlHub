@@ -32,6 +32,9 @@ import { requestLocale } from "@/lib/http/api-guard";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { isCrossSiteFormPost } from "@/lib/http/request-origin";
 import { readRequestBodyBuffer } from "@/lib/http/request-body";
+import { createLogger } from "@/lib/logging";
+
+const logger = createLogger("auth:verify-login");
 
 const verifyLoginSchema = z.object({ code: z.string().min(1) });
 // guardMode: login
@@ -178,6 +181,12 @@ async function verifyLogin(request: Request) {
 				status: 429,
 			});
 		}
+		const liveRoles = user.roles.map((entry) => entry.role.key).filter((key): key is RoleKey => key in DEFAULT_ROLE_PERMISSIONS);
+		const liveMemberTeamId = user.teamMembership === undefined ? (user.currentTeamId ?? null)
+			: (user.teamMembership && !user.teamMembership.team?.deletedAt ? user.teamMembership.teamId : null);
+		const resolvedTeamId = liveRoles.includes("admin") ? user.currentTeamId : liveMemberTeamId;
+		const rememberSession = sessionPayload.remember === true;
+		const sessionMaxAge = await getConfiguredSessionTtlSeconds(rememberSession);
 		const attempt = await reserveLoginAttemptAsync(user.username, clientIp);
 		if (!attempt.reserved) {
 			clearPendingInStore();
@@ -191,30 +200,28 @@ async function verifyLogin(request: Request) {
 		// An authenticator code first (sealed seed; legacy plaintext still
 		// accepted), then a one-use recovery code, consumed atomically. Shared with
 		// the 2FA disable / regenerate routes so the two factors stay interchangeable.
-		let challengeResult: Awaited<ReturnType<typeof verifyTwoFactorChallenge>>;
-		let attemptSettled = false;
+		const sealedSecret = user.twoFactorSecret;
+		let login: { token: string; usedRecoveryCode: boolean; lastRecoveryCode: boolean } | null = null;
+		let invalidFactor = false;
 		try {
-			challengeResult = await verifyTwoFactorChallenge({
-				userId: sessionPayload.userId,
-				code,
-				sealedSecret: user.twoFactorSecret,
-				storedRecoveryCodes: user.twoFactorRecoveryCodes,
+			login = await prisma.$transaction(async tx => {
+				const proof = await verifyTwoFactorChallenge({ userId: sessionPayload.userId, code, sealedSecret, storedRecoveryCodes: user.twoFactorRecoveryCodes }, tx);
+				if (!proof.valid) return null;
+				const lastRecoveryCode = proof.usedRecoveryCode && proof.remainingUsableRecoveryCodes === 0;
+				// Losing the pending challenge to cancellation, replay, credential rotation
+				// or expiry rolls back the code/step this same transaction just spent.
+				const token = await createSessionToken({ userId: sessionPayload.userId, username: user.username,
+					roles: liveRoles, mustChangePassword: user.mustChangePassword, currentTeamId: resolvedTeamId,
+				}, { remember: rememberSession, ttlSeconds: sessionMaxAge, credentialBinding: sessionPayload.credentialBinding, lastRecoveryCode }, tx);
+				return { token, usedRecoveryCode: proof.usedRecoveryCode, lastRecoveryCode };
 			});
-			attemptSettled = true;
-			await settleLoginAttemptAsync(attempt.reservation, !challengeResult.valid);
+			invalidFactor = login === null;
 		} finally {
-			if (!attemptSettled) {
-				await settleLoginAttemptAsync(attempt.reservation, false);
-			}
+			await settleLoginAttemptAsync(attempt.reservation, invalidFactor);
 		}
-		const { valid, usedRecoveryCode } = challengeResult;
-		if (!valid) {
-			const isAdminUser = (user.roles ?? []).some((entry) => entry.role.key === "admin");
-			const liveMemberTeamId = user.teamMembership === undefined
-			? (user.currentTeamId ?? null)
-			: (user.teamMembership && !user.teamMembership.team?.deletedAt ? user.teamMembership.teamId : null);
+		if (!login) {
 			// A platform administrator's failed code is a platform event too (see /api/login), not the selected customer's.
-			const failedAuditTeamId = isAdminUser ? null : liveMemberTeamId;
+			const failedAuditTeamId = liveRoles.includes("admin") ? null : liveMemberTeamId;
 			await auditSystemAction("auth.2fa_failed", { userId: sessionPayload.userId, ip: clientIp }, "WARNING", failedAuditTeamId);
 			// Count 2FA misses against the account lockout (same counter the
 			// password stage uses). Without this, a leaked password plus IP
@@ -236,32 +243,9 @@ async function verifyLogin(request: Request) {
 			});
 		}
 
-		// ── 2FA verified — create full session from live DB state ──
-		const liveRoles = user.roles
-			.map((entry) => entry.role.key)
-			.filter((key): key is RoleKey => key in DEFAULT_ROLE_PERMISSIONS);
-
-		const liveMemberTeamId = user.teamMembership === undefined
-			? (user.currentTeamId ?? null)
-			: (user.teamMembership && !user.teamMembership.team?.deletedAt ? user.teamMembership.teamId : null);
-		const resolvedTeamId = liveRoles.includes("admin") ? user.currentTeamId : liveMemberTeamId;
-		const rememberSession = sessionPayload.remember === true;
-		const sessionMaxAge = await getConfiguredSessionTtlSeconds(rememberSession);
-		const token = await createSessionToken(
-			{
-				userId: sessionPayload.userId,
-				username: user.username,
-				roles: liveRoles,
-				mustChangePassword: user.mustChangePassword,
-				currentTeamId: resolvedTeamId,
-			},
-			{ remember: rememberSession, credentialBinding: sessionPayload.credentialBinding },
-		);
+		const { token, usedRecoveryCode, lastRecoveryCode } = login;
 		const csrfToken = generateCsrfToken();
 		const cookieSecure = isRequestHttps(request);
-
-		// Clear the pending 2FA cookie
-		clearPendingInStore();
 
 		await auditUserAction(
 			sessionPayload.userId,
@@ -270,9 +254,9 @@ async function verifyLogin(request: Request) {
 			undefined,
 			// Platform administrators' sign-ins are platform events (see /api/login).
 			liveRoles.includes("admin") ? null : liveMemberTeamId,
-		);
+		).catch(error => logger.warn("Second-factor login audit unavailable", error));
 
-		const response = NextResponse.json({ success: true });
+		const response = NextResponse.json({ success: true, ...(lastRecoveryCode ? { recoveryGrace: true } : {}) });
 		const baseSessionName = getSessionCookieName();
 		const sessionWriteName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);
 		response.cookies.set(sessionWriteName, token, {
@@ -308,7 +292,7 @@ async function verifyLogin(request: Request) {
 			});
 		}
 		clearPendingLogin(response, cookieSecure);
-		await clearLoginFailureAsync(user.username, clientIp);
+		await clearLoginFailureAsync(user.username, clientIp).catch(error => logger.warn("Login failure counter cleanup unavailable", error));
 		return response;
 	} catch (error) {
 		// apiCatch with 500 fallback logs the error and returns INTERNAL_ERROR

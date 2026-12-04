@@ -451,10 +451,11 @@ export class S3Client {
 	}
 
 	/** DELETE an object. Idempotent (404 is treated as success). */
-	async deleteObject(key: string, versionId?: string | null): Promise<"absent" | "hidden" | "deleted"> {
+	async deleteObject(key: string, versionId?: string | null, ifMatch?: string): Promise<"absent" | "hidden" | "deleted"> {
 		assertDeletableObjectKey(key);
 		const url = this.buildUrl(key, new URLSearchParams(versionId ? { versionId } : {}));
 		const headers: Record<string, string> = {};
+		if (ifMatch) headers["if-match"] = `"${ifMatch}"`;
 		const signed = this.sign("DELETE", url, headers, Buffer.alloc(0));
 		const res = await this.fetchImpl(url.toString(), {
 			method: "DELETE",

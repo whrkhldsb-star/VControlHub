@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { assertSessionCredentialBinding, type SessionPayload } from "@/lib/auth/session";
+import { assertSessionCredentialBinding, assertSessionStillLive, type SessionPayload } from "@/lib/auth/session";
 import { lockLiveCustomer } from "@/lib/auth/team-scope";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -31,6 +31,7 @@ export async function assertCurrentUserManager(tx: Prisma.TransactionClient, ses
     throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
   assertSessionCredentialBinding(session, actor);
+  await assertSessionStillLive(tx, session);
 }
 
 /** Serializable management writes lock both customers first, then both users in ID order. */

@@ -1077,7 +1077,7 @@ describe("AI hosted action approvals", () => {
 		prismaMock.aiHostedAction.updateMany.mockImplementation(({ where }) => ({ count: where.id === "finished" ? 0 : 1 }));
 		expect(await recoverInterruptedHostedActions(now)).toEqual({ recovered: 7 });
 		expect(prismaMock.aiHostedAction.findMany).toHaveBeenCalledWith(expect.objectContaining({
-			where: { OR: [{ completedAt: null, OR: [
+			where: { createdAt: { lte: now }, OR: [{ completedAt: null, OR: [
 				{ status: { in: ["FAILED", "COMPLETED", "REJECTED"] } },
 				{ status: "EXECUTING", executedAt: { lt: cutoff } },
 				{ status: "APPROVED", approvedAt: { lt: cutoff } },

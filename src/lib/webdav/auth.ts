@@ -48,6 +48,7 @@ async function authFromToken(
   token: string,
   needed: "read" | "write" | "delete",
   refusal: string,
+  method: string,
 ): Promise<WebDavAuth | null> {
   const result = await verifyApiToken(token);
   if (!result) throw new UnknownWebDavTokenError(refusal);
@@ -56,6 +57,8 @@ async function authFromToken(
   if (!session) return null;
   const requiredPermission = `storage:${needed}` as Permission;
   if (!sessionHasPermission(session, requiredPermission)) return null;
+  if (["COPY", "MOVE"].includes(method.toUpperCase()) &&
+      (!webDavTokenAllows(result.scopes, "read") || !sessionHasPermission(session, "storage:read"))) return null;
   // Compound verbs need more than their primary permission. Carry only the
   // token/owner intersection, never platform roles or node-manager bypasses.
   const permissions = (["read", "write", "delete"] as const)
@@ -84,7 +87,7 @@ export async function authenticateWebDavRequest(
   if (header.startsWith("Bearer ")) {
     const token = header.slice(7).trim();
     const refusal = apiCopy("apiCopy.invalid.or.insufficient.webdav.token.2632f324");
-    const auth = token ? await authFromToken(token, needed, refusal) : null;
+    const auth = token ? await authFromToken(token, needed, refusal, method) : null;
     if (!auth) throw new AuthError(refusal);
     return auth;
   }
@@ -96,7 +99,7 @@ export async function authenticateWebDavRequest(
       const colon = decoded.indexOf(":");
       const password = colon >= 0 ? decoded.slice(colon + 1) : decoded;
       const refusal = apiCopy("apiCopy.invalid.or.insufficient.webdav.credentials.fda12ceb");
-      const auth = password ? await authFromToken(password.trim(), needed, refusal) : null;
+      const auth = password ? await authFromToken(password.trim(), needed, refusal, method) : null;
       if (!auth) throw new AuthError(refusal);
       return auth;
     } catch (error) {

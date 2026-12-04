@@ -15,6 +15,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Prisma } from "@prisma/client";
 import { commandRequestTeamWhere, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { lockTicket } from "./transaction";
+import { historyPage, historyQuery, type HistoryCursor } from "./history-page";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -107,9 +108,11 @@ function updateTicketLink(input: LinkInput, field: "relatedServerId" | "relatedC
       }
     }
     if (next) {
+      if (serverLink) await tx.$queryRaw`SELECT id FROM servers WHERE id = ${next} FOR SHARE`;
+      else await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${next} FOR SHARE`;
       const target = serverLink
-        ? await tx.server.findFirst({ where: { id: next, ...(input.session ? serverTeamWhere(input.session) : {}) }, select: { id: true } })
-        : await tx.commandRequest.findFirst({ where: { id: next, ...(input.session ? commandRequestTeamWhere(input.session) : {}) }, select: { id: true } });
+        ? await tx.server.findFirst({ where: { id: next, ...(input.session ? serverTeamWhere(input.session) : {}), teamId: ticket.teamId }, select: { id: true } })
+        : await tx.commandRequest.findFirst({ where: { id: next, ...(input.session ? commandRequestTeamWhere(input.session) : {}), teamId: ticket.teamId }, select: { id: true } });
       if (!target) throw new ValidationError(serverLink ? t("backend.ticket.serverNotFound") : t("backend.command.requestNotFound"));
     }
     const previous = ticket[field];
@@ -136,6 +139,7 @@ export function linkTicketServer(input: LinkInput & { serverId: string | null })
 }
 
 type TicketTimeline = {
+  nextCursor: string | null;
   ticketId: string;
   events: TimelineEvent[];
   related: {
@@ -151,20 +155,20 @@ type TicketTimeline = {
   };
 };
 
-export function getTicketTimeline(ticketId: string, session?: TeamSession | null) {
-  return prisma.$transaction((tx) => readTicketTimeline(tx, ticketId, session), { isolationLevel: "RepeatableRead" });
+export function getTicketTimeline(ticketId: string, session?: TeamSession | null, cursor?: HistoryCursor) {
+  return prisma.$transaction((tx) => readTicketTimeline(tx, ticketId, session, cursor), { isolationLevel: "RepeatableRead" });
 }
 
-async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string, session?: TeamSession | null): Promise<TicketTimeline> {
+async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string, session?: TeamSession | null, cursor?: HistoryCursor): Promise<TicketTimeline> {
   const teamFilter = ticketTeamFilter(session);
   const ticketInclude = {
     creator: { select: { username: true, displayName: true } },
     assignee: { select: { username: true, displayName: true } },
     comments: {
       include: { author: { select: { username: true, displayName: true } } },
-      orderBy: { createdAt: "asc" as const },
+      ...historyQuery("c", cursor),
     },
-    escalations: { orderBy: { createdAt: "asc" as const } },
+    escalations: historyQuery("e", cursor),
   };
   const ticket = session
     ? await tx.ticket.findFirst({
@@ -176,6 +180,9 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
         include: ticketInclude,
       });
   if (!ticket) throw new NotFoundError(t("backend.ticket.ticketNotFound"));
+  const history = historyPage(ticket.comments, ticket.escalations);
+  ticket.comments = history.comments;
+  ticket.escalations = history.escalations;
 
   // History lines store who acted by user id; show their name.
   const actorIds = [...new Set(ticket.escalations.map((esc) => esc.escalatedBy).filter((id): id is string => Boolean(id)))];
@@ -204,7 +211,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
   if (ticket.relatedServerId) serverIds.add(ticket.relatedServerId);
   const visibleServers = canReadServer && serverIds.size
     ? await tx.server.findMany({
-        where: { id: { in: [...serverIds] }, ...(session ? serverTeamWhere(session) : {}) },
+        where: { id: { in: [...serverIds] }, ...(session ? serverTeamWhere(session) : {}), teamId: ticket.teamId },
         select: relatedServerSelect,
       })
     : [];
@@ -225,7 +232,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
   const commandIds = ticket.escalations.flatMap(row => commandHistoryId(row.reason) ?? []);
   const canReadCommand = !session || sessionHasPermission(session, "command:read");
   const visibleCommands = canReadCommand && commandIds.length ? await tx.commandRequest.findMany({
-    where: { id: { in: commandIds }, ...(session ? commandRequestTeamWhere(session) : {}) }, select: { id: true },
+    where: { id: { in: commandIds }, ...(session ? commandRequestTeamWhere(session) : {}), teamId: ticket.teamId }, select: { id: true },
   }) : [];
   const visibleCommandIds = new Set(visibleCommands.map(command => command.id));
   for (const esc of ticket.escalations) {
@@ -300,13 +307,13 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
           // Command requests carry the command text, approvals and execution
           // logs — strict scope, so a null-team (quarantined) request is not
           // rendered into another tenant's ticket timeline.
-          where: { id: ticket.relatedCommandId, ...commandRequestTeamWhere(session) },
+          where: { id: ticket.relatedCommandId, ...commandRequestTeamWhere(session), teamId: ticket.teamId },
           include: { ...relatedCommandInclude, targets: {
             ...relatedCommandInclude.targets, where: canReadServer ? { server: serverTeamWhere(session) } : { id: { in: [] } },
           } },
         })
       : await tx.commandRequest.findUnique({
-          where: { id: ticket.relatedCommandId },
+          where: { id: ticket.relatedCommandId, teamId: ticket.teamId },
           include: relatedCommandInclude,
         });
 
@@ -410,7 +417,9 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
 
   return {
     ticketId: ticket.id,
-    events,
+    // Context events are included on the initial page only; subsequent pages extend the ticket history.
+    events: cursor ? events.filter(event => event.id.startsWith("esc-") || event.id.startsWith("comment-")) : events,
+    nextCursor: history.nextCursor,
     related: {
       server: relatedServer,
       command: relatedCommand,

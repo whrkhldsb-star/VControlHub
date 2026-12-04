@@ -96,7 +96,7 @@ export async function assertFrozenHostedEndpoints(
   const rows = await tx.$queryRaw<HostedEndpointRow[]>`
     SELECT id, host, port, username, "connectionType"::text AS "connectionType", "sshKeyId",
       "managementMode"::text AS "managementMode", "agentTokenHash", "operatingSystem", "teamId", "hostKeySha256"
-    FROM servers WHERE id IN (${Prisma.join(targets)}) ORDER BY id FOR SHARE`;
+    FROM servers WHERE enabled AND id IN (${Prisma.join(targets)}) ORDER BY id FOR SHARE`;
   const byId = new Map((Array.isArray(rows) ? rows : []).map((row) => [row.id, row]));
   targets.forEach((id, index) => {
     const row = byId.get(id);

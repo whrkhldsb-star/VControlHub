@@ -148,10 +148,11 @@ describe("previewImport", () => {
     expect(preview.issues).toContainEqual({ table: "settings", id: "security.turnstileSecretKey", reason: "backend.settings.turnstileSecretRejected", blocking: true });
     expect(preview.totalRecords).toBe(0);
 
-    // Not asked at all while Turnstile would stay off, or without importing settings.
+    // A staged secret is checked too. Skipping settings must not contact Cloudflare.
     stored.turnstile.mockClear();
     stored.settings = [];
-    expect((await previewImport(file({ exportMode: "full", tables }), OPTIONS)).issues ?? []).not.toContainEqual(expect.objectContaining({ id: "security.turnstileSecretKey" }));
+    expect((await previewImport(file({ exportMode: "full", tables }), OPTIONS)).issues).toContainEqual(expect.objectContaining({ id: "security.turnstileSecretKey", blocking: true }));
+    stored.turnstile.mockClear();
     await previewImport(file({ exportMode: "full", tables }), { ...OPTIONS, importSettings: false });
     expect(stored.turnstile).not.toHaveBeenCalled();
   });

@@ -97,11 +97,33 @@ const POSTGRES_PRESET: BackupPreset = {
 const DOCKER_VOLUMES_PRESET: BackupPreset = {
 	type: "docker-volumes",
 	requiresPaths: false,
-	description: "Backs up all Docker named volumes using a temporary Alpine container",
-	// Use explicit dirname/basename expansion (unquoted path is under /tmp/vch-backup-*).
-	// Fail hard if docker/tar fails or the archive is empty — do not swallow stderr.
-	buildCommand: (remoteFilePath) =>
-		`set -euo pipefail; dir=$(dirname -- '${remoteFilePath}'); base=$(basename -- '${remoteFilePath}'); docker run --rm -v /var/lib/docker/volumes:/data:ro -v "$dir":/backup alpine tar czf "/backup/$base" -C /data .; test -s '${remoteFilePath}'`,
+	description: "Backs up the Docker daemon's named volumes, with one tar member per volume",
+	buildCommand: (remoteFilePath) => `set -euo pipefail
+out=${shellQuote(remoteFilePath)}
+work=$(mktemp -d); trap 'rm -rf -- "$work"' EXIT
+cd "$work"; mkdir volumes
+inventory() {
+  docker volume ls -q | LC_ALL=C sort > names || return 1
+  test -s names || return 1
+  while IFS= read -r name; do
+    [[ $name =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ ]] || return 1
+    info=$(docker volume inspect --format '{{if .Mountpoint}}[{{json .Name}},{{json .Mountpoint}},{{json .Driver}},{{json .CreatedAt}}]{{end}}' "$name") || return 1
+    test -n "$info" || return 1
+    printf '%s\\n' "$info"
+  done < names
+}
+inventory > inventory.jsonl
+while IFS= read -r name; do
+  # Mount by daemon identity: this activates plugin volumes too, even when
+  # the reported Mountpoint is not directly accessible to the SSH account.
+  docker run --rm --network none --mount "type=volume,src=$name,dst=/data,readonly,volume-nocopy" alpine tar cf - -C /data . > "volumes/$name.tar"
+  tar tf "volumes/$name.tar" > /dev/null
+done < names
+inventory > after.jsonl; cmp inventory.jsonl after.jsonl
+tar czf "$out" inventory.jsonl volumes
+{ printf '%s\\n' inventory.jsonl volumes/; sed 's!^!volumes/!;s!$!.tar!' names; } | LC_ALL=C sort > expected
+tar tzf "$out" | LC_ALL=C sort > actual; cmp expected actual; test -s "$out"
+printf 'VCH_VOLUME_ARCHIVE_SHA256 '; sha256sum "$out" | cut -d' ' -f1`,
 };
 
 const WEBSITE_FILES_PRESET: BackupPreset = {

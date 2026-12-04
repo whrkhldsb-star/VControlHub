@@ -198,6 +198,18 @@ const COMPATIBLE_APPLIED_CHECKSUMS = new Map([
   ])],
 ]);
 
+const compatibleCandidates = new Map([
+  ["20260713213000_team_scope_and_ticket_links", new Set(["ea718126c07d113c19b60cefdf70c03250f08bf42c4c83bc3f703fc58ef3acc3", "5227a1312d9a28bf40138e907f1fac03fbf45e9174fe6f12f3d4067d71c2c3cf"])],
+  ["20260618100000_add_media_upload_sessions_55c", new Set(["79316afecac018b5194400af4c0c52809ae7be91d94bb64389a76c61da76fbad", "2c99922d73ce2d6a030891e83016b14d98f57fa19b937f6228d7b64ecd990b8e"])],
+]);
+const sha256 = text => createHash("sha256").update(text).digest("hex");
+export function matchesAppliedMigration(name, expected, sql) {
+  const lfSql = sql.replaceAll("\r\n", "\n");
+  const crlfSql = lfSql.replaceAll("\n", "\r\n");
+  if ([sql, lfSql, crlfSql].some(text => sha256(text) === expected)) return true;
+  return COMPATIBLE_APPLIED_CHECKSUMS.get(name)?.has(expected) === true && compatibleCandidates.get(name)?.has(sha256(sql)) === true;
+}
+
 async function checkPending() {
   for (const file of [".env.runtime", ".env.local", ".env"]) dotenv({ path: file, quiet: true });
   const effectiveDatabaseUrl = resolveComposeDatabaseUrl(process.env);
@@ -217,7 +229,7 @@ async function checkPending() {
   if (!psql) throw new Error("PostgreSQL client psql is required to inspect the target database");
   const read = query => runBinary(psql, [...connArgs, "-XAt", "-v", "ON_ERROR_STOP=1", "-c", query], { env: childEnv });
   const state = (await read(inspect)).stdout.trim();
-  if (state === "empty") return;
+  if (state === "empty") return true;
   if (state !== "ledger") throw new Error("Target database is not empty and the selected schema has no migration ledger");
   const query = `SELECT coalesce(json_agg(json_build_object('name', migration_name, 'checksum', checksum, 'done', finished_at IS NOT NULL)), '[]') FROM "${schema}"."_prisma_migrations" WHERE rolled_back_at IS NULL`;
   const { stdout } = await read(query);
@@ -229,25 +241,20 @@ async function checkPending() {
 
   const dir = path.resolve("prisma/migrations");
   const entries = await readdir(dir, { withFileTypes: true });
+  let pendingDdl = false;
   for (const entry of entries) {
     if (entry.name === "migration_lock.toml" && entry.isFile()) continue;
     if (!entry.isDirectory()) throw new Error(`Unexpected migration entry ${entry.name}`);
     const sql = await readFile(path.join(dir, entry.name, "migration.sql"), "utf8");
     if (applied.has(entry.name)) {
       const expected = applied.get(entry.name);
-      const lfSql = sql.replaceAll("\r\n", "\n");
-      const crlfSql = lfSql.replaceAll("\n", "\r\n");
-      const hashes = new Set([
-        createHash("sha256").update(sql).digest("hex"),
-        createHash("sha256").update(lfSql).digest("hex"),
-        createHash("sha256").update(crlfSql).digest("hex"),
-      ]);
-      const compat = COMPATIBLE_APPLIED_CHECKSUMS.get(entry.name);
-      if (!hashes.has(expected) && !compat?.has(expected)) throw new Error(`Changed applied migration ${entry.name}`);
+      if (!matchesAppliedMigration(entry.name, expected, sql)) throw new Error(`Changed applied migration ${entry.name}`);
       applied.delete(entry.name);
-    } else if (!isAutomaticMigration(sql)) {
+    } else if (!isAutomaticMigration(sql) && !(entry.name === "20261202160000_repair_custom_schema_columns_and_constraints" &&
+      sha256(sql.replaceAll("\r\n", "\n")) === "5fe2b6840401ee590e9de419598b6fd34d1f1bb36776421224c76338771e5c96")) {
       throw new Error(`Pending migration ${entry.name} contains destructive or unrecognised SQL`);
     } else {
+      pendingDdl = true; // Even additive ALTER TABLE can take an ACCESS EXCLUSIVE lock.
       // Additive and auto-approved: still warn about plain CREATE INDEX
       // statements that will lock large append-only tables for the build.
       for (const warning of largeIndexWarnings(sql, entry.name)) {
@@ -256,10 +263,13 @@ async function checkPending() {
     }
   }
   if (applied.size) throw new Error("Installed database contains migrations missing from this release");
+  return pendingDdl;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  checkPending().catch(error => {
+  checkPending().then(pending => {
+    if (pending && process.argv.includes("--signal-pending-ddl")) process.exitCode = 75;
+  }).catch(error => {
     console.error("Automatic upgrade stopped. Manual migration review and confirmation required.", error.message);
     process.exitCode = 1;
   });

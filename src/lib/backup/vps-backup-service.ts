@@ -405,6 +405,7 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
     | undefined;
   let localAbsolutePath: string | undefined;
   let localWritten = false;
+  let localCommitted = false;
 
   try {
     // Step 1: SSH exec — create backup on remote VPS
@@ -473,6 +474,10 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
     await pipeline(stream, hashTransform, fileStream);
 
     const sha256 = hash.digest("hex");
+    if (record.backupType === "docker-volumes" &&
+        !execResult.stdout?.split(/\r?\n/).includes(`VCH_VOLUME_ARCHIVE_SHA256 ${sha256}`)) {
+      throw new Error("Downloaded Docker volume backup does not match the verified inventory archive");
+    }
     const sizeBytes = fileStream.bytesWritten;
     const fileSize = sizeBytes.toString();
     if (sizeBytes !== size) throw new Error(`VPS backup size mismatch: expected ${size} bytes, received ${sizeBytes}`);
@@ -543,7 +548,8 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
 
     // Step 5: Best-effort offsite S3 upload. Local completion remains valid,
     // while failures stay visible and are picked up by the daily catch-up job.
-    const offsite = await uploadVpsBackupToOffsite(recordId);
+    localCommitted = true; // The committed record now owns the local archive, including on lease loss.
+    const offsite = await uploadVpsBackupToOffsite(recordId, { signal: options.signal });
     const offsiteError = offsite.ok
       ? null
       : `[offsite-upload] ${offsite.error}`.slice(0, 500);
@@ -557,6 +563,7 @@ async function runLockedBackup(recordId: string, serverId: string, options: Back
       errorMessage: offsiteError,
     };
   } catch (err) {
+    if (localCommitted && options.signal?.aborted) throw err;
     const errMsg = err instanceof Error ? err.message : String(err);
     return failRecord(
       record.id,

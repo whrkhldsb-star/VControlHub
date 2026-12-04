@@ -34,11 +34,14 @@ import { prisma } from "@/lib/db";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import {
   playbookDefinitionSha256,
+  lockReviewedPlaybookRisk,
   playbookRiskInputsSha256,
   renderPlaybookCommands,
+  playbookReviewSteps,
+  type PlaybookRiskTarget,
 } from "@/lib/playbook/execution-definition";
 import { scheduledTaskRevisionSha256 } from "./hosted-cron";
-import { actionDisclosure, loadServerDisclosureGrants } from "./hosted-disclosure";
+import { actionDisclosure, ASSISTANT_ORIGIN_SELECT, cardSourceDependencies, evaluateDisclosureDependencies, loadServerDisclosureGrants } from "./hosted-disclosure";
 import {
   assertFrozenHostedEndpoints,
   HOSTED_ENDPOINT_SELECT,
@@ -155,7 +158,7 @@ function playbookTargets(steps: Prisma.JsonValue) {
   }))].sort();
 }
 
-type PlaybookTargetRow = { id: string; teamId: string | null; operatingSystem: string; policyTags: string[] };
+type PlaybookTargetRow = PlaybookRiskTarget;
 
 /** The command targets of a playbook the actor may connect to, with what risk and policy resolution read. */
 async function loadPlaybookTargets(
@@ -165,13 +168,13 @@ async function loadPlaybookTargets(
 ): Promise<PlaybookTargetRow[] | null> {
   if (ids.length === 0) return [];
   const rows = await db.server.findMany({
-    where: { id: { in: [...ids] }, AND: [serverTeamWhere(sessionForTeamScope(session)!, "connect")] },
-    select: { id: true, teamId: true, operatingSystem: true, policyTags: true },
+    where: { id: { in: [...ids] }, enabled: true, AND: [serverTeamWhere(sessionForTeamScope(session)!, "connect")] },
+    select: { ...HOSTED_ENDPOINT_SELECT, policyTags: true },
   });
   const list = Array.isArray(rows) ? rows : [];
   if (list.length !== ids.length) return null;
   return list.map((row) => ({
-    id: row.id,
+    ...row,
     teamId: row.teamId ?? null,
     operatingSystem: row.operatingSystem ?? "LINUX",
     policyTags: Array.isArray(row.policyTags) ? row.policyTags : [],
@@ -193,7 +196,7 @@ function assessPlaybookRun(steps: readonly PlaybookStep[], targets: readonly Pla
     maxRisk = maxRiskLevel(maxRisk, assessment.level, assessment.denylisted ? "critical" : null);
     for (const reason of assessment.reasons) reasons.add(reason);
   }
-  return { maxRisk, riskReasons: [...reasons], riskInputsSha256: playbookRiskInputsSha256(rendered, operatingSystems) };
+  return { maxRisk, riskReasons: [...reasons], riskInputsSha256: playbookRiskInputsSha256(rendered, new Map(targets.map(row => [row.id, row]))) };
 }
 
 async function materializePlaybookProposal(
@@ -226,6 +229,10 @@ async function materializePlaybookProposal(
       playbookId: playbook.id,
       playbookName: playbook.name,
       targetServerIds,
+      ...(steps.length ? {
+        reviewChainRetry: chainRetry,
+        reviewSteps: playbookReviewSteps(steps, sessionHasPermission(session, "playbook:read")),
+      } : {}),
       // What is reviewed is bound to what runs: the queue compares both digests under the playbook lock.
       definitionSha256: playbookDefinitionSha256({ steps: playbook.steps, chainRetry, teamId: playbook.teamId ?? null }),
       riskInputsSha256: assessment.riskInputsSha256,
@@ -983,10 +990,14 @@ async function recordArtifactCreationError(action: ClaimedAction, error: unknown
 const INTERRUPTED_ACTION_AFTER_MS = 30 * 60_000;
 const ARTIFACT_PENDING_RECHECK = JSON.stringify({ verified: false, pendingRecheck: true });
 
-export async function recoverInterruptedHostedActions(now = new Date()) {
+async function* interruptedHostedActions(now: Date) {
   const cutoff = new Date(now.getTime() - INTERRUPTED_ACTION_AFTER_MS);
-  const stale = await prisma.aiHostedAction.findMany({
+  let after: { createdAt: Date; id: string } | undefined;
+  // Stable keyset, independent of mutable status/completedAt. Limit the sweep to rows present at its start.
+  const page = (cursor?: { createdAt: Date; id: string }) => prisma.aiHostedAction.findMany({
     where: {
+      createdAt: { lte: now },
+      ...(cursor && { AND: [{ OR: [{ createdAt: { gt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { gt: cursor.id } }] }] }),
       OR: [
         { completedAt: null, OR: [
           // REJECTED: rows rejected before the rejection settled its own completion time (repair them).
@@ -999,12 +1010,21 @@ export async function recoverInterruptedHostedActions(now = new Date()) {
         { status: "APPROVED", result: ARTIFACT_PENDING_RECHECK, completedAt: { lt: cutoff } },
       ],
     },
-    select: { id: true, teamId: true, conversationId: true, toolCallId: true, actionType: true, params: true, result: true, errorMessage: true, status: true, commandRequestId: true, approvedAt: true, executedAt: true, completedAt: true },
-    orderBy: [{ completedAt: { sort: "asc", nulls: "first" } }, { createdAt: "asc" }],
+    select: { id: true, createdAt: true, teamId: true, conversationId: true, toolCallId: true, actionType: true, params: true, result: true, errorMessage: true, status: true, commandRequestId: true, approvedAt: true, executedAt: true, completedAt: true },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: 50,
   });
+  for (;;) {
+    const batch = await page(after);
+    yield* batch;
+    if (batch.length < 50) return;
+    after = batch[batch.length - 1]!;
+  }
+}
+
+export async function recoverInterruptedHostedActions(now = new Date()) {
   let recovered = 0;
-  for (const action of stale) {
+  for await (const action of interruptedHostedActions(now)) {
     const receipt = storedRecord(action.result);
     const linkedCommandId =
       action.commandRequestId ??
@@ -1511,6 +1531,9 @@ export async function confirmHostedAction(
     where: { id: actionId, requesterId: requester.userId, ...actionScope },
   });
   if (!action) throw new NotFoundError(t("backend.ai.actionNotFoundOrNotAuthorizedToConfirm"));
+  if (options?.editedCommand !== undefined && action.actionType !== "execute_command") {
+    throw new ValidationError(t("apiAiChat.editedCommandOnly"));
+  }
   if (action.status !== "PENDING_APPROVAL") throw new BusinessError(t("backend.ai.actionIsNotPendingConfirmation"));
   if (action.autoApproved) throw new BusinessError(t("backend.ai.autoApprovedActionsDoNotRequireManualConfirmation"));
   if (!isHostedActionType(action.actionType)) throw new BusinessError(t("backend.ai.unsupportedActionType"));
@@ -1563,12 +1586,9 @@ export async function confirmHostedAction(
   let effectiveParams = rawParams;
   let edited = false;
   if (options?.editedCommand !== undefined) {
-    if (action.actionType !== "execute_command") {
-      throw new BusinessError(t("backend.ai.invalidActionParameters"));
-    }
     const nextCmd = options.editedCommand;
     if (!nextCmd.trim() || nextCmd.length > 10_000 || nextCmd.includes("\0")) {
-      throw new BusinessError(t("backend.ai.invalidActionParameters"));
+      throw new ValidationError(t("backend.ai.invalidActionParameters"));
     }
     const originalCommand = typeof rawParams.originalCommand === "string"
       ? rawParams.originalCommand
@@ -1766,7 +1786,7 @@ export async function getPendingActions(session: HostedActionSession, page?: { a
   const scope = pendingActionScope(session);
   const actions = await prisma.aiHostedAction.findMany({
     where: page?.after ? { AND: [scope, createdBeforeCursor(page.after)] } : scope,
-    include: { message: { select: { id: true, conversationId: true, role: true, createdAt: true } } },
+    include: { message: { select: { id: true, conversationId: true, role: true, createdAt: true, ...ASSISTANT_ORIGIN_SELECT } } },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     take: page?.take ?? 200,
   });
@@ -1775,11 +1795,14 @@ export async function getPendingActions(session: HostedActionSession, page?: { a
     for (const sid of collectHostedActionServerIds(action)) allServerIds.add(sid);
   }
   // The shared predicate: a card's command, preview and targets need read AND connect on every target.
-  const grants = await loadServerDisclosureGrants(session, allServerIds);
-  return actions.map((action) => {
-    const { visible, allVisible } = actionDisclosure(session, grants, action);
-    return allVisible ? sanitizeHostedActionForVisibleServers(action, visible) :
-      sanitizeHostedActionForVisibleServers({ ...action, result: null, errorMessage: null }, new Set(), false);
+  const [grants, sources] = await Promise.all([loadServerDisclosureGrants(session, allServerIds),
+    evaluateDisclosureDependencies(session, actions.map(cardSourceDependencies))]);
+  return actions.map((row, index) => {
+    const { message, ...fields } = row;
+    const action = { ...fields, message: message && { id: message.id, conversationId: message.conversationId, role: message.role, createdAt: message.createdAt } };
+    const { visible, allVisible, sourceHidden } = actionDisclosure(session, grants, row);
+    return sources[index] && allVisible ? sanitizeHostedActionForVisibleServers(action, visible) :
+      sanitizeHostedActionForVisibleServers({ ...action, ...((!sources[index] || sourceHidden) && { commandRequestId: null }), result: null, errorMessage: null }, new Set(), false);
   });
 }
 
@@ -1829,12 +1852,9 @@ async function queueReviewedPlaybook(card: ReviewedPlaybookCard, actor: HostedAc
     }
     const targetRows = await loadPlaybookTargets(serverIds, session, tx);
     if (!targetRows) throw new BusinessError(t("backend.ai.automationSelectedTargetsUnavailable"));
-    // The rendered commands and their targets' operating systems the reviewed risk was classified from.
-    if (assessPlaybookRun(steps, targetRows).riskInputsSha256 !== card.riskInputsSha256) {
-      throw new BusinessError(t("backend.ai.automationProposalChanged"));
-    }
     // The mode ceiling of every command target, now, under the playbook lock (plan-only excludes the tool).
     await assertHostedActionModeInTransaction(tx, card.conversationId, "run_playbook", actor, { servers: targetRows });
+    await lockReviewedPlaybookRisk(tx, renderPlaybookCommands(steps), card.riskInputsSha256);
     const queued = await queuePlaybookRunWithClient({
       client: tx, playbook: { ...playbook, steps }, dryRun: false,
       createdById: actor.userId, triggerKey: "ai-hosted-action:" + actionId,

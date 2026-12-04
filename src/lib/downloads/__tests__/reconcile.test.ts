@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const prismaMock = {
-  $queryRaw: vi.fn(async () => [{ publishing: false }]),
+  $queryRaw: vi.fn(),
   $executeRaw: vi.fn(async () => 0),
   $transaction: vi.fn(),
   downloadTask: {
@@ -34,13 +34,17 @@ vi.mock("@/lib/aria2/service", () => aria2);
 const helpers = {
   indexDownloadedFileEntry: vi.fn(async () => undefined),
   deriveDownloadFileNameFromUrl: vi.fn(() => "derived.bin"),
+  relativePathFromDownloadTarget: () => "dl/derived.bin",
 };
+vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));
+vi.mock("@/lib/downloads/publication-lock", () => ({ lockDownloadPublication: vi.fn(async () => Object.assign(vi.fn(), { assertHeld: vi.fn(), signal: new AbortController().signal })) }));
 vi.mock("@/lib/downloads/helpers", () => helpers);
 vi.mock("@/lib/logging", () => ({ logError: vi.fn() }));
 
 const { reconcileStaleRunningDownloadTasks, resetReconcileCursorForTests } = await import("../reconcile");
 
 const baseServer = {
+  id: "server-1",
   host: "h", port: 22, username: "u", sshKeyId: null, password: null, hostKeySha256: "ab",
   sshKey: { privateKey: "k" }, storageNode: { id: "node-1", basePath: "/data" },
 };
@@ -73,6 +77,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetReconcileCursorForTests();
   prismaMock.$transaction.mockImplementation(async (callback) => callback(prismaMock));
+  prismaMock.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => sql.join("?").includes("FOR SHARE OF s, n")
+    ? [{ ...baseServer, nodeId: baseServer.storageNode.id, basePath: baseServer.storageNode.basePath }] : [{ publishing: false }]);
   prismaMock.downloadTask.updateMany.mockResolvedValue({ count: 1 });
   ssh.buildSshParamsFromServer.mockResolvedValue({ host: "h", port: 22, username: "u" });
 });
@@ -85,9 +91,9 @@ describe("reconcileStaleRunningDownloadTasks — direct", () => {
     expect(helpers.indexDownloadedFileEntry).not.toHaveBeenCalled();
   });
 
-  it("completes a direct download whose remote exit marker says success", async () => {
+  it("publishes a ready direct download before committing its index", async () => {
     queueStaleTasks([directRow()]);
-    ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "COMPLETED\n12345\n/data/dl/f.bin", exitCode: 0 });
+    ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "READY\n12345\n/data/dl/f.bin", exitCode: 0 }).mockResolvedValueOnce({ stdout: "PUBLISHED", exitCode: 0 });
 
     const res = await reconcileStaleRunningDownloadTasks();
 
@@ -100,9 +106,28 @@ describe("reconcileStaleRunningDownloadTasks — direct", () => {
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["LEGACY_COMPLETED\n7", "UNVERIFIED"])('rechecks a pre-upgrade publication under the index lock: %s', async verified => {
+    queueStaleTasks([directRow()]);
+    ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "LEGACY_COMPLETED\n7", exitCode: 0 }).mockResolvedValueOnce({ stdout: verified, exitCode: 0 });
+    const result = await reconcileStaleRunningDownloadTasks();
+    expect(result.completed).toBe(verified.startsWith("LEGACY_COMPLETED") ? 1 : 0);
+    expect(helpers.indexDownloadedFileEntry).toHaveBeenCalledTimes(result.completed);
+    expect(ssh.execRemoteCommand).toHaveBeenLastCalledWith(expect.objectContaining({ command: expect.stringContaining("/tmp/app-dl-t-direct.pid.exit") }));
+  });
+
+  it("refuses to publish when the endpoint changed after the readiness probe", async () => {
+    queueStaleTasks([directRow()]);
+    ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "READY\n3", exitCode: 0 });
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ ...baseServer, host: "new-endpoint", nodeId: baseServer.storageNode.id, basePath: baseServer.storageNode.basePath }]);
+    expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 0, failed: 0, ids: [] });
+    expect(ssh.execRemoteCommand).toHaveBeenCalledTimes(1);
+    expect(helpers.indexDownloadedFileEntry).not.toHaveBeenCalled();
+  });
+
   it("does not report completion when indexing rejects the transaction", async () => {
     queueStaleTasks([directRow()]);
     ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "COMPLETED\n12345\n/data/dl/f.bin", exitCode: 0 });
+    ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "PUBLISHED", exitCode: 0 });
     helpers.indexDownloadedFileEntry.mockRejectedValueOnce(new Error("index unavailable"));
     expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 0, failed: 0, ids: [] });
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
@@ -113,6 +138,7 @@ describe("reconcileStaleRunningDownloadTasks — direct", () => {
     ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "COMPLETED\n0\n/data/dl/f.bin", exitCode: 0 });
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });
     expect(await reconcileStaleRunningDownloadTasks()).toEqual({ completed: 0, failed: 0, ids: [] });
+    expect(ssh.execRemoteCommand).toHaveBeenCalledTimes(1);
     expect(helpers.indexDownloadedFileEntry).not.toHaveBeenCalled();
   });
 

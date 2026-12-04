@@ -9,6 +9,7 @@
  */
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mediaUploadResumeKey } from "@/lib/upload/content-fingerprint";
 
 import {
 	CHUNKED_THRESHOLD_BYTES,
@@ -96,7 +97,7 @@ describe("useChunkedMediaUpload", () => {
 
 	it.each(["FINALIZING", "REVIEW", "NETWORK", "COMPLETED"])("does not replay image finalization after %s", async (status) => {
 		const file = buildFile("retained.png", 10);
-		const key = `vcMediaUploadSession:${file.name}:${file.size}:${file.lastModified}`;
+		const key = await mediaUploadResumeKey(file);
 		localStorage.setItem(key, JSON.stringify({ sessionId: "retained", filename: file.name, size: file.size, lastModified: file.lastModified }));
 		const session = { ...buildSession({ id: "retained", totalSize: 10, chunkSize: 10, received: [0], status: "UPLOADING" }), status: status === "REVIEW" ? "FAILED" : status, recoveryRequired: status === "REVIEW", resultImageId: status === "COMPLETED" ? "existing-image" : null };
 		const fetcher = vi.fn(async () => {
@@ -188,7 +189,7 @@ describe("useChunkedMediaUpload", () => {
 		const file = buildFile("resumable.png", totalSize);
 
 		// Pre-seed localStorage with a session for this file fingerprint.
-		const fingerprint = `vcMediaUploadSession:${file.name}:${file.size}:${file.lastModified}`;
+		const fingerprint = await mediaUploadResumeKey(file);
 		const sessionId = "sess_resume";
 		localStorage.setItem(
 			fingerprint,

@@ -1,5 +1,6 @@
 import { Prisma, type Server } from "@prisma/client";
 import { mkdir } from "node:fs/promises";
+import { canonicalHostKeyFingerprint } from "@/lib/ssh/fingerprint";
 
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, serverOriginData, serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
@@ -424,7 +425,7 @@ export async function createServerProfile(
     if (error instanceof SshHostKeyApprovalRequiredError || !payload.saveAsDraftOnConnectionFailure) {
       throw error;
     }
-    hostKeySha256 = payload.approvedHostKeySha256 || payload.hostKeySha256 || null;
+    hostKeySha256 = canonicalHostKeyFingerprint(payload.approvedHostKeySha256 || payload.hostKeySha256);
     draftReason = getErrorMessage(error);
     onboardingWarnings.push(t("backend.server.onboarding.sshDraft", { reason: draftReason }));
   }

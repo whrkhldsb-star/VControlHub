@@ -57,7 +57,7 @@ describe("ImageBedPage", () => {
       const url = String(input);
       if (url.startsWith("/api/images/list"))
         return { images: [], total: 0, totalPages: 1 };
-      if (url === "/api/storage/nodes?operation=write")
+      if (url === "/api/storage/nodes?operation=read")
         return { nodes: [{ id: "node_1", name: "本机存储" }] };
       throw new Error(`unexpected request: ${url}`);
     });
@@ -111,7 +111,7 @@ describe("ImageBedPage", () => {
     await user.click(screen.getByRole("button", { name: "发布已有图片" }));
 
     await waitFor(() =>
-      expect(csrfFetch).toHaveBeenCalledWith("/api/storage/nodes?operation=write"),
+      expect(csrfFetch).toHaveBeenCalledWith("/api/storage/nodes?operation=read"),
     );
     const options = await screen.findAllByRole("option", { name: "本机存储" });
     expect(options.some((option) => (option as HTMLOptionElement).value === "node_1")).toBe(
@@ -125,7 +125,7 @@ describe("ImageBedPage", () => {
       const url = String(input);
       if (url.startsWith("/api/images/list"))
         return { images: [], total: 0, totalPages: 1 };
-      if (url === "/api/storage/nodes?operation=write")
+      if (url === "/api/storage/nodes?operation=read")
         throw new Error("缺少权限");
       throw new Error(`unexpected request: ${url}`);
     });

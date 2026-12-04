@@ -382,9 +382,13 @@ export async function reconcileStuckQuickServiceInstalls(now = new Date()): Prom
 		});
 		for (const row of stuck) {
 			try {
-				if (await findActiveQuickServiceJob(row.slug, row.instanceKey)) continue;
-				await syncServiceStatus(row.slug, row.instanceKey);
-				reconciled += 1;
+				const release = await tryAcquireAdvisoryLock("quick-service-enqueue", `${row.slug}:${row.instanceKey}`);
+				if (!release) continue;
+				try {
+					if (await findActiveQuickServiceJob(row.slug, row.instanceKey)) continue;
+					await syncServiceStatus(row.slug, row.instanceKey);
+					reconciled += 1;
+				} finally { await release(); }
 			} catch (error) {
 				logger.warn("Stuck quick-service install could not be re-read", {
 					slug: row.slug,
