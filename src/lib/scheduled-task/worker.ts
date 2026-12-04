@@ -101,6 +101,8 @@ async function dispatchDueTask(task: {
   reason: string | null;
   serverIds: string[];
   expectedOperatingSystem?: string | null;
+  expectedEndpointFingerprints?: unknown;
+  source?: string;
   createdById: string | null;
   nextRunAt: Date | null;
   updatedAt: Date;
@@ -172,7 +174,7 @@ async function dispatchDueTask(task: {
         "skipped",
         expected,
       );
-      logger.warn("Scheduled task skipped: target operating system mismatch", {
+      logger.warn("Scheduled task skipped: target identity or operating system mismatch", {
         taskId: task.id,
         taskName: task.name,
         expectedOperatingSystem: task.expectedOperatingSystem ?? null,
@@ -255,6 +257,7 @@ async function dispatchDueTask(task: {
         createdById,
         teamId: task.teamId,
         expectedOperatingSystem: task.expectedOperatingSystem ?? null,
+        expectedEndpointFingerprints: task.expectedEndpointFingerprints,
       }),
     });
 

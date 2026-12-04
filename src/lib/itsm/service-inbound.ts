@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { browserT } from "@/lib/i18n/browser-translations";
+import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { createLogger } from "@/lib/logging";
 import { addTicketComment, createTicket, updateTicketStatus } from "@/lib/ticket/service";
 import { lockTicket } from "@/lib/ticket/transaction";
@@ -205,7 +207,6 @@ export async function handleInboundWebhook(input: {
     throw new ValidationError(t("backend.itsm.connectionDoesNotAcceptInboundEvents"));
   }
   const credentials = decryptCredentials(row.credentialsEnc);
-  const config = parseConfig(row.config);
   const verified = verifyInboundSignature({
     rawBody: input.rawBody,
     headerSignature: input.signatureHeader,
@@ -264,6 +265,10 @@ export async function handleInboundWebhook(input: {
   if (!systemUserId) throw new BusinessError(t("backend.itsm.noSystemUserForInbound"), undefined, 503);
 
   const normalized = normalizeInboundTicket(inboundJson, row.provider);
+  if (["webhook", "generic_webhook"].includes(providerLower) && !normalized.externalId &&
+      (normalized.title || normalized.commentBody || normalized.status || normalized.invalidStatus)) {
+    throw new ValidationError(browserT("backend.itsm.signedEventIdRequired", currentCopyLocale()), { field: "externalId" });
+  }
   const status = normalizeStatus(normalized.status);
   const eventType = normalized.eventType;
   let ticketId = normalized.ticketId;
@@ -284,8 +289,14 @@ export async function handleInboundWebhook(input: {
     claim = claimed.claim;
 
     const event = await prisma.$transaction(async tx => {
-      await tx.$queryRaw`SELECT id FROM itsm_events WHERE id = ${claimed.claim.id} FOR UPDATE`;
       if (row.teamId) await lockLiveCustomer(tx, row.teamId);
+      // Keep the verified credential/owner binding stable through every side effect.
+      const [connection] = await tx.$queryRaw<{ config: typeof row.config }[]>`SELECT config FROM itsm_connections
+        WHERE id = ${row.id} AND enabled AND direction = ${row.direction} AND provider = ${row.provider}
+        AND "teamId" IS NOT DISTINCT FROM ${row.teamId} AND "credentialsEnc" IS NOT DISTINCT FROM ${row.credentialsEnc} FOR SHARE`;
+      if (!connection) throw new ConflictError(browserT("backend.itsm.connectionChanged", currentCopyLocale()));
+      const config = parseConfig(connection.config);
+      await tx.$queryRaw`SELECT id FROM itsm_events WHERE id = ${claimed.claim.id} FOR UPDATE`;
       const locked = await tx.itsmEvent.findFirst({ where: { id: claimed.claim.id, connectionId: row.id, teamId: row.teamId, ownerBound: true } });
       if (!locked) throw new ConflictError();
       const receipt = toEventRecord(locked);
@@ -361,8 +372,8 @@ export async function handleInboundWebhook(input: {
         data: { status: finalStatus, ticketId, payload: finalPayload, errorMessage: null },
       }));
     });
-    await prisma.itsmConnection.update({
-      where: { id: row.id },
+    await prisma.itsmConnection.updateMany({
+      where: { id: row.id, teamId: row.teamId, credentialsEnc: row.credentialsEnc, direction: row.direction, enabled: true },
       data: { lastInboundAt: new Date(), lastError: null },
     });
     return { event, ticketId: event.ticketId, action: typeof event.payload.action === "string" ? event.payload.action : action };
@@ -388,8 +399,8 @@ export async function handleInboundWebhook(input: {
         errorMessage: message,
       });
     }
-    await prisma.itsmConnection.update({
-      where: { id: row.id },
+    await prisma.itsmConnection.updateMany({
+      where: { id: row.id, teamId: row.teamId, credentialsEnc: row.credentialsEnc, direction: row.direction, enabled: true },
       data: { lastInboundAt: new Date(), lastError: message },
     });
     logger.error("inbound webhook processing failed", err, {

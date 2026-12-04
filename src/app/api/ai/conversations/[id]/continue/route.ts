@@ -32,6 +32,7 @@ export async function POST(
     request,
     {
       permission: "ai:chat",
+      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"],
       errorMessage: t("apiAiChat.errorMessage", locale),
     },
     async ({ session }) => {
@@ -51,6 +52,7 @@ export async function POST(
           const live = await enforceApiGuard({
             request,
             permission: "ai:chat",
+            optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"],
           });
           return live instanceof Response ? null : live;
         },

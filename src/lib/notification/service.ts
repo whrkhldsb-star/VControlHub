@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { pushNotification, pushUnreadCount } from "@/lib/ws/notification-ws";
@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { renderNotificationFallback, type NotificationMessage } from "./message";
 import { permissionHoldersWhere } from "@/lib/auth/permission-holders";
 
-import { currentRecipient, getVisibleNotificationForPush, inboxWhere, PLATFORM_ANNOUNCEMENT, pushPayload, readUnreadCount, type StoredNotification } from "./inbox";
+import { currentRecipient, customerInbox, getVisibleNotificationForPush, inboxWhere, PLATFORM_ANNOUNCEMENT, protectedNotice, pushPayload, readUnreadCount, type StoredNotification } from "./inbox";
 export { getUnreadCount, listUserNotifications, readUnreadCount, STORED_NOTIFICATION_SELECT, type StoredNotification } from "./inbox";
 
 const logger = createLogger("notification:service");
@@ -73,14 +73,27 @@ export function notificationContentData(content: NotificationContent) {
 	};
 }
 
-export async function createNotification(input: CreateNotificationInput, deliveryId?: string, attempt?: { signal: AbortSignal; deadline: number; beforeInsert?: (tx: Prisma.TransactionClient) => Promise<void> }) {
-	const data = {
+function notificationData(input: CreateNotificationInput) {
+	return {
 		userId: input.userId,
 		type: input.type,
 		...notificationContentData(input),
 		actionUrl: input.actionUrl ?? null,
 		teamId: input.teamId ?? null,
 	};
+}
+
+/** Keep a durable delivery receipt even when its recipient later clears the inbox. */
+export async function createNotificationOnce(input: CreateNotificationInput, deliveryId: string, claim: (tx: Prisma.TransactionClient) => Promise<boolean>) {
+	const records = await prisma.$transaction(async tx => {
+		if (!await claim(tx)) return [];
+		return tx.notification.createManyAndReturn({ data: { ...notificationData(input), id: deliveryId }, skipDuplicates: true });
+	});
+	if (records.length) await announceStoredNotifications(records);
+}
+
+export async function createNotification(input: CreateNotificationInput, deliveryId?: string, attempt?: { signal: AbortSignal; deadline: number; beforeInsert?: (tx: Prisma.TransactionClient) => Promise<void> }) {
+	const data = notificationData(input);
 	// A lost commit acknowledgement can be retried with the same run/step
 	// key. Only the transaction that inserted the inbox row announces it.
 	const insert = async (db: Prisma.TransactionClient) => {
@@ -128,7 +141,7 @@ export async function announceStoredNotifications(records: readonly StoredNotifi
 						? row.type === PLATFORM_ANNOUNCEMENT
 						: row.teamId === recipient.currentTeamId;
 					if (!visible && !isGlobalTeamManager(recipient)) continue;
-					if (row.actionUrl?.startsWith("/alert-rules?incident=") && (row.type === "server_alert" || row.type === "alert_resolved")) {
+					if (protectedNotice(row) || (row.actionUrl?.startsWith("/alert-rules?incident=") && (row.type === "server_alert" || row.type === "alert_resolved"))) {
 						const payload = await getVisibleNotificationForPush(userId, row.id);
 						if (payload) pushNotification(userId, payload);
 					} else pushNotification(userId, pushPayload(row));
@@ -146,8 +159,15 @@ async function pushCurrentUnreadCount(userId: string) {
 	pushUnreadCount(userId, count, asOfUs);
 }
 
+async function mutateCustomerInbox(session: TeamSession, id: string | null, remove = false) {
+	const rows = Prisma.sql`SELECT n.id ${customerInbox(session)} ${id === null ? Prisma.sql`AND NOT n."isRead"` : Prisma.sql`AND n.id = ${id}`}`;
+	const count = remove ? await prisma.$executeRaw`DELETE FROM notifications WHERE id IN (${rows})`
+		: await prisma.$executeRaw`UPDATE notifications SET "isRead" = true WHERE id IN (${rows})`;
+	return { count };
+}
+
 export async function markAsRead(notificationId: string, session: TeamSession) {
-	const result = await prisma.notification.updateMany({
+	const result = !isGlobalTeamManager(session) ? await mutateCustomerInbox(session, notificationId) : await prisma.notification.updateMany({
 		where: { ...inboxWhere(session), id: notificationId },
 		data: { isRead: true },
 	});
@@ -164,7 +184,7 @@ export async function markAsRead(notificationId: string, session: TeamSession) {
 }
 
 export async function markAllAsRead(session: TeamSession) {
-	const result = await prisma.notification.updateMany({
+	const result = !isGlobalTeamManager(session) ? await mutateCustomerInbox(session, null) : await prisma.notification.updateMany({
 		where: { ...inboxWhere(session), isRead: false },
 		data: { isRead: true },
 	});
@@ -179,7 +199,7 @@ export async function markAllAsRead(session: TeamSession) {
 }
 
 export async function deleteNotification(notificationId: string, session: TeamSession) {
-	const result = await prisma.notification.deleteMany({
+	const result = !isGlobalTeamManager(session) ? await mutateCustomerInbox(session, notificationId, true) : await prisma.notification.deleteMany({
 		where: { ...inboxWhere(session), id: notificationId },
 	});
 	if (result.count === 0) {
@@ -198,14 +218,14 @@ export async function deleteNotification(notificationId: string, session: TeamSe
 
 export async function notifyCommandPending(
 	requesterId: string,
-	commandTitle: string,
+	_commandTitle: string,
 	teamId?: string | null,
 	commandRequestId?: string | null,
 ) {
 	// Approvers: platform administrators plus this customer's accounts allowed
 	// to approve. A null-team (legacy) request only reaches administrators.
 	const admins = await prisma.user.findMany({
-		where: { status: { not: "DISABLED" }, ...permissionHoldersWhere("command:approve", teamId) },
+		where: { status: { not: "DISABLED" }, AND: [permissionHoldersWhere("command:approve", teamId), permissionHoldersWhere("command:read", teamId)] },
 		select: { id: true },
 		take: 1000,
 	});
@@ -217,7 +237,7 @@ export async function notifyCommandPending(
 				createNotification({
 					userId: admin.id,
 					type: "command_pending",
-					notice: { code: "commandPending", params: { title: commandTitle } },
+					notice: { code: "commandPending", params: { titleKey: "notification.command.generic", ...(commandRequestId && { requestId: commandRequestId }) } },
 					actionUrl,
 					teamId: teamId ?? null,
 				}),
@@ -227,7 +247,7 @@ export async function notifyCommandPending(
 
 export async function notifyCommandResult(
 	requesterId: string,
-	commandTitle: string,
+	_commandTitle: string,
 	status: "approved" | "rejected" | "completed" | "failed" | "cancelled",
 	teamId?: string | null,
 	commandRequestId?: string | null,
@@ -251,7 +271,7 @@ export async function notifyCommandResult(
 	return createNotification({
 		userId: requesterId,
 		type: typeMap[status],
-		notice: { code: codeMap[status], params: { title: commandTitle } },
+		notice: { code: codeMap[status], params: { titleKey: "notification.command.generic", ...(commandRequestId && { requestId: commandRequestId }) } },
 		actionUrl,
 		teamId: teamId ?? null,
 	});

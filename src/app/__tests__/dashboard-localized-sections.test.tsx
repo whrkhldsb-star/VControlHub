@@ -51,7 +51,7 @@ describe("localized dashboard sections", () => {
     expect(screen.getByText("VPS status overview")).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "Servers" })[0]).toHaveAttribute("href", "/servers");
     expect(screen.getByText("Operations queue")).toBeInTheDocument();
-    expect(screen.getByText("1 running · 7 completed · 2 failed")).toBeInTheDocument();
+    expect(screen.getByText("1 running · 7 completed · 2 failed · Completed and failed: last 7 days")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Downloads/ })).toHaveAttribute("href", "/downloads");
     expect(screen.getByText("5 pending")).toBeInTheDocument();
     expect(screen.queryByText("仪表盘")).not.toBeInTheDocument();

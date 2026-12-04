@@ -88,6 +88,7 @@ const TARGET_EXECUTION_INCLUDE = {
       port: true,
       username: true,
       connectionType: true,
+      sshKeyId: true,
       managementMode: true,
       operatingSystem: true,
       teamId: true,
@@ -120,6 +121,7 @@ type TargetExecutionRow = Awaited<ReturnType<typeof prisma.commandTarget.findMan
     port: number;
     username: string;
     connectionType: "SSH_KEY" | "PASSWORD";
+    sshKeyId: string | null;
     managementMode: "DIRECT" | "AGENT";
     operatingSystem: string;
     teamId: string | null;
@@ -371,7 +373,7 @@ export async function executeTarget(
       const current = await prisma.server.findUnique({
         where: {
           id, enabled: true, host, port, username, managementMode, connectionType,
-          sshKeyId: target.server.sshKey?.id ?? null, password: target.server.password,
+          sshKeyId: target.server.sshKeyId, password: target.server.password,
           hostKeySha256: pinnedHostKey, teamId: target.server.teamId,
           operatingSystem: target.server.operatingSystem, agentTokenHash: target.server.agentTokenHash,
           ...(target.server.sshKey ? { sshKey: { is: { updatedAt: target.server.sshKey.updatedAt } } } : {}),

@@ -173,7 +173,14 @@ function ChartCard({ title, note, children }: { title: string; note?: ReactNode;
 	);
 }
 
-export function PublicNodeClient({ initial, initialRange, preview, signedIn }: { initial: PublicNodeDetailResponse; initialRange: PublicHistoryRange; preview: boolean; signedIn: boolean }) {
+type NodeProps = { initial: PublicNodeDetailResponse; initialRange: PublicHistoryRange; preview: boolean; signedIn: boolean };
+export function PublicNodeClient(props: NodeProps) {
+	const [withdrawn, setWithdrawn] = useState(false);
+	const { t } = useI18n();
+	return withdrawn ? <p role="alert">{t("publicStatus.nodeGone")}</p> : <LiveNode {...props} withdraw={setWithdrawn} />;
+}
+
+function LiveNode({ initial, initialRange, preview, signedIn, withdraw }: NodeProps & { withdraw: (gone: boolean) => void }) {
 	const { t, locale } = useI18n();
 	const id = initial.node.id;
 	const suffix = preview ? "preview=1" : "";
@@ -185,15 +192,21 @@ export function PublicNodeClient({ initial, initialRange, preview, signedIn }: {
 		return () => clearInterval(timer);
 	}, []);
 
+	const read = useCallback(async <R,>(url: string, signal: AbortSignal) => {
+		try { return await getJson<R>(url, signal); } catch (error) {
+			if (!signal.aborted && error instanceof GoneError) withdraw(true);
+			throw error;
+		}
+	}, [withdraw]);
 	const detailFetcher = useCallback(
-		(signal: AbortSignal) => getJson<PublicNodeDetailResponse>(`/api/status/nodes/${id}${suffix ? `?${suffix}` : ""}`, signal),
-		[id, suffix],
+		(signal: AbortSignal) => read<PublicNodeDetailResponse>(`/api/status/nodes/${id}${suffix ? `?${suffix}` : ""}`, signal),
+		[id, suffix, read],
 	);
 	const detailPoll = usePublicPolling({ initial, key: id, intervalMs: initial.site.refreshSeconds * 1000, fetcher: detailFetcher, initialFresh: true });
 
 	const historyFetcher = useCallback(
-		(signal: AbortSignal) => getJson<PublicHistoryResponse>(`/api/status/nodes/${id}/history?range=${range}${suffix ? `&${suffix}` : ""}`, signal),
-		[id, range, suffix],
+		(signal: AbortSignal) => read<PublicHistoryResponse>(`/api/status/nodes/${id}/history?range=${range}${suffix ? `&${suffix}` : ""}`, signal),
+		[id, range, suffix, read],
 	);
 	const historyPoll = usePublicPolling<PublicHistoryResponse | null>({
 		initial: null,
@@ -207,7 +220,6 @@ export function PublicNodeClient({ initial, initialRange, preview, signedIn }: {
 	const m = node.metrics;
 	const metrics = detail.site.metrics;
 	const history = historyPoll.data?.range === range ? historyPoll.data : null;
-	const gone = detailPoll.error === "gone";
 
 	const formatTime = useCallback(
 		(time: number) => {
@@ -294,9 +306,7 @@ export function PublicNodeClient({ initial, initialRange, preview, signedIn }: {
 				<StatusPill status={node.status} t={t} />
 			</header>
 			{node.note ? <p className="whitespace-pre-line text-sm text-[var(--text-secondary)]">{node.note}</p> : null}
-			{gone ? (
-				<p role="alert" className="rounded-lg border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-2 text-sm text-[var(--warning)]">{t("publicStatus.nodeGone")}</p>
-			) : detailPoll.error ? (
+			{detailPoll.error ? (
 				<div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--warning-border)] bg-[var(--warning-bg)] px-3 py-2 text-sm text-[var(--warning)]">
 					<span>{t("publicStatus.refreshFailed", { age: formatAge(new Date(detailPoll.refreshedAt).toISOString(), nowMs, locale) })}</span>
 					<ActionButton size="xs" variant="outline" onClick={detailPoll.refresh}>{t("publicStatus.retry")}</ActionButton>

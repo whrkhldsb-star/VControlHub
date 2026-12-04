@@ -59,6 +59,7 @@ describe("ticket service", () => {
       expect.objectContaining({
         where: {
           id: "srv-foreign",
+          teamId: "team-a",
           AND: [
             { teamId: "team-a" },
             expect.objectContaining({ OR: expect.any(Array) }),
@@ -273,7 +274,7 @@ describe("ticket service", () => {
   });
 
   it("scopes getTicketById with teamWhere for non-admin sessions", async () => {
-    mockPrisma.ticket.findFirst.mockResolvedValueOnce({ id: "tk1", teamId: "team-a", title: "A" });
+    mockPrisma.ticket.findFirst.mockResolvedValueOnce({ id: "tk1", teamId: "team-a", title: "A", comments: [] });
 
     await getTicketById("tk1", teamSession);
 
@@ -281,7 +282,7 @@ describe("ticket service", () => {
       expect.objectContaining({
         where: {
           id: "tk1",
-          teamId: "team-a",
+          AND: expect.arrayContaining([{ teamId: "team-a" }]),
         },
       }),
     );
@@ -343,13 +344,13 @@ describe("ticket service", () => {
   });
 
   it("admin viewing all customers does not apply a customer filter on getTicketById", async () => {
-    mockPrisma.ticket.findFirst.mockResolvedValueOnce({ id: "tk1" });
+    mockPrisma.ticket.findFirst.mockResolvedValueOnce({ id: "tk1", comments: [] });
 
     await getTicketById("tk1", { ...adminSession, currentTeamId: null });
 
     expect(mockPrisma.ticket.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: "tk1" },
+        where: { id: "tk1", AND: [{}] },
       }),
     );
   });

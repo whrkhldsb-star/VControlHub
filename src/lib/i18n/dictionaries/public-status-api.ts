@@ -3,6 +3,7 @@
  * (`backend.publicStatus.*`). Owned by the status board area.
  */
 export const zh: Record<string, string> = {
+	"backend.publicStatus.confirmOwner": "服务器归属已变更。请刷新列表，核对新客户后重新确认发布。",
 	"backend.publicStatus.notFound": "未找到该公开节点",
 	"backend.publicStatus.disabled": "状态展示页未公开",
 	"backend.publicStatus.serverNotFound": "服务器不存在",
@@ -12,6 +13,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"backend.publicStatus.confirmOwner": "The server changed customers. Refresh the list and confirm the new owner before publishing.",
 	"backend.publicStatus.notFound": "Public node not found",
 	"backend.publicStatus.disabled": "The status board is not public",
 	"backend.publicStatus.serverNotFound": "Server not found",

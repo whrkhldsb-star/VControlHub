@@ -209,15 +209,3 @@ export function buildInstallNotice(
 	};
 }
 
-export function formatInstallNoticeMessage(serviceName: string, notice: QuickServiceInstallNotice) {
-	const lines = [`${serviceName} has been installed and started successfully.`];
-	if (notice.accessUrl) lines.push(`Access URL: ${notice.accessUrl}`);
-	if (notice.credentials.length > 0) {
-		lines.push("Initial login information:");
-		for (const credential of notice.credentials) lines.push(`${credential.label}: ${credential.value}`);
-	} else {
-		lines.push("Initial login information: no fixed account or password.");
-	}
-	for (const note of notice.notes) lines.push(note);
-	return lines.join("\n");
-}

@@ -73,6 +73,7 @@ function insertCostEntry(data: NewCostEntry) {
 function makePrismaMock() {
 	return {
 		$queryRaw: vi.fn().mockResolvedValue([{ id: "srv_1" }]),
+		$executeRaw: vi.fn().mockResolvedValue(1),
 		costEntry: {
 			findFirst: vi.fn(async ({ where }: { where: { id: string } }) => store.entries.get(where.id) ?? null),
 			count: vi.fn(async ({ where }: { where: { tags: { has: string } } }) => [...store.entries.values()].filter(row => row.tags.includes(where.tags.has)).length),
@@ -175,22 +176,13 @@ function makePrismaMock() {
 					where,
 					data,
 				}: {
-					where: { OR: Array<{ id?: string; tags?: { has: string }; effectiveDate?: { gte: Date; lt: Date } }> };
+					where: { tags?: { has: string }; OR?: Array<{ id?: { in: string[] }; tags?: { hasSome: string[] } }> };
 					data: Partial<CostEntryRow>;
 				}) => {
 					let count = 0;
 					for (const [id, row] of store.entries.entries()) {
-						const matches = where.OR.some((clause) => {
-							if (clause.id) return row.id === clause.id;
-							if (clause.tags?.has) {
-								if (!row.tags.includes(clause.tags.has)) return false;
-								if (clause.effectiveDate) {
-									return row.effectiveDate >= clause.effectiveDate.gte && row.effectiveDate < clause.effectiveDate.lt;
-								}
-								return true;
-							}
-							return false;
-						});
+						const matches = where.tags ? row.tags.includes(where.tags.has) : where.OR?.some(clause =>
+							clause.id?.in.includes(row.id) || clause.tags?.hasSome.some(tag => row.tags.includes(tag)));
 						if (matches) {
 							store.entries.set(id, { ...row, ...data });
 							count += 1;

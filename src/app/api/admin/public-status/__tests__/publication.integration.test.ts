@@ -30,7 +30,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("publication
 	});
 
 	it("records exactly one initial publication and one subsequent save", async () => {
-		const node = { displayName: "Node", published: true, tags: [], region: null, groupName: null, note: null, sortOrder: 0, maintenance: false };
+		const node = { expectedTeamId: null, displayName: "Node", published: true, tags: [], region: null, groupName: null, note: null, sortOrder: 0, maintenance: false };
 		const [first, second] = await Promise.all([saveAuditedPublication(id, node, id), saveAuditedPublication(id, node, id)]);
 		expect(first).toEqual(second);
 		const events = await prisma.auditLog.findMany({ where: { actorId: id }, orderBy: { action: "asc" }, select: { action: true, severity: true } });

@@ -130,23 +130,29 @@ function parseAlertRuleCursor(after?: string): Prisma.AlertRuleWhereInput | null
 export async function listAlertRules(session?: TeamSession | null, page?: { after?: string; take: number }) {
 	const cursorWhere = parseAlertRuleCursor(page?.after);
 	const rows = await prisma.alertRule.findMany({
-		where: { ...(session ? teamWhere(session) : {}), ...(cursorWhere ?? {}) },
+		where: { ...(session ? activeCustomerTeamWhere(session) : {}), ...(cursorWhere ?? {}) },
 		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
 		take: page?.take,
 	});
-	if (!session || isGlobalTeamManager(session) || rows.length === 0) return rows;
-	if (!(await hasDeniedServerReads(session))) return rows;
+	return visibleRuleTargets(rows, session);
+}
+
+async function visibleRuleTargets<R extends Pick<AlertRule, "serverIds" | "teamId" | "enabled">>(rows: R[], session?: TeamSession | null) {
+	if (!session || rows.length === 0) return rows;
+	const targets = [...new Set(rows.flatMap(row => row.serverIds ?? []))];
+	const denied = await hasDeniedServerReads(session);
+	if (!targets.length && !denied) return rows;
 	const readableRows = await prisma.server.findMany({
-		where: serverTeamWhere(session),
-		select: { id: true },
+		where: { id: { in: targets }, ...serverTeamWhere(session) },
+		select: { id: true, teamId: true },
 	});
-	const readableIds = new Set(readableRows.map((s) => s.id));
+	const owners = new Map(readableRows.map(s => [s.id, s.teamId]));
 	// Do not expose rules targeting denied hosts (nor active team-wide rules that cover denied hosts).
 	return rows.filter((rule) => {
 		if (rule.serverIds.length > 0) {
-			return rule.serverIds.every((id) => readableIds.has(id));
+			return rule.serverIds.every(id => owners.has(id) && (rule.teamId === null || owners.get(id) === rule.teamId));
 		}
-		return !rule.enabled;
+		return !denied || !rule.enabled;
 	});
 }
 
@@ -173,18 +179,15 @@ export async function createAlertRule(input: CreateAlertRuleInput, session?: Tea
 			throw new ValidationError(t("backend.alert.ruleLimitReached", { max: MAX_ALERT_RULES_PER_SCOPE }));
 		}
 	};
-	if (playbookIds.length || grant) {
-		return prisma.$transaction(async (tx) => {
-			await lockAlertPlaybookBindings(tx, playbookIds);
-			await assertPlaybookIdsInTeam(tx, playbookIds, session, teamId ?? null);
-			await assertRuleLimit(tx);
-			const rule = await tx.alertRule.create({ data });
-			if (grant) await recordChannelGrant(tx, rule, session.userId);
-			return rule;
-		});
-	}
-	await assertRuleLimit(prisma);
-	return prisma.alertRule.create({ data });
+	return prisma.$transaction(async (tx) => {
+		await lockForTransaction(tx, "alert-rule-quota", JSON.stringify(teamId ?? null));
+		await lockAlertPlaybookBindings(tx, playbookIds);
+		await assertPlaybookIdsInTeam(tx, playbookIds, session, teamId ?? null);
+		await assertRuleLimit(tx);
+		const rule = await tx.alertRule.create({ data });
+		if (grant) await recordChannelGrant(tx, rule, session.userId);
+		return rule;
+	});
 }
 
 function ruleData(input: CreateAlertRuleInput, teamId: string | null): Prisma.AlertRuleUncheckedCreateInput {
@@ -376,9 +379,9 @@ export type AlertRuleTestDelivery = {
 
 export async function testAlertRule(id: string, session?: TeamSession | null): Promise<{ rule: { id: string; teamId: string | null; name: string; metric: string; notifyChannels: string[]; webhookConfigured: boolean }; deliveries: AlertRuleTestDelivery[] }> {
 	const rule = session
-		? await prisma.alertRule.findFirst({ where: { id, ...teamWhere(session) } })
+		? await prisma.alertRule.findFirst({ where: { id, ...activeCustomerTeamWhere(session) } })
 		: await prisma.alertRule.findUnique({ where: { id } });
-	if (!rule) throw new NotFoundError(t("backend.alert.ruleNotFound"));
+	if (!rule || !(await visibleRuleTargets([rule], session)).length) throw new NotFoundError(t("backend.alert.ruleNotFound"));
 
 	const deliveries: AlertRuleTestDelivery[] = [];
 	const title = t("backend.alert.testTitle", { name: rule.name });
@@ -590,6 +593,7 @@ export async function ensureDefaultAlertRules(session?: TeamSession | null, clai
 
 	return prisma.$transaction(async (tx) => {
 		await lockForTransaction(tx, "default-alert-rules", markerKey);
+		await lockForTransaction(tx, "alert-rule-quota", JSON.stringify(teamId));
 		await checkSamplingClaim(tx, claim);
 		if ((await tx.setting.findUnique({ where: { key: markerKey } }))?.value === "true") return { created: 0, skipped: true as const };
 		const created = [];

@@ -91,7 +91,7 @@ describe("generic AI automation proposals", () => {
     });
 
     it("applies command and target limits to the materialized proposal", async () => {
-      commandTemplateFindFirst.mockResolvedValueOnce({ id: "template_key", name: "Custom", isBuiltin: false,
+      commandTemplateFindFirst.mockResolvedValueOnce({ id: "template_key", name: "Custom", isBuiltin: false, createdById: actor.userId,
         command: "{{value}}{{value}}", rollbackCommand: null, variables: ["value"] });
       await expect(materializeAutomationProposal({ ...plan, variables: { value: "x".repeat(5001) } }, actor)).rejects.toThrow();
       const servers = Array.from({ length: 501 }, (_, i) => ({ id: String(i), name: String(i), host: "local", teamId: "team_1" }));
@@ -121,7 +121,7 @@ describe("generic AI automation proposals", () => {
     });
 
     it.each([false, true])("scopes a fleet approver before resolving all targets and preserves a blank rollback (legacy=%s)", async (legacy) => {
-      const template = { id: "template_key", name: "Check", command: "uptime", variables: [], rollbackCommand: null };
+      const template = { id: "template_key", name: "Check", createdById: actor.userId, command: "uptime", variables: [], rollbackCommand: null };
       commandTemplateFindFirst.mockResolvedValueOnce(template);
       const card = await materializeAutomationProposal({ ...plan, executionMode: "daily", dailyTime: "12:00" }, actor);
       commandTemplateFindFirst.mockResolvedValueOnce({ ...template, rollbackCommand: "new rollback {{later}}" });

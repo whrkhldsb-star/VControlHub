@@ -46,7 +46,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI conversa
       await expect(clearConversationMessages(id, reassigned)).rejects.toMatchObject({ name: "NotFoundError" });
       await expect(deleteConversation(id, reassigned)).rejects.toMatchObject({ name: "NotFoundError" });
     }
-    expect((await getConversationById(old.id, original)).messages.find((m) => m.role === "tool")?.content).toBe("customer A tool output");
+    // Even its owner cannot verify a legacy knowledge result with no recorded base IDs.
+    expect((await getConversationById(old.id, original)).messages.find((m) => m.role === "tool")?.content).toBe(JSON.stringify({ redacted: true, data: null }));
     await deleteConversation(old.id, original);
     expect(await prisma.aiMessage.count({ where: { conversationId: old.id } })).toBe(0);
     expect(await listConversations({ ...original, currentTeamId: null })).toEqual([]);

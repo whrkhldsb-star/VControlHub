@@ -100,16 +100,16 @@ export function CapacityForecastPanel() {
   const [data, setData] = useState<CapacityPayload | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [horizonDays, setHorizonDays] = useState(14);
+  const [horizonDays, setHorizonDays] = useState<number | null>(null);
   const loadGenRef = useRef(0);
 
-  const load = useCallback(async (horizon: number) => {
+  const load = useCallback(async (horizon: number | null) => {
     const gen = ++loadGenRef.current;
     setLoading(true);
     setError(null);
     try {
       const payload = (await csrfFetch(
-        `/api/health/capacity?horizonDays=${horizon}&windowHours=168`,
+        `/api/health/capacity${horizon === null ? "" : `?horizonDays=${horizon}`}`,
       )) as CapacityPayload;
       // Ignore stale responses when horizon/refresh races complete out of order.
       if (gen !== loadGenRef.current) return;
@@ -152,11 +152,11 @@ export function CapacityForecastPanel() {
             <span>{t("healthPage.capacity.horizon")}</span>
             <select
               className={cn(UI_INPUT, "w-auto text-xs")}
-              value={horizonDays}
+              value={horizonDays ?? data?.summary.horizonDays ?? ""}
               onChange={(e) => setHorizonDays(Number(e.target.value))}
               aria-label={t("healthPage.capacity.horizon")}
             >
-              {[7, 14, 30].map((days) => (
+              {Array.from(new Set([7, 14, 30, ...(data ? [data.summary.horizonDays] : [])])).sort((a,b) => a-b).map((days) => (
                 <option key={days} value={days}>{t("healthPage.capacity.days", { n: days })}</option>
               ))}
             </select>

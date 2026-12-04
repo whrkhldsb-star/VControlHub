@@ -13,7 +13,8 @@ import { prisma } from "@/lib/db";
 import { ConflictError, BusinessError } from "@/lib/errors";
 import { createNotification } from "@/lib/notification/service";
 import { t } from "@/lib/i18n/service-translations";
-import { buildInstallNotice, formatInstallNoticeMessage, type QuickServiceCredential } from "./install-notice";
+import { buildInstallNotice, type QuickServiceCredential } from "./install-notice";
+import { issueInstallReveal } from "./install-reveal";
 import {
 	dockerErrorMessage,
 	dockerExec,
@@ -506,8 +507,8 @@ export async function recreateDockerContainer(
 		lease,
 	});
 	// The state is saved; an attempt that has lost its job since sends no notice of it.
-	if (!lease?.signal.aborted) {
-		await notifyQuickServiceInstallSuccess(notice?.userId, tmpl, hostPort, notice?.credentials ?? [], notice?.notes ?? [], target);
+	if (!lease?.signal.aborted && (!notice?.auditAction || notice.auditAction === "install")) {
+		await notifyQuickServiceInstallSuccess(notice?.userId, tmpl, hostPort, notice?.credentials ?? [], notice?.notes ?? [], target, containerId);
 	}
 	return saved;
 }
@@ -522,7 +523,7 @@ async function applyPostInstallSetup(target: DockerTarget, tmpl: ServiceTemplate
 	}
 }
 
-async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget) {
+async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget, containerId: string) {
 	if (!userId) return;
 	try {
 		const remoteHost = target.kind === "remote"
@@ -530,32 +531,30 @@ async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl
 			: null;
 		if (target.kind === "remote" && !remoteHost) return;
 		const notice = buildInstallNotice(tmpl, hostPort, credentials, notes, remoteHost ? { host: remoteHost, protocol: "http:" } : undefined);
+		const serverId = target.kind === "remote" ? target.serverId : null;
+		const teamId = target.kind === "remote" ? target.expectedTeamId ?? null : null;
+		const ref = await issueInstallReveal({ userId, teamId, serverId, slug: tmpl.slug }, containerId, notice);
+		const query = new URLSearchParams({ reveal: ref, service: tmpl.slug, ...(serverId && { server: serverId }) });
 		await createNotification({
 			userId,
 			teamId: target.kind === "remote" ? target.expectedTeamId : null,
 			type: "system",
 			notice: { code: "quickServiceInstalled", params: { name: tmpl.name } },
-			message: formatInstallNoticeMessage(tmpl.name, notice),
-			// The access URL is an external http://host:port link; the notification
-			// action guard (getSafeNotificationActionUrl) rejects off-origin URLs, so
-			// linking it here would dead-end at /notifications. The URL is already
-			// shown as text in the message body — click-through goes to the internal
-			// service list instead.
-			actionUrl: "/quick-services",
+			actionUrl: `/quick-services?${query}`,
 		});
 	} catch {
 		// Notification delivery should never flip a successfully started container into a failed install.
 	}
 }
 
-async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, message: string, target?: DockerTarget) {
+async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, _message: string, target?: DockerTarget) {
 	if (!userId) return;
 	try {
 		await createNotification({
 			userId,
 			teamId: target?.kind === "remote" ? target.expectedTeamId : null,
 			type: "system",
-			notice: { code: "quickServiceInstallFailed", params: { name: tmpl.name, error: message } },
+			notice: { code: "quickServiceInstallFailed", params: { name: tmpl.name, errorKey: "qsPage.reveal.failureDetail" } },
 			actionUrl: "/quick-services",
 		});
 	} catch {

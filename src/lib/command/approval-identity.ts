@@ -21,14 +21,14 @@ export function manualRunInitiator(key: string | null) {
 
 export const approvalEndpointSelect = {
   host: true, port: true, username: true, hostKeySha256: true, managementMode: true,
-  agentTokenHash: true, teamId: true, operatingSystem: true, connectionType: true,
+  agentTokenHash: true, teamId: true, operatingSystem: true, connectionType: true, sshKeyId: true,
 } as const;
 
-type ServerEndpoint = { [K in Exclude<keyof typeof approvalEndpointSelect, "port">]: string | null } & { port: number };
+type ServerEndpoint = { [K in Exclude<keyof typeof approvalEndpointSelect, "port" | "sshKeyId">]: string | null } & { port: number; sshKeyId?: string | null };
 
 /** An immutable, per-target receipt in the request's existing execution journal. */
 export function approvalReceiptId(targetId: string, server: ServerEndpoint) {
   const identity = [targetId, server.host, server.port, server.username, server.hostKeySha256,
-    server.managementMode, server.agentTokenHash, server.teamId, server.operatingSystem, server.connectionType];
+    server.managementMode, server.agentTokenHash, server.teamId, server.operatingSystem, server.connectionType, server.sshKeyId ?? null];
   return "approval-" + createHash("sha256").update(JSON.stringify(identity)).digest("hex");
 }

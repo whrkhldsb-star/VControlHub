@@ -57,8 +57,9 @@ async function assertRelatedResourcesInTeamScope(
     if (!sessionHasPermission(session, "server:read")) {
       throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "server:read" }));
     }
+    await tx.$queryRaw`SELECT id FROM servers WHERE id = ${input.relatedServerId} FOR SHARE`;
     const server = await tx.server.findFirst({
-      where: { id: input.relatedServerId, ...serverTeamWhere(session) },
+      where: { id: input.relatedServerId, ...serverTeamWhere(session), teamId: session.currentTeamId },
       select: { id: true },
     });
     if (!server) throw new ValidationError(t("backend.ticket.relatedServerNotFound"));
@@ -67,8 +68,9 @@ async function assertRelatedResourcesInTeamScope(
     if (!sessionHasPermission(session, "command:read")) {
       throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "command:read" }));
     }
+    await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${input.relatedCommandId} FOR SHARE`;
     const cmd = await tx.commandRequest.findFirst({
-      where: { id: input.relatedCommandId, ...scope },
+      where: { id: input.relatedCommandId, ...scope, teamId: session.currentTeamId },
       select: { id: true },
     });
     if (!cmd) throw new ValidationError(t("backend.ticket.relatedCommandRequestNotFound"));
@@ -236,17 +238,17 @@ export async function getTicketById(id: string, session?: TeamSession | null) {
   const teamFilter = ticketTeamFilter(session);
   if (session) {
     const row = await prisma.ticket.findFirst({
-      where: { id, ...teamFilter },
+      where: { id, AND: [teamFilter, ...(sessionHasPermission(session, "ticket:manage") ? [] : [{ OR: [{ createdBy: session.userId }, { assigneeId: session.userId }] }])] },
       include: {
         creator: { select: { id: true, username: true, displayName: true } },
         assignee: { select: { id: true, username: true, displayName: true } },
         comments: {
           include: { author: { select: { id: true, username: true, displayName: true } } },
-          orderBy: { createdAt: "asc" },
+          orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 200,
         },
       },
     });
-    return row ? projectTicket(row, session) : null;
+    return row ? projectTicket({ ...row, comments: row.comments.reverse() }, session) : null;
   }
   return prisma.ticket.findUnique({
     where: { id },

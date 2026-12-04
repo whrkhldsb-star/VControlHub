@@ -107,9 +107,11 @@ function updateTicketLink(input: LinkInput, field: "relatedServerId" | "relatedC
       }
     }
     if (next) {
+      if (serverLink) await tx.$queryRaw`SELECT id FROM servers WHERE id = ${next} FOR SHARE`;
+      else await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${next} FOR SHARE`;
       const target = serverLink
-        ? await tx.server.findFirst({ where: { id: next, ...(input.session ? serverTeamWhere(input.session) : {}) }, select: { id: true } })
-        : await tx.commandRequest.findFirst({ where: { id: next, ...(input.session ? commandRequestTeamWhere(input.session) : {}) }, select: { id: true } });
+        ? await tx.server.findFirst({ where: { id: next, ...(input.session ? serverTeamWhere(input.session) : {}), teamId: ticket.teamId }, select: { id: true } })
+        : await tx.commandRequest.findFirst({ where: { id: next, ...(input.session ? commandRequestTeamWhere(input.session) : {}), teamId: ticket.teamId }, select: { id: true } });
       if (!target) throw new ValidationError(serverLink ? t("backend.ticket.serverNotFound") : t("backend.command.requestNotFound"));
     }
     const previous = ticket[field];
@@ -162,9 +164,9 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
     assignee: { select: { username: true, displayName: true } },
     comments: {
       include: { author: { select: { username: true, displayName: true } } },
-      orderBy: { createdAt: "asc" as const },
+      orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 200,
     },
-    escalations: { orderBy: { createdAt: "asc" as const } },
+    escalations: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 200 },
   };
   const ticket = session
     ? await tx.ticket.findFirst({
@@ -204,7 +206,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
   if (ticket.relatedServerId) serverIds.add(ticket.relatedServerId);
   const visibleServers = canReadServer && serverIds.size
     ? await tx.server.findMany({
-        where: { id: { in: [...serverIds] }, ...(session ? serverTeamWhere(session) : {}) },
+        where: { id: { in: [...serverIds] }, ...(session ? serverTeamWhere(session) : {}), teamId: ticket.teamId },
         select: relatedServerSelect,
       })
     : [];
@@ -225,7 +227,7 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
   const commandIds = ticket.escalations.flatMap(row => commandHistoryId(row.reason) ?? []);
   const canReadCommand = !session || sessionHasPermission(session, "command:read");
   const visibleCommands = canReadCommand && commandIds.length ? await tx.commandRequest.findMany({
-    where: { id: { in: commandIds }, ...(session ? commandRequestTeamWhere(session) : {}) }, select: { id: true },
+    where: { id: { in: commandIds }, ...(session ? commandRequestTeamWhere(session) : {}), teamId: ticket.teamId }, select: { id: true },
   }) : [];
   const visibleCommandIds = new Set(visibleCommands.map(command => command.id));
   for (const esc of ticket.escalations) {
@@ -300,13 +302,13 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
           // Command requests carry the command text, approvals and execution
           // logs — strict scope, so a null-team (quarantined) request is not
           // rendered into another tenant's ticket timeline.
-          where: { id: ticket.relatedCommandId, ...commandRequestTeamWhere(session) },
+          where: { id: ticket.relatedCommandId, ...commandRequestTeamWhere(session), teamId: ticket.teamId },
           include: { ...relatedCommandInclude, targets: {
             ...relatedCommandInclude.targets, where: canReadServer ? { server: serverTeamWhere(session) } : { id: { in: [] } },
           } },
         })
       : await tx.commandRequest.findUnique({
-          where: { id: ticket.relatedCommandId },
+          where: { id: ticket.relatedCommandId, teamId: ticket.teamId },
           include: relatedCommandInclude,
         });
 

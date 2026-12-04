@@ -9,7 +9,7 @@ const prismaMock = vi.hoisted(() => ({
   server: { findFirst: vi.fn(), findMany: vi.fn() },
   setting: { findMany: vi.fn() },
   approvalPolicyOverride: { findMany: vi.fn() },
-  aiMessage: { create: vi.fn(), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
+  aiMessage: { create: vi.fn(), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), findFirst: vi.fn(), deleteMany: vi.fn() },
   commandRequest: { findUnique: vi.fn() },
   commandTarget: { findMany: vi.fn() },
 }));
@@ -54,6 +54,7 @@ describe("one-click config rollback (R20 Item 5)", () => {
     prismaMock.aiHostedAction.create.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({ id: "act_rb", createdAt: new Date("2026-11-28T00:00:00Z"), ...data }));
     prismaMock.aiHostedAction.updateMany.mockResolvedValue({ count: 1 });
     prismaMock.aiMessage.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.aiMessage.findFirst.mockResolvedValue({ imageUrls: JSON.stringify({ disclosure: { v: 1, a: [], s: [], k: [] } }) });
     authzMock.assertRequesterMayExecuteCommand.mockResolvedValue({ ok: true });
   });
 

@@ -46,7 +46,7 @@ const nodeItem = await import("../nodes/[serverId]/route");
 const json = (method: string, url: string, body?: unknown) =>
 	new Request(url, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 const SITE = { enabled: true, title: "T", description: null, announcement: null, defaultView: "cards", refreshSeconds: 15, accent: "default", metrics: ["cpu"], showPlatformStatus: true };
-const NODE = { displayName: "Tokyo", groupName: null, region: null, tags: [], sortOrder: 0, note: null, maintenance: false, published: true };
+const NODE = { expectedTeamId: null, displayName: "Tokyo", groupName: null, region: null, tags: [], sortOrder: 0, note: null, maintenance: false, published: true };
 const params = Promise.resolve({ serverId: "srv_1" });
 
 describe("status board management routes", () => {

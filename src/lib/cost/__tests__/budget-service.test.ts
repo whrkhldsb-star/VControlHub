@@ -64,7 +64,7 @@ describe("cost budget service", () => {
 		expect(listed[0]).toMatchObject({ usageAmount: "85.00", usagePercent: 85 });
 		expect(prismaMock.costEntry.groupBy).toHaveBeenCalledWith({
 			by: ["category", "currency", "teamId"],
-			where: { category: { in: ["vps"] }, effectiveDate: { gte: new Date("2026-06-01T00:00:00.000Z"), lt: new Date("2026-07-01T00:00:00.000Z") } },
+			where: { OR: [{ teamId: null, category: { in: ["vps"] } }], effectiveDate: { gte: new Date("2026-06-01T00:00:00.000Z"), lt: new Date("2026-07-01T00:00:00.000Z") } },
 			_sum: { amount: true },
 			_count: { _all: true },
 		});

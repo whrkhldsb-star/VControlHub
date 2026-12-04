@@ -4,7 +4,7 @@ const { prismaMock, collectServerMetricsMock, tcpProbeMock, createNotificationMo
 	prismaMock: {
 		$executeRaw: vi.fn(async () => 1),
 		$transaction<T>(callback: (tx: unknown) => Promise<T>) { return callback(this); },
-		setting: { findUnique: vi.fn() },
+		setting: { findUnique: vi.fn(), findMany: vi.fn(async () => []) },
 		server: {
 			findMany: vi.fn(),
 		},
@@ -47,7 +47,10 @@ vi.mock("@/lib/alert/delivery-intent", async (original) => ({
 	...await original<typeof import("@/lib/alert/delivery-intent")>(),
 	currentDeliveryChannels: async () => ["in_app", "webhook", "email", "telegram"],
 }));
-vi.mock("@/lib/notification/service", () => ({ createNotification: createNotificationMock }));
+vi.mock("@/lib/notification/service", () => ({
+	createNotification: createNotificationMock,
+	createNotificationOnce: (input: unknown) => createNotificationMock(input),
+}));
 vi.mock("@/lib/notification/email", () => ({ sendAlertEmail: sendAlertEmailMock }));
 vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: sendAlertTelegramMock }));
 vi.mock("@/lib/security/webhook-url", () => ({ fetchWebhookSafely: fetchWebhookSafelyMock }));

@@ -31,8 +31,8 @@ describe("notification messages", () => {
 		expect(localizeNotification({ ...stored, messageCode: "alertResolved", messageParams: { server: "a", rule: "b", metricKey: "missing.key" } }, en)).toEqual(stored);
 	});
 
-	it("keeps the stored message when the code only localizes the title", () => {
+	it("replaces legacy installation credentials with localized reveal guidance", () => {
 		const row = { title: "x", message: "Login: admin / secret", messageCode: "quickServiceInstalled", messageParams: { name: "Gitea" } };
-		expect(localizeNotification(row, en)).toEqual({ title: "Quick service installed: Gitea", message: "Login: admin / secret" });
+		expect(localizeNotification(row, en)).toEqual({ title: "Quick service installed: Gitea", message: "Installation complete. Open Quick Services within ten minutes to view the initial sign-in details once." });
 	});
 });

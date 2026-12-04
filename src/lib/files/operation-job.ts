@@ -20,8 +20,43 @@ import {
   type FileOperationResult,
 } from "./operation-schema";
 import { createLogger } from "@/lib/logging";
+import type { JobEvent } from "@/lib/job/events";
+import type { SessionPayload } from "@/lib/auth/session";
+import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
+import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
 
 const logger = createLogger("file-operation-worker");
+
+/** Historical item names are source paths; copy results may name a different destination.
+ * Resolve the entry and authorize all disclosed paths. Free-form errors have no verifiable path binding. */
+export async function projectFileOperationEvents(events: JobEvent[], session: SessionPayload) {
+  const perEvent = events.map(event => {
+    const payload = event.payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload) || !Array.isArray(payload.items)) return [];
+    return payload.items.slice(0, 1000).flatMap(item => {
+      if (!item || typeof item !== "object" || Array.isArray(item) || typeof item.id !== "string" || typeof item.state !== "string") return [];
+      return [{ id: item.id, state: item.state, name: typeof item.name === "string" ? item.name : null, path: typeof item.path === "string" ? item.path : null }];
+    });
+  });
+  const ids = [...new Set(perEvent.flat().map(item => item.id))];
+  const entries = ids.length && sessionHasPermission(session, "storage:read") ? await prisma.fileEntry.findMany({
+    where: { id: { in: ids.slice(0, 1000) }, storageNode: activeCustomerTeamWhere(session) }, select: { id: true, storageNodeId: true, relativePath: true },
+  }) : [];
+  const byId = new Map(entries.map(row => [row.id, row]));
+  const paths = (item: (typeof perEvent)[number][number]) => {
+    const row = byId.get(item.id);
+    return row ? [row.relativePath, item.name, item.path].flatMap(p => p === null ? [] : [{ storageNodeId: row.storageNodeId, relativePath: p }]) : [];
+  };
+  const caps = await getStorageAccessCapabilities({ session, targets: perEvent.flat().flatMap(paths) });
+  return events.map((event, index) => ({ ...event,
+    message: event.type === "failed" || event.type === "retrying" ? apiCopy("apiCopy.files.op.failed") : event.message,
+    payload: perEvent[index]!.length ? { items: perEvent[index]!.flatMap(item => {
+      const targets = paths(item);
+      if (!targets.length || !targets.every(target => { const k = getStorageAccessCapabilityKey(target); return k && caps.get(k)?.canRead; })) return [];
+      return [{ id: item.id, state: item.state, ...(item.name && { name: item.name }), ...(item.path && { path: item.path }) }];
+    }) } : null,
+  }));
+}
 const workerId = `file-operations:${process.pid}`;
 const leaseMs = 120000;
 let timer: ReturnType<typeof setInterval> | undefined;

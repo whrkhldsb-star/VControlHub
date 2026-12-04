@@ -30,7 +30,6 @@ const VIEW_KEY = "vch.publicStatus.view";
 const TILES_KEY = "vch.publicStatus.hiddenTiles";
 const URL_DEFAULTS = { q: "", group: "", status: "all", sort: "default", dir: "asc", page: "1", pageSize: String(DEFAULT_PAGE_SIZE) };
 
-class BoardClosedError extends Error {}
 
 function readView(storage: Storage): "cards" | "table" | null {
 	const value = storage.getItem(VIEW_KEY);
@@ -43,13 +42,22 @@ function readHiddenTiles(storage: Storage): string {
 	return (storage.getItem(TILES_KEY) ?? "").split(",").filter((tile) => known.includes(tile)).join(",");
 }
 
-export function PublicBoardClient({ initial, preview, signedIn, canManageBoard = false }: {
+type BoardProps = {
 	initial: PublicBoardResponse;
 	preview: boolean;
 	signedIn: boolean;
 	/** A signed-in platform administrator: the board offers its settings page. */
 	canManageBoard?: boolean;
-}) {
+};
+
+export function PublicBoardClient(props: BoardProps) {
+	const [closed, setClosed] = useState(false);
+	const { t } = useI18n();
+	return closed ? <Notice tone="warning" role="alert">{t("publicStatus.closedWhileViewing")}</Notice>
+		: <LiveBoard {...props} withdraw={setClosed} />;
+}
+
+function LiveBoard({ initial, preview, signedIn, canManageBoard = false, withdraw }: BoardProps & { withdraw: (closed: boolean) => void }) {
 	const { t, locale } = useI18n();
 	const fieldId = useId();
 	// Start from the query the server rendered: the first render matches its HTML.
@@ -74,11 +82,11 @@ export function PublicBoardClient({ initial, preview, signedIn, canManageBoard =
 			try {
 				return await api.get<PublicBoardResponse>(`/api/status/board${params.size ? `?${params}` : ""}`, { signal, cache: "no-store" });
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 404) throw new BoardClosedError("closed");
+				if (!signal.aborted && error instanceof ApiError && error.status === 404) withdraw(true);
 				throw error;
 			}
 		},
-		[search, preview],
+		[search, preview, withdraw],
 	);
 	const polling = usePublicPolling({
 		initial,
@@ -108,8 +116,6 @@ export function PublicBoardClient({ initial, preview, signedIn, canManageBoard =
 		document.addEventListener("keydown", onKey);
 		return () => document.removeEventListener("keydown", onKey);
 	}, []);
-	// A 404 while viewing means the board was closed (or this preview lost its admin session).
-	const closed = polling.error === "closed";
 	// Debounced search → URL (resets to the first page).
 	useEffect(() => {
 		if (searchText.trim() === query.q) return;
@@ -166,9 +172,7 @@ export function PublicBoardClient({ initial, preview, signedIn, canManageBoard =
 				</section>
 			) : null}
 
-			{closed ? (
-				<Notice tone="warning" role="alert">{t("publicStatus.closedWhileViewing")}</Notice>
-			) : polling.error ? (
+			{polling.error ? (
 				<Notice tone="warning" role="alert">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<span>

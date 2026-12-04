@@ -49,7 +49,7 @@ export async function GET(
     request,
     {
       permission: "ai:chat",
-      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:run", "health:read"],
+      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"],
       rateLimit: GENERAL_READ_LIMIT,
       errorStatus: 404,
       errorMessage: apiCopy("apiCopy.not.found.e3ebaa16"),
@@ -73,7 +73,7 @@ export async function PATCH(
     request,
     {
       permission: "ai:chat",
-      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:run", "health:read"],
+      optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorStatus: 400,
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
@@ -111,7 +111,7 @@ export async function PATCH(
           completed: action.status === "COMPLETED",
           executedInline: decisionResult ? decisionResult.executedInline : action.status === "EXECUTING",
           requiresApproval: decisionResult ? decisionResult.requiresApproval : action.status === "APPROVED",
-          commandRequestId: decisionResult?.commandRequestId ?? action.commandRequestId ?? null,
+          commandRequestId: action.commandRequestId ?? null,
           success: true,
           action,
         });

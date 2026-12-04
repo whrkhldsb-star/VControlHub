@@ -5,7 +5,7 @@ const { prismaMock, createNotificationMock, sendEmailMock, sendTelegramMock, web
     $transaction: vi.fn(),
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(),
-    setting: { findUnique: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
+    setting: { findUnique: vi.fn(), findMany: vi.fn(async () => []), upsert: vi.fn(), deleteMany: vi.fn() },
     alertIncident: {
       findUnique: vi.fn(),
       create: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock("@/lib/alert/delivery-intent", async (original) => ({
   ...await original<typeof import("@/lib/alert/delivery-intent")>(),
   currentDeliveryChannels: async () => ["in_app", "webhook", "email", "telegram"],
 }));
-vi.mock("@/lib/notification/service", () => ({ createNotification: createNotificationMock }));
+vi.mock("@/lib/notification/service", () => ({ createNotificationOnce: createNotificationMock }));
 vi.mock("@/lib/notification/email", () => ({ sendAlertEmail: sendEmailMock }));
 vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: sendTelegramMock }));
 vi.mock("@/lib/security/webhook-url", () => ({ fetchWebhookSafely: webhookMock }));
@@ -99,7 +99,7 @@ describe("alert incidents", () => {
       expect.objectContaining({
         userId: "oncall1",
         type: "server_alert",
-      }),
+      }), expect.stringMatching(/^alert-[a-f0-9]{64}$/), expect.any(Function),
     );
   });
 
@@ -344,7 +344,7 @@ describe("alert incidents", () => {
     });
     expect(result.resolved).toBe(true);
     expect(createNotificationMock).toHaveBeenCalledWith(
-      expect.objectContaining({ type: "alert_resolved" }),
+      expect.objectContaining({ type: "alert_resolved" }), expect.stringMatching(/^alert-[a-f0-9]{64}$/), expect.any(Function),
     );
   });
 

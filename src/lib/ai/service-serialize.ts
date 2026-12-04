@@ -39,9 +39,10 @@ export function serializeConversation(c: Awaited<ReturnType<typeof getConversati
 		createdAt: c.createdAt.toISOString(),
 		updatedAt: c.updatedAt.toISOString(),
 		messages: c.messages.map((m) => {
+			const { replayActionType: _type, replayKnowledgeBases: _knowledge, ...message } = m;
 			const { imageUrls, removed } = storedImages(m.imageUrls);
 			return {
-				...m,
+				...message,
 				imageUrls,
 				...(m.role === "user" && removed && { requiresLocalFiles: true }),
 				createdAt: m.createdAt.toISOString(),

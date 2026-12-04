@@ -1,5 +1,7 @@
 /** i18n dictionary: itsmPage.* */
 export const zh: Record<string, string> = {
+	"backend.itsm.signedEventIdRequired": "请在签名的回调正文中提供稳定的事件 ID（externalId）。",
+	"backend.itsm.connectionChanged": "验证期间连接已变更，请使用当前连接设置重新发送事件。",
 	"itsmPage.eyebrow": "对外集成",
 	"itsmPage.title": "工单与消息集成",
 	"itsmPage.desc": "把工单动态同步到外部消息群或工单系统（Webhook、Slack、Telegram、钉钉、飞书），并接收带签名校验的外部回调。",
@@ -72,6 +74,8 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"backend.itsm.signedEventIdRequired": "Include a stable event ID (externalId) in the signed callback body.",
+	"backend.itsm.connectionChanged": "The connection changed during verification. Resend the event using the current connection settings.",
 	"itsmPage.eyebrow": "Integrations",
 	"itsmPage.title": "Ticket integrations",
 	"itsmPage.desc": "Sync ticket updates with external chat or ticketing tools (Webhook, Slack, Telegram, DingTalk, Feishu) using signed inbound callbacks and audited outbound delivery.",

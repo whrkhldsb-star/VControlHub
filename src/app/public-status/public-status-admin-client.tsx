@@ -222,6 +222,7 @@ function EditDialog({ state, onClose, onSaved, metrics, t }: { state: EditState;
 		setError(null);
 		try {
 			await api.put(`/api/admin/public-status/nodes/${encodeURIComponent(form.row.serverId)}`, {
+				expectedTeamId: form.row.teamId,
 				displayName: form.displayName,
 				groupName: form.groupName || null,
 				region: form.region || null,
@@ -421,7 +422,9 @@ function NodePublication({ metrics, t }: { metrics: string[]; t: T }) {
 	const batch = async (action: "publish" | "publish_named" | "unpublish" | "maintenance_on" | "maintenance_off") => {
 		setBusy(true);
 		try {
-			const result = await api.post<{ changed: number; skipped: string[] }>("/api/admin/public-status/nodes", { action, serverIds: [...selected.keys()] });
+			const result = await api.post<{ changed: number; skipped: string[] }>("/api/admin/public-status/nodes", {
+				action, serverIds: [...selected.keys()], expectedOwners: Object.fromEntries([...selected].map(([id, row]) => [id, row.teamId ?? null])),
+			});
 			addToast(result.skipped.length ? "warning" : "success", t("publicStatusAdmin.batch.result", { changed: result.changed, skipped: result.skipped.length }));
 			setSelected(new Map());
 			setConfirmNamed(false);

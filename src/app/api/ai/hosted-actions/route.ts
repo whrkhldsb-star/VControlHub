@@ -6,14 +6,13 @@
 import { NextResponse } from "next/server";
 
 import { getPendingActions } from "@/lib/ai/hosted-service";
-import { hostedTokenPermissions } from "@/lib/ai/hosted-token-permissions";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  return withApiRoute(request, { permission: "ai:chat", optionalTokenPermissions: hostedTokenPermissions, rateLimit: GENERAL_READ_LIMIT }, async ({ session }) => {
+  return withApiRoute(request, { permission: "ai:chat", optionalTokenPermissions: ["ai:action:approve", "server:read", "server:ssh", "command:read", "command:create", "command:approve", "command:execute", "playbook:read", "playbook:run", "health:read"], rateLimit: GENERAL_READ_LIMIT }, async ({ session }) => {
     const actions = await getPendingActions(session);
     return NextResponse.json({ actions });
   });

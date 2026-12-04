@@ -1,4 +1,21 @@
 import type { Prisma } from "@prisma/client";
+import { assertFrozenHostedEndpoints, frozenEndpointFingerprints, hostedEndpointChangedError, TARGET_ENDPOINTS_PARAM } from "@/lib/ai/hosted-endpoint";
+
+type ScheduleEndpoints = { serverIds: string[]; source?: string; approvalRequired?: boolean; expectedEndpointFingerprints?: unknown };
+
+/** New AI definitions retain the card's ordered fingerprints. A legacy unattended definition has no standing approval. */
+export function reviewedScheduleEndpoints(task: ScheduleEndpoints): string[] | null {
+	if (task.expectedEndpointFingerprints == null && !(task.source === "AI" && task.approvalRequired === false)) return null;
+	const frozen = frozenEndpointFingerprints({ [TARGET_ENDPOINTS_PARAM]: task.expectedEndpointFingerprints });
+	if (!frozen || !task.serverIds.length || new Set(task.serverIds).size !== task.serverIds.length || frozen.length !== task.serverIds.length) throw hostedEndpointChangedError();
+	return frozen;
+}
+
+export async function lockScheduledEndpoints(tx: Prisma.TransactionClient, task: ScheduleEndpoints) {
+	const frozen = reviewedScheduleEndpoints(task);
+	if (frozen) await assertFrozenHostedEndpoints(tx, null, { serverIds: task.serverIds, [TARGET_ENDPOINTS_PARAM]: frozen });
+	return Boolean(frozen);
+}
 
 /**
  * What the worker built one occurrence's command from, and the claim it holds on that occurrence. The claim writes
@@ -15,6 +32,7 @@ export type ScheduledDispatchExpectation = {
 	createdById: string | null;
 	teamId: string | null;
 	expectedOperatingSystem: string | null;
+	expectedEndpointFingerprints?: unknown;
 };
 
 /** The task was deleted, paused, edited or claimed again after this worker claimed the occurrence. */
@@ -49,7 +67,7 @@ export async function lockScheduledTaskForDispatch(tx: Prisma.TransactionClient,
 		where: { id: expected.taskId },
 		select: {
 			status: true, nextRunAt: true, claimedOccurrenceAt: true, updatedAt: true, command: true, serverIds: true,
-			approvalRequired: true, createdById: true, teamId: true, expectedOperatingSystem: true,
+			approvalRequired: true, createdById: true, teamId: true, expectedOperatingSystem: true, source: true, expectedEndpointFingerprints: true,
 		},
 	});
 	const changed = (reason: string) => new ScheduledTaskDispatchChangedError(expected.taskId, reason);
@@ -63,9 +81,11 @@ export async function lockScheduledTaskForDispatch(tx: Prisma.TransactionClient,
 		live.createdById !== expected.createdById ||
 		live.teamId !== expected.teamId ||
 		(live.expectedOperatingSystem ?? null) !== (expected.expectedOperatingSystem ?? null) ||
+		JSON.stringify(live.expectedEndpointFingerprints ?? null) !== JSON.stringify(expected.expectedEndpointFingerprints ?? null) ||
 		!sameServerIds(live.serverIds, expected.serverIds)
 	) {
 		throw changed("definition");
 	}
-	return { approvalRequired: live.approvalRequired };
+	const reviewed = await lockScheduledEndpoints(tx, live);
+	return { approvalRequired: live.approvalRequired, ...(reviewed && { recordEndpointReceipts: true }) };
 }

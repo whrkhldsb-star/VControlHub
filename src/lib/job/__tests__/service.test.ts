@@ -354,31 +354,16 @@ describe("durable job service", () => {
 
   it("prunes only old completed jobs outside the retained latest set", async () => {
     const olderThan = new Date("2026-06-01T00:00:00Z");
-    mockPrisma.job.findMany.mockResolvedValue([{ id: "keep-new" }, { id: "keep-recent" }]);
-    mockPrisma.job.deleteMany.mockResolvedValue({ count: 8 });
+    mockPrisma.$executeRaw.mockResolvedValueOnce(8);
 
     const result = await pruneCompletedJobsByType({ type: " alert.evaluate ", keepLatest: 2, olderThan });
 
-    expect(mockPrisma.job.findMany).toHaveBeenCalledWith({
-      where: { type: "alert.evaluate", status: "COMPLETED" },
-      select: { id: true },
-      orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-      take: 2,
-    });
-    expect(mockPrisma.job.deleteMany).toHaveBeenCalledWith({
-      where: {
-        type: "alert.evaluate",
-        status: "COMPLETED",
-        id: { notIn: ["keep-new", "keep-recent"] },
-        completedAt: { lt: olderThan },
-      },
-    });
+    expect(mockPrisma.$executeRaw).toHaveBeenCalledWith(expect.anything(), "alert.evaluate", expect.objectContaining({values: ["COMPLETED"]}), 2, expect.anything(), expect.objectContaining({ values: [olderThan] }));
     expect(result).toEqual({ count: 8 });
   });
 
   it("pruneTerminalJobsByType scopes the retained set to the caller's status list", async () => {
-    mockPrisma.job.findMany.mockResolvedValue([{ id: "keep-1" }]);
-    mockPrisma.job.deleteMany.mockResolvedValue({ count: 4 });
+    mockPrisma.$executeRaw.mockResolvedValueOnce(4);
 
     const result = await pruneTerminalJobsByType({
       type: "download.execute",
@@ -386,19 +371,7 @@ describe("durable job service", () => {
       keepLatest: 1,
     });
 
-    expect(mockPrisma.job.findMany).toHaveBeenCalledWith({
-      where: { type: "download.execute", status: { in: ["COMPLETED"] } },
-      select: { id: true },
-      orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
-      take: 1,
-    });
-    expect(mockPrisma.job.deleteMany).toHaveBeenCalledWith({
-      where: {
-        type: "download.execute",
-        status: { in: ["COMPLETED"] },
-        id: { notIn: ["keep-1"] },
-      },
-    });
+    expect(mockPrisma.$executeRaw).toHaveBeenCalledWith(expect.anything(), "download.execute", expect.objectContaining({values: ["COMPLETED"]}), 1, expect.anything(), expect.anything());
     expect(result).toEqual({ count: 4 });
   });
 

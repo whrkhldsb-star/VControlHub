@@ -111,6 +111,8 @@ type CommandWait = {
   onProgress?: (progress: string) => Promise<unknown>;
 };
 
+type ReviewedCommandGuard = (tx: Prisma.TransactionClient, stepId: string, command: string, ids: string[]) => Promise<string[]>;
+
 function waitForPoll(ms: number, signal?: AbortSignal) {
   signal?.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
@@ -268,6 +270,7 @@ async function waitForCommand(
 }
 
 async function dispatchStep(input: {
+  reviewedCommand?: ReviewedCommandGuard;
   step: PlaybookStep;
   playbookId: string;
   runId: string;
@@ -328,7 +331,8 @@ async function dispatchStep(input: {
           idempotencyKey,
           serverIds: step.config.serverIds,
         };
-        const request = input.version === undefined ? await createCommandRequest(payload) : await createCommandRequest(
+        const reviewed = input.reviewedCommand;
+        const request = input.version === undefined && !reviewed ? await createCommandRequest(payload) : await createCommandRequest(
           payload, undefined, undefined, async (tx, id) => {
             await input.checkWrite?.(tx);
             input.signal?.throwIfAborted();
@@ -336,6 +340,7 @@ async function dispatchStep(input: {
             running.commandRequestId = id;
             await persistProgress(input.runId, input.results, input.version, tx);
           },
+          ...(reviewed ? [{ reviewedPlaybookGuard: (tx: Prisma.TransactionClient, command: string, ids: string[]) => reviewed(tx, step.id, command, ids) }] as const : []),
         );
         commandRequestId = request.id;
         running.commandRequestId = commandRequestId;
@@ -507,6 +512,7 @@ async function executeWithRetries<T>(
 }
 
 export async function executePlaybookChain(input: {
+  reviewedCommand?: ReviewedCommandGuard;
   playbook: Pick<PlaybookRecord, "id" | "steps"> & { chainRetry?: number };
   runId: string;
   dryRun: boolean;
@@ -583,6 +589,7 @@ export async function executePlaybookChain(input: {
             const attempt = attemptIndex;
             return dispatchStep({
               step,
+              reviewedCommand: input.reviewedCommand,
               playbookId: input.playbook.id,
               runId: input.runId,
               requesterId: input.requesterId ?? "system",

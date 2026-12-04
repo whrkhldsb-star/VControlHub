@@ -28,6 +28,8 @@ import { abandonStaleRunningBackupRecords } from "@/lib/backup/service";
 import { pruneAuditLogs } from "@/lib/audit/retention";
 import { pruneExpiredRevokedSessions } from "@/lib/auth/session-revocation";
 import { pruneExpiredExtractionIntents } from "@/lib/files/extraction-journal";
+import { pruneInstallReveals } from "@/lib/quick-service/install-reveal";
+import { scrubQuickServiceJobPayloadSecrets } from "@/lib/quick-service/payload-scrub";
 import { pruneLogTables } from "@/lib/data-retention/log-retention";
 import { reconcileStaleRunningDownloadTasks } from "@/lib/downloads/reconcile";
 import { recoverInterruptedFinalizations } from "@/lib/upload/finalization-lease";
@@ -176,18 +178,22 @@ export async function abandonOrphanPendingJobs(options?: {
 
   const ids: string[] = [];
   for (const job of toCancel) {
-    const updated = await prisma.job.updateMany({
-      where: { ...eligible, id: job.id, updatedAt: job.updatedAt, attempts: job.attempts },
-      data: {
-        status: JobStatus.CANCELLED,
-        cancelledAt: new Date(), completedAt: new Date(),
-        errorMessage: KNOWN_JOB_TYPES.has(job.type)
-          ? "Stale PENDING job abandoned after 7d without claim"
-          : `Orphan job type cancelled (no consumer): ${job.type}`,
-        workerId: null,
-        workerHeartbeatAt: null,
-        leaseExpiresAt: null,
-      },
+    const updated = await prisma.$transaction(async tx => {
+      const result = await tx.job.updateMany({
+        where: { ...eligible, id: job.id, updatedAt: job.updatedAt, attempts: job.attempts },
+        data: {
+          status: JobStatus.CANCELLED,
+          cancelledAt: new Date(), completedAt: new Date(),
+          errorMessage: KNOWN_JOB_TYPES.has(job.type)
+            ? "Stale PENDING job abandoned after 7d without claim"
+            : `Orphan job type cancelled (no consumer): ${job.type}`,
+          workerId: null,
+          workerHeartbeatAt: null,
+          leaseExpiresAt: null,
+        },
+      });
+      if (result.count && job.type === "quick_service.lifecycle") await scrubQuickServiceJobPayloadSecrets(job.id, tx);
+      return result;
     });
     if (updated.count > 0) ids.push(job.id);
   }
@@ -231,6 +237,7 @@ async function tick(reason: string) {
     await runStep("abandon-orphan-pending-jobs", async () => {
       await abandonOrphanPendingJobs();
     });
+    await runStep("expire-install-reveals", async () => { await pruneInstallReveals(); });
 
     await runStep("repair-stranded-itsm-outbox", async () => {
       const { repairStrandedItsmOutboxHeads } = await import("@/lib/itsm/outbox");

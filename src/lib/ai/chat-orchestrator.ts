@@ -14,7 +14,7 @@ import {
   type DisclosedServerRef,
 } from "./hosted-helpers";
 import { hostedActionTargetIds, resolveHostedPolicies } from "./hosted-policy";
-import { collectHostedActionServerIds } from "./hosted-snapshot";
+import { collectHostedActionServerIds, publicHostedParams } from "./hosted-snapshot";
 import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { AppError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
@@ -23,6 +23,7 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import {
   buildAiChatMessagePayload,
+  isContentFreeRedaction,
   sanitizeToolCallsForProvider,
   type AiToolCall,
 } from "./chat-message-payload";
@@ -37,11 +38,17 @@ import { projectCommandOutcomeToHostedAction } from "./hosted-outcome";
 import { requiresConfigExplicitAck } from "./config-write-policy";
 import {
   decodeAssistantDisclosure,
+  cardBodyVisible,
   disclosureCapabilityForAction,
   emptyDisclosureDependencies,
   encodeAssistantDisclosure,
   evaluateDisclosureDependencies,
   hasDisclosureDependencies,
+  knowledgeBasesOfAction,
+  legacyAssistantCouldQuote,
+  listingFieldsStillVisible,
+  replayedListing,
+  loadVisibleKnowledgeBases,
   loadServerDisclosureGrants,
   mergeDisclosureDependencies,
   type DisclosedServerDependency,
@@ -153,16 +160,21 @@ type HostedStreamIdentity = {
 class HostedStreamAccessError extends ForbiddenError {}
 
 /** A disclosure the stream made, re-checked before every later release. `capability` overrides the action's. */
-type DisclosureScope = { actionType: string; teamId: string | null; serverIds: string[]; capability?: DisclosureCapability };
+type DisclosureScope = { actionType: string; teamId: string | null; serverIds: string[]; capability?: DisclosureCapability; knowledgeBases?: string[] | null; params?: string; listing?: string };
 
 /** Recheck the frozen target set (including query result provenance) against current grants.
  * A later round resends earlier results, so check all its inputs, not just the last tool call. */
 async function assertToolDisclosure(
-  session: SessionPayload, scopes: DisclosureScope[], locale: Locale, db: Pick<Prisma.TransactionClient, "server"> = prisma,
+  session: SessionPayload, scopes: DisclosureScope[], locale: Locale, db: Prisma.TransactionClient = prisma,
 ) {
   const denied = () => new HostedStreamAccessError(t("backend.ai.hostedAuthorizationChanged", locale));
   const groups = new Map<string, { teamId?: string | null; connect: boolean; ids: Set<string> }>();
-  for (const { actionType, teamId, serverIds, capability } of scopes) {
+  const knowledge = new Set<string>();
+  for (const { actionType, teamId, serverIds, capability, knowledgeBases, params, listing } of scopes) {
+    if (params && !cardBodyVisible({ actionType, params }, session)) throw denied();
+    if (listing && !listingFieldsStillVisible({ actionType, result: listing }, session)) throw denied();
+    if (knowledgeBases === null) throw denied();
+    for (const kb of knowledgeBases ?? []) knowledge.add(kb);
     if (missingHostedPermission(session, actionType)) throw denied();
     if (!serverIds.length) continue;
     if (!sessionHasPermission(session, "server:read")) throw denied();
@@ -174,6 +186,7 @@ async function assertToolDisclosure(
     for (const id of serverIds) group.ids.add(id);
     groups.set(key, group);
   }
+  if (knowledge.size && (await loadVisibleKnowledgeBases(session, knowledge, db).catch(() => { throw denied(); })).size !== knowledge.size) throw denied();
   for (const { teamId, connect, ids } of groups.values()) {
     const count = await db.server.count({
       where: { id: { in: [...ids] }, teamId, AND: [serverTeamWhere(session), ...(connect ? [serverTeamWhere(session, "connect")] : [])] },
@@ -201,8 +214,7 @@ async function currentHostedSession(input: HostedStreamIdentity & { locale: Loca
 
 /**
  * Re-check every recorded source of the model's context (replayed tool results, earlier replies' sources, knowledge
- * excerpts) against the viewer's current grants. An "unbounded" record (a legacy reply in the history) is checked
- * for every source it lists; its transcript projection applies the fail-closed rule for the rest.
+ * excerpts) against the viewer's current grants. An unprovable source set cannot be submitted or released.
  */
 async function assertDependenciesVisible(
   session: SessionPayload,
@@ -211,20 +223,13 @@ async function assertDependenciesVisible(
   db?: Prisma.TransactionClient,
   known?: ReadonlyMap<string, DisclosureActionRow>,
 ) {
-  if (deps.actions.length === 0 && deps.servers.length === 0 && deps.knowledgeBases.length === 0) return;
-  const [visible] = await evaluateDisclosureDependencies(session, [{ ...deps, unbounded: false }], db ?? prisma, known)
+  if (!hasDisclosureDependencies(deps)) return;
+  const [visible] = await evaluateDisclosureDependencies(session, [deps], db ?? prisma, known)
     .catch(() => [false]);
   if (!visible) throw new HostedStreamAccessError(t("backend.ai.hostedAuthorizationChanged", locale));
 }
 
 type ConversationForChat = Awaited<ReturnType<typeof getConversationById>>;
-
-/** The hosted actions the request loaded with its history: their targets are frozen, only grants are re-read. */
-function conversationActions(conversation: ConversationForChat): Map<string, DisclosureActionRow> {
-  const actions = new Map<string, DisclosureActionRow>();
-  for (const message of conversation.messages) for (const action of message.hostedActions ?? []) actions.set(action.id, action);
-  return actions;
-}
 
 function storedRecord(raw: string): Record<string, unknown> | null {
   try {
@@ -260,11 +265,13 @@ function historyDisclosureDependencies(conversation: ConversationForChat, replay
     if (message.role !== "tool") return emptyDisclosureDependencies();
     const record = storedRecord(message.content);
     // A withheld result is replayed as the redaction marker only: it discloses nothing.
-    if (record?.redacted === true) return emptyDisclosureDependencies();
-    if (actionIds.has(message.id)) return { ...emptyDisclosureDependencies(), actions: [message.id] };
-    if (record && typeof record.actionId === "string" && actionIds.has(record.actionId)) {
-      return { ...emptyDisclosureDependencies(), actions: [record.actionId] };
+    if (isContentFreeRedaction(message.content)) return emptyDisclosureDependencies();
+    const id = actionIds.has(message.id) ? message.id : record && typeof record.actionId === "string" ? record.actionId : null;
+    if (id) {
+      return replayedListing(message.replayActionType ?? "", message.content, id) ??
+        { ...emptyDisclosureDependencies(), actions: [id], knowledgeBases: message.replayKnowledgeBases ?? [] };
     }
+    if (record?.redacted === true) return { ...emptyDisclosureDependencies(), unbounded: true };
     return { ...emptyDisclosureDependencies(), servers: disclosedServersOfError(message.content) };
   };
   const partialPage = conversation.messages.length >= 500;
@@ -280,6 +287,10 @@ function historyDisclosureDependencies(conversation: ConversationForChat, replay
       parts.push(recorded);
       continue;
     }
+    if (legacyAssistantCouldQuote(message)) {
+      parts.push({ ...emptyDisclosureDependencies(), unbounded: true });
+      continue;
+    }
     const index = conversation.messages.indexOf(message);
     const before = index >= 0 ? conversation.messages.slice(0, index) : conversation.messages;
     for (const earlier of before) {
@@ -292,13 +303,12 @@ function historyDisclosureDependencies(conversation: ConversationForChat, replay
 }
 
 /** The pins named to the provider: only those the viewer may still read (the stored set keeps scoping execution). */
-async function disclosedPinsFor(conversation: ConversationForChat, session: SessionPayload): Promise<string[]> {
+async function disclosedPinsFor(conversation: ConversationForChat, session: SessionPayload): Promise<DisclosedServerDependency[]> {
   const recorded = (conversation as { disclosedPinnedServerIds?: unknown }).disclosedPinnedServerIds;
-  if (Array.isArray(recorded)) return recorded.filter((id): id is string => typeof id === "string");
-  const ids = conversation.pinnedServerIds ?? [];
+  const ids: string[] = Array.isArray(recorded) ? recorded.filter((id): id is string => typeof id === "string") : conversation.pinnedServerIds ?? [];
   if (ids.length === 0) return [];
   const grants = await loadServerDisclosureGrants(session, ids).catch(() => null);
-  return grants ? ids.filter((id) => grants.read.has(id)) : [];
+  return grants ? ids.flatMap(id => grants.read.has(id) ? [{ id, teamId: grants.read.get(id)!, capability: "read" as const }] : []) : [];
 }
 
 const TERMINAL_COMMAND_STATUSES = new Set<CommandRequestStatus>([
@@ -361,6 +371,7 @@ async function waitForInlineCommandTerminal(input: {
 
 async function processHostedTools(input: HostedStreamIdentity & {
   disclosureScopes: DisclosureScope[];
+  checkContext: (tx?: Prisma.TransactionClient) => Promise<void>;
   signal: AbortSignal;
   userMessageId: string;
   leaseToken?: string;
@@ -392,7 +403,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
   const results: ToolResult[] = [];
   const revalidate = async () => {
     input.signal.throwIfAborted();
-    await currentHostedSession(input);
+    await input.checkContext();
     await withChatGeneration(input.conversationId, input.userMessageId, async () => undefined, input.leaseToken);
     input.signal.throwIfAborted();
   };
@@ -474,9 +485,9 @@ async function processHostedTools(input: HostedStreamIdentity & {
       // Whatever this action later returns is part of what the turn's replies may quote.
       input.turnSources.actions.add(action.id);
       const dispatchSession = await currentHostedSession(input);
-      const scope = { actionType: tool.actionType, teamId: action.teamId, serverIds: collectHostedActionServerIds(action) };
+      const scope: DisclosureScope = { actionType: tool.actionType, teamId: action.teamId, serverIds: collectHostedActionServerIds(action), params: action.params };
       input.disclosureScopes.push(scope);
-      await assertToolDisclosure(dispatchSession, input.disclosureScopes, input.locale);
+      await input.checkContext();
       input.signal.throwIfAborted();
       // Creation rechecks the live mode. A rejected proposal must never appear as awaiting approval.
       input.send({
@@ -586,7 +597,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
             sendComment: input.sendComment,
           });
           if (terminalStatus) {
-            await assertToolDisclosure(await currentHostedSession(input), input.disclosureScopes, input.locale);
+            await input.checkContext();
             await projectCommandOutcomeToHostedAction(commandRequestId);
             const toolMsg = await prisma.aiMessage.findUnique({
               where: { id: action.id },
@@ -607,7 +618,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
               }
             }
             scope.serverIds = collectHostedActionServerIds({ ...action, result: JSON.stringify(projected) });
-            await assertToolDisclosure(await currentHostedSession(input), input.disclosureScopes, input.locale);
+            await input.checkContext();
             const ok = projected.success === true;
             input.send({
               type: "tool_execution",
@@ -674,7 +685,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
           submitterMayExecute &&
           (!approvalCheck.requiresApproval || canSelfApprove);
 
-        await assertToolDisclosure(await currentHostedSession(input), input.disclosureScopes, input.locale);
+        await input.checkContext();
         answered = true;
         input.send({
           type: "tool_approval_needed",
@@ -688,7 +699,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
           denylisted: action.denylisted,
           requiresCriticalAck: action.denylisted || action.effectiveRisk === "critical",
           willExecuteInline,
-          params,
+          params: publicHostedParams(params),
           server: action.server ? { name: action.server.name, host: action.server.host } : null,
         });
         results.push({
@@ -706,6 +717,10 @@ async function processHostedTools(input: HostedStreamIdentity & {
         { session: dispatchSession, locale: input.locale, revalidate, signal: input.signal, knowledgeBudget: input.knowledgeBudget },
       );
       scope.serverIds = collectHostedActionServerIds({ ...action, result: JSON.stringify(execution.data) });
+      if (tool.actionType === "list_command_templates" || tool.actionType === "list_scheduled_tasks") scope.listing = JSON.stringify(execution.data);
+      if (tool.actionType === "search_knowledge" && execution.success) {
+        scope.knowledgeBases = knowledgeBasesOfAction({ actionType: tool.actionType, result: JSON.stringify(execution.data) });
+      }
       // Recheck live session AFTER acquiring the conversation/generation lock and BEFORE
       // persisting remote tool output into conversation history. If permissions/team/session
       // were revoked during execution or while waiting for the lock, still commit the audit
@@ -713,8 +728,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
       const postSessionError = await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {
         let accessError: HostedStreamAccessError | null = null;
         try {
-          const live = await currentHostedSession(input);
-          await assertToolDisclosure(live, input.disclosureScopes, input.locale, tx);
+          await input.checkContext(tx);
         } catch (err) {
           if (err instanceof HostedStreamAccessError) {
             accessError = err;
@@ -771,8 +785,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
         throw postSessionError;
       }
       // Final authorization check immediately before disclosing tool output over SSE.
-      const live = await currentHostedSession(input);
-      await assertToolDisclosure(live, input.disclosureScopes, input.locale);
+      await input.checkContext();
       input.send({
         type: "tool_result",
         toolCallId,
@@ -945,7 +958,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
       /** What a reply persisted now may quote: the history's sources and everything this turn added so far. */
       const replyDisclosure = () => encodeAssistantDisclosure(mergeDisclosureDependencies(
         input.historyDependencies,
-        { actions: [...turnSources.actions], servers: turnSources.servers, knowledgeBases: [] },
+        { actions: [...turnSources.actions], servers: turnSources.servers, knowledgeBases: disclosureScopes.flatMap(scope => scope.knowledgeBases ?? []) },
       ));
       const turnWaitDeadlineMs = Date.now() + MAX_INLINE_TURN_WAIT_BUDGET_MS;
       const maxRounds = maxToolRoundsForMode(input.automationMode);
@@ -1056,7 +1069,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
         if (result.readError || cancelled) return;
         const toolResults = input.hostingEnabled
           ? await processHostedTools({
-              disclosureScopes,
+              disclosureScopes, checkContext: revalidateResults,
               signal: abortController.signal, userMessageId: input.userMessageId, leaseToken: input.leaseToken, knowledgeBudget: input.knowledgeBudget,
               toolCalls: result.toolCalls,
               conversationId: input.conversationId,
@@ -1177,7 +1190,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                 if (calls.length > 0) {
                   nextCalls = calls;
                   nextResults = await processHostedTools({
-                    disclosureScopes,
+                    disclosureScopes, checkContext: revalidateResults,
                     signal: abortController.signal, userMessageId: input.userMessageId, leaseToken: input.leaseToken, knowledgeBudget: input.knowledgeBudget,
                     toolCalls: calls,
                     conversationId: input.conversationId,
@@ -1374,10 +1387,12 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
 }): Promise<Response> {
   input.signal?.throwIfAborted();
   let conversation: Awaited<ReturnType<typeof getConversationById>>;
+  const historyActions = new Map<string, DisclosureActionRow>();
   try {
     conversation = await getConversationById(
       input.body.conversationId,
       input.session,
+      undefined, historyActions,
     );
   } catch (error) {
     if (!(error instanceof NotFoundError)) throw error;
@@ -1414,13 +1429,13 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
 
   const knowledgeBudget: KnowledgeBudget = { seen: new Set() };
   const messages = [...payload.historyMessages];
+  const pins = conversation.hostingEnabled ? await disclosedPinsFor(conversation, input.session) : [];
   if (conversation.hostingEnabled) {
     // The prompt names only pins the viewer may still read; the stored set keeps scoping execution (P2-9).
-    messages.unshift({ role: "system", content: buildModeSystemPrompt(effectiveMode, await disclosedPinsFor(conversation, input.session)) });
+    messages.unshift({ role: "system", content: buildModeSystemPrompt(effectiveMode, pins.map(pin => pin.id)) });
   }
   // What the replayed history discloses (P1-6/P1-7): checked again before submission, persistence and release.
-  let historyDependencies = historyDisclosureDependencies(conversation, payload.replayedMessages);
-  const historyActions = conversationActions(conversation);
+  let historyDependencies = mergeDisclosureDependencies(historyDisclosureDependencies(conversation, payload.replayedMessages), { ...emptyDisclosureDependencies(), servers: pins });
   // Resolve fallible policy inputs before reserving the conversation. A failed
   // lookup must not leave an active user turn without a stream to release it.
   const userMessage = await createMessage({
@@ -1437,7 +1452,7 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
       budget: knowledgeBudget,
       session: input.session,
     });
-    if (context) {
+    if (context && Array.isArray(hits) && hits.length && hits.every(hit => typeof hit?.knowledgeBaseId === "string" && hit.knowledgeBaseId.trim())) {
       insertKnowledgeContext(messages, context);
       historyDependencies = mergeDisclosureDependencies(historyDependencies, {
         ...emptyDisclosureDependencies(),
@@ -1560,7 +1575,8 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
       await projectCommandOutcomeToHostedAction(action.commandRequestId);
     }
   }
-  conversation = await getConversationById(input.conversationId, input.session);
+  const historyActions = new Map<string, DisclosureActionRow>();
+  conversation = await getConversationById(input.conversationId, input.session, undefined, historyActions);
   const refreshedNonTool = [...conversation.messages].reverse().find((msg) => msg.role !== "tool");
   const refreshedAssistant = refreshedNonTool?.role === "assistant" ? refreshedNonTool : null;
   // A REJECTED card is terminal: its reply is written with the rejection. Rows rejected before the rejection
@@ -1604,15 +1620,15 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
 
   const knowledgeBudget: KnowledgeBudget = { seen: new Set() };
   const messages = [...payload.historyMessages];
+  const pins = conversation.hostingEnabled ? await disclosedPinsFor(conversation, input.session) : [];
   if (conversation.hostingEnabled) {
     messages.unshift({
       role: "system",
-      content: buildModeSystemPrompt(effectiveMode, await disclosedPinsFor(conversation, input.session)),
+      content: buildModeSystemPrompt(effectiveMode, pins.map(pin => pin.id)),
     });
   }
   // The continuation replays this turn's tool results and replies: the same recorded checks apply (P1-6).
-  const historyDependencies = historyDisclosureDependencies(conversation, payload.replayedMessages);
-  const historyActions = conversationActions(conversation);
+  const historyDependencies = mergeDisclosureDependencies(historyDisclosureDependencies(conversation, payload.replayedMessages), { ...emptyDisclosureDependencies(), servers: pins });
 
   const userMessage = await claimContinuationGeneration({
     conversationId: conversation.id,

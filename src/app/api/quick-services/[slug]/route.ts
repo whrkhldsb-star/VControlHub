@@ -10,11 +10,12 @@ import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { consumeInstallReveal } from "@/lib/quick-service/install-reveal";
 
-const serviceActionSchema = z.object({
+const serviceActionSchema = z.discriminatedUnion("action", [z.object({
 	action: z.enum(["start", "stop", "sync", "update"]),
 	serverId: z.string().min(1).optional().nullable(),
-});
+}), z.object({ action: z.literal("reveal"), ref: z.string().uuid(), serverId: z.string().min(1).nullable().optional() })]);
 const uninstallSchema = z.object({
 	deleteVolumes: z.boolean().optional(),
 	serverId: z.string().min(1).optional().nullable(),
@@ -30,7 +31,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
 		const instanceKey = serverId || HUB_HOST_INSTANCE_KEY;
 		let remote: ReturnType<typeof quickServiceRemoteTarget> | undefined;
 		if (serverId) {
-			const access = await assertServerTeamAccess(session, serverId, quickServiceCapability[action]);
+			const access = await assertServerTeamAccess(session, serverId, action === "reveal" ? "manage" : quickServiceCapability[action]);
 			if (!access.ok) return access.response;
 			remote = quickServiceRemoteTarget(access.server);
 		} else {
@@ -38,6 +39,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ sl
 			// containers, not this tenant's.
 			const hubAccess = assertHubHostDockerAccess(session);
 			if (!hubAccess.ok) return hubAccess.response;
+		}
+		if (action === "reveal") {
+			const notice = await consumeInstallReveal(body.ref, { userId: session.userId, slug, serverId: serverId || null, teamId: remote?.expectedTeamId ?? null }, session);
+			return NextResponse.json({ notice }, { headers: { "Cache-Control": "private, no-store" } });
 		}
 		const { job, taskId, reused } = await enqueueQuickServiceJob({
 			title: t("backend.quick-service.job.action", { action, slug, instance: instanceKey }),

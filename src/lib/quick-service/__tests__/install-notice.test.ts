@@ -6,7 +6,7 @@ vi.mock("node:crypto", () => ({
 	},
 }));
 
-const { buildInstallNotice, formatInstallNoticeMessage, prepareInstallSecrets } = await import("../install-notice");
+const { buildInstallNotice, prepareInstallSecrets } = await import("../install-notice");
 const { SERVICE_CATALOG } = await import("../catalog");
 import type { ServiceTemplate } from "../types";
 
@@ -68,9 +68,7 @@ describe("quick service install notices", () => {
 			const prepared = prepareInstallSecrets(template);
 			expect(prepared.credentials.length + prepared.notes.length, template.slug).toBeGreaterThan(0);
 			const notice = buildInstallNotice(prepared.template, prepared.template.defaultPort, prepared.credentials, prepared.notes);
-			const message = formatInstallNoticeMessage(prepared.template.name, notice);
-			expect(message, template.slug).toContain("has been installed and started successfully");
-			expect(message, template.slug).toMatch(/Initial login information:/);
+			expect(notice.notes, template.slug).toEqual(prepared.notes);
 		}
 	});
 
@@ -80,16 +78,12 @@ describe("quick service install notices", () => {
 		expect(prepared.notes[0]).toContain("This app does not declare fixed initial credentials; please complete initialization per the first-launch page or container logs.");
 	});
 
-	it("formats success notices with access URL and credentials", () => {
+	it("keeps sign-in details structured for the authorized reveal", () => {
 		process.env.NEXT_PUBLIC_QUICK_SERVICE_PUBLIC_HOST = "203.0.113.59";
 		const notice = buildInstallNotice({ ...baseTemplate, defaultPort: 5244 }, 5244, [{ label: "Initial password", value: "secret" }], ["Please change the password after first login."]);
-		const message = formatInstallNoticeMessage("AList 云盘", notice);
 
 		expect(notice.accessUrl).toBe("http://203.0.113.59:5244/");
-		expect(message).toContain("AList 云盘 has been installed and started successfully");
-		expect(message).toContain("Access URL: http://203.0.113.59:5244/");
-		expect(message).toContain("Initial password: secret");
-		expect(message).toContain("Please change the password after first login.");
+		expect(notice.credentials[0]).toEqual({ label: "Initial password", value: "secret" });
 	});
 
 	it("uses the selected remote VPS host for remote install notices", () => {

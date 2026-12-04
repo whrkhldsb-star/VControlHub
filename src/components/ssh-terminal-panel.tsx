@@ -43,11 +43,15 @@ export type { TerminalStatus } from "@/components/ssh-terminal-types";
  * keys/tokens, URLs with embedded credentials, Authorization headers.
  */
 const SENSITIVE_COMMAND_PATTERN = /(^|[\s;&|(])(sudo\s+(?:-\S+\s+)*)?(passwd|chpasswd|su|sshpass|htpasswd|mysqladmin\s+password)(\s|$)|(^|\s)(-p\S+|--password(=|\s)|-P\s|--token(=|\s)|--secret(=|\s))|\b(PASS(WORD)?|TOKEN|SECRET|API_KEY|PRIVATE_KEY|AWS_[A-Z_]*KEY)\s*=|:\/\/[^\s/@]+:[^\s/@]+@|Authorization:\s*\S+/i;
-const FAVORITE_COMMANDS_KEY = "ssh-favorite-commands";
+export function favoriteCommandsKey(userId: string | undefined, teamId: string | undefined) {
+	return userId && teamId !== undefined ? `ssh-favorite-commands:${JSON.stringify([userId, teamId])}` : null;
+}
 const QUICK_KEY_PRESETS_KEY = "ssh-quick-key-presets";
 
-function readFavoriteCommands(storage: Storage): string | null {
-	return storage.getItem(FAVORITE_COMMANDS_KEY);
+function currentFavoriteKey() {
+	if (typeof document === "undefined") return null;
+	const { preferencesUser, preferencesTeam } = document.documentElement.dataset;
+	return favoriteCommandsKey(preferencesUser, preferencesTeam);
 }
 
 function readQuickKeyPresets(storage: Storage): string | null {
@@ -132,7 +136,13 @@ export function SshTerminalPanel({
 	const [terminalSearch, setTerminalSearch] = useState("");
 	const [commandHistory, setCommandHistory] = useState<string[]>([]);
 	const clearCommandHistory = useCallback(() => setCommandHistory([]), []);
-	const storedFavoriteCommands = useBrowserStorageSnapshot(FAVORITE_COMMANDS_KEY, readFavoriteCommands, null);
+	const favoriteKey = currentFavoriteKey();
+	useEffect(() => {
+		// Origin-wide entries cannot be attributed to any account. Do not migrate them.
+		try { window.localStorage.removeItem("ssh-favorite-commands"); } catch { /* Storage may be disabled. */ }
+	}, [favoriteKey]);
+	const readFavorites = useCallback((storage: Storage) => favoriteKey && currentFavoriteKey() === favoriteKey ? storage.getItem(favoriteKey) : null, [favoriteKey]);
+	const storedFavoriteCommands = useBrowserStorageSnapshot(favoriteKey ?? "", readFavorites, null);
 	const favoriteCommands = useMemo(() => parseFavoriteCommands(storedFavoriteCommands), [storedFavoriteCommands]);
 	const [newFavorite, setNewFavorite] = useState("");
 	const storedQuickKeyPresets = useBrowserStorageSnapshot(QUICK_KEY_PRESETS_KEY, readQuickKeyPresets, null);
@@ -399,7 +409,7 @@ export function SshTerminalPanel({
 	};
 
 	const saveFavorites = (items: string[]) => {
-		writeLocalStorageValue(FAVORITE_COMMANDS_KEY, JSON.stringify(items));
+		if (favoriteKey && currentFavoriteKey() === favoriteKey) writeLocalStorageValue(favoriteKey, JSON.stringify(items));
 	};
 
 	const addFavorite = () => {

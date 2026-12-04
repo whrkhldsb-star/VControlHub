@@ -577,7 +577,9 @@ export type CreateCommandInternalOptions = {
    * row and throws (rolling the request back) unless the task is still the claimed definition this request was built
    * from; the locked row's approval setting decides whether the request waits for a reviewer.
    */
-  scheduledTaskGuard?: (tx: Prisma.TransactionClient) => Promise<{ approvalRequired: boolean }>;
+  scheduledTaskGuard?: (tx: Prisma.TransactionClient) => Promise<{ approvalRequired: boolean; recordEndpointReceipts?: boolean }>;
+  /** Lock and reclassify the reviewed playbook snapshot before granting a command-step exemption (including retries). */
+  reviewedPlaybookGuard?: (tx: Prisma.TransactionClient, command: string, serverIds: string[]) => Promise<string[]>;
 };
 
 export async function previewCommandSubmission(
@@ -774,7 +776,7 @@ export async function createCommandRequest(
     storedKey,
     submissionMode: payload.submissionMode,
   });
-  const assessment = classifyCommandRiskForTargets(
+  let assessment = classifyCommandRiskForTargets(
     payload.command,
     targetServers.map((server) => server.operatingSystem),
   );
@@ -902,18 +904,27 @@ export async function createCommandRequest(
       },
       include: { targets: visibleTargets },
     });
-    const needsTransaction = Boolean(recordCreation || approveOnCreate || scheduledTaskGuard || internalOptions?.recordEndpointReceipts);
+    const playbookGuard = internalOptions?.reviewedPlaybookGuard;
+    const needsTransaction = Boolean(recordCreation || approveOnCreate || scheduledTaskGuard || playbookGuard || internalOptions?.recordEndpointReceipts);
     commandRequest = needsTransaction ? await prisma.$transaction(async tx => {
+      let recordReceipts = Boolean(approveOnCreate || internalOptions?.recordEndpointReceipts);
+      if (playbookGuard) {
+        const operatingSystems = await playbookGuard(tx, payload.command, payload.serverIds);
+        assessment = classifyCommandRiskForTargets(payload.command, operatingSystems);
+        recordReceipts = true;
+      }
       if (scheduledTaskGuard) {
         const live = await scheduledTaskGuard(tx);
+        recordReceipts ||= Boolean(live.recordEndpointReceipts);
         if (origin === "SCHEDULED_TASK") ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired));
       }
       const created = await insert(tx);
-      if (approveOnCreate || internalOptions?.recordEndpointReceipts) {
+      if (recordReceipts) {
         const targets = await tx.commandTarget.findMany({
           where: { commandRequestId: created.id },
           select: { id: true, serverId: true, server: { select: approvalEndpointSelect } },
         });
+        if (targets.length !== payload.serverIds.length) throw new ConflictError(t("backend.command.connectionChanged"));
         if (targets.length > 0) {
           await tx.executionLog.createMany({
             data: targets.map((target) => ({

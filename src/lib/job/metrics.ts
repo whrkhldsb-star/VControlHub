@@ -1,6 +1,6 @@
 import { JobStatus } from "@prisma/client";
 
-import { teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, liveCustomerRowsWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 
@@ -28,42 +28,20 @@ export async function getJobBacklogMetrics(
   session?: TeamSession | null,
 ): Promise<JobBacklogMetrics> {
   const now = new Date();
-  const scope = session ? teamWhere(session) : {};
+  const scope = session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere();
 
-  const [pending, running, expiredLease, failed, completed, cancelled] = await Promise.all([
-    prisma.job.count({ where: { ...scope, status: JobStatus.PENDING } }),
-    prisma.job.count({ where: { ...scope, status: JobStatus.RUNNING } }),
+  const [groupedByTypeStatus, expiredLease] = await prisma.$transaction([
+    prisma.job.groupBy({ by: ["type", "status"], where: scope, _count: true, _min: { availableAt: true } }),
     prisma.job.count({ where: { ...scope, status: JobStatus.RUNNING, leaseExpiresAt: { lt: now } } }),
-    prisma.job.count({ where: { ...scope, status: JobStatus.FAILED } }),
-    prisma.job.count({ where: { ...scope, status: JobStatus.COMPLETED } }),
-    // CANCELLED is the fifth JobStatus. Leaving it out made `total` smaller than
-    // the actual row count, which is wrong for an observability endpoint that
-    // exists to be alerted on.
-    prisma.job.count({ where: { ...scope, status: JobStatus.CANCELLED } }),
-  ]);
-
-  const oldestPending = await prisma.job.findFirst({
-    where: { ...scope, status: JobStatus.PENDING },
-    orderBy: { availableAt: "asc" },
-    select: { availableAt: true },
-  });
-
-  const oldestPendingMs = oldestPending
-    ? Math.max(0, now.getTime() - oldestPending.availableAt.getTime())
-    : null;
-
-  // Single groupBy on (type, status) — avoids N×3 count queries for top types.
-  const groupedByTypeStatus = await prisma.job.groupBy({
-    by: ["type", "status"],
-    where: {
-      ...scope,
-      status: { in: [JobStatus.PENDING, JobStatus.RUNNING, JobStatus.FAILED] },
-    },
-    _count: true,
-  });
+  ], { isolationLevel: "RepeatableRead" });
+  const counts = { PENDING: 0, RUNNING: 0, FAILED: 0, COMPLETED: 0, CANCELLED: 0 };
+  let oldestPendingMs: number | null = null;
 
   const byTypeMap = new Map<string, { type: string; pending: number; running: number; failed: number }>();
   for (const row of groupedByTypeStatus) {
+    counts[row.status] += row._count;
+    if (row.status === "PENDING" && row._min.availableAt) oldestPendingMs = Math.max(oldestPendingMs ?? 0, +now - +row._min.availableAt);
+    if (row.status === "COMPLETED" || row.status === "CANCELLED") continue;
     const entry = byTypeMap.get(row.type) ?? { type: row.type, pending: 0, running: 0, failed: 0 };
     if (row.status === JobStatus.PENDING) entry.pending = row._count;
     else if (row.status === JobStatus.RUNNING) entry.running = row._count;
@@ -75,6 +53,7 @@ export async function getJobBacklogMetrics(
     .slice(0, 20);
 
   // `expiredLease` is a subset of `running`, so it is deliberately not summed.
+  const { PENDING: pending, RUNNING: running, FAILED: failed, COMPLETED: completed, CANCELLED: cancelled } = counts;
   const total = pending + running + failed + completed + cancelled;
   logger.debug("job backlog metrics collected", { pending, running, expiredLease, failed, total });
   return { pending, running, expiredLease, failed, completed, cancelled, total, oldestPendingMs, byType };

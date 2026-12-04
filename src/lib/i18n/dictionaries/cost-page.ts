@@ -9,6 +9,9 @@
  */
 
 export const zh: Record<string, string> = {
+	"costPage.billing.reconcileTitle": "核对旧版 CSV 重复费用",
+	"costPage.billing.reconcileDescription": "请核对 {name} 在 {month} 的完整原始账单。继续后将合并已识别的旧版重复条目并保留关联调整。",
+	"costPage.billing.reconcileConfirm": "已核对账单，重试导入",
 	"costPage.budget.title": "预算与自动告警",
 	"costPage.budget.desc": "按分类和周期跟踪预算，达到阈值时通知成本管理员。",
 	"costPage.budget.name": "预算名称",
@@ -184,6 +187,9 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"costPage.billing.reconcileTitle": "Review legacy CSV duplicates",
+	"costPage.billing.reconcileDescription": "Check the complete original bill for {name} in {month}. Continuing merges the identified legacy duplicates and preserves linked adjustments.",
+	"costPage.billing.reconcileConfirm": "Bill reviewed, retry import",
 	"costPage.budget.title": "Budgets and automatic alerts",
 	"costPage.budget.desc": "Track budgets by category and period; notify cost managers when thresholds are reached.",
 	"costPage.budget.name": "Budget name",

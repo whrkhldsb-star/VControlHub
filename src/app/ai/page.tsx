@@ -10,6 +10,7 @@ import {
   listProviders,
   listChatProviders,
   listConversations,
+  disclosablePinnedServerIds,
   serializeConversationListItem,
   serializeProvider,
 } from "@/lib/ai/service";
@@ -76,7 +77,7 @@ export default async function AiPage({
       },
       include: { provider: { select: { id: true, name: true, type: true } } },
     });
-    if (targetedConv) allConversations.unshift(targetedConv as (typeof allConversations)[number]);
+    if (targetedConv) allConversations.unshift({ ...targetedConv, pinnedServerIds: await disclosablePinnedServerIds(targetedConv.pinnedServerIds ?? [], session) });
   }
   // "Ask AI" deep links (server cards, alert pages…) prefill the composer via
   // ?q=. Bounded like any user-supplied string rendered back into the page.

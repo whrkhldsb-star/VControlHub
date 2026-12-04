@@ -39,17 +39,31 @@ type BudgetUsage = { amount: string; others: CostCurrencyBucket[] };
 async function loadBudgetUsage(rows: Array<BudgetRow & { teamId?: string | null }>, now: Date, db: Prisma.TransactionClient = prisma): Promise<Map<string, BudgetUsage>> {
 	const usage = new Map<string, BudgetUsage>();
 	const byPeriod = new Map<string, Array<BudgetRow & { teamId?: string | null }>>();
-	for (const row of rows) byPeriod.set(row.period, [...(byPeriod.get(row.period) ?? []), row]);
+	for (const row of rows) {
+		const group = byPeriod.get(row.period);
+		if (group) group.push(row); else byPeriod.set(row.period, [row]);
+	}
 	for (const [period, group] of byPeriod) {
 		const range = getBudgetPeriodRange(period as CostBudgetPeriod, now);
+		const owners = new Map<string | null, Set<string>>();
+		for (const row of group) {
+			const categories = owners.get(row.teamId ?? null) ?? new Set<string>();
+			categories.add(row.category); owners.set(row.teamId ?? null, categories);
+		}
 		const grouped = await db.costEntry.groupBy({
 			by: ["category", "currency", "teamId"],
-			where: { category: { in: [...new Set(group.map((row) => row.category))] }, effectiveDate: { gte: range.start, lt: range.endExclusive } },
+			where: { OR: [...owners].map(([teamId, categories]) => ({ teamId, category: { in: [...categories] } })), effectiveDate: { gte: range.start, lt: range.endExclusive } },
 			_sum: { amount: true },
 			_count: { _all: true },
 		});
+		const pair = (teamId: string | null | undefined, category: string) => JSON.stringify([teamId ?? null, category]);
+		const byPair = new Map<string, typeof grouped>();
+		for (const entry of grouped) {
+			const key = pair(entry.teamId, entry.category), entries = byPair.get(key);
+			if (entries) entries.push(entry); else byPair.set(key, [entry]);
+		}
 		for (const row of group) {
-			const mine = grouped.filter((entry) => entry.category === row.category && (entry.teamId ?? null) === (row.teamId ?? null));
+			const mine = byPair.get(pair(row.teamId, row.category)) ?? [];
 			const own = mine.find((entry) => entry.currency === row.currency);
 			usage.set(row.id, {
 				amount: own?._sum.amount?.toFixed(2) ?? "0.00",

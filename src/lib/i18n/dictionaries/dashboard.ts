@@ -6,6 +6,7 @@
  */
 
 export const zh: Record<string, string> = {
+	"dashboard.downloadHistoryWindow": "已完成与失败：近 7 天",
 	"dashboard.actor-assistant": "助手",
 	"dashboard.actor-user": "用户",
 	"dashboard.actor-system": "系统",
@@ -129,6 +130,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"dashboard.downloadHistoryWindow": "Completed and failed: last 7 days",
 	"dashboard.actor-assistant": "assistant",
 	"dashboard.actor-user": "user",
 	"dashboard.actor-system": "system",

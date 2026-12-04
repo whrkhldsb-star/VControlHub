@@ -129,6 +129,7 @@ function buildTarget(overrides: { server?: Record<string, unknown> } = {}) {
       teamId: "team-1", agentTokenHash: null,
       password: null,
       hostKeySha256: "SHA256:pinned",
+      sshKeyId: "key-1",
       sshKey: { id: "key-1", name: "deploy", updatedAt: new Date(), privateKey: "ENCRYPTED-KEY", passphrase: null },
       ...overrides.server,
     },
@@ -201,14 +202,14 @@ describe("executeTarget", () => {
     });
   });
 
-  it("refuses a target whose approved endpoint changed before the worker loaded it", async () => {
+  it.each([{ host: "replacement.invalid" }, { sshKeyId: "replacement-key" }])("refuses a target whose approved endpoint changed before the worker loaded it: %j", async (changed) => {
     const target = buildTarget();
     const receipt = approvalReceiptId(target.id, target.server);
     mocks.prisma.executionLog.findUnique.mockImplementationOnce(async ({ where }) => where.id === receipt ? { id: receipt } : null);
     mocks.prisma.commandTarget.findUnique.mockResolvedValueOnce({ status: "RUNNING",
       commandRequest: { status: "RUNNING", requesterId: "user", teamId: "team-1", approvals: [{ id: "approval" }] } });
     mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });
-    expect(await executeTarget("req-1", buildTarget({ server: { host: "replacement.invalid" } }))).toBe(false);
+    expect(await executeTarget("req-1", buildTarget({ server: changed }))).toBe(false);
     expect(mocks.executeCommandOverSsh).not.toHaveBeenCalled();
     expect(mocks.executeCommandWithAgent).not.toHaveBeenCalled();
   });

@@ -196,7 +196,7 @@ export function DashboardStatsSection({ storage, queue }: { storage: DashboardSt
         columns={4}
         metrics={[
           { label: pending, value: String(queue.pendingApprovals), tone: queue.pendingApprovals > 0 ? "amber" : undefined, href: "/requests" },
-          { label: downloads, value: downloadValue, tone: active ? "cyan" : undefined, detail: downloadDetail, href: "/downloads" },
+          { label: downloads, value: downloadValue, tone: active ? "cyan" : undefined, detail: counts ? [downloadDetail, t("dashboard.downloadHistoryWindow")].filter(Boolean).join(" · ") : undefined, href: "/downloads" },
           { label: t("dashboard.unread-notifications"), value: String(queue.unreadNotifications), tone: queue.unreadNotifications > 0 ? "amber" : undefined, href: "/notifications" },
           { label: t("dashboard.active-schedules"), value: String(queue.activeScheduledTasks), href: "/scheduled-tasks" },
         ]}

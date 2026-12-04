@@ -4,6 +4,10 @@
  * pending-source-delete-dialog / page.tsx.
  */
 export const zh: Record<string, string> = {
+	"qsPage.reveal.failureDetail": "请在快捷服务中检查安装状态。",
+	"qsPage.reveal.unavailable": "安装信息不可用、已查看或已过期。",
+	"qsPage.reveal.show": "查看一次初始登录信息",
+	"qsPage.reveal.hide": "隐藏登录信息",
 	"qsPage.browseCatalog": "浏览服务目录",
 	"qsPage.invalidTarget": "请求的服务器不可用。请选择其他目标。",
 	"qsPage.inspectContainers": "查看容器",
@@ -312,6 +316,10 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"qsPage.reveal.failureDetail": "Check the installation status in Quick Services.",
+	"qsPage.reveal.unavailable": "The installation details are unavailable, already viewed, or expired.",
+	"qsPage.reveal.show": "Reveal initial sign-in details once",
+	"qsPage.reveal.hide": "Hide sign-in details",
 	"qsPage.browseCatalog": "Browse catalog",
 	"qsPage.invalidTarget": "The requested server is unavailable. Choose another target.",
 	"qsPage.inspectContainers": "Inspect containers",

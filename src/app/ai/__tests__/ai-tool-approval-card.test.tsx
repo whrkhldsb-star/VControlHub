@@ -1,4 +1,4 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
@@ -103,6 +103,22 @@ describe("AiToolApprovalCard", () => {
 		render(<AiToolApprovalCard approval={command({ actionType: "manage_cron", actionName: "Manage cron", params: { taskId: "task-1", action: "pause" } })} busy={false} capabilities={runsNow} onDecide={vi.fn()} />);
 		expect(screen.getByRole("button", { name: "确认执行" })).toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "编辑命令" })).not.toBeInTheDocument();
+	});
+
+	it("S2-P2-8: shows the ordered, frozen execution details beside the decision", () => {
+		const approval = command({ actionType: "run_playbook", server: null, params: { playbookName: "Report", reviewChainRetry: 3, reviewSteps: [
+			{ id: "cmd", type: "run_command", name: "Inspect", command: "echo reviewed", serverIds: ["east", "west"], retry: 2, timeoutSec: 42 },
+			{ id: "notice", type: "send_notification", name: "Notify", recipient: "operator", subject: "Report ready", body: "Read the report", retry: 0, timeoutSec: 5 },
+			{ id: "hook", type: "call_webhook", name: "Publish", method: "POST", host: "hooks.example.test", hasHeaders: true, hasBody: true, retry: 1, timeoutSec: 9 },
+		] } });
+		render(<AiToolApprovalCard approval={approval} busy={false} onDecide={vi.fn()} />, { locale: "en" });
+		const review = within(screen.getByRole("region", { name: "Steps" }));
+		expect(review.getByText("Chain retries: 3")).toBeVisible();
+		const steps = review.getAllByRole("listitem");
+		expect(steps).toHaveLength(3);
+		expect(steps[0]).toHaveTextContent(/Inspect.*Timeout: 42s · Step retries: 2.*east.*west.*echo reviewed/);
+		expect(steps[1]).toHaveTextContent(/Notify.*Recipient: operator.*Report ready.*Read the report/);
+		expect(steps[2]).toHaveTextContent(/Publish.*POST hooks\.example\.test.*Includes custom request headers.*Includes a request body/);
 	});
 
 	it("disables both decisions while one is being sent", () => {

@@ -2,10 +2,12 @@ import { manualRunKeyPrefix, manualRunPrefix } from "@/lib/command/approval-iden
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { commandRequestTeamWhere, rawServerScope, rawTeamScope, seesAllCustomers, serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, commandRequestTeamWhere, rawActiveCustomerScope, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
-import { canAccessDownloadTask } from "@/lib/downloads/route-helpers";
+import { readableDownloadTargets } from "./download-summary";
+import { canViewerReadCommandBody, isCommandDerivedTitle } from "@/lib/audit/command-title";
+import { resolveCommandBodyOwners } from "@/lib/command/visibility";
 import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
 import { inferCommandOrigin } from "@/lib/command/approval-policy";
@@ -24,14 +26,17 @@ export async function openIncidentSummary(session: TeamSession) {
 	const [latest] = await prisma.$queryRaw<{ count: number; title: string; metric: string; serverName: string }[]>`
 		SELECT count(*) OVER ()::int AS count, i.title, i.metric, i."serverName"
 		FROM alert_incidents i LEFT JOIN alert_rules r ON r.id = i."ruleId"
-		WHERE i.status = 'OPEN' ${scope} ORDER BY i."createdAt" DESC, i.id LIMIT 1
+		WHERE i.status = 'OPEN' ${scope}
+		AND NOT EXISTS (SELECT 1 FROM teams owner WHERE owner.id = r."teamId" AND owner."deletedAt" IS NOT NULL)
+		AND (i."serverId" IS NULL OR EXISTS (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND (${rawServerScope(session, "canRead")})))
+		ORDER BY i."createdAt" DESC, i.id LIMIT 1
 	`;
 	return { count: latest?.count ?? 0, latest };
 }
 
 /** The task centre's six sources and owner scope. A deployment follows its linked command's outcome. */
 export async function failedTaskSummary(session: TeamSession, now: Date) {
-	const customer = Prisma.sql`AND ${rawTeamScope(session, Prisma.sql`t."teamId"`)}`;
+	const customer = Prisma.sql`AND ${rawActiveCustomerScope(session, Prisma.sql`t."teamId"`)}`;
 	const teamTasks = sessionHasPermission(session, "team:manage");
 	const owner = teamTasks ? Prisma.empty : Prisma.sql`AND t."createdBy" = ${session.userId}`;
 	const requester = teamTasks ? Prisma.empty : Prisma.sql`AND t."requesterId" = ${session.userId}`;
@@ -41,18 +46,18 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 			SELECT t.id, t."updatedAt", 'job' AS source, t.title, t.type AS "taskType"
 			FROM jobs t WHERE t.status = 'FAILED' ${customer} ${owner}
 			UNION ALL
-			SELECT t.id, t."updatedAt", CASE WHEN s.id IS NULL THEN 'command' ELSE 'scheduled' END, coalesce(s.name,t.title), NULL
+			SELECT t.id, t."updatedAt", CASE WHEN s.id IS NULL THEN 'command' ELSE 'scheduled' END, coalesce(s.name,''), NULL
 			FROM command_requests t LEFT JOIN scheduled_task_runs run ON run."commandRequestId" = t.id
 			LEFT JOIN scheduled_tasks s ON s.id = run."scheduledTaskId"
-			WHERE t.status IN ('FAILED','REJECTED') ${customer} ${requester}
+			WHERE ${sessionHasPermission(session, "command:read")} AND t.status IN ('FAILED','REJECTED') ${customer} ${requester}
 			UNION ALL
 			SELECT t.id, t."updatedAt", 'backup', t.type::text || ' backup', t.type::text
-			FROM backup_records t WHERE t.status IN ('FAILED','REJECTED','EXPIRED','ERROR') ${customer} ${owner}
+			FROM backup_records t WHERE ${sessionHasPermission(session, "backup:read")} AND t.status IN ('FAILED','REJECTED','EXPIRED','ERROR') ${customer} ${owner}
 			UNION ALL
 			SELECT t.id, coalesce(c."updatedAt",t."updatedAt"), 'deployment', tpl.name, NULL
 			FROM deployment_runs t JOIN command_templates tpl ON tpl.id = t."templateId"
 			LEFT JOIN command_requests c ON c.id = t."commandRequestId"
-			WHERE coalesce(c.status::text,t.status) IN ('FAILED','REJECTED','EXPIRED','ERROR') ${customer} ${owner}
+			WHERE ${sessionHasPermission(session, "deploy:read")} AND coalesce(c.status::text,t.status) IN ('FAILED','REJECTED','EXPIRED','ERROR') ${customer} ${owner}
 		)
 		SELECT count(*) OVER ()::int AS count, id, source, title, "taskType", "updatedAt"
 		FROM failures WHERE "updatedAt" BETWEEN ${since} AND ${now}
@@ -61,7 +66,7 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 	let count = latest?.count ?? 0;
 	let newest = latest;
 	if (sessionHasPermission(session, "storage:read")) {
-		const scope = { ...teamWhere(session), ...(!teamTasks && { createdBy: session.userId }), updatedAt: { gte: since, lte: now } };
+		const scope = { ...activeCustomerTeamWhere(session), ...(!teamTasks && { createdBy: session.userId }), updatedAt: { gte: since, lte: now } };
 		const drive = { select: { id: true, basePath: true } } as const;
 		const observe = (id: string, updatedAt: Date, source: string, title: string) => {
 			count++;
@@ -77,9 +82,7 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 					server: { select: { storageNode: drive, agentFileShares: { select: { node: drive } } } } },
 				take: 100, orderBy: { id: "asc" },
 			});
-			const allowed = await Promise.all(rows.map(row => canAccessDownloadTask({
-				task: resolveTaskDrive(row), session: { ...session, username: "", mustChangePassword: false }, operation: "read",
-			})));
+			const allowed = await readableDownloadTargets({ ...session, username: "", mustChangePassword: false }, rows.map(row => resolveTaskDrive(row)));
 			rows.forEach((row, index) => { if (allowed[index]) observe(row.id, row.updatedAt, "download", row.fileName || row.id); });
 			if (rows.length < 100) break;
 			after = rows.at(-1)!.id;
@@ -93,7 +96,17 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 			after = rows.at(-1)!.id;
 		}
 	}
+	if (newest?.source === "command") {
+		const row = await prisma.commandRequest.findFirst({ where: { id: newest.id, ...activeCustomerTeamWhere(session) }, select: commandTitleSelect });
+		newest.title = row ? await visibleCommandTitle(row, session) : "";
+	}
 	return { count, latest: newest };
+}
+
+const commandTitleSelect = { id: true, requesterId: true, title: true, command: true, origin: true, idempotencyKey: true } as const;
+async function visibleCommandTitle(row: Prisma.CommandRequestGetPayload<{ select: typeof commandTitleSelect }>, session: TeamSession) {
+	if (!isCommandDerivedTitle(row.title, row.command)) return row.title;
+	return canViewerReadCommandBody(session, (await resolveCommandBodyOwners([row])).get(row.id)) ? row.title : "";
 }
 
 export async function dashboardCommands(session: TeamSession) {
@@ -114,7 +127,7 @@ export async function dashboardCommands(session: TeamSession) {
 	return prisma.$transaction(async tx => {
 		const pendingApprovals = await tx.commandRequest.count({ where: pending });
 		const reviewCount = await tx.commandRequest.count({ where: review });
-		const latest = await tx.commandRequest.findFirst({ where: review, orderBy, select: { title: true } });
+		const latest = await tx.commandRequest.findFirst({ where: review, orderBy, select: commandTitleSelect });
 		const rows = await tx.commandRequest.findMany({ where: scope, orderBy, take: 5,
 			select: { id: true, title: true, command: true, status: true, requesterId: true, teamId: true,
 				initiatedByType: true, origin: true, idempotencyKey: true, requester: { select: { id: true, username: true, displayName: true } } } });
@@ -129,6 +142,6 @@ export async function dashboardCommands(session: TeamSession) {
 				} }) : 0,
 			};
 		}));
-		return { requests, pendingApprovals, review: { count: reviewCount, latest: latest?.title ?? null } };
+		return { requests, pendingApprovals, review: { count: reviewCount, latest: latest ? await visibleCommandTitle(latest, session) : null } };
 	}, { isolationLevel: "RepeatableRead" });
 }

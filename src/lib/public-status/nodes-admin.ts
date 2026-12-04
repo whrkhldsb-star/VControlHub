@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { normalizeCountryCode } from "./region-flag";
 import { cleanPlainText } from "./site-config";
@@ -40,6 +40,7 @@ function singleLine(value: string | null | undefined, max: number): string | nul
 }
 
 export const nodePublicationSchema = z.object({
+	expectedTeamId: z.string().min(1).max(64).nullable(),
 	displayName: z.string().max(DISPLAY_NAME_MAX * 2),
 	groupName: z.string().max(GROUP_MAX * 2).nullable(),
 	region: z.string().max(REGION_MAX * 2).nullable(),
@@ -61,6 +62,7 @@ export const nodeBatchSchema = z.object({
 	 */
 	action: z.enum(["publish", "publish_named", "unpublish", "maintenance_on", "maintenance_off"]),
 	serverIds: z.array(z.string().min(1).max(64)).min(1).max(BATCH_MAX),
+	expectedOwners: z.record(z.string(), z.string().min(1).max(64).nullable()).optional(),
 }).strict();
 export type NodeBatchInput = z.infer<typeof nodeBatchSchema>;
 
@@ -68,6 +70,7 @@ export type AdminNodeFilter = "all" | "published" | "unpublished" | "attention";
 
 export type AdminNodeRow = {
 	serverId: string;
+	teamId: string | null;
 	serverName: string;
 	customerName: string | null;
 	enabled: boolean;
@@ -159,6 +162,7 @@ function toAdminRow(server: ServerWithPublication): AdminNodeRow {
 	const node = server.publicStatusNode;
 	return {
 		serverId: server.id,
+		teamId: server.teamId,
 		serverName: server.name,
 		customerName: server.team?.name ?? null,
 		enabled: server.enabled,
@@ -238,9 +242,15 @@ export async function listAdminNodes(options: { q: string; filter: AdminNodeFilt
 	return { total, rows: rows.map(toAdminRow) };
 }
 
-export async function updateNodePublication(serverId: string, input: NodePublicationInput, actorId: string) {
-	const server = await prisma.server.findUnique({ where: { id: serverId }, select: { id: true, name: true, host: true, teamId: true } });
+export async function updateNodePublication(serverId: string, input: NodePublicationInput, actorId: string, db?: Prisma.TransactionClient) {
+	if (!db) return prisma.$transaction(tx => writePublication(tx, serverId, input, actorId));
+	return writePublication(db, serverId, input, actorId);
+}
+
+async function writePublication(db: Prisma.TransactionClient, serverId: string, input: NodePublicationInput, actorId: string) {
+	const [server] = await db.$queryRaw<{ host: string; teamId: string | null }[]>`SELECT host, "teamId" FROM servers WHERE id = ${serverId} FOR UPDATE`;
 	if (!server) throw new NotFoundError(t("backend.publicStatus.serverNotFound"));
+	if (server.teamId !== input.expectedTeamId) throw new ConflictError(t("backend.publicStatus.confirmOwner"));
 	const values = normalizePublication(input);
 	if (!values.displayName) {
 		throw new ValidationError(t("backend.publicStatus.nameRequired"), { code: "PUBLIC_NAME_REQUIRED" });
@@ -248,7 +258,7 @@ export async function updateNodePublication(serverId: string, input: NodePublica
 	if (containsHost(server.host, values)) {
 		throw new ValidationError(t("backend.publicStatus.containsHost"), { code: "PUBLIC_FIELD_CONTAINS_HOST" });
 	}
-	const existing = await prisma.publicStatusNode.findUnique({ where: { serverId }, select: { published: true, publishedAt: true } });
+	const existing = await db.publicStatusNode.findUnique({ where: { serverId }, select: { published: true, publishedAt: true } });
 	const publishing = values.published;
 	const data = {
 		displayName: values.displayName,
@@ -269,7 +279,7 @@ export async function updateNodePublication(serverId: string, input: NodePublica
 				}
 			: { publishedAt: null }),
 	};
-	const saved = await prisma.publicStatusNode.upsert({
+	const saved = await db.publicStatusNode.upsert({
 		where: { serverId },
 		create: { serverId, publicId: generatePublicId(), ...data },
 		update: data,
@@ -283,8 +293,8 @@ export async function updateNodePublication(serverId: string, input: NodePublica
  * server name. Skips servers that no longer exist and names that contain the
  * host. All-or-nothing, like `publish`.
  */
-async function publishWithServerNames(ids: string[], actorId: string) {
-	const servers = await prisma.server.findMany({
+async function publishWithServerNames(db: Prisma.TransactionClient, ids: string[], actorId: string) {
+	const servers = await db.server.findMany({
 		where: { id: { in: ids } },
 		select: { id: true, name: true, host: true, teamId: true, publicStatusNode: { select: PUBLIC_TEXT_SELECT } },
 	});
@@ -300,20 +310,32 @@ async function publishWithServerNames(ids: string[], actorId: string) {
 			continue;
 		}
 		const published = { published: true, publishedTeamId: server.teamId, publishedAt: now, publishedById: actorId };
-		updates.push(prisma.publicStatusNode.upsert({
+		updates.push(db.publicStatusNode.upsert({
 			where: { serverId: server.id },
 			create: { serverId: server.id, publicId: generatePublicId(), displayName: name, ...published },
 			update: current ? published : { displayName: name, ...published },
 		}));
 	}
-	await prisma.$transaction(updates);
+	await Promise.all(updates);
 	return { changed: updates.length, skipped };
 }
 
 export async function applyNodeBatch(input: NodeBatchInput, actorId: string) {
 	const ids = [...new Set(input.serverIds)];
-	if (input.action === "publish_named") return publishWithServerNames(ids, actorId);
-	const nodes = await prisma.publicStatusNode.findMany({
+	return prisma.$transaction(async db => {
+		if (input.action === "publish" || input.action === "publish_named") {
+			const owners = await db.$queryRaw<{ id: string; teamId: string | null }[]>`SELECT id, "teamId" FROM servers WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
+			if (owners.some(row => !input.expectedOwners || !Object.hasOwn(input.expectedOwners, row.id) || input.expectedOwners[row.id] !== row.teamId)) {
+				throw new ConflictError(t("backend.publicStatus.confirmOwner"));
+			}
+		}
+		return writeBatch(db, input.action, ids, actorId);
+	}, { timeout: 30_000 });
+}
+
+async function writeBatch(db: Prisma.TransactionClient, action: NodeBatchInput["action"], ids: string[], actorId: string) {
+	if (action === "publish_named") return publishWithServerNames(db, ids, actorId);
+	const nodes = await db.publicStatusNode.findMany({
 		where: { serverId: { in: ids } },
 		select: { serverId: true, ...PUBLIC_TEXT_SELECT, server: { select: { teamId: true, host: true } } },
 	});
@@ -321,7 +343,7 @@ export async function applyNodeBatch(input: NodeBatchInput, actorId: string) {
 	const skipped = ids.filter((id) => !configured.has(id));
 	const targets = ids.filter((id) => configured.has(id));
 	let changed = 0;
-	if (input.action === "publish") {
+	if (action === "publish") {
 		// One statement per node keeps the per-node owner snapshot exact. They
 		// run in one transaction: a failure part-way (e.g. a node removed in
 		// the meantime) must not leave earlier nodes public while the request
@@ -334,19 +356,19 @@ export async function applyNodeBatch(input: NodeBatchInput, actorId: string) {
 				skipped.push(id);
 				continue;
 			}
-			updates.push(prisma.publicStatusNode.update({
+			updates.push(db.publicStatusNode.update({
 				where: { serverId: id },
 				data: { published: true, publishedTeamId: node.server.teamId, publishedAt: now, publishedById: actorId },
 			}));
 		}
-		await prisma.$transaction(updates);
+		await Promise.all(updates);
 		changed = updates.length;
-	} else if (input.action === "unpublish") {
-		changed = (await prisma.publicStatusNode.updateMany({ where: { serverId: { in: targets } }, data: { published: false, publishedAt: null } })).count;
+	} else if (action === "unpublish") {
+		changed = (await db.publicStatusNode.updateMany({ where: { serverId: { in: targets } }, data: { published: false, publishedAt: null } })).count;
 	} else {
-		changed = (await prisma.publicStatusNode.updateMany({
+		changed = (await db.publicStatusNode.updateMany({
 			where: { serverId: { in: targets } },
-			data: { maintenance: input.action === "maintenance_on" },
+			data: { maintenance: action === "maintenance_on" },
 		})).count;
 	}
 	return { changed, skipped };
