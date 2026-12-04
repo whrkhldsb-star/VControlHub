@@ -197,6 +197,7 @@ describe("/api/storage/sftp-ops", () => {
     mockSftpNode();
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "entry_1", isDeleted: false });
     statRemoteEntryMock.mockResolvedValue({ size: 2, type: "file", modifyTime: 9_000, accessTime: 0, mode: 0 });
+    readRemoteFileMock.mockResolvedValueOnce(Buffer.from("v1"));
 
     const response = await POST(request({ action: "write", nodeId: "node_1", path: "notes.txt", content: "v2" }));
 
@@ -370,6 +371,7 @@ describe("/api/storage/sftp-ops", () => {
     mockSftpNode();
     prismaMock.fileEntry.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "fe_1", isDeleted: false });
     statRemoteEntryMock.mockResolvedValueOnce({ size: 2, modifyTime: 1000 });
+    readRemoteFileMock.mockResolvedValueOnce(Buffer.from("v1"));
     prismaMock.fileEntry.update.mockImplementationOnce(async ({ where }) => {
       if (where.isDeleted === false) throw Object.assign(new Error("no longer live"), { code: "P2025" });
       return { id: "fe_1" };

@@ -207,7 +207,7 @@ async function verifyLogin(request: Request) {
 			login = await prisma.$transaction(async tx => {
 				const proof = await verifyTwoFactorChallenge({ userId: sessionPayload.userId, code, sealedSecret, storedRecoveryCodes: user.twoFactorRecoveryCodes }, tx);
 				if (!proof.valid) return null;
-				const lastRecoveryCode = proof.usedRecoveryCode && proof.remainingRecoveryCodes === 0;
+				const lastRecoveryCode = proof.usedRecoveryCode && proof.remainingUsableRecoveryCodes === 0;
 				// Losing the pending challenge to cancellation, replay, credential rotation
 				// or expiry rolls back the code/step this same transaction just spent.
 				const token = await createSessionToken({ userId: sessionPayload.userId, username: user.username,

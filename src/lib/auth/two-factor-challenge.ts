@@ -23,6 +23,7 @@ import {
 } from "./two-factor-challenge-shape";
 import { findMatchingTwoFactorRecoveryCode } from "./two-factor-recovery";
 import { openTwoFactorSecret } from "./two-factor-secret";
+import { usableRecoveryCodeCount } from "./two-factor-usability";
 
 export { isAcceptableTwoFactorCodeShape } from "./two-factor-challenge-shape";
 
@@ -31,7 +32,7 @@ export type TwoFactorChallengeResult = {
   /** True only when a one-use recovery code was consumed to pass the challenge. */
   usedRecoveryCode: boolean;
   /** Read from the row after its atomic update, not from the login's earlier snapshot. */
-  remainingRecoveryCodes?: number;
+  remainingUsableRecoveryCodes?: number;
 };
 
 /**
@@ -76,11 +77,11 @@ export async function verifyTwoFactorChallenge(input: {
     input.storedRecoveryCodes,
   );
   if (!matchingHash) return { valid: false, usedRecoveryCode: false };
-  const [spent] = await db.$queryRaw<Array<{ remaining: number }>>`
+  const [spent] = await db.$queryRaw<Array<{ remaining: string[] }>>`
     UPDATE "User" SET "twoFactorRecoveryCodes" = "twoFactorRecoveryCodes" - ${matchingHash}::text, "updatedAt" = ${DB_UTC_NOW}
     WHERE id = ${input.userId} AND status <> 'DISABLED' AND "twoFactorEnabled"
       AND "twoFactorSecret" = ${input.sealedSecret} AND jsonb_typeof("twoFactorRecoveryCodes") = 'array'
       AND "twoFactorRecoveryCodes" ? ${matchingHash}::text
-    RETURNING jsonb_array_length("twoFactorRecoveryCodes") AS remaining`;
-  return spent ? { valid: true, usedRecoveryCode: true, remainingRecoveryCodes: spent.remaining } : { valid: false, usedRecoveryCode: false };
+    RETURNING "twoFactorRecoveryCodes" AS remaining`;
+  return spent ? { valid: true, usedRecoveryCode: true, remainingUsableRecoveryCodes: usableRecoveryCodeCount(spent.remaining, { includeLegacy: true }) } : { valid: false, usedRecoveryCode: false };
 }

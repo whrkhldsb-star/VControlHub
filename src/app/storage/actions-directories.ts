@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { guessContentType } from "@/lib/http/mime-types";
 import { auditUserAction } from "@/lib/audit/service";
 import { requirePermission } from "@/lib/auth/authorization";
@@ -327,7 +328,7 @@ async function renameFileEntryActionImpl(
     const occupant = await prisma.fileEntry.findFirst({
       where: {
         storageNodeId: entry.storageNodeId,
-        relativePath: caseInsensitive ? { equals: newRelativePath, mode: "insensitive" } : newRelativePath,
+        relativePath: pathEquals(newRelativePath, caseInsensitive),
         id: { not: fileEntryId },
       },
       select: { id: true, isDeleted: true },
@@ -355,7 +356,7 @@ async function renameFileEntryActionImpl(
       directoryChildren = await prisma.fileEntry.findMany({
         where: {
           storageNodeId: entry.storageNodeId,
-          relativePath: { startsWith: escapeLikeLiteral(oldPrefix), ...(caseInsensitive ? { mode: "insensitive" as const } : {}) },
+          relativePath: pathStartsWith(oldPrefix, caseInsensitive),
         },
         select: { id: true, relativePath: true },
         take: DIRECTORY_CHILD_REWRITE_LIMIT + 1,

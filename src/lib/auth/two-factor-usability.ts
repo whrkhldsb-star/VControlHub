@@ -36,14 +36,16 @@ export function twoFactorSeedUsable(stored: string | null | undefined): boolean 
   }
 }
 
-/** How many stored recovery fingerprints the current key can read. */
-export function usableRecoveryCodeCount(stored: unknown): number {
+/** A legacy HMAC is potentially usable at login, but cannot prove usability on a restored instance. */
+export function usableRecoveryCodeCount(stored: unknown, { includeLegacy = false } = {}): number {
   if (!Array.isArray(stored)) return 0;
   let usable = 0;
   for (const entry of stored) {
-    if (typeof entry !== "string" || !entry.startsWith(RECOVERY_V2_PREFIX)) continue;
+    if (typeof entry !== "string") continue;
+    const sealed = entry.startsWith(RECOVERY_V2_PREFIX);
+    if (!sealed && !includeLegacy) continue;
     try {
-      const digest = decrypt(entry.slice(RECOVERY_V2_PREFIX.length));
+      const digest = sealed ? decrypt(entry.slice(RECOVERY_V2_PREFIX.length)) : entry;
       if (digest.length === 43 && Buffer.from(digest, "base64url").toString("base64url") === digest) usable += 1;
     } catch {
       // Sealed under another instance's key.

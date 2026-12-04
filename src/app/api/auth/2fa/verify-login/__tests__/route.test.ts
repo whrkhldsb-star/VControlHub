@@ -96,7 +96,7 @@ describe("POST /api/auth/2fa/verify-login", () => {
 		verifyTotpMock.mockReturnValue({ valid: true, timeStep: 12345678 });
 		prismaMock.user.updateMany.mockResolvedValue({ count: 1 });
 		prismaMock.$transaction.mockImplementation(fn => fn(prismaMock));
-		prismaMock.$queryRaw.mockResolvedValue([{ remaining: 0 }]);
+		prismaMock.$queryRaw.mockResolvedValue([{ remaining: [] }]);
 		auditUserActionMock.mockResolvedValue(undefined);
 		createSessionTokenMock.mockResolvedValue("session-token");
 		getConfiguredSessionTtlSecondsMock.mockResolvedValue(7 * 24 * 60 * 60);

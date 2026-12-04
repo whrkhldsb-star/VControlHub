@@ -290,7 +290,7 @@ describe("ticket service", () => {
   });
 
   it("keeps getTicketById unscoped without session (system path)", async () => {
-    mockPrisma.ticket.findUnique.mockResolvedValueOnce({ id: "tk1", title: "A" });
+    mockPrisma.ticket.findUnique.mockResolvedValueOnce({ id: "tk1", title: "A", comments: [] });
 
     await getTicketById("tk1");
 

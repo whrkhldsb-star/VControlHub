@@ -129,8 +129,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 	it("S5A-P2-2 · a partial inbox fan-out retries the missing recipient exactly once", async () => {
 		const channels = ["in_app"], opt = { teamId: team, onCallUserIds: [user, peer] };
 		const rule = await prisma.alertRule.create({ data: { ...ruleData, ...opt, notifyChannels: channels } });
-		const insert = notices.createNotification;
-		const stub = vi.spyOn(notices, "createNotification").mockImplementation((data, id) => data.userId === peer ? Promise.reject(new Error("temporary fixture failure")) : insert(data, id));
+		const insert = notices.createNotificationOnce;
+		const stub = vi.spyOn(notices, "createNotificationOnce").mockImplementation((data, id, claim) => data.userId === peer ? Promise.reject(new Error("temporary fixture failure")) : insert(data, id, claim));
 		const result = await runAlert(rule.id, channels, opt);
 		const where = { actionUrl: `/alert-rules?incident=${result.incidentId}` };
 		expect(await prisma.notification.findMany({ where })).toMatchObject([{ userId: user }]);

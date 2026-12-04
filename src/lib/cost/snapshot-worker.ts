@@ -230,7 +230,9 @@ export async function refreshChangedDays() {
     // change during either step leaves work for the next tick. Budget receipts dedupe alerts.
     const { value } = await prisma.setting.upsert({ where: { key }, create: { key, value: day }, update: {}, select: { value: true } });
     await finalizeDay(day);
-    await checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`));
+    // Migration markers use the day itself; real ledger changes carry a UUID.
+    // This distinction survives a crash between finalizing and clearing the marker.
+    if (value !== day) await checkBudgetAlerts(zonedDateTimeToDate(`${day}T12:00`));
     await prisma.setting.deleteMany({ where: { key, value } });
   }
 }

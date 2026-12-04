@@ -22,6 +22,22 @@ export function safeTaskFileStem(taskId: string): string {
 export const DIRECT_CONTROL = "/proc/self/fd/9";
 const pidFile = DIRECT_CONTROL + "/pid";
 export const directExitFile = DIRECT_CONTROL + "/exit";
+
+/** Old launchers wrote their status and inode receipt in sticky /tmp. Pin and
+ * validate the files before reading; never use the old path for writes. */
+export function legacyDownloadProbe(taskId: string, output: string) {
+  const exit = `/tmp/app-dl-${safeTaskFileStem(taskId)}.pid.exit`;
+  return [
+    `legacy_exit=${shellQuote(exit)}`, 'legacy_pub="$legacy_exit.publish"',
+    'safe_receipt() { [ ! -L "$1" ] && [ -f "$1" ] && exec 7<"$1" && [ ! -L "$1" ] && [ "$1" -ef /proc/self/fd/7 ] && [ -f /proc/self/fd/7 ] && [ "$(stat -Lc %u:%h /proc/self/fd/7)" = "$(id -u):1" ] && [ $((0$(stat -Lc %a /proc/self/fd/7) & 022)) -eq 0 ] && [ "$(stat -Lc %s /proc/self/fd/7)" -le 64 ]; }',
+    'if [ -e "$legacy_pub" ] || [ -L "$legacy_pub" ]; then',
+    `  if safe_receipt "$legacy_pub" && [ ! -L ${output} ] && [ -f ${output} ] && exec 3<${output} && [ ! -L ${output} ] && [ ${output} -ef /proc/self/fd/3 ] && [ "$(cat <&7)" = "$(stat -Lc %d:%i /proc/self/fd/3)" ]; then`,
+    `    printf '%s\\n' LEGACY_COMPLETED "$(stat -Lc %s /proc/self/fd/3)"; else echo UNVERIFIED; fi; exit 0`,
+    'elif [ -e "$legacy_exit" ] || [ -L "$legacy_exit" ]; then',
+    '  if safe_receipt "$legacy_exit"; then case "$(cat <&7)" in 0|""|*[!0-9]*) echo UNVERIFIED;; *) echo FAILED;; esac; else echo UNVERIFIED; fi; exit 0',
+    'fi',
+  ].join("\n");
+}
 const cancelFile = DIRECT_CONTROL + "/cancel";
 
 export function openLaunchDirectory(taskId: string, create: boolean) {

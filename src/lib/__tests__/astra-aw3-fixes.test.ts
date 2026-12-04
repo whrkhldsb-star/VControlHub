@@ -31,7 +31,7 @@ const { db, provider, retrieval, search, reserve, claim, tails } = vi.hoisted(()
     commandTemplate: { findFirst: vi.fn() }, commandRequest: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() },
     commandTarget: { findMany: vi.fn() }, executionLog: { createMany: vi.fn() }, server: { findMany: vi.fn(), count: vi.fn() },
     scheduledTask: { create: vi.fn(), findFirst: vi.fn(), findUnique: vi.fn() }, knowledgeBase: { findMany: vi.fn() },
-    playbook: { findFirst: vi.fn() }, playbookRun: { updateMany: vi.fn() }, setting: { findMany: vi.fn() },
+    playbook: { findFirst: vi.fn() }, playbookRun: { updateMany: vi.fn() }, setting: { findMany: vi.fn() }, user: { findUnique: vi.fn() },
     approvalPolicyOverride: { findMany: vi.fn() }, $queryRaw: vi.fn(), $transaction: vi.fn(),
   },
 }));

@@ -62,8 +62,24 @@ export class ContainerCommittedError extends Error {
 export class ReplacementPendingError extends BusinessError {}
 
 export function replacementJournal(error: string | null) {
-	const match = /^replacement:v1:(preserving|replacing|accepted):([0-9a-f-]{36}):([0-9a-f]{64})$/.exec(error ?? "");
-	return match ? { phase: match[1]!, installId: match[2]!, previousId: match[3]! } : null;
+	const match = /^replacement:(v1|v2):(preserving|replacing|accepted):([0-9a-f-]{36}):([0-9a-f]{64})(?::(running|stopped))?$/.exec(error ?? "");
+	if (!match || (match[1] === "v2") !== Boolean(match[5])) return null;
+	return { phase: match[2]!, installId: match[3]!, previousId: match[4]!, ...(match[5] && { previousState: match[5] }) };
+}
+
+/** Inspect the original by immutable ID before the journal authorizes any rename or stop. */
+async function originalContainerState(target: DockerTarget, id: string) {
+	const raw = (await dockerExec(target, ["inspect", "--format={{.State.Status}}|{{.Id}}", id], 10_000)).trim();
+	if (raw === `running|${id}`) return "running";
+	if (raw === `exited|${id}` || raw === `created|${id}`) return "stopped";
+	throw new ConflictError(t("backend.quickService.targetMismatch"));
+}
+
+export async function restoreOriginalRunningState(target: DockerTarget, id: string, lease?: QuickServiceLease) {
+	if (await originalContainerState(target, id) === "running") return;
+	await assertQuickServiceLease(lease);
+	await dockerExec(target, ["start", id], 30_000);
+	if (await originalContainerState(target, id) !== "running") throw new ConflictError(t("backend.quickService.targetMismatch"));
 }
 
 async function rollbackInstallToSnapshot(
@@ -381,13 +397,14 @@ export async function recreateDockerContainer(
 	await verifyDockerMounts(target, mounts);
 	const backupName = `${containerName}__prev_${installId}`;
 	const previous = await ownedContainer(target, containerName, serviceId, { storedId: notice?.previousId });
+	const previousState = previous ? await originalContainerState(target, previous) : null;
 	const where = {
 		id: serviceId, slug: tmpl.slug, instanceKey: instanceKeyForTarget(target),
 		serverId: target.kind === "local" ? null : target.serverId,
 		...(target.kind === "remote" && target.expectedTeamId !== undefined ? { server: { teamId: target.expectedTeamId, ...target.endpoint } } : {}),
 	};
 	const journal = (phase: "preserving" | "replacing" | "accepted") => withQuickServiceLease(lease, async db => {
-		const saved = await db.quickService.updateMany({ where, data: { status: "installing", containerId: previous, error: `replacement:v1:${phase}:${installId}:${previous}` } });
+		const saved = await db.quickService.updateMany({ where, data: { status: "installing", containerId: previous, error: `replacement:v2:${phase}:${installId}:${previous}:${previousState}` } });
 		if (!saved.count) throw new ConflictError(t("backend.quickService.targetMismatch"));
 	});
 	if (previous) {
@@ -402,7 +419,7 @@ export async function recreateDockerContainer(
 			throw new BusinessError(t("backend.quick-service.renameForRollbackFailed", { message: dockerErrorMessage(error) }));
 		}
 		await assertQuickServiceLease(lease);
-		{
+		if (previousState === "running") {
 			try {
 				// Renaming does not release published ports. Stop the preserved
 				// container before starting its replacement, then restart it only
@@ -412,8 +429,7 @@ export async function recreateDockerContainer(
 				try {
 					await assertQuickServiceLease(lease);
 					await dockerExec(target, ["rename", previous, containerName], 15_000);
-					await assertQuickServiceLease(lease);
-					await dockerExec(target, ["start", previous], 30_000);
+					await restoreOriginalRunningState(target, previous, lease);
 				} catch (restoreError) {
 					rethrowIfQuickServiceLeaseLost(restoreError, lease);
 					throw new ReplacementPendingError(t("backend.quick-service.previousKeptAsBackup", { name: backupName, message: dockerErrorMessage(restoreError) }));
@@ -459,8 +475,7 @@ export async function recreateDockerContainer(
 				await assertQuickServiceLease(lease);
 				await dockerExec(target, ["rename", previous, containerName], 15_000);
 				try {
-					await assertQuickServiceLease(lease);
-					await dockerExec(target, ["start", previous], 30_000);
+					if (previousState === "running") await restoreOriginalRunningState(target, previous, lease);
 				} catch (startErr) {
 					rethrowIfQuickServiceLeaseLost(startErr, lease);
 					cleanupNotes.push(t("backend.quick-service.previousRestoredNotStarted", { message: dockerErrorMessage(startErr) }));

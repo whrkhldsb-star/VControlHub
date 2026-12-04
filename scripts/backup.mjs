@@ -135,7 +135,7 @@ async function dumpDatabase(outputPath, env, embedded = false) {
   await publishBackup(outputPath, async (temporary) => {
     const schema = applicationSchema(env);
     const schemaArgs = pgDumpSchemaArgs(schema);
-    const child = trackChild(spawn(pgDump, [...connArgs, ...schemaArgs, "--no-owner", "--no-privileges", "--clean", "--if-exists"], {
+    const child = trackChild(spawn(pgDump, [...connArgs, ...schemaArgs, "--encoding=UTF8", "--no-owner", "--no-privileges", "--clean", "--if-exists"], {
       stdio: ["ignore", "pipe", "pipe"],
       env: childEnv,
     }));

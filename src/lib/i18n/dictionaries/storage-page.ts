@@ -2,6 +2,8 @@
  * i18n dictionary: `storagePage.*` (auto-generated).
  */
 export const zh: Record<string, string> = {
+  "storagePage.syncPrevious": "上一页同步任务",
+  "storagePage.syncNext": "下一页同步任务",
 	"storagePage.agent.select": "选择 Agent 服务器",
 	"storagePage.agent.hint": "创建后配对文件 Agent，再在服务器本机指定共享目录。",
 	"storagePage.agent.pair": "配对或更换文件 Agent",
@@ -123,6 +125,8 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+  "storagePage.syncPrevious": "Previous sync jobs",
+  "storagePage.syncNext": "Next sync jobs",
 	"storagePage.agent.select": "Select an Agent server",
 	"storagePage.agent.hint": "Pair the file Agent after creating the drive, then choose the shared directory on the server.",
 	"storagePage.agent.pair": "Pair or replace file Agent",

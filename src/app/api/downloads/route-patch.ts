@@ -276,7 +276,7 @@ export async function PATCH(request: Request) {
               fileName: task.fileName ?? null,
               targetPath: task.targetPath,
               sshParams,
-              requiresReceipt: Boolean(directLaunchReceipt(task.transferManifest)),
+              legacyReceipt: (directLaunchReceipt(task.transferManifest)?.receiptVersion ?? 1) === 1,
             });
             if (probe.state === "COMPLETED" || probe.state === "READY") {
               const size = probe.size;

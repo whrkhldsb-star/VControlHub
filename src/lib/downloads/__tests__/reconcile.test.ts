@@ -106,6 +106,15 @@ describe("reconcileStaleRunningDownloadTasks — direct", () => {
     expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["LEGACY_COMPLETED\n7", "UNVERIFIED"])('rechecks a pre-upgrade publication under the index lock: %s', async verified => {
+    queueStaleTasks([directRow()]);
+    ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "LEGACY_COMPLETED\n7", exitCode: 0 }).mockResolvedValueOnce({ stdout: verified, exitCode: 0 });
+    const result = await reconcileStaleRunningDownloadTasks();
+    expect(result.completed).toBe(verified.startsWith("LEGACY_COMPLETED") ? 1 : 0);
+    expect(helpers.indexDownloadedFileEntry).toHaveBeenCalledTimes(result.completed);
+    expect(ssh.execRemoteCommand).toHaveBeenLastCalledWith(expect.objectContaining({ command: expect.stringContaining("/tmp/app-dl-t-direct.pid.exit") }));
+  });
+
   it("refuses to publish when the endpoint changed after the readiness probe", async () => {
     queueStaleTasks([directRow()]);
     ssh.execRemoteCommand.mockResolvedValueOnce({ stdout: "READY\n3", exitCode: 0 });

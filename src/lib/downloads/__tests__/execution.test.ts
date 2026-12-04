@@ -201,7 +201,7 @@ describe("executeDirectDownload claim ordering", () => {
       { hostname: "fixture.invalid", address: "192.0.2.1", port: 443 });
     expect(ssh.execRemoteCommand).toHaveBeenCalledTimes(receipt ? 1 : 2);
     expect(prismaMock.downloadTask.updateMany).toHaveBeenLastCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ pid: receipt ? 1234 : 4321, transferManifest: { ...reserved, phase: "dispatched" } }),
+      data: expect.objectContaining({ pid: receipt ? 1234 : 4321, transferManifest: { ...reserved, ...(!receipt && { receiptVersion: 2 }), phase: "dispatched" } }),
     }));
   });
 

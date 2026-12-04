@@ -9,7 +9,7 @@ const { requireSessionMock, verifyTotpMock, prismaMock } = vi.hoisted(() => ({
   requireSessionMock: vi.fn(),
   verifyTotpMock: vi.fn(),
   prismaMock: {
-    $queryRaw: vi.fn(async (sql: TemplateStringsArray) => sql.join("?").includes("RETURNING jsonb_array_length") ? [{ remaining: 1 }] : []),
+    $queryRaw: vi.fn(async (sql: TemplateStringsArray) => sql.join("?").includes('RETURNING "twoFactorRecoveryCodes"') ? [{ remaining: [] }] : []),
     $transaction: vi.fn(),
     apiToken: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     user: {

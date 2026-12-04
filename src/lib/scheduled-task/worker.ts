@@ -142,7 +142,8 @@ async function dispatchDueTask(task: {
   // A task that needs approval only files a request here; it runs after someone approves it, and that
   // dispatch checks the creator again. Only an unattended task executes on the creator's own authority.
   const authz = await assertRequesterMayExecuteCommand(task.createdById, task.teamId, task.serverIds.length === 1 ? task.serverIds[0] : undefined, {
-    requireExecutePermission: !task.approvalRequired,
+    // AI standing approval rechecks execute and self-review at insertion; a demotion can still file for review.
+    requireExecutePermission: !task.approvalRequired && task.source !== "AI",
   });
   const session = authz.ok && task.serverIds.length > 1 ? await loadJobOwnerSession(task.createdById, task.teamId) : null;
   const reachable = task.serverIds.length === 1 || (session && await prisma.server.count({

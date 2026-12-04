@@ -11,6 +11,7 @@ import { Prisma } from "@prisma/client";
 import { openRepresentation, putConditionsPass } from "./representation";
 import { copyVersion, rollbackPublishedCopy } from "@/lib/storage/copy-rollback";
 import { moveMeasurement } from "@/lib/storage/move-capacity";
+import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
@@ -704,9 +705,7 @@ async function assertRecycledBytesSafe(
 
 /** Index rows at `relativePath` and below it. */
 function rowsAtOrBelow(relativePath: string, caseInsensitive = false) {
-  const exact = caseInsensitive ? { equals: relativePath, mode: "insensitive" as const } : relativePath;
-  const mode = caseInsensitive ? { mode: "insensitive" as const } : {};
-  return { OR: [{ relativePath: exact }, { relativePath: { startsWith: escapeLikeLiteral(`${relativePath}/`), ...mode } }] };
+  return { OR: [{ relativePath: pathEquals(relativePath, caseInsensitive) }, { relativePath: pathStartsWith(`${relativePath}/`, caseInsensitive) }] };
 }
 
 /**
@@ -754,13 +753,11 @@ async function revokeSharesAt(
   relativePath: string,
   caseInsensitive = false,
 ) {
-  const exact = caseInsensitive ? { equals: relativePath, mode: "insensitive" as const } : relativePath;
-  const mode = caseInsensitive ? { mode: "insensitive" as const } : {};
   await tx.shareLink.updateMany({
     where: {
       storageNodeId,
       revokedAt: null,
-      OR: [{ path: exact }, { path: { startsWith: escapeLikeLiteral(`${relativePath}/`), ...mode } }],
+      OR: [{ path: pathEquals(relativePath, caseInsensitive) }, { path: pathStartsWith(`${relativePath}/`, caseInsensitive) }],
     },
     data: { revokedAt: new Date() },
   });

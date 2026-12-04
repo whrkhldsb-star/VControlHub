@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
       findUniqueOrThrow: vi.fn(),
       updateMany: vi.fn(),
     },
-    executionLog: { findUnique: vi.fn(async (_args: { where: { id: string } }): Promise<{ id: string } | null> => ({ id: "receipt" })), create: vi.fn() },
+    executionLog: { findFirst: vi.fn(async (_args: { where: { id: { in: string[] } } }): Promise<{ id: string } | null> => ({ id: "receipt" })), create: vi.fn() },
     // Fire-and-forget in cancelActiveCommandChild: must stay thenable.
     serverAgentJob: { updateMany: vi.fn(() => Promise.resolve({ count: 0 })) },
   },
@@ -227,7 +227,7 @@ describe("executeTarget", () => {
   it.each([{ host: "replacement.invalid" }, { sshKeyId: "replacement-key" }])("refuses a target whose approved endpoint changed before the worker loaded it: %j", async (changed) => {
     const target = buildTarget();
     const receipt = approvalReceiptId(target.id, target.server);
-    mocks.prisma.executionLog.findUnique.mockImplementationOnce(async ({ where }) => where.id === receipt ? { id: receipt } : null);
+    mocks.prisma.executionLog.findFirst.mockImplementationOnce(async ({ where }) => where.id.in.includes(receipt) ? { id: receipt } : null);
     mocks.prisma.commandTarget.findUnique.mockResolvedValueOnce({ status: "RUNNING",
       commandRequest: { status: "RUNNING", requesterId: "user", teamId: "team-1", approvals: [{ id: "approval" }] } });
     mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 1 });

@@ -31,7 +31,7 @@ describe("isAcceptableTwoFactorCodeShape", () => {
 describe("verifyTwoFactorChallenge", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.execute.mockResolvedValue([{ remaining: 2 }]);
+    mocks.execute.mockResolvedValue([{ remaining: [] }]);
     mocks.userUpdateMany.mockResolvedValue({ count: 1 });
   });
 
@@ -53,6 +53,7 @@ describe("verifyTwoFactorChallenge", () => {
   it("consumes exactly the matching recovery code when no authenticator code is given", async () => {
     mocks.verifyTOTP.mockResolvedValue({ valid: false });
     const generated = createTwoFactorRecoveryCodes(3);
+    mocks.execute.mockResolvedValue([{ remaining: [generated.hashes[0], generated.hashes[2], "v2:unreadable"] }]);
 
     const result = await verifyTwoFactorChallenge({
       userId: "u1",
@@ -61,7 +62,7 @@ describe("verifyTwoFactorChallenge", () => {
       storedRecoveryCodes: generated.hashes,
     });
 
-    expect(result).toEqual({ valid: true, usedRecoveryCode: true, remainingRecoveryCodes: 2 });
+    expect(result).toEqual({ valid: true, usedRecoveryCode: true, remainingUsableRecoveryCodes: 2 });
     expect(mocks.execute).toHaveBeenCalledWith(expect.anything(), generated.hashes[1], DB_UTC_NOW, "u1", "SEED", generated.hashes[1]);
   });
 

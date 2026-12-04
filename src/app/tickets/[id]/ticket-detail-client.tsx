@@ -21,6 +21,7 @@ import { commandRequestHref } from "@/lib/ui/deep-links";
 export interface TicketUser { id: string; username: string; displayName: string | null; }
 export interface TicketComment { id: string; body: string; createdAt: string; author: TicketUser; }
 export interface Ticket {
+  nextCursor?: string | null;
   id: string; title: string; description: string; status: string; priority: string;
   createdBy: string; assigneeId: string | null; createdAt: string; updatedAt: string; closedAt: string | null;
   slaDueAt?: string | null;
@@ -42,6 +43,7 @@ type TimelineEvent = {
 const SLA_BREACH_REASON = /^SLA breach: due (\S+)$/;
 
 type TimelineResponse = {
+  nextCursor?: string | null;
   events: TimelineEvent[];
   related: {
     server: { id: string; name: string; host: string } | null;
@@ -137,6 +139,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   const [assigneeId, setAssigneeId] = useState(initial.assigneeId ?? "");
   const [timeline, setTimeline] = useState<TimelineResponse | null>(null);
   const [timelineLoading, setTimelineLoading] = useState(true);
+  const [commentsLoading, setCommentsLoading] = useState(false);
   const [commandIdInput, setCommandIdInput] = useState(initial.relatedCommandId ?? "");
   const [serverIdInput, setServerIdInput] = useState(initial.relatedServerId ?? "");
 
@@ -144,15 +147,15 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   // newer one (or before a saved link) must not put the older state back.
   const timelineVersion = useRef(0);
 
-  const loadTimeline = useCallback(async (opts?: { isStale?: () => boolean }) => {
+  const loadTimeline = useCallback(async (opts?: { isStale?: () => boolean; cursor?: string }) => {
     const version = ++timelineVersion.current;
     const stale = () => Boolean(opts?.isStale?.()) || version !== timelineVersion.current;
     setTimelineLoading(true);
     setTimelineError(null);
     try {
-      const data = await csrfFetch<TimelineResponse>(`/api/tickets/${ticket.id}/timeline`);
+      const data = await csrfFetch<TimelineResponse>(`/api/tickets/${ticket.id}/timeline${opts?.cursor ? `?cursor=${encodeURIComponent(opts.cursor)}` : ""}`);
       if (stale()) return;
-      setTimeline(data);
+      setTimeline(prev => opts?.cursor && prev ? { ...data, events: [...data.events, ...prev.events].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)) } : data);
       if (data.related.command) setCommandIdInput(data.related.command.id);
       if (data.related.server) setServerIdInput(data.related.server.id);
     } catch (e: unknown) {
@@ -162,6 +165,15 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
       if (!stale()) setTimelineLoading(false);
     }
   }, [ticket.id, t]);
+
+  const loadEarlierComments = async (cursor: string) => {
+    setCommentsLoading(true);
+    try {
+      const data = await csrfFetch<{ ticket: Ticket }>(`/api/tickets/${ticket.id}?cursor=${encodeURIComponent(cursor)}`);
+      setTicket(prev => prev.nextCursor !== cursor ? prev : { ...prev, comments: [...data.ticket.comments, ...prev.comments], nextCursor: data.ticket.nextCursor });
+    } catch (e) { reportFailure(getErrorMessage(e, t("common.requestFailed"))); }
+    finally { setCommentsLoading(false); }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -528,6 +540,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
       <div data-card className="p-5">
         <h3 className="ui-title-group mb-1">{t("ticketsDetail.timelineTitle")}</h3>
         <p className="mb-3 text-xs text-[var(--text-muted)]">{t("ticketsDetail.timelineDesc")}</p>
+        {timeline?.nextCursor && <ActionButton size="sm" disabled={timelineLoading} onClick={() => void loadTimeline({ cursor: timeline.nextCursor! })}>{t("ticketsDetail.loadEarlier")}</ActionButton>}
         {timelineLoading ? (
           <p className="text-sm text-[var(--text-muted)]">{t("ticketsDetail.timelineLoading")}</p>
         ) : !timeline ? null : timeline.events.length === 0 ? (
@@ -582,6 +595,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
           <h3 className="ui-title-group">{t("ticketsDetail.commentsTitle")}</h3>
           <CountBadge>{ticket.comments.length}</CountBadge>
         </div>
+        {ticket.nextCursor && <ActionButton size="sm" disabled={commentsLoading} onClick={() => void loadEarlierComments(ticket.nextCursor!)}>{t("ticketsDetail.loadEarlier")}</ActionButton>}
         {ticket.comments.length === 0 ? (
           <p className="text-sm text-[var(--text-muted)]">{t("ticketsDetail.commentsEmpty")}</p>
         ) : (

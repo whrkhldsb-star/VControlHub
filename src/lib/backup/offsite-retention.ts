@@ -116,7 +116,7 @@ export async function pruneOffsiteObjects(options?: {
   // Disaster-recovery bundles (recovery/) are uploaded by a script and have no database row, so they were pruned by
   // age alone - the last one included. The newest of them is kept like the newest copy of every other kind.
   const recoveryPrefix = `${prefix}recovery/`;
-  const recovery: Array<{ key: string; size: number; at: number }> = [];
+  const recovery: S3Object[] = [];
 
   const versionedKeys = new Set<string>();
   const plainReceipts = new Map<string, Receipt[]>();
@@ -175,14 +175,15 @@ export async function pruneOffsiteObjects(options?: {
   const digest = (s: string) => createHash("sha256").update(s).digest("hex");
   const pendingPrefix = `backup-prune.pending.${digest(destination)}.`;
   const markerFor = (key: string) => pendingPrefix + digest(key);
-  const attempted = new Set<string>();
-  const finish = async (key: string) => {
+  const skippedKeys = new Set<string>();
+  const identity = ({ key, size, etag, lastModified }: S3Object) => JSON.stringify({ key, size, etag, modified: Date.parse(lastModified) });
+  const finish = async (object: S3Object, value: string) => {
+    const { key, etag } = object;
     options?.signal?.throwIfAborted();
     assertDeletableObjectKey(key);
-    attempted.add(key);
-    const outcome = await client.deleteObject(key);
+    const outcome = await client.deleteObject(key, null, etag);
     // A lost acknowledgement at either boundary leaves an idempotent retry.
-    await prisma.setting.deleteMany({ where: { key: markerFor(key), value: key } });
+    await prisma.setting.deleteMany({ where: { key: markerFor(key), value } });
     if (outcome === "hidden") hiddenCurrent++;
     if (outcome !== "absent") deleted++;
     return outcome !== "absent";
@@ -195,28 +196,43 @@ export async function pruneOffsiteObjects(options?: {
       select: { key: true, value: true }, orderBy: { key: "asc" }, take: 100 });
     for (const row of pending) {
       options?.signal?.throwIfAborted();
-      if (row.key !== markerFor(row.value) || !row.value.startsWith(prefix)) continue;
-      try { await finish(row.value); } catch (error) { warn("pending offsite prune failed", row.value, error); }
+      // Legacy markers contain just a key and cannot authorize a retry.
+      const legacy = row.key === markerFor(row.value);
+      try {
+        const key = legacy ? row.value : z.object({ key: z.string() }).parse(JSON.parse(row.value)).key;
+        if (row.key !== markerFor(key) || !key.startsWith(prefix)) continue;
+        skippedKeys.add(key);
+        const current = legacy ? null : await client.headObject(key);
+        if (!current || identity({ key, ...current }) !== row.value || Date.parse(current.lastModified) >= +cutoff ||
+            protectedObjects.unversioned.has(key) || protectedObjects.versions.has(key)) {
+          await prisma.setting.deleteMany({ where: row });
+        } else skippedKeys.delete(key);
+        // Matching markers still go through normal retention, including newest recovery protection.
+      } catch (error) { warn("pending offsite prune failed", row.key, error); }
       if (deleted >= maxDeletes) break;
     }
     if (pending.length < 100) break;
     after = pending[pending.length - 1]!.key;
   }
 
-  const remove = async ({ key, size }: Pick<S3Object, "key" | "size">): Promise<boolean> => {
-    if (attempted.has(key)) return false;
+  const remove = async (object: S3Object): Promise<boolean> => {
+    const { key, size } = object;
+    if (skippedKeys.has(key) || !object.etag) return false;
+    const value = identity(object);
     try {
       // Expire the references together before removing their object. A database failure leaves the
       // copy available. A failed S3 delete leaves an expired object for the next listing to retry.
       // Keep its last uploaded size, including zero, so catch-up can distinguish expiry from a first upload.
       const data = { offsiteKey: null, offsiteUploadedAt: null, offsiteSize: String(size) };
-      await prisma.$transaction(async tx => {
+      const claimed = await prisma.$transaction(async tx => {
         const marker = markerFor(key);
-        await tx.setting.upsert({ where: { key: marker }, create: { key: marker, value: key }, update: {} });
+        const pending = await tx.setting.upsert({ where: { key: marker }, create: { key: marker, value }, update: {} });
+        if (pending.value !== value) return false;
         for (const receipt of plainReceipts.get(key) ?? []) await expireReceipt(tx, receipt);
-        await tx.vpsBackupRecord.updateMany({ where: { offsiteKey: key, offsiteVersionId: null, offsiteDestination: destination }, data });
+        await tx.vpsBackupRecord.updateMany({ where: { offsiteKey: key, offsiteVersionId: null, offsiteDestination: destination, offsiteUploadedAt: { lt: cutoff } }, data });
+        return true;
       });
-      return await finish(key);
+      return claimed && await finish(object, value);
     } catch (err) {
       warn("offsite prune delete failed", key, err);
       return false;
@@ -249,7 +265,7 @@ export async function pruneOffsiteObjects(options?: {
       if (lastModified >= cutoff) continue;
       if (protectedObjects.unversioned.has(obj.key) || protectedObjects.versions.has(obj.key) || versionedKeys.has(obj.key)) continue;
       if (isRecovery) {
-        recovery.push({ key: obj.key, size: obj.size, at: lastModified.getTime() }); // decided below, once the newest bundle is known
+        recovery.push(obj); // decided below, once the newest bundle is known
         continue;
       }
       await remove(obj);

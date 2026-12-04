@@ -2,6 +2,7 @@ import { ForbiddenError, ValidationError, NotFoundError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { projectTicket, projectTicketLinks } from "./visible-links";
 import { prisma } from "@/lib/db";
+import { historyQuery, historyPage, type HistoryCursor } from "./history-page";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { lockTicket, withTicketTransaction } from "./transaction";
 import { enqueueTicketEvent } from "@/lib/itsm/outbox";
@@ -234,7 +235,7 @@ export async function countTickets(input?: TicketListInput) {
  * (including managers who only have ticket:manage on their own team).
  * System/internal callers may omit session for unscoped lookup.
  */
-export async function getTicketById(id: string, session?: TeamSession | null) {
+export async function getTicketById(id: string, session?: TeamSession | null, cursor?: HistoryCursor) {
   const teamFilter = ticketTeamFilter(session);
   if (session) {
     const row = await prisma.ticket.findFirst({
@@ -244,23 +245,28 @@ export async function getTicketById(id: string, session?: TeamSession | null) {
         assignee: { select: { id: true, username: true, displayName: true } },
         comments: {
           include: { author: { select: { id: true, username: true, displayName: true } } },
-          orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 200,
+          ...historyQuery("c", cursor),
         },
       },
     });
-    return row ? projectTicket({ ...row, comments: row.comments.reverse() }, session) : null;
+    if (!row) return null;
+    const { comments, nextCursor } = historyPage(row.comments, []);
+    return projectTicket({ ...row, comments: comments.reverse(), nextCursor }, session);
   }
-  return prisma.ticket.findUnique({
+  const row = await prisma.ticket.findUnique({
     where: { id },
     include: {
       creator: { select: { id: true, username: true, displayName: true } },
       assignee: { select: { id: true, username: true, displayName: true } },
       comments: {
         include: { author: { select: { id: true, username: true, displayName: true } } },
-        orderBy: { createdAt: "asc" },
+        ...historyQuery("c", cursor),
       },
     },
   });
+  if (!row) return null;
+  const { comments, nextCursor } = historyPage(row.comments, []);
+  return { ...row, comments: comments.reverse(), nextCursor };
 }
 
 /**

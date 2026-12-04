@@ -665,13 +665,18 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
         // The editor saves SFTP files here: like the LOCAL editor (and the
         // version panel's promise), keep the previous body as a version first.
         // Without it an online edit of an SFTP file left no history.
-        if (indexed && !indexed.isDeleted) {
-          await snapshotFileVersionBeforeOverwrite({
+        const originalVersion = indexed && !indexed.isDeleted
+          ? await snapshotFileVersionBeforeOverwrite({
             fileEntryId: indexed.id,
             userId: session.userId,
             reason: "EDIT",
             note: "Before text editor save",
-          }).catch(() => undefined);
+          }).catch(() => undefined) : null;
+        let originalChecksum = body.expectedContentVersion ?? originalVersion?.checksumSha256;
+        // Edits without a saved version still need proof for same-size replacements.
+        if (!originalChecksum && previousStat && previousStat.size === writeBytes) {
+          const previous = await readBackingObject({ storageNode: node, relativePath: normalizedRelativePath, maxBytes: writeBytes });
+          originalChecksum = createHash("sha256").update(previous).digest("hex");
         }
         let rollback: Awaited<ReturnType<typeof writeFileIndex>>;
         try {
@@ -685,7 +690,8 @@ async function handlePost(body: SftpOpsBody, session: SessionPayload) {
         try {
           await writeBackingObject({ storageNode: node, relativePath: normalizedRelativePath, content: body.content });
         } catch (error) {
-          await reconcileBufferWrite({ storageNode: node, relativePath: normalizedRelativePath, content: Buffer.from(body.content), wasAbsent: previousStat === null, error, rollback });
+          await reconcileBufferWrite({ storageNode: node, relativePath: normalizedRelativePath, content: Buffer.from(body.content), wasAbsent: previousStat === null,
+            original: previousStat && { ...previousStat, checksum: originalChecksum }, error, rollback });
         }
         // Hand back the post-write mtime so the editor's *next* save carries a
         // token matching what is now on the remote. Reusing the local clock here

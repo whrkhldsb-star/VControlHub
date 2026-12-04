@@ -1,4 +1,4 @@
-import { approvalReceiptId } from "./approval-identity";
+import { matchingApprovalReceiptIds } from "./approval-identity";
 import { randomUUID } from "node:crypto";
 import type { CommandHaltReason, Prisma } from "@prisma/client";
 
@@ -326,8 +326,8 @@ export async function executeTarget(
 
   // Removing an approver can cascade the approval row. The endpoint receipt still fences dispatch.
   const hasEndpointReceipt = Boolean(live.commandRequest.executionLogs?.length);
-  if ((live.commandRequest.approvals.length || hasEndpointReceipt) && !await prisma.executionLog.findUnique({
-    where: { id: approvalReceiptId(target.id, target.server) }, select: { id: true },
+  if ((live.commandRequest.approvals.length || hasEndpointReceipt) && !await prisma.executionLog.findFirst({
+    where: { commandRequestId, id: { in: matchingApprovalReceiptIds(target.id, target.server) } }, select: { id: true },
   })) return failTarget(commandRequestId, target, t("backend.command.connectionChanged"));
 
   const controller = new AbortController();

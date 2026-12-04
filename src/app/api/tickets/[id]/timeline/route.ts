@@ -5,6 +5,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  *      { action: "link_command"|"unlink_command"|"link_server"|"unlink_server", commandRequestId?, serverId? }
  */
 import { NextResponse } from "next/server";
+import { requestHistoryCursor } from "@/lib/ticket/history-page";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
@@ -47,7 +48,8 @@ export async function GET(
     },
     async ({ session }) => {
       const { id } = await context.params;
-      const timeline = await getTicketTimeline(id, session);
+      const cursor = requestHistoryCursor(request);
+      const timeline = cursor ? await getTicketTimeline(id, session, cursor) : await getTicketTimeline(id, session);
       return NextResponse.json(timeline);
     },
   );

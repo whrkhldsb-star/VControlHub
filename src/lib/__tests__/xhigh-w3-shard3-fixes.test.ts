@@ -604,19 +604,21 @@ describe("P2: a quick-service operation that lost its job lease stops touching t
   });
 
   it("recreate: a lease lost after the old container was stopped creates no replacement and restores nothing", async () => {
+    h.dockerExec.mockResolvedValueOnce(`running|${"b".repeat(64)}`);
     h.ownedContainer.mockResolvedValueOnce("b".repeat(64)); // the running container to replace
     h.leaseChecksLeft.value = 4; // first check, journal, before rename, before stop
     await expect(recreateDockerContainer("svc1", {
       slug: "demo", name: "Demo", category: "other", icon: "x", description: "", image: "example/demo:latest", defaultPort: 12345, path: "/",
       envJson: {}, volumesJson: [], internalPort: 80,
     }, 12345, { target: { kind: "local" }, previousId: "b".repeat(64), lease: leaseFor() })).rejects.toBeInstanceOf(LeaseLostError);
-    expect(h.dockerExec.mock.calls.map(([, args]) => (args as string[])[0])).toEqual(["rename", "stop"]);
+    expect(h.dockerExec.mock.calls.map(([, args]) => (args as string[])[0])).toEqual(["inspect", "rename", "stop"]);
     expect(h.dockerRun).not.toHaveBeenCalled();
     expect(h.prisma.quickService.update).not.toHaveBeenCalled();
   });
 
   it("recreate: a lease lost between the rename and the stop hands the renamed original to recovery", async () => {
     const running = "b".repeat(64);
+    h.dockerExec.mockResolvedValueOnce(`running|${running}`);
     h.ownedContainer.mockResolvedValueOnce(running);
     h.leaseChecksLeft.value = 3; // first check, journal, before rename; lost before stop
     await expect(recreateDockerContainer("svc1", {
@@ -624,8 +626,8 @@ describe("P2: a quick-service operation that lost its job lease stops touching t
       envJson: {}, volumesJson: [], internalPort: 80,
     }, 12345, { target: { kind: "local" }, previousId: running, lease: leaseFor() })).rejects.toBeInstanceOf(LeaseLostError);
     const steps = h.dockerExec.mock.calls.map(([, args]) => args as string[]);
-    expect(steps.map((args) => args[0])).toEqual(["rename"]);
-    expect(h.prisma.quickService.updateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: expect.objectContaining({ containerId: running, error: expect.stringMatching(/^replacement:v1:preserving:/) }) }));
+    expect(steps.map((args) => args[0])).toEqual(["inspect", "rename"]);
+    expect(h.prisma.quickService.updateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: expect.objectContaining({ containerId: running, error: expect.stringMatching(/^replacement:v2:preserving:.*:running$/) }) }));
     expect(h.dockerRun).not.toHaveBeenCalled();
   });
 

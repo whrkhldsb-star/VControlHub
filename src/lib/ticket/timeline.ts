@@ -15,6 +15,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Prisma } from "@prisma/client";
 import { commandRequestTeamWhere, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { lockTicket } from "./transaction";
+import { historyPage, historyQuery, type HistoryCursor } from "./history-page";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -138,6 +139,7 @@ export function linkTicketServer(input: LinkInput & { serverId: string | null })
 }
 
 type TicketTimeline = {
+  nextCursor: string | null;
   ticketId: string;
   events: TimelineEvent[];
   related: {
@@ -153,20 +155,20 @@ type TicketTimeline = {
   };
 };
 
-export function getTicketTimeline(ticketId: string, session?: TeamSession | null) {
-  return prisma.$transaction((tx) => readTicketTimeline(tx, ticketId, session), { isolationLevel: "RepeatableRead" });
+export function getTicketTimeline(ticketId: string, session?: TeamSession | null, cursor?: HistoryCursor) {
+  return prisma.$transaction((tx) => readTicketTimeline(tx, ticketId, session, cursor), { isolationLevel: "RepeatableRead" });
 }
 
-async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string, session?: TeamSession | null): Promise<TicketTimeline> {
+async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string, session?: TeamSession | null, cursor?: HistoryCursor): Promise<TicketTimeline> {
   const teamFilter = ticketTeamFilter(session);
   const ticketInclude = {
     creator: { select: { username: true, displayName: true } },
     assignee: { select: { username: true, displayName: true } },
     comments: {
       include: { author: { select: { username: true, displayName: true } } },
-      orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 200,
+      ...historyQuery("c", cursor),
     },
-    escalations: { orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }], take: 200 },
+    escalations: historyQuery("e", cursor),
   };
   const ticket = session
     ? await tx.ticket.findFirst({
@@ -178,6 +180,9 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
         include: ticketInclude,
       });
   if (!ticket) throw new NotFoundError(t("backend.ticket.ticketNotFound"));
+  const history = historyPage(ticket.comments, ticket.escalations);
+  ticket.comments = history.comments;
+  ticket.escalations = history.escalations;
 
   // History lines store who acted by user id; show their name.
   const actorIds = [...new Set(ticket.escalations.map((esc) => esc.escalatedBy).filter((id): id is string => Boolean(id)))];
@@ -412,7 +417,9 @@ async function readTicketTimeline(tx: Prisma.TransactionClient, ticketId: string
 
   return {
     ticketId: ticket.id,
-    events,
+    // Context events are included on the initial page only; subsequent pages extend the ticket history.
+    events: cursor ? events.filter(event => event.id.startsWith("esc-") || event.id.startsWith("comment-")) : events,
+    nextCursor: history.nextCursor,
     related: {
       server: relatedServer,
       command: relatedCommand,

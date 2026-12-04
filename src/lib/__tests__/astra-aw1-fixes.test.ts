@@ -218,10 +218,10 @@ function loginDatabase(n: number, forcePassword = false) {
       return { count: 1 };
     } }, apiToken: { updateMany: async () => { if (hooks.failRetirement) throw new Error("database unavailable"); return { count: 0 }; } },
     $queryRaw: async (parts: TemplateStringsArray, fingerprint: string) => {
-      if (!parts.join("?").includes("RETURNING jsonb_array_length")) return [{ id: row.id }];
+      if (!parts.join("?").includes('RETURNING "twoFactorRecoveryCodes"')) return [{ id: row.id }];
       if (!draft.twoFactorRecoveryCodes.includes(fingerprint)) return [];
       draft.twoFactorRecoveryCodes = draft.twoFactorRecoveryCodes.filter(h => h !== fingerprint);
-      return [{ remaining: draft.twoFactorRecoveryCodes.length }];
+      return [{ remaining: draft.twoFactorRecoveryCodes }];
     } };
     const result = await run(tx); Object.assign(row, draft); revoked = claims; return result;
   });
@@ -253,7 +253,7 @@ describe("S1-P2-7: final-code recovery is time-limited and belongs to one sign-i
     expect(sessionRecoveryGraceExpiresAt(await verifySessionToken(responseToken(first)!))).toBeUndefined();
     await db.pending();
     // A different pending login spends the penultimate code after this route loaded all hashes.
-    db.hooks.beforeTransaction = async () => { db.row.twoFactorRecoveryCodes = db.row.twoFactorRecoveryCodes.filter(h => h !== db.codes.hashes[1]); };
+    db.hooks.beforeTransaction = async () => { db.row.twoFactorRecoveryCodes = [...db.row.twoFactorRecoveryCodes.filter(h => h !== db.codes.hashes[1]), "v2:unreadable"]; };
     const last = await db.exchange(db.codes.codes[2]!);
     expect(await last.json()).toEqual({ success: true, recoveryGrace: true });
     const until = sessionRecoveryGraceExpiresAt(await verifySessionToken(responseToken(last)!));

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { CommandHaltReason, CommandOrigin, CommandRequestStatus, Prisma } from "@prisma/client";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { loadJobOwnerSession } from "@/lib/api-token/authorization";
 import type { RoleKey } from "@/lib/auth/rbac";
 import { commandRequestTeamWhere, isGlobalTeamManager, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
 import { prisma, isUniqueViolation } from "@/lib/db";
@@ -40,7 +41,7 @@ import { maskCommandOutput } from "./output-masker";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
 
-import { approvalEndpointSelect, approvalReceiptId, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
+import { approvalEndpointSelect, approvalReceiptId, matchingApprovalReceiptIds, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/ai/config-write-policy";
 
@@ -795,11 +796,12 @@ export async function createCommandRequest(
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
   // Scheduled task approval is fixed when saved, except global `always` overrides unattended runs.
-  const scheduledTaskApproval = (approvalRequired: boolean | undefined, aiSchedule = false): { requiresApproval: boolean; decisionSource: CommandDecisionSource | null } => {
-    const needsReview = aiSchedule ? decideCommandApproval({ policies, origin: "AI_AUTOMATION", riskLevel: assessment.level,
-      denylisted: assessment.denylisted, submitterMayExecute: true, requestedReview: approvalRequired }).requiresApproval
-      : policies.commandApprovalPolicy === "always" || approvalRequired === true;
-    return { requiresApproval: needsReview, decisionSource: needsReview ? null : "STANDING_APPROVAL" };
+  const standingApproval = (needsReview: boolean) => ({ requiresApproval: needsReview, decisionSource: needsReview ? null : "STANDING_APPROVAL" as const });
+  const scheduledTaskApproval = (requested?: boolean) => standingApproval(policies.commandApprovalPolicy === "always" || requested === true);
+  const aiStandingApproval = (requested: boolean, submitterMayExecute: boolean, canSelfApprove: boolean) => {
+    const decision = decideCommandApproval({ policies, origin: "AI_AUTOMATION", riskLevel: assessment.level,
+      denylisted: assessment.denylisted, submitterMayExecute, requestedReview: requested });
+    return standingApproval(requested || decision.effectivePolicy === "always" || !submitterMayExecute || (decision.requiresApproval && !canSelfApprove));
   };
 
   if (internalOptions?.approveOnCreate) {
@@ -827,25 +829,8 @@ export async function createCommandRequest(
       internalOptions?.submitterMayExecute !== undefined
         ? internalOptions.submitterMayExecute
         : !session || sessionHasPermission(session, "command:execute");
-    const decision = decideCommandApproval({
-      policies,
-      origin: "AI_AUTOMATION",
-      riskLevel: assessment.level,
-      denylisted: assessment.denylisted,
-      submitterMayExecute,
-      requestedReview: false,
-    });
     const canSelfApprove = !session || maySelfReviewCommands(session, policies.commandSelfReview);
-    if (
-      decision.effectivePolicy === "always" ||
-      !submitterMayExecute ||
-      (decision.requiresApproval && !canSelfApprove)
-    ) {
-      requiresApproval = true;
-    } else {
-      requiresApproval = false;
-      decisionSource = "STANDING_APPROVAL";
-    }
+    ({ requiresApproval, decisionSource } = aiStandingApproval(false, submitterMayExecute, canSelfApprove));
   } else if (
     origin === "AI_CHAT" &&
     (internalOptions?.decisionSource === "AI_MODE_FULL_AUTO" ||
@@ -970,8 +955,13 @@ export async function createCommandRequest(
         const live = await scheduledTaskGuard(tx);
         recordReceipts ||= Boolean(live.recordEndpointReceipts);
         if (origin === "SCHEDULED_TASK") {
-          ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired, live.aiSchedule));
-          if (live.aiSchedule) policyEvidence.effectivePolicy = resolveEffectivePolicyForOrigin(policies, "AI_AUTOMATION");
+          if (live.aiSchedule) {
+            const creator = live.approvalRequired ? null : await loadJobOwnerSession(payload.requesterId, teamId, tx);
+            ({ requiresApproval, decisionSource } = aiStandingApproval(live.approvalRequired, !!creator && sessionHasPermission(creator, "command:execute"), maySelfReviewCommands(creator, policies.commandSelfReview)));
+            policyEvidence.effectivePolicy = resolveEffectivePolicyForOrigin(policies, "AI_AUTOMATION");
+          } else {
+            ({ requiresApproval, decisionSource } = scheduledTaskApproval(live.approvalRequired));
+          }
         }
       }
       const created = await insert(tx);
@@ -1156,7 +1146,7 @@ export async function reviewCommandRequest(
         : [];
       if (existingReceipts.length > 0) {
         const receiptIds = new Set(existingReceipts.map((row) => row.id));
-        if (targets.some((target) => !receiptIds.has(approvalReceiptId(target.id, target.server)))) {
+        if (targets.some((target) => !matchingApprovalReceiptIds(target.id, target.server).some(id => receiptIds.has(id)))) {
           throw new ConflictError(t("backend.command.connectionChanged"));
         }
       } else if (targets.length > 0) {

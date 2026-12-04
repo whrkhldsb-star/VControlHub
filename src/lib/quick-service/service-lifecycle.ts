@@ -42,7 +42,7 @@ import {
 	writeQuickServiceAudit,
 	type HostVolumeDeletionPlan,
 } from "./service-internals";
-import { ContainerCommittedError, ReplacementPendingError, replacementJournal, installService, recreateDockerContainer } from "./service-lifecycle-install";
+import { ContainerCommittedError, ReplacementPendingError, replacementJournal, restoreOriginalRunningState, installService, recreateDockerContainer } from "./service-lifecycle-install";
 import { resolveQuickServiceExecutionTarget, type QuickServiceRequester } from "./execution-authorization";
 import { assertQuickServiceLease, rethrowIfQuickServiceLeaseLost, withQuickServiceLease, type QuickServiceLease } from "./lease";
 import { SERVICE_CATALOG } from "./catalog";
@@ -515,27 +515,39 @@ async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requ
 
 	const containerName = safeContainerName(svc.slug);
 	const journal = replacementJournal(svc.error);
+	let reconciledId: string | null = null;
 	if (journal) {
-		// Never infer absence from the canonical name during replacement. Both identities are checked
-		// independently; a name collision, unreadable daemon or unaccepted replacement leaves the journal intact.
+		// Check both identities. A healthy process is not proof that post-install setup completed.
 		const original = await ownedContainer(target, journal.previousId, svc.id, { storedId: journal.previousId });
 		const current = await ownedContainer(target, containerName, svc.id, { storedId: journal.previousId, reconcile: true });
 		const backupName = `${containerName}__prev_${journal.installId}`;
+		if (current && current !== original) {
+			if (await ownedContainer(target, containerName, svc.id, { storedId: current, installId: journal.installId }) !== current) throw new ConflictError(t("backend.quickService.targetMismatch"));
+		}
 		if (original && current !== original) {
 			const backup = await ownedContainer(target, backupName, svc.id, { storedId: journal.previousId });
 			if (backup !== original) throw new ConflictError(t("backend.quickService.targetMismatch"));
-			if (!current) {
-				await assertQuickServiceLease(lease);
-				await dockerExec(target, ["rename", original, containerName], 15_000);
-			} else {
-				await ownedContainer(target, containerName, svc.id, { storedId: current, installId: journal.installId });
+			if (current && journal.phase === "accepted") {
 				await assertContainerStarted(target, current, lease?.signal);
 				await assertQuickServiceLease(lease);
 				await dockerExec(target, ["rm", "-f", original], 15_000);
+				reconciledId = current;
+			} else {
+				if (current) {
+					await assertQuickServiceLease(lease);
+					await dockerExec(target, ["rm", "-f", current], 15_000);
+				}
+				await assertQuickServiceLease(lease);
+				await dockerExec(target, ["rename", original, containerName], 15_000);
+				reconciledId = original;
 			}
-		} else if (current && current !== original) {
-			await ownedContainer(target, containerName, svc.id, { storedId: current, installId: journal.installId });
+		} else if (original || (current && journal.phase === "accepted")) {
+			reconciledId = original ?? current;
+		} else {
+			throw new ConflictError(t("backend.quickService.targetMismatch"));
 		}
+		// Also covers interruption after rename and before start, with the original already canonical.
+		if (original && reconciledId === original && journal.previousState === "running") await restoreOriginalRunningState(target, original, lease);
 	}
 	async function missing() {
 		await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status: "stopped", containerId: null, ...(journal && { error: null }) });
@@ -554,6 +566,7 @@ async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requ
 		// The container that exists now, with its id: an install whose final
 		// save failed left the row "installing" with the replaced container's id.
 		let id = await ownedContainer(target, containerName, svc.id, { storedId: svc.containerId, reconcile: svc.status === "installing" });
+		if (journal && id !== reconciledId) throw new ConflictError(t("backend.quickService.targetMismatch"));
 		if (!id && svc.containerId) {
 			// Includes interrupted replacements written before the journal existed.
 			id = await ownedContainer(target, svc.containerId, svc.id, { storedId: svc.containerId });
@@ -563,6 +576,7 @@ async function syncServiceStatusUnlocked(slug: string, instanceKey: string, requ
 		const [state = "", containerId = ""] = (await dockerExec(target, ["inspect", "--format={{.State.Status}}|{{.Id}}", id], 10_000)).trim().split("|");
 		if (containerId !== id || !state) throw new ConflictError(t("backend.quickService.targetMismatch"));
 		const status = state === "running" ? "running" : "stopped";
+		if (id === journal?.previousId && journal.previousState === "running" && status !== "running") throw new ConflictError(t("backend.quickService.targetMismatch"));
 		await saveServiceState(lease, serviceWhere(slug, instanceKey, target), { status, error: null, containerId: id });
 		await writeQuickServiceAudit({
 			target,

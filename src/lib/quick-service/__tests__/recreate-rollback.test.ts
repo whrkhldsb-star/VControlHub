@@ -150,6 +150,35 @@ beforeEach(() => {
 });
 
 describe("quick-service update keeps the previous container on failure", () => {
+	const install = "00000000-0000-4000-8000-000000000002";
+	function interrupted(phase: string, previousState: string) {
+		const original = docker.get("qs-demo")!;
+		original.state = "exited";
+		docker.set(`qs-demo__prev_${install}`, original);
+		docker.set("qs-demo", { ...original, id: "b".repeat(64), image: "replacement", state: "running", instance: serviceRow.id, install });
+		prismaMock.quickService.findUnique.mockResolvedValue({ ...serviceRow, status: "installing", error: `replacement:v2:${phase}:${install}:${original.id}:${previousState}` });
+	}
+	it.each(["running", "stopped"])("rolls back an unaccepted healthy replacement to its %s original", async state => {
+		interrupted("replacing", state);
+		await expect(syncServiceStatus("demo")).resolves.toBe(state);
+		expect([...docker.keys()]).toEqual(["qs-demo"]);
+		expect(docker.get("qs-demo")).toMatchObject({ id: serviceRow.containerId, state: state === "running" ? "running" : "exited" });
+	});
+	it("preserves the journal when restart does not stick, then retries after the rename", async () => {
+		interrupted("replacing", "running");
+		faults.startLeaves = "exited";
+		await expect(syncServiceStatus("demo")).rejects.toMatchObject({ status: 409 });
+		expect(prismaMock.quickService.update).not.toHaveBeenCalled();
+		faults.startLeaves = "running";
+		await expect(syncServiceStatus("demo")).resolves.toBe("running");
+		oldContainerIsBackAndRunning();
+	});
+	it("removes the backup of an accepted replacement", async () => {
+		interrupted("accepted", "running");
+		await expect(syncServiceStatus("demo")).resolves.toBe("running");
+		expect([...docker.keys()]).toEqual(["qs-demo"]);
+		expect(docker.get("qs-demo")?.id).toBe("b".repeat(64));
+	});
 	it("recovers a preserved original by identity when nothing exists under the canonical name", async () => {
 		const install = "00000000-0000-4000-8000-000000000002", backup = `qs-demo__prev_${install}`;
 		docker.set(backup, docker.get("qs-demo")!);

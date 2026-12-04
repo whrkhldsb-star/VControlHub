@@ -656,6 +656,7 @@ const INTERNAL_SETTING_PREFIXES = [
   "alerts.defaultRulesSeeded",
   "alerts.scan.",
   "agent.install.",
+  "quick-service.reveal.",
   "file-agent-write:",
 ] as const;
 

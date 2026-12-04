@@ -24,7 +24,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
-import { directExitFile, directStagePath, openLaunchDirectory, safeTaskFileStem, shellQuote } from "@/lib/downloads/remote-command";
+import { directExitFile, directStagePath, legacyDownloadProbe, openLaunchDirectory, safeTaskFileStem, shellQuote } from "@/lib/downloads/remote-command";
 import { ensureAria2Daemon, removeDownload } from "@/lib/aria2/service";
 import { t } from "@/lib/i18n/service-translations";
 import { rm } from "node:fs/promises";
@@ -43,7 +43,7 @@ const UNREACHABLE_FAIL_MS = 6 * 60 * 60_000;
 const DEFAULT_LIMIT = 20;
 
 type ProbeResult =
-  | { state: "COMPLETED" | "READY"; size: string; resolvedFileName: string }
+  | { state: "COMPLETED" | "READY"; size: string; resolvedFileName: string; legacy?: boolean }
   | { state: "FAILED" }
   | { state: "RUNNING"; completedBytes: string | null; totalBytes: string | null }
   | { state: "UNKNOWN" }
@@ -65,6 +65,7 @@ export async function probeDirectDownloadRemote(input: {
   targetPath: string;
   sshParams: SshParams;
   requiresReceipt?: boolean;
+  legacyReceipt?: boolean;
 }): Promise<ProbeResult> {
   const stem = safeTaskFileStem(input.taskId);
   const pidFile = "/proc/self/fd/9/pid";
@@ -74,6 +75,7 @@ export async function probeDirectDownloadRemote(input: {
   const output = shellQuote(outputPath);
   const stage = shellQuote(directStagePath(input.taskId, input.targetPath));
   const probeCommand = [
+    ...(input.legacyReceipt ? [legacyDownloadProbe(input.taskId, output)] : []),
     openLaunchDirectory(input.taskId, false),
     `id=${shellQuote(stem)}`,
     'pat="\\\\.vch-$id\\\\.part"',
@@ -105,10 +107,10 @@ export async function probeDirectDownloadRemote(input: {
   });
   if (exitCode != null && exitCode !== 0) return { state: "UNVERIFIED" };
   const [remoteState, sizeLine, resolvedPathLine] = stdout.trim().split(/\r?\n/);
-  if (remoteState === "COMPLETED" || remoteState === "READY") {
+  if (remoteState === "COMPLETED" || remoteState === "READY" || (input.legacyReceipt && remoteState === "LEGACY_COMPLETED")) {
     const size = /^\d+$/.test(sizeLine ?? "") ? sizeLine ?? null : null;
     if (size === null) return { state: "FAILED" };
-    return { state: remoteState, size, resolvedFileName: resolvedName };
+    return remoteState === "LEGACY_COMPLETED" ? { state: "COMPLETED", size, resolvedFileName: resolvedName, legacy: true } : { state: remoteState, size, resolvedFileName: resolvedName };
   }
   if (remoteState === "UNVERIFIED") return { state: "UNVERIFIED" };
   if (remoteState === "FAILED") return { state: "FAILED" };
@@ -188,7 +190,7 @@ export async function reconcileDirectTask(
       url: task.url,
       fileName: task.fileName,
       targetPath: task.targetPath,
-      requiresReceipt: Boolean(directLaunchReceipt(task.transferManifest)),
+      legacyReceipt: (directLaunchReceipt(task.transferManifest)?.receiptVersion ?? 1) === 1,
       sshParams,
     });
   } catch (err) {

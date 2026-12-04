@@ -1076,9 +1076,13 @@ function inspectDumpStatement(sql, schema, enums) {
     }
   } else if (take("SET")) {
     if (take("SEARCH_PATH")) { if (!any("=", "TO")) reject(); do { const name = ident(); if (name !== "pg_catalog") scope(name); } while (take(",")); action = "drop"; }
-    else {
+    else if (take("CLIENT_ENCODING")) {
+      need("=");
+      const encoding = string();
+      if (!/^\w+$/.test(encoding) || !SAFE_CLIENT_ENCODING_LINE.test(`SET client_encoding = '${encoding}';`)) reject();
+    } else {
       const setting = ident(); need("=");
-      const allowed = new Map(Object.entries({ statement_timeout: "0", lock_timeout: "0", idle_in_transaction_session_timeout: "0", transaction_timeout: "0", client_encoding: "'UTF8'", standard_conforming_strings: "ON", check_function_bodies: "FALSE", xmloption: "CONTENT", client_min_messages: "WARNING", row_security: "OFF", default_tablespace: "''", default_table_access_method: "HEAP" }));
+      const allowed = new Map(Object.entries({ statement_timeout: "0", lock_timeout: "0", idle_in_transaction_session_timeout: "0", transaction_timeout: "0", standard_conforming_strings: "ON", check_function_bodies: "FALSE", xmloption: "CONTENT", client_min_messages: "WARNING", row_security: "OFF", default_tablespace: "''", default_table_access_method: "HEAP" }));
       if (!allowed.has(setting)) reject(); need(allowed.get(setting));
     }
   } else reject();

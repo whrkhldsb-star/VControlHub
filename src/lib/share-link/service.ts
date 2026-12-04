@@ -1,6 +1,7 @@
 import { isWindowsStorageBasePath } from "@/lib/storage/path-utils";
 import { noRecycledAncestorSql } from "@/lib/storage/archive-access";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 
@@ -548,12 +549,11 @@ export async function listShareLinkPage(session: ShareListSession, options: Shar
         ...(readable.nodesWithoutGrants.length > 0 ? [{ storageNodeId: { in: readable.nodesWithoutGrants } }] : []),
         ...readable.grantRules.map((rule) => {
           if (!rule.pathPrefix) return { storageNodeId: rule.storageNodeId };
-          const mode = rule.caseInsensitive ? { mode: "insensitive" as const } : {};
           return {
             storageNodeId: rule.storageNodeId,
             OR: [
-              { path: rule.caseInsensitive ? { equals: rule.pathPrefix, mode: "insensitive" as const } : rule.pathPrefix },
-              { path: { startsWith: `${escapeLikeLiteral(rule.pathPrefix)}/`, ...mode } },
+              { path: pathEquals(rule.pathPrefix, rule.caseInsensitive) },
+              { path: pathStartsWith(`${rule.pathPrefix}/`, rule.caseInsensitive) },
             ],
           };
         }),

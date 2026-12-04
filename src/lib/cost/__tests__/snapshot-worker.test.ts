@@ -9,6 +9,7 @@
  *   - 重入保护 (state.running)
  */
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
+import { prisma } from "@/lib/db";
 import { checkBudgetAlerts, syncServerMonthlyCosts } from "../service";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -57,6 +58,7 @@ vi.mock("@/lib/logging", () => ({
 vi.mock("@/lib/db", () => ({
   prisma: {
     $queryRaw: vi.fn(async () => []),
+    setting: { upsert: vi.fn(), deleteMany: vi.fn() },
     $transaction: async (work: (tx: unknown) => Promise<void>) => work({
       costEntry: { groupBy: groupByMock }, setting: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       costSnapshot: { findFirst: lastSnapshot },
@@ -187,6 +189,17 @@ describe("cost-snapshot-worker", () => {
     await vi.waitFor(() => expect(a.running).toBe(false));
     // Don't leave the interval timer running in the test process.
     worker.stopCostSnapshotWorkerForTests();
+  });
+
+  it("backfills legacy closed days without notifying but retains alerts for ledger changes", async () => {
+    const day = "2025-01-10";
+    for (const marker of [day, "ledger-edit"]) {
+      vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ day }]);
+      vi.mocked(prisma.setting.upsert).mockResolvedValueOnce({ key: `cost.snapshot.dirty.${day}`, value: marker, updatedAt: new Date(), updatedBy: null });
+      await worker.refreshChangedDays();
+      expect(checkBudgetAlerts).toHaveBeenCalledTimes(marker === day ? 0 : 1);
+    }
+    expect(upsertDailySnapshotMock).toHaveBeenCalledTimes(2);
   });
 
   it("runCostSnapshotWorkerOnce enqueues, claims, snapshots, completes", async () => {

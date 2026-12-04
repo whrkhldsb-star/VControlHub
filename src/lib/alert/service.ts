@@ -128,13 +128,19 @@ function parseAlertRuleCursor(after?: string): Prisma.AlertRuleWhereInput | null
 }
 
 export async function listAlertRules(session?: TeamSession | null, page?: { after?: string; take: number }) {
-	const cursorWhere = parseAlertRuleCursor(page?.after);
-	const rows = await prisma.alertRule.findMany({
-		where: { ...(session ? activeCustomerTeamWhere(session) : {}), ...(cursorWhere ?? {}) },
-		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-		take: page?.take,
-	});
-	return visibleRuleTargets(rows, session);
+	let after = page?.after;
+	const visible: AlertRule[] = [];
+	const take = Math.min(page?.take ?? 200, 201);
+	while (!page || visible.length < page.take) {
+		const rows = await prisma.alertRule.findMany({
+			where: { ...(session ? activeCustomerTeamWhere(session) : {}), ...parseAlertRuleCursor(after) },
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }], take,
+		});
+		visible.push(...await visibleRuleTargets(rows, session));
+		if (rows.length < take) break;
+		after = formatAlertRuleCursor(rows[rows.length - 1]!);
+	}
+	return page ? visible.slice(0, page.take) : visible;
 }
 
 async function visibleRuleTargets<R extends Pick<AlertRule, "serverIds" | "teamId" | "enabled">>(rows: R[], session?: TeamSession | null) {

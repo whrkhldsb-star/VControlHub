@@ -16,6 +16,7 @@ import { rememberRuntimeSettingNumber } from "@/lib/runtime-settings/cached";
 import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
 import { invalidateApprovalPolicyCache, isApprovalPolicySettingKey } from "@/lib/command/approval-policy-settings";
+import { DEFAULT_APPROVAL_POLICIES as policyDefaults } from "@/lib/command/approval-policy";
 import {
 	invalidateMaskOutputAtRestCache,
 	MASK_OUTPUT_AT_REST_SETTING_KEY,
@@ -94,13 +95,13 @@ const DEFAULTS: Record<string, string> = {
 	// Sync login to target servers that follow the platform setting: the way it always worked unless changed.
 	"sync.targetAuthDefault": "credential",
 	// R19: Command & AI approval policy defaults
-	"command.approvalPolicy": "never",
-	"ai.commandApprovalPolicy": "high_risk",
-	"deploy.approvalPolicy": "always",
-	"command.selfReview": "platform_admins",
+	"command.approvalPolicy": policyDefaults.commandApprovalPolicy,
+	"ai.commandApprovalPolicy": policyDefaults.aiCommandApprovalPolicy,
+	"deploy.approvalPolicy": policyDefaults.deployApprovalPolicy,
+	"command.selfReview": policyDefaults.commandSelfReview,
 	"command.maskOutputAtRest": "true",
-	"ai.maxAutomationMode": "full_auto",
-	"ai.fullAutoAllowCritical": "false",
+	"ai.maxAutomationMode": policyDefaults.aiMaxAutomationMode,
+	"ai.fullAutoAllowCritical": String(policyDefaults.aiFullAutoAllowCritical),
 	...Object.fromEntries(
 		Object.entries(RUNTIME_SETTING_DEFINITIONS).map(([key, definition]) => [key, String(definition.defaultValue)])
 	),

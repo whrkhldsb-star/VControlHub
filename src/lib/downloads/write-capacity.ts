@@ -1,6 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { quotaGrantPolicy } from "@/lib/storage/quota-policy";
-import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { prisma } from "@/lib/db";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -36,11 +36,10 @@ export async function downloadWriteCapacity(input: Parameters<typeof getStorageW
   if (!writable) return { denied: true, maxFileBytes: BigInt(0), remainingBytes: BigInt(0) };
   let maxFileBytes: bigint | null = null;
   let remainingBytes: bigint | null = null;
-  const mode = caseInsensitive ? { mode: "insensitive" as const } : {};
   const replaced = fileName && matching.some(grant => grant.quotaBytes !== null) ? await db.fileEntry.findFirst({
     where: {
       storageNodeId: input.storageNodeId,
-      relativePath: caseInsensitive ? { equals: path.path, mode: "insensitive" as const } : path.path,
+      relativePath: pathEquals(path.path, caseInsensitive),
       entryType: "FILE",
       isDeleted: false,
     },
@@ -51,11 +50,11 @@ export async function downloadWriteCapacity(input: Parameters<typeof getStorageW
     if (grant.quotaBytes === null) continue;
     const prefix = normalizeStorageTargetDirectory(grant.pathPrefix);
     if (!prefix.ok) continue;
-    const exactPrefix = caseInsensitive ? { equals: prefix.path, mode: "insensitive" as const } : prefix.path;
+    const exactPrefix = pathEquals(prefix.path, caseInsensitive);
     const usage = await db.fileEntry.aggregate({
       // Soft-deleted (recycle-bin) files still occupy disk space under the grant.
       where: { storageNodeId: input.storageNodeId, entryType: "FILE",
-        ...(prefix.path && { OR: [{ relativePath: exactPrefix }, { relativePath: { startsWith: escapeLikeLiteral(prefix.path + "/"), ...mode } }] }) },
+        ...(prefix.path && { OR: [{ relativePath: exactPrefix }, { relativePath: pathStartsWith(prefix.path + "/", caseInsensitive) }] }) },
       _sum: { size: true },
     });
     const available = grant.quotaBytes - (usage._sum.size ?? BigInt(0)) + (replaced?.size ?? BigInt(0));

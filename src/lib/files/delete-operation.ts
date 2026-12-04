@@ -1,4 +1,5 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { auditUserAction } from "@/lib/audit/service";
 import { localPathVersion, localRootIdentity } from "@/lib/storage/local-identity";
@@ -30,15 +31,14 @@ export async function findAffectedShareIds(input: {
   isDirectory: boolean;
   caseInsensitive?: boolean;
 }): Promise<string[]> {
-  const mode = input.caseInsensitive ? { mode: "insensitive" as const } : {};
   const shares = await prisma.shareLink.findMany({
     where: {
       storageNodeId: input.storageNodeId,
       revokedAt: null,
       OR: [
-        { path: input.caseInsensitive ? { equals: input.relativePath, mode: "insensitive" as const } : input.relativePath },
+        { path: pathEquals(input.relativePath, !!input.caseInsensitive) },
         ...(input.isDirectory
-          ? [{ path: { startsWith: escapeLikeLiteral(`${input.relativePath}/`), ...mode } }]
+          ? [{ path: pathStartsWith(`${input.relativePath}/`, !!input.caseInsensitive) }]
           : []),
         { entryType: "DIRECTORY" },
       ],
