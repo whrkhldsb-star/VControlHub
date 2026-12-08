@@ -16,7 +16,7 @@ import { assertSessionCredentialBinding, captureSessionCredentialBinding } from 
 import { openTwoFactorEnrollmentToken } from "@/lib/auth/two-factor-enrollment";
 import { sealTwoFactorSecret } from "@/lib/auth/two-factor-secret";
 import { createTwoFactorRecoveryCodes } from "@/lib/auth/two-factor-recovery";
-import { updateTwoFactorCredentials } from "@/lib/auth/two-factor-settings";
+import { applyTwoFactorCredentials } from "@/lib/auth/two-factor-settings";
 import { refreshedSessionResponse } from "@/lib/auth/refreshed-session-response";
 import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
@@ -83,7 +83,7 @@ export async function POST(request: Request) {
       const recovery = createTwoFactorRecoveryCodes();
 
       // Encrypt at rest — DB dumps / backups must not yield usable TOTP seeds.
-      const credentialBinding = await updateTwoFactorCredentials(session, existing, {
+      const { credentialBinding, revokedApiTokens } = await applyTwoFactorCredentials(session, existing, {
           twoFactorEnabled: true,
           twoFactorSecret: sealTwoFactorSecret(secret),
           twoFactorRecoveryCodes: recovery.hashes,
@@ -97,8 +97,9 @@ export async function POST(request: Request) {
       await auditUserAction(
         session.userId,
         "auth.2fa.enable",
-        { userId: session.userId },
-        "INFO",
+        { userId: session.userId, revokedApiTokens },
+        // Tokens issued before the second factor existed are revoked with the old sessions: say so in the trail.
+        revokedApiTokens > 0 ? "WARNING" : "INFO",
         accountSecurityAuditTeam(session),
       );
 
@@ -107,6 +108,7 @@ export async function POST(request: Request) {
       return refreshedSessionResponse(session, request, {
         success: true,
         recoveryCodes: recovery.codes,
+        revokedApiTokens,
       }, credentialBinding);
     },
   );

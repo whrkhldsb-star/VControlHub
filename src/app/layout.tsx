@@ -8,6 +8,7 @@ import "./globals.css";
 
 import { PreferenceCacheSession } from "@/lib/preferences/cache-session";
 import { SidebarLoader } from "@/components/sidebar-loader";
+import { CustomerScopeGuard } from "@/components/customer-switcher";
 import { ToastProvider } from "@/components/toast-provider";
 import { StorageUploadProvider, StorageUploadStatus } from "@/components/storage/storage-upload-provider";
 import { MobileNav } from "@/components/mobile-nav";
@@ -151,6 +152,8 @@ export default async function RootLayout({
 							</div>
 							{shouldRenderAuthenticatedChrome && (
 								<>
+									{/* The customer this tab was rendered for: a switch in another tab blocks it until it reloads. */}
+									{session ? <CustomerScopeGuard userId={session.userId} teamId={session.currentTeamId ?? null} /> : null}
 									<MobileNav declaredPermissionsByHref={declaredPermissionsByHref} />
 									<GlobalSearch declaredPermissionsByHref={declaredPermissionsByHref} />
 									<KeyboardShortcuts declaredPermissionsByHref={declaredPermissionsByHref} />

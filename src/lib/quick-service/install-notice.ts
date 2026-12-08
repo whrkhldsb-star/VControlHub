@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import { buildQuickServiceAccessUrl } from "./access-url";
 import { config } from "@/lib/config/env";
 import type { ServiceTemplate } from "./types";
+import { supportsCredentialReset } from "./credential-reset";
 
 export type QuickServiceCredential = {
 	label: string;
@@ -186,6 +187,21 @@ export function prepareInstallSecrets(template: ServiceTemplate): PreparedInstal
 	const credentials = collectStaticEnvCredentials(template.envJson, reportedKeys);
 	const notes = DEFAULT_CREDENTIAL_NOTES[template.slug] ?? ["This app does not declare fixed initial credentials; please complete initialization per the first-launch page or container logs."];
 	return { template, credentials, notes };
+}
+
+/**
+ * Fresh secrets for an installed service, or null when recreating its container would not change its
+ * sign-in details (see credential-reset.ts). The stored secret is dropped first, so the rule generates a new
+ * one instead of keeping it.
+ */
+export function regenerateInstallSecrets(template: ServiceTemplate): PreparedInstallSecrets | null {
+	if (!supportsCredentialReset(template.slug)) return null;
+	if (template.slug === "alist") return prepareInstallSecrets(template);
+	const rule = APP_CREDENTIAL_RULES[template.slug];
+	if (!rule) return null;
+	const envJson = { ...template.envJson };
+	delete envJson[rule.passwordEnv];
+	return applyCredentialRule({ ...template, envJson }, rule);
 }
 
 export function buildInstallNotice(

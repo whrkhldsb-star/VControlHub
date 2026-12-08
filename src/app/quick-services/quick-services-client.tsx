@@ -243,6 +243,7 @@ export function QuickServicesClient({
 			onUpdate={() => requestUpdate(item)}
 			onSync={() => actions.doAction(item.slug, "sync")}
 			onUninstall={() => requestUninstall(item)}
+			onResetCredentials={() => void actions.doAction(item.slug, "reset_credentials")}
 			dockerHref={dockerHref}
 			accessHost={quickServiceAccessHost}
 			accessProtocol={quickServiceAccessProtocol}

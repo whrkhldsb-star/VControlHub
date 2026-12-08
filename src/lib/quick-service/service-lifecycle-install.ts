@@ -554,6 +554,14 @@ async function applyPostInstallSetup(target: DockerTarget, tmpl: ServiceTemplate
 	}
 }
 
+/**
+ * Hand freshly generated sign-in details to the operator who asked for them: stored encrypted behind a
+ * reveal link in their notifications, never in the job result or the task history.
+ */
+export function notifyQuickServiceCredentials(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget, containerId: string) {
+	return notifyQuickServiceInstallSuccess(userId, tmpl, hostPort, credentials, notes, target, containerId);
+}
+
 async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget, containerId: string) {
 	if (!userId) return;
 	try {

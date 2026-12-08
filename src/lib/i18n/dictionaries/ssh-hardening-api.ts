@@ -13,7 +13,11 @@ export const zh: Record<string, string> = {
 	"backend.ssh.hostKeyApprovalRequired":
 		"首次连接需要确认 SSH 主机指纹：{fingerprint}。请勾选“我已验证并信任该 SSH 主机指纹”后重新提交。",
 	"backend.ssh.hostKeyChanged":
-		"SSH 主机指纹与已保存记录不一致，连接已被阻止。已保存：{expected}；当前：{actual}。这可能意味着服务器重装或存在中间人攻击，请核实后再更新指纹。",
+		"SSH 主机指纹与已保存记录不一致，连接已被阻止。已保存：{expected}；当前：{actual}。这可能意味着服务器重装或存在中间人攻击。请核实后在该节点卡片上点击“重新验证主机指纹”来更新指纹。",
+	"backend.ssh.hostKeyReverifyRequired":
+		"SSH 主机指纹已变化。已保存：{previous}；主机当前提供：{fingerprint}。如果你重装了这台服务器，请在服务器控制台核对新指纹，勾选确认后重新提交以重新信任；若未重装，这可能是中间人攻击，请勿确认。",
+	"backend.ssh.hostKeyReverifyNoSshEndpoint":
+		"该节点没有可验证的 SSH 端点（Windows 节点需要先配置 OpenSSH/SFTP 云盘连接）。",
 
 	// ── SSH client / connection lifecycle ─────────────────────────────────
 	"backend.ssh.reconnectPaused": "连接失败后 SSH 暂时停止重连：{message}",
@@ -52,6 +56,12 @@ export const zh: Record<string, string> = {
 		"节点 {name} 未固定 SSH 主机密钥指纹，已拒绝在未校验主机密钥的情况下执行命令。请先在节点设置中验证并固定主机指纹后重试。",
 	"backend.command.agentOfflineNoSshFallback":
 		"节点 {name} 的 Agent 当前不在线，且该节点没有可回退的 SSH 凭据，命令未执行。请先恢复 Agent 后重试。",
+	"backend.quickService.credentialResetUnsupported": "该应用不支持重置登录信息：它的密码只在首次初始化时生效，重建容器不会改变它。请在应用内修改密码。",
+	"backend.quickService.credentialResetFailed": "重置登录信息失败，已恢复原容器：{message}",
+	"backend.user.twoFactorResetAdminOnly": "只有平台管理员可以重置账号的两步验证",
+	"backend.user.twoFactorResetSelf": "不能在这里重置自己的两步验证，请在“账号安全”中使用验证码关闭",
+	"backend.docker.selfTargetBlocked": "{name} 是 VControlHub 自身正在运行的容器。在这里停止或删除它会让控制台立即不可用，且无法再从页面恢复，操作已被阻止。如确需执行，请登录宿主机用 docker 命令操作。",
+	"backend.docker.selfTargetConfirmRequired": "{name} 属于 VControlHub 自身的控制面（应用、数据库等）。该操作会中断所有用户的访问，需要输入名称进行二次确认后才能执行。",
 };
 
 export const en: Record<string, string> = {
@@ -61,7 +71,11 @@ export const en: Record<string, string> = {
 	"backend.ssh.hostKeyApprovalRequired":
 		"First connection requires confirming the SSH host fingerprint: {fingerprint}. Please check “I have verified and trust this SSH host fingerprint” and resubmit.",
 	"backend.ssh.hostKeyChanged":
-		"The SSH host fingerprint does not match the saved record; connection blocked. Saved: {expected}; current: {actual}. This may indicate a server reinstall or man-in-the-middle attack; please verify before updating the fingerprint.",
+		"The SSH host fingerprint does not match the saved record; connection blocked. Saved: {expected}; current: {actual}. This may indicate a server reinstall or man-in-the-middle attack. Verify it, then use “Re-verify host fingerprint” on the server card to update the pin.",
+	"backend.ssh.hostKeyReverifyRequired":
+		"The SSH host fingerprint changed. Saved: {previous}; presented now: {fingerprint}. If you reinstalled this server, compare the new fingerprint on its console, tick the confirmation and submit again to trust it. If you did not, this may be a man-in-the-middle attack: do not confirm.",
+	"backend.ssh.hostKeyReverifyNoSshEndpoint":
+		"This server has no SSH endpoint to verify (a Windows server needs its OpenSSH/SFTP storage connection configured first).",
 
 	// ── SSH client / connection lifecycle ─────────────────────────────────
 	"backend.ssh.reconnectPaused": "SSH reconnect temporarily paused after a connection failure: {message}",
@@ -100,4 +114,10 @@ export const en: Record<string, string> = {
 		"Node {name} has no pinned SSH host key; refusing to execute without host-key verification. Please verify and pin the host fingerprint in the server settings first.",
 	"backend.command.agentOfflineNoSshFallback":
 		"The Agent on node {name} is offline and the node has no SSH credentials to fall back on; the command was not run. Bring the Agent back and try again.",
+	"backend.quickService.credentialResetUnsupported": "This app does not support a credential reset: its password is only applied on first initialisation, so recreating the container would not change it. Change the password inside the app instead.",
+	"backend.quickService.credentialResetFailed": "Credential reset failed; the previous container was restored: {message}",
+	"backend.user.twoFactorResetAdminOnly": "Only a platform administrator can reset an account's two-factor authentication",
+	"backend.user.twoFactorResetSelf": "You cannot reset your own two-factor authentication here; turn it off with a code under Account security",
+	"backend.docker.selfTargetBlocked": "{name} is the container VControlHub itself runs in. Stopping or removing it here takes the console down immediately, with no way to bring it back from this page, so the action was blocked. If you really need to, run the docker command on the host.",
+	"backend.docker.selfTargetConfirmRequired": "{name} belongs to VControlHub's own control plane (application, database and related services). This action interrupts access for every user and needs a second confirmation: type the name to proceed.",
 };

@@ -26,10 +26,12 @@ export async function POST(request: Request) {
       bodySchema: factorSettingsProof,
     },
     async ({ session, body }) => {
+      // New recovery codes do not change how the account is protected: the API tokens it created stay valid.
+      // They used to be revoked here without a word, which broke the owner's automation.
       const { credentialBinding, usedRecoveryCode, value: recoveryCodes } = await changeTwoFactorWithProof(session, body, () => {
         const recovery = createTwoFactorRecoveryCodes();
         return { data: { twoFactorRecoveryCodes: recovery.hashes }, value: recovery.codes };
-      });
+      }, { revokeApiTokens: false });
       await auditUserAction(
         session.userId,
         "auth.2fa.recovery_codes_regenerated",

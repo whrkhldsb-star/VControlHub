@@ -21,6 +21,8 @@ export type QuickServiceActionResult = {
   message?: string;
   status?: string;
   updated?: boolean;
+  /** The install's generated sign-in details will arrive as a reveal link in the notifications. */
+  credentialsPending?: boolean;
   health?: string | null;
   logTail?: string | null;
 };
@@ -142,9 +144,13 @@ export function useQuickServiceActions({
         );
         showMessage({
           type: "ok",
-          text: data.taskId
-            ? t("qsActions.queued", { name: preview.item.name, taskId: data.taskId })
-            : t("qsActions.submitted", { name: preview.item.name }),
+          text: [
+            data.taskId
+              ? t("qsActions.queued", { name: preview.item.name, taskId: data.taskId })
+              : t("qsActions.submitted", { name: preview.item.name }),
+            // Where the generated password will be: nothing else on the page says so.
+            data.credentialsPending ? t("qsActions.credentialsPending") : null,
+          ].filter(Boolean).join(t("common.sentenceSeparator")),
           taskId: data.taskId ?? (data.jobId ? `job:${data.jobId}` : undefined),
         });
         scheduleQueuedCatalogRefresh();
@@ -189,6 +195,7 @@ export function useQuickServiceActions({
               stop: t("qsActions.queuedStop", { task: queuedSuffix }),
               sync: t("qsActions.queuedSync", { task: queuedSuffix }),
               update: t("qsActions.queuedUpdate", { task: queuedSuffix }),
+              reset_credentials: t("qsActions.queuedResetCredentials", { task: queuedSuffix }),
             }
           : {
               start: t("qsActions.started"),

@@ -132,6 +132,23 @@ async function resolveCaseInsensitiveRecycle(
   return hasCaseInsensitiveLocalPaths(effectiveDriver) || sftpWindows;
 }
 
+/**
+ * Let go of recycle-bin rows on `relativePath` (and the folders above it) that hold nothing — the rows the
+ * old LOCAL / SFTP directory sync left for files removed outside the hub (S3-P1-2). True when at least one
+ * was released, so the caller reads the index again. A file deleted in the hub keeps its bytes and its row.
+ *
+ * Never throws: when the storage cannot be asked, the row stays and the caller refuses the write as before.
+ */
+export async function releaseStaleRecycleHold(storageNodeId: string, relativePath: string, caseInsensitive?: boolean): Promise<boolean> {
+  try {
+    // Loaded on demand: recycled-backing reaches the storage drivers, which import this module.
+    const { releaseStaleTombstonesOnNode } = await import("./recycled-backing");
+    return (await releaseStaleTombstonesOnNode(storageNodeId, relativePath, caseInsensitive)) > 0;
+  } catch {
+    return false;
+  }
+}
+
 /** A recycled ancestor hides a read target and reserves a write destination. */
 export async function assertNotRecycled(
   storageNodeId: string, relativePath: string, operation: "read" | "write" = "read", driver?: string,
@@ -142,7 +159,7 @@ export async function assertNotRecycled(
   if (isStorageStagingPath(caseInsensitive ? normalized.toLowerCase() : normalized)) {
     throw new NotFoundError(apiCopy("apiCopy.files.op.missing"));
   }
-  const deleted = await prisma.fileEntry.findFirst({
+  const findHeld = () => prisma.fileEntry.findFirst({
     where: {
       storageNodeId, isDeleted: true,
       relativePath: {
@@ -152,9 +169,12 @@ export async function assertNotRecycled(
     },
     select: { id: true },
   });
-  if (!deleted) return;
-  if (operation === "write") throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${relativePath}` }));
-  throw new NotFoundError(apiCopy("apiCopy.files.op.missing"));
+  if (!await findHeld()) return;
+  if (operation !== "write") throw new NotFoundError(apiCopy("apiCopy.files.op.missing"));
+  // A write is only refused by a row that still holds something: a stale one left by an old directory sync
+  // for a file that was already gone is released here, for every upload, create, move and copy alike.
+  if (await releaseStaleRecycleHold(storageNodeId, normalized, caseInsensitive) && !await findHeld()) return;
+  throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${relativePath}` }));
 }
 
 /**

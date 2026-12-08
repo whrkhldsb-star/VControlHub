@@ -1,12 +1,12 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { assertCurrentUserManager, lockManagedAccount } from "@/lib/user/row-lock";
 import { resolveCustomerMembershipTarget } from "@/lib/team/service";
 import { NextResponse } from "next/server";
 
 import { hashPassword } from "@/lib/auth/password";
 import { validatePasswordPolicy } from "@/lib/auth/password-policy";
-import { assertUserInActorScope, userDirectoryWhere } from "@/lib/auth/team-scope";
+import { assertUserInActorScope, isGlobalTeamManager, userDirectoryWhere } from "@/lib/auth/team-scope";
 import { auditUserAction, writeAuditLog } from "@/lib/audit/service";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
@@ -16,7 +16,7 @@ import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { createUserSchema, updateUserSchema } from "@/lib/user/schema";
 import { DEFAULT_IDENTITY_TEMPLATE_ID } from "@/lib/auth/identity-templates";
 
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { z } from "zod";
 import { assertAdminAccessMayBeRemoved, withAccountTransaction, withAdminInvariantLock } from "@/lib/user/admin-invariant";
@@ -51,6 +51,9 @@ export async function GET(request: Request) {
       filters.push({ OR: [{ username: contains }, { displayName: contains }] });
     }
     const where = filters.length === 1 ? filters[0]! : { AND: filters };
+    // Whether an account has two-factor on is shown to platform administrators only (they may reset it);
+    // a customer account does not learn which colleagues are protected by a second factor.
+    const showTwoFactor = isGlobalTeamManager(session);
     const [users, total] = await Promise.all([
       prisma.user.findMany({
         where,
@@ -60,6 +63,7 @@ export async function GET(request: Request) {
           displayName: true,
           status: true,
           mustChangePassword: true,
+          twoFactorEnabled: true,
           createdAt: true,
           updatedAt: true,
           roles: { select: { role: { select: { key: true } } } },
@@ -77,8 +81,9 @@ export async function GET(request: Request) {
       prisma.user.count({ where }),
     ]);
 
-    const safeUsers = users.map(({ roles, teamMembership, ...user }) => ({
+    const safeUsers = users.map(({ roles, teamMembership, twoFactorEnabled, ...user }) => ({
       ...user,
+      ...(showTwoFactor ? { twoFactorEnabled } : {}),
       accountType: roles.some((entry) => entry.role.key === "admin") ? "admin" as const : "customer" as const,
       customer: teamMembership ? { id: teamMembership.team.id, name: teamMembership.team.name, deleted: Boolean(teamMembership.team.deletedAt) } : null,
       identityTemplate: teamMembership?.identityTemplate ?? null,
@@ -172,8 +177,21 @@ export async function PATCH(request: Request) {
       if (userId === session.userId && userAction === "disable") {
         throw new ValidationError(t("backend.user.cannotDisableSelf"));
       }
+      if (userAction === "reset_2fa") {
+        // The sign-in page sends a locked-out owner to "a platform administrator": only that role may do this,
+        // whatever user:manage a customer's identity template grants.
+        if (!isGlobalTeamManager(session)) throw new ForbiddenError(t("backend.user.twoFactorResetAdminOnly"));
+        // An administrator's own second factor is turned off in account security, where a code is required.
+        if (userId === session.userId) throw new ValidationError(t("backend.user.twoFactorResetSelf"));
+      }
       let data: Prisma.UserUpdateInput;
-      if (userAction === "reset_password") {
+      if (userAction === "reset_2fa") {
+        // Ends the account's sessions as well: whoever is signed in with the old factor signs in again.
+        data = {
+          twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: Prisma.DbNull,
+          lastAcceptedTotpStep: null, sessionEpoch: { increment: 1 },
+        };
+      } else if (userAction === "reset_password") {
         if (!newPassword) throw new ValidationError(t("backend.user.missingNewPassword"));
         const policyError = await validatePasswordPolicy(newPassword);
         if (policyError) throw new ValidationError(policyError);
@@ -186,19 +204,22 @@ export async function PATCH(request: Request) {
         await lockManagedAccount(tx, session, userId);
         await assertUserInActorScope(session, userId, tx);
         const target = await tx.user.findUnique({
-          where: { id: userId }, select: { username: true, teamMembership: { select: { teamId: true } } },
+          where: { id: userId }, select: { username: true, twoFactorEnabled: true, teamMembership: { select: { teamId: true } } },
         });
         if (!target) throw new NotFoundError(t("backend.user.notFound"));
+        if (userAction === "reset_2fa" && !target.twoFactorEnabled) throw new ValidationError(t("api.auth.twoFactor.notEnabled"));
         const teamId = target.teamMembership?.teamId ?? null;
         if (userAction === "disable") await assertAdminAccessMayBeRemoved(userId, tx);
         await tx.user.update({ where: { id: userId }, data: {
           ...data,
-          ...(userAction !== "enable" ? { apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: new Date() } } } } : {}),
+          // A second-factor reset is account recovery for an owner who lost a device: the API tokens they
+          // created stay valid (revoking them silently broke their automation), unlike a disable or a password reset.
+          ...(userAction !== "enable" && userAction !== "reset_2fa" ? { apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: new Date() } } } } : {}),
         } });
         await writeAuditLog({
           actorType: "USER", actorId: session.userId, teamId,
-          action: userAction === "reset_password" ? "user.password_reset" : userAction === "disable" ? "user.disable" : "user.enable",
-          severity: userAction === "reset_password" ? "WARNING" : "INFO",
+          action: userAction === "reset_2fa" ? "user.two_factor_reset" : userAction === "reset_password" ? "user.password_reset" : userAction === "disable" ? "user.disable" : "user.enable",
+          severity: userAction === "reset_password" || userAction === "reset_2fa" ? "WARNING" : "INFO",
           detail: { targetUsername: target.username },
         }, tx);
       };

@@ -67,6 +67,12 @@ export const zh: Record<string, string> = {
 	"usersPage.noCustomers.action": "去新建客户",
 	"usersPage.noCustomer": "未分配客户",
 	"usersPage.customerDeleted": "{name}（已删除）",
+	"usersPage.action.resetTwoFactor": "重置两步验证",
+	"usersPage.status.twoFactor": "已启用两步验证",
+	"usersPage.success.twoFactorReset": "已重置 {name} 的两步验证，该账号需要重新登录",
+	"usersPage.error.twoFactorResetFailed": "重置 {name} 的两步验证失败",
+	"usersPage.twoFactorReset.title": "重置 {name} 的两步验证？",
+	"usersPage.twoFactorReset.confirm": "这会关闭 {name} 的两步验证、作废其恢复码，并让该账号的所有会话重新登录；之后仅凭密码即可登录。请先通过其他渠道确认对方身份。该操作会记录到审计日志。",
 };
 
 export const en: Record<string, string> = {
@@ -131,4 +137,10 @@ export const en: Record<string, string> = {
 	"usersPage.noCustomers.action": "Create a customer",
 	"usersPage.noCustomer": "No customer",
 	"usersPage.customerDeleted": "{name} (deleted)",
+	"usersPage.action.resetTwoFactor": "Reset two-factor",
+	"usersPage.status.twoFactor": "Two-factor on",
+	"usersPage.success.twoFactorReset": "Two-factor authentication reset for {name}; the account has to sign in again",
+	"usersPage.error.twoFactorResetFailed": "Failed to reset two-factor authentication for {name}",
+	"usersPage.twoFactorReset.title": "Reset two-factor authentication for {name}?",
+	"usersPage.twoFactorReset.confirm": "This turns off two-factor authentication for {name}, discards their recovery codes and signs the account out everywhere. After that the password alone is enough to sign in. Confirm the person's identity through another channel first. The reset is written to the audit log.",
 };

@@ -27,6 +27,7 @@ import {
   hubHostDockerScope,
   remoteVpsDockerScope,
 } from "@/lib/docker/engine-client";
+import { assertControlPlaneActionAllowed, classifyControlPlane } from "@/lib/docker/self-protection";
 
 const runFile = promisify(execFile);
 const logger = createLogger("docker-compose-projects");
@@ -72,6 +73,8 @@ export type ComposeActionResult = {
   stderr?: string;
   containers?: ComposeContainerSummary[];
   message: string;
+  /** The project holds VControlHub's own containers and the action ran on a typed confirmation. */
+  selfTarget?: boolean;
 };
 
 const PROJECT_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$/;
@@ -504,7 +507,24 @@ export async function runComposeProjectAction(input: {
   expectedTeamId?: string | null;
   expectedEndpoint?: SshEndpointIdentity;
   removeVolumes?: boolean;
+  /** The operator typed the project's name to confirm acting on VControlHub's own project (hub host only). */
+  confirmSelfTarget?: boolean;
 }): Promise<ComposeActionResult> {
+  // Filled in by the guard below: whether the action ran on VControlHub's own project.
+  const outcome = { selfTarget: false };
+  const result = await runGuardedComposeProjectAction(input, outcome);
+  return outcome.selfTarget ? { ...result, selfTarget: true } : result;
+}
+
+async function runGuardedComposeProjectAction(input: {
+  project: string;
+  action: ComposeProjectAction;
+  serverId?: string;
+  expectedTeamId?: string | null;
+  expectedEndpoint?: SshEndpointIdentity;
+  removeVolumes?: boolean;
+  confirmSelfTarget?: boolean;
+}, outcome: { selfTarget: boolean }): Promise<ComposeActionResult> {
   const project = assertValidComposeProjectName(input.project);
   const action = input.action;
   const target = { serverId: input.serverId, expectedTeamId: input.expectedTeamId, expectedEndpoint: input.expectedEndpoint };
@@ -533,6 +553,17 @@ export async function runComposeProjectAction(input: {
     throw new BusinessError(
       listed.message ?? t("backend.docker.unavailable"),
     );
+  }
+
+  // On the hub host a project can be VControlHub's own: `down` or `stop` there ends the API this request
+  // came through, and `restart`/`up` interrupt every user. The first is refused, the rest need the typed
+  // confirmation. `start` only brings containers up.
+  if (!input.serverId && (action === "stop" || action === "restart" || action === "down" || action === "up")) {
+    assertControlPlaneActionAllowed({
+      containers: listed.containers, targets: projectContainers, action, confirmSelfTarget: input.confirmSelfTarget,
+    });
+    const roles = classifyControlPlane(listed.containers);
+    outcome.selfTarget = projectContainers.some((container) => container.Id && roles.has(container.Id));
   }
 
   if (action === "ps") {

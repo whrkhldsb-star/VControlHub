@@ -11,6 +11,7 @@ const { prismaMock, listRemoteDirectoryMock } = vi.hoisted(() => ({
       createMany: vi.fn(),
       update: vi.fn(),
       updateMany: vi.fn(),
+      deleteMany: vi.fn(),
     },
   },
   listRemoteDirectoryMock: vi.fn(),
@@ -328,7 +329,9 @@ describe("sftp sync service", () => {
   expect(prismaMock.fileEntry.createMany).not.toHaveBeenCalled();
   });
 
-  it("marks stale entries under the synced directory as deleted", async () => {
+  // S3-P1-2: a file removed on the remote was never deleted in the hub. Its index row is removed; it used to be
+  // sent to the recycle bin, where nothing could restore it and it kept the name from being uploaded again.
+  it("removes the index rows of stale entries under the synced directory, without touching the recycle bin", async () => {
     vi.clearAllMocks();
     const node = {
       id: "node_1",
@@ -369,7 +372,7 @@ describe("sftp sync service", () => {
       { id: "outside_1", relativePath: "other/old.txt", isDeleted: false, updatedAt: yesterday },
     ]);
     prismaMock.fileEntry.createMany.mockResolvedValue({ count: 1 });
-    prismaMock.fileEntry.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.fileEntry.deleteMany.mockResolvedValue({ count: 1 });
 
     const result = await syncSftpDirectoryEntries({ node, remotePath: "team-a", recursive: false });
 
@@ -380,9 +383,16 @@ describe("sftp sync service", () => {
     expect(prismaMock.$queryRaw).toHaveBeenCalledTimes(1);
     const pruneQuery = prismaMock.$queryRaw.mock.calls[0] as unknown as [{ values: unknown[] }];
     expect(pruneQuery[0].values).toEqual(expect.arrayContaining(["node_1", "team-a/"]));
-    expect(prismaMock.fileEntry.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["stale_1"] }, isDeleted: false, updatedAt: { lt: expect.any(Date) } },
-      data: { isDeleted: true, deleteBatchId: expect.any(String) },
+    expect(prismaMock.fileEntry.updateMany).not.toHaveBeenCalled();
+    expect(prismaMock.fileEntry.deleteMany).toHaveBeenCalledTimes(1);
+    expect(prismaMock.fileEntry.deleteMany).toHaveBeenCalledWith({
+      where: {
+        storageNodeId: "node_1", isDeleted: false,
+        // Only the row as it was read: one rewritten since is live.
+        OR: [{ id: "stale_1", updatedAt: yesterday }],
+        // A sync does not throw history away, nor remove a folder from under indexed children.
+        versions: { none: {} }, children: { none: {} },
+      },
     });
   });
 
@@ -451,21 +461,24 @@ describe("sftp sync pruning", () => {
         rows.push({ id: "fresh", relativePath: "new.txt", isDeleted: false, updatedAt: new Date() });
         return [];
       });
-      const matches = (row: Row, where: { id?: { in: string[] }; isDeleted?: boolean; updatedAt?: { lt: Date } }) =>
+      const matches = (row: Row, where: { id?: { in: string[] }; isDeleted?: boolean; updatedAt?: { lt: Date }; OR?: Array<{ id: string; updatedAt: Date }> }) =>
         (where.id === undefined || where.id.in.includes(row.id)) &&
         (where.isDeleted === undefined || row.isDeleted === where.isDeleted) &&
-        (where.updatedAt === undefined || row.updatedAt < where.updatedAt.lt);
+        (where.updatedAt === undefined || row.updatedAt < where.updatedAt.lt) &&
+        (where.OR === undefined || where.OR.some((key) => key.id === row.id && key.updatedAt.getTime() === row.updatedAt.getTime()));
       prismaMock.fileEntry.findMany.mockImplementation(async ({ where }: { where: Parameters<typeof matches>[1] }) => rows.filter((row) => matches(row, where)).map(({ id, relativePath }) => ({ id, relativePath })));
       // The prune reads the directory's children as they are at that moment, the fresh upload included.
       prismaMock.$queryRaw.mockImplementationOnce(async () => rows.map((row) => ({ ...row })));
-      prismaMock.fileEntry.updateMany.mockImplementation(async ({ where }: { where: Parameters<typeof matches>[1] }) => {
+      // The prune removes index rows (S3-P1-2); it used to mark them deleted.
+      prismaMock.fileEntry.deleteMany.mockImplementation(async ({ where }: { where: Parameters<typeof matches>[1] }) => {
         const hit = rows.filter((row) => matches(row, where));
-        for (const row of hit) row.isDeleted = true;
+        for (const row of hit) rows.splice(rows.indexOf(row), 1);
         return { count: hit.length };
       });
       const result = await syncSftpDirectoryEntries({ node, recursive: false });
-      expect(rows.find((row) => row.id === "gone")!.isDeleted).toBe(true);
-      expect(rows.find((row) => row.id === "fresh")!.isDeleted).toBe(false);
+      expect(rows.find((row) => row.id === "gone")).toBeUndefined();
+      expect(rows.find((row) => row.id === "fresh")).toMatchObject({ isDeleted: false });
+      expect(prismaMock.fileEntry.updateMany).not.toHaveBeenCalled();
       expect(result.deleted).toBe(1);
     } finally {
       vi.useRealTimers();

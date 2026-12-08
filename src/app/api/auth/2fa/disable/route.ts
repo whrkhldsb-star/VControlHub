@@ -27,19 +27,20 @@ export async function POST(request: Request) {
       bodySchema: factorSettingsProof,
     },
     async ({ session, body }) => {
-      const { credentialBinding, usedRecoveryCode } = await changeTwoFactorWithProof(session, body, () => ({
+      const { credentialBinding, usedRecoveryCode, revokedApiTokens } = await changeTwoFactorWithProof(session, body, () => ({
         data: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: Prisma.DbNull },
         value: null,
       }));
       await auditUserAction(
         session.userId,
         "auth.2fa.disable",
-        { userId: session.userId, usedRecoveryCode, ...("currentPassword" in body ? { usedRecoveryGrace: true } : {}) },
-        "INFO",
+        { userId: session.userId, usedRecoveryCode, revokedApiTokens, ...("currentPassword" in body ? { usedRecoveryGrace: true } : {}) },
+        // Revoked API tokens stop the owner's automation: that has to be findable in the audit log.
+        revokedApiTokens > 0 ? "WARNING" : "INFO",
         accountSecurityAuditTeam(session),
       );
 
-      return refreshedSessionResponse(session, request, { success: true }, credentialBinding);
+      return refreshedSessionResponse(session, request, { success: true, revokedApiTokens }, credentialBinding);
     },
   );
 }

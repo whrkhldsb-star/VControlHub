@@ -22,6 +22,9 @@ export type RateLimitConfig = {
 	bucketKey?: string;
 };
 
+/** A limit counted per account: it has no request path to fall back on, so the bucket is always named. */
+export type UserRateLimitConfig = RateLimitConfig & { bucketKey: string };
+
 /** File uploads: 10 per minute per IP */
 export const UPLOAD_LIMIT: RateLimitConfig = { maxRequests: 10, windowMs: 60_000 };
 
@@ -56,6 +59,30 @@ export const WEB_VITALS_WRITE_LIMIT: RateLimitConfig = { maxRequests: 1_000, win
 
 /** Image upload: 5 per minute per IP */
 export const IMAGE_UPLOAD_LIMIT: RateLimitConfig = { maxRequests: 5, windowMs: 60_000 };
+
+/**
+ * Small files uploaded to a storage node (`POST /api/storage/local`), counted per signed-in user after
+ * authentication (S3-P1-3). A folder of a few dozen small files is one request per file: on
+ * GENERAL_WRITE_LIMIT (30/min per address) the 31st file of a drop failed for good, and for everyone
+ * else behind the same address too.
+ */
+export const STORAGE_SMALL_UPLOAD_LIMIT: UserRateLimitConfig = { maxRequests: 300, windowMs: 60_000, bucketKey: "storage-small-upload" };
+
+/**
+ * The per-address ceiling in front of the per-user small-upload limit. It is checked before the session is
+ * read, so it only has to stop a flood that never signs in; an office behind one address shares it.
+ */
+export const STORAGE_SMALL_UPLOAD_IP_CEILING: RateLimitConfig = { maxRequests: 1_200, windowMs: 60_000 };
+
+/**
+ * Images uploaded to the Image Bed (`POST /api/images/upload`), counted per signed-in user or API token
+ * owner after authentication (S3-P1-4). On IMAGE_UPLOAD_LIMIT (5/min per address) the sixth picture of a
+ * selection failed; the page now also waits out a 429 and sends the picture again.
+ */
+export const IMAGE_BED_UPLOAD_LIMIT: UserRateLimitConfig = { maxRequests: 60, windowMs: 60_000, bucketKey: "image-bed-upload" };
+
+/** The per-address ceiling in front of {@link IMAGE_BED_UPLOAD_LIMIT}, checked before authentication. */
+export const IMAGE_BED_UPLOAD_IP_CEILING: RateLimitConfig = { maxRequests: 240, windowMs: 60_000 };
 
 /**
  * Host-agent poll: deliberately high, because a legitimate agent's protocol is
@@ -108,6 +135,19 @@ export async function withRateLimit(
 }
 
 /**
+ * Check a per-account limit, for a handler that has already authenticated the caller. One user's uploads
+ * no longer use up the budget of everyone behind the same address, and a user cannot get a fresh budget
+ * by changing address.
+ */
+export async function withUserRateLimit(
+	userId: string,
+	config: UserRateLimitConfig,
+): Promise<{ allowed: boolean; retryAfterMs: number; remaining: number }> {
+	// The bucket name stays first: the store caps its keys per namespace, taken from how a key starts.
+	return checkRateLimitAsync(`${config.bucketKey.trim()}:${config.maxRequests}/${config.windowMs}:user:${userId}`, config);
+}
+
+/**
  * Create a 429 response with proper headers and TR-034 error envelope. The
  * message follows the request's language (English outside one): it was an
  * English sentence on every page, and a page shows it as it comes.
@@ -119,6 +159,8 @@ export function rateLimitResponse(retryAfterMs: number, message = apiCopy("apiCo
 			message,
 			// Legacy mirror for clients still reading body.error
 			error: message,
+			// The Retry-After header, for a client that only sees the parsed body of a failed request.
+			retryAfterMs: Math.max(0, Math.ceil(retryAfterMs)),
 		}),
 		{
 			status: 429,

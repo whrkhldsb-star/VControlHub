@@ -117,7 +117,8 @@ describe("config-schema", () => {
       const result = importOptionsSchema.safeParse(opts);
       expect(result.success).toBe(true);
       if (result.success) {
-        expect(result.data.overwriteExisting).toBe(true);
+        // S5-P1-3: overwriting existing records is opt-in.
+        expect(result.data.overwriteExisting).toBe(false);
         expect(result.data.importUsers).toBe(true);
         expect(result.data.importSettings).toBe(true);
       }

@@ -58,6 +58,9 @@ export const zh: Record<string, string> = {
 	"shell.crumb.remoteDesktop": "远程桌面",
 	"nav.docker": "Docker 容器",
 	"search.keywords.docker": "docker|容器|compose|镜像|网络|数据卷|container",
+	"shell.customerScope.staleTitle": "客户已在其他标签页切换",
+	"shell.customerScope.staleDesc": "当前客户已在另一个标签页切换为“{name}”，而本页仍显示之前客户的数据。继续在此操作会把更改写到错误的客户名下，请刷新页面后再继续。",
+	"shell.customerScope.reload": "刷新页面",
 };
 
 export const en: Record<string, string> = {
@@ -115,4 +118,7 @@ export const en: Record<string, string> = {
 	"shell.crumb.remoteDesktop": "Remote desktop",
 	"nav.docker": "Docker",
 	"search.keywords.docker": "docker|container|compose|image|network|volume",
+	"shell.customerScope.staleTitle": "Customer switched in another tab",
+	"shell.customerScope.staleDesc": "The active customer was switched to “{name}” in another tab, while this page still shows the previous customer's data. Anything you change here would be written under the wrong customer. Reload the page to continue.",
+	"shell.customerScope.reload": "Reload page",
 };

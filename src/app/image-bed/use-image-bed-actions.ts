@@ -8,6 +8,7 @@ import { escapeHtml } from "@/lib/sanitize/escape-html";
 import { describeFailure } from "@/lib/http/error-message";
 import { copyText as copyToClipboard } from "@/lib/ui/clipboard";
 import { isImageLinkableStorageDriver } from "@/lib/image-bed/linkable-drivers";
+import { withRateLimitRetry } from "@/components/storage/rate-limit-retry";
 
 import {
 	getErrorMessage,
@@ -208,8 +209,23 @@ export function useImageBedActions({
 				if (uploadForm.album.trim()) formData.append("album", uploadForm.album.trim());
 				if (uploadForm.storageNodeId) formData.append("storageNodeId", uploadForm.storageNodeId);
 				if (uploadForm.relativePath) formData.append("relativePath", uploadForm.relativePath);
+				const setItemMessage = (message: string) =>
+					setUploadProgress((prev) =>
+						prev ? { ...prev, queue: prev.queue.map((item, i) => (i === index ? { ...item, message } : item)) } : prev,
+					);
 				try {
-					await csrfFetch("/api/images/upload", { method: "POST", body: formData });
+					// A 429 is answered before the server reads the picture, so nothing was stored and the same
+					// upload can be sent again: wait as long as the server asked, then retry, instead of failing
+					// every picture past the limit (S3-P1-4).
+					await withRateLimitRetry(
+						() => csrfFetch("/api/images/upload", { method: "POST", body: formData }),
+						{
+							onWait: ({ delayMs }) =>
+								setItemMessage(t("imageBedPage.queue.rateLimited", { seconds: Math.ceil(delayMs / 1000) })),
+							onResume: () =>
+								setItemMessage(t("imageBedPage.queue.uploadingItem", { current: index + 1, total: uploadItems.length })),
+						},
+					);
 					success++;
 					setUploadProgress((prev) =>
 						prev

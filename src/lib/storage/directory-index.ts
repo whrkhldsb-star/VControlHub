@@ -12,6 +12,8 @@ export type DirectoryIndexEntry = {
   storageVersion: string | null;
   checksumSha256: string | null;
   updatedAt: Date;
+  /** The storage root a hub delete was bound to; null for a live row and for a recycle-bin row nothing bound. */
+  deletedAgentRoot: string | null;
 };
 
 /** Include tombstones, but never load descendants for a shallow directory sync. */
@@ -27,7 +29,7 @@ export async function* readDirectoryIndex(
   let cursor: string | undefined;
   for (;;) {
     const rows: DirectoryIndexEntry[] = await client.$queryRaw(Prisma.sql`
-      SELECT id, "relativePath", "isDeleted", name, "entryType", "mimeType", size, "updatedAt", "storageVersion", "checksumSha256"
+      SELECT id, "relativePath", "isDeleted", name, "entryType", "mimeType", size, "updatedAt", "storageVersion", "checksumSha256", "deletedAgentRoot"
       FROM file_entries WHERE "storageNodeId" = ${nodeId}
         AND starts_with(${pathExpr}, ${matchPrefix})
         AND substring(${pathExpr} from length(${matchPrefix}::text) + 1) <> ''

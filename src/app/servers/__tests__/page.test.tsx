@@ -81,6 +81,7 @@ vi.mock("../actions", () => ({
   toggleServerAction: vi.fn(),
   toggleDirectGatewayAction: vi.fn(),
   updateServerAction: vi.fn(),
+  reverifyServerHostKeyAction: vi.fn(),
   batchToggleServerAction: vi.fn(),
   deleteServerAction: vi.fn(),
 }));

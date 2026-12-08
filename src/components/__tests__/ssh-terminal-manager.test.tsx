@@ -271,3 +271,42 @@ describe("SshTerminalManager shortcuts", () => {
 		}
 	});
 });
+
+describe("SshTerminalManager follows the provider's open requests (S2-P1-5)", () => {
+	const props = { tabs, activeTabIndex: 0, onTabSelect: vi.fn(), onTabClose: vi.fn(), onClose: vi.fn(), onStatusChange: vi.fn() };
+
+	it("shows what the provider says and reports the buttons instead of keeping its own flag", () => {
+		const onMinimizedChange = vi.fn();
+		const view = render(<SshTerminalManager {...props} minimized onMinimizedChange={onMinimizedChange} />);
+		// Folded by the provider: the pill is shown, the terminal stays mounted.
+		expect(screen.getByTestId("ssh-terminal-minimized-pill")).toBeInTheDocument();
+		expect(screen.getByTestId("mock-panel-srv1").getAttribute("data-visible")).toBe("0");
+		fireEvent.click(screen.getByTestId("ssh-terminal-minimized-pill"));
+		expect(onMinimizedChange).toHaveBeenLastCalledWith(false);
+		// Nothing changes until the provider does: an open request is what unfolds it.
+		expect(screen.getByTestId("ssh-terminal-minimized-pill")).toBeInTheDocument();
+
+		view.rerender(<SshTerminalManager {...props} minimized={false} onMinimizedChange={onMinimizedChange} openSeq={1} />);
+		expect(screen.queryByTestId("ssh-terminal-minimized-pill")).not.toBeInTheDocument();
+		expect(screen.getByTestId("mock-panel-srv1").getAttribute("data-visible")).toBe("1");
+		fireEvent.click(screen.getByTestId("ssh-terminal-minimize"));
+		expect(onMinimizedChange).toHaveBeenLastCalledWith(true);
+	});
+
+	it("moves the keyboard focus to the requested tab on every open request", () => {
+		vi.useFakeTimers();
+		try {
+			const view = render(<SshTerminalManager {...props} minimized={false} onMinimizedChange={vi.fn()} openSeq={1} />);
+			vi.runAllTimers();
+			const tab = screen.getAllByRole("tab").find((node) => node.getAttribute("aria-selected") === "true")!;
+			expect(document.activeElement).toBe(tab);
+			tab.blur();
+			// The same tab requested again: the count changed, so the focus comes back.
+			view.rerender(<SshTerminalManager {...props} minimized={false} onMinimizedChange={vi.fn()} openSeq={2} />);
+			vi.runAllTimers();
+			expect(document.activeElement).toBe(tab);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+});

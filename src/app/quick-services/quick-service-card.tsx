@@ -1,6 +1,9 @@
 "use client";
 
+import { useState } from "react";
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { supportsCredentialReset } from "@/lib/quick-service/credential-reset";
 import { Star } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
 /**
@@ -61,6 +64,7 @@ export function ServiceCard({
 	onUpdate,
 	onSync,
 	onUninstall,
+	onResetCredentials,
 	dockerHref,
 	accessHost,
 	accessProtocol,
@@ -74,11 +78,16 @@ export function ServiceCard({
 	onUpdate: () => void;
 	onSync: () => void;
 	onUninstall: () => void;
+	/** Recreate the container with fresh sign-in secrets; offered only for apps where that takes effect. */
+	onResetCredentials?: () => void;
 	dockerHref?: string;
 	accessHost: string;
 	accessProtocol?: string;
 }) {
 	const { t, locale } = useI18n();
+	const [confirmReset, setConfirmReset] = useState(false);
+	const canResetCredentials = Boolean(onResetCredentials) && supportsCredentialReset(item.slug)
+		&& (item.status === "running" || item.status === "stopped" || item.status === "error");
 	const displayPort = item.port ?? item.defaultPort;
 	const access = buildQuickServiceAccessDescriptor({
 		port: item.port,
@@ -173,12 +182,30 @@ export function ServiceCard({
 								{busy ? t("qsPage.busy") : t("qsPage.update")}
 							</ActionButton>
 						)}
+						{canResetCredentials && (
+							<ActionButton size="sm" type="button" variant="outline" onClick={() => setConfirmReset(true)} disabled={busy}>
+								{t("qsPage.resetCredentials")}
+							</ActionButton>
+						)}
 						<ActionButton size="sm" type="button" variant="danger" onClick={onUninstall} disabled={busy} className="ml-auto">
 							{t("qsPage.uninstall")}
 						</ActionButton>
 					</>
 				)}
 			</div>
+			<ConfirmDialog
+				open={confirmReset}
+				title={t("qsPage.resetCredentialsTitle", { name: item.name })}
+				description={t("qsPage.resetCredentialsDesc")}
+				cancelLabel={t("common.cancel")}
+				confirmLabel={t("qsPage.resetCredentialsConfirm")}
+				closeOnBackdrop={false}
+				onCancel={() => setConfirmReset(false)}
+				onConfirm={() => {
+					setConfirmReset(false);
+					onResetCredentials?.();
+				}}
+			/>
 		</div>
 	);
 }

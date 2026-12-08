@@ -25,6 +25,10 @@ export type ServerActionState = {
   success?: string;
   relatedStorageCount?: number;
   hostKeySha256?: string;
+  /** The saved pin the presented key replaces; absent on first contact. */
+  previousHostKeySha256?: string;
+  /** The tab was rendered for another customer than the session works in now. */
+  scopeConflict?: boolean;
   /** Windows agent bootstrap one-liner, shown once after issuing a token. */
   installCommand?: string;
 };
@@ -49,6 +53,25 @@ function parseOptionalPolicyTags(formData: FormData, isAdmin: boolean): string[]
   return parseTags(String(formData.get("policyTags") ?? "")).map((tag) => tag.toLowerCase());
 }
 
+/**
+ * A create form names the customer its tab was rendered for. The active customer is one cookie per browser, so a
+ * tab left open across a switch in another tab would otherwise create the resource under the new customer.
+ * Forms that do not send the field (older clients) are not checked.
+ */
+function customerScopeConflict(formData: FormData, session: { currentTeamId: string | null }): boolean {
+  if (!formData.has("expectedTeamId")) return false;
+  return String(formData.get("expectedTeamId") ?? "") !== (session.currentTeamId ?? "");
+}
+
+/** Both fingerprints of a pending host-key approval, for the old/new comparison. */
+function hostKeyApprovalState(error: unknown): Pick<ServerActionState, "hostKeySha256" | "previousHostKeySha256"> {
+  if (!(error instanceof SshHostKeyApprovalRequiredError)) return {};
+  return {
+    hostKeySha256: error.hostKeySha256,
+    ...(error.previousHostKeySha256 ? { previousHostKeySha256: error.previousHostKeySha256 } : {}),
+  };
+}
+
 async function serverActionTranslator() {
   const locale = await getServerLocale();
   return (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
@@ -67,6 +90,9 @@ async function createServerActionImpl(
 ) {
   const session = await requirePermission("server:write");
   const tr = await serverActionTranslator();
+  if (customerScopeConflict(formData, session)) {
+    return { error: tr("serversPage.action.customerScopeChanged"), scopeConflict: true } as ServerActionState;
+  }
 
   try {
     const name = String(formData.get("name") ?? "");
@@ -169,7 +195,7 @@ async function createServerActionImpl(
   } catch (error) {
     return {
       error: getErrorMessage(error, tr("serversPage.action.createFailed")),
-      ...(error instanceof SshHostKeyApprovalRequiredError ? { hostKeySha256: error.hostKeySha256 } : {}),
+      ...hostKeyApprovalState(error),
     } as ServerActionState;
   }
 }
@@ -279,7 +305,7 @@ async function updateServerActionImpl(
   } catch (error) {
     return {
       error: getErrorMessage(error, tr("serversPage.action.updateFailed")),
-      ...(error instanceof SshHostKeyApprovalRequiredError ? { hostKeySha256: error.hostKeySha256 } : {}),
+      ...hostKeyApprovalState(error),
     } as ServerActionState;
   }
 }
@@ -297,6 +323,9 @@ async function createSshKeyActionImpl(
 ) {
   const session = await requirePermission("server:write");
   const tr = await serverActionTranslator();
+  if (customerScopeConflict(formData, session)) {
+    return { error: tr("serversPage.action.customerScopeChanged"), scopeConflict: true } as ServerActionState;
+  }
 
   try {
     const uploadedFile = formData.get("keyFile");
@@ -376,7 +405,55 @@ async function toggleServerActionImpl(
   } catch (error) {
     return {
       error: getErrorMessage(error, tr("serversPage.action.toggleFailed")),
-      ...(error instanceof SshHostKeyApprovalRequiredError ? { hostKeySha256: error.hostKeySha256 } : {}),
+      ...hostKeyApprovalState(error),
+    } as ServerActionState;
+  }
+}
+
+/**
+ * Re-verify a server's SSH host fingerprint (reinstalled VPS).
+ *
+ * The first submit only probes: it answers with the saved and the presented fingerprint. The pin is replaced on
+ * a second submit that carries the presented fingerprint together with the ticked confirmation.
+ */
+export async function reverifyServerHostKeyAction(
+  _prevState: ServerActionState | null,
+  formData: FormData,
+) {
+  return withServerActionLocale(() => reverifyServerHostKeyActionImpl(_prevState, formData));
+}
+
+async function reverifyServerHostKeyActionImpl(
+  _prevState: ServerActionState | null,
+  formData: FormData,
+) {
+  const session = await requirePermission("server:write");
+  const tr = await serverActionTranslator();
+
+  try {
+    const serverId = String(formData.get("serverId") ?? "");
+    // Without the ticked confirmation the submitted fingerprint is ignored: nothing is trusted by default.
+    const approvedHostKeySha256 = formData.get("confirmHostKey") === "on"
+      ? String(formData.get("approvedHostKeySha256") ?? "") || undefined
+      : undefined;
+    const { reverifyServerHostKey } = await import("@/lib/server/host-key-reverify");
+    const result = await reverifyServerHostKey(serverId, session, approvedHostKeySha256);
+    if (!result.changed) {
+      return { success: tr("serversPage.hostKey.unchanged", { fingerprint: result.hostKeySha256 }) } as ServerActionState;
+    }
+    revalidatePath("/");
+    revalidatePath("/servers");
+    revalidatePath("/storage");
+    revalidatePath("/files");
+    return {
+      success: tr("serversPage.hostKey.retrusted", { count: result.storageNodesUpdated }),
+    } as ServerActionState;
+  } catch (error) {
+    const approval = hostKeyApprovalState(error);
+    return {
+      // The comparison prompt replaces the message while an approval is pending.
+      ...(approval.hostKeySha256 ? {} : { error: getErrorMessage(error, tr("serversPage.hostKey.failed")) }),
+      ...approval,
     } as ServerActionState;
   }
 }

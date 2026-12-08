@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({
     $transaction: vi.fn(), $queryRaw: vi.fn(), $executeRaw: vi.fn(),
     user: { findUnique: vi.fn(), findMany: vi.fn(), create: vi.fn() }, role: { findUnique: vi.fn() },
     revokedSession: { findUnique: vi.fn(), createMany: vi.fn() },
+    apiToken: { count: vi.fn().mockResolvedValue(0) },
     setting: { findUnique: vi.fn(), findMany: vi.fn() },
   },
   jar: new Map<string, string>(), csrf: vi.fn(), publish: vi.fn(), revoke: vi.fn(), audit: vi.fn(), checkSecret: vi.fn(),
@@ -280,10 +281,12 @@ describe("S1-P2-7: final-code recovery is time-limited and belongs to one sign-i
     if (forcePassword) expect((await submit({ code: "123456" })).status).toBe(403);
     expect((await submit({ currentPassword: "incorrect" })).status).toBe(400);
     expect(db.recoveryClaims()).toEqual([]);
-    db.hooks.failRetirement = true;
-    expect((await submit({ currentPassword: password })).status).toBe(500);
-    expect(db.recoveryClaims()).toEqual([]); expect(db.row.sessionEpoch).toBe(4);
-    db.hooks.failRetirement = false;
+    if (operation === "disable") {
+      db.hooks.failRetirement = true;
+      expect((await submit({ currentPassword: password })).status).toBe(500);
+      expect(db.recoveryClaims()).toEqual([]); expect(db.row.sessionEpoch).toBe(4);
+      db.hooks.failRetirement = false;
+    }
     // Connect the page's actual password field to the real API route and its guard.
     let refreshed: string | undefined;
     io.csrf.mockImplementation(async (url: string, init: RequestInit) => {

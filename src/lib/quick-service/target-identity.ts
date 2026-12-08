@@ -16,6 +16,7 @@ export const quickServiceCapability = {
   stop: "manage",
   sync: "manage",
   update: "manage",
+  reset_credentials: "manage",
   uninstall: "manage",
 } as const;
 

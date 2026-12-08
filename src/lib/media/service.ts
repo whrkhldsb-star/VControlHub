@@ -10,6 +10,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
+import { indexStorageNodes, type RecursiveIndexLimits, type RecursiveIndexResult } from "@/lib/storage/recursive-index";
 
 export function classifyMedia(
   mimeType?: string | null,
@@ -220,10 +221,38 @@ async function resolveAgainstFileEntry<T extends { id: string; fileEntryId: stri
 /** Deterministic page ordering shared by the scan loops below. */
 const SCAN_ORDER_BY = [{ updatedAt: "asc" }, { id: "asc" }] as const;
 
+/** The folder indexing a media scan does first: bounded, so a large library answers in about a minute. */
+export const MEDIA_SCAN_INDEX_LIMITS: RecursiveIndexLimits = { maxDirectories: 2_000, maxDepth: 16, maxDurationMs: 60_000 };
+
+export type MediaScanIndexing = RecursiveIndexResult & { nodes: number };
+
+/**
+ * Index the folders of every storage node the scan covers, subfolders included (S3-P1-6). The scan reads
+ * the file index, and the index only held folders somebody had opened in the file manager: media in a
+ * subfolder nobody had clicked was never found. Bounded; the result says when part of a library was left out.
+ */
+export async function indexMediaSourceFolders(
+  session?: TeamSession | null,
+  limits: Partial<RecursiveIndexLimits> = MEDIA_SCAN_INDEX_LIMITS,
+): Promise<MediaScanIndexing> {
+  const nodeScope = session ? activeCustomerTeamWhere(session) : {};
+  const readable = session ? await getReadableStorageScope(session) : null;
+  const nodes = await prisma.storageNode.findMany({
+    where: nodeScope,
+    select: { id: true, driver: true },
+    orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    take: 500,
+  });
+  // The node list is already the scan's own scope; what the session may read on each is `readable`.
+  return indexStorageNodes({ nodes, session: null, readable, limits });
+}
+
 export async function scanMediaFromFileEntries(
   userId?: string,
   session?: TeamSession | null,
-) {
+  options: { indexFolders?: boolean; indexLimits?: Partial<RecursiveIndexLimits> } = {},
+): Promise<{ scanned: number; upserted: number; removed: number; indexing?: MediaScanIndexing }> {
+  const indexing = options.indexFolders ? await indexMediaSourceFolders(session, options.indexLimits) : undefined;
   const nodeScope = session ? activeCustomerTeamWhere(session) : {};
   const readable = session ? await getReadableStorageScope(session) : null;
   const scopedNode =
@@ -341,7 +370,7 @@ export async function scanMediaFromFileEntries(
       afterId = page[page.length - 1]!.id;
     }
   }
-  return { scanned, upserted, removed };
+  return indexing ? { scanned, upserted, removed, indexing } : { scanned, upserted, removed };
   // N+1 acceptable: Prisma has no batch upsert; each entry needs a per-row
   // create-or-update with a different `where: { fileEntryId }` and computed
   // fields (mediaType, indexedMimeType). The loop cannot be collapsed into

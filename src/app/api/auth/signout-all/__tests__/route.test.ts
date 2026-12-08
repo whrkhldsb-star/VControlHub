@@ -46,6 +46,18 @@ describe("POST /api/auth/signout-all", () => {
 		expect(res.status).toBe(200);
 		expect(mocks.bumpUserSessionEpoch).toHaveBeenCalledWith("u_admin");
 		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_admin", "auth.signout_all", expect.objectContaining({ username: "admin" }), "WARNING", null);
+	});
+
+	it("S5-P1-1 · reports the API tokens it revoked, in the answer and in the audit entry", async () => {
+		mocks.bumpUserSessionEpoch.mockResolvedValueOnce({ revokedApiTokens: 4 });
+		const res = await post();
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ success: true, revokedApiTokens: 4 });
+		expect(mocks.auditUserAction).toHaveBeenCalledWith("u_admin", "auth.signout_all", expect.objectContaining({ revokedApiTokens: 4 }), "WARNING", null);
+	});
+
+	it("clears this browser's cookies with the sign-out", async () => {
+		const res = await post();
 		const cleared = res.headers.getSetCookie().map((cookie) => cookie.split("=")[0]);
 		expect(cleared).toEqual(expect.arrayContaining(["vch_session", "csrf_token", "vch_pending_2fa"]));
 		for (const cookie of res.headers.getSetCookie()) expect(cookie).toMatch(/Max-Age=0/i);

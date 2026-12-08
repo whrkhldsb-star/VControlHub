@@ -11,7 +11,7 @@ import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { withApiRoute } from "@/lib/http/api-guard";
-import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
+import { IMAGE_BED_UPLOAD_IP_CEILING, IMAGE_BED_UPLOAD_LIMIT, rateLimitResponse, withUserRateLimit } from "@/lib/http/rate-limit-presets";
 import { UPLOAD_DIR } from "@/lib/image-bed/constants";
 import { indexLinkedStorageImage } from "@/lib/image-bed/linked-storage";
 import {
@@ -65,8 +65,12 @@ export async function POST(request: Request) {
   const locale = await getServerLocale();
   return withApiRoute(
     request,
-    { permission: "image:write", optionalTokenPermissions: ["storage:write"], rateLimit: IMAGE_UPLOAD_LIMIT, errorMessage: t("api.image.uploadFailed", locale) },
+    { permission: "image:write", optionalTokenPermissions: ["storage:write"], rateLimit: IMAGE_BED_UPLOAD_IP_CEILING, errorMessage: t("api.image.uploadFailed", locale) },
     async ({ session }) => {
+      // Before authentication only the per-address ceiling above applies; the limit itself is per user
+      // (or token owner), and is checked before the body is read so a 429 never follows a stored image (S3-P1-4).
+      const limit = await withUserRateLimit(session.userId, IMAGE_BED_UPLOAD_LIMIT);
+      if (!limit.allowed) return rateLimitResponse(limit.retryAfterMs);
       // Direct Token uploads only require image:write; linked storage below
       // still checks the scoped session's storage permission and quota.
       if (!hasBearerAuthorization(request) && !sessionHasPermission(session, "storage:write")) {

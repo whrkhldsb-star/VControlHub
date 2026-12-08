@@ -1,6 +1,7 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getServerInventory } from "@/lib/server/inventory";
+import { currentCustomerLabel } from "@/lib/team/service";
 import { PageGuide } from "@/components/page-guide";
 import { PageShell, PageHeader, StatCard } from "@/components/page-shell";
 import { logError } from "@/lib/logging";
@@ -29,11 +30,13 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 	const canExecuteCommands = sessionHasPermission(session, "command:execute");
 	const canApproveCommands = sessionHasPermission(session, "command:approve");
 	const canUseAi = sessionHasPermission(session, "ai:chat");
-	let inventory, formOptions;
+	let inventory, formOptions, targetCustomer;
 	try {
-		[inventory, formOptions] = await Promise.all([
+		[inventory, formOptions, targetCustomer] = await Promise.all([
 			getServerInventory(session, await searchParams),
 			canManageServers ? getServerFormOptions() : Promise.resolve({ sshKeys: [] }),
+			// The create forms name the customer this render belongs to and send its id back.
+			canManageServers ? currentCustomerLabel(session) : Promise.resolve(undefined),
 		]);
 	} catch (e) {
 		logError("[ServersPage] Data fetch error:", e);
@@ -81,10 +84,10 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 				}
 				commandPanel={canLaunchCommands ? <ServerOperationPanel key={inventory.loadedAt} kind="command" allowDirectExecution={canExecuteCommands} /> : undefined}
 				createPanel={
-					canManageServers ? <ServerCreateForm sshKeys={formOptions.sshKeys} /> : undefined
+					canManageServers ? <ServerCreateForm sshKeys={formOptions.sshKeys} targetCustomer={targetCustomer} /> : undefined
 				}
 				sshKeysPanel={
-					canManageServers ? <SshKeyCreateForm /> : undefined
+					canManageServers ? <SshKeyCreateForm targetCustomer={targetCustomer} /> : undefined
 				}
 				batchPanel={canManageServers ? <ServerOperationPanel key={inventory.loadedAt} kind="batch" /> : undefined}
 			/>

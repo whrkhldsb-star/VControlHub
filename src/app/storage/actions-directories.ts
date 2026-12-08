@@ -2,7 +2,7 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { Prisma } from "@prisma/client";
 
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { guessContentType } from "@/lib/http/mime-types";
@@ -145,6 +145,8 @@ async function createFolderActionImpl(
 
       let directory: Awaited<ReturnType<typeof createManagedFolder>>;
       try {
+        // Releases a recycle-bin row an old directory sync left for a folder that was already gone; one for a
+        // folder deleted in the hub still has its contents and keeps the name (S3-P1-2).
         await assertNotRecycled(storageNodeId, relativePath, "write");
         directory = await createManagedFolder({
           storageNode,
@@ -325,7 +327,7 @@ async function renameFileEntryActionImpl(
     // bytes and then hit the @@unique constraint (which spans soft-deleted
     // rows) on the DB update, silently emptying the recycle-bin entry.
     const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
-    const occupant = await prisma.fileEntry.findFirst({
+    const findOccupant = () => prisma.fileEntry.findFirst({
       where: {
         storageNodeId: entry.storageNodeId,
         relativePath: pathEquals(newRelativePath, caseInsensitive),
@@ -333,6 +335,10 @@ async function renameFileEntryActionImpl(
       },
       select: { id: true, isDeleted: true },
     });
+    let occupant = await findOccupant();
+    // A stale recycle-bin row (left by an old directory sync for a file that was already gone) is let go; one
+    // made by a delete in the hub still has its bytes and keeps the name (S3-P1-2).
+    if (occupant?.isDeleted && await releaseStaleRecycleHold(entry.storageNodeId, newRelativePath, caseInsensitive)) occupant = await findOccupant();
 
     if (occupant) {
       return {

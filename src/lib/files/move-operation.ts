@@ -12,7 +12,7 @@ import { assertStorageAccess, getStorageAccessCapabilities, getStorageAccessCapa
 import { guessContentType } from "@/lib/http/mime-types";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { BusinessError, ForbiddenError } from "@/lib/errors";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { moveBackingObject, statBackingObject } from "@/lib/storage/fs-backend";
 import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale } from "@/lib/i18n/core";
@@ -177,7 +177,7 @@ export async function executeMoveFile(
     // （@@unique 覆盖软删行）触发补偿把本文件移回——净结果是回收站文件被静默清空。
     const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
     await assertNotRecycled(entry.storageNodeId, normalizedCurrentPath.path, "write");
-    const occupant = await prisma.fileEntry.findFirst({
+    const findOccupant = () => prisma.fileEntry.findFirst({
       where: {
         storageNodeId: entry.storageNodeId,
         relativePath: pathEquals(newRelativePath, caseInsensitive),
@@ -185,6 +185,10 @@ export async function executeMoveFile(
       },
       select: { id: true, isDeleted: true },
     });
+    let occupant = await findOccupant();
+    // A recycle-bin row an old directory sync left for a file that was already gone holds nothing and is let
+    // go; one made by a delete in the hub still has its bytes and keeps the destination (S3-P1-2).
+    if (occupant?.isDeleted && await releaseStaleRecycleHold(entry.storageNodeId, newRelativePath, caseInsensitive)) occupant = await findOccupant();
 
     if (occupant) {
       return {

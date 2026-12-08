@@ -1,6 +1,6 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
-import { randomUUID } from "node:crypto";
 import { assertNotRecycled } from "./archive-access";
+import { REVIVED_TOMBSTONE_DATA, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone, type ReconcileRow } from "./sync-reconcile";
 import { isStorageStagingPath } from "./staging-paths";
 import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import { Prisma } from "@prisma/client";
@@ -54,8 +54,6 @@ type SftpSyncNode = Prisma.StorageNodeGetPayload<{
     };
   };
 }>;
-/** Ids per soft-delete statement: one statement takes 32,767 bind parameters at most. */
-const STALE_WRITE_BATCH_SIZE = 5_000;
 
 export interface SftpSyncResult {
   synced: number;
@@ -66,6 +64,8 @@ export interface SftpSyncResult {
 }
 
 type RemoteEntryPayload = {
+  /** The remote entry's modification time (ms), when the listing gave one. */
+  modifiedAtMs: number | null;
   storageVersion: string | null;
   relativePath: string;
   name: string;
@@ -162,6 +162,22 @@ async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload
       // refreshes must not silently restore it just because the backing object
       // still exists.
       if (existing.isDeleted) {
+        // The exception: a row no delete bound to a root, for a remote object written after the row was. The
+        // old sync left such rows for files removed outside the hub; the file that came back is not what the
+        // row holds (S3-P1-2). A recycled file sits untouched, so it is always older than its row.
+        if (shouldReviveTombstone(existing, payload.modifiedAtMs)) {
+          try {
+            const revived = await prisma.fileEntry.updateMany({
+              where: reviveTombstoneWhere(existing),
+              data: { ...payloadData(payload), ...REVIVED_TOMBSTONE_DATA },
+            });
+            counts.updated += revived.count;
+            if (revived.count) continue;
+          } catch (error) {
+            counts.errors.push(`Saving ${payload.relativePath} failed: ${describeError(error)}`);
+            continue;
+          }
+        }
         counts.skipped += 1;
         continue;
       }
@@ -224,7 +240,7 @@ async function loadIndexedEntries(nodeId: string, paths: string[], caseInsensiti
       name: true,
       entryType: true,
       mimeType: true,
-      size: true, storageVersion: true, checksumSha256: true,
+      size: true, storageVersion: true, checksumSha256: true, deletedAgentRoot: true,
     },
     ...(caseInsensitive ? {} : { take: paths.length }),
   });
@@ -239,12 +255,14 @@ async function loadIndexedEntries(nodeId: string, paths: string[], caseInsensiti
 }
 
 /**
- * Soft-delete the indexed direct children of `dirPath` the listing did not
- * return. Only rows last written before the listing started: a file uploaded
- * or moved in while the directory (or, recursively, its subtree) was being
- * scanned is missing from the listing but not gone, and was sent to the
- * recycle bin — where a later sync skips it, so it vanished from the folder.
- * Same rule as the stale-inventory sweep.
+ * Forget the indexed direct children of `dirPath` the listing did not return.
+ * A file removed on the remote (cron, logrotate, ssh) was never deleted in the
+ * hub: its index row is removed, not sent to the recycle bin, where it sat as
+ * an entry nothing could restore and kept the name from being used again
+ * (S3-P1-2; same as the WebDAV sync). Only rows last written before the
+ * listing started: a file uploaded or moved in while the directory (or,
+ * recursively, its subtree) was being scanned is missing from the listing but
+ * not gone. Same rule as the stale-inventory sweep.
  *
  * Only the directory's own children are read (as the local and WebDAV syncs
  * do): this used to page through every live row below the directory — the
@@ -267,7 +285,7 @@ async function pruneStaleEntries(
   const normalizedRemote = caseInsensitive ? new Set([...remoteRelativePaths].map(keyOf)) : remoteRelativePaths;
   const prefix = relativeDir ? `${relativeDir}/` : "";
   const normalizedPrefix = keyOf(prefix);
-  const staleIds: string[] = [];
+  const stale: ReconcileRow[] = [];
   for await (const page of readDirectoryIndex(nodeId, relativeDir, prisma, caseInsensitive)) {
     for (const entry of page) {
       if (entry.isDeleted || !(entry.updatedAt < listingStartedAt)) continue;
@@ -275,19 +293,11 @@ async function pruneStaleEntries(
       const remainder = entry.relativePath.slice(prefix.length);
       const isDirectChild = remainder.length > 0 && !remainder.includes("/");
       if (isDirectChild && !normalizedRemote.has(keyOf(entry.relativePath)))
-        staleIds.push(entry.id);
+        stale.push(entry);
     }
   }
 
-  let deleted = 0;
-  for (let offset = 0; offset < staleIds.length; offset += STALE_WRITE_BATCH_SIZE) {
-    const result = await prisma.fileEntry.updateMany({
-      // Rechecked here: a row rewritten since it was read is not stale either.
-      where: { id: { in: staleIds.slice(offset, offset + STALE_WRITE_BATCH_SIZE) }, isDeleted: false, updatedAt: { lt: listingStartedAt } },
-      data: { isDeleted: true, deleteBatchId: randomUUID() },
-    });
-    deleted += result.count;
-  }
+  const { deleted } = await removeMissingIndexRows({ storageNodeId: nodeId, stale, listedAt: listingStartedAt, caseInsensitive });
   return deleted;
 }
 
@@ -356,7 +366,7 @@ export async function syncSftpDirectoryEntries(input: {
           listRemoteDirectory({
             ...credentials,
             remotePath: dirPath,
-            // What is missing from this list gets marked deleted, so an Agent listing cut at 10,000 must fail.
+            // What is missing from this list loses its index row, so an Agent listing cut at 10,000 must fail.
             requireComplete: true,
           }),
           dirPath,
@@ -392,6 +402,7 @@ export async function syncSftpDirectoryEntries(input: {
             entry.type === "directory" ? "inode/directory" : guessMimeType(entry.name),
           size: entry.type === "directory" ? null : BigInt(entry.size),
           storageVersion: entry.type === "file" && entry.modifyTime ? String(entry.modifyTime) : null,
+          modifiedAtMs: entry.modifyTime || null,
         });
 
         if (recursive && entry.type === "directory" && currentDepth < maxDepth) {

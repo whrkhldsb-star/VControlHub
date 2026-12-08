@@ -56,6 +56,14 @@ export type SshTerminalManagerProps = {
 	 * wrong tab.
 	 */
 	onStatusChange: (tabId: string, status: TerminalStatus) => void;
+	/**
+	 * Whether the workbench is folded to its pill. Owned by the provider so that opening a terminal or a remote
+	 * desktop from anywhere brings the workbench back; without it the manager keeps the state itself.
+	 */
+	minimized?: boolean;
+	onMinimizedChange?: (minimized: boolean) => void;
+	/** Bumped by every open request, also one for a tab that is already active: focus goes to that tab. */
+	openSeq?: number;
 };
 
 export function SshTerminalManager({
@@ -65,9 +73,35 @@ export function SshTerminalManager({
 	onTabClose,
 	onClose,
 	onStatusChange,
+	minimized: controlledMinimized,
+	onMinimizedChange,
+	openSeq = 0,
 }: SshTerminalManagerProps) {
 	const { t } = useI18n();
-	const [minimized, setMinimized] = useState(false);
+	const [localMinimized, setLocalMinimized] = useState(false);
+	const minimized = controlledMinimized ?? localMinimized;
+	const setMinimized = useCallback((next: boolean | ((current: boolean) => boolean)) => {
+		const value = typeof next === "function" ? next(minimized) : next;
+		if (onMinimizedChange) onMinimizedChange(value);
+		else setLocalMinimized(value);
+	}, [minimized, onMinimizedChange]);
+	const workbenchRef = useRef<HTMLDivElement | null>(null);
+	// An open request for a tab that already exists changed nothing visible before: with the workbench folded the
+	// click seemed dead. The provider unfolds it; here the keyboard focus follows to the requested tab.
+	useEffect(() => {
+		if (openSeq === 0) return;
+		const timer = window.setTimeout(() => {
+			const root = workbenchRef.current;
+			if (!root) return;
+			// A touch device raises its keyboard for the terminal input: there the tab gets the focus instead.
+			const finePointer = typeof window.matchMedia !== "function" || window.matchMedia("(pointer: fine)").matches;
+			const surface = finePointer
+				? root.querySelector<HTMLElement>("[data-terminal-active='true'] .xterm-helper-textarea")
+				: null;
+			(surface ?? root.querySelector<HTMLElement>("[role='tab'][aria-selected='true']"))?.focus({ preventScroll: true });
+		}, 0);
+		return () => window.clearTimeout(timer);
+	}, [openSeq]);
 	const [confirmCloseAll, setConfirmCloseAll] = useState(false);
 	// Closing a tab or the manager on purpose ends those shells; an unmount for
 	// any other reason (navigation, reload) leaves them resumable.
@@ -224,7 +258,7 @@ export function SshTerminalManager({
 				setMinimized(true);
 			}
 		},
-		[activeTabIndex, tabs.length, onTabSelect, minimized, fullscreen, exitFullscreen],
+		[activeTabIndex, tabs.length, onTabSelect, minimized, setMinimized, fullscreen, exitFullscreen],
 	);
 
 	useEffect(() => {
@@ -354,6 +388,7 @@ export function SshTerminalManager({
 
 			{/* Expanded workbench — hidden via CSS when minimized so panels never unmount */}
 			<div
+				ref={workbenchRef}
 				role="region"
 				data-ssh-terminal-dialog="true"
 				data-mobile-fullscreen="true"
@@ -443,9 +478,8 @@ export function SshTerminalManager({
 				{/* Terminal panels — always mounted; only active tab is visible.
 				    Minimize does NOT unmount these (keeps WebSocket + xterm alive). */}
 				<div className="flex min-h-0 flex-1 flex-col">
-					{tabs.map((tab, i) => tab.kind === "rdp" ? (
+					{tabs.map((tab, i) => <div key={tab.id} className="contents" data-terminal-active={i === activeTabIndex ? "true" : undefined}>{tab.kind === "rdp" ? (
 						<RemoteDesktopPanel
-							key={tab.id}
 							ref={(handle) => {
 								if (handle) panelHandles.current.set(tab.id, handle);
 								else panelHandles.current.delete(tab.id);
@@ -461,7 +495,6 @@ export function SshTerminalManager({
 						/>
 					) : (
 						<SshTerminalPanel
-							key={tab.id}
 							ref={(handle) => {
 								if (handle) panelHandles.current.set(tab.id, handle);
 								else panelHandles.current.delete(tab.id);
@@ -478,7 +511,7 @@ export function SshTerminalManager({
 							onClose={() => onTabClose(i)}
 							onStatusChange={(status) => onStatusChange(tab.id, status)}
 						/>
-					))}
+					)}</div>)}
 				</div>
 			</div>
 

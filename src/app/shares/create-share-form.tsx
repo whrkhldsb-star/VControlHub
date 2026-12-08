@@ -47,7 +47,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
   const [maxDownloads, setMaxDownloads] = useState("");
   const [password, setPassword] = useState("");
   const [saving, setSaving] = useState(false);
-  const [result, setResult] = useState<{ token: string } | null>(null);
+  const [result, setResult] = useState<{ token: string; indexPartial?: boolean } | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
 
@@ -93,12 +93,12 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
       if (maxDownloads) body.maxDownloads = Number(maxDownloads);
       if (password && !password.trim()) { setError(t("backend.shareLink.passwordRequired")); return; }
       if (password) body.password = password;
-      const data = await csrfFetch<{ token: string }>("/api/share-links", {
+      const data = await csrfFetch<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      setResult({ token: data.token });
+      setResult({ token: data.token, indexPartial: Boolean(data.indexing?.partial) });
       clearIfUnchanged(setPath, path, "");
       clearIfUnchanged(setName, name, "");
       clearIfUnchanged(setExpiresIn, expiresIn, "");
@@ -210,6 +210,9 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
                 </ActionButton>
               </div>
               <p className="mt-1 text-xs text-[var(--text-muted)]">{t("sharesPage.create.tokenWarning")}</p>
+              {result.indexPartial ? (
+                <p className="mt-1 text-xs text-[var(--warning)]">{t("sharesPage.picker.indexPartial")}</p>
+              ) : null}
             </Notice>
           )}
 

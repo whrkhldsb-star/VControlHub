@@ -3,7 +3,8 @@ import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
  * TR-005 T34a: SFTP 远端索引定期校验 (stale inventory).
  *
  * 跟 `sftp-sync.ts` 的 `syncSftpDirectoryEntries` 区别: 本模块是
- * **read-only** 远端扫描 + diff 出 DB 端的 stale 条目 + 软删除。
+ * **read-only** 远端扫描 + diff 出 DB 端的 stale 条目 + 移除其索引行
+ * (不进回收站: 回收站只留给 Hub 内发起的删除, S3-P1-2)。
  * 不创建新条目, 不更新既有条目 (size / mtime 等)。
  *
  * 设计目标: 检测 "Hub 外被删除的 SFTP 文件仍保持 active" 这类残留,
@@ -13,7 +14,7 @@ import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
  * 复用 `sftp-sync.ts` 的 SSH 凭据解析 + `listRemoteDirectory` + 目录超时
  * 工具函数, 跟现有同步行为兼容, 失败模式 (凭据错 / 网络断) 一致。
  */
-import { randomUUID } from "node:crypto";
+import { removeMissingIndexRows, type ReconcileRow } from "@/lib/storage/sync-reconcile";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { Prisma } from "@prisma/client";
 
@@ -227,7 +228,7 @@ export async function detectAndPruneSftpStaleInventory(input: {
     // Only prune direct children of directories we successfully listed.
     // Paths under unvisited subtrees (maxDepth boundary, list timeout/failure)
     // are not authoritative absences — leave them active.
-    const staleIds: string[] = [];
+    const stale: ReconcileRow[] = [];
     let cursorId: string | undefined;
     for (;;) {
       const dbEntries = await prisma.fileEntry.findMany({
@@ -241,7 +242,7 @@ export async function detectAndPruneSftpStaleInventory(input: {
             ? { relativePath: { startsWith: escapeLikeLiteral(`${baseRelative}/`), ...(caseInsensitive ? { mode: "insensitive" as const } : {}) } }
             : {}),
         },
-        select: { id: true, relativePath: true },
+        select: { id: true, relativePath: true, entryType: true, updatedAt: true },
         orderBy: { id: "asc" },
         take: DB_ENTRY_PAGE_SIZE,
         ...(cursorId ? { cursor: { id: cursorId }, skip: 1 } : {}),
@@ -256,25 +257,20 @@ export async function detectAndPruneSftpStaleInventory(input: {
         if (!listedDirRelatives.has(keyOf(parentRelative))) continue;
 
         // Direct child of a listed dir and missing from that listing → stale.
-        staleIds.push(dbEntry.id);
+        stale.push(dbEntry);
       }
       if (dbEntries.length < DB_ENTRY_PAGE_SIZE) break;
       cursorId = dbEntries[dbEntries.length - 1]!.id;
     }
 
-    result.stale = staleIds.length;
+    result.stale = stale.length;
 
-    if (staleIds.length > 0 && !dryRun) {
-      let prunedCount = 0;
-      const deleteBatchId = randomUUID();
-      for (let i = 0; i < staleIds.length; i += 5_000) {
-        const updateResult = await prisma.fileEntry.updateMany({
-          // Re-checked at write time: a row rewritten while we compared is live.
-          where: { id: { in: staleIds.slice(i, i + 5_000) }, isDeleted: false, updatedAt: { lt: listingStartedAt } },
-          data: { isDeleted: true, deleteBatchId },
-        });
-        prunedCount += updateResult.count;
-      }
+    if (stale.length > 0 && !dryRun) {
+      // A file removed on the remote was never deleted in the hub: its index row is removed, not sent to
+      // the recycle bin (S3-P1-2). Re-checked at write time: a row rewritten while we compared is live.
+      const { deleted: prunedCount } = await removeMissingIndexRows({
+        storageNodeId: node.id, stale, listedAt: listingStartedAt, caseInsensitive,
+      });
       logger.info("Pruned stale SFTP inventory", {
         nodeId: node.id,
         nodeName: node.name,
@@ -282,11 +278,11 @@ export async function detectAndPruneSftpStaleInventory(input: {
         scanned: result.scanned,
         dryRun,
       });
-    } else if (staleIds.length > 0) {
+    } else if (stale.length > 0) {
       logger.info("Dry-run detected stale SFTP inventory", {
         nodeId: node.id,
         nodeName: node.name,
-        stale: staleIds.length,
+        stale: stale.length,
         scanned: result.scanned,
       });
     }

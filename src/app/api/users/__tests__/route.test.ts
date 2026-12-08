@@ -371,6 +371,72 @@ describe("/api/users", () => {
     });
   });
 
+  describe("reset_2fa (S2-P1-4)", () => {
+    const reset = (userId = "user1") => route.PATCH(new Request("http://local/api/users", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId, action: "reset_2fa" }),
+    }));
+
+    it("clears the second factor, ends the account's sessions and writes a WARNING audit entry", async () => {
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: true, teamMembership: { teamId: "team-b" } });
+      mocks.prisma.user.update.mockResolvedValue({ id: "user1" });
+      const res = await reset();
+      expect(res.status).toBe(200);
+      expect(mocks.assertUserInActorScope).toHaveBeenCalledWith(session, "user1", mocks.prisma);
+      const update = mocks.prisma.user.update.mock.calls[0]![0] as { where: unknown; data: Record<string, unknown> };
+      expect(update.where).toEqual({ id: "user1" });
+      expect(update.data).toMatchObject({ twoFactorEnabled: false, twoFactorSecret: null, lastAcceptedTotpStep: null, sessionEpoch: { increment: 1 } });
+      // Recovery codes go with the secret (Prisma's database NULL, not a JSON null).
+      expect(update.data.twoFactorRecoveryCodes).toBeDefined();
+      expect(update.data.twoFactorRecoveryCodes).not.toBeNull();
+      // Account recovery leaves the owner's API tokens alone, unlike a disable or a password reset.
+      expect(update.data).not.toHaveProperty("apiTokens");
+      expect(mocks.writeAuditLog).toHaveBeenCalledWith({
+        actorType: "USER", actorId: "admin1", teamId: "team-b", action: "user.two_factor_reset", severity: "WARNING",
+        detail: { targetUsername: "alice" },
+      }, mocks.prisma);
+    });
+
+    it("is for platform administrators only, whatever user:manage a customer account holds", async () => {
+      mocks.isGlobalTeamManager.mockReturnValue(false);
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: true, teamMembership: { teamId: "team-a" } });
+      const res = await reset();
+      expect(res.status).toBe(403);
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+      expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("does not let an administrator skip the code on their own account", async () => {
+      const res = await reset("admin1");
+      expect(res.status).toBe(400);
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it("refuses an account without two-factor, and one outside the administrator's scope", async () => {
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: false, teamMembership: null });
+      expect((await reset()).status).toBe(400);
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+
+      const { NotFoundError } = await import("@/lib/errors");
+      mocks.assertUserInActorScope.mockRejectedValueOnce(new NotFoundError("User not found"));
+      expect((await reset()).status).toBe(404);
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it("tells only platform administrators which accounts have two-factor on", async () => {
+      const row = {
+        id: "user1", username: "alice", displayName: null, status: "ACTIVE", mustChangePassword: false, twoFactorEnabled: true,
+        createdAt: new Date("2026-01-01"), updatedAt: new Date("2026-01-01"), roles: [], teamMembership: null,
+      };
+      mocks.prisma.user.findMany.mockResolvedValue([row]);
+      mocks.prisma.user.count.mockResolvedValue(1);
+      expect((await (await route.GET(new Request("http://local/api/users"))).json()).users[0].twoFactorEnabled).toBe(true);
+      mocks.isGlobalTeamManager.mockReturnValue(false);
+      expect((await (await route.GET(new Request("http://local/api/users"))).json()).users[0]).not.toHaveProperty("twoFactorEnabled");
+    });
+  });
+
   it("rejects legacy role assignment PATCHes before mutating roles", async () => {
     mocks.prisma.user.findUnique.mockResolvedValue({ id: "user1", username: "alice", status: "ACTIVE" });
     const res = await route.PATCH(new Request("http://local/api/users", {

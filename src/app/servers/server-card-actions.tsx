@@ -17,12 +17,16 @@ import { ServerCardDirectGatewayForm, type ServerCardDirectGateway } from "./ser
 import { ServerCardTransferForm } from "./server-card-transfer-form";
 import { ServerCardDeleteForm } from "./server-card-delete-form";
 import { ServerCardEditForm } from "./server-card-edit-form";
+import { HostKeyComparison, ServerHostKeyReverify } from "./server-host-key-reverify";
 import { useSshTerminal } from "./ssh-terminal-context";
 import { ActionButton, type ButtonSize } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { ServerConnectionAction } from "./server-connection-action";
 import type { ServerBillingDto } from "@/lib/server/billing-form";
 import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
+
+/** The hub's own host is reached without SSH: it has no host key to pin. */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
 
 const initialState: ServerActionState = {
 	error: undefined,
@@ -215,11 +219,9 @@ export function ServerCardActions({
 						<input type="hidden" name="serverId" value={serverId} />
 						{!enabled && toggleState.hostKeySha256 ? (
 							<Notice tone="warning" role="group" compact>
-								<p className="font-medium text-[var(--text-primary)]">{t("serverCardActions.toggle.hostKeyTitle")}</p>
-								<p>{t("serverCardActions.toggle.hostKeyDesc")}</p>
-								<code data-inset="" className="block break-all border-[var(--warning-border)] px-3 py-2 text-[var(--text-primary)]">
-									{toggleState.hostKeySha256}
-								</code>
+								<p className="font-medium text-[var(--text-primary)]">{t(toggleState.previousHostKeySha256 ? "serversPage.hostKey.changedTitle" : "serverCardActions.toggle.hostKeyTitle")}</p>
+								<p className="mb-2">{t(toggleState.previousHostKeySha256 ? "serversPage.hostKey.changedDesc" : "serverCardActions.toggle.hostKeyDesc")}</p>
+								<HostKeyComparison previous={toggleState.previousHostKeySha256} current={toggleState.hostKeySha256} />
 								<input type="hidden" name="approvedHostKeySha256" value={toggleState.hostKeySha256} />
 								<label className="flex items-start gap-2 text-[var(--text-primary)]">
 									<input type="checkbox" required className="mt-0.5 h-4 w-4 accent-[var(--accent)]" />
@@ -249,6 +251,11 @@ export function ServerCardActions({
 						</Notice>
 					) : null}
 				</form>
+			) : null}
+
+			{/* A reinstalled VPS presents a new host key: this is the way to trust it again. */}
+			{canEditProfile && !LOCAL_HOSTS.has(host.toLowerCase()) && (operatingSystem !== "WINDOWS" || Boolean(storageNodeId)) ? (
+				<ServerHostKeyReverify serverId={serverId} />
 			) : null}
 
 			{discardDialog}

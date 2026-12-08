@@ -129,7 +129,7 @@ describe.skipIf(!posix)("executeSyncJob — mirror source guard on real director
 
   it("refuses to mirror an empty source (e.g. an unmounted mount point) over a non-empty target", async () => {
     mkdirSync(source);
-    useJob("MIRROR");
+    useJob("MIRROR", true);
     const result = await executeSyncJob("job-1");
     expect(result.ok).toBe(false);
     expect(result.errorMessage).toMatch(/is empty; refusing/);
@@ -142,7 +142,7 @@ describe.skipIf(!posix)("executeSyncJob — mirror source guard on real director
     // cannot touch the real system directory it names even if the guard were missing.
     mkdirSync(source);
     writeFileSync(join(source, "fresh.txt"), "new data");
-    useJob("MIRROR");
+    useJob("MIRROR", true);
     (state.job as { targetPath: string }).targetPath = "/etc";
     state.runNothing = true;
     try {
@@ -156,13 +156,32 @@ describe.skipIf(!posix)("executeSyncJob — mirror source guard on real director
     expect(readdirSync(source)).toEqual(["fresh.txt"]);
   });
 
-  it("mirrors a populated source", async () => {
+  it("mirrors a populated source exactly when deleteOrphans is enabled", async () => {
     mkdirSync(source);
     writeFileSync(join(source, "fresh.txt"), "new data");
-    useJob("MIRROR");
+    useJob("MIRROR", true);
     const result = await executeSyncJob("job-1");
     expect(result.ok, result.errorMessage).toBe(true);
     expect(readdirSync(target)).toEqual(["fresh.txt"]);
+  });
+
+  // S3-P0-1: an unchecked "delete files missing from the source" must leave the target's own files alone.
+  it("copies a MIRROR without deleting what the target already holds when deleteOrphans is off", async () => {
+    mkdirSync(source);
+    writeFileSync(join(source, "fresh.txt"), "new data");
+    useJob("MIRROR", false);
+    const result = await executeSyncJob("job-1");
+    expect(result.ok, result.errorMessage).toBe(true);
+    expect(readdirSync(target).sort()).toEqual(["fresh.txt", "valuable.txt"]);
+    expect(readFileSync(join(target, "valuable.txt"), "utf8")).toBe("existing data");
+  });
+
+  it("lets a non-deleting MIRROR run from an empty source without touching a non-empty target", async () => {
+    mkdirSync(source);
+    useJob("MIRROR", false);
+    const result = await executeSyncJob("job-1");
+    expect(result.ok, result.errorMessage).toBe(true);
+    expect(readdirSync(target)).toEqual(["valuable.txt"]);
   });
 
   it("checks the physical directory of a mirror target alias", async () => {
@@ -170,7 +189,7 @@ describe.skipIf(!posix)("executeSyncJob — mirror source guard on real director
     writeFileSync(join(source, "fresh.txt"), "new data");
     const alias = join(root, "alias");
     symlinkSync(target, alias);
-    useJob("MIRROR");
+    useJob("MIRROR", true);
     state.job!.targetPath = alias;
     PROTECTED_DELETE_TARGETS.add(target);
     try {
@@ -182,7 +201,7 @@ describe.skipIf(!posix)("executeSyncJob — mirror source guard on real director
   it("keeps the original and replacement directories when the receiver's inode changes after preflight", async () => {
     mkdirSync(source);
     writeFileSync(join(source, "fresh.txt"), "new data");
-    useJob("MIRROR");
+    useJob("MIRROR", true);
     const original = join(root, "original");
     state.afterPreflight = () => {
       renameSync(target, original);

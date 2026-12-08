@@ -16,7 +16,31 @@ import { CONFIG_MAX_FILE_BYTES, EXPORT_SCHEMA_VERSION } from "@/lib/system/confi
 import type { ExportFile, ImportPreview } from "@/lib/system/config-schema";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Notice } from "@/components/ui-primitives";
+import { ApiError } from "@/lib/http/api-client-error";
+
+/** A failed preview or import: the sentence, the step it stopped at and the server's reason when it gave one. */
+type ImportFailure = { message: string; stage?: string; reason?: string };
+
+/** Codes the import API answers with; shown raw they told an administrator nothing. */
+const IMPORT_ERROR_KEYS: Record<string, string> = {
+  IMPORT_PREVIEW_FAILED: "systemConfig.import.error.previewFailed",
+  IMPORT_ROLLED_BACK: "systemConfig.import.error.rolledBack",
+  IMPORT_FAILED: "systemConfig.import.error.failed",
+  IMPORT_PARTIAL_FAILURE: "systemConfig.import.error.partial",
+};
+
+/** Table names the preview already translates, under the name the import reports them by. */
+const STAGE_TABLE_ALIASES: Record<string, string> = { userStorageAccess: "storageAccess", userServerAccess: "serverAccess" };
+
+/** Sum of what the previewed import will create, overwrite and leave alone. */
+export function previewTotals(preview: Pick<ImportPreview, "summary">): { create: number; update: number; skip: number } {
+  return Object.values(preview.summary).reduce(
+    (total, counts) => ({ create: total.create + counts.create, update: total.update + counts.update, skip: total.skip + counts.skip }),
+    { create: 0, update: 0, skip: 0 },
+  );
+}
 
 export function SystemConfigSection({
   isPlatformAdmin = false,
@@ -40,7 +64,8 @@ export function SystemConfigSection({
   const [selectedFileName, setSelectedFileName] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
 
-  const [overwrite, setOverwrite] = useState(true);
+  // Off by default: replacing existing users, servers and settings is the destructive choice and has to be made.
+  const [overwrite, setOverwrite] = useState(false);
   const [importUsers, setImportUsers] = useState(true);
   const [importSettings, setImportSettings] = useState(true);
 
@@ -49,7 +74,10 @@ export function SystemConfigSection({
 
   const [executing, setExecuting] = useState(false);
   const [result, setResult] = useState<{ created: number; updated: number; skipped: number } | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<ImportFailure | null>(null);
+  const [confirmingImport, setConfirmingImport] = useState(false);
+  const [backupState, setBackupState] = useState<"idle" | "exporting" | "done">("idle");
+  const [backupError, setBackupError] = useState<string | null>(null);
 
   const [exportMode, setExportMode] = useState<"standard" | "full">("standard");
   const [exportScope, setExportScope] = useState<"team" | "global">("team");
@@ -73,25 +101,64 @@ export function SystemConfigSection({
     previewRequest.current = null;
   }, []);
 
+  /** The server's code as a sentence, with the failing step and its reason when the answer carries them. */
+  function describeImportFailure(err: unknown, fallbackKey: string): ImportFailure {
+    const body = err instanceof ApiError ? err.body : null;
+    const code = typeof body?.error === "string" ? body.error : err instanceof Error ? err.message : "";
+    const failure = body?.failure && typeof body.failure === "object" ? body.failure as { stage?: unknown; reason?: unknown } : null;
+    const known = IMPORT_ERROR_KEYS[code];
+    return {
+      message: known ? t(known) : getErrorMessage(err, t(fallbackKey)),
+      ...(typeof failure?.stage === "string" ? { stage: failure.stage } : {}),
+      ...(typeof failure?.reason === "string" && failure.reason ? { reason: failure.reason } : {}),
+    };
+  }
+
+  function stageLabel(stage: string): string {
+    const own = `systemConfig.import.stage.${stage}`;
+    const ownLabel = t(own);
+    if (ownLabel !== own) return ownLabel;
+    const table = `systemConfig.import.preview.table.${STAGE_TABLE_ALIASES[stage] ?? stage}`;
+    const tableLabel = t(table);
+    return tableLabel !== table ? tableLabel : stage;
+  }
+
   // ── Export ──────────────────────────────────────────────
+
+  async function downloadExport(mode: "standard" | "full", scope: "team" | "global", prefix: string) {
+    // Export returns a file body — use raw Response mode (default csrfFetch auto-parses JSON).
+    const res = await csrfFetch<Response>(`/api/system/export?mode=${mode}&scope=${scope}`, { method: "GET", raw: true });
+    // Taken as it comes, a refusal is not thrown: quote its sentence, which used to be dropped.
+    if (!res.ok) throw new Error((await readRefusal(res)) || t("systemConfig.export.error"));
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${prefix}-${scope}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  /** One click before an import: the whole platform's current configuration, in the export mode chosen above. */
+  async function handleBackupExport() {
+    setBackupState("exporting");
+    setBackupError(null);
+    try {
+      await downloadExport(exportMode, "global", "vch-config-backup");
+      setBackupState("done");
+    } catch (err) {
+      setBackupError(getErrorMessage(err, t("systemConfig.export.error")));
+      setBackupState("idle");
+    }
+  }
 
   async function handleExport() {
     setExporting(true);
     setExportError(null);
     try {
-      // Export returns a file body — use raw Response mode (default csrfFetch auto-parses JSON).
-      const res = await csrfFetch<Response>(`/api/system/export?mode=${exportMode}&scope=${exportScope}`, { method: "GET", raw: true });
-      // Taken as it comes, a refusal is not thrown: quote its sentence, which used to be dropped.
-      if (!res.ok) throw new Error((await readRefusal(res)) || t("systemConfig.export.error"));
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `vch-config-${exportScope}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadExport(exportMode, exportScope, "vch-config");
     } catch (err) {
       setExportError(getErrorMessage(err, t("systemConfig.export.error")));
     } finally {
@@ -170,11 +237,12 @@ export function SystemConfigSection({
         }),
       });
       if (previewRequest.current !== controller) return;
-      if (!data.preview) throw new Error(data.error || t("systemConfig.import.previewFailed"));
+      if (!data.preview) throw new Error(data.error || "IMPORT_PREVIEW_FAILED");
       setPreview(data.preview);
+      setBackupState("idle");
     } catch (err) {
       if (previewRequest.current !== controller) return;
-      setImportError(getErrorMessage(err, t("systemConfig.import.result.error")));
+      setImportError(describeImportFailure(err, "systemConfig.import.error.previewFailed"));
     } finally {
       if (previewRequest.current === controller) {
         previewRequest.current = null;
@@ -208,16 +276,19 @@ export function SystemConfigSection({
       });
       if (data.result) {
         setResult(data.result);
+        // Only a finished import retires its preview. A failed one keeps it: what was about to be written is
+        // exactly what the administrator needs next to the reason it was refused.
+        setPreview(null);
         if (importSettings) onSettingsImported?.();
       } else {
-        setImportError(data.error || t("systemConfig.import.result.error"));
+        setImportError(describeImportFailure(new Error(data.error || "IMPORT_FAILED"), "systemConfig.import.result.error"));
       }
     } catch (err) {
-      setImportError(getErrorMessage(err, t("systemConfig.import.result.error")));
+      setImportError(describeImportFailure(err, "systemConfig.import.result.error"));
     } finally {
       executingRef.current = false;
-      setPreview(null);
       setExecuting(false);
+      setConfirmingImport(false);
     }
   }
 
@@ -425,7 +496,7 @@ export function SystemConfigSection({
 
             {/* Confirm import button */}
             <ActionButton type="button" variant="primary"
-              onClick={handleExecute}
+              onClick={() => { setBackupError(null); setConfirmingImport(true); }}
               disabled={executing || preview.totalRecords === 0 || preview.issues?.some((issue) => issue.blocking)} className="mt-2"
             >
               {executing ? t("systemConfig.import.executing") : t("systemConfig.import.executeButton")}
@@ -441,8 +512,46 @@ export function SystemConfigSection({
         )}
 
         {importError && (
-          <p className="text-sm text-[var(--danger)] light:text-[var(--danger)]">{importError}</p>
+          <Notice tone="danger" data-testid="system-import-failure">
+            <p>{importError.message}</p>
+            {importError.stage ? <p className="mt-1">{t("systemConfig.import.error.stage", { stage: stageLabel(importError.stage) })}</p> : null}
+            {importError.reason ? <p className="mt-1">{t("systemConfig.import.error.reason", { reason: importError.reason })}</p> : null}
+          </Notice>
         )}
+
+        {preview ? (() => {
+          const totals = previewTotals(preview);
+          return (
+            <ConfirmDialog
+              open={confirmingImport}
+              title={t("systemConfig.import.confirm.title")}
+              confirmVariant={overwrite && totals.update > 0 ? "danger-solid" : "primary"}
+              description={<>
+                <span className="block">{t("systemConfig.import.confirm.counts", totals)}</span>
+                <strong className="mt-2 block font-semibold text-[var(--text-primary)]">
+                  {overwrite
+                    ? t("systemConfig.import.confirm.overwriteOn", { update: totals.update })
+                    : t("systemConfig.import.confirm.overwriteOff")}
+                </strong>
+                <span className="mt-3 flex flex-wrap items-center gap-2">
+                  <ActionButton type="button" size="sm" variant="secondary" loading={backupState === "exporting"} disabled={executing} onClick={() => void handleBackupExport()}>
+                    {t("systemConfig.import.confirm.backupFirst")}
+                  </ActionButton>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {backupState === "done" ? t("systemConfig.import.confirm.backupDone") : t("systemConfig.import.confirm.backupHint")}
+                  </span>
+                </span>
+              </>}
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("systemConfig.import.executeButton")}
+              busy={executing}
+              error={backupError}
+              closeOnBackdrop={false}
+              onCancel={() => { if (!executing) setConfirmingImport(false); }}
+              onConfirm={() => void handleExecute()}
+            />
+          );
+        })() : null}
       </div>
       </>
       )}

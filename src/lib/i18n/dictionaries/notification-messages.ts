@@ -4,7 +4,7 @@
 // named `<name>Key` holds a translation key and is shown as `{name}`.
 export const zh: Record<string, string> = {
 	"notification.command.generic": "命令请求",
-	"notification.quickServiceInstalled.message": "安装已完成。请打开快捷服务，在十分钟内查看一次初始登录信息。",
+	"notification.quickServiceInstalled.message": "安装已完成。请打开快捷服务，在 24 小时内查看并确认保存初始登录信息。",
 	"notification.commandPending.title": "有新的命令待审批",
 	"notification.commandPending.message": "命令“{title}”需要你审批。",
 	"notification.commandApproved.title": "命令已批准",
@@ -52,7 +52,7 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"notification.command.generic": "Command request",
-	"notification.quickServiceInstalled.message": "Installation complete. Open Quick Services within ten minutes to view the initial sign-in details once.",
+	"notification.quickServiceInstalled.message": "Installation complete. Open Quick Services within 24 hours to view and confirm saving the initial sign-in details.",
 	"notification.commandPending.title": "New command pending approval",
 	"notification.commandPending.message": "Command “{title}” requires your approval.",
 	"notification.commandApproved.title": "Command approved",

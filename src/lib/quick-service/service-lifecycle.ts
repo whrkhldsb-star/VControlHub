@@ -42,7 +42,8 @@ import {
 	writeQuickServiceAudit,
 	type HostVolumeDeletionPlan,
 } from "./service-internals";
-import { ContainerCommittedError, ReplacementPendingError, replacementJournal, restoreOriginalRunningState, installService, recreateDockerContainer } from "./service-lifecycle-install";
+import { ContainerCommittedError, ReplacementPendingError, replacementJournal, restoreOriginalRunningState, installService, notifyQuickServiceCredentials, recreateDockerContainer } from "./service-lifecycle-install";
+import { regenerateInstallSecrets } from "./install-notice";
 import { resolveQuickServiceExecutionTarget, type QuickServiceRequester } from "./execution-authorization";
 import { assertQuickServiceLease, rethrowIfQuickServiceLeaseLost, withQuickServiceLease, type QuickServiceLease } from "./lease";
 import { SERVICE_CATALOG } from "./catalog";
@@ -437,6 +438,54 @@ export async function updateService(slug: string, instanceKey: string = HUB_HOST
 			throw new BusinessError(
 				t("backend.quick-service.updateFailedWithMessage", { message: msg }),
 			);
+		}
+	});
+}
+
+/**
+ * Recreate an installed service's container with freshly generated sign-in secrets.
+ *
+ * The initial credentials of an install can be confirmed away or expire; without this the only way back was
+ * to uninstall and lose the configuration. Only apps whose secret takes effect on a new container are accepted
+ * (see credential-reset.ts). Data directories are kept; the old secret stops working once the new container runs.
+ * The new details go to the requester through the same reveal link an install uses.
+ */
+export async function resetServiceCredentials(slug: string, instanceKey: string = HUB_HOST_INSTANCE_KEY, requester?: QuickServiceRequester) {
+	const lease = requester?.lease;
+	return withServiceOperationLock(`${instanceKey}:${slug}`, "reset_credentials", async () => {
+		const svc = await prisma.quickService.findUnique({ where: serviceWhere(slug, instanceKey) });
+		if (!svc) throw new NotFoundError(t("backend.quick-service.serviceNotFound"));
+		const target = await resolveQuickServiceExecutionTarget(svc, instanceKey, "reset_credentials", requester);
+		assertServiceNotBusy(svc, "update");
+		const fresh = regenerateInstallSecrets(templateFromStoredService(svc));
+		if (!fresh) throw new ValidationError(t("backend.quickService.credentialResetUnsupported"));
+		const where = serviceWhere(slug, instanceKey, target);
+		const userId = requester?.createdBy ?? undefined;
+		const notify = (containerId: string | null | undefined) => containerId && !lease?.signal.aborted
+			? notifyQuickServiceCredentials(userId, fresh.template, svc.port, fresh.credentials, fresh.notes, target, containerId)
+			: Promise.resolve();
+		await writeQuickServiceAudit({ target, userId, action: "update", slug: svc.slug, status: "started", detail: { image: svc.image, credentialsReset: true }, lease });
+		try {
+			await assertQuickServiceLease(lease);
+			// The new settings are saved first: a later start or update must rebuild the container from them.
+			await saveServiceState(lease, where, { status: "installing", error: null, envJson: JSON.stringify(fresh.template.envJson) });
+			const saved = await recreateDockerContainer(svc.id, fresh.template, svc.port, { target, previousId: svc.containerId, auditAction: "update", userId, lease });
+			await notify(saved.containerId);
+			return { status: "running" as const };
+		} catch (err) {
+			if (err instanceof ContainerCommittedError) {
+				// The new container runs with the new secret although its state was not saved: the details must still reach the operator.
+				await notify(err.containerId);
+				throw err;
+			}
+			if (err instanceof ReplacementPendingError) throw err;
+			rethrowIfQuickServiceLeaseLost(err, lease);
+			const msg = dockerErrorMessage(err);
+			// The previous container is back in place, and with it the previous settings.
+			await saveServiceState(lease, where, { status: "error", error: `Credential reset failed: ${msg}`, envJson: svc.envJson });
+			await writeQuickServiceAudit({ target, userId, action: "update", slug: svc.slug, status: "failed", detail: { image: svc.image, credentialsReset: true, error: msg.slice(0, 500) }, lease });
+			if (err instanceof ConflictError) throw err;
+			throw new BusinessError(t("backend.quickService.credentialResetFailed", { message: msg }));
 		}
 	});
 }

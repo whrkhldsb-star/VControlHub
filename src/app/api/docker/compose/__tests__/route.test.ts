@@ -213,6 +213,7 @@ describe("/api/docker/compose", () => {
 				expectedTeamId: "team_1",
 				expectedEndpoint: { id: "srv_1", teamId: "team_1" },
 				removeVolumes: false,
+				confirmSelfTarget: false,
 			});
 		});
 

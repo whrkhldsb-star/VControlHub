@@ -126,7 +126,8 @@ export async function POST(request: Request) {
           });
       await auditUserAction(session.userId, "share-link.create", { shareId: result.share.id }, undefined, session.currentTeamId);
       return NextResponse.json(
-        { share: result.share, token: result.token },
+        // `indexing` (folder shares): how far the subfolders were indexed, and whether the share's file list may be partial.
+        { share: result.share, token: result.token, ...("indexing" in result && result.indexing ? { indexing: result.indexing } : {}) },
         { status: 201 },
       );
     },

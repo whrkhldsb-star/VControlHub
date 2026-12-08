@@ -1,7 +1,7 @@
 import { pathEquals } from "./path-filter";
 import { isCaseInsensitiveStorageNode } from "./path-utils";
 import { captureUploadTarget } from "./upload-target";
-import { assertCanonicalWritePath, assertNotRecycled } from "@/lib/storage/archive-access";
+import { assertCanonicalWritePath, assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * Storage-file resumable upload finalize.
@@ -215,13 +215,20 @@ export async function completeStorageFileUpload(params: {
   }
   // Snapshot existing body before overwrite when index already exists.
   const caseInsensitive = isCaseInsensitiveStorageNode(storageNode);
-  const existingEntry = await prisma.fileEntry.findFirst({
+  const targetNodeId = existing.storageNodeId;
+  const findIndexedEntry = () => prisma.fileEntry.findFirst({
     where: {
-      storageNodeId: existing.storageNodeId,
+      storageNodeId: targetNodeId,
       relativePath: pathEquals(normalizedRelativePath, caseInsensitive),
     },
     select: { id: true, entryType: true, isDeleted: true, updatedAt: true },
   });
+  let existingEntry = await findIndexedEntry();
+  // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is let
+  // go, so the name can be uploaded again. A file deleted in the hub still has its bytes and stays held (S3-P1-2).
+  if (existingEntry?.isDeleted && await releaseStaleRecycleHold(targetNodeId, normalizedRelativePath, caseInsensitive)) {
+    existingEntry = await findIndexedEntry();
+  }
   await assertNotRecycled(existing.storageNodeId, normalizedRelativePath, "write", storageNode.driver);
   await assertCanonicalWritePath(existing.storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
   // The upload would replace a folder, and for WebDAV (MOVE with Overwrite) that deletes everything in it.

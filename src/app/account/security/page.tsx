@@ -1,12 +1,12 @@
 
 import { PageHeader, PageShell } from "@/components/page-shell";
-import { TwoFactorSettings } from "@/components/two-factor-settings";
 import { requireSession } from "@/lib/auth/require-session";
-import { sessionRecoveryGraceExpiresAt } from "@/lib/auth/session";
+import { countActiveApiTokens, sessionRecoveryGraceExpiresAt } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
 import { SignOutAllDevices } from "./sign-out-all-devices";
+import { AccountTwoFactorSettings } from "./two-factor-settings";
 
 import { ButtonLink } from "@/components/action-button";
 export const dynamic = "force-dynamic";
@@ -24,6 +24,9 @@ export default async function AccountSecurityPage() {
   });
 
   const twoFactorEnabled = Boolean(user?.twoFactorEnabled && user.twoFactorSecret);
+  // Signing out everywhere and turning the second factor on or off also revoke the account's API tokens:
+  // the confirmations name how many, so nobody finds out from a broken integration.
+  const activeApiTokens = await countActiveApiTokens(session.userId);
 
   return (
     <PageShell width="narrow">
@@ -52,14 +55,14 @@ export default async function AccountSecurityPage() {
           * sit flush, so that the card and its note read as one.
           */}
         <div data-inset className="p-5 [&>[data-inset]]:border-0 [&>[data-inset]]:bg-transparent [&>[data-inset]]:p-0">
-          <TwoFactorSettings enabled={twoFactorEnabled} recoveryGraceUntil={sessionRecoveryGraceExpiresAt(session)} />
+          <AccountTwoFactorSettings enabled={twoFactorEnabled} recoveryGraceUntil={sessionRecoveryGraceExpiresAt(session)} activeApiTokens={activeApiTokens} />
           {twoFactorEnabled ? null : (
             <p className="mt-4 border-t border-[var(--border-subtle)] pt-3 text-xs leading-5 text-[var(--text-muted)]">
               {t("auth.2fa-prerequisite", locale)}
             </p>
           )}
         </div>
-        <SignOutAllDevices />
+        <SignOutAllDevices activeApiTokens={activeApiTokens} />
       </div>
     </PageShell>
   );

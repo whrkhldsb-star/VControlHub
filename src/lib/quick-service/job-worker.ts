@@ -17,6 +17,7 @@ import { scrubQuickServiceJobPayloadSecrets } from "./payload-scrub";
 import type { ServiceTemplate } from "@/lib/quick-service/types";
 import {
 	installService,
+	resetServiceCredentials,
 	startService,
 	stopService,
 	syncServiceStatus,
@@ -50,7 +51,7 @@ type QuickServiceInstallJobPayload = {
 };
 
 type QuickServiceExistingJobPayload = {
-	action: "start" | "stop" | "sync" | "update" | "uninstall";
+	action: "start" | "stop" | "sync" | "update" | "reset_credentials" | "uninstall";
 	slug: string;
 	instanceKey?: string;
 	serverId?: string | null;
@@ -126,7 +127,7 @@ export function parseQuickServiceJobPayload(payload: Prisma.JsonValue): QuickSer
 		};
 	}
 
-	if (action === "start" || action === "stop" || action === "sync" || action === "update" || action === "uninstall") {
+	if (action === "start" || action === "stop" || action === "sync" || action === "update" || action === "reset_credentials" || action === "uninstall") {
 		return {
 			...endpoint,
 			action,
@@ -335,6 +336,19 @@ async function executeAuthorizedQuickServiceJob(job: { id: string; attempts?: nu
 				`Update complete: ${payload.slug}`,
 				result.health ? `Health status: ${result.health}` : null,
 			]),
+		}, job.attempts);
+		return;
+	}
+
+	if (payload.action === "reset_credentials") {
+		await progress(`Resetting credentials of ${payload.slug}: recreating container with fresh secrets`);
+		const result = await resetServiceCredentials(payload.slug, payload.instanceKey ?? HUB_HOST_INSTANCE_KEY, requester);
+		await completeJob(job.id, QUICK_SERVICE_WORKER_ID, {
+			action: payload.action,
+			slug: payload.slug,
+			status: result.status,
+			// The new sign-in details go to the requester's reveal link only, never into the durable job result.
+			logPreview: quickServiceLogPreview([`Credential reset complete: ${payload.slug}`, "New sign-in details: open the notification"]),
 		}, job.attempts);
 		return;
 	}

@@ -291,13 +291,31 @@ export function getSessionCookieNameForWrite(isHttps: boolean): string {
  * everywhere" primitive, and the hook 2FA enable/disable uses so a cookie
  * stolen before 2FA cannot outlive the upgrade.
  */
-export async function bumpUserSessionEpoch(userId: string): Promise<void> {
-  await prisma.$transaction(async tx => {
+export async function bumpUserSessionEpoch(userId: string): Promise<{ revokedApiTokens: number }> {
+  return prisma.$transaction(async tx => {
     await tx.user.update({ where: { id: userId }, data: { sessionEpoch: { increment: 1 } } });
-    await tx.apiToken.updateMany({
-      where: { createdBy: userId, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
+    return { revokedApiTokens: await revokeUserApiTokens(tx, userId) };
+  });
+}
+
+/**
+ * Revoke every API token the account created and say how many that were. The callers report the number (in
+ * their response and in the audit log): revoking them without a word broke the owner's automation with
+ * nothing to trace it back to.
+ */
+export async function revokeUserApiTokens(db: Pick<Prisma.TransactionClient, "apiToken">, userId: string): Promise<number> {
+  const revoked = await db.apiToken.updateMany({
+    where: { createdBy: userId, revokedAt: null },
+    data: { revokedAt: new Date() },
+  });
+  return revoked?.count ?? 0;
+}
+
+/** API tokens of the account that work right now: what a "sign out everywhere" or a 2FA change will revoke. */
+export function countActiveApiTokens(userId: string): Promise<number> {
+  const now = new Date();
+  return prisma.apiToken.count({
+    where: { createdBy: userId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
   });
 }
 

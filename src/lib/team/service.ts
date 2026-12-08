@@ -282,6 +282,18 @@ export async function switchCurrentTeam(teamId: string | null, session: SessionP
   return team;
 }
 
+/**
+ * The customer a create form rendered for this session writes to, with its name for display.
+ * `teamId` is null for an administrator in "all customers" mode, who has to pick a customer first.
+ */
+export async function currentCustomerLabel(
+  session: Pick<SessionPayload, "currentTeamId">,
+): Promise<{ teamId: string | null; name: string | null }> {
+  if (!session.currentTeamId) return { teamId: null, name: null };
+  const team = await prisma.team.findUnique({ where: { id: session.currentTeamId }, select: { name: true } });
+  return { teamId: session.currentTeamId, name: team?.name ?? null };
+}
+
 /** Every live customer as `{ id, name }`, read in pages: pickers must not stop at 500 (A1-06). */
 export async function listLiveCustomerOptions(): Promise<Array<{ id: string; name: string }>> {
   const all: Array<{ id: string; name: string }> = [];

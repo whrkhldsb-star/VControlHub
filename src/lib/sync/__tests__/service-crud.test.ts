@@ -134,7 +134,7 @@ describe("sync job CRUD scoping", () => {
 			});
 		});
 
-		it("allows a read-only source and write-only destination, and requires deletion for a mirror", async () => {
+		it("allows a read-only source and write-only destination, and requires delete access only for a deleting mirror", async () => {
 			const session = { ...storageManager, permissions: ["storage:read", "storage:write", "storage:delete"] as never };
 			const allowed = (id: string, read: boolean, write: boolean) => ({ id, pathPrefix: "", canRead: read, canWrite: write, canDelete: false, quotaBytes: null, maxFileBytes: null });
 			vi.mocked(mocks.prisma.userStorageAccess.findMany).mockImplementation((async ({ where }: { where: { storageNodeId: string } }) =>
@@ -142,8 +142,11 @@ describe("sync job CRUD scoping", () => {
 			const input = { ...baseInput, sourcePath: "/srv/storage/source", targetPath: "/srv/storage/dest", session };
 			try {
 				await expect(createSyncJob({ ...input, syncType: "BACKUP" })).resolves.toBeDefined();
-				await expect(createSyncJob({ ...input, syncType: "MIRROR" })).rejects.toThrow();
-				expect(mocks.prisma.syncJob.create).toHaveBeenCalledOnce();
+				// S3-P0-1: a mirror that does not delete needs no delete access on its target, and is stored as such.
+				await expect(createSyncJob({ ...input, syncType: "MIRROR" })).resolves.toBeDefined();
+				expect(mocks.prisma.syncJob.create).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ syncType: "MIRROR", deleteOrphans: false }) }));
+				await expect(createSyncJob({ ...input, syncType: "MIRROR", deleteOrphans: true })).rejects.toThrow();
+				expect(mocks.prisma.syncJob.create).toHaveBeenCalledTimes(2);
 			} finally { mocks.prisma.userStorageAccess.findMany.mockResolvedValue([]); }
 		});
 
@@ -439,10 +442,10 @@ describe("sync job CRUD scoping", () => {
 	});
 
 	describe("system directories as the target of a deleting sync", () => {
-		// MIRROR deletes what the source lacks; pointed at "/" or "/etc" it emptied the machine's system directory
-		// (the source only had to be non-empty).
-		it.each(["/", "/etc", "/etc/", "/usr", "/var", "/etc/../etc", "/root"])("refuses %s for a MIRROR job", async (targetPath) => {
-			await expect(createSyncJob({ ...baseInput, targetPath })).rejects.toThrow("backend.sync.deleteTargetIsSystemDirectory");
+		// A deleting MIRROR removes what the source lacks; pointed at "/" or "/etc" it emptied the machine's system
+		// directory (the source only had to be non-empty).
+		it.each(["/", "/etc", "/etc/", "/usr", "/var", "/etc/../etc", "/root"])("refuses %s for a deleting MIRROR job", async (targetPath) => {
+			await expect(createSyncJob({ ...baseInput, deleteOrphans: true, targetPath })).rejects.toThrow("backend.sync.deleteTargetIsSystemDirectory");
 			expect(mocks.prisma.syncJob.create).not.toHaveBeenCalled();
 		});
 
@@ -452,7 +455,8 @@ describe("sync job CRUD scoping", () => {
 		});
 
 		it("allows a directory below a system one, and refuses an update that points a deleting job at one", async () => {
-			await expect(createSyncJob({ ...baseInput, targetPath: "/etc/nginx/conf.d" })).resolves.toBeDefined();
+			await expect(createSyncJob({ ...baseInput, deleteOrphans: true, targetPath: "/etc/nginx/conf.d" })).resolves.toBeDefined();
+			mocks.prisma.syncJob.findFirst.mockResolvedValue({ ...jobRow, deleteOrphans: true });
 			await expect(updateSyncJob("job_1", { targetPath: "/usr" }, operator)).rejects.toThrow("backend.sync.deleteTargetIsSystemDirectory");
 			expect(mocks.prisma.syncJob.updateMany).not.toHaveBeenCalled();
 			// Turning deletion on for a job already aimed there is refused as well.

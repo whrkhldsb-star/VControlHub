@@ -80,6 +80,8 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
+  // A run that deletes on its target is confirmed against the target it names (S3-P0-1).
+  const [pendingDestructive, setPendingDestructive] = useState<{ kind: "create" | "run"; id?: string; target: string } | null>(null);
   const [name, setName] = useState("");
   const [sourceServerId, setSourceServerId] = useState(servers[0]?.id ?? "");
   const [targetServerId, setTargetServerId] = useState(servers[1]?.id ?? servers[0]?.id ?? "");
@@ -87,7 +89,8 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const [targetPath, setTargetPath] = useState(servers.length === 1 ? "" : "/data/share");
   const [syncType, setSyncType] = useState<"MIRROR" | "BIDIRECTIONAL">("BIDIRECTIONAL");
   const [schedule, setSchedule] = useState("manual");
-  // Both were sent as false with no control (A4-34): a MIRROR job never removed orphans.
+  // Off by default, and honored as set: a one-way mirror only deletes what the
+  // source lacks when this box is ticked (S3-P0-1).
   const [deleteOrphans, setDeleteOrphans] = useState(false);
   const [compress, setCompress] = useState(false);
   // Poll while a run is in progress so its result appears without a reload.
@@ -128,10 +131,17 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     Boolean(sourceServerId) &&
     syncEndpointsOverlap({ sourceServerId, targetServerId, sourcePath, targetPath });
 
-  const createJob = async () => {
+  const exactMirror = syncType === "MIRROR" && deleteOrphans;
+  const draftTarget = endpoint(servers.find((s) => s.id === targetServerId), targetPath.trim());
+
+  const createJob = async (confirmedDelete = false) => {
     setActionError(null);
     if (sameEndpoint) {
       setActionError(t("filesPage.syncJobs.sameEndpoint"));
+      return;
+    }
+    if (exactMirror && !confirmedDelete) {
+      setPendingDestructive({ kind: "create", target: draftTarget });
       return;
     }
     setBusyId("create");
@@ -144,15 +154,18 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
         targetPath,
         syncType,
         schedule: schedule === "manual" ? null : schedule,
-        deleteOrphans: syncType === "MIRROR" && deleteOrphans,
+        deleteOrphans: exactMirror,
         compress,
       });
       clearIfUnchanged(setName, name, "");
+      // The next job starts as a plain copy again; deletion is opted into per job.
+      setDeleteOrphans(false);
       await load();
     } catch (e) {
       setActionError(getErrorMessage(e, t("filesPage.syncJobs.createFailed")));
     } finally {
       setBusyId(null);
+      setPendingDestructive(null);
     }
   };
 
@@ -166,8 +179,21 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
       setActionError(getErrorMessage(e, t("filesPage.syncJobs.runFailed")));
     } finally {
       setBusyId(null);
+      setPendingDestructive(null);
     }
   };
+
+  const requestRun = (job: SyncJobRow) => {
+    // Two-way jobs never delete, whatever an older row has stored.
+    if (job.deleteOrphans && job.syncType !== "BIDIRECTIONAL") {
+      setPendingDestructive({ kind: "run", id: job.id, target: endpoint(job.targetServer, job.targetPath) });
+      return;
+    }
+    void runJob(job.id);
+  };
+
+  const directionKey = (type: string, deletes: boolean) =>
+    type === "BIDIRECTIONAL" ? "filesPage.syncJobs.both" : deletes ? "filesPage.syncJobs.forwardExact" : "filesPage.syncJobs.forward";
 
   const patchSchedule = async (id: string, next: string) => {
     setBusyId(`sch-${id}`);
@@ -309,7 +335,10 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
             />
           </label>
         </div>
-        <p data-inset className="break-all p-2 text-xs">{t(syncType === "MIRROR" ? "filesPage.syncJobs.forward" : "filesPage.syncJobs.both", { source: endpoint(servers.find(s => s.id === sourceServerId), sourcePath), target: endpoint(servers.find(s => s.id === targetServerId), targetPath) })}</p>
+        <p data-inset className="break-all p-2 text-xs">{t(directionKey(syncType, exactMirror), { source: endpoint(servers.find(s => s.id === sourceServerId), sourcePath), target: endpoint(servers.find(s => s.id === targetServerId), targetPath) })}</p>
+        {exactMirror ? (
+          <Notice tone="danger" compact>{t("filesPage.syncJobs.deleteOrphansWarning", { target: draftTarget })}</Notice>
+        ) : null}
         <ActionButton size="sm" variant="secondary"
           disabled={
             !sourcePath.trim() || !targetPath.trim() || !sourceServerId ||
@@ -347,7 +376,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
                   <span className="font-medium text-[var(--text-primary)]">{job.name}</span>
                   <span className="ml-2 text-[var(--text-muted)]">
                     {syncTypeLabel(t, job.syncType)} · {getDomainStatusLabel(t, job.status)} · {scheduleLabel(t, job.schedule || "manual")}
-                    {job.deleteOrphans ? ` · ${t("filesPage.syncJobs.deleteOrphansOn")}` : ""}
+                    {job.deleteOrphans && job.syncType !== "BIDIRECTIONAL" ? ` · ${t("filesPage.syncJobs.deleteOrphansOn")}` : ""}
                     {job.compress ? ` · ${t("filesPage.syncJobs.compressOn")}` : ""}
                   </span>
                 </div>
@@ -373,7 +402,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
                   {canManage && <>
                   <ActionButton size="sm" variant="secondary"
                     disabled={busyId === job.id || job.status === "RUNNING"}
-                    onClick={() => void runJob(job.id)}>
+                    onClick={() => requestRun(job)}>
                     {t("filesPage.syncJobs.run")}
                   </ActionButton>
                   <ActionButton size="sm" variant="secondary" 
@@ -385,7 +414,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
                 </div>
               </div>
               <p className="mt-1 text-[var(--text-muted)]">
-                {t(job.syncType === "MIRROR" ? "filesPage.syncJobs.forward" : "filesPage.syncJobs.both", { source: endpoint(job.sourceServer, job.sourcePath), target: endpoint(job.targetServer, job.targetPath) })}
+                {t(directionKey(job.syncType, job.deleteOrphans), { source: endpoint(job.sourceServer, job.sourcePath), target: endpoint(job.targetServer, job.targetPath) })}
               </p>
               {job.lastSyncResult ? (
                 <p className="mt-1 text-[var(--text-secondary)]">{syncResultLabel(job.lastSyncResult, t)}</p>
@@ -448,6 +477,26 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
         onCancel={() => setPendingDelete(null)}
         onConfirm={() => {
           if (pendingDelete) void removeJob(pendingDelete.id);
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(pendingDestructive)}
+        title={t("filesPage.syncJobs.deleteOrphansConfirmTitle")}
+        description={
+          <>
+            <span className="block">{t(pendingDestructive?.kind === "run" ? "filesPage.syncJobs.deleteOrphansConfirmRun" : "filesPage.syncJobs.deleteOrphansConfirmCreate")}</span>
+            <span className="mt-2 block break-all font-mono text-[var(--danger)]" data-testid="sync-delete-target">{pendingDestructive?.target ?? ""}</span>
+            <span className="mt-2 block">{t("filesPage.syncJobs.deleteOrphansConfirmNote")}</span>
+          </>
+        }
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t(pendingDestructive?.kind === "run" ? "filesPage.syncJobs.deleteOrphansConfirmRunAction" : "filesPage.syncJobs.deleteOrphansConfirmCreateAction")}
+        busy={Boolean(pendingDestructive && busyId === (pendingDestructive.kind === "run" ? pendingDestructive.id : "create"))}
+        onCancel={() => setPendingDestructive(null)}
+        onConfirm={() => {
+          if (!pendingDestructive) return;
+          if (pendingDestructive.kind === "run" && pendingDestructive.id) void runJob(pendingDestructive.id);
+          else void createJob(true);
         }}
       />
     </div>

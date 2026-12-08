@@ -18,9 +18,10 @@ export function DockerContainerList({
 	ungrouped,
 	t,
 	stats,
-	actionLoading,
+	busyContainers,
 	projectActionLoading,
 	handleAction,
+	requestAction,
 	handleProjectAction,
 	fetchLogs,
 	requestRemoval,
@@ -37,9 +38,10 @@ export function DockerContainerList({
 	ungrouped: Container[];
 	t: (key: string, vars?: Record<string, string | number>) => string;
 	stats: Record<string, ContainerStats>;
-	actionLoading: string | null;
+	busyContainers: ReadonlySet<string>;
 	projectActionLoading: string | null;
 	handleAction: (container: Container, action: "start" | "stop" | "restart" | "remove") => Promise<void>;
+	requestAction: (container: Container, action: "stop" | "restart") => void;
 	handleProjectAction: (project: string, action: ProjectAction) => Promise<void>;
 	fetchLogs: (id: string) => Promise<void>;
 	requestRemoval: (container: Container) => void;
@@ -51,8 +53,9 @@ export function DockerContainerList({
 			options={options}
 			t={t}
 			stats={stats}
-			actionLoading={actionLoading}
+			busyContainers={busyContainers}
 			handleAction={handleAction}
+			requestAction={requestAction}
 			fetchLogs={fetchLogs}
 			requestRemoval={requestRemoval}
 		/>
@@ -77,11 +80,16 @@ export function DockerContainerList({
 	}
 	return (
 		<div className="space-y-4">
-			{grouped.map((group) => (
+			{grouped.map((group) => {
+				// The project VControlHub itself runs as: taking it down from here would end this very page.
+				const holdsSelf = group.containers.some((c) => c.VchControlPlane === "self");
+				const controlPlane = group.containers.some((c) => c.VchControlPlane);
+				return (
 				<section key={group.project} data-card>
 					<div className="mb-3 flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
 						<div>
 							<h2 className="ui-title-section">{group.project}</h2>
+							{controlPlane ? <p className="text-xs font-medium text-[var(--warning)]">{t("dockerPage.controlPlane.projectHint")}</p> : null}
 							<p className="text-xs text-[var(--text-muted)]">
 								{/* One sentence: the two halves were glued with " ·" and read "3 个容器 ·2/3 运行中". */}
 								{t("dockerPage.group.subtitle", { count: group.containers.length, running: group.containers.filter((c) => c.State === "running").length })}
@@ -100,11 +108,13 @@ export function DockerContainerList({
 							).map(([action, labelKey, variant]) => {
 								const busyKey = `${group.project}:${action}`;
 								const busy = projectActionLoading === busyKey;
+								const selfBlocked = holdsSelf && (action === "stop" || action === "down");
 								return (
 									<ActionButton size="sm" variant={variant}
 										key={action}
 										onClick={() => void handleProjectAction(group.project, action)}
-										disabled={projectActionLoading !== null}>
+										title={selfBlocked ? t("dockerPage.controlPlane.selfBlocked") : undefined}
+										disabled={projectActionLoading !== null || selfBlocked}>
 										{busy ? t("dockerPage.project.busy") : t(labelKey)}
 									</ActionButton>
 								);
@@ -115,7 +125,8 @@ export function DockerContainerList({
 						{group.containers.map((c) => renderContainerCard(c, { showComposeLabels: true }))}
 					</div>
 				</section>
-			))}
+				);
+			})}
 
 			{ungrouped.length > 0 && (
 				<section data-card>

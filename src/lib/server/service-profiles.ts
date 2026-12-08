@@ -12,7 +12,8 @@ import {
   buildSshParamsFromServer,
   createRemoteDirectory,
 } from "@/lib/ssh/client";
-import { requireApprovedSshHostKey, SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
+import { isHostKeyReplacement, requireApprovedSshHostKey, SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
+import { auditHostKeyRetrust, boundStorageNodeWhere } from "./host-key-reverify";
 import {
   detectOsDialect,
   serializeDialect,
@@ -672,7 +673,9 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
     normalized.connectionType !== current.connectionType ||
     reconfigureAgent ||
     normalized.sshKeyId !== current.sshKeyId ||
-    (normalized.connectionType === "PASSWORD" && !!input.password);
+    (normalized.connectionType === "PASSWORD" && !!input.password) ||
+    // The operator confirmed a fingerprint that differs from the saved pin (reinstalled VPS): verify and re-pin it.
+    isHostKeyReplacement(current.hostKeySha256, input.approvedHostKeySha256);
 
   const nextServerForPreflight: ServerWithRelations = {
     ...current,
@@ -739,8 +742,18 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
       ...(input.enabled !== undefined && { enabled: input.enabled }),
     },
   } satisfies Prisma.ServerUpdateArgs;
-  updated = endpointChanged || moveRoot ? await prisma.$transaction(async (tx) => {
+  // Same address, different key: the pin was replaced after an explicit approval.
+  const pinReplaced = normalized.host === current.host && normalized.port === current.port
+    && isHostKeyReplacement(current.hostKeySha256, hostKeySha256);
+  let retrustedStorageNodes = 0;
+  updated = endpointChanged || moveRoot || pinReplaced ? await prisma.$transaction(async (tx) => {
     const saved = await tx.server.update(update);
+    if (pinReplaced) {
+      retrustedStorageNodes = (await tx.storageNode.updateMany({
+        where: boundStorageNodeWhere(current, current.port),
+        data: { hostKeySha256 },
+      })).count;
+    }
     if (endpointChanged) {
       await revokeInheritedSftpShares(tx, current, normalized);
       await tx.storageNode.updateMany({ where: { serverId, driver: "SFTP", teamId: current.teamId }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
@@ -753,6 +766,12 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
     }
     return saved;
   }) : await prisma.server.update(update);
+  if (pinReplaced) {
+    await auditHostKeyRetrust({
+      session, serverId, teamId: current.teamId, previousHostKeySha256: current.hostKeySha256,
+      hostKeySha256, storageNodesUpdated: retrustedStorageNodes, via: "update",
+    });
+  }
   } finally {
     await releaseHostLock();
   }
@@ -914,6 +933,13 @@ async function toggleServerEnabledUnderLock(
       }
       return updated;
     }).catch(changedEndpoint);
+    if (isHostKeyReplacement(current.hostKeySha256, hostKeySha256)) {
+      await auditHostKeyRetrust({
+        session, serverId, teamId: current.teamId, previousHostKeySha256: current.hostKeySha256,
+        hostKeySha256, via: "enable",
+        storageNodesUpdated: current.storageNode?.host == null && (current.storageNode?.port ?? current.port) === current.port && current.storageNode ? 1 : 0,
+      });
+    }
 
     const onboardingWarnings: string[] = [];
     if (current.managementMode === "AGENT" && !isLocalHostLiteral(current.host)) {

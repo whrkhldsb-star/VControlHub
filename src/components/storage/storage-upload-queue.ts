@@ -8,6 +8,7 @@ import {
   uploadStorageFileChunked,
 } from "./storage-chunked-upload";
 import { randomId } from "@/lib/ui/random-id";
+import { withRateLimitRetry } from "./rate-limit-retry";
 
 export type UploadState =
   | "pending"
@@ -28,6 +29,8 @@ export type QueuedUpload = {
   state: UploadState;
   percent: number;
   error?: string;
+  /** A translation key for something worth saying that is not a failure, e.g. waiting out a rate limit. */
+  notice?: string;
 };
 type UploadRecord = {
   file: File;
@@ -223,18 +226,31 @@ export class StorageUploadQueue {
       } else {
         // Single-shot writes cannot be paused once submitted: aborting their
         // response would not undo a server commit. Let them settle truthfully.
-        this.update(item.id, { state: "finalizing" });
-        const body = new FormData();
-        body.set("storageNodeId", item.nodeId);
-        body.set("relativePath", item.path);
-        body.set("file", record.file);
-        result = await csrfFetch<UploadResult>("/api/storage/local", {
-          method: "POST",
-          body,
-        });
+        // A 429 is the exception that is safe to repeat: the limit is checked before the body is read, so
+        // nothing was written. A folder of small files is one request each and used to lose every file
+        // past the limit for good; the queue now waits as long as the server asked and sends it again
+        // (S3-P1-3). Only the wait can be paused or cancelled, never a request that is on its way.
+        result = await withRateLimitRetry(
+          () => {
+            this.update(item.id, { state: "finalizing", notice: undefined });
+            const body = new FormData();
+            body.set("storageNodeId", item.nodeId);
+            body.set("relativePath", item.path);
+            body.set("file", record.file);
+            return csrfFetch<UploadResult>("/api/storage/local", {
+              method: "POST",
+              body,
+            });
+          },
+          {
+            signal: controller.signal,
+            onWait: () => this.update(item.id, { state: "uploading", notice: "storageUpload.rateLimited" }),
+          },
+        );
       }
       this.update(item.id, {
         state: "success",
+        notice: undefined,
         percent: 100,
         path: result.relativePath ?? item.path,
         size: result.size ?? item.size,
@@ -248,12 +264,16 @@ export class StorageUploadQueue {
           (!(error instanceof ApiError) || error.status >= 500);
         this.update(item.id, {
           state: uncertain ? "unknown" : "error",
+          notice: undefined,
           error: uncertain
             ? "storageUpload.unknown"
             : error instanceof Error
               ? error.message
               : String(error),
         });
+      } else {
+        // Paused or cancelled while waiting for the rate limit: the wait is over, so is its notice.
+        this.update(item.id, { notice: undefined });
       }
     } finally {
       if (record.cancelRequested) await this.cleanup(item, record);

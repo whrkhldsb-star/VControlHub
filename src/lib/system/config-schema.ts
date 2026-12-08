@@ -533,7 +533,9 @@ export type ImportPreview = {
 
 export const importOptionsSchema = z.object({
   dryRun: z.boolean().default(false),
-  overwriteExisting: z.boolean().default(true),
+  // Off unless asked for: an import that silently replaces existing users, servers and settings is the
+  // destructive choice, and a caller that forgot the flag got exactly that.
+  overwriteExisting: z.boolean().default(false),
   importUsers: z.boolean().default(true),
   importSettings: z.boolean().default(true),
 });

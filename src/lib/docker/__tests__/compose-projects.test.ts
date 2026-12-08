@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { dockerRequestMock, execRemoteMock, buildSshMock, prismaMock, runFileImpl } = vi.hoisted(() => ({
   dockerRequestMock: vi.fn(),
@@ -515,6 +515,62 @@ describe("compose project helpers", () => {
     // Fail before CLI or Engine mutation when socket is missing
     expect(runFileImpl).not.toHaveBeenCalled();
     expect(dockerRequestMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("S5-P1-4 · VControlHub's own Compose project on the hub host", () => {
+  const SELF = "0123456789ab" + "c".repeat(52);
+  const own = [
+    { ...container({ id: SELF, project: "vcontrolhub", service: "app" }) },
+    { ...container({ id: "db" + "0".repeat(62), project: "vcontrolhub", service: "postgres" }) },
+    { ...container({ id: "aa" + "1".repeat(62), project: "shop", service: "web" }) },
+  ];
+  const listing = { result: { ok: true, status: 200, data: own }, scope: hubScope };
+  const previousHostname = process.env.HOSTNAME;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.HOSTNAME = "0123456789ab";
+    dockerRequestMock.mockResolvedValue(listing);
+  });
+  afterEach(() => {
+    if (previousHostname === undefined) delete process.env.HOSTNAME;
+    else process.env.HOSTNAME = previousHostname;
+  });
+
+  it.each(["stop", "down"] as const)("refuses %s outright: it would end the console this request came through", async (action) => {
+    const refusal = await runComposeProjectAction({ project: "vcontrolhub", action, confirmSelfTarget: true }).catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ name: "ControlPlaneTargetError", status: 409, requiresConfirmation: false });
+    // Only the listing was read: no container was touched and no compose command ran.
+    expect(dockerRequestMock.mock.calls.map(([path]) => path)).toEqual(["/containers/json?all=true"]);
+    expect(runFileImpl).not.toHaveBeenCalled();
+  });
+
+  it.each(["restart", "up"] as const)("needs the typed confirmation for %s", async (action) => {
+    const refusal = await runComposeProjectAction({ project: "vcontrolhub", action }).catch((error: unknown) => error);
+    expect(refusal).toMatchObject({ name: "ControlPlaneTargetError", requiresConfirmation: true });
+    expect(dockerRequestMock.mock.calls.map(([path]) => path)).toEqual(["/containers/json?all=true"]);
+  });
+
+  it("restarts it once confirmed and marks the result for the audit trail", async () => {
+    dockerRequestMock.mockReset();
+    dockerRequestMock.mockResolvedValueOnce(listing)
+      .mockResolvedValueOnce({ result: { ok: true, status: 204, data: null }, scope: hubScope })
+      .mockResolvedValueOnce({ result: { ok: true, status: 204, data: null }, scope: hubScope })
+      .mockResolvedValueOnce(listing);
+    const result = await runComposeProjectAction({ project: "vcontrolhub", action: "restart", confirmSelfTarget: true });
+    expect(result).toMatchObject({ project: "vcontrolhub", action: "restart", selfTarget: true });
+    expect(dockerRequestMock.mock.calls.map(([path]) => path).filter((path) => String(path).endsWith("/restart"))).toHaveLength(2);
+  });
+
+  it("leaves the other projects of the hub host as they were", async () => {
+    dockerRequestMock.mockReset();
+    dockerRequestMock.mockResolvedValueOnce(listing)
+      .mockResolvedValueOnce({ result: { ok: true, status: 204, data: null }, scope: hubScope })
+      .mockResolvedValueOnce(listing);
+    const other = await runComposeProjectAction({ project: "shop", action: "restart" });
+    expect(other).toMatchObject({ project: "shop", action: "restart" });
+    expect(other).not.toHaveProperty("selfTarget");
   });
 });
 

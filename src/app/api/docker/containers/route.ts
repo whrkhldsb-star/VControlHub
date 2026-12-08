@@ -22,11 +22,17 @@ import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { annotateControlPlane, assertControlPlaneActionAllowed, classifyControlPlane, findAddressedContainer, type SelfProtectionContainer } from "@/lib/docker/self-protection";
 
 const containerActionSchema = z.object({
   id: z.string().min(1),
   action: z.enum(["start", "stop", "restart", "remove"]),
   serverId: z.string().trim().min(1).optional(),
+  /**
+   * The operator typed the container's name to confirm a restart (or a stop of the database and the other
+   * services) of VControlHub's own control plane on the hub host. Ignored everywhere else.
+   */
+  confirmSelfTarget: z.boolean().optional(),
 });
 
 
@@ -175,7 +181,12 @@ export async function GET(req: NextRequest) {
         "/containers/json?all=true",
         { serverId, expectedTeamId, expectedEndpoint, unavailableData: [], loggerScope: "api:docker:containers" },
       );
-      return NextResponse.json({ ...listResult, dockerScope: listScope }, { status: dockerReadStatus(listResult) });
+      // On the hub host the list includes VControlHub's own containers: mark them, so the page can say so
+      // before anyone stops the service they are using.
+      const listed = !serverId && listResult.ok && Array.isArray(listResult.data)
+        ? { ...listResult, data: annotateControlPlane(listResult.data as SelfProtectionContainer[]) }
+        : listResult;
+      return NextResponse.json({ ...listed, dockerScope: listScope }, { status: dockerReadStatus(listResult) });
     },
   );
 }
@@ -190,7 +201,7 @@ export async function POST(req: NextRequest) {
       bodySchema: containerActionSchema,
     },
     async ({ session, body }) => {
-      const { id, action, serverId } = body;
+      const { id, action, serverId, confirmSelfTarget } = body;
 
       // Validate container ID to prevent path traversal
       if (!isValidDockerId(id)) {
@@ -211,6 +222,28 @@ export async function POST(req: NextRequest) {
         // stop/remove against the hub host hits the platform's own containers.
         const hubAccess = assertHubHostDockerAccess(session);
         if (!hubAccess.ok) return hubAccess.response;
+      }
+
+      // The hub host runs VControlHub itself. Stopping or removing the container this API answers from cannot
+      // be undone from here, and the database and the other services need a typed confirmation.
+      let selfTarget = false;
+      if (!serverId && action !== "start") {
+        let containers: SelfProtectionContainer[] | null = null;
+        try {
+          const { result: listed } = await dockerRequest("/containers/json?all=true", {
+            unavailableData: [], loggerScope: "api:docker:containers",
+          });
+          if (listed.ok && Array.isArray(listed.data)) containers = listed.data as SelfProtectionContainer[];
+        } catch {
+          // An engine that cannot list its containers will not run the action either: its own answer is reported below.
+        }
+        if (containers) {
+          const addressed = findAddressedContainer(containers, id);
+          if (addressed) {
+            assertControlPlaneActionAllowed({ containers, targets: [addressed], action, confirmSelfTarget });
+            selfTarget = Boolean(addressed.Id && classifyControlPlane(containers).has(addressed.Id));
+          }
+        }
       }
 
       const actionMap: Record<string, { path: string; method: string }> = {
@@ -261,8 +294,9 @@ export async function POST(req: NextRequest) {
           serverId: serverId || "hub-host",
           status: result.status,
           ok: result.ok,
+          ...(selfTarget ? { selfTarget: true } : {}),
         },
-        action === "remove" ? "WARNING" : "INFO",
+        action === "remove" || selfTarget ? "WARNING" : "INFO",
         expectedTeamId ?? null,
       );
       // 304 is what Docker answers to starting a running or stopping a stopped container: the wanted state already

@@ -78,6 +78,8 @@ export const zh: Record<string, string> = {
 	"identityTemplate.operator.name": "客户运维",
 	"identityTemplate.viewer.name": "客户只读",
 	"identityTemplate.files.name": "仅文件",
+	"customersPage.removeMember.title": "将“{name}”移出客户？",
+	"customersPage.removeMember.confirm": "@{name} 将被移出“{customer}”。该账号在此客户下的服务器授权和云盘授权会被永久删除，由其创建的分享链接会被永久吊销，无法恢复；重新加入后需要重新授权。",
 };
 
 export const en: Record<string, string> = {
@@ -159,4 +161,6 @@ export const en: Record<string, string> = {
 	"identityTemplate.operator.name": "Customer operator",
 	"identityTemplate.viewer.name": "Customer read-only",
 	"identityTemplate.files.name": "Files only",
+	"customersPage.removeMember.title": "Remove “{name}” from this customer?",
+	"customersPage.removeMember.confirm": "@{name} will be removed from “{customer}”. Their server and storage grants in this customer are deleted and the share links they created are revoked, permanently. Adding the account back later does not restore them.",
 };

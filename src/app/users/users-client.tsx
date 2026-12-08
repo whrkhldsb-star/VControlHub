@@ -40,6 +40,8 @@ type UserInfo = {
   displayName: string | null;
   status: string;
   mustChangePassword: boolean;
+  /** Sent to platform administrators only; absent for everyone else. */
+  twoFactorEnabled?: boolean;
   createdAt: string;
   accountType: "admin" | "customer";
   customer: { id: string; name: string; deleted: boolean } | null;
@@ -271,6 +273,32 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
 
+  // Two-factor reset: for an owner who lost the authenticator and the recovery codes. The sign-in page sends
+  // them to a platform administrator, and this is that administrator's button.
+  const [resetTwoFactorUser, setResetTwoFactorUser] = useState<UserInfo | null>(null);
+  const [resettingTwoFactor, setResettingTwoFactor] = useState(false);
+  const [resetTwoFactorError, setResetTwoFactorError] = useState<string | null>(null);
+
+  const handleResetTwoFactor = async () => {
+    if (!resetTwoFactorUser) return;
+    setResettingTwoFactor(true);
+    setResetTwoFactorError(null);
+    try {
+      await csrfFetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: resetTwoFactorUser.id, action: "reset_2fa" }),
+      });
+      addToast("success", t("usersPage.success.twoFactorReset", { name: resetTwoFactorUser.username }));
+      setResetTwoFactorUser(null);
+      await fetchUsers();
+    } catch (err) {
+      setResetTwoFactorError(messageFromError(err, t("usersPage.error.twoFactorResetFailed", { name: resetTwoFactorUser.username })));
+    } finally {
+      setResettingTwoFactor(false);
+    }
+  };
+
   const handleResetPassword = async () => {
     if (!resetPasswordUser || !resetPasswordValue) return;
     setResetting(true);
@@ -391,6 +419,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
                       {statusLabel(user.status, t)}
                     </StatusBadge>
                     {user.mustChangePassword && user.status === "ACTIVE" ? <StatusBadge tone="warning">{t("usersPage.status.mustChange")}</StatusBadge> : null}
+                    {user.twoFactorEnabled ? <StatusBadge tone="success">{t("usersPage.status.twoFactor")}</StatusBadge> : null}
                   </div>
                   <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                     <span>@{user.username}</span>
@@ -423,6 +452,13 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
                         onClick={() => { setResetPasswordUser(user); setResetPasswordValue(""); setResetError(null); }}>
                         {t("usersPage.action.resetPassword")}
                       </ActionButton>
+                      {user.twoFactorEnabled && user.id !== currentUserId ? (
+                        <ActionButton size="sm"
+                          variant="warning"
+                          onClick={() => { setResetTwoFactorError(null); setResetTwoFactorUser(user); }}>
+                          {t("usersPage.action.resetTwoFactor")}
+                        </ActionButton>
+                      ) : null}
                       {user.status !== "DISABLED" ? (
                         user.id !== currentUserId && (
                           <ActionButton size="sm"
@@ -477,6 +513,18 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
           onConfirm={handleResetPassword}
         />
       )}
+      <ConfirmDialog
+        open={resetTwoFactorUser !== null}
+        title={t("usersPage.twoFactorReset.title", { name: resetTwoFactorUser?.username ?? "" })}
+        description={t("usersPage.twoFactorReset.confirm", { name: resetTwoFactorUser?.username ?? "" })}
+        cancelLabel={t("usersPage.action.cancel")}
+        confirmLabel={t("usersPage.action.resetTwoFactor")}
+        busy={resettingTwoFactor}
+        error={resetTwoFactorError}
+        onCancel={() => { if (!resettingTwoFactor) setResetTwoFactorUser(null); }}
+        onConfirm={() => void handleResetTwoFactor()}
+        closeOnBackdrop={false}
+      />
       <ConfirmDialog
         open={disableTarget !== null}
         title={t("usersPage.disable.title")}

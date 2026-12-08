@@ -9,7 +9,8 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { rdpCertificatePinSupported } from "@/lib/rdp/certificate";
 import { rdpProfileSchema } from "@/lib/rdp/protocol";
 import { listRemoteDirectory } from "@/lib/ssh/client";
-import { requireApprovedSshHostKey } from "@/lib/ssh/host-key";
+import { isHostKeyReplacement, requireApprovedSshHostKey } from "@/lib/ssh/host-key";
+import { auditHostKeyRetrust } from "./host-key-reverify";
 import { decryptServerPassword, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
 import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-gateway-key";
@@ -261,6 +262,13 @@ export async function updateWindowsServerProfile(
     await revokeInheritedSftpShares(tx, current, payload);
     return saved;
     });
+    if (nextSftp && payload.host === current.host && isHostKeyReplacement(current.hostKeySha256, nextSftpHostKey)) {
+      await auditHostKeyRetrust({
+        session: session?.userId ? { userId: session.userId, currentTeamId: session.currentTeamId ?? null } : null,
+        serverId, teamId: current.teamId, previousHostKeySha256: current.hostKeySha256,
+        hostKeySha256: nextSftpHostKey, storageNodesUpdated: 1, via: "update",
+      });
+    }
     if (reconfigureAgent && nextManagementMode === "AGENT") onboardingWarnings.push(t("backend.server.agentInstallPending"));
     const refreshed = await findServerProfileForSession(serverId, sessionForTeamWhere(session), savedProfileBinding(updated));
     if (!refreshed) throw new NotFoundError(t("backend.server.nodeNotFound"));

@@ -148,6 +148,9 @@ export function UploadQueueItems({
                 {item.error.startsWith("storageUpload.") ? t(item.error) : item.error}
               </p>
             ) : null}
+            {item.notice && !item.error ? (
+              <p className="break-words text-xs text-[var(--text-secondary)]">{t(item.notice)}</p>
+            ) : null}
             {ACTIVE_STATES.has(item.state) ? (
               <progress
                 aria-label={item.name}

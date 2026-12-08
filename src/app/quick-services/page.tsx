@@ -20,7 +20,13 @@ export default async function QuickServicesPage({ searchParams }: { searchParams
 	return (
 		<PageShell>
 			<PageHeader eyebrow={t("qsPage.eyebrow", locale)} title={t("qsPage.title", locale)} description={t("qsPage.description", locale)} />
-			{typeof query?.reveal === "string" && typeof query.service === "string" && <InstallReveal key={JSON.stringify([session.userId, session.currentTeamId, server, query.reveal])} token={query.reveal} slug={query.service} serverId={server ?? null} />}
+			{/* Always mounted: once it has taken the reveal token out of the address, a re-render without the query must not drop it. */}
+			<InstallReveal
+				key={JSON.stringify([session.userId, session.currentTeamId])}
+				token={typeof query?.reveal === "string" && typeof query.service === "string" ? query.reveal : null}
+				slug={typeof query?.service === "string" ? query.service : null}
+				serverId={server ?? null}
+			/>
 			<QuickServicesClient
 				key={session.currentTeamId ?? "global"}
 				requestedServer={server}

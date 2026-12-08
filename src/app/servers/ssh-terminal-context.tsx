@@ -38,12 +38,17 @@ export function useOptionalSshTerminal() {
 
 let tabNonce = 0;
 
-type TerminalState = {
+export type TerminalState = {
 	tabs: SshTerminalTab[];
 	activeTabIndex: number;
+	/** The workbench is folded to its pill. Every open request unfolds it. */
+	minimized: boolean;
+	/** Counts open requests, so one for the tab that is already active is still seen by the workbench. */
+	openSeq: number;
 };
 
-type TerminalAction =
+export type TerminalAction =
+	| { type: "minimize"; minimized: boolean }
 	| {
 			type: "open";
 			kind: "ssh" | "rdp";
@@ -59,14 +64,19 @@ type TerminalAction =
 	| { type: "select"; index: number }
 	| { type: "status"; tabId: string; status: TerminalStatus };
 
-function terminalReducer(state: TerminalState, action: TerminalAction): TerminalState {
+export const INITIAL_TERMINAL_STATE: TerminalState = { tabs: [], activeTabIndex: 0, minimized: false, openSeq: 0 };
+
+export function terminalReducer(state: TerminalState, action: TerminalAction): TerminalState {
 	switch (action.type) {
+		case "minimize":
+			return state.minimized === action.minimized ? state : { ...state, minimized: action.minimized };
 		case "open": {
+			// Opening always shows the workbench and counts as a request: with the workbench folded (or the tab
+			// already active) returning the same state made the click do nothing visible.
+			const shown = { minimized: false, openSeq: state.openSeq + 1 };
 			const existingIdx = state.tabs.findIndex((t) => t.serverId === action.server.serverId && (t.kind ?? "ssh") === action.kind);
 			if (existingIdx >= 0) {
-				return existingIdx === state.activeTabIndex
-					? state
-					: { ...state, activeTabIndex: existingIdx };
+				return { ...state, ...shown, activeTabIndex: existingIdx };
 			}
 			const newTab: SshTerminalTab = {
 				id: `${action.kind === "rdp" ? "rdp-" : ""}${action.server.serverId}-${++tabNonce}`,
@@ -78,6 +88,7 @@ function terminalReducer(state: TerminalState, action: TerminalAction): Terminal
 				status: "connecting",
 			};
 			return {
+				...shown,
 				tabs: [...state.tabs, newTab],
 				activeTabIndex: state.tabs.length,
 			};
@@ -87,17 +98,17 @@ function terminalReducer(state: TerminalState, action: TerminalAction): Terminal
 			if (index < 0 || index >= state.tabs.length) return state;
 			const next = state.tabs.filter((_, i) => i !== index);
 			if (next.length === 0) {
-				return { tabs: [], activeTabIndex: 0 };
+				return { ...state, tabs: [], activeTabIndex: 0, minimized: false };
 			}
 			let activeTabIndex = state.activeTabIndex;
 			if (index < state.activeTabIndex) activeTabIndex = state.activeTabIndex - 1;
 			else if (index === state.activeTabIndex) {
 				activeTabIndex = Math.min(state.activeTabIndex, next.length - 1);
 			}
-			return { tabs: next, activeTabIndex };
+			return { ...state, tabs: next, activeTabIndex };
 		}
 		case "closeAll":
-			return { tabs: [], activeTabIndex: 0 };
+			return { ...state, tabs: [], activeTabIndex: 0, minimized: false };
 		case "select": {
 			if (action.index < 0 || action.index >= state.tabs.length) return state;
 			if (action.index === state.activeTabIndex) return state;
@@ -123,10 +134,7 @@ function terminalReducer(state: TerminalState, action: TerminalAction): Terminal
 }
 
 export function SshTerminalProvider({ children }: { children: ReactNode }) {
-	const [state, dispatch] = useReducer(terminalReducer, {
-		tabs: [] as SshTerminalTab[],
-		activeTabIndex: 0,
-	});
+	const [state, dispatch] = useReducer(terminalReducer, INITIAL_TERMINAL_STATE);
 
 	useEffect(() => {
 		if (state.tabs.length === 0) return;
@@ -154,6 +162,10 @@ export function SshTerminalProvider({ children }: { children: ReactNode }) {
 		dispatch({ type: "closeAll" });
 	}, []);
 
+	const handleMinimizedChange = useCallback((minimized: boolean) => {
+		dispatch({ type: "minimize", minimized });
+	}, []);
+
 	const handleStatusChange = useCallback((tabId: string, status: TerminalStatus) => {
 		dispatch({ type: "status", tabId, status });
 	}, []);
@@ -174,6 +186,9 @@ export function SshTerminalProvider({ children }: { children: ReactNode }) {
 					onTabClose={closeTab}
 					onClose={closeAll}
 					onStatusChange={handleStatusChange}
+					minimized={state.minimized}
+					onMinimizedChange={handleMinimizedChange}
+					openSeq={state.openSeq}
 				/>
 			)}
 		</SshTerminalContext.Provider>

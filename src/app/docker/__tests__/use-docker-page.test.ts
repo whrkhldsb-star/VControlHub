@@ -80,12 +80,12 @@ describe("useDockerPage", () => {
 			act(() => result.current.requestRemoval(container));
 			let completion!: Promise<void>;
 			act(() => { completion = result.current.confirmRemoval(); });
-			expect(result.current.actionLoading).toBe("c1");
+			expect(result.current.busyContainers.has("c1")).toBe(true);
 			expect(result.current.pendingRemoval).toBe(container);
 			await act(async () => { reject(new Error("refused")); await completion; });
 			expect(result.current.pendingRemoval).toBe(container);
 			expect(result.current.dialogError).toBe("refused");
-			expect(result.current.actionLoading).toBeNull();
+			expect(result.current.busyContainers.size).toBe(0);
 		});
 
 		it("stages a compose down instead of tearing the project down immediately", async () => {
@@ -98,14 +98,89 @@ describe("useDockerPage", () => {
 			expect(mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "POST")).toHaveLength(0);
 		});
 
-		it("runs non-destructive project actions without a confirm step", async () => {
+		it("runs read-only and start project actions without a confirm step", async () => {
 			const { result } = await setup();
 			await act(async () => {});
 			mocks.csrfFetch.mockClear();
-			await act(async () => { await result.current.handleProjectAction("stack", "restart"); });
+			await act(async () => { await result.current.handleProjectAction("stack", "start"); });
 			expect(result.current.pendingProjectDown).toBeNull();
+			expect(result.current.pendingDisruption).toBeNull();
 			const post = mocks.csrfFetch.mock.calls.find((c) => c[0] === "/api/docker/compose");
-			expect(JSON.parse(post![1].body as string)).toMatchObject({ project: "stack", action: "restart" });
+			expect(JSON.parse(post![1].body as string)).toMatchObject({ project: "stack", action: "start" });
+		});
+
+		it.each(["stop", "restart", "up"] as const)("stages a project %s for confirmation instead of running it on one click", async (action) => {
+			// S5-P1-4: these interrupt every container of the project.
+			const { result } = await setup();
+			await act(async () => {});
+			mocks.csrfFetch.mockClear();
+			await act(async () => { await result.current.handleProjectAction("stack", action); });
+			expect(result.current.pendingDisruption).toEqual({ kind: "project", project: "stack", action, typed: false });
+			expect(mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "POST")).toHaveLength(0);
+			await act(async () => { await result.current.confirmDisruption(); });
+			const post = mocks.csrfFetch.mock.calls.find((c) => c[0] === "/api/docker/compose");
+			expect(JSON.parse(post![1].body as string)).toEqual({ project: "stack", action });
+			expect(result.current.pendingDisruption).toBeNull();
+		});
+
+		it.each(["stop", "restart"] as const)("stages a container %s for confirmation", async (action) => {
+			const { result } = await setup();
+			await act(async () => {});
+			mocks.csrfFetch.mockClear();
+			act(() => result.current.requestContainerAction(container, action));
+			expect(result.current.pendingDisruption).toEqual({ kind: "container", container, action, typed: false });
+			expect(mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "POST")).toHaveLength(0);
+			await act(async () => { await result.current.confirmDisruption(); });
+			const post = mocks.csrfFetch.mock.calls.find((c) => c[1]?.method === "POST");
+			expect(JSON.parse(post![1].body as string)).toEqual({ id: "c1", action });
+			expect(result.current.pendingDisruption).toBeNull();
+		});
+
+		it("asks for the typed name and sends confirmSelfTarget for VControlHub's own containers", async () => {
+			const own = { ...(container as object), VchControlPlane: "member" } as never;
+			const { result } = await setup();
+			await act(async () => {});
+			mocks.csrfFetch.mockClear();
+			act(() => result.current.requestContainerAction(own, "restart"));
+			expect(result.current.pendingDisruption).toMatchObject({ kind: "container", action: "restart", typed: true });
+			await act(async () => { await result.current.confirmDisruption(); });
+			const post = mocks.csrfFetch.mock.calls.find((c) => c[1]?.method === "POST");
+			expect(JSON.parse(post![1].body as string)).toEqual({ id: "c1", action: "restart", confirmSelfTarget: true });
+			// Removing one goes through the same typed confirmation, not the plain removal dialog.
+			act(() => result.current.requestRemoval(own));
+			expect(result.current.pendingRemoval).toBeNull();
+			expect(result.current.pendingDisruption).toMatchObject({ kind: "container", action: "remove", typed: true });
+		});
+
+		it("switches to the typed confirmation when the server reports a control-plane target", async () => {
+			const { result } = await setup();
+			await act(async () => {});
+			mocks.csrfFetch.mockImplementation(async (_url: string, init?: { method?: string }) => {
+				if (init?.method === "POST") throw Object.assign(new Error("needs confirmation"), { body: { details: { selfTarget: true, requiresConfirmation: true } } });
+				return listResponse();
+			});
+			act(() => result.current.requestContainerAction(container, "stop"));
+			await act(async () => { await result.current.confirmDisruption(); });
+			expect(result.current.pendingDisruption).toMatchObject({ kind: "container", action: "stop", typed: true });
+			expect(result.current.dialogError).toBe("needs confirmation");
+		});
+
+		it("tracks busy state per container", async () => {
+			// S5-P1-4: one string for all containers re-enabled a container's buttons while its own request still ran.
+			const second = { ...(container as object), Id: "c2", Names: ["/api"] } as never;
+			const { result } = await setup();
+			await act(async () => {});
+			const pending: Array<(value: unknown) => void> = [];
+			mocks.csrfFetch.mockImplementation((_url: string, init?: { method?: string }) =>
+				init?.method === "POST" ? new Promise((resolve) => { pending.push(resolve); }) : Promise.resolve(listResponse()));
+			let first!: Promise<void>, other!: Promise<void>;
+			act(() => { first = result.current.handleAction(container, "start"); });
+			act(() => { other = result.current.handleAction(second, "start"); });
+			expect([...result.current.busyContainers].sort()).toEqual(["c1", "c2"]);
+			await act(async () => { pending[0]!({ ok: true }); await first; });
+			expect([...result.current.busyContainers]).toEqual(["c2"]);
+			await act(async () => { pending[1]!({ ok: true }); await other; });
+			expect(result.current.busyContainers.size).toBe(0);
 		});
 
 		it("issues no mutating request when confirming with nothing staged", async () => {
@@ -189,7 +264,7 @@ describe("useDockerPage", () => {
 			await act(async () => {});
 			await act(async () => { await result.current.handleAction(container, "stop"); });
 			expect(mocks.addToast).toHaveBeenCalledWith("error", "daemon unreachable");
-			expect(result.current.actionLoading).toBeNull();
+			expect(result.current.busyContainers.size).toBe(0);
 		});
 
 		it("clears the action spinner even when the request fails", async () => {
@@ -197,7 +272,7 @@ describe("useDockerPage", () => {
 			const { result } = await setup();
 			await act(async () => {});
 			await act(async () => { await result.current.handleAction(container, "stop"); });
-			expect(result.current.actionLoading).toBeNull();
+			expect(result.current.busyContainers.size).toBe(0);
 		});
 	});
 });

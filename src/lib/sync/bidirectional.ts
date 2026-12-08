@@ -3,14 +3,20 @@ export function isBidirectionalSyncType(syncType: string | null | undefined): bo
   return (syncType ?? "").toUpperCase() === "BIDIRECTIONAL";
 }
 
-/** Orphan deletion is unsafe for two-way merge — always disabled for BIDIRECTIONAL. */
+/**
+ * Orphan deletion is unsafe for two-way merge — always disabled for BIDIRECTIONAL.
+ *
+ * Every one-way type, MIRROR included, deletes on the target only when the job
+ * says so. MIRROR used to force this on, so a job created with the "delete
+ * files missing from the source" box unchecked still ran `rsync --delete` and
+ * removed whatever the target held beyond the source (S3-P0-1).
+ */
 export function effectiveDeleteOrphans(
   syncType: string | null | undefined,
   deleteOrphans: boolean,
 ): boolean {
   if (isBidirectionalSyncType(syncType)) return false;
-  if ((syncType ?? "").toUpperCase() === "MIRROR") return true;
-  return deleteOrphans;
+  return deleteOrphans === true;
 }
 
 /** Required storage operations on each endpoint of a sync leg. */

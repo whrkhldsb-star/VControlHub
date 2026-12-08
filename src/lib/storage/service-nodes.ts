@@ -320,8 +320,10 @@ export async function createStorageNode(
     throw new ValidationError(t("backend.storage.localPathOutsideCustomer"));
   }
 
-  if (payload.driver === "SFTP" && !payload.serverId && !payload.host) {
-    throw new ValidationError(t("backend.storage.sftpNeedsHost"));
+  // The schema already refuses this; said again here so no caller can store an SFTP node without the
+  // server its SSH credentials come from (S3-P1-1).
+  if (payload.driver === "SFTP" && !payload.serverId) {
+    throw new ValidationError(t("backend.storage.sftpNeedsServer"));
   }
 
   await assertServerInTeamScope(payload.serverId, session);
@@ -459,8 +461,14 @@ export async function updateStorageNode(
   const nextUsername =
     payload.username === undefined ? (driverChanged ? null : current.username) : payload.username;
 
-  if (nextDriver === "SFTP" && !nextServerId && !nextHost) {
-    throw new ValidationError(t("backend.storage.sftpNeedsHost"));
+  if (nextDriver === "SFTP" && !nextServerId) {
+    // Rows saved before a server was required stay listable and renamable, but they cannot be pointed
+    // at another host, and no other node can become one, without the server that supplies the credentials.
+    const legacyUnbound = current.driver === "SFTP" && !current.serverId && Boolean(current.host);
+    const hostUntouched = !driverChanged && (nextHost ?? null) === (current.host ?? null);
+    if (!legacyUnbound || !hostUntouched) {
+      throw new ValidationError(t("backend.storage.sftpNeedsServer"));
+    }
   }
   if (session && !isGlobalTeamManager(session) && nextDriver === "LOCAL" &&
       (driverChanged || (payload.basePath !== undefined && payload.basePath !== current.basePath)) &&
@@ -570,12 +578,23 @@ export async function updateStorageNode(
   return safeNodeDto(updated);
 }
 
+/** Share links that still open for a visitor: not revoked and not past their expiry. */
+function activeShareLinkWhere(storageNodeId: string, now = new Date()) {
+  return { storageNodeId, revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+}
+
+/**
+ * Remove a non-default node. This is an unmount: the node's index rows go with it inside the
+ * transaction and nothing is deleted on its disk, SFTP host, WebDAV server or Agent (S3-P1-7).
+ * It used to demand that every file be "deleted" first, which for a mounted disk meant destroying
+ * the data just to forget where it lives.
+ */
 export async function deleteStorageNode(
   storageNodeId: string,
   session?: TeamSession | null,
 ) {
   const t = await serviceT();
-  await prisma.$transaction(async (tx) => {
+  const removed = await prisma.$transaction(async (tx) => {
     // FileEntry inserts take a foreign-key lock on this row. A concurrent
     // upload or default promotion must either finish before this check or
     // observe the completed deletion.
@@ -588,21 +607,29 @@ export async function deleteStorageNode(
     if (node.isDefault) throw new BusinessError(t("backend.storage.defaultCannotDelete"));
     // Unbinding a platform-provisioned server node is a platform decision.
     await assertServersManageableForStorage([node.serverId, node.agentFileShare?.serverId], session, tx);
-    const activeCount = await tx.fileEntry.count({ where: { storageNodeId, isDeleted: false } });
-    if (activeCount > 0) throw new BusinessError(t("backend.storage.nodeHasEntries"));
+    // Share links are deleted with their node. A link someone outside may still be using is not
+    // dropped silently: the operator revokes it (or lets it expire) first, and is told which.
+    const shareWhere = activeShareLinkWhere(storageNodeId);
+    const activeShareCount = await tx.shareLink.count({ where: shareWhere });
+    if (activeShareCount > 0) {
+      const shares = await tx.shareLink.findMany({
+        where: shareWhere, select: { name: true, path: true },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 5,
+      });
+      const names = shares.map((share) => share.name?.trim() || share.path).join(", ");
+      throw new BusinessError(t("backend.storage.nodeHasActiveShares", { count: activeShareCount, names }));
+    }
 
-    // Restoring an existing recycled row need not re-check its foreign key.
-    // Claim those rows before the final check, so a restore that won that row
-    // lock becomes visible and rolls the entire delete back.
-    await tx.fileEntry.deleteMany({ where: { storageNodeId, isDeleted: true } });
+    // Index rows only, live and recycled alike. The row lock above keeps new entries out until the
+    // node is gone, and a restore that wins a recycled row is simply dropped with the rest.
+    const entries = await tx.fileEntry.deleteMany({ where: { storageNodeId } });
     await tx.mediaItem.deleteMany({ where: { storageNodeId } });
-    const deleted = await tx.storageNode.deleteMany({
-      where: { id: storageNodeId, isDefault: false, fileEntries: { none: { isDeleted: false } } },
-    });
-    if (!deleted.count) throw new BusinessError(t("backend.storage.nodeHasEntries"));
+    const deleted = await tx.storageNode.deleteMany({ where: { id: storageNodeId, isDefault: false } });
+    if (!deleted.count) throw new BusinessError(t("backend.storage.defaultCannotDelete"));
+    return entries.count;
   });
   await purgeStorageNodeVersionBlobs(storageNodeId).catch(() => undefined);
-  return { deleted: true };
+  return { deleted: true, removedIndexEntries: removed };
 }
 
 export async function listStorageNodes(session: TeamSession, operation: "read" | "write" = "read") {

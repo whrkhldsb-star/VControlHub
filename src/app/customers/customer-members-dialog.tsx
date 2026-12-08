@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
@@ -48,6 +49,10 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const [addTemplateId, setAddTemplateId] = useState("identity:viewer");
 	const [busy, setBusy] = useState(false);
 	const [message, setMessage] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+	// Removing a member deletes their server and storage grants and revokes the share links they made: one
+	// click on a red button next to the template picker did all of that without a question.
+	const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
+	const [removeError, setRemoveError] = useState<string | null>(null);
 	const base = `/api/teams/${encodeURIComponent(customer.id)}/members`;
 
 	const load = useCallback(async () => {
@@ -83,6 +88,25 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 			onChanged();
 		} catch (error) {
 			setMessage({ tone: "danger", text: getErrorMessage(error, t("customersPage.error.members")) });
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	async function confirmRemove() {
+		if (!removeTarget) return;
+		const member = removeTarget;
+		setBusy(true);
+		setRemoveError(null);
+		try {
+			await csrfFetch(`${base}/${encodeURIComponent(member.user.id)}`, { method: "DELETE" });
+			setRemoveTarget(null);
+			setMessage({ tone: "success", text: t("customersPage.memberRemoved", { name: member.user.username }) });
+			await load();
+			onChanged();
+		} catch (error) {
+			// Stays in the confirmation, which is still open over the list.
+			setRemoveError(getErrorMessage(error, t("customersPage.error.members")));
 		} finally {
 			setBusy(false);
 		}
@@ -127,10 +151,9 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 									>
 										{templates.map((template) => <option key={template.id} value={template.id}>{identityTemplateName(template, t)}</option>)}
 									</select>
-									<ActionButton size="sm" variant="danger" disabled={busy} onClick={() => void run(
-										() => csrfFetch(`${base}/${encodeURIComponent(member.user.id)}`, { method: "DELETE" }),
-										t("customersPage.memberRemoved", { name: member.user.username }),
-									)}>{t("customersPage.action.removeMember")}</ActionButton>
+									<ActionButton size="sm" variant="danger" disabled={busy} onClick={() => { setRemoveError(null); setRemoveTarget(member); }}>
+										{t("customersPage.action.removeMember")}
+									</ActionButton>
 								</div>
 							</li>
 						))}
@@ -160,6 +183,18 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 					) : null}
 				</section>
 			</div>
+			<ConfirmDialog
+				open={removeTarget !== null}
+				title={t("customersPage.removeMember.title", { name: removeTarget?.user.displayName ?? removeTarget?.user.username ?? "" })}
+				description={t("customersPage.removeMember.confirm", { name: removeTarget?.user.username ?? "", customer: customer.name })}
+				cancelLabel={t("common.cancel")}
+				confirmLabel={t("customersPage.action.removeMember")}
+				busy={busy}
+				error={removeError}
+				closeOnBackdrop={false}
+				onCancel={() => { if (!busy) setRemoveTarget(null); }}
+				onConfirm={() => void confirmRemove()}
+			/>
 		</Dialog>
 	);
 }

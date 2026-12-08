@@ -213,6 +213,17 @@ describe("sync-job routes", () => {
 			);
 		});
 
+		// S3-P0-1: a mirror created with the box unchecked must not be stored (and later run) as a deleting job.
+		it("honors deleteOrphans as sent for a MIRROR job", async () => {
+			await collection.POST(req("POST", createBody({ syncType: "MIRROR", deleteOrphans: false })));
+			expect(mocks.createSyncJob).toHaveBeenLastCalledWith(expect.objectContaining({ syncType: "MIRROR", deleteOrphans: false }));
+			const { deleteOrphans: _omitted, ...withoutFlag } = createBody({ syncType: "MIRROR" }) as Record<string, unknown>;
+			await collection.POST(req("POST", withoutFlag));
+			expect(mocks.createSyncJob).toHaveBeenLastCalledWith(expect.objectContaining({ syncType: "MIRROR", deleteOrphans: false }));
+			await collection.POST(req("POST", createBody({ syncType: "MIRROR", deleteOrphans: true })));
+			expect(mocks.createSyncJob).toHaveBeenLastCalledWith(expect.objectContaining({ syncType: "MIRROR", deleteOrphans: true }));
+		});
+
 		it("forces deleteOrphans off for a BIDIRECTIONAL job", async () => {
 			await collection.POST(req("POST", createBody({ syncType: "BIDIRECTIONAL", deleteOrphans: true })));
 			expect(mocks.createSyncJob).toHaveBeenCalledWith(

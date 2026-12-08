@@ -19,6 +19,7 @@ import { parseSearchParams } from "@/lib/http/parse-search-params";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import { ControlPlaneTargetError } from "@/lib/docker/self-protection";
 
 const listQuerySchema = z.object({
   serverId: z.string().trim().min(1).optional(),
@@ -30,6 +31,8 @@ const actionSchema = z.object({
   serverId: z.string().trim().min(1).optional().nullable(),
   /** Only honored for `down` when compose CLI path is used. */
   removeVolumes: z.boolean().optional(),
+  /** Typed confirmation for acting on VControlHub's own Compose project on the hub host. */
+  confirmSelfTarget: z.boolean().optional(),
 });
 
 export async function GET(request: Request) {
@@ -96,8 +99,11 @@ export async function POST(request: Request) {
           action: body.action,
           serverId, expectedTeamId, expectedEndpoint,
           removeVolumes: body.removeVolumes === true,
+          confirmSelfTarget: body.confirmSelfTarget === true,
         });
       } catch (error) {
+        // A refusal to touch the control plane is not a failed action: nothing was attempted.
+        if (error instanceof ControlPlaneTargetError) throw error;
         // A failed or timed-out `down --volumes` left no trace at all (A6-07).
         if (body.action !== "ps") {
           try {
@@ -120,7 +126,8 @@ export async function POST(request: Request) {
           mode: result.mode,
           serverId: serverId ?? "hub-host",
           removeVolumes: body.removeVolumes === true,
-        }, undefined, expectedTeamId ?? null);
+          ...(result.selfTarget ? { selfTarget: true } : {}),
+        }, result.selfTarget ? "WARNING" : undefined, expectedTeamId ?? null);
       }
 
       return NextResponse.json({

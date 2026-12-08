@@ -21,6 +21,9 @@ export const zh: Record<string, string> = {
 	"backend.storagePath.unresolvable": "无法安全地解析该路径",
 	"backend.storagePath.symlink": "路径经过了符号链接",
 	"backend.storage.uploadOutcomeUnknown": "上传结果未确认，请由管理员核对目标及保留的上传数据后再重传。",
+	"backend.storage.sftpNeedsServer": "SFTP 存储节点必须绑定一台 VPS：节点使用该 VPS 的 SSH 密钥或密码登录。请先在“服务器”页面（/servers）添加这台 VPS，再回来绑定。",
+	"backend.storage.sftpNotBound": "此 SFTP 存储节点没有绑定 VPS，因而没有可用的 SSH 凭据。请先在“服务器”页面（/servers）添加这台 VPS，再编辑该存储节点并绑定它。",
+	"backend.storage.nodeHasActiveShares": "该存储节点还有 {count} 个有效的分享链接（{names}）。请先在“分享”页面撤销这些链接，或等它们过期，再移除节点。",
 	// Access-denial copy for assertStorageAccess decision codes (see
 	// src/lib/storage/access-denied.ts for the code → key mapping).
 	"backend.storageHardening.access.noPermission":
@@ -73,6 +76,9 @@ export const en: Record<string, string> = {
 	"backend.storagePath.unresolvable": "Path cannot be safely resolved",
 	"backend.storagePath.symlink": "Path goes through a symbolic link",
 	"backend.storage.uploadOutcomeUnknown": "Upload result is unconfirmed. Ask an administrator to inspect the target and retained upload data before retrying.",
+	"backend.storage.sftpNeedsServer": "An SFTP storage node must be bound to a VPS: it signs in with that server's SSH key or password. Add the VPS under Servers (/servers) first, then bind it here.",
+	"backend.storage.sftpNotBound": "This SFTP storage node is not bound to a VPS, so it has no SSH credentials to sign in with. Add the VPS under Servers (/servers) first, then edit this storage node and bind it.",
+	"backend.storage.nodeHasActiveShares": "This storage node still has {count} active share {count|link|links} ({names}). Revoke {count|it|them} on the Shares page, or wait until {count|it expires|they expire}, before removing the node.",
 	"backend.storageHardening.access.noPermission":
 		"Missing the storage permission required for this operation",
 	"backend.storageHardening.access.noAccess":

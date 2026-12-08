@@ -18,6 +18,21 @@ import { describeFailure, getErrorMessage } from "@/lib/http/error-message";
 export type ContainerAction = "start" | "stop" | "restart" | "remove";
 export type ProjectAction = "up" | "down" | "start" | "stop" | "restart" | "ps";
 
+/**
+ * An action that interrupts a running service and waits for the operator's confirmation. `typed` is set when
+ * it concerns VControlHub's own containers on the hub host: the name has to be typed, and the request then
+ * carries `confirmSelfTarget`.
+ */
+export type PendingDisruption =
+	| { kind: "container"; container: Container; action: "stop" | "restart" | "remove"; typed: boolean }
+	| { kind: "project"; project: string; action: "stop" | "restart" | "up" | "down"; typed: boolean };
+
+/** The server refused an action on the control plane until the name is typed (409 with `requiresConfirmation`). */
+function needsTypedConfirmation(error: unknown): boolean {
+	const body = (error as { body?: { details?: { requiresConfirmation?: unknown }; requiresConfirmation?: unknown } } | null)?.body;
+	return body?.details?.requiresConfirmation === true || body?.requiresConfirmation === true;
+}
+
 export function useDockerPage(
 	initialServers: { id: string; name: string; host: string }[],
 	/**
@@ -38,7 +53,10 @@ export function useDockerPage(
 	const [listFailed, setListFailed] = useState(false);
 	const [logsId, setLogsId] = useState<string | null>(null);
 	const [logs, setLogs] = useState("");
-	const [actionLoading, setActionLoading] = useState<string | null>(null);
+	// One entry per container with a request in flight. A single id made a second container's buttons live again
+	// as soon as the first answer came back, while its own request was still running.
+	const [busyContainers, setBusyContainers] = useState<ReadonlySet<string>>(() => new Set());
+	const [pendingDisruption, setPendingDisruption] = useState<PendingDisruption | null>(null);
 	const [projectActionLoading, setProjectActionLoading] = useState<string | null>(null);
 	const [dialogError, setDialogError] = useState("");
 	const [logTail, setLogTail] = useState(50);
@@ -58,6 +76,7 @@ export function useDockerPage(
 		selectedServerIdRef.current = value;
 		setPendingRemoval(null);
 		setPendingProjectDown(null);
+		setPendingDisruption(null);
 		setDialogError("");
 		setLogsId(null);
 		patchDockerUrl({ server: value, serverId: "" });
@@ -81,6 +100,7 @@ export function useDockerPage(
 		selectedServerIdRef.current = selectedServerId;
 		setPendingRemoval(null);
 		setPendingProjectDown(null);
+		setPendingDisruption(null);
 		setDialogError("");
 		setLogsId(null);
 		logsReqRef.current = null;
@@ -170,16 +190,16 @@ export function useDockerPage(
 		fetchAbortRef.current?.abort();
 	}, []);
 
-	const handleAction = async (container: Container, action: ContainerAction) => {
+	const handleAction = async (container: Container, action: ContainerAction, options: { confirmSelfTarget?: boolean; inDialog?: boolean } = {}) => {
 		const id = container.Id;
 		const serverAtAction = selectedServerId;
-		setActionLoading(id);
+		setBusyContainers((current) => new Set(current).add(id));
 		setDialogError("");
 		try {
 			const data = await csrfFetch<Record<string, unknown>>("/api/docker/containers", {
 				method:"POST",
 				headers: {"Content-Type":"application/json" },
-				body: JSON.stringify({ id, action, ...(serverAtAction ? { serverId: serverAtAction } : {}) }),
+				body: JSON.stringify({ id, action, ...(serverAtAction ? { serverId: serverAtAction } : {}), ...(options.confirmSelfTarget ? { confirmSelfTarget: true } : {}) }),
 			});
 			if (data?.ok === false) {
 				const reason = typeof data.error === "string" ? data.error : typeof data.message === "string" ? data.message : "";
@@ -192,20 +212,38 @@ export function useDockerPage(
 			if (selectedServerIdRef.current !== serverAtAction) return;
 			addToast("success", t("dockerPage.action.done", { action: t(`dockerPage.action.${action}`) }));
 			if (action === "remove") setPendingRemoval(null);
+			setPendingDisruption(null);
 			await fetchContainers();
 		} catch (err) {
 			if (selectedServerIdRef.current !== serverAtAction) return;
 			const message = getErrorMessage(err, t("dockerPage.error.action"));
-			if (action === "remove") setDialogError(message);
+			// The server found a control-plane container the list did not mark: ask for the name now.
+			if (needsTypedConfirmation(err) && action !== "start") {
+				setPendingRemoval(null);
+				setPendingDisruption({ kind: "container", container, action, typed: true });
+				setDialogError(message);
+			} else if (action === "remove" || options.inDialog) setDialogError(message);
 			else addToast("error", message);
 		} finally {
-			setActionLoading(null);
+			setBusyContainers((current) => {
+				const next = new Set(current);
+				next.delete(id);
+				return next;
+			});
 		}
 	};
 
-	const requestRemoval = (container: Container) => {
-		setPendingRemoval(container);
+	/** Stop and restart interrupt whatever the container serves: they are confirmed first. */
+	const requestContainerAction = (container: Container, action: "stop" | "restart") => {
 		setDialogError("");
+		setPendingDisruption({ kind: "container", container, action, typed: Boolean(container.VchControlPlane) });
+	};
+
+	const requestRemoval = (container: Container) => {
+		setDialogError("");
+		// One of VControlHub's own containers: the name is typed, as for stopping it.
+		if (container.VchControlPlane) setPendingDisruption({ kind: "container", container, action: "remove", typed: true });
+		else setPendingRemoval(container);
 	};
 
 	const confirmRemoval = async () => {
@@ -218,18 +256,41 @@ export function useDockerPage(
 		project: string,
 		action: ProjectAction,
 	) => {
-		if (action ==="down") {
+		const controlPlane = grouped.find((group) => group.project === project)?.containers.some((container) => container.VchControlPlane) ?? false;
+		if (action ==="down" && !controlPlane) {
 			// Destructive: use in-app ConfirmDialog (not browser window.confirm).
 			setPendingProjectDown(project);
 			setDialogError("");
 			return;
 		}
+		// Stop, restart and "up" (which recreates changed containers) interrupt the whole project: confirmed first.
+		if (action === "stop" || action === "restart" || action === "up" || action === "down") {
+			setDialogError("");
+			setPendingDisruption({ kind: "project", project, action, typed: controlPlane });
+			return;
+		}
 		await runProjectAction(project, action);
+	};
+
+	const cancelDisruption = () => {
+		setPendingDisruption(null);
+		setDialogError("");
+	};
+
+	const confirmDisruption = async () => {
+		const pending = pendingDisruption;
+		if (!pending) return;
+		if (pending.kind === "container") {
+			await handleAction(pending.container, pending.action, { confirmSelfTarget: pending.typed, inDialog: true });
+		} else {
+			await runProjectAction(pending.project, pending.action, { confirmSelfTarget: pending.typed, inDialog: true });
+		}
 	};
 
 	const runProjectAction = async (
 		project: string,
 		action: ProjectAction,
+		options: { confirmSelfTarget?: boolean; inDialog?: boolean } = {},
 	) => {
 		const serverAtAction = selectedServerId;
 		setProjectActionLoading(`${project}:${action}`);
@@ -242,6 +303,7 @@ export function useDockerPage(
 					project,
 					action,
 					...(serverAtAction ? { serverId: serverAtAction } : {}),
+					...(options.confirmSelfTarget ? { confirmSelfTarget: true } : {}),
 				}),
 			});
 			const modeLabel =
@@ -258,6 +320,7 @@ export function useDockerPage(
 			const msg = t("dockerPage.project.success", { project, message: actionLabel });
 			addToast("success", `${msg} (${modeLabel})`);
 			if (action === "down") setPendingProjectDown(null);
+			setPendingDisruption(null);
 			// Same stale-closure guard as handleAction: never let an action that
 			// started on server A refresh the list after the user moved to B.
 			if (action !== "ps" && selectedServerIdRef.current === serverAtAction) {
@@ -266,7 +329,11 @@ export function useDockerPage(
 		} catch (err) {
 			if (selectedServerIdRef.current !== serverAtAction) return;
 			const message = getErrorMessage(err, t("dockerPage.project.failed"));
-			if (action === "down") setDialogError(message);
+			if (needsTypedConfirmation(err) && (action === "stop" || action === "restart" || action === "up" || action === "down")) {
+				setPendingProjectDown(null);
+				setPendingDisruption({ kind: "project", project, action, typed: true });
+				setDialogError(message);
+			} else if (action === "down" || options.inDialog) setDialogError(message);
 			else addToast("error", message);
 		} finally {
 			setProjectActionLoading(null);
@@ -363,7 +430,11 @@ export function useDockerPage(
 		clearError: () => setError(""),
 		logsId,
 		logs,
-		actionLoading,
+		busyContainers,
+		pendingDisruption,
+		requestContainerAction,
+		confirmDisruption,
+		cancelDisruption,
 		projectActionLoading,
 		dialogError,
 		logTail,

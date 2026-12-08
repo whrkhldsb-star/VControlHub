@@ -1,7 +1,7 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { copyWorkspace } from "./copy-workspace";
 import { readdir, lstat, rmdir } from "node:fs/promises";
 import path from "node:path";
@@ -327,22 +327,27 @@ export async function copyFileEntry(input: {
         .join("/");
       const normalized = normalizeStorageRelativePath(root);
       if (!normalized.ok) throw new Error(normalized.reason);
-      const indexed = caseInsensitive
-        ? await prisma.fileEntry.findFirst({
+      const candidate = root;
+      const findIndexed = () => caseInsensitive
+        ? prisma.fileEntry.findFirst({
             where: {
               storageNodeId: node.id,
-              relativePath: pathEquals(root, true),
+              relativePath: pathEquals(candidate, true),
             },
             orderBy: [{ isDeleted: "desc" }],
           })
-        : await prisma.fileEntry.findUnique({
+        : prisma.fileEntry.findUnique({
             where: {
               storageNodeId_relativePath: {
                 storageNodeId: node.id,
-                relativePath: root,
+                relativePath: candidate,
               },
             },
           });
+      let indexed = await findIndexed();
+      // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is
+      // let go instead of taking the name; one made by a delete in the hub still has its bytes (S3-P1-2).
+      if (indexed?.isDeleted && await releaseStaleRecycleHold(node.id, candidate, caseInsensitive)) indexed = await findIndexed();
       const physical = await physicalExists(root);
       if (!indexed && !physical) break;
       if (input.policy === "skip")
@@ -405,6 +410,14 @@ export async function copyFileEntry(input: {
       input.signal?.throwIfAborted();
       const destination = root + item.path.slice(source.path.length);
       let occupant = occupantsByPath.get(keyOf(destination));
+      // The same for a stale row on something inside the copied folder.
+      if (occupant?.isDeleted && await releaseStaleRecycleHold(node.id, destination, caseInsensitive)) {
+        occupant = await prisma.fileEntry.findFirst({
+          where: { storageNodeId: node.id, relativePath: pathEquals(destination, caseInsensitive) },
+          select: { id: true, relativePath: true, entryType: true, isDeleted: true },
+          orderBy: [{ isDeleted: "desc" }],
+        }) ?? undefined;
+      }
       if (occupant?.isDeleted)
         throw new Error(
           apiCopy("apiCopy.files.op.trashPath", { v0: destination }),

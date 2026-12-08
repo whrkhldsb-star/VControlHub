@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dockerEngineSocketPath } from "@/lib/runtime/platform-paths";
 
 const { mocks, httpRequestMock, loggerMock } = vi.hoisted(() => ({
@@ -31,6 +31,20 @@ vi.mock("node:http", () => ({ default: { request: httpRequestMock } }));
 
 const route = await import("../route");
 const engine = await import("@/lib/docker/engine-client");
+
+/**
+ * The hub-host pre-flight: stop, restart and remove list the daemon's containers first, to recognise
+ * VControlHub's own. Queue its answer before the action's.
+ */
+function engineListsContainers(containers: unknown[] = []) {
+  httpRequestMock.mockImplementationOnce((_options, callback) => {
+    const handlers: Record<string, (chunk?: Buffer) => void> = {};
+    callback({ statusCode: 200, on: vi.fn((event: string, handler: (chunk?: Buffer) => void) => { handlers[event] = handler; }) });
+    handlers.data?.(Buffer.from(JSON.stringify(containers)));
+    handlers.end?.();
+    return { on: vi.fn(), write: vi.fn(), end: vi.fn(), destroy: vi.fn() };
+  });
+}
 
 // Requests without a serverId are served by the hub host's own daemon — shared
 // platform infrastructure — so the default fixture is a platform manager.
@@ -136,6 +150,7 @@ describe("/api/docker/containers audit coverage", () => {
   });
 
   it("audits container lifecycle actions without leaking logs or commands", async () => {
+    engineListsContainers();
     httpRequestMock.mockImplementationOnce((_options, callback) => {
       const responseHandlers: Record<string, (chunk?: Buffer) => void> = {};
       const response = {
@@ -217,6 +232,7 @@ describe("/api/docker/containers audit coverage", () => {
 
   it("answers 502 when the engine's status cannot be read, instead of failing on it", async () => {
     // A failed result with no usable status was passed to NextResponse.json as the status: a RangeError, shown as a 500.
+    engineListsContainers();
     httpRequestMock.mockImplementationOnce((_options, callback) => {
       const responseHandlers: Record<string, (chunk?: Buffer) => void> = {};
       const response = {
@@ -325,5 +341,99 @@ describe("/api/docker/containers audit coverage", () => {
       "INFO",
       null,
     );
+  });
+});
+
+describe("S5-P1-4 · /api/docker/containers protects VControlHub's own containers on the hub host", () => {
+  const SELF = "0123456789ab" + "c".repeat(52);
+  const DATABASE = "db" + "0".repeat(62);
+  const OTHER = "aa" + "1".repeat(62);
+  const daemon = [
+    { Id: SELF, Names: ["/vcontrolhub-app-1"], State: "running", Labels: { "com.docker.compose.project": "vcontrolhub" } },
+    { Id: DATABASE, Names: ["/vcontrolhub-postgres-1"], State: "running", Labels: { "com.docker.compose.project": "vcontrolhub" } },
+    { Id: OTHER, Names: ["/shop-web-1"], State: "running", Labels: { "com.docker.compose.project": "shop" } },
+  ];
+  const previousHostname = process.env.HOSTNAME;
+  const act = (body: Record<string, unknown>) => route.POST(new NextRequest("http://local/api/docker/containers", {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  }));
+  const engineAnswers = (statusCode: number) => httpRequestMock.mockImplementationOnce((_options, callback) => {
+    const handlers: Record<string, (chunk?: Buffer) => void> = {};
+    callback({ statusCode, on: vi.fn((event: string, handler: (chunk?: Buffer) => void) => { handlers[event] = handler; }) });
+    handlers.end?.();
+    return { on: vi.fn(), write: vi.fn(), end: vi.fn(), destroy: vi.fn() };
+  });
+  const lifecycleCalls = () => httpRequestMock.mock.calls.map(([options]) => (options as { path: string }).path).filter((path) => path !== "/containers/json?all=true");
+
+  // Lifecycle requests share one budget of five a minute per address: each test starts in a minute of its own.
+  let minute = 0;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    httpRequestMock.mockReset();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + ++minute * 120_000);
+    process.env.HOSTNAME = "0123456789ab";
+    mocks.requireApiPermission.mockResolvedValue({ session });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    if (previousHostname === undefined) delete process.env.HOSTNAME;
+    else process.env.HOSTNAME = previousHostname;
+  });
+
+  it("marks them in the hub host's list, and nothing else", async () => {
+    engineListsContainers(daemon);
+    const response = await route.GET(new NextRequest("http://local/api/docker/containers"));
+    const body = await response.json() as { data: Array<{ Id: string; VchControlPlane?: string }> };
+    expect(body.data.map((container) => container.VchControlPlane)).toEqual(["self", "member", undefined]);
+  });
+
+  it.each(["stop", "remove"] as const)("refuses to %s the container the console runs in, even with a confirmation", async (action) => {
+    engineListsContainers(daemon);
+    const response = await act({ id: SELF, action, confirmSelfTarget: true });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ details: { selfTarget: true, requiresConfirmation: false, containers: ["vcontrolhub-app-1"] } });
+    // The engine was only asked for the list.
+    expect(lifecycleCalls()).toEqual([]);
+    expect(mocks.auditUserAction).not.toHaveBeenCalled();
+  });
+
+  it("needs the typed confirmation to stop the database or restart the console", async () => {
+    engineListsContainers(daemon);
+    const database = await act({ id: "vcontrolhub-postgres-1", action: "stop" });
+    expect(database.status).toBe(409);
+    expect(await database.json()).toMatchObject({ details: { selfTarget: true, requiresConfirmation: true } });
+    engineListsContainers(daemon);
+    expect((await act({ id: SELF.slice(0, 12), action: "restart" })).status).toBe(409);
+    expect(lifecycleCalls()).toEqual([]);
+  });
+
+  it("runs the confirmed action and records it as a WARNING on the control plane", async () => {
+    engineListsContainers(daemon);
+    engineAnswers(204);
+    const response = await act({ id: DATABASE, action: "restart", confirmSelfTarget: true });
+    expect(response.status).toBe(200);
+    expect(lifecycleCalls()).toEqual([`/containers/${DATABASE}/restart`]);
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "docker.container.restart",
+      { containerId: DATABASE, serverId: "hub-host", status: 204, ok: true, selfTarget: true }, "WARNING", null);
+  });
+
+  it("does not stand in the way of anyone else's container", async () => {
+    engineListsContainers(daemon);
+    engineAnswers(204);
+    const response = await act({ id: OTHER, action: "stop" });
+    expect(response.status).toBe(200);
+    expect(lifecycleCalls()).toEqual([`/containers/${OTHER}/stop`]);
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "docker.container.stop",
+      { containerId: OTHER, serverId: "hub-host", status: 204, ok: true }, "INFO", null);
+  });
+
+  it("does not list or guard a customer's server: none of this runs there", async () => {
+    const dockerRequest = vi.spyOn(engine, "dockerRequest").mockResolvedValue({ scope: engine.remoteVpsDockerScope("srv", "server"), result: { ok: true, status: 204, data: {} } });
+    try {
+      const response = await act({ id: SELF, action: "stop", serverId: "srv" });
+      expect(response.status).toBe(200);
+      expect(dockerRequest.mock.calls.map(([path]) => path)).toEqual([`/containers/${SELF}/stop`]);
+    } finally { dockerRequest.mockRestore(); }
   });
 });

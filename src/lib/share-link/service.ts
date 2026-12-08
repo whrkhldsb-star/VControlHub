@@ -26,6 +26,7 @@ import { isStorageStagingPath, storageStagingPathRegex } from "@/lib/storage/sta
 import { hasCaseInsensitiveLocalPaths, normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 import { syncSftpDirectoryEntries } from "@/lib/storage/sftp-sync";
+import { indexStorageTree, type RecursiveIndexLimits, type RecursiveIndexResult } from "@/lib/storage/recursive-index";
 import type { SessionPayload } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { loadJobOwnerSession } from "@/lib/api-token/authorization";
@@ -328,7 +329,27 @@ async function createShareForNode(input: CreateShareInput, node: ShareNode | nul
     passwordHash: input.password ? await hashSharePassword(input.password) : null,
   });
   const [share] = await insertShareRows(input.session, [{ token, data }], new Map([[input.storageNodeId, node]]), entry ? [entry] : []);
-  return { share: withoutShareSecrets(share!), token };
+  if (data.entryType !== "DIRECTORY") return { share: withoutShareSecrets(share!), token };
+  // A shared folder lists the files the index has below it, and a visit only refreshes the folder itself:
+  // subfolders nobody had opened were missing from the share. They are indexed now, while the person who
+  // can read the folder is creating the link (S3-P1-6) — bounded, and never a reason for the link to fail.
+  const indexing = await indexShareDirectoryTree({ id: input.storageNodeId, driver: node.driver }, normalizedPath);
+  return { share: withoutShareSecrets(share!), token, indexing };
+}
+
+/** Indexing a new folder share does up front: small, because it runs inside the request that creates the link. */
+export const SHARE_DIRECTORY_INDEX_LIMITS: RecursiveIndexLimits = { maxDirectories: 300, maxDepth: 16, maxDurationMs: 20_000 };
+
+/** What the caller is told about it: how far the indexing got, and whether the share's list may be partial. */
+export type ShareDirectoryIndexing = Pick<RecursiveIndexResult, "directories" | "partial" | "errorCount" | "reasons">;
+
+async function indexShareDirectoryTree(node: { id: string; driver: string }, path: string): Promise<ShareDirectoryIndexing> {
+  try {
+    const { directories, partial, errorCount, reasons } = await indexStorageTree({ node, relativePath: path, limits: SHARE_DIRECTORY_INDEX_LIMITS });
+    return { directories, partial, errorCount, reasons };
+  } catch {
+    return { directories: 0, partial: true, errorCount: 1, reasons: ["errors"] };
+  }
 }
 
 /**

@@ -17,6 +17,7 @@ import { Notice } from "@/components/ui-primitives";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { cn } from "@/lib/ui/cn";
+import { CreateTargetCustomerField, type CreateTargetCustomer } from "./create-target-customer";
 const initialState: ServerActionState = {
   error: undefined,
   success: undefined,
@@ -24,7 +25,10 @@ const initialState: ServerActionState = {
 };
 export function ServerCreateForm({
   sshKeys,
+  targetCustomer,
 }: {
+  /** The customer this tab was rendered for; the new server is created under it. */
+  targetCustomer?: CreateTargetCustomer;
   sshKeys: Array<{
     id: string;
     name: string;
@@ -89,6 +93,7 @@ export function ServerCreateForm({
           {t(windows ? "serversPage.windows.hint" : "serversPage.create.desc")}
         </p>
       </div>
+      <CreateTargetCustomerField target={targetCustomer} />
       <div className="space-y-1.5">
         <label htmlFor="serverOperatingSystem" className="ui-label">{t("serversPage.windows.os")}</label>
         <select id="serverOperatingSystem" name="operatingSystem" className={UI_INPUT} value={operatingSystem} onChange={(event) => { setOperatingSystem(event.target.value); setObservedHostKeySha256(""); setHostKeyConfirmed(false); }}>

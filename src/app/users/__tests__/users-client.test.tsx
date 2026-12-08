@@ -67,6 +67,36 @@ describe("UserManagementClient", () => {
     vi.clearAllMocks();
   });
 
+  it("S2-P1-4 · lets an administrator reset a locked-out account's two-factor, after a confirmation", async () => {
+    const protectedUser = { ...user, twoFactorEnabled: true };
+    const patches: unknown[] = [];
+    vi.mocked(csrfFetch).mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url === "/api/teams") return { teams: [{ id: "team_a", name: "Acme" }] };
+      if (url === "/api/identity-templates") return { templates: [] };
+      if (url.startsWith("/api/users") && init?.method === "PATCH") { patches.push(JSON.parse(String(init.body))); return { success: true }; }
+      return { users: [protectedUser] };
+    }) as never);
+
+    render(<UserManagementClient canManage currentUserId="admin_1" />, { locale: "en" });
+    expect(await screen.findByText("Two-factor on")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reset two-factor" }));
+    // One click resets nothing.
+    expect(patches).toHaveLength(0);
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getByText(/turns off two-factor authentication for alice/)).toBeInTheDocument();
+    expect(dialog.getByText(/password alone is enough to sign in/)).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole("button", { name: "Reset two-factor" }));
+    await waitFor(() => expect(patches).toEqual([{ userId: "user_1", action: "reset_2fa" }]));
+  });
+
+  it("S2-P1-4 · offers no two-factor reset for an account without it, or for the administrator's own", async () => {
+    vi.mocked(csrfFetch).mockResolvedValue({ users: [user, { ...user, id: "admin_1", username: "root", displayName: "Root", twoFactorEnabled: true }] });
+    render(<UserManagementClient canManage currentUserId="admin_1" />, { locale: "en" });
+    expect(await screen.findByText("Alice")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reset two-factor" })).not.toBeInTheDocument();
+  });
+
   it("surfaces user list load errors instead of showing an empty list", async () => {
     vi.mocked(csrfFetch).mockRejectedValue(new Error("用户列表加载失败"));
 

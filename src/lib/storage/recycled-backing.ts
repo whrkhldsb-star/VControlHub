@@ -1,14 +1,105 @@
 import { localRootIdentity, localPathVersion, removeLocalVersion } from "./local-identity";
-import { readdir } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
+import path from "node:path";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import { createAgentFileClient } from "./agent-file-client";
-import { deleteBackingObject, isMissingBackingObjectError, resolveManagedLocalEntryPath, type StorageNodeWithCredentials } from "./fs-backend";
+import { deleteBackingObject, isMissingBackingObjectError, resolveManagedLocalEntryPath, statBackingObject, type StorageNodeWithCredentials } from "./fs-backend";
+import { prisma } from "@/lib/db";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { indexedAncestors, normalizeIndexedPath } from "./archive-access";
+import { isUnboundTombstone } from "./sync-reconcile";
+import { expandStorageBasePath, isCaseInsensitiveStorageNode } from "./path-utils";
+import { STORAGE_SSH_SERVER_SELECT } from "./ssh-credentials";
 import { resolveStorageRemotePath } from "./remote-containment";
 import { createWebDavClient } from "./webdav-client";
 
 type RecycledMember = { relativePath: string; entryType: string; deletedAgentRoot: string | null; storageVersion: string | null };
+
+/**
+ * Let go of recycle-bin rows that hold nothing, on `relativePath` and the folders above it, so the path
+ * can be written again. Returns how many were released.
+ *
+ * The old directory sync put a row in the recycle bin for every file it found missing (S3-P1-2). Such a
+ * row has no object behind it: nothing can be restored from it, yet it refused an upload or a new folder
+ * of that name as "held by the recycle bin". A row is released only when all of this holds:
+ *
+ *  - no delete bound it to a storage root (every LOCAL and Agent delete made in the hub does);
+ *  - the object it names is not there now, checked on the storage itself;
+ *  - it has no saved versions.
+ *
+ * A file really deleted in the hub still has its bytes in place, so its row is never released here and
+ * keeps the path reserved, as before. Call it only for a write the caller already holds the path lock for.
+ */
+export async function releaseStaleTombstones(input: {
+  storageNode: StorageNodeWithCredentials & { id: string };
+  relativePath: string;
+  caseInsensitive?: boolean;
+}): Promise<number> {
+  const storageNodeId = input.storageNode.id;
+  const mode = input.caseInsensitive ? { mode: "insensitive" as const } : {};
+  const held = await prisma.fileEntry.findMany({
+    where: {
+      storageNodeId, isDeleted: true, deletedAgentRoot: null,
+      relativePath: { in: indexedAncestors(normalizeIndexedPath(input.relativePath)), ...mode },
+    },
+    select: { id: true, relativePath: true, entryType: true, isDeleted: true, deletedAgentRoot: true, updatedAt: true },
+  });
+  if (held.length === 0) return 0;
+  if (input.storageNode.driver === "LOCAL") {
+    // A storage root that is not there (a disk not mounted yet) makes every file look gone: release nothing.
+    const root = await lstat(path.resolve(expandStorageBasePath(input.storageNode.basePath))).catch(() => null);
+    if (!root?.isDirectory()) return 0;
+  }
+  let released = 0;
+  // Outermost first: when a folder is gone, so is everything indexed below it.
+  for (const row of held.sort((a, b) => a.relativePath.length - b.relativePath.length)) {
+    if (!isUnboundTombstone(row)) continue;
+    let backing: Awaited<ReturnType<typeof statBackingObject>>;
+    try {
+      backing = await statBackingObject({ storageNode: input.storageNode, relativePath: row.relativePath });
+    } catch {
+      // Unknown is not absent: leave the row where it is.
+      continue;
+    }
+    if (backing !== null) continue;
+    const dropped = await prisma.fileEntry.deleteMany({
+      where: { id: row.id, storageNodeId, isDeleted: true, deletedAgentRoot: null, updatedAt: row.updatedAt, versions: { none: {} } },
+    });
+    if (!dropped.count) continue;
+    released += dropped.count;
+    if (row.entryType === "DIRECTORY") {
+      // Live rows left under a folder that no longer exists would reappear in the folder made in its place;
+      // the stale recycle-bin rows of what was inside it hold nothing either. Rows a hub delete bound stay.
+      await prisma.fileEntry.deleteMany({
+        where: {
+          storageNodeId, versions: { none: {} },
+          OR: [{ isDeleted: false }, { isDeleted: true, deletedAgentRoot: null }],
+          relativePath: { startsWith: escapeLikeLiteral(`${row.relativePath}/`), ...mode },
+        },
+      });
+    }
+  }
+  return released;
+}
+
+/** {@link releaseStaleTombstones} for a caller that has the node's id but not its connection. */
+export async function releaseStaleTombstonesOnNode(storageNodeId: string, relativePath: string, caseInsensitive?: boolean): Promise<number> {
+  const storageNode = await prisma.storageNode.findUnique({
+    where: { id: storageNodeId },
+    select: {
+      id: true, driver: true, basePath: true, webdavConfigEncrypted: true, teamId: true,
+      host: true, port: true, username: true, hostKeySha256: true,
+      server: { select: STORAGE_SSH_SERVER_SELECT },
+    },
+  });
+  if (!storageNode) return 0;
+  return releaseStaleTombstones({
+    storageNode, relativePath,
+    caseInsensitive: caseInsensitive ?? isCaseInsensitiveStorageNode(storageNode),
+  });
+}
 
 export async function deleteRecycledBackingObjects(node: StorageNodeWithCredentials, root: RecycledMember, children: RecycledMember[]) {
   // A descendant's path is always longer than its ancestors' paths.

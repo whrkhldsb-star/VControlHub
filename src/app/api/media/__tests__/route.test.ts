@@ -62,7 +62,23 @@ describe("/api/media", () => {
 
     expect(response.status).toBe(200);
     expect(requireApiPermissionMock).toHaveBeenCalledWith("media:manage");
-    expect(scanMediaFromFileEntriesMock).toHaveBeenCalledWith("u_1", expect.anything());
+    // The scan indexes the storage folders (subfolders included) first, unless asked not to (S3-P1-6).
+    expect(scanMediaFromFileEntriesMock).toHaveBeenCalledWith("u_1", expect.anything(), { indexFolders: true });
     expect(body).toEqual({ scanned: 2 });
+  });
+
+  it("returns how far the folder indexing got, and scans the existing index only with ?index=0", async () => {
+    vi.clearAllMocks();
+    requireApiPermissionMock.mockResolvedValue({ session });
+    const indexing = { nodes: 1, directories: 2000, created: 40, updated: 0, deleted: 0, errors: [], errorCount: 0, partial: true, reasons: ["directoryLimit"] };
+    scanMediaFromFileEntriesMock.mockResolvedValueOnce({ scanned: 5, upserted: 5, removed: 0, indexing });
+
+    const response = await POST(new Request("https://example.com/api/media", { method: "POST" }));
+    // The page needs `partial` to say the library may be incomplete.
+    expect(await response.json()).toMatchObject({ scanned: 5, indexing: { partial: true, directories: 2000, reasons: ["directoryLimit"] } });
+
+    scanMediaFromFileEntriesMock.mockResolvedValueOnce({ scanned: 5, upserted: 0, removed: 0 });
+    await POST(new Request("https://example.com/api/media?index=0", { method: "POST" }));
+    expect(scanMediaFromFileEntriesMock).toHaveBeenLastCalledWith("u_1", expect.anything(), { indexFolders: false });
   });
 });
