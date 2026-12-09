@@ -9,6 +9,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 import {
 	channelLabel,
+	isCapacityMetric,
 	metricLabel,
 	operatorLabel,
 	type AlertRule,
@@ -62,8 +63,9 @@ export function AlertRuleCard({
 							<>
 								<span>{operatorLabel(t, rule.operator)}</span>
 								<code className="rounded bg-[var(--surface-elevated)] px-1.5 py-0.5 text-[12.5px] font-medium text-[var(--text-primary)]">
-									{rule.threshold}
-									{PERCENT_METRICS.has(rule.metric) ? "%" : ""}
+									{isCapacityMetric(rule.metric)
+										? t("alertRulesPage.condition.days", { count: rule.threshold })
+										: <>{rule.threshold}{PERCENT_METRICS.has(rule.metric) ? "%" : ""}</>}
 								</code>
 							</>
 						) : null}

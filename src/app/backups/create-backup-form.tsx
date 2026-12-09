@@ -1,6 +1,7 @@
 "use client";
 
 import { useActionState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { usePreservedActionForm } from "@/lib/forms/use-preserved-action-form";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -8,13 +9,20 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { createBackupAction, type BackupActionState } from "./actions";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { ActionButton } from "@/components/action-button";
+import { useToast } from "@/components/toast-provider";
+import { Notice } from "@/components/ui-primitives";
+import { operationTaskHref } from "@/lib/ui/deep-links";
 
 const initialState: BackupActionState = { success: false };
 const backupTypeSelectId ="create-backup-type";
 const backupNoteInputId ="create-backup-note";
 
-export function CreateBackupForm() {
+export function CreateBackupForm({ canReadTasks = true }: {
+  /** The task centre is linked only for an account that may open it. */
+  canReadTasks?: boolean;
+}) {
   const { t } = useI18n();
+  const { addToast } = useToast();
   const router = useRouter();
   const wasPendingRef = useRef(false);
   const [state, formAction, pending] = useActionState(createBackupAction, initialState);
@@ -26,10 +34,13 @@ export function CreateBackupForm() {
   useEffect(() => {
     if (wasPendingRef.current && !pending && state.success) {
       formRef.current?.reset();
+      // "Create and execute" only queues the backup: say so, like retry and drill do, instead of an
+      // emptied form and nothing else.
+      addToast("success", t("backupsPage.create.queuedToast"));
       router.refresh();
     }
     wasPendingRef.current = pending;
-  }, [formRef, pending, router, state.success]);
+  }, [addToast, formRef, pending, router, state.success, t]);
 
   return (
     <form ref={formRef} action={formAction} onSubmit={captureBeforeSubmit} className="mt-4 grid gap-3 md:grid-cols-[180px_1fr_auto] md:items-end">
@@ -49,6 +60,19 @@ export function CreateBackupForm() {
         {pending ? t("common.executing") : t("common.createAndExecute")}
       </ActionButton>
       {state.error && <p className="md:col-span-3 text-xs text-[var(--danger)]">{state.error}</p>}
+      {state.success && !pending && (
+        <Notice tone="success" compact className="md:col-span-3" data-testid="backup-queued-notice">
+          {t("backupsPage.create.queued")}
+          {canReadTasks ? (
+            <>
+              {" "}
+              <Link href={state.taskId ? operationTaskHref(state.taskId) : "/operation-tasks"} className="underline">
+                {t("backupsPage.create.openTask")}
+              </Link>
+            </>
+          ) : null}
+        </Notice>
+      )}
     </form>
   );
 }

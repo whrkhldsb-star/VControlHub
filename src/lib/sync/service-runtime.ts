@@ -25,7 +25,8 @@ import type { SessionPayload } from "@/lib/auth/session";
 import type { Prisma } from "@prisma/client";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { ForbiddenError } from "@/lib/errors";
+import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS, SYNC_CANCEL_REQUESTED, SyncCancelledError } from "./cancel";
 import { formatBytes } from "@/lib/format/bytes";
 import { execRemoteCommand, buildSshParamsFromServer, resolvePinnedCustomerSshHost, writeRemoteFile, type SshConnectionParams } from "@/lib/ssh/client";
 import { logError } from "@/lib/logging";
@@ -66,7 +67,7 @@ import {
 	isProtectedDeleteTarget,
 } from "./bidirectional";
 import { mirrorDirectoryIdentities } from "./mirror-directories";
-import { assertDisjointSyncEndpoints, assertSyncEndpointsWithinReach, getSyncJobForExecution } from "./service-crud";
+import { assertDisjointSyncEndpoints, assertExistingSyncJobReach, assertSyncEndpointsWithinReach, getSyncJob, getSyncJobForExecution } from "./service-crud";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
 /* ── remote command result ─────────────────────────────────── */
@@ -369,6 +370,8 @@ async function runOneWayRsync(input: {
 	sourceConnection?: ResolvedStorageSshCredentials;
 	targetConnection?: ResolvedStorageSshCredentials;
 	signal: AbortSignal;
+	/** Stops the transfer only. What the run left on both servers is still removed over `signal`'s connections. */
+	cancelSignal?: AbortSignal;
 	confined: boolean;
 	leg: SyncLeg;
 	/** How the source logs in to the target (resolved from the target server's choice). */
@@ -475,7 +478,7 @@ async function runOneWayRsync(input: {
 		const result = await execRemoteCommand({
 			...sourceSsh,
 			command,
-			signal: input.signal,
+			signal: input.cancelSignal ? AbortSignal.any([input.signal, input.cancelSignal]) : input.signal,
 			timeout: SYNC_COMMAND_TIMEOUT_MS,
 		});
 		assertSyncRemoteSucceeded(result, useTar ? "tar sync" : "rsync");
@@ -607,13 +610,25 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 		return updated;
 	};
 	const controller = new AbortController();
+	// A person's request to stop (S3-P2-9). Kept apart from `controller`, which ends everything when the run
+	// lost its job: a cancelled run still removes its keys and leases from both servers.
+	const cancel = new AbortController();
+	activeSyncCancels.set(jobId, cancel);
 	const refresh = async () => {
 		controller.signal.throwIfAborted();
+		cancel.signal.throwIfAborted();
 		const result = await prisma.syncJob.updateMany({ where: owner, data: { updatedAt: new Date() } });
 		if (!result.count) throw new Error("Sync run no longer owns this job");
 	};
-	const heartbeat = setInterval(() => { void refresh().catch(error => controller.abort(error)); }, SYNC_HEARTBEAT_MS);
+	const heartbeat = setInterval(() => { void refresh().catch(error => { if (!cancel.signal.aborted) controller.abort(error); }); }, SYNC_HEARTBEAT_MS);
 	heartbeat.unref?.();
+	// The request may have reached another process: it leaves a mark on the job row.
+	const cancelPoll = setInterval(() => {
+		void prisma.syncJob.findFirst({ where: owner, select: { lastSyncResult: true } }).then(row => {
+			if (row?.lastSyncResult === SYNC_CANCEL_REQUESTED) cancel.abort(new SyncCancelledError());
+		}).catch(() => undefined);
+	}, SYNC_CANCEL_POLL_MS);
+	cancelPoll.unref?.();
 	const startTime = Date.now();
 
 	try {
@@ -670,6 +685,7 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 			checkOwnership: refresh,
 			onCleanupPending,
 			signal: controller.signal,
+			cancelSignal: cancel.signal,
 			...forwardPaths,
 			leg: "fwd",
 			auth: await resolveSyncTargetAuth(job.targetServer, readPlatformDefault),
@@ -713,6 +729,7 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 					checkOwnership: refresh,
 					onCleanupPending,
 					signal: controller.signal,
+					cancelSignal: cancel.signal,
 					confined: paths.confined,
 					sourceConnection: paths.targetConnection,
 					targetConnection: paths.sourceConnection,
@@ -728,6 +745,8 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 					createMissingSource: true,
 				});
 			} catch (revErr) {
+				// Cancelled, not failed: the run is recorded as cancelled below.
+				if (cancel.signal.aborted) throw revErr;
 				reverseError = revErr instanceof Error ? revErr.message : String(revErr);
 			}
 		}
@@ -772,6 +791,14 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 		};
 	} catch (error) {
 		const duration = Date.now() - startTime;
+		if (cancel.signal.aborted && !controller.signal.aborted) {
+			// Stopped on request. The job is idle again, not in error: nothing went wrong. What was copied before
+			// the stop stays where it is, as after any interrupted rsync, and the next run continues from there.
+			await finish("IDLE", SYNC_CANCELLED_RESULT, {
+				status: "FAILED", errorMessage: SYNC_CANCELLED_RESULT, durationMs: duration, completedAt: new Date(),
+			});
+			return { ok: false, status: "IDLE", lastSyncResult: SYNC_CANCELLED_RESULT };
+		}
 		const errMsg = error instanceof Error ? error.message : String(error);
 		const lastSyncResult = `Failed: ${errMsg.slice(0, 200)}`;
 
@@ -788,7 +815,34 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 		};
 	} finally {
 		clearInterval(heartbeat);
+		clearInterval(cancelPoll);
+		if (activeSyncCancels.get(jobId) === cancel) activeSyncCancels.delete(jobId);
 	}
+}
+
+/** Runs of this process, to stop one at once instead of at its next look at the job row. */
+const activeSyncCancels = new Map<string, AbortController>();
+
+/**
+ * Ask the run of a job to stop (S3-P2-9). Needs the rights running it takes.
+ * Returns once the request is recorded: the runner stops the transfer, removes
+ * what it left on both servers and sets the job idle, a few seconds later.
+ */
+export async function requestSyncJobCancel(id: string, session?: Parameters<typeof getSyncJob>[1]) {
+	const job = await getSyncJob(id, session, true);
+	if (!job) throw new NotFoundError(t("backend.sync.syncJobNotFound"));
+	await assertExistingSyncJobReach(job, session);
+	// A run that is only removing its leftovers is past the point of stopping.
+	if (job.status !== "RUNNING" || !job.activeRunId || job.activeRunId.startsWith(CLEANUP_PREFIX)) {
+		throw new ValidationError(t("backend.storageHardening.sync.notRunning"));
+	}
+	const marked = await prisma.syncJob.updateMany({
+		where: { id, status: "RUNNING", activeRunId: job.activeRunId },
+		data: { lastSyncResult: SYNC_CANCEL_REQUESTED },
+	});
+	if (!marked.count) throw new ValidationError(t("backend.storageHardening.sync.notRunning"));
+	activeSyncCancels.get(id)?.abort(new SyncCancelledError());
+	return { id, runId: job.activeRunId };
 }
 
 export async function executeSyncJob(...args: Parameters<typeof claimSyncJob>): Promise<ExecuteSyncJobResult> {

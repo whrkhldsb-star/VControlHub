@@ -1,11 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { RefreshCw } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
+import { Badge, Notice } from "@/components/ui-primitives";
+import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import type { AlertIncident } from "./alert-rule-types";
@@ -14,30 +16,78 @@ import { incidentDetail, incidentTitle } from "./incident-labels";
 type Props = {
 	incidents: AlertIncident[];
 	incidentsLoading: boolean;
+	/** The first list has arrived: only then can an incident be said to be missing from it. */
+	incidentsLoaded?: boolean;
 	busyAction: string | null;
 	loadIncidents: () => Promise<void>;
 	ackIncident: (incidentId: string, openedAt: string) => Promise<void>;
+	/** The incident an alert notification linked to (`/alert-rules?incident=<id>`). */
+	focusIncidentId?: string | null;
 };
+
+/** How many unresolved incidents are listed before "show all". */
+const COLLAPSED_COUNT = 20;
+
+export function incidentRowId(incidentId: string) {
+	return `alert-incident-${incidentId}`;
+}
 
 export function AlertIncidentsSection({
 	incidents,
 	incidentsLoading,
+	incidentsLoaded = true,
 	busyAction,
 	loadIncidents,
 	ackIncident,
+	focusIncidentId = null,
 }: Props) {
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	// Unresolved incidents beyond the first 20 were previously unreachable:
 	// no pagination, no ack button — alerts could be silently missed. "Show all"
 	// expands the remaining ones so every incident stays actionable.
 	const [showAll, setShowAll] = useState(false);
+	const [focusNoticeDismissed, setFocusNoticeDismissed] = useState(false);
 	const unresolved = incidents.filter((i) => i.status !== "RESOLVED");
-	const visible = showAll ? unresolved : unresolved.slice(0, 20);
+	// The linked incident is shown wherever it sits in the list, also below the fold of the first 20.
+	const focusIndex = focusIncidentId ? unresolved.findIndex((i) => i.id === focusIncidentId) : -1;
+	const expanded = showAll || focusIndex >= COLLAPSED_COUNT;
+	const visible = expanded ? unresolved : unresolved.slice(0, COLLAPSED_COUNT);
 
 	const resolvedCount = incidents.length - unresolved.length;
 
+	// Once per link: a refresh of the list must not pull the page back to the row.
+	const scrolledTo = useRef<string | null>(null);
+	useEffect(() => {
+		if (!focusIncidentId || focusIndex < 0 || scrolledTo.current === focusIncidentId) return;
+		scrolledTo.current = focusIncidentId;
+		document.getElementById(incidentRowId(focusIncidentId))?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+	}, [focusIncidentId, focusIndex]);
+
+	// The link outlives the incident: say what became of it instead of showing a list without it.
+	const focusedResolved = focusIncidentId && focusIndex < 0
+		? incidents.find((i) => i.id === focusIncidentId && i.status === "RESOLVED") ?? null
+		: null;
+	const showFocusNotice = Boolean(focusIncidentId) && incidentsLoaded && focusIndex < 0 && !focusNoticeDismissed;
+
 	return (
 		<section id="incidents" aria-label={t("alertRulesPage.incidents.title")} className="scroll-mt-20">
+			{showFocusNotice ? (
+				<Notice
+					tone="info"
+					className="mb-3"
+					data-testid="incident-focus-notice"
+					onDismiss={() => setFocusNoticeDismissed(true)}
+					dismissLabel={t("common.close")}
+					title={t(focusedResolved ? "alertRulesPage.incidents.focusResolvedTitle" : "alertRulesPage.incidents.focusMissingTitle")}
+				>
+					{focusedResolved
+						? t(focusedResolved.resolvedAt ? "alertRulesPage.incidents.focusResolvedAt" : "alertRulesPage.incidents.focusResolved", {
+								title: incidentTitle(focusedResolved, t),
+								date: focusedResolved.resolvedAt ? formatDateTime(focusedResolved.resolvedAt, locale) : "",
+							})
+						: t("alertRulesPage.incidents.focusMissing")}
+				</Notice>
+			) : null}
 			<ListPanel
 				title={t("alertRulesPage.incidents.title")}
 				count={unresolved.length > 0 ? unresolved.length : undefined}
@@ -60,48 +110,68 @@ export function AlertIncidentsSection({
 					) : undefined
 				}
 			>
-				{visible.map((incident) => (
-					<ListRow key={incident.id} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-						<div className="min-w-0">
-							<div className="flex flex-wrap items-center gap-2">
-								<StatusBadge tone={incident.status === "ACKNOWLEDGED" ? "warning" : "danger"}>
-									{t("alertRulesPage.incidents.level", { level: incident.level })}
-								</StatusBadge>
-								<span className="text-sm font-medium text-[var(--text-primary)]">{incidentTitle(incident, t)}</span>
-								<span className="text-xs text-[var(--text-muted)]">
-									{incident.status === "ACKNOWLEDGED"
-										? t("alertRulesPage.incidents.acked")
-										: t("alertRulesPage.incidents.open")}
-								</span>
-							</div>
-							<p className="mt-1 truncate text-xs text-[var(--text-secondary)]">{incidentDetail(incident, t)}</p>
-							{incident.pendingNotifyChannels?.length ? (
-								<p className="mt-1 text-xs text-[var(--warning)]" title={incident.lastNotifyError ?? undefined}>
-									{t(incident.nextNotifyAt ? "alertRulesPage.incidents.notifyRetrying" : "alertRulesPage.incidents.notifyFailed", {
-										channels: incident.pendingNotifyChannels.join(t("common.listSeparator")),
-									})}
-								</p>
-							) : null}
-						</div>
-						{incident.status === "OPEN" ? (
-							<ActionButton
-								size="sm"
-								variant="secondary"
-								loading={busyAction === `ack:${incident.id}`}
-								onClick={() => void ackIncident(incident.id, incident.createdAt)}
+				{visible.map((incident) => {
+					const focused = incident.id === focusIncidentId;
+					// Only the owner of the rule may acknowledge: a customer's click on a platform rule's
+					// incident always answered "not found".
+					const managedByPlatform = incident.canAcknowledge === false;
+					return (
+						<ListRow
+							key={incident.id}
+							className={`flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between${focused ? " bg-[var(--accent-bg)] ring-1 ring-inset ring-[var(--accent)]" : ""}`}
+						>
+							<div
+								id={incidentRowId(incident.id)}
+								data-incident-focused={focused ? "" : undefined}
+								aria-current={focused ? "true" : undefined}
+								className="min-w-0 scroll-mt-24"
 							>
-								{t("alertRulesPage.incidents.ack")}
-							</ActionButton>
-						) : null}
-					</ListRow>
-				))}
-				{!showAll && unresolved.length > 20 ? (
+								<div className="flex flex-wrap items-center gap-2">
+									<StatusBadge tone={incident.status === "ACKNOWLEDGED" ? "warning" : "danger"}>
+										{t("alertRulesPage.incidents.level", { level: incident.level })}
+									</StatusBadge>
+									<span className="text-sm font-medium text-[var(--text-primary)]">{incidentTitle(incident, t)}</span>
+									<span className="text-xs text-[var(--text-muted)]">
+										{incident.status === "ACKNOWLEDGED"
+											? t("alertRulesPage.incidents.acked")
+											: t("alertRulesPage.incidents.open")}
+									</span>
+									{managedByPlatform ? (
+										<Badge title={t("alertRulesPage.incidents.managedByPlatformHint")}>
+											{t("alertRulesPage.incidents.managedByPlatform")}
+										</Badge>
+									) : null}
+								</div>
+								<p className="mt-1 truncate text-xs text-[var(--text-secondary)]">{incidentDetail(incident, t)}</p>
+								{/* An acknowledged incident has been seen by a person: its unsent channels are no longer waited for. */}
+								{incident.status === "OPEN" && incident.pendingNotifyChannels?.length ? (
+									<p className="mt-1 text-xs text-[var(--warning)]" title={incident.lastNotifyError ?? undefined}>
+										{t(incident.nextNotifyAt ? "alertRulesPage.incidents.notifyRetrying" : "alertRulesPage.incidents.notifyFailed", {
+											channels: incident.pendingNotifyChannels.join(t("common.listSeparator")),
+										})}
+									</p>
+								) : null}
+							</div>
+							{incident.status === "OPEN" && !managedByPlatform ? (
+								<ActionButton
+									size="sm"
+									variant="secondary"
+									loading={busyAction === `ack:${incident.id}`}
+									onClick={() => void ackIncident(incident.id, incident.createdAt)}
+								>
+									{t("alertRulesPage.incidents.ack")}
+								</ActionButton>
+							) : null}
+						</ListRow>
+					);
+				})}
+				{!expanded && unresolved.length > COLLAPSED_COUNT ? (
 					<button
 						type="button"
 						onClick={() => setShowAll(true)}
 						className="w-full px-4 py-2.5 text-center text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
 					>
-						{t("alertRulesPage.incidents.showAll", { count: unresolved.length - 20 })}
+						{t("alertRulesPage.incidents.showAll", { count: unresolved.length - COLLAPSED_COUNT })}
 					</button>
 				) : null}
 			</ListPanel>

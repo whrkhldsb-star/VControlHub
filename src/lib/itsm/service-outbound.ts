@@ -181,7 +181,11 @@ async function deliverReservedEvent(id: string, signal?: AbortSignal): Promise<{
 }
 
 /** An operator checked the stable event ID with the receiver. Serialize that
- * decision with sends, then resume the same stream in the receipt transaction. */
+ * decision with sends, then resume the same stream in the receipt transaction.
+ *
+ * `received` settles the event without sending it again, `!received` queues it once more. Both are open
+ * for a failed (`error`) delivery as for an ambiguous (`unknown`) one: a receiver that keeps refusing an
+ * event otherwise held every later change of that ticket behind it, with "send again" the only answer. */
 export async function reconcileDelivery(session: SessionPayload, id: string, received: boolean) {
   const owner = seesAllCustomers(session) ? {} : {
     teamId: session.currentTeamId,
@@ -202,7 +206,7 @@ export async function reconcileDelivery(session: SessionPayload, id: string, rec
       return { id: bound.id, status: bound.status };
     }
     const payload = event.payload as Prisma.JsonObject;
-    const canReconcile = event.status === "unknown" || (event.status === "error" && !received);
+    const canReconcile = event.status === "unknown" || event.status === "error";
     if (!canReconcile || !event.ticketId || !payload.snapshot) throw new ConflictError();
     await lockOutboundStream(tx, event.ticketId);
     if (!await predecessorComplete(tx, payload)) throw new ConflictError();

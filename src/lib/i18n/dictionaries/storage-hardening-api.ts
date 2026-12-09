@@ -58,6 +58,9 @@ export const zh: Record<string, string> = {
 	// WebDAV transport.
 	"backend.storageHardening.webdav.payloadTooLarge":
 		"请求体过大（上限 {max}）",
+	"backend.storageHardening.upload.targetExists": "{path} 已有同名文件，未替换。",
+	"backend.storageHardening.archive.remoteListingUnsupported": "只有本地存储节点支持在线查看压缩包内容。请下载该压缩包后在设备上打开。",
+	"backend.storageHardening.sync.notRunning": "该同步任务当前没有可以停止的运行。",
 };
 
 export const en: Record<string, string> = {
@@ -108,4 +111,7 @@ export const en: Record<string, string> = {
 
 	"backend.storageHardening.webdav.payloadTooLarge":
 		"Payload too large (max {max})",
+	"backend.storageHardening.upload.targetExists": "{path} already has a file of this name; it was not replaced.",
+	"backend.storageHardening.archive.remoteListingUnsupported": "Only local storage nodes can list what an archive holds. Download the archive and open it on your device.",
+	"backend.storageHardening.sync.notRunning": "This sync job has no run that can be stopped.",
 };

@@ -56,6 +56,13 @@ func singleLink(_ *os.File, st os.FileInfo) bool {
 	return ok && raw.Nlink == 1
 }
 
+// readableLink accepts a regular file with any number of names for reading.
+// Writes and deletes keep singleLink.
+func readableLink(_ *os.File, st os.FileInfo) bool {
+	raw, ok := st.Sys().(*syscall.Stat_t)
+	return ok && raw.Nlink >= 1
+}
+
 func exactEntry(_ *os.Root, _ string, _ os.FileInfo) bool { return true }
 
 func directoryID(dir *os.File) (string, error) {

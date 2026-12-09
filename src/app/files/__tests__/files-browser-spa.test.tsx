@@ -218,8 +218,91 @@ describe("FilesBrowserSpa", () => {
 		await act(async () => {
 			fireEvent.drop(drive, { dataTransfer });
 		});
-		expect(mocks.enqueue).toHaveBeenCalledWith([{ file: dropped, path: "photos/dropped.png" }], "node_1");
+		// A name the folder does not hold is queued at once, marked as new: the server refuses to replace a
+		// file that is there after all (S3-P2-3).
+		await waitFor(() => expect(mocks.enqueue).toHaveBeenCalledWith([{ file: dropped, path: "photos/dropped.png", replace: false }], "node_1"));
 		expect(screen.queryByText("松开鼠标，上传到 /photos")).not.toBeInTheDocument();
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+	});
+
+	it("asks before replacing a file of the same name, once for every name when told so (S3-P2-3)", async () => {
+		const listed = { ...baseData, files: [file("file_1", "before.jpg"), file("file_2", "notes.txt")], folders: [] };
+		renderWithI18n(<FilesBrowserSpa initialData={listed} />);
+		const drive = document.querySelector("[data-file-browser]")!;
+		const same = new File(["new"], "before.jpg");
+		const notes = new File(["new"], "notes.txt");
+		const fresh = new File(["new"], "fresh.txt");
+		await act(async () => {
+			fireEvent.drop(drive, { dataTransfer: { types: ["Files"], files: [same, notes, fresh], items: [] } });
+		});
+		// Nothing is sent while the question is open: it used to overwrite both without a word.
+		const dialog = await screen.findByRole("dialog", { name: "已有同名项目" });
+		expect(mocks.enqueue).not.toHaveBeenCalled();
+		expect(within(dialog).getByText("“before.jpg”在此文件夹中已存在。要如何处理？")).toBeVisible();
+		expect(within(dialog).getByText("“保留两者”会把新上传的项目自动改名，例如“before (1).jpg”。")).toBeVisible();
+		expect(within(dialog).getByText("还有 1 个同名项目待处理")).toBeVisible();
+		// Keep both for the first, then replace the second.
+		fireEvent.click(within(dialog).getByRole("button", { name: "保留两者" }));
+		expect(await screen.findByText("“notes.txt”在此文件夹中已存在。要如何处理？")).toBeVisible();
+		expect(mocks.enqueue).not.toHaveBeenCalled();
+		fireEvent.click(within(screen.getByRole("dialog", { name: "已有同名项目" })).getByRole("button", { name: "替换" }));
+		expect(mocks.enqueue).toHaveBeenCalledWith([
+			{ file: same, path: "photos/before (1).jpg", replace: false },
+			{ file: notes, path: "photos/notes.txt", replace: true },
+			{ file: fresh, path: "photos/fresh.txt", replace: false },
+		], "node_1");
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+		// The same drop again, with one answer for all: skipped names are not uploaded at all.
+		mocks.enqueue.mockReset();
+		await act(async () => {
+			fireEvent.drop(drive, { dataTransfer: { types: ["Files"], files: [same, notes, fresh], items: [] } });
+		});
+		const again = await screen.findByRole("dialog", { name: "已有同名项目" });
+		fireEvent.click(within(again).getByRole("checkbox", { name: "对其余 1 个同名项目执行相同操作" }));
+		fireEvent.click(within(again).getByRole("button", { name: "跳过" }));
+		expect(mocks.enqueue).toHaveBeenCalledWith([{ file: fresh, path: "photos/fresh.txt", replace: false }], "node_1");
+
+		// Cancelling the question uploads nothing.
+		mocks.enqueue.mockReset();
+		await act(async () => {
+			fireEvent.drop(drive, { dataTransfer: { types: ["Files"], files: [same], items: [] } });
+		});
+		fireEvent.click(within(await screen.findByRole("dialog", { name: "已有同名项目" })).getByRole("button", { name: "取消上传" }));
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(mocks.enqueue).not.toHaveBeenCalled();
+	});
+
+	it("reads the rest of a long folder before deciding that a name is free (S3-P2-3)", async () => {
+		// One page of two hundred shows only part of the folder: the name may be on another page.
+		const long = { ...baseData, pagination: { page: 1, pageSize: 100, totalItems: 250, totalPages: 3 } };
+		vi.mocked(globalThis.fetch).mockResolvedValue(respondWith({
+			folders: [], files: [file("file_9", "elsewhere.txt")], pagination: { page: 1, pageSize: 200, totalItems: 250, totalPages: 1 },
+		}));
+		renderWithI18n(<FilesBrowserSpa initialData={long} />);
+		const drive = document.querySelector("[data-file-browser]")!;
+		await act(async () => {
+			fireEvent.drop(drive, { dataTransfer: { types: ["Files"], files: [new File(["x"], "elsewhere.txt")], items: [] } });
+		});
+		expect(await screen.findByText("“elsewhere.txt”在此文件夹中已存在。要如何处理？")).toBeVisible();
+		expect(globalThis.fetch).toHaveBeenCalledWith(expect.stringContaining("/api/files/list?nodeId=node_1&page=1&pageSize=200&sync=0&path=photos"), expect.any(Object));
+		expect(mocks.enqueue).not.toHaveBeenCalled();
+	});
+
+	it("leaves a search when Enter is pressed on an emptied box", async () => {
+		const found = { ...baseData, searchQuery: "report" };
+		renderWithI18n(<FilesBrowserSpa initialData={found} />);
+		const search = screen.getByRole("searchbox", { name: "搜索文件名" });
+		fireEvent.change(search, { target: { value: "   " } });
+		fireEvent.submit(search.closest("form")!);
+		// It used to do nothing: the results of "report" stayed until the small "clear" button was found.
+		await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith("/api/files/list?path=photos&nodeId=node_1", expect.any(Object)));
+	});
+
+	it("does nothing on Enter in an empty box when no search is active", () => {
+		renderWithI18n(<FilesBrowserSpa initialData={baseData} />);
+		fireEvent.submit(screen.getByRole("searchbox", { name: "搜索文件名" }).closest("form")!);
+		expect(globalThis.fetch).not.toHaveBeenCalled();
 	});
 
 	it("queues names Linux allows, and skips only a file whose path cannot be used (I1-1)", async () => {
@@ -234,7 +317,7 @@ describe("FilesBrowserSpa", () => {
 		await act(async () => {
 			fireEvent.drop(drive, { dataTransfer });
 		});
-		expect(mocks.enqueue).toHaveBeenCalledWith([{ file: linux, path: "photos/会议纪要: v2?.md" }], "node_1");
+		await waitFor(() => expect(mocks.enqueue).toHaveBeenCalledWith([{ file: linux, path: "photos/会议纪要: v2?.md", replace: false }], "node_1"));
 		expect(screen.getByText(/bad\u0001name\.txt/)).toBeInTheDocument();
 	});
 

@@ -6,9 +6,22 @@ const { lockPaths, unlockPaths } = vi.hoisted(() => {
   return { lockPaths: vi.fn(async (_nodeId?: string, _dest?: string, _source?: string) => unlockPaths), unlockPaths };
 });
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: lockPaths }));
+const operationLockMock = vi.hoisted(() => vi.fn().mockResolvedValue(async () => undefined));
+// What the recycle bin hands out to be purged when it is emptied (S3-P2-1).
+const purgeRootsMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/files/recycle-bin", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/recycle-bin")>()),
+  listRecycleBinRootsForPurge: purgeRootsMock,
+}));
 vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
-  tryAcquireAdvisoryLock: vi.fn().mockResolvedValue(async () => undefined),
+  tryAcquireAdvisoryLock: operationLockMock,
+}));
+// The subtree lock of an operation (S3-P2-2), stood in for by the lock mock the cases below already steer:
+// one that answers null is an operation still running on the same paths.
+vi.mock("@/lib/storage/operation-lock", () => ({
+  STORAGE_OPERATION_WAIT_MS: 8_000,
+  lockStorageOperation: (nodeId: string) => operationLockMock("storage-file-operation", nodeId),
 }));
 // The user's language as the cookie says it; "zh" is what the real lookup answers outside a request.
 const getServerLocaleMock = vi.hoisted(() => vi.fn(async (): Promise<"zh" | "en"> => "zh"));
@@ -190,6 +203,7 @@ vi.mock("node:fs/promises", () => ({
 import {
   createFolderAction,
   deleteFileEntryAction,
+  emptyRecycleBinAction,
   permanentDeleteFileEntryAction,
   renameFileEntryAction,
   restoreFileEntryAction,
@@ -536,6 +550,51 @@ describe("SFTP file entry actions", () => {
       { deleteBatchId: "batch" },
     );
     expect(prismaMock.fileEntry.update).not.toHaveBeenCalled();
+  });
+
+  it("empties the recycle bin of a node and reports what it could not delete (S3-P2-1)", async () => {
+    purgeRootsMock.mockResolvedValueOnce([
+      { id: "entry-1", name: "old.txt", deleteBatchId: "batch", updatedAt: new Date(1), depth: 1 },
+      { id: "entry-2", name: "held.txt", deleteBatchId: "batch-2", updatedAt: new Date(2), depth: 0 },
+    ]);
+    // The first is purged as its own button would purge it; the second changed meanwhile.
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce({ storageNodeId: "node-sftp", relativePath: "docs/old.txt" });
+    prismaMock.fileEntry.findFirst.mockResolvedValueOnce(sftpEntry());
+    prismaMock.fileEntry.delete.mockResolvedValueOnce({ id: "entry-1" });
+    const form = new FormData();
+    form.set("storageNodeId", "node-sftp");
+
+    const result = await emptyRecycleBinAction(null, form);
+
+    expect(result).toMatchObject({ deleted: 1, failed: 1, cursor: null });
+    expect(result.failures).toHaveLength(1);
+    expect(result.failures[0]).toMatch(/^held.txt: /);
+    expect(purgeRootsMock).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1" }), { nodeId: "node-sftp", after: null, take: 41 });
+    expect(prismaMock.fileEntry.delete).toHaveBeenCalledWith({ where: { id: "entry-1", isDeleted: true, deleteBatchId: "batch" } });
+    // Each purge takes the lock of its own subtree, not of the node.
+    expect(operationLockMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("empties a long recycle bin in rounds, continuing past what failed (S3-P2-1)", async () => {
+    // Forty-one roots: a full round of forty, and one more that says there is another round.
+    purgeRootsMock.mockResolvedValueOnce(Array.from({ length: 41 }, (_, index) => ({
+      id: `entry-${index}`, name: `file-${index}`, deleteBatchId: `batch-${index}`, updatedAt: new Date(index), depth: 2,
+    })));
+    const first = await emptyRecycleBinAction(null, new FormData());
+    expect(first).toMatchObject({ deleted: 0, failed: 40, cursor: "2:entry-39" });
+    // No more than twenty reasons travel back, however many failed.
+    expect(first.failures).toHaveLength(20);
+
+    purgeRootsMock.mockResolvedValueOnce([]);
+    const next = new FormData();
+    next.set("cursor", first.cursor!);
+    expect(await emptyRecycleBinAction(null, next)).toEqual({ deleted: 0, failed: 0, failures: [], cursor: null });
+    expect(purgeRootsMock).toHaveBeenLastCalledWith(expect.anything(), { nodeId: undefined, after: { depth: 2, id: "entry-39" }, take: 41 });
+    // A node id of another shape never reaches the query.
+    const forged = new FormData();
+    forged.set("storageNodeId", "x' OR 1=1 --");
+    expect((await emptyRecycleBinAction(null, forged)).error).toBeTruthy();
+    expect(purgeRootsMock).toHaveBeenCalledTimes(2);
   });
 
   it("cleans up the remote SFTP directory before removing directory index rows", async () => {

@@ -9,18 +9,32 @@ import { getErrorMessage } from "@/lib/http/error-message";
 
 import type { AlertIncident, AlertRule, TestDelivery } from "./alert-rule-types";
 
+/**
+ * What a test send amounted to. "Succeeded" is only true when a channel took the message: a rule whose
+ * every channel was skipped (no webhook address, a channel the customer may not use) reached nobody.
+ */
+export function testOutcome(deliveries: ReadonlyArray<Pick<TestDelivery, "status">>): "sent" | "skipped" | "failed" {
+	if (deliveries.some((delivery) => delivery.status === "failed")) return "failed";
+	return deliveries.some((delivery) => delivery.status === "sent") ? "sent" : "skipped";
+}
+
 export function useAlertRuleActions({
 	initialRules,
 	canManage,
+	canViewIncidents = canManage,
 }: {
 	initialRules: AlertRule[];
 	canManage: boolean;
+	/** Alert managers, and the on-call accounts that read and acknowledge their own rules' incidents. */
+	canViewIncidents?: boolean;
 }) {
 	const { t } = useI18n();
 	const { addToast } = useToast();
 	const [rules, setRules] = useState(initialRules);
 	const [incidents, setIncidents] = useState<AlertIncident[]>([]);
 	const [incidentsLoading, setIncidentsLoading] = useState(false);
+	/** False until the first list arrived: "not in the list" cannot be said about a list not read yet. */
+	const [incidentsLoaded, setIncidentsLoaded] = useState(false);
 	const [showCreate, setShowCreate] = useState(false);
 	const [actionError, setActionError] = useState<string | null>(null);
 	const [testResult, setTestResult] = useState<{
@@ -86,17 +100,18 @@ export function useAlertRuleActions({
 	}, [t]);
 
 	const loadIncidents = useCallback(async () => {
-		if (!canManage) return;
+		if (!canViewIncidents) return;
 		setIncidentsLoading(true);
 		try {
 			const data = await csrfFetch("/api/alert-incidents");
 			setIncidents((data?.incidents ?? []) as AlertIncident[]);
+			setIncidentsLoaded(true);
 		} catch (error) {
 			setActionError(getErrorMessage(error, t("alertRulesPage.error.loadIncidents")));
 		} finally {
 			setIncidentsLoading(false);
 		}
-	}, [canManage, t]);
+	}, [canViewIncidents, t]);
 
 	/* eslint-disable react-hooks/set-state-in-effect -- bootstrap open incidents panel */
 	useEffect(() => {
@@ -107,6 +122,8 @@ export function useAlertRuleActions({
 	const ackIncident = useCallback(
 		async (incidentId: string, openedAt: string) => {
 			if (!beginBusy(`ack:${incidentId}`)) return;
+			// A failure of an earlier action is not news about this one.
+			setActionError(null);
 			try {
 				await csrfFetch("/api/alert-incidents", {
 					method: "POST",
@@ -170,13 +187,14 @@ export function useAlertRuleActions({
 		try {
 			await csrfFetch("/api/alert-rules", { method: "PUT" });
 			addToast("success", t("alertRulesPage.toast.triggered"));
-			await refresh();
+			// The evaluation opens, escalates and resolves incidents: both lists are stale after it.
+			await Promise.all([refresh(), loadIncidents()]);
 		} catch (error) {
 			setActionError(errorText(error, "alertRulesPage.error.trigger"));
 		} finally {
 			endBusy();
 		}
-	}, [addToast, beginBusy, endBusy, refresh, t, errorText]);
+	}, [addToast, beginBusy, endBusy, loadIncidents, refresh, t, errorText]);
 
 	const ensureDefaults = useCallback(async () => {
 		if (!beginBusy("defaults")) return;
@@ -220,14 +238,16 @@ export function useAlertRuleActions({
 				});
 				const deliveries = Array.isArray(data?.deliveries) ? data?.deliveries : [];
 				setTestResult({ ruleName: rule.name, deliveries });
-				const failed = deliveries.filter(
-					(delivery: TestDelivery) => delivery.status === "failed",
-				).length;
+				const outcome = testOutcome(deliveries);
 				addToast(
-					failed > 0 ? "warning" : "success",
-					failed > 0
-						? t("alertRulesPage.toast.testPartial")
-						: t("alertRulesPage.toast.testSucceeded"),
+					outcome === "sent" ? "success" : "warning",
+					t(
+						outcome === "sent"
+							? "alertRulesPage.toast.testSucceeded"
+							: outcome === "skipped"
+								? "alertRulesPage.toast.testSkipped"
+								: "alertRulesPage.toast.testPartial",
+					),
 				);
 			} catch (error) {
 				setActionError(errorText(error, "alertRulesPage.error.test"));
@@ -243,6 +263,7 @@ export function useAlertRuleActions({
 		setRules,
 		incidents,
 		incidentsLoading,
+		incidentsLoaded,
 		showCreate,
 		setShowCreate,
 		actionError,

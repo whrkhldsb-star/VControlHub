@@ -23,6 +23,12 @@ type Props = {
 	servers: ServerOption[];
 	playbooks?: PlaybookOption[];
 	canManage: boolean;
+	/** Signed in without `notification:manage` but named on call: the incidents of those rules, and nothing else. */
+	onCallOnly?: boolean;
+	/** Email and Telegram deliver to the platform's own recipients: only its administrators may pick them. */
+	canUsePlatformChannels?: boolean;
+	/** `?incident=<id>` from an alert notification. */
+	focusIncidentId?: string | null;
 	canManageSettings?: boolean;
 	canReadPlaybooks?: boolean;
 	canReadHealth?: boolean;
@@ -34,6 +40,9 @@ export function AlertRuleListClient({
 	servers,
 	playbooks = [],
 	canManage,
+	onCallOnly = false,
+	canUsePlatformChannels = true,
+	focusIncidentId = null,
 	canManageSettings = false,
 	canReadPlaybooks = false,
 	canReadHealth = false,
@@ -45,6 +54,7 @@ export function AlertRuleListClient({
 		rules,
 		incidents,
 		incidentsLoading,
+		incidentsLoaded,
 		showCreate,
 		setShowCreate,
 		actionError,
@@ -60,7 +70,7 @@ export function AlertRuleListClient({
 		triggerNow,
 		ensureDefaults,
 		testRule,
-	} = useAlertRuleActions({ initialRules, canManage });
+	} = useAlertRuleActions({ initialRules, canManage, canViewIncidents: canManage || onCallOnly });
 	const formOpen = showCreate || editingRule !== null;
 
 	useEffect(() => {
@@ -98,20 +108,24 @@ export function AlertRuleListClient({
 					/>
 				</PageHeader>
 			) : null}
-			<PageGuide
-				title={t("alertRulesPage.guide.title")}
-				summary={t("alertRulesPage.guide.summary")}
-				steps={[
-					t("alertRulesPage.guide.step1"),
-					t("alertRulesPage.guide.step2"),
-					t("alertRulesPage.guide.step3"),
-				]}
-				links={[
-					...(canManageSettings ? [{ label: t("alertRulesPage.openNotificationSettings"), href: "/settings#smtp" }] : []),
-					...(canReadPlaybooks ? [{ label: t("alertRulesPage.openPlaybooks"), href: "/playbooks" }] : []),
-					...(canReadHealth ? [{ label: t("alertRulesPage.openVpsStatus"), href: "/vps-status" }] : []),
-				]}
-			/>
+			{onCallOnly ? (
+				<Notice tone="info" title={t("alertRulesPage.onCall.title")}>{t("alertRulesPage.onCall.body")}</Notice>
+			) : (
+				<PageGuide
+					title={t("alertRulesPage.guide.title")}
+					summary={t("alertRulesPage.guide.summary")}
+					steps={[
+						t("alertRulesPage.guide.step1"),
+						t("alertRulesPage.guide.step2"),
+						t("alertRulesPage.guide.step3"),
+					]}
+					links={[
+						...(canManageSettings ? [{ label: t("alertRulesPage.openNotificationSettings"), href: "/settings#smtp" }] : []),
+						...(canReadPlaybooks ? [{ label: t("alertRulesPage.openPlaybooks"), href: "/playbooks" }] : []),
+						...(canReadHealth ? [{ label: t("alertRulesPage.openVpsStatus"), href: "/vps-status" }] : []),
+					]}
+				/>
+			)}
 
 			{/* While the delete question is open its failure is shown there, not behind it. */}
 			{actionError && !rulePendingDelete && <Notice tone="danger">{actionError}</Notice>}
@@ -126,6 +140,7 @@ export function AlertRuleListClient({
 							servers={servers}
 							playbooks={playbooks}
 							initialRule={editingRule ?? undefined}
+							canUsePlatformChannels={canUsePlatformChannels}
 							onClose={() => {
 								setShowCreate(false);
 								setEditingRule(null);
@@ -139,12 +154,14 @@ export function AlertRuleListClient({
 			<AlertIncidentsSection
 				incidents={incidents}
 				incidentsLoading={incidentsLoading}
+				incidentsLoaded={incidentsLoaded}
+				focusIncidentId={focusIncidentId}
 				busyAction={busyAction}
 				loadIncidents={loadIncidents}
 				ackIncident={ackIncident}
 			/>
 
-			{rules.length === 0 ? (
+			{onCallOnly ? null : rules.length === 0 ? (
 				formOpen ? null : (
 					<EmptyState
 						icon={<IconSiren />}

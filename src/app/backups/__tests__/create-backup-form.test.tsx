@@ -53,3 +53,38 @@ describe("CreateBackupForm", () => {
 		expect(screen.getByLabelText("备份备注")).toHaveValue("");
 	});
 });
+
+describe("CreateBackupForm: a queued backup is said to be queued", () => {
+	beforeEach(() => {
+		action.createBackupAction.mockReset();
+		refresh.mockReset();
+	});
+
+	it("says the backup was queued and links to its task", async () => {
+		// The button reads "create and execute", but the action only queues: an emptied form was all the feedback.
+		action.createBackupAction.mockImplementation(async () => ({ success: true, taskId: "job:job_42" }));
+		renderWithI18n(<CreateBackupForm />);
+		await submit();
+
+		const notice = await screen.findByTestId("backup-queued-notice");
+		expect(notice).toHaveTextContent("备份已排队，将在后台执行；下方记录会自动更新。");
+		expect(screen.getByRole("link", { name: "打开任务" })).toHaveAttribute("href", "/operation-tasks?task=job%3Ajob_42");
+		// And as a toast, in view wherever the page was scrolled to.
+		expect(screen.getByText("备份已排队，将在后台执行")).toBeInTheDocument();
+	});
+
+	it("leaves the task link out for an account that cannot open the task centre", async () => {
+		action.createBackupAction.mockImplementation(async () => ({ success: true, taskId: "job:job_42" }));
+		renderWithI18n(<CreateBackupForm canReadTasks={false} />);
+		await submit();
+		expect(await screen.findByTestId("backup-queued-notice")).toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: "打开任务" })).not.toBeInTheDocument();
+	});
+
+	it("says nothing about a queue when the backup could not start", async () => {
+		action.createBackupAction.mockImplementation(async () => ({ success: false, error: "已有备份正在执行，请稍后再试" }));
+		renderWithI18n(<CreateBackupForm />);
+		await submit();
+		expect(screen.queryByTestId("backup-queued-notice")).not.toBeInTheDocument();
+	});
+});

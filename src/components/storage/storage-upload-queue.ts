@@ -31,12 +31,20 @@ export type QueuedUpload = {
   error?: string;
   /** A translation key for something worth saying that is not a failure, e.g. waiting out a rate limit. */
   notice?: string;
+  /** Refused because a file of that name is already there: trying again replaces it. */
+  conflict?: boolean;
 };
 type UploadRecord = {
   file: File;
   controller?: AbortController;
   cancelRequested?: boolean;
+  /** The name is believed free: the server refuses instead of replacing a file that is there after all. */
+  refuseExisting?: boolean;
 };
+/** A file to upload. `replace` says the person agreed to replace a file of that name. */
+export type UploadRequest = { file: File; path: string; replace?: boolean };
+/** States a new drop of the same file may take over: nothing is on its way for them. */
+const REPLACEABLE_STATES: readonly UploadState[] = ["error", "unknown"];
 export type UploadResult = { relativePath: string; size: number };
 
 /** Browser-owned transfer queue. File objects survive SPA route/dialog changes;
@@ -66,11 +74,19 @@ export class StorageUploadQueue {
     this.emit();
   }
   enqueue(
-    files: Array<{ file: File; path: string }>,
+    files: UploadRequest[],
     nodeId: string,
   ): string[] {
     if (this.disposed) return [];
-    if (files.length + this.snapshot.length > 1000)
+    // A failed or unconfirmed upload gives its place to the same file dropped again (S3-P2-12): it used to
+    // refuse the drop as a duplicate, with no way to retry it either.
+    const superseded = new Set(
+      this.snapshot
+        .filter((item) => item.nodeId === nodeId && REPLACEABLE_STATES.includes(item.state) && !this.active.has(item.id)
+          && files.some(({ path }) => path === item.path))
+        .map((item) => item.id),
+    );
+    if (files.length + this.snapshot.length - superseded.size > 1000)
       throw new Error("storageUpload.queueFull");
     const destinations = new Set<string>();
     for (const { path } of files) {
@@ -80,16 +96,21 @@ export class StorageUploadQueue {
           (item) =>
             item.nodeId === nodeId &&
             item.path === path &&
+            !superseded.has(item.id) &&
             !["success", "cancelled"].includes(item.state),
         )
       )
         throw new Error("storageUpload.duplicate");
       destinations.add(path);
     }
+    // An unconfirmed upload may have been written: what takes its place replaces whatever is there.
+    const mayExist = new Set(this.snapshot.filter((item) => superseded.has(item.id) && (item.state === "unknown" || item.conflict)).map((item) => item.path));
+    for (const id of superseded) this.records.delete(id);
+    this.snapshot = this.snapshot.filter((item) => !superseded.has(item.id));
     const ids: string[] = [];
-    for (const { file, path } of files) {
+    for (const { file, path, replace } of files) {
       const id = randomId();
-      this.records.set(id, { file });
+      this.records.set(id, { file, refuseExisting: replace === false && !mayExist.has(path) });
       this.snapshot = [
         ...this.snapshot,
         {
@@ -123,12 +144,38 @@ export class StorageUploadQueue {
       !["paused", "error", "cancel-error"].includes(item.state)
     )
       return;
+    const record = this.records.get(id);
+    if (!record) return;
+    // Sending again after "already exists" replaces the file: the person asked for it by pressing the button.
+    if (item.conflict) record.refuseExisting = false;
     if (item.state === "cancel-error") {
       void this.cleanup(item, this.records.get(id)!);
       return;
     }
-    this.update(id, { state: "pending", error: undefined });
+    this.update(id, { state: "pending", error: undefined, conflict: undefined });
     this.pump();
+  }
+  /**
+   * Send an upload with an unconfirmed result again (S3-P2-12). Never done on its own, and not what
+   * `resume` does: the first attempt may have been written, so this is the person's decision, made with the
+   * "Upload again" button, to replace whatever is there. Such an item used to have no button at all and
+   * refused the same file dropped again as a duplicate.
+   */
+  retryUnknown(id: string) {
+    const item = this.snapshot.find((entry) => entry.id === id);
+    const record = this.records.get(id);
+    if (!item || !record || this.disposed || this.active.has(id) || item.state !== "unknown") return;
+    record.refuseExisting = false;
+    this.update(id, { state: "pending", error: undefined, conflict: undefined, percent: 0 });
+    this.pump();
+  }
+  /** Take an unconfirmed upload off the list without sending it again. */
+  dismiss(id: string) {
+    const item = this.snapshot.find((entry) => entry.id === id);
+    if (!item || item.state !== "unknown" || this.active.has(id)) return;
+    this.records.delete(id);
+    this.snapshot = this.snapshot.filter((entry) => entry.id !== id);
+    this.emit();
   }
   cancel(id: string) {
     const item = this.snapshot.find((entry) => entry.id === id);
@@ -237,6 +284,7 @@ export class StorageUploadQueue {
             body.set("storageNodeId", item.nodeId);
             body.set("relativePath", item.path);
             body.set("file", record.file);
+            if (record.refuseExisting) body.set("ifExists", "fail");
             return csrfFetch<UploadResult>("/api/storage/local", {
               method: "POST",
               body,
@@ -257,7 +305,10 @@ export class StorageUploadQueue {
       });
       this.records.delete(item.id);
     } catch (error) {
-      if (!controller.signal.aborted) {
+      if (!controller.signal.aborted && error instanceof ApiError && error.status === 409 && error.body.targetExists === true) {
+        // Nothing was written: a file of that name is there which nobody was asked about.
+        this.update(item.id, { state: "error", notice: undefined, conflict: true, error: "storageUpload.exists" });
+      } else if (!controller.signal.aborted) {
         const uncertain = (error instanceof Error && error.message === "storageUpload.unknown") ||
           (error instanceof ApiError && error.code === "UPLOAD_OUTCOME_UNKNOWN") ||
           record.file.size < STORAGE_CHUNKED_THRESHOLD_BYTES &&

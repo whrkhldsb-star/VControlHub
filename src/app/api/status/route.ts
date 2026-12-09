@@ -9,13 +9,20 @@ import { CachePresets, withCacheHeaders } from "@/lib/cache";
 
 export const dynamic = "force-dynamic";
 
+/**
+ * How long a shared cache may answer the anonymous status. This is what uptime monitors and the sign-in
+ * page poll to learn about an outage: at the 300 s + 600 s of the long-lived preset a proxy could go on
+ * answering "operational" for a quarter of an hour after the platform went down.
+ */
+const ANONYMOUS_STATUS_CACHE = { maxAge: 30, staleWhileRevalidate: 60, visibility: "public" as const };
+
 export async function GET(request: Request) {
 	return withApiRoute(request, { rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.status.6d03908a") }, async () => {
 		const session = await getApiSession();
 		// TR-053: 公开端点（未登录）只返 overall；详细 checks 仅登录用户可见。
 		// The detail counts every customer's servers and storage nodes: for the platform's administrators only.
 		const payload = session && !session.mustChangePassword && isGlobalTeamManager(session) ? await getPublicStatus() : await getPublicStatusSummary();
-		const response = withCacheHeaders(NextResponse.json(payload), session ? CachePresets.noStore : CachePresets.longLivedPublic);
+		const response = withCacheHeaders(NextResponse.json(payload), session ? CachePresets.noStore : ANONYMOUS_STATUS_CACHE);
 		response.headers.set("Vary", "Cookie");
 		return response;
 	});

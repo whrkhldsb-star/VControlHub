@@ -19,6 +19,13 @@ type Props = {
   disabled?: boolean;
 };
 
+const COPY_ALL_KEY = "all";
+
+/** The steps as one text to paste into a terminal or a note: numbered comment, then the command. */
+export function buildRestoreRunbook(steps: ReadonlyArray<{ label: string; command: string }>): string {
+  return steps.map((step, index) => `# ${index + 1}. ${step.label}\n${step.command}`).join("\n\n") + "\n";
+}
+
 type OfflineRestorePlan = {
   checksumSha256: string;
   component: "database" | "files" | "all";
@@ -92,6 +99,16 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
     }
   };
 
+  const copyAll = async () => {
+    if (!(await copyText(buildRestoreRunbook(steps)))) return;
+    setCopiedKey(COPY_ALL_KEY);
+    if (copiedTimerRef.current) clearTimeout(copiedTimerRef.current);
+    copiedTimerRef.current = setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopiedKey(null);
+    }, 2000);
+  };
+
   const steps = plan
     ? [
         { key: "stop", label: t("backupsPage.restore.step.stop"), command: plan.commands.stopServices ?? t("backupsPage.restore.step.stopManual") },
@@ -154,6 +171,18 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
                 <Notice tone="success" compact>
                   {t("backupsPage.restore.verified", { checksum: plan.checksumSha256.slice(0, 12) })}
                 </Notice>
+                {/* The first step stops this app, and this page with it: the whole runbook goes somewhere that stays open. */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-[var(--text-muted)]">{t("backupsPage.restore.copyAllHint")}</p>
+                  <ActionButton
+                    size="sm"
+                    variant="secondary"
+                    icon={copiedKey === COPY_ALL_KEY ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                    onClick={() => void copyAll()}
+                  >
+                    {copiedKey === COPY_ALL_KEY ? t("backupsPage.restore.copiedAll") : t("backupsPage.restore.copyAll")}
+                  </ActionButton>
+                </div>
                 <ol className="space-y-3">
                   {steps.map((step) => (
                     <li key={step.key} className="grid gap-1">

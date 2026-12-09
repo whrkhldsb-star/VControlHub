@@ -163,3 +163,45 @@ describe("NotificationListClient", () => {
     expect(screen.queryByRole("link", { name: "设置告警规则" })).not.toBeInTheDocument();
   });
 });
+
+describe("NotificationListClient: opening a notification reads it", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(csrfFetch).mockResolvedValue(new Response());
+  });
+
+  it("marks the notification read when “view” is followed, without waiting for the answer", async () => {
+    const user = userEvent.setup();
+    render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
+    const link = screen.getByRole("link", { name: /查看/ });
+    // jsdom does not navigate; the click is still the reader following the link.
+    link.addEventListener("click", (event) => event.preventDefault());
+    await user.click(link);
+
+    expect(csrfFetch).toHaveBeenCalledWith("/api/notifications", expect.objectContaining({
+      method: "PATCH", keepalive: true, body: JSON.stringify({ action: "markAsRead", notificationId: "n_1" }),
+    }));
+    expect(screen.queryByRole("button", { name: "标为已读" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByText("所有通知已读")).toBeInTheDocument();
+  });
+
+  it("sends nothing for a notification that was already read", async () => {
+    const user = userEvent.setup();
+    render(<NotificationListClient initialNotifications={[{ ...unreadNotification, isRead: true }]} initialUnreadCount={0} initialNow={INITIAL_NOW} />);
+    const link = screen.getByRole("link", { name: /查看/ });
+    link.addEventListener("click", (event) => event.preventDefault());
+    await user.click(link);
+    expect(csrfFetch).not.toHaveBeenCalled();
+  });
+
+  it("keeps the row read on screen even if the request fails (it is unread again on the next visit)", async () => {
+    vi.mocked(csrfFetch).mockRejectedValue(new Error("offline"));
+    const user = userEvent.setup();
+    render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
+    const link = screen.getByRole("link", { name: /查看/ });
+    link.addEventListener("click", (event) => event.preventDefault());
+    await user.click(link);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});

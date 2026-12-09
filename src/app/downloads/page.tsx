@@ -82,6 +82,7 @@ export default async function DownloadsPage() {
 			name: s.multiple || s.storageNode.driver === "AGENT" ? `${s.name} · ${s.storageNode.name} (${s.storageNode.driver})` : s.name,
 			host: viewConnection ? s.host : "",
 			storagePath: viewConnection ? s.storageNode.basePath : "/",
+			nodeRelativePaths: !viewConnection,
 			storageDriver: s.storageNode?.driver ?? "LOCAL",
 			directAccessMode: s.storageNode?.directAccessMode ?? "PROXY",
 			directAccessAvailable: isDirect,

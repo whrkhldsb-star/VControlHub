@@ -140,9 +140,42 @@ describe("FileActionsProvider", () => {
 		await act(async () => {
 			fireEvent.click(confirm);
 		});
-		expect(mocks.submit).toHaveBeenCalledWith({ action: "move", fileEntryIds: ["f1", "f2"], targetDir: "docs", policy: "skip" }, expect.any(String));
+		// A move says what happens to a name that is taken, as a copy does (S3-P2-8): keep both unless told otherwise.
+		expect(mocks.submit).toHaveBeenCalledWith({ action: "move", fileEntryIds: ["f1", "f2"], targetDir: "docs", policy: "rename" }, expect.any(String));
 		expect(onCleared).toHaveBeenCalledOnce();
 		expect(mocks.move).not.toHaveBeenCalled();
+	});
+
+	it("offers a conflict policy on move and sends the chosen one (S3-P2-8)", async () => {
+		mocks.move.mockResolvedValue({ success: "ok" });
+		mocks.submit.mockResolvedValue({ id: "job" });
+		renderActions();
+		fireEvent.click(screen.getByRole("button", { name: "do-move-one" }));
+		let dialog = screen.getByRole("dialog", { name: "移动到" });
+		const policy = within(dialog).getByLabelText("同名项目");
+		expect(within(policy).getAllByRole("option").map((option) => option.textContent)).toEqual(["自动改名", "跳过", "覆盖文件、合并目录"]);
+		fireEvent.change(policy, { target: { value: "overwrite" } });
+		// Replacing on a move is spelled out: the old content becomes a version, the original goes to the bin.
+		expect(within(dialog).getByText(/被移动的原件会放入回收站/)).toBeVisible();
+		fireEvent.click(within(dialog).getByRole("button", { name: /本机/ }));
+		fireEvent.click(await within(dialog).findByRole("button", { name: "docs" }));
+		const confirm = within(dialog).getByRole("button", { name: "移动到此处" });
+		await waitFor(() => expect(confirm).toBeEnabled());
+		await act(async () => {
+			fireEvent.click(confirm);
+		});
+		expect((mocks.move.mock.calls[0]![1] as FormData).get("conflictPolicy")).toBe("overwrite");
+
+		fireEvent.click(screen.getByRole("button", { name: "do-move-two" }));
+		dialog = screen.getByRole("dialog", { name: "移动到" });
+		fireEvent.change(within(dialog).getByLabelText("同名项目"), { target: { value: "skip" } });
+		fireEvent.click(within(dialog).getByRole("button", { name: /本机/ }));
+		fireEvent.click(await within(dialog).findByRole("button", { name: "docs" }));
+		await waitFor(() => expect(within(dialog).getByRole("button", { name: "移动到此处" })).toBeEnabled());
+		await act(async () => {
+			fireEvent.click(within(dialog).getByRole("button", { name: "移动到此处" }));
+		});
+		expect(mocks.submit).toHaveBeenCalledWith({ action: "move", fileEntryIds: ["f1", "f2"], targetDir: "docs", policy: "skip" }, expect.any(String));
 	});
 
 	it("copies with the chosen conflict policy, also into the same folder", async () => {

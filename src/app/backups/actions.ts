@@ -19,6 +19,8 @@ import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 export type BackupActionState = {
   success: boolean;
   error?: string;
+  /** The queued task, as the task centre addresses it (`job:<id>`). */
+  taskId?: string;
 };
 
 export async function createBackupAction(_prev: BackupActionState, formData: FormData): Promise<BackupActionState> {
@@ -69,5 +71,5 @@ async function createBackupActionImpl(_prev: BackupActionState, formData: FormDa
     via: "server-action",
   }, undefined, null);
   revalidatePath("/backups");
-  return { success: true };
+  return { success: true, taskId: `job:${queued.jobId}` };
 }

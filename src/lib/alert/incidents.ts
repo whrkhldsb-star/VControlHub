@@ -18,7 +18,7 @@ import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 import { prisma, isUniqueViolation } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import type { SessionPayload } from "@/lib/auth/session";
-import { liveCustomerRowsWhere, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, liveCustomerRowsWhere, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
 import { createNotificationOnce, type NotificationType } from "@/lib/notification/service";
@@ -812,19 +812,43 @@ export async function resolveAlertIncident(input: {
   };
 }
 
+/**
+ * Whether the account is named on call by a rule of its customer. Such an
+ * account is paged for that rule's incidents, so it may open and acknowledge
+ * them without `notification:manage` (rule administration stays behind it).
+ */
+export async function hasAlertOnCallDuty(session: Pick<SessionPayload, "userId" | "currentTeamId">): Promise<boolean> {
+  if (!session.currentTeamId) return false;
+  const rule = await prisma.alertRule.findFirst({
+    where: { teamId: session.currentTeamId, onCallUserIds: { has: session.userId } },
+    select: { id: true },
+  });
+  return Boolean(rule);
+}
+
 export async function acknowledgeAlertIncident(input: {
   incidentId: string;
   userId: string;
   openedAt?: string | Date;
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  /**
+   * The caller holds no `notification:manage`: only incidents of the rules
+   * that name it on call are in reach (anything else answers "not found").
+   */
+  onCallOnly?: boolean;
 }) {
   const session = input.session;
   // Platform-owned alert rules (teamId IS NULL) must not be silenced by a tenant ack,
   // which clears nextNotifyAt and would suppress platform on-call paging / escalation.
-  const scope = !session || seesAllCustomers(session) ? Prisma.sql`TRUE` : Prisma.sql`
+  // A platform administrator working inside one customer still owns them.
+  const platformRule = session && isGlobalTeamManager(session) ? Prisma.sql` OR r."teamId" IS NULL` : Prisma.empty;
+  const teamScope = !session || seesAllCustomers(session) ? Prisma.sql`TRUE` : Prisma.sql`
     ((r."teamId" = ${session.currentTeamId} AND i."serverId" IS NULL)
-      OR (r."teamId" = ${session.currentTeamId} AND EXISTS
+      OR ((r."teamId" = ${session.currentTeamId}${platformRule}) AND EXISTS
         (SELECT 1 FROM servers s WHERE s.id = i."serverId" AND ${rawServerScope(session, "canRead")})))`;
+  const scope = session && input.onCallOnly
+    ? Prisma.sql`(${teamScope} AND r."teamId" = ${session.currentTeamId} AND ${session.userId} = ANY(COALESCE(r."onCallUserIds", '{}')))`
+    : teamScope;
   type Row = { id: string; status: AlertIncidentStatus; createdAt: Date; teamId: string | null };
   const read = () => prisma.$queryRaw<Row[]>`SELECT i.id, i.status, i."createdAt", r."teamId" FROM alert_incidents i
     JOIN alert_rules r ON r.id = i."ruleId" WHERE i.id = ${input.incidentId} AND ${scope}`;
@@ -838,7 +862,8 @@ export async function acknowledgeAlertIncident(input: {
   checkRound(incident);
   if (incident.status === "ACKNOWLEDGED") return incident;
   const [updated] = await prisma.$queryRaw<Row[]>`UPDATE alert_incidents i SET status = 'ACKNOWLEDGED',
-    "acknowledgedAt" = (now() AT TIME ZONE 'UTC'), "updatedAt" = (now() AT TIME ZONE 'UTC'), "acknowledgedById" = ${input.userId}, "nextNotifyAt" = NULL
+    "acknowledgedAt" = (now() AT TIME ZONE 'UTC'), "updatedAt" = (now() AT TIME ZONE 'UTC'), "acknowledgedById" = ${input.userId}, "nextNotifyAt" = NULL,
+    "pendingNotifyChannels" = ARRAY[]::text[]
     FROM alert_rules r WHERE r.id = i."ruleId" AND i.id = ${incident.id} AND i.status = 'OPEN'
       AND i."createdAt" = ${openedAt} AND ${scope}
     RETURNING i.id, i.status, i."createdAt", r."teamId"`;
@@ -1173,6 +1198,8 @@ export async function listAlertIncidents(options?: {
   status?: AlertIncidentStatus;
   take?: number;
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  /** Only incidents of the rules that name the caller on call (see {@link hasAlertOnCallDuty}). */
+  onCallOnly?: boolean;
 }) {
   const status = options?.status;
   const readIncidents = (db: Prisma.TransactionClient, scope: Prisma.AlertIncidentWhereInput = {}) => db.alertIncident.findMany({
@@ -1185,9 +1212,16 @@ export async function listAlertIncidents(options?: {
     },
   });
   const session = options?.session;
-  if (!session || seesAllCustomers(session)) return readIncidents(prisma);
+  const onCallOnly = Boolean(session && options?.onCallOnly);
+  if (!session || seesAllCustomers(session)) {
+    return readIncidents(prisma, onCallOnly && session ? { rule: { onCallUserIds: { has: session.userId } } } : {});
+  }
   const teamId = session.currentTeamId;
   if (!teamId) return [];
+  // On call covers the customer's own rules only: a platform rule pages the platform's administrators.
+  const duty = onCallOnly
+    ? Prisma.sql`AND r."teamId" = ${teamId} AND ${session.userId} = ANY(COALESCE(r."onCallUserIds", '{}'))`
+    : Prisma.empty;
 
   // AlertIncident has no server relation. Read both sides on one snapshot so
   // a transfer during listing cannot mix the old fleet with newer incidents.
@@ -1198,7 +1232,7 @@ export async function listAlertIncidents(options?: {
         AND ((r."teamId" = ${teamId} AND i."serverId" IS NULL)
           OR ((r."teamId" IS NULL OR r."teamId" = ${teamId}) AND EXISTS (
             SELECT 1 FROM servers s WHERE s.id = i."serverId" AND ${rawServerScope(session, "canRead")}
-          )))
+          ))) ${duty}
       ORDER BY i.status ASC, i.level DESC, i."createdAt" DESC, i.id ASC LIMIT ${options?.take ?? 100}`;
     return readIncidents(tx, { id: { in: ids.map((row) => row.id) } });
   }, { isolationLevel: "RepeatableRead" });

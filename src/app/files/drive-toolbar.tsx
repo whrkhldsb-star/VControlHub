@@ -108,7 +108,8 @@ export function DriveSearchBar({ value, onChange, mode, onModeChange, onSubmit, 
 			role="search"
 			onSubmit={(event: FormEvent) => {
 				event.preventDefault();
-				if (value.trim()) onSubmit();
+				// Also with an emptied box: the page then leaves the search that is on screen.
+				onSubmit();
 			}}
 			className="order-last flex w-full min-w-0 basis-full items-center gap-1.5 sm:order-none sm:w-auto sm:max-w-md sm:flex-1 sm:basis-auto"
 		>

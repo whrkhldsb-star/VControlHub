@@ -17,12 +17,22 @@ const { mockPrisma } = vi.hoisted(() => ({
     teamMember: { findUnique: vi.fn() },
     itsmConnection: { findMany: vi.fn().mockResolvedValue([]) },
     ticketEscalation: { create: vi.fn() },
+    // The people on a ticket are told about its changes (./notify).
+    user: { findMany: vi.fn().mockResolvedValue([]) },
+    notification: { createManyAndReturn: vi.fn().mockResolvedValue([]) },
   },
 }));
 // Status changes commit with their timeline line; the mock runs the transaction on itself.
 Object.assign(mockPrisma, { $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(mockPrisma)) });
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/itsm/outbox", () => ({ enqueueTicketEvent: vi.fn() }));
+vi.mock("@/lib/notification/service", () => ({
+  announceStoredNotifications: vi.fn(async () => undefined),
+  notificationContentData: vi.fn((content: { notice: { code: string; params?: object } }) => ({
+    title: content.notice.code, message: "", messageCode: content.notice.code, messageParams: content.notice.params,
+  })),
+  STORED_NOTIFICATION_SELECT: {},
+}));
 vi.mock("@/lib/auth/authorization", async (importOriginal) => importOriginal<typeof import("@/lib/auth/authorization")>());
 const { createTicket, updateTicketStatus, addTicketComment, canViewTicket, listTickets, getTicketById } = await import("./service");
 
@@ -355,7 +365,12 @@ describe("ticket service", () => {
     );
   });
 
-  it("recomputes slaDueAt when priority changes on an open ticket", async () => {
+  it("recomputes slaDueAt from the moment the priority changes on an open ticket", async () => {
+    // The ticket is four days old: counted from its creation, the two-hour URGENT deadline was already
+    // past when the priority was saved, and the next SLA sweep escalated it at once.
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date("2026-01-05T00:00:00Z"));
     mockPrisma.ticket.findUnique
       .mockResolvedValueOnce({ status: "OPEN", teamId: "team_a", createdAt: new Date("2026-01-01T00:00:00Z") });
     const session = { userId: "u1", roles: ["admin"] as any, currentTeamId: "team_a" };
@@ -371,7 +386,7 @@ describe("ticket service", () => {
         data: expect.objectContaining({
           status: "IN_PROGRESS",
           priority: "URGENT",
-          slaDueAt: new Date("2026-01-01T02:00:00Z"),
+          slaDueAt: new Date("2026-01-05T02:00:00Z"),
           escalatedAt: null,
         }),
       }),
@@ -419,9 +434,96 @@ describe("ticket service", () => {
       status: "RESOLVED", priority: "HIGH", slaDueAt: lowDeadline, escalatedTo: "u2",
     });
     vi.setSystemTime(new Date("2026-01-01T06:00:00Z"));
+    // Reopened six hours in: the eight HIGH hours run from the reopening, not from the creation.
     expect(await updateTicketStatus({ ...target, status: "IN_PROGRESS" })).toMatchObject({
-      status: "IN_PROGRESS", priority: "HIGH", slaDueAt: new Date("2026-01-01T08:00:00Z"),
+      status: "IN_PROGRESS", priority: "HIGH", slaDueAt: new Date("2026-01-01T14:00:00Z"),
       escalatedAt: null, escalatedTo: null,
+    });
+  });
+
+  describe("notices to the people on the ticket (S4-P2-6, S4-P2-12)", () => {
+    const manager = { userId: "u_manager", roles: ["admin"] as never[], currentTeamId: "team-a" };
+    const ticket = { id: "tk1", title: "Disk full", status: "OPEN", priority: "NORMAL", teamId: "team-a", createdBy: "u_creator", assigneeId: null as string | null };
+    const noticesTo = () => mockPrisma.notification.createManyAndReturn.mock.calls.flatMap(([arg]) =>
+      (arg.data as Array<{ userId: string; type: string; messageCode: string; actionUrl: string; teamId: string }>).map((row) => [row.userId, row.type]));
+
+    beforeEach(() => {
+      mockPrisma.user.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) => where.id.in.map((id) => ({ id })));
+      mockPrisma.notification.createManyAndReturn.mockImplementation(async ({ data }: { data: unknown[] }) => data);
+    });
+    /** The row the update reads under its lock, and what the write returns for it. */
+    const stored = (row: typeof ticket) => {
+      mockPrisma.ticket.findUnique.mockResolvedValueOnce(row);
+      mockPrisma.ticket.update.mockReset().mockImplementation(async ({ data }) => ({ ...row, ...data }));
+    };
+
+    it("tells the new assignee about the assignment, with a link to the ticket", async () => {
+      stored(ticket);
+      await updateTicketStatus({ id: "tk1", assigneeId: "u_assignee", session: manager, skipItsmFanOut: true });
+
+      expect(mockPrisma.notification.createManyAndReturn).toHaveBeenCalledTimes(1);
+      expect(mockPrisma.notification.createManyAndReturn.mock.calls[0]![0].data).toEqual([
+        expect.objectContaining({ userId: "u_assignee", type: "ticket_assigned", messageCode: "ticketAssigned", actionUrl: "/tickets/tk1", teamId: "team-a" }),
+      ]);
+    });
+
+    it("does not tell a manager about a ticket they assigned to themselves", async () => {
+      stored(ticket);
+      await updateTicketStatus({ id: "tk1", assigneeId: "u_manager", session: manager, skipItsmFanOut: true });
+      expect(mockPrisma.notification.createManyAndReturn).not.toHaveBeenCalled();
+    });
+
+    it("tells the creator and the assignee about a status change, but not whoever made it", async () => {
+      stored({ ...ticket, assigneeId: "u_assignee" });
+      await updateTicketStatus({ id: "tk1", status: "IN_PROGRESS", session: manager, skipItsmFanOut: true });
+      expect(noticesTo()).toEqual([["u_creator", "ticket_status"], ["u_assignee", "ticket_status"]]);
+      expect(mockPrisma.notification.createManyAndReturn.mock.calls[0]![0].data[0]).toMatchObject({
+        messageParams: { title: "Disk full", fromKey: "ticketsDetail.status.OPEN", toKey: "ticketsDetail.status.IN_PROGRESS" },
+      });
+
+      mockPrisma.notification.createManyAndReturn.mockClear();
+      stored({ ...ticket, assigneeId: "u_assignee" });
+      await updateTicketStatus({ id: "tk1", status: "IN_PROGRESS", session: { ...manager, userId: "u_assignee" }, skipItsmFanOut: true });
+      expect(noticesTo()).toEqual([["u_creator", "ticket_status"]]);
+    });
+
+    it("gives a ticket assigned and moved in one update one notice per person", async () => {
+      stored(ticket);
+      await updateTicketStatus({ id: "tk1", status: "IN_PROGRESS", assigneeId: "u_assignee", session: manager, skipItsmFanOut: true });
+      expect(noticesTo()).toEqual([["u_assignee", "ticket_assigned"], ["u_creator", "ticket_status"]]);
+    });
+
+    it("skips accounts that can no longer sign in", async () => {
+      stored({ ...ticket, assigneeId: "u_assignee" });
+      mockPrisma.user.findMany.mockResolvedValueOnce([{ id: "u_assignee" }]);
+      await updateTicketStatus({ id: "tk1", status: "IN_PROGRESS", session: manager, skipItsmFanOut: true });
+      expect(mockPrisma.user.findMany).toHaveBeenCalledWith({ where: { id: { in: ["u_creator", "u_assignee"] }, status: { not: "DISABLED" } }, select: { id: true } });
+      expect(noticesTo()).toEqual([["u_assignee", "ticket_status"]]);
+    });
+
+    it("stamps the ticket and tells the others when a reply is added", async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => { vi.useRealTimers(); });
+      vi.setSystemTime(new Date("2026-11-20T12:00:00Z"));
+      mockPrisma.ticket.update.mockReset().mockResolvedValue({});
+      mockPrisma.ticket.findFirst.mockResolvedValueOnce({ ...ticket, assigneeId: "u_assignee" });
+      mockPrisma.ticketComment.create.mockResolvedValueOnce({ id: "c1", body: "on it", author: { id: "u_assignee", username: "ada", displayName: "Ada" } });
+
+      await addTicketComment({ ticketId: "tk1", authorId: "u_assignee", body: " on it ", session: { ...manager, userId: "u_assignee" }, skipItsmFanOut: true });
+
+      // Lists order by updatedAt: an answered ticket rises, and shows the reply's time after a reload.
+      expect(mockPrisma.ticket.update).toHaveBeenCalledWith({ where: { id: "tk1" }, data: { updatedAt: new Date("2026-11-20T12:00:00Z") } });
+      expect(mockPrisma.notification.createManyAndReturn.mock.calls[0]![0].data).toEqual([
+        expect.objectContaining({ userId: "u_creator", type: "ticket_comment", actionUrl: "/tickets/tk1", messageParams: { title: "Disk full", author: "Ada" } }),
+      ]);
+    });
+
+    it("records a priority set by hand in the ticket's history", async () => {
+      stored(ticket);
+      await updateTicketStatus({ id: "tk1", priority: "URGENT", session: manager, skipItsmFanOut: true });
+      expect(mockPrisma.ticketEscalation.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+        ticketId: "tk1", fromStatus: "OPEN", toStatus: "OPEN", fromPriority: "NORMAL", toPriority: "URGENT", escalatedBy: "u_manager",
+      }) });
     });
   });
 

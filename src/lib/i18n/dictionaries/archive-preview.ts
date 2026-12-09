@@ -17,6 +17,9 @@ export const zh: Record<string, string> = {
 	"archivePreview.openFolder": "打开文件夹",
 	"archivePreview.extractHint": "解压到同一位置的新文件夹，不会覆盖已有文件",
 
+	"archivePreview.remote.title": "此节点上的压缩包需下载后查看",
+	"archivePreview.remote.description": "在线查看压缩包内容仅适用于本地存储节点。SFTP、WebDAV 和 Agent 节点上的压缩包请下载到设备后打开。",
+	"archivePreview.remote.download": "下载压缩包",
 };
 
 export const en: Record<string, string> = {
@@ -35,4 +38,7 @@ export const en: Record<string, string> = {
 	"archivePreview.openFolder": "Open folder",
 	"archivePreview.extractHint": "Extracts into a new folder next to the archive; nothing existing is overwritten",
 
+	"archivePreview.remote.title": "Download this archive to look inside",
+	"archivePreview.remote.description": "Listing what an archive holds is available for local storage nodes only. Download archives kept on SFTP, WebDAV and Agent nodes and open them on your device.",
+	"archivePreview.remote.download": "Download archive",
 };

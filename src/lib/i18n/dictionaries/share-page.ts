@@ -17,7 +17,7 @@ export const zh: Record<string, string> = {
 	"sharePage.expires": "有效期",
 	"sharePage.permanent": "永久有效",
 	"sharePage.downloadable": "可下载文件",
-	"sharePage.maxIndexed": "最多显示 200 个已索引文件",
+	"sharePage.maxIndexed": "最多显示 {max} 个已索引文件",
 	"sharePage.downloadDirectory": "下载整个目录",
 	"sharePage.listTruncated": "该目录文件超过 {max} 个，此处只列出前 {max} 个（按路径排序）。",
 	"sharePage.noFiles": "当前目录暂未发现可下载文件。系统已自动尝试刷新目录索引，请稍后重试或联系分享者确认目录内有文件。",
@@ -40,6 +40,7 @@ export const zh: Record<string, string> = {
 
 	"sharePage.previewOnly": "可以查看文件列表，但此链接不允许下载。",
 	"sharePage.tooManyRequests": "请求过于频繁，请稍后再试",
+	"sharePage.relock": "解锁已过期，请重新输入密码后再下载或打开文件。",
 };
 
 export const en: Record<string, string> = {
@@ -64,7 +65,7 @@ export const en: Record<string, string> = {
 	"sharePage.expires": "Expires",
 	"sharePage.permanent": "Forever",
 	"sharePage.downloadable": "Downloadable files",
-	"sharePage.maxIndexed": "Up to 200 indexed files",
+	"sharePage.maxIndexed": "Up to {max} indexed files",
 	"sharePage.downloadDirectory": "Download whole directory",
 	"sharePage.listTruncated": "This directory holds more than {max} files; only the first {max} (by path) are listed here.",
 	"sharePage.noFiles": "No downloadable files in this directory. The system has tried to refresh the index; please retry later or confirm with the sharer.",
@@ -80,4 +81,5 @@ export const en: Record<string, string> = {
 	"sharePage.unlockFailedStatus": "Could not unlock ({status})",
 	"sharePage.brand": "VControlHub",
 	"sharePage.tooManyRequests": "Too many requests, please try again later",
+	"sharePage.relock": "The unlock has expired. Enter the password again to download or open the file.",
 };

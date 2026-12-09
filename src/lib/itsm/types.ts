@@ -76,6 +76,11 @@ export interface ItsmConnectionRecord {
 	lastOutboundAt: string | null;
 	lastInboundAt: string | null;
 	lastError: string | null;
+	/**
+	 * Outbound ticket streams stopped at a delivery that needs an operator (ambiguous or failed with no retry
+	 * left), and the events queued behind them. Absent when nothing is blocked.
+	 */
+	outboundBacklog?: { blocked: number; queued: number };
 	createdById: string | null;
 	createdAt: string;
 	updatedAt: string;

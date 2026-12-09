@@ -18,6 +18,7 @@ import { downloadWriteCapacity } from "@/lib/downloads/write-capacity";
 import { STORAGE_ACCESS_DENIED_REASONS, assertStorageAccess, largestAllowedWrite } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { withApiRoute } from "@/lib/http/api-guard";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { NotFoundError } from "@/lib/errors";
 import { teamCreateData } from "@/lib/auth/team-scope";
@@ -140,6 +141,8 @@ export async function POST(request: Request) {
         resolvedTargetPath = resolveDownloadTargetPath(
           storageNode.basePath,
           targetPath,
+          // Without storage:manage-node the page shows (and sends back) paths inside the node, e.g. "/movies".
+          { nodeRelative: !sessionHasPermission(session, "storage:manage-node") },
         );
         targetRelativePath = getDownloadTargetRelativePath(
           storageNode.basePath,

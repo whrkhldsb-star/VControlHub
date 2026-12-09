@@ -19,6 +19,7 @@ import {
   buildMediaLibraryHref,
   formatDate,
   getPreviewHref,
+  isRemoteArchive,
   getThumbnailUrl,
   type StorageEntry,
 } from "./file-entry-utils";
@@ -59,6 +60,7 @@ export function FileDetailPanel({
   const canRead = entryCanRead(detailEntry);
   const canWrite = entryCanWrite(detailEntry);
   const mayDelete = canDelete && entryCanDelete(detailEntry);
+  const remoteArchive = isRemoteArchive(detailEntry);
   const target: FileActionTarget = {
     id: detailEntry.id,
     name: detailEntry.name,
@@ -109,7 +111,7 @@ export function FileDetailPanel({
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {detailEntry.previewable && canRead ? (
+          {detailEntry.previewable && canRead && !remoteArchive ? (
             <ButtonLink href={getPreviewHref(detailEntry)} variant="primary" icon={<Eye aria-hidden />}>
               {t("fileDetailPanel.preview")}
             </ButtonLink>
@@ -131,6 +133,8 @@ export function FileDetailPanel({
             </ActionButton>
           ) : null}
         </div>
+
+        {remoteArchive && canRead ? <p className="text-xs text-[var(--text-muted)]">{t("filesPage.preview.archiveRemoteHint")}</p> : null}
 
         <KeyValueList
           columns={2}

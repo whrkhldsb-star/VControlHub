@@ -46,6 +46,10 @@ const typeIcon: Record<string, ReactNode> = {
 	download_completed: <Download size={18} aria-hidden="true" />,
 	download_failed: <AlertTriangle size={18} aria-hidden="true" />,
 	server_alert: <Server size={18} aria-hidden="true" />,
+	ticket_assigned: <ClipboardList size={18} aria-hidden="true" />,
+	ticket_status: <ClipboardList size={18} aria-hidden="true" />,
+	ticket_comment: <ClipboardList size={18} aria-hidden="true" />,
+	ticket_escalation: <AlertTriangle size={18} aria-hidden="true" />,
 	system: <Bell size={18} aria-hidden="true" />,
 };
 
@@ -57,6 +61,7 @@ const NotificationRow = memo(function NotificationRow({
 	showCustomer,
 	wouldSwitch,
 	onOpen,
+	onOpened,
 	onMarkRead,
 	onDelete,
 }: {
@@ -67,6 +72,8 @@ const NotificationRow = memo(function NotificationRow({
 	showCustomer: boolean;
 	wouldSwitch: ReturnType<typeof useNotificationLink>["wouldSwitch"];
 	onOpen: ReturnType<typeof useNotificationLink>["onOpen"];
+	/** "View" was followed: the notification has been read. */
+	onOpened: (id: string) => void;
 	onMarkRead: (id: string) => void;
 	onDelete: (id: string) => void;
 }) {
@@ -94,7 +101,12 @@ const NotificationRow = memo(function NotificationRow({
 							<Link
 								href={getSafeNotificationActionUrl(n.actionUrl)}
 								data-scope-switch-link={wouldSwitch(n) ? "true" : undefined}
-								onClick={onOpen(n)}
+								onClick={(event) => {
+								// Following the link is reading it: it stayed unread (and counted in the bell) until
+								// the reader came back and pressed "mark as read" as well.
+								if (!n.isRead) onOpened(n.id);
+								onOpen(n)(event);
+							}}
 								className="rounded-lg px-1 py-0.5 font-medium text-[var(--accent)] transition hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]/40"
 							>
 								{t("notificationsPage.action.view")}
@@ -132,6 +144,7 @@ const NotificationRow = memo(function NotificationRow({
 		prev.showCustomer === next.showCustomer &&
 		prev.wouldSwitch === next.wouldSwitch &&
 		prev.onOpen === next.onOpen &&
+		prev.onOpened === next.onOpened &&
 		prev.onMarkRead === next.onMarkRead &&
 		prev.onDelete === next.onDelete
 	);
@@ -187,6 +200,28 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 			setError(messageFromError(err, t("notificationsPage.error.markOneFailed")));
 		}
 	}, [t]);
+
+	/**
+	 * Read by being opened. The page is usually left by the same click, so this does not wait or report: the
+	 * row is shown read at once and the request is sent to outlive the navigation. If it fails, the
+	 * notification is simply still unread on the next visit.
+	 */
+	const markOpenedRead = useCallback((id: string) => {
+		setView((view) => {
+			const target = view.notifications.find((n) => n.id === id);
+			if (!target || target.isRead) return view;
+			return {
+				notifications: view.notifications.map((n) => (n.id === id ? { ...n, isRead: true } : n)),
+				unreadCount: Math.max(0, view.unreadCount - 1),
+			};
+		});
+		void csrfFetch("/api/notifications", {
+			method: "PATCH",
+			keepalive: true,
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ action: "markAsRead", notificationId: id }),
+		}).catch(() => undefined);
+	}, []);
 
 	const deleteOne = useCallback(async (id: string) => {
 		setError(null);
@@ -297,6 +332,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 					showCustomer={showCustomer}
 					wouldSwitch={wouldSwitch}
 					onOpen={onOpen}
+					onOpened={markOpenedRead}
 					onMarkRead={markOneRead}
 					onDelete={deleteOne}
 				/>

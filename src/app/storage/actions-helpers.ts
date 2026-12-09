@@ -13,4 +13,18 @@ export type StorageDeleteActionState = StorageActionState & {
   physicalDeleted?: boolean;
   /** Soft-delete: index updated but physical object still present / failed. */
   needsReconcile?: boolean;
+  /** Nothing was changed: another operation holds this path. Worth trying again. */
+  busy?: boolean;
+};
+
+/** One round of emptying the recycle bin. */
+export type EmptyRecycleBinState = {
+  error?: string;
+  /** Entries (a folder counts once) permanently deleted in this round. */
+  deleted: number;
+  /** Entries this round could not delete; the first few are named in `failures`. */
+  failed: number;
+  failures: string[];
+  /** Where the next round continues, or null when the bin has been gone through. */
+  cursor: string | null;
 };

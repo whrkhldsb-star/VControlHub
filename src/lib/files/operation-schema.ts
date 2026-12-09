@@ -2,6 +2,8 @@ import { z } from "zod";
 
 export const FILE_OPERATION_JOB_TYPE = "storage.file-operation";
 export class FileOperationUncertainError extends Error {}
+/** Nothing was changed: another operation holds the same paths. The item can be tried again. */
+export class FileOperationBusyError extends Error {}
 export const fileOperationSchema = z.object({
   requestId: z.string().uuid(),
   action: z.enum(["copy", "move", "delete"]),

@@ -75,24 +75,36 @@ export function buildSearchHref(path: string, extra?: Record<string, string>) {
   return qs ? `/files?${qs}` : "/files";
 }
 
-export function buildProxyDownloadHref(entry: StorageEntry) {
-  if (entry.storageNode.driver === "WEBDAV" || entry.storageNode.driver === "AGENT") {
-    const params = new URLSearchParams({ nodeId: entry.storageNode.id, path: entry.relativePath });
+/** The hub's own download route for a file on a node of this driver. */
+export function buildNodeDownloadHref(driver: string, nodeId: string, relativePath: string) {
+  if (driver === "WEBDAV" || driver === "AGENT") {
+    const params = new URLSearchParams({ nodeId, path: relativePath });
     return `/api/storage/webdav-download?${params.toString()}`;
   }
-  if (entry.storageNode.driver === "SFTP") {
-    const params = new URLSearchParams({
-      nodeId: entry.storageNode.id,
-      path: entry.relativePath,
-    });
+  if (driver === "SFTP") {
+    const params = new URLSearchParams({ nodeId, path: relativePath });
     return `/api/storage/sftp-download?${params.toString()}`;
   }
-  if (entry.storageNode.driver !== "LOCAL") throw new Error("Unsupported storage driver");
+  if (driver !== "LOCAL") throw new Error("Unsupported storage driver");
   const params = new URLSearchParams({
-    path: entry.relativePath,
-    ...(entry.storageNode.id ? { nodeId: entry.storageNode.id } : {}),
+    path: relativePath,
+    ...(nodeId ? { nodeId } : {}),
   });
   return `/api/storage/local?${params.toString()}`;
+}
+
+export function buildProxyDownloadHref(entry: StorageEntry) {
+  return buildNodeDownloadHref(entry.storageNode.driver, entry.storageNode.id, entry.relativePath);
+}
+
+/**
+ * An archive's contents can be listed only on a LOCAL node: the listing reads
+ * the file from the hub's own disk. On SFTP, WebDAV and Agent nodes opening an
+ * archive led to an error page (S3-P2-4), so there opening one shows its details
+ * with the download, and the preview page says the same instead of failing.
+ */
+export function isRemoteArchive(entry: Pick<StorageEntry, "mimeType" | "storageNode">) {
+  return ARCHIVE_MIME_SET.has(entry.mimeType ?? "") && entry.storageNode.driver !== "LOCAL";
 }
 
 export function buildArchiveDownloadHref(input: {
@@ -185,12 +197,13 @@ export function getPreviewHref(entry: StorageEntry) {
       ...(entry.relativePath ? { relativePath: entry.relativePath } : {}),
       // The preview page warns before loading a large text file by this (A4-35).
       ...(entry.size != null ? { size: String(entry.size) } : {}),
-      ...(entry.localEditable ? { fileEntryId: entry.id, editable: "1" } : {}),
+      // A reader gets the viewer without the Edit button: saving would only be refused.
+      ...(entry.localEditable && entry.capabilities?.canWrite !== false ? { fileEntryId: entry.id, editable: "1" } : {}),
       ...(entry.storageNode.serverId
         ? { serverId: entry.storageNode.serverId }
         : {}),
     });
-    const reloadTarget = entry.localEditable ? deriveReloadTarget(entry) : null;
+    const reloadTarget = entry.localEditable && entry.capabilities?.canWrite !== false ? deriveReloadTarget(entry) : null;
     if (reloadTarget) {
       params.set("reloadKind", reloadTarget.kind);
       if (reloadTarget.unit) params.set("reloadUnit", reloadTarget.unit);
@@ -213,7 +226,9 @@ export function getPreviewActionCopy(entry: StorageEntry, t: (key: string, vars?
   }
   if (ARCHIVE_MIME_SET.has(mime)) {
     return {
-      label: t("filesPage.preview.archiveAria", { name: entry.name }),
+      label: entry.storageNode.driver === "LOCAL"
+        ? t("filesPage.preview.archiveAria", { name: entry.name })
+        : t("filesPage.preview.archiveRemoteAria", { name: entry.name }),
       title: entry.storageNode.driver === "LOCAL"
         ? t("filesPage.preview.archiveLocalTitle")
         : t("filesPage.preview.archiveRemoteTitle"),

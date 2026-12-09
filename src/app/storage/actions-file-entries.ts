@@ -11,13 +11,13 @@ import { prisma } from "@/lib/db";
 import { serverT, withServerActionLocale } from "@/lib/i18n/server-locale";
 import { restoreFileEntry } from "@/lib/storage/service";
 import { deleteRecycledBackingObjects } from "@/lib/storage/recycled-backing";
-import { outsideDeleteBatchWhere } from "@/lib/files/recycle-bin";
+import { listRecycleBinRootsForPurge, outsideDeleteBatchWhere } from "@/lib/files/recycle-bin";
 import { purgeFileEntryVersionDirectories } from "@/lib/storage/file-versions";
 import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
-import type { StorageActionState, StorageDeleteActionState } from "./actions-helpers";
+import type { EmptyRecycleBinState, StorageActionState, StorageDeleteActionState } from "./actions-helpers";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { executeDeleteFile, findAffectedShareIds } from "@/lib/files/delete-operation";
 import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
@@ -89,7 +89,7 @@ async function restoreFileEntryActionImpl(
     // Serialize against move/copy/delete/rename on the same node: restore
     // flips index rows back to live while those operations may be rewriting
     // the same prefixes.
-    const release = await tryAcquireAdvisoryLock("storage-file-operation", entry.storageNodeId);
+    const release = await lockStorageOperation(entry.storageNodeId, entry.relativePath);
     if (!release) {
       return { error: apiCopy("apiCopy.files.op.busy") } satisfies StorageActionState;
     }
@@ -131,24 +131,34 @@ async function permanentDeleteFileEntryActionImpl(
   const session = await requirePermission("storage:delete");
 
   const t = await serverT();
+  const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
+  if (!fileEntryId) {
+    return { error: t("storagePage.action.missingFileEntryParam") } satisfies StorageActionState;
+  }
+  const deleteBatchId = String(formData.get("deleteBatchId") ?? "") || null;
+  const deletedAt = new Date(String(formData.get("deletedAt") ?? ""));
+  return purgeRecycledEntry(session, t, { fileEntryId, deleteBatchId, deletedAt });
+}
+
+type ActionSession = Awaited<ReturnType<typeof requirePermission>>;
+type ActionT = Awaited<ReturnType<typeof serverT>>;
+
+/** Permanently delete one recycle-bin entry (a folder with everything deleted along with it). */
+async function purgeRecycledEntry(
+  session: ActionSession,
+  t: ActionT,
+  { fileEntryId, deleteBatchId, deletedAt }: { fileEntryId: string; deleteBatchId: string | null; deletedAt: Date },
+): Promise<StorageActionState> {
   try {
-    const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
-
-    if (!fileEntryId) {
-      return { error: t("storagePage.action.missingFileEntryParam") } satisfies StorageActionState;
-    }
-
-    const deleteBatchId = String(formData.get("deleteBatchId") ?? "") || null;
-    const deletedAt = new Date(String(formData.get("deletedAt") ?? ""));
     if (!deleteBatchId && !Number.isFinite(deletedAt.getTime())) return { error: apiCopy("apiCopy.files.op.changed") };
     const identity = { id: fileEntryId, isDeleted: true, deleteBatchId, ...(!deleteBatchId && { updatedAt: deletedAt }) };
     const where = { ...identity, storageNode: teamWhere(session) };
     const target = await prisma.fileEntry.findFirst({ where, select: { storageNodeId: true, relativePath: true } });
     if (!target) return { error: apiCopy("apiCopy.files.op.changed") };
-    // Serialize against move/copy/delete/rename/restore on the same node:
+    // Serialize against move/copy/delete/rename/restore of the same subtree:
     // permanent delete removes backing bytes AND index rows; interleaving
     // with a tree rewrite would corrupt the other operation's assumptions.
-    const permRelease = await tryAcquireAdvisoryLock("storage-file-operation", target.storageNodeId);
+    const permRelease = await lockStorageOperation(target.storageNodeId, target.relativePath);
     if (!permRelease) {
       return { error: apiCopy("apiCopy.files.op.busy") } satisfies StorageActionState;
     }
@@ -245,5 +255,62 @@ async function permanentDeleteFileEntryActionImpl(
     return {
       error: getErrorMessage(error, t("storagePage.action.filePermanentlyDeleteFailed")),
     } satisfies StorageActionState;
+  }
+}
+
+/** Roots purged per call: the page calls again until nothing is left, and shows the count in between. */
+const EMPTY_RECYCLE_BIN_ROUND = 40;
+const EMPTY_RECYCLE_BIN_ROUND_MS = 20_000;
+
+/**
+ * Empty the recycle bin, optionally of one storage node (S3-P2-1). One call
+ * purges a bounded round, deepest entries first, and returns where the next
+ * call continues: what could not be deleted is passed over and reported, not
+ * retried forever.
+ */
+export async function emptyRecycleBinAction(
+  _prev: EmptyRecycleBinState | null,
+  formData: FormData,
+): Promise<EmptyRecycleBinState> {
+  return withServerActionLocale(() => emptyRecycleBinActionImpl(formData));
+}
+
+async function emptyRecycleBinActionImpl(formData: FormData): Promise<EmptyRecycleBinState> {
+  const session = await requirePermission("storage:delete");
+  const t = await serverT();
+  const idle = { deleted: 0, failed: 0, failures: [], cursor: null };
+  try {
+    const nodeId = String(formData.get("storageNodeId") ?? "").trim();
+    if (nodeId && !/^[A-Za-z0-9_-]{1,64}$/.test(nodeId)) {
+      return { ...idle, error: t("storagePage.action.nodeNotFound") };
+    }
+    const position = /^(\d{1,4}):([A-Za-z0-9_-]{1,64})$/.exec(String(formData.get("cursor") ?? ""));
+    let last = position ? { depth: Number(position[1]), id: position[2]! } : null;
+    const roots = await listRecycleBinRootsForPurge(session, {
+      nodeId: nodeId || undefined,
+      after: last,
+      take: EMPTY_RECYCLE_BIN_ROUND + 1,
+    });
+    const deadline = Date.now() + EMPTY_RECYCLE_BIN_ROUND_MS;
+    const failures: string[] = [];
+    let deleted = 0;
+    let handled = 0;
+    for (const root of roots.slice(0, EMPTY_RECYCLE_BIN_ROUND)) {
+      if (handled > 0 && Date.now() > deadline) break;
+      const result = await purgeRecycledEntry(session, t, { fileEntryId: root.id, deleteBatchId: root.deleteBatchId, deletedAt: root.updatedAt });
+      handled++;
+      last = { depth: root.depth, id: root.id };
+      if (result.error) failures.push(`${root.name}: ${result.error}`);
+      else deleted++;
+    }
+    const more = handled < roots.length;
+    return {
+      deleted,
+      failed: failures.length,
+      failures: failures.slice(0, 20),
+      cursor: more && last ? `${last.depth}:${last.id}` : null,
+    };
+  } catch (error) {
+    return { ...idle, error: getErrorMessage(error, t("storagePage.action.filePermanentlyDeleteFailed")) };
   }
 }

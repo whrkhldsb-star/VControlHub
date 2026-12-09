@@ -15,7 +15,7 @@ export default async function FilesRecycleBinPage({ searchParams }: {
   const session = await requirePagePermission("storage:read", { redirectTo: "/files/recycle-bin" });
   const locale = await getServerLocale();
   const canDelete = sessionHasPermission(session, "storage:delete");
-  const { entries, pagination } = await getRecycleBinPage(session, recycleBinQuerySchema.parse((await searchParams) ?? {}));
+  const { entries, pagination, nodes, nodeId } = await getRecycleBinPage(session, recycleBinQuerySchema.parse((await searchParams) ?? {}));
 
   return (
     <PageShell>
@@ -29,8 +29,10 @@ export default async function FilesRecycleBinPage({ searchParams }: {
       <RecycleBinSectionClient
         // Not keyed on the entries: a refresh after a partly failed batch
         // remounted the list and threw away the failures and their selection.
-        key={`${pagination.page}:${pagination.pageSize}`}
+        key={`${nodeId ?? ""}:${pagination.page}:${pagination.pageSize}`}
         deletedEntries={entries}
+        nodes={nodes}
+        nodeId={nodeId}
         pagination={pagination}
         canDelete={canDelete}
       />

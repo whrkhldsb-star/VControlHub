@@ -50,16 +50,35 @@ export function getDownloadTargetRelativePath(
  * when they already live under the StorageNode basePath. Relative paths are
  * joined to the basePath. Parent traversal and absolute paths outside the base
  * are rejected so remote download commands cannot write elsewhere on the VPS.
+ *
+ * `nodeRelative`: the caller is shown paths inside the storage node only (no
+ * `storage:manage-node`: the node's root on the VPS is hidden from them, and a
+ * task's folder reads "/movies"). What they send back is such a path, so it is
+ * taken from the node's root however it is written. Read as an absolute path on
+ * the VPS it was refused as outside the root, and those users could neither
+ * pick a subfolder nor retry a task that had one (S3-P2-5).
  */
 export function resolveDownloadTargetPath(
   basePath: string | null | undefined,
   requestedPath: string | null | undefined,
+  options: { nodeRelative?: boolean } = {},
 ): string {
   const base = normalizeBasePath(basePath);
   const requested = (requestedPath ?? "").trim();
 
   if (!requested || requested === "/") {
     return base;
+  }
+
+  if (options.nodeRelative) {
+    const inside = requested.replace(/^\/+/, "");
+    if (!inside) return base;
+    const candidate = path.posix.normalize(path.posix.join(base, inside)).replace(/\/+$/, "") || "/";
+    // ".." segments are still refused: join() resolved them, and the result must stay under the root.
+    if (inside.split("/").includes("..") || !isPathWithinBase(candidate, base)) {
+      throw new ValidationError(t("backend.downloads.downloadTargetPathExceedsStorageNodeRoot"));
+    }
+    return candidate;
   }
 
   const normalized = path.posix.normalize(requested);

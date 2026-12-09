@@ -8,6 +8,7 @@ import { syncEndpointsOverlap } from "@/lib/sync/bidirectional";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
+import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui-primitives";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
@@ -18,6 +19,7 @@ import { EmptyState } from "@/components/page-shell";
 import { RefreshCw } from "@/components/icons";
 
 import { syncResultLabel } from "./sync-result-label";
+import { SYNC_CANCEL_REQUESTED } from "@/lib/sync/cancel";
 
 type ServerOption = { id: string; name: string; host: string | null };
 
@@ -58,6 +60,18 @@ type ReportPayload = {
   };
 };
 
+/** A job as its edit dialog holds it (S3-P2-9). The two servers are fixed: a job on other servers is another job. */
+type SyncJobDraft = {
+  id: string;
+  name: string;
+  sourcePath: string;
+  targetPath: string;
+  schedule: string;
+  compress: boolean;
+  deleteOrphans: boolean;
+  job: SyncJobRow;
+};
+
 const SCHEDULES = [
   { value: "manual", key: "filesPage.syncJobs.schedule.manual" },
   { value: "every:15m", key: "filesPage.syncJobs.schedule.every15m" },
@@ -81,7 +95,10 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
   // A run that deletes on its target is confirmed against the target it names (S3-P0-1).
-  const [pendingDestructive, setPendingDestructive] = useState<{ kind: "create" | "run"; id?: string; target: string } | null>(null);
+  const [pendingDestructive, setPendingDestructive] = useState<{ kind: "create" | "run" | "edit"; id?: string; target: string } | null>(null);
+  const [pendingCancel, setPendingCancel] = useState<{ id: string; label: string } | null>(null);
+  const [editing, setEditing] = useState<SyncJobDraft | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [sourceServerId, setSourceServerId] = useState(servers[0]?.id ?? "");
   const [targetServerId, setTargetServerId] = useState(servers[1]?.id ?? servers[0]?.id ?? "");
@@ -190,6 +207,85 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
       return;
     }
     void runJob(job.id);
+  };
+
+  /** Ask the run to stop. The runner ends the transfer and cleans up; the list shows it a few seconds later. */
+  const cancelJob = async (id: string) => {
+    setBusyId(`cancel-${id}`);
+    setActionError(null);
+    try {
+      await api.patch(`/api/sync-jobs/${id}`, { action: "cancel" });
+      await load();
+    } catch (e) {
+      setActionError(getErrorMessage(e, t("filesPage.syncJobs.cancelFailed")));
+    } finally {
+      setBusyId(null);
+      setPendingCancel(null);
+    }
+  };
+
+  const openEdit = (job: SyncJobRow) => {
+    setEditError(null);
+    setEditing({
+      id: job.id,
+      name: job.name,
+      sourcePath: job.sourcePath,
+      targetPath: job.targetPath,
+      schedule: job.schedule || "manual",
+      compress: Boolean(job.compress),
+      deleteOrphans: job.syncType !== "BIDIRECTIONAL" && job.deleteOrphans,
+      job,
+    });
+  };
+
+  const editMirror = editing?.job.syncType === "MIRROR";
+  const editDeletes = Boolean(editing && editMirror && editing.deleteOrphans);
+  const editTarget = editing ? endpoint(editing.job.targetServer, editing.targetPath.trim()) : "";
+  const editSameEndpoint = Boolean(editing && editing.job.sourceServer && editing.job.targetServer && syncEndpointsOverlap({
+    sourceServerId: editing.job.sourceServer.id,
+    targetServerId: editing.job.targetServer.id,
+    sourcePath: editing.sourcePath,
+    targetPath: editing.targetPath,
+  }));
+
+  const saveEdit = async (confirmedDelete = false) => {
+    if (!editing) return;
+    const { job } = editing;
+    setEditError(null);
+    if (editSameEndpoint) {
+      setEditError(t("filesPage.syncJobs.sameEndpoint"));
+      return;
+    }
+    const targetChanged = editing.targetPath.trim() !== job.targetPath;
+    // Deleting on the target is confirmed against the target it will act on, when it is switched on or moved.
+    if (editDeletes && (!job.deleteOrphans || targetChanged) && !confirmedDelete) {
+      setPendingDestructive({ kind: "edit", id: job.id, target: editTarget });
+      return;
+    }
+    const nextSchedule = editing.schedule === "manual" ? null : editing.schedule;
+    const body: Record<string, unknown> = {};
+    if (editing.name.trim() && editing.name.trim() !== job.name) body.name = editing.name.trim();
+    if (editing.sourcePath.trim() !== job.sourcePath) body.sourcePath = editing.sourcePath.trim();
+    if (targetChanged) body.targetPath = editing.targetPath.trim();
+    if (nextSchedule !== (job.schedule || null)) body.schedule = nextSchedule;
+    if (editing.compress !== Boolean(job.compress)) body.compress = editing.compress;
+    if (editMirror && editing.deleteOrphans !== job.deleteOrphans) body.deleteOrphans = editing.deleteOrphans;
+    if (Object.keys(body).length === 0) {
+      setEditing(null);
+      setPendingDestructive(null);
+      return;
+    }
+    setBusyId(`edit-${job.id}`);
+    try {
+      await api.patch(`/api/sync-jobs/${job.id}`, body);
+      setEditing(null);
+      await load();
+    } catch (e) {
+      setEditError(getErrorMessage(e, t("filesPage.syncJobs.editFailed")));
+    } finally {
+      setBusyId(null);
+      setPendingDestructive(null);
+    }
   };
 
   const directionKey = (type: string, deletes: boolean) =>
@@ -400,10 +496,24 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
                     {t("filesPage.syncJobs.report")}
                   </ActionButton>
                   {canManage && <>
+                  {job.status === "RUNNING" ? (
+                    <ActionButton size="sm" variant="secondary"
+                      disabled={busyId === `cancel-${job.id}` || job.lastSyncResult === SYNC_CANCEL_REQUESTED}
+                      onClick={() => setPendingCancel({ id: job.id, label: job.name?.trim() || job.id })}>
+                      {job.lastSyncResult === SYNC_CANCEL_REQUESTED ? t("filesPage.syncJobs.cancelling") : t("filesPage.syncJobs.cancel")}
+                    </ActionButton>
+                  ) : (
+                    <ActionButton size="sm" variant="secondary"
+                      disabled={busyId === job.id}
+                      onClick={() => requestRun(job)}>
+                      {t("filesPage.syncJobs.run")}
+                    </ActionButton>
+                  )}
                   <ActionButton size="sm" variant="secondary"
-                    disabled={busyId === job.id || job.status === "RUNNING"}
-                    onClick={() => requestRun(job)}>
-                    {t("filesPage.syncJobs.run")}
+                    disabled={job.status === "RUNNING" || busyId === `edit-${job.id}`}
+                    title={job.status === "RUNNING" ? t("filesPage.syncJobs.editWhileRunning") : undefined}
+                    onClick={() => openEdit(job)}>
+                    {t("filesPage.syncJobs.edit")}
                   </ActionButton>
                   <ActionButton size="sm" variant="secondary" 
                     disabled={busyId === job.id}
@@ -480,6 +590,73 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
         }}
       />
       <ConfirmDialog
+        open={Boolean(pendingCancel)}
+        title={t("filesPage.syncJobs.cancelConfirmTitle")}
+        description={t("filesPage.syncJobs.cancelConfirm", { name: pendingCancel?.label ?? "" })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("filesPage.syncJobs.cancel")}
+        busy={Boolean(pendingCancel && busyId === `cancel-${pendingCancel.id}`)}
+        onCancel={() => setPendingCancel(null)}
+        onConfirm={() => {
+          if (pendingCancel) void cancelJob(pendingCancel.id);
+        }}
+      />
+      {/* Hidden while the delete confirmation is up, so the two dialogs never stack. */}
+      <Dialog
+        open={Boolean(editing) && !pendingDestructive}
+        onClose={() => setEditing(null)}
+        busy={Boolean(editing && busyId === `edit-${editing.id}`)}
+        title={t("filesPage.syncJobs.editTitle")}
+        description={editing ? <span className="break-all">{t(directionKey(editing.job.syncType, editDeletes), { source: endpoint(editing.job.sourceServer, editing.sourcePath), target: editTarget })}</span> : undefined}
+        footer={<>
+          <ActionButton variant="secondary" disabled={Boolean(editing && busyId === `edit-${editing.id}`)} onClick={() => setEditing(null)}>{t("common.cancel")}</ActionButton>
+          <ActionButton
+            loading={Boolean(editing && busyId === `edit-${editing.id}`)}
+            disabled={!editing || !editing.name.trim() || !editing.sourcePath.trim() || !editing.targetPath.trim() || editSameEndpoint}
+            onClick={() => void saveEdit()}>
+            {t("common.save")}
+          </ActionButton>
+        </>}
+      >
+        {editing ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[var(--text-secondary)] sm:col-span-2">
+              {t("filesPage.syncJobs.namePlaceholder")}
+              <input className={UI_INPUT} value={editing.name} maxLength={120} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[var(--text-secondary)]">
+              {t("filesPage.syncJobs.sourcePath")}
+              <input className={UI_INPUT} value={editing.sourcePath} onChange={(e) => setEditing({ ...editing, sourcePath: e.target.value })} />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[var(--text-secondary)]">
+              {t("filesPage.syncJobs.targetPath")}
+              <input className={UI_INPUT} value={editing.targetPath} onChange={(e) => setEditing({ ...editing, targetPath: e.target.value })} />
+            </label>
+            <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-[var(--text-secondary)]">
+              {t("filesPage.syncJobs.scheduleLabel")}
+              <select className={UI_INPUT} value={editing.schedule} onChange={(e) => setEditing({ ...editing, schedule: e.target.value })}>
+                {SCHEDULES.map((s) => <option key={s.value} value={s.value}>{t(s.key)}</option>)}
+                {SCHEDULES.some((s) => s.value === editing.schedule) ? null : <option value={editing.schedule}>{editing.schedule}</option>}
+              </select>
+            </label>
+            <div className="flex min-w-0 flex-col justify-end gap-1 text-xs text-[var(--text-secondary)]">
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={editing.compress} onChange={(e) => setEditing({ ...editing, compress: e.target.checked })} />
+                {t("filesPage.syncJobs.compress")}
+              </label>
+              <label className="flex items-center gap-2" title={t("filesPage.syncJobs.deleteOrphansHint")}>
+                <input type="checkbox" checked={editDeletes} disabled={!editMirror} onChange={(e) => setEditing({ ...editing, deleteOrphans: e.target.checked })} />
+                {t("filesPage.syncJobs.deleteOrphans")}
+              </label>
+            </div>
+            <p className="text-xs text-[var(--text-muted)] sm:col-span-2">{t("filesPage.syncJobs.editServersHint")}</p>
+            {editDeletes ? <Notice tone="danger" compact className="sm:col-span-2">{t("filesPage.syncJobs.deleteOrphansWarning", { target: editTarget })}</Notice> : null}
+            {editSameEndpoint ? <p className="text-xs text-[var(--warning)] sm:col-span-2">{t("filesPage.syncJobs.sameEndpoint")}</p> : null}
+            {editError ? <Notice tone="danger" compact className="sm:col-span-2">{editError}</Notice> : null}
+          </div>
+        ) : null}
+      </Dialog>
+      <ConfirmDialog
         open={Boolean(pendingDestructive)}
         title={t("filesPage.syncJobs.deleteOrphansConfirmTitle")}
         description={
@@ -490,12 +667,13 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
           </>
         }
         cancelLabel={t("common.cancel")}
-        confirmLabel={t(pendingDestructive?.kind === "run" ? "filesPage.syncJobs.deleteOrphansConfirmRunAction" : "filesPage.syncJobs.deleteOrphansConfirmCreateAction")}
-        busy={Boolean(pendingDestructive && busyId === (pendingDestructive.kind === "run" ? pendingDestructive.id : "create"))}
+        confirmLabel={t(pendingDestructive?.kind === "run" ? "filesPage.syncJobs.deleteOrphansConfirmRunAction" : pendingDestructive?.kind === "edit" ? "filesPage.syncJobs.deleteOrphansConfirmEditAction" : "filesPage.syncJobs.deleteOrphansConfirmCreateAction")}
+        busy={Boolean(pendingDestructive && busyId === (pendingDestructive.kind === "run" ? pendingDestructive.id : pendingDestructive.kind === "edit" ? `edit-${pendingDestructive.id}` : "create"))}
         onCancel={() => setPendingDestructive(null)}
         onConfirm={() => {
           if (!pendingDestructive) return;
           if (pendingDestructive.kind === "run" && pendingDestructive.id) void runJob(pendingDestructive.id);
+          else if (pendingDestructive.kind === "edit") void saveEdit(true);
           else void createJob(true);
         }}
       />

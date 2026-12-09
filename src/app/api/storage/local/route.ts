@@ -99,6 +99,13 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   const storageNodeId = String(formData.get("storageNodeId") ?? "").trim();
   const relativePath = String(formData.get("relativePath") ?? "");
   const file = formData.get("file");
+  // "fail": the caller believes the name is free. A file that is there after all is not replaced without
+  // being asked about (S3-P2-3); the caller sends the upload again without it once the person chose to replace.
+  const refuseExisting = String(formData.get("ifExists") ?? "") === "fail";
+  const targetExists = () => NextResponse.json(
+    { error: serviceTranslate("backend.storageHardening.upload.targetExists", { path: `/${normalizedUploadPath.ok ? normalizedUploadPath.path : relativePath}` }), code: "CONFLICT", targetExists: true },
+    { status: 409 },
+  );
 
   if (!storageNodeId) {
     return NextResponse.json(
@@ -259,6 +266,7 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
     return NextResponse.json({ error: t("api.storage.targetIsDirectory", locale) }, { status: 409 });
   }
   if (existingEntryForVersion?.isDeleted) throw new ConflictError(serviceTranslate("backend.webdav.destinationHeldByRecycleBin", { path: `/${normalizedRelativePath}` }));
+  if (refuseExisting && existingEntryForVersion) return targetExists();
   // Releases a stale row on a folder above the target the same way.
   await assertNotRecycled(storageNodeId, normalizedRelativePath, "write", storageNode.driver, caseInsensitive);
   await assertCanonicalWritePath(storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
@@ -292,6 +300,8 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   if (backing?.isDirectory) {
     return NextResponse.json({ error: t("api.storage.targetIsDirectory", locale) }, { status: 409 });
   }
+  // On the node but not listed yet: still a file the upload would replace.
+  if (refuseExisting && backing) return targetExists();
 
   let stagedLocalPath: string | undefined;
   let originalChecksum = originalVersion?.checksumSha256;

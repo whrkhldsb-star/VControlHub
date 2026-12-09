@@ -8,6 +8,7 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 
 import { assertOutboundReady } from "./adapters";
+import { eventsWithQueuedDelivery, listOutboundBacklog } from "./outbox";
 import { createItsmConnectionSchema, updateItsmConnectionSchema } from "./schema";
 import {
   decryptCredentials,
@@ -137,7 +138,19 @@ export async function listItsmConnections(
     orderBy: [{ enabled: "desc" }, { updatedAt: "desc" }],
     take: 200,
   });
-  return rows.map(toConnectionRecord);
+  const records = rows.map(toConnectionRecord);
+  // Which connections have a ticket stream waiting for an operator. Best effort: the list is still the list
+  // when this read fails.
+  const backlog = typeof prisma.$queryRaw === "function"
+    ? await listOutboundBacklog(rows.map((row) => row.id)).catch(() => null)
+    : null;
+  if (backlog) {
+    for (const record of records) {
+      const blocked = backlog.get(record.id);
+      if (blocked) record.outboundBacklog = blocked;
+    }
+  }
+  return records;
 }
 
 export async function getItsmConnection(
@@ -205,6 +218,12 @@ export async function updateItsmConnection(
       split.publicConfig.webhookConfigured = true;
       const prevHost = parseConfig(existing.config).webhookHost;
       if (prevHost) split.publicConfig.webhookHost = prevHost;
+    }
+    // Headers left out of the edit stay, the plain ones like the encrypted ones below: the edit form
+    // never sees a header value, so it cannot send them back.
+    const prevPublicHeaders = parseConfig(existing.config).headers;
+    if (parsed.config.headers === undefined && prevPublicHeaders && Object.keys(prevPublicHeaders).length > 0) {
+      split.publicConfig.headers = prevPublicHeaders;
     }
     if (split.secretHeaders) {
       nextSecretHeaders = split.secretHeaders;
@@ -285,6 +304,12 @@ export async function listItsmEvents(input?: {
   connectionId?: string;
   ticketId?: string;
   limit?: number;
+  /**
+   * Only outbound ticket deliveries that wait for an operator: `unknown` or `error`, with no retry still
+   * queued. Oldest first — the head of a stalled stream is its oldest event, and the newest-first log
+   * of the last few events may no longer reach it.
+   */
+  needsAttention?: boolean;
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 }): Promise<ItsmEventRecord[]> {
   const session = input?.session;
@@ -293,17 +318,23 @@ export async function listItsmEvents(input?: {
     teamId: session.currentTeamId ?? null,
     ...(!session.currentTeamId ? { connection: connectionScope(session) } : {}),
   };
+  const attention = input?.needsAttention === true;
   const rows = await prisma.itsmEvent.findMany({
     where: {
       ...(input?.connectionId ? { connectionId: input.connectionId } : {}),
       ...(input?.ticketId ? { ticketId: input.ticketId } : {}),
+      ...(attention ? { direction: "outbound", status: { in: ["unknown", "error"] }, ticketId: input?.ticketId ?? { not: null } } : {}),
       ...owner,
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: { createdAt: attention ? "asc" : "desc" },
     // Clamped and truncated here too: `take` rejects a fractional row count, and a
     // negative one silently pages backwards from the oldest end. The HTTP route
     // validates its query, but server components call this directly.
     take: Math.min(Math.max(Math.trunc(input?.limit ?? 100), 1), 200),
   });
+  if (attention && rows.length > 0) {
+    const retrying = await eventsWithQueuedDelivery(rows.map((row) => row.id));
+    return rows.filter((row) => !retrying.has(row.id)).map(toEventRecord);
+  }
   return rows.map(toEventRecord);
 }

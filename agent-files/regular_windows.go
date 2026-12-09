@@ -20,6 +20,13 @@ func singleLink(f *os.File, _ os.FileInfo) bool {
 	return syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &i) == nil && i.NumberOfLinks == 1 && i.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
 
+// readableLink accepts a file with any number of names for reading, but never
+// a reparse point. Writes and deletes keep singleLink.
+func readableLink(f *os.File, _ os.FileInfo) bool {
+	var i syscall.ByHandleFileInformation
+	return syscall.GetFileInformationByHandle(syscall.Handle(f.Fd()), &i) == nil && i.NumberOfLinks >= 1 && i.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0
+}
+
 // NTFS also resolves DOS short names and names with different casing. The
 // hub checks path grants against the long names returned by directory listing.
 func exactEntry(root *os.Root, name string, info os.FileInfo) bool {

@@ -23,10 +23,42 @@ import {
 } from "@/lib/storage/path-utils";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { FileOperationUncertainError } from "./operation-schema";
+import { copyCandidateName } from "./copy-operation";
+import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
 import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
 import { moveSharePaths } from "@/lib/share-link/follow-path";
 
-export type MoveFileActionState = { error?: string; success?: string; needsReconcile?: boolean };
+export type MoveFileActionState = {
+  error?: string;
+  success?: string;
+  needsReconcile?: boolean;
+  /** Nothing was moved: another operation holds one of the paths. Worth trying again. */
+  busy?: boolean;
+  /** Nothing was moved: the destination has an item of this name and the policy is to skip it. */
+  skipped?: boolean;
+  /** Nothing was moved: the destination has an item of this name, which the caller asked to replace. */
+  conflict?: boolean;
+};
+
+/** What a move does when the destination already has an item of that name. Without one it is refused. */
+export type MoveConflictPolicy = "rename" | "skip" | "overwrite";
+
+const RETRY_WITH_NEW_NAME = Symbol("retry-with-new-name");
+
+export async function executeMoveFile(
+  session: SessionPayload,
+  formData: FormData,
+  locale?: Locale,
+  options: { lockWaitMs?: number } = {},
+): Promise<MoveFileActionState> {
+  // "Keep both" picks a free name before the paths are locked. When that name
+  // is taken by the time the lock is held, nothing has moved: pick again.
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const outcome = await moveOnce(session, formData, locale, options);
+    if (outcome !== RETRY_WITH_NEW_NAME) return outcome;
+  }
+  return { error: apiCopy("apiCopy.files.op.busy"), busy: true };
+}
 
 /** Lower-cased extension of a file name, "" when there is none. */
 function fileExtension(name: string): string {
@@ -34,12 +66,16 @@ function fileExtension(name: string): string {
   return index > 0 ? name.slice(index + 1).toLowerCase() : "";
 }
 
-export async function executeMoveFile(
+async function moveOnce(
   session: SessionPayload,
   formData: FormData,
-  locale?: Locale,
-): Promise<MoveFileActionState> {
+  locale: Locale | undefined,
+  options: { lockWaitMs?: number },
+): Promise<MoveFileActionState | typeof RETRY_WITH_NEW_NAME> {
   const tr = await serviceT(locale);
+  const requestedPolicy = String(formData.get("conflictPolicy") ?? "");
+  const policy: MoveConflictPolicy | null =
+    requestedPolicy === "rename" || requestedPolicy === "skip" || requestedPolicy === "overwrite" ? requestedPolicy : null;
   let release: (() => Promise<void>) | null = null;
   // Held from the destination quota check until the move is recorded.
   let destinationAccess: StorageAccessDecision | null = null;
@@ -101,7 +137,7 @@ export async function executeMoveFile(
       return { error: joinedPath.reason } satisfies MoveFileActionState;
     }
 
-    const newRelativePath = joinedPath.path;
+    let newRelativePath = joinedPath.path;
     const normalizedCurrentPath = normalizeStorageRelativePath(
       entry.relativePath,
     );
@@ -110,8 +146,24 @@ export async function executeMoveFile(
         error: normalizedCurrentPath.reason,
       } satisfies MoveFileActionState;
     }
+    const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
+    if (policy === "rename" && newRelativePath !== entry.relativePath) {
+      // Keep both: the first "name (n)" nothing holds, in the index (the recycle bin included) or on the node.
+      let free: string | null = null;
+      for (let index = 0; index < 1000 && free === null; index++) {
+        const candidate = joinStoragePath(normalizedTargetDir, copyCandidateName(entry.name, index, entry.entryType === "DIRECTORY"));
+        if (!candidate.ok) return { error: candidate.reason } satisfies MoveFileActionState;
+        const taken = await prisma.fileEntry.findFirst({
+          where: { storageNodeId: entry.storageNodeId, relativePath: pathEquals(candidate.path, caseInsensitive), id: { not: fileEntryId } },
+          select: { id: true },
+        });
+        if (!taken && !(await statBackingObject({ storageNode: entry.storageNode, relativePath: candidate.path }))) free = candidate.path;
+      }
+      if (free === null) return { error: apiCopy("apiCopy.files.op.names") } satisfies MoveFileActionState;
+      newRelativePath = free;
+    }
 
-    const moveLock = await lockStorageMove(entry.storageNodeId, normalizedCurrentPath.path, newRelativePath);
+    const moveLock = await lockStorageMove(entry.storageNodeId, normalizedCurrentPath.path, newRelativePath, { operationWaitMs: options.lockWaitMs });
     release = moveLock.release;
     const current = await prisma.fileEntry.findFirst({ where: { id: fileEntryId, isDeleted: false }, select: { relativePath: true } });
     if (!current || current.relativePath !== entry.relativePath) throw new Error(apiCopy("apiCopy.files.op.changed"));
@@ -175,7 +227,6 @@ export async function executeMoveFile(
     // 直接覆盖目标位置的字节，而软删行的物理文件仍在磁盘上。若只查 isDeleted:false，
     // move 会覆盖并永久销毁回收站里同名文件的字节，之后 DB 更新还会撞唯一约束
     // （@@unique 覆盖软删行）触发补偿把本文件移回——净结果是回收站文件被静默清空。
-    const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
     await assertNotRecycled(entry.storageNodeId, normalizedCurrentPath.path, "write");
     const findOccupant = () => prisma.fileEntry.findFirst({
       where: {
@@ -191,6 +242,13 @@ export async function executeMoveFile(
     if (occupant?.isDeleted && await releaseStaleRecycleHold(entry.storageNodeId, newRelativePath, caseInsensitive)) occupant = await findOccupant();
 
     if (occupant) {
+      if (policy === "rename") return RETRY_WITH_NEW_NAME;
+      if (!occupant.isDeleted && policy === "skip") {
+        return { skipped: true, success: tr("filesPage.move.skippedExisting", { path: `/${newRelativePath}` }) } satisfies MoveFileActionState;
+      }
+      if (!occupant.isDeleted && policy === "overwrite") {
+        return { conflict: true, error: tr("filesPage.move.errorTargetExists", { path: `/${newRelativePath}` }) } satisfies MoveFileActionState;
+      }
       return {
         error: occupant.isDeleted
           ? tr("filesPage.move.errorTargetInRecycleBin", { path: `/${newRelativePath}` })
@@ -200,7 +258,12 @@ export async function executeMoveFile(
 
     await assertNotRecycled(entry.storageNodeId, newRelativePath, "write");
     if (await statBackingObject({ storageNode: entry.storageNode, relativePath: newRelativePath })) {
-      return { error: tr("filesPage.move.errorTargetExists", { path: `/${newRelativePath}` }) };
+      // Something sits there that the index has not listed yet.
+      if (policy === "rename") return RETRY_WITH_NEW_NAME;
+      if (policy === "skip") {
+        return { skipped: true, success: tr("filesPage.move.skippedExisting", { path: `/${newRelativePath}` }) } satisfies MoveFileActionState;
+      }
+      return { error: tr("filesPage.move.errorTargetExists", { path: `/${newRelativePath}` }), ...(policy === "overwrite" ? { conflict: true } : {}) };
     }
     const descendants = entry.entryType === "DIRECTORY" ? await prisma.fileEntry.findMany({
       where: { storageNodeId: entry.storageNodeId, relativePath: pathStartsWith(`${entry.relativePath}/`, caseInsensitive) },
@@ -325,6 +388,9 @@ export async function executeMoveFile(
     } satisfies MoveFileActionState;
   } catch (error) {
     if (error instanceof FileOperationUncertainError) throw error;
+    if (error instanceof AdvisoryLockBusyError) {
+      return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies MoveFileActionState;
+    }
     return {
       error: getErrorMessage(error, tr("filesPage.move.errorMoveFailed")),
     } satisfies MoveFileActionState;

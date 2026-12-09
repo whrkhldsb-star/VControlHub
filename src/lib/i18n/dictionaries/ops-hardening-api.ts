@@ -24,6 +24,7 @@ export const zh: Record<string, string> = {
 	"backend.command.riskAckRequired": "这条命令为严重风险或命中黑名单：必须单独审批并明确确认风险后才能批准。",
 	"backend.scheduled-task.requestSuperseded": "已过期：该定时任务已提交更新的一次执行请求，本请求未经批准，不会执行。",
 	"backend.scheduled-task.skippedPreviousRunActive": "已跳过：上一次执行（命令请求 {id}）尚未结束",
+	"backend.alert.testInAppNoRecipients": "没有可接收站内通知的告警管理员，未发送",
 };
 
 export const en: Record<string, string> = {
@@ -43,4 +44,5 @@ export const en: Record<string, string> = {
 	"backend.command.riskAckRequired": "This command is critical-risk or denylisted: it must be approved individually, with an explicit risk acknowledgement.",
 	"backend.scheduled-task.requestSuperseded": "Expired: a newer run of this scheduled task was filed before this request was approved; it will not run.",
 	"backend.scheduled-task.skippedPreviousRunActive": "Skipped: the previous run (command request {id}) has not finished",
+	"backend.alert.testInAppNoRecipients": "No alert manager can receive the in-app notification; nothing was sent",
 };

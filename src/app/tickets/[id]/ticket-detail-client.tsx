@@ -78,6 +78,8 @@ function priorityLabel(t: (k: string, vars?: Record<string, string | number>) =>
   return t(`ticketsDetail.priority.${priority}`);
 }
 
+const PRIORITIES = ["LOW", "NORMAL", "HIGH", "URGENT"] as const;
+
 const TRANSITIONS: Record<string, string[]> = {
   OPEN: ["IN_PROGRESS"],
   IN_PROGRESS: ["RESOLVED", "OPEN"],
@@ -199,6 +201,23 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
       setAssigneeId(previousAssigneeId);
       reportFailure(getErrorMessage(e, t("ticketsDetail.error.assignFailed")));
     }
+    finally { setSaving(false); }
+  };
+
+  const updatePriority = async (newPriority: string) => {
+    if (newPriority === ticket.priority) return;
+    setSaving(true);
+    try {
+      const data = await csrfFetch<{ ticket: Ticket }>(`/api/tickets/${ticket.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ priority: newPriority }),
+      });
+      // The answer carries the new SLA deadline: it restarts with the priority.
+      setTicket((prev) => ({ ...prev, ...data.ticket }));
+      addToast("success", t("ticketsDetail.priorityUpdated", { priority: priorityLabel(t, data.ticket.priority) }));
+      await loadTimeline();
+    } catch (e: unknown) { reportFailure(getErrorMessage(e, t("ticketsDetail.error.priorityFailed"))); }
     finally { setSaving(false); }
   };
 
@@ -433,6 +452,21 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
                 {moreUsers && <Link href={`?q=${encodeURIComponent(userSearch)}&usersPage=${userPage + 1}`} className="text-[var(--accent)] hover:underline">{t("common.pagination.next")}</Link>}
               </div>
             )}
+            <FormField label={t("ticketsDetail.priorityLabel")} htmlFor="ticket-priority" hint={t("ticketsDetail.priorityHint")}>
+              <select
+                id="ticket-priority"
+                value={ticket.priority}
+                onChange={(e) => { void updatePriority(e.target.value); }}
+                disabled={saving}
+                className={UI_INPUT}
+              >
+                {/* A priority this page has no name for (an older import) stays selectable as itself. */}
+                {!PRIORITIES.some((p) => p === ticket.priority) && <option value={ticket.priority}>{ticket.priority}</option>}
+                {PRIORITIES.map((p) => (
+                  <option key={p} value={p}>{priorityLabel(t, p)}</option>
+                ))}
+              </select>
+            </FormField>
           </div>
         )}
       </div>

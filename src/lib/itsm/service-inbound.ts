@@ -195,6 +195,12 @@ export async function handleInboundWebhook(input: {
   systemUserId?: string;
   /** Looked up only once the call has verified (A8-08): a forged request cost 2–3 user queries before. */
   resolveSystemUserId?: (teamId: string | null) => Promise<string | null>;
+  /**
+   * Called once the signature (and replay check) has passed, before any side effect. The route charges the
+   * connection's own rate budget here: charged before verification, anyone who knew the address could
+   * spend it and lock the real sender out. A throw aborts the event.
+   */
+  onVerified?: () => Promise<void>;
 }): Promise<{ event: ItsmEventRecord; ticketId: string | null; action: string; challenge?: string }> {
   const row = await prisma.itsmConnection.findUnique({ where: { id: input.connectionId } });
   // A deleted customer's connection takes no events until it is restored:
@@ -239,6 +245,7 @@ export async function handleInboundWebhook(input: {
     }
     throw new ForbiddenError(authOutcome.error);
   }
+  await input.onVerified?.();
 
   let inboundJson = input.json;
   const providerLower = row.provider.toLowerCase();

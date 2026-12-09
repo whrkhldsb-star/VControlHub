@@ -10,6 +10,7 @@ import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { createSingletonIntervalWorker, type SingletonIntervalWorkerState } from "@/lib/workers/singleton-interval-worker";
 
 import { isSyncJobDue } from "./schedule";
+import { SYNC_CANCELLED_RESULT } from "./cancel";
 import { executeSyncJob, reclaimStaleRunningSyncJobs } from "./service-runtime";
 
 const logger = createLogger("sync-schedule-worker");
@@ -64,8 +65,10 @@ type DueJob = {
  * is always available). Only ERROR jobs need the lookup: a job whose last run
  * succeeded has a lastSyncAt after that run's log started.
  */
-async function lastFailedAttempts(jobs: Array<{ id: string; status: string }>): Promise<Map<string, Date>> {
-  const ids = jobs.filter((job) => job.status === "ERROR").map((job) => job.id);
+async function lastFailedAttempts(jobs: Array<{ id: string; status: string; lastSyncResult?: string | null }>): Promise<Map<string, Date>> {
+  // A cancelled run counts as its occurrence too: the job is idle again, and starting it over on the next
+  // tick would undo the cancel (S3-P2-9).
+  const ids = jobs.filter((job) => job.status === "ERROR" || job.lastSyncResult === SYNC_CANCELLED_RESULT).map((job) => job.id);
   if (ids.length === 0) return new Map();
   const rows = await prisma.syncLog.groupBy({
     by: ["syncJobId"],
@@ -91,10 +94,10 @@ async function dispatchOne(job: DueJob, reason: string): Promise<boolean> {
     // re-check after lock
     const fresh = await prisma.syncJob.findUnique({
       where: { id: job.id },
-      select: { schedule: true, lastSyncAt: true, createdAt: true, status: true, updatedAt: true },
+      select: { schedule: true, lastSyncAt: true, createdAt: true, status: true, updatedAt: true, lastSyncResult: true },
     });
     if (!fresh) return false;
-    const attempts = await lastFailedAttempts([{ id: job.id, status: fresh.status }]);
+    const attempts = await lastFailedAttempts([{ id: job.id, status: fresh.status, lastSyncResult: fresh.lastSyncResult }]);
     if (!dueAfterAttempt(fresh, attempts.get(job.id))) return false;
     logger.info("dispatching scheduled sync job", {
       workerId: WORKER_ID,
@@ -161,6 +164,7 @@ export async function runSyncScheduleWorkerOnce(reason = "manual"): Promise<numb
           createdAt: true,
           status: true,
           name: true,
+          lastSyncResult: true,
         },
         orderBy: { id: "asc" },
         take: SCHEDULE_SCAN_PAGE,

@@ -23,7 +23,16 @@ vi.mock("@/lib/share-link/service", async (importOriginal) => ({
   resolveShareToken: vi.fn(),
 }));
 
-const { authorizeShareDownload, hashShareToken, resolveShareToken } = await import("@/lib/share-link/service");
+// Whether the same client was counted for a download a moment ago (read from the access log).
+const recentDownload = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("@/lib/share-link/download-accounting", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/share-link/download-accounting")>()),
+  hasRecentShareDownload: recentDownload,
+}));
+
+const { authorizeShareDownload, hashShareToken, recordShareDownload, resolveShareToken } = await import("@/lib/share-link/service");
+const { SharePasswordIncorrectError, SharePasswordRequiredError } = await import("@/lib/share-link/download-accounting");
+const { createShareDownloadTicket } = await import("@/lib/share-link/download-ticket");
 const route = await import("../route");
 
 describe("share token file route", () => {
@@ -211,13 +220,21 @@ describe("share token file route", () => {
     });
     vi.mocked(post ? authorizeShareDownload : resolveShareToken).mockRejectedValueOnce(new Error("expired"));
     const store = vi.spyOn(getRateLimitStore(), "addAndGetWindow");
+    // The password budget is reserved before the password is checked and settled after (S3-P2-6).
+    const reserve = vi.spyOn(getRateLimitStore(), "reserveChallenge");
+    const settle = vi.spyOn(getRateLimitStore(), "settleChallenge");
     try {
       await route[method](request, { params: Promise.resolve({ token }) });
-      expect(store.mock.calls.map(([key]) => key)).toEqual([
-        `share-access:${digest}:60/60000:${ip}`, `share-password-client:${ip}`, `share-password:${digest}:${ip}`,
+      expect(store.mock.calls.map(([key]) => key)).toEqual([`share-access:${digest}:60/60000:${ip}`]);
+      expect(reserve.mock.calls.map(([key]) => key)).toEqual([`share-password-client:${ip}`, `share-password:${digest}:${ip}`]);
+      // A refused attempt is charged to both budgets.
+      expect(settle.mock.calls.map(([key, , failed]) => [key, failed])).toEqual([
+        [`share-password:${digest}:${ip}`, true], [`share-password-client:${ip}`, true],
       ]);
     } finally {
       store.mockRestore();
+      reserve.mockRestore();
+      settle.mockRestore();
     }
   });
 
@@ -273,8 +290,177 @@ describe("share token file route", () => {
       token,
       undefined,
       expect.any(Object),
-      { authorizedShareId: "share-password", claimDownload: false },
+      // The download limit is judged by the route, which knows whether this browser was already counted.
+      { authorizedShareId: "share-password", claimDownload: false, ignoreDownloadLimit: true },
     );
+  });
+
+  it("does not spend the guess budget on a right password (S3-P2-6)", async () => {
+    vi.stubEnv("TRUSTED_PROXY_HOPS", "1");
+    const token = "share-token-unlock-budget-01";
+    const unlock = (password: string) => route.POST(new Request(`https://local/api/share/${token}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-forwarded-for": "203.0.113.77" },
+      body: JSON.stringify({ password }),
+    }), { params: Promise.resolve({ token }) });
+    try {
+      // Unlocking again and again used to lock the visitor out at the ninth time, like an attacker.
+      vi.mocked(authorizeShareDownload).mockResolvedValue({ id: "share-unlock" } as never);
+      for (let i = 0; i < 12; i++) expect((await unlock("right")).status).toBe(200);
+      // Wrong passwords still run out after eight.
+      vi.mocked(authorizeShareDownload).mockRejectedValue(new SharePasswordIncorrectError("wrong"));
+      const statuses: number[] = [];
+      for (let i = 0; i < 9; i++) statuses.push((await unlock(`bad${i}`)).status);
+      expect(statuses.slice(0, 8).every((status) => status === 404)).toBe(true);
+      expect(statuses[8]).toBe(429);
+      // And the right password no longer gets through while the client is held off.
+      vi.mocked(authorizeShareDownload).mockResolvedValue({ id: "share-unlock" } as never);
+      expect((await unlock("right")).status).toBe(429);
+    } finally {
+      vi.mocked(authorizeShareDownload).mockReset();
+    }
+  });
+
+  it("sends a tab back to the password form when the unlock ran out (S3-P2-6)", async () => {
+    const token = "share-token-relock-0001";
+    const url = `https://local/api/share/${token}?inline=1`;
+    const params = { params: Promise.resolve({ token }) };
+    try {
+      vi.mocked(resolveShareToken).mockRejectedValue(new SharePasswordRequiredError("需要访问密码"));
+      // "Open file" in a new tab used to show the JSON of this refusal.
+      const tab = await route.GET(new Request(url, { headers: { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" } }), params);
+      expect(tab.status).toBe(303);
+      expect(tab.headers.get("location")).toBe(`/share/${token}?relock=1`);
+      // The page's own check before a download, and a script, get the refusal with a mark to act on.
+      const check = await route.HEAD(new Request(url, { method: "HEAD", headers: { "sec-fetch-dest": "empty" } }), params);
+      expect(check.status).toBe(404);
+      expect(check.headers.get("x-share-locked")).toBe("1");
+      const script = await route.GET(new Request(url, { headers: { "sec-fetch-dest": "empty" } }), params);
+      expect(script.status).toBe(404);
+      expect(script.headers.get("x-share-locked")).toBe("1");
+      // A refusal that no password would change is not marked.
+      vi.mocked(resolveShareToken).mockRejectedValue(new Error("expired"));
+      const expired = await route.GET(new Request(url, { headers: { "sec-fetch-dest": "document" } }), params);
+      expect(expired.status).toBe(404);
+      expect(expired.headers.get("x-share-locked")).toBeNull();
+    } finally {
+      vi.mocked(resolveShareToken).mockReset();
+    }
+  });
+
+  it("renews the unlock each time it is used (S3-P2-6)", async () => {
+    const token = "share-token-renew-0001";
+    await writeFile(path.join(tempRoot, "report.txt"), "report");
+    vi.mocked(resolveShareToken).mockResolvedValueOnce({
+      id: "share-renew", storageNodeId: "node_1",
+      storageNode: { id: "node_1", driver: "LOCAL", basePath: tempRoot },
+      entryType: "FILE", path: "report.txt", name: "report.txt",
+    } as never);
+    const ticket = createShareDownloadTicket({ shareId: "share-renew", tokenHash: hashShareToken(token) });
+    const response = await route.GET(new Request(`https://local/api/share/${token}`, {
+      headers: { cookie: `vcontrolhub_share_download_ticket=${encodeURIComponent(ticket)}` },
+    }), { params: Promise.resolve({ token }) });
+    expect(response.status).toBe(200);
+    const renewed = response.headers.getSetCookie().find((value) => value.startsWith("vcontrolhub_share_download_ticket="));
+    expect(renewed).toContain("Max-Age=1800");
+    expect(renewed).toContain("HttpOnly");
+    expect(renewed).toContain("Secure");
+    await response.body?.cancel();
+  });
+
+  it("answers byte ranges and counts a played video once (S3-P2-7)", async () => {
+    const token = "share-token-range-0001";
+    await writeFile(path.join(tempRoot, "clip.mp4"), "0123456789");
+    const share = {
+      id: "share_range", storageNodeId: "node_1", maxDownloads: 1, accessCount: 0,
+      storageNode: { id: "node_1", driver: "LOCAL", basePath: tempRoot },
+      entryType: "FILE", path: "clip.mp4", name: "clip.mp4",
+    };
+    const get = (headers: Record<string, string>) => route.GET(
+      new Request(`https://local/api/share/${token}?inline=1`, { headers }), { params: Promise.resolve({ token }) });
+    vi.mocked(recordShareDownload).mockClear();
+    try {
+      vi.mocked(resolveShareToken).mockResolvedValue(share as never);
+      // The player's first request: the start of the file. It is the download that is counted.
+      const first = await get({ range: "bytes=0-3" });
+      expect(first.status).toBe(206);
+      expect(first.headers.get("content-range")).toBe("bytes 0-3/10");
+      expect(first.headers.get("content-length")).toBe("4");
+      expect(first.headers.get("accept-ranges")).toBe("bytes");
+      expect(await first.text()).toBe("0123");
+      expect(recordShareDownload).toHaveBeenCalledTimes(1);
+      const pass = first.headers.getSetCookie().find((value) => value.startsWith("vcontrolhub_share_view_pass="))!;
+      expect(pass).toContain("HttpOnly");
+      const cookie = pass.split(";")[0]!;
+
+      // The one download the link allows is used up. The same browser plays on, seeks, and downloads the file.
+      vi.mocked(resolveShareToken).mockResolvedValue({ ...share, accessCount: 1 } as never);
+      const rest = await get({ range: "bytes=4-", cookie });
+      expect(rest.status).toBe(206);
+      expect(rest.headers.get("content-range")).toBe("bytes 4-9/10");
+      expect(await rest.text()).toBe("456789");
+      const tail = await get({ range: "bytes=-2", cookie });
+      expect(tail.headers.get("content-range")).toBe("bytes 8-9/10");
+      expect(await tail.text()).toBe("89");
+      const whole = await get({ cookie });
+      expect(whole.status).toBe(200);
+      expect(whole.headers.get("content-range")).toBeNull();
+      expect(await whole.text()).toBe("0123456789");
+      // A range past the end is said so, and is no download.
+      const beyond = await get({ range: "bytes=50-", cookie });
+      expect(beyond.status).toBe(416);
+      expect(beyond.headers.get("content-range")).toBe("bytes */10");
+      expect(recordShareDownload).toHaveBeenCalledTimes(1);
+
+      // Anyone else finds the limit reached, also when asking for a range in the middle.
+      expect((await get({})).status).toBe(404);
+      expect((await get({ range: "bytes=4-" })).status).toBe(404);
+      expect(recordShareDownload).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.mocked(resolveShareToken).mockReset();
+    }
+  });
+
+  it("recognises a player without cookies by its ranges, for a single shared file only (S3-P2-7)", async () => {
+    const token = "share-token-range-0002";
+    await mkdir(path.join(tempRoot, "album"), { recursive: true });
+    await writeFile(path.join(tempRoot, "clip.mp4"), "0123456789");
+    await writeFile(path.join(tempRoot, "album", "a.mp4"), "0123456789");
+    const node = { id: "node_1", driver: "LOCAL", basePath: tempRoot };
+    const fileShare = { id: "share_file", storageNodeId: "node_1", storageNode: node, entryType: "FILE", path: "clip.mp4", name: "clip.mp4" };
+    const folderShare = { id: "share_folder", storageNodeId: "node_1", storageNode: node, entryType: "DIRECTORY", path: "album", name: "album" };
+    const get = (query: string, headers: Record<string, string>) => route.GET(
+      new Request(`https://local/api/share/${token}${query}`, { headers }), { params: Promise.resolve({ token }) });
+    vi.mocked(recordShareDownload).mockClear();
+    recentDownload.mockClear();
+    try {
+      // The log says this client was counted a moment ago: a later range of that file is the same download.
+      recentDownload.mockResolvedValue(true);
+      vi.mocked(resolveShareToken).mockResolvedValue(fileShare as never);
+      const later = await get("", { range: "bytes=4-", "user-agent": "VLC/3" });
+      expect(later.status).toBe(206);
+      expect(await later.text()).toBe("456789");
+      expect(recentDownload).toHaveBeenCalledWith("share_file", expect.any(String), "VLC/3");
+      expect(recordShareDownload).not.toHaveBeenCalled();
+      // A request for the start of the file is a download, whatever the log says.
+      await (await get("", { range: "bytes=0-", "user-agent": "VLC/3" })).body?.cancel();
+      expect(recordShareDownload).toHaveBeenCalledTimes(1);
+      // The log of a folder does not say which file was read: there every request without a pass counts.
+      recentDownload.mockClear();
+      vi.mocked(resolveShareToken).mockResolvedValue(folderShare as never);
+      await (await get("?path=album/a.mp4", { range: "bytes=4-", "user-agent": "VLC/3" })).body?.cancel();
+      expect(recentDownload).not.toHaveBeenCalled();
+      expect(recordShareDownload).toHaveBeenCalledTimes(2);
+      // Not known to the log: counted.
+      recentDownload.mockResolvedValue(false);
+      vi.mocked(resolveShareToken).mockResolvedValue(fileShare as never);
+      await (await get("", { range: "bytes=4-" })).body?.cancel();
+      expect(recordShareDownload).toHaveBeenCalledTimes(3);
+    } finally {
+      recentDownload.mockReset();
+      recentDownload.mockResolvedValue(false);
+      vi.mocked(resolveShareToken).mockReset();
+    }
   });
 
 });

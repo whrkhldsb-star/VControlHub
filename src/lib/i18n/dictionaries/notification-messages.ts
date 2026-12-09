@@ -48,6 +48,14 @@ export const zh: Record<string, string> = {
 	"notification.alertBackOnline.message": "{rule}：节点已可以连接",
 	"notification.alertEscalated.title": "[L{level}] 告警：{server} · {metric}",
 	"notification.alertEscalated.message": "{rule}：{minutes} 分钟内无人确认，已升级到 L{level}",
+	"notification.costBudgetExhausted.title": "成本预算已用尽：{budget}",
+	"notification.costBudgetExhausted.message": "已使用 {used} {currency}（{percent}%），达到或超过 {limit} {currency} 的预算上限。",
+	"notification.ticketAssigned.title": "有工单指派给你",
+	"notification.ticketAssigned.message": "工单“{title}”已指派给你。",
+	"notification.ticketStatusChanged.title": "工单状态已变更",
+	"notification.ticketStatusChanged.message": "工单“{title}”已从{from}变为{to}。",
+	"notification.ticketCommented.title": "工单有新回复",
+	"notification.ticketCommented.message": "{author} 回复了工单“{title}”。",
 };
 
 export const en: Record<string, string> = {
@@ -96,4 +104,12 @@ export const en: Record<string, string> = {
 	"notification.alertBackOnline.message": "{rule}: node is reachable again",
 	"notification.alertEscalated.title": "[L{level}] Alert: {server} · {metric}",
 	"notification.alertEscalated.message": "{rule}: not acknowledged within {minutes} min, escalated to L{level}",
+	"notification.costBudgetExhausted.title": "Cost budget used up: {budget}",
+	"notification.costBudgetExhausted.message": "{used} {currency} used ({percent}%), at or over the budget limit of {limit} {currency}.",
+	"notification.ticketAssigned.title": "A ticket was assigned to you",
+	"notification.ticketAssigned.message": "Ticket “{title}” was assigned to you.",
+	"notification.ticketStatusChanged.title": "Ticket status changed",
+	"notification.ticketStatusChanged.message": "Ticket “{title}” moved from {from} to {to}.",
+	"notification.ticketCommented.title": "New reply on a ticket",
+	"notification.ticketCommented.message": "{author} replied to ticket “{title}”.",
 };

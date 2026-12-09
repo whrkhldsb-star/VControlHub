@@ -15,7 +15,8 @@ import { moveMeasurement } from "@/lib/storage/move-capacity";
 import { assertStorageAccess, lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import { createFileEntry } from "@/lib/storage/service";
-import { AdvisoryLockBusyError, tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { AdvisoryLockBusyError } from "@/lib/concurrency/advisory-lock";
+import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { ConflictError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import {
@@ -120,7 +121,9 @@ async function createFolderActionImpl(
 
     // Serialize against move/copy/delete/rename on the same node so the
     // create + index write cannot interleave with a tree rewrite.
-    const release = await tryAcquireAdvisoryLock("storage-file-operation", storageNodeId);
+    // Only the new folder's own path is locked (S3-P2-2): a long copy elsewhere
+    // on the node no longer makes this fail as busy.
+    const release = await lockStorageOperation(storageNodeId, relativePath);
     try {
       if (!release) {
         return {

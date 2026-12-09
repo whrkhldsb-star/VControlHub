@@ -1,0 +1,125 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { csrfFetch } from "@/lib/auth/csrf-client";
+import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
+
+import type { AlertRule } from "../alert-rule-types";
+import { CreateRuleForm } from "../create-rule-form";
+
+vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/alert-rules" }));
+
+const rule: AlertRule = {
+	id: "rule_1", name: "Disk forecast", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [],
+	notifyChannels: ["in_app", "email"], webhookConfigured: false, playbookIds: [], cooldownMinutes: 30, escalationMinutes: 30,
+	onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null, createdAt: "2026-01-01T00:00:00.000Z",
+};
+
+function sentBody(method: string) {
+	const call = vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === method);
+	return JSON.parse(String((call?.[1] as RequestInit).body));
+}
+
+describe("CreateRuleForm", () => {
+	beforeEach(() => {
+		vi.mocked(csrfFetch).mockReset();
+		// The on-call directory: not readable for this account, the form falls back to the text area.
+		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+			if (String(input).startsWith("/api/users")) throw Object.assign(new Error("forbidden"), { status: 403 });
+			return {};
+		});
+	});
+
+	describe("S4-P2-4: capacity-forecast metrics", () => {
+		it("switches to “at most 14 days” when a capacity metric is chosen, and back for a usage metric", async () => {
+			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} />);
+			const metric = screen.getByLabelText("监控指标");
+			const operator = () => screen.getByLabelText("比较方式");
+			expect(operator()).toHaveValue("gte");
+			expect(screen.getByLabelText("阈值")).toHaveValue(85);
+
+			fireEvent.change(metric, { target: { value: "capacity_disk_days" } });
+			expect(operator()).toHaveValue("lte");
+			// The unit is in the label: the number is days, not a percentage.
+			expect(screen.getByLabelText("阈值（天）")).toHaveValue(14);
+			expect(screen.getByText(/剩余天数越少越紧急/)).toBeInTheDocument();
+			expect(screen.queryByTestId("capacity-operator-warning")).not.toBeInTheDocument();
+
+			// Between two capacity metrics the operator's own choice is kept.
+			fireEvent.change(screen.getByLabelText("阈值（天）"), { target: { value: "30" } });
+			// Leaving the field for the metric list: the number field shows the value in effect again.
+			fireEvent.blur(screen.getByLabelText("阈值（天）"));
+			fireEvent.change(metric, { target: { value: "capacity_mem_days" } });
+			expect(screen.getByLabelText("阈值（天）")).toHaveValue(30);
+
+			fireEvent.change(metric, { target: { value: "mem_usage" } });
+			expect(operator()).toHaveValue("gte");
+			expect(screen.getByLabelText("阈值")).toHaveValue(85);
+		});
+
+		it("warns when a capacity rule would fire while plenty of days remain", () => {
+			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} />);
+			fireEvent.change(screen.getByLabelText("监控指标"), { target: { value: "capacity_cpu_days" } });
+			fireEvent.change(screen.getByLabelText("比较方式"), { target: { value: "gte" } });
+			expect(screen.getByTestId("capacity-operator-warning")).toHaveTextContent("容量预测请改用“小于”或“小于等于”");
+			fireEvent.change(screen.getByLabelText("比较方式"), { target: { value: "lt" } });
+			expect(screen.queryByTestId("capacity-operator-warning")).not.toBeInTheDocument();
+		});
+
+		it("creates the capacity rule with the direction that alarms", async () => {
+			const onClose = vi.fn();
+			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={onClose} />);
+			await userEvent.type(screen.getByLabelText("规则名称"), "磁盘将满");
+			fireEvent.change(screen.getByLabelText("监控指标"), { target: { value: "capacity_disk_days" } });
+			await userEvent.click(screen.getByRole("button", { name: "创建规则" }));
+			await waitFor(() => expect(onClose).toHaveBeenCalled());
+			expect(sentBody("POST")).toMatchObject({ metric: "capacity_disk_days", operator: "lte", threshold: 14 });
+		});
+
+		it("keeps what an existing capacity rule says, and warns if it is inverted", () => {
+			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} initialRule={{ ...rule, metric: "capacity_disk_days", operator: "gte", threshold: 85, notifyChannels: ["in_app"] }} />);
+			expect(screen.getByLabelText("比较方式")).toHaveValue("gte");
+			expect(screen.getByLabelText("阈值（天）")).toHaveValue(85);
+			expect(screen.getByTestId("capacity-operator-warning")).toBeInTheDocument();
+		});
+	});
+
+	describe("platform-only channels (email, Telegram)", () => {
+		it("offers them to a platform administrator", () => {
+			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} />);
+			expect(screen.getByRole("checkbox", { name: "邮件" })).toBeEnabled();
+			expect(screen.getByRole("checkbox", { name: "Telegram" })).toBeEnabled();
+		});
+
+		it("does not offer a customer channels the server refuses", () => {
+			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={vi.fn()} canUsePlatformChannels={false} />);
+			expect(screen.queryByRole("checkbox", { name: "邮件" })).not.toBeInTheDocument();
+			expect(screen.queryByRole("checkbox", { name: "Telegram" })).not.toBeInTheDocument();
+			expect(screen.getByRole("checkbox", { name: "站内通知" })).toBeChecked();
+			expect(screen.getByRole("checkbox", { name: "Webhook" })).toBeInTheDocument();
+			expect(screen.getByText(/只有平台管理员可以为规则选择/)).toBeInTheDocument();
+		});
+
+		it("shows a customer the channel an administrator enabled, and says it cannot be saved with it", async () => {
+			const onClose = vi.fn();
+			render(<CreateRuleForm servers={[]} playbooks={[]} onClose={onClose} canUsePlatformChannels={false} initialRule={rule} />);
+			const email = screen.getByRole("checkbox", { name: "邮件" });
+			// Not dropped behind the customer's back: it is on the rule, and shown.
+			expect(email).toBeChecked();
+			expect(screen.queryByRole("checkbox", { name: "Telegram" })).not.toBeInTheDocument();
+			expect(screen.getByTestId("platform-channels-warning")).toHaveTextContent("这条规则的邮件渠道由平台管理员开通");
+
+			await userEvent.click(email);
+			expect(email).not.toBeChecked();
+			// Taken off, it cannot be put back by a customer.
+			expect(email).toBeDisabled();
+			expect(screen.queryByTestId("platform-channels-warning")).not.toBeInTheDocument();
+
+			await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
+			await waitFor(() => expect(onClose).toHaveBeenCalled());
+			expect(sentBody("PATCH")).toMatchObject({ id: "rule_1", notifyChannels: ["in_app"] });
+		});
+	});
+});

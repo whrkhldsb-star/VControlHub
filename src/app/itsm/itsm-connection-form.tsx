@@ -9,7 +9,7 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
-import type { ItsmDirection, ItsmProvider } from "@/lib/itsm/types";
+import type { ItsmConnectionRecord, ItsmDirection, ItsmProvider } from "@/lib/itsm/types";
 import { UI_INPUT } from "@/lib/ui/classes";
 
 const PROVIDERS: ItsmProvider[] = ["generic_webhook", "slack", "telegram", "dingtalk", "feishu"];
@@ -27,19 +27,66 @@ const EMPTY = {
 	createOnInbound: true,
 };
 
+/** The fields as an existing connection fills them. Secrets are never sent to the page: they start empty. */
+function fieldsOf(connection: ItsmConnectionRecord): typeof EMPTY {
+	return {
+		...EMPTY,
+		name: connection.name,
+		provider: connection.provider,
+		direction: connection.direction,
+		chatId: connection.config.chatId ?? "",
+		workspace: connection.config.workspace ?? "",
+		createOnInbound: connection.config.createOnInbound !== false,
+	};
+}
+
 /**
- * The fields of a new ITSM/IM connection; its panel (title, card) is the page's. A refusal is said here, where the
- * connection was described, and the form closes once the connection exists.
+ * The body of a `PATCH /api/itsm/connections/[id]` for an edit.
+ *
+ * A secret field left empty is left out, which the API reads as "keep the stored one": the address, the
+ * signing secret and the bot token can be rotated one at a time, and the inbound callback address (which
+ * is the connection's id) stays what the other system already calls. The config is sent whole, since the
+ * API replaces it: the settings this form does not edit go back as they were.
  */
-export function ItsmConnectionForm({ onCreated, onClose }: {
-	/** Reads the connections again: the new one joins the list. */
+export function buildItsmConnectionUpdate(connection: ItsmConnectionRecord, form: typeof EMPTY): Record<string, unknown> {
+	const telegram = connection.provider === "telegram";
+	const { idempotentDelivery, defaultPriority, defaultCategory } = connection.config;
+	const credentials = {
+		...(form.webhookSecret.trim() ? { webhookSecret: form.webhookSecret.trim() } : {}),
+		...(telegram && form.botToken.trim() ? { botToken: form.botToken.trim() } : {}),
+	};
+	return {
+		name: form.name.trim(),
+		direction: form.direction,
+		...(Object.keys(credentials).length > 0 ? { credentials } : {}),
+		config: {
+			...(idempotentDelivery !== undefined ? { idempotentDelivery } : {}),
+			...(defaultPriority ? { defaultPriority } : {}),
+			...(defaultCategory ? { defaultCategory } : {}),
+			...(!telegram && form.webhookUrl.trim() ? { webhookUrl: form.webhookUrl.trim() } : {}),
+			...(telegram && form.chatId.trim() ? { chatId: form.chatId.trim() } : {}),
+			...(form.workspace.trim() ? { workspace: form.workspace.trim() } : {}),
+			createOnInbound: form.createOnInbound,
+		},
+	};
+}
+
+/**
+ * The fields of an ITSM/IM connection: a new one, or (with `connection`) an existing one being edited. Its
+ * panel (title, card or dialog) is the page's. A refusal is said here, where the connection was described,
+ * and the form closes once the connection is saved.
+ */
+export function ItsmConnectionForm({ onCreated, onClose, connection }: {
+	/** Reads the connections again: the new or changed one is in the list. */
 	onCreated: () => Promise<void> | void;
-	/** Closes the form: after the connection is created, or on Cancel (which asks first when something was typed). */
+	/** Closes the form: after the connection is saved, or on Cancel (which asks first when something was typed). */
 	onClose: () => void;
+	/** Edit this connection instead of creating one. */
+	connection?: ItsmConnectionRecord;
 }) {
 	const { t } = useI18n();
 	const { addToast } = useToast();
-	const [form, setForm] = useState(EMPTY);
+	const [form, setForm] = useState(() => (connection ? fieldsOf(connection) : EMPTY));
 	// What the fields hold now, read when a save answers (the fields stay editable while it runs).
 	const latest = useRef(form);
 	useEffect(() => {
@@ -60,6 +107,24 @@ export function ItsmConnectionForm({ onCreated, onClose }: {
 		const submitted = form;
 		setBusy(true);
 		setError(null);
+		if (connection) {
+			try {
+				await csrfFetch(`/api/itsm/connections/${connection.id}`, {
+					method: "PATCH",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify(buildItsmConnectionUpdate(connection, submitted)),
+				});
+				addToast("success", t("itsmPage.toast.updated"));
+				await onCreated();
+				setDirty(false);
+				onClose();
+			} catch (err) {
+				setError(getErrorMessage(err, t("itsmPage.form.updateError")));
+			} finally {
+				setBusy(false);
+			}
+			return;
+		}
 		try {
 			// Only what the chosen channel uses. A field hidden by a change of channel keeps what was typed into it:
 			// sent along, it gave a Telegram connection the webhook address typed for Slack (and listed it), and a
@@ -126,7 +191,8 @@ export function ItsmConnectionForm({ onCreated, onClose }: {
 				</label>
 				<label className="ui-label space-y-1">
 					<span>{t("itsmPage.field.provider")}</span>
-					<select className={UI_INPUT} value={form.provider} onChange={(e) => edit({ provider: e.target.value as ItsmProvider })}>
+					{/* The channel of an existing connection is fixed: its credentials and callbacks belong to it. */}
+					<select className={UI_INPUT} value={form.provider} disabled={Boolean(connection)} onChange={(e) => edit({ provider: e.target.value as ItsmProvider })}>
 						{PROVIDERS.map((p) => (
 							<option key={p} value={p}>
 								{t(`itsmPage.provider.${p}`)}
@@ -152,15 +218,22 @@ export function ItsmConnectionForm({ onCreated, onClose }: {
 					<p className="text-xs text-[var(--text-muted)]">{t("itsmPage.field.workspaceHint")}</p>
 				</div>
 				{form.provider !== "telegram" && (
-					<label className="ui-label space-y-1 md:col-span-2">
-						<span>{t("itsmPage.field.webhookUrl")}</span>
-						<input
-							className={UI_INPUT}
-							value={form.webhookUrl}
-							onChange={(e) => edit({ webhookUrl: e.target.value })}
-							placeholder="https://hooks.example.com/..."
-						/>
-					</label>
+					<div className="space-y-1 md:col-span-2">
+						<label className="ui-label block space-y-1">
+							<span>{t("itsmPage.field.webhookUrl")}</span>
+							<input
+								className={UI_INPUT}
+								value={form.webhookUrl}
+								onChange={(e) => edit({ webhookUrl: e.target.value })}
+								placeholder={connection?.config.webhookConfigured ? t("itsmPage.field.keepPlaceholder") : "https://hooks.example.com/..."}
+							/>
+						</label>
+						{connection?.config.webhookConfigured ? (
+							<p className="text-xs text-[var(--text-muted)]">
+								{t("itsmPage.field.webhookUrlKeepHint", { host: connection.config.webhookHost ?? "***" })}
+							</p>
+						) : null}
+					</div>
 				)}
 				{form.provider === "telegram" && (
 					<>
@@ -173,6 +246,7 @@ export function ItsmConnectionForm({ onCreated, onClose }: {
 								className={UI_INPUT}
 								value={form.botToken}
 								onChange={(e) => edit({ botToken: e.target.value })}
+								placeholder={connection?.hasCredentials ? t("itsmPage.field.keepPlaceholder") : undefined}
 							/>
 						</label>
 						<label className="ui-label space-y-1">
@@ -190,10 +264,12 @@ export function ItsmConnectionForm({ onCreated, onClose }: {
 							className={UI_INPUT}
 							value={form.webhookSecret}
 							onChange={(e) => edit({ webhookSecret: e.target.value })}
-							placeholder={t("itsmPage.field.webhookSecretPlaceholder")}
+							placeholder={connection?.hasCredentials ? t("itsmPage.field.keepPlaceholder") : t("itsmPage.field.webhookSecretPlaceholder")}
 						/>
 					</label>
-					<p className="text-xs text-[var(--text-muted)]">{t("itsmPage.field.webhookSecretHint")}</p>
+					<p className="text-xs text-[var(--text-muted)]">
+						{t(connection ? "itsmPage.field.webhookSecretKeepHint" : "itsmPage.field.webhookSecretHint")}
+					</p>
 				</div>
 				<CheckboxField
 					checked={form.createOnInbound}
@@ -204,7 +280,7 @@ export function ItsmConnectionForm({ onCreated, onClose }: {
 			</div>
 			<div className="flex flex-wrap gap-3">
 				<ActionButton type="submit" variant="primary" disabled={busy || !form.name.trim()}>
-					{t("itsmPage.form.submit")}
+					{t(connection ? "itsmPage.form.save" : "itsmPage.form.submit")}
 				</ActionButton>
 				<ActionButton type="button" variant="secondary" disabled={busy} onClick={requestDiscard}>
 					{t("common.cancel")}

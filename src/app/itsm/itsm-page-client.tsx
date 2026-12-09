@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { Notice } from "@/components/ui-primitives";
 import { PageGuide } from "@/components/page-guide";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import type { ItsmConnectionRecord, ItsmEventRecord } from "@/lib/itsm/types";
@@ -15,6 +17,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { EmptyState, ListPanel, ListRow, PageHeader, SurfacePanel } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { Activity, Check, Copy, LinkIcon, Plus } from "@/components/icons";
+import Link from "next/link";
 import { copyText } from "@/lib/ui/clipboard";
 
 import { ItsmConnectionForm } from "./itsm-connection-form";
@@ -25,11 +28,21 @@ function eventLabel(t: (key: string) => string, prefix: string, value: string): 
 	return translated === key ? value : translated;
 }
 
+/**
+ * An outbound ticket delivery an operator can settle: the receiver's answer never arrived (`unknown`) or it
+ * refused the event (`error`). Until it is settled, every later change of that ticket waits behind it.
+ */
+export function isSettleableEvent(event: Pick<ItsmEventRecord, "direction" | "status" | "ticketId">): boolean {
+	return event.direction === "outbound" && Boolean(event.ticketId) && (event.status === "unknown" || event.status === "error");
+}
+
 type Props = {
 	/** Page header; rendered here so the create command sits in its actions. */
 	header: { eyebrow?: string; title: string; description?: string };
 	initialConnections: ItsmConnectionRecord[];
 	initialEvents: ItsmEventRecord[];
+	/** Outbound deliveries waiting for an operator, oldest first; they may be older than the event log reaches. */
+	initialAttention?: ItsmEventRecord[];
 	canManage: boolean;
 	publicBaseUrl: string;
 };
@@ -38,6 +51,7 @@ export function ItsmPageClient({
 	header,
 	initialConnections,
 	initialEvents,
+	initialAttention = [],
 	canManage,
 	publicBaseUrl,
 }: Props) {
@@ -48,6 +62,9 @@ export function ItsmPageClient({
 	const { addToast } = useToast();
 	const [connections, setConnections] = useState(initialConnections);
 	const [events, setEvents] = useState(initialEvents);
+	const [attention, setAttention] = useState(initialAttention);
+	const [editing, setEditing] = useState<ItsmConnectionRecord | null>(null);
+	const [settlingId, setSettlingId] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [testingId, setTestingId] = useState<string | null>(null);
 	const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -84,16 +101,66 @@ export function ItsmPageClient({
 
 	const reload = useCallback(async () => {
 		try {
-			const [connData, eventData] = await Promise.all([
+			const [connData, eventData, attentionData] = await Promise.all([
 				csrfFetch("/api/itsm/connections") as Promise<{ connections?: ItsmConnectionRecord[] }>,
 				csrfFetch("/api/itsm/events?limit=30") as Promise<{ events?: ItsmEventRecord[] }>,
+				csrfFetch("/api/itsm/events?attention=1&limit=100") as Promise<{ events?: ItsmEventRecord[] }>,
 			]);
 			if (Array.isArray(connData.connections)) setConnections(connData.connections);
 			if (Array.isArray(eventData.events)) setEvents(eventData.events);
+			if (Array.isArray(attentionData.events)) setAttention(attentionData.events);
 		} catch (error) {
 			addToast("error", getErrorMessage(error, t("itsmPage.toast.error")));
 		}
 	}, [addToast, t]);
+
+	/**
+	 * Settle a delivery whose outcome is open. `received`: the other system has it, nothing is sent again.
+	 * Otherwise the event is queued once more. Either way the ticket's later events can move again.
+	 */
+	const settle = async (event: ItsmEventRecord, received: boolean) => {
+		if (settlingId) return;
+		setSettlingId(event.id);
+		try {
+			await csrfFetch("/api/itsm/events", {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ eventId: event.id, received }),
+			});
+			addToast("success", t(received ? "itsmPage.toast.markedReceived" : "itsmPage.toast.requeued"));
+			await reload();
+		} catch (error) {
+			addToast("error", getErrorMessage(error, t("itsmPage.toast.settleFailed")));
+			// A refusal usually means the event moved on meanwhile: show what it is now.
+			await reload();
+		} finally {
+			setSettlingId(null);
+		}
+	};
+
+	// An event behind another unsettled one of its stream cannot be settled first: the API refuses it.
+	const unsettledIds = new Set([...attention, ...events].filter(isSettleableEvent).map((event) => event.id));
+	const waitsOnEarlier = (event: ItsmEventRecord) =>
+		typeof event.payload.predecessor === "string" && unsettledIds.has(event.payload.predecessor);
+	const connectionName = (id: string | null) => connections.find((row) => row.id === id)?.name ?? null;
+	const settleActions = (event: ItsmEventRecord) => {
+		if (!canManage || !isSettleableEvent(event)) return null;
+		if (waitsOnEarlier(event)) {
+			return <p className="mt-1 text-xs text-[var(--text-muted)]">{t("itsmPage.events.waitsOnEarlier")}</p>;
+		}
+		return (
+			<div className="mt-1.5 flex flex-wrap gap-2">
+				<ActionButton size="xs" variant="secondary" disabled={settlingId !== null} loading={settlingId === event.id}
+					onClick={() => void settle(event, true)}>
+					{t("itsmPage.action.markReceived")}
+				</ActionButton>
+				<ActionButton size="xs" variant="secondary" disabled={settlingId !== null}
+					onClick={() => void settle(event, false)}>
+					{t("itsmPage.action.resend")}
+				</ActionButton>
+			</div>
+		);
+	};
 
 	const remove = async (row: ItsmConnectionRecord) => {
 		setBusy(true);
@@ -203,6 +270,13 @@ export function ItsmPageClient({
 									<StatusBadge tone={row.enabled ? "success" : "neutral"} size="sm">
 										{row.enabled ? t("itsmPage.status.enabled") : t("itsmPage.status.disabled")}
 									</StatusBadge>
+									{row.outboundBacklog && row.outboundBacklog.blocked > 0 ? (
+										<a href="#itsm-attention" data-testid={`itsm-backlog-${row.id}`}>
+											<StatusBadge tone="danger" size="sm">
+												{t("itsmPage.backlog.blocked", { count: row.outboundBacklog.blocked, queued: row.outboundBacklog.queued })}
+											</StatusBadge>
+										</a>
+									) : null}
 								</div>
 								<p className="text-xs text-[var(--text-muted)]">
 									{t(`itsmPage.provider.${row.provider}`)} · {t(`itsmPage.direction.${row.direction}`)}
@@ -212,6 +286,11 @@ export function ItsmPageClient({
 							</div>
 							{canManage && (
 								<div className="flex flex-wrap gap-2">
+									<ActionButton size="sm" variant="secondary"
+										disabled={busy}
+										onClick={() => setEditing(row)}>
+										{t("itsmPage.action.edit")}
+									</ActionButton>
 									<ActionButton size="sm" variant="secondary"
 										disabled={busy}
 										onClick={() => void toggleEnabled(row)}>
@@ -256,6 +335,34 @@ export function ItsmPageClient({
 				))}
 			</ListPanel>
 
+			{attention.length > 0 ? (
+				<section id="itsm-attention" className="scroll-mt-24 space-y-3">
+					<Notice tone="warning" title={t("itsmPage.attention.title", { count: attention.length })}>
+						{t("itsmPage.attention.body")}
+					</Notice>
+					<ListPanel title={t("itsmPage.attention.listTitle")} count={attention.length}>
+						{attention.map((ev) => (
+							<ListRow key={ev.id} className="text-sm">
+								<div className="flex flex-wrap justify-between gap-2">
+									<span>
+										{connectionName(ev.connectionId) ?? t("itsmPage.attention.unknownConnection")} · {eventLabel(t, "itsmPage.eventType", ev.eventType)} · {eventLabel(t, "itsmPage.eventStatus", ev.status)}
+									</span>
+									<span className="text-xs text-[var(--text-muted)]">{formatDateTime(ev.createdAt, locale)}</span>
+								</div>
+								{ev.ticketId && (
+									<div className="text-xs text-[var(--text-muted)]">
+										{t("itsmPage.events.ticket")}{t("common.colon")}
+										<Link href={`/tickets/${ev.ticketId}`} className="text-[var(--accent)] underline-offset-2 hover:underline">{ev.ticketId}</Link>
+									</div>
+								)}
+								{ev.errorMessage && <div className="break-words text-xs text-[var(--danger)]">{ev.errorMessage}</div>}
+								{settleActions(ev)}
+							</ListRow>
+						))}
+					</ListPanel>
+				</section>
+			) : null}
+
 			<ListPanel
 				title={t("itsmPage.events.title")}
 				empty={events.length === 0 ? <EmptyState icon={<Activity size={20} />} title={t("itsmPage.events.empty")} /> : undefined}
@@ -277,9 +384,22 @@ export function ItsmPageClient({
 						{ev.errorMessage && (
 							<div className="text-xs text-[var(--danger)]">{ev.errorMessage}</div>
 						)}
+						{settleActions(ev)}
 					</ListRow>
 				))}
 			</ListPanel>
+
+			<Dialog
+				open={editing !== null}
+				onClose={() => setEditing(null)}
+				size="lg"
+				title={t("itsmPage.edit.title", { name: editing?.name ?? "" })}
+				description={t("itsmPage.edit.desc")}
+			>
+				{editing ? (
+					<ItsmConnectionForm key={editing.id} connection={editing} onCreated={reload} onClose={() => setEditing(null)} />
+				) : null}
+			</Dialog>
 
 			<ConfirmDialog
 				open={pendingDelete !== null}
