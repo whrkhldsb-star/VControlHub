@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-04T03:10:01.797Z",
+  "generatedAt": "2026-12-09T02:39:24.261Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
     "sidebarMobile": 4,
     "pages": 59,
-    "apiRoutes": 206,
+    "apiRoutes": 208,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -236,6 +236,7 @@
         "command:approve",
         "command:execute",
         "server:read",
+        "server:ssh",
         "team:manage"
       ],
       "navigationPermissions": [
@@ -697,6 +698,7 @@
         "ai:ops:read",
         "audit:read",
         "command:approve",
+        "command:create",
         "command:read",
         "server:read",
         "team:manage"
@@ -1823,6 +1825,22 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "command:approve",
+        "command:execute",
+        "command:read",
+        "deploy:run",
+        "server:read"
+      ]
+    },
+    {
+      "path": "/api/deployments/preview",
+      "file": "src/app/api/deployments/preview/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:approve",
+        "command:execute",
         "command:read",
         "deploy:run",
         "server:read"
@@ -1838,6 +1856,7 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "command:approve",
+        "command:execute",
         "command:read",
         "deploy:read",
         "deploy:run",
@@ -2516,6 +2535,19 @@
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
+        "playbook:run"
+      ]
+    },
+    {
+      "path": "/api/playbooks/[id]/runs/[runId]/cancel",
+      "file": "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:approve",
+        "command:execute",
         "playbook:run"
       ]
     },

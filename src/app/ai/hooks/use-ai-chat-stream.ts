@@ -11,8 +11,10 @@
  * POST /api/ai/conversations/[id]/continue (the assistant resuming after its
  * actions settled, with no made-up user message). Both speak the same SSE
  * frames: `content`, `reasoning`, `tool_call`, `tool_result`,
- * `tool_approval_needed`, `tool_execution`, `done`, `error`, plus keep-alive
- * comments (`: keepalive`) or `heartbeat` frames, which change nothing.
+ * `tool_approval_needed`, `tool_execution`, `progress` (the model is writing
+ * after its tools ran), `retract` (text already streamed is withdrawn: a grant
+ * was lost while it was written), `done`, `error`, plus keep-alive comments
+ * (`: keepalive`) or `heartbeat` frames, which change nothing.
  *
  * Public surface:
  *   - state: `streaming`, `streamContent`, `streamReasoning`, `streamSteps`,
@@ -166,7 +168,28 @@ export function approvalFromFrame(frame: Record<string, unknown>): ToolApprovalN
     ...(riskReasons.length > 0 ? { riskReasons } : {}),
     ...(frame.denylisted === true ? { denylisted: true } : {}),
     ...(typeof frame.willExecuteInline === "boolean" ? { willExecuteInline: frame.willExecuteInline } : {}),
+    ...(text(frame.autoDeclineReason) ? { autoDeclineReason: text(frame.autoDeclineReason) } : {}),
   };
+}
+
+/**
+ * The transcript after a stream failed: what the server kept (every step that completed before the failure),
+ * then the text that streamed but the server does not have, then the error. The local transcript alone used to
+ * be kept, so tool steps and replies the server had already saved vanished until the page was reloaded.
+ */
+export function mergeTranscriptAfterError(server: Message[], partial: Message | null, errorMessage: Message): Message[] {
+  if (!partial) return [...server, errorMessage];
+  const streamed = partial.content.trim();
+  let lastUser = -1;
+  for (let index = server.length - 1; index >= 0; index -= 1) {
+    if (server[index]!.role === "user") { lastUser = index; break; }
+  }
+  // The server may hold the same text in several replies of the turn (one per tool round).
+  const saved = server.slice(lastUser + 1).filter((message) => message.role === "assistant").map((message) => message.content.trim()).filter(Boolean);
+  let rest = streamed;
+  for (const content of saved) rest = rest.split(content).join("");
+  const alreadySaved = streamed === "" || rest.trim() === "" || saved.some((content) => content.includes(streamed));
+  return alreadySaved ? [...server, errorMessage] : [...server, partial, errorMessage];
 }
 
 /** One `data:` line's JSON, or null for comments, other fields and blank keep-alive lines. */
@@ -193,6 +216,9 @@ export function useAiChatStream({
   // The answer's tool calls, apart from its text: appended to the text, they were glued to it ("…⚡ 执行：x…✅ 操作执行成功")
   // and wiped by the next chunk, which set the text again.
   const [streamSteps, setStreamSteps] = useState<StreamStep[]>([]);
+  // The tools of a round are done and the model is writing its answer (a `progress` frame): said under the steps,
+  // so a long follow-up is not a silent page.
+  const [streamWriting, setStreamWriting] = useState(false);
   const [pendingApprovals, setPendingApprovals] = useState<
     ToolApprovalNeeded[]
   >([]);
@@ -237,6 +263,7 @@ export function useAiChatStream({
     setStreamContent("");
     setStreamReasoning("");
     setStreamSteps([]);
+    setStreamWriting(false);
     setPendingApprovals([]);
     setApprovalBusyById({});
     setDecidedActionIds(new Set());
@@ -249,6 +276,7 @@ export function useAiChatStream({
     setStreamContent("");
     setStreamReasoning("");
     setStreamSteps([]);
+    setStreamWriting(false);
   }, [invalidateGeneration]);
 
   const clearConversationStream = useCallback(() => {
@@ -383,6 +411,7 @@ export function useAiChatStream({
       setStreamContent("");
       setStreamReasoning("");
       setStreamSteps([]);
+      setStreamWriting(false);
       // Track terminal outcome. `finally` used to wipe `streamContent` while
       // `AiMessageList` only renders stream bubbles while `streaming===true`,
       // so HTTP/SSE/network errors were invisible and the optimistic user
@@ -406,6 +435,26 @@ export function useAiChatStream({
             if (!chunk) return;
             finalContent += chunk;
             setStreamContent(finalContent);
+            setStreamWriting(false);
+            return;
+          }
+          case "progress": {
+            // The tools ran; the model is writing the next part of its answer, which starts on its own line.
+            if (parsed.phase !== "writing_answer") return;
+            if (finalContent && !finalContent.endsWith("\n")) {
+              finalContent += "\n\n";
+              setStreamContent(finalContent);
+            }
+            setStreamWriting(true);
+            return;
+          }
+          case "retract": {
+            // A grant was lost while this text was written: it is withdrawn, and the error frame that follows says why.
+            finalContent = "";
+            finalReasoning = "";
+            setStreamContent("");
+            setStreamReasoning("");
+            setStreamWriting(false);
             return;
           }
           case "reasoning": {
@@ -573,34 +622,53 @@ export function useAiChatStream({
           setStreamContent("");
           setStreamReasoning("");
           setStreamSteps([]);
+          setStreamWriting(false);
           abortControllerRef.current = null;
           // Drop all transcript writes if the user switched conversations mid-stream.
           if (busyNotice) {
             addToast("info", t("aiPage.continue.busy"));
           } else if (terminalError) {
             const failure = incomplete as { content: string; reasoning: string } | null;
-            if (failure && (failure.content || failure.reasoning)) {
-              const partial: Message = {
-                id: `stream-partial-${randomId()}`,
-                conversationId: convIdAtSend,
-                role: "assistant",
-                content: failure.content,
-                reasoningContent: failure.reasoning || null,
-                imageUrls: "[]",
-                model: activeConv?.model || null,
-                inputTokens: null,
-                outputTokens: null,
-                latencyMs: null,
-                createdAt: new Date().toISOString(),
-              };
-              setMessages((prev) => [...prev, partial]);
-            }
+            const partial: Message | null = failure && (failure.content || failure.reasoning)
+              ? {
+                  id: `stream-partial-${randomId()}`,
+                  conversationId: convIdAtSend,
+                  role: "assistant",
+                  content: failure.content,
+                  reasoningContent: failure.reasoning || null,
+                  imageUrls: "[]",
+                  model: activeConv?.model || null,
+                  inputTokens: null,
+                  outputTokens: null,
+                  latencyMs: null,
+                  createdAt: new Date().toISOString(),
+                }
+              : null;
             const errorMsg = streamErrorMessage({ conversationId: convIdAtSend, text: terminalError, model: activeConv?.model || null });
             failedRequest.current = kind === "chat"
               ? { kind, conversationId: convIdAtSend, errorMessageId: errorMsg.id, args, onAccepted: accepted ? undefined : onAccepted }
               : { kind, conversationId: convIdAtSend, errorMessageId: errorMsg.id };
-            setMessages((prev) => [...prev, errorMsg]);
-            addToast("error", terminalError);
+            // The server may have saved steps of this turn before it failed (tool calls, their results, a first
+            // reply): read the transcript again so they stay on screen, then the error under them. Only a
+            // request the server accepted can have saved anything.
+            let serverMessages: Message[] | null = null;
+            if (accepted) {
+              try {
+                const data = await csrfFetch(`/api/ai/conversations/${convIdAtSend}`);
+                if (Array.isArray(data.conversation?.messages)) serverMessages = data.conversation.messages as Message[];
+              } catch {
+                serverMessages = null;
+              }
+            }
+            if (current()) {
+              if (serverMessages) {
+                const kept = serverMessages;
+                setMessages(() => mergeTranscriptAfterError(kept, partial, errorMsg));
+              } else {
+                setMessages((prev) => [...prev, ...(partial ? [partial] : []), errorMsg]);
+              }
+              addToast("error", terminalError);
+            }
           } else if (completedSuccessfully || aborted) {
             try {
               const data = await csrfFetch(
@@ -711,6 +779,7 @@ export function useAiChatStream({
     streamContent,
     streamReasoning,
     streamSteps,
+    streamWriting,
     pendingApprovals,
     setPendingApprovals,
     approvalBusyById,

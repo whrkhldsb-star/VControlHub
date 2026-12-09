@@ -183,6 +183,9 @@ export const zh: Record<string, string> = {
 	"jobEventsDialog.message.cancelled": "任务已取消",
 	"jobEventsDialog.message.recovered": "后台执行器心跳超时，任务已重新入队",
 	"jobEventsDialog.message.heartbeatExhausted": "后台执行器心跳超时，任务已耗尽重试次数",
+	"operationTasksPage.task.stopPlaybookRun": "停止运行",
+	"operationTasksPage.task.stopPlaybookRunConfirmTitle": "停止这次 Playbook 运行？",
+	"operationTasksPage.task.stopPlaybookRunConfirmDesc": "“{title}”的后续步骤不会再执行，当前步骤正在等待的命令也会被取消。",
 };
 
 export const en: Record<string, string> = {
@@ -363,4 +366,7 @@ export const en: Record<string, string> = {
 	"jobEventsDialog.message.cancelled": "Task cancelled",
 	"jobEventsDialog.message.recovered": "Background worker heartbeat expired; task re-enqueued",
 	"jobEventsDialog.message.heartbeatExhausted": "Background worker heartbeat expired after all attempts were exhausted",
+	"operationTasksPage.task.stopPlaybookRun": "Stop run",
+	"operationTasksPage.task.stopPlaybookRunConfirmTitle": "Stop this playbook run?",
+	"operationTasksPage.task.stopPlaybookRunConfirmDesc": "No further steps of “{title}” will run, and the command its current step is waiting on is cancelled too.",
 };

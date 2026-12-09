@@ -14,6 +14,9 @@ export const dynamic = "force-dynamic";
 
 const rollbackSchema = z.object({
   reason: z.string().trim().max(500, "Reason must be at most 500 characters").optional(),
+  // The person rolling back approves the rollback themselves. Only honoured where they may approve their own requests.
+  autoApprove: z.boolean().optional(),
+  acknowledgeRisk: z.boolean().optional(),
 });
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -21,7 +24,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     request,
     {
       permission: "deploy:run",
-      optionalTokenPermissions: ["server:read", "command:read", "command:approve"],
+      optionalTokenPermissions: ["server:read", "command:read", "command:approve", "command:execute"],
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.rollback.failed.69b0b69b"),
       bodySchema: rollbackSchema,
@@ -33,12 +36,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
           sourceRunId: id,
           requesterId: session.userId,
           reason: body.reason,
+          ...(body.autoApprove ? { approval: { autoApprove: true, acknowledgeRisk: body.acknowledgeRisk } } : {}),
         }, session);
         await auditUserAction(session.userId, "deployment.rollback", {
           sourceRunId: id,
           rollbackId: rollback.id,
           commandRequestId: rollback.commandRequestId,
           reason: body.reason ?? null,
+          ...(body.autoApprove ? { autoApproveRequested: true } : {}),
         }, undefined, session.currentTeamId);
         const canRead = sessionHasPermission(session, "command:read")
           && canReadCommandBody(session.userId, rollback.snapshot?.createdBy ?? null, sessionHasPermission(session, "command:approve"));

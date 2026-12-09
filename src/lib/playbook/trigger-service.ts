@@ -22,6 +22,7 @@ import {
   computeNextPlaybookCronRun,
   isCronTriggerConfig,
   isMetricTriggerConfig,
+  isStalePlaybookCronOccurrence,
   metricMatchesThreshold,
   metricValueForTrigger,
   parseMetricMatchState,
@@ -108,6 +109,17 @@ async function recordTriggerAudit(
   }
 }
 
+type CronDispatchOutcome = {
+  dispatched: boolean;
+  advanced: boolean;
+  audit: AuditDetail | null;
+  teamId: string | null;
+  /** The occurrence was missed by more than the grace window and was not run. */
+  skippedStale?: boolean;
+  /** The expression has no next date; the schedule was parked. */
+  invalidSchedule?: boolean;
+};
+
 /** Initialize schedules for Cron playbooks that predate nextRunAt. */
 export async function initializeCronPlaybookSchedule(
   playbookId: string,
@@ -151,18 +163,29 @@ export async function initializeCronPlaybookSchedule(
  * durable executor Job commit atomically. On restart we run at most one
  * catch-up occurrence and then move directly to the next future occurrence,
  * avoiding a dangerous burst of historical commands.
+ *
+ * That one catch-up only runs while it is still recent (the grace window,
+ * 30 minutes unless PLAYBOOK_CRON_GRACE_MINUTES says otherwise): a nightly
+ * maintenance chain missed by hours is skipped, not fired in the middle of
+ * the next working day. The skip is audited as a Cron trigger that did not run.
+ *
+ * An expression with no computable next date parks the playbook (nextRunAt
+ * null) so the page can say its schedule is invalid, instead of the row
+ * staying due and failing on every tick.
  */
 export async function dispatchDueCronPlaybook(input: {
   playbookId: string;
   dueAt: Date;
   now?: Date;
   claim?: SamplingClaim;
-}): Promise<{ dispatched: boolean; advanced: boolean }> {
+  /** Catch-up window override (tests); defaults to the configured grace. */
+  graceMs?: number;
+}): Promise<{ dispatched: boolean; advanced: boolean; skippedStale?: boolean; invalidSchedule?: boolean }> {
   const now = input.now ?? new Date();
   const release = await tryAcquireAdvisoryLock("playbook-lifecycle", input.playbookId);
   if (!release) return { dispatched: false, advanced: false };
   try {
-    const outcome = await prisma.$transaction(async (tx) => {
+    const outcome = await prisma.$transaction(async (tx): Promise<CronDispatchOutcome> => {
       await checkSamplingClaim(tx, input.claim);
       const playbook = await tx.playbook.findUnique({ where: { id: input.playbookId } });
       if (
@@ -182,7 +205,27 @@ export async function dispatchDueCronPlaybook(input: {
       }
 
       const expression = playbook.triggerConfig.expression;
-      const nextRunAt = computeNextPlaybookCronRun(expression, now);
+      const due = { id: playbook.id, enabled: true, triggerType: "cron", nextRunAt: input.dueAt };
+      let nextRunAt: Date;
+      try {
+        nextRunAt = computeNextPlaybookCronRun(expression, now);
+      } catch (error) {
+        // No next date (an imported or legacy expression): nothing may run on it. Park the row.
+        await tx.playbook.updateMany({ where: due, data: { nextRunAt: null } });
+        logger.warn("Playbook cron expression has no next run; schedule parked until it is corrected", {
+          playbookId: playbook.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+        return {
+          dispatched: false,
+          advanced: false,
+          invalidSchedule: true,
+          audit: null,
+          teamId: null,
+        };
+      }
+      // Missed by more than the grace window (long downtime): move on without running it.
+      const stale = isStalePlaybookCronOccurrence(input.dueAt, now, input.graceMs);
       // A deleted customer's playbook only moves on to its next occurrence: it
       // kept calling its webhooks and sending its notifications (only command
       // steps recheck their requester). Once the customer is restored it runs on
@@ -191,13 +234,8 @@ export async function dispatchDueCronPlaybook(input: {
         ? (await tx.team.count({ where: { id: playbook.teamId, deletedAt: { not: null } } })) > 0
         : false;
       const advanced = await tx.playbook.updateMany({
-        where: {
-          id: playbook.id,
-          enabled: true,
-          triggerType: "cron",
-          nextRunAt: input.dueAt,
-        },
-        data: customerDeleted ? { nextRunAt } : { nextRunAt, lastTriggeredAt: now },
+        where: due,
+        data: customerDeleted || stale ? { nextRunAt } : { nextRunAt, lastTriggeredAt: now },
       });
       if (advanced.count !== 1) {
         return {
@@ -217,6 +255,24 @@ export async function dispatchDueCronPlaybook(input: {
       }
 
       const scheduledFor = input.dueAt.toISOString();
+      if (stale) {
+        return {
+          dispatched: false,
+          advanced: true,
+          skippedStale: true,
+          teamId: playbook.teamId ?? null,
+          audit: {
+            playbookId: playbook.id,
+            playbookName: playbook.name,
+            scheduledFor,
+            nextRunAt: nextRunAt.toISOString(),
+            expression,
+            skipped: true,
+            reason: "missed_beyond_grace",
+            missedByMinutes: Math.round((now.getTime() - input.dueAt.getTime()) / 60_000),
+          },
+        };
+      }
       const queued = await queuePlaybookRunWithClient({
         client: tx,
         playbook: queueablePlaybook(playbook),
@@ -245,10 +301,21 @@ export async function dispatchDueCronPlaybook(input: {
         },
       };
     });
-    if (outcome.dispatched && outcome.audit) {
+    if ((outcome.dispatched || outcome.skippedStale) && outcome.audit) {
       await recordTriggerAudit("playbook.trigger.cron", outcome.audit, outcome.teamId);
     }
-    return { dispatched: outcome.dispatched, advanced: outcome.advanced };
+    if (outcome.skippedStale) {
+      logger.warn("Skipped a missed playbook cron occurrence beyond the catch-up grace window", {
+        playbookId: input.playbookId,
+        scheduledFor: input.dueAt.toISOString(),
+      });
+    }
+    return {
+      dispatched: outcome.dispatched,
+      advanced: outcome.advanced,
+      ...(outcome.skippedStale ? { skippedStale: true } : {}),
+      ...(outcome.invalidSchedule ? { invalidSchedule: true } : {}),
+    };
   } finally {
     await release();
   }

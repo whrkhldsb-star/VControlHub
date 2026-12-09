@@ -7,7 +7,10 @@ import { commandRequestHref } from "@/lib/ui/deep-links";
 import Link from "next/link";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { canRollbackSourceCommand, listDeploymentRuns, listDeploymentTemplates } from "@/lib/deployment/service";
+import { canRollbackSourceCommand, canSelfApproveDeployments, listDeploymentRuns, listDeploymentTemplates } from "@/lib/deployment/service";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
+import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 import { PageShell, EmptyState, PageHeader, ListPanel, ListRow, SurfacePanel } from "@/components/page-shell";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Notice } from "@/components/ui-primitives";
@@ -41,6 +44,8 @@ function deploymentNextStep(status: string, tr: (key: string) => string) {
 }
 
 const RUNS_PAGE_SIZE = 20;
+/** A run in one of these has not finished: the page keeps itself current while any is on it. */
+const ACTIVE_DEPLOYMENT_STATUSES = new Set(["PENDING", "PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
 
 export default async function DeploymentsPage({ searchParams }: { searchParams?: Promise<{ error?: string; success?: string; deploymentId?: string; page?: string }> }) {
 
@@ -51,6 +56,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 	const canCreateCommand = sessionHasPermission(session, "command:create") && sessionHasPermission(session, "server:read");
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const canExport = sessionHasPermission(session, "deploy:export");
+	const canReadCommands = sessionHasPermission(session, "command:read");
 	const params = firstSearchParams(await searchParams);
 	const pageParam = params?.page ?? "1";
 	const requestedPage = /^\d+$/.test(pageParam) ? Number(pageParam) : 1;
@@ -65,7 +71,8 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 	const formSuccess = params?.success === "1" || params?.success === "true";
 	const canReadBodies = (owner: string | null) => sessionHasPermission(session, "command:read") &&
 		canReadCommandBody(session.userId, owner, sessionHasPermission(session, "command:approve"));
-	const [runs, templates] = await Promise.all([
+	const [canSelfApprove, runs, templates] = await Promise.all([
+		canRun ? canSelfApproveDeployments(session) : Promise.resolve(false),
 		listDeploymentRuns(session, {
 			skip: (page - 1) * RUNS_PAGE_SIZE,
 			take: RUNS_PAGE_SIZE + 1,
@@ -102,9 +109,13 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 				: {}),
 		};
 	}
+	const hasActiveRuns = visibleRuns.some((run) => ACTIVE_DEPLOYMENT_STATUSES.has(run.status)
+		|| (run.rollbackAttempts ?? []).some((attempt) => ACTIVE_DEPLOYMENT_STATUSES.has(attempt.status)));
 	const latestRun = requestedId ? onPage ?? (requested && { ...requested, showBody: canReadBodies(requested.createdBy) }) : page === 1 ? visibleRuns[0] : undefined;
 	return (
 		<PageShell>
+			{/* An approved deployment moves to running and then to its result without a reload. */}
+			<OperationLiveRefresh active={hasActiveRuns} />
 			<PageHeader eyebrow={tr("deploymentsPage.page.eyebrow")} title={tr("deploymentsPage.page.title")} description={tr("deploymentsPage.page.description")}>
 				{canCreateCommand && <ButtonLink href="/commands">{tr("deploymentsPage.oneOff")}</ButtonLink>}
 			</PageHeader>
@@ -120,7 +131,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 			{canRun && canReadServers && (
 				<div className="mb-5">
 					<SurfacePanel title={tr("deploymentsPage.page.launchSection.title")} description={tr("deploymentsPage.page.launchSection.desc")}>
-						<DeploymentLaunchForm canCreateCommand={canCreateCommand} templates={templates.map(row => ({
+						<DeploymentLaunchForm canCreateCommand={canCreateCommand} canManagePolicy={isGlobalTeamManager(session)} templates={templates.map(row => ({
 							id: row.id, name: row.name, description: row.description,
 							command: (row.isBuiltin || canReadBodies(row.createdById)) ? row.command : "", variables: row.variables,
 						}))} />
@@ -144,7 +155,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 					</div>
 					{latestRun.showBody && <code data-inset="" className="mt-4 block max-h-24 overflow-auto p-3 font-mono text-xs text-[var(--text-secondary)]">{latestRun.snapshot?.rollbackCommand || tr("deploymentsPage.page.latestDeploy.noRollback")}</code>}
 					<div className="mt-4 flex flex-wrap items-center gap-3">
-						{canRun && <RollbackDeployButton runId={latestRun.id} templateName={latestRun.template.name} disabled={!latestRun.snapshot?.rollbackCommand || !canRollbackSourceCommand(latestRun.commandRequest, latestRun.status)} />}
+						{canRun && <RollbackDeployButton runId={latestRun.id} templateName={latestRun.template.name} canSelfApprove={canSelfApprove} disabled={!latestRun.snapshot?.rollbackCommand || !canRollbackSourceCommand(latestRun.commandRequest, latestRun.status)} />}
 						{canRun && latestRun.showBody && <ResendDeployButton
 							templateId={latestRun.templateId}
 							variables={latestRun.variables as Record<string, string> | null}
@@ -154,6 +165,9 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 						/>}
 						<span className="text-xs text-[var(--text-muted)]">{tr("deploymentsPage.page.latestDeploy.help")}</span>
 						<span className="text-xs text-[var(--text-secondary)]">{deploymentNextStep(latestRun.status, tr)}</span>
+						{latestRun.commandRequestId && canReadCommands ? (
+							<CommandOutputButton commandRequestId={latestRun.commandRequestId} canCreateCommands={canCreateCommand} size="xs" />
+						) : null}
 						{latestRun.commandRequestId ? (
 							<Link href={commandRequestHref(latestRun.commandRequestId)} className="text-xs font-medium text-[var(--accent)] underline underline-offset-2">
 								{tr("deploymentsPage.page.status.viewApproval")}
@@ -187,7 +201,7 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 							{r.showBody && r.errorMessage && <p className="mt-2 text-xs text-[var(--danger)]">{r.errorMessage}</p>}
 							{canRun && (
 								<div className="mt-3 flex flex-wrap gap-2">
-									<RollbackDeployButton runId={r.id} templateName={r.template.name} disabled={!r.snapshot?.rollbackCommand || !canRollbackSourceCommand(r.commandRequest, r.status)} />
+									<RollbackDeployButton runId={r.id} templateName={r.template.name} canSelfApprove={canSelfApprove} disabled={!r.snapshot?.rollbackCommand || !canRollbackSourceCommand(r.commandRequest, r.status)} />
 									{r.showBody && <ResendDeployButton
 										templateId={r.templateId}
 										variables={r.variables as Record<string, string> | null}
@@ -198,9 +212,12 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 								</div>
 							)}
 							{r.commandRequestId ? (
-								<Link href={commandRequestHref(r.commandRequestId)} className="mt-2 inline-flex text-xs font-medium text-[var(--accent)] underline underline-offset-2">
-									{tr("deploymentsPage.page.status.viewApproval")}
-								</Link>
+								<div className="mt-2 flex flex-wrap items-center gap-3">
+									{canReadCommands ? <CommandOutputButton commandRequestId={r.commandRequestId} canCreateCommands={canCreateCommand} size="xs" /> : null}
+									<Link href={commandRequestHref(r.commandRequestId)} className="inline-flex text-xs font-medium text-[var(--accent)] underline underline-offset-2">
+										{tr("deploymentsPage.page.status.viewApproval")}
+									</Link>
+								</div>
 							) : null}
 						</ListRow>
 					))}

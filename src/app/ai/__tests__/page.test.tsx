@@ -24,6 +24,7 @@ vi.mock("@/lib/ai/service", async () => {
 	const { disclosablePinnedServerIds } = await vi.importActual<typeof import("@/lib/ai/service-crud")>("@/lib/ai/service-crud");
 	return {
 		disclosablePinnedServerIds,
+		pinnedAutomationCeiling: async () => null,
 		listProviders: mocks.listProviders,
 		listChatProviders: mocks.listChatProviders,
 		listConversations: mocks.listConversations,
@@ -96,6 +97,7 @@ describe("/ai page", () => {
 			canExecute: true,
 			canApprove: true,
 			canReadServers: true,
+			canUseServerTools: true,
 			aiMaxAutomationMode: "auto",
 			selfReviewPolicy: "approvers",
 			isPlatformAdmin: true,

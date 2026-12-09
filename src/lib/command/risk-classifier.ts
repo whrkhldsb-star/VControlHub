@@ -18,7 +18,7 @@ import { commandMentionsSensitivePath } from "./sensitive-paths";
 
 export type CommandRiskLevel = "low" | "medium" | "high" | "critical";
 
-export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v2";
+export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v3";
 
 const RISK_RANK: Record<CommandRiskLevel, number> = {
   low: 0,
@@ -276,7 +276,7 @@ const HIGH_RISK_RULES: PatternRule[] = [
   // Network transfer / exfiltration tools
   {
     test: (command) =>
-      /(?:^|[;&|(\s])(?:curl|wget|nc|ncat|netcat|socat|scp|sftp|rsync|ssh|ftp|telnet)\b/i.test(command),
+      /(?:^|[;&|(\s])(?:wget|nc|ncat|netcat|socat|scp|sftp|rsync|ssh|ftp|telnet)\b/i.test(command),
     reason: "high.network_tool",
   },
   // Shell wrappers / arbitrary code execution / utility hook flags
@@ -353,6 +353,18 @@ const SAFE_READ_ONLY_BINARIES = new Set([
   "true",
   "echo",
   "printf",
+  "test",
+  "nproc",
+  "arch",
+  "basename",
+  "dirname",
+  "realpath",
+  "readlink",
+  "sha256sum",
+  "md5sum",
+  "tac",
+  "nl",
+  "column",
 ]);
 
 const MEDIUM_UTILITY_BINARIES = new Set([
@@ -539,9 +551,17 @@ function hasWindowsChainOrPipe(command: string): boolean {
   );
 }
 
-/** Remove benign stderr-to-/dev/null redirections before checking for output redirections. */
+/**
+ * Remove benign redirections before checking for output redirections: stderr to /dev/null or to stdout, and
+ * stdout (or both) discarded to exactly /dev/null (`>/dev/null`, `&>/dev/null`). The target must end there: a
+ * longer path that merely starts with /dev/null is still a write.
+ */
 function stripBenignNullRedirects(command: string): string {
-  return command.replace(/\b2\s*>\s*\/dev\/null\b/g, " ").replace(/\b2\s*>&\s*1\b/g, " ");
+  return command
+    .replace(/\b2\s*>\s*\/dev\/null\b/g, " ")
+    .replace(/\b2\s*>&\s*1\b/g, " ")
+    .replace(/&>\s*\/dev\/null(?=\s|$|[;&|)])/g, " ")
+    .replace(/(?<![\w>&])1?>\s*\/dev\/null(?=\s|$|[;&|)])/g, " ");
 }
 
 function hasWriteRedirection(command: string): boolean {
@@ -549,9 +569,99 @@ function hasWriteRedirection(command: string): boolean {
   return /(?:^|[^0-9])(?:>>?|<<|<>\s*|&>>?)\s*\S/.test(stripped);
 }
 
+/** `-o /dev/null` / `--output /dev/null` / `--output=/dev/null`: an output that is thrown away. */
+const DISCARDED_OUTPUT_FLAG = /(^|\s)(?:-o|--output)(?:\s+|=)\/dev\/null(?=\s|$|[;&|)])/g;
+
+/** Raw (quote-blind) chain / substitution syntax: what a Windows command line is still refused for. */
 function hasCommandSubstitutionOrChain(command: string): boolean {
   const stripped = stripBenignNullRedirects(command);
   return /\$\(|`|[<>]\(|;|&&|\|\||&|\n/.test(stripped);
+}
+
+export type ShellChain = {
+  /** Statements split on unquoted `&&`, `||`, `;` and newlines; each is its pipeline's segments (split on `|`). */
+  statements: string[][];
+  /** Command or process substitution, backticks, or a background `&`: never judged statement by statement. */
+  unsafe: boolean;
+  /** An operator with nothing on one side (`a &&`, `| b`, `;;`). */
+  malformed: boolean;
+};
+
+/**
+ * Split a POSIX command line into its statements and pipeline segments, respecting quotes: an operator inside
+ * `'...'` or `"..."` (`grep -E "error|warn"`, `echo "a; b"`) is text, not syntax. Linear in the input.
+ *
+ * Substitution is reported as unsafe wherever the shell would still perform it: `$(` and backticks outside
+ * single quotes (double quotes do not stop them), `<(` / `>(` outside quotes. A lone `&` that is not part of a
+ * redirection (`>&`, `<&`, `&>`) runs the statement in the background and is unsafe too.
+ */
+export function parseShellChain(command: string): ShellChain {
+  const statements: string[][] = [];
+  const operators: string[] = [];
+  let pipeline: string[] = [];
+  let current = "";
+  let unsafe = false;
+  let malformed = false;
+  let inSingle = false;
+  let inDouble = false;
+  const endSegment = () => { pipeline.push(current); current = ""; };
+  const endStatement = (operator: string) => {
+    endSegment();
+    statements.push(pipeline);
+    operators.push(operator);
+    pipeline = [];
+  };
+  for (let i = 0; i < command.length; i += 1) {
+    const ch = command[i]!;
+    const next = command[i + 1];
+    if (inSingle) {
+      if (ch === "'") inSingle = false;
+      current += ch;
+      continue;
+    }
+    if (ch === "\\" && next !== undefined) {
+      // An escaped character is text (outside single quotes), whatever it is.
+      current += ch + next;
+      i += 1;
+      continue;
+    }
+    if (ch === "`" || (ch === "$" && next === "(")) unsafe = true;
+    if (inDouble) {
+      if (ch === '"') inDouble = false;
+      current += ch;
+      continue;
+    }
+    if (ch === "'") { inSingle = true; current += ch; continue; }
+    if (ch === '"') { inDouble = true; current += ch; continue; }
+    if ((ch === "<" || ch === ">") && next === "(") unsafe = true;
+    if (ch === "\n" || ch === ";") { endStatement(ch); continue; }
+    if (ch === "&" && next === "&") { endStatement("&&"); i += 1; continue; }
+    if (ch === "|" && next === "|") { endStatement("||"); i += 1; continue; }
+    if (ch === "|") { endSegment(); continue; }
+    if (ch === "&") {
+      const previous = command[i - 1];
+      // Part of a redirection (`>&2`, `<&3`, `&>file`): left for the write-redirection check.
+      if (previous !== ">" && previous !== "<" && next !== ">") unsafe = true;
+    }
+    current += ch;
+  }
+  endSegment();
+  statements.push(pipeline);
+  const kept: string[][] = [];
+  statements.forEach((segments, index) => {
+    const empty = segments.length === 1 && segments[0]!.trim() === "";
+    if (empty) {
+      // Blank lines and a trailing `;` are not statements; anything else with an empty side is malformed.
+      const before = index === 0 ? undefined : operators[index - 1];
+      const after = operators[index];
+      const blank = (before === undefined || before === "\n" || before === ";") && (after === undefined || after === "\n");
+      if (!blank) malformed = true;
+      return;
+    }
+    if (segments.some((segment) => segment.trim() === "")) malformed = true;
+    kept.push(segments);
+  });
+  return { statements: kept, unsafe, malformed };
 }
 
 const SAFE_ENV_PREFIX_NAMES = new Set(["LC_ALL", "LANG", "LC_CTYPE", "LC_MESSAGES", "TZ", "NO_COLOR", "PAGER"]);
@@ -1006,6 +1116,11 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
       ? result("high", "high.shell_or_interpreter_wrapper")
       : result("low", "low.readonly_find");
   }
+  if (bin === "curl") {
+    return isReadOnlyLoopbackCurl(parts.slice(1))
+      ? result("medium", "medium.standard_utility")
+      : result("high", "high.network_tool");
+  }
   if (SAFE_READ_ONLY_BINARIES.has(bin)) {
     return result("low", "low.readonly_inspect");
   }
@@ -1014,6 +1129,71 @@ function classifySingleSegment(segment: string): { level: CommandRiskLevel; reas
   }
 
   return result("high", "high.unknown_binary");
+}
+
+/** Short flags of curl that take no value and change nothing (`-sSf`, `-I`, ...). */
+const CURL_BOOLEAN_SHORT = new Set(["I", "s", "S", "f", "k", "v", "i", "4", "6", "N"]);
+const CURL_BOOLEAN_LONG = new Set([
+  "--head", "--silent", "--show-error", "--fail", "--fail-with-body", "--insecure", "--verbose", "--include",
+  "--ipv4", "--ipv6", "--no-buffer", "--compressed", "--no-progress-meter",
+]);
+const CURL_NUMERIC_VALUE_FLAGS = new Set(["-m", "--max-time", "--connect-timeout", "--retry", "--retry-delay", "--retry-max-time"]);
+/** A loopback URL written with nothing a URL parser could read two ways (no userinfo, fragment, backslash or glob). */
+const CURL_LOOPBACK_URL = /^(?:https?:\/\/)?(?:localhost|127(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?][A-Za-z0-9._~\-/%?&=+,:]*)?$/i;
+
+/**
+ * A curl invocation that only reads a service on this machine: GET or HEAD of loopback URLs (`curl -I
+ * http://127.0.0.1:8080/health`, `curl -sSf localhost:3000/ready -o /dev/null -w '%{http_code}'`).
+ *
+ * Everything else stays high risk (`high.network_tool`): any other host (an external host is an exfiltration
+ * channel, a private or link-local one is SSRF: cloud metadata, internal admin APIs), request bodies, uploads and
+ * other methods (`-d`, `-F`, `-T`, `-X POST`), following redirects off the machine (`-L`), files written or read
+ * (`-o` other than /dev/null, `-O`, `-K`, `-w @file`, `-H @file`), proxies, sockets, `--resolve`, credentials.
+ * A pipe of its output into a shell is denylisted before this is ever consulted.
+ */
+function isReadOnlyLoopbackCurl(args: readonly string[]): boolean {
+  let urls = 0;
+  const valueOk = (flag: string, value: string | undefined): boolean => {
+    if (value === undefined) return false;
+    if (CURL_NUMERIC_VALUE_FLAGS.has(flag)) return /^\d{1,4}(?:\.\d{1,3})?$/.test(value);
+    if (flag === "-o" || flag === "--output") return value === "/dev/null";
+    if (flag === "-w" || flag === "--write-out") return value.length <= 200 && !value.startsWith("@");
+    if (flag === "-H" || flag === "--header") return value.length <= 300 && !value.startsWith("@");
+    if (flag === "-A" || flag === "--user-agent") return value.length <= 200;
+    if (flag === "-X" || flag === "--request") return value === "GET" || value === "HEAD";
+    return false;
+  };
+  const takesValue = (flag: string) => CURL_NUMERIC_VALUE_FLAGS.has(flag) ||
+    ["-o", "--output", "-w", "--write-out", "-H", "--header", "-A", "--user-agent", "-X", "--request"].includes(flag);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i]!;
+    if (arg.startsWith("--")) {
+      const eq = arg.indexOf("=");
+      const flag = eq === -1 ? arg : arg.slice(0, eq);
+      if (CURL_BOOLEAN_LONG.has(flag) && eq === -1) continue;
+      if (!takesValue(flag)) return false;
+      const value = eq === -1 ? args[i += 1] : arg.slice(eq + 1);
+      if (!valueOk(flag, value)) return false;
+      continue;
+    }
+    if (arg.startsWith("-") && arg.length > 1) {
+      // A cluster of short flags: booleans, then at most one flag that takes the rest (or the next word).
+      for (let j = 1; j < arg.length; j += 1) {
+        const short = arg[j]!;
+        if (CURL_BOOLEAN_SHORT.has(short)) continue;
+        const flag = `-${short}`;
+        if (!takesValue(flag)) return false;
+        const rest = arg.slice(j + 1);
+        const value = rest !== "" ? rest : args[i += 1];
+        if (!valueOk(flag, value)) return false;
+        break;
+      }
+      continue;
+    }
+    if (!CURL_LOOPBACK_URL.test(arg)) return false;
+    urls += 1;
+  }
+  return urls > 0;
 }
 
 function elevateOneLevel(level: CommandRiskLevel): CommandRiskLevel {
@@ -1050,8 +1230,9 @@ export function classifyCommandRisk(
     }
   }
 
-  // 2. Sensitive path references (strip benign 2>/dev/null and 2>&1 first)
-  const sensitivePath = commandMentionsSensitivePath(stripBenignNullRedirects(command), operatingSystem);
+  // 2. Sensitive path references (strip benign 2>/dev/null and 2>&1 first, and an output discarded with
+  //    `-o /dev/null`: the null device is not a path anything can be read from or written to)
+  const sensitivePath = commandMentionsSensitivePath(stripBenignNullRedirects(command).replace(DISCARDED_OUTPUT_FLAG, "$1"), operatingSystem);
   if (sensitivePath) {
     level = maxRiskLevel(level, "high");
     reasons.add("high.sensitive_path");
@@ -1093,18 +1274,23 @@ export function classifyCommandRisk(
     reasons.add("high.write_redirection");
   }
 
-  // 6. Command chaining / substitutions / multi-line scripts
-  if (hasCommandSubstitutionOrChain(command)) {
+  // 6. Command or process substitution, backticks and background jobs can run anything: always high. A chain of
+  //    statements (`&&`, `||`, `;`, newlines) is judged statement by statement below instead: `df -h && free -m`
+  //    is as read-only as its parts, and an operator inside quotes is text, not a chain.
+  const chain = parseShellChain(stripBenignNullRedirects(command));
+  if (chain.unsafe || chain.malformed) {
     level = maxRiskLevel(level, "high");
     reasons.add("high.command_chaining");
   }
 
-  // 7. Pipeline inspection: pipes between read-only commands stay low; unknown binaries or sudo elevate
-  const normalizedForPipe = stripBenignNullRedirects(command);
-  const pipeSegments = normalizedForPipe.split(/(?<!\|)\|(?!\|)/);
+  // 7. Statement and pipeline inspection: read-only commands stay low however they are chained or piped; an
+  //    unknown binary, a mutation or sudo elevates the whole command.
+  const pipeSegments = chain.statements.flat();
   let anySudo = false;
+  let chainedHighStatement = false;
   for (const seg of pipeSegments) {
     const segResult = classifySingleSegment(seg);
+    if (chain.statements.length > 1 && isHighOrCriticalRisk(segResult.level)) chainedHighStatement = true;
     if (segResult.normalizedText) {
       for (const rule of CRITICAL_DENYLIST_RULES) {
         if (rule.test(segResult.normalizedText)) {
@@ -1119,6 +1305,12 @@ export function classifyCommandRisk(
       reasons.add(segResult.reason);
     }
     if (segResult.usedSudo) anySudo = true;
+  }
+
+  // A chain with a statement that is not read-only keeps the reason a reviewer knows it by.
+  if (chainedHighStatement || (chain.statements.length === 0 && !chain.malformed)) {
+    level = maxRiskLevel(level, "high");
+    reasons.add("high.command_chaining");
   }
 
   if (anySudo) {

@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({ perms: new Set<string>(), detail: vi.fn(), ser
 vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: () => ({ userId: "me" }) }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: (_: unknown, permission: string) => mocks.perms.has(permission) }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: mocks.servers } } }));
-vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: () => ({}) }));
+vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: () => ({}), isGlobalTeamManager: () => false }));
 vi.mock("@/lib/command/service", () => ({ getCommandRequestDetailForViewer: mocks.detail }));
 vi.mock("@/lib/snippet/service", () => ({ getSnippet: vi.fn(), snippetViewer: vi.fn() }));
 vi.mock("@/lib/i18n/translations", async importOriginal => ({ ...await importOriginal<object>(), getServerLocale: () => "en" }));

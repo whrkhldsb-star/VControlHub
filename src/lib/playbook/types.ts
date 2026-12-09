@@ -6,8 +6,11 @@
  * trigger types and step kinds.
  */
 
-export const TRIGGER_TYPES = ["cron", "metric"] as const;
+// "manual" fires on no schedule and no metric: it runs only when someone starts it (or an alert rule names it).
+export const TRIGGER_TYPES = ["cron", "metric", "manual"] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
+/** The triggers the platform fires by itself; a manual playbook has none. */
+export type AutomaticTriggerType = Exclude<TriggerType, "manual">;
 
 export const METRICS = ["cpu_usage", "mem_usage", "disk_usage"] as const;
 export type MetricName = (typeof METRICS)[number];
@@ -25,7 +28,10 @@ export type MetricTriggerConfig = {
   threshold: number;
 };
 
-export type TriggerConfig = CronTriggerConfig | MetricTriggerConfig;
+/** A manual playbook has nothing to configure. */
+export type ManualTriggerConfig = Record<string, never>;
+
+export type TriggerConfig = CronTriggerConfig | MetricTriggerConfig | ManualTriggerConfig;
 
 /**
  * Step kinds shipped in M04. Each kind has its own `config` shape; the
@@ -56,6 +62,25 @@ export type CallWebhookStepConfig = {
   body?: string; // JSON-encoded; executor will pass through
 };
 
+/**
+ * The outcomes a step summary reports. Each is a fixed sentence about the receipt's own fields (the linked command
+ * request, the attempt, the HTTP status), so the page can say it in the reader's language instead of showing the
+ * worker's English.
+ */
+export const PLAYBOOK_STEP_SUMMARY_CODES = [
+  "command_dispatched",
+  "command_completed",
+  "command_failed",
+  "command_timed_out",
+  "command_cancelled",
+  "command_rejected",
+  "command_outcome_unknown",
+  "notification_sent",
+  "dry_run",
+  "run_cancelled",
+] as const;
+export type PlaybookStepSummaryCode = (typeof PLAYBOOK_STEP_SUMMARY_CODES)[number];
+
 export type PlaybookStepResult = {
   stepId: string;
   status: "running" | "ok" | "failed" | "skipped" | "dry_run";
@@ -64,6 +89,11 @@ export type PlaybookStepResult = {
   // Truncated summary of the step's output; raw output is NOT persisted
   // to keep `stepResults` bounded.
   summary: string;
+  /**
+   * What `summary` says, as a code the page words in the reader's language (see PLAYBOOK_STEP_SUMMARY_CODES).
+   * `summary` stays the English fallback for the audit trail and for rows written before the code existed.
+   */
+  summaryCode?: PlaybookStepSummaryCode;
   error?: string;
   // Persisted before a command is awaited, allowing a reclaimed parent job
   // to resume polling without dispatching the remote command a second time.

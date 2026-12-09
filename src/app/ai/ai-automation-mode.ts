@@ -32,6 +32,8 @@ export type AiCapabilities = {
 	canApprove: boolean;
 	/** `server:read`: the pinned-server picker lists servers only with it. */
 	canReadServers: boolean;
+	/** `server:ssh`: the account may use the server tools, so a new conversation starts with them on (Confirm mode). */
+	canUseServerTools?: boolean;
 	/** The platform ceiling (`ai.maxAutomationMode`). */
 	aiMaxAutomationMode: MaxAutomationSetting;
 	selfReviewPolicy: SelfReviewPolicy;
@@ -105,7 +107,7 @@ export function permittedModes(caps: AiCapabilities): AutomationMode[] {
 	return AUTOMATION_MODES.filter((mode) => modeLockReason(mode, caps) === null);
 }
 
-export type EffectiveModeReason = "expired" | ModeLockReason;
+export type EffectiveModeReason = "expired" | ModeLockReason | "target_policy_ceiling";
 
 export type EffectiveMode = {
 	requested: AutomationMode;
@@ -130,6 +132,8 @@ export function resolveEffectiveMode(input: {
 	expiresAt?: string | null;
 	caps: AiCapabilities;
 	now: number;
+	/** The ceiling of the pinned servers' policy (`ConvItem.automationCeiling`), when one applies. */
+	targetCeiling?: AutomationMode | null;
 }): EffectiveMode {
 	const requested = isAutomationMode(input.requested) ? input.requested : "ASSISTED";
 	const reasons: EffectiveModeReason[] = [];
@@ -148,6 +152,12 @@ export function resolveEffectiveMode(input: {
 	if (rank > user) {
 		rank = user;
 		reasons.push("missing_permission");
+	}
+	// A customer or tag policy of the pinned servers: applied by the server to every action on them, and shown
+	// here so "Auto" never silently behaves like Confirm.
+	if (isAutomationMode(input.targetCeiling) && rank > modeRank(input.targetCeiling)) {
+		rank = modeRank(input.targetCeiling);
+		reasons.push("target_policy_ceiling");
 	}
 	const effective = AUTOMATION_MODES[rank] ?? "ASSISTED";
 	const active = effective === "FULL_AUTO" && expiresAt !== null && expiresAt > input.now;

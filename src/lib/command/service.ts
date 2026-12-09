@@ -26,8 +26,11 @@ export {
   getCommandRequestForViewer,
   listCommandRequestPage,
   listCommandRequests,
+  listRequestsRequiringIndividualReview,
   previewCommandSubmission,
   reviewCommandRequest,
+  type CommandApprovalReason,
+  type CommandRiskAckKind,
   type CommandRequestListFilter,
   type CommandRequestListOptions,
 } from "./service-requests";

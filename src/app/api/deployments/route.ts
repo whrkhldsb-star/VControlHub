@@ -11,6 +11,7 @@ import {
   listDeploymentRuns,
   listDeploymentTemplates,
 } from "@/lib/deployment/service";
+import { rolloutConcurrencySchema } from "@/lib/command/schema";
 import { requestLocale, withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
@@ -34,6 +35,13 @@ const createDeploymentSchema = z.object({
     .default({}),
   reason: z.string().trim().max(500, "Reason must be at most 500 characters").optional(),
   idempotencyKey: deploymentKey.optional(),
+  // Rollout of a multi-server deployment (ignored for one target).
+  canaryFirst: z.boolean().optional(),
+  maxConcurrency: rolloutConcurrencySchema.optional(),
+  stopOnFailure: z.boolean().optional(),
+  // The launcher approves what they launch. Only honoured where they may approve their own requests.
+  autoApprove: z.boolean().optional(),
+  acknowledgeRisk: z.boolean().optional(),
 });
 
 export async function GET(request: Request) {
@@ -140,7 +148,8 @@ export async function POST(request: Request) {
   };
   return withApiRoute(
     request,
-    options,
+    // A launcher who may execute and approve commands can approve their own deployment (see the service).
+    { ...options, optionalTokenPermissions: ["command:execute", "command:approve"] },
     async ({ session, body }) => {
       try {
         const parsed = isFormSubmission ? createDeploymentSchema.safeParse(await readRequestBody(request)) : { success: true as const, data: body };
@@ -153,16 +162,22 @@ export async function POST(request: Request) {
         const key = deploymentKey.optional().safeParse(request.headers.get("idempotency-key") ?? parsed.data.idempotencyKey);
         if (!key.success) throw new ValidationError(firstSchemaSentence(key.error) ?? t("backend.command.idempotencyKeyInUse"));
         const idempotencyKey = key.data;
+        const { canaryFirst, maxConcurrency, stopOnFailure, autoApprove, acknowledgeRisk, ...launch } = parsed.data;
         const deployment = await createDeploymentRunFromTemplate({
-          ...parsed.data,
+          ...launch,
           ...(idempotencyKey ? { idempotencyKey } : {}),
           requesterId: session.userId,
+          ...(canaryFirst || stopOnFailure || maxConcurrency !== undefined ? { rollout: { canaryFirst, maxConcurrency, stopOnFailure } } : {}),
+          ...(autoApprove ? { approval: { autoApprove, acknowledgeRisk } } : {}),
         }, session);
         await auditUserAction(session.userId, "deployment.create", {
           deploymentId: deployment.id,
           templateId: parsed.data.templateId,
           serverIds: parsed.data.serverIds,
           reason: parsed.data.reason ?? null,
+          ...(canaryFirst ? { canaryFirst: true } : {}),
+          ...(stopOnFailure ? { stopOnFailure: true } : {}),
+          ...(autoApprove ? { autoApproveRequested: true } : {}),
         }, undefined, session.currentTeamId);
         if (wantsHtmlResponse(request)) {
           return redirectToDeployments(request, { success: true });

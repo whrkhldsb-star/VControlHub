@@ -36,4 +36,18 @@ describe("ReviewCommandForm", () => {
 		fireEvent.click(checkbox);
 		expect(approveBtn).not.toBeDisabled();
 	});
+
+	it.each([
+		["critical", /严重/],
+		["denylisted", /黑名单/],
+	] as const)("S1-P2-3: words the acknowledgement for a %s command and blocks approval until it is ticked", (kind, wording) => {
+		renderWithI18n(<ReviewCommandForm commandRequestId="cmd_risk" requiresCriticalAck riskAckKind={kind} />);
+		const checkbox = screen.getByRole("checkbox", { name: wording });
+		expect(checkbox).toHaveAttribute("name", "acknowledgeCritical");
+		expect(screen.getByRole("button", { name: "批准执行" })).toBeDisabled();
+		// Rejecting a dangerous command never needs the acknowledgement.
+		expect(screen.getByRole("button", { name: "拒绝请求" })).not.toBeDisabled();
+		fireEvent.click(checkbox);
+		expect(screen.getByRole("button", { name: "批准执行" })).not.toBeDisabled();
+	});
 });

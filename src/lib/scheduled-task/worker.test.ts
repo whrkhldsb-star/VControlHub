@@ -23,7 +23,12 @@ const {
   infoMock,
   warnMock,
   errorMock,
+  findInFlightScheduledRunMock,
+  supersedePendingScheduledRequestsMock,
 } = vi.hoisted(() => ({
+  // One open approval per schedule (S1-P1-9): no run in flight and nothing to supersede unless a test says so.
+  findInFlightScheduledRunMock: vi.fn(),
+  supersedePendingScheduledRequestsMock: vi.fn(),
   scheduledTaskFindManyMock: vi.fn(),
   scheduledTaskUpdateManyMock: vi.fn(),
   scheduledTaskUpdateMock: vi.fn(),
@@ -81,6 +86,11 @@ vi.mock("./service", () => ({
   assertScheduledTaskOperatingSystem: assertScheduledTaskOperatingSystemMock,
 }));
 
+vi.mock("./supersede", () => ({
+  findInFlightScheduledRun: findInFlightScheduledRunMock,
+  supersedePendingScheduledRequests: supersedePendingScheduledRequestsMock,
+}));
+
 vi.mock("@/lib/job/service", () => ({
   enqueueJob: enqueueJobMock,
   claimNextJob: claimNextJobMock,
@@ -127,6 +137,39 @@ function makeJob(overrides: Partial<Record<string, unknown>> = {}) {
 }
 
 describe("scheduled-task durable job worker", () => {
+  it("S1-P1-9: skips an occurrence while the schedule's previous run is approved or still running", async () => {
+    const task = makeTask();
+    scheduledTaskFindManyMock.mockResolvedValueOnce([task]);
+    findInFlightScheduledRunMock.mockResolvedValueOnce({ commandRequestId: "cmd-running" });
+    await expect(dispatchDueScheduledTasks("test")).resolves.toEqual({ dispatched: 0 });
+    // No second copy next to the one in flight: the occurrence is recorded as skipped and the schedule moves on.
+    expect(findInFlightScheduledRunMock).toHaveBeenCalledWith("task-1");
+    expect(recordTaskRunMock).toHaveBeenCalledWith("task-1", expect.stringContaining("cmd-running"), "skipped", expect.anything());
+    expect(scheduledTaskUpdateManyMock).not.toHaveBeenCalled();
+    expect(createCommandRequestMock).not.toHaveBeenCalled();
+  });
+
+  it("S1-P1-9: a new occurrence expires the unapproved older request in its own transaction, without notifying again", async () => {
+    scheduledTaskFindManyMock.mockResolvedValueOnce([makeTask()]);
+    supersedePendingScheduledRequestsMock.mockResolvedValueOnce(["cmd-old"]);
+    const tx = { marker: "creating transaction" };
+    let quietBefore: boolean | undefined;
+    let quietAfter: boolean | undefined;
+    createCommandRequestMock.mockImplementationOnce(async (_input, _session, _source, record, options) => {
+      quietBefore = options.skipPendingNotification();
+      await record(tx, "cmd-new");
+      quietAfter = options.skipPendingNotification();
+      return { id: "cmd-new" };
+    });
+    await expect(dispatchDueScheduledTasks("test")).resolves.toEqual({ dispatched: 1 });
+    // In the transaction that creates the new request, after it is linked to its task: at most one stays open.
+    expect(supersedePendingScheduledRequestsMock).toHaveBeenCalledWith(tx, "task-1", "cmd-new");
+    expect(recordTaskDispatchMock.mock.invocationCallOrder[0]).toBeLessThan(supersedePendingScheduledRequestsMock.mock.invocationCallOrder[0]!);
+    // The approvers heard about the request this one replaces; the first occurrence still notifies.
+    expect(quietBefore).toBe(false);
+    expect(quietAfter).toBe(true);
+  });
+
   it("skips an occurrence when any of its targets lost the creator's connect grant", async () => {
     const task = makeTask({ teamId: "team", serverIds: ["srv-1", "srv-2"] });
     scheduledTaskFindManyMock.mockResolvedValueOnce([task]);
@@ -151,6 +194,8 @@ describe("scheduled-task durable job worker", () => {
     failJobMock.mockResolvedValue({ count: 1 });
     heartbeatJobMock.mockResolvedValue({ count: 1 });
     createCommandRequestMock.mockResolvedValue({ id: "cmd-1" });
+    findInFlightScheduledRunMock.mockResolvedValue(null);
+    supersedePendingScheduledRequestsMock.mockResolvedValue([]);
     reconcileScheduledTaskRunsMock.mockResolvedValue({ inspected: 0, reconciled: 0 });
     recordTaskDispatchMock.mockResolvedValue(undefined);
     recordTaskRunMock.mockResolvedValue(undefined);
@@ -221,7 +266,8 @@ describe("scheduled-task durable job worker", () => {
       approvalRequired: true,
       idempotencyKey: "scheduled-task:task-1:2026-01-01T00:00:00.000Z",
       // The guard locks and re-checks the task inside the request's transaction.
-    }, undefined, undefined, expect.any(Function), { scheduledTaskGuard: expect.any(Function) });
+      // And the pending-approval notification is left out when this occurrence replaced an unapproved older one.
+    }, undefined, undefined, expect.any(Function), { scheduledTaskGuard: expect.any(Function), skipPendingNotification: expect.any(Function) });
     expect(recordTaskDispatchMock).toHaveBeenCalledWith("task-1", "cmd-1", false, {
       occurrence: new Date("2026-01-01T00:00:00.000Z"),
       lease: expect.any(Date),

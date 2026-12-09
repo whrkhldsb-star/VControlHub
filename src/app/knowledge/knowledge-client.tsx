@@ -10,7 +10,8 @@ import { PageShell, PageHeader, SurfacePanel, EmptyState } from "@/components/pa
 import { PageGuide } from "@/components/page-guide";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { FormField, Notice } from "@/components/ui-primitives";
+import { Badge, FormField, Notice } from "@/components/ui-primitives";
+import { Dialog } from "@/components/ui/dialog";
 import { useAsyncAction } from "@/lib/hooks/use-async-action";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
@@ -23,7 +24,20 @@ type KnowledgeBase = {
   documentCount: number;
   chunkCount: number;
   updatedAt: string;
+  /** A disabled base keeps its documents and answers no search or chat question. */
+  isActive?: boolean;
 };
+
+/** Text files a document can be read from; anything else is pasted. */
+export const KNOWLEDGE_UPLOAD_EXTENSIONS = [".txt", ".md", ".markdown", ".json", ".yaml", ".yml"] as const;
+/** The server's limit for one document (characters). */
+export const KNOWLEDGE_DOCUMENT_MAX_CHARS = 200_000;
+
+/** A file chosen for upload: whether its name is one of the accepted text types. */
+export function isKnowledgeUploadName(name: string): boolean {
+  const lower = name.toLowerCase();
+  return KNOWLEDGE_UPLOAD_EXTENSIONS.some((extension) => lower.endsWith(extension));
+}
 
 type DocumentRow = {
   id: string;
@@ -43,9 +57,25 @@ type Hit = {
   content: string;
 };
 
-export function KnowledgeClient({ canManage }: { canManage: boolean }) {
+type CustomerOption = { id: string; name: string };
+type DocumentEditor = { id: string; title: string; content: string; original: { title: string; content: string }; loading: boolean; error: string | null };
+
+export function KnowledgeClient({
+  canManage,
+  needsCustomer = false,
+  customers = [],
+}: {
+  canManage: boolean;
+  /** No customer is selected (an account working across all customers): a new base needs one chosen. */
+  needsCustomer?: boolean;
+  customers?: CustomerOption[];
+}) {
   const { t } = useI18n();
   const { addToast } = useToast();
+  const [customerId, setCustomerId] = useState("");
+  const [baseEdit, setBaseEdit] = useState<{ id: string; name: string; description: string } | null>(null);
+  const [editor, setEditor] = useState<DocumentEditor | null>(null);
+  const uploadRef = useRef<HTMLInputElement | null>(null);
   const [bases, setBases] = useState<KnowledgeBase[]>([]);
   const [selectedId, setSelectedId] = useState<string>("");
   // The base shown now: a list loaded for another one (after an ingest or a
@@ -175,6 +205,7 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
           action: "create_base",
           name,
           description: description || undefined,
+          ...(needsCustomer && customerId ? { teamId: customerId } : {}),
         }),
       });
       clearIfUnchanged(setName, name, "");
@@ -196,7 +227,7 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
     if (!selectedId) return;
     setPanelError(null);
     await run("ingest", async () => {
-      const data = await csrfFetch<{ chunkCount: number }>("/api/knowledge", {
+      const data = await csrfFetch<{ chunkCount: number; duplicate?: boolean; document?: { title?: string } }>("/api/knowledge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -209,13 +240,104 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
       });
       clearIfUnchanged(setDocTitle, docTitle, "");
       clearIfUnchanged(setDocContent, docContent, "");
-      addToast(
-        "success",
-        t("knowledgePage.ingested", { count: data.chunkCount ?? 0 }),
-      );
+      // The same text is already in this base: nothing was added, and the document that holds it is named.
+      if (data.duplicate) addToast("info", t("knowledgePage.duplicate", { title: data.document?.title ?? "" }));
+      else addToast("success", t("knowledgePage.ingested", { count: data.chunkCount ?? 0 }));
       await loadBases();
       await loadDetail(selectedId);
     }, { fallback: t("knowledgePage.error"), onError: failIn("ingest") });
+  }
+
+  /** Read a chosen text file into the form: its name becomes the title (when none is typed), its text the content. */
+  async function readUpload(file: File | undefined) {
+    if (!file) return;
+    setPanelError(null);
+    if (!isKnowledgeUploadName(file.name)) {
+      failIn("ingest")(t("knowledgePage.uploadUnsupported", { types: KNOWLEDGE_UPLOAD_EXTENSIONS.join(" ") }));
+      return;
+    }
+    try {
+      const text = await file.text();
+      if (text.length > KNOWLEDGE_DOCUMENT_MAX_CHARS) {
+        failIn("ingest")(t("knowledgePage.uploadTooLarge", { limit: KNOWLEDGE_DOCUMENT_MAX_CHARS }));
+        return;
+      }
+      if (!text.trim() || text.includes("\u0000")) {
+        failIn("ingest")(t("knowledgePage.uploadNotText"));
+        return;
+      }
+      setDocContent(text);
+      setDocTitle((current) => current.trim() ? current : file.name.replace(/\.[^.]+$/, "").slice(0, 200));
+    } catch {
+      failIn("ingest")(t("knowledgePage.uploadNotText"));
+    }
+  }
+
+  async function saveBase() {
+    if (!baseEdit) return;
+    const target = baseEdit;
+    setPanelError(null);
+    await run(`edit-base-${target.id}`, async () => {
+      await csrfFetch("/api/knowledge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_base", knowledgeBaseId: target.id, name: target.name, description: target.description.trim() || null }),
+      });
+      setBaseEdit(null);
+      addToast("success", t("knowledgePage.baseUpdated"));
+      await loadBases();
+    }, { fallback: t("knowledgePage.error"), onError: failIn("bases") });
+  }
+
+  async function toggleBase(base: KnowledgeBase) {
+    setPanelError(null);
+    const enable = base.isActive === false;
+    await run(`toggle-base-${base.id}`, async () => {
+      await csrfFetch("/api/knowledge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "update_base", knowledgeBaseId: base.id, isActive: enable }),
+      });
+      addToast("success", t(enable ? "knowledgePage.baseEnabled" : "knowledgePage.baseDisabled"));
+      await loadBases();
+    }, { fallback: t("knowledgePage.error"), onError: failIn("bases") });
+  }
+
+  async function openDocument(doc: DocumentRow) {
+    setEditor({ id: doc.id, title: doc.title, content: "", original: { title: doc.title, content: "" }, loading: true, error: null });
+    try {
+      const data = await csrfFetch<{ document?: { title?: string; content?: string } }>("/api/knowledge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "get_document", documentId: doc.id }),
+      });
+      const title = data.document?.title ?? doc.title;
+      const content = data.document?.content ?? "";
+      setEditor((current) => current?.id === doc.id ? { id: doc.id, title, content, original: { title, content }, loading: false, error: null } : current);
+    } catch (e) {
+      setEditor((current) => current?.id === doc.id ? { ...current, loading: false, error: getErrorMessage(e, t("knowledgePage.error")) } : current);
+    }
+  }
+
+  async function saveDocument() {
+    if (!editor || !canManage) return;
+    const target = editor;
+    await run(`edit-doc-${target.id}`, async () => {
+      await csrfFetch("/api/knowledge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "update_document",
+          documentId: target.id,
+          ...(target.title.trim() !== target.original.title ? { title: target.title } : {}),
+          ...(target.content !== target.original.content ? { content: target.content } : {}),
+        }),
+      });
+      setEditor(null);
+      addToast("success", t("knowledgePage.documentUpdated"));
+      await loadDetail(selectedId);
+      await loadBases();
+    }, { fallback: t("knowledgePage.error"), onError: (message) => setEditor((current) => current ? { ...current, error: message } : current) });
   }
 
   async function search() {
@@ -305,6 +427,19 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
         >
           <div className="space-y-3">
             {panelNotice("bases")}
+            {canManage && needsCustomer && (
+              // No customer selected: say whose base this will be, instead of failing when it is created.
+              customers.length > 0 ? (
+                <FormField label={t("knowledgePage.customerLabel")} htmlFor="knowledge-base-customer" hint={t("knowledgePage.customerHint")}>
+                  <select id="knowledge-base-customer" data-input className={UI_INPUT} value={customerId} onChange={(e) => setCustomerId(e.target.value)}>
+                    <option value="">{t("knowledgePage.customerPlaceholder")}</option>
+                    {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+                  </select>
+                </FormField>
+              ) : (
+                <Notice tone="info" compact>{t("knowledgePage.customerRequired")}</Notice>
+              )
+            )}
             {canManage && (
               <div className="grid gap-3">
                 <FormField label={t("knowledgePage.namePlaceholder")} htmlFor="knowledge-base-name">
@@ -324,7 +459,7 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
                   />
                 </FormField>
                 <ActionButton variant="outline" className="w-fit"
-                  disabled={!name.trim() || busy !== null}
+                  disabled={!name.trim() || busy !== null || (needsCustomer && !customerId)}
                   onClick={() => void createBase()}>
                   {busy === "create" ? t("knowledgePage.working") : t("knowledgePage.create")}
                 </ActionButton>
@@ -353,11 +488,33 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
                       }}
                       className="min-w-0 flex-1 px-3 py-2 text-left text-xs text-[var(--text-secondary)]"
                     >
-                      <div className="font-semibold">{b.name}</div>
+                      <div className="flex flex-wrap items-center gap-1.5 font-semibold">
+                        <span>{b.name}</span>
+                        {b.isActive === false ? <Badge tone="warning">{t("knowledgePage.disabledBadge")}</Badge> : null}
+                      </div>
+                      {b.description ? <div className="mt-0.5 text-xs opacity-80">{b.description}</div> : null}
                       <div className="mt-0.5 text-xs opacity-80">
                         {t("knowledgePage.baseMeta", { docs: b.documentCount, chunks: b.chunkCount })}
                       </div>
                     </button>
+                    {canManage && (
+                      <ActionButton
+                        variant="outline"
+                        aria-label={t("knowledgePage.editBaseAria", { name: b.name })}
+                        disabled={busy !== null}
+                        onClick={() => setBaseEdit({ id: b.id, name: b.name, description: b.description ?? "" })}>
+                        {t("knowledgePage.edit")}
+                      </ActionButton>
+                    )}
+                    {canManage && (
+                      <ActionButton
+                        variant={b.isActive === false ? "success" : "warning"}
+                        aria-label={t(b.isActive === false ? "knowledgePage.enableBaseAria" : "knowledgePage.disableBaseAria", { name: b.name })}
+                        disabled={busy !== null}
+                        onClick={() => void toggleBase(b)}>
+                        {t(b.isActive === false ? "knowledgePage.enable" : "knowledgePage.disable")}
+                      </ActionButton>
+                    )}
                     {canManage && (
                       <ActionButton
                         variant="danger"
@@ -384,7 +541,9 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
           <div className="space-y-3">
             {panelNotice("ingest")}
             {/* Which base the document goes into: the one chosen in the list beside this panel. */}
-            {selectedBase ? (
+            {selectedBase?.isActive === false ? (
+              <Notice tone="warning" compact>{t("knowledgePage.ingestDisabledBase", { name: selectedBase.name })}</Notice>
+            ) : selectedBase ? (
               <p className="text-xs text-[var(--text-secondary)]">{t("knowledgePage.ingestTarget", { name: selectedBase.name })}</p>
             ) : canManage ? (
               <Notice tone="info" compact>{t("knowledgePage.ingestNeedsBase")}</Notice>
@@ -410,11 +569,32 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
                     disabled={!selectedId}
                   />
                 </FormField>
-                <ActionButton variant="success" className="w-fit"
-                  disabled={!selectedId || !docTitle.trim() || !docContent.trim() || busy !== null}
-                  onClick={() => void ingest()}>
-                  {busy === "ingest" ? t("knowledgePage.working") : t("knowledgePage.ingest")}
-                </ActionButton>
+                <div className="flex flex-wrap items-center gap-2">
+                  <ActionButton variant="success" className="w-fit"
+                    disabled={!selectedId || selectedBase?.isActive === false || !docTitle.trim() || !docContent.trim() || busy !== null}
+                    onClick={() => void ingest()}>
+                    {busy === "ingest" ? t("knowledgePage.working") : t("knowledgePage.ingest")}
+                  </ActionButton>
+                  {/* A text file instead of pasting: read in the browser into the two fields above. */}
+                  <input
+                    ref={uploadRef}
+                    type="file"
+                    data-knowledge-upload=""
+                    className="sr-only"
+                    tabIndex={-1}
+                    aria-label={t("knowledgePage.upload")}
+                    accept={KNOWLEDGE_UPLOAD_EXTENSIONS.join(",")}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = "";
+                      void readUpload(file);
+                    }}
+                  />
+                  <ActionButton variant="outline" className="w-fit" disabled={!selectedId || busy !== null} onClick={() => uploadRef.current?.click()}>
+                    {t("knowledgePage.upload")}
+                  </ActionButton>
+                  <span className="text-xs text-[var(--text-muted)]">{t("knowledgePage.uploadHint", { types: KNOWLEDGE_UPLOAD_EXTENSIONS.join(" ") })}</span>
+                </div>
               </>
             )}
             <div className="max-h-48 space-y-2 overflow-auto">
@@ -430,6 +610,12 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
                       {getDomainStatusLabel(t, d.status)} · {t("knowledgePage.chunkCount", { count: d.chunkCount })}
                     </div>
                   </div>
+                  <ActionButton size="sm" variant="outline"
+                    aria-label={t(canManage ? "knowledgePage.editDocumentAria" : "knowledgePage.viewDocumentAria", { name: d.title })}
+                    disabled={busy !== null}
+                    onClick={() => void openDocument(d)}>
+                    {t(canManage ? "knowledgePage.edit" : "knowledgePage.view")}
+                  </ActionButton>
                   {canManage && (
                     <ActionButton size="sm" variant="danger" 
                       disabled={busy !== null}
@@ -505,6 +691,60 @@ export function KnowledgeClient({ canManage }: { canManage: boolean }) {
         </div>
       </SurfacePanel>
       <p className="mt-4 text-xs text-[var(--text-muted)]">{t("knowledgePage.aiHint")}</p>
+      {baseEdit ? (
+        <Dialog
+          open
+          size="md"
+          onClose={() => setBaseEdit(null)}
+          busy={busy === `edit-base-${baseEdit.id}`}
+          title={t("knowledgePage.editBaseTitle")}
+          closeLabel={t("common.close")}
+        >
+          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void saveBase(); }}>
+            <FormField label={t("knowledgePage.namePlaceholder")} htmlFor="knowledge-base-edit-name">
+              <input id="knowledge-base-edit-name" className={UI_INPUT} maxLength={120} value={baseEdit.name}
+                onChange={(e) => setBaseEdit((current) => current ? { ...current, name: e.target.value } : current)} />
+            </FormField>
+            <FormField label={t("knowledgePage.descPlaceholder")} htmlFor="knowledge-base-edit-description">
+              <input id="knowledge-base-edit-description" className={UI_INPUT} maxLength={500} value={baseEdit.description}
+                onChange={(e) => setBaseEdit((current) => current ? { ...current, description: e.target.value } : current)} />
+            </FormField>
+            <ActionButton type="submit" disabled={!baseEdit.name.trim() || busy !== null}>
+              {busy === `edit-base-${baseEdit.id}` ? t("knowledgePage.working") : t("common.saveChanges")}
+            </ActionButton>
+          </form>
+        </Dialog>
+      ) : null}
+      {editor ? (
+        <Dialog
+          open
+          size="xl"
+          onClose={() => setEditor(null)}
+          busy={busy === `edit-doc-${editor.id}`}
+          title={t(canManage ? "knowledgePage.editDocumentTitle" : "knowledgePage.viewDocumentTitle")}
+          closeLabel={t("common.close")}
+        >
+          <form className="space-y-3" onSubmit={(event) => { event.preventDefault(); void saveDocument(); }}>
+            {editor.error ? <Notice tone="danger" compact>{editor.error}</Notice> : null}
+            <FormField label={t("knowledgePage.docTitlePlaceholder")} htmlFor="knowledge-doc-edit-title">
+              <input id="knowledge-doc-edit-title" className={UI_INPUT} maxLength={200} value={editor.title} readOnly={!canManage}
+                onChange={(e) => setEditor((current) => current ? { ...current, title: e.target.value } : current)} />
+            </FormField>
+            <FormField label={t("knowledgePage.docContentLabel")} htmlFor="knowledge-doc-edit-content">
+              <textarea id="knowledge-doc-edit-content" className={`${UI_INPUT} min-h-72 font-mono text-xs`}
+                value={editor.loading ? t("knowledgePage.working") : editor.content} readOnly={!canManage || editor.loading}
+                onChange={(e) => setEditor((current) => current ? { ...current, content: e.target.value } : current)} />
+            </FormField>
+            {canManage ? (
+              <ActionButton type="submit"
+                disabled={editor.loading || busy !== null || !editor.title.trim() || !editor.content.trim() ||
+                  (editor.title.trim() === editor.original.title && editor.content === editor.original.content)}>
+                {busy === `edit-doc-${editor.id}` ? t("knowledgePage.working") : t("common.saveChanges")}
+              </ActionButton>
+            ) : null}
+          </form>
+        </Dialog>
+      ) : null}
       <ConfirmDialog
         open={documentPendingDelete !== null}
         title={t("knowledgePage.deleteDocumentTitle")}

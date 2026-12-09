@@ -2,7 +2,7 @@ import { arrayMove } from "@dnd-kit/sortable";
 import { formatDateTime } from "@/lib/datetime/format";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 
-export type TriggerType = "cron" | "metric";
+export type TriggerType = "cron" | "metric" | "manual";
 export type StepType = "run_command" | "send_notification" | "call_webhook";
 
 export type ServerOption = {
@@ -42,9 +42,30 @@ export type RunStepSummary = {
 	stepId: string;
 	status: "running" | "ok" | "failed" | "skipped" | "dry_run" | string;
 	summary?: string;
+	/** A fixed outcome the page words itself (playbooksPage.stepSummary.*); `summary` is the worker's English. */
+	summaryCode?: string;
 	error?: string;
 	commandRequestId?: string;
 };
+
+type Translate = (k: string, vars?: Record<string, string | number>) => string;
+
+/**
+ * What a step's receipt says, in the reader's language when the worker recorded a known outcome. Receipts written
+ * before the codes existed, and webhook descriptions, keep their stored text.
+ */
+export function stepSummaryText(t: Translate, step: RunStepSummary): string {
+	if (step.summaryCode) {
+		const key = `playbooksPage.stepSummary.${step.summaryCode}`;
+		const text = t(key, { id: step.commandRequestId ?? "" });
+		if (text !== key) return text;
+	}
+	return step.summary || step.error || "";
+}
+
+export function isActiveRunStatus(status: string): boolean {
+	return status === "queued" || status === "running";
+}
 
 export type RunSummary = {
 	id: string;
@@ -130,6 +151,8 @@ export function stepPayload(step: SerializedStep): SerializedStep {
 
 /** A trigger's settings in the shape the form sends, so a saved playbook's compare with the form's. */
 function triggerConfigOf(triggerType: TriggerType, config: Record<string, unknown>): Record<string, unknown> {
+	// A manual playbook has no settings: whatever an old row still carries is not a difference.
+	if (triggerType === "manual") return {};
 	return triggerType === "cron"
 		? { expression: String(config.expression ?? "") }
 		: { metric: config.metric, operator: config.operator, threshold: Number(config.threshold) };

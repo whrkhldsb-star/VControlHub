@@ -1,6 +1,6 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { serverTeamWhere } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
 import { getCommandRequestDetailForViewer } from "@/lib/command/service";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
@@ -56,6 +56,6 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 	}
 	return <PageShell>{header}{notice && <Notice tone="warning" className="mb-3">{notice}</Notice>}
 		<DirectCommandComposer key={JSON.stringify([session.userId, session.currentTeamId, serverId, snippetId, fromRequestId, notice])} servers={servers} initial={initial}
-			allowDirectExecution={sessionHasPermission(session, "command:execute")} canReadRequests={canRead} canReadSavedSnippets={canReadSnippets} canReadTasks={sessionHasPermission(session, "task:read")} />
+			allowDirectExecution={sessionHasPermission(session, "command:execute")} canManagePolicy={isGlobalTeamManager(session)} canReadRequests={canRead} canReadSavedSnippets={canReadSnippets} canReadTasks={sessionHasPermission(session, "task:read")} />
 	</PageShell>;
 }

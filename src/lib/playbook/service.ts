@@ -16,7 +16,7 @@ import { activeCustomerTeamWhere, isGlobalTeamManager, liveCustomerRowsWhere, lo
 import { prisma } from "@/lib/db";
 import { auditUserAction } from "@/lib/audit/service";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { NotFoundError, ValidationError, BusinessError, ForbiddenError } from "@/lib/errors";
+import { NotFoundError, ValidationError, BusinessError, ConflictError, ForbiddenError } from "@/lib/errors";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { PLAYBOOK_APPROVAL_PERMISSION, PLAYBOOK_COMMAND_PERMISSION, PLAYBOOK_RUN_PERMISSION } from "./permissions";
 
@@ -29,6 +29,7 @@ import type {
   PlaybookRecord,
   PlaybookRunRecord,
   PlaybookStep,
+  PlaybookStepResult,
   TriggerConfig,
   TriggerType,
 } from "./types";
@@ -265,8 +266,9 @@ export async function createPlaybook(
   createdById: string,
   session?: TeamSession | null,
 ) {
-  // The create schema supports cron and metric triggers, both automatic when enabled.
-  if (input.enabled && session && !sessionHasPermission(session, PLAYBOOK_RUN_PERMISSION)) {
+  // Cron and metric triggers fire by themselves once enabled, as the owner. A manual playbook only runs when
+  // someone holding playbook:run starts it, so saving one enabled starts nothing.
+  if (input.enabled && input.triggerType !== "manual" && session && !sessionHasPermission(session, PLAYBOOK_RUN_PERMISSION)) {
     throw new ForbiddenError(t("backend.playbook.triggerChangeRequiresRun"));
   }
   await assertPlaybookStepsInScope(input.steps as PlaybookStep[], session?.currentTeamId ?? null, session);
@@ -275,9 +277,12 @@ export async function createPlaybook(
   } catch (error) {
     throw new ValidationError(error instanceof Error ? error.message : String(error));
   }
-  const triggerConfig = input.triggerType === "cron" && isCronTriggerConfig(input.triggerConfig)
-    ? { expression: normalizePlaybookCronExpression(input.triggerConfig.expression) }
-    : input.triggerConfig;
+  const triggerConfig = input.triggerType === "manual"
+    // Whatever was sent with it, a manual playbook keeps no schedule or threshold.
+    ? {}
+    : input.triggerType === "cron" && isCronTriggerConfig(input.triggerConfig)
+      ? { expression: normalizePlaybookCronExpression(input.triggerConfig.expression) }
+      : input.triggerConfig;
   const nextRunAt = input.enabled && input.triggerType === "cron" && isCronTriggerConfig(triggerConfig)
     ? computeNextPlaybookCronRun(triggerConfig.expression)
     : null;
@@ -333,6 +338,8 @@ function stableJson(value: unknown): string {
 }
 
 function sameTriggerConfig(a: TriggerConfig, b: TriggerConfig) {
+  // Neither a schedule nor a threshold on either side: two manual configurations.
+  if (!isCronTriggerConfig(a) && !isMetricTriggerConfig(a) && !isCronTriggerConfig(b) && !isMetricTriggerConfig(b)) return true;
   if (isCronTriggerConfig(a) && isCronTriggerConfig(b)) return a.expression.trim().split(/\s+/).join(" ") === b.expression.trim().split(/\s+/).join(" ");
   return isMetricTriggerConfig(a) && isMetricTriggerConfig(b)
     && a.metric === b.metric && a.operator === b.operator && a.threshold === b.threshold;
@@ -370,8 +377,9 @@ export async function updatePlaybook(
     const effectiveTriggerConfig = (rest.triggerConfig ?? existing.triggerConfig) as TriggerConfig;
     const effectiveEnabled = rest.enabled ?? existing.enabled;
     const triggerProvided = rest.triggerType !== undefined || rest.triggerConfig !== undefined;
+    // A manual playbook has no configuration to compare: only the type decides whether its trigger changed.
     const triggerChanged = triggerProvided && (effectiveTriggerType !== existing.triggerType
-      || !sameTriggerConfig(effectiveTriggerConfig, existing.triggerConfig));
+      || (effectiveTriggerType !== "manual" && !sameTriggerConfig(effectiveTriggerConfig, existing.triggerConfig)));
     const schedulingChanged = triggerChanged || rest.enabled !== undefined || rest.chainRetry !== undefined;
     const lacksRun = session && !sessionHasPermission(session, PLAYBOOK_RUN_PERMISSION);
     // Unattended runs use the owner's authority, including when the caller only edits the steps.
@@ -397,9 +405,11 @@ export async function updatePlaybook(
         throw new ValidationError(error instanceof Error ? error.message : String(error));
       }
     }
-    const normalizedTriggerConfig = triggerProvided && effectiveTriggerType === "cron" && isCronTriggerConfig(effectiveTriggerConfig)
-      ? { expression: normalizePlaybookCronExpression(effectiveTriggerConfig.expression) }
-      : effectiveTriggerConfig;
+    const normalizedTriggerConfig: TriggerConfig = effectiveTriggerType === "manual"
+      ? {}
+      : triggerProvided && effectiveTriggerType === "cron" && isCronTriggerConfig(effectiveTriggerConfig)
+        ? { expression: normalizePlaybookCronExpression(effectiveTriggerConfig.expression) }
+        : effectiveTriggerConfig;
     const data: Prisma.PlaybookUncheckedUpdateManyInput = {};
     if (rest.name !== undefined) data.name = rest.name;
     // A playbook whose creator is gone runs as nobody; an administrator takes it over (R0-07).
@@ -413,7 +423,8 @@ export async function updatePlaybook(
     }
     if (rest.description !== undefined) data.description = rest.description;
     if (rest.triggerType !== undefined) data.triggerType = rest.triggerType;
-    if (rest.triggerConfig !== undefined) {
+    // Switching to manual drops the old schedule or threshold even when no configuration was sent with it.
+    if (rest.triggerConfig !== undefined || (triggerChanged && effectiveTriggerType === "manual")) {
       data.triggerConfig = toJsonValue(normalizedTriggerConfig);
     }
     if (rest.steps !== undefined) {
@@ -604,7 +615,9 @@ export async function runPlaybook(input: {
     }
     narrowedPlaybook = narrowPlaybook(playbook);
     auditTeamId = playbook.teamId ?? null;
-    if (!narrowedPlaybook.enabled) {
+    // A dry run plans the chain and touches nothing, so a playbook can be checked before it is switched on.
+    // Running it for real stays refused while it is disabled.
+    if (!narrowedPlaybook.enabled && !input.dryRun) {
       throw new BusinessError(
         t("backend.playbook.disabledWithId", { id: input.playbookId }),
       );
@@ -651,4 +664,119 @@ export async function runPlaybook(input: {
     );
   }
   return narrowPlaybookRun(run, run.triggerContext, mayReadCommandSteps(input.session));
+}
+
+const ACTIVE_PLAYBOOK_RUN_STATUSES = ["queued", "running"] as const;
+const CANCELLABLE_STEP_COMMAND_STATUSES = ["PENDING_APPROVAL", "APPROVED", "RUNNING"] as const;
+
+/**
+ * Stop a queued or running run.
+ *
+ * The run row is the executor's fence: every progress write, lease check and command creation of the chain requires
+ * `status = 'running'`, so flipping it to `cancelled` first means the worker dispatches nothing further (its next
+ * check loses the lease and it lets go without touching the row). The durable job is cancelled in the same
+ * transaction so it is neither reclaimed nor retried, and only then is the step's live command request cancelled:
+ * that stops the remote process, which cancelling the chain alone would leave running to completion.
+ */
+export async function cancelPlaybookRun(input: {
+  playbookId: string;
+  runId: string;
+  session: TeamSession;
+}): Promise<PlaybookRunRecord> {
+  const scope = playbookTeamWhere(input.session);
+  const where = { AND: [{ id: input.runId, playbookId: input.playbookId }, scope, { playbook: scope }] };
+  const row = await prisma.playbookRun.findFirst({ where });
+  if (!row) throw new NotFoundError(t("backend.playbook.runNotFound"));
+  const showCommands = mayReadCommandSteps(input.session);
+  // Asked twice (two tabs, a double click): the run is already where the caller wants it.
+  if (row.status === "cancelled") return narrowPlaybookRun(row, row.triggerContext, showCommands);
+  if (!ACTIVE_PLAYBOOK_RUN_STATUSES.some((status) => status === row.status)) {
+    throw new ConflictError(t("backend.playbook.runAlreadyFinished"));
+  }
+
+  const now = new Date();
+  const cancelled = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.playbookRun.updateMany({
+      where: { id: row.id, status: { in: [...ACTIVE_PLAYBOOK_RUN_STATUSES] } },
+      data: { status: "cancelled", completedAt: now, errorMessage: null },
+    });
+    if (claimed.count === 0) return false;
+    // Read after the flip: the executor can no longer write, so this is the final progress.
+    const latest = await tx.playbookRun.findUnique({ where: { id: row.id }, select: { stepResults: true } });
+    const results = (Array.isArray(latest?.stepResults) ? latest.stepResults : []) as unknown as PlaybookStepResult[];
+    if (results.some((result) => result?.status === "running")) {
+      await tx.playbookRun.update({
+        where: { id: row.id },
+        data: {
+          stepResults: toJsonValue(results.map((result) => result?.status === "running"
+            // The step did not finish. Its receipt keeps what it had (the command link, a dispatched marker).
+            ? { ...result, status: "skipped", completedAt: now.toISOString(), summary: "run cancelled", summaryCode: "run_cancelled" }
+            : result)),
+        },
+      });
+    }
+    if (row.jobId) {
+      await tx.job.updateMany({
+        where: { id: row.jobId, type: "playbook.run", status: { in: ["PENDING", "RUNNING"] } },
+        data: {
+          status: "CANCELLED", cancelledAt: now, completedAt: now, progress: null,
+          workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null,
+        },
+      });
+    }
+    return true;
+  });
+
+  const cancelledCommandIds: string[] = [];
+  if (cancelled) {
+    // By the executor's idempotency key rather than the receipts: a command created just before the flip may not
+    // have reached `stepResults` yet. A command created after it cannot exist (its transaction checks the fence).
+    const commands = await prisma.commandRequest.findMany({
+      where: {
+        idempotencyKey: { startsWith: `playbook:${row.id}:step:` },
+        teamId: row.teamId,
+        status: { in: [...CANCELLABLE_STEP_COMMAND_STATUSES] },
+      },
+      select: { id: true },
+    });
+    if (commands.length > 0) {
+      const { cancelCommandRequest } = await import("@/lib/command/service");
+      for (const command of commands) {
+        try {
+          await cancelCommandRequest({
+            commandRequestId: command.id,
+            actorId: input.session.userId,
+            reason: `Playbook run ${row.id} was cancelled`,
+          });
+          cancelledCommandIds.push(command.id);
+        } catch {
+          // It finished by itself in the meantime: nothing left to stop.
+        }
+      }
+    }
+    // Recorded under the run action (the audit labels have no separate "cancel" entry): the detail says what happened.
+    await auditUserAction(
+      input.session.userId,
+      "playbook.run",
+      {
+        playbookId: row.playbookId,
+        runId: row.id,
+        dryRun: row.dryRun,
+        status: "cancelled",
+        cancelled: true,
+        cancelledCommandRequestIds: cancelledCommandIds,
+      },
+      "WARNING",
+      row.teamId ?? null,
+    );
+    const { publishOperationTasksUpdated } = await import("@/lib/ws/operation-task-events");
+    publishOperationTasksUpdated({ source: "job", teamId: row.teamId ?? null, ownerUserId: row.createdById ?? null });
+  }
+
+  const after = await prisma.playbookRun.findFirst({ where });
+  if (!after) throw new NotFoundError(t("backend.playbook.runNotFound"));
+  // Lost the race to the worker finishing the chain: say so instead of reporting a cancellation that did not happen.
+  if (!cancelled && after.status !== "cancelled") throw new ConflictError(t("backend.playbook.runAlreadyFinished"));
+  const [run] = await projectRuns([after], input.session);
+  return run ?? narrowPlaybookRun(after, after.triggerContext, showCommands);
 }

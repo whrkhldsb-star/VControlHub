@@ -1710,7 +1710,8 @@ describe("command service execution flow", () => {
       },
       data: expect.objectContaining({
         status: "FAILED",
-        stderr: expect.stringContaining("service restart"),
+        // Written in the platform's language (zh without a request), not as a fixed English sentence.
+        stderr: expect.stringContaining("服务重启"),
         exitCode: 255,
         finishedAt: now,
       }),

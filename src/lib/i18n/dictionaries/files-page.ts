@@ -309,7 +309,7 @@ export const en: Record<string, string> = {
 	"filesPage.syncJobs.deleteOrphans": "Delete files missing from the source (mirror only)",
 	"filesPage.syncJobs.deleteOrphansOn": "deletes orphans",
 	"filesPage.syncJobs.deleteOrphansHint": "In mirror mode, files the source no longer has are removed from the target; system directories are refused.",
-	"filesPage.syncJobs.forwardExact": "Exact mirror: copy from {source} to {target} and delete extra files in {target}",
+	"filesPage.syncJobs.forwardExact": "Exact mirror: copy from {source} to {target}; extra files in {target} will be deleted",
 	"filesPage.syncJobs.deleteOrphansWarning": "Destructive: every run, scheduled runs included, permanently deletes files and folders in {target} that the source does not have. They cannot be restored from the recycle bin.",
 	"filesPage.syncJobs.deleteOrphansConfirmTitle": "Delete extra files on the target?",
 	"filesPage.syncJobs.deleteOrphansConfirmCreate": "Every run of this job, scheduled runs included, will make this target directory an exact copy of the source:",

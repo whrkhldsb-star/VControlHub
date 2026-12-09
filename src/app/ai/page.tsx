@@ -11,6 +11,7 @@ import {
   listChatProviders,
   listConversations,
   disclosablePinnedServerIds,
+  pinnedAutomationCeiling,
   serializeConversationListItem,
   serializeProvider,
 } from "@/lib/ai/service";
@@ -77,7 +78,14 @@ export default async function AiPage({
       },
       include: { provider: { select: { id: true, name: true, type: true } } },
     });
-    if (targetedConv) allConversations.unshift({ ...targetedConv, pinnedServerIds: await disclosablePinnedServerIds(targetedConv.pinnedServerIds ?? [], session) });
+    if (targetedConv) {
+      allConversations.unshift({
+        ...targetedConv,
+        // The ceiling comes from the stored pins; only the pins the viewer may read are disclosed.
+        automationCeiling: await pinnedAutomationCeiling(targetedConv.pinnedServerIds ?? []),
+        pinnedServerIds: await disclosablePinnedServerIds(targetedConv.pinnedServerIds ?? [], session),
+      });
+    }
   }
   // "Ask AI" deep links (server cards, alert pages…) prefill the composer via
   // ?q=. Bounded like any user-supplied string rendered back into the page.
@@ -91,6 +99,7 @@ export default async function AiPage({
     canExecute: sessionHasPermission(session, "command:execute"),
     canApprove: sessionHasPermission(session, "command:approve"),
     canReadServers,
+    canUseServerTools: sessionHasPermission(session, "server:ssh"),
     aiMaxAutomationMode: policies.aiMaxAutomationMode,
     selfReviewPolicy: policies.commandSelfReview,
     isPlatformAdmin: sessionHasPermission(session, "team:manage"),

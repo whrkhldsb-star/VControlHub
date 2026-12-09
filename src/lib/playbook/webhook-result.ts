@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { PlaybookStep, PlaybookStepResult } from "./types";
+import { PLAYBOOK_STEP_SUMMARY_CODES, type PlaybookStep, type PlaybookStepResult } from "./types";
 
 type WebhookStep = Extract<PlaybookStep, { type: "call_webhook" }>;
 
@@ -61,6 +61,8 @@ const historyReceipt = z.object({
   startedAt: historyTimestamp,
   completedAt: historyTimestamp,
   summary: z.string().catch(""),
+  // A fixed code the page words in the reader's language; anything unrecognized is dropped, never shown.
+  summaryCode: z.enum(PLAYBOOK_STEP_SUMMARY_CODES).optional().catch(undefined),
   error: z.string().optional().catch(undefined),
   commandRequestId: z.string().optional().catch(undefined),
   httpStatus: z.number().int().min(100).max(599).optional().catch(undefined),

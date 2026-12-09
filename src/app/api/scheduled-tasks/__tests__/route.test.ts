@@ -25,6 +25,8 @@ vi.mock("@/lib/auth/bearer-token", async importOriginal => ({
 vi.mock("@/lib/scheduled-task/service", () => ({
   createScheduledTask: mocks.createScheduledTask,
   listScheduledTasks: mocks.listScheduledTasks,
+  // Run history per task (S1-P2-11); these tests are about the task rows themselves.
+  listRecentScheduledTaskRuns: vi.fn(async () => ({})),
   updateScheduledTask: mocks.updateScheduledTask,
   deleteScheduledTask: mocks.deleteScheduledTask,
   retryScheduledTask: mocks.retryScheduledTask,

@@ -39,7 +39,7 @@ export type ServerDisclosureGrants = {
 };
 
 type ServerGrantDb = {
-  server?: { findMany?: (args: never) => Promise<unknown> };
+  server?: { findMany?: (args: never) => Promise<unknown>; findUnique?: (args: never) => Promise<unknown> };
 };
 
 function teamScope(session: HostedActionSession): TeamSession {
@@ -75,6 +75,33 @@ export async function loadServerDisclosureGrants(
     }
   }
   return { read, connect };
+}
+
+/** Deleted servers are looked up one by one: more unreadable ids than this are not examined (none counts as deleted). */
+const MAX_DELETION_PROBES = 50;
+
+/**
+ * Servers among `ids` that no longer exist at all. A deleted server is not a revoked grant: nobody can read it
+ * any more, and nothing can be asked of it. Each id is read by its primary key, outside the viewer's scope (the
+ * answer is only "is there still such a row"), and it is only ever used to stop a deletion from withholding what
+ * was generated in LATER turns. Anything that is not a clear "no such row" (a failed read, a client without the
+ * lookup) leaves the server counted as existing: unknown is never taken for deleted.
+ */
+export async function loadDeletedServerIds(ids: Iterable<string>, db: ServerGrantDb = prisma): Promise<Set<string>> {
+  const wanted = [...new Set([...ids].filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const deleted = new Set<string>();
+  if (wanted.length === 0 || wanted.length > MAX_DELETION_PROBES) return deleted;
+  const findUnique = db.server?.findUnique as undefined | ((args: unknown) => Promise<unknown>);
+  if (typeof findUnique !== "function") return deleted;
+  await Promise.all(wanted.map(async (id) => {
+    try {
+      const row = await findUnique.call(db.server, { where: { id }, select: { id: true } });
+      if (row === null) deleted.add(id);
+    } catch {
+      // Unknown: counted as existing.
+    }
+  }));
+  return deleted;
 }
 
 export type DisclosableAction = {
@@ -117,6 +144,24 @@ export function actionDisclosure(
   const allVisible = allowed && ids.every((id) => visible.has(id)) &&
     (action.actionType !== "query_traffic" || visibleTrafficSummary(action.result, visible, action.actionType));
   return { visible, allowed, allVisible, ...(!bodyVisible && { sourceHidden: true as const }) };
+}
+
+/**
+ * True when the only reason the viewer cannot see an action is that servers it names were deleted: the viewer may
+ * read this kind of action, and every target that still exists is visible to them. Such an action stays withheld
+ * itself (there is no server to check a grant against), but it no longer withholds replies of later turns.
+ */
+export function sourceOnlyLostToDeletion(
+  session: HostedActionSession,
+  grants: ServerDisclosureGrants,
+  action: DisclosableAction,
+  deleted: ReadonlySet<string>,
+): boolean {
+  if (deleted.size === 0) return false;
+  const ids = collectHostedActionServerIds(action);
+  if (!ids.some((id) => deleted.has(id))) return false;
+  const disclosure = actionDisclosure(session, grants, action);
+  return disclosure.allowed && ids.every((id) => disclosure.visible.has(id) || deleted.has(id));
 }
 
 /** Convenience for one action: load the grants it needs and apply the predicate. */
@@ -405,6 +450,10 @@ export async function evaluateDisclosureDependencies(
     for (const id of deps.knowledgeBases) knowledgeIds.add(id);
   }
   const [grants, knowledge] = await Promise.all([loadServerDisclosureGrants(session, serverIds, db), loadVisibleKnowledgeBases(session, knowledgeIds, db)]);
+  // These are sources (what a reply or a card was generated from), never the thing shown itself: one lost only
+  // because its server was deleted does not withhold what came after it. A revoked grant still does.
+  const unreadable = [...serverIds].filter((id) => !grants.read.has(id));
+  const deleted = unreadable.length ? await loadDeletedServerIds(unreadable, db).catch(() => new Set<string>()) : new Set<string>();
   const actionVisible = new Map<string, boolean>();
   const fullListingVisible = new Map<string, boolean>();
   for (const [id, action] of actions) {
@@ -413,13 +462,13 @@ export async function evaluateDisclosureDependencies(
   const visible = (deps: DisclosureDependencies): boolean => !deps.unbounded &&
     listingBodiesVisible(deps, session) &&
     deps.actions.every((id) => visibleAction(id) && (fullListingVisible.get(id) === true || deps.projectedListings?.includes(id))) &&
-    deps.servers.every((server) => sessionHasPermission(session, "server:read") && serverDependencyVisible(grants, server)) &&
+    deps.servers.every((server) => deleted.has(server.id) || (sessionHasPermission(session, "server:read") && serverDependencyVisible(grants, server))) &&
     deps.knowledgeBases.every((id) => knowledge.has(id));
   function visibleAction(id: string): boolean {
     if (actionVisible.has(id)) return actionVisible.get(id)!;
     const row = actions.get(id);
     actionVisible.set(id, false); // A malformed dependency cycle cannot establish visibility.
-    const ok = Boolean(row && actionDisclosure(session, grants, row).allVisible && visible(origins.get(id)!));
+    const ok = Boolean(row && (actionDisclosure(session, grants, row).allVisible || sourceOnlyLostToDeletion(session, grants, row, deleted)) && visible(origins.get(id)!));
     actionVisible.set(id, ok);
     return ok;
   }

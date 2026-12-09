@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
@@ -11,6 +12,8 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { MAX_COMMAND_BODY_LENGTH, extractSnippetVariables, substituteSnippetVariables } from "@/lib/snippet/variables";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { commandRequestHref } from "@/lib/ui/deep-links";
+import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 import { randomId } from "@/lib/ui/random-id";
 import { ServerTargetPicker, type ServerTarget } from "@/app/servers/server-target-picker";
 
@@ -20,13 +23,26 @@ export type CommandDraft = { command?: string; title?: string; reason?: string; 
 export type ComposerProps = {
 	servers: CommandTargetOption[]; allowDirectExecution: boolean; remoteTargets?: boolean; canReadRequests?: boolean;
 	canReadTasks?: boolean; canReadSavedSnippets?: boolean; initial?: CommandDraft;
+	/** Platform administrator: a preview that waits because of the approval policy names where that policy is set. */
+	canManagePolicy?: boolean;
 };
 type Preview = { riskLevel: string; riskReasons: string[]; denylisted: boolean; requiresApproval: boolean; effectivePolicy: string;
-	policy?: { overridden: boolean; degraded: boolean; platformPolicy: string; matchedRules: { id: string; scope: string; serverTag: string | null }[] } };
+	/** Why the server decided as it did (policy always / high risk / denylisted / no execute permission / requested). */
+	reason?: string;
+	/** Without asking for review, this caller's command would run directly. */
+	canBypassApproval?: boolean;
+	policy?: { overridden: boolean; degraded: boolean; platformPolicy: string; matchedRules: { id: string; scope: string; serverTag: string | null }[];
+		/** The targets whose policy is the strictest one, which is the one that applies to the whole request. */
+		strictestTargetIds?: string[] } };
+/** A request in one of these has not finished: its receipt follows it. */
+const RECEIPT_IN_FLIGHT = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
+const RECEIPT_POLL_MS = 4_000;
+/** About ten minutes of following a receipt; after that the links say where to look. */
+const RECEIPT_POLL_LIMIT = 150;
 type Receipt = { id: string; status: string; riskLevel: string; targets: unknown[]; requiresApproval: boolean };
 type Template = { name: string; description?: string; command: string };
 
-export function DirectCommandComposer({ servers, allowDirectExecution, remoteTargets, canReadRequests, canReadTasks, canReadSavedSnippets, initial }: ComposerProps) {
+export function DirectCommandComposer({ servers, allowDirectExecution, remoteTargets, canReadRequests, canReadTasks, canReadSavedSnippets, initial, canManagePolicy = false }: ComposerProps) {
 	const { t } = useI18n();
 	const riskLabel = (level: string) => t(`aiPage.risk.${level.toLowerCase()}`);
 	const riskReason = (reason: string) => {
@@ -58,6 +74,11 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		if (!initial?.canaryFirst) return undefined;
 		return initial.originalCanaryId === undefined ? initial.serverIds?.[0] ?? null : initial.originalCanaryId;
 	});
+	// Staging (a canary, a concurrency limit, stopping at the first failure) only means something across several
+	// targets: with one selected the controls are not shown and none of it is sent. A canary that is already set
+	// (a rerun whose other targets are gone) keeps them in view: dropping it silently would run unstaged what was
+	// reviewed as staged, so the operator replaces or switches it off themselves.
+	const staged = selected.length > 1 || canaryFirst;
 	const needsCanary = canaryFirst && confirmedCanary !== undefined && (!selected.length || selected[0] !== confirmedCanary);
 	const targets = selected.map(id => byId.get(id)!);
 	const available = servers.filter(s => s.available !== false);
@@ -74,7 +95,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	const [confirm, setConfirm] = useState(false);
 	const [attempt, setAttempt] = useState(0);
 	const key = useRef<{ fingerprint: string; id: string } | null>(null);
-	const previewPayload = useMemo(() => ({ command: body, serverIds: selected, canaryFirst, maxConcurrency, stopOnFailure, ...(!allowDirectExecution || peer ? { approvalRequired: true } : {}) }), [body, selected, canaryFirst, maxConcurrency, stopOnFailure, allowDirectExecution, peer]);
+	const previewPayload = useMemo(() => ({ command: body, serverIds: selected, canaryFirst: staged && canaryFirst, maxConcurrency: staged ? maxConcurrency : 5, stopOnFailure: staged && stopOnFailure, ...(!allowDirectExecution || peer ? { approvalRequired: true } : {}) }), [body, selected, staged, canaryFirst, maxConcurrency, stopOnFailure, allowDirectExecution, peer]);
 	const [assessment, setAssessment] = useState<{ payload: typeof previewPayload; data?: Preview; failed?: boolean } | null>(null);
 	const validBody = !!body && complete && body.length <= MAX_COMMAND_BODY_LENGTH;
 	const withinTargetLimit = selected.length <= 500;
@@ -89,9 +110,36 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		}, 300);
 		return () => { clearTimeout(timer); controller.abort(); };
 	}, [previewPayload, validBody, withinTargetLimit, needsCanary, receipt, attempt]);
+	// The receipt follows its request: "pending approval" becomes "running" and then the result without a reload.
+	const receiptId = receipt?.id;
+	const receiptInFlight = Boolean(receipt && RECEIPT_IN_FLIGHT.has(receipt.status));
+	useEffect(() => {
+		if (!receiptId || !receiptInFlight || !canReadRequests) return;
+		let polls = 0;
+		let stopped = false;
+		const timer = setInterval(async () => {
+			if (document.visibilityState === "hidden") return;
+			if (++polls > RECEIPT_POLL_LIMIT) return clearInterval(timer);
+			try {
+				const { command: latest } = await api.get<{ command: { status: string } }>(`/api/commands/${encodeURIComponent(receiptId)}`);
+				if (!stopped && latest?.status) setReceipt(current => current && current.id === receiptId && current.status !== latest.status ? { ...current, status: latest.status } : current);
+			} catch { /* The next poll tries again; the links below still lead to the request. */ }
+		}, RECEIPT_POLL_MS);
+		return () => { stopped = true; clearInterval(timer); };
+	}, [receiptId, receiptInFlight, canReadRequests]);
 	const preview = assessment?.payload === previewPayload ? assessment.data : undefined;
 	const requiresReview = !allowDirectExecution || peer || preview?.requiresApproval;
 	const elevated = preview && (preview.denylisted || ["high", "critical"].includes(preview.riskLevel));
+	// Why this will wait for a reviewer. What the composer itself decided comes first (the caller asked, or may not
+	// execute directly); otherwise it is the server's reason.
+	const approvalReason = !requiresReview ? null : peer ? "requested" : !allowDirectExecution ? "no_execute_permission" : preview?.reason ?? null;
+	const approvalReasonText = (reason: string) => {
+		const key = `commandsPage.approvalReason.${reason}`;
+		const text = t(key);
+		return text === key ? reason : text;
+	};
+	const policyDriven = approvalReason === "policy_always" || approvalReason === "risk_high" || approvalReason === "denylisted_command";
+	const strictestTargets = (preview?.policy?.strictestTargetIds ?? []).flatMap(id => byId.get(id) ? [byId.get(id)!.name] : []);
 	const ready = validBody && selected.length > 0 && !needsCanary && !!preview && (!save || !!templateName.trim()) && !submitting && !receipt;
 	async function persistTemplate(snapshot: Template) {
 		setSaving(true); setTemplateFailed(null);
@@ -115,8 +163,10 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 	if (receipt) return <section data-card className="space-y-3 p-5" aria-live="polite">
 		<h2 className="ui-title-section">{t("commandsPage.receipt")}</h2>
 		<p>{t(receipt.status === "PENDING_APPROVAL" ? "serversPage.command.approvalSuccess" : "serversPage.command.success")}</p>
-		<p><Badge>{receipt.status}</Badge> {receipt.riskLevel && <Badge>{riskLabel(receipt.riskLevel)}</Badge>} {t("commandsPage.targetCount", { count: receipt.targets.length })}</p>
-		<div className="flex flex-wrap gap-2">{canReadRequests && <ButtonLink href={commandRequestHref(receipt.id)}>{t("commandsPage.openRequest")}</ButtonLink>}
+		<p><Badge data-receipt-status={receipt.status}>{getDomainStatusLabel(t, receipt.status)}</Badge> {receipt.riskLevel && <Badge>{riskLabel(receipt.riskLevel)}</Badge>} {t("commandsPage.targetCount", { count: receipt.targets.length })}</p>
+		{receiptInFlight && canReadRequests && <p className="text-xs text-[var(--text-muted)]">{t("commandsPage.receiptFollowing")}</p>}
+		<div className="flex flex-wrap gap-2">{canReadRequests && receipt.status !== "PENDING_APPROVAL" && receipt.status !== "REJECTED" && <CommandOutputButton commandRequestId={receipt.id} canCreateCommands size="md" />}
+			{canReadRequests && <ButtonLink href={commandRequestHref(receipt.id)}>{t("commandsPage.openRequest")}</ButtonLink>}
 			{canReadTasks && <ButtonLink variant="secondary" href="/operation-tasks">{t("commandsPage.openTasks")}</ButtonLink>}</div>
 		{saving && <p>{t("common.loading")}</p>}{templateSaved && <Notice tone="success">{t("commandsPage.templateSaved")}</Notice>}
 		{templateFailed && <Notice tone="warning" action={{ label: t("commandsPage.retryTemplate"), onClick: () => void persistTemplate(templateFailed) }}>{t("commandsPage.templateFailed")}</Notice>}
@@ -135,7 +185,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 			<p className="text-xs" role="status">{selected.length ? t("serversPage.command.selectedSummary", { count: selected.length, names: targets.map(s => s.name).join(t("common.listSeparator")) }) : t("serversPage.command.selectRequired")}</p>
 			{!withinTargetLimit && <Notice tone="warning">{t("commandsPage.tooManyTargets")}</Notice>}
 		</section>
-		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.rollout")}</h2>
+		{staged && <section data-card className="space-y-3 p-4" data-rollout-controls><h2 className="ui-title-section">{t("commandsPage.rollout")}</h2>
 			<label className="flex items-center gap-2"><input type="checkbox" checked={canaryFirst} onChange={e => setCanaryFirst(e.target.checked)} />{t("commandsPage.canaryFirst")}</label>
 			{needsCanary && <Notice tone="warning">{t("commandsPage.replaceCanary")}</Notice>}
 			{canaryFirst && <label className="ui-label grid gap-1">{t("commandsPage.canaryTarget")}<select className={UI_INPUT} value={needsCanary ? "" : selected[0] ?? ""} onChange={e => {
@@ -143,7 +193,7 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 			}}><option disabled value="">{t("commandsPage.chooseCanary")}</option>{targets.map(s => <option key={s.id} value={s.id}>{s.name} ({s.host})</option>)}</select></label>}
 			<label className="ui-label grid gap-1">{t("commandsPage.concurrency")}<select className={UI_INPUT} value={maxConcurrency} onChange={e => setMaxConcurrency(Number(e.target.value))}>{[1, 2, 3, 4, 5].map(n => <option key={n}>{n}</option>)}</select></label>
 			<label className="flex items-center gap-2"><input type="checkbox" checked={stopOnFailure} onChange={e => setStopOnFailure(e.target.checked)} />{t("commandsPage.stopOnFailure")}</label>
-		</section>
+		</section>}
 		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.command")}</h2>
 			<label className="ui-label grid gap-1">{t("serversPage.command.titleLabel")}<input className={UI_INPUT} maxLength={120} placeholder={defaultTitle} value={title} onChange={e => setTitle(e.target.value)} /></label>
 			<label className="ui-label grid gap-1">{t("serversPage.command.bodyLabel")}<textarea className={`${UI_INPUT} font-mono`} rows={5} spellCheck={false} ref={editor} required maxLength={MAX_COMMAND_BODY_LENGTH} value={command} onChange={e => setCommand(e.target.value)} /></label>
@@ -155,6 +205,11 @@ export function DirectCommandComposer({ servers, allowDirectExecution, remoteTar
 		<section data-card className="space-y-3 p-4"><h2 className="ui-title-section">{t("commandsPage.preview")}</h2>
 			{allowDirectExecution && <label className="flex items-center gap-2"><input type="checkbox" checked={peer} onChange={e => setPeer(e.target.checked)} />{t("commandsPage.peer")}</label>}
 			<div aria-live="polite">{preview ? <><Badge tone={elevated ? "danger" : "accent"}>{riskLabel(preview.riskLevel)}</Badge> <strong>{t(requiresReview ? "commandsPage.review" : "commandsPage.direct")}</strong>
+				{approvalReason && <p className="text-sm text-[var(--text-secondary)]" data-approval-reason={approvalReason}>{approvalReasonText(approvalReason)}
+					{/* Asked for by choice: without the tick this command would have run directly. */}
+					{peer && preview.canBypassApproval ? <> {t("commandsPage.canBypass")}</> : null}
+					{policyDriven && strictestTargets.length > 0 && strictestTargets.length < selected.length ? <> {t("commandsPage.strictestTargets", { names: strictestTargets.join(t("common.listSeparator")) })}</> : null}
+					{policyDriven && canManagePolicy ? <> <Link href="/settings#approval-overrides" className="font-medium text-[var(--accent)] underline underline-offset-2">{t("commandsPage.approvalPolicyLink")}</Link></> : null}</p>}
 				<ul className="list-inside list-disc text-sm">{preview.riskReasons.map(r => <li key={r}>{riskReason(r)}</li>)}</ul>{preview.denylisted && <Notice tone="danger">{t("commandsPage.denylisted")}</Notice>}
 				{preview.policy?.overridden && <Notice tone="info" title={t("commandsPage.policyOverride")}>
 					<p>{t("commandsPage.policyComparison", { platform: t(`commandsPage.policy.${preview.policy.platformPolicy}`), effective: t(`commandsPage.policy.${preview.effectivePolicy}`) })}</p>

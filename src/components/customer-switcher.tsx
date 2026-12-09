@@ -7,7 +7,7 @@
  * list follows that choice. A customer account always works inside its own
  * customer, so it only sees the name.
  */
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
@@ -25,11 +25,12 @@ import {
 import { toggleSidebarCollapsed } from "@/lib/ui/shell-preferences";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+import { randomId } from "@/lib/ui/random-id";
 import { useToast } from "./toast-provider";
 import { Globe, Loader2 } from "./icons";
 import { ActionButton } from "./action-button";
 import { ConfirmDialog } from "./confirm-dialog";
-import { ModalShell } from "./modal-shell";
+import { Dialog } from "./ui/dialog";
 
 type CustomerItem = { id: string; name: string };
 
@@ -55,9 +56,7 @@ export type CustomerScopeMessage = {
 	at: number;
 };
 
-const TAB_ID = typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-	? crypto.randomUUID()
-	: `tab-${Math.random().toString(36).slice(2)}`;
+const TAB_ID = randomId();
 
 export function parseCustomerScopeMessage(raw: unknown): CustomerScopeMessage | null {
 	let value = raw;
@@ -110,7 +109,6 @@ export function isCustomerScopeStale(message: CustomerScopeMessage | null, userI
  */
 export function CustomerScopeGuard({ userId, teamId }: { userId: string; teamId: string | null }) {
 	const { t } = useI18n();
-	const titleId = useId();
 	const reloadRef = useRef<HTMLButtonElement | null>(null);
 	const [latest, setLatest] = useState<CustomerScopeMessage | null>(null);
 	const [reloading, setReloading] = useState(false);
@@ -157,23 +155,19 @@ export function CustomerScopeGuard({ userId, teamId }: { userId: string; teamId:
 	if (!stale || !latest) return null;
 	const target = latest.teamId ? (latest.name ?? t("nav.customerLabel")) : t("nav.allCustomers");
 	return (
-		<ModalShell
+		<Dialog
 			open
 			// Not dismissible: every write from this tab would land under the other customer.
 			onClose={() => {}}
 			busy
 			closeOnBackdrop={false}
 			role="alertdialog"
-			labelledBy={titleId}
 			initialFocusRef={reloadRef}
 			backdrop="strong"
 			panelProps={{ "data-testid": "customer-scope-stale" }}
-		>
-			<h2 id={titleId} className="ui-title-dialog">{t("shell.customerScope.staleTitle")}</h2>
-			<p className="mt-1.5 text-sm leading-6 text-[var(--text-secondary)]">
-				{t("shell.customerScope.staleDesc", { name: target })}
-			</p>
-			<div className="mt-5 flex justify-end">
+			title={t("shell.customerScope.staleTitle")}
+			description={t("shell.customerScope.staleDesc", { name: target })}
+			footer={
 				<ActionButton
 					ref={reloadRef}
 					variant="primary"
@@ -185,8 +179,8 @@ export function CustomerScopeGuard({ userId, teamId }: { userId: string; teamId:
 				>
 					{t("shell.customerScope.reload")}
 				</ActionButton>
-			</div>
-		</ModalShell>
+			}
+		/>
 	);
 }
 

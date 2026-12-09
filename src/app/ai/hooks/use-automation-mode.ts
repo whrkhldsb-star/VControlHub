@@ -106,11 +106,12 @@ export function useAutomationMode({
 		};
 	}, [ticking, expiresAt]);
 
+	const targetCeiling = activeConv?.automationCeiling ?? null;
 	const effective = useMemo(() => {
-		const resolved = resolveEffectiveMode({ requested, expiresAt, caps, now: now ?? Number.NEGATIVE_INFINITY });
+		const resolved = resolveEffectiveMode({ requested, expiresAt, caps, now: now ?? Number.NEGATIVE_INFINITY, targetCeiling });
 		// Until the first tick the window's length is unknown: no countdown, no expiry.
 		return now === null ? { ...resolved, remainingMs: null } : resolved;
-	}, [caps, expiresAt, now, requested]);
+	}, [caps, expiresAt, now, requested, targetCeiling]);
 
 	const applyMode = useCallback(async (mode: AutomationMode, ttlMinutes?: number): Promise<boolean> => {
 		if (!activeConv || busyRef.current) return false;

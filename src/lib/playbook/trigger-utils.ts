@@ -7,7 +7,28 @@ import type {
   MetricTriggerConfig,
   Operator,
   TriggerConfig,
+  TriggerType,
 } from "./types";
+
+/**
+ * How late a Cron occurrence may still be caught up, by default. A playbook is a maintenance job: after a long
+ * outage the 03:00 run of a restart or cleanup chain should not fire at noon when the platform comes back.
+ */
+export const DEFAULT_PLAYBOOK_CRON_GRACE_MS = 30 * 60_000;
+const MIN_PLAYBOOK_CRON_GRACE_MS = 60_000;
+const MAX_PLAYBOOK_CRON_GRACE_MS = 24 * 60 * 60_000;
+
+/** The catch-up window, from `PLAYBOOK_CRON_GRACE_MINUTES` when it is a sane number of minutes. */
+export function resolvePlaybookCronGraceMs(raw: string | undefined = process.env.PLAYBOOK_CRON_GRACE_MINUTES): number {
+  const minutes = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  if (!Number.isFinite(minutes) || minutes <= 0) return DEFAULT_PLAYBOOK_CRON_GRACE_MS;
+  return Math.min(MAX_PLAYBOOK_CRON_GRACE_MS, Math.max(MIN_PLAYBOOK_CRON_GRACE_MS, Math.round(minutes * 60_000)));
+}
+
+/** Whether an occurrence due at `dueAt` is too old at `now` to run as a catch-up. */
+export function isStalePlaybookCronOccurrence(dueAt: Date, now: Date, graceMs: number = resolvePlaybookCronGraceMs()): boolean {
+  return now.getTime() - dueAt.getTime() > graceMs;
+}
 
 export type MetricMatchStateEntry = {
   breached: boolean;
@@ -72,9 +93,11 @@ export function isMetricTriggerConfig(value: unknown): value is MetricTriggerCon
 }
 
 export function assertValidPlaybookTriggerConfig(
-  triggerType: "cron" | "metric",
+  triggerType: TriggerType,
   triggerConfig: TriggerConfig | unknown,
 ): void {
+  // A manual playbook runs only when started: there is no schedule or threshold to validate.
+  if (triggerType === "manual") return;
   if (triggerType === "cron") {
     if (!isCronTriggerConfig(triggerConfig)) {
       throw new Error("Cron trigger requires the expression field");

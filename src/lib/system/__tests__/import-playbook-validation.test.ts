@@ -35,7 +35,7 @@ describe("Playbook import validation", () => {
   it.each([
     ["more than 32 steps", { steps: steps(33, 0) }],
     ["step retry above five", { steps: steps(1, 6) }],
-    ["unknown trigger", { triggerType: "manual" }],
+    ["unknown trigger", { triggerType: "webhook" }],
     ["invalid cron", { triggerConfig: { expression: "never" } }],
     ["metric with cron configuration", { triggerType: "metric" }],
     ["negative step retry", { steps: steps(1, -1) }],

@@ -13,6 +13,7 @@ import { zh as vpsBackupApiZh, en as vpsBackupApiEn } from "./dictionaries/vps-b
 import { zh as apiCopyZh, en as apiCopyEn } from "./dictionaries/api-copy";
 import { zh as filesZh, en as filesEn } from "./dictionaries/files-page";
 import { zh as storageZh, en as storageEn } from "./dictionaries/storage-page";
+import { zh as auditZh, en as auditEn } from "./dictionaries/audit";
 import { zh as operationTasksZh, en as operationTasksEn } from "./dictionaries/operation-tasks";
 // Hardening-copy dictionaries — one per backend area so parallel work on
 // separate domains never edits the same file.
@@ -33,10 +34,14 @@ const fileActionCopy = (files: Record<string, string>, storage: Record<string, s
 const jobTypeCopy = (operationTasks: Record<string, string>) => Object.fromEntries(
 	Object.entries(operationTasks).filter(([key]) => key.startsWith("operationTasks.jobType.")),
 );
+const auditChainTargetCopy = (audit: Record<string, string>) => Object.fromEntries(
+	Object.entries(audit).filter(([key]) => key.startsWith("audit.chain.target.")),
+);
 
 const zh: Record<string, string> = {
 	...fileActionCopy(filesZh, storageZh),
 	...jobTypeCopy(operationTasksZh),
+	...auditChainTargetCopy(auditZh),
 	...aiChatApiZh, ...apiCommonZh, ...backendServicesZh, ...downloadsApiZh,
 	...downloadsPageZh, ...openApiSpecZh, ...serversDetectOsApiZh,
 	...serversFileProxyApiZh, ...serversReloadApiZh, ...shareTokenApiZh,
@@ -48,6 +53,7 @@ const zh: Record<string, string> = {
 const en: Record<string, string> = {
 	...fileActionCopy(filesEn, storageEn),
 	...jobTypeCopy(operationTasksEn),
+	...auditChainTargetCopy(auditEn),
 	...aiChatApiEn, ...apiCommonEn, ...backendServicesEn, ...downloadsApiEn,
 	...downloadsPageEn, ...openApiSpecEn, ...serversDetectOsApiEn,
 	...serversFileProxyApiEn, ...serversReloadApiEn, ...shareTokenApiEn,

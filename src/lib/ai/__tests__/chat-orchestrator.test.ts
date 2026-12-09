@@ -211,6 +211,107 @@ describe("createAiChatResponse", () => {
     expect(mocks.sendChatRequest).toHaveBeenCalledTimes(2);
   });
 
+  // S1-P1-6: the answer written after a tool ran used to be held back whole (no token until the provider was done),
+  // so long follow-ups looked dead and reverse proxies cut them at their idle timeout.
+  it("streams the follow-up answer as it is written, after a progress frame, and still persists it once", async () => {
+    repeatedTools(1);
+    mocks.executeSafeAction.mockResolvedValue({ success: true, data: { servers: [{ id: "target", host: "authorized-output" }] } });
+    const first = mocks.sendChatRequest.getMockImplementation()!;
+    const chunk = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+    mocks.sendChatRequest.mockImplementationOnce(first).mockImplementationOnce(async () => ({
+      response: new Response(chunk("The disk ") + chunk("is 80% ") + chunk("full.") + "data: [DONE]\n\n"),
+      providerType: "OPENAI", startTime: Date.now(),
+    }));
+    const sse = await (await createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session, reloadSession, locale: "en" })).text();
+    const frames = sse.split("\n\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
+    const progress = frames.findIndex((frame) => frame.type === "progress" && frame.phase === "writing_answer");
+    const contents = frames.map((frame, index) => ({ frame, index })).filter(({ frame }) => frame.type === "content");
+    expect(progress).toBeGreaterThan(-1);
+    // Three frames, in order, each after the progress frame: not one block at the end.
+    expect(contents.map(({ frame }) => frame.content)).toEqual(["The disk ", "is 80% ", "full."]);
+    expect(contents.every(({ index }) => index > progress)).toBe(true);
+    expect(frames.some((frame) => frame.type === "retract")).toBe(false);
+    expect(frames.at(-1)).toMatchObject({ type: "done" });
+    const stored = mocks.prisma.aiMessage.create.mock.calls.map((call) => call[0].data).filter((data) => data.role === "assistant");
+    expect(stored.filter((data) => data.content === "The disk is 80% full.")).toHaveLength(1);
+  });
+
+  it("withdraws text already streamed (a retract frame) and persists nothing when a grant is lost while it is written", async () => {
+    repeatedTools(1);
+    mocks.executeSafeAction.mockResolvedValue({ success: true, data: { servers: [{ id: "target", host: "authorized-output" }] } });
+    let visible = true;
+    mocks.prisma.server.count.mockImplementation(async () => visible ? 1 : 0);
+    const first = mocks.sendChatRequest.getMockImplementation()!;
+    const encoder = new TextEncoder();
+    mocks.sendChatRequest.mockImplementationOnce(first).mockImplementationOnce(async () => {
+      let step = 0;
+      // The grant is still there when the provider answers and when its first token is released; it is revoked
+      // while the rest of the answer is being written.
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          step += 1;
+          if (step === 1) controller.enqueue(encoder.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: "quoted private text" } }] })}\n\n`));
+          else if (step === 2) { visible = false; controller.enqueue(encoder.encode("data: [DONE]\n\n")); }
+          else controller.close();
+        },
+      });
+      return { response: new Response(body), providerType: "OPENAI", startTime: Date.now() };
+    });
+    const sse = await (await createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session, reloadSession, locale: "en" })).text();
+    const frames = sse.split("\n\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>);
+    const streamed = frames.findIndex((frame) => frame.type === "content" && frame.content === "quoted private text");
+    const retract = frames.findIndex((frame) => frame.type === "retract");
+    const error = frames.findIndex((frame) => frame.type === "error");
+    expect(streamed).toBeGreaterThan(-1);
+    expect(retract).toBeGreaterThan(streamed);
+    expect(error).toBeGreaterThan(retract);
+    expect(String(frames[error]!.error)).toContain("Hosted actions have stopped");
+    expect(frames.some((frame) => frame.type === "done")).toBe(false);
+    expect(JSON.stringify(mocks.prisma.aiMessage.create.mock.calls)).not.toContain("quoted private text");
+  });
+
+  // S1-P1-5: Auto was chosen and a card still appears: the card says why, and the reason is kept with the action.
+  it("tells the card why an automatic mode did not run the change, and records it with the action", async () => {
+    mocks.getConversationById.mockResolvedValueOnce({ ...conversation, hostingEnabled: true, automationMode: "AUTO" });
+    mocks.sendChatRequest.mockResolvedValueOnce({
+      response: new Response('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tool-9","function":{"name":"restart_service","arguments":"{}"}}]}}]}\n' + "data: [DONE]\n"),
+      providerType: "OPENAI", startTime: Date.now(),
+    });
+    mocks.parseToolCall.mockReturnValueOnce({
+      toolCallId: "tool-9", args: { serverId: "srv-1" },
+      tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "high", autoApproved: false },
+    });
+    mocks.createHostedAction.mockResolvedValueOnce({ id: "action-9", serverId: "srv-1", params: '{"serverId":"srv-1"}', effectiveRisk: "high", riskReasons: [], denylisted: false });
+    const sse = await (await createAiChatResponse({ body: { conversationId: conversation.id, content: "restart it" }, session, reloadSession, locale: "en" })).text();
+    const card = sse.split("\n\n").filter((line) => line.startsWith("data: ")).map((line) => JSON.parse(line.slice(6)) as Record<string, unknown>)
+      .find((frame) => frame.type === "tool_approval_needed")!;
+    // This fixture's database cannot count what the turn already ran, so its budget is taken as spent (fail
+    // closed): the card names exactly the reason the decision gave.
+    expect(card.autoDeclineReason).toBe("turn_mutation_cap_reached");
+    expect((card.params as Record<string, unknown>).autoDeclineReason).toBe("turn_mutation_cap_reached");
+    expect(mocks.prisma.aiHostedAction.updateMany).toHaveBeenCalledWith({
+      where: { id: "action-9", status: "PENDING_APPROVAL" },
+      data: { params: JSON.stringify({ serverId: "srv-1", autoDeclineReason: "turn_mutation_cap_reached" }) },
+    });
+  });
+
+  it("explains nothing on a card of a conversation that simply is in Confirm mode", async () => {
+    mocks.getConversationById.mockResolvedValueOnce({ ...conversation, hostingEnabled: true, automationMode: "ASSISTED" });
+    mocks.sendChatRequest.mockResolvedValueOnce({
+      response: new Response('data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"tool-9","function":{"name":"restart_service","arguments":"{}"}}]}}]}\n' + "data: [DONE]\n"),
+      providerType: "OPENAI", startTime: Date.now(),
+    });
+    mocks.parseToolCall.mockReturnValueOnce({
+      toolCallId: "tool-9", args: { serverId: "srv-1" },
+      tool: { name: "restart_service", actionName: "Restart service", actionType: "restart_service", riskLevel: "high", autoApproved: false },
+    });
+    mocks.createHostedAction.mockResolvedValueOnce({ id: "action-9", serverId: "srv-1", params: '{"serverId":"srv-1"}', effectiveRisk: "high", riskReasons: [], denylisted: false });
+    const sse = await (await createAiChatResponse({ body: { conversationId: conversation.id, content: "restart it" }, session, reloadSession, locale: "en" })).text();
+    expect(sse).toContain('"type":"tool_approval_needed"');
+    expect(sse).not.toContain("autoDeclineReason");
+    expect(mocks.prisma.aiHostedAction.updateMany).not.toHaveBeenCalled();
+  });
+
   it("stops a tool batch when a pending read finishes after cancellation", async () => {
     repeatedTools(3);
     const pending = Promise.withResolvers<unknown>();
@@ -807,5 +908,45 @@ describe("plan-only conversations", () => {
         data: expect.objectContaining({ role: "tool", toolCallId: "tool-7", content: expect.stringContaining("plan-only mode") }),
       }),
     );
+  });
+});
+
+// S1-P2-1: leaving a conversation aborts its stream, which appends an "interrupted" marker after the turn. The
+// marker is not an answer: /continue resumes from the settled turn before it (it answered 409 for good).
+describe("createAiContinueResponse after an aborted stream", () => {
+  const settled = { id: "m", role: "assistant", content: "", toolCalls: "[]", imageUrls: "[]", hostedActions: [{ id: "a", status: "COMPLETED", completedAt: new Date(), commandRequestId: null }] };
+  const marker = { id: "x", role: "assistant", content: "(generation interrupted)", toolCalls: "[]", imageUrls: "[]", hostedActions: [] };
+  const question = { id: "u", role: "user", content: "restart it", toolCalls: "[]", imageUrls: "[]", hostedActions: [] };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.buildKnowledgeContextForPrompt.mockResolvedValue({ context: "", hits: [] });
+    mocks.prisma.aiMessage.create.mockResolvedValue({ id: "assistant-message-1" });
+    mocks.prisma.server.count.mockResolvedValue(1);
+    mocks.sendChatRequest.mockResolvedValue({ response: new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: "done" } }] })}\n\ndata: [DONE]\n\n`), providerType: "OPENAI", startTime: Date.now() });
+    mocks.claimContinuationGeneration.mockResolvedValue({ id: "u", leaseToken: "lease" });
+  });
+
+  it("resumes from the settled turn before the marker and does not replay the marker", async () => {
+    mocks.getConversationById.mockResolvedValue({ ...conversation, updatedAt: new Date(1), messages: [question, settled, marker, { ...marker, id: "x2", content: "（生成已中止）" }] });
+    const response = await createAiContinueResponse({ conversationId: conversation.id, session, reloadSession, locale: "en" });
+    expect(await response.text()).toContain('"type":"done"');
+    expect(mocks.claimContinuationGeneration).toHaveBeenCalledWith(expect.objectContaining({ expectedAssistantMessageId: "m" }));
+    const sent = JSON.stringify(mocks.sendChatRequest.mock.lastCall![0].messages);
+    expect(sent).toContain("restart it");
+    expect(sent).not.toContain("generation interrupted");
+    expect(sent).not.toContain("生成已中止");
+  });
+
+  it("still refuses when the marker follows a turn with nothing to continue", async () => {
+    mocks.getConversationById.mockResolvedValue({ ...conversation, updatedAt: new Date(1), messages: [question, marker] });
+    await expect(createAiContinueResponse({ conversationId: conversation.id, session, reloadSession, locale: "en" })).rejects.toMatchObject({ status: 409 });
+    expect(mocks.claimContinuationGeneration).not.toHaveBeenCalled();
+  });
+
+  it("does not take an answer that merely quotes the marker text for a marker", async () => {
+    const answer = { ...marker, id: "real", content: "The log says (generation interrupted) twice." };
+    mocks.getConversationById.mockResolvedValue({ ...conversation, updatedAt: new Date(1), messages: [question, settled, answer] });
+    await expect(createAiContinueResponse({ conversationId: conversation.id, session, reloadSession, locale: "en" })).rejects.toMatchObject({ status: 409 });
   });
 });

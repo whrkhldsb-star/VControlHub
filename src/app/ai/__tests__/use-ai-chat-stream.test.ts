@@ -597,4 +597,61 @@ describe("useAiChatStream", () => {
 			expect(state.toasts.at(-1)).toMatchObject({ kind: "error" });
 		});
 	});
+
+	// Fable W2A (S1-P1-6): answers written after a tool ran now stream; text shown from a source the viewer lost
+	// while it was written is withdrawn by a `retract` frame, and a failed stream keeps what the server saved.
+	it("withdraws streamed text on a retract frame, so only the server's transcript and the error remain", async () => {
+		mocks.csrfFetch.mockImplementation(async (url: string) => {
+			if (url === "/api/ai/chat") {
+				return sseResponse([
+					{ type: "tool_call", toolCall: { id: "t1", name: "get_server_status", actionName: "View server status", actionType: "get_status", autoApproved: true, riskLevel: "low", args: {} } },
+					{ type: "tool_result", toolCallId: "t1", success: true, data: { stdout: "ok", exitCode: 0 } },
+					{ type: "progress", phase: "writing_answer", round: 1 },
+					{ type: "content", content: "quoted private text" },
+					{ type: "retract" },
+					{ type: "error", error: "Hosted actions have stopped" },
+				]);
+			}
+			return { conversation: { messages: [{ id: "u1", role: "user", content: "hi" }, { id: "a1", role: "assistant", content: "", hostedActions: [{ id: "act", status: "COMPLETED" }] }] } };
+		});
+		const { state, args } = setup();
+		const { result } = renderHook(() => useAiChatStream(args));
+		await act(async () => { await result.current.sendMessage(sendArgs); });
+		// The step the server completed stays; the withdrawn text is nowhere; the error says what happened.
+		expect(state.messages.map((message) => message.id)).toEqual(["u1", "a1", expect.stringMatching(/^stream-error-/)]);
+		expect(JSON.stringify(state.messages)).not.toContain("quoted private text");
+		expect(state.messages.at(-1)!.content).toContain("Hosted actions have stopped");
+		expect(result.current.streamWriting).toBe(false);
+	});
+
+	it("keeps text that streamed but the server never saved, after the server's own transcript", async () => {
+		mocks.csrfFetch.mockImplementation(async (url: string) => {
+			if (url === "/api/ai/chat") {
+				return sseResponse([
+					{ type: "content", content: "First part. " },
+					{ type: "progress", phase: "writing_answer", round: 1 },
+					{ type: "content", content: "Half of the second" },
+					{ type: "error", error: "provider stream failed" },
+				]);
+			}
+			return { conversation: { messages: [{ id: "u1", role: "user", content: "hi" }, { id: "a1", role: "assistant", content: "First part." }] } };
+		});
+		const { state, args } = setup();
+		const { result } = renderHook(() => useAiChatStream(args));
+		await act(async () => { await result.current.sendMessage(sendArgs); });
+		expect(state.messages.map((message) => message.id)).toEqual(["u1", "a1", expect.stringMatching(/^stream-partial-/), expect.stringMatching(/^stream-error-/)]);
+		// A new round starts on its own line.
+		expect(state.messages[2]!.content).toBe("First part. \n\nHalf of the second");
+	});
+
+	it("falls back to the local transcript when the server copy cannot be read after a failure", async () => {
+		mocks.csrfFetch.mockImplementation(async (url: string) => {
+			if (url === "/api/ai/chat") return sseResponse([{ type: "content", content: "partial" }, { type: "error", error: "boom" }]);
+			throw new Error("offline");
+		});
+		const { state, args } = setup();
+		const { result } = renderHook(() => useAiChatStream(args));
+		await act(async () => { await result.current.sendMessage(sendArgs); });
+		expect(state.messages.map((message) => message.content)).toEqual(["partial", expect.stringContaining("boom")]);
+	});
 });

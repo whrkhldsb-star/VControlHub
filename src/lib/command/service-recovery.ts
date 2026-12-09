@@ -3,6 +3,7 @@ import type { CommandHaltReason, CommandRequestStatus } from "@prisma/client";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import { COMMAND_EXECUTION_JOB_TYPE, enqueueCommandExecutionJob } from "./execution-queue";
 import { maskOutputAtRestFor } from "./output-masker-settings";
+import { t } from "@/lib/i18n/service-translations";
 import {
   COMMAND_WORKER_ID,
   enqueueApprovedCommandExecution,
@@ -14,8 +15,14 @@ import {
 // connection pool (default poolSize=10).
 const RECOVER_STALE_CONCURRENCY = 5;
 
-const STALE_UNKNOWN_STDERR =
-  "The background SSH executor may have been interrupted by a service restart or process exit; it has been automatically marked as failed. Cancellation could not be confirmed; check the remote process before retrying.";
+/**
+ * What a target says once its executor was lost and nobody can confirm the remote process stopped. It is stored as
+ * the target's stderr, so it is written in the platform's own language (the recovery sweep has no reader to ask):
+ * a fixed English sentence here showed up untranslated in every command's output.
+ */
+function staleUnknownStderr(): string {
+  return t("backend.command.staleUnknownStderr");
+}
 
 type StaleTarget = {
   id: string;
@@ -254,7 +261,8 @@ async function recoverOne(
   if (!useStagedRecovery) {
     // Legacy/conservative path: parent-first CAS, mark ambiguous RUNNING targets
     // FAILED + outcomeUnknown=true so nothing is ever blindly redispatched.
-    const maskedStderr = (await maskOutputAtRestFor({ stdout: null, stderr: STALE_UNKNOWN_STDERR })).stderr ?? STALE_UNKNOWN_STDERR;
+    const unknownStderr = staleUnknownStderr();
+    const maskedStderr = (await maskOutputAtRestFor({ stdout: null, stderr: unknownStderr })).stderr ?? unknownStderr;
     const recovered = await prisma.$transaction(async tx => {
       const claimed = await tx.commandRequest.updateMany({
         where: stillStale(request),
@@ -297,7 +305,8 @@ async function recoverOne(
   //    and unreserved APPROVED rows without re-executing anything uncertain.
   // 3. Either enqueue one fresh-epoch job (safe continuation) or terminalize cleanly.
   const nextEpoch = (request.executionEpoch ?? 0) + 1;
-  const maskedUnknownStderr = (await maskOutputAtRestFor({ stdout: null, stderr: STALE_UNKNOWN_STDERR })).stderr ?? STALE_UNKNOWN_STDERR;
+  const staleStderr = staleUnknownStderr();
+  const maskedUnknownStderr = (await maskOutputAtRestFor({ stdout: null, stderr: staleStderr })).stderr ?? staleStderr;
 
   return prisma.$transaction(async (tx) => {
     // Halt and reservation writes lock the parent before touching any target. Read the current

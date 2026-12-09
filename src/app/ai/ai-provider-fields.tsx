@@ -94,7 +94,8 @@ export function AiProviderFields({ form, onChange, editing = false, originalType
       }} placeholder={resolveDefaultProviderBaseUrl(form.type)} />
     </FormField>
     <FormField label={t("aiPage.defaultModelLabel")} htmlFor={`${prefix}-default-model`} className="sm:col-span-2">
-      {!editing && models.length > 0 ? <select id={`${prefix}-default-model`} data-input className={CONTROL_CLASS} value={form.defaultModel || models[0]} onChange={(e) => onChange({ defaultModel: e.target.value })}>
+      {/* A list to choose from whenever one was fetched (when adding, and now when editing too). */}
+      {models.length > 0 ? <select id={`${prefix}-default-model`} data-input className={CONTROL_CLASS} value={form.defaultModel || models[0]} onChange={(e) => onChange({ defaultModel: e.target.value })}>
         {models.map((model) => <option key={model} value={model}>{model}</option>)}
       </select> : <Input id={`${prefix}-default-model`} required={requiresExplicitDefaultModel(form.type, originalType)} value={form.defaultModel} onChange={(e) => onChange({ defaultModel: e.target.value })} />}
     </FormField>

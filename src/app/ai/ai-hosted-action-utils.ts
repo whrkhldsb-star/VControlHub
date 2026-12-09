@@ -26,7 +26,32 @@ export function configPreviewOf(params: Record<string, unknown>): ConfigPreview 
     added: typeof preview.added === "number" ? preview.added : 0,
     removed: typeof preview.removed === "number" ? preview.removed : 0,
     notice: typeof preview.notice === "string" ? preview.notice : null,
+    ...(preview.mode === "patch" ? { mode: "patch" as const } : {}),
+    ...(secretChangeOf(preview.secretChange) ? { secretChange: secretChangeOf(preview.secretChange) } : {}),
+    ...(typeof preview.beforeLines === "number" ? { beforeLines: preview.beforeLines } : {}),
+    ...(typeof preview.afterLines === "number" ? { afterLines: preview.afterLines } : {}),
   };
+}
+
+/** The secret-bearing lines a config change touches, when the preview recorded any. */
+function secretChangeOf(raw: unknown): { modified: number; lines: number[]; added: number } | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const modified = typeof record.modified === "number" && record.modified > 0 ? record.modified : 0;
+  const added = typeof record.added === "number" && record.added > 0 ? record.added : 0;
+  if (modified === 0 && added === 0) return null;
+  const lines = Array.isArray(record.lines) ? record.lines.filter((line): line is number => typeof line === "number") : [];
+  return { modified, lines, added };
+}
+
+/** The replacements of a `patch_config` card (`params.edits`), as text. */
+export function configPatchEditsOf(params: Record<string, unknown>): Array<{ oldText: string; newText: string }> {
+  if (!Array.isArray(params.edits)) return [];
+  return params.edits.flatMap((entry) => {
+    if (!entry || typeof entry !== "object") return [];
+    const { oldText, newText } = entry as Record<string, unknown>;
+    return typeof oldText === "string" && typeof newText === "string" ? [{ oldText, newText }] : [];
+  });
 }
 
 /** The `configChange` receipt of a completed `modify_config` (null when it kept none). */
@@ -138,13 +163,16 @@ export function pendingApprovalsFromMessages(
       .map((action) => {
         const riskReasons = parseRiskReasons(action.riskReasons);
         const effectiveRisk = action.effectiveRisk || action.riskLevel;
+        const params = parseParams(action.params);
         return {
           toolCallId: action.toolCallId ?? action.id,
           actionId: action.id,
           actionName: action.actionName,
           actionType: action.actionType,
           riskLevel: effectiveRisk,
-          params: parseParams(action.params),
+          params,
+          // Kept with the card when it was proposed: why Auto / Full auto did not run it by itself.
+          ...(typeof params.autoDeclineReason === "string" && params.autoDeclineReason ? { autoDeclineReason: params.autoDeclineReason } : {}),
           server: action.server ? { name: action.server.name, host: action.server.host } : null,
           ...(action.effectiveRisk ? { effectiveRisk: action.effectiveRisk } : {}),
           ...(riskReasons.length > 0 ? { riskReasons } : {}),
@@ -210,7 +238,9 @@ export type ContinuationCandidate = {
 export function continuationCandidate(messages: Message[]): ContinuationCandidate | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!;
-    if (message.role === "tool" || isLocalMessage(message)) continue;
+    // The marker of an aborted stream (a conversation switch, a closed tab) is not an answer: the turn before it
+    // is still the one to continue.
+    if (message.role === "tool" || isLocalMessage(message) || message.interrupted === true) continue;
     if (message.role !== "assistant") return null;
     const actions = message.hostedActions ?? [];
     if (actions.length === 0) return null;
@@ -250,7 +280,8 @@ export function summarizeToolData(data: unknown): {
   const looksLikeCommand = "exitCode" in record || "stdout" in record || "stderr" in record;
   if (looksLikeCommand) {
     result.exitCode = typeof record.exitCode === "number" ? record.exitCode : null;
-    const stdout = typeof record.stdout === "string" ? record.stdout : "";
+    // read_file answers with `content` (a page of the file) in place of stdout.
+    const stdout = typeof record.stdout === "string" ? record.stdout : typeof record.content === "string" ? record.content : "";
     const stderr = typeof record.stderr === "string" ? record.stderr : "";
     const combined = [stdout.trimEnd(), stderr.trimEnd()].filter(Boolean).join("\n");
     if (combined) result.output = tail(combined, OUTPUT_PREVIEW_CHARS);
@@ -318,6 +349,14 @@ export function approvalDetails(
       const preview = configPreviewOf(params);
       const hasDiff = Boolean(preview && (preview.status === "diff" || preview.status === "new_file" || preview.status === "unchanged"));
       if (!hasDiff) add("aiPage.approvalConfigContent", typeof params.content === "string" ? params.content : null, true);
+      // A patch with no diff to show (an older card, a preview that was cut): the replacements themselves.
+      const edits = configPatchEditsOf(params);
+      if (edits.length > 0 && !preview?.diff) {
+        add("aiPage.approvalConfigEdits", edits.map((edit) => [
+          ...edit.oldText.split("\n").map((line) => `- ${line}`),
+          ...(edit.newText === "" ? [] : edit.newText.split("\n").map((line) => `+ ${line}`)),
+        ].join("\n")).join("\n\n"), true);
+      }
       break;
     }
     case "rollback_config":
@@ -402,6 +441,76 @@ export function automationSummary(
       ? t("aiPage.automationApproval.everyRun")
       : (approvalMode ?? "-");
   return { execution, targets, approval };
+}
+
+export type ActionResultSummary = {
+  /** The command that ran (or the file a config change wrote). */
+  command?: string;
+  exitCode?: number | null;
+  /** How many servers the run covered, when more than one. */
+  targets?: number;
+  /** How many entries a list-shaped result held. */
+  count?: number;
+  /** The end of what it printed (already masked by the server). */
+  output?: string;
+  error?: string;
+  /** `read_file`: which lines of how many. */
+  range?: { startLine: number; endLine: number; totalLines: number | null; truncated: boolean };
+  /** The output was withheld by the server. */
+  redacted?: boolean;
+};
+
+const RESULT_OUTPUT_PREVIEW_CHARS = 600;
+
+/**
+ * What an executed tool call did, in a few facts a person can read: the command, its exit code, the last lines it
+ * printed. History showed only the stored result as a collapsed JSON blob (which stays available below it).
+ */
+export function summarizeActionResult(action: Pick<HostedAction, "actionType" | "params" | "result">): ActionResultSummary | null {
+  if (!action.result || action.result === "null") return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(action.result);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    const basic = summarizeToolData(parsed);
+    return basic.count !== undefined || basic.output ? { ...basic, ...(basic.output ? { output: tail(basic.output, RESULT_OUTPUT_PREVIEW_CHARS) } : {}) } : null;
+  }
+  const record = parsed as Record<string, unknown>;
+  const params = parseParams(action.params);
+  const summary: ActionResultSummary = {};
+  const command = typeof record.command === "string" && record.command.trim()
+    ? record.command
+    : typeof params.command === "string" && params.command.trim()
+      ? params.command
+      : action.actionType === "modify_config" || action.actionType === "rollback_config"
+        ? text(params, "configPath")
+        : action.actionType === "read_file"
+          ? text(params, "filePath")
+          : action.actionType === "read_logs"
+            ? text(params, "logPath")
+            : null;
+  if (command) summary.command = command.length > 400 ? `${command.slice(0, 400)}…` : command;
+  const basic = summarizeToolData(record);
+  if (basic.exitCode !== undefined) summary.exitCode = basic.exitCode;
+  if (basic.count !== undefined) summary.count = basic.count;
+  if (basic.error) summary.error = basic.error;
+  // The raw JSON of a data-shaped result stays in the collapsed block: only real output is previewed here.
+  if (basic.output && basic.exitCode !== undefined) summary.output = tail(basic.output, RESULT_OUTPUT_PREVIEW_CHARS);
+  if (Array.isArray(record.targets) && record.targets.length > 1) summary.targets = record.targets.length;
+  if (record.redacted === true) summary.redacted = true;
+  const range = record.returnedRange && typeof record.returnedRange === "object" ? record.returnedRange as Record<string, unknown> : null;
+  if (range && typeof range.startLine === "number" && typeof range.endLine === "number") {
+    summary.range = {
+      startLine: range.startLine,
+      endLine: range.endLine,
+      totalLines: typeof record.totalLines === "number" ? record.totalLines : null,
+      truncated: record.truncated === true,
+    };
+  }
+  return Object.keys(summary).length > 0 ? summary : null;
 }
 
 export function mergePendingApprovals(

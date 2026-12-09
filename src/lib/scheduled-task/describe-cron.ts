@@ -29,3 +29,54 @@ export function describeCron(expression: string, t: Translate): string | null {
 export function isFiveFieldCron(expression: string): boolean {
 	return expression.trim().split(/\s+/).length === 5;
 }
+
+/** The values one cron field matches within [min, max], or null when the field is not plain numbers, ranges, lists and steps. */
+function cronFieldValues(field: string, min: number, max: number): number[] | null {
+	const values = new Set<number>();
+	for (const part of field.split(",")) {
+		const match = /^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/.exec(part);
+		if (!match) return null;
+		const [, range, stepText] = match as unknown as [string, string, string | undefined];
+		const step = stepText === undefined ? 1 : Number(stepText);
+		if (!Number.isInteger(step) || step < 1) return null;
+		let from = min;
+		let to = max;
+		if (range !== "*") {
+			const [start, end] = range.split("-");
+			from = Number(start);
+			// "5/15" means "from 5, every 15"; a bare number is that one value.
+			to = end !== undefined ? Number(end) : stepText !== undefined ? max : from;
+		}
+		if (from < min || to > max || from > to) return null;
+		for (let value = from; value <= to; value += step) values.add(value);
+	}
+	return values.size > 0 ? [...values].sort((a, b) => a - b) : null;
+}
+
+/**
+ * The shortest gap, in minutes, between two runs of a five-field expression on a day it runs at all (the day,
+ * month and weekday fields only decide which days those are). Null when the minute or hour field uses a form this
+ * does not read (names, `L`, `?`): callers then say nothing rather than guess.
+ */
+export function minCronIntervalMinutes(expression: string): number | null {
+	const parts = expression.trim().split(/\s+/);
+	if (parts.length !== 5) return null;
+	const minutes = cronFieldValues(parts[0]!, 0, 59);
+	const hours = cronFieldValues(parts[1]!, 0, 23);
+	if (!minutes || !hours) return null;
+	const times = hours.flatMap((hour) => minutes.map((minute) => hour * 60 + minute));
+	if (times.length === 1) return 24 * 60;
+	let shortest = times[0]! + 24 * 60 - times[times.length - 1]!;
+	for (let index = 1; index < times.length; index += 1) shortest = Math.min(shortest, times[index]! - times[index - 1]!);
+	return shortest;
+}
+
+/** At or under this many minutes between runs, approving every run by hand is more than anyone keeps up with. */
+export const SHORT_APPROVAL_INTERVAL_MINUTES = 15;
+
+/** A recurring schedule this frequent, combined with approval for every run. */
+export function isShortIntervalWithApproval(task: { scheduleType?: string | null; cronExpression: string; approvalRequired?: boolean }): boolean {
+	if (task.approvalRequired === false || (task.scheduleType ?? "CRON") !== "CRON") return false;
+	const interval = minCronIntervalMinutes(task.cronExpression);
+	return interval !== null && interval <= SHORT_APPROVAL_INTERVAL_MINUTES;
+}

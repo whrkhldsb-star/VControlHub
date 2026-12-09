@@ -1,8 +1,8 @@
 import { canReadCommandBody } from "@/lib/command/visibility";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
-import { listScheduledTasks } from "@/lib/scheduled-task/service";
+import { canReadScheduledTaskBody, projectScheduledTask } from "@/lib/scheduled-task/visibility";
+import { listRecentScheduledTaskRuns, listScheduledTasks } from "@/lib/scheduled-task/service";
 import { listServerProfiles } from "@/lib/server/service";
 import { listTemplates } from "@/lib/command-template/service";
 
@@ -31,6 +31,11 @@ export default async function ScheduledTasksPage() {
 	]);
 
 	const mayRead = (owner: string | null) => canReadCommandBody(session.userId, owner, canApprove);
+	// Runs are listed only for a reader who may see what the task runs: their requests carry its output.
+	const recentRuns = await listRecentScheduledTaskRuns(
+		tasks.filter(task => canReadScheduledTaskBody(task, session)).map(task => task.id),
+		session,
+	);
 	const serialized = tasks.map(task => projectScheduledTask(task, session)).map((t) => ({
 		id: t.id,
 		name: t.name,
@@ -51,6 +56,14 @@ export default async function ScheduledTasksPage() {
 		nextRunAt: t.nextRunAt?.toISOString() ?? null,
 		lastResult: localizeStoredText(t.lastResult, locale),
 		runCount: t.runCount,
+		recentRuns: (recentRuns[t.id] ?? []).map((run) => ({
+			id: run.id,
+			commandRequestId: run.commandRequestId,
+			status: run.status,
+			manual: run.manual,
+			dispatchedAt: run.dispatchedAt.toISOString(),
+			completedAt: run.completedAt?.toISOString() ?? null,
+		})),
 		createdAt: t.createdAt.toISOString(),
 		creator: t.creator ? { username: t.creator.username, displayName: t.creator.displayName } : null,
 	}));

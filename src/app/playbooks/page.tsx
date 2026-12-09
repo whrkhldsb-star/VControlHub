@@ -45,7 +45,7 @@ export default async function PlaybooksPage({ searchParams }: { searchParams?: P
 		startedAt: string | null;
 		completedAt: string | null;
 		errorMessage: string | null;
-		stepResults: Array<{ stepId: string; status: string; summary?: string; error?: string }>;
+		stepResults: Array<{ stepId: string; status: string; summary?: string; summaryCode?: string; error?: string; commandRequestId?: string }>;
 	}>> = {};
 	if (playbooks.length > 0) {
 		const batch = await listRecentPlaybookRunsForPlaybooks(

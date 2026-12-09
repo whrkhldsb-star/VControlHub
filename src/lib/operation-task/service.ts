@@ -1,7 +1,7 @@
 import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
 import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobStatus, type Job } from "@prisma/client";
 
-import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { playbookTeamWhere, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { mayCancelCommandRequest } from "@/lib/command/review-scope";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
@@ -64,6 +64,15 @@ type CommandTaskRow = Prisma.CommandRequestGetPayload<{ include: ReturnType<type
 type SyncJobTaskRow = Prisma.SyncJobGetPayload<{ include: { creator: { select: { username: true; displayName: true } } } }>;
 type BackupTaskRow = Prisma.BackupRecordGetPayload<{ include: { creator: { select: { username: true; displayName: true } } } }>;
 type DeploymentTaskRow = Prisma.DeploymentRunGetPayload<{ include: { creator: { select: { username: true; displayName: true } }; template: { select: { name: true } }; commandRequest: { select: { status: true; workerId: true; workerHeartbeatAt: true; updatedAt: true } } } }>;
+
+/**
+ * A deployment is one task, not two. Its command request is how it runs, and listing both showed every deployment
+ * twice and counted it twice (two "running", two "awaiting approval"). For a reader who sees deployments the
+ * command is left to its deployment row, which carries the request for output and cancellation. A reader without
+ * deploy:read keeps the command row: it is the only one they have. A rollback's command stays listed too, since
+ * rollback attempts have no row of their own here.
+ */
+const NOT_A_DEPLOYMENT_COMMAND: Prisma.CommandRequestWhereInput = { deploymentRuns: { none: {} } };
 
 function toIso(value: Date | string | null | undefined) {
   return value ? new Date(value).toISOString() : new Date(0).toISOString();
@@ -415,7 +424,8 @@ async function computeUnfilteredOperationTaskCounts(
     if (!permissions.canReadCommands) return;
     const groups = await prisma.commandRequest.groupBy({
       by: ["status"],
-      where: commandOwnerWhere,
+      // Counted once, as its deployment (see NOT_A_DEPLOYMENT_COMMAND).
+      where: permissions.canReadDeployments ? { AND: [commandOwnerWhere, NOT_A_DEPLOYMENT_COMMAND] } : commandOwnerWhere,
       _count: { _all: true },
     });
     for (const row of groups) {
@@ -722,8 +732,13 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
     : (sessionHasPermission(session, "storage:read") ? untypedWhere : null);
   const readDownloadsWhere = mergeWhere(readStorage, downloadSearchWhere);
   const readSyncWhere = mergeWhere(readStorage, syncSearchWhere);
+  const canReadDeployments = !session || sessionHasPermission(session, "deploy:read");
   const readCommands = !session || sessionHasPermission(session, "command:read")
-    ? mergeWhere(mergeWhere(untypedWhere, awaitingApproval ? { status: "PENDING_APPROVAL" } : {}), commandSearchWhere)
+    ? mergeWhere(
+      mergeWhere(mergeWhere(untypedWhere, awaitingApproval ? { status: "PENDING_APPROVAL" } : {}), commandSearchWhere),
+      // Listed once, as its deployment.
+      canReadDeployments ? NOT_A_DEPLOYMENT_COMMAND : {},
+    )
     : null;
   const readBackups = awaitingApproval
     ? null
@@ -746,7 +761,6 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
     : null;
   const canReadStorage = sessionHasPermission(session, "storage:read");
   const canReadBackups = !session || sessionHasPermission(session, "backup:read");
-  const canReadDeployments = !session || sessionHasPermission(session, "deploy:read");
   const canViewStorageConnection = !session || sessionHasPermission(session, "storage:manage-node");
   const [jobs, commandRows, downloads, syncJobs, backups, deployments, unfilteredCounts] = await Promise.all([
     fetchSource("createdBy", (statuses) => rawStatusWhere(statuses, Object.values(JobStatus), false), readJobsWhere, readJobs),
@@ -809,6 +823,21 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
       : Promise.resolve(new Map<string, OutputTail>()),
   ]);
 
+  // A queued or running playbook run can be stopped from here by whoever may run playbooks.
+  const activePlaybookJobIds = sessionHasPermission(session, "playbook:run")
+    ? jobs.filter((job) => job.type === "playbook.run" && (job.status === "PENDING" || job.status === "RUNNING")).map((job) => job.id)
+    : [];
+  const playbookRunByJobId = new Map<string, { id: string; playbookId: string }>();
+  if (activePlaybookJobIds.length > 0 && typeof prisma.playbookRun?.findMany === "function") {
+    const runs = await prisma.playbookRun.findMany({
+      where: { jobId: { in: activePlaybookJobIds }, status: { in: ["queued", "running"] }, ...playbookTeamWhere(session) },
+      select: { id: true, playbookId: true, jobId: true },
+    });
+    for (const run of Array.isArray(runs) ? runs : []) {
+      if (run.jobId) playbookRunByJobId.set(run.jobId, { id: run.id, playbookId: run.playbookId });
+    }
+  }
+
   const tasks: OperationTask[] = [
     ...jobs.map((item: JobTaskRow) => ({
       id: `job:${item.id}`,
@@ -826,6 +855,7 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
       taskType: item.type,
       eventCount: item._count?.events ?? 0,
       ...(item.foldedCount ? { foldedCount: item.foldedCount } : {}),
+      ...(playbookRunByJobId.has(item.id) ? { playbookRun: playbookRunByJobId.get(item.id)! } : {}),
     })),
     ...commands.map((item: CommandTaskRow) => {
       const bodyReadable = canReadCommands && canReadCommandText(item);
@@ -918,6 +948,12 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
       source: "deployment" as const,
       sourceId: item.id,
       commandRequestId: item.commandRequestId ?? null,
+      // The deployment row stands for its command (see NOT_A_DEPLOYMENT_COMMAND), so it offers what the command
+      // row did. GET /api/commands/[id] still decides what of the command this reader may see.
+      ...(item.commandRequestId && item.commandRequest ? {
+        canInspectCommand: canReadCommands,
+        canCancelCommand: canReadCommands && mayCancelCommandRequest(session, { status: item.commandRequest.status, requesterId: item.createdBy }),
+      } : {}),
       title: item.template.name,
       status: resolveDeploymentOperationStatus(item),
       rawStatus: item.commandRequest?.status ?? item.status,

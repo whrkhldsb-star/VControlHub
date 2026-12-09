@@ -37,6 +37,11 @@ export interface ConvItem {
  automationModeExpiresAt?: string | null;
  /** Servers the assistant should act on first; Auto and Full auto run only on these when any are pinned. */
  pinnedServerIds?: string[];
+ /**
+  * The execution-mode ceiling the pinned servers' policy (a customer or tag override) puts on this conversation,
+  * when it is lower than the platform's; null when there is none.
+  */
+ automationCeiling?: AutomationMode | null;
  createdBy: string;
  createdAt: string;
  updatedAt: string;
@@ -59,6 +64,11 @@ export interface Message {
   latencyMs: number | null;
   createdAt: string;
   hostedActions?: HostedAction[];
+  /** The reply cannot be shown to this viewer any more: its content is empty and `withheldReason` says why. */
+  withheld?: boolean;
+  withheldReason?: "server_deleted" | "access_changed" | "legacy_unverifiable" | "history_window" | string;
+  /** The marker an aborted stream left ("generation interrupted"): not an answer. */
+  interrupted?: boolean;
 }
 
 export interface ModelInfo {
@@ -311,6 +321,12 @@ export interface ConfigPreview {
  added: number;
  removed: number;
  notice: string | null;
+ /** `patch`: the diff lists the replacements of a patch_config call (no context lines). */
+ mode?: "patch";
+ /** Lines holding a secret that the change touches (the masked diff cannot show what they become). */
+ secretChange?: { modified: number; lines: number[]; added: number } | null;
+ beforeLines?: number;
+ afterLines?: number;
 }
 
 /** The receipt a completed `modify_config` stores in its result (frozen v1 shape). */
@@ -385,4 +401,6 @@ export interface ToolApprovalNeeded {
  denylisted?: boolean;
  /** The stream's answer to "does confirming run it now?"; absent on cards restored from history. */
  willExecuteInline?: boolean;
+ /** Why Auto / Full auto did not run this by itself (a reason code of `decideAiAutoExecution`, or `mode_capped`). */
+ autoDeclineReason?: string;
 }

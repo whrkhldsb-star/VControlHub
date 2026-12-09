@@ -19,8 +19,12 @@ describe("hosted AI command builder", () => {
 		expect(command).not.toContain("$(date");
 	});
 
-	it("single-quotes file paths handed to tail and find", () => {
-		expect(buildCommand("read_file", { filePath: "/var/log/app log.txt", tail: 20 })).toContain("'/var/log/app log.txt' file tail -n 20");
+	it("single-quotes file paths handed to the file reader and find", () => {
+		// read_file pages through the checked descriptor (start line, line limit, tail count, byte budget).
+		const tail = buildCommand("read_file", { filePath: "/var/log/app log.txt", tail: 20 });
+		expect(tail).toContain("'/var/log/app log.txt' file python3 -I -c ");
+		expect(tail).toMatch(/ 1 1000 20 12000$/);
+		expect(tail).not.toContain("tail -n");
 		expect(buildCommand("list_files", { path: "/srv" })).toContain("'/srv' directory");
 		expect(buildCommand("read_file", { filePath: "/etc/../etc/passwd" })).toBeNull();
 		expect(buildCommand("read_file", { filePath: "/etc/passwd;id" })).toBeNull();

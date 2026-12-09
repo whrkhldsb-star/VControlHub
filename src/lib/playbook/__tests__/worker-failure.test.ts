@@ -85,12 +85,14 @@ vi.mock("@/lib/logging", () => ({
 const { runPlaybookRunWorkerOnce, stopPlaybookRunWorkerForTests } = await import("../worker");
 
 function claimedJob(overrides: { attempts?: number; maxAttempts?: number } = {}) {
-  mocks.claimNextJob.mockResolvedValue({
+  // One job in the queue. A tick claims until the queue is empty or its concurrency bound is reached, so a mock
+  // that kept answering with the same job would be run several times over.
+  mocks.claimNextJob.mockReset().mockResolvedValueOnce({
     id: "job-x",
     payload: { runId: "run-x" },
     attempts: overrides.attempts ?? 1,
     maxAttempts: overrides.maxAttempts ?? 3,
-  });
+  }).mockResolvedValue(null);
 }
 
 /** The run row the pre-lock read returns; the chain then throws. */

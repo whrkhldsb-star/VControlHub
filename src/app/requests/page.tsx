@@ -28,6 +28,9 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { PaginatedList } from "@/components/paginated-list";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
+import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
 
 export const dynamic = "force-dynamic";
 
@@ -71,6 +74,9 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const canReadTemplates = sessionHasPermission(session, "command:read");
 	const canReadAudit = sessionHasPermission(session, "audit:read");
+	const canCreateCommands = sessionHasPermission(session, "command:create");
+	// Where the approval policy is set: named on a card that waits because of it, for those who can change it.
+	const canManagePolicy = isGlobalTeamManager(session);
 	const mayCancel = (request: { status: string; requester: { id: string } }) =>
 		mayCancelCommandRequest(session, { status: request.status, requesterId: request.requester.id });
 	const locale = await getServerLocale();
@@ -227,6 +233,14 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 											<p data-inset="" className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-muted)]">{t("requestsPage.card.approvalOnly", locale)}</p>
 										)}
 										{request.reason && <p className="mt-2 text-sm text-[var(--text-secondary)]">{t("requestsPage.card.reason", locale)}{request.reason}</p>}
+										{request.approvalReason ? (
+											<p className="mt-1 text-xs text-[var(--text-secondary)]" data-approval-reason={request.approvalReason}>
+												{t("requestsPage.card.approvalReason", locale, { reason: translated(`requestsPage.approvalReason.${request.approvalReason}`, request.approvalReason) })}
+												{canManagePolicy && request.approvalReason !== "requested" ? (
+													<> <Link href="/settings#approval-overrides" className="font-medium text-[var(--accent)] underline underline-offset-2">{t("requestsPage.card.approvalPolicyLink", locale)}</Link></>
+												) : null}
+											</p>
+										) : null}
 										<p className="mt-1 text-xs text-[var(--text-muted)]">{t("requestsPage.card.requester", locale)}{request.requester.displayName || request.requester.username}</p>
 										{request.decisionSource ? (
 											<p className="mt-1 text-xs text-[var(--text-muted)]" data-decision-source={request.decisionSource}>
@@ -305,10 +319,20 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 									)}
 								</div>
 
+								{/* The command's own output, here: it used to be reachable only from the task centre. */}
+								{!request.commandHidden && canReadServers && request.status !== "PENDING_APPROVAL" && request.status !== "REJECTED" ? (
+									<div className="mt-4">
+										<CommandOutputButton commandRequestId={request.id} canCreateCommands={canCreateCommands} canCancel={mayCancel(request)} showApprovalLink={false} />
+									</div>
+								) : null}
+								{awaitsThisReviewer(request) && request.requiresCriticalAck ? (
+									<p className="mt-4 text-xs text-[var(--warning)]" data-individual-review={request.riskAckKind ?? ""}>{t("requestsPage.review.individualOnly", locale)}</p>
+								) : null}
 								{awaitsThisReviewer(request) ? (
 									<ReviewCommandForm
 										commandRequestId={request.id}
 										requiresCriticalAck={Boolean(request.requiresCriticalAck)}
+										riskAckKind={request.riskAckKind ?? null}
 									/>
 								) : canApprove && !request.unattributedManualRun && request.status === "PENDING_APPROVAL" ? (
 									<p className="mt-4 text-xs text-[var(--text-muted)]">{t("requestsPage.review.ownRequest", locale)}</p>
@@ -323,6 +347,8 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 		);
 	};
 
+	// A request that takes its own acknowledgement is reviewed on its card, never in a batch.
+	const batchReviewableIds = activeRequests.filter(awaitsThisReviewer).filter((r) => !r.requiresCriticalAck).map((r) => r.id);
 	const assistantCommands = requests.filter((r) => AI_ORIGINS.has(requestOrigin(r))).length;
 	const userCommands = requests.filter((r) => PEOPLE_ORIGINS.has(requestOrigin(r))).length;
 	const automationCommands = requests.length - assistantCommands - userCommands;
@@ -330,6 +356,8 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 
 	return (
 		<PageShell>
+			{/* An approved request moves to running and then to its result while the page is open. */}
+			<OperationLiveRefresh active={activeRequests.length > 0 || Boolean(focusedRequest && ACTIVE_REQUEST_STATUSES.has(focusedRequest.status))} />
 			<PageHeader
 			eyebrow={t("requestsPage.eyebrow", locale)}
 			title={t("requestsPage.title", locale)}
@@ -454,7 +482,7 @@ export default async function RequestsPage({ searchParams }: { searchParams?: Pr
 						>
 						{activeRequests.length > 0 ? (
 						<BatchReviewToolbar
-							pendingIds={activeRequests.filter(awaitsThisReviewer).map((r) => r.id)}
+							pendingIds={batchReviewableIds}
 						>
 							{activeRequests.map(renderRequest)}
 						</BatchReviewToolbar>

@@ -19,10 +19,12 @@ import {
 	legacyAssistantCouldQuote,
 	listingFieldsStillVisible,
 	listingBodiesVisible,
+	loadDeletedServerIds,
 	loadServerDisclosureGrants,
 	loadVisibleKnowledgeBases,
 	reprojectStoredQueryResult,
 	serverDependencyVisible,
+	sourceOnlyLostToDeletion,
 	type DisclosedServerDependency,
 	type DisclosureActionRow,
 	type DisclosureDependencies,
@@ -34,15 +36,18 @@ import { BusinessError, ConflictError, ForbiddenError, NotFoundError, Validation
 import { t } from "@/lib/i18n/service-translations";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { localizeSchemaMessage } from "@/lib/i18n/schema-copy";
-import { seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { seesAllCustomers, serverTeamWhere, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { getScopedApprovalPolicies } from "@/lib/command/approval-policy-settings";
 import {
 	DEFAULT_FULL_AUTO_TTL_MINUTES,
+	mapSettingCeilingToMode,
 	MAX_FULL_AUTO_TTL_MINUTES,
 	MODE_RANK,
 	resolveEffectiveAutomationMode,
 } from "./execution-mode";
+import { resolveHostedPolicies } from "./hosted-policy";
+import { isInterruptedMarkerMessage } from "./chat-message-payload";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { getAiConversationListLimit, getAiProviderListLimit } from "@/lib/runtime-settings/service";
 import { normalizePublicHttpUrl } from "@/lib/storage/direct-access-url";
@@ -393,6 +398,46 @@ async function withDisclosablePins<T extends { pinnedServerIds?: string[] | null
 	return rows.map((row) => ({ ...row, pinnedServerIds: (row.pinnedServerIds ?? []).filter((id) => grants.read.has(id)) }));
 }
 
+/**
+ * The execution-mode ceiling the pinned servers' layered policy (customer / tag overrides, strictest across
+ * them) puts on a conversation, when it is lower than the platform's: Auto and Full auto then never go above it
+ * for those servers. It was applied silently: the switcher showed "Auto" while every change still asked. Null
+ * when nothing is pinned, the policy does not lower the platform ceiling, or it cannot be read.
+ */
+export async function pinnedAutomationCeiling(pinnedServerIds: readonly string[]): Promise<AiAutomationMode | null> {
+	if (pinnedServerIds.length === 0) return null;
+	try {
+		const resolution = await resolveHostedPolicies({ serverIds: pinnedServerIds });
+		const scoped = mapSettingCeilingToMode(resolution.policies.aiMaxAutomationMode);
+		const platform = mapSettingCeilingToMode(resolution.platform.aiMaxAutomationMode);
+		return MODE_RANK[scoped] < MODE_RANK[platform] ? scoped : null;
+	} catch {
+		return null;
+	}
+}
+
+/** Adds `automationCeiling` to conversation rows (one policy resolution per distinct set of pins). */
+async function withAutomationCeiling<T extends { pinnedServerIds?: string[] | null }>(rows: T[]): Promise<Array<T & { automationCeiling: AiAutomationMode | null }>> {
+	const cache = new Map<string, Promise<AiAutomationMode | null>>();
+	return Promise.all(rows.map(async (row) => {
+		const pins = row.pinnedServerIds ?? [];
+		const key = [...pins].sort().join(",");
+		if (!cache.has(key)) cache.set(key, pinnedAutomationCeiling(pins));
+		return { ...row, automationCeiling: await cache.get(key)! };
+	}));
+}
+
+/** Why a reply is withheld from the transcript (the page says so instead of showing an empty bubble). */
+export type WithheldReason =
+	/** A server this turn worked on has been deleted: what it returned can no longer be shown. */
+	| "server_deleted"
+	/** The viewer may no longer read something the reply was generated from (a server, a knowledge base, a listing). */
+	| "access_changed"
+	/** Written before sources were recorded with replies, and its sources cannot be established now. */
+	| "legacy_unverifiable"
+	/** The turn began before the messages loaded here. */
+	| "history_window";
+
 const REDACTED_TOOL_ARGUMENTS = JSON.stringify({ redacted: true });
 
 /** Replace the arguments of each withheld call (id kept, so history still pairs call and reply). */
@@ -484,7 +529,11 @@ export async function createConversation(input: CreateConversationInput, session
 			frequencyPenalty: input.frequencyPenalty,
 			presencePenalty: input.presencePenalty,
 			enableVision: input.enableVision ?? false,
-			hostingEnabled: input.hostingEnabled ?? false,
+			// Server tools are on by default for an account that may use them (server:ssh): in the default Confirm
+			// mode every change still waits for the user, and a new conversation no longer answers "I cannot
+			// reach your servers" until a switch buried in the settings is found. A token-authenticated API
+			// client keeps choosing explicitly.
+			hostingEnabled: input.hostingEnabled ?? (!verifiedBearerTokenId(session) && sessionHasPermission(session, "server:ssh")),
 			automationMode: modeResolution.mode,
 			...(modeResolution.expiresAt !== null ? { automationModeExpiresAt: modeResolution.expiresAt } : {}),
 			...(pinnedServerIds !== undefined ? { pinnedServerIds } : {}),
@@ -495,8 +544,8 @@ export async function createConversation(input: CreateConversationInput, session
 			provider: { select: { id: true, name: true, type: true } },
 		},
 	});
-	// Responses disclose only the pins the viewer may see (P2-9).
-	return (await withDisclosablePins([created], session))[0]!;
+	// Responses disclose only the pins the viewer may see (P2-9); the ceiling is resolved from the stored set.
+	return (await withDisclosablePins(await withAutomationCeiling([created]), session))[0]!;
 }
 
 export async function listConversations(session: TeamSession) {
@@ -509,7 +558,7 @@ export async function listConversations(session: TeamSession) {
 		include: { provider: { select: { id: true, name: true, type: true } } },
 	});
 	// A list item only displays its pins: the ones the viewer may no longer read are left out (P2-9).
-	return withDisclosablePins(Array.isArray(rows) ? rows : [], session);
+	return withDisclosablePins(await withAutomationCeiling(Array.isArray(rows) ? rows : []), session);
 }
 
 export async function getConversationById(id: string, session: TeamSession, before?: { createdAt: Date; id: string },
@@ -684,6 +733,12 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	// One action-aware predicate (P1-5): command output, previews and targets need read AND connect.
 	const grants = await loadServerDisclosureGrants(session, allServerIds);
 	const canReadServers = sessionHasPermission(session, "server:read");
+	// Servers that are gone altogether (not merely out of the viewer's reach): what ran on them stays withheld, but
+	// it no longer withholds the replies of every later turn.
+	const unreadableServerIds = [...allServerIds].filter((serverId) => !grants.read.has(serverId));
+	const deletedServers = unreadableServerIds.length
+		? await loadDeletedServerIds(unreadableServerIds).catch(() => new Set<string>())
+		: new Set<string>();
 	const knowledgeIds = new Set<string>();
 	for (const action of [...bindings.values(), ...priorActions]) for (const kb of knowledgeBasesOfAction(action) ?? []) knowledgeIds.add(kb);
 	// Legacy tool rows may be the only surviving copy of the hits. Never infer provenance from an empty action result.
@@ -705,18 +760,56 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		if (hiddenOrigins.has(action.id)) return { visible: new Set<string>(), allowed: false, allVisible: false, sourceHidden: true };
 		return disclosure;
 	}
+	const serverDependencyOk = (server: DisclosedServerDependency) =>
+		deletedServers.has(server.id) || (canReadServers && serverDependencyVisible(grants, server));
 	const safeError = (parsedError: ParsedUnboundToolError | null | undefined) => parsedError?.kind === "nonDisclosing" || (
-		parsedError?.kind === "disclosedServers" && canReadServers && parsedError.servers.every((server) => serverDependencyVisible(grants, server))
+		parsedError?.kind === "disclosedServers" && parsedError.servers.every(serverDependencyOk)
 	);
-	const dependenciesVisible = (deps: DisclosureDependencies) => !deps.unbounded && listingBodiesVisible(deps, session) &&
+	/** Withheld only because a server it names was deleted (its origin and everything else still checks out). */
+	const lostToDeletion = (action: Binding) => !hiddenOrigins.has(action.id) &&
+		listingFieldsStillVisible(action, session) && sourceOnlyLostToDeletion(session, grants, action, deletedServers);
+	const actionDependencyVisible = (deps: DisclosureDependencies, actionId: string) => {
+		const action = bindings.get(actionId);
+		return Boolean(action && visibility(action).allVisible && (deps.projectedListings?.includes(actionId) || listingFieldsStillVisible(action, session)));
+	};
+	/**
+	 * `turnActions`: the actions of the reply's own turn. Those must be visible as they are; a source of an EARLIER
+	 * turn that is withheld only because its server was deleted no longer withholds the reply (a deleted server
+	 * used to blank every later reply of the conversation, for good).
+	 */
+	const dependenciesVisible = (deps: DisclosureDependencies, turnActions: ReadonlySet<string>) => !deps.unbounded && listingBodiesVisible(deps, session) &&
 		deps.actions.every((actionId) => {
+			if (actionDependencyVisible(deps, actionId)) return true;
 			const action = bindings.get(actionId);
-			return Boolean(action && visibility(action).allVisible && (deps.projectedListings?.includes(actionId) || listingFieldsStillVisible(action, session)));
+			return Boolean(action && !turnActions.has(actionId) && lostToDeletion(action));
 		}) &&
-		deps.servers.every((server) => canReadServers && serverDependencyVisible(grants, server)) &&
+		deps.servers.every(serverDependencyOk) &&
 		deps.knowledgeBases.every((kb) => visibleKnowledge.has(kb));
-	// Sources before this page that are withheld now: every legacy reply after them is withheld too.
-	let withheldSource = priorActions.some((action) => !visibility(action).allVisible || !listingFieldsStillVisible(action, session)) || priorErrors.some((parsedError) => !safeError(parsedError));
+	/** A reply's recorded sources fail only for a deleted server (the placeholder then says so). */
+	const failsForDeletion = (deps: DisclosureDependencies) => !deps.unbounded &&
+		deps.knowledgeBases.every((kb) => visibleKnowledge.has(kb)) && deps.servers.every(serverDependencyOk) &&
+		deps.actions.every((actionId) => {
+			if (actionDependencyVisible(deps, actionId)) return true;
+			const action = bindings.get(actionId);
+			return Boolean(action && lostToDeletion(action));
+		});
+	/**
+	 * A reply written before sources were recorded with replies could quote what automatic retrieval put in front of
+	 * its question. That came from the knowledge bases of the conversation's customer: while the viewer (the
+	 * conversation's owner) can still read every one of them, such a reply is shown. It used to be withheld for good.
+	 */
+	let legacyKnowledgeReadable = false;
+	if (hasLegacyReply && sessionHasPermission(session, "ai:chat") && typeof prisma.knowledgeBase?.count === "function") {
+		const customerBases = { ...(conv.teamId ? { teamId: conv.teamId } : {}), team: { deletedAt: null } };
+		const [total, readable] = await Promise.all([
+			prisma.knowledgeBase.count({ where: customerBases }),
+			prisma.knowledgeBase.count({ where: { AND: [customerBases, teamWhere(session)] } }),
+		]).catch(() => [1, 0]);
+		legacyKnowledgeReadable = total === readable;
+	}
+	// Sources before this page that are withheld now: every legacy reply after them is withheld too (a source lost
+	// only to the deletion of its server does not count).
+	let withheldSource = priorActions.some((action) => (!visibility(action).allVisible || !listingFieldsStillVisible(action, session)) && !lostToDeletion(action)) || priorErrors.some((parsedError) => !safeError(parsedError));
 	// First pass: which replies and tool results are withheld. A page can begin after a tool reply. Without the
 	// beginning of that turn we cannot prove that a generated follow-up (including another tool call) is independent.
 	let withheldInTurn = conv.messages.length === MESSAGE_TAKE;
@@ -725,17 +818,30 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	// non-disclosing error stays redacted but withholds nothing).
 	const hiddenTools = new Set<string>();
 	const withheldTools = new Set<string>();
-	const hiddenAssistants = new Set<string>();
+	const hiddenAssistants = new Map<string, WithheldReason>();
+	// Why the rest of the current turn is withheld, and the actions the turn has made so far.
+	let turnReason: WithheldReason = "history_window";
+	const turnActions = new Set<string>();
 	for (const message of chronological) {
-		if (message.role === "user") withheldInTurn = withheldCall = false;
+		if (message.role === "user") {
+			withheldInTurn = withheldCall = false;
+			turnActions.clear();
+		}
 		if (message.role === "assistant") {
 			withheldCall = withheldInTurn;
 			const deps = envelopes.get(message.id);
+			let reason: WithheldReason | null = null;
+			if (withheldInTurn) reason = turnReason;
+			else if (deps) reason = dependenciesVisible(deps, turnActions) ? null : failsForDeletion(deps) ? "server_deleted" : "access_changed";
+			else if (withheldSource) reason = "access_changed";
 			// Pre-envelope generated prose could quote automatic retrieval without a hosted search or citation.
-			if (withheldInTurn || (deps ? !dependenciesVisible(deps) : withheldSource || legacyAssistantCouldQuote(message))) {
-				hiddenAssistants.add(message.id);
+			else if (legacyAssistantCouldQuote(message) && !legacyKnowledgeReadable) reason = "legacy_unverifiable";
+			if (reason) {
+				hiddenAssistants.set(message.id, reason);
 				withheldCall = true;
+				if (!withheldInTurn) turnReason = reason;
 			}
+			for (const action of message.hostedActions) turnActions.add(action.id);
 			continue;
 		}
 		if (message.role !== "tool") continue;
@@ -745,12 +851,17 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		const accessHidden = !action || action.toolCallId !== message.toolCallId || !visibility(action).allVisible ||
 			(toolKnowledge.has(message.id) && !toolKnowledge.get(message.id)?.every(kb => visibleKnowledge.has(kb)));
 		const hideTool = withheldCall || accessHidden;
+		// Hidden for nothing but the deletion of its server: the turn stays withheld, later turns are not tainted.
+		const deletionOnly = Boolean(action && action.toolCallId === message.toolCallId && lostToDeletion(action) &&
+			(!toolKnowledge.has(message.id) || toolKnowledge.get(message.id)?.every(kb => visibleKnowledge.has(kb))));
+		if (action) turnActions.add(action.id);
 		if (hideTool) hiddenTools.add(message.id);
 		if (hideTool && !safeError(unboundError)) {
 			withheldTools.add(message.id);
+			if (!withheldInTurn) turnReason = deletionOnly ? "server_deleted" : "access_changed";
 			withheldInTurn = true;
 		}
-		if (accessHidden && !safeError(action ? undefined : unboundToolErrors.get(message.id))) withheldSource = true;
+		if (accessHidden && !deletionOnly && !safeError(action ? undefined : unboundToolErrors.get(message.id))) withheldSource = true;
 		if (action && !listingFieldsStillVisible(action, session)) withheldSource = true;
 	}
 	// The pins the viewer may still see (P2-9); the stored set keeps scoping execution.
@@ -758,6 +869,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	return {
 		...conv,
 		disclosedPinnedServerIds,
+		automationCeiling: await pinnedAutomationCeiling(conv.pinnedServerIds ?? []),
 		messages: chronological.map((message, index) => {
 			const hideTool = message.role === "tool" && hiddenTools.has(message.id);
 			const hideAssistant = message.role === "assistant" && hiddenAssistants.has(message.id);
@@ -784,7 +896,12 @@ export async function getConversationById(id: string, session: TeamSession, befo
 				replayKnowledgeBases: boundAction ? toolKnowledge.get(message.id) ?? [] : [],
 				...(hideTool ? { content: JSON.stringify({ redacted: true, data: null }) } : {}),
 				...(boundAction ? { content: reprojectStoredQueryResult(boundAction.actionType, message.content, session) ?? message.content } : {}),
-				...(hideAssistant ? { content: "", reasoningContent: null, toolCalls: "[]" } : { toolCalls }),
+				// A withheld reply says that it is withheld, and why: an empty bubble with a Copy button explained nothing.
+				...(hideAssistant
+					? { content: "", reasoningContent: null, toolCalls: "[]", withheld: true as const, withheldReason: hiddenAssistants.get(message.id) ?? "access_changed" }
+					: { toolCalls }),
+				// The marker of an aborted stream: the page continues from the turn before it.
+				...(isInterruptedMarkerMessage(message) ? { interrupted: true as const } : {}),
 				hostedActions: hideAssistant ? [] : message.hostedActions.map((action) => {
 					const { visible, allowed, allVisible, sourceHidden } = visibility(action);
 					const nextAction = allVisible
@@ -833,7 +950,7 @@ export async function updateConversation(id: string, session: TeamSession, input
 		});
 	});
 	// The response discloses only the pins the viewer may still see (P2-9); the stored set is unchanged.
-	return (await withDisclosablePins([updated], session))[0]!;
+	return (await withDisclosablePins(await withAutomationCeiling([updated]), session))[0]!;
 }
 
 export async function deleteConversation(id: string, session: TeamSession) {

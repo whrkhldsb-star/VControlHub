@@ -128,7 +128,7 @@ export function AiLiveActionPanel({
 				</div>
 				{review ? <>
 					<pre className="mt-2 whitespace-pre-wrap break-all">{review.command}</pre>
-					<p className="mt-1">{review.targets.map(target => target.serverName ?? target.serverId).join(", ")}</p>
+					<p className="mt-1">{review.targets.map(target => target.serverName ?? target.serverId).join(t("common.listSeparator"))}</p>
 					<Suspense fallback={null}><InlineReview key={review.id} commandRequestId={review.id} requiresCriticalAck={review.riskLevel === "critical" || action.live?.action.effectiveRisk === "critical"} /></Suspense>
 				</> : <p className="mt-1 text-[var(--text-secondary)]">{t("aiPage.live.reviewBody")}</p>}
 				<div className="mt-2 flex flex-wrap items-center gap-2">

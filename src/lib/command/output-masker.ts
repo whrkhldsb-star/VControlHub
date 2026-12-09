@@ -127,14 +127,35 @@ export function maskSecretsOnly(raw: string | null | undefined): string | null {
   return masked;
 }
 
+/** Share of a truncated output kept from its start; the rest of the budget goes to its end. */
+const TRUNCATION_HEAD_SHARE = 0.4;
+
+/**
+ * Bound a text to `maxChars` as HEAD + an explicit marker + TAIL.
+ *
+ * A long command output used to be cut to its first `maxChars` characters for the model while the operator's live
+ * panel showed its last ones: the model never saw the trailing error lines the operator was looking at. Both now
+ * keep the start (what ran, the first messages) and the end (the outcome, the error), and say how much is missing
+ * between them. The cut never splits a surrogate pair. Linear in the input.
+ */
+export function truncateHeadTail(text: string, maxChars = DEFAULT_MAX_OUTPUT_CHARS): string {
+  const limit = Math.max(2, Math.floor(maxChars));
+  if (text.length <= limit) return text;
+  let headLength = Math.max(1, Math.floor(limit * TRUNCATION_HEAD_SHARE));
+  let tailStart = text.length - (limit - headLength);
+  // Never cut between the two halves of a surrogate pair.
+  const isHigh = (index: number) => { const code = text.charCodeAt(index); return code >= 0xd800 && code <= 0xdbff; };
+  if (isHigh(headLength - 1)) headLength -= 1;
+  if (isHigh(tailStart - 1)) tailStart += 1;
+  const omitted = tailStart - headLength;
+  return `${text.slice(0, headLength)}\n… [truncated ${omitted} chars] …\n${text.slice(tailStart)}`;
+}
+
 export function maskCommandOutput(
   raw: string | null | undefined,
   maxChars = DEFAULT_MAX_OUTPUT_CHARS,
 ): string | null {
   const masked = maskSecretsOnly(raw);
   if (masked === null || masked === "") return masked;
-  if (masked.length > maxChars) {
-    return `${masked.slice(0, maxChars)}\n… [truncated ${masked.length - maxChars} chars]`;
-  }
-  return masked;
+  return truncateHeadTail(masked, maxChars);
 }

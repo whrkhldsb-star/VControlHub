@@ -11,13 +11,14 @@ import { getServerLocale, t } from "@/lib/i18n/translations";
 import {
   createScheduledTask,
   deleteScheduledTask,
+  listRecentScheduledTaskRuns,
   listScheduledTasks,
   retryScheduledTask,
   toggleScheduledTask,
   updateScheduledTask,
 } from "@/lib/scheduled-task/service";
 import { createCommandSchema } from "@/lib/command/schema";
-import { projectScheduledTask } from "@/lib/scheduled-task/visibility";
+import { canReadScheduledTaskBody, projectScheduledTask } from "@/lib/scheduled-task/visibility";
 import { describeCron } from "@/lib/scheduled-task/describe-cron";
 import { localizeStoredText } from "@/lib/i18n/stored-sentences";
 import { zonedDateTimeToDate } from "@/lib/datetime/time-zone";
@@ -103,6 +104,9 @@ export async function GET(request: Request) {
       const locale = await requestLocale(request);
       const canReadServers = sessionHasPermission(session, "server:read");
       const tasks = await listScheduledTasks(200, session);
+      // Runs are listed only for a reader who may see what the task runs: their requests carry its output.
+      const readableIds = tasks.filter(task => canReadScheduledTaskBody(task, session)).map(task => task.id);
+      const recentRuns = await listRecentScheduledTaskRuns(readableIds, session);
       const serialized = tasks.map(task => projectScheduledTask(task, session)).map((task) => ({
         id: task.id,
         name: task.name,
@@ -126,6 +130,14 @@ export async function GET(request: Request) {
         nextRunAt: task.nextRunAt?.toISOString() ?? null,
         lastResult: localizeStoredText(task.lastResult, locale),
         runCount: task.runCount,
+        recentRuns: (recentRuns[task.id] ?? []).map((run) => ({
+          id: run.id,
+          commandRequestId: run.commandRequestId,
+          status: run.status,
+          manual: run.manual,
+          dispatchedAt: run.dispatchedAt.toISOString(),
+          completedAt: run.completedAt?.toISOString() ?? null,
+        })),
         createdAt: task.createdAt.toISOString(),
         creator: task.creator,
       }));

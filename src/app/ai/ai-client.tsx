@@ -244,6 +244,7 @@ export function AiClient({
     streamContent,
     streamReasoning,
     streamSteps,
+    streamWriting,
     pendingApprovals: streamedPendingApprovals,
     approvalBusyById,
     decidedActionIds,
@@ -280,9 +281,14 @@ export function AiClient({
     ).filter((approval) => !decidedActionIds.has(approval.actionId));
   }, [messages, streamedPendingApprovals, decidedActionIds]);
 
+  // Set once the continuation hook exists (it is created after the send actions it depends on).
+  const resetAutoBudgetRef = useRef<() => void>(() => undefined);
   /** Confirm / reject a card, then follow what it led to: a run (live output, then the answer continues) or a review. */
   const handleApproval = useCallback(
     async (approval: ToolApprovalNeeded, action: "confirm" | "reject", options?: ApprovalDecisionOptions) => {
+      // A confirmation is the user stepping in: auto-continue's budget (three in a row with nobody at the
+      // keyboard) starts again. A plan confirmed step by step used to stop after its third step all the same.
+      if (action === "confirm") resetAutoBudgetRef.current();
       const outcome = await decideApproval(approval, action, options);
       if (!outcome || !outcome.conversationId) return;
       if (outcome.kind === "executing") {
@@ -415,6 +421,7 @@ export function AiClient({
     setActiveConvId,
     openProviderPanel: () => setShowProviders(canManageProviders),
     addToast,
+    serverToolsByDefault: capabilities.canUseServerTools === true,
   });
 
   const composerDirty = Boolean(input.trim() || imageUrls.length > 0 || fileAttachments.length > 0);
@@ -427,6 +434,31 @@ export function AiClient({
     continueConversation,
   });
   const { resetAutoBudget } = continuation;
+  useEffect(() => {
+    resetAutoBudgetRef.current = resetAutoBudget;
+  }, [resetAutoBudget]);
+
+  /* ── Leaving while the assistant works ─────────────────────── */
+  // A stream that is open, or a command the page follows to continue the answer afterwards: both end silently
+  // when the conversation is left (the stream is aborted, nothing continues the answer). The user is asked first,
+  // and the browser asks before the page itself is closed or reloaded.
+  const followedRun = Object.values(tracker.tracked).some((action) => action.phase !== "settled" && action.autoContinue === true);
+  const working = streaming || followedRun;
+  const [pendingLeave, setPendingLeave] = useState<{ run: () => void } | null>(null);
+  const leaveGuarded = useCallback((run: () => void) => {
+    if (working) setPendingLeave({ run });
+    else run();
+  }, [working]);
+  useEffect(() => {
+    if (!working || typeof window === "undefined") return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // Chromium only shows its prompt when a return value is set.
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [working]);
   // A message from the user is a fresh start for auto-continue's budget.
   const handleSend = useCallback(() => {
     resetAutoBudget();
@@ -586,6 +618,21 @@ export function AiClient({
           onConfirm={confirm.run}
         />
       )}
+      {pendingLeave ? (
+        <ConfirmDialog
+          open
+          title={t("aiPage.leave.title")}
+          description={t(streaming ? "aiPage.leave.streaming" : "aiPage.leave.running")}
+          cancelLabel={t("aiPage.leave.stay")}
+          confirmLabel={t("aiPage.leave.confirm")}
+          onCancel={() => setPendingLeave(null)}
+          onConfirm={() => {
+            const { run } = pendingLeave;
+            setPendingLeave(null);
+            run();
+          }}
+        />
+      ) : null}
       {automation.fullAutoDialogOpen && activeConv ? (
         <AiFullAutoDialog
           open
@@ -613,23 +660,23 @@ export function AiClient({
         activeConvId={activeConvId}
         namesPage={!activeConv}
         onNewConv={() =>
-          requestSettingsAction(() => {
+          leaveGuarded(() => requestSettingsAction(() => {
             setShowSettings(false);
             void handleNewConv();
-          })
+          }))
         }
         onSelectConv={(id) => {
           if (id === activeConvId) {
             if (!window.matchMedia("(min-width: 768px)").matches) setShowSidebar(false);
             return;
           }
-          requestSettingsAction(() => {
+          leaveGuarded(() => requestSettingsAction(() => {
             setShowSettings(false);
             setActiveConvId(id);
             // On phones the sidebar overlays the conversation; selecting a
             // conversation must dismiss it or the composer stays hidden.
             if (!window.matchMedia("(min-width: 768px)").matches) setShowSidebar(false);
-          });
+          }));
         }}
         onDeleteConv={(id) => {
           const openDeleteConfirm = () => {
@@ -699,6 +746,7 @@ export function AiClient({
               streamContent={streamContent}
               streamReasoning={streamReasoning}
               streamSteps={streamSteps}
+              streamWriting={streamWriting}
               pendingApprovals={pendingApprovals}
               approvalBusyById={approvalBusyById}
               onApproval={(approval, action, options) => void handleApproval(approval, action, options)}

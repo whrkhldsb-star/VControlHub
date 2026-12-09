@@ -45,7 +45,9 @@ function ShaBadge({ label, value }: { label: string; value: string | null }) {
 export function AiConfigDiff({ preview, className }: { preview: ConfigPreview; className?: string }) {
 	const { t } = useI18n();
 	const lines = preview.diff ? preview.diff.replace(/\n$/, "").split("\n") : [];
-	const showDiff = (preview.status === "diff" || preview.status === "new_file") && lines.length > 0;
+	// A patch lists its replacements whatever the file's state (a protected or unread file still shows what would change).
+	const showDiff = (preview.status === "diff" || preview.status === "new_file" || preview.mode === "patch") && lines.length > 0;
+	const secret = preview.secretChange && (preview.secretChange.modified > 0 || preview.secretChange.added > 0) ? preview.secretChange : null;
 
 	return (
 		<section
@@ -57,6 +59,7 @@ export function AiConfigDiff({ preview, className }: { preview: ConfigPreview; c
 				<File size={12} aria-hidden className="text-[var(--text-muted)]" />
 				<span className="break-all font-mono text-[var(--text-primary)]">{preview.path}</span>
 				{preview.status === "new_file" ? <Badge tone="accent">{t("aiPage.configDiff.newFile")}</Badge> : null}
+				{preview.mode === "patch" ? <Badge tone="neutral">{t("aiPage.configDiff.patchBadge")}</Badge> : null}
 				{preview.protected ? (
 					<Badge tone="danger">
 						<AlertTriangle size={11} aria-hidden />
@@ -75,6 +78,29 @@ export function AiConfigDiff({ preview, className }: { preview: ConfigPreview; c
 				<ShaBadge label="after" value={preview.afterSha256 || null} />
 			</div>
 
+			{secret ? (
+				// The diff below is masked: a changed secret reads the same before and after. Said outright, with the lines.
+				<Notice tone="danger" compact title={t("aiPage.configDiff.secretTitle")}>
+					<span data-secret-change={secret.modified + secret.added}>
+						{secret.modified > 0
+							? t(secret.lines.length > 0 ? "aiPage.configDiff.secretModifiedLines" : "aiPage.configDiff.secretModified", {
+									count: secret.modified,
+									lines: secret.lines.slice(0, 12).join(t("common.listSeparator")),
+								})
+							: null}
+						{secret.modified > 0 && secret.added > 0 ? " " : null}
+						{secret.added > 0 ? t("aiPage.configDiff.secretAdded", { count: secret.added }) : null}
+					</span>
+				</Notice>
+			) : null}
+			{preview.mode === "patch" && showDiff ? (
+				<p className="text-[var(--text-muted)]">{t("aiPage.configDiff.patchNote")}</p>
+			) : null}
+			{typeof preview.beforeLines === "number" && typeof preview.afterLines === "number" && preview.beforeLines >= 20 && preview.afterLines < preview.beforeLines * 0.5 ? (
+				<Notice tone="warning" compact>
+					{t("aiPage.configDiff.shrinks", { before: preview.beforeLines, after: preview.afterLines })}
+				</Notice>
+			) : null}
 			{showDiff ? (
 				<pre
 					data-inset=""
