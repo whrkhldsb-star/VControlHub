@@ -177,6 +177,12 @@ export function AiToolApprovalCard({
 						t("aiPage.serverLabel", { id: approval.params.serverId })
 					) : null}
 				</div>
+				{approval.autoDeclineReason ? (
+					// Auto / Full auto was on and still asks: one line says why (the policy, the risk, the pins, ...).
+					<p data-auto-decline={approval.autoDeclineReason} className="mt-1.5 text-xs text-[var(--warning)]">
+						{label(`aiPage.autoDecline.${approval.autoDeclineReason}`, t("aiPage.autoDecline.fallback"))}
+					</p>
+				) : null}
 				{reasons.length > 0 ? (
 					<div className="mt-1.5 text-xs">
 						<p className="text-[var(--text-muted)]">{t("aiPage.approvalCard.reasonsTitle")}</p>

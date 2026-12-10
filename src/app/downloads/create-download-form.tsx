@@ -45,6 +45,8 @@ export interface CreateDownloadFormProps {
 		name: string;
 		host: string;
 		storagePath: string;
+		/** The save path is written from the storage node's root (its place on the server is not shown to this user). */
+		nodeRelativePaths?: boolean;
 		storageDriver: "LOCAL" | "SFTP" | "WEBDAV" | "AGENT";
 		directAccessMode: "PROXY" | "DIRECT" | "AUTO";
 		directAccessAvailable: boolean;
@@ -171,7 +173,11 @@ export function CreateDownloadForm({
 						onChange={(e) => onFormChange({ ...form, targetPath: e.target.value })}
 						placeholder="/"
 						className={UI_INPUT}
+						aria-describedby={selectedServer?.nodeRelativePaths ? "downloadTargetPathHint" : undefined}
 					/>
+					{selectedServer?.nodeRelativePaths ? (
+						<p id="downloadTargetPathHint" className="text-xs text-[var(--text-muted)]">{t("downloadsPage.form.savePathRelativeHint")}</p>
+					) : null}
 				</div>
 			</div>
 

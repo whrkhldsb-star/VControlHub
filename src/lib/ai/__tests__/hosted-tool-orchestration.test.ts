@@ -40,7 +40,8 @@ describe("AI hosted file and Docker tools", () => {
     });
     expect(HOSTED_TOOLS.find((tool) => tool.name === "create_automation_task")).toMatchObject({
       actionType: "create_automation_task",
-      riskLevel: "critical",
+      // A floor: the card's risk is derived from the command it would run.
+      riskLevel: "medium",
       autoApproved: false,
     });
   });
@@ -58,7 +59,7 @@ describe("AI hosted file and Docker tools", () => {
     expect(buildCommand("list_files", { path: "/var/log" })).toContain("'/var/log' directory");
     // A checked directory, then the walker that prunes protected trees and checks each file before reading it.
     expect(buildCommand("search_files", { path: "/var/log", query: "error", filePattern: "*.log" })).toContain("'/var/log' tree python3 -I -c ");
-    expect(buildCommand("read_file", { filePath: "/etc/hosts", tail: 20 })).toContain("'/etc/hosts' file tail -n 20");
+    expect(buildCommand("read_file", { filePath: "/etc/hosts", tail: 20 })).toMatch(/'\/etc\/hosts' file python3 -I -c [\s\S]* 1 1000 20 12000$/);
   });
 
   it("rejects traversal, unsafe patterns, and unsafe container identifiers", () => {

@@ -21,7 +21,7 @@ import { FormField, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { DockerResourcesPanel } from "./docker-resources-panel";
 import { DockerContainerList } from "./docker-container-list";
-import { DockerRemovalDialog, DockerLogsDialog } from "./docker-dialogs";
+import { DockerDisruptionDialog, DockerRemovalDialog, DockerLogsDialog } from "./docker-dialogs";
 import { getContainerName } from "./docker-helpers";
 import { useDockerPage } from "./use-docker-page";
 
@@ -44,7 +44,11 @@ export default function DockerPage({
 		clearError,
 		logsId,
 		logs,
-		actionLoading,
+		busyContainers,
+		pendingDisruption,
+		requestContainerAction,
+		confirmDisruption,
+		cancelDisruption,
 		projectActionLoading,
 		dialogError,
 		logTail,
@@ -177,9 +181,10 @@ export default function DockerPage({
 				ungrouped={ungrouped}
 				t={t}
 				stats={stats}
-				actionLoading={actionLoading}
+				busyContainers={busyContainers}
 				projectActionLoading={projectActionLoading}
 				handleAction={handleAction}
+				requestAction={requestContainerAction}
 				handleProjectAction={handleProjectAction}
 				fetchLogs={fetchLogs}
 				requestRemoval={requestRemoval}
@@ -197,10 +202,20 @@ export default function DockerPage({
 			<DockerRemovalDialog
 				pendingRemoval={pendingRemoval} error={dialogError}
 				t={t}
-				actionLoading={actionLoading}
+				busyContainers={busyContainers}
 				removeCancelButtonRef={removeCancelButtonRef}
 				closeRemovalDialog={closeRemovalDialog}
 				confirmRemoval={confirmRemoval}
+			/>
+
+			<DockerDisruptionDialog
+				pending={pendingDisruption} error={dialogError}
+				t={t}
+				busy={pendingDisruption !== null && (pendingDisruption.kind === "container"
+					? busyContainers.has(pendingDisruption.container.Id)
+					: projectActionLoading === `${pendingDisruption.project}:${pendingDisruption.action}`)}
+				onCancel={cancelDisruption}
+				onConfirm={confirmDisruption}
 			/>
 
 			<ConfirmDialog
@@ -212,6 +227,7 @@ export default function DockerPage({
 				onCancel={() => setPendingProjectDown(null)}
 				onConfirm={() => void confirmProjectDown()}
 				busy={pendingProjectDown !== null && projectActionLoading === `${pendingProjectDown}:down`}
+				closeOnBackdrop={false}
 			/>
 
 			<DockerLogsDialog

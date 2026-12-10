@@ -178,7 +178,7 @@ describe("CommandLaunchForm", () => {
 
 		// Tried again from the dialog.
 		await actor.click(within(dialog).getByRole("button", { name: "确认执行" }));
-		expect(await screen.findByText("APPROVED")).toBeVisible();
+		expect(await screen.findByText("已批准")).toBeVisible();
 	});
 
 	it("shows a refused approval request next to the button that sent it", async () => {

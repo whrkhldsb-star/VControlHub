@@ -279,6 +279,7 @@ function TransferDialog({ mode, targets, onClose, onDone, onQueued }: {
 				formData.set("targetDir", targetDir);
 				formData.set("currentRelativePath", first.relativePath);
 				formData.set("storageNodeId", first.storageNodeId);
+				formData.set("conflictPolicy", policy);
 				const result = await moveFileAction(null, formData);
 				if (result?.error) {
 					setError(result.error);
@@ -293,7 +294,7 @@ function TransferDialog({ mode, targets, onClose, onDone, onQueued }: {
 			const ids = targets.map((target) => target.id);
 			const key = JSON.stringify([mode, ids, targetDir, policy]);
 			if (attempt.current?.key !== key) attempt.current = { key, id: randomId() };
-			await submitFileOperation({ action: mode, fileEntryIds: ids, targetDir, policy: mode === "move" ? "skip" : policy }, attempt.current.id);
+			await submitFileOperation({ action: mode, fileEntryIds: ids, targetDir, policy }, attempt.current.id);
 			attempt.current = null;
 			addToast("info", t("fileOperations.queued"));
 			onClose();
@@ -329,20 +330,21 @@ function TransferDialog({ mode, targets, onClose, onDone, onQueued }: {
 					onPathChange={setPath}
 					disabledPaths={mode === "move" ? movedFolders : undefined}
 					onReadyChange={setReady}
+					allowCreate
 				/>
 				{sameFolder ? <p className="text-xs text-[var(--text-muted)]">{t("filesPage.drive.sameFolderHint")}</p> : null}
 				{insideMoved ? <p className="text-xs text-[var(--warning)]">{t("filesPage.drive.insideMovedHint")}</p> : null}
-				{mode === "copy" ? (
-					<FormField label={t("fileOperations.conflict")} htmlFor={policyId}>
-						<select id={policyId} className={UI_INPUT} value={policy} disabled={busy}
-							onChange={(event) => setPolicy(event.currentTarget.value as typeof policy)}>
-							{(["rename", "skip", "overwrite"] as const).map((value) => (
-								<option key={value} value={value}>{t(`fileOperations.${value}`)}</option>
-							))}
-						</select>
-					</FormField>
+				<FormField label={t("fileOperations.conflict")} htmlFor={policyId}>
+					<select id={policyId} className={UI_INPUT} value={policy} disabled={busy}
+						onChange={(event) => setPolicy(event.currentTarget.value as typeof policy)}>
+						{(["rename", "skip", "overwrite"] as const).map((value) => (
+							<option key={value} value={value}>{t(`fileOperations.${value}`)}</option>
+						))}
+					</select>
+				</FormField>
+				{policy === "overwrite" ? (
+					<Notice tone="warning">{t(mode === "move" ? "fileOperations.moveOverwriteNotice" : "fileOperations.overwriteNotice")}</Notice>
 				) : null}
-				{mode === "copy" && policy === "overwrite" ? <Notice tone="warning">{t("fileOperations.overwriteNotice")}</Notice> : null}
 				{error ? <Notice tone="danger">{error}</Notice> : null}
 			</div>
 		</Dialog>

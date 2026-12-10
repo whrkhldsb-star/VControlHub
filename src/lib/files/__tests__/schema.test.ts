@@ -39,9 +39,13 @@ describe("files schema", () => {
       expect(parsed.name).toBe("snapshot");
     });
 
-    it("rejects an unknown driver", () => {
-      const result = archiveListQuerySchema.safeParse({ driver: "NFS", nodeId: "node_1" });
-      expect(result.success).toBe(false);
+    it("takes the driver the page names as it is: the route goes by the stored node (S3-P2-4)", () => {
+      // WEBDAV and AGENT used to fail here with the raw enum error instead of the route's own answer.
+      for (const driver of ["WEBDAV", "AGENT", "NFS"]) {
+        const result = archiveListQuerySchema.safeParse({ driver, nodeId: "node_1" });
+        expect(result.success).toBe(true);
+      }
+      expect(archiveListQuerySchema.safeParse({ driver: "x".repeat(33), nodeId: "node_1" }).success).toBe(false);
     });
 
     it("keeps the path verbatim for storage validation while trimming display and ID fields", () => {

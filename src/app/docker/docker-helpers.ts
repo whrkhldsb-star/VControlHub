@@ -8,6 +8,11 @@ export interface Container {
 	Status: string;
 	Ports: { IP: string; PrivatePort: number; PublicPort: number; Type: string }[];
 	Labels?: Record<string, string>;
+	/**
+	 * Set by the API on the hub host for VControlHub's own containers: `self` is the container the console
+	 * runs in, `member` the rest of its control plane (database, worker…).
+	 */
+	VchControlPlane?: "self" | "member";
 }
 
 /**

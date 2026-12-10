@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 # Portable upgrade helper for VControlHub.
 # Prepare a complete release on the installation filesystem before taking units offline.
+#
+# What is installed (git checkouts; a pinned UPGRADE_COMMIT takes precedence):
+#   UPGRADE_REF=latest-release  the newest published release tag (vX.Y.Z) on origin
+#   UPGRADE_REF=v1.4.0          exactly that release
+#   UPGRADE_REF=main            the tip of a branch (the default, kept for existing
+#                               automation): this follows every commit pushed to it,
+#                               including ones no release has gone through. The
+#                               upgrade says so each time it does this.
+#
+# The database is dumped to BACKUP_DIR/pre-upgrade-<timestamp>.sql.gz before the
+# migrations run (SKIP_PRE_BACKUP=1 opts out), and deploy/check-upgrade-migrations.mjs
+# reviews the pending migrations before any unit is stopped.
 
 set -euo pipefail
 
@@ -112,6 +124,30 @@ fi
 source "${SCRIPT_DIR}/lib/release-paths.sh"
 source "${SCRIPT_DIR}/lib/listen-address.sh"
 
+# Turn UPGRADE_REF into what is fetched, and say when that is a moving branch.
+resolve_upgrade_ref() {
+  local tags line name tag=""
+  if [[ ${UPGRADE_REF} == latest-release ]]; then
+    tags="$(git_app ls-remote --tags --refs --sort=-v:refname origin 'v*')"
+    while IFS= read -r line; do
+      name="${line##*refs/tags/}"
+      # Published releases only: no pre-release or build suffix.
+      if [[ ${name} =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then tag="${name}"; break; fi
+    done <<< "${tags}"
+    [[ -n ${tag} ]] || fail "UPGRADE_REF=latest-release: origin has no published release tag (vX.Y.Z)"
+    log "Latest published release on origin: ${tag}"
+    UPGRADE_REF="refs/tags/${tag}"
+    return
+  fi
+  case "${UPGRADE_REF}" in
+    v[0-9]*|refs/tags/*) ;;
+    *)
+      warn "Upgrading to the tip of '${UPGRADE_REF}', which may hold commits that no release has gone through."
+      warn "Set UPGRADE_REF=latest-release (or a tag such as v1.4.0) to install published releases only."
+      ;;
+  esac
+}
+
 discover_archive_state() {
   local path name
   [[ ${SOURCE_DIR:-${APP_DIR}} -ef ${APP_DIR} ]] || return 0
@@ -138,6 +174,7 @@ prepare_source() {
       sha="$(git_app rev-parse --verify "${pinned_commit}^{commit}")"
       [[ ${sha} == "${pinned_commit}" ]] || fail "Pinned upgrade commit mismatch"
     else
+      resolve_upgrade_ref
       git_app fetch origin "${UPGRADE_REF}"
       sha="$(git_app rev-parse --verify 'FETCH_HEAD^{commit}')"
     fi

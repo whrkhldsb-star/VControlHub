@@ -9,6 +9,7 @@ import { paginationOffset } from "@/lib/http/parse-search-params";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { stripNulDeep } from "@/lib/text/strip-nul";
 import { redactHiddenCommandTitles } from "./command-title";
+import { AUDIT_EXPORT_MAX_ROWS } from "./filters";
 
 const ACTOR_TYPE_VALUES = new Set<ActorType>(["USER", "ASSISTANT", "SYSTEM"]);
 const logger = createLogger("audit");
@@ -58,6 +59,10 @@ type ListAuditLogsInput = {
 	severity?: string;
 	actorId?: string;
 	search?: string;
+	/** Entries written at or after this moment (an incident's window). */
+	from?: Date;
+	/** Entries written at or before this moment. */
+	to?: Date;
 	/** Sort column: time (default), actor name, or action type. */
 	sort?: "time" | "actor" | "action";
 	direction?: "asc" | "desc";
@@ -85,11 +90,23 @@ export type AuditLogListResult = {
 };
 
 const COMMAND_EXECUTION = "command.execute";
+const SYSTEM_EXPORT = "system.export";
+/** Actions written with a suffix as well ("command.execute.failed", "system.export.full"): the filter takes them all. */
+const ACTION_FAMILIES = new Set<string>([COMMAND_EXECUTION, SYSTEM_EXPORT]);
 function actionWhere(action: string): Prisma.AuditLogWhereInput {
-	return action === COMMAND_EXECUTION
-		? { OR: [{ action }, { action: { startsWith: COMMAND_EXECUTION + "." } }] }
+	return ACTION_FAMILIES.has(action)
+		? { OR: [{ action }, { action: { startsWith: action + "." } }] }
 		: { action };
 }
+
+/**
+ * Detail fields the search box reads besides the action and the actor: an incident starts from an address, a
+ * server or a file, and those were in no searchable column (only the action name and the actor were).
+ */
+export const AUDIT_DETAIL_SEARCH_KEYS = [
+	"ip", "host", "serverId", "serverName", "name", "entryName", "fileName", "path", "relativePath",
+	"targetUsername", "username", "containerId", "containerName", "url",
+] as const;
 
 /**
  * Build Prisma where for audit list/export/stats.
@@ -110,6 +127,8 @@ function buildAuditWhere(input: {
 	severity?: string;
 	actorId?: string;
 	search?: string;
+	from?: Date;
+	to?: Date;
 	session?: SessionScope | null;
 	extra?: Record<string, unknown>;
 }): Record<string, unknown> {
@@ -123,6 +142,9 @@ function buildAuditWhere(input: {
 	if (input.action) clauses.push(actionWhere(input.action));
 	if (input.severity) clauses.push({ severity: input.severity });
 	if (input.actorId) clauses.push({ actorId: input.actorId });
+	if (input.from || input.to) {
+		clauses.push({ createdAt: { ...(input.from ? { gte: input.from } : {}), ...(input.to ? { lte: input.to } : {}) } });
+	}
 	if (input.search) {
 		const literal = escapeLikeLiteral(input.search);
 		const searchClauses: Record<string, unknown>[] = [
@@ -137,6 +159,7 @@ function buildAuditWhere(input: {
 					},
 				},
 			},
+			...AUDIT_DETAIL_SEARCH_KEYS.map((key) => ({ detail: { path: [key], string_contains: literal, mode: "insensitive" } })),
 		];
 		const actorType = normalizeActorTypeSearch(input.search);
 		if (actorType) {
@@ -199,49 +222,68 @@ export async function listAuditLogs(
 	};
 }
 
-export const AUDIT_EXPORT_MAX_ROWS = 50_000;
+export { AUDIT_EXPORT_MAX_ROWS };
+/** Ids read per query while an export takes its snapshot: two short columns, so many at once. */
+const EXPORT_KEY_BATCH = 5_000;
+/** Whole entries (details included) read per batch while an export streams. */
+export const AUDIT_EXPORT_ROW_BATCH = 1_000;
 const EXPORT_ORDER = [{ createdAt: "desc" }, { id: "desc" }] satisfies Prisma.AuditLogOrderByWithRelationInput[];
 type ExportKey = { createdAt: Date; id: string };
 
-/** Materialize bounded pages on one snapshot, then release the connection before streaming. */
+/**
+ * An export of what matched at one moment, streamed a batch at a time.
+ *
+ * The set is fixed first: one snapshot reads only the ids of up to AUDIT_EXPORT_MAX_ROWS matching entries (and
+ * one more, to know whether there were more), by keyset pages, and releases its connection. The entries
+ * themselves are read AUDIT_EXPORT_ROW_BATCH at a time as the response is written, so one batch of details is in
+ * memory at once: all 50,000 entries used to be held, details and all, until the last byte had been sent. An
+ * entry committed after the snapshot is not in it, wherever its time sorts; one that retention removed meanwhile
+ * is left out.
+ */
 export async function prepareAuditExport(input: Omit<ListAuditLogsInput, "page" | "pageSize">, signal?: AbortSignal) {
 	const where = buildAuditWhere(input);
-	const { pages, truncated } = await prisma.$transaction(async (tx) => {
-		const pages: AuditLogEntry[][] = [];
+	const { ids, truncated } = await prisma.$transaction(async (tx) => {
+		const ids: string[] = [];
 		let cursor: ExportKey | undefined;
-		let count = 0;
 		for (;;) {
 			signal?.throwIfAborted();
-			const remaining = AUDIT_EXPORT_MAX_ROWS - count;
-			const take = Math.min(1_000, remaining + 1);
-			const rows = await tx.auditLog.findMany({
+			const remaining = AUDIT_EXPORT_MAX_ROWS - ids.length;
+			const take = Math.min(EXPORT_KEY_BATCH, remaining + 1);
+			const keys = await tx.auditLog.findMany({
 				where: cursor ? { AND: [where, { OR: [
 					{ createdAt: { lt: cursor.createdAt } }, { createdAt: cursor.createdAt, id: { lt: cursor.id } },
 				] }] } : where,
-				include: { actor: { select: { username: true, displayName: true } } },
+				select: { id: true, createdAt: true },
 				orderBy: EXPORT_ORDER, take,
 			});
-			const projected = rows.map(projectPlaybookAuditEntry) as unknown as AuditLogEntry[];
-			// Same rule as the list: no command-derived title the reader may not see.
-			const page = input.session ? await redactHiddenCommandTitles(projected, input.session, tx) : projected;
-			if (page.length > remaining) {
-				if (remaining > 0) pages.push(page.slice(0, remaining));
-				return { pages, truncated: true };
+			if (keys.length > remaining) {
+				ids.push(...keys.slice(0, remaining).map((key) => key.id));
+				return { ids, truncated: true };
 			}
-			if (page.length) pages.push(page);
-			if (page.length < take) return { pages, truncated: false };
-			count += page.length;
-			cursor = page.at(-1);
+			ids.push(...keys.map((key) => key.id));
+			if (keys.length < take) return { ids, truncated: false };
+			cursor = keys.at(-1);
 		}
 	}, { isolationLevel: "RepeatableRead", timeout: 60_000 });
 	async function* batches() {
-		yield* pages;
+		for (let start = 0; start < ids.length; start += AUDIT_EXPORT_ROW_BATCH) {
+			signal?.throwIfAborted();
+			const rows = await prisma.auditLog.findMany({
+				where: { AND: [where, { id: { in: ids.slice(start, start + AUDIT_EXPORT_ROW_BATCH) } }] },
+				include: { actor: { select: { username: true, displayName: true } } },
+				orderBy: EXPORT_ORDER,
+			});
+			const projected = rows.map(projectPlaybookAuditEntry) as unknown as AuditLogEntry[];
+			// Same rule as the list: no command-derived title the reader may not see.
+			const page = input.session ? await redactHiddenCommandTitles(projected, input.session) : projected;
+			if (page.length) yield page;
+		}
 	}
-	return { batches: batches(), truncated };
+	return { batches: batches(), truncated, count: ids.length };
 }
 
-/** Actions the audit overview counts as high-risk. */
-export const HIGH_RISK_AUDIT_ACTIONS = [COMMAND_EXECUTION, "storage.file_delete", "server.delete", "user.permission_update", "identity_template.update", "team.member.set", "docker.container.restart", "docker.container.remove", "docker.container.stop", "api_token.create"] as const;
+/** Actions the audit overview counts as high-risk. A full export hands out every secret of the platform. */
+export const HIGH_RISK_AUDIT_ACTIONS = [COMMAND_EXECUTION, "storage.file_delete", "server.delete", "user.permission_update", "identity_template.update", "team.member.set", "docker.container.restart", "docker.container.remove", "docker.container.stop", "api_token.create", "system.export.full"] as const;
 
 export async function getAuditStats(
 	session?: SessionScope | null,

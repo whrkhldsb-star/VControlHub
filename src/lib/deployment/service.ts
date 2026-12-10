@@ -8,13 +8,19 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { prisma } from "@/lib/db";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { createCommandRequest } from "@/lib/command/service";
-import { commandRequestTitle } from "@/lib/command/schema";
+import { clampRolloutConcurrency, commandRequestTitle } from "@/lib/command/schema";
+import { decideCommandApproval, type ApprovalDecisionReason, type ApprovalPolicyMode } from "@/lib/command/approval-policy";
+import { getApprovalPolicySettings, getScopedApprovalPolicies } from "@/lib/command/approval-policy-settings";
+import { maySelfReviewCommands } from "@/lib/command/review-scope";
+import { commandRiskAckKind } from "@/lib/command/risk-ack";
+import { classifyCommandRiskForTargets } from "@/lib/command/risk-classifier";
+import { auditUserAction } from "@/lib/audit/service";
 import { commandTemplateScopeWhere, seedBuiltinTemplates } from "@/lib/command-template/service";
 import { canReadTemplateBody } from "@/lib/command-template/visibility";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { deploymentRunTeamWhere, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 
 // TR-039: pure DTO types live in ./dto so client code can reach them
 // without pulling the whole server-only service module. We import them
@@ -97,6 +103,144 @@ async function deploymentShellForServers(
   return windows === 0 ? "posix" : windows === servers.length ? "cmd" : "mixed";
 }
 
+/** How a multi-server deployment is rolled out. Meaningless (and ignored) for a single target. */
+export type DeploymentRolloutOptions = {
+  /** Run on the first selected server alone, and continue only if it succeeds. */
+  canaryFirst?: boolean;
+  maxConcurrency?: number;
+  /** Stop dispatching to the remaining servers once one fails. */
+  stopOnFailure?: boolean;
+};
+
+/**
+ * The launcher's own approval of what it launches. Honoured only for an account that may approve its own command
+ * requests (the same rule the approvals page applies); everyone else's deployment still waits for a reviewer.
+ */
+export type DeploymentApprovalOptions = {
+  autoApprove?: boolean;
+  /** Required with `autoApprove` when the command is critical-risk or denylisted. */
+  acknowledgeRisk?: boolean;
+};
+
+type DeploymentOrigin = "DEPLOYMENT" | "DEPLOYMENT_ROLLBACK";
+
+function rolloutFor(serverIds: string[], rollout?: DeploymentRolloutOptions) {
+  // One target has nothing to stage: no canary to go first, no one else to stop for.
+  if (!rollout || serverIds.length < 2) return {};
+  return {
+    ...(rollout.canaryFirst ? { canaryFirst: true } : {}),
+    ...(rollout.maxConcurrency !== undefined ? { maxConcurrency: clampRolloutConcurrency(rollout.maxConcurrency) } : {}),
+    ...(rollout.stopOnFailure ? { stopOnFailure: true } : {}),
+  };
+}
+
+/**
+ * What the approval policy says about one deployment command on its targets, and what this caller may do about it.
+ * The same resolution createCommandRequest makes (scoped policies, risk on the targets' operating systems), read
+ * ahead of time so the launcher can show it and so a self-approval is granted on the same facts.
+ */
+async function assessDeploymentCommand(command: string, serverIds: string[], session: SessionScope, origin: DeploymentOrigin) {
+  const servers = await prisma.server.findMany({
+    where: { id: { in: serverIds }, ...serverTeamWhere(session, "connect") },
+    select: { id: true, teamId: true, policyTags: true, operatingSystem: true },
+  });
+  const systems = servers.map((server) => server.operatingSystem);
+  const assessment = classifyCommandRiskForTargets(command, systems);
+  const resolution = await getScopedApprovalPolicies({
+    targets: servers.map((server) => ({
+      serverId: server.id,
+      teamId: server.teamId ?? null,
+      policyTags: Array.isArray(server.policyTags) ? server.policyTags : [],
+    })),
+    fresh: true,
+  });
+  const submitterMayExecute = sessionHasPermission(session, "command:execute");
+  const decision = decideCommandApproval({
+    policies: resolution.policies,
+    origin,
+    riskLevel: assessment.level,
+    denylisted: assessment.denylisted,
+    submitterMayExecute,
+    requestedReview: false,
+  });
+  // The approvals page lets an account approve its own request only under this rule; launching is no way around it.
+  const canSelfApprove = submitterMayExecute
+    && sessionHasPermission(session, "command:approve")
+    && maySelfReviewCommands(session, resolution.policies.commandSelfReview);
+  return {
+    assessment,
+    decision,
+    resolution,
+    canSelfApprove,
+    requiresRiskAck: commandRiskAckKind({ riskLevel: assessment.level, command }, systems) !== null,
+  };
+}
+
+/**
+ * Whether this account could approve its own deployments at all (platform policy; the targets may still be under a
+ * stricter rule, which the launch itself checks). The page uses it to offer "approve and run now".
+ */
+export async function canSelfApproveDeployments(session: SessionScope): Promise<boolean> {
+  if (!sessionHasPermission(session, "command:execute") || !sessionHasPermission(session, "command:approve")) return false;
+  const policies = await getApprovalPolicySettings();
+  return maySelfReviewCommands(session, policies.commandSelfReview);
+}
+
+export type DeploymentPreview = {
+  riskLevel: string;
+  riskReasons: string[];
+  denylisted: boolean;
+  requiresApproval: boolean;
+  reason: ApprovalDecisionReason;
+  effectivePolicy: ApprovalPolicyMode;
+  /** The caller may approve this deployment as they launch it. */
+  canSelfApprove: boolean;
+  /** Approving it (here or on the approvals page) takes an explicit risk acknowledgement. */
+  requiresRiskAck: boolean;
+  /** The command exactly as it will run, for a reader who may see the template's text. */
+  renderedCommand: string;
+  hasRollbackCommand: boolean;
+  targetCount: number;
+  policy: { overridden: boolean; degraded: boolean };
+};
+
+/**
+ * What launching this deployment would do, without launching it: the rendered command, its risk, whether it will
+ * wait for approval and why. Runs every check the launch does (scope, availability, template access, variables),
+ * so a preview that succeeds is a launch that is not refused for those reasons a moment later.
+ */
+export async function previewDeploymentSubmission(
+  input: { templateId: string; serverIds: string[]; variables: Record<string, string> },
+  session: SessionScope,
+): Promise<DeploymentPreview> {
+  const normalized = normalizeDeploymentInput({ ...input, requesterId: session.userId });
+  const shell = await deploymentShellForServers(normalized.serverIds, session);
+  const template = await prisma.commandTemplate.findFirst({ where: { id: normalized.templateId, ...commandTemplateScopeWhere(session) } });
+  if (!template) throw new NotFoundError(t("backend.deployment.deploymentTemplateNotFound"));
+  if (template.createdById !== undefined && !canReadTemplateBody(template, session)) {
+    throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
+  }
+  assertTemplateVariables(template.command, template.variables, normalized.variables, template.rollbackCommand);
+  const renderedCommand = renderDeploymentCommand(template.command, normalized.variables, shell);
+  const { assessment, decision, resolution, canSelfApprove, requiresRiskAck } = await assessDeploymentCommand(
+    renderedCommand, normalized.serverIds, session, "DEPLOYMENT",
+  );
+  return {
+    riskLevel: assessment.level,
+    riskReasons: assessment.reasons,
+    denylisted: assessment.denylisted,
+    requiresApproval: decision.requiresApproval,
+    reason: decision.reason,
+    effectivePolicy: decision.effectivePolicy,
+    canSelfApprove: decision.requiresApproval && canSelfApprove,
+    requiresRiskAck,
+    renderedCommand,
+    hasRollbackCommand: Boolean(template.rollbackCommand?.trim()),
+    targetCount: normalized.serverIds.length,
+    policy: { overridden: resolution.overridden, degraded: resolution.degraded },
+  };
+}
+
 function normalizeDeploymentInput(input: {
   templateId: string;
   serverIds: string[];
@@ -150,6 +294,8 @@ export async function createDeploymentRunFromTemplate(
     requesterId: string;
     reason?: string;
     idempotencyKey?: string;
+    rollout?: DeploymentRolloutOptions;
+    approval?: DeploymentApprovalOptions;
   },
   session: SessionScope,
 ) {
@@ -179,6 +325,8 @@ async function createDeploymentRunFromTemplateUnlocked(
     requesterId: string;
     reason?: string;
     idempotencyKey?: string;
+    rollout?: DeploymentRolloutOptions;
+    approval?: DeploymentApprovalOptions;
   },
   session: SessionScope,
   legacyKey?: string,
@@ -230,10 +378,11 @@ async function createDeploymentRunFromTemplateUnlocked(
       reason: normalized.reason || "Recovered deployment request", submissionMode: "assistant",
       requesterId: normalized.requesterId, serverIds: existing.serverIds, teamId: existing.teamId,
       idempotencyKey: deploymentCommandKey(existing.id, existing.idempotencyKey),
+      ...rolloutFor(existing.serverIds, input.rollout),
     }, session, async (tx, commandRequestId) => {
       await linkSubmittedDeploymentRun(tx, existing, commandRequestId);
       linkedInTransaction = true;
-    });
+    }, input.approval);
     if (!linkedInTransaction) {
       const recovered = await prisma.deploymentRun.updateMany({
         where: { id: existing.id, teamId: existing.teamId, commandRequestId: null, status: "PENDING", AND: deploymentRunTeamWhere(session) },
@@ -245,6 +394,10 @@ async function createDeploymentRunFromTemplateUnlocked(
     if (!recoveredRun) throw new NotFoundError(t("backend.deployment.deploymentRunNotFound"));
     return recoveredRun;
   }
+
+  // Refused before anything is recorded: a self-approval that is not allowed (or lacks its risk acknowledgement)
+  // leaves no half-made run behind.
+  await resolveDeploymentSelfApproval({ command: renderedCommand, serverIds: normalized.serverIds }, session, input.approval, "DEPLOYMENT");
 
   const run = await prisma.$transaction(async (tx) => {
     const created = await tx.deploymentRun.create({
@@ -290,10 +443,11 @@ async function createDeploymentRunFromTemplateUnlocked(
       serverIds: normalized.serverIds,
       teamId,
       idempotencyKey: deploymentCommandKey(run.id, idempotencyKey),
+      ...rolloutFor(normalized.serverIds, input.rollout),
     }, session, async (tx, commandRequestId) => {
       await linkSubmittedDeploymentRun(tx, { id: run.id, teamId }, commandRequestId);
       linkedInTransaction = true;
-    });
+    }, input.approval);
     // A replayed command (created earlier under the same key) is linked here instead.
     // Awaited so a failed link write is settled below too: unawaited, it
     // escaped this catch and left the run PENDING and unlinked for good.
@@ -326,17 +480,49 @@ async function createDeploymentRunFromTemplateUnlocked(
   }
 }
 
+/**
+ * The self-approval to record with a deployment command, or nothing.
+ *
+ * Asked for and not allowed is refused outright (never quietly turned into "wait for approval"): the launcher
+ * expected the deployment to start. Allowed means exactly what approving the same request on the approvals page
+ * takes: command:approve, command:execute, the self-review rule in force for these targets, and for a
+ * critical-risk or denylisted command the explicit acknowledgement. A command the policy lets run directly needs no
+ * approval, so none is recorded for it.
+ */
+async function resolveDeploymentSelfApproval(
+  input: { command: string; serverIds: string[] },
+  session: SessionScope,
+  approval: DeploymentApprovalOptions | undefined,
+  origin: DeploymentOrigin,
+) {
+  if (!approval?.autoApprove) return undefined;
+  const { decision, canSelfApprove, requiresRiskAck } = await assessDeploymentCommand(input.command, input.serverIds, session, origin);
+  if (!decision.requiresApproval) return undefined;
+  if (!canSelfApprove) throw new ForbiddenError(t("backend.command.cannotSelfReview"));
+  if (requiresRiskAck && approval.acknowledgeRisk !== true) throw new BusinessError(t("backend.command.riskAckRequired"));
+  return { approverId: session.userId, decisionSource: "SELF_REVIEW" as const };
+}
+
 async function submitDeploymentCommand(
   input: Parameters<typeof createCommandRequest>[0],
   session?: SessionScope,
   recordCreation?: (tx: Prisma.TransactionClient, commandRequestId: string) => Promise<void>,
+  approval?: DeploymentApprovalOptions,
+  origin: DeploymentOrigin = "DEPLOYMENT",
 ) {
+  const approveOnCreate = session ? await resolveDeploymentSelfApproval(input, session, approval, origin) : undefined;
   const internalOptions = session
-    ? { submitterMayExecute: sessionHasPermission(session, "command:execute") }
+    ? { submitterMayExecute: sessionHasPermission(session, "command:execute"), ...(approveOnCreate ? { approveOnCreate } : {}) }
     : undefined;
   const command = internalOptions || recordCreation
     ? await createCommandRequest(input, undefined, undefined, recordCreation, internalOptions)
     : await createCommandRequest(input);
+  // The approval is the launcher's own decision: it is on the audit trail like one made on the approvals page.
+  if (session && approveOnCreate && command.status !== "PENDING_APPROVAL" && "decisionSource" in command && command.decisionSource === "SELF_REVIEW") {
+    await auditUserAction(session.userId, "command.approve", {
+      commandRequestId: command.id, comment: null, selfApprovedOnCreate: true, origin,
+    }, undefined, command.teamId ?? null);
+  }
   if (command.initiatedByType !== "ASSISTANT" || command.requesterId !== input.requesterId ||
     command.teamId !== (input.teamId ?? null) || command.idempotencyKey !== input.idempotencyKey) {
     throw new ConflictError(t("backend.command.idempotencyKeyInUse"));
@@ -733,7 +919,7 @@ async function rollbackTargetServerIds(
 }
 
 export async function createDeploymentRollbackRun(
-  input: { sourceRunId: string; requesterId: string; reason?: string },
+  input: { sourceRunId: string; requesterId: string; reason?: string; approval?: DeploymentApprovalOptions },
   session: SessionScope,
 ) {
   const sourceRun = await getDeploymentRunForSession(input.sourceRunId, session, {
@@ -786,6 +972,8 @@ export async function createDeploymentRollbackRun(
 
     const reason = input.reason?.trim() || `Rollback: ${snapshot.templateName}`;
     const rollbackTeamId = sourceRun.teamId ?? null;
+    // Refused before the rollback is recorded (see the launch): a refusal is not a failed rollback attempt.
+    await resolveDeploymentSelfApproval({ command: snapshot.rollbackCommand, serverIds: rollbackServerIds }, session, input.approval, "DEPLOYMENT_ROLLBACK");
     const rollback = await prisma.deploymentRollbackRun.create({
       data: {
         sourceRunId: sourceRun.id,
@@ -813,7 +1001,8 @@ export async function createDeploymentRollbackRun(
         // Stable link from the rollback to its command: recovery finds the
         // command by this key if the link below is never written.
         idempotencyKey: rollbackCommandKey(rollback.id),
-      }, session);
+        // An emergency rollback by someone who may approve their own requests starts at once.
+      }, session, undefined, input.approval, "DEPLOYMENT_ROLLBACK");
 
       const saved = await prisma.deploymentRollbackRun.update({
         where: { id: rollback.id, commandRequestId: null, sourceRun: { teamId: rollbackTeamId } },

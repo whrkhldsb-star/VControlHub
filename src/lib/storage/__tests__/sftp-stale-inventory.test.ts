@@ -4,6 +4,7 @@ const { prismaFileEntryMock, listRemoteDirectoryMock } = vi.hoisted(() => ({
   prismaFileEntryMock: {
     findMany: vi.fn(),
     updateMany: vi.fn(),
+    deleteMany: vi.fn(),
   },
   listRemoteDirectoryMock: vi.fn(),
 }));
@@ -80,15 +81,16 @@ describe("detectAndPruneSftpStaleInventory", () => {
       { name: "inner.txt", type: "file", size: 4, mtime: 0 },
     ]);
 
+    const indexedAt = new Date("2026-01-01T00:00:00Z");
     prismaFileEntryMock.findMany.mockResolvedValueOnce([
-      { id: "fe_live", relativePath: "live.txt" },
-      { id: "fe_stale_root", relativePath: "ghost.txt" },
-      { id: "fe_live_dir", relativePath: "live-dir" },
-      { id: "fe_live_inner", relativePath: "live-dir/inner.txt" },
-      { id: "fe_stale_inner", relativePath: "live-dir/ghost.txt" },
+      { id: "fe_live", relativePath: "live.txt", entryType: "FILE", updatedAt: indexedAt },
+      { id: "fe_stale_root", relativePath: "ghost.txt", entryType: "FILE", updatedAt: indexedAt },
+      { id: "fe_live_dir", relativePath: "live-dir", entryType: "DIRECTORY", updatedAt: indexedAt },
+      { id: "fe_live_inner", relativePath: "live-dir/inner.txt", entryType: "FILE", updatedAt: indexedAt },
+      { id: "fe_stale_inner", relativePath: "live-dir/ghost.txt", entryType: "FILE", updatedAt: indexedAt },
     ]);
 
-    prismaFileEntryMock.updateMany.mockResolvedValueOnce({ count: 2 });
+    prismaFileEntryMock.deleteMany.mockResolvedValueOnce({ count: 2 });
 
     const result = await detectAndPruneSftpStaleInventory({
       node: baseNode,
@@ -107,10 +109,17 @@ describe("detectAndPruneSftpStaleInventory", () => {
       }),
     );
 
-    // 本轮回收记录带批次，可从回收站安全清空。
-    expect(prismaFileEntryMock.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["fe_stale_root", "fe_stale_inner"] }, isDeleted: false, updatedAt: { lt: expect.any(Date) } },
-      data: { isDeleted: true, deleteBatchId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
+    // S3-P1-2: a file removed on the remote was never deleted in the hub. Its index row is removed, not
+    // sent to the recycle bin (where nothing could restore it and it kept the name from being used again).
+    expect(prismaFileEntryMock.updateMany).not.toHaveBeenCalled();
+    expect(prismaFileEntryMock.deleteMany).toHaveBeenCalledTimes(1);
+    expect(prismaFileEntryMock.deleteMany).toHaveBeenCalledWith({
+      where: {
+        storageNodeId: "node_1", isDeleted: false,
+        OR: [{ id: "fe_stale_root", updatedAt: indexedAt }, { id: "fe_stale_inner", updatedAt: indexedAt }],
+        // History is not thrown away by a sweep, and a folder is not removed from under indexed children.
+        versions: { none: {} }, children: { none: {} },
+      },
     });
   });
 
@@ -123,15 +132,16 @@ describe("detectAndPruneSftpStaleInventory", () => {
       listedAt = Date.now();
       return [];
     });
-    prismaFileEntryMock.findMany.mockResolvedValueOnce([{ id: "fe_old", relativePath: "old.txt" }]);
-    prismaFileEntryMock.updateMany.mockResolvedValueOnce({ count: 1 });
+    const indexedAt = new Date("2026-01-01T00:00:00Z");
+    prismaFileEntryMock.findMany.mockResolvedValueOnce([{ id: "fe_old", relativePath: "old.txt", entryType: "FILE", updatedAt: indexedAt }]);
+    prismaFileEntryMock.deleteMany.mockResolvedValueOnce({ count: 1 });
 
     await detectAndPruneSftpStaleInventory({ node: baseNode, directoryTimeoutMs: 30_000 });
 
     const candidates = prismaFileEntryMock.findMany.mock.calls[0]![0].where.updatedAt.lt as Date;
-    const pruned = prismaFileEntryMock.updateMany.mock.calls[0]![0].where.updatedAt.lt as Date;
     expect(candidates.getTime()).toBeLessThanOrEqual(listedAt);
-    expect(pruned).toEqual(candidates);
+    // Rechecked at write time: only the row exactly as it was read, so one rewritten since is kept.
+    expect(prismaFileEntryMock.deleteMany.mock.calls[0]![0].where.OR).toEqual([{ id: "fe_old", updatedAt: indexedAt }]);
   });
 
   it("respects maxDepth and does not descend beyond it", async () => {
@@ -157,12 +167,13 @@ describe("detectAndPruneSftpStaleInventory", () => {
       { name: "sub", type: "directory", size: 0, mtime: 0 },
     ]);
     // maxDepth=0: we see "sub" but never list its children
+    const indexedAt = new Date("2026-01-01T00:00:00Z");
     prismaFileEntryMock.findMany.mockResolvedValueOnce([
-      { id: "fe_sub", relativePath: "sub" },
-      { id: "fe_deep", relativePath: "sub/deep.txt" },
-      { id: "fe_ghost", relativePath: "ghost.txt" },
+      { id: "fe_sub", relativePath: "sub", entryType: "DIRECTORY", updatedAt: indexedAt },
+      { id: "fe_deep", relativePath: "sub/deep.txt", entryType: "FILE", updatedAt: indexedAt },
+      { id: "fe_ghost", relativePath: "ghost.txt", entryType: "FILE", updatedAt: indexedAt },
     ]);
-    prismaFileEntryMock.updateMany.mockResolvedValueOnce({ count: 1 });
+    prismaFileEntryMock.deleteMany.mockResolvedValueOnce({ count: 1 });
 
     const result = await detectAndPruneSftpStaleInventory({
       node: baseNode,
@@ -171,10 +182,8 @@ describe("detectAndPruneSftpStaleInventory", () => {
     });
 
     expect(result.stale).toBe(1);
-    expect(prismaFileEntryMock.updateMany).toHaveBeenCalledWith({
-      where: { id: { in: ["fe_ghost"] }, isDeleted: false, updatedAt: { lt: expect.any(Date) } },
-      data: { isDeleted: true, deleteBatchId: expect.stringMatching(/^[0-9a-f-]{36}$/) },
-    });
+    expect(prismaFileEntryMock.deleteMany).toHaveBeenCalledTimes(1);
+    expect(prismaFileEntryMock.deleteMany.mock.calls[0]![0].where.OR).toEqual([{ id: "fe_ghost", updatedAt: indexedAt }]);
   });
 
   it("captures per-directory errors without aborting the rest of the walk", async () => {

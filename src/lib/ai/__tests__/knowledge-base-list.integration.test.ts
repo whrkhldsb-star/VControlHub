@@ -29,7 +29,19 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("knowledge b
 
 	it("requires a selected customer and quarantines existing unassigned libraries", async () => {
 		const admin = { ...session, roles: ["admin" as const], currentTeamId: null };
-		await expect(createKnowledgeBase({ name: teamId, session: admin })).rejects.toMatchObject({ code: "FORBIDDEN" });
+		// With "all customers" selected there is no customer to put a base in: refused as a request to choose one
+		// (a validation error since the base can name its customer; it used to be a bare FORBIDDEN).
+		await expect(createKnowledgeBase({ name: teamId, session: admin })).rejects.toMatchObject({ code: "VALIDATION_FAILED", status: 400 });
+		// Naming a customer is for an account that sees every customer: no other one reaches a customer that way,
+		// and a selected customer cannot be swapped for another in the request.
+		const other = `${teamId}-other`;
+		await expect(createKnowledgeBase({ name: teamId, teamId, session: { ...session, currentTeamId: null } })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+		await expect(createKnowledgeBase({ name: teamId, teamId })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+		await expect(createKnowledgeBase({ name: teamId, teamId: other, session })).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+		// A customer that does not exist is not one either, whoever names it.
+		await expect(createKnowledgeBase({ name: teamId, teamId: other, session: admin })).rejects.toMatchObject({ code: "NOT_FOUND" });
+		// None of the refusals left a library behind, with or without an owner.
+		expect(await prisma.knowledgeBase.count({ where: { name: teamId } })).toBe(0);
 		const legacy = await prisma.knowledgeBase.create({ data: { name: teamId } });
 		try {
 			expect(await getKnowledgeBase(legacy.id, admin)).toBeNull();

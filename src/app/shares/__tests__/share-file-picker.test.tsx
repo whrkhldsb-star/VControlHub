@@ -109,6 +109,91 @@ describe("ShareFilePicker", () => {
 		expect(within(panel as HTMLElement).getByText(/file-token/)).toBeInTheDocument();
 	});
 
+	// S3-P1-5: the picker sent no policy at all, so every link it made never expired and had no password.
+	const oneFile = () => mockedFetch.mockResolvedValueOnce({
+		currentPath: "", nodeIdFilter: "node_1", folders: [],
+		files: [{ id: "file_1", name: "readme.txt", entryType: "FILE", relativePath: "readme.txt", sizeLabel: "1 KB", storageNodeId: "node_1" }],
+		nodes: [{ id: "node_1", name: "主存储", driver: "LOCAL" }],
+	});
+	const sentBody = () => JSON.parse(String(mockedFetch.mock.calls.find((call) => call[0] === "/api/share-links")?.[1]?.body));
+
+	it("creates links that expire in 24 hours unless told otherwise", async () => {
+		const user = userEvent.setup();
+		oneFile().mockResolvedValueOnce({ token: "file-token" });
+		render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
+
+		expect(await screen.findByLabelText("有效期")).toHaveValue("24");
+		await user.click(await screen.findByLabelText("选择文件 readme.txt"));
+		await user.click(screen.getByRole("button", { name: "创建分享链接" }));
+
+		await waitFor(() => expect(mockedFetch).toHaveBeenCalledWith("/api/share-links", expect.objectContaining({ method: "POST" })));
+		expect(sentBody()).toMatchObject({ path: "readme.txt", expiresInHours: 24 });
+		expect(sentBody()).not.toHaveProperty("password");
+		// What the link was made with is shown next to it.
+		expect(await screen.findByText("24 小时后过期 · 无需密码")).toBeInTheDocument();
+	});
+
+	it("sends the chosen expiry, password and download limit with the link", async () => {
+		const user = userEvent.setup();
+		oneFile().mockResolvedValueOnce({ token: "file-token" });
+		render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
+
+		await user.click(await screen.findByLabelText("选择文件 readme.txt"));
+		await user.selectOptions(screen.getByLabelText("有效期"), "168");
+		await user.type(screen.getByLabelText("访问密码（可选）"), "s3cret");
+		await user.clear(screen.getByLabelText("最大下载次数（空=不限）"));
+		await user.type(screen.getByLabelText("最大下载次数（空=不限）"), "5");
+		await user.click(screen.getByRole("button", { name: "创建分享链接" }));
+
+		await waitFor(() => expect(mockedFetch).toHaveBeenCalledWith("/api/share-links", expect.objectContaining({ method: "POST" })));
+		expect(sentBody()).toMatchObject({ expiresInHours: 168, password: "s3cret", maxDownloads: 5 });
+		// The password is for these links, not for whatever is shared next.
+		await waitFor(() => expect(screen.getByLabelText("访问密码（可选）")).toHaveValue(""));
+	});
+
+	it("makes a permanent link only when never expires is chosen, and warns about it", async () => {
+		const user = userEvent.setup();
+		oneFile().mockResolvedValueOnce({ token: "file-token" });
+		render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
+
+		await user.click(await screen.findByLabelText("选择文件 readme.txt"));
+		await user.selectOptions(screen.getByLabelText("有效期"), "never");
+		expect(screen.getByText(/永不过期的链接在手动撤销前一直有效/)).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "创建分享链接" }));
+
+		await waitFor(() => expect(mockedFetch).toHaveBeenCalledWith("/api/share-links", expect.objectContaining({ method: "POST" })));
+		expect(sentBody()).not.toHaveProperty("expiresInHours");
+		expect(await screen.findByText("永不过期 · 无需密码")).toBeInTheDocument();
+	});
+
+	it("refuses a blank password before any link is created", async () => {
+		const user = userEvent.setup();
+		oneFile();
+		render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
+
+		await user.click(await screen.findByLabelText("选择文件 readme.txt"));
+		await user.type(screen.getByLabelText("访问密码（可选）"), "   ");
+		await user.click(screen.getByRole("button", { name: "创建分享链接" }));
+
+		expect(await screen.findByText("访问密码不能只包含空格。")).toBeInTheDocument();
+		expect(mockedFetch.mock.calls.some((call) => call[0] === "/api/share-links")).toBe(false);
+	});
+
+	// S3-P1-6: a folder share lists indexed files; when its subfolders could not all be indexed, say so.
+	it("says when a folder share's file list may be partial", async () => {
+		const user = userEvent.setup();
+		mockedFetch
+			.mockResolvedValueOnce({ currentPath: "", nodeIdFilter: "node_1", folders: [{ name: "photos", relativePath: "photos", storageNodeId: "node_1" }], files: [], nodes: [] })
+			.mockResolvedValueOnce({ token: "folder-token", indexing: { directories: 300, partial: true, errorCount: 0, reasons: ["directoryLimit"] } });
+		render(<ShareFilePicker nodes={[{ id: "node_1", name: "主存储", driver: "LOCAL" }]} />);
+
+		await user.click(await screen.findByLabelText("选择文件夹 photos"));
+		expect(screen.getByText(/创建链接时会自动索引该文件夹的子文件夹/)).toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "创建分享链接" }));
+
+		expect(await screen.findByText(/分享页列出的文件可能不完整/)).toBeInTheDocument();
+	});
+
 	it("renders English copy without mutating storage node names", async () => {
 		setI18nLocale("en");
 		mockedFetch.mockResolvedValueOnce({
@@ -165,7 +250,7 @@ describe("ShareFilePicker", () => {
 		render(<ShareFilePicker nodes={[{ id: "node_1", name: "First" }, { id: "node_2", name: "Second" }]} />);
 		await screen.findByLabelText("选择文件 initial");
 		await user.click(screen.getByRole("button", { name: "刷新当前目录" }));
-		await user.selectOptions(screen.getByRole("combobox"), "node_2");
+		await user.selectOptions(screen.getByRole("combobox", { name: "存储节点" }), "node_2");
 		expect(mockedFetch.mock.calls[1]?.[1]?.signal?.aborted).toBe(true);
 		await act(async () => { resolveOld(listing("node_1", "stale")); });
 		expect(screen.queryByLabelText("选择文件 stale")).not.toBeInTheDocument();

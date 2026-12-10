@@ -1,5 +1,5 @@
-import { screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
@@ -26,5 +26,43 @@ describe("ServiceCard popularity", () => {
 		small.unmount();
 		renderWithI18n(card(), { locale: "en" });
 		expect(screen.getByText("3.4M pulls a month")).toBeInTheDocument();
+	});
+});
+
+describe("ServiceCard · reset credentials (S2-P1-2)", () => {
+	const installed = (overrides: Partial<typeof item>, onResetCredentials?: () => void) => (
+		<ServiceCard item={{ ...item, source: "local", status: "running", port: 9000, ...overrides }} tab="installed" busy={false}
+			onInstall={noop} onStart={noop} onStop={noop} onUpdate={noop} onSync={noop} onUninstall={noop} onResetCredentials={onResetCredentials} accessHost="" />
+	);
+
+	it("offers the reset only for installed apps whose password a new container replaces", () => {
+		const supported = renderWithI18n(installed({ slug: "minio", name: "MinIO" }, noop), { locale: "en" });
+		expect(screen.getByRole("button", { name: "Reset credentials" })).toBeInTheDocument();
+		supported.unmount();
+		// PhotoPrism keeps its password in its data directory: a reset would report one that does not work.
+		const unsupported = renderWithI18n(installed({ slug: "photoprism", name: "PhotoPrism" }, noop), { locale: "en" });
+		expect(screen.queryByRole("button", { name: "Reset credentials" })).not.toBeInTheDocument();
+		unsupported.unmount();
+		// Mid-install there is no container to recreate.
+		const installing = renderWithI18n(installed({ slug: "minio", status: "installing" }, noop), { locale: "en" });
+		expect(screen.queryByRole("button", { name: "Reset credentials" })).not.toBeInTheDocument();
+		installing.unmount();
+		// In the store there is nothing installed to reset.
+		renderWithI18n(<ServiceCard item={{ ...item, slug: "minio" }} tab="store" busy={false} onInstall={noop} onStart={noop} onStop={noop} onUpdate={noop} onSync={noop} onUninstall={noop} onResetCredentials={noop} accessHost="" />, { locale: "en" });
+		expect(screen.queryByRole("button", { name: "Reset credentials" })).not.toBeInTheDocument();
+	});
+
+	it("asks before invalidating the current password", () => {
+		const onReset = vi.fn();
+		renderWithI18n(installed({ slug: "minio", name: "MinIO" }, onReset), { locale: "en" });
+		fireEvent.click(screen.getByRole("button", { name: "Reset credentials" }));
+		expect(onReset).not.toHaveBeenCalled();
+		const dialog = within(screen.getByRole("dialog"));
+		expect(dialog.getByText(/the current password stops working/)).toBeInTheDocument();
+		fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+		expect(onReset).not.toHaveBeenCalled();
+		fireEvent.click(screen.getByRole("button", { name: "Reset credentials" }));
+		fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Recreate with new password" }));
+		expect(onReset).toHaveBeenCalledOnce();
 	});
 });

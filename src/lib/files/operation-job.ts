@@ -10,11 +10,13 @@ import {
 import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { loadJobOwnerSession } from "@/lib/api-token/authorization";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { executeMoveFile } from "./move-operation";
+import { moveFileWithPolicy } from "./move-with-policy";
 import { executeDeleteFile } from "./delete-operation";
+import { STORAGE_OPERATION_JOB_WAIT_MS } from "@/lib/storage/operation-lock";
 import { copyFileEntry } from "./copy-operation";
 import {
   FILE_OPERATION_JOB_TYPE,
+  FileOperationBusyError,
   FileOperationUncertainError,
   fileOperationSchema,
   type FileOperationResult,
@@ -60,11 +62,33 @@ export async function projectFileOperationEvents(events: JobEvent[], session: Se
 const workerId = `file-operations:${process.pid}`;
 const leaseMs = 120000;
 let timer: ReturnType<typeof setInterval> | undefined;
-let running = false;
+/**
+ * Jobs run side by side up to this many (S3-P2-2). One at a time meant a long
+ * copy on one node kept every queued copy, move and delete on every other node
+ * waiting behind it. Two jobs that work on the same folder still take turns:
+ * each item holds the lock of the subtree it changes.
+ */
+export const FILE_OPERATION_CONCURRENCY = 3;
+/** How long an item keeps waiting for another operation on the same paths before it is reported as busy. */
+const BUSY_RETRY_BUDGET_MS = 10 * 60_000;
+const BUSY_RETRY_PAUSE_MS = 2_000;
+let active = 0;
+
+function pause(ms: number, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(handle);
+      signal.removeEventListener("abort", done);
+      resolve();
+    };
+    const handle = setTimeout(done, ms);
+    signal.addEventListener("abort", done, { once: true });
+  });
+}
 
 export async function runFileOperationWorkerOnce() {
-  if (running) return;
-  running = true;
+  if (active >= FILE_OPERATION_CONCURRENCY) return;
+  active++;
   try {
     const job = await claimNextJob({
       workerId,
@@ -129,7 +153,9 @@ export async function runFileOperationWorkerOnce() {
                   data: { result: { items: results }, progress },
                 });
                 if (!checkpoint.count) return;
-                try {
+                const locale = (job.payload as Record<string, unknown>).locale === "zh" ? "zh" : "en";
+                const busySince = Date.now();
+                for (;;) try {
                   if (input.action === "copy") {
                     const copied = await copyFileEntry({
                       session,
@@ -137,6 +163,7 @@ export async function runFileOperationWorkerOnce() {
                       targetDir: input.targetDir,
                       policy: input.policy,
                       signal,
+                      lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS,
                       onProgress: async (done, total) => {
                         progress = `${results.length - 1}/${input.fileEntryIds.length} (${done}/${total})`;
                         const heartbeat = await heartbeatJob(job.id, workerId, {
@@ -149,18 +176,36 @@ export async function runFileOperationWorkerOnce() {
                     });
                     result.state = copied.skipped ? "skipped" : "success";
                     result.path = copied.path;
+                  } else if (input.action === "move") {
+                    const outcome = await moveFileWithPolicy({
+                      session,
+                      fileEntryId: id,
+                      targetDir: input.targetDir,
+                      policy: input.policy,
+                      locale,
+                      signal,
+                      lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS,
+                    });
+                    if (outcome.busy) throw new FileOperationBusyError(outcome.error);
+                    if (outcome.error) throw new Error(outcome.error);
+                    result.state = outcome.skipped ? "skipped" : "success";
                   } else {
                     const form = new FormData();
                     form.set("fileEntryId", id);
                     form.set("targetDir", input.targetDir);
-                    const outcome =
-                      input.action === "move"
-                        ? await executeMoveFile(session, form, (job.payload as Record<string, unknown>).locale === "zh" ? "zh" : "en")
-                        : await executeDeleteFile(session, form, (job.payload as Record<string, unknown>).locale === "zh" ? "zh" : "en");
+                    const outcome = await executeDeleteFile(session, form, locale, { lockWaitMs: STORAGE_OPERATION_JOB_WAIT_MS });
+                    if (outcome.busy) throw new FileOperationBusyError(outcome.error);
                     if (outcome.error) throw new Error(outcome.error);
                     result.state = "success";
                   }
+                  break;
                 } catch (error) {
+                  // Another operation holds the same paths and nothing was changed: wait for it and try again.
+                  if (error instanceof FileOperationBusyError && !signal.aborted && Date.now() - busySince < BUSY_RETRY_BUDGET_MS) {
+                    await pause(BUSY_RETRY_PAUSE_MS, signal);
+                    const waiting = await prisma.job.findUnique({ where: { id: job.id }, select: { payload: true, status: true } });
+                    if (waiting?.status === "RUNNING" && !(waiting.payload as Record<string, unknown>).cancelRequested) continue;
+                  }
                   result.state =
                     error instanceof FileOperationUncertainError
                       ? "running"
@@ -168,6 +213,7 @@ export async function runFileOperationWorkerOnce() {
                   result.error = (
                     error instanceof Error ? error.message : String(error)
                   ).slice(0, 1000);
+                  break;
                 }
                 progress = `${results.length}/${input.fileEntryIds.length}`;
                 await prisma.job.updateMany({
@@ -206,7 +252,7 @@ export async function runFileOperationWorkerOnce() {
       error: error instanceof Error ? error.message : String(error),
     });
   } finally {
-    running = false;
+    active--;
   }
 }
 

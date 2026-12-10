@@ -6,8 +6,11 @@
  * only once the requester confirms it on its card, through the same layered approval policy, RBAC, SoD
  * self-review rule and critical acknowledgement as every other AI change. It never runs by itself.
  *
- * Guards: the source must be the caller's own COMPLETED `modify_config` in the selected customer, with an
- * applied `result.configChange` and its `backupId`; the server is re-checked (enabled, in scope, Linux); an
+ * Guards: the source must be a COMPLETED `modify_config` in the selected customer, with an applied
+ * `result.configChange` and its `backupId`. It is the caller's own, or — so a bad change can be undone when its
+ * requester is not around — any requester's when the caller may manage the server (`server:write`) and is a
+ * platform administrator (`team:manage`) or a command approver (`command:approve`); the rollback card is then the
+ * caller's, confirmed under the same policy as their own changes. The server is re-checked (enabled, in scope, Linux); an
  * advisory lock on the source action serializes concurrent requests, and an open rollback of the same source
  * is answered instead of a second one. The restore compares the file against the change's `afterSha256`
  * unless the requester explicitly forces it.
@@ -15,6 +18,7 @@
 import type { AiHostedAction } from "@prisma/client";
 
 import { auditUserAction } from "@/lib/audit/service";
+import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { createCommandSchema } from "@/lib/command/schema";
@@ -48,6 +52,16 @@ function record(raw: string | null | undefined): Record<string, unknown> {
 
 export type ConfigRollbackRequest = { force?: boolean; reason?: string };
 
+/**
+ * Whether the caller may propose the rollback of a change someone else requested: they must be able to manage
+ * servers at all, and hold a reviewing role (platform administrator, or command approver of the customer). The
+ * target server itself is still checked against their own connect scope below.
+ */
+export function mayRollbackOthersConfigChange(session: HostedActionSession): boolean {
+  return sessionHasPermission(session, "server:write") &&
+    (sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "command:approve"));
+}
+
 export async function requestConfigRollback(
   sourceActionId: string,
   session: HostedActionSession,
@@ -60,8 +74,11 @@ export async function requestConfigRollback(
   const scope = sessionForTeamScope(session)!;
   const actionScope = session.currentTeamId ? { teamId: session.currentTeamId } : teamWhere(scope);
 
+  // The requester's own change, or (for a platform administrator or an approver who may manage servers) anyone's
+  // in the selected customer.
+  const requesterScope = mayRollbackOthersConfigChange(session) ? {} : { requesterId: session.userId };
   const source = await prisma.aiHostedAction.findFirst({
-    where: { id: sourceActionId, requesterId: session.userId, ...actionScope },
+    where: { id: sourceActionId, ...requesterScope, ...actionScope },
   });
   if (!source) throw new NotFoundError(t("backend.ai.rollbackSourceNotFound"));
   if (source.actionType !== "modify_config" || source.status !== "COMPLETED" || !source.serverId) {
@@ -135,7 +152,7 @@ export async function requestConfigRollback(
       // One rollback of a change at a time: concurrent clicks wait here, then find the open one.
       await lockForTransaction(tx, CONFIG_ROLLBACK_LOCK_NAMESPACE, source.id);
       const live = await tx.aiHostedAction.findFirst({
-        where: { id: source.id, status: "COMPLETED", requesterId: session.userId },
+        where: { id: source.id, status: "COMPLETED", ...requesterScope },
         select: { id: true },
       });
       if (!live) throw new BusinessError(t("backend.ai.rollbackSourceNotApplied"));
@@ -161,6 +178,8 @@ export async function requestConfigRollback(
         decision: "rollback_requested",
         rollbackActionId: action.id,
         sourceActionId: source.id,
+        // Recorded when the rollback is proposed for another requester's change.
+        ...(source.requesterId !== session.userId ? { sourceRequesterId: source.requesterId } : {}),
         backupId,
         actionType: "rollback_config",
         status: action.status,

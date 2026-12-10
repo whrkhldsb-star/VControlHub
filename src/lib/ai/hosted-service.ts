@@ -26,7 +26,7 @@ import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import type { PlaybookStep } from "@/lib/playbook/types";
 import { createCommandRequest } from "@/lib/command/service";
 import { createCommandSchema } from "@/lib/command/schema";
-import { maskSecretsOnly } from "@/lib/command/output-masker";
+import { maskSecretsOnly, truncateHeadTail } from "@/lib/command/output-masker";
 import { decideCommandApproval, type CommandDecisionSource } from "@/lib/command/approval-policy";
 import { mayReviewCommandRequest, maySelfReviewCommands } from "@/lib/command/review-scope";
 import { classifyCommandRisk, classifyCommandRiskForTargets, maxRiskLevel, type CommandRiskLevel } from "@/lib/command/risk-classifier";
@@ -55,7 +55,7 @@ import { prepareConfigChange } from "./hosted-config-change";
 import { applyHostedCronChange } from "./hosted-cron";
 import { hostedActionTargetIds, resolveHostedPolicies, type HostedPolicyServer } from "./hosted-policy";
 import { runHostedServerCommand } from "./hosted-transport";
-import { buildCommand } from "./hosted-command-builder";
+import { buildCommand, parseReadFileOutput } from "./hosted-command-builder";
 export { buildCommand } from "./hosted-command-builder";
 import { getToolByName, HOSTED_TOOLS, toolAvailableInMode, type HostedTool } from "./hosted-tools";
 import { executeServerlessQuery } from "./hosted-safe-queries";
@@ -344,10 +344,18 @@ export async function createHostedAction(input: {
   input.signal?.throwIfAborted();
   const missing = missingHostedPermission(session, tool.actionType);
   if (missing) throw markNonDisclosingError(new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing })));
-  const definition = HOSTED_TOOLS.find((entry) => entry.actionType === tool.actionType)!;
+  // The tool as the model called it: two tools can share an action type (modify_config / patch_config), and each
+  // is checked against its own parameters.
+  const definition = HOSTED_TOOLS.find((entry) => entry.name === tool.name && !entry.internal) ??
+    HOSTED_TOOLS.find((entry) => entry.actionType === tool.actionType)!;
   const properties = definition.parameters.properties as Record<string, { type: string; enum?: string[]; minimum?: number; maximum?: number }>;
   const required = (definition.parameters.required ?? []) as string[];
-  if (required.some((key) => !Object.hasOwn(input.args, key)) || Object.entries(input.args).some(([key, value]) => {
+  // Many models fill every optional parameter they do not use with null ("serverQuery": null). An optional null
+  // means "not given"; it used to refuse the whole call as invalid parameters.
+  const callArgs: Record<string, unknown> = Object.fromEntries(
+    Object.entries(input.args).filter(([key, value]) => value !== null || required.includes(key)),
+  );
+  if (required.some((key) => !Object.hasOwn(callArgs, key)) || Object.entries(callArgs).some(([key, value]) => {
     if (!Object.hasOwn(properties, key)) return true;
     const field = properties[key]!;
     const type = Array.isArray(value) ? "array" : typeof value;
@@ -355,17 +363,17 @@ export async function createHostedAction(input: {
     return value === null || type !== field.type || (field.enum && !field.enum.includes(String(value)));
   })) throw new HostedNonDisclosingError(t("backend.ai.invalidActionParameters"));
   // `serverIds` (an ordered multi-target run) and `serverId` / `serverQuery` (one target) exclude each other.
-  const multiTarget = tool.actionType === "execute_command" && Object.hasOwn(input.args, "serverIds");
-  if (multiTarget && (Object.hasOwn(input.args, "serverId") || Object.hasOwn(input.args, "serverQuery"))) {
+  const multiTarget = tool.actionType === "execute_command" && Object.hasOwn(callArgs, "serverIds");
+  if (multiTarget && (Object.hasOwn(callArgs, "serverId") || Object.hasOwn(callArgs, "serverQuery"))) {
     throw new HostedNonDisclosingError(t("backend.ai.multiTargetExclusive"));
   }
   const automation = tool.actionType === "create_automation_task"
-    ? await materializeAutomationProposal(input.args, session)
+    ? await materializeAutomationProposal(callArgs, session)
     : null;
   const playbookProposal = tool.actionType === "run_playbook"
-    ? await materializePlaybookProposal(input.args, session)
+    ? await materializePlaybookProposal(callArgs, session)
     : null;
-  let args = automation ?? (playbookProposal ? playbookProposal.params : input.args);
+  let args = automation ?? (playbookProposal ? playbookProposal.params : callArgs);
   if (tool.actionType === "execute_command" && !multiTarget) {
     // A single-target card is stored exactly as before: rollout settings mean nothing to one server.
     args = Object.fromEntries(Object.entries(args).filter(([key]) => !(ROLLOUT_ARG_KEYS as readonly string[]).includes(key)));
@@ -374,7 +382,7 @@ export async function createHostedAction(input: {
   let multiTargets: HostedCommandTarget[] | null = null;
   let serverId: string | null = null;
   if (multiTarget) {
-    multiTargets = await resolveHostedCommandTargets(normalizeHostedServerIds(input.args.serverIds), session);
+    multiTargets = await resolveHostedCommandTargets(normalizeHostedServerIds(callArgs.serverIds), session);
     serverId = multiTargets[0]!.id;
   } else if (needsServer) {
     serverId = await resolveServerId(args, session);
@@ -418,7 +426,7 @@ export async function createHostedAction(input: {
       ...params,
       serverIds: ids,
       serverSnapshots: multiTargets.map(({ id, name, host }) => ({ id, name, host })),
-      ...normalizeHostedRollout(input.args, ids.length),
+      ...normalizeHostedRollout(callArgs, ids.length),
     };
   }
   if (tool.actionType === "modify_config" && serverId && resolvedServer) {
@@ -441,6 +449,9 @@ export async function createHostedAction(input: {
       expectedBeforeSha256: prepared.expectedBeforeSha256,
       configProtected: prepared.protected,
       configPreview: prepared.preview,
+      // A patch: the validated replacements, and the digest their reviewed result must have when they are applied.
+      ...(prepared.edits ? { edits: prepared.edits } : {}),
+      ...(prepared.patchAfterSha256 ? { patchAfterSha256: prepared.patchAfterSha256 } : {}),
     };
   }
   let effectiveRisk: CommandRiskLevel = tool.riskLevel;
@@ -450,8 +461,12 @@ export async function createHostedAction(input: {
     effectiveRisk = maxRiskLevel(tool.riskLevel, playbookProposal.maxRisk);
     riskReasons = playbookProposal.riskReasons;
   } else if (automation && typeof automation.command === "string") {
-    const assessment = classifyCommandRisk(automation.command);
-    effectiveRisk = maxRiskLevel(tool.riskLevel, assessment.level);
+    // The card's risk is what its command is (for the operating system it runs on), not a fixed "critical": a
+    // read-only check on a schedule is not the same proposal as a destructive one. A schedule that will run
+    // unattended is never below high, and a denylisted command is always critical.
+    const assessment = classifyCommandRisk(automation.command, automation.operatingSystem);
+    const unattended = automation.approvalMode === "approve_once" && automation.executionMode !== "now";
+    effectiveRisk = maxRiskLevel(tool.riskLevel, assessment.level, unattended ? "high" : null, assessment.denylisted ? "critical" : null);
     riskReasons = assessment.reasons;
     denylisted = assessment.denylisted;
   }
@@ -486,13 +501,13 @@ export async function createHostedAction(input: {
   let frozenTask: FrozenScheduledTask | null = null;
   const readFrozenTask = async (tx: Prisma.TransactionClient) => {
     const task = await tx.scheduledTask.findFirst({
-      where: { id: String(input.args.taskId).trim(), ...activeCustomerTeamWhere(sessionForTeamScope(session)!) },
+      where: { id: String(callArgs.taskId).trim(), ...activeCustomerTeamWhere(sessionForTeamScope(session)!) },
       select: FROZEN_TASK_SELECT,
     });
     if (!task) throw markNonDisclosingError(new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound")));
     return task;
   };
-  const policyScope: HostedPolicyScopeSource = tool.actionType === "manage_cron" && input.args.action === "resume"
+  const policyScope: HostedPolicyScopeSource = tool.actionType === "manage_cron" && callArgs.action === "resume"
     ? async (tx) => {
         const task = await readFrozenTask(tx);
         frozenTask = task;
@@ -518,7 +533,7 @@ export async function createHostedAction(input: {
       : null;
     if (task) {
       taskParams = { taskId: task.id, teamId: task.teamId };
-      if (input.args.action === "resume") {
+      if (callArgs.action === "resume") {
         if (task.approvalRequired === false) {
           effectiveRisk = maxRiskLevel(effectiveRisk, "high");
           riskReasons = Array.from(new Set([...riskReasons, "high.resume_unattended_schedule"]));
@@ -611,6 +626,45 @@ export async function createPageHostedAction<TExisting>(input: {
 
 // ── 执行安全操作（Agent 优先，SSH 回退） ───────────────────
 
+/** Characters of a read tool's output the model and the transcript keep (start and end around a marker). */
+const SAFE_ACTION_STDOUT_CHARS = 5_000;
+const SAFE_ACTION_STDERR_CHARS = 2_000;
+/** Characters of one `read_file` page (the remote program already stops at whole lines within a byte budget). */
+const READ_FILE_MAX_CHARS = 16_000;
+
+/**
+ * What `read_file` answers: the page of the file, and exactly which part of it that is. `truncated` is true
+ * whenever the content is not the whole file, so a model never mistakes a page for the file.
+ */
+export function readFileToolData(stdout: string | null | undefined): Record<string, unknown> {
+  const { meta, content: raw } = parseReadFileOutput(stdout);
+  if (meta?.binary === true) {
+    return { content: "", binary: true, truncated: false, totalLines: null, returnedRange: null, sizeBytes: typeof meta.sizeBytes === "number" ? meta.sizeBytes : null };
+  }
+  const masked = maskSecretsOnly(raw) ?? "";
+  const content = truncateHeadTail(masked, READ_FILE_MAX_CHARS);
+  const contentCut = content !== masked;
+  if (!meta) {
+    // An answer without its header (it should not happen): say plainly that the extent is unknown.
+    return { content, truncated: true, totalLines: null, returnedRange: null, extentUnknown: true };
+  }
+  const number = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  const startLine = number(meta.startLine);
+  const endLine = number(meta.endLine);
+  const moreAfter = meta.moreAfter === true;
+  return {
+    content,
+    totalLines: number(meta.totalLines),
+    returnedRange: startLine !== null && endLine !== null ? { startLine, endLine } : null,
+    returnedLines: number(meta.returnedLines) ?? 0,
+    truncated: meta.truncated === true || contentCut,
+    ...(moreAfter && endLine !== null ? { nextStartLine: endLine + 1 } : {}),
+    ...(meta.moreBefore === true ? { moreBefore: true } : {}),
+    ...(meta.lineCut === true || contentCut ? { contentCut: true } : {}),
+    sizeBytes: number(meta.sizeBytes),
+  };
+}
+
 export async function executeSafeAction(
   action: {
     actionType: string;
@@ -688,13 +742,17 @@ export async function executeSafeAction(
     if (!run.ok) return { success: false, data: null, error: run.error };
     const { result, transport } = run;
     const code = result.exitCode ?? 255;
+    // Redact before cutting: the key that identifies a secret may otherwise be just outside the excerpt saved and
+    // sent to the model. A long output keeps its start and its end around an explicit marker (never a silent tail).
+    const stderr = truncateHeadTail(maskSecretsOnly(result.stderr) ?? "", SAFE_ACTION_STDERR_CHARS);
+    if (action.actionType === "read_file" && code === 0) {
+      return { success: true, data: { ...readFileToolData(result.stdout), stderr, exitCode: code, transport } };
+    }
     return {
       success: code === 0,
       data: {
-        // Redact before taking the tail: the key that identifies a secret
-        // may otherwise be just outside the excerpt saved and sent to the model.
-        stdout: (maskSecretsOnly(result.stdout) ?? "").slice(-5000),
-        stderr: (maskSecretsOnly(result.stderr) ?? "").slice(-2000),
+        stdout: truncateHeadTail(maskSecretsOnly(result.stdout) ?? "", SAFE_ACTION_STDOUT_CHARS),
+        stderr,
         exitCode: code,
         transport,
       },

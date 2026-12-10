@@ -17,6 +17,7 @@ import { billingFormValues, type ServerBillingDto } from "@/lib/server/billing-f
 import { ServerBillingFields } from "./server-billing-fields";
 import { ServerSyncTargetAuthField } from "./server-sync-target-auth-field";
 import type { ServerSyncTargetAuth } from "@/lib/sync/target-auth";
+import { HostKeyComparison } from "./server-host-key-reverify";
 type Props = {
   onDirty?: () => void;
   operatingSystem?: string; rdpDomain?: string; rdpIgnoreCertificate?: boolean; rdpCertificateSha256?: string;
@@ -92,6 +93,10 @@ export function ServerCardEditForm({
     () => editState.hostKeySha256 ?? "",
   );
   const [hostKeyConfirmed, setHostKeyConfirmed] = useState(false);
+  // Only while the prompt shows the fingerprint this answer reported: editing the endpoint clears both.
+  const previousHostKeySha256 = observedHostKeySha256 && observedHostKeySha256 === editState.hostKeySha256
+    ? editState.previousHostKeySha256 ?? null
+    : null;
   const [selectedManagementMode, setSelectedManagementMode] = useState(managementMode);
   const [selectedConnectionType, setSelectedConnectionType] = useState(connectionType);
   // Windows: another account needs its own password — the stored one belongs
@@ -203,8 +208,9 @@ export function ServerCardEditForm({
       {windows ? <><RdpCredentialFields idPrefix={`edit-rdp-${serverId}`} editing passwordRequired={rdpAccountChanged || (switchingMode && selectedManagementMode === "DIRECT")} certificateSha256={rdpCertificateSha256} domain={rdpDomain} ignoreCertificate={rdpIgnoreCertificate} />
       <WindowsSftpFields editing configured={Boolean(storageNodeId)} port={windowsSftpPort} username={windowsSftpUsername} basePath={storagePath ?? "/C:/VControlHub/Files"} />
       {observedHostKeySha256 ? <Notice tone="warning" role="group" compact>
-        <p className="font-medium text-[var(--text-primary)]">{t("serverCardActions.edit.hostKeyTrustTitle")}</p>
-        <code className="mt-2 block break-all">{observedHostKeySha256}</code>
+        <p className="font-medium text-[var(--text-primary)]">{t(previousHostKeySha256 ? "serversPage.hostKey.changedTitle" : "serverCardActions.edit.hostKeyTrustTitle")}</p>
+        {previousHostKeySha256 ? <p className="mb-2">{t("serversPage.hostKey.changedDesc")}</p> : null}
+        <HostKeyComparison previous={previousHostKeySha256} current={observedHostKeySha256} />
         <input type="hidden" name="approvedHostKeySha256" value={observedHostKeySha256} />
         <label className="mt-2 flex items-start gap-2"><input type="checkbox" required checked={hostKeyConfirmed} onChange={(event) => setHostKeyConfirmed(event.currentTarget.checked)} />{t("serverCardActions.edit.hostKeyConfirm")}</label>
       </Notice> : null}</> : <>
@@ -217,10 +223,8 @@ export function ServerCardEditForm({
         </span>
         {observedHostKeySha256 ? (
           <>
-            <span className="font-medium text-[var(--warning)]">{t("serverCardActions.edit.hostKeyObserved")}</span>
-            <code data-inset="" className="block break-all border-[var(--warning-border)] px-3 py-2 text-[var(--text-primary)]">
-              {observedHostKeySha256}
-            </code>
+            {previousHostKeySha256 ? <span className="block font-medium text-[var(--text-primary)]">{t("serversPage.hostKey.changedDesc")}</span> : null}
+            <HostKeyComparison previous={previousHostKeySha256} current={observedHostKeySha256} />
             <input type="hidden" name="approvedHostKeySha256" value={observedHostKeySha256} />
             <label className="flex items-start gap-2 text-[var(--text-primary)]">
               <input
@@ -353,10 +357,10 @@ export function ServerCardEditForm({
             {t("serverCardActions.edit.storagePathHint")}
           </p>
           <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+            {/* Off unless asked for: on, every save of any field logged in over SSH to recreate the directory. */}
             <input
               name="repairStoragePath"
               type="checkbox"
-              defaultChecked
               className="mt-0.5 h-4 w-4 rounded border-[var(--border)] bg-[var(--input-bg)]"
             />
             <span>{t("serverCardActions.edit.repairStoragePath")}</span>

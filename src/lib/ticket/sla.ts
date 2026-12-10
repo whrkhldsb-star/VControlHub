@@ -37,14 +37,23 @@ function isTerminalStatus(status: string) {
   return status === "CLOSED" || status === "RESOLVED";
 }
 
+/**
+ * The SLA fields to rewrite when a ticket is reopened or given another priority.
+ *
+ * The new deadline runs from `now`, the moment of that decision. Counted from the ticket's creation, a
+ * ticket reopened a week after it was closed, or raised to URGENT a day after it was filed, was past its
+ * deadline the instant it was saved: the next SLA sweep escalated it another priority step and notified
+ * every ticket manager about a breach nobody had been given time to prevent.
+ */
 export function ticketSlaUpdate(
-  current: { createdAt: Date; status: string; priority: string },
+  current: { status: string; priority: string },
   change: { status?: string; priority?: string },
+  now: Date = new Date(),
 ) {
   if (isTerminalStatus(change.status ?? current.status)) return {};
   if ((change.priority === undefined || change.priority === current.priority) && !isTerminalStatus(current.status)) return {};
   return {
-    slaDueAt: computeSlaDueAt(current.createdAt, change.priority ?? current.priority),
+    slaDueAt: computeSlaDueAt(now, change.priority ?? current.priority),
     escalatedAt: null,
     escalatedTo: null,
   };

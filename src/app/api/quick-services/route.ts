@@ -17,7 +17,7 @@ import { auditUserAction } from "@/lib/audit/service";
 import { SERVICE_CATALOG } from "@/lib/quick-service/catalog";
 import { config } from "@/lib/config/env";
 import { prepareInstallSecrets } from "@/lib/quick-service/install-notice";
-import { enqueueQuickServiceJob, parseQuickServiceJobPayload } from "@/lib/quick-service/job-worker";
+import { enqueueQuickServiceJob } from "@/lib/quick-service/job-worker";
 import {
 	listQuickServices,
 	checkPort,
@@ -276,17 +276,13 @@ export async function POST(request: Request) {
 			instanceKey,
 			serverId: serverId || null,
 		}, undefined, remote?.expectedTeamId ?? null);
-		// A reused task installs with its own generated settings: the ones made
-		// for this request are not used, and returning them handed the caller
-		// sign-in details the service will not have. The task's own are shown
-		// to whoever queued it, as long as it still holds them.
-		let notice: { credentials: unknown; notes: unknown } | null = { credentials: prepared.credentials, notes: prepared.notes };
-		if (reused) {
-			const queued = job.createdBy === session.userId ? parseQuickServiceJobPayload(job.payload) : null;
-			notice = queued?.action === "install" && queued.installNoticeCredentials
-				? { credentials: queued.installNoticeCredentials, notes: queued.installNoticeNotes ?? [] }
-				: null;
-		}
+		// The generated sign-in details are not part of this answer. They were returned here in plaintext while
+		// no client showed them: a response body that only ended up in proxy logs and browser tooling. The
+		// operator who queued the install gets them, once the container runs, through the reveal link in their
+		// notifications (kept for 24 hours, or until they confirm having saved them).
+		const credentialsPending = reused
+			? job.createdBy === session.userId
+			: prepared.credentials.length > 0 || prepared.notes.length > 0;
 		return NextResponse.json({
 			success: true,
 			queued: true,
@@ -294,7 +290,7 @@ export async function POST(request: Request) {
 			jobId: job.id,
 			taskId,
 			status: job.status,
-			notice,
+			credentialsPending,
 			message: reused ? t("backend.quick-service.job.reused") : t("backend.quick-service.job.installQueued"),
 		}, { status: 202 });
 	});

@@ -6,7 +6,7 @@
  */
 
 export const zh: Record<string, string> = {
-  "ticketsDetail.loadEarlier": "加载更早的记录",
+	"ticketsDetail.loadEarlier": "加载更早的记录",
 	"ticketsDetail.timelineTitle": "双向时间线",
 	"ticketsDetail.timelineDesc": "工单状态、评论与关联命令审批/执行事件按时间合并展示。",
 	"ticketsDetail.timelineEmpty": "暂无时间线事件",
@@ -79,10 +79,14 @@ export const zh: Record<string, string> = {
 	"ticketsDetail.transitionsTitle": "状态流转",
 	"ticketsDetail.unassigned": "未指派",
 	"ticketsDetail.updatedAt": "更新于 {time}",
+	"ticketsDetail.priorityLabel": "优先级",
+	"ticketsDetail.priorityHint": "修改优先级后，SLA 期限从现在起按新的优先级重新计算。",
+	"ticketsDetail.priorityUpdated": "优先级已改为{priority}",
+	"ticketsDetail.error.priorityFailed": "修改优先级失败",
 };
 
 export const en: Record<string, string> = {
-  "ticketsDetail.loadEarlier": "Load earlier",
+	"ticketsDetail.loadEarlier": "Load earlier",
 	"ticketsDetail.timelineTitle": "Bidirectional timeline",
 	"ticketsDetail.timelineDesc": "Ticket status, comments, and linked command approval/execution events in one stream.",
 	"ticketsDetail.timelineEmpty": "No timeline events yet",
@@ -155,4 +159,8 @@ export const en: Record<string, string> = {
 	"ticketsDetail.transitionsTitle": "Status transitions",
 	"ticketsDetail.unassigned": "Unassigned",
 	"ticketsDetail.updatedAt": "Updated: {time}",
+	"ticketsDetail.priorityLabel": "Priority",
+	"ticketsDetail.priorityHint": "Changing the priority restarts the SLA deadline from now, at the new priority.",
+	"ticketsDetail.priorityUpdated": "Priority changed to {priority}",
+	"ticketsDetail.error.priorityFailed": "Could not change the priority",
 };

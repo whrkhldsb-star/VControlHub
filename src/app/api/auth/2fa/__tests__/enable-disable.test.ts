@@ -298,7 +298,9 @@ describe("POST /api/auth/2fa/disable", () => {
     const res = await disableRoute.POST(jsonRequest({ code: "654321" }));
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toEqual({ success: true });
+    // S5-P1-1: the answer says how many API tokens went with the second factor.
+    expect(body).toEqual({ success: true, revokedApiTokens: 0 });
+    expect(prismaMock.apiToken.updateMany).toHaveBeenCalledWith({ where: { createdBy: "u1", revokedAt: null }, data: { revokedAt: expect.any(Date) } });
     expect(verifyTotpMock).toHaveBeenCalledWith({ token: "654321", secret: "EXISTING_SECRET" });
     expect(prismaMock.user.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "u1", passwordHash: "verified-hash", sessionEpoch: 4, status: { not: "DISABLED" } }),
@@ -368,6 +370,19 @@ describe("POST /api/auth/2fa/recovery-codes", () => {
       where: expect.objectContaining({ id: "u1", passwordHash: "verified-hash", sessionEpoch: 4, status: { not: "DISABLED" } }),
       data: { twoFactorRecoveryCodes: expect.any(Array), sessionEpoch: { increment: 1 } },
     });
+  });
+
+  it("S5-P1-1 · leaves the account's API tokens alone", async () => {
+    // New recovery codes do not change how the account is protected. Revoking the tokens here, without a
+    // word, broke the owner's automation.
+    verifyTotpMock.mockReturnValueOnce({ valid: true, timeStep: 12345678 });
+    prismaMock.user.updateMany.mockResolvedValue({ count: 1 });
+    prismaMock.apiToken.updateMany.mockClear();
+
+    const response = await recoveryCodesRoute.POST(jsonRequest({ code: "123456" }));
+
+    expect(response.status).toBe(200);
+    expect(prismaMock.apiToken.updateMany).not.toHaveBeenCalled();
   });
 
   it("rejects an invalid current authenticator code", async () => {

@@ -32,6 +32,8 @@ interface Snippet {
   description: string | null;
   tags: string[];
   isPrivate: boolean;
+  /** The server lets this reader change the snippet (its author, or a platform administrator). */
+  canEdit?: boolean;
 }
 
 type FullSnippet = Snippet & { content: string };
@@ -67,12 +69,19 @@ const SnippetCard = memo(function SnippetCard({ snippet: s, t, copied, onCopy, o
           <ActionButton type="button" variant="ghost" onClick={() => onCopy(s)} title={t("snippetsPage.action.copy")} aria-label={t("snippetsPage.action.copy")} icon={copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}>
             {copied ? t("snippetsPage.action.copied") : t("snippetsPage.action.copy")}
           </ActionButton>
-          <ActionButton type="button" variant="ghost" onClick={() => onEdit(s)} title={t("snippetsPage.action.edit")} aria-label={t("snippetsPage.action.edit")} square>
-            <Pencil size={14} />
-          </ActionButton>
-          <ActionButton type="button" variant="ghost" onClick={() => onDelete(s)} title={t("snippetsPage.action.delete")} aria-label={`${t("snippetsPage.deleteDialog.title")} ${s.title}`} square className="text-[var(--danger)]">
-            <Trash2 size={14} />
-          </ActionButton>
+          {/* A shared snippet of another author: the server refuses to change it, so nothing offers to. */}
+          {s.canEdit === false ? (
+            <span className="px-2 text-xs text-[var(--text-muted)]" title={t("snippetsPage.readOnlyHint")}>{t("snippetsPage.readOnly")}</span>
+          ) : (
+            <>
+              <ActionButton type="button" variant="ghost" onClick={() => onEdit(s)} title={t("snippetsPage.action.edit")} aria-label={t("snippetsPage.action.edit")} square>
+                <Pencil size={14} />
+              </ActionButton>
+              <ActionButton type="button" variant="ghost" onClick={() => onDelete(s)} title={t("snippetsPage.action.delete")} aria-label={`${t("snippetsPage.deleteDialog.title")} ${s.title}`} square className="text-[var(--danger)]">
+                <Trash2 size={14} />
+              </ActionButton>
+            </>
+          )}
         </div>
       </div>
       {s.description && <p className="mt-1 text-xs text-[var(--text-muted)]">{s.description}</p>}
@@ -217,8 +226,9 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
   }, [fetchFullSnippet, addToast, t]);
   const handleDeleteClick = useCallback((snippet: Snippet) => { setPendingDelete(snippet); setDeleteError(null); }, []);
 
+  // Merged: what the list knew of the row (whether it may be changed) stays unless the answer says otherwise.
   const handleSaved = (updated: Snippet) => {
-    setItems((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    setItems((prev) => prev.map((s) => (s.id === updated.id ? { ...s, ...updated } : s)));
   };
 
   return (
@@ -329,6 +339,8 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
 
       {creating && (
         <CreateSnippetModal
+          // A snippet made while the list shows one system is for that system.
+          defaultOsDialect={osDialect}
           onClose={() => setCreating(false)}
           onCreated={(created) => {
             setItems((prev) => [created, ...prev]);

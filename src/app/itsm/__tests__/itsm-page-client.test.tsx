@@ -279,3 +279,119 @@ describe("ItsmPageClient destructive UX", () => {
 		expect(screen.getByRole("button", { name: "已复制" })).toBeInTheDocument();
 	});
 });
+
+describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", () => {
+	const stalled: ItsmEventRecord = {
+		id: "event-9", connectionId: connection.id, direction: "outbound", eventType: "ticket.updated", ticketId: "ticket-9",
+		status: "unknown", externalId: "ext-9", payload: { predecessor: null }, errorMessage: null, createdAt: "2026-06-01T00:00:00.000Z",
+	};
+	const blocked: ItsmConnectionRecord = { ...connection, outboundBacklog: { blocked: 1, queued: 3 } };
+	const page = (attention: ItsmEventRecord[], events: ItsmEventRecord[] = emptyEvents, connections = [blocked]) =>
+		wrap(<ItsmPageClient header={header} initialConnections={connections} initialEvents={events} initialAttention={attention} canManage publicBaseUrl="https://example.test" />);
+
+	beforeEach(() => {
+		vi.restoreAllMocks();
+		toastSpy.mockReset();
+		vi.mocked(csrfFetch).mockReset();
+		// After a decision the page reads everything again: the stream has moved on.
+		vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = String(input);
+			if (init?.method === "POST" || init?.method === "PATCH") return { id: "event-9", status: "ok" };
+			if (url === "/api/itsm/connections") return { connections: [connection] };
+			return { events: [] };
+		});
+	});
+
+	it("shows the stalled stream on its connection, with what is queued behind it", () => {
+		render(page([stalled]));
+		expect(screen.getByTestId("itsm-backlog-conn-1")).toHaveTextContent("出站同步受阻：1 个工单，3 个事件排队");
+		expect(screen.getByRole("status")).toHaveTextContent("有 1 个出站事件需要人工处理");
+		expect(screen.getByRole("link", { name: "ticket-9" })).toHaveAttribute("href", "/tickets/ticket-9");
+	});
+
+	it("marks a stalled event as received and reads the page again", async () => {
+		const user = userEvent.setup();
+		render(page([stalled]));
+		await user.click(screen.getByRole("button", { name: "对方已收到" }));
+
+		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/events", expect.objectContaining({
+			method: "POST", body: JSON.stringify({ eventId: "event-9", received: true }),
+		})));
+		await waitFor(() => expect(toastSpy).toHaveBeenCalledWith("success", "已标记为对方已收到，后续事件将继续投递"));
+		expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/events?attention=1&limit=100");
+		// Settled: neither the notice nor the badge is left.
+		await waitFor(() => expect(screen.queryByRole("button", { name: "对方已收到" })).not.toBeInTheDocument());
+		expect(screen.queryByTestId("itsm-backlog-conn-1")).not.toBeInTheDocument();
+	});
+
+	it("queues a stalled event for delivery again", async () => {
+		const user = userEvent.setup();
+		render(page([{ ...stalled, status: "error", errorMessage: "HTTP 502" }]));
+		await user.click(screen.getByRole("button", { name: "重新发送" }));
+		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/events", expect.objectContaining({
+			body: JSON.stringify({ eventId: "event-9", received: false }),
+		})));
+		await waitFor(() => expect(toastSpy).toHaveBeenCalledWith("success", "已重新排队投递"));
+	});
+
+	it("says why a decision was refused and shows the event's present state", async () => {
+		const user = userEvent.setup();
+		render(page([stalled]));
+		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("事件状态已变化"));
+		await user.click(screen.getByRole("button", { name: "对方已收到" }));
+		await waitFor(() => expect(toastSpy).toHaveBeenCalledWith("error", "事件状态已变化"));
+		expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/events?attention=1&limit=100");
+	});
+
+	it("offers the decisions on the head of a stream only, and in the event log too", () => {
+		const behind: ItsmEventRecord = { ...stalled, id: "event-10", status: "error", payload: { predecessor: "event-9" } };
+		render(page([stalled, behind], [stalled]));
+		// event-9 in the attention list and in the log; event-10 waits for it.
+		expect(screen.getAllByRole("button", { name: "对方已收到" })).toHaveLength(2);
+		expect(screen.getByText("等待同一工单更早的事件先处理")).toBeInTheDocument();
+	});
+
+	it("offers no decision for a failed connection test, an inbound rejection, or a reader who cannot manage", () => {
+		const test: ItsmEventRecord = { ...stalled, id: "event-t", eventType: "connection.test", ticketId: null, status: "error" };
+		const inbound: ItsmEventRecord = { ...stalled, id: "event-i", direction: "inbound", eventType: "security.rejected", status: "error" };
+		const { unmount } = render(page([], [test, inbound]));
+		expect(screen.queryByRole("button", { name: "重新发送" })).not.toBeInTheDocument();
+		unmount();
+		render(wrap(<ItsmPageClient header={header} initialConnections={[blocked]} initialEvents={[stalled]} initialAttention={[stalled]} canManage={false} publicBaseUrl="https://example.test" />));
+		expect(screen.queryByRole("button", { name: "重新发送" })).not.toBeInTheDocument();
+	});
+
+	it("edits a connection through PATCH, sending no secret that was left blank", async () => {
+		const user = userEvent.setup();
+		render(page([], emptyEvents, [connection]));
+		await user.click(screen.getByRole("button", { name: "编辑" }));
+
+		const dialog = screen.getByRole("dialog", { name: "编辑连接：值班 Slack" });
+		expect(dialog).toHaveTextContent("入站回调地址不会因编辑而改变");
+		const name = screen.getByPlaceholderText("例如：值班 Slack");
+		expect(name).toHaveValue("值班 Slack");
+		// The channel of an existing connection is fixed.
+		expect(screen.getByDisplayValue("Slack")).toBeDisabled();
+		await user.clear(name);
+		await user.type(name, "值班 Slack 2");
+		await user.click(screen.getByRole("button", { name: "保存修改" }));
+
+		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/connections/conn-1", expect.objectContaining({ method: "PATCH" })));
+		const sent = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")?.[1]?.body));
+		expect(sent).toEqual({ name: "值班 Slack 2", direction: "bidirectional", config: { createOnInbound: true } });
+		await waitFor(() => expect(toastSpy).toHaveBeenCalledWith("success", "连接已更新"));
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+	});
+
+	it("rotates the signing secret alone when only it is typed", async () => {
+		const user = userEvent.setup();
+		render(page([], emptyEvents, [connection]));
+		await user.click(screen.getByRole("button", { name: "编辑" }));
+		await user.type(screen.getByLabelText("入站签名密钥"), "rotated-secret");
+		await user.click(screen.getByRole("button", { name: "保存修改" }));
+		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/connections/conn-1", expect.anything()));
+		const sent = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")?.[1]?.body));
+		expect(sent.credentials).toEqual({ webhookSecret: "rotated-secret" });
+		expect(sent.config).not.toHaveProperty("webhookUrl");
+	});
+});

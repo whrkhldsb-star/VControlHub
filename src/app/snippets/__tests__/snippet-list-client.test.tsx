@@ -8,6 +8,11 @@ import { SnippetList } from "../snippet-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { isTouchTarget } from "@/test/ui-assertions";
 
+// The unsaved-changes guard of the dialog asks the router before a navigation (S5-P2).
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
+}));
 vi.mock("@/lib/auth/csrf-client", () => ({
   csrfFetch: vi.fn(),
 }));

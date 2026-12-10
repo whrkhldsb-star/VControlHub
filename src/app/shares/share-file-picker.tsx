@@ -18,6 +18,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { KnownErrorNotice } from "@/components/known-error-notice";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload, type SharePolicyDraft, type SharePolicyPayload } from "./share-policy-fields";
 interface StorageNode {
 	id: string;
 	name: string;
@@ -71,6 +72,10 @@ type CreatedShare = {
 	key: string;
 	name: string;
 	url: string;
+	/** The policy the link was created with, shown next to it so nobody has to guess. */
+	policy: SharePolicyPayload;
+	/** A folder share whose subfolders could not all be indexed: its file list may be partial. */
+	indexPartial?: boolean;
 };
 
 function normalizePath(path: string) {
@@ -107,6 +112,8 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 	const [error, setError] = useState("");
 	const [loadFailed, setLoadFailed] = useState(false);
 	const [results, setResults] = useState<CreatedShare[]>([]);
+	// Expiry, password and download limit for the links about to be made: 24 hours unless chosen otherwise.
+	const [policy, setPolicy] = useState<SharePolicyDraft>(DEFAULT_SHARE_POLICY);
 	const [copiedKey, setCopiedKey] = useState("");
 	const requestRef = useRef<AbortController | null>(null);
 	const creatingRef = useRef(false);
@@ -210,13 +217,19 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 
 	const createShares = async () => {
 		if (selectedItems.length === 0 || creatingRef.current) return;
+		const checked = sharePolicyPayload(policy);
+		if (!checked.ok) {
+			setError(t(checked.errorKey));
+			return;
+		}
+		const linkPolicy = checked.payload;
 		creatingRef.current = true;
 		setCreating(true);
 		setError("");
 		let createdCount = 0;
 		try {
 			for (const item of selectedItems) {
-				const result = await csrfFetch<{ token: string }>("/api/share-links", {
+				const result = await csrfFetch<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", {
 					method: "POST",
 					headers: { "Content-Type": "application/json" },
 					body: JSON.stringify({
@@ -224,12 +237,15 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 						path: item.path,
 						entryType: item.entryType,
 						name: item.name,
+						...linkPolicy,
 					}),
 				});
 				const created = {
 					key: item.key,
 					name: item.name,
 					url: `${window.location.origin}/share/${result.token}`,
+					policy: linkPolicy,
+					indexPartial: Boolean(result.indexing?.partial),
 				};
 				// Keep completed links visible and retry only the unfinished items.
 				setResults((current) => [...current.filter((entry) => entry.key !== item.key), created]);
@@ -244,6 +260,8 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 			setError(getErrorMessage(err, copyText.createError));
 		} finally {
 			if (createdCount > 0) router.refresh();
+			// A password is for the links just made, not for whatever is shared next.
+			if (createdCount > 0) setPolicy((current) => ({ ...current, password: "" }));
 			creatingRef.current = false;
 			setCreating(false);
 		}
@@ -388,6 +406,10 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 							</div>
 						)) : <p className="rounded-lg border border-dashed border-[var(--border)] p-4 text-center text-xs text-[var(--text-muted)]">{copyText.selectedEmpty}</p>}
 					</div>
+					{selectedItems.some((item) => item.entryType === "DIRECTORY") ? (
+						<p className="mt-3 text-xs text-[var(--text-muted)]">{t("sharesPage.picker.folderIndexHint")}</p>
+					) : null}
+					<SharePolicyFields value={policy} onChange={setPolicy} disabled={creating} />
 					<ActionButton
 						type="button"
 						onClick={() => void createShares()}
@@ -408,6 +430,18 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 										<code className="ui-mono min-w-0 flex-1 truncate text-[var(--text-muted)]">{item.url}</code>
 										<ActionButton size="sm" variant="secondary" onClick={() => void copy(item)} icon={<Copy size={14} aria-hidden />}>{copiedKey === item.key ? copyText.copied : copyText.copy}</ActionButton>
 									</div>
+									<p className="mt-1 text-[var(--text-muted)]">
+										{[
+											item.policy.expiresInHours
+												? t("sharesPage.picker.resultExpires", { hours: item.policy.expiresInHours })
+												: t("sharesPage.picker.resultNever"),
+											item.policy.password ? t("sharesPage.picker.resultPassword") : t("sharesPage.picker.resultNoPassword"),
+											...(item.policy.maxDownloads ? [t("sharesPage.picker.resultMaxDownloads", { count: item.policy.maxDownloads })] : []),
+										].join(" · ")}
+									</p>
+									{item.indexPartial ? (
+										<p className="mt-1 text-[var(--warning)]">{t("sharesPage.picker.indexPartial")}</p>
+									) : null}
 								</div>
 							))}
 						</div>

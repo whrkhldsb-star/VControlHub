@@ -17,6 +17,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -91,7 +92,45 @@ func poll(ctx context.Context, client *http.Client, endpoint, token, rootIdentit
 	}
 	return out, json.Unmarshal(data, &out)
 }
-func run(ctx context.Context, configFile string) error {
+// hubAddress checks the configured hub origin. The pairing token travels in
+// every poll, so the address is HTTPS unless the operator passed
+// -allow-insecure-http for a hub that is only reachable over a trusted local
+// network: that is said in words, instead of "configure the HTTPS hub origin"
+// for an address that was configured.
+func hubAddress(raw string, allowInsecureHTTP bool) (*url.URL, error) {
+	hub, err := url.Parse(raw)
+	if err != nil || hub.Host == "" || hub.User != nil || hub.RawQuery != "" || hub.Fragment != "" {
+		return nil, errors.New("configure the hub origin, for example https://hub.example.com")
+	}
+	switch {
+	case hub.Scheme == "https":
+	case hub.Scheme == "http" && allowInsecureHTTP:
+	case hub.Scheme == "http":
+		return nil, errors.New("the hub address uses http: the pairing token would be sent unencrypted. Use the https address of the hub, or start with -allow-insecure-http when the hub is only reachable over a trusted local network")
+	default:
+		return nil, errors.New("configure the hub origin, for example https://hub.example.com")
+	}
+	return hub, nil
+}
+
+// pollFailure words a failed poll for the log: which address, and why.
+func pollFailure(endpoint string, err error) string {
+	var urlError *url.Error
+	if errors.As(err, &urlError) {
+		// The address is logged once by the caller; the token is a header and never part of it.
+		err = urlError.Err
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "no answer from " + endpoint + " within the time limit"
+	case errors.Is(err, invalid):
+		return "unreadable answer from " + endpoint + " (is this address the hub?)"
+	default:
+		return endpoint + ": " + err.Error()
+	}
+}
+
+func run(ctx context.Context, configFile string, allowInsecureHTTP bool) error {
 	raw, err := os.ReadFile(configFile)
 	if err != nil {
 		return err
@@ -102,9 +141,15 @@ func run(ctx context.Context, configFile string) error {
 	if err = dec.Decode(&cfg); err != nil {
 		return errors.New("invalid file Agent configuration")
 	}
-	hub, err := url.Parse(cfg.Hub)
-	if err != nil || hub.Scheme != "https" || hub.Host == "" || hub.User != nil || hub.RawQuery != "" || hub.Fragment != "" || !strings.HasPrefix(cfg.Token, "vcf_") {
-		return errors.New("configure the HTTPS hub origin and file pairing token")
+	hub, err := hubAddress(cfg.Hub, allowInsecureHTTP)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(cfg.Token, "vcf_") {
+		return errors.New("configure the file pairing token (it starts with vcf_)")
+	}
+	if hub.Scheme == "http" {
+		log.Print("file Agent: the hub address uses http; the pairing token is sent unencrypted (-allow-insecure-http)")
 	}
 	if !filepath.IsAbs(cfg.Root) {
 		return errors.New("configure an absolute shared directory")
@@ -171,6 +216,10 @@ func run(ctx context.Context, configFile string) error {
 		pending = s.pendingReceipt()
 	}
 	var lastCleanup time.Time
+	// The reason of a failed poll is logged when it changes and once a minute while it lasts,
+	// not every three seconds.
+	var lastFailure string
+	var lastFailureLogged time.Time
 	for ctx.Err() == nil {
 		if cfg.Writable && time.Since(lastCleanup) > time.Hour {
 			s.cleanup(time.Now())
@@ -186,6 +235,10 @@ func run(ctx context.Context, configFile string) error {
 			delay = 200 * time.Millisecond
 		}
 		if err == nil {
+			if lastFailure != "" {
+				log.Print("file Agent: connected to the hub again")
+				lastFailure = ""
+			}
 			if pending != nil && cfg.Writable {
 				s.removeMarker("pending-receipt")
 			}
@@ -202,7 +255,16 @@ func run(ctx context.Context, configFile string) error {
 			}
 		} else {
 			delay = 3 * time.Second
-			log.Print("file Agent poll unavailable")
+			if ctx.Err() == nil {
+				// "poll unavailable" said nothing about a wrong address, a certificate the node does not
+				// trust, or a hub that answers 502: the reason is what the operator needs.
+				failure := pollFailure(hub.String(), err)
+				if failure != lastFailure || time.Since(lastFailureLogged) > time.Minute {
+					log.Print("file Agent poll failed: " + failure)
+					lastFailure = failure
+					lastFailureLogged = time.Now()
+				}
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -214,10 +276,16 @@ func run(ctx context.Context, configFile string) error {
 }
 func main() {
 	config := flag.String("config", "", "path to local JSON configuration")
+	insecure := flag.Bool("allow-insecure-http", false, "accept an http:// hub address on a trusted local network (the pairing token is sent unencrypted)")
 	flag.Parse()
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	if *config == "" {
+		log.Fatal("pass the configuration file: vch-files -config /path/to/file-agent.json")
+	}
+	// SIGTERM is what systemd, Docker and `kill` send. Without it the Agent was killed in the middle of a
+	// write instead of finishing the current operation and releasing its writer lock.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := run(ctx, *config); err != nil {
+	if err := run(ctx, *config, *insecure); err != nil {
 		log.Fatal(err)
 	}
 }

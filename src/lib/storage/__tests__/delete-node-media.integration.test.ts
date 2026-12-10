@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -10,6 +10,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
  * rows (no foreign key to the file entry, so they stay until a rescan) hit
  * the node's RESTRICT key and the delete failed with a database error; the
  * version rows went by cascade but their blobs stayed on disk.
+ *
+ * Removing a node is an unmount: the node and its index rows (live and
+ * recycled) go, the files on the disk it pointed at stay where they are. The
+ * one thing that still refuses it is a share link someone may be using.
  */
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a storage node (PostgreSQL)", () => {
 	const nodeId = `dn${randomUUID().replace(/-/g, "").slice(0, 20)}`;
@@ -32,6 +36,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
 		await prisma.fileVersion.create({ data: { fileEntryId: entryId, storageNodeId: nodeId, versionNumber: 1, name: "clip.mp4", relativePath: "clip.mp4", sizeBytes: BigInt(3), checksumSha256: "x", blobRelativePath, reason: "MANUAL" } });
 		await mkdir(path.join(versionDir, nodeId, entryId), { recursive: true });
 		await writeFile(path.join(versionDir, blobRelativePath), "old");
+		// What the recycled row holds: still in place under the node's base path.
+		await mkdir(path.join(versionDir, "root"), { recursive: true });
+		await writeFile(path.join(versionDir, "root", "clip.mp4"), "recycled bytes");
 	});
 	afterAll(async () => {
 		await prisma.mediaItem.deleteMany({ where: { storageNodeId: nodeId } });
@@ -40,10 +47,21 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
 		await rm(versionDir, { recursive: true, force: true });
 	});
 
-	it.each(["new file", "promotion", "restore"] as const)("rechecks a concurrent %s under database locks", async change => {
+	// The delete waits for a writer that holds the node (or one of its rows) and judges what that writer
+	// committed. A node made the default meanwhile is kept. A file indexed or restored meanwhile is only an
+	// index row: the node is unmounted with it, and the row is counted among the removed ones.
+	it.each([
+		["new file", { removedIndexEntries: 1 }],
+		["restore", { removedIndexEntries: 1 }],
+		["promotion", null],
+	] as const)("rechecks a concurrent %s under database locks", async (change, unmounted) => {
 		const { deleteStorageNode } = await import("../service-nodes");
 		const id = `${nodeId}-${change.replace(" ", "-")}`;
-		await prisma.storageNode.create({ data: { id, name: id, driver: "LOCAL", basePath: versionDir } });
+		// Not `versionDir/<node id>`: that is where the hub keeps the node's own version blobs, which do go.
+		const root = path.join(versionDir, "roots", id);
+		await mkdir(root, { recursive: true });
+		await writeFile(path.join(root, "file"), "bytes on disk");
+		await prisma.storageNode.create({ data: { id, name: id, driver: "LOCAL", basePath: root } });
 		if (change === "restore") {
 			await prisma.fileEntry.create({ data: { id: `${id}-file`, name: "file", relativePath: "file", storageNodeId: id, entryType: "FILE", isDeleted: true } });
 		}
@@ -61,7 +79,9 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
 		try {
 			await Promise.race([wrote, writer]);
 			const deleting = deleteStorageNode(id);
-			const verdict = expect(deleting).rejects.toMatchObject({ name: "BusinessError" });
+			const verdict = unmounted
+				? expect(deleting).resolves.toEqual({ deleted: true, ...unmounted })
+				: expect(deleting).rejects.toMatchObject({ name: "BusinessError" });
 			try {
 				await vi.waitFor(async () => {
 					const waiting = await prisma.$queryRaw<{ locked: boolean }[]>`
@@ -74,10 +94,40 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
 			}
 			await writer;
 			await verdict;
-			expect(await prisma.storageNode.count({ where: { id } })).toBe(1);
+			expect(await prisma.storageNode.count({ where: { id } })).toBe(unmounted ? 0 : 1);
+			expect(await prisma.fileEntry.count({ where: { storageNodeId: id } })).toBe(0);
+			// Unmounted or kept, the bytes the node pointed at are never touched.
+			expect(await readFile(path.join(root, "file"), "utf8")).toBe("bytes on disk");
 		} finally {
 			allowCommit();
 			await writer;
+			await prisma.storageNode.deleteMany({ where: { id } });
+		}
+	});
+
+	it("refuses to unmount a node while one of its share links is still usable, and unmounts it once revoked", async () => {
+		const { deleteStorageNode } = await import("../service-nodes");
+		const id = `${nodeId}-shared`;
+		const root = path.join(versionDir, "roots", id);
+		await mkdir(root, { recursive: true });
+		await writeFile(path.join(root, "report.pdf"), "bytes on disk");
+		await prisma.storageNode.create({ data: { id, name: id, driver: "LOCAL", basePath: root } });
+		try {
+			await prisma.fileEntry.create({ data: { name: "report.pdf", relativePath: "report.pdf", storageNodeId: id, entryType: "FILE" } });
+			const share = await prisma.shareLink.create({ data: { storageNodeId: id, path: "report.pdf", name: "Quarterly report", tokenHash: `${id}-token` } });
+
+			await expect(deleteStorageNode(id)).rejects.toMatchObject({ name: "BusinessError", message: expect.stringContaining("Quarterly report") });
+			expect(await prisma.storageNode.count({ where: { id } })).toBe(1);
+			expect(await prisma.fileEntry.count({ where: { storageNodeId: id } })).toBe(1);
+			expect(await prisma.shareLink.count({ where: { id: share.id } })).toBe(1);
+
+			// A revoked link no longer holds the node.
+			await prisma.shareLink.update({ where: { id: share.id }, data: { revokedAt: new Date() } });
+			await expect(deleteStorageNode(id)).resolves.toEqual({ deleted: true, removedIndexEntries: 1 });
+			expect(await prisma.storageNode.count({ where: { id } })).toBe(0);
+			expect(await prisma.shareLink.count({ where: { id: share.id } })).toBe(0);
+			expect(await readFile(path.join(root, "report.pdf"), "utf8")).toBe("bytes on disk");
+		} finally {
 			await prisma.storageNode.deleteMany({ where: { id } });
 		}
 	});
@@ -117,13 +167,17 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("deleting a 
 		}
 	});
 
-	it("deletes the node with its recycle-bin media rows and removes its version blobs", async () => {
+	it("unmounts the node with its recycle-bin media rows and removes its version blobs, leaving the files on disk", async () => {
 		const { deleteStorageNode } = await import("@/lib/storage/service-nodes");
 
-		await expect(deleteStorageNode(nodeId)).resolves.toEqual({ deleted: true });
+		// The one recycled index row is what the node loses: reported, so the operator sees what was dropped.
+		await expect(deleteStorageNode(nodeId)).resolves.toEqual({ deleted: true, removedIndexEntries: 1 });
 
 		expect(await prisma.storageNode.count({ where: { id: nodeId } })).toBe(0);
+		expect(await prisma.fileEntry.count({ where: { storageNodeId: nodeId } })).toBe(0);
 		expect(await prisma.mediaItem.count({ where: { storageNodeId: nodeId } })).toBe(0);
+		// The hub's own history blobs go with the node; the bytes under its base path are not the hub's to remove.
 		await expect(stat(path.join(versionDir, nodeId))).rejects.toMatchObject({ code: "ENOENT" });
+		expect(await readFile(path.join(versionDir, "root", "clip.mp4"), "utf8")).toBe("recycled bytes");
 	});
 });

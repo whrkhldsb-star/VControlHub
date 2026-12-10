@@ -10,6 +10,8 @@ import type { Prisma } from "@prisma/client";
 import { serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { t } from "@/lib/i18n/service-translations";
+import type { StoredNotification } from "@/lib/notification/service";
+import { announceTicketNotices, storeTicketNotices, ticketNoticeRecipients } from "./notify";
 
 const STATUSES = new Set(["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"]);
 
@@ -301,7 +303,9 @@ export async function updateTicketStatus(input: {
   if (input.status === undefined && input.priority === undefined && input.assigneeId === undefined) {
     throw new ValidationError(t("backend.ticket.ticketUpdateContentCannotBeEmpty"));
   }
-  return withTicketTransaction(input.db, async (tx) => {
+  // Stored with the change; announced below once it has committed.
+  const notices: StoredNotification[] = [];
+  const result = await withTicketTransaction(input.db, async (tx) => {
     await lockTicket(tx, input.id);
     const where = { id: input.id, ...ticketTeamFilter(input.session) };
     const current = await tx.ticket.findUnique({ where });
@@ -320,7 +324,8 @@ export async function updateTicketStatus(input: {
         ...ticketSlaUpdate(current, input),
       },
     });
-    if (input.status !== undefined) {
+    // A priority set by hand is history too: the timeline showed the SLA sweep's raises and not a person's.
+    if (input.status !== undefined || updated.priority !== current.priority) {
       await tx.ticketEscalation.create({ data: {
         ticketId: input.id,
         fromStatus: current.status, toStatus: updated.status,
@@ -332,8 +337,31 @@ export async function updateTicketStatus(input: {
     if (!input.skipItsmFanOut) {
       await enqueueTicketEvent(tx, updated, input.status === undefined ? "ticket.updated" : "ticket.status_changed");
     }
+    // The people on the ticket other than whoever made the change. A new assignee gets the assignment
+    // notice, not also the status one of the same update.
+    const actorId = input.session?.userId ?? null;
+    const assignedTo = updated.assigneeId && updated.assigneeId !== current.assigneeId ? updated.assigneeId : null;
+    if (assignedTo && assignedTo !== actorId) {
+      notices.push(...await storeTicketNotices(tx, updated, [assignedTo], "ticket_assigned", {
+        code: "ticketAssigned",
+        params: { title: updated.title },
+      }));
+    }
+    if (updated.status !== current.status) {
+      notices.push(...await storeTicketNotices(tx, updated, ticketNoticeRecipients(updated, actorId, [assignedTo]), "ticket_status", {
+        code: "ticketStatusChanged",
+        params: {
+          title: updated.title,
+          fromKey: `ticketsDetail.status.${current.status}`,
+          toKey: `ticketsDetail.status.${updated.status}`,
+        },
+      }));
+    }
     return updated;
   });
+  // An inbound event owns its transaction (input.db): its rows are stored and show on the next load.
+  if (!input.db) await announceTicketNotices(notices);
+  return result;
 }
 
 export async function addTicketComment(input: {
@@ -345,7 +373,8 @@ export async function addTicketComment(input: {
   session?: TeamSession | null;
 }) {
   if (!input.body.trim()) throw new ValidationError(t("backend.ticket.replyContentCannotBeEmpty"));
-  return withTicketTransaction(input.db, async (tx) => {
+  const notices: StoredNotification[] = [];
+  const result = await withTicketTransaction(input.db, async (tx) => {
     await lockTicket(tx, input.ticketId);
     const session = input.session;
     const scope = ticketListWhere(session ? {
@@ -357,7 +386,16 @@ export async function addTicketComment(input: {
       data: { ticketId: ticket.id, authorId: input.authorId, body: input.body.trim() },
       include: { author: { select: { id: true, username: true, displayName: true } } },
     });
+    // A reply is activity on the ticket: without this stamp a ticket that had just been answered kept its
+    // old place in every list (they order by updatedAt) and its old "updated" time after a reload.
+    await tx.ticket.update({ where: { id: ticket.id }, data: { updatedAt: new Date() } });
     if (!input.skipItsmFanOut) await enqueueTicketEvent(tx, ticket, "ticket.comment", comment.body);
+    notices.push(...await storeTicketNotices(tx, ticket, ticketNoticeRecipients(ticket, input.authorId), "ticket_comment", {
+      code: "ticketCommented",
+      params: { title: ticket.title, author: comment.author.displayName?.trim() || comment.author.username },
+    }));
     return comment;
   });
+  if (!input.db) await announceTicketNotices(notices);
+  return result;
 }

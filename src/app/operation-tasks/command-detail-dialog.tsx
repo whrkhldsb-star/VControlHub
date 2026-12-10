@@ -8,6 +8,7 @@ import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -72,7 +73,13 @@ type CommandDetailDialogProps = {
   canReadAudit?: boolean;
   onOpenAuditChain?: (commandRequestId: string) => void;
   onCancelled?: () => void;
+  /** The link to the request's approval card; off where the dialog is opened from that card. */
+  showApprovalLink?: boolean;
 };
+
+const IN_FLIGHT_STATUSES = new Set(["PENDING_APPROVAL", "APPROVED", "RUNNING", "CANCELLING"]);
+/** While the command has not finished, its output is read again this often (the dialog is open, so someone waits). */
+const IN_FLIGHT_POLL_MS = 4_000;
 
 export function CommandDetailDialog({
   commandRequestId,
@@ -83,6 +90,7 @@ export function CommandDetailDialog({
   canReadAudit = false,
   onOpenAuditChain,
   onCancelled,
+  showApprovalLink = true,
 }: CommandDetailDialogProps) {
   const { t } = useI18n();
   const [detail, setDetail] = useState<CommandDetailPayload | null>(null);
@@ -135,6 +143,11 @@ export function CommandDetailDialog({
       requestRef.current = null;
     };
   }, [open, commandRequestId, load]);
+
+  // Follow a command that is still waiting or running: the output appears without pressing refresh. It stops by
+  // itself once the command is terminal, when the dialog closes, and while the tab is hidden.
+  const inFlight = Boolean(open && detail && IN_FLIGHT_STATUSES.has(detail.status));
+  useVisibilityInterval(() => { if (!requestRef.current) void load(); }, inFlight ? IN_FLIGHT_POLL_MS : null);
 
   const handleCancel = async () => {
     if (!commandRequestId || cancelling) return;
@@ -209,9 +222,11 @@ export function CommandDetailDialog({
               {t("operationTasksPage.task.rerun")}
             </ButtonLink>
           ) : null}
-          <ButtonLink href={commandRequestHref(commandRequestId)} variant="primary">
-            {t("operationTasksPage.task.openApproval")}
-          </ButtonLink>
+          {showApprovalLink ? (
+            <ButtonLink href={commandRequestHref(commandRequestId)} variant="primary">
+              {t("operationTasksPage.task.openApproval")}
+            </ButtonLink>
+          ) : null}
         </>
       }
     >

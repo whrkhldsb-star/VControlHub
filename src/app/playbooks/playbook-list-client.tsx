@@ -53,6 +53,7 @@ export function PlaybookListClient({
   const formPanelRef = useRef<HTMLDivElement>(null);
   const [pendingDelete, setPendingDelete] = useState<SerializedPlaybook | null>(null);
   const [pendingRun, setPendingRun] = useState<SerializedPlaybook | null>(null);
+  const [pendingCancel, setPendingCancel] = useState<{ playbook: SerializedPlaybook; run: RunSummary } | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   // A refused deletion is said in its dialog; every other action answers with a toast, where the click was.
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -221,6 +222,30 @@ export function PlaybookListClient({
       }
     },
     [addToast, startRunPolling, t],
+  );
+
+  const requestCancelRun = useCallback((playbook: SerializedPlaybook, run: RunSummary) => {
+    setPendingCancel({ playbook, run });
+  }, []);
+
+  const handleCancelRun = useCallback(
+    async (playbook: SerializedPlaybook, run: RunSummary) => {
+      const actionKey = `cancel-run:${run.id}`;
+      setBusyAction(actionKey);
+      try {
+        await csrfFetch(`/api/playbooks/${playbook.id}/runs/${run.id}/cancel`, { method: "POST" });
+        // The poll for this run would otherwise announce "cancelled" as its own result a moment later.
+        clearRunPolling(`${playbook.id}:${run.id}`);
+        addToast("success", t("playbooksPage.toast.runStopped", { name: playbook.name }));
+      } catch (err) {
+        addToast("error", getErrorMessage(err, t("playbooksPage.error.stopRun")));
+      } finally {
+        setBusyAction((prev) => (prev === actionKey ? null : prev));
+        // Either way the history is read again: a refusal usually means the run had just finished.
+        void refreshRuns(playbook.id).catch(() => undefined);
+      }
+    },
+    [addToast, clearRunPolling, refreshRuns, t],
   );
 
   const handleEdit = useCallback((target: SerializedPlaybook) => {
@@ -394,7 +419,9 @@ export function PlaybookListClient({
                 runs={runsByPlaybook[playbook.id]}
                 canRun={canRun}
                 canManage={canManage}
+                canReadCommands={canReadCommands}
                 busyAction={busyAction}
+                onCancelRun={requestCancelRun}
                 onTrigger={(id, kind) => {
                   if (kind === "run") {
                     const target = playbooks.find((item) => item.id === id) ?? null;
@@ -428,6 +455,23 @@ export function PlaybookListClient({
           const targetId = pendingRun.id;
           setPendingRun(null);
           void handleTrigger(targetId, "run");
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingCancel !== null}
+        title={t("playbooksPage.stopConfirm.title", { name: pendingCancel?.playbook.name ?? "" })}
+        description={t("playbooksPage.stopConfirm.desc")}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("playbooksPage.action.stopRun")}
+        confirmVariant="danger-solid"
+        busy={pendingCancel ? busyAction === `cancel-run:${pendingCancel.run.id}` : false}
+        onCancel={() => setPendingCancel(null)}
+        onConfirm={() => {
+          if (!pendingCancel) return;
+          const target = pendingCancel;
+          setPendingCancel(null);
+          void handleCancelRun(target.playbook, target.run);
         }}
       />
 

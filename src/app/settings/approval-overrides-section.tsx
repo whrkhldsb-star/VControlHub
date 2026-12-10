@@ -9,14 +9,17 @@
  * every field a rule RELAXES below the platform default; the AI ceiling fields can only tighten (an AI ceiling
  * above the platform's has no effect, and critical actions in full auto can never be re-allowed), and a tag
  * rule never relaxes deployment approval. Saving an edit sends the version it started from: a rule changed
- * meanwhile is refused (409) and reloaded instead of silently overwritten.
+ * meanwhile is refused (409). The edit stays in the form, beside the values saved since, until the administrator
+ * keeps it (the next save overwrites) or takes the latest values: the draft used to be thrown away.
  *
- * "Preview effective policy" asks the server which rules apply to given servers and what results.
+ * "Preview effective policy" asks the server which rules apply to chosen servers and what results; servers are
+ * picked by name, customer or tag (the preview used to ask for raw server ids).
  */
 import { useEffect, useId, useMemo, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
-import { AlertTriangle, Pencil, Plus, RefreshCw, Trash2 } from "@/components/icons";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { AlertTriangle, Pencil, Plus, RefreshCw, Trash2, X } from "@/components/icons";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import {
@@ -174,21 +177,56 @@ type LoadState =
   | { status: "error"; message: string }
   | { status: "ready"; data: ApprovalOverridesList };
 
-export function ApprovalOverridesSection() {
+/** A server the preview can be asked about (listed by the settings page for platform administrators). */
+export type PolicyPreviewServer = { id: string; name: string; host: string; teamName: string | null; policyTags: string[] };
+
+/** The preview resolves at most this many servers at once (the API's limit). */
+const PREVIEW_SERVER_LIMIT = 100;
+/** Matches listed under the search field. */
+const PREVIEW_MATCH_LIMIT = 20;
+
+/** Servers whose name, address, customer or policy tag contains the query (all words of it). */
+export function matchPreviewServers(servers: readonly PolicyPreviewServer[], query: string, exclude: ReadonlySet<string> = new Set()): PolicyPreviewServer[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  return servers.filter((server) => {
+    if (exclude.has(server.id)) return false;
+    const text = [server.name, server.host, server.teamName ?? "", ...server.policyTags].join(" ").toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+/** Whether the draft differs from what the form started with (a Cancel then asks first). */
+export function draftChanged(draft: Draft, initial: Draft): boolean {
+  return draft.scope !== initial.scope || JSON.stringify(draftBody(draft)) !== JSON.stringify(draftBody(initial));
+}
+
+export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions?: PolicyPreviewServer[] } = {}) {
   const { t } = useI18n();
   const formId = useId();
   const [reloadToken, setReloadToken] = useState(0);
   const [load, setLoad] = useState<LoadState>({ status: "loading" });
   const [draft, setDraft] = useState<Draft | null>(null);
+  // What the form started from: a Cancel with changes asks before throwing them away.
+  const [initialDraft, setInitialDraft] = useState<Draft | null>(null);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
+  // The rule an edit was refused for (409): the draft stays, shown beside the latest saved values.
+  const [conflictRuleId, setConflictRuleId] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [previewIds, setPreviewIds] = useState("");
+  const [previewQuery, setPreviewQuery] = useState("");
+  const [previewSelection, setPreviewSelection] = useState<string[]>([]);
   const [preview, setPreview] = useState<ResolvePreview | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [previewing, setPreviewing] = useState(false);
+  const serversById = useMemo(() => new Map(serverOptions.map((server) => [server.id, server])), [serverOptions]);
+  const previewMatches = useMemo(
+    () => matchPreviewServers(serverOptions, previewQuery, new Set(previewSelection)).slice(0, PREVIEW_MATCH_LIMIT),
+    [serverOptions, previewQuery, previewSelection],
+  );
 
   useEffect(() => {
     const controller = new AbortController();
@@ -226,16 +264,29 @@ export function ApprovalOverridesSection() {
     return optionLabel(String(value));
   };
 
-  const startCreate = () => {
+  const openDraft = (next: Draft) => {
     setFormError(null);
     setConflict(false);
-    setDraft({ ...EMPTY_DRAFT });
+    setConflictRuleId(null);
+    setDraft(next);
+    setInitialDraft(next);
   };
 
-  const startEdit = (row: ApprovalOverrideRow) => {
-    setFormError(null);
-    setConflict(false);
-    setDraft(draftFromRow(row));
+  const startCreate = () => openDraft({ ...EMPTY_DRAFT });
+
+  const startEdit = (row: ApprovalOverrideRow) => openDraft(draftFromRow(row));
+
+  const closeDraft = () => {
+    setDraft(null);
+    setInitialDraft(null);
+    setConflictRuleId(null);
+    setConfirmDiscard(false);
+  };
+
+  /** Cancel: a draft with changes is only thrown away once confirmed. */
+  const requestCancel = () => {
+    if (draft && initialDraft && draftChanged(draft, initialDraft)) setConfirmDiscard(true);
+    else closeDraft();
   };
 
   const validationError = (value: Draft): string | null => {
@@ -258,14 +309,17 @@ export function ApprovalOverridesSection() {
     return null;
   };
 
+  /** A delete refused because the rule changed meanwhile: the list is read again. */
   const handleConflict = () => {
     setConflict(true);
-    setDraft(null);
+    closeDraft();
     reload();
   };
 
   const save = async () => {
     if (!draft) return;
+    // Decide about the values saved meanwhile first: the same version would be refused again.
+    if (conflictRuleId) return;
     const problem = validationError(draft);
     if (problem) {
       setFormError(problem);
@@ -289,12 +343,17 @@ export function ApprovalOverridesSection() {
           body: JSON.stringify(body),
         });
       }
-      setDraft(null);
+      closeDraft();
       setConflict(false);
       reload();
     } catch (error) {
-      if (error instanceof ApiError && error.status === 409 && draft.id) {
-        handleConflict();
+      // A 409 is either another rule on the scope this one would take (create or edit), or — for an edit — a
+      // newer version of this rule saved since the form opened.
+      const scopeTaken = error instanceof ApiError && error.status === 409 && error.message === "scope_exists";
+      if (error instanceof ApiError && error.status === 409 && draft.id && !scopeTaken) {
+        // Someone saved this rule since the form opened: keep the draft and show what they saved beside it.
+        setConflictRuleId(draft.id);
+        reload();
       } else if (error instanceof ApiError && error.status === 409) {
         setFormError(t("settingsPage.approvalOverrides.error.scopeExists"));
       } else {
@@ -327,10 +386,20 @@ export function ApprovalOverridesSection() {
     }
   };
 
+  const addPreviewServer = (serverId: string) => {
+    setPreviewSelection((current) => (current.includes(serverId) || current.length >= PREVIEW_SERVER_LIMIT ? current : [...current, serverId]));
+    setPreviewQuery("");
+    setPreviewError(null);
+  };
+
+  const removePreviewServer = (serverId: string) => {
+    setPreviewSelection((current) => current.filter((id) => id !== serverId));
+  };
+
   const runPreview = async () => {
-    const serverIds = Array.from(new Set(previewIds.split(/[\s,]+/).map((id) => id.trim()).filter(Boolean))).slice(0, 100);
+    const serverIds = previewSelection.slice(0, PREVIEW_SERVER_LIMIT);
     if (serverIds.length === 0) {
-      setPreviewError(t("settingsPage.approvalOverrides.preview.needIds"));
+      setPreviewError(t("settingsPage.approvalOverrides.preview.needServers"));
       setPreview(null);
       return;
     }
@@ -354,6 +423,8 @@ export function ApprovalOverridesSection() {
   const platform = data?.platform ?? null;
   const relaxed = draft && platform ? draftRelaxes(draft, platform) : [];
   const ceilingLocked = Boolean(data && !data.canManageAiCeilings);
+  // The rule as saved by someone else since the edit began (null once it was deleted meanwhile).
+  const conflictLatest = conflictRuleId && data ? data.overrides.find((row) => row.id === conflictRuleId) ?? null : null;
 
   return (
     <section
@@ -406,6 +477,39 @@ export function ApprovalOverridesSection() {
             void save();
           }}
         >
+          {conflictRuleId ? (
+            <Notice tone="warning" title={t("settingsPage.approvalOverrides.conflictDraftTitle")} data-testid="approval-override-conflict">
+              {conflictLatest ? (
+                <>
+                  <p>{t("settingsPage.approvalOverrides.conflictDraftBody")}</p>
+                  <p className="mt-2 font-medium text-[var(--text-primary)]">{t("settingsPage.approvalOverrides.conflictLatest")}{t("common.colon")}{scopeLabel(conflictLatest)}</p>
+                  <dl className="mt-1 grid gap-x-4 gap-y-1 sm:grid-cols-2" data-conflict-latest={conflictLatest.id}>
+                    {(["commandApprovalPolicy", "aiCommandApprovalPolicy", "deployApprovalPolicy", "aiMaxAutomationMode", "aiFullAutoAllowCritical"] as const).map((field) => (
+                      <div key={field} data-field={field} className="flex flex-wrap gap-1">
+                        <dt className="text-[var(--text-muted)]">{t(`settingsPage.approvalOverrides.field.${field}`)}{t("common.colon")}</dt>
+                        <dd className="text-[var(--text-primary)]">{fieldValue(conflictLatest[field], field)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <ActionButton size="xs" variant="secondary" onClick={() => { setDraft({ ...draft, version: conflictLatest.version }); setConflictRuleId(null); }}>
+                      {t("settingsPage.approvalOverrides.conflictKeepMine")}
+                    </ActionButton>
+                    <ActionButton size="xs" variant="ghost" onClick={() => openDraft(draftFromRow(conflictLatest))}>
+                      {t("settingsPage.approvalOverrides.conflictUseLatest")}
+                    </ActionButton>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>{t("settingsPage.approvalOverrides.conflictDeleted")}</p>
+                  <ActionButton size="xs" variant="secondary" className="mt-2" onClick={() => { setDraft({ ...draft, id: null, version: null }); setConflictRuleId(null); }}>
+                    {t("settingsPage.approvalOverrides.conflictSaveAsNew")}
+                  </ActionButton>
+                </>
+              )}
+            </Notice>
+          ) : null}
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="space-y-1 text-xs">
               <span className="text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.scope.label")}</span>
@@ -554,15 +658,24 @@ export function ApprovalOverridesSection() {
           {formError ? <Notice tone="danger">{formError}</Notice> : null}
 
           <div className="flex flex-wrap justify-end gap-2">
-            <ActionButton size="sm" variant="ghost" onClick={() => setDraft(null)} disabled={saving}>
+            <ActionButton size="sm" variant="ghost" onClick={requestCancel} disabled={saving}>
               {t("common.cancel")}
             </ActionButton>
-            <ActionButton size="sm" variant="primary" type="submit" loading={saving}>
+            <ActionButton size="sm" variant="primary" type="submit" loading={saving} disabled={Boolean(conflictRuleId)}>
               {t(draft.id ? "settingsPage.approvalOverrides.saveEdit" : "settingsPage.approvalOverrides.saveNew")}
             </ActionButton>
           </div>
         </form>
       ) : null}
+      <ConfirmDialog
+        open={confirmDiscard}
+        title={t("settingsPage.approvalOverrides.discardTitle")}
+        description={t("settingsPage.approvalOverrides.discardBody")}
+        cancelLabel={t("settingsPage.approvalOverrides.keepEditing")}
+        confirmLabel={t("settingsPage.approvalOverrides.discardConfirm")}
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={closeDraft}
+      />
 
       {data ? (
         data.overrides.length === 0 ? (
@@ -622,22 +735,69 @@ export function ApprovalOverridesSection() {
         <h3 className="ui-title-caption">{t("settingsPage.approvalOverrides.preview.title")}</h3>
         <p className="text-xs text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.preview.description")}</p>
         <form
-          className="flex flex-wrap gap-2"
+          className="space-y-2"
           onSubmit={(event) => {
             event.preventDefault();
-            void runPreview();
+            // Enter in the search field picks the first match; the button runs the preview.
+            if (previewQuery.trim() && previewMatches[0]) addPreviewServer(previewMatches[0].id);
+            else void runPreview();
           }}
         >
-          <input
-            className={cn(UI_INPUT, "min-w-0 flex-1 font-mono")}
-            aria-label={t("settingsPage.approvalOverrides.preview.inputAria")}
-            placeholder={t("settingsPage.approvalOverrides.preview.placeholder")}
-            value={previewIds}
-            onChange={(event) => setPreviewIds(event.target.value)}
-          />
-          <ActionButton size="sm" variant="secondary" type="submit" loading={previewing}>
-            {t("settingsPage.approvalOverrides.preview.run")}
-          </ActionButton>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="search"
+              className={cn(UI_INPUT, "min-w-0 flex-1")}
+              aria-label={t("settingsPage.approvalOverrides.preview.serverSearchAria")}
+              aria-controls={`${formId}-preview-matches`}
+              placeholder={t("settingsPage.approvalOverrides.preview.serverSearch")}
+              value={previewQuery}
+              disabled={previewSelection.length >= PREVIEW_SERVER_LIMIT}
+              onChange={(event) => setPreviewQuery(event.target.value)}
+            />
+            <ActionButton size="sm" variant="secondary" onClick={() => void runPreview()} loading={previewing}>
+              {t("settingsPage.approvalOverrides.preview.run")}
+            </ActionButton>
+          </div>
+          {previewQuery.trim() ? (
+            <ul id={`${formId}-preview-matches`} aria-label={t("settingsPage.approvalOverrides.preview.matchesAria")} className="max-h-56 space-y-1 overflow-y-auto" data-testid="policy-preview-matches">
+              {previewMatches.length === 0 ? (
+                <li className="text-xs text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.preview.noMatches")}</li>
+              ) : previewMatches.map((server) => (
+                <li key={server.id}>
+                  <ActionButton size="xs" variant="ghost" block className="justify-start text-left" data-preview-option={server.id} onClick={() => addPreviewServer(server.id)}>
+                    <span className="font-medium text-[var(--text-primary)]">{server.name}</span>
+                    <span className="text-[var(--text-muted)]">{server.host}</span>
+                    {server.teamName ? <span className="text-[var(--text-secondary)]">{server.teamName}</span> : null}
+                    {server.policyTags.length > 0 ? <span className="font-mono text-[var(--text-muted)]">{server.policyTags.join(t("common.listSeparator"))}</span> : null}
+                  </ActionButton>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {previewSelection.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5" data-testid="policy-preview-selection">
+              <span className="text-xs text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.preview.selected", { count: previewSelection.length })}</span>
+              {previewSelection.map((serverId) => {
+                const server = serversById.get(serverId);
+                const name = server?.name ?? serverId;
+                return (
+                  <Badge key={serverId} tone="neutral" data-preview-selected={serverId}>
+                    {name}
+                    {server?.teamName ? <span className="text-[var(--text-muted)]">{server.teamName}</span> : null}
+                    <button type="button" className="ml-1 inline-flex items-center" aria-label={t("settingsPage.approvalOverrides.preview.removeServer", { name })} onClick={() => removePreviewServer(serverId)}>
+                      <X size={12} aria-hidden />
+                    </button>
+                  </Badge>
+                );
+              })}
+              <ActionButton size="xs" variant="ghost" onClick={() => setPreviewSelection([])}>
+                {t("settingsPage.approvalOverrides.preview.clearSelection")}
+              </ActionButton>
+            </div>
+          ) : null}
+          {previewSelection.length >= PREVIEW_SERVER_LIMIT ? (
+            <p className="text-xs text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.preview.limitReached", { max: PREVIEW_SERVER_LIMIT })}</p>
+          ) : null}
         </form>
         {previewError ? <Notice tone="danger">{previewError}</Notice> : null}
         {preview ? (

@@ -100,6 +100,7 @@ export const zh: Record<string, string> = {
 	"downloadsPage.action.downloading": "正在下载…",
 	"downloadsPage.action.retrying": "重试中…",
 	"downloadsPage.action.refreshing": "刷新中…",
+	"downloadsPage.form.savePathRelativeHint": "路径从存储节点的根目录算起，例如 /movies 表示根目录下的 movies 文件夹。",
 };
 
 export const en: Record<string, string> = {
@@ -200,4 +201,5 @@ export const en: Record<string, string> = {
 	"downloadsPage.action.downloading": "Downloading…",
 	"downloadsPage.action.retrying": "Retrying…",
 	"downloadsPage.action.refreshing": "Refreshing…",
+	"downloadsPage.form.savePathRelativeHint": "The path starts at the storage node’s root: /movies is the movies folder in that root.",
 };

@@ -8,6 +8,8 @@ export type ServerOption = {
 	name: string;
 	host: string;
 	storagePath: string;
+	/** The save path is written from the storage node's root (its place on the server is not shown to this user). */
+	nodeRelativePaths?: boolean;
 	storageDriver: "LOCAL" | "SFTP" | "WEBDAV" | "AGENT";
 	directAccessMode: "PROXY" | "DIRECT" | "AUTO";
 	directAccessAvailable: boolean;

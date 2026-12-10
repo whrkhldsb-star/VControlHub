@@ -74,7 +74,40 @@ describe("POST /api/system/import", () => {
     const response = await POST(importRequest({ dryRun: false, file: FILE }));
     expect(response.status).toBe(400);
     expect((await response.json()).result.errors).toEqual(["IMPORT_FAILED.users", "IMPORT_FAILED.transaction"]);
-    expect(auditMock).toHaveBeenCalledWith("u_1", "system.import", { created: 0, updated: 0, skipped: 2, errorCount: 2 }, undefined, null);
+    expect(auditMock).toHaveBeenCalledWith("u_1", "system.import", { created: 0, updated: 0, skipped: 2, errorCount: 2, overwriteExisting: false }, "WARNING", null);
+  });
+
+  it("S5-P1-3 · returns the failing step and a typed error's reason with the rollback, never raw database text", async () => {
+    importMock.executeImport.mockResolvedValueOnce({
+      created: 0, updated: 0, skipped: 2, errors: ["IMPORT_FAILED.teams"], rolledBack: true,
+      failure: { stage: "teams", reason: "Customers referenced by the file do not exist: team_x" },
+    });
+    const safe = await POST(importRequest({ dryRun: false, file: FILE }));
+    expect(safe.status).toBe(400);
+    expect(await safe.json()).toMatchObject({
+      error: "IMPORT_ROLLED_BACK",
+      failure: { stage: "teams", reason: "Customers referenced by the file do not exist: team_x" },
+    });
+    expect(auditMock).toHaveBeenLastCalledWith("u_1", "system.import", expect.objectContaining({ failedStage: "teams" }), "WARNING", null);
+
+    // A stage name the route does not know is not echoed back.
+    importMock.executeImport.mockResolvedValueOnce({ created: 0, updated: 0, skipped: 0, errors: ["IMPORT_FAILED.users"], rolledBack: true, failure: { stage: "SELECT * FROM users" } });
+    expect((await (await POST(importRequest({ dryRun: false, file: FILE }))).json()).failure).toEqual({ stage: "transaction" });
+  });
+
+  it("S5-P1-3 · a preview failure keeps a typed error's reason and redacts everything else", async () => {
+    const { ValidationError } = await import("@/lib/errors");
+    importMock.previewImport.mockRejectedValueOnce(new ValidationError("The file references an unknown identity template"));
+    const typed = await POST(importRequest({ dryRun: true, file: FILE }));
+    expect(typed.status).toBe(400);
+    expect(await typed.json()).toEqual({ error: "IMPORT_PREVIEW_FAILED", failure: { stage: "preview", reason: "The file references an unknown identity template" } });
+
+    importMock.previewImport.mockRejectedValueOnce(new Error('duplicate key value violates unique constraint "users_username_key"'));
+    const raw = await POST(importRequest({ dryRun: true, file: FILE }));
+    expect(raw.status).toBe(400);
+    const body = await raw.json();
+    expect(body).toEqual({ error: "IMPORT_PREVIEW_FAILED", failure: { stage: "preview" } });
+    expect(JSON.stringify(body)).not.toContain("users_username_key");
   });
 
   it("accepts the project's own large exports instead of the generic 1 MiB body limit", async () => {

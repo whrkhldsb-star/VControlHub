@@ -40,7 +40,8 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false }, { status: 401 });
       }
 
-      await bumpUserSessionEpoch(session.userId);
+      // The account's API tokens are revoked with its sessions; the number is reported, not swallowed.
+      const { revokedApiTokens } = (await bumpUserSessionEpoch(session.userId)) ?? { revokedApiTokens: 0 };
       try {
         publishUserSignoutAll(session.userId);
       } catch (error) {
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
       await auditUserAction(
         session.userId,
         "auth.signout_all",
-        { username: session.username ?? null, ip: getClientIp(request) },
+        { username: session.username ?? null, ip: getClientIp(request), revokedApiTokens },
         "WARNING",
         // Platform event for an administrator, as sign-in is: not filed under the customer they had selected.
         session.roles?.includes("admin") ? null : session.currentTeamId,
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
       // Clear this browser's cookies too (same attributes as /api/auth/signout)
       // so the acting device lands on the login screen instead of riding its
       // now-invalid token into a 401 on the next navigation.
-      const response = NextResponse.json({ success: true });
+      const response = NextResponse.json({ success: true, revokedApiTokens });
       const cookieSecure = isRequestHttps(request);
       const baseSessionName = getSessionCookieName();
       const hostSessionName = hostPrefixedCookieName(baseSessionName, cookieSecure, !config.auth.sessionCookieName);

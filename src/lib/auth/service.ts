@@ -1,6 +1,8 @@
+import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 
 import { auditUserAction } from "@/lib/audit/service";
+import { getRateLimitStore } from "@/lib/rate-limit-store";
 import { ValidationError } from "@/lib/errors";
 import { hashPassword, verifyPassword } from "./password";
 import { validatePasswordPolicy } from "./password-policy";
@@ -30,7 +32,53 @@ export type AuthenticatedUser = {
 
 export type ChangePasswordResult =
   | { success: true; credentialBinding: SessionCredentialBinding }
-  | { success: false; error: string };
+  /** `reason` names the one refusal that counts against the attempt budget: a wrong current password. */
+  | { success: false; error: string; reason?: "currentPasswordIncorrect" };
+
+/**
+ * What a password change would be refused for before the current password is checked: the form's own fields,
+ * the platform's password policy, and a forced change that keeps the temporary password. None of it runs bcrypt
+ * or proves anything about the current password, so none of it spends one of the attempts — a policy mistake
+ * typed five times used to lock the form for fifteen minutes. Throws the schema's ZodError for malformed input.
+ */
+export async function precheckPasswordChange(input: ChangePasswordInput, session: Pick<SessionPayload, "userId">): Promise<string | null> {
+  const payload = changePasswordSchema.parse({
+    currentPassword: input.currentPassword,
+    newPassword: input.newPassword,
+    confirmPassword: input.confirmPassword ?? input.newPassword,
+  });
+  const user = await prisma.user.findUnique({ where: { id: session.userId }, select: { mustChangePassword: true } });
+  if (!user) return t("backend.auth.userNotFound");
+  // Typed again as the new one: the temporary password stays the password. (changePassword re-checks this
+  // against the stored hash once the current password is proven.)
+  if (user.mustChangePassword && payload.newPassword === payload.currentPassword) return t("backend.auth.temporaryPasswordReused");
+  return validatePasswordPolicy(payload.newPassword);
+}
+
+const PASSWORD_CHANGE_FAILURES = 5;
+const PASSWORD_CHANGE_WINDOW_MS = 15 * 60_000;
+
+/**
+ * One try of the current password on the change form, out of five per account in fifteen minutes. Reserved
+ * before bcrypt runs (an open session must not be able to guess the password, or flood the hash pool, without
+ * limit) and charged only when the current password turns out wrong: settle(false) gives it back.
+ * Null when the budget is spent.
+ */
+export async function reservePasswordChangeAttempt(userId: string): Promise<{ settle: (failed: boolean) => Promise<void> } | null> {
+  const key = `password-change-attempt:${createHash("sha256").update(userId).digest("hex")}`;
+  const store = getRateLimitStore();
+  const ticket = randomUUID();
+  if (!await store.reserveChallenge(key, ticket, PASSWORD_CHANGE_WINDOW_MS, PASSWORD_CHANGE_FAILURES)) return null;
+  return {
+    settle: async (failed: boolean) => {
+      try {
+        await store.settleChallenge(key, ticket, failed, PASSWORD_CHANGE_WINDOW_MS, PASSWORD_CHANGE_FAILURES);
+      } catch {
+        // An unsettled reservation expires on its own; the change itself already happened (or did not).
+      }
+    },
+  };
+}
 
 // `skipPasswordChange` was removed deliberately: every writer of
 // `mustChangePassword = true` (bootstrap admin, admin-provisioned accounts,
@@ -154,7 +202,7 @@ export async function changePassword(input: ChangePasswordInput, session: Sessio
 
   const passwordMatches = await verifyPassword(payload.currentPassword, user.passwordHash);
   if (!passwordMatches) {
-    return { success: false, error: t("backend.auth.currentPasswordIncorrect") };
+    return { success: false, error: t("backend.auth.currentPasswordIncorrect"), reason: "currentPasswordIncorrect" };
   }
 
   if (user.mustChangePassword && await verifyPassword(payload.newPassword, user.passwordHash)) {

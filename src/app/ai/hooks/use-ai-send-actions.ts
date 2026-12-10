@@ -42,6 +42,7 @@ export function useAiSendActions({
   setActiveConvId,
   openProviderPanel,
   addToast,
+  serverToolsByDefault = false,
 }: {
   activeConvId: string | null;
   streaming: boolean;
@@ -58,6 +59,8 @@ export function useAiSendActions({
   setActiveConvId: (id: string | null) => void;
   openProviderPanel: () => void;
   addToast: ToastFn;
+  /** The account may use the server tools (`server:ssh`): a new conversation starts with them on, in Confirm mode. */
+  serverToolsByDefault?: boolean;
 }) {
   const { t } = useI18n();
 
@@ -117,9 +120,10 @@ export function useAiSendActions({
   ]);
 
   /**
-   * Create a conversation with the default provider. A server deep link (`/ai?server=<id>`) passes the server
-   * to pin and turns the server tools on in Confirm mode: the user asked about that server, and every change
-   * there still waits for their confirmation.
+   * Create a conversation with the default provider. For an account that may use them, the server tools are on
+   * from the start, in Confirm mode: every change still waits for the user's confirmation, and the assistant no
+   * longer answers a first "check my server" with "I have no tools" until a switch in the settings is found. A
+   * server deep link (`/ai?server=<id>`) also passes the server to pin.
    */
   const handleNewConv = useCallback(async (options?: NewConversationOptions) => {
     const defaultProvider =
@@ -140,7 +144,10 @@ export function useAiSendActions({
           model: defaultProvider.defaultModel,
           ...(pinnedServerIds.length > 0
             ? { pinnedServerIds, hostingEnabled: true, automationMode: "ASSISTED" }
-            : {}),
+            : serverToolsByDefault
+              ? { hostingEnabled: true, automationMode: "ASSISTED" }
+              // Said explicitly: the server would otherwise decide by the account's permissions.
+              : { hostingEnabled: false }),
         }),
       });
       if (data.conversation) {
@@ -157,6 +164,7 @@ export function useAiSendActions({
     setActiveConvId,
     openProviderPanel,
     addToast,
+    serverToolsByDefault,
     t,
   ]);
 

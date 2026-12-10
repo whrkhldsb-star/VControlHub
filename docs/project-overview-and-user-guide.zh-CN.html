@@ -135,7 +135,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、206 个 API 路由文件、86 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、209 个 API 路由文件、86 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/workers/registry.ts">Worker 注册表</a>。</p>
@@ -4626,8 +4626,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/deployments/"><code>/api/deployments</code></a></td>
-<td style="text-align:right">2</td>
-<td>部署记录及回滚</td>
+<td style="text-align:right">3</td>
+<td>部署记录、发起前预览及回滚</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/docker/"><code>/api/docker</code></a></td>
@@ -4706,8 +4706,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/playbooks/"><code>/api/playbooks</code></a></td>
-<td style="text-align:right">5</td>
-<td>编排配置、运行、演练和历史</td>
+<td style="text-align:right">6</td>
+<td>编排配置、运行、演练、历史和取消运行</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/preferences/"><code>/api/preferences</code></a></td>
@@ -4736,8 +4736,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/settings/"><code>/api/settings</code></a></td>
-<td style="text-align:right">4</td>
-<td>平台设置与分层审批策略覆盖</td>
+<td style="text-align:right">5</td>
+<td>平台设置、通知渠道测试与分层审批策略覆盖</td>
 </tr>
 <tr>
 <td><a href="../src/app/api/share/"><code>/api/share</code></a></td>
@@ -4811,7 +4811,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>206</strong></td>
+<td style="text-align:right"><strong>209</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -5003,7 +5003,7 @@ npm run docs:check
 </tr>
 <tr>
 <td>API 路由文件</td>
-<td style="text-align:right">206</td>
+<td style="text-align:right">209</td>
 <td>第 24.3 节分组及第 24.7 节逐项索引</td>
 </tr>
 <tr>
@@ -5501,6 +5501,12 @@ npm run docs:check
 <td><a href="#deployment">命令模板、应用部署与 Docker</a></td>
 </tr>
 <tr>
+<td><a href="../src/app/api/deployments/preview/route.ts"><code>/api/deployments/preview</code></a></td>
+<td>POST</td>
+<td>发起部署前预览：实际执行的命令、风险级别、是否需要审批及原因、发起人能否自行审批；不写入任何数据</td>
+<td><a href="#deployment">命令模板、应用部署与 Docker</a></td>
+</tr>
+<tr>
 <td><a href="../src/app/api/docker/compose/route.ts"><code>/api/docker/compose</code></a></td>
 <td>GET / POST</td>
 <td>发现项目并执行 ps／up／down／start／stop／restart</td>
@@ -5855,6 +5861,12 @@ npm run docs:check
 <td><a href="#automation">审批、定时任务、Playbook 与任务中心</a></td>
 </tr>
 <tr>
+<td><a href="../src/app/api/playbooks/%5Bid%5D/runs/%5BrunId%5D/cancel/route.ts"><code>/api/playbooks/[id]/runs/[runId]/cancel</code></a></td>
+<td>POST</td>
+<td>停止排队中或运行中的编排：不再派发后续步骤，并取消当前步骤等待的命令</td>
+<td><a href="#automation">审批、定时任务、Playbook 与任务中心</a></td>
+</tr>
+<tr>
 <td><a href="../src/app/api/preferences/route.ts"><code>/api/preferences</code></a></td>
 <td>GET / PUT</td>
 <td>读取及保存当前用户偏好</td>
@@ -6029,6 +6041,12 @@ npm run docs:check
 <td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
 </tr>
 <tr>
+<td><a href="../src/app/api/settings/test-channel/route.ts"><code>/api/settings/test-channel</code></a></td>
+<td>POST</td>
+<td>用设置页当前填写的值通过 SMTP 或 Telegram 发送测试消息，返回送达对象及失败原因；不保存任何设置</td>
+<td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
+</tr>
+<tr>
 <td><a href="../src/app/api/share-links/route.ts"><code>/api/share-links</code></a></td>
 <td>GET / POST / DELETE</td>
 <td>分享列表、创建及撤销／删除</td>
@@ -6192,8 +6210,8 @@ npm run docs:check
 </tr>
 <tr>
 <td><a href="../src/app/api/system/export/route.ts"><code>/api/system/export</code></a></td>
-<td>GET</td>
-<td>导出当前客户／全平台及标准／完整配置快照</td>
+<td>GET / POST</td>
+<td>GET 导出当前客户／全平台的标准配置快照（不含密钥）；POST 导出完整配置快照（含密钥），仅限平台管理员，并须在请求体中再次提交当前账户密码确认</td>
 <td><a href="#settings-api">系统设置、配置导入导出与开放 API</a></td>
 </tr>
 <tr>

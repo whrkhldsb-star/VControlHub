@@ -41,16 +41,36 @@ describe("StorageNodeFields", () => {
     expect(screen.getByLabelText("Set as default storage node")).toBeChecked();
   });
 
-  it("allows either a bound VPS or an explicit remote host", () => {
+  // S3-P1-1: a node has no SSH credential of its own, so "remote host only" could never connect.
+  it("requires a bound VPS for SFTP and points at Servers to add one", () => {
     renderFields("SFTP");
 
-    expect(screen.getByLabelText(/Bind VPS/)).not.toBeRequired();
+    const server = screen.getByLabelText(/Bind VPS/) as HTMLSelectElement;
+    expect(server).toBeRequired();
+    expect(server.checkValidity()).toBe(false);
+    expect(Array.from(server.options, (option) => option.textContent)).toEqual(["Select a VPS", "Tokyo · 10.0.0.1"]);
     expect(screen.getByLabelText(/Remote host/)).not.toBeRequired();
-    expect(screen.getByTestId("sftp-endpoint-hint")).toHaveTextContent(/at least one/i);
-    expect(screen.getByLabelText(/Bind VPS/)).toHaveProperty(
-      "validationMessage",
-      expect.stringMatching(/at least one/i),
+    expect(screen.getByTestId("sftp-endpoint-hint")).toHaveTextContent(/bound VPS is required/i);
+    expect(screen.getByRole("link", { name: "Add it under Servers first" })).toHaveAttribute("href", "/servers");
+    expect(screen.queryByTestId("sftp-legacy-unbound")).not.toBeInTheDocument();
+
+    fireEvent.change(server, { target: { value: "s1" } });
+    expect(server.checkValidity()).toBe(true);
+  });
+
+  it("says why a legacy host-only SFTP node cannot connect", () => {
+    renderFields("SFTP", { host: "sftp.example.com", port: 22, username: "deploy" });
+    expect(screen.getByTestId("sftp-legacy-unbound")).toHaveTextContent(/no SSH credentials/i);
+    expect(screen.getByLabelText(/Remote host/)).toHaveValue("sftp.example.com");
+  });
+
+  it("explains an empty VPS list instead of offering a host-only node", () => {
+    render(
+      <I18nProvider initialLocale="en">
+        <StorageNodeFields driver="SFTP" onDriverChange={() => undefined} servers={[{ id: "s1", name: "Tokyo", host: "10.0.0.1", storageNodeId: "other" }]} />
+      </I18nProvider>,
     );
+    expect(screen.getByTestId("sftp-no-servers")).toHaveTextContent(/Add the VPS under Servers first/);
   });
 
   it("does not draw an untouched field as if it were wrong", () => {

@@ -311,11 +311,23 @@ export function formatServerEndpoint(
 }
 
 export function buildDuplicateServerError(existing: ExistingServerForDuplicateCheck) {
-  return t("backend.server.duplicateHost", { name: existing.name, endpoint: formatServerEndpoint(existing) });
+  // Same address and port (and kind of node): another port of a shared address is another machine.
+  return t("backend.server.duplicateEndpoint", { name: existing.name, endpoint: formatServerEndpoint(existing) });
+}
+
+/**
+ * What makes two profiles the same machine: the address, the port the platform connects to (SSH for Linux, RDP
+ * for Windows) and the kind of node. The address alone refused hosts behind one NAT gateway, each forwarded on
+ * its own port, and a Windows desktop beside a Linux server sharing a public IP.
+ */
+export type DuplicateServerEndpoint = Pick<NormalizedServerInput, "host" | "port"> & { operatingSystem?: "LINUX" | "WINDOWS" | string };
+
+export function duplicateServerEndpointWhere(endpoint: DuplicateServerEndpoint) {
+  return { host: endpoint.host, port: Number(endpoint.port), operatingSystem: endpoint.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX" };
 }
 
 export async function assertNoDuplicateServerHost(
-  normalized: Pick<NormalizedServerInput, "host">,
+  normalized: DuplicateServerEndpoint,
   options: { excludeId?: string; session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> | null } = {},
 ) {
   // The duplicate report names the colliding node and its `user@host:port`, so
@@ -333,7 +345,7 @@ export async function assertNoDuplicateServerHost(
   const teamScope = options.session ? serverTeamWhere(options.session) : {};
   const duplicate = await prisma.server.findFirst({
     where: {
-      host: normalized.host,
+      ...duplicateServerEndpointWhere(normalized),
       ...teamScope,
       ...(options.excludeId ? { id: { not: options.excludeId } } : {}),
     },

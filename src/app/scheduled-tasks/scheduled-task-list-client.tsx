@@ -25,7 +25,11 @@ import { changedTaskFields, type TaskFormValues } from "./task-changes";
 import { IconCalendarClock } from "@/components/nav-icons";
 import { Plus } from "@/components/icons";
 import { cn } from "@/lib/ui/cn";
-import { describeCron, isFiveFieldCron } from "@/lib/scheduled-task/describe-cron";
+import { describeCron, isFiveFieldCron, isShortIntervalWithApproval, SHORT_APPROVAL_INTERVAL_MINUTES } from "@/lib/scheduled-task/describe-cron";
+import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
+import { commandRequestHref } from "@/lib/ui/deep-links";
+import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
+import Link from "next/link";
 
 type Task = {
 	id: string; name: string; cronExpression: string;
@@ -36,7 +40,19 @@ type Task = {
 	lastRunAt: string | null; nextRunAt: string | null; lastResult: string | null;
 	runCount: number; createdAt: string;
 	creator: { username: string; displayName: string | null } | null;
+	/** The latest runs, newest first (empty for a reader who may not see what the task runs). */
+	recentRuns?: TaskRun[];
 };
+
+type TaskRun = { id: string; commandRequestId: string; status: string; manual: boolean; dispatchedAt: string; completedAt: string | null };
+
+function runTone(status: string): "success" | "warning" | "neutral" | "danger" | "accent" {
+	if (status === "COMPLETED") return "success";
+	if (status === "FAILED" || status === "REJECTED") return "danger";
+	if (status === "PENDING_APPROVAL" || status === "CANCELLING") return "warning";
+	if (status === "APPROVED" || status === "RUNNING") return "accent";
+	return "neutral";
+}
 
 type ServerOption = { id: string; name: string; enabled: boolean; operatingSystem?: string };
 type TemplateOption = { id: string; name: string; description: string | null; command: string; rollbackCommand: string | null; variables: string[]; tags: string[] };
@@ -104,6 +120,9 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 		if (showCreate) formPanelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
 	}, [showCreate, editing]);
 	const [taskPendingDelete, setTaskPendingDelete] = useState<Task | null>(null);
+	// "Run now" starts a command on servers: it is confirmed first, like a playbook run.
+	const [taskPendingRun, setTaskPendingRun] = useState<Task | null>(null);
+	const runStatusLabel = (status: string) => status === "SUPERSEDED" ? t("scheduledTasksPage.runs.superseded") : getDomainStatusLabel(t, status);
 	const [deleteError, setDeleteError] = useState<string | null>(null);
 	const [busyId, setBusyId] = useState<string | null>(null);
 	const { addToast } = useToast();
@@ -290,6 +309,11 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 										<span>{task.approvalRequired ? t("scheduledTasks.approval.everyRun") : t("scheduledTasks.approval.once")}</span>
 										{task.runAt && <span>{t("scheduledTasks.runAt", { time: formatTime(task.runAt, locale) })}</span>}
 									</div>
+									{isShortIntervalWithApproval(task) && (
+										<Notice tone="warning" compact className="mt-2">
+											{t("scheduledTasksPage.shortIntervalApproval", { minutes: SHORT_APPROVAL_INTERVAL_MINUTES })}
+										</Notice>
+									)}
 									<div data-inset className="mt-2.5 px-3 py-1.5 font-mono text-xs text-[var(--accent)]">
 										{task.command}
 									</div>
@@ -315,11 +339,28 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 										<div className="mb-1 font-medium text-[var(--text-secondary)]">{t("scheduledTasksPage.recentLogs")}</div>
 										<div className="whitespace-pre-wrap break-words">{task.lastResult || t("scheduledTasks.empty.lastResult")}</div>
 									</div>
+									{(task.recentRuns?.length ?? 0) > 0 && (
+										<Disclosure variant="inset" className="mt-2" title={t("scheduledTasksPage.runs.title", { count: task.recentRuns!.length })}>
+											<ul className="space-y-1.5" data-task-runs={task.id}>
+												{task.recentRuns!.map((run) => (
+													<li key={run.id} className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+														<StatusBadge tone={runTone(run.status)} size="sm">{runStatusLabel(run.status)}</StatusBadge>
+														<span className="text-[var(--text-muted)]">{formatTime(run.dispatchedAt, locale)}</span>
+														{run.manual && <span className="text-[var(--text-muted)]">{t("scheduledTasksPage.runs.manual")}</span>}
+														<CommandOutputButton commandRequestId={run.commandRequestId} canCreateCommands={canCreate} size="xs" />
+														<Link href={commandRequestHref(run.commandRequestId)} className="font-medium text-[var(--accent)] underline underline-offset-2">
+															{t("scheduledTasksPage.runs.openRequest")}
+														</Link>
+													</li>
+												))}
+											</ul>
+										</Disclosure>
+									)}
 								</div>
 								<div className="flex flex-col gap-2 shrink-0">
 									{canOperate(task) && (
 										<ActionButton size="sm" variant="secondary"
-											onClick={() => retryTask(task)} disabled={busyId !== null}>
+											onClick={() => setTaskPendingRun(task)} disabled={busyId !== null}>
 											{t("scheduledTasksPage.retry")}
 										</ActionButton>
 									)}
@@ -350,6 +391,28 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 					))}
 				</PaginatedList>
 			)}
+			<ConfirmDialog
+				open={taskPendingRun !== null}
+				title={t("scheduledTasksPage.runNow.confirmTitle", { name: taskPendingRun?.name ?? "" })}
+				description={taskPendingRun ? (
+					<div className="space-y-2">
+						<p>{t(taskPendingRun.approvalRequired === false ? "scheduledTasksPage.runNow.confirmDirect" : "scheduledTasksPage.runNow.confirmApproval", { count: taskPendingRun.serverIds.length })}</p>
+						{taskPendingRun.command && <pre data-inset className="max-h-40 overflow-auto whitespace-pre-wrap break-all px-3 py-2 font-mono text-xs">{taskPendingRun.command}</pre>}
+					</div>
+				) : undefined}
+				cancelLabel={t("scheduledTasksPage.cancel")}
+				confirmLabel={t("scheduledTasksPage.retry")}
+				confirmVariant={taskPendingRun?.approvalRequired === false ? "danger-solid" : "primary"}
+				busy={busyId !== null}
+				onCancel={() => { if (!busyId) setTaskPendingRun(null); }}
+				onConfirm={() => {
+					if (!taskPendingRun) return;
+					const target = taskPendingRun;
+					setTaskPendingRun(null);
+					void retryTask(target);
+				}}
+				closeOnBackdrop={false}
+			/>
 			<ConfirmDialog
 				open={taskPendingDelete !== null}
 				title={t("scheduledTasksPage.delete.title")}
@@ -613,6 +676,11 @@ function TaskForm({ task, servers, templates, canApprove, canReadServers = false
 				<label htmlFor="scheduled-task-approval" className="ui-label">{t("scheduledTasks.approval.everyRun")}</label>
 				{!canApprove && <span className="text-xs text-[var(--text-muted)]">{t("scheduledTasks.approval.permissionHint")}</span>}
 			</div>
+			{isShortIntervalWithApproval({ scheduleType, cronExpression, approvalRequired }) && (
+				<Notice tone="warning" compact>
+					{t("scheduledTasksPage.shortIntervalApproval", { minutes: SHORT_APPROVAL_INTERVAL_MINUTES })}
+				</Notice>
+			)}
 
 			<div className="space-y-1.5">
 				<label htmlFor="scheduled-task-reason" className={fieldLabelClass}>{t("scheduledTasksPage.reason")}</label>

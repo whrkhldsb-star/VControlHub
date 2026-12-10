@@ -137,14 +137,26 @@ async function installServiceUnlocked(opts: InstallOptions) {
 	const server = target.kind === "remote" ? { id: target.serverId, teamId: target.expectedTeamId, ...target.endpoint } : undefined;
 	const ownerScope = server ? { server } : {};
 	const before = await readQuickServiceSnapshot(template.slug, instanceKey, target);
+	// A queued install that stops before any container exists (no Docker on the node, a port in use, an invalid
+	// template) is told to its requester like one whose container failed: they may have left the page long ago.
+	// An attempt that lost its job tells nobody; the job is no longer its to report.
+	const failBeforeContainer = async (error: unknown): Promise<never> => {
+		rethrowIfQuickServiceLeaseLost(error, lease);
+		await notifyQuickServiceInstallFailure(userId, template, error instanceof Error ? error.message : String(error), target, lease?.jobId);
+		throw error;
+	};
 
 	// Pre-flight: ensure Docker is available on the selected target
-	const dockerStatus = await getDockerEnvironmentStatusFor(target);
+	const dockerStatus = await getDockerEnvironmentStatusFor(target).catch(failBeforeContainer);
 	if (!dockerStatus.available) {
-		throw new BusinessError(apiCopy("apiCopy..b8832c6a", { v0: String(dockerStatus.message), v1: String(dockerStatus.installHint) }));
+		await failBeforeContainer(new BusinessError(apiCopy("apiCopy..b8832c6a", { v0: String(dockerStatus.message), v1: String(dockerStatus.installHint) })));
 	}
 
-	validateTemplate(template);
+	try {
+		validateTemplate(template);
+	} catch (error) {
+		await failBeforeContainer(error);
+	}
 	await writeQuickServiceAudit({
 		target,
 		userId,
@@ -275,7 +287,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 				t("backend.quick-service.installFailedWithMessage", { message: msg }),
 			);
 		}
-	});
+	}).catch(failBeforeContainer);
 
 	try {
 		return await recreateDockerContainer(svc.id, template, hostPort, { userId, credentials: installNoticeCredentials, notes: installNoticeNotes, target, previousId: before?.containerId, lease });
@@ -319,7 +331,7 @@ async function installServiceUnlocked(opts: InstallOptions) {
 			},
 			lease,
 		});
-		await notifyQuickServiceInstallFailure(userId, template, msg, target);
+		await notifyQuickServiceInstallFailure(userId, template, msg, target, lease?.jobId);
 		if (err instanceof ConflictError) throw err;
 		throw new BusinessError(
 			t("backend.quick-service.installFailedWithMessage", { message: msg }),
@@ -554,6 +566,14 @@ async function applyPostInstallSetup(target: DockerTarget, tmpl: ServiceTemplate
 	}
 }
 
+/**
+ * Hand freshly generated sign-in details to the operator who asked for them: stored encrypted behind a
+ * reveal link in their notifications, never in the job result or the task history.
+ */
+export function notifyQuickServiceCredentials(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget, containerId: string) {
+	return notifyQuickServiceInstallSuccess(userId, tmpl, hostPort, credentials, notes, target, containerId);
+}
+
 async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl: ServiceTemplate, hostPort: number, credentials: QuickServiceCredential[], notes: string[], target: DockerTarget, containerId: string) {
 	if (!userId) return;
 	try {
@@ -578,7 +598,22 @@ async function notifyQuickServiceInstallSuccess(userId: string | undefined, tmpl
 	}
 }
 
-async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, _message: string, target?: DockerTarget) {
+/**
+ * Where the failure notice leads: the page of the node the install ran on (`server`), told which install failed
+ * and by which job, so it can show the job's reason to the person who opens it and link the task. The notice
+ * itself never carries the reason: Docker's error text can hold anything the container was given, and the inbox
+ * renders quick-service notices from their name alone.
+ */
+export function quickServiceInstallFailureUrl(slug: string, target?: DockerTarget, jobId?: string) {
+	const query = new URLSearchParams({
+		...(target?.kind === "remote" && { server: target.serverId }),
+		failed: slug,
+		...(jobId && { task: `job:${jobId}` }),
+	});
+	return `/quick-services?${query}`;
+}
+
+async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl: ServiceTemplate, _message: string, target?: DockerTarget, jobId?: string) {
 	if (!userId) return;
 	try {
 		await createNotification({
@@ -586,7 +621,7 @@ async function notifyQuickServiceInstallFailure(userId: string | undefined, tmpl
 			teamId: target?.kind === "remote" ? target.expectedTeamId : null,
 			type: "system",
 			notice: { code: "quickServiceInstallFailed", params: { name: tmpl.name, errorKey: "qsPage.reveal.failureDetail" } },
-			actionUrl: "/quick-services",
+			actionUrl: quickServiceInstallFailureUrl(tmpl.slug, target, jobId),
 		});
 	} catch {
 		// Preserve the original install error even if notification persistence is unavailable.

@@ -66,6 +66,11 @@ export type OperationTask = {
     outcomeUnknown: boolean;
     succeededAt: string | null;
   }>;
+  /**
+   * A queued or running playbook run behind a `playbook.run` job, when the viewer holds playbook:run: it can be
+   * stopped from the task centre (`POST /api/playbooks/[playbookId]/runs/[id]/cancel`).
+   */
+  playbookRun?: { id: string; playbookId: string } | null;
   href?: string;
   workerId?: string | null;
   workerHeartbeatAt?: string | null;

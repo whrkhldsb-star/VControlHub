@@ -6,20 +6,63 @@
  * appearance toggles. It also records visited pages for the command palette
  * and names the browser tab after the current page.
  */
-import { useEffect } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
+import { csrfFetch } from "@/lib/auth/csrf-client";
+import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { CUSTOMERS_CHANGED_EVENT } from "@/lib/team/customers-changed";
 import { recordRecentPage, toggleSidebarCollapsed, useSidebarCollapsed } from "@/lib/ui/shell-preferences";
 import { cn } from "@/lib/ui/cn";
 import { useModifierKey } from "@/lib/ui/use-modifier-key";
 import { OPEN_MOBILE_NAV_EVENT } from "./app-sidebar";
+import { Globe } from "./icons";
 import { LanguageToggle } from "./language-toggle";
 import { NotificationBell } from "./notification-bell";
 import { ThemeToggle } from "./theme-toggle";
 import { BrandTile, IconChevronRight, IconMenu, IconPanelLeft, IconSearch } from "./nav-icons";
 import { findNavLocation } from "./nav-items";
+
+/** The customer the page was rendered for (the root layout stamps it; a switch re-renders it). */
+function subscribeScopeAttribute(onChange: () => void) {
+	if (typeof MutationObserver === "undefined") return () => {};
+	const observer = new MutationObserver(onChange);
+	observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-preferences-team"] });
+	return () => observer.disconnect();
+}
+const readScopeAttribute = () => document.documentElement.dataset.preferencesTeam ?? "";
+
+/**
+ * The active customer's name ("all customers" for an administrator with none chosen). The switcher sits at the
+ * top of the sidebar; on a phone (the sidebar is a drawer) or with the rail collapsed it showed nowhere, and every
+ * list silently followed a customer the page did not name.
+ */
+export function useActiveCustomerScope(enabled: boolean, refreshKey: unknown): { name: string | null; all: boolean } | null {
+	const [scope, setScope] = useState<{ name: string | null; all: boolean } | null>(null);
+	const renderedTeam = useSyncExternalStore(subscribeScopeAttribute, readScopeAttribute, () => "");
+	useEffect(() => {
+		if (!enabled) return;
+		let cancelled = false;
+		const load = () => {
+			void csrfFetch<{ teams?: Array<{ id: string; name: string }>; currentTeamId?: string | null }>("/api/teams")
+				.then((data) => {
+					if (cancelled) return;
+					const current = data.currentTeamId ? data.teams?.find((team) => team.id === data.currentTeamId) : undefined;
+					setScope(data.currentTeamId ? { name: current?.name ?? null, all: false } : { name: null, all: true });
+				})
+				.catch(() => { if (!cancelled) setScope(null); });
+		};
+		load();
+		window.addEventListener(CUSTOMERS_CHANGED_EVENT, load);
+		return () => {
+			cancelled = true;
+			window.removeEventListener(CUSTOMERS_CHANGED_EVENT, load);
+		};
+	}, [enabled, renderedTeam, refreshKey]);
+	return enabled ? scope : null;
+}
 
 /** `group` marks the navigation group (or the account area): phones keep only the page and its sub-page. */
 type Crumb = { label: string; href?: string; group?: boolean };
@@ -69,6 +112,11 @@ export function AppTopbar({ appName }: { appName: string }) {
 	const modifierKey = useModifierKey();
 	const crumbs = useCrumbs(pathname);
 	const leaf = crumbs.at(-1)?.label;
+	const canSeeCustomers = useGateRoute().can("team:read");
+	// Read again when the rail collapses: a switch made in the expanded sidebar is then what the pill must name.
+	const scope = useActiveCustomerScope(canSeeCustomers, collapsed);
+	const scopeName = scope ? (scope.all ? t("nav.allCustomers") : scope.name) : null;
+	const scopeLabel = scopeName ? t("nav.customerCompactTitle", { name: scopeName }) : "";
 
 	useEffect(() => {
 		const location = findNavLocation(pathname);
@@ -142,6 +190,28 @@ export function AppTopbar({ appName }: { appName: string }) {
 					})}
 				</ol>
 			</nav>
+
+			{scopeName ? (
+				// Shown where the sidebar's customer switcher is out of sight: on a phone, and beside a collapsed rail.
+				// It opens the switcher: the drawer on a phone, the expanded sidebar on a wide screen.
+				<button
+					type="button"
+					data-testid="topbar-customer-scope"
+					onClick={() => {
+						if (window.matchMedia?.("(min-width: 1024px)").matches) toggleSidebarCollapsed();
+						else window.dispatchEvent(new Event(OPEN_MOBILE_NAV_EVENT));
+					}}
+					aria-label={scopeLabel}
+					title={scopeLabel}
+					className={cn(
+						"h-8 max-w-[9rem] shrink-0 items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] sm:max-w-[12rem]",
+						collapsed ? "flex" : "flex lg:hidden",
+					)}
+				>
+					<Globe size={13} aria-hidden className="shrink-0 text-[var(--text-muted)]" />
+					<span className="min-w-0 truncate">{scopeName}</span>
+				</button>
+			) : null}
 
 			<button
 				type="button"

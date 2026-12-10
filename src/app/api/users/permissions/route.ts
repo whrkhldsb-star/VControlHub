@@ -8,7 +8,7 @@ import { resolveSessionPermissions } from "@/lib/auth/identity-templates";
 import { identityTemplateOptions } from "@/lib/auth/identity-template-service";
 import { listLiveCustomerOptions } from "@/lib/team/service";
 import { prisma } from "@/lib/db";
-import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
+import { NotFoundError, ValidationError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -16,7 +16,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { isCaseInsensitiveStorageNode, normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
 import { withAccountPermissionChange } from "@/lib/user/account-type";
 import { afterOption, optionFilter, readOptionPage } from "@/lib/user/permission-options";
-import { permissionAccountIdentity, permissionVersion, prepareResourceNarrowing, readPermissionAccount } from "./route-patch";
+import { permissionAccountIdentity, permissionsChangedError, permissionVersion, prepareResourceNarrowing, readPermissionAccount } from "./route-patch";
 
 export const dynamic = "force-dynamic";
 
@@ -227,7 +227,7 @@ export async function PATCH(request: Request) {
         const target = await readPermissionAccount(tx, body.userId);
         if (!target) throw new NotFoundError(apiCopy("apiCopy.user.not.found.4a1793e9"));
         if (!body.version || body.version !== permissionVersion(target)) {
-          throw new ConflictError(t("backend.concurrency.lockBusy"));
+          throw permissionsChangedError();
         }
         const previousTeamId = target.teamMembership && !target.teamMembership.team.deletedAt
           ? target.teamMembership.teamId

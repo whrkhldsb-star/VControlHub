@@ -12,7 +12,9 @@ import { RotateCcw, Trash2, X } from "@/components/icons";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { useToast } from "@/components/toast-provider";
 import { thrownActionMessage } from "@/lib/http/error-message";
-import { permanentDeleteFileEntryAction, restoreFileEntryAction } from "../storage/actions";
+import { emptyRecycleBinAction, permanentDeleteFileEntryAction, restoreFileEntryAction } from "../storage/actions";
+import { UI_INPUT } from "@/lib/ui/classes";
+import { cn } from "@/lib/ui/cn";
 import { FileTypeIcon } from "./file-entry-icons";
 import { formatEntryTime } from "./file-entry-utils";
 import { RestoreButton } from "./restore-button";
@@ -31,15 +33,24 @@ export type DeletedEntryProp = {
   storageNodeId?: string;
   /** The delete operation it went to the recycle bin with. */
   deleteBatchId?: string | null;
+  /** A folder: how many items went to the bin inside it (they are restored and deleted with it). */
+  childCount?: number;
 };
+
+/** A storage node that holds something in the bin. */
+export type RecycleBinNode = { id: string; name: string };
 
 type BulkState = { action: "restore" | "delete"; done: number; total: number } | null;
 
-export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, pagination }: {
+export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, pagination, nodes = [], nodeId = null }: {
   deletedEntries: DeletedEntryProp[];
   canDelete: boolean;
   onRefresh?: () => void;
   pagination?: { page: number; pageSize: number; totalItems: number };
+  /** Nodes to narrow the bin to; the filter shows once there is a choice. */
+  nodes?: RecycleBinNode[];
+  /** The node the bin is narrowed to. */
+  nodeId?: string | null;
 }) {
   const { t, locale } = useI18n();
   const router = useRouter();
@@ -49,7 +60,11 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [bulk, setBulk] = useState<BulkState>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
+  /** Entries deleted so far while the bin is being emptied. */
+  const [emptying, setEmptying] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const activeNode = nodes.find((node) => node.id === nodeId) ?? null;
   const visibleEntries = deletedEntries.filter((entry) => !dismissedEntryIds.has(deletionGeneration(entry)));
   // Only entries the server still lists are subtracted: once a refresh drops
   // them, its total already leaves them out.
@@ -78,6 +93,59 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
     setSelected(new Set());
     startTransition(() => router.push(`${window.location.pathname}?${params}`, { scroll: false }));
   };
+  const filterByNode = (next: string) => {
+    const params = new URLSearchParams(window.location.search);
+    if (next) params.set("nodeId", next);
+    else params.delete("nodeId");
+    params.set("page", "1");
+    setSelected(new Set());
+    startTransition(() => router.push(`${window.location.pathname}?${params}`, { scroll: false }));
+  };
+
+  /** Empty the bin (of the node it is narrowed to) round by round, so thousands of entries need one confirmation. */
+  async function emptyBin() {
+    if (emptying !== null || bulk) return;
+    setEmptying(0);
+    setErrors([]);
+    const failures: string[] = [];
+    let deleted = 0;
+    let failed = 0;
+    let cursor: string | null = null;
+    try {
+      // Each round is bounded on the server; the limit only stops a reply that never advances.
+      for (let round = 0; round < 10_000; round++) {
+        const formData = new FormData();
+        if (nodeId) formData.set("storageNodeId", nodeId);
+        if (cursor) formData.set("cursor", cursor);
+        const result = await emptyRecycleBinAction(null, formData);
+        if (result.error) {
+          failures.push(result.error);
+          break;
+        }
+        deleted += result.deleted;
+        failed += result.failed;
+        failures.push(...result.failures);
+        setEmptying(deleted);
+        if (!result.cursor || result.cursor === cursor) break;
+        cursor = result.cursor;
+      }
+    } catch (error) {
+      const why = thrownActionMessage(error, t, t("recycleBinSection.emptyBin.failed"));
+      // Nothing to say means the action sent the browser to the sign-in page.
+      if (why) failures.push(why);
+    }
+    setEmptying(null);
+    setSelected(new Set());
+    setErrors(failures.slice(0, 50));
+    if (deleted || failed) {
+      addToast(
+        failed || failures.length ? "warning" : "success",
+        failed ? t("recycleBinSection.emptyBin.partial", { count: deleted, failed }) : t("recycleBinSection.emptyBin.done", { count: deleted }),
+      );
+    }
+    refresh();
+  }
+
   const toggle = (id: string) => setSelected((current) => {
     const next = new Set(current);
     if (next.has(id)) next.delete(id);
@@ -153,30 +221,58 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
   const sizeLabel = (entry: DeletedEntryProp) => entry.entryType === "DIRECTORY" ? "—" : formatBytes(typeof entry.size === "bigint" ? Number(entry.size) : entry.size);
   const deletedLabel = (entry: DeletedEntryProp) => formatEntryTime(entry.deletedAt ?? null, locale);
   const location = (entry: DeletedEntryProp) => [entry.storageNodeName, `/${entry.relativePath}`].filter(Boolean).join(" · ");
+  const contents = (entry: DeletedEntryProp) => entry.entryType === "DIRECTORY" && entry.childCount
+    ? <p className="text-xs text-[var(--text-secondary)]">{t("recycleBinSection.contains", { count: entry.childCount })}</p>
+    : null;
+  const working = bulk !== null || emptying !== null;
   const checkbox = (entry: DeletedEntryProp) => canDelete ? (
     <input
       type="checkbox"
       checked={selected.has(entry.id)}
       onChange={() => toggle(entry.id)}
-      disabled={bulk !== null}
+      disabled={working}
       aria-label={t("fileListClient.selectFileAria", { name: entry.name })}
       className="h-4 w-4 cursor-pointer accent-[var(--color-action)]"
     />
   ) : null;
 
   return (
-    <section aria-label={t("recycleBinSection.title")} aria-busy={loading || bulk !== null} className="mt-6 flex min-w-0 flex-col gap-4">
+    <section aria-label={t("recycleBinSection.title")} aria-busy={loading || working} className="mt-6 flex min-w-0 flex-col gap-4">
+      {nodes.length > 1 || nodeId || (canDelete && totalItems > 0) ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {nodes.length > 1 || nodeId ? (
+            <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+              <span>{t("recycleBinSection.filter.node")}</span>
+              <select
+                className={cn(UI_INPUT, "h-9 w-auto max-w-[16rem]")}
+                value={nodeId ?? ""}
+                disabled={working}
+                onChange={(event) => filterByNode(event.currentTarget.value)}
+              >
+                <option value="">{t("recycleBinSection.filter.allNodes")}</option>
+                {nodes.map((node) => <option key={node.id} value={node.id}>{node.name}</option>)}
+                {nodeId && !activeNode ? <option value={nodeId}>{nodeId}</option> : null}
+              </select>
+            </label>
+          ) : <span />}
+          {canDelete && totalItems > 0 ? (
+            <ActionButton size="sm" variant="danger" icon={<Trash2 aria-hidden />} loading={emptying !== null} disabled={working} onClick={() => setConfirmEmpty(true)}>
+              {emptying !== null ? t("recycleBinSection.emptyBin.progress", { count: emptying }) : t("recycleBinSection.emptyBin.action")}
+            </ActionButton>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex min-h-9 flex-wrap items-center gap-2">
         {selectedEntries.length > 0 ? (
           <div role="region" aria-label={t("recycleBinSection.bulk.region")} className="flex flex-wrap items-center gap-2">
-            <ActionButton size="sm" variant="ghost" square aria-label={t("filesPage.batchToolbar.clearSelection")} disabled={bulk !== null} onClick={() => setSelected(new Set())}>
+            <ActionButton size="sm" variant="ghost" square aria-label={t("filesPage.batchToolbar.clearSelection")} disabled={working} onClick={() => setSelected(new Set())}>
               <X aria-hidden />
             </ActionButton>
             <span className="text-sm font-medium text-[var(--text-primary)]">{t("filesPage.batchToolbar.selectedCount", { count: selectedEntries.length })}</span>
-            <ActionButton size="sm" variant="secondary" icon={<RotateCcw aria-hidden />} loading={bulk?.action === "restore"} disabled={bulk !== null} onClick={() => void runBulk("restore")}>
+            <ActionButton size="sm" variant="secondary" icon={<RotateCcw aria-hidden />} loading={bulk?.action === "restore"} disabled={working} onClick={() => void runBulk("restore")}>
               {bulk?.action === "restore" ? t("recycleBinSection.bulk.progress", { done: bulk.done, total: bulk.total }) : t("recycleBinSection.bulk.restore")}
             </ActionButton>
-            <ActionButton size="sm" variant="danger" icon={<Trash2 aria-hidden />} loading={bulk?.action === "delete"} disabled={bulk !== null} onClick={() => setConfirmDelete(true)}>
+            <ActionButton size="sm" variant="danger" icon={<Trash2 aria-hidden />} loading={bulk?.action === "delete"} disabled={working} onClick={() => setConfirmDelete(true)}>
               {bulk?.action === "delete" ? t("recycleBinSection.bulk.progress", { done: bulk.done, total: bulk.total }) : t("recycleBinSection.bulk.delete")}
             </ActionButton>
           </div>
@@ -215,7 +311,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
                           if (element) element.indeterminate = selectedEntries.length > 0 && !allSelected;
                         }}
                         onChange={() => setSelected(allSelected ? new Set() : new Set(visibleEntries.map((entry) => entry.id)))}
-                        disabled={bulk !== null}
+                        disabled={working}
                         aria-label={t("recycleBinSection.bulk.selectAll")}
                         className="h-4 w-4 cursor-pointer accent-[var(--color-action)]"
                       />
@@ -237,6 +333,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
                         <div className="min-w-0">
                           <p className="truncate font-medium text-[var(--text-primary)]" title={entry.name}>{entry.name}</p>
                           <p className="truncate text-xs text-[var(--text-muted)]" title={location(entry)}>{location(entry)}</p>
+                          {contents(entry)}
                         </div>
                       </div>
                     </td>
@@ -258,6 +355,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
                     <p className="min-w-0 break-words font-medium text-[var(--text-primary)]">{entry.name}</p>
                   </div>
                   <p className="mt-1 break-all text-xs text-[var(--text-muted)]">{location(entry)}</p>
+                  {contents(entry)}
                   <p className="my-3 flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
                     <span>{typeLabel(entry)}</span>
                     <span>{sizeLabel(entry)}</span>
@@ -281,6 +379,20 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
         onConfirm={() => {
           setConfirmDelete(false);
           void runBulk("delete");
+        }}
+      />
+      <ConfirmDialog
+        open={confirmEmpty}
+        title={t("recycleBinSection.emptyBin.action")}
+        description={activeNode
+          ? t("recycleBinSection.emptyBin.confirmNode", { count: totalItems, node: activeNode.name })
+          : t("recycleBinSection.emptyBin.confirmAll", { count: totalItems })}
+        cancelLabel={t("common.cancel")}
+        confirmLabel={t("recycleBinSection.emptyBin.action")}
+        onCancel={() => setConfirmEmpty(false)}
+        onConfirm={() => {
+          setConfirmEmpty(false);
+          void emptyBin();
         }}
       />
     </section>

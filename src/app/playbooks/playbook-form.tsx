@@ -122,15 +122,17 @@ export function PlaybookForm({
 				return;
 			}
 			// An empty threshold used to become 0 and submit silently (A6-10).
-			if (triggerType !== "cron" && String(metricThreshold).trim() === "") {
+			if (triggerType === "metric" && String(metricThreshold).trim() === "") {
 				setError(t("playbooksPage.error.thresholdRequired"));
 				setSubmitting(false);
 				return;
 			}
-			const triggerConfig =
-				triggerType === "cron"
-					? { expression: cronExpression }
-					: { metric: metricName, operator: metricOperator, threshold: Number(metricThreshold) };
+			const triggerConfig: Record<string, unknown> =
+				triggerType === "manual"
+					? {}
+					: triggerType === "cron"
+						? { expression: cronExpression }
+						: { metric: metricName, operator: metricOperator, threshold: Number(metricThreshold) };
 			const fields: PlaybookFields = {
 				name,
 				description: description || null,
@@ -215,7 +217,7 @@ export function PlaybookForm({
 					{t("playbooksPage.createForm.triggerType")}
 				</div>
 				<div className="flex gap-2" role="radiogroup" aria-labelledby="playbook-trigger-type-label">
-					{(["cron", "metric"] as const).map((opt) => (
+					{(["cron", "metric", "manual"] as const).map((opt) => (
 						<label
 							key={opt}
 							data-tile=""
@@ -231,14 +233,16 @@ export function PlaybookForm({
 								disabled={scheduleLocked}
 								className="accent-[var(--color-action)]"
 							/>
-							<span>{opt === "cron" ? t("playbooksPage.createForm.triggerCron") : t("playbooksPage.createForm.triggerMetric")}</span>
+							<span>{opt === "cron" ? t("playbooksPage.createForm.triggerCron") : opt === "metric" ? t("playbooksPage.createForm.triggerMetric") : t("playbooksPage.createForm.triggerManual")}</span>
 						</label>
 					))}
 				</div>
 				{scheduleLocked && <p className="text-xs text-[var(--text-muted)]">{t("playbooksPage.editForm.scheduleLocked")}</p>}
 			</div>
 
-			{triggerType === "cron" ? (
+			{triggerType === "manual" ? (
+				<Notice tone="info" compact>{t("playbooksPage.createForm.manualHint")}</Notice>
+			) : triggerType === "cron" ? (
 				<div className="space-y-1.5">
 					<label htmlFor="playbook-cron" className={fieldLabelClass}>
 						{t("playbooksPage.triggerConfig.cron")}

@@ -1,4 +1,5 @@
 import type * as Guacamole from "guacamole-common-js";
+import { GUAC_UPSTREAM_TIMEOUT } from "@/lib/rdp/status";
 
 /** How the bridge is pinged, and how much later than due a timer means the page itself stood still. */
 const PING_INTERVAL_MS = 5_000;
@@ -70,8 +71,9 @@ export function createRdpTunnel(G: typeof Guacamole, url: string, onLatency?: (m
         }
         if (this.state !== G.Tunnel.State.CLOSED) state(G.Tunnel.State.CLOSED);
       };
-      const fail = () => {
-        this.onerror?.(new G.Status(512, "RDP connection unavailable"));
+      // A bridge that went silent is a timeout (0x0202, UPSTREAM_TIMEOUT); anything else a failed connection.
+      const fail = (code: Guacamole.Status.Code = 512) => {
+        this.onerror?.(new G.Status(code, code === GUAC_UPSTREAM_TIMEOUT ? "RDP connection timed out" : "RDP connection unavailable"));
         close();
       };
       // One timeout covers both phases: 35s to finish the bridge handshake
@@ -89,7 +91,7 @@ export function createRdpTunnel(G: typeof Guacamole, url: string, onLatency?: (m
         clearTimeout(timeout);
         const limit = this.state === G.Tunnel.State.OPEN ? 30_000 : 35_000;
         const due = Date.now() + limit;
-        timeout = setTimeout(() => (Date.now() - due > LATE_TIMER_MS ? armTimeout() : fail()), limit);
+        timeout = setTimeout(() => (Date.now() - due > LATE_TIMER_MS ? armTimeout() : fail(GUAC_UPSTREAM_TIMEOUT)), limit);
       };
       this.disconnect = close;
       this.releaseSync = releaseSync;
@@ -124,7 +126,7 @@ export function createRdpTunnel(G: typeof Guacamole, url: string, onLatency?: (m
           armTimeout();
           try { parser.receive(event.data); } catch { fail(); }
         };
-        socket.onerror = fail;
+        socket.onerror = () => fail();
         socket.onclose = () => { if (this.state === G.Tunnel.State.CONNECTING) fail(); else close(); };
         armTimeout();
       };
@@ -154,5 +156,27 @@ export function rdpTicketError(status: number): string {
   if (status === 401) return "rdp.error.session";
   if (status === 403 || status === 404) return "rdp.error.denied";
   if (status === 429) return "rdp.error.rate";
+  if (status === 503) return "rdp.error.gatewayDown";
   return "rdp.error.connection";
+}
+
+/** Statuses whose refusal the ticket API words itself, in the page's language (a 403's is a bare default). */
+const WORDED_TICKET_REFUSALS = new Set([400, 404, 409, 422, 503]);
+
+/**
+ * Why the ticket was refused: the API's own sentence when it has one ("remote desktop is not enabled on this
+ * node", "the gateway is not running"), read from its body. The page used to throw the body away and say
+ * "connection failed" for all of them.
+ */
+export async function rdpTicketRefusal(response: Pick<Response, "status" | "json">): Promise<{ key: string; detail: string | null }> {
+  const key = rdpTicketError(response.status);
+  if (!WORDED_TICKET_REFUSALS.has(response.status)) return { key, detail: null };
+  try {
+    const body: unknown = await response.json();
+    const record = body && typeof body === "object" ? body as Record<string, unknown> : {};
+    const message = typeof record.message === "string" ? record.message : typeof record.error === "string" ? record.error : "";
+    return { key, detail: message.trim() ? message.trim().slice(0, 300) : null };
+  } catch {
+    return { key, detail: null };
+  }
 }

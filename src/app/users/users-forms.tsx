@@ -1,13 +1,135 @@
 "use client";
 
+import { useState } from "react";
+
 import { SurfacePanel } from "@/components/page-shell";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+import { copyText } from "@/lib/ui/clipboard";
 import { ActionButton, ButtonLink } from "@/components/action-button";
+import { Check, Copy, Eye, EyeOff } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
 
 import { Notice, SegmentedControl } from "@/components/ui-primitives";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
+import { generateStrongPassword } from "@/lib/user/generate-password";
+
+type Translate = (k: string, vars?: Record<string, string | number>) => string;
+
+/**
+ * The temporary password an administrator sets: shown or hidden on request, and generated in one click to the
+ * policy in force. The field used to be typed blind, so a typo locked the new owner out from the start.
+ */
+export function TemporaryPasswordField({
+  t,
+  id,
+  label,
+  labelHidden = false,
+  value,
+  onChange,
+  minLength,
+  ruleText,
+  autoFocus,
+  onEnter,
+}: {
+  t: Translate;
+  id: string;
+  label: string;
+  /** The dialog's title already names the field: the label is for screen readers only. */
+  labelHidden?: boolean;
+  value: string;
+  onChange: (value: string) => void;
+  minLength?: number;
+  ruleText?: string;
+  autoFocus?: boolean;
+  onEnter?: () => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const ruleId = `${id}-rule`;
+  // "密码 *" names the field; the switch beside it is "显示密码", without the required mark.
+  const fieldName = label.replace(/\s*\*$/, "");
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor={id} className={labelHidden ? "sr-only" : "ui-label"}>{label}</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <input
+            id={id}
+            type={visible ? "text" : "password"}
+            autoComplete="new-password"
+            spellCheck={false}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && onEnter) onEnter(); }}
+            aria-describedby={ruleText ? ruleId : undefined}
+            autoFocus={autoFocus}
+            data-input className={cn(UI_INPUT, "pr-20 font-mono")}
+          />
+          <button
+            type="button"
+            aria-label={t(visible ? "changePassword.hideField" : "changePassword.showField", { label: fieldName })}
+            aria-pressed={visible}
+            onClick={() => setVisible((current) => !current)}
+            className="absolute inset-y-1 right-1 flex items-center gap-1 rounded-md px-2 text-xs font-medium text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
+          >
+            {visible ? <EyeOff size={14} aria-hidden /> : <Eye size={14} aria-hidden />}
+            {visible ? t("changePassword.hide") : t("changePassword.show")}
+          </button>
+        </div>
+        <ActionButton
+          type="button"
+          size="sm"
+          variant="secondary"
+          onClick={() => {
+            onChange(generateStrongPassword(minLength));
+            // A generated password is read off the screen: show it.
+            setVisible(true);
+          }}
+        >
+          {t("usersPage.password.generate")}
+        </ActionButton>
+      </div>
+      {ruleText ? <p id={ruleId} className="text-xs text-[var(--text-muted)]">{ruleText}</p> : null}
+    </div>
+  );
+}
+
+/**
+ * The password just set, shown once with a copy button: the administrator has to hand it over, and after a reset
+ * nothing else shows it again. Closed only on purpose (no backdrop click).
+ */
+export function OneTimePasswordDialog({ t, username, password, onClose }: { t: Translate; username: string; password: string; onClose: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      closeOnBackdrop={false}
+      title={t("usersPage.oneTime.title", { name: username })}
+      description={t("usersPage.oneTime.desc")}
+      footer={<ActionButton variant="primary" onClick={onClose}>{t("usersPage.oneTime.done")}</ActionButton>}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <code data-inset="" data-testid="one-time-password" className="min-w-0 flex-1 select-all break-all px-3 py-2 font-mono text-sm text-[var(--text-primary)]">{password}</code>
+        <ActionButton
+          type="button"
+          size="sm"
+          variant="secondary"
+          icon={copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+          onClick={async () => {
+            const ok = await copyText(password);
+            setCopied(ok);
+            setCopyFailed(!ok);
+          }}
+        >
+          {copied ? t("usersPage.oneTime.copied") : t("usersPage.oneTime.copy")}
+        </ActionButton>
+      </div>
+      {copyFailed ? <Notice tone="warning" compact className="mt-2">{t("usersPage.oneTime.copyFailed")}</Notice> : null}
+    </Dialog>
+  );
+}
 /** Subset of StatusBadge's StatusTone that the users page uses. */
 export type Tone = "accent" | "success" | "warning" | "danger" | "neutral";
 
@@ -113,19 +235,15 @@ export function UsersCreateForm({
           />
         </div>
         <div className="sm:col-span-2">
-          <label className="ui-label mb-1 block" htmlFor="createUserPassword">
-            {t("usersPage.form.password")}
-          </label>
-          <input
+          <TemporaryPasswordField
+            t={t}
             id="createUserPassword"
-            type="password"
-            autoComplete="new-password"
+            label={t("usersPage.form.password")}
             value={createForm.password}
-            onChange={(e) => setCreateForm((p) => ({ ...p, password: e.target.value }))}
-            data-input className={cn(UI_INPUT)}
-            aria-describedby={passwordRule ? "createUserPasswordRule" : undefined}
+            onChange={(password) => setCreateForm((p) => ({ ...p, password }))}
+            minLength={passwordRules?.minLength}
+            ruleText={passwordRule || undefined}
           />
-          {passwordRule ? <p id="createUserPasswordRule" className="mt-1 text-xs text-[var(--text-muted)]">{passwordRule}</p> : null}
         </div>
       </div>
       <div>
@@ -218,19 +336,18 @@ export function UsersResetPasswordDialog({
         </ActionButton>
       </>}
     >
-      <input
-        type="password"
-        autoComplete="new-password"
-        aria-label={t("usersPage.resetPassword.label")}
-        aria-describedby={passwordRule ? "resetPasswordRule" : undefined}
+      <TemporaryPasswordField
+        t={t}
+        id="resetPassword"
+        label={t("usersPage.resetPassword.label")}
+        labelHidden
         value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter" && password && !resetting) onConfirm(); }}
-        className={UI_INPUT}
-        placeholder={t("usersPage.resetPassword.label")}
+        onChange={setPassword}
+        minLength={passwordRules?.minLength}
+        ruleText={passwordRule || undefined}
         autoFocus
+        onEnter={() => { if (password && !resetting) onConfirm(); }}
       />
-      {passwordRule ? <p id="resetPasswordRule" className="mt-1.5 text-xs text-[var(--text-muted)]">{passwordRule}</p> : null}
       {error ? <Notice tone="danger" compact className="mt-3">{error}</Notice> : null}
     </Dialog>
   );

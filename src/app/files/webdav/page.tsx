@@ -1,5 +1,7 @@
 import { headers } from "next/headers";
 import { supportsWebDavDriver } from "@/lib/webdav/handler-internals";
+import { resolveWebDavPublicOrigin } from "@/lib/webdav/public-origin";
+import { config } from "@/lib/config/env";
 
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { listStorageNodes } from "@/lib/storage/service";
@@ -16,12 +18,9 @@ export default async function FilesWebDavPage() {
   const { pagination } = await getRecycleBinPage(session, { page: 1, pageSize: 1 });
   const locale = await getServerLocale();
   const nodes = await listStorageNodes(session);
-  const headerStore = await headers();
-  const host = (headerStore.get("x-forwarded-host") ?? headerStore.get("host") ?? "")
-    .split(",")[0]
-    ?.trim();
-  const protocol = (headerStore.get("x-forwarded-proto") ?? "http").split(",")[0]?.trim();
-  const origin = host ? `${protocol === "https" ? "https" : "http"}://${host}` : "";
+  // The configured public URL when there is one; otherwise what this request says about itself, where a
+  // missing x-forwarded-proto no longer means http (S3-P2-10).
+  const { origin, source: originSource } = resolveWebDavPublicOrigin({ baseUrl: config.app.baseUrl, headers: await headers() });
 
   return (
     <PageShell>
@@ -35,6 +34,7 @@ export default async function FilesWebDavPage() {
       <SurfacePanel>
         <WebDavSetupPanel
           origin={origin}
+          originSource={originSource}
           nodes={nodes
             .filter((n) => supportsWebDavDriver(n.driver))
             .map((n) => ({ id: n.id, name: n.name, driver: n.driver }))}

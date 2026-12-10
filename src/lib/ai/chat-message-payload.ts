@@ -80,24 +80,28 @@ export function isChatImageUrl(url: unknown): url is string {
 }
 
 /**
- * Redact proposed `modify_config` file bodies from assistant tool calls before
+ * Redact proposed `modify_config` file bodies (and `patch_config` replacements) from assistant tool calls before
  * persisting into `ai_messages` or replaying to an AI provider. The real
  * executable body stays exclusively on `AiHostedAction.params`.
  */
 export function sanitizeToolCallsForProvider(calls: readonly AiToolCall[]): AiToolCall[] {
   return calls.map((call) => {
-    if (call.function?.name !== "modify_config") {
+    const patch = call.function?.name === "patch_config";
+    if (call.function?.name !== "modify_config" && !patch) {
       return call;
     }
     // A truncated JSON argument can still contain most of the proposed file.
     // Never keep raw arguments just because the provider produced an invalid call.
     const marker = "[REDACTED_CONFIG_CONTENT]";
-    let sanitized: Record<string, unknown> = { content: marker };
+    let sanitized: Record<string, unknown> = patch ? { edits: marker } : { content: marker };
     try {
       const parsed: unknown = JSON.parse(call.function.arguments);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         const record = parsed as Record<string, unknown>;
-        sanitized = { ...record, content: marker, contentLength: typeof record.content === "string" ? record.content.length : undefined };
+        // A patch's replacements are withheld like a whole content: the new text can be a secret the user gave.
+        sanitized = patch
+          ? { ...record, edits: marker, editCount: Array.isArray(record.edits) ? record.edits.length : undefined }
+          : { ...record, content: marker, contentLength: typeof record.content === "string" ? record.content.length : undefined };
       }
     } catch {
       // Keep the redacted placeholder and tool-call id for history pairing.
@@ -119,6 +123,28 @@ export function isContentFreeRedaction(content: string): boolean {
   } catch {
     return false;
   }
+}
+
+const INTERRUPTED_MARKER_TEXTS: ReadonlySet<string> = new Set([
+  t("apiAiChat.streamInterrupted", "zh"),
+  t("apiAiChat.streamInterrupted", "en"),
+]);
+
+/**
+ * The assistant message a stream leaves when it is aborted before it said anything (the user stopped it, switched
+ * conversation or closed the page): fixed copy, no tool calls, no actions. It marks where a turn was cut; it is
+ * not an answer, so a continuation resumes from the turn before it.
+ */
+export function isInterruptedMarkerMessage(message: {
+  role: string;
+  content: string;
+  toolCalls?: string | null;
+  hostedActions?: readonly unknown[] | null;
+}): boolean {
+  if (message.role !== "assistant" || !INTERRUPTED_MARKER_TEXTS.has(message.content)) return false;
+  if ((message.hostedActions?.length ?? 0) > 0) return false;
+  const calls = message.toolCalls?.trim();
+  return !calls || calls === "[]";
 }
 
 function storedActionIdOf(reply: StoredConversationMessage, actionIds: ReadonlySet<string>): string | null {

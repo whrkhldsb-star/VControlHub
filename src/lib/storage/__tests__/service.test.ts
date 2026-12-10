@@ -16,7 +16,8 @@ const { mockPrisma, listRemoteDirectoryMock, statRemoteEntryMock, assertStorageA
   vi.hoisted(() => ({
     mockPrisma: {
       $executeRaw: vi.fn(),
-      shareLink: { updateMany: vi.fn() },
+      shareLink: { updateMany: vi.fn(), count: vi.fn(async () => 0), findMany: vi.fn(async () => []) },
+      mediaItem: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       $queryRaw: vi.fn(async () => [{ id: "bound-server" }]),
       storageNode: {
         updateMany: vi.fn(),
@@ -33,6 +34,7 @@ const { mockPrisma, listRemoteDirectoryMock, statRemoteEntryMock, assertStorageA
       },
       fileEntry: {
         updateMany: vi.fn(),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
         count: vi.fn(),
         create: vi.fn(),
         findMany: vi.fn(),
@@ -161,14 +163,15 @@ describe("storage service", () => {
     vi.mocked(prisma.storageNode.create).mockResolvedValueOnce({
       id: "node_team_1", teamId: "team-1", name: "Team storage", driver: "SFTP",
       isDefault: true, basePath: "/data/team-1", host: "203.0.113.12", port: 22,
-      username: "root", serverId: null, directAccessMode: "PROXY",
+      username: "root", serverId: "srv_team_1", directAccessMode: "PROXY",
       publicBaseUrl: null, directAccessExpiresSeconds: 300, server: null,
       createdAt: new Date(), updatedAt: new Date(),
     } as any);
+    vi.mocked(prisma.server.findFirst).mockResolvedValueOnce({ id: "srv_team_1" } as any);
 
     await createStorageNode({
       name: "Team storage", driver: "SFTP", basePath: "/data/team-1",
-      host: "203.0.113.12", isDefault: true,
+      host: "203.0.113.12", serverId: "srv_team_1", isDefault: true,
     }, { ...storageSession, currentTeamId: "team-1" });
 
     expect(prisma.storageNode.updateMany).toHaveBeenCalledWith({
@@ -546,7 +549,7 @@ describe("storage service", () => {
     vi.clearAllMocks();
     const current = {
       id: "n", driver: "SFTP" as const, name: "Node", teamId: null, basePath: "/old", isDefault: false,
-      host: "old.test", port: 22, username: "user", serverId: null, webdavConfigEncrypted: null,
+      host: "old.test", port: 22, username: "user", serverId: "srv_old", webdavConfigEncrypted: null,
       directAccessMode: "PROXY", publicBaseUrl: null, directAccessExpiresSeconds: 300,
     };
     mockPrisma.storageNode.findUnique.mockResolvedValueOnce(current);
@@ -628,15 +631,85 @@ describe("storage service", () => {
     expect(prisma.storageNode.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("counts live entries after locking the node and checking its current default status", async () => {
+  // S3-P1-7: removing a node is an unmount. It used to refuse while any file was indexed, so a mounted
+  // disk had to be emptied (its data destroyed) before the hub would forget it.
+  it("unmounts a non-default node with indexed files: drops its index rows in the transaction, nothing else", async () => {
     vi.clearAllMocks();
-    mockPrisma.storageNode.findFirst.mockResolvedValueOnce({ id: "n", isDefault: false });
-    mockPrisma.fileEntry.count.mockResolvedValueOnce(1);
-    await expect(deleteStorageNode("n")).rejects.toThrow();
-    expect(mockPrisma.fileEntry.count).toHaveBeenCalledWith({ where: { storageNodeId: "n", isDeleted: false } });
-    expect(mockPrisma.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.storageNode.findFirst.mock.invocationCallOrder[0]!);
-    expect(mockPrisma.storageNode.findFirst.mock.invocationCallOrder[0]).toBeLessThan(mockPrisma.fileEntry.count.mock.invocationCallOrder[0]!);
+    mockPrisma.storageNode.findFirst.mockResolvedValueOnce({ id: "n", isDefault: false, serverId: null, agentFileShare: null });
+    mockPrisma.shareLink.count.mockResolvedValueOnce(0);
+    mockPrisma.fileEntry.deleteMany.mockResolvedValueOnce({ count: 1208 });
+    mockPrisma.storageNode.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+    await expect(deleteStorageNode("n")).resolves.toEqual({ deleted: true, removedIndexEntries: 1208 });
+
+    expect(prisma.$transaction).toHaveBeenCalledOnce();
+    // Every row of the node, live and recycled; never a per-file delete that would reach the bytes.
+    expect(mockPrisma.fileEntry.deleteMany).toHaveBeenCalledWith({ where: { storageNodeId: "n" } });
+    expect(mockPrisma.fileEntry.count).not.toHaveBeenCalled();
+    expect(mockPrisma.storageNode.deleteMany).toHaveBeenCalledWith({ where: { id: "n", isDefault: false } });
+    // Locked first, then checked, then emptied, then removed.
+    const order = (mock: { mock: { invocationCallOrder: number[] } }) => mock.mock.invocationCallOrder[0]!;
+    expect(order(mockPrisma.$queryRaw)).toBeLessThan(order(mockPrisma.storageNode.findFirst));
+    expect(order(mockPrisma.storageNode.findFirst)).toBeLessThan(order(mockPrisma.shareLink.count));
+    expect(order(mockPrisma.shareLink.count)).toBeLessThan(order(mockPrisma.fileEntry.deleteMany));
+    expect(order(mockPrisma.fileEntry.deleteMany)).toBeLessThan(order(mockPrisma.storageNode.deleteMany));
+    expect(listRemoteDirectoryMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses to remove a node that still has active share links and names them", async () => {
+    vi.clearAllMocks();
+    mockPrisma.storageNode.findFirst.mockResolvedValueOnce({ id: "n", isDefault: false, serverId: null, agentFileShare: null });
+    mockPrisma.shareLink.count.mockResolvedValueOnce(2);
+    mockPrisma.shareLink.findMany.mockResolvedValueOnce([{ name: "季度报告.pdf", path: "docs/q3.pdf" }, { name: null, path: "media/clip.mp4" }] as never);
+
+    await expect(deleteStorageNode("n")).rejects.toThrow(/2 个有效的分享链接（季度报告\.pdf, media\/clip\.mp4）/);
+
+    // Only links a visitor can still open count: not revoked, not past their expiry.
+    expect(mockPrisma.shareLink.count).toHaveBeenCalledWith({
+      where: { storageNodeId: "n", revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: expect.any(Date) } }] },
+    });
+    expect(mockPrisma.fileEntry.deleteMany).not.toHaveBeenCalled();
     expect(mockPrisma.storageNode.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("does not remove a node that became the default while the request waited for its lock", async () => {
+    vi.clearAllMocks();
+    mockPrisma.storageNode.findFirst.mockResolvedValueOnce({ id: "n", isDefault: false, serverId: null, agentFileShare: null });
+    mockPrisma.shareLink.count.mockResolvedValueOnce(0);
+    mockPrisma.storageNode.deleteMany.mockResolvedValueOnce({ count: 0 });
+    await expect(deleteStorageNode("n")).rejects.toThrow(/默认存储节点/);
+  });
+
+  // S3-P1-1: a storage node holds no SSH credential; without a bound server it can never sign in.
+  it("refuses to create an SFTP node from a remote host alone", async () => {
+    vi.clearAllMocks();
+    await expect(createStorageNode({ name: "Host only", driver: "SFTP", basePath: "/data", host: "203.0.113.40", username: "root" }))
+      .rejects.toThrow(/必须绑定一台 VPS[\s\S]*\/servers/);
+    expect(prisma.storageNode.create).not.toHaveBeenCalled();
+  });
+
+  it("keeps a legacy host-only SFTP row renamable but refuses to repoint it or to unbind a bound node", async () => {
+    vi.clearAllMocks();
+    const legacy = {
+      id: "legacy", driver: "SFTP" as const, name: "Old", teamId: null, basePath: "/data", isDefault: false,
+      host: "old.test", port: 22, username: "user", serverId: null, webdavConfigEncrypted: null,
+      directAccessMode: "PROXY", publicBaseUrl: null, directAccessExpiresSeconds: 300, server: null, agentFileShare: null,
+    };
+    mockPrisma.storageNode.findUnique.mockResolvedValueOnce(legacy);
+    mockPrisma.storageNode.updateMany.mockResolvedValueOnce({ count: 1 });
+    mockPrisma.storageNode.findFirst.mockResolvedValueOnce({ ...legacy, name: "Renamed", _count: { shareLinks: 0 } });
+    await expect(updateStorageNode({ storageNodeId: "legacy", name: "Renamed" })).resolves.toMatchObject({ name: "Renamed" });
+
+    mockPrisma.storageNode.updateMany.mockClear();
+    mockPrisma.storageNode.findUnique.mockResolvedValueOnce(legacy);
+    await expect(updateStorageNode({ storageNodeId: "legacy", host: "new.test" })).rejects.toThrow(/必须绑定一台 VPS/);
+
+    mockPrisma.storageNode.findUnique.mockResolvedValueOnce({ ...legacy, id: "bound", host: null, serverId: "srv_1" });
+    await expect(updateStorageNode({ storageNodeId: "bound", serverId: null, host: "203.0.113.9" })).rejects.toThrow(/必须绑定一台 VPS/);
+
+    mockPrisma.storageNode.findUnique.mockResolvedValueOnce({ ...legacy, id: "local", driver: "LOCAL", host: null });
+    await expect(updateStorageNode({ storageNodeId: "local", driver: "SFTP", host: "203.0.113.9" })).rejects.toThrow(/必须绑定一台 VPS/);
+    expect(mockPrisma.storageNode.updateMany).not.toHaveBeenCalled();
   });
 
   it("normalizes safe public direct-access URLs before storage-node persistence", async () => {
@@ -1325,9 +1398,11 @@ describe("storage service", () => {
   it("refuses customer SFTP nodes pointing at loopback or intranet hosts", async () => {
     vi.clearAllMocks();
     for (const host of ["127.0.0.1", "10.0.0.5", "169.254.169.254", "localhost"]) {
+      // The node is bound to a server the customer manages; the host override is what is being probed.
+      vi.mocked(prisma.server.findFirst).mockResolvedValueOnce({ id: "srv_1" } as any).mockResolvedValueOnce({ id: "srv_1" } as any);
       await expect(createStorageNode({
-        name: "Probe", driver: "SFTP", basePath: "/data", host,
-      }, teamStorageSession)).rejects.toMatchObject({ name: "ValidationError" });
+        name: "Probe", driver: "SFTP", basePath: "/data", host, serverId: "srv_1",
+      }, teamStorageSession)).rejects.toMatchObject({ name: "ValidationError", message: expect.stringMatching(/本地或内网主机/) });
     }
     expect(prisma.storageNode.create).not.toHaveBeenCalled();
   });

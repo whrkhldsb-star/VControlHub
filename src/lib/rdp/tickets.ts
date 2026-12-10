@@ -9,7 +9,7 @@ import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { config } from "@/lib/config/env";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
-import { assertPublicRdpHost } from "./protocol";
+import { assertRdpHostAllowed, assertRdpNameCertificatePolicy, resolveRdpConnectAddress } from "./protocol";
 import { t } from "@/lib/i18n/service-translations";
 
 export const hashRdpValue = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -30,25 +30,45 @@ export function rdpOriginAllowed(origin: string) {
       config.ssh.wsAllowedOrigins.some((allowed) => allowed.trim().toLowerCase() === normalized),
   );
 }
-export async function getRdpServer(serverId: string, session: TeamSession) {
+/**
+ * A node a desktop may be opened on. `resolvedAddress` is set for a node registered by host name: the one
+ * address its name was resolved to and checked against, which the gateway is sent to instead of the name.
+ */
+export type RdpTarget = Server & { resolvedAddress?: string };
+/**
+ * `resolveHost: false` is for the revalidation of a running desktop: its connection is already made, so a
+ * passing DNS hiccup must not end it. The address rule itself (assertRdpHostAllowed) is checked every time.
+ */
+export async function getRdpServer(serverId: string, session: TeamSession, options: { resolveHost?: boolean } = {}): Promise<RdpTarget> {
  const server = await prisma.server.findFirst({ where: { AND: [{ id: serverId }, serverTeamWhere(session, "connect")] } });
- if (!server) throw new NotFoundError();
+ // Said as what it is (no such node, or not yours to connect to): a bare 404 read "connection failed".
+ if (!server) throw new NotFoundError(t("backend.rdp.serverUnavailable"));
  if (server.operatingSystem !== "WINDOWS" || !server.enabled || !server.rdpPassword) throw new BusinessError(t("backend.rdp.notEnabled"));
  rdpCertificateOptions(server);
- assertPublicRdpHost(server.host);
- return server;
+ // A customer's node: a public IPv4 address. A platform node may be private, IPv6 or a name, which is resolved
+ // before a ticket is issued and claimed, never to the hub itself or a metadata address.
+ if (options.resolveHost === false) { assertRdpHostAllowed(server.host, server.origin); return server; }
+ const resolvedAddress = await resolveRdpConnectAddress(server.host, server.origin);
+ // A literal comes back as itself: the gateway connects to it as it is written.
+ if (resolvedAddress === server.host.replace(/^\[(.+)\]$/, "$1")) return server;
+ // The name is resolved once, here: the claim of a ticket keeps this address and the gateway connects to it.
+ assertRdpNameCertificatePolicy(server);
+ return { ...server, resolvedAddress };
 }
 export function guacdPort() {
  const port = Number(process.env.GUACD_PORT ?? 4822);
  if (!isValidTcpPort(port)) throw new BusinessError(t("backend.rdp.unavailable"), undefined, 503);
  return port;
 }
+/** guacd itself does not answer: not configured, not running, or its port is wrong. */
+export class RdpGatewayDownError extends BusinessError {}
 /** Only checks daemon availability, NEVER claims successful Windows authentication. */
 export async function checkGuacd() {
  if (process.env.RDP_ENABLED !== "true") throw new BusinessError(t("backend.rdp.unavailable"), undefined, 503);
  await new Promise<void>((resolve, reject) => {
   const socket = createConnection({ host: "127.0.0.1", port: guacdPort() });
-  const fail = () => { socket.destroy(); reject(new BusinessError(t("backend.rdp.unavailable"), undefined, 503)); };
+  // The deployment enables RDP but its gateway does not answer: a different repair than a disabled feature.
+  const fail = () => { socket.destroy(); reject(new RdpGatewayDownError(t("backend.rdp.gatewayDown"), undefined, 503)); };
   socket.setTimeout(2000, fail);
   socket.once("error", fail);
   socket.once("connect", () => { socket.destroy(); resolve(); });
@@ -65,7 +85,7 @@ export async function mintRdpTicket(serverId: string, session: TeamSession, cook
  return token;
 }
 /** Atomic delete is the single-use claim, including across proxy processes. */
-export async function consumeRdpTicket(token: string, session: TeamSession, cookie: string, origin: string, onRevoke?: () => void): Promise<Awaited<ReturnType<typeof getRdpServer>> & { releaseRegistration?: () => void }> {
+export async function consumeRdpTicket(token: string, session: TeamSession, cookie: string, origin: string, onRevoke?: () => void): Promise<RdpTarget & { releaseRegistration?: () => void }> {
  if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !rdpOriginAllowed(origin)) throw new ForbiddenError();
  const ticket = await prisma.rdpTicket.findUnique({ where: { hash: hashRdpValue(token) } });
  if (!ticket || ticket.userId !== session.userId || ticket.teamId !== (session.currentTeamId ?? null) || ticket.sessionHash !== hashRdpValue(cookie) || ticket.origin !== origin || ticket.expiresAt.getTime() <= Date.now()) throw new ForbiddenError();

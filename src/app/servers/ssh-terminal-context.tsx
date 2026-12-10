@@ -10,17 +10,22 @@ import { registerActiveWork } from "@/lib/forms/active-work-guard";
 /* ------------------------------------------------------------------ */
 
 type SshTerminalContextValue = {
-	/** Open a terminal tab for a server. If already open, switch to it. */
+	/**
+	 * Open a terminal tab for a server. If already open, switch to it — unless `newSession` asks for another shell
+	 * on the same server, which opens a tab of its own next to the first.
+	 */
 	openTerminal: (server: {
 		serverId: string;
 		serverName: string;
 		host: string;
 		operatingSystem?: SshTerminalOperatingSystem;
-	}) => void;
+	}, options?: { newSession?: boolean }) => void;
 	/** Open a Windows remote desktop tab in the same workbench. If already open, switch to it. */
 	openRemoteDesktop: (server: { serverId: string; serverName: string; host: string }) => void;
 	/** Whether any terminal tabs are open. */
 	isOpen: boolean;
+	/** Whether a terminal (SSH) tab of this server is open: a second session is offered then. */
+	hasTerminal: (serverId: string) => boolean;
 };
 
 const SshTerminalContext = createContext<SshTerminalContextValue | null>(null);
@@ -38,12 +43,17 @@ export function useOptionalSshTerminal() {
 
 let tabNonce = 0;
 
-type TerminalState = {
+export type TerminalState = {
 	tabs: SshTerminalTab[];
 	activeTabIndex: number;
+	/** The workbench is folded to its pill. Every open request unfolds it. */
+	minimized: boolean;
+	/** Counts open requests, so one for the tab that is already active is still seen by the workbench. */
+	openSeq: number;
 };
 
-type TerminalAction =
+export type TerminalAction =
+	| { type: "minimize"; minimized: boolean }
 	| {
 			type: "open";
 			kind: "ssh" | "rdp";
@@ -53,20 +63,31 @@ type TerminalAction =
 				host: string;
 				operatingSystem?: SshTerminalOperatingSystem;
 			};
+			/** Another shell on a server that already has a terminal tab (SSH only). */
+			newSession?: boolean;
 	  }
 	| { type: "close"; index: number }
 	| { type: "closeAll" }
 	| { type: "select"; index: number }
 	| { type: "status"; tabId: string; status: TerminalStatus };
 
-function terminalReducer(state: TerminalState, action: TerminalAction): TerminalState {
+export const INITIAL_TERMINAL_STATE: TerminalState = { tabs: [], activeTabIndex: 0, minimized: false, openSeq: 0 };
+
+export function terminalReducer(state: TerminalState, action: TerminalAction): TerminalState {
 	switch (action.type) {
+		case "minimize":
+			return state.minimized === action.minimized ? state : { ...state, minimized: action.minimized };
 		case "open": {
+			// Opening always shows the workbench and counts as a request: with the workbench folded (or the tab
+			// already active) returning the same state made the click do nothing visible.
+			const shown = { minimized: false, openSeq: state.openSeq + 1 };
+			const sameServer = state.tabs.filter((t) => t.serverId === action.server.serverId && (t.kind ?? "ssh") === action.kind);
+			// The default is one tab per server (a second click focuses it). "New session" opens another shell of an
+			// SSH server beside it; a remote desktop stays one per server (Windows would hand the same session over).
+			const anotherShell = action.newSession === true && action.kind === "ssh" && sameServer.length > 0;
 			const existingIdx = state.tabs.findIndex((t) => t.serverId === action.server.serverId && (t.kind ?? "ssh") === action.kind);
-			if (existingIdx >= 0) {
-				return existingIdx === state.activeTabIndex
-					? state
-					: { ...state, activeTabIndex: existingIdx };
+			if (existingIdx >= 0 && !anotherShell) {
+				return { ...state, ...shown, activeTabIndex: existingIdx };
 			}
 			const newTab: SshTerminalTab = {
 				id: `${action.kind === "rdp" ? "rdp-" : ""}${action.server.serverId}-${++tabNonce}`,
@@ -76,8 +97,14 @@ function terminalReducer(state: TerminalState, action: TerminalAction): Terminal
 				host: action.server.host,
 				operatingSystem: action.server.operatingSystem,
 				status: "connecting",
+				...(anotherShell && {
+					// Numbered after the highest open one, so closing #2 of three does not make two tabs #3.
+					sessionOrdinal: Math.max(...sameServer.map((t) => t.sessionOrdinal ?? 1)) + 1,
+					freshSession: true,
+				}),
 			};
 			return {
+				...shown,
 				tabs: [...state.tabs, newTab],
 				activeTabIndex: state.tabs.length,
 			};
@@ -87,17 +114,17 @@ function terminalReducer(state: TerminalState, action: TerminalAction): Terminal
 			if (index < 0 || index >= state.tabs.length) return state;
 			const next = state.tabs.filter((_, i) => i !== index);
 			if (next.length === 0) {
-				return { tabs: [], activeTabIndex: 0 };
+				return { ...state, tabs: [], activeTabIndex: 0, minimized: false };
 			}
 			let activeTabIndex = state.activeTabIndex;
 			if (index < state.activeTabIndex) activeTabIndex = state.activeTabIndex - 1;
 			else if (index === state.activeTabIndex) {
 				activeTabIndex = Math.min(state.activeTabIndex, next.length - 1);
 			}
-			return { tabs: next, activeTabIndex };
+			return { ...state, tabs: next, activeTabIndex };
 		}
 		case "closeAll":
-			return { tabs: [], activeTabIndex: 0 };
+			return { ...state, tabs: [], activeTabIndex: 0, minimized: false };
 		case "select": {
 			if (action.index < 0 || action.index >= state.tabs.length) return state;
 			if (action.index === state.activeTabIndex) return state;
@@ -123,10 +150,7 @@ function terminalReducer(state: TerminalState, action: TerminalAction): Terminal
 }
 
 export function SshTerminalProvider({ children }: { children: ReactNode }) {
-	const [state, dispatch] = useReducer(terminalReducer, {
-		tabs: [] as SshTerminalTab[],
-		activeTabIndex: 0,
-	});
+	const [state, dispatch] = useReducer(terminalReducer, INITIAL_TERMINAL_STATE);
 
 	useEffect(() => {
 		if (state.tabs.length === 0) return;
@@ -138,8 +162,8 @@ export function SshTerminalProvider({ children }: { children: ReactNode }) {
 		serverName: string;
 		host: string;
 		operatingSystem?: SshTerminalOperatingSystem;
-	}) => {
-		dispatch({ type: "open", kind: "ssh", server });
+	}, options?: { newSession?: boolean }) => {
+		dispatch({ type: "open", kind: "ssh", server, newSession: options?.newSession === true });
 	}, []);
 
 	const openRemoteDesktop = useCallback((server: { serverId: string; serverName: string; host: string }) => {
@@ -154,14 +178,20 @@ export function SshTerminalProvider({ children }: { children: ReactNode }) {
 		dispatch({ type: "closeAll" });
 	}, []);
 
+	const handleMinimizedChange = useCallback((minimized: boolean) => {
+		dispatch({ type: "minimize", minimized });
+	}, []);
+
 	const handleStatusChange = useCallback((tabId: string, status: TerminalStatus) => {
 		dispatch({ type: "status", tabId, status });
 	}, []);
 
-	const value = useMemo<SshTerminalContextValue>(
-		() => ({ openTerminal, openRemoteDesktop, isOpen: state.tabs.length > 0 }),
-		[openTerminal, openRemoteDesktop, state.tabs.length],
-	);
+	// Servers with a terminal tab open, as one string so the context changes only when that set does.
+	const terminalServers = state.tabs.filter((tab) => (tab.kind ?? "ssh") === "ssh").map((tab) => tab.serverId).join("\n");
+	const value = useMemo<SshTerminalContextValue>(() => {
+		const open = new Set(terminalServers ? terminalServers.split("\n") : []);
+		return { openTerminal, openRemoteDesktop, isOpen: state.tabs.length > 0, hasTerminal: (serverId: string) => open.has(serverId) };
+	}, [openTerminal, openRemoteDesktop, state.tabs.length, terminalServers]);
 
 	return (
 		<SshTerminalContext.Provider value={value}>
@@ -174,6 +204,9 @@ export function SshTerminalProvider({ children }: { children: ReactNode }) {
 					onTabClose={closeTab}
 					onClose={closeAll}
 					onStatusChange={handleStatusChange}
+					minimized={state.minimized}
+					onMinimizedChange={handleMinimizedChange}
+					openSeq={state.openSeq}
 				/>
 			)}
 		</SshTerminalContext.Provider>

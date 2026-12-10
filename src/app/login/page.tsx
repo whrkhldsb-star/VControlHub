@@ -12,15 +12,26 @@ import { safeRelativeRedirectPath } from "@/lib/http/redirect-path";
 export const dynamic = "force-dynamic";
 
 type LoginPageProps = {
-	searchParams?: Promise<{ next?: string | string[]; error?: string | string[]; minutes?: string | string[] }>;
+	searchParams?: Promise<{ next?: string | string[]; error?: string | string[]; minutes?: string | string[]; detail?: string | string[] }>;
 };
 
-function resolveErrorMessage(locale: Locale, error?: string, rawMinutes?: string) {
+/**
+ * What the sign-in route says was wrong with the form itself (`detail`), as one of these codes. Anything else
+ * in the address is ignored: text from the URL is never printed as if the application said it.
+ */
+const LOGIN_ERROR_DETAILS: Record<string, string> = {
+	username_required: "login.error.detail.usernameRequired",
+	username_too_long: "login.error.detail.usernameTooLong",
+	password_required: "login.error.detail.passwordRequired",
+};
+
+function resolveErrorMessage(locale: Locale, error?: string, rawMinutes?: string, detail?: string) {
 	// Shown inside the message: a number or nothing. Any other text in the URL would be printed as
 	// if the application said it.
 	const minutes = rawMinutes && /^\d{1,4}$/.test(rawMinutes) ? rawMinutes : undefined;
 	if (error === "invalid") {
-		return t("login.error.invalid", locale);
+		const detailKey = detail && Object.hasOwn(LOGIN_ERROR_DETAILS, detail) ? LOGIN_ERROR_DETAILS[detail] : undefined;
+		return t(detailKey ?? "login.error.invalid", locale);
 	}
 	if (error === "system") {
 		return t("login.error.system", locale);
@@ -46,7 +57,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
 	const resolvedSearchParams = (await searchParams) ?? {};
 	const nextPath = safeRelativeRedirectPath(resolvedSearchParams.next);
 	const locale = await getServerLocale();
-	const error = resolveErrorMessage(locale, firstSearchParam(resolvedSearchParams.error), firstSearchParam(resolvedSearchParams.minutes));
+	const error = resolveErrorMessage(locale, firstSearchParam(resolvedSearchParams.error), firstSearchParam(resolvedSearchParams.minutes), firstSearchParam(resolvedSearchParams.detail));
 	// Server component: read the live environment so tests and runtime config
 	// changes are reflected. Client components use the inlined public value.
 	const publicLabel = getPublicLabel(process.env);

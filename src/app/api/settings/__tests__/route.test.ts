@@ -12,6 +12,7 @@ const { mocks } = vi.hoisted(() => ({
     transaction: vi.fn(),
     auditUserAction: vi.fn(),
     checkTurnstileSecret: vi.fn(async () => null as "invalid-secret" | null),
+    verifyTurnstileProbe: vi.fn(async () => ({ ok: true }) as { ok: true } | { ok: false; reason: "missing" | "rejected" | "unreachable"; codes?: string }),
   },
 }));
 
@@ -31,7 +32,11 @@ vi.mock("@/lib/settings/schema", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
-vi.mock("@/lib/auth/turnstile", () => ({ checkTurnstileSecret: mocks.checkTurnstileSecret }));
+vi.mock("@/lib/auth/turnstile", async (importOriginal) => ({
+  checkTurnstileSecret: mocks.checkTurnstileSecret,
+  verifyTurnstileProbe: mocks.verifyTurnstileProbe,
+  turnstileProbeNeeded: (await importOriginal<typeof import("@/lib/auth/turnstile")>()).turnstileProbeNeeded,
+}));
 vi.mock("@/lib/http/rate-limit-presets", async (original) => ({ ...await original<typeof import("@/lib/http/rate-limit-presets")>(), withRateLimit: async () => ({ allowed: true }) }));
 
 const route = await import("../route");
@@ -351,10 +356,12 @@ describe("/api/settings audit coverage", () => {
     const tx = { $executeRaw: vi.fn(), setting: { findMany: vi.fn().mockResolvedValue([]), upsert: vi.fn() } };
     mocks.transaction.mockImplementation(fn => fn(tx));
     mocks.setManySettings.mockImplementation(service.setManySettings);
+    mocks.getSetting.mockResolvedValue("");
     const save = (body: Record<string, string>) => route.PATCH(new Request("http://local/api/settings", {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
+      // The page's Turnstile check passed (the new pair of keys is proven before the secret's own check).
+      body: JSON.stringify({ ...body, turnstileProbeToken: "probe-token" }),
     }));
     mocks.checkTurnstileSecret.mockResolvedValueOnce("invalid-secret");
     const refused = await save({ "security.turnstileSiteKey": "0xSITE", "security.turnstileSecretKey": " 0xWRONG " });
@@ -377,6 +384,38 @@ describe("/api/settings audit coverage", () => {
     mocks.checkTurnstileSecret.mockClear();
     expect((await save({ "security.turnstileSecretKey": "" })).status).toBe(200);
     expect(mocks.checkTurnstileSecret).not.toHaveBeenCalled();
+  });
+
+  it("turns Turnstile on (or changes its keys) only with a widget token that verifies against the new pair", async () => {
+    mocks.setManySettings.mockResolvedValue(undefined);
+    mocks.getSetting.mockImplementation(async (key: string) => (key === "security.turnstileSecretKey" ? "0xSTORED" : ""));
+    const patch = (body: Record<string, string>) => route.PATCH(new Request("http://local/api/settings", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }));
+    // No token: nothing is stored, and the page is told to run the check.
+    mocks.verifyTurnstileProbe.mockResolvedValueOnce({ ok: false, reason: "missing" });
+    const missing = await patch({ "security.turnstileSiteKey": "0xNEWSITE" });
+    expect(missing.status).toBe(400);
+    expect(await missing.json()).toMatchObject({ turnstileProbe: "missing" });
+    // The candidate pair is the new site key with the stored (masked) secret.
+    expect(mocks.verifyTurnstileProbe).toHaveBeenLastCalledWith({ siteKey: "0xNEWSITE", secretKey: "0xSTORED" }, undefined);
+    expect(mocks.setManySettings).not.toHaveBeenCalled();
+
+    mocks.verifyTurnstileProbe.mockResolvedValueOnce({ ok: false, reason: "rejected", codes: "invalid-input-response" });
+    expect(await (await patch({ "security.turnstileSiteKey": "0xNEWSITE", turnstileProbeToken: "stale" })).json()).toMatchObject({ turnstileProbe: "rejected" });
+    expect(mocks.setManySettings).not.toHaveBeenCalled();
+
+    mocks.verifyTurnstileProbe.mockResolvedValueOnce({ ok: true });
+    expect((await patch({ "security.turnstileSiteKey": "0xNEWSITE", turnstileProbeToken: "fresh" })).status).toBe(200);
+    expect(mocks.verifyTurnstileProbe).toHaveBeenLastCalledWith({ siteKey: "0xNEWSITE", secretKey: "0xSTORED" }, "fresh");
+    expect(mocks.setManySettings).toHaveBeenCalledWith([{ key: "security.turnstileSiteKey", value: "0xNEWSITE" }], "u1");
+
+    // Turning it off needs no proof.
+    mocks.verifyTurnstileProbe.mockClear();
+    expect((await patch({ "security.turnstileSiteKey": "" })).status).toBe(200);
+    expect(mocks.verifyTurnstileProbe).not.toHaveBeenCalled();
   });
 
   it("accepts bounded SSH idle timeout runtime settings", async () => {

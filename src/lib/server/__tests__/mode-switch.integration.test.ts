@@ -6,11 +6,25 @@ import { createRemoteDirectory, execRemoteCommand } from "@/lib/ssh/client";
 import { authenticateServerAgent, claimNextServerAgentJob, issueServerAgentToken, updateServerAgentHeartbeat } from "../agent-service";
 import { toggleServerEnabled, updateServerProfile } from "../service-profiles";
 
+/**
+ * An edit of the connection now asks the host for its key first (probeSshHostKey, the call that passes
+ * `onHostKeySha256`) and checks the login after it. A one-shot rejection queued on the mock was spent by that
+ * probe, which keeps the saved pin when the host does not answer, and the login check then passed. A refusal set
+ * here is spent by the first call that is not the probe: the login check.
+ */
+const sshFixture = vi.hoisted(() => ({ refuseNextLogin: null as string | null }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/ssh/client", async (original) => ({
   ...await original<typeof import("@/lib/ssh/client")>(),
   createRemoteDirectory: vi.fn(),
-  execRemoteCommand: vi.fn(async () => ({ stdout: "", stderr: "", exitCode: 0 })),
+  execRemoteCommand: vi.fn(async (input: { onHostKeySha256?: unknown }) => {
+    if (sshFixture.refuseNextLogin && !input.onHostKeySha256) {
+      const message = sshFixture.refuseNextLogin;
+      sshFixture.refuseNextLogin = null;
+      throw new Error(message);
+    }
+    return { stdout: "", stderr: "", exitCode: 0 };
+  }),
 }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management mode changes (PostgreSQL)", () => {
@@ -59,8 +73,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     const queued = await prisma.serverAgentJob.create({ data: { serverId: id, command: "fixture" } });
     const running = await prisma.serverAgentJob.create({ data: { serverId: id, command: "fixture", status: "CLAIMED" } });
     await expect(updateServerProfile(id, { managementMode: "DIRECT" })).rejects.toThrow(/SSH/);
-    vi.mocked(execRemoteCommand).mockRejectedValueOnce(new Error("fixture login refused"));
+    const sshCalls = vi.mocked(execRemoteCommand).mock.calls.length;
+    sshFixture.refuseNextLogin = "fixture login refused";
     await expect(updateServerProfile(id, { managementMode: "DIRECT", password: "incorrect" })).rejects.toThrow(/fixture login refused/);
+    // The host-key probe ran first and did not take the refusal: the login check did.
+    expect(sshFixture.refuseNextLogin).toBeNull();
+    expect(vi.mocked(execRemoteCommand).mock.calls.slice(sshCalls).map(([input]) => Boolean(input.onHostKeySha256))).toEqual([true, false]);
     expect(await authenticateServerAgent(old)).toBeTruthy();
     expect((await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: queued.id } })).status).toBe("PENDING");
 

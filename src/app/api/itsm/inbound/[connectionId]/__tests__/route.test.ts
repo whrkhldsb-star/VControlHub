@@ -63,14 +63,48 @@ describe("POST /api/itsm/inbound/[connectionId]", () => {
     });
   });
 
-  it("limits per connection and per source IP through the shared store", async () => {
+  it("limits per source IP before the signature is known, and the connection's own budget only after it", async () => {
+    // The service calls onVerified once the signature has passed.
+    mocks.handleInboundWebhook.mockImplementationOnce(async (input: { onVerified?: () => Promise<void> }) => {
+      await input.onVerified?.();
+      return { event: { id: "evt_1", status: "ok" }, ticketId: "tkt_1", action: "create" };
+    });
     await POST(inbound(JSON.stringify({ title: "disk full" }), { "x-forwarded-for": "203.0.113.9" }), CONTEXT);
 
+    const calls = mocks.checkRateLimitAsync.mock.calls.map((call) => [call[0] as string, (call[1] as { maxRequests: number }).maxRequests]);
+    const budget = (key: string) => calls.find(([name]) => name === key)?.[1];
+    // Anonymous traffic spends its own address's budget and a wide ceiling per connection.
+    expect(calls.slice(0, 2).map(([key]) => key).sort()).toEqual(["itsm-inbound:ip:203.0.113.9", "itsm-inbound:preauth:conn_1"]);
+    expect(budget("itsm-inbound:ip:203.0.113.9")).toBe(30);
+    expect(budget("itsm-inbound:preauth:conn_1")).toBe(600);
+    // The connection's real budget is charged last, by the verified sender only.
+    expect(calls[2]).toEqual(["itsm-inbound:conn:conn_1", 30]);
+  });
+
+  it("does not charge the connection's budget for a request whose signature never verified", async () => {
+    // Anyone holding the (public) inbound address could otherwise spend the real sender's budget.
+    const { ForbiddenError } = await import("@/lib/errors");
+    mocks.handleInboundWebhook.mockRejectedValueOnce(new ForbiddenError("bad signature"));
+    const res = await POST(inbound(JSON.stringify({ title: "forged" }), { "x-forwarded-for": "198.51.100.7" }), CONTEXT);
+
+    expect(res.status).toBe(403);
     const keys = mocks.checkRateLimitAsync.mock.calls.map((call) => call[0] as string);
-    // Per-connection alone would let anyone who learns a connection id exhaust
-    // that connection's budget and lock out its real sender.
-    expect(keys).toContain("itsm-inbound:conn:conn_1");
-    expect(keys).toContain("itsm-inbound:ip:203.0.113.9");
+    expect(keys).not.toContain("itsm-inbound:conn:conn_1");
+  });
+
+  it("answers 429 with Retry-After when the verified sender exceeds the connection's budget", async () => {
+    mocks.checkRateLimitAsync
+      .mockResolvedValueOnce(allowed())
+      .mockResolvedValueOnce(allowed())
+      .mockResolvedValueOnce({ allowed: false, retryAfterMs: 9_100, remaining: 0 });
+    mocks.handleInboundWebhook.mockImplementationOnce(async (input: { onVerified?: () => Promise<void> }) => {
+      await input.onVerified?.();
+      return { event: { id: "evt_1", status: "ok" }, ticketId: "tkt_1", action: "create" };
+    });
+    const res = await POST(inbound(JSON.stringify({ title: "disk full" })), CONTEXT);
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("10");
   });
 
   it("returns 429 with Retry-After when either limit is exhausted", async () => {

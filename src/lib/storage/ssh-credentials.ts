@@ -93,6 +93,11 @@ export function resolveStorageSshCredentials(node: StorageSshCredentialNode): Re
     ? decryptServerPassword(node.server.password)
     : undefined;
 
+  if (!node.server) {
+    // The key or password lives on the bound server; a node saved with a remote host alone has none.
+    // Say what to do about it instead of a bare "missing SSH key" (S3-P1-1).
+    throw new ValidationError(t("backend.storage.sftpNotBound"));
+  }
   if (!host) {
     throw new ValidationError(t("backend.storage.missingRemoteHost"));
   }

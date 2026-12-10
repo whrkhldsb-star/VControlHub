@@ -34,7 +34,7 @@ import {
 
 type Normalized = Parameters<typeof assertNoDuplicateServerHost>[0];
 
-/** Only `host` is read by the duplicate check; the rest satisfies the type. */
+/** The duplicate check reads `host` and `port` (the kind of node defaults to LINUX); the rest satisfies the type. */
 const normalized = {
 	name: "web-01",
 	host: "203.0.113.10",
@@ -107,7 +107,7 @@ describe("assertNoDuplicateServerHost", () => {
 			session: { userId: "admin", roles: ["admin"] as never, currentTeamId: null },
 		});
 		expect(mocks.findFirst).toHaveBeenCalledWith(
-			expect.objectContaining({ where: { host: "203.0.113.10", team: { isNot: { deletedAt: { not: null } } } } }),
+			expect.objectContaining({ where: { host: "203.0.113.10", port: 22, operatingSystem: "LINUX", team: { isNot: { deletedAt: { not: null } } } } }),
 		);
 	});
 
@@ -126,7 +126,7 @@ describe("assertNoDuplicateServerHost", () => {
 		// than an accident a future edit can reintroduce at a request path.
 		await assertNoDuplicateServerHost(normalized);
 		expect(mocks.findFirst).toHaveBeenCalledWith(
-			expect.objectContaining({ where: { host: "203.0.113.10" } }),
+			expect.objectContaining({ where: { host: "203.0.113.10", port: 22, operatingSystem: "LINUX" } }),
 		);
 	});
 

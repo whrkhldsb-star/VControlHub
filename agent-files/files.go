@@ -318,7 +318,23 @@ func validDigest(s string) bool {
 	b, err := hex.DecodeString(s)
 	return err == nil && len(b) == sha256.Size && strings.ToLower(s) == s
 }
+// openRegular opens a regular file that is, or may become, part of a change:
+// it must have exactly one hard link, so that what is written, replaced or
+// deleted through the share is this entry and nothing else on the disk.
 func (s share) openRegular(name string, flags int) (*os.File, error) {
+	return s.openRegularLinks(name, flags, false)
+}
+
+// openRegularForRead opens a file only to read it, whatever its link count.
+// Backups made with rsync --link-dest or rsnapshot hard-link every unchanged
+// file between snapshots; refusing them made whole backup trees unreadable.
+// Reading cannot change the other names of the file. The entry must still be
+// a regular file found under this name (no symbolic link, no reparse point).
+func (s share) openRegularForRead(name string) (*os.File, error) {
+	return s.openRegularLinks(name, os.O_RDONLY, true)
+}
+
+func (s share) openRegularLinks(name string, flags int, anyLinkCount bool) (*os.File, error) {
 	parent, err := s.openParent(name)
 	if err != nil {
 		return nil, err
@@ -331,7 +347,9 @@ func (s share) openRegular(name string, flags int) (*os.File, error) {
 	}
 	st, err := f.Stat()
 	entry, lookup := parent.Lstat(base)
-	if err != nil || lookup != nil || !st.Mode().IsRegular() || !singleLink(f, st) ||
+	// The link count is looked at only once the file is known to have been opened and found.
+	if err != nil || lookup != nil || !st.Mode().IsRegular() ||
+		!(singleLink(f, st) || (anyLinkCount && flags == os.O_RDONLY && readableLink(f, st))) ||
 		!os.SameFile(entry, st) || !exactEntry(parent, base, entry) {
 		f.Close()
 		return nil, denied
@@ -340,7 +358,12 @@ func (s share) openRegular(name string, flags int) (*os.File, error) {
 }
 
 func (s share) fileDigest(op operation, renameIdentity bool) (result, error) {
-	f, err := s.openRegular(op.Path, os.O_RDONLY)
+	// A checksum only reads. The rename identity belongs to a move, which keeps the single-link rule.
+	open := s.openRegularForRead
+	if renameIdentity {
+		open = func(name string) (*os.File, error) { return s.openRegular(name, os.O_RDONLY) }
+	}
+	f, err := open(op.Path)
 	if err != nil {
 		return result{}, err
 	}
@@ -483,7 +506,7 @@ func (s share) handle(op operation) (result, error) {
 		if op.Offset < 0 || op.Length < 1 || op.Length > chunkSize {
 			return out, invalid
 		}
-		f, err := s.openRegular(op.Path, os.O_RDONLY)
+		f, err := s.openRegularForRead(op.Path)
 		if err != nil {
 			return out, err
 		}

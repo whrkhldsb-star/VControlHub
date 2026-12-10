@@ -2,6 +2,7 @@ import { t, type Locale } from "@/lib/i18n/translations";
 import { Input, Notice } from "@/components/ui-primitives";
 import { SubmitButton } from "@/components/submit-button";
 import { TURNSTILE_SCRIPT_URL } from "@/lib/auth/turnstile";
+import { LoginUsernameField } from "./login-username-field";
 
 type LoginFormProps = {
 	nextPath: string;
@@ -21,19 +22,11 @@ export function LoginForm({ nextPath, error, locale, turnstileSiteKey, nonce }: 
 			<input type="hidden" name="next" value={nextPath} />
 
 			<div className="space-y-1.5">
-				<label className="ui-label" htmlFor="username">
-					{t("login.form.username", locale)}
-				</label>
-				{/* The first thing to type on this page: the cursor starts here. */}
-				<Input id="username"
-					name="username"
-					type="text"
-					required
-					autoFocus
-					autoCapitalize="none"
-					spellCheck={false}
+				{/* Kept across a refused sign-in (in this tab only): see LoginUsernameField. */}
+				<LoginUsernameField
+					label={t("login.form.username", locale)}
 					placeholder={t("login.form.usernamePlaceholder", locale)}
-					autoComplete="username"
+					restoreAfterFailure={Boolean(error)}
 				/>
 			</div>
 

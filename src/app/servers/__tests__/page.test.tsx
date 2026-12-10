@@ -81,6 +81,7 @@ vi.mock("../actions", () => ({
   toggleServerAction: vi.fn(),
   toggleDirectGatewayAction: vi.fn(),
   updateServerAction: vi.fn(),
+  reverifyServerHostKeyAction: vi.fn(),
   batchToggleServerAction: vi.fn(),
   deleteServerAction: vi.fn(),
 }));
@@ -108,6 +109,12 @@ vi.mock("../ssh-terminal-context", () => ({
     restore: vi.fn(),
   }),
   useOptionalSshTerminal: () => ({ openTerminal: vi.fn(), openRemoteDesktop: vi.fn(), isOpen: false }),
+}));
+
+// The all-customers view of a platform administrator lists the customers a new VPS may be created for.
+vi.mock("@/lib/team/service", () => ({
+  currentCustomerLabel: async (session: { currentTeamId: string | null }) => ({ teamId: session.currentTeamId, name: null }),
+  listLiveCustomerOptions: async () => [{ id: "team_a", name: "Acme" }],
 }));
 
 vi.mock("@/lib/server/inventory", () => ({

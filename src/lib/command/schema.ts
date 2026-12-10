@@ -74,6 +74,11 @@ export const reviewCommandSchema = z.object({
   approved: z.boolean(),
   comment: z.string().trim().max(500, "Approval comment must be at most 500 characters").optional(),
   acknowledgeCritical: z.boolean().optional(),
+  /**
+   * The reviewer's explicit acknowledgement that the command is critical-risk or denylisted. Required to approve
+   * such a request (`acknowledgeCritical` is accepted as the same statement); never needed to reject one.
+   */
+  acknowledgeRisk: z.boolean().optional(),
 });
 
 const commandTemplateNameSchema = z

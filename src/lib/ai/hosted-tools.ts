@@ -2,7 +2,10 @@
  * AI 托管工具定义（Function Calling）
  *
  * 安全操作（autoApproved=true）直接执行
- * 危险操作需要审批
+ * 变更操作是否直接执行取决于会话的执行模式与审批策略（见 execution-mode.ts）
+ *
+ * Tool descriptions are mode-neutral: what auto-runs and what waits for a person is told to the model once, in the
+ * per-mode system prompt (chat-orchestrator.ts), not repeated (wrongly, in Auto / Full auto) on every tool.
  */
 
 import type { AiAutomationMode } from "@prisma/client";
@@ -54,6 +57,13 @@ export interface HostedTool {
 export const MAX_AI_COMMAND_TARGETS = 20;
 /** Default parallelism of a multi-target AI command after its canary. */
 export const DEFAULT_AI_ROLLOUT_CONCURRENCY = 2;
+/** Most targeted replacements one `patch_config` call may carry. */
+export const MAX_CONFIG_PATCH_EDITS = 20;
+/** Lines one `read_file` call returns at most. */
+export const MAX_READ_FILE_LINES = 1000;
+
+/** Said once on every tool that changes something: the mode decides, the result reports. */
+const MODE_NOTE = "Changes the server: whether it runs at once or first waits for the user's confirmation or a reviewer depends on the conversation's execution mode and the approval policy (see the system prompt); the tool result says which happened.";
 
 // ── 工具列表 ──────────────────────────────────────────────
 
@@ -144,7 +154,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   // === 中等风险操作（需审批） ===
   {
     name: "execute_command",
-    description: "Execute a specified shell command on one server, or the same command on several servers of one customer as a rolling run. Dangerous operation; requires user confirmation and creating a command request to enter the approval workflow. For one server pass serverId (or serverQuery to let the backend resolve a VPS name/IP/keyword). For several pass serverIds instead (1-20 ids, in the order they should run, all of one customer and all Linux or all Agent-managed Windows): the first server runs alone as a canary by default, and a failure stops the rest by default. On Windows servers the command runs exactly as written under cmd.exe; write PowerShell as powershell.exe -NoProfile -Command followed by the quoted script.",
+    description: `Execute a specified shell command on one server, or the same command on several servers of one customer as a rolling run. ${MODE_NOTE} For one server pass serverId (or serverQuery to let the backend resolve a VPS name/IP/keyword). For several pass serverIds instead (1-20 ids, in the order they should run, all of one customer and all Linux or all Agent-managed Windows): the first server runs alone as a canary by default, and a failure stops the rest by default. On Windows servers the command runs exactly as written under cmd.exe; write PowerShell as powershell.exe -NoProfile -Command followed by the quoted script.`,
     parameters: {
       type: "object",
       properties: {
@@ -166,7 +176,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "restart_service",
-    description: "Restart a systemd service on the server. Requires user confirmation and creating a command request to enter the approval workflow. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: `Restart a systemd service on the server. ${MODE_NOTE} You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {
@@ -184,14 +194,15 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "modify_config",
-    description: "Replace the whole content of a configuration file on a Linux server. The backend shows the person a diff against the current file (never to you), writes the file atomically and keeps a verified backup that can be rolled back in one click. Requires user confirmation and creating a command request to enter the approval workflow. Credential stores, system password/sudo files, pseudo-filesystems and the platform's backup directory are refused; credential-shaped files (.env, *.pem, *.key, ...) need an explicit critical acknowledgement and are written with mode 0600. Not available on Windows servers. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: `Replace the WHOLE content of a configuration file on a Linux server (or create a new file). Prefer patch_config for a change to part of an existing file. ${MODE_NOTE} The backend shows the person a diff against the current file (never to you), writes the file atomically and keeps a verified backup that can be rolled back in one click. Never copy a redaction placeholder ([REDACTED], [REDACTED_TOKEN], ...) from something you read into content: file reads mask secrets, and writing the placeholder back would overwrite the real secret; such content is refused. Content with far fewer lines than the existing file is refused unless allowTruncation is true (read_file returns files in pages: make sure you have read all of it). Credential stores, system password/sudo files, pseudo-filesystems and the platform's backup directory are refused; credential-shaped files (.env, *.pem, *.key, ...) always need the person's explicit critical acknowledgement and are written with mode 0600. Not available on Windows servers. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {
         serverId: { type: "string", description: "Server ID" },
         serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
         configPath: { type: "string", description: "Absolute config file path (no symlinked directories)" },
-        content: { type: "string", description: "The complete new file content" },
+        content: { type: "string", description: "The complete new file content (no redaction placeholders)" },
+        allowTruncation: { type: "boolean", description: "Set true only when the file is really meant to lose more than half of its lines" },
         reason: { type: "string", description: "Modification reason" },
       },
       required: ["configPath", "content", "reason"],
@@ -202,8 +213,43 @@ export const HOSTED_TOOLS: HostedTool[] = [
     actionName: "Modify config file",
   },
   {
+    name: "patch_config",
+    description: `Change part of an existing configuration file on a Linux server with targeted replacements, applied on the server against the real file: you never have to reproduce the rest of the file or any secret in it. ${MODE_NOTE} Each edit replaces oldText, which must occur EXACTLY ONCE in the file (include enough surrounding text to be unique, copied exactly including whitespace), with newText; edits apply in order, all or none. oldText and newText must not contain a redaction placeholder ([REDACTED], ...): anchor on text that is not a masked secret; to set a new secret value, anchor on the key and the text around the masked value's line that you can see. The person reviews the replacements as a diff, the file is written atomically and a verified backup is kept for one-click rollback. The same path rules as modify_config apply. Not available on Windows servers.`,
+    parameters: {
+      type: "object",
+      properties: {
+        serverId: { type: "string", description: "Server ID" },
+        serverQuery: { type: "string", description: "Optional: server name/IP/notes keyword, used to bind a VPS from natural language" },
+        configPath: { type: "string", description: "Absolute path of the existing config file" },
+        edits: {
+          type: "array",
+          minItems: 1,
+          maxItems: MAX_CONFIG_PATCH_EDITS,
+          description: "Ordered replacements; each oldText must match exactly once",
+          items: {
+            type: "object",
+            properties: {
+              oldText: { type: "string", description: "Exact text to replace (must occur exactly once)" },
+              newText: { type: "string", description: "Replacement text (empty string deletes oldText)" },
+            },
+            required: ["oldText", "newText"],
+            additionalProperties: false,
+          },
+        },
+        reason: { type: "string", description: "Modification reason" },
+      },
+      required: ["configPath", "edits", "reason"],
+    },
+    riskLevel: "high",
+    autoApproved: false,
+    // The same action as a whole-file change (preview, backup, rollback, audit evidence): only how the new content
+    // is produced differs (`params.edits` instead of `params.content`).
+    actionType: "modify_config",
+    actionName: "Patch config file",
+  },
+  {
     name: "deploy_docker",
-    description: "Deploy a Docker container on the server. Requires user confirmation and creating a command request to enter the approval workflow. You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.",
+    description: `Deploy a Docker container on the server (docker run -d). ${MODE_NOTE} You may pass serverId; if the user only provided a VPS name/IP/keyword, pass serverQuery to let the backend resolve and bind.`,
     parameters: {
       type: "object",
       properties: {
@@ -217,7 +263,9 @@ export const HOSTED_TOOLS: HostedTool[] = [
       },
       required: ["imageName", "containerName", "reason"],
     },
-    riskLevel: "critical",
+    // A floor, not a verdict: the built `docker run` command is classified like any other (a denylisted or
+    // critical one is critical). Every deployment used to be critical whatever it ran.
+    riskLevel: "high",
     autoApproved: false,
     actionType: "deploy_docker",
     actionName: "Deploy Docker container",
@@ -241,7 +289,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "run_playbook",
-    description: "Execute a saved ops Playbook (predefined command sequence). Requires user confirmation of the playbook ID to execute. You may pass playbookId or playbookName to look it up in the backend.",
+    description: "Execute a saved ops Playbook (predefined command sequence). Always shown to the user as a confirmation card first, in every execution mode. You may pass playbookId or playbookName to look it up in the backend.",
     parameters: {
       type: "object",
       properties: {
@@ -285,7 +333,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "manage_cron",
-    description: "Pause or resume an existing scheduled task. This changes schedule state and always requires explicit user confirmation.",
+    description: "Pause or resume an existing scheduled task. This changes schedule state and is always shown to the user as a confirmation card first, in every execution mode.",
     parameters: {
       type: "object",
       properties: {
@@ -317,7 +365,7 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "create_automation_task",
-    description: "Propose a generic multi-server automation from a reviewed command template or an explicit command. The user must confirm the fully rendered command, plan, target scope, schedule, verification and rollback before anything is created. Supports immediate, one-time, and daily execution.",
+    description: "Propose a generic multi-server automation from a reviewed command template or an explicit command. In every execution mode the user must confirm the fully rendered command, plan, target scope, schedule, verification and rollback before anything is created. Supports immediate, one-time, and daily execution. Compute runAt / dailyTime from the current date and time given in the system prompt.",
     parameters: {
       type: "object",
       properties: {
@@ -342,7 +390,9 @@ export const HOSTED_TOOLS: HostedTool[] = [
       required: ["name", "plan", "reason", "executionMode", "targetScope", "approvalMode"],
       additionalProperties: false,
     },
-    riskLevel: "critical",
+    // A floor: the card's risk is derived from the command it would run (hosted-service.ts). `df -h` on a
+    // schedule used to carry the same red critical warning as `rm -rf`.
+    riskLevel: "medium",
     autoApproved: false,
     actionType: "create_automation_task",
     actionName: "Create automation task",
@@ -361,8 +411,19 @@ export const HOSTED_TOOLS: HostedTool[] = [
   },
   {
     name: "read_file",
-    description: "Read the tail of a text file on a VPS. Output is capped at 1000 lines.",
-    parameters: { type: "object", properties: { serverId: { type: "string" }, serverQuery: { type: "string" }, filePath: { type: "string" }, tail: { type: "number" } }, required: ["filePath"] },
+    description: `Read a text file on a VPS in pages. By default it returns the file from line 1; pass startLine (and optionally limit) to read a later page, or tail to read the last N lines instead. One call returns at most ${MAX_READ_FILE_LINES} lines and a bounded number of characters. The result always says what you got: totalLines, returnedRange {startLine, endLine}, truncated (true whenever the content is not the whole file), and nextStartLine when more follows. Never assume you have the whole file while truncated is true. Recognizable secrets are masked ([REDACTED]); never write those placeholders back into a file.`,
+    parameters: {
+      type: "object",
+      properties: {
+        serverId: { type: "string" },
+        serverQuery: { type: "string" },
+        filePath: { type: "string", description: "Absolute file path" },
+        startLine: { type: "integer", minimum: 1, maximum: 100000000, description: "First line to return (1-based, default 1)" },
+        limit: { type: "integer", minimum: 1, maximum: MAX_READ_FILE_LINES, description: `Lines to return at most (default ${MAX_READ_FILE_LINES})` },
+        tail: { type: "integer", minimum: 1, maximum: MAX_READ_FILE_LINES, description: "Return the last N lines instead (do not combine with startLine)" },
+      },
+      required: ["filePath"],
+    },
     riskLevel: "low", autoApproved: true, actionType: "read_file", actionName: "Read file",
   },
   {

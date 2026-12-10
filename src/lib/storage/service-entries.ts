@@ -3,7 +3,7 @@ import { isMissingBackingObjectError } from "./fs-backend";
 import { localRootIdentity, localPathVersion } from "./local-identity";
 import { getReadableStorageScope, readableStorageScopeWhere, readableStorageScopeSql } from "./readable-scope";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { assertNotRecycled, noRecycledAncestorSql } from "@/lib/storage/archive-access";
+import { assertNotRecycled, noRecycledAncestorSql, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -219,13 +219,17 @@ function toEntrySummary<
 export async function createFileEntry(input: CreateFileEntryInput) {
   const payload = createFileEntrySchema.parse(input);
 
-  const existing = await prisma.fileEntry.findFirst({
+  const findExisting = () => prisma.fileEntry.findFirst({
     where: {
       storageNodeId: payload.storageNodeId,
       relativePath: payload.relativePath,
     },
     select: { id: true, isDeleted: true },
   });
+  let existing = await findExisting();
+  // A recycle-bin row an old directory sync left for an object that was already gone holds nothing and is
+  // let go; one made by a delete in the hub still has its bytes and keeps the path (S3-P1-2).
+  if (existing?.isDeleted && await releaseStaleRecycleHold(payload.storageNodeId, payload.relativePath)) existing = await findExisting();
   if (existing && !existing.isDeleted) {
     const t = await serviceT();
     throw new ConflictError(t("backend.storage.pathAlreadyExists", { path: payload.relativePath }));

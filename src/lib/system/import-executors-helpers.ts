@@ -24,6 +24,8 @@ export type ImportResult = {
   skipped: number;
   errors: string[];
   rolledBack?: boolean;
+  /** The step a rolled-back import stopped at, with the reason when it is safe to show (never raw SQL). */
+  failure?: { stage: string; reason?: string };
 };
 
 /**

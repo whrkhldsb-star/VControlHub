@@ -171,6 +171,9 @@ describe("ScheduledTaskListClient", () => {
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
+    expect(csrfFetch).not.toHaveBeenCalled();
+    await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
 
     await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/scheduled-tasks", expect.objectContaining({
       method: "PATCH",
@@ -189,6 +192,9 @@ describe("ScheduledTaskListClient", () => {
     vi.mocked(csrfFetch).mockResolvedValueOnce({ task: { id: "task_1" } }).mockResolvedValueOnce({ tasks: [] });
     render(<ScheduledTaskListClient tasks={[{ ...task, approvalRequired: false }]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
+    expect(csrfFetch).not.toHaveBeenCalled();
+    await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
     expect(await screen.findByRole("status")).toHaveTextContent("已开始运行，结果稍后显示在最近日志中");
   });
 
@@ -197,6 +203,9 @@ describe("ScheduledTaskListClient", () => {
     vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("重试无需逐次审批的任务需要命令执行权限"));
     const { container } = render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
+    expect(csrfFetch).not.toHaveBeenCalled();
+    await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("重试无需逐次审批的任务需要命令执行权限");
     // A toast, which stays in view; the notice above the toolbar was off screen from the tenth task down.
@@ -349,5 +358,65 @@ describe("ScheduledTaskListClient", () => {
         restore();
       }
     });
+  });
+});
+
+describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable W2B)", () => {
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/scheduled-tasks");
+    vi.clearAllMocks();
+  });
+
+  it("S1-P2-11: lists a task's recent runs with a way to their output and their command request", async () => {
+    const actor = userEvent.setup();
+    const recentRuns = [
+      { id: "run_live", commandRequestId: "cmd_live", status: "RUNNING", manual: false, dispatchedAt: "2026-01-02T02:00:00Z", completedAt: null },
+      { id: "run_old", commandRequestId: "cmd_old", status: "SUPERSEDED", manual: true, dispatchedAt: "2026-01-01T02:00:00Z", completedAt: "2026-01-02T02:00:00Z" },
+    ];
+    render(<ScheduledTaskListClient tasks={[{ ...task, recentRuns }]} servers={servers} canCreate canManage />);
+    await actor.click(screen.getByText("最近 2 次运行"));
+    const rows = within(document.querySelector('[data-task-runs="task_1"]') as HTMLElement).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    // An expired, never-approved request says so instead of reading as a cancelled or failed run.
+    expect(rows[1]).toHaveTextContent("已过期（被更新的一次取代）");
+    expect(rows[1]).toHaveTextContent("手动");
+    expect(within(rows[0]!).getByRole("link", { name: "打开命令请求" })).toHaveAttribute("href", "/requests?requestId=cmd_live");
+    expect(within(rows[0]!).getByRole("button", { name: "查看输出" })).toBeInTheDocument();
+    // A task whose runs the reader may not see lists none.
+    expect(screen.queryByText(/最近 0 次运行/)).not.toBeInTheDocument();
+  });
+
+  it("S1-P2-11: asks before 'Run now', and sends nothing when the dialog is dismissed", async () => {
+    const actor = userEvent.setup();
+    render(<ScheduledTaskListClient tasks={[{ ...task, approvalRequired: false }]} servers={servers} canCreate canManage />);
+    await actor.click(screen.getByRole("button", { name: "立即运行" }));
+    const dialog = await screen.findByRole("dialog", { name: /立即运行“清理日志”/ });
+    // What will happen, on how many servers, and the command itself.
+    expect(dialog).toHaveTextContent("命令会立即在 1 台目标服务器上执行");
+    expect(dialog).toHaveTextContent("journalctl --vacuum-time=7d");
+    await actor.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(csrfFetch).not.toHaveBeenCalled();
+  });
+
+  it("S1-P1-9: warns when a short interval is combined with approval for every run, on the card and in the form", async () => {
+    const actor = userEvent.setup();
+    const frequent = { ...task, cronExpression: "*/5 * * * *", approvalRequired: true };
+    const { unmount } = render(<ScheduledTaskListClient tasks={[frequent]} servers={servers} canCreate canManage />);
+    expect(screen.getByText(/每 15 分钟或更短就会运行一次，且每次都需要审批/)).toBeInTheDocument();
+    unmount();
+
+    // Unattended, or on a slower schedule: nothing to warn about.
+    const quiet = render(<ScheduledTaskListClient tasks={[{ ...frequent, approvalRequired: false }, { ...task, id: "task_2", approvalRequired: true }]} servers={servers} canCreate canManage canApprove />);
+    expect(screen.queryByText(/每 15 分钟或更短/)).not.toBeInTheDocument();
+    quiet.unmount();
+
+    render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage canApprove />);
+    await actor.click(screen.getByRole("button", { name: "创建定时任务" }));
+    expect(screen.queryByText(/每 15 分钟或更短/)).not.toBeInTheDocument();
+    await actor.click(screen.getByRole("button", { name: "每5分钟" }));
+    expect(screen.getByText(/每 15 分钟或更短就会运行一次，且每次都需要审批/)).toBeInTheDocument();
+    await actor.click(screen.getByRole("checkbox", { name: "每次运行前需要审批" }));
+    expect(screen.queryByText(/每 15 分钟或更短/)).not.toBeInTheDocument();
   });
 });

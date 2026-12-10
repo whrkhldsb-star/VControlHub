@@ -243,8 +243,34 @@ func TestDirectoryPermissions(t *testing.T) {
 	if err := os.Link(outside, filepath.Join(dir, "alias")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.handle(operation{Op: "checksum", Path: "alias"}); !errors.Is(err, denied) {
-		t.Fatal("hard link opened", err)
+	// A file with a second name may be read (rsync --link-dest and rsnapshot
+	// backups are made of such files), but not opened for a change.
+	aliasInfo, err := s.handle(operation{Op: "stat", Path: "alias"})
+	if err != nil || aliasInfo.Entry == nil {
+		t.Fatal("hard link not listed", err)
+	}
+	sum, err := s.handle(operation{Op: "checksum", Path: "alias", Version: aliasInfo.Entry.Version})
+	if err != nil || sum.Digest != digest([]byte("fixture")) {
+		t.Fatalf("hard link checksum: %q, %v", sum.Digest, err)
+	}
+	part, err := s.handle(operation{Op: "read", Path: "alias", Version: aliasInfo.Entry.Version, Offset: 0, Length: 7})
+	if err != nil || string(part.Data) != "fixture" {
+		t.Fatalf("hard link read: %q, %v", part.Data, err)
+	}
+	if f, err := s.openRegular("alias", os.O_RDONLY); !errors.Is(err, denied) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatal("hard link opened by a path that may change it", err)
+	}
+	if f, err := s.openRegularLinks("alias", os.O_RDWR, true); !errors.Is(err, denied) {
+		if f != nil {
+			f.Close()
+		}
+		t.Fatal("hard link opened for writing", err)
+	}
+	if _, err := s.handle(operation{Op: "stat", Path: "alias", Version: aliasInfo.Entry.Version, Step: "rename-identity"}); !errors.Is(err, denied) {
+		t.Fatal("hard link accepted for a move", err)
 	}
 	if err := os.Symlink(outside, filepath.Join(dir, "linked")); err == nil {
 		if _, err = s.handle(operation{Op: "stat", Path: "linked"}); err == nil {

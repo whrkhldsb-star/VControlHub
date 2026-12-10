@@ -180,6 +180,17 @@ export const zh: Record<string, string> = {
 	"requestsPage.focused.title": "定位的命令申请",
 	"requestsPage.focused.viewAll": "查看全部申请",
 	"requestsPage.focused.notFound": "未找到这条命令申请，或当前客户范围内无权查看。",
+	"requestsPage.review.riskAckLabel.denylisted": "我已确认：这条命令命中了高危黑名单（破坏性或远程执行管道），仍然批准执行。",
+	"requestsPage.review.riskAckLabel.critical": "我已确认：这条命令被评为“严重”风险，仍然批准执行。",
+	"requestsPage.review.individualOnly": "此请求风险较高，需要单独审批并勾选确认，不能批量批准。",
+	"requestsPage.batch.requiresIndividualReview": "请求 {id} 为严重风险、黑名单命令或受保护配置变更，必须单独审批并确认风险。",
+	"requestsPage.batch.errorIndividualOnly": "所选 {count} 个请求均需单独审批并确认风险，未批量批准任何请求。",
+	"requestsPage.card.approvalReason": "需要审批的原因：{reason}",
+	"requestsPage.card.approvalPolicyLink": "调整审批策略",
+	"requestsPage.approvalReason.policy_always": "审批策略要求此来源的命令一律审批",
+	"requestsPage.approvalReason.denylisted_command": "命令命中高危黑名单",
+	"requestsPage.approvalReason.risk_high": "命令被评为高风险或严重风险，策略要求高风险命令审批",
+	"requestsPage.approvalReason.requested": "提交者选择了审批、没有直接执行权限，或该定时任务设置为每次执行都需审批",
 };
 
 export const en: Record<string, string> = {
@@ -347,4 +358,15 @@ export const en: Record<string, string> = {
 	"requestsPage.focused.title": "Selected command request",
 	"requestsPage.focused.viewAll": "View all requests",
 	"requestsPage.focused.notFound": "This command request could not be found, or is outside your current customer scope.",
+	"requestsPage.review.riskAckLabel.denylisted": "I understand this command is on the denylist (destructive or a remote-code pipe) and approve it anyway.",
+	"requestsPage.review.riskAckLabel.critical": "I understand this command is rated critical risk and approve it anyway.",
+	"requestsPage.review.individualOnly": "This request is high-risk: it is approved on its own, with the acknowledgement below, and cannot be batch-approved.",
+	"requestsPage.batch.requiresIndividualReview": "Request {id} is critical-risk, denylisted or changes a protected config file: review it individually and acknowledge the risk.",
+	"requestsPage.batch.errorIndividualOnly": "{count} selected {count|request|requests} must be reviewed individually with a risk acknowledgement; none were batch-approved.",
+	"requestsPage.card.approvalReason": "Why approval is required: {reason}",
+	"requestsPage.card.approvalPolicyLink": "Change approval policy",
+	"requestsPage.approvalReason.policy_always": "The approval policy requires review for every command of this origin",
+	"requestsPage.approvalReason.denylisted_command": "The command is on the high-risk denylist",
+	"requestsPage.approvalReason.risk_high": "The command is rated high or critical risk, and the policy requires review for high-risk commands",
+	"requestsPage.approvalReason.requested": "The submitter asked for review, may not execute commands directly, or the schedule is set to need approval for every run",
 };

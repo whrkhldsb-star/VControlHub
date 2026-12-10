@@ -7,7 +7,7 @@ import { checkSecurityChallenge } from "./security-challenge-budget";
 import { verifyTwoFactorChallenge } from "./two-factor-challenge";
 import { AuthError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { assertSessionCredentialBinding, captureSessionCredentialBinding, consumeSessionRecoveryGrace, sessionRecoveryGraceExpiresAt, type SessionPayload } from "./session";
+import { assertSessionCredentialBinding, captureSessionCredentialBinding, consumeSessionRecoveryGrace, revokeUserApiTokens, sessionRecoveryGraceExpiresAt, type SessionPayload } from "./session";
 import { verifyPassword } from "./password";
 import { isAcceptableTwoFactorCodeShape } from "./two-factor-challenge-shape";
 
@@ -25,9 +25,19 @@ export const factorSettingsProof = z.union([
   z.object({ currentPassword: z.string().min(1).max(128) }).strict(),
 ]);
 
+export type TwoFactorChangeOptions = {
+  /**
+   * Whether the change also revokes the API tokens the account created (default: yes). Turning the second
+   * factor on or off changes how the account is protected; a fresh set of recovery codes does not, and
+   * must leave the owner's automation alone.
+   */
+  revokeApiTokens?: boolean;
+};
+
 /** Spending a one-use factor and committing the authorized change must succeed together. */
 export async function changeTwoFactorWithProof<T>(
   session: SessionPayload, input: z.infer<typeof factorSettingsProof>, mutation: () => { data: FactorUpdate; value: T },
+  options: TwoFactorChangeOptions = {},
 ) {
   if (session.mustChangePassword && !("currentPassword" in input)) throw new ForbiddenError(t("apiCopy.password.change.required.77288ba7"));
   if ("code" in input && !isAcceptableTwoFactorCodeShape(input.code)) throw new ValidationError(t("api.auth.twoFactor.invalidCode"));
@@ -54,8 +64,8 @@ export async function changeTwoFactorWithProof<T>(
       usedRecoveryCode = proof.usedRecoveryCode;
     }
     const { data, value } = mutation();
-    const credentialBinding = await updateTwoFactorCredentials(session, user, data, tx);
-    return { credentialBinding, usedRecoveryCode, value };
+    const { credentialBinding, revokedApiTokens } = await applyTwoFactorCredentials(session, user, data, tx, options);
+    return { credentialBinding, usedRecoveryCode, value, revokedApiTokens };
   }), changed => changed !== null);
   if (!result) throw new ValidationError("currentPassword" in input ? t("api.auth.twoFactor.recoveryGraceRefused") : t("api.auth.twoFactor.invalidCode"));
   return result;
@@ -67,8 +77,20 @@ export async function updateTwoFactorCredentials(
   verified: TwoFactorCredentialSnapshot,
   data: FactorUpdate,
   db?: Prisma.TransactionClient,
+  options: TwoFactorChangeOptions = {},
 ): Promise<ReturnType<typeof captureSessionCredentialBinding>> {
-  if (!db) return prisma.$transaction(tx => updateTwoFactorCredentials(session, verified, data, tx));
+  return (await applyTwoFactorCredentials(session, verified, data, db, options)).credentialBinding;
+}
+
+/** {@link updateTwoFactorCredentials}, also saying how many API tokens the change revoked. */
+export async function applyTwoFactorCredentials(
+  session: SessionPayload,
+  verified: TwoFactorCredentialSnapshot,
+  data: FactorUpdate,
+  db?: Prisma.TransactionClient,
+  options: TwoFactorChangeOptions = {},
+): Promise<{ credentialBinding: ReturnType<typeof captureSessionCredentialBinding>; revokedApiTokens: number }> {
+  if (!db) return prisma.$transaction(tx => applyTwoFactorCredentials(session, verified, data, tx, options));
   // A revocation can land after the API guard but before the credential read.
   // That newer database snapshot must not refresh the revoked caller's cookie.
   assertSessionCredentialBinding(session, verified);
@@ -86,15 +108,15 @@ export async function updateTwoFactorCredentials(
   if (changed.count !== 1) {
     throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
   }
-  // Revoke active API bearer tokens alongside cookie sessions whenever 2FA posture changes.
-  await db.apiToken.updateMany({
-    where: { createdBy: session.userId, revokedAt: null },
-    data: { revokedAt: new Date() },
-  });
+  // Revoke active API bearer tokens alongside cookie sessions whenever 2FA posture changes — and only then.
+  const revokedApiTokens = options.revokeApiTokens === false ? 0 : await revokeUserApiTokens(db, session.userId);
   // Carry the exact state installed by this operation through cookie minting.
   // Re-reading a newer epoch would bless a concurrent reset we never proved.
-  return captureSessionCredentialBinding({
-    passwordHash: verified.passwordHash,
-    sessionEpoch: verified.sessionEpoch + 1,
-  });
+  return {
+    credentialBinding: captureSessionCredentialBinding({
+      passwordHash: verified.passwordHash,
+      sessionEpoch: verified.sessionEpoch + 1,
+    }),
+    revokedApiTokens,
+  };
 }

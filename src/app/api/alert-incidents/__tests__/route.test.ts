@@ -5,7 +5,8 @@ import { NotFoundError } from "@/lib/errors";
 /**
  * Contract tests for `/api/alert-incidents`.
  *
- * Both methods sit behind `notification:manage`. The tenant boundary lives in
+ * Both methods are for `notification:manage` (an API token needs that scope; a browser session without it
+ * is admitted only for the rules that name it on call — see fable-w3a-fixes.test.ts). The tenant boundary lives in
  * `@/lib/alert/incidents` (see `src/lib/alert/__tests__/incidents.test.ts`),
  * which cross-checks the incident's rule *and* its server against `teamWhere`
  * and throws NotFoundError — deliberately not ForbiddenError — for anything
@@ -26,6 +27,7 @@ import { NotFoundError } from "@/lib/errors";
 const mocks = vi.hoisted(() => ({
 	listAlertIncidents: vi.fn(),
 	acknowledgeAlertIncident: vi.fn(),
+	hasAlertOnCallDuty: vi.fn(),
 	auditUserAction: vi.fn(),
 	guardCalls: [] as Record<string, unknown>[],
 }));
@@ -33,6 +35,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/alert/incidents", () => ({
 	listAlertIncidents: mocks.listAlertIncidents,
 	acknowledgeAlertIncident: mocks.acknowledgeAlertIncident,
+	hasAlertOnCallDuty: mocks.hasAlertOnCallDuty,
 }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 
@@ -114,13 +117,26 @@ describe("/api/alert-incidents", () => {
 	});
 
 	describe("guard options", () => {
-		it("gates both methods on notification:manage", async () => {
-			await route.GET(req("GET"));
-			await route.POST(req("POST", { incidentId: "inc_1", openedAt }));
+		it("gates API tokens on notification:manage for both methods", async () => {
+			const bearer = (method: string, body?: unknown) => {
+				const request = req(method, body);
+				request.headers.set("authorization", "Bearer vch_token");
+				return request;
+			};
+			await route.GET(bearer("GET"));
+			await route.POST(bearer("POST", { incidentId: "inc_1", openedAt }));
 			expect(mocks.guardCalls.map((o) => o.permission)).toEqual([
 				"notification:manage",
 				"notification:manage",
 			]);
+		});
+
+		it("admits a signed-in browser session and decides in the handler (managers, or the on-call accounts)", async () => {
+			await route.GET(req("GET"));
+			await route.POST(req("POST", { incidentId: "inc_1", openedAt }));
+			expect(mocks.guardCalls.map((o) => [o.permission, o.requireAuth])).toEqual([[undefined, true], [undefined, true]]);
+			// The operator session of this file manages alerts: the whole scope, not the on-call slice.
+			expect(mocks.hasAlertOnCallDuty).not.toHaveBeenCalled();
 		});
 
 		it("rate-limits both methods", async () => {
@@ -134,12 +150,12 @@ describe("/api/alert-incidents", () => {
 		it("passes the session so incidents stay team-scoped", async () => {
 			const res = await route.GET(req("GET"));
 			expect(res.status).toBe(200);
-			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: undefined, session });
+			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: undefined, session, onCallOnly: false });
 		});
 
 		it("forwards a status filter", async () => {
 			await route.GET(req("GET", undefined, "https://a.test/api/alert-incidents?status=RESOLVED"));
-			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: "RESOLVED", session });
+			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: "RESOLVED", session, onCallOnly: false });
 		});
 
 		it("rejects an unknown status as 400, not 500", async () => {
@@ -178,6 +194,8 @@ describe("/api/alert-incidents", () => {
 				createdAt: "2026-08-31T10:00:00.000Z",
 				escalationMinutes: 15,
 				onCallUserIds: ["u_2"],
+				canAcknowledge: true,
+				ownedByPlatform: false,
 			});
 		});
 
@@ -266,6 +284,7 @@ describe("/api/alert-incidents", () => {
 				incidentId: "inc_1", openedAt,
 				userId: "u_1",
 				session,
+				onCallOnly: false,
 			});
 			expect(mocks.auditUserAction).toHaveBeenCalledWith(
 				"u_1",

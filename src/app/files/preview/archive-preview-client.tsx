@@ -6,10 +6,13 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { formatBytes as formatBytesShared } from "@/lib/format/bytes";
 import { ActionButton, ButtonLink } from "@/components/action-button";
-import { FolderOpen, RefreshCw } from "@/components/icons";
+import { Download, FolderOpen, RefreshCw } from "@/components/icons";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
 import { FileTypeIcon } from "../file-entry-icons";
-import { buildSearchHref } from "../file-entry-utils";
+import { appendDownloadFlag, buildNodeDownloadHref, buildSearchHref } from "../file-entry-utils";
+
+/** Drivers whose files the hub can hand out for download. */
+const DOWNLOAD_DRIVERS = new Set(["SFTP", "WEBDAV", "AGENT"]);
 
 type ArchiveEntry = {
 	name: string;
@@ -33,10 +36,13 @@ export function ArchivePreviewClient({
 	driver: string;
 }) {
 	const { t } = useI18n();
+	// The listing reads the archive from the hub's own disk, so it exists for LOCAL nodes only. Asking for it
+	// on an SFTP, WebDAV or Agent node used to end in an error (S3-P2-4): say so and offer the download.
+	const remote = driver !== "LOCAL";
 	const [entries, setEntries] = useState<ArchiveEntry[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	// The listing loads as soon as the archive opens.
-	const [loading, setLoading] = useState(true);
+	const [loading, setLoading] = useState(!remote);
 	const [extracting, startExtractTransition] = useTransition();
 	const [extractResult, setExtractResult] = useState<{ tone: "ok" | "error"; text: string; folder?: string } | null>(null);
 	const requestRef = useRef(0);
@@ -64,8 +70,9 @@ export function ArchivePreviewClient({
 	}, [t]);
 
 	useEffect(() => {
+		if (remote) return;
 		settle(++requestRef.current, requestContents());
-	}, [requestContents, settle]);
+	}, [remote, requestContents, settle]);
 
 	function loadArchiveContents() {
 		setLoading(true);
@@ -95,6 +102,23 @@ export function ArchivePreviewClient({
 
 	const canExtract = driver === "LOCAL" && EXTRACTABLE.test(name) && Boolean(entries?.length);
 
+	if (remote) {
+		const downloadHref = DOWNLOAD_DRIVERS.has(driver) && nodeId && relativePath
+			? appendDownloadFlag(buildNodeDownloadHref(driver, nodeId, relativePath))
+			: null;
+		return (
+			<div className="flex flex-col items-start gap-4">
+				<Notice tone="info" title={t("archivePreview.remote.title")}>{t("archivePreview.remote.description")}</Notice>
+				{downloadHref ? (
+					<a href={downloadHref} download data-action-button="" data-variant="primary" data-size="md">
+						<Download aria-hidden />
+						<span>{t("archivePreview.remote.download")}</span>
+					</a>
+				) : null}
+			</div>
+		);
+	}
+
 	return (
 		<div className="space-y-4">
 			<div className="flex flex-wrap items-center gap-2">
@@ -106,7 +130,6 @@ export function ArchivePreviewClient({
 				<ActionButton variant="secondary" icon={<RefreshCw aria-hidden />} onClick={loadArchiveContents} disabled={loading}>
 					{loading ? t("archivePreview.loading") : t("archivePreview.refreshList")}
 				</ActionButton>
-				{driver !== "LOCAL" && <p>{t("filesPage.remoteArchive")}</p>}
 				{canExtract ? <span className="text-xs text-[var(--text-muted)]">{t("archivePreview.extractHint")}</span> : null}
 			</div>
 

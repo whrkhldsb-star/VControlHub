@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { dockerReadStatus, dockerRequest } from "@/lib/docker/engine-client";
+import { dockerReadStatus, dockerRequest, type DockerEngineResult } from "@/lib/docker/engine-client";
 import { parseDockerStats } from "@/lib/docker/stats";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -22,11 +22,20 @@ import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
+import {
+  annotateControlPlane, assertControlPlaneActionAllowed, classifyControlPlane, findAddressedContainer, HubTargetUnverifiedError,
+  resolveHubHostTarget, type SelfProtectionContainer,
+} from "@/lib/docker/self-protection";
 
 const containerActionSchema = z.object({
   id: z.string().min(1),
   action: z.enum(["start", "stop", "restart", "remove"]),
   serverId: z.string().trim().min(1).optional(),
+  /**
+   * The operator typed the container's name to confirm a restart (or a stop of the database and the other
+   * services) of VControlHub's own control plane on the hub host. Ignored everywhere else.
+   */
+  confirmSelfTarget: z.boolean().optional(),
 });
 
 
@@ -39,6 +48,29 @@ function isValidDockerId(value: string): boolean {
 /** Validate tail parameter: only allow positive integers */
 function isValidTail(value: string): boolean {
   return /^\d{1,5}$/.test(value) && parseInt(value, 10) <= 50000;
+}
+
+/**
+ * The name of the container an action addresses, for its audit row: an id says little to whoever reads the
+ * log later, and a removed container cannot be looked up any more. Taken from the list already read for the
+ * hub host's self-protection, else asked of the engine; null when neither answers (the action is not held up).
+ */
+async function addressedContainerName(
+  id: string,
+  target: { serverId?: string; expectedTeamId?: string | null; expectedEndpoint?: SshEndpointIdentity },
+  listed: SelfProtectionContainer[] | null,
+): Promise<string | null> {
+  // The daemon's own list, read a moment ago, is the answer when there is one: no second request.
+  if (listed) return findAddressedContainer(listed, id)?.Names?.[0]?.replace(/^\//, "") ?? null;
+  try {
+    const { result } = await dockerRequest(`/containers/${id}/json`, {
+      ...target, unavailableData: null, loggerScope: "api:docker:containers", timeoutMs: 5_000,
+    });
+    const name = result.ok && result.data && typeof result.data === "object" ? (result.data as { Name?: unknown }).Name : null;
+    return typeof name === "string" && name ? name.replace(/^\//, "") : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -175,7 +207,12 @@ export async function GET(req: NextRequest) {
         "/containers/json?all=true",
         { serverId, expectedTeamId, expectedEndpoint, unavailableData: [], loggerScope: "api:docker:containers" },
       );
-      return NextResponse.json({ ...listResult, dockerScope: listScope }, { status: dockerReadStatus(listResult) });
+      // On the hub host the list includes VControlHub's own containers: mark them, so the page can say so
+      // before anyone stops the service they are using.
+      const listed = !serverId && listResult.ok && Array.isArray(listResult.data)
+        ? { ...listResult, data: annotateControlPlane(listResult.data as SelfProtectionContainer[]) }
+        : listResult;
+      return NextResponse.json({ ...listed, dockerScope: listScope }, { status: dockerReadStatus(listResult) });
     },
   );
 }
@@ -190,7 +227,7 @@ export async function POST(req: NextRequest) {
       bodySchema: containerActionSchema,
     },
     async ({ session, body }) => {
-      const { id, action, serverId } = body;
+      const { id, action, serverId, confirmSelfTarget } = body;
 
       // Validate container ID to prevent path traversal
       if (!isValidDockerId(id)) {
@@ -213,20 +250,61 @@ export async function POST(req: NextRequest) {
         if (!hubAccess.ok) return hubAccess.response;
       }
 
+      // The hub host runs VControlHub itself. Stopping or removing the container this API answers from cannot
+      // be undone from here, and the database and the other services need a typed confirmation.
+      let selfTarget = false;
+      let containers: SelfProtectionContainer[] | null = null;
+      // What the engine is asked to act on. On the hub host: the full id of the container the guard checked, never
+      // the request's own spelling (the daemon takes id prefixes this route does not match).
+      let engineId = id;
+      // The hub host's engine did not answer the list: reported as unavailable below, and nothing is sent to it.
+      let unavailable: DockerEngineResult | null = null;
+      if (!serverId && action !== "start") {
+        let listed: DockerEngineResult;
+        try {
+          ({ result: listed } = await dockerRequest("/containers/json?all=true", {
+            unavailableData: [], loggerScope: "api:docker:containers",
+          }));
+        } catch {
+          // Without the list nothing says whether the target is VControlHub itself: the action is not sent.
+          throw new HubTargetUnverifiedError();
+        }
+        if (listed.dockerAvailable === false) {
+          unavailable = listed;
+        } else {
+          if (!listed.ok || !Array.isArray(listed.data)) throw new HubTargetUnverifiedError();
+          containers = listed.data as SelfProtectionContainer[];
+          // A target the list does not hold is refused here (404): it is never left to the daemon to resolve.
+          const addressed = resolveHubHostTarget(containers, id);
+          assertControlPlaneActionAllowed({ containers, targets: [addressed], action, confirmSelfTarget });
+          selfTarget = classifyControlPlane(containers).has(addressed.Id);
+          engineId = addressed.Id;
+        }
+      }
+
+      // The name for the audit row: from the list when one was read, else asked of the engine — before a removal
+      // (a removed container cannot be looked up), after any other action (so it does not hold the action up).
+      const nameTarget = { serverId, expectedTeamId, expectedEndpoint };
+      const lookUpNameFirst = Boolean(containers) || action === "remove";
+      const nameBefore = lookUpNameFirst ? await addressedContainerName(id, nameTarget, containers) : null;
+
       const actionMap: Record<string, { path: string; method: string }> = {
-        start: { path: `/containers/${id}/start`, method: "POST" },
-        stop: { path: `/containers/${id}/stop`, method: "POST" },
-        restart: { path: `/containers/${id}/restart`, method: "POST" },
-        remove: { path: `/containers/${id}?force=true`, method: "DELETE" },
+        start: { path: `/containers/${engineId}/start`, method: "POST" },
+        stop: { path: `/containers/${engineId}/stop`, method: "POST" },
+        restart: { path: `/containers/${engineId}/restart`, method: "POST" },
+        remove: { path: `/containers/${engineId}?force=true`, method: "DELETE" },
       };
 
       const target = actionMap[action]!;
-      const { result } = await dockerRequest(target.path, {
+      const { result } = unavailable ? { result: unavailable } : await dockerRequest(target.path, {
         method: target.method,
         serverId, expectedTeamId, expectedEndpoint,
         unavailableData: {},
         loggerScope: "api:docker:containers",
       });
+      const containerName = lookUpNameFirst || result.dockerAvailable === false
+        ? nameBefore
+        : await addressedContainerName(id, nameTarget, null);
       // Engine unavailable is not a successful lifecycle action (do not 200 + ok:true).
       if (result.dockerAvailable === false) {
         await auditUserAction(
@@ -234,6 +312,7 @@ export async function POST(req: NextRequest) {
           `docker.container.${action}`,
           {
             containerId: id,
+            containerName,
             serverId: serverId || "hub-host",
             status: 503,
             ok: false,
@@ -258,11 +337,13 @@ export async function POST(req: NextRequest) {
         `docker.container.${action}`,
         {
           containerId: id,
+          containerName,
           serverId: serverId || "hub-host",
           status: result.status,
           ok: result.ok,
+          ...(selfTarget ? { selfTarget: true } : {}),
         },
-        action === "remove" ? "WARNING" : "INFO",
+        action === "remove" || selfTarget ? "WARNING" : "INFO",
         expectedTeamId ?? null,
       );
       // 304 is what Docker answers to starting a running or stopping a stopped container: the wanted state already

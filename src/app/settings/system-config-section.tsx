@@ -15,8 +15,38 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { CONFIG_MAX_FILE_BYTES, EXPORT_SCHEMA_VERSION } from "@/lib/system/config-format";
 import type { ExportFile, ImportPreview } from "@/lib/system/config-schema";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
+import { formatBytes } from "@/lib/format/bytes";
+import { UI_INPUT } from "@/lib/ui/classes";
 import { ActionButton } from "@/components/action-button";
-import { Notice } from "@/components/ui-primitives";
+import { ConfirmDialog } from "@/components/confirm-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import { FormField, Notice } from "@/components/ui-primitives";
+import { ApiError } from "@/lib/http/api-client-error";
+
+/** A full export waiting for the password that releases it: where it goes and under which file name. */
+type PendingFullExport = { scope: "team" | "global"; prefix: string; purpose: "export" | "backup" };
+
+/** A failed preview or import: the sentence, the step it stopped at and the server's reason when it gave one. */
+type ImportFailure = { message: string; stage?: string; reason?: string };
+
+/** Codes the import API answers with; shown raw they told an administrator nothing. */
+const IMPORT_ERROR_KEYS: Record<string, string> = {
+  IMPORT_PREVIEW_FAILED: "systemConfig.import.error.previewFailed",
+  IMPORT_ROLLED_BACK: "systemConfig.import.error.rolledBack",
+  IMPORT_FAILED: "systemConfig.import.error.failed",
+  IMPORT_PARTIAL_FAILURE: "systemConfig.import.error.partial",
+};
+
+/** Table names the preview already translates, under the name the import reports them by. */
+const STAGE_TABLE_ALIASES: Record<string, string> = { userStorageAccess: "storageAccess", userServerAccess: "serverAccess" };
+
+/** Sum of what the previewed import will create, overwrite and leave alone. */
+export function previewTotals(preview: Pick<ImportPreview, "summary">): { create: number; update: number; skip: number } {
+  return Object.values(preview.summary).reduce(
+    (total, counts) => ({ create: total.create + counts.create, update: total.update + counts.update, skip: total.skip + counts.skip }),
+    { create: 0, update: 0, skip: 0 },
+  );
+}
 
 export function SystemConfigSection({
   isPlatformAdmin = false,
@@ -40,7 +70,8 @@ export function SystemConfigSection({
   const [selectedFileName, setSelectedFileName] = useState("");
   const [fileError, setFileError] = useState<string | null>(null);
 
-  const [overwrite, setOverwrite] = useState(true);
+  // Off by default: replacing existing users, servers and settings is the destructive choice and has to be made.
+  const [overwrite, setOverwrite] = useState(false);
   const [importUsers, setImportUsers] = useState(true);
   const [importSettings, setImportSettings] = useState(true);
 
@@ -49,10 +80,18 @@ export function SystemConfigSection({
 
   const [executing, setExecuting] = useState(false);
   const [result, setResult] = useState<{ created: number; updated: number; skipped: number } | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  const [importError, setImportError] = useState<ImportFailure | null>(null);
+  const [confirmingImport, setConfirmingImport] = useState(false);
+  const [backupState, setBackupState] = useState<"idle" | "exporting" | "done">("idle");
+  const [backupError, setBackupError] = useState<string | null>(null);
 
   const [exportMode, setExportMode] = useState<"standard" | "full">("standard");
   const [exportScope, setExportScope] = useState<"team" | "global">("team");
+  // A full export takes the current password again (the API refuses it without): asked for in a dialog.
+  const [pendingFullExport, setPendingFullExport] = useState<PendingFullExport | null>(null);
+  const [stepUpPassword, setStepUpPassword] = useState("");
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
   const readerRef = useRef<FileReader | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const executingRef = useRef(false);
@@ -73,29 +112,113 @@ export function SystemConfigSection({
     previewRequest.current = null;
   }, []);
 
+  /** The server's code as a sentence, with the failing step and its reason when the answer carries them. */
+  function describeImportFailure(err: unknown, fallbackKey: string): ImportFailure {
+    const body = err instanceof ApiError ? err.body : null;
+    const code = typeof body?.error === "string" ? body.error : err instanceof Error ? err.message : "";
+    const failure = body?.failure && typeof body.failure === "object" ? body.failure as { stage?: unknown; reason?: unknown } : null;
+    const known = IMPORT_ERROR_KEYS[code];
+    return {
+      message: known ? t(known) : getErrorMessage(err, t(fallbackKey)),
+      ...(typeof failure?.stage === "string" ? { stage: failure.stage } : {}),
+      ...(typeof failure?.reason === "string" && failure.reason ? { reason: failure.reason } : {}),
+    };
+  }
+
+  function stageLabel(stage: string): string {
+    const own = `systemConfig.import.stage.${stage}`;
+    const ownLabel = t(own);
+    if (ownLabel !== own) return ownLabel;
+    const table = `systemConfig.import.preview.table.${STAGE_TABLE_ALIASES[stage] ?? stage}`;
+    const tableLabel = t(table);
+    return tableLabel !== table ? tableLabel : stage;
+  }
+
   // ── Export ──────────────────────────────────────────────
 
+  async function downloadExport(mode: "standard" | "full", scope: "team" | "global", prefix: string, currentPassword?: string) {
+    // Export returns a file body — use raw Response mode (default csrfFetch auto-parses JSON). A full export is a
+    // POST that carries the current password: the API refuses it as a link.
+    const request = mode === "full"
+      ? {
+        url: "/api/system/export",
+        init: {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "full", scope, currentPassword: currentPassword ?? "" }),
+        },
+      }
+      : { url: `/api/system/export?mode=standard&scope=${scope}`, init: { method: "GET" } };
+    const res = await csrfFetch<Response>(request.url, { ...request.init, raw: true });
+    // Taken as it comes, a refusal is not thrown: quote its sentence, which used to be dropped.
+    if (!res.ok) throw new Error((await readRefusal(res)) || t("systemConfig.export.error"));
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${prefix}-${scope}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+
+  function askForPassword(pending: PendingFullExport) {
+    setStepUpPassword("");
+    setStepUpError(null);
+    setPendingFullExport(pending);
+  }
+
+  /** One click before an import: the whole platform's current configuration, in the export mode chosen above. */
+  async function handleBackupExport() {
+    if (exportMode === "full") {
+      askForPassword({ scope: "global", prefix: "vch-config-backup", purpose: "backup" });
+      return;
+    }
+    setBackupState("exporting");
+    setBackupError(null);
+    try {
+      await downloadExport(exportMode, "global", "vch-config-backup");
+      setBackupState("done");
+    } catch (err) {
+      setBackupError(getErrorMessage(err, t("systemConfig.export.error")));
+      setBackupState("idle");
+    }
+  }
+
   async function handleExport() {
+    if (exportMode === "full") {
+      askForPassword({ scope: exportScope, prefix: "vch-config", purpose: "export" });
+      return;
+    }
     setExporting(true);
     setExportError(null);
     try {
-      // Export returns a file body — use raw Response mode (default csrfFetch auto-parses JSON).
-      const res = await csrfFetch<Response>(`/api/system/export?mode=${exportMode}&scope=${exportScope}`, { method: "GET", raw: true });
-      // Taken as it comes, a refusal is not thrown: quote its sentence, which used to be dropped.
-      if (!res.ok) throw new Error((await readRefusal(res)) || t("systemConfig.export.error"));
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `vch-config-${exportScope}-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      await downloadExport(exportMode, exportScope, "vch-config");
     } catch (err) {
       setExportError(getErrorMessage(err, t("systemConfig.export.error")));
     } finally {
       setExporting(false);
+    }
+  }
+
+  /** The password was given: the full export runs; a refusal stays in the dialog, where the password is corrected. */
+  async function confirmFullExport() {
+    if (!pendingFullExport || stepUpBusy || !stepUpPassword) return;
+    const pending = pendingFullExport;
+    setStepUpBusy(true);
+    setStepUpError(null);
+    if (pending.purpose === "backup") setBackupState("exporting");
+    try {
+      await downloadExport("full", pending.scope, pending.prefix, stepUpPassword);
+      setPendingFullExport(null);
+      setStepUpPassword("");
+      if (pending.purpose === "backup") setBackupState("done");
+    } catch (err) {
+      setStepUpError(getErrorMessage(err, t("systemConfig.export.error")));
+      if (pending.purpose === "backup") setBackupState("idle");
+    } finally {
+      setStepUpBusy(false);
     }
   }
 
@@ -113,7 +236,7 @@ export function SystemConfigSection({
     if (!file) return;
     // Leave room for the options sent alongside the file.
     if (file.size > CONFIG_MAX_FILE_BYTES) {
-      setFileError(t("systemConfig.import.fileTooLarge", { limit: `${CONFIG_MAX_FILE_BYTES} B` }));
+      setFileError(t("systemConfig.import.fileTooLarge", { limit: formatBytes(CONFIG_MAX_FILE_BYTES) }));
       return;
     }
 
@@ -170,11 +293,12 @@ export function SystemConfigSection({
         }),
       });
       if (previewRequest.current !== controller) return;
-      if (!data.preview) throw new Error(data.error || t("systemConfig.import.previewFailed"));
+      if (!data.preview) throw new Error(data.error || "IMPORT_PREVIEW_FAILED");
       setPreview(data.preview);
+      setBackupState("idle");
     } catch (err) {
       if (previewRequest.current !== controller) return;
-      setImportError(getErrorMessage(err, t("systemConfig.import.result.error")));
+      setImportError(describeImportFailure(err, "systemConfig.import.error.previewFailed"));
     } finally {
       if (previewRequest.current === controller) {
         previewRequest.current = null;
@@ -208,16 +332,19 @@ export function SystemConfigSection({
       });
       if (data.result) {
         setResult(data.result);
+        // Only a finished import retires its preview. A failed one keeps it: what was about to be written is
+        // exactly what the administrator needs next to the reason it was refused.
+        setPreview(null);
         if (importSettings) onSettingsImported?.();
       } else {
-        setImportError(data.error || t("systemConfig.import.result.error"));
+        setImportError(describeImportFailure(new Error(data.error || "IMPORT_FAILED"), "systemConfig.import.result.error"));
       }
     } catch (err) {
-      setImportError(getErrorMessage(err, t("systemConfig.import.result.error")));
+      setImportError(describeImportFailure(err, "systemConfig.import.result.error"));
     } finally {
       executingRef.current = false;
-      setPreview(null);
       setExecuting(false);
+      setConfirmingImport(false);
     }
   }
 
@@ -320,6 +447,41 @@ export function SystemConfigSection({
           <p className="text-sm text-[var(--danger)] light:text-[var(--danger)]">{exportError}</p>
         )}
       </div>
+
+      <Dialog
+        open={pendingFullExport !== null}
+        onClose={() => { if (!stepUpBusy) setPendingFullExport(null); }}
+        busy={stepUpBusy}
+        closeOnBackdrop={false}
+        title={t("systemConfig.export.stepUp.title")}
+        description={t("systemConfig.export.stepUp.desc")}
+        footer={<>
+          <ActionButton type="button" variant="secondary" disabled={stepUpBusy} onClick={() => setPendingFullExport(null)}>
+            {t("common.cancel")}
+          </ActionButton>
+          <ActionButton type="button" variant="warning" loading={stepUpBusy} disabled={!stepUpPassword || stepUpBusy} onClick={() => void confirmFullExport()}>
+            {t("systemConfig.export.stepUp.confirm")}
+          </ActionButton>
+        </>}
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(event) => { event.preventDefault(); void confirmFullExport(); }}
+        >
+          <FormField label={t("systemConfig.export.stepUp.password")} htmlFor="system-export-step-up-password">
+            <input
+              id="system-export-step-up-password"
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={stepUpPassword}
+              onChange={(event) => { setStepUpPassword(event.target.value); setStepUpError(null); }}
+              className={UI_INPUT}
+            />
+          </FormField>
+          {stepUpError ? <Notice tone="danger" compact>{stepUpError}</Notice> : null}
+        </form>
+      </Dialog>
 
       {/* Divider + import: import writes the global RBAC catalog, so it is
           platform-admin only and the API refuses everyone else. */}
@@ -425,7 +587,7 @@ export function SystemConfigSection({
 
             {/* Confirm import button */}
             <ActionButton type="button" variant="primary"
-              onClick={handleExecute}
+              onClick={() => { setBackupError(null); setConfirmingImport(true); }}
               disabled={executing || preview.totalRecords === 0 || preview.issues?.some((issue) => issue.blocking)} className="mt-2"
             >
               {executing ? t("systemConfig.import.executing") : t("systemConfig.import.executeButton")}
@@ -441,8 +603,46 @@ export function SystemConfigSection({
         )}
 
         {importError && (
-          <p className="text-sm text-[var(--danger)] light:text-[var(--danger)]">{importError}</p>
+          <Notice tone="danger" data-testid="system-import-failure">
+            <p>{importError.message}</p>
+            {importError.stage ? <p className="mt-1">{t("systemConfig.import.error.stage", { stage: stageLabel(importError.stage) })}</p> : null}
+            {importError.reason ? <p className="mt-1">{t("systemConfig.import.error.reason", { reason: importError.reason })}</p> : null}
+          </Notice>
         )}
+
+        {preview ? (() => {
+          const totals = previewTotals(preview);
+          return (
+            <ConfirmDialog
+              open={confirmingImport}
+              title={t("systemConfig.import.confirm.title")}
+              confirmVariant={overwrite && totals.update > 0 ? "danger-solid" : "primary"}
+              description={<>
+                <span className="block">{t("systemConfig.import.confirm.counts", totals)}</span>
+                <strong className="mt-2 block font-semibold text-[var(--text-primary)]">
+                  {overwrite
+                    ? t("systemConfig.import.confirm.overwriteOn", { update: totals.update })
+                    : t("systemConfig.import.confirm.overwriteOff")}
+                </strong>
+                <span className="mt-3 flex flex-wrap items-center gap-2">
+                  <ActionButton type="button" size="sm" variant="secondary" loading={backupState === "exporting"} disabled={executing} onClick={() => void handleBackupExport()}>
+                    {t("systemConfig.import.confirm.backupFirst")}
+                  </ActionButton>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {backupState === "done" ? t("systemConfig.import.confirm.backupDone") : t("systemConfig.import.confirm.backupHint")}
+                  </span>
+                </span>
+              </>}
+              cancelLabel={t("common.cancel")}
+              confirmLabel={t("systemConfig.import.executeButton")}
+              busy={executing}
+              error={backupError}
+              closeOnBackdrop={false}
+              onCancel={() => { if (!executing) setConfirmingImport(false); }}
+              onConfirm={() => void handleExecute()}
+            />
+          );
+        })() : null}
       </div>
       </>
       )}

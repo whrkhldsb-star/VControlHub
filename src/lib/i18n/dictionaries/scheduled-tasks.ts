@@ -110,6 +110,14 @@ export const zh: Record<string, string> = {
 	"scheduledTasks.selectAll": "选择全部服务器",
 	"scheduledTasks.clearSelection": "清空选择",
 	"scheduledTasksPage.delete.desc": "即将删除定时任务“{name}”。删除后它不再执行，历史结果也不能再从这里查看。",
+	"scheduledTasksPage.runs.superseded": "已过期（被更新的一次取代）",
+	"scheduledTasksPage.runs.title": "最近 {count} 次运行",
+	"scheduledTasksPage.runs.manual": "手动",
+	"scheduledTasksPage.runs.openRequest": "打开命令请求",
+	"scheduledTasksPage.shortIntervalApproval": "这个任务每 {minutes} 分钟或更短就会运行一次，且每次都需要审批：审批队列里始终只保留最新一次的请求，较早未批准的请求会自动过期。若希望无人值守运行，请由审批人关闭“每次审批”。",
+	"scheduledTasksPage.runNow.confirmTitle": "立即运行“{name}”？",
+	"scheduledTasksPage.runNow.confirmDirect": "这个任务无需逐次审批：确认后命令会立即在 {count} 台目标服务器上执行。",
+	"scheduledTasksPage.runNow.confirmApproval": "确认后会提交一条命令请求，审批通过后在 {count} 台目标服务器上执行。",
 };
 
 export const en: Record<string, string> = {
@@ -217,4 +225,12 @@ export const en: Record<string, string> = {
 	"scheduledTasks.selectAll": "Select all servers",
 	"scheduledTasks.clearSelection": "Clear selection",
 	"scheduledTasksPage.delete.desc": "About to delete the scheduled task “{name}”. It will no longer run, and its past results can no longer be opened from here.",
+	"scheduledTasksPage.runs.superseded": "Expired (superseded by a newer run)",
+	"scheduledTasksPage.runs.title": "Last {count} {count|run|runs}",
+	"scheduledTasksPage.runs.manual": "Manual",
+	"scheduledTasksPage.runs.openRequest": "Open command request",
+	"scheduledTasksPage.shortIntervalApproval": "This task runs every {minutes} {minutes|minute|minutes} or less and needs approval for every run: only the newest request stays in the approval queue, and earlier unapproved ones expire. For unattended runs, have an approver switch off per-run approval.",
+	"scheduledTasksPage.runNow.confirmTitle": "Run “{name}” now?",
+	"scheduledTasksPage.runNow.confirmDirect": "This task runs without per-run approval: the command starts on {count} target {count|server|servers} as soon as you confirm.",
+	"scheduledTasksPage.runNow.confirmApproval": "Confirming files a command request; it runs on {count} target {count|server|servers} once it is approved.",
 };

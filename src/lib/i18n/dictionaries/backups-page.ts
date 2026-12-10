@@ -105,7 +105,7 @@ export const zh: Record<string, string> = {
 	"backupsPage.migration.error": "迁移操作失败",
 	"backupsPage.migration.noPermission": "需要 backup:create 权限才能使用迁移向导。",
 	"backupsPage.migration.restoreNote": "导入不会自动恢复生产数据；恢复仍走原有 RESTORE 确认与 worker。",
-	"backupsPage.create.description": "提交后会创建可审计备份记录并排入后台队列；页面可刷新查看等待中、执行中、已完成或失败状态。",
+	"backupsPage.create.description": "提交后会创建可审计备份记录并排入后台队列；备份等待或执行期间，下方记录会自动更新为执行中、已完成或失败状态。",
 	"backupsPage.coverage.uncoveredTitle": "平台备份不包含本地存储中的文件",
 	"backupsPage.coverage.uncovered": "本地存储目录 {paths} 位于安装目录之外：“文件备份”和“完整备份”都不会包含其中的文件，数据库备份只保存文件的记录。如需由完整备份一并保存，请在环境配置中用 BACKUP_EXTRA_PATHS_JSON 列出这些目录（JSON 数组，绝对路径）后重启服务；否则请用其他方式单独备份这些目录。",
 	"backupsPage.coverage.fullOnlyTitle": "本地存储中的文件只进入完整备份",
@@ -243,6 +243,12 @@ export const zh: Record<string, string> = {
 	"backupsPage.action.typeLabel.FILES": "文件",
 	"backupsPage.action.typeLabel.FULL": "完整",
 
+	"backupsPage.create.queuedToast": "备份已排队，将在后台执行",
+	"backupsPage.create.queued": "备份已排队，将在后台执行；下方记录会自动更新。",
+	"backupsPage.create.openTask": "打开任务",
+	"backupsPage.restore.copyAll": "复制全部步骤",
+	"backupsPage.restore.copiedAll": "已复制全部步骤",
+	"backupsPage.restore.copyAllHint": "第一步会停止本应用，此页面也将无法访问。请先把全部步骤复制到别处保存。",
 };
 
 export const en: Record<string, string> = {
@@ -338,7 +344,7 @@ export const en: Record<string, string> = {
 	"backupsPage.section.migration": "Migration tools",
 	"backupsPage.section.offsite": "Offsite backup",
 	"backupsPage.section.schedule": "Scheduled backups",
-	"backupsPage.create.description": "Submitting creates an auditable backup record and queues it for background execution. Refresh the page to track waiting, running, completed, or failed status.",
+	"backupsPage.create.description": "Submitting creates an auditable backup record and queues it for background execution. While a backup is waiting or running, the records below update on their own.",
 	"backupsPage.coverage.uncoveredTitle": "Platform backups do not hold the files in local storage",
 	"backupsPage.coverage.uncovered": "The local storage directory {paths} is outside the installation directory: neither a files backup nor a full backup holds its files, and a database backup keeps only their records. To have full backups include them, list these directories in BACKUP_EXTRA_PATHS_JSON (a JSON array of absolute paths) in the environment configuration and restart the services; otherwise back these directories up by other means.",
 	"backupsPage.coverage.fullOnlyTitle": "Files in local storage are held by full backups only",
@@ -469,4 +475,10 @@ export const en: Record<string, string> = {
 	"backupsPage.action.typeLabel.DATABASE": "Database",
 	"backupsPage.action.typeLabel.FILES": "Files",
 	"backupsPage.action.typeLabel.FULL": "Full",
+	"backupsPage.create.queuedToast": "Backup queued; it runs in the background",
+	"backupsPage.create.queued": "Backup queued; it runs in the background and the records below update on their own.",
+	"backupsPage.create.openTask": "Open task",
+	"backupsPage.restore.copyAll": "Copy all steps",
+	"backupsPage.restore.copiedAll": "All steps copied",
+	"backupsPage.restore.copyAllHint": "The first step stops this app, and this page with it. Copy all steps somewhere else before you start.",
 };

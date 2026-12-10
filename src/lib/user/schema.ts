@@ -20,7 +20,11 @@ export const createUserSchema = z.object({
 
 /* ── PATCH /api/users ────────────────────────────────────────────────── */
 
-export const USER_PATCH_ACTIONS = ["disable", "enable", "reset_password"] as const;
+/**
+ * `reset_2fa` turns two-factor authentication off for an account whose owner lost the authenticator and the recovery codes.
+ * `unlock_login` lifts the account's sign-in lockouts (the account-wide one could otherwise only be waited out).
+ */
+export const USER_PATCH_ACTIONS = ["disable", "enable", "reset_password", "reset_2fa", "unlock_login"] as const;
 
 export const updateUserSchema = z
   .object({

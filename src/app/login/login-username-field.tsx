@@ -1,0 +1,79 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { CONTROL_CLASS } from "@/components/ui-primitives";
+
+/** This tab's session storage: the name typed into the last sign-in that came back refused. */
+export const REMEMBERED_LOGIN_USERNAME_KEY = "vch.login.username";
+
+function tabStorage(): Storage | null {
+	try {
+		return window.sessionStorage;
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * The user name of the sign-in form. A refused sign-in comes back as a new page (the form posts to
+ * /api/login, which redirects), and the name had to be typed again with the password. It is kept in this tab's
+ * session storage when the form is sent and put back only when the page returns with an error — the address
+ * never carries it — and the cursor then goes to the password, the field to type again.
+ */
+export function LoginUsernameField({ label, placeholder, restoreAfterFailure }: {
+	label: string;
+	placeholder: string;
+	/** The page shows a refusal of the last sign-in. */
+	restoreAfterFailure: boolean;
+}) {
+	const ref = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		const input = ref.current;
+		if (!input) return;
+		const storage = tabStorage();
+		try {
+			const remembered = storage?.getItem(REMEMBERED_LOGIN_USERNAME_KEY) ?? "";
+			if (restoreAfterFailure && remembered && !input.value) {
+				input.value = remembered;
+				input.form?.querySelector<HTMLInputElement>("input[name='password']")?.focus();
+			} else if (!restoreAfterFailure) {
+				// A fresh page: nothing of an earlier attempt stays behind.
+				storage?.removeItem(REMEMBERED_LOGIN_USERNAME_KEY);
+			}
+		} catch {
+			// Storage refused (a private window): the field simply starts empty.
+		}
+		const form = input.form;
+		const remember = () => {
+			try {
+				storage?.setItem(REMEMBERED_LOGIN_USERNAME_KEY, input.value.trim().slice(0, 256));
+			} catch {
+				// Not kept: nothing to put back after a refusal.
+			}
+		};
+		form?.addEventListener("submit", remember);
+		return () => form?.removeEventListener("submit", remember);
+	}, [restoreAfterFailure]);
+	return (
+		<>
+			<label className="ui-label" htmlFor="username">
+				{label}
+			</label>
+			{/* The first thing to type on this page: the cursor starts here. */}
+			<input
+				ref={ref}
+				data-input
+				id="username"
+				name="username"
+				type="text"
+				required
+				autoFocus
+				autoCapitalize="none"
+				spellCheck={false}
+				placeholder={placeholder}
+				autoComplete="username"
+				className={CONTROL_CLASS}
+			/>
+		</>
+	);
+}

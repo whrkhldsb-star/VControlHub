@@ -172,6 +172,51 @@ async function readLock(key: string) {
 	return { locked: lockedUntil !== null, lockedUntil };
 }
 
+/** When an administrator last lifted the account's sign-in lockouts (see clearAccountLoginLockoutsAsync). */
+function unlockMarkerKey(username: string) {
+	return `login:unlocked:${username.trim().slice(0, 64)}`;
+}
+
+/**
+ * A per-address lockout counted before the account was unlocked no longer counts. The store cannot list an
+ * account's per-address counters, so an unlock leaves a mark and each counter is lifted when it is next read.
+ */
+async function liftLockoutsBeforeUnlock(username: string, clientIp: string | null | undefined): Promise<void> {
+	const store = getRateLimitStore();
+	const unlocked = await store.getLockout(unlockMarkerKey(username));
+	if (!unlocked) return;
+	const clientKey = clientLockoutKey(username, clientIp);
+	const client = await store.getLockout(clientKey);
+	if (client && client.lastFailureAt <= unlocked.lastFailureAt) {
+		await store.deleteLockouts([clientKey, attemptLockoutKey(clientKey)]);
+	}
+}
+
+/**
+ * Lift an account's sign-in lockouts: what an administrator does for an owner locked out, and part of resetting
+ * their password. The account-wide lockout (enough failures from anywhere lock the account for everyone) could
+ * only be waited out; it goes at once, with the shared "unknown address" bucket. Lockouts of single addresses
+ * are lifted as they are next read (liftLockoutsBeforeUnlock), including the owner's own after a reset.
+ */
+export async function clearAccountLoginLockoutsAsync(username: string): Promise<void> {
+	const store = getRateLimitStore();
+	const policy = await loginLockoutPolicy();
+	const accountKey = lockoutKey(username);
+	const unknownClientKey = clientLockoutKey(username, null);
+	await store.deleteLockouts([accountKey, attemptLockoutKey(accountKey), unknownClientKey, attemptLockoutKey(unknownClientKey)]);
+	await store.setLockout(
+		unlockMarkerKey(username),
+		{ failCount: 0, lockedUntil: null, lastFailureAt: Date.now() },
+		policy.lockoutMs + ACCOUNT_FAILURE_RETENTION_MS,
+	);
+}
+
+/** Until when the account is locked for every address; null when it is not (the users page shows it). */
+export async function accountWideLockedUntilAsync(username: string): Promise<number | null> {
+	const lockedUntil = (await readLock(lockoutKey(username))).lockedUntil;
+	return lockedUntil !== null && lockedUntil > Date.now() ? lockedUntil : null;
+}
+
 /**
  * Shared-store lockout check (Redis when configured). Locked when either this
  * client's counter or the account-wide counter has tripped.
@@ -180,6 +225,7 @@ export async function isAccountLockedAsync(
 	username: string,
 	clientIp?: string | null,
 ): Promise<{ locked: boolean; lockedUntil: number | null; scope: LockoutScope | null }> {
+	await liftLockoutsBeforeUnlock(username, clientIp);
 	const [account, client] = await Promise.all([
 		readLock(lockoutKey(username)),
 		readLock(clientLockoutKey(username, clientIp)),

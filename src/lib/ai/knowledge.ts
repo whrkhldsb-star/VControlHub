@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
-import { rawTeamScope, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { rawTeamScope, seesAllCustomers, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -119,23 +119,73 @@ export function chunkKnowledgeText(
   return chunks;
 }
 
-function tokenizeQuery(query: string): string[] {
+/** Words every English question shares: matching one says nothing about what a document is about. */
+const QUERY_STOPWORDS = new Set([
+  "the", "is", "are", "was", "to", "of", "in", "on", "at", "an", "and", "or", "for", "how", "do", "does", "did", "what",
+  "why", "when", "where", "which", "who", "my", "me", "we", "our", "you", "your", "it", "its", "be", "as", "with", "this",
+  "that", "can", "could", "should", "would", "will", "please", "from", "by", "if", "not", "no", "so", "about", "there",
+]);
+/** The same for Chinese: bigrams of question words and particles ("\u600e\u4e48", "\u4ec0\u4e48", "\u4e00\u4e0b"). */
+const CJK_STOP_BIGRAMS = new Set([
+  "\u600e\u4e48", "\u4ec0\u4e48", "\u5982\u4f55", "\u4e3a\u4ec0", "\u4e3a\u4f55", "\u54ea\u4e2a", "\u54ea\u4e9b", "\u662f\u5426", "\u53ef\u4ee5", "\u80fd\u5426", "\u4e00\u4e0b", "\u4e00\u4e2a", "\u8fd9\u4e2a", "\u90a3\u4e2a", "\u6211\u4eec", "\u4f60\u4eec",
+  "\u8bf7\u95ee", "\u5e2e\u6211", "\u9700\u8981", "\u5e94\u8be5", "\u6709\u6ca1", "\u6ca1\u6709", "\u4e48\u529e", "\u4e48\u6837", "\u5417\u7684", "\u7684\u662f", "\u4e86\u5417",
+]);
+
+export function tokenizeQuery(query: string): string[] {
   const normalized = query.toLowerCase().trim();
   if (!normalized) return [];
   // Keep CJK bigrams + latin words
   const tokens = new Set<string>();
   for (const word of normalized.split(/[^a-z0-9_\u3400-\u9fff]+/i)) {
     const w = word.trim();
-    if (w.length >= 2) tokens.add(w);
+    // A whole CJK run is only a token when it is short: a long one is covered by its bigrams below.
+    if (/[\u3400-\u9fff]/.test(w) && w.length > 4) continue;
+    if (w.length >= 2 && !QUERY_STOPWORDS.has(w) && !CJK_STOP_BIGRAMS.has(w)) tokens.add(w);
   }
   // CJK bigrams from continuous runs
   const cjkRuns = normalized.match(/[\u3400-\u9fff]{2,}/g) || [];
   for (const run of cjkRuns) {
     for (let i = 0; i < run.length - 1; i++) {
-      tokens.add(run.slice(i, i + 2));
+      const bigram = run.slice(i, i + 2);
+      if (!CJK_STOP_BIGRAMS.has(bigram)) tokens.add(bigram);
     }
   }
   return Array.from(tokens).slice(0, 24);
+}
+
+/** What an excerpt must reach before it is returned: a score, and a share of the question's terms. */
+export type KnowledgeRelevance = { minScore: number; minCoverage: number };
+/** An explicit search (the page's dry run, the model's search_knowledge call): loose, the caller asked. */
+export const SEARCH_RELEVANCE: KnowledgeRelevance = { minScore: 3, minCoverage: 0.25 };
+/**
+ * Automatic retrieval, injected in front of every question: strict. It used to inject any chunk that shared one
+ * two-character term with the question ("怎么", "is"), so unrelated questions carried unrelated runbooks.
+ */
+export const AUTOMATIC_RELEVANCE: KnowledgeRelevance = { minScore: 6, minCoverage: 0.5 };
+
+/**
+ * Whether a chunk answers the question well enough: the whole question appears in it, or enough of its distinct
+ * terms do (at least `minCoverage` of them, and never a single short term on its own when there are several).
+ */
+export function isRelevantKnowledgeMatch(
+  searchText: string,
+  query: string,
+  tokens: readonly string[],
+  relevance: KnowledgeRelevance = SEARCH_RELEVANCE,
+): boolean {
+  const q = query.toLowerCase().trim();
+  if (!q || !searchText) return false;
+  if (q.length >= 4 && searchText.includes(q)) return true;
+  const terms = tokens.filter(Boolean);
+  if (terms.length === 0) return searchText.includes(q);
+  const matched = terms.filter((term) => searchText.includes(term));
+  if (matched.length === 0) return false;
+  if (scoreChunkAgainstQuery(searchText, query, [...terms]) < relevance.minScore) return false;
+  const needed = Math.max(1, Math.ceil(terms.length * relevance.minCoverage));
+  if (matched.length < needed) return false;
+  // One short term out of several is a coincidence, not a match.
+  if (terms.length >= 3 && matched.length === 1 && matched[0]!.length < 4) return false;
+  return true;
 }
 
 export function scoreChunkAgainstQuery(searchText: string, query: string, tokens: string[]): number {
@@ -171,7 +221,9 @@ export async function listKnowledgeBases(
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
 ) {
   const PAGE = 100;
-  const where = { isActive: true, team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) };
+  // Disabled bases are listed too (the page marks them and offers to enable them again): filtered out, a base
+  // that was switched off could never be switched back on. Retrieval and ingestion still require an active one.
+  const where = { team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) };
   const bases = [];
   let cursor: { id: string } | undefined;
   do {
@@ -195,11 +247,26 @@ export async function createKnowledgeBase(input: {
   name: string;
   description?: string;
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  /** The customer the base belongs to, chosen by an account that works across all customers (none selected). */
+  teamId?: string;
 }) {
   const name = input.name.trim();
   if (!name) throw new ValidationError(t("backend.ai.knowledgeBaseNameIsRequired"));
   if (name.length > 120) throw new ValidationError(t("backend.ai.nameIsTooLong"));
-  const { teamId } = teamCreateData(input.session ?? { currentTeamId: null });
+  // A knowledge base belongs to one customer. With "all customers" selected there is none to put it in: that used
+  // to fail with a bare permission error. The customer is now named in the request (only by an account that sees
+  // every customer), or the answer says to choose one.
+  const session = input.session ?? { currentTeamId: null };
+  const chosen = input.teamId?.trim();
+  let teamId: string | undefined;
+  if (session.currentTeamId) {
+    if (chosen && chosen !== session.currentTeamId) throw new ValidationError(t("apiAiChat.knowledgeCustomerMismatch"));
+    teamId = teamCreateData(session).teamId;
+  } else if (chosen && input.session && seesAllCustomers(input.session)) {
+    teamId = chosen;
+  } else {
+    throw new ValidationError(t("apiAiChat.knowledgeCustomerRequired"));
+  }
   return prisma.$transaction(async (tx) => {
     const live = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM teams WHERE id = ${teamId} AND "deletedAt" IS NULL FOR SHARE`;
     if (!live.length) throw new NotFoundError(t("backend.customer.notFound"));
@@ -276,18 +343,25 @@ export async function ingestKnowledgeDocument(input: {
   }
 
   const chunks = chunkKnowledgeText(content);
+  const contentHash = hashKnowledgeContent(content);
   return prisma.$transaction(async (tx) => {
     const live = await tx.$queryRaw<Array<{ id: string }>>`SELECT b.id FROM knowledge_bases b
       JOIN teams owner ON owner.id = b."teamId" WHERE b.id = ${kb.id} AND b."teamId" = ${kb.teamId}
         AND b."isActive" AND owner."deletedAt" IS NULL FOR SHARE OF b, owner`;
     if (!live.length) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
+    // The same text is stored once per base (the hash was recorded and never read): a second copy doubled every
+    // one of its excerpts in retrieval. The existing document is answered instead.
+    const duplicate = typeof tx.knowledgeDocument.findFirst === "function"
+      ? await tx.knowledgeDocument.findFirst({ where: { knowledgeBaseId: kb.id, contentHash }, orderBy: { createdAt: "asc" } })
+      : null;
+    if (duplicate) return { document: duplicate, chunkCount: duplicate.chunkCount, duplicate: true as const };
     const document = await tx.knowledgeDocument.create({
       data: {
         knowledgeBaseId: kb.id,
         title: title.slice(0, 200),
         sourceType: input.sourceType ?? "TEXT",
         content,
-        contentHash: hashKnowledgeContent(content),
+        contentHash,
         status: "READY",
         chunkCount: chunks.length,
         createdBy: input.session?.userId ?? null,
@@ -296,7 +370,106 @@ export async function ingestKnowledgeDocument(input: {
     await tx.knowledgeChunk.createMany({
       data: chunks.map((chunk) => ({ ...chunk, knowledgeBaseId: kb.id, documentId: document.id })),
     });
-    return { document, chunkCount: chunks.length };
+    return { document, chunkCount: chunks.length, duplicate: false as const };
+  });
+}
+
+type KnowledgeSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+
+/** Rename, describe, disable or enable a knowledge base (a disabled base keeps its documents and answers nothing). */
+export async function updateKnowledgeBase(
+  id: string,
+  input: { name?: string; description?: string | null; isActive?: boolean },
+  session?: KnowledgeSession,
+) {
+  const data: { name?: string; description?: string | null; isActive?: boolean } = {};
+  if (input.name !== undefined) {
+    const name = input.name.trim();
+    if (!name) throw new ValidationError(t("backend.ai.knowledgeBaseNameIsRequired"));
+    if (name.length > 120) throw new ValidationError(t("backend.ai.nameIsTooLong"));
+    data.name = name;
+  }
+  if (input.description !== undefined) data.description = input.description?.trim() || null;
+  if (input.isActive !== undefined) data.isActive = input.isActive;
+  const where = { id, team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) };
+  if (Object.keys(data).length > 0) {
+    const updated = await prisma.knowledgeBase.updateMany({ where, data });
+    if (!updated.count) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
+  }
+  const base = await prisma.knowledgeBase.findFirst({ where, select: { id: true, name: true, description: true, isActive: true, updatedAt: true } });
+  if (!base) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
+  return base;
+}
+
+/** One document with its content, for viewing and editing (the list carries no content). */
+export async function getKnowledgeDocument(documentId: string, session?: KnowledgeSession) {
+  const document = await prisma.knowledgeDocument.findFirst({
+    where: { id: documentId, knowledgeBase: { team: { deletedAt: null }, ...(session ? teamWhere(session) : {}) } },
+    select: {
+      id: true, knowledgeBaseId: true, title: true, sourceType: true, content: true, contentHash: true, status: true,
+      chunkCount: true, createdAt: true, updatedAt: true,
+    },
+  });
+  if (!document) throw new NotFoundError(t("backend.ai.documentNotFound"));
+  return document;
+}
+
+/**
+ * Change a document's title and/or content in place. New content is re-chunked in the same transaction, so
+ * retrieval never sees half of the old text and half of the new; content another document of the base already
+ * holds is refused (it would be a duplicate).
+ */
+export async function updateKnowledgeDocument(
+  documentId: string,
+  input: { title?: string; content?: string },
+  session?: KnowledgeSession,
+) {
+  const existing = await getKnowledgeDocument(documentId, session);
+  const data: { title?: string; content?: string; contentHash?: string; chunkCount?: number; status?: string; errorMessage?: null } = {};
+  if (input.title !== undefined) {
+    const title = input.title.trim();
+    if (!title) throw new ValidationError(t("backend.ai.documentTitleIsRequired"));
+    data.title = title.slice(0, 200);
+  }
+  let chunks: ReturnType<typeof chunkKnowledgeText> | null = null;
+  if (input.content !== undefined) {
+    const content = input.content.replace(/\0/g, "");
+    if (!content.trim()) throw new ValidationError(t("backend.ai.documentContentIsRequired"));
+    if (content.length > MAX_DOCUMENT_CHARS) {
+      throw new ValidationError(apiCopy("apiCopy.document.exceeds.characters.32f5385e", { v0: String(MAX_DOCUMENT_CHARS) }));
+    }
+    const contentHash = hashKnowledgeContent(content);
+    if (contentHash !== existing.contentHash) {
+      chunks = chunkKnowledgeText(content);
+      Object.assign(data, { content, contentHash, chunkCount: chunks.length, status: "READY", errorMessage: null });
+    }
+  }
+  if (Object.keys(data).length === 0) return { document: existing, chunkCount: existing.chunkCount, changed: false };
+  return prisma.$transaction(async (tx) => {
+    const live = await tx.$queryRaw<Array<{ id: string }>>`SELECT b.id FROM knowledge_bases b
+      JOIN teams owner ON owner.id = b."teamId" WHERE b.id = ${existing.knowledgeBaseId}
+        AND owner."deletedAt" IS NULL FOR SHARE OF b, owner`;
+    if (!live.length) throw new NotFoundError(t("backend.ai.knowledgeBaseNotFound"));
+    if (data.contentHash) {
+      const duplicate = await tx.knowledgeDocument.findFirst({
+        where: { knowledgeBaseId: existing.knowledgeBaseId, contentHash: data.contentHash, id: { not: documentId } },
+        select: { id: true, title: true },
+      });
+      if (duplicate) throw new ValidationError(t("apiAiChat.knowledgeDuplicateDocument", { title: duplicate.title }));
+    }
+    const updated = await tx.knowledgeDocument.updateMany({
+      where: { id: documentId, knowledgeBaseId: existing.knowledgeBaseId, contentHash: existing.contentHash },
+      data,
+    });
+    // Edited meanwhile by someone else: nothing is overwritten.
+    if (!updated.count) throw new BusinessError(t("apiAiChat.knowledgeDocumentChanged"));
+    if (chunks) {
+      await tx.knowledgeChunk.deleteMany({ where: { documentId } });
+      await tx.knowledgeChunk.createMany({
+        data: chunks.map((chunk) => ({ ...chunk, knowledgeBaseId: existing.knowledgeBaseId, documentId })),
+      });
+    }
+    return { document: { ...existing, ...data }, chunkCount: chunks ? chunks.length : existing.chunkCount, changed: true };
   });
 }
 
@@ -380,6 +553,8 @@ export async function searchKnowledge(input: {
   limit?: number;
   budget?: KnowledgeBudget;
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+  /** What a chunk must reach to be returned (default: an explicit search). */
+  relevance?: KnowledgeRelevance;
 }): Promise<KnowledgeHit[]> {
   const query = input.query.trim().slice(0, MAX_QUERY_CHARS);
   if (!query) return [];
@@ -412,6 +587,8 @@ export async function searchKnowledge(input: {
     if (chunk.document.status !== "READY") continue;
     const score = scoreChunkAgainstQuery(chunk.searchText, query, tokens);
     if (score <= 0) continue;
+    // A chunk that shares one incidental term with the question is noise, not reference material.
+    if (!isRelevantKnowledgeMatch(chunk.searchText, query, tokens, input.relevance ?? SEARCH_RELEVANCE)) continue;
     ranked.push({
       chunkId: chunk.id,
       documentId: chunk.documentId,
@@ -454,6 +631,8 @@ export async function buildKnowledgeContextForPrompt(input: {
   knowledgeBaseId?: string;
   limit?: number;
   budget?: KnowledgeBudget;
+  /** Retrieval nobody asked for (in front of every chat question): only clear matches are injected. */
+  automatic?: boolean;
 }): Promise<{ context: string; hits: KnowledgeHit[] }> {
   const hits = await searchKnowledge({
     query: input.query,
@@ -461,6 +640,7 @@ export async function buildKnowledgeContextForPrompt(input: {
     session: input.session,
     knowledgeBaseId: input.knowledgeBaseId,
     limit: input.limit,
+    ...(input.automatic ? { relevance: AUTOMATIC_RELEVANCE } : {}),
   });
   return { context: formatKnowledgeContext(hits), hits };
 }

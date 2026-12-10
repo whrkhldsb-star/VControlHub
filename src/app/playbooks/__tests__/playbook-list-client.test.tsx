@@ -282,3 +282,86 @@ describe("PlaybookListClient editing", () => {
 		expect(screen.getByLabelText("Playbook 名称")).toBeEnabled();
 	});
 });
+
+describe("Playbooks: manual trigger, stopping a run, readable step results (Fable W2B)", () => {
+	beforeEach(() => {
+		vi.clearAllMocks();
+	});
+
+	it("S1-P1-8: creates a manual-only playbook with no schedule or metric to fill in", async () => {
+		const user = userEvent.setup();
+		vi.mocked(csrfFetch).mockResolvedValue({ playbooks: [] });
+		renderClient();
+		await user.click(screen.getAllByRole("button", { name: /新建 Playbook/ })[0]!);
+		await user.type(screen.getByLabelText("Playbook 名称"), "重启应用");
+		await user.click(screen.getByRole("radio", { name: "仅手动" }));
+		// Nothing to configure: the cron and metric fields are gone, and the form says when it will run.
+		expect(screen.queryByLabelText("Cron 表达式")).not.toBeInTheDocument();
+		expect(screen.getByText(/只有在有人点击“运行”，或告警规则调用它时才会执行/)).toBeInTheDocument();
+		await user.type(screen.getByLabelText("步骤名称"), "重启");
+		await user.type(screen.getByPlaceholderText("docker compose up -d"), "systemctl restart app");
+		await user.click(screen.getAllByRole("checkbox")[0]!);
+		await user.click(screen.getByRole("button", { name: "保存 Playbook" }));
+		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/playbooks", expect.objectContaining({ method: "POST" })));
+		const body = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([url]) => url === "/api/playbooks")![1]!.body));
+		expect(body).toMatchObject({ triggerType: "manual", triggerConfig: {} });
+	});
+
+	it("S1-P1-8: a disabled playbook can still be dry-run, and a manual one says when it runs", () => {
+		renderWithI18n(
+			<PlaybookListClient playbooks={[{ ...playbook, triggerType: "manual" as const, triggerConfig: {}, enabled: false, nextRunAt: null }]} runsByPlaybook={{ pb_1: [] }} servers={testServers} canManage canRun />,
+			{ locale: "zh" },
+		);
+		expect(screen.getByRole("button", { name: /Dry-run 演练/ })).not.toBeDisabled();
+		expect(screen.getByRole("button", { name: "立即运行" })).toBeDisabled();
+		expect(screen.getByText("仅在手动运行或被告警规则调用时执行。")).toBeInTheDocument();
+	});
+
+	it("Ops polish: an enabled cron playbook with no next run says its schedule is invalid", () => {
+		renderWithI18n(
+			<PlaybookListClient playbooks={[{ ...playbook, nextRunAt: null }]} runsByPlaybook={{ pb_1: [] }} servers={testServers} canManage canRun />,
+			{ locale: "zh" },
+		);
+		expect(screen.getByText("定时无效")).toBeInTheDocument();
+		expect(screen.getByText(/Cron 表达式无法计算出下一次运行时间/)).toBeInTheDocument();
+	});
+
+	it("S1-P2-12 / S5-P2-10: stops a running run after confirmation, words step results itself and links their command", async () => {
+		const user = userEvent.setup();
+		const running = {
+			id: "run_live", status: "running", dryRun: false, startedAt: "2026-01-01T00:00:00.000Z", completedAt: null, errorMessage: null,
+			stepResults: [
+				{ stepId: "a", status: "failed", summary: "", summaryCode: "command_failed", commandRequestId: "cmd_1", error: "command request cmd_1 ended with FAILED" },
+			],
+		};
+		vi.mocked(csrfFetch).mockImplementation(async (url) => String(url).endsWith("/runs") ? { runs: [{ ...running, status: "cancelled" }] } : { run: { ...running, status: "cancelled" } });
+		renderWithI18n(
+			<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [running] }} servers={testServers} canManage canRun canReadCommands />,
+			{ locale: "zh" },
+		);
+		await user.click(screen.getByText("最近 1 次运行"));
+		// The reader's language, not the worker's "command request cmd_1 ended with FAILED".
+		expect(screen.getByText(/命令请求 cmd_1 执行失败/)).toBeInTheDocument();
+		expect(screen.queryByText(/ended with FAILED/)).not.toBeInTheDocument();
+		expect(screen.getByRole("link", { name: /查看步骤 a 的命令与输出/ })).toHaveAttribute("href", "/requests?requestId=cmd_1");
+
+		await user.click(screen.getByRole("button", { name: "停止运行" }));
+		expect(csrfFetch).not.toHaveBeenCalled();
+		const dialog = screen.getByRole("dialog");
+		expect(dialog).toHaveTextContent("当前步骤正在等待的命令也会被取消");
+		await user.click(within(dialog).getByRole("button", { name: "停止运行" }));
+		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/playbooks/pb_1/runs/run_live/cancel", { method: "POST" }));
+		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", expect.stringContaining("已停止")));
+		// The history was read again: the run shows as cancelled and offers nothing more to stop.
+		await waitFor(() => expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument());
+	});
+
+	it("S1-P2-12: offers no stop button without playbook:run, and no command link without command:read", async () => {
+		const user = userEvent.setup();
+		const running = { id: "run_live", status: "running", dryRun: false, startedAt: null, completedAt: null, errorMessage: null, stepResults: [{ stepId: "a", status: "running", summaryCode: "command_dispatched", commandRequestId: "cmd_1" }] };
+		renderWithI18n(<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [running] }} servers={testServers} canManage={false} canRun={false} />, { locale: "zh" });
+		await user.click(screen.getByText("最近 1 次运行"));
+		expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument();
+		expect(screen.queryByRole("link", { name: /查看步骤/ })).not.toBeInTheDocument();
+	});
+});

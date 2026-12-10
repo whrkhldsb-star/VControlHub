@@ -33,6 +33,6 @@ describe("notification messages", () => {
 
 	it("replaces legacy installation credentials with localized reveal guidance", () => {
 		const row = { title: "x", message: "Login: admin / secret", messageCode: "quickServiceInstalled", messageParams: { name: "Gitea" } };
-		expect(localizeNotification(row, en)).toEqual({ title: "Quick service installed: Gitea", message: "Installation complete. Open Quick Services within ten minutes to view the initial sign-in details once." });
+		expect(localizeNotification(row, en)).toEqual({ title: "Quick service installed: Gitea", message: "Installation complete. Open Quick Services within 24 hours to view and confirm saving the initial sign-in details." });
 	});
 });

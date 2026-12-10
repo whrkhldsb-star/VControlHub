@@ -51,6 +51,13 @@ vi.mock("@/lib/storage/fs-backend", () => ({
   statBackingObject: vi.fn().mockResolvedValue(null),
 }));
 vi.mock("@/lib/storage/mutation-lock", () => ({ lockStorageMove: vi.fn(async (nodeId: string) => ({ nodeId, release: vi.fn() })) }));
+// "Replace" on a move is a copy over the existing item followed by recycling the original (S3-P2-8).
+const { copyFileEntryMock, executeDeleteFileMock } = vi.hoisted(() => ({ copyFileEntryMock: vi.fn(), executeDeleteFileMock: vi.fn() }));
+vi.mock("@/lib/files/copy-operation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/files/copy-operation")>()),
+  copyFileEntry: copyFileEntryMock,
+}));
+vi.mock("@/lib/files/delete-operation", () => ({ executeDeleteFile: executeDeleteFileMock }));
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -99,6 +106,90 @@ describe("moveFileAction", () => {
     shareLinkMock.findMany.mockResolvedValue([]);
     fileEntryMock.findMany.mockResolvedValue([]);
     moveBackingObjectMock.mockResolvedValue(undefined);
+  });
+
+  describe("when the destination already has an item of that name (S3-P2-8)", () => {
+    /** The entry itself by id; an occupant for the paths in `taken`. */
+    function mockOccupied(...taken: string[]) {
+      vi.mocked(prisma.fileEntry.findFirst).mockImplementation((async (args: { where: { id?: unknown; relativePath?: unknown } }) => {
+        if (typeof args.where.id === "string") return baseEntry;
+        return taken.includes(String(args.where.relativePath)) ? { id: "occupant", isDeleted: false } : null;
+      }) as never);
+    }
+    const moveForm = (policy?: string) => {
+      const form = new FormData();
+      form.set("fileEntryId", "file-1");
+      form.set("targetDir", "team-b");
+      if (policy) form.set("conflictPolicy", policy);
+      return form;
+    };
+
+    it("refuses the move without a policy, as it always did", async () => {
+      mockOccupied("team-b/a.txt");
+      const result = await moveFileAction(null, moveForm());
+      expect(result.error).toContain("/team-b/a.txt");
+      expect(moveBackingObjectMock).not.toHaveBeenCalled();
+      expect(copyFileEntryMock).not.toHaveBeenCalled();
+    });
+
+    it("skips the entry when told to skip", async () => {
+      mockOccupied("team-b/a.txt");
+      const result = await moveFileAction(null, moveForm("skip"));
+      expect(result).toMatchObject({ skipped: true });
+      expect(result.error).toBeUndefined();
+      expect(moveBackingObjectMock).not.toHaveBeenCalled();
+      expect(prisma.fileEntry.update).not.toHaveBeenCalled();
+    });
+
+    it("keeps both under the first free name, and locks that name", async () => {
+      mockOccupied("team-b/a.txt", "team-b/a (1).txt");
+      const { lockStorageMove } = await import("@/lib/storage/mutation-lock");
+      const result = await moveFileAction(null, moveForm("rename"));
+      expect(result.error).toBeUndefined();
+      expect(moveBackingObjectMock).toHaveBeenCalledWith(expect.objectContaining({ oldRelativePath: "team-a/a.txt", newRelativePath: "team-b/a (2).txt" }));
+      expect(lockStorageMove).toHaveBeenCalledWith("node-1", "team-a/a.txt", "team-b/a (2).txt", expect.anything());
+      expect(prisma.fileEntry.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ relativePath: "team-b/a (2).txt", name: "a (2).txt" }) }));
+    });
+
+    it("moves under its own name when it is free, whatever the policy", async () => {
+      mockOccupied();
+      await moveFileAction(null, moveForm("rename"));
+      expect(moveBackingObjectMock).toHaveBeenCalledWith(expect.objectContaining({ newRelativePath: "team-b/a.txt" }));
+      expect(copyFileEntryMock).not.toHaveBeenCalled();
+    });
+
+    it("replaces by copying over the item and recycling the original", async () => {
+      mockOccupied("team-b/a.txt");
+      copyFileEntryMock.mockResolvedValue({ path: "team-b/a.txt", skipped: false, copied: 1 });
+      executeDeleteFileMock.mockResolvedValue({ success: "ok" });
+      const result = await moveFileAction(null, moveForm("overwrite"));
+      // A rename onto an occupied path would destroy what is there: the bytes never move that way.
+      expect(moveBackingObjectMock).not.toHaveBeenCalled();
+      expect(copyFileEntryMock).toHaveBeenCalledWith(expect.objectContaining({ fileEntryId: "file-1", targetDir: "team-b", policy: "overwrite" }));
+      expect((executeDeleteFileMock.mock.calls[0]![1] as FormData).get("fileEntryId")).toBe("file-1");
+      expect(result.error).toBeUndefined();
+      expect(result.success).toContain("/team-b/a.txt");
+    });
+
+    it("says so when the destination was replaced but the original could not be recycled", async () => {
+      mockOccupied("team-b/a.txt");
+      copyFileEntryMock.mockResolvedValue({ path: "team-b/a.txt", skipped: false, copied: 1 });
+      executeDeleteFileMock.mockResolvedValue({ error: "没有删除权限" });
+      const result = await moveFileAction(null, moveForm("overwrite"));
+      expect(result.needsReconcile).toBe(true);
+      expect(result.error).toContain("没有删除权限");
+    });
+
+    it("reports a held path as busy, to be tried again", async () => {
+      mockOccupied();
+      const { lockStorageMove } = await import("@/lib/storage/mutation-lock");
+      const { AdvisoryLockBusyError } = await import("@/lib/concurrency/advisory-lock");
+      vi.mocked(lockStorageMove).mockRejectedValueOnce(new AdvisoryLockBusyError("storage-file-operation", "held", null));
+      const { executeMoveFile } = await import("@/lib/files/move-operation");
+      const result = await executeMoveFile({ userId: "user-1", currentTeamId: "team-1", roles: ["operator"] } as never, moveForm());
+      expect(result.busy).toBe(true);
+      expect(moveBackingObjectMock).not.toHaveBeenCalled();
+    });
   });
 
   it("rollback failure must retain an unconfirmed outcome", async () => {

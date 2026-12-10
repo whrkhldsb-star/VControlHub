@@ -35,6 +35,7 @@ export * from "./import-executors-infrastructure";
 export * from "./import-executors-automation";
 export * from "./import-executors-config";
 export * from "./import-executors-tenancy";
+export * from "./import-failure";
 
 // ── executeImport 编排函数 ───────────────────────────────
 
@@ -79,6 +80,7 @@ import { alignImportIds, findMissingTeamIds } from "./import-id-alignment";
 import { assertImportActor } from "./import-actor";
 import type { SessionPayload } from "@/lib/auth/session";
 import { AuthError, ForbiddenError, ValidationError } from "@/lib/errors";
+import { safeImportFailureReason } from "./import-failure";
 import { createLogger } from "@/lib/logging";
 import { t as translate } from "@/lib/i18n/service-translations";
 
@@ -247,6 +249,12 @@ export async function executeImport(
     const skipped = tables
       ? Object.values(tables).reduce((total, rows) => total + (Array.isArray(rows) ? rows.length : 0), 0)
       : 0;
-    return { created: 0, updated: 0, skipped, errors: [`IMPORT_FAILED.${stage}`], rolledBack: true };
+    const reason = safeImportFailureReason(error);
+    return {
+      created: 0, updated: 0, skipped, errors: [`IMPORT_FAILED.${stage}`], rolledBack: true,
+      // Which step stopped the import, and why when that is safe to say: "rolled back" alone left the
+      // administrator guessing which of twenty tables to look at.
+      failure: { stage, ...(reason ? { reason } : {}) },
+    };
   }
 }

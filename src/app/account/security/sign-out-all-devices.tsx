@@ -15,7 +15,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
  * one by one). This browser's cookies are cleared by the same call, hence the
  * redirect to /login.
  */
-export function SignOutAllDevices() {
+export function SignOutAllDevices({ activeApiTokens = 0 }: { /** API tokens of this account that the action will revoke. */ activeApiTokens?: number } = {}) {
 	const { t } = useI18n();
 	const router = useRouter();
 	const [confirming, setConfirming] = useState(false);
@@ -68,7 +68,15 @@ export function SignOutAllDevices() {
 			<ConfirmDialog
 				open={confirming}
 				title={t("accountSecurity.signOutAllConfirmTitle")}
-				description={t("accountSecurity.signOutAllConfirmDescription")}
+				description={<>
+					<span className="block">{t("accountSecurity.signOutAllConfirmDescription")}</span>
+					<strong className="mt-2 block font-semibold text-[var(--text-primary)]" data-testid="signout-all-token-impact">
+						{activeApiTokens > 0
+							? t("accountSecurity.signOutAllRevokesTokens", { count: activeApiTokens })
+							: t("accountSecurity.signOutAllNoTokens")}
+					</strong>
+				</>}
+				closeOnBackdrop={false}
 				confirmLabel={t("accountSecurity.signOutAllAction")}
 				cancelLabel={t("common.cancel")}
 				busy={busy}

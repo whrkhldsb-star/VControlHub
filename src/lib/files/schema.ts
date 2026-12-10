@@ -19,16 +19,17 @@ import { z } from "zod";
 /**
  * GET /api/files/archive-list
  *
- * `driver` accepts only LOCAL or SFTP (defaults to LOCAL). SFTP is
- * rejected by the route handler with a 400 — we keep the union exhaustive
- * so the audit reports a clean schema and a future SFTP implementation
- * can flip the default without changing this file.
+ * `driver` is what the page believes the node to be (defaults to LOCAL). The
+ * route goes by the stored node's driver and answers a non-LOCAL node with a
+ * 400 that says to download the archive instead.
  */
 export const archiveListQuerySchema = z.object({
   // Required: handler always loads StorageNode by id; missing id is a 400, not a 404.
   nodeId: z.string().trim().min(1, "nodeId is required"),
   relativePath: z.string().optional(),
-  driver: z.enum(["LOCAL", "SFTP"]).default("LOCAL"),
+  // What the page believes the node is. The route decides by the node's own driver, so a WEBDAV or AGENT
+  // value is not a validation failure (S3-P2-4): it used to answer with the raw enum error.
+  driver: z.string().trim().max(32).default("LOCAL"),
   name: z.string().trim().min(1).default("archive"),
 });
 

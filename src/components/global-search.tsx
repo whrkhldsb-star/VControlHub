@@ -31,6 +31,8 @@ function searchIcon(href: string) {
 }
 
 export interface SearchItem {
+	/** A resource's own id (`server:…`, `playbook:…`): two playbooks may share a name and a page. */
+	id?: string;
 	label: string;
 	href: string;
 	category: string;
@@ -41,6 +43,24 @@ export interface SearchItem {
 
 type DynamicSearchResponse = {
 	results?: SearchItem[];
+};
+
+/**
+ * Where ⌘K / Ctrl+K belongs to what has the focus: in a shell it cuts the rest of the line (readline), an
+ * editor uses it to start a chord, and a remote desktop passes it to the remote machine. The palette opened
+ * on top of all three and swallowed the key.
+ */
+export const PALETTE_SHORTCUT_IGNORE_SELECTOR = ".xterm, .cm-editor, .monaco-editor, [data-rdp-panel], [data-shortcuts-ignore]";
+
+export function isPaletteShortcutSuppressed(target: EventTarget | null): boolean {
+	return typeof Element !== "undefined" && target instanceof Element && target.closest(PALETTE_SHORTCUT_IGNORE_SELECTOR) !== null;
+}
+
+/** The kind of a resource the server found, in the page's language (the API answers with a code). */
+const REMOTE_CATEGORY_KEYS: Record<string, string> = {
+	server: "search.category.server",
+	playbook: "search.category.playbook",
+	"quick-service": "search.category.quickService",
 };
 
 type SearchMetadata = { keywordsKey?: string };
@@ -242,7 +262,7 @@ export function GlobalSearch({
 		const normalized = query.trim().toLowerCase();
 		const toLink = (item: SearchItem, prefix: string): PaletteEntry => ({
 			kind: "link",
-			key: `${prefix}:${item.href}:${item.label}`,
+			key: `${prefix}:${item.id ?? item.href}:${item.label}`,
 			label: item.label,
 			detail: item.category,
 			description: item.description,
@@ -271,7 +291,13 @@ export function GlobalSearch({
 			.filter((item) => matches(normalized, item.label, item.category, item.description, ...(item.keywords ?? [])))
 			.map((item) => toLink(item, "page"));
 		const matchedActions = actions.filter((entry) => entry.kind === "action" && matches(normalized, entry.label, ...entry.keywords));
-		const remote = dynamicResults.query === query.trim() ? dynamicResults.items.map((item) => toLink(item, "remote")) : [];
+		const remoteCategory = (code: string) => {
+			const key = REMOTE_CATEGORY_KEYS[code];
+			return key ? t(key) : code;
+		};
+		const remote = dynamicResults.query === query.trim()
+			? dynamicResults.items.map((item) => toLink({ ...item, category: remoteCategory(item.category) }, "remote"))
+			: [];
 		return [
 			{ id: "pages", title: t("shell.palette.pages"), entries: pages },
 			{ id: "actions", title: t("shell.palette.actions"), entries: matchedActions },
@@ -305,6 +331,8 @@ export function GlobalSearch({
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
 			if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+				// The terminal, an editor or a remote desktop keeps its own Ctrl+K (see PALETTE_SHORTCUT_IGNORE_SELECTOR).
+				if (!open && isPaletteShortcutSuppressed(e.target)) return;
 				e.preventDefault();
 				if (open) {
 					closeSearch();

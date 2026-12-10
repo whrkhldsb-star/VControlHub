@@ -2,6 +2,7 @@
 
 import { ActionButton } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
+import { Badge } from "@/components/ui-primitives";
 import {
 	type Container,
 	type ContainerStats,
@@ -14,8 +15,9 @@ export function DockerContainerCard({
 	options,
 	t,
 	stats,
-	actionLoading,
+	busyContainers,
 	handleAction,
+	requestAction,
 	fetchLogs,
 	requestRemoval,
 }: {
@@ -23,13 +25,19 @@ export function DockerContainerCard({
 	options?: { showComposeLabels?: boolean };
 	t: (key: string, vars?: Record<string, string | number>) => string;
 	stats: Record<string, ContainerStats>;
-	actionLoading: string | null;
+	/** Containers with a request in flight: only their own buttons are disabled. */
+	busyContainers: ReadonlySet<string>;
 	handleAction: (container: Container, action: "start" | "stop" | "restart" | "remove") => Promise<void>;
+	/** Stop and restart go through a confirmation first. */
+	requestAction: (container: Container, action: "stop" | "restart") => void;
 	fetchLogs: (id: string) => Promise<void>;
 	requestRemoval: (container: Container) => void;
 }) {
 	const showComposeLabels = options?.showComposeLabels ?? false;
 	const stat = stats[c.Id];
+	const busy = busyContainers.has(c.Id);
+	// The container this console runs in: stopping or removing it from here cannot be undone from here.
+	const isSelf = c.VchControlPlane === "self";
 	return (
 		<div key={c.Id} data-inset className="p-3.5">
 			<div className="mb-2 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
@@ -38,6 +46,11 @@ export function DockerContainerCard({
 						{stateLabel(t, c.State)}
 					</StatusBadge>
 					<span className="ui-mono truncate text-sm font-medium text-[var(--text-primary)]">{(c.Names?.[0] || c.Id?.slice(0, 12)).replace(/^\//,"")}</span>
+					{c.VchControlPlane ? (
+						<Badge tone="warning" title={t(isSelf ? "dockerPage.controlPlane.selfHint" : "dockerPage.controlPlane.memberHint")} data-testid="docker-control-plane-badge" className="shrink-0">
+							{t(isSelf ? "dockerPage.controlPlane.self" : "dockerPage.controlPlane.member")}
+						</Badge>
+					) : null}
 				</div>
 				<span className="min-w-0 truncate text-xs text-[var(--text-muted)] sm:ml-3 sm:max-w-[45%]" title={c.Image}>{c.Image}</span>
 			</div>
@@ -60,16 +73,16 @@ export function DockerContainerCard({
 			)}
 			<div className="flex flex-wrap items-center gap-2">
 				{c.State !=="running" && (
-					<ActionButton size="sm" variant="success" onClick={() => handleAction(c,"start")} disabled={actionLoading === c.Id}>{t("dockerPage.action.start")}</ActionButton>
+					<ActionButton size="sm" variant="success" onClick={() => handleAction(c,"start")} disabled={busy}>{t("dockerPage.action.start")}</ActionButton>
 				)}
 				{c.State ==="running" && (
 					<>
-						<ActionButton size="sm" variant="secondary" onClick={() => handleAction(c,"stop")} disabled={actionLoading === c.Id}>{t("dockerPage.action.stop")}</ActionButton>
-						<ActionButton size="sm" variant="secondary" onClick={() => handleAction(c,"restart")} disabled={actionLoading === c.Id}>{t("dockerPage.action.restart")}</ActionButton>
+						<ActionButton size="sm" variant="secondary" onClick={() => requestAction(c,"stop")} disabled={busy || isSelf} title={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.stop")}</ActionButton>
+						<ActionButton size="sm" variant="secondary" onClick={() => requestAction(c,"restart")} disabled={busy}>{t("dockerPage.action.restart")}</ActionButton>
 					</>
 				)}
 				<ActionButton size="sm" variant="secondary" onClick={() => fetchLogs(c.Id)}>{t("dockerPage.action.logs")}</ActionButton>
-				<ActionButton size="sm" variant="danger" onClick={() => requestRemoval(c)} disabled={actionLoading === c.Id}>{t("dockerPage.action.remove")}</ActionButton>
+				<ActionButton size="sm" variant="danger" onClick={() => requestRemoval(c)} disabled={busy || isSelf} title={isSelf ? t("dockerPage.controlPlane.selfBlocked") : undefined}>{t("dockerPage.action.remove")}</ActionButton>
 			</div>
 		</div>
 	);

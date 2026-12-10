@@ -7,7 +7,7 @@
  * list follows that choice. A customer account always works inside its own
  * customer, so it only sees the name.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
@@ -25,15 +25,164 @@ import {
 import { toggleSidebarCollapsed } from "@/lib/ui/shell-preferences";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+import { randomId } from "@/lib/ui/random-id";
 import { useToast } from "./toast-provider";
 import { Globe, Loader2 } from "./icons";
 import { ActionButton } from "./action-button";
 import { ConfirmDialog } from "./confirm-dialog";
+import { Dialog } from "./ui/dialog";
 
 type CustomerItem = { id: string; name: string };
 
 /** Value of the "all customers" option; the API takes `null`. */
 const ALL_CUSTOMERS = "";
+
+/*
+ * The active customer is one cookie for the whole browser, while every tab keeps showing the customer it was
+ * rendered for. A switch is therefore announced to the other tabs (BroadcastChannel, with a localStorage write
+ * as the fallback and for tabs that were frozen), and a tab that shows another customer is blocked until it reloads.
+ */
+export const CUSTOMER_SCOPE_CHANNEL = "vch-customer-scope";
+export const CUSTOMER_SCOPE_STORAGE_KEY = "vch-customer-scope";
+const CUSTOMER_SCOPE_LOCAL_EVENT = "vch-customer-scope-local";
+
+export type CustomerScopeMessage = {
+	/** The tab that switched; it never blocks itself. */
+	tabId: string;
+	userId: string;
+	teamId: string | null;
+	/** Customer name for the banner; null for "all customers". */
+	name: string | null;
+	at: number;
+};
+
+const TAB_ID = randomId();
+
+export function parseCustomerScopeMessage(raw: unknown): CustomerScopeMessage | null {
+	let value = raw;
+	if (typeof value === "string") {
+		try { value = JSON.parse(value); } catch { return null; }
+	}
+	if (!value || typeof value !== "object") return null;
+	const message = value as Record<string, unknown>;
+	if (typeof message.tabId !== "string" || typeof message.userId !== "string" || typeof message.at !== "number") return null;
+	if (message.teamId !== null && typeof message.teamId !== "string") return null;
+	return {
+		tabId: message.tabId,
+		userId: message.userId,
+		teamId: message.teamId,
+		name: typeof message.name === "string" ? message.name : null,
+		at: message.at,
+	};
+}
+
+/** Tell the other tabs of this browser that the active customer changed. */
+export function announceCustomerScope(teamId: string | null, name: string | null): void {
+	if (typeof window === "undefined") return;
+	const message: CustomerScopeMessage = {
+		tabId: TAB_ID,
+		userId: document.documentElement.dataset.preferencesUser ?? "",
+		teamId,
+		name,
+		at: Date.now(),
+	};
+	// This tab is the one that is up to date now: drop whatever another tab announced before.
+	window.dispatchEvent(new CustomEvent(CUSTOMER_SCOPE_LOCAL_EVENT));
+	try {
+		const channel = new BroadcastChannel(CUSTOMER_SCOPE_CHANNEL);
+		channel.postMessage(message);
+		channel.close();
+	} catch { /* No BroadcastChannel: the storage event below reaches the other tabs. */ }
+	try {
+		window.localStorage.setItem(CUSTOMER_SCOPE_STORAGE_KEY, JSON.stringify(message));
+	} catch { /* Storage blocked (private mode): BroadcastChannel alone has to do. */ }
+}
+
+/** Whether a tab rendered for `renderedTeamId` is out of date after `message`. */
+export function isCustomerScopeStale(message: CustomerScopeMessage | null, userId: string, renderedTeamId: string | null): boolean {
+	return message !== null && message.tabId !== TAB_ID && message.userId === userId && message.teamId !== renderedTeamId;
+}
+
+/**
+ * Blocks a tab whose pages were rendered for another customer than the one the session works in now.
+ * `teamId` comes from the server render, so a reload (or any refresh that re-renders the layout) clears it.
+ */
+export function CustomerScopeGuard({ userId, teamId }: { userId: string; teamId: string | null }) {
+	const { t } = useI18n();
+	const reloadRef = useRef<HTMLButtonElement | null>(null);
+	const [latest, setLatest] = useState<CustomerScopeMessage | null>(null);
+	const [reloading, setReloading] = useState(false);
+
+	useEffect(() => {
+		const mountedAt = Date.now();
+		const accept = (raw: unknown) => {
+			const message = parseCustomerScopeMessage(raw);
+			if (!message || message.tabId === TAB_ID || message.userId !== userId) return;
+			setLatest((current) => (current && current.at > message.at ? current : message));
+		};
+		let channel: BroadcastChannel | null = null;
+		try {
+			channel = new BroadcastChannel(CUSTOMER_SCOPE_CHANNEL);
+			channel.onmessage = (event) => accept(event.data);
+		} catch { channel = null; }
+		const onStorage = (event: StorageEvent) => {
+			if (event.key === CUSTOMER_SCOPE_STORAGE_KEY && event.newValue) accept(event.newValue);
+		};
+		// A tab that was frozen or restored from the back/forward cache got neither event: read the last switch.
+		// Switches from before this tab rendered are already part of what it shows.
+		const recheck = () => {
+			if (document.visibilityState === "hidden") return;
+			try {
+				const stored = parseCustomerScopeMessage(window.localStorage.getItem(CUSTOMER_SCOPE_STORAGE_KEY));
+				if (stored && stored.at > mountedAt) accept(stored);
+			} catch { /* Storage blocked. */ }
+		};
+		const clear = () => setLatest(null);
+		window.addEventListener("storage", onStorage);
+		window.addEventListener("pageshow", recheck);
+		document.addEventListener("visibilitychange", recheck);
+		window.addEventListener(CUSTOMER_SCOPE_LOCAL_EVENT, clear);
+		return () => {
+			channel?.close();
+			window.removeEventListener("storage", onStorage);
+			window.removeEventListener("pageshow", recheck);
+			document.removeEventListener("visibilitychange", recheck);
+			window.removeEventListener(CUSTOMER_SCOPE_LOCAL_EVENT, clear);
+		};
+	}, [userId]);
+
+	const stale = isCustomerScopeStale(latest, userId, teamId);
+	if (!stale || !latest) return null;
+	const target = latest.teamId ? (latest.name ?? t("nav.customerLabel")) : t("nav.allCustomers");
+	return (
+		<Dialog
+			open
+			// Not dismissible: every write from this tab would land under the other customer.
+			onClose={() => {}}
+			busy
+			closeOnBackdrop={false}
+			role="alertdialog"
+			initialFocusRef={reloadRef}
+			backdrop="strong"
+			panelProps={{ "data-testid": "customer-scope-stale" }}
+			title={t("shell.customerScope.staleTitle")}
+			description={t("shell.customerScope.staleDesc", { name: target })}
+			footer={
+				<ActionButton
+					ref={reloadRef}
+					variant="primary"
+					loading={reloading}
+					onClick={() => {
+						setReloading(true);
+						window.location.reload();
+					}}
+				>
+					{t("shell.customerScope.reload")}
+				</ActionButton>
+			}
+		/>
+	);
+}
 
 export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}) {
 	const gate = useGateRoute();
@@ -100,6 +249,7 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 			setCurrentTeamId(teamId);
 			setPendingSwitch(null);
 			finishScopeSwitchRelease();
+			announceCustomerScope(teamId, teamId ? (customers?.find((customer) => customer.id === teamId)?.name ?? null) : null);
 			// Customer-scoped server components read the selection per request.
 			router.refresh();
 		} catch (err) {

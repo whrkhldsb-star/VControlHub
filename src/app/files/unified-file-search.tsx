@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Notice, SegmentedControl } from "@/components/ui-primitives";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+import { IndexCoverageNotice } from "./index-coverage-notice";
 
 export type ContentSearchHit = {
 	filePath: string;
@@ -190,6 +191,8 @@ export function UnifiedFileSearch({
 			</div>
 
 			{mode === "content" && <p className="text-xs text-[var(--text-muted)]">{t("filesPage.textEligible")}</p>}
+			{/* A filename search reads the file index: say so, and offer to index the subfolders it has not seen (S3-P1-6). */}
+			{mode === "filename" && <IndexCoverageNotice nodeId={nodeId} path={nodeId ? searchPath : undefined} />}
 			<form
 				onSubmit={(event) => {
 					event.preventDefault();

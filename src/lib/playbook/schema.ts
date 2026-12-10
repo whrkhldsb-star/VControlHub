@@ -108,9 +108,14 @@ const metricTriggerConfigSchema = z.object({
   threshold: z.number().finite(),
 });
 
+// A manual playbook has no trigger settings. Strict, so a mistyped cron or metric config is reported as that
+// instead of being read as "nothing to configure".
+const manualTriggerConfigSchema = z.object({}).strict();
+
 const triggerConfigSchema = z.union([
   cronTriggerConfigSchema,
   metricTriggerConfigSchema,
+  manualTriggerConfigSchema,
 ]);
 
 export const playbookStepsSchema = z
@@ -133,7 +138,8 @@ const baseCreatePlaybookObject = z.object({
   name: z.string().trim().min(1, "Name is required").max(120),
   description: z.string().trim().max(500).optional().nullable(),
   triggerType: z.enum(TRIGGER_TYPES),
-  triggerConfig: triggerConfigSchema,
+  // Absent means "nothing to configure", which only a manual playbook may say (checked below).
+  triggerConfig: triggerConfigSchema.default({}),
   steps: playbookStepsSchema,
   chainRetry: playbookRetrySchema.default(0),
   enabled: z.boolean().default(true),
@@ -171,7 +177,8 @@ export const updatePlaybookSchema = z
     name: baseCreatePlaybookObject.shape.name.optional(),
     description: baseCreatePlaybookObject.shape.description,
     triggerType: baseCreatePlaybookObject.shape.triggerType.optional(),
-    triggerConfig: baseCreatePlaybookObject.shape.triggerConfig.optional(),
+    // The bare union, not the creation field: its default would send `{}` with every update (see below).
+    triggerConfig: triggerConfigSchema.optional(),
     steps: baseCreatePlaybookObject.shape.steps.optional(),
     // Not the creation fields: zod 4 fills a `.default()` in for an absent key even under `.optional()`, so every
     // update said "enabled, no chain retries". Switching a playbook on or off reset its chain retries to 0, claiming

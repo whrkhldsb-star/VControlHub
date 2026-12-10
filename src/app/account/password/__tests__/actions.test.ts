@@ -13,13 +13,15 @@ import { AuthError } from "@/lib/errors";
 const mocks = vi.hoisted(() => ({
   requireSession: vi.fn(),
   changePassword: vi.fn(),
+  precheckPasswordChange: vi.fn(),
+  reservePasswordChangeAttempt: vi.fn(),
+  settleAttempt: vi.fn(),
   skipPasswordChange: vi.fn(),
   createSessionToken: vi.fn(),
   getConfiguredSessionTtlSeconds: vi.fn(),
   cookieSet: vi.fn(),
   cookieGet: vi.fn(),
   sessionTokenExpiresAt: vi.fn(),
-  checkRateLimit: vi.fn(),
   headerGet: vi.fn(),
   revalidatePath: vi.fn(),
 }));
@@ -33,6 +35,8 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/auth/require-session", () => ({ requireSession: mocks.requireSession }));
 vi.mock("@/lib/auth/service", () => ({
   changePassword: mocks.changePassword,
+  precheckPasswordChange: mocks.precheckPasswordChange,
+  reservePasswordChangeAttempt: mocks.reservePasswordChangeAttempt,
   skipPasswordChange: mocks.skipPasswordChange,
 }));
 vi.mock("@/lib/auth/session", () => ({
@@ -41,7 +45,6 @@ vi.mock("@/lib/auth/session", () => ({
   getSessionCookieName: () => "vch_session",
   sessionTokenExpiresAt: mocks.sessionTokenExpiresAt,
 }));
-vi.mock("@/lib/rate-limit", () => ({ checkRateLimitAsync: mocks.checkRateLimit }));
 vi.mock("@/lib/i18n/translations", () => ({
   getServerLocale: async () => "en",
   t: (key: string) => key,
@@ -79,7 +82,9 @@ describe("changePasswordAction", () => {
     mocks.getConfiguredSessionTtlSeconds.mockResolvedValue(604_800);
     mocks.cookieGet.mockReturnValue({ value: "old.cookie" });
     mocks.sessionTokenExpiresAt.mockReturnValue(null);
-    mocks.checkRateLimit.mockResolvedValue({ allowed: true, retryAfterMs: 0 });
+    mocks.precheckPasswordChange.mockResolvedValue(null);
+    mocks.settleAttempt.mockResolvedValue(undefined);
+    mocks.reservePasswordChangeAttempt.mockResolvedValue({ settle: mocks.settleAttempt });
     mocks.headerGet.mockReturnValue("https");
   });
 
@@ -123,25 +128,40 @@ describe("changePasswordAction", () => {
     expect(maxAge).toBeLessThanOrEqual(29 * 86_400);
   });
 
-  it("tells the user what is wrong with the new password instead of showing validator JSON", async () => {
+  it("tells the user what is wrong with the new password instead of showing validator JSON, without spending an attempt", async () => {
     const { ZodError } = await import("zod");
-    mocks.changePassword.mockRejectedValueOnce(new ZodError([{ code: "custom", path: ["confirmPassword"], message: "Passwords do not match" }]));
+    mocks.precheckPasswordChange.mockRejectedValueOnce(new ZodError([{ code: "custom", path: ["confirmPassword"], message: "Passwords do not match" }]));
     const mismatch = await changePasswordAction(null, formData(GOOD_INPUT));
     expect(mismatch.error).toBe("accountPasswordPage.action.mismatch");
 
-    mocks.changePassword.mockRejectedValueOnce(new ZodError([{ code: "too_small", minimum: 8, origin: "string", inclusive: true, path: ["newPassword"], message: "Too short" }]));
+    mocks.precheckPasswordChange.mockRejectedValueOnce(new ZodError([{ code: "too_small", minimum: 8, origin: "string", inclusive: true, path: ["newPassword"], message: "Too short" }]));
     const tooShort = await changePasswordAction(null, formData(GOOD_INPUT));
     expect(tooShort.error).toBe("accountPasswordPage.action.invalidInput");
+
+    // The policy and a reused temporary password are refused before the current password is checked.
+    mocks.precheckPasswordChange.mockResolvedValueOnce("backend.password.minLength");
+    expect((await changePasswordAction(null, formData(GOOD_INPUT))).error).toBe("backend.password.minLength");
+    expect(mocks.reservePasswordChangeAttempt).not.toHaveBeenCalled();
+    expect(mocks.changePassword).not.toHaveBeenCalled();
   });
 
-  it("limits how often the current password can be tried from one session", async () => {
-    mocks.checkRateLimit.mockResolvedValueOnce({ allowed: false, retryAfterMs: 60_000 });
-
+  it("limits how often the current password can be tried, and charges only a wrong one", async () => {
+    mocks.reservePasswordChangeAttempt.mockResolvedValueOnce(null);
     const result = await changePasswordAction(null, formData(GOOD_INPUT));
-
     expect(result.error).toBe("accountPasswordPage.action.tooManyAttempts");
     expect(mocks.changePassword).not.toHaveBeenCalled();
-    expect(mocks.checkRateLimit).toHaveBeenCalledWith("password-change:u1", expect.objectContaining({ maxRequests: 5 }));
+    expect(mocks.reservePasswordChangeAttempt).toHaveBeenCalledWith("u1");
+
+    mocks.changePassword.mockResolvedValueOnce({ success: false, error: "wrong", reason: "currentPasswordIncorrect" });
+    await changePasswordAction(null, formData(GOOD_INPUT));
+    expect(mocks.settleAttempt).toHaveBeenLastCalledWith(true);
+
+    mocks.changePassword.mockResolvedValueOnce({ success: false, error: "session changed" });
+    await changePasswordAction(null, formData(GOOD_INPUT));
+    expect(mocks.settleAttempt).toHaveBeenLastCalledWith(false);
+
+    await changePasswordAction(null, formData(GOOD_INPUT));
+    expect(mocks.settleAttempt).toHaveBeenLastCalledWith(false);
   });
 
   it("marks the cookie Secure behind an https proxy hop", async () => {

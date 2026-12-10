@@ -19,7 +19,7 @@ import { createNotification } from "@/lib/notification/service";
 import { fetchPlaybookWebhook } from "./webhook-dispatch";
 import { renderPlaybookCommand } from "./execution-definition";
 
-import type { PlaybookRecord, PlaybookStep, PlaybookStepResult } from "./types";
+import type { PlaybookRecord, PlaybookStep, PlaybookStepResult, PlaybookStepSummaryCode } from "./types";
 import { describeWebhookStep, redactWebhookResult } from "./webhook-result";
 import { MAX_PLAYBOOK_RETRIES, playbookStepsSchema, playbookRetrySchema } from "./schema";
 import { toJsonValue } from "@/lib/db/json";
@@ -41,6 +41,19 @@ const TIMEOUT_ACTOR_ID = "system:playbook-timeout";
  */
 class NonRetryableStepError extends Error {}
 
+/**
+ * What a step failure is, for the page to word in the reader's language. The message stays the English detail the
+ * audit trail and logs keep; the code is what the run history shows (with a link to the command request).
+ */
+function coded<E extends Error>(error: E, summaryCode: PlaybookStepSummaryCode): E {
+  (error as E & { summaryCode?: PlaybookStepSummaryCode }).summaryCode = summaryCode;
+  return error;
+}
+
+function summaryCodeOf(error: unknown): PlaybookStepSummaryCode | undefined {
+  return error instanceof Error ? (error as Error & { summaryCode?: PlaybookStepSummaryCode }).summaryCode : undefined;
+}
+
 class WebhookOutcomeUnknownError extends NonRetryableStepError {}
 
 class SideEffectAlreadyDispatchedError extends NonRetryableStepError {
@@ -56,6 +69,7 @@ class SideEffectAlreadyDispatchedError extends NonRetryableStepError {
  * non-idempotent command concurrently, so the step fails without retrying.
  */
 class CommandOutcomeUnknownError extends NonRetryableStepError {
+  readonly summaryCode: PlaybookStepSummaryCode = "command_outcome_unknown";
   constructor(message: string) {
     super(message);
     this.name = "CommandOutcomeUnknownError";
@@ -84,13 +98,16 @@ function describeStep(step: PlaybookStep): string {
   }
 }
 
-function failedResult(step: Pick<PlaybookStep, "id">, error: unknown, startedAt: string): PlaybookStepResult {
+function failedResult(step: Pick<PlaybookStep, "id"> & { type?: PlaybookStep["type"] }, error: unknown, startedAt: string): PlaybookStepResult {
+  // Only a command step's failure has a fixed wording; anything else keeps its own text.
+  const summaryCode = step.type === "run_command" ? summaryCodeOf(error) ?? "command_failed" : undefined;
   return {
     stepId: step.id,
     status: "failed",
     startedAt,
     completedAt: nowIso(),
     summary: "",
+    ...(summaryCode ? { summaryCode } : {}),
     ...(error instanceof CommandOutcomeUnknownError || error instanceof WebhookOutcomeUnknownError ? { outcomeUnknown: true } : {}),
     error: truncate(error instanceof Error ? error.message : String(error)),
   };
@@ -166,10 +183,10 @@ async function assertFailedCommandCanRetry(commandRequestId: string, status: str
     );
   }
   if (targets.some((target) => target.status === "COMPLETED")) {
-    throw new NonRetryableStepError(`command request ${commandRequestId} already completed on a target; not retrying the batch`);
+    throw coded(new NonRetryableStepError(`command request ${commandRequestId} already completed on a target; not retrying the batch`), "command_failed");
   }
   if (status === "REJECTED" || targets.some((target) => target.status === "REJECTED")) {
-    throw new NonRetryableStepError(`command request ${commandRequestId} was rejected; not retrying`);
+    throw coded(new NonRetryableStepError(`command request ${commandRequestId} was rejected; not retrying`), "command_rejected");
   }
   if (status === "CANCELLED" || targets.some((target) => target.status === "CANCELLED")) {
     // Only the caller that wins cancelCommandRequest's CAS records this log.
@@ -179,7 +196,7 @@ async function assertFailedCommandCanRetry(commandRequestId: string, status: str
       where: { commandRequestId, serverId: null, summary: { startsWith: `Command cancellation requested by ${TIMEOUT_ACTOR_ID};` } },
       select: { id: true },
     });
-    if (!timeout) throw new NonRetryableStepError(`command request ${commandRequestId} was cancelled; not retrying`);
+    if (!timeout) throw coded(new NonRetryableStepError(`command request ${commandRequestId} was cancelled; not retrying`), "command_cancelled");
   }
 }
 
@@ -223,7 +240,7 @@ async function assertCommandRetryable(commandRequestIds: string[], cause: unknow
 async function terminalOutcome(commandRequestId: string, status: string): Promise<string> {
   if (status === "COMPLETED") return `command request ${commandRequestId} completed`;
   await assertFailedCommandCanRetry(commandRequestId, status);
-  throw new Error(`command request ${commandRequestId} ended with ${status}`);
+  throw coded(new Error(`command request ${commandRequestId} ended with ${status}`), status === "CANCELLED" ? "command_cancelled" : "command_failed");
 }
 
 async function waitForCommand(
@@ -266,7 +283,7 @@ async function waitForCommand(
   // stop was never confirmed (e.g. an Agent that did not acknowledge): that
   // is not a clean timeout a retry may follow.
   await assertFailedCommandCanRetry(commandRequestId, settled);
-  throw new Error(`command request ${commandRequestId} timed out after ${timeoutSec}s (${settled})`);
+  throw coded(new Error(`command request ${commandRequestId} timed out after ${timeoutSec}s (${settled})`), "command_timed_out");
 }
 
 async function dispatchStep(input: {
@@ -345,6 +362,7 @@ async function dispatchStep(input: {
         commandRequestId = request.id;
         running.commandRequestId = commandRequestId;
         running.summary = `command request ${commandRequestId} dispatched (attempt ${input.attempt + 1})`;
+        running.summaryCode = "command_dispatched";
         await persistProgress(input.runId, input.results, input.version);
       }
       return waitForCommand(commandRequestId, step.timeoutSec, deadline, input);
@@ -575,6 +593,7 @@ export async function executePlaybookChain(input: {
         startedAt,
         completedAt: nowIso(),
         summary: `dry-run: ${describeStep(step)}`,
+        summaryCode: "dry_run",
       };
     } else {
       try {
@@ -649,6 +668,9 @@ export async function executePlaybookChain(input: {
           startedAt,
           completedAt: nowIso(),
           summary: truncate(summary),
+          // The page words these itself and links the command; `summary` is the English fallback.
+          ...(step.type === "run_command" ? { summaryCode: "command_completed" as const }
+            : step.type === "send_notification" ? { summaryCode: "notification_sent" as const } : {}),
           ...(existing?.commandRequestId ? { commandRequestId: existing.commandRequestId } : {}),
         };
         const live = results.find((item) => item.stepId === step.id);

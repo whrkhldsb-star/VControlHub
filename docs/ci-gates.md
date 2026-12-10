@@ -334,6 +334,25 @@ concurrently starting replicas with a PostgreSQL **session** advisory lock
   block — no lock, no migrate, no seed — and the remaining replicas leave
   start-time database work to the single owner (they still wait for the
   database healthcheck via `depends_on`, not for each other).
+- Pre-migration snapshot: with `RUN_MIGRATIONS_ON_START=true`, pending
+  migrations and a database that already holds data, the entrypoint first
+  dumps the database to `BACKUP_DIR` (default `/app/backups`) as
+  `pre-migrate-<UTC timestamp>.sql.gz`. A failed dump stops the start before
+  any migration is applied. Two switches sit next to
+  `RUN_MIGRATIONS_ON_START` in `docker-compose.yml` and are read from the
+  host environment / `.env`:
+  - `SKIP_PRE_MIGRATE_BACKUP` (default `false`): `true` migrates without the
+    snapshot. For a start right after a volume snapshot, or when the server
+    is newer than the bundled `pg_dump`; set it back afterwards.
+  - `PRE_MIGRATE_BACKUP_KEEP` (default `5`, minimum `1`): how many of the
+    newest `pre-migrate-*.sql.gz` files are kept once a new one is written.
+
+  Footgun: a variable that the entrypoint reads but `docker-compose.yml`
+  does not list under `environment` never reaches the container, whatever
+  `.env` says. Both switches were in that state until they were added to the
+  compose file. The native `deploy.sh` honours the same two variables and
+  prunes with the same rule (only `pre-migrate-*.sql.gz`; scheduled and
+  `pre-upgrade-*` backups keep their own retention).
 
 ### Team soft-delete vs SetNull quarantine semantics (D-06)
 

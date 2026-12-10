@@ -187,9 +187,49 @@ export const INLINE_MUTATING_ACTION_TYPES = new Set<HostedActionType>([
   "deploy_docker",
 ]);
 
+/** Every reason `decideAiAutoExecution` gives for not running a change by itself. */
+export const AUTO_DECLINE_REASONS = [
+  "mode_requires_confirm",
+  "target_policy_ceiling",
+  "no_execute_permission",
+  "lasting_automation_always_confirms",
+  "not_inline_mutating_tool",
+  "explicit_ack_required",
+  "turn_mutation_cap_reached",
+  "denylisted_command",
+  "policy_always",
+  "target_outside_pinned_servers",
+  "full_auto_requires_customer_or_pins",
+  "auto_multi_target_cap",
+  "auto_multi_target_requires_canary",
+  "full_auto_multi_target_requires_canary",
+  "risk_requires_confirm_in_auto",
+  "critical_requires_confirm",
+] as const;
+export type AutoDeclineReason = (typeof AUTO_DECLINE_REASONS)[number];
+/** What a card says when the conversation asked for Auto / Full auto but a ceiling holds the stream in Confirm. */
+export type CardAutoDeclineReason = Exclude<AutoDeclineReason, "mode_requires_confirm"> | "mode_capped";
+
 export type AutoExecutionDecision =
   | { autoRun: true; decisionSource: "AI_MODE_AUTO" | "AI_MODE_FULL_AUTO" }
-  | { autoRun: false; reason: string };
+  | { autoRun: false; reason: AutoDeclineReason };
+
+/**
+ * Why a confirmation card is shown in a conversation that asked for Auto / Full auto: the decision's own reason,
+ * or `mode_capped` when the mode in effect was lowered to Confirm before any action was looked at (platform
+ * ceiling, a missing permission, an ended Full auto window, the pinned servers' policy). Null when the
+ * conversation simply is in Confirm (or Plan) mode: there is nothing to explain.
+ */
+export function autoDeclineReasonForCard(input: {
+  decision: AutoExecutionDecision;
+  effectiveMode: AiAutomationMode;
+  requestedMode: AiAutomationMode;
+}): CardAutoDeclineReason | null {
+  if (input.decision.autoRun) return null;
+  if (input.decision.reason !== "mode_requires_confirm") return input.decision.reason;
+  const asked = input.requestedMode === "AUTO" || input.requestedMode === "FULL_AUTO";
+  return asked && input.effectiveMode === "ASSISTED" ? "mode_capped" : null;
+}
 
 /**
  * Decide whether a single mutating tool call may auto-run inline during the

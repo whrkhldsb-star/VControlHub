@@ -1,6 +1,8 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getServerInventory } from "@/lib/server/inventory";
+import { currentCustomerLabel, listLiveCustomerOptions } from "@/lib/team/service";
+import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { PageGuide } from "@/components/page-guide";
 import { PageShell, PageHeader, StatCard } from "@/components/page-shell";
 import { logError } from "@/lib/logging";
@@ -29,11 +31,17 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 	const canExecuteCommands = sessionHasPermission(session, "command:execute");
 	const canApproveCommands = sessionHasPermission(session, "command:approve");
 	const canUseAi = sessionHasPermission(session, "ai:chat");
-	let inventory, formOptions;
+	// A platform administrator in the all-customers view picks the customer inside the create forms: those
+	// refused only after everything was typed, and switching the sidebar customer reloaded the page and lost it.
+	const choosesCustomer = canManageServers && seesAllCustomers(session);
+	let inventory, formOptions, targetCustomer, customerOptions;
 	try {
-		[inventory, formOptions] = await Promise.all([
+		[inventory, formOptions, targetCustomer, customerOptions] = await Promise.all([
 			getServerInventory(session, await searchParams),
 			canManageServers ? getServerFormOptions() : Promise.resolve({ sshKeys: [] }),
+			// The create forms name the customer this render belongs to and send its id back.
+			canManageServers ? currentCustomerLabel(session) : Promise.resolve(undefined),
+			choosesCustomer ? listLiveCustomerOptions() : Promise.resolve(undefined),
 		]);
 	} catch (e) {
 		logError("[ServersPage] Data fetch error:", e);
@@ -41,6 +49,7 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 	}
 
 	const { stats } = inventory;
+	const createTarget = targetCustomer && customerOptions ? { ...targetCustomer, options: customerOptions } : targetCustomer;
 
 	return (
 		<PageShell>
@@ -81,10 +90,10 @@ export default async function ServersPage({ searchParams }: { searchParams?: Pro
 				}
 				commandPanel={canLaunchCommands ? <ServerOperationPanel key={inventory.loadedAt} kind="command" allowDirectExecution={canExecuteCommands} /> : undefined}
 				createPanel={
-					canManageServers ? <ServerCreateForm sshKeys={formOptions.sshKeys} /> : undefined
+					canManageServers ? <ServerCreateForm sshKeys={formOptions.sshKeys} targetCustomer={createTarget} /> : undefined
 				}
 				sshKeysPanel={
-					canManageServers ? <SshKeyCreateForm /> : undefined
+					canManageServers ? <SshKeyCreateForm targetCustomer={createTarget} /> : undefined
 				}
 				batchPanel={canManageServers ? <ServerOperationPanel key={inventory.loadedAt} kind="batch" /> : undefined}
 			/>

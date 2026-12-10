@@ -1,5 +1,6 @@
 import { AUDIT_EXPORT_MAX_ROWS, prepareAuditExport, type AuditLogEntry } from "@/lib/audit/service";
 import { formatAuditDetail } from "@/lib/audit/detail-format";
+import { auditFilterQuerySchema } from "@/lib/audit/filters";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { csvCell } from "@/lib/http/csv";
 import { GENERAL_READ_LIMIT, rateLimitResponse } from "@/lib/http/rate-limit-presets";
@@ -31,11 +32,9 @@ function acquireAuditExportSlot(userId: string): (() => void) | null {
   };
 }
 
-const exportQuerySchema = z.object({
+// The list's filters (date range and actor included), so an export holds what the page shows.
+const exportQuerySchema = auditFilterQuerySchema.extend({
   format: z.enum(["csv", "json"]).default("csv"),
-  action: z.string().trim().min(1).optional(),
-  severity: z.enum(["INFO", "WARNING", "CRITICAL"]).optional(),
-  search: z.string().trim().min(1).optional(),
 });
 
 function csvHeader(): string {
@@ -85,7 +84,8 @@ export async function GET(request: Request) {
       let truncated: boolean;
       try {
         ({ batches, truncated } = await prepareAuditExport({
-          action: params.action, severity: params.severity, search: params.search, session,
+          action: params.action, severity: params.severity, search: params.search,
+          actorId: params.actorId, from: params.from, to: params.to, session,
         }, request.signal));
       } catch (error) {
         releaseSlot();
@@ -139,16 +139,23 @@ export async function GET(request: Request) {
           await batches.return(undefined);
         },
       }, { highWaterMark: 0 });
+      // Both formats say whether the cap cut the export, and where the cap is: the page warns from these headers
+      // instead of leaving the operator to find the note on the file's last line.
+      const capHeaders = {
+        "X-Audit-Export-Truncated": String(truncated),
+        "X-Audit-Export-Max-Rows": String(AUDIT_EXPORT_MAX_ROWS),
+      };
       return new Response(stream, {
         headers: json
           ? {
               "Content-Type": "application/json",
-              "X-Audit-Export-Truncated": String(truncated),
+              ...capHeaders,
               "Cache-Control": "private, no-store",
             }
           : {
               "Content-Type": "text/csv; charset=utf-8",
               "Content-Disposition": `attachment; filename="audit-export-${new Date().toISOString().slice(0, 10)}.csv"`,
+              ...capHeaders,
               "Cache-Control": "private, no-store",
             },
       });

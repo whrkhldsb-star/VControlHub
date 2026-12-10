@@ -17,7 +17,7 @@ import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { auditUserAction } from "@/lib/audit/service";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { transferMonthlyCost } from "@/lib/cost/service-entries";
@@ -51,6 +51,56 @@ async function getServerTransferBlockers(serverId: string, bindings: Awaited<Ret
   return Object.entries(blockers).filter(([, count]) => count > 0) as Array<[keyof typeof blockers, number]>;
 }
 
+export type ServerTransferBlockerKind = Awaited<ReturnType<typeof getServerTransferBlockers>>[number][0];
+
+/** What a transfer of the server would be refused for now, without changing anything. */
+export type ServerTransferPreview = {
+  serverId: string;
+  /** The customer the server belongs to now: a page that shows another one is out of date. */
+  teamId: string | null;
+  /** Counts of the old customer's work that still points at the server. */
+  blockers: Array<{ kind: ServerTransferBlockerKind; count: number }>;
+  /** The server still logs in with an SSH key of the old customer. */
+  sshKeyBound: boolean;
+  /** A direct gateway (or its leftovers) still serves files: it must stop first. */
+  gatewayActive: boolean;
+  /** File writes the old file Agent claimed and never confirmed: only "the old Agent is stopped" resolves them. */
+  lostFileReceipts: number;
+};
+
+/**
+ * The transfer checks, read before anything is confirmed: the panel lists what blocks the move (with where to
+ * resolve it) when it opens, instead of refusing only after the administrator confirmed the handover.
+ */
+export async function previewServerTransfer(serverId: string, session: SessionPayload): Promise<ServerTransferPreview> {
+  assertPlatformAdmin(session);
+  const server = await prisma.server.findUnique({
+    where: { id: serverId },
+    select: { id: true, teamId: true, sshKeyId: true, operatingSystem: true, directGatewayKeyVersion: true,
+      directGatewayDesiredEnabled: true, fileProxyPort: true, publicUrl: true },
+  });
+  if (!server) throw new NotFoundError(t("backend.server.nodeNotFound"));
+  const bindings = await listServerStorageNodes(serverId);
+  const [blockers, fileWrites, durableWrites] = await prisma.$transaction(async (tx) => Promise.all([
+    getServerTransferBlockers(serverId, bindings, tx),
+    pendingFileWrites(tx, { serverId }),
+    tx.setting.count({ where: { key: { startsWith: fileWriteFence(serverId) } } }),
+  ]));
+  const lostFileReceipts = Math.max(fileWrites, durableWrites);
+  return {
+    serverId,
+    teamId: server.teamId,
+    // A lost receipt is said on its own line (with the confirmation that resolves it), not as an Agent job.
+    blockers: blockers
+      .map(([kind, count]) => ({ kind, count: kind === "unfinishedAgentJobs" ? count - lostFileReceipts : count }))
+      .filter((blocker) => blocker.count > 0),
+    sshKeyBound: Boolean(server.sshKeyId),
+    gatewayActive: Boolean(needsLegacyGatewayStop(server) || server.directGatewayDesiredEnabled || server.fileProxyPort > 0 || server.publicUrl
+      || bindings.some(node => node.driver === "SFTP" && node.directAccessMode !== "PROXY" && node.publicBaseUrl)),
+    lostFileReceipts,
+  };
+}
+
 export async function transferServerToCustomer(serverId: string, targetTeamId: string, session: SessionPayload, confirmation?: { previousTeamId: string | null; credentialsRotated: true; fileAgentStopped?: boolean }) {
   assertPlatformAdmin(session);
   const releaseLock = await acquireAdvisoryLock("server-delete", serverId);
@@ -67,7 +117,12 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
       // Credentialless Agent-only registrations have no stored login or installed-service credentials.
       const agentOnly = server.managementMode === "AGENT" && !server.password && !server.rdpPassword &&
         !server.sshKeyId && server.operatingSystem === "LINUX" && server._count.quickServices === 0;
-      if (confirmation ? (confirmation.credentialsRotated !== true || confirmation.previousTeamId !== server.teamId) : !agentOnly) {
+      // The page that sent the confirmation showed another customer: it was confirmed for a server that has
+      // moved since. Said as such (a generic "connection changed" read like a network fault).
+      if (confirmation && confirmation.previousTeamId !== server.teamId) {
+        throw new ConflictError(t("backend.server.transfer.stale"));
+      }
+      if (confirmation ? confirmation.credentialsRotated !== true : !agentOnly) {
         throw new ValidationError(t("backend.command.connectionChanged"));
       }
       if (server.teamId === targetTeamId) throw new ValidationError(t("backend.server.transfer.sameCustomer"));

@@ -404,12 +404,13 @@ describe("/api/quick-services routes", () => {
       }),
     });
     expect(mocks.installService).not.toHaveBeenCalled();
-    const json = await body(response) as { notice: { credentials: Array<{ label: string; value: string }> }; queued: boolean; jobId: string; taskId: string };
-    expect(json).toMatchObject({ queued: true, jobId: "job_qs_1", taskId: "job:job_qs_1" });
-    expect(json.notice.credentials).toEqual([
-      { label: "Account", value: "admin" },
-      { label: "Initial password", value: expect.any(String) },
-    ]);
+    const json = await body(response) as { credentialsPending: boolean; queued: boolean; jobId: string; taskId: string };
+    expect(json).toMatchObject({ queued: true, jobId: "job_qs_1", taskId: "job:job_qs_1", credentialsPending: true });
+    // S2-P1-2: the generated password is not in the answer (no client showed it; it only reached logs and
+    // tooling). It is delivered through the reveal link once the container runs.
+    expect(json).not.toHaveProperty("notice");
+    const queuedPassword = (mocks.enqueueQuickServiceJob.mock.calls[0]![0] as { payload: { installNoticeCredentials: Array<{ value: string }> } }).payload.installNoticeCredentials[1]!.value;
+    expect(JSON.stringify(json)).not.toContain(queuedPassword);
   });
 
   it("returns the reused task's own sign-in details, not ones it will not use", async () => {
@@ -424,12 +425,16 @@ describe("/api/quick-services routes", () => {
     const post = () => rootRoute.POST(new Request("http://local/api/quick-services", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slug: "alist", customPort: 5244 }) }));
 
     mocks.enqueueQuickServiceJob.mockResolvedValueOnce(reusedJob("u1"));
-    const own = await body(await post()) as { reused: boolean; notice: { credentials: unknown } | null };
-    expect(own).toMatchObject({ reused: true, notice: { credentials: queuedCredentials, notes: ["note"] } });
+    const own = await body(await post());
+    // The queued task's own details reach whoever queued it through the reveal link, never this answer.
+    expect(own).toMatchObject({ reused: true, credentialsPending: true });
+    expect(JSON.stringify(own)).not.toContain("the-queued-one");
 
-    // Someone else's queued task: no details, rather than the wrong ones.
+    // Someone else's queued task: they are the one who gets the details.
     mocks.enqueueQuickServiceJob.mockResolvedValueOnce(reusedJob("u_other"));
-    expect(await body(await post())).toMatchObject({ reused: true, notice: null });
+    const other = await body(await post());
+    expect(other).toMatchObject({ reused: true, credentialsPending: false });
+    expect(JSON.stringify(other)).not.toContain("the-queued-one");
   });
 
   it("returns 409 when a requested custom port is already used", async () => {

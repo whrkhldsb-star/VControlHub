@@ -3,6 +3,12 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { type TeamSession, seesAllCustomers } from "@/lib/auth/team-scope";
+import { extractTemplateVariables } from "./render";
+import { canMutateTemplate, type TemplateActor } from "./visibility";
+
+// The text helpers live in ./render (the browser renders the deploy preview with them); exported here as well.
+export { extractTemplateVariables, extractVariables, renderCommand } from "./render";
+export type { TemplateActor } from "./visibility";
 
 /* ── Types ────────────────────────────────────────────────── */
 
@@ -18,31 +24,6 @@ export type CreateTemplateInput = {
 };
 
 export type UpdateTemplateInput = Partial<CreateTemplateInput>;
-
-/* ── Extract variables from command ───────────────────────── */
-
-export function extractVariables(command: string): string[] {
-	const matches = command.match(/\{\{(\w+)\}\}/g);
-	if (!matches) return [];
-	return [...new Set(matches.map((m) => m.replace(/\{\{|\}\}/g, "")))];
-}
-
-export function extractTemplateVariables(command: string, rollbackCommand?: string | null): string[] {
-	return [...new Set([...extractVariables(command), ...extractVariables(rollbackCommand || "")])];
-}
-
-/* ── Render command with variables ────────────────────────── */
-
-/**
- * Fill `{{name}}` placeholders with the values as literal text, in one pass.
- * A replacement string reads `$$`, `$&` and `$'` as patterns (a value
- * "pa$$word" rendered "pa$word"), and replacing one variable after another
- * expanded placeholders that a value itself contained.
- */
-export function renderCommand(template: string, vars: Record<string, string>): string {
-	return template.replace(/\{\{(\w+)\}\}/g, (placeholder, name: string) =>
-		Object.prototype.hasOwnProperty.call(vars, name) ? vars[name]! : placeholder);
-}
 
 /* ── Built-in templates ───────────────────────────────────── */
 
@@ -121,6 +102,18 @@ export async function listTemplates(limit = 200, session: TeamSession) {
 	});
 }
 
+/** How many templates the templates page lists; the rest are not shown, which the page says. */
+export const TEMPLATE_LIST_LIMIT = 200;
+
+/**
+ * The templates page's list, and whether more exist than it shows. The page listed the first 200 with no
+ * word that others existed: a template past them could not be found by its search either.
+ */
+export async function listTemplatePage(session: TeamSession, limit = TEMPLATE_LIST_LIMIT) {
+	const rows = await listTemplates(limit + 1, session);
+	return { rows: rows.slice(0, limit), truncated: rows.length > limit, limit };
+}
+
 export async function createTemplate(input: CreateTemplateInput) {
 	const createdById = input.createdById?.trim() || null;
 	return prisma.commandTemplate.create({
@@ -139,12 +132,6 @@ export async function createTemplate(input: CreateTemplateInput) {
 	});
 }
 
-export type TemplateActor = {
-	userId?: string | null;
-	/** Admin / role:manage may mutate any non-builtin template. */
-	canManageAll?: boolean;
-};
-
 function assertCanMutateTemplate(
 	existing: { isBuiltin: boolean; createdById: string | null },
 	actor?: TemplateActor,
@@ -152,10 +139,8 @@ function assertCanMutateTemplate(
 	if (existing.isBuiltin) {
 		throw new BusinessError(t("backend.command-template.builtInCommandTemplatesCannotBeModified"));
 	}
-	if (actor?.canManageAll) return;
-	if (existing.createdById && actor?.userId && existing.createdById === actor.userId) return;
-	// Legacy rows with null creator: only managers may mutate (avoid open edit by any command:create holder).
-	if (!existing.createdById && actor?.canManageAll) return;
+	// The same rule the list uses to offer Edit and Delete (visibility.canMutateTemplate).
+	if (canMutateTemplate(existing, actor)) return;
 	throw new ForbiddenError(t("backend.command-template.noPermissionToModifyOthersCommandTemplates"));
 }
 

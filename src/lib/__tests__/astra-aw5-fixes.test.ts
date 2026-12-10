@@ -336,7 +336,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		expect(fractional.status).toBe(409); expect(await fractional.json()).not.toHaveProperty("confirmLegacyDuplicates");
 	});
 
-	it("S5B-P1-1 · one recipient, current server grant, current install, one reveal, ten minutes", async () => {
+	it("S5B-P1-1 · one recipient, current server grant, current install, one reveal, 24 hours", async () => {
 		const { issueInstallReveal, consumeInstallReveal } = await import("@/lib/quick-service/install-reveal");
 		const slug = key("service"), binding = { slug, userId: user, serverId: host, teamId: team };
 		const notice = { accessUrl: null, credentials: [{ label: "fixture", value: key("private") }], notes: [] };
@@ -345,7 +345,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		const consume = () => consumeInstallReveal(token, binding, session);
 		await expect(consumeInstallReveal(token, { ...binding, userId: peer }, { ...session, userId: peer })).rejects.toMatchObject({ status: 404 });
 		await prisma.userServerAccess.create({ data: { userId: user, serverId: host, canManage: false } });
-		await expect(withApiCopyLocale("en", consume)).rejects.toMatchObject({ status: 404, message: "The installation details are unavailable, already viewed, or expired." });
+		await expect(withApiCopyLocale("en", consume)).rejects.toMatchObject({ status: 404, message: "The sign-in details are unavailable: already confirmed as saved, expired, or not yours to view." });
 		await prisma.userServerAccess.deleteMany({ where: { userId: user, serverId: host } });
 		await prisma.quickService.update({ where: { id: service.id }, data: { containerId: "replacement" } });
 		await expect(consume()).rejects.toMatchObject({ status: 404 });
@@ -356,7 +356,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 		const expired = await issueInstallReveal(binding, "installed", notice);
 		const record = await prisma.setting.findFirstOrThrow({ where: { key: { startsWith: "quick-service.reveal.", notIn: before.map(r => r.key) } } });
 		settingKeys.push(record.key); expect(record.value).not.toContain(notice.credentials[0]!.value);
-		await prisma.setting.update({ where: { key: record.key }, data: { updatedAt: new Date(Date.now() - 11 * 60_000) } });
+		await prisma.setting.update({ where: { key: record.key }, data: { updatedAt: new Date(Date.now() - 25 * 60 * 60_000) } });
 		await expect(consumeInstallReveal(expired, binding, session)).rejects.toMatchObject({ status: 404 });
 		for (const messageCode of [null, "quickServiceInstalled", "quickServiceInstallFailed"]) {
 			const legacy = await prisma.notification.create({ data: { teamId: team, userId: user, type: "system", title: "fixture", actionUrl: "/quick-services", messageCode,

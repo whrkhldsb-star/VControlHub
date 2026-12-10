@@ -3,6 +3,7 @@ import { config } from "@/lib/config/env";
 import { AdvisoryLockBusyError, getLockKeys } from "@/lib/concurrency/advisory-lock";
 import { createLogger } from "@/lib/logging";
 import { storagePathLockIds } from "./file-overwrite-lock";
+import { STORAGE_OPERATION_WAIT_MS, storageOperationLockIds } from "./operation-lock";
 
 let pool: Pool | undefined;
 function storageMutationPool() {
@@ -18,10 +19,12 @@ function storageMutationPool() {
 export type StorageMutationLockOptions = {
   /** Take the node-wide `storage-quota` lock (only needed when the caller has quota-bearing grants). */
   withQuota?: boolean;
-  /** Also take `storage-file-operation` (try-lock) on the same connection. */
+  /** Also take the `storage-file-operation` subtree locks of the written paths on the same connection. */
   withOperationLock?: boolean;
   /** Optional second path (e.g. move/rename source) locked exclusively alongside destination. */
   sourcePath?: string;
+  /** How long to wait for another operation on the same paths (default: the short interactive wait). */
+  operationWaitMs?: number;
 };
 
 export type StorageMutationLockHandle = {
@@ -61,9 +64,28 @@ async function lockStorageMutation(
     await client.query("BEGIN");
     await client.query("SET LOCAL lock_timeout = '30s'");
     if (withOperationLock) {
-      const operation = getLockKeys("storage-file-operation", nodeId);
-      const { rows } = await client.query("SELECT pg_try_advisory_xact_lock($1, $2) AS acquired", [operation.k1, operation.k2]);
-      if (!rows[0].acquired) throw new AdvisoryLockBusyError("storage-file-operation", "held", null);
+      // The same subtree locks as lockStorageOperation: the paths this change
+      // rewrites exclusively, the folders above them shared. A change in
+      // another folder is not held up by a long copy (S3-P2-2), and one that
+      // does overlap waits a moment for it before it answers "busy".
+      const ids = storageOperationLockIds(nodeId, destination, effectiveSource);
+      const operationKey = (id: string) => getLockKeys("storage-file-operation", id).k2;
+      const operationNamespace = getLockKeys("storage-file-operation", ids.resourceId).k1;
+      const rewritten = new Set([operationKey(ids.resourceId)]);
+      if (ids.additionalResourceId !== undefined) rewritten.add(operationKey(ids.additionalResourceId));
+      const operationKeys = new Set([...rewritten, ...ids.sharedResourceIds.map(operationKey)]);
+      // Interpolated into SET (which takes no parameters): keep it a whole number.
+      const waitMs = Math.max(1, Math.floor(options.operationWaitMs ?? STORAGE_OPERATION_WAIT_MS));
+      await client.query(`SET LOCAL lock_timeout = '${waitMs}ms'`);
+      try {
+        for (const key of [...operationKeys].sort((a, b) => a - b)) {
+          await client.query(rewritten.has(key) ? "SELECT pg_advisory_xact_lock($1, $2)" : "SELECT pg_advisory_xact_lock_shared($1, $2)", [operationNamespace, key]);
+        }
+      } catch (error) {
+        if ((error as { code?: string }).code === "55P03") throw new AdvisoryLockBusyError("storage-file-operation", "held", error);
+        throw error;
+      }
+      await client.query("SET LOCAL lock_timeout = '30s'");
     }
     if (withQuota) {
       const quota = getLockKeys("storage-quota", nodeId);
@@ -81,6 +103,7 @@ async function lockStorageMutation(
     return { nodeId, hasQuotaLock: withQuota, release };
   } catch (error) {
     await release();
+    if (error instanceof AdvisoryLockBusyError) throw error;
     if ((error as { code?: string }).code === "55P03") throw new AdvisoryLockBusyError("storage-editable", "held", error);
     throw error;
   }

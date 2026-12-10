@@ -22,6 +22,7 @@ import {
 	parseGenerationStartedAt,
 } from "./chat-generation";
 import { safeDecryptApiKey } from "./service-crud";
+import { isInterruptedMarkerMessage } from "./chat-message-payload";
 import { t } from "@/lib/i18n/service-translations";
 import { assertImageOnlyAttachments, toAnthropicMessages } from "./anthropic-messages";
 
@@ -133,11 +134,25 @@ export async function claimContinuationGeneration(input: {
 			});
 		}
 		if (input.expectedAssistantMessageId) {
-			const latestNonTool = await tx.aiMessage.findFirst({
+			// The markers an aborted stream left after the turn ("generation interrupted", written when the user
+			// switched conversation or closed the page) are not an answer: the turn before them is still the latest.
+			const latestOrder = [{ createdAt: "desc" as const }, { id: "desc" as const }];
+			const latestSelect = { id: true, role: true, content: true, toolCalls: true } as const;
+			let latestNonTool = await tx.aiMessage.findFirst({
 				where: { conversationId: input.conversationId, role: { not: "tool" } },
-				orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-				select: { id: true, role: true },
+				orderBy: latestOrder,
+				select: latestSelect,
 			});
+			if (latestNonTool && latestNonTool.id !== input.expectedAssistantMessageId && isInterruptedMarkerMessage(latestNonTool)) {
+				const recent = await tx.aiMessage.findMany({
+					where: { conversationId: input.conversationId, role: { not: "tool" } },
+					orderBy: latestOrder,
+					select: latestSelect,
+					take: 12,
+				});
+				latestNonTool = (Array.isArray(recent) ? recent : [])
+					.find((message) => message.id === input.expectedAssistantMessageId || !isInterruptedMarkerMessage(message)) ?? null;
+			}
 			if (!latestNonTool || latestNonTool.role !== "assistant" || latestNonTool.id !== input.expectedAssistantMessageId) {
 				throw new ConflictError(t("backend.concurrency.lockBusy"));
 			}

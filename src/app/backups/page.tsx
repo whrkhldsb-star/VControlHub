@@ -9,6 +9,8 @@ import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
 import { PageShell, EmptyState, PageHeader, StatCard, StatGrid, SurfacePanel, ListPanel, ListRow } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge, Notice } from "@/components/ui-primitives";
+import { BackupsAutoRefresh } from "./backups-auto-refresh";
+import { isActiveBackupStatus } from "./backup-status";
 import { CreateBackupForm } from "./create-backup-form";
 import { ScheduleBackupForm } from "./schedule-backup-form";
 import { RestoreBackupButton } from "./restore-backup-button";
@@ -72,6 +74,8 @@ export default async function BackupsPage() {
 	return (
 		<PageShell>
 			<PageHeader eyebrow={t("backupsPage.eyebrow")} title={t("backupsPage.title")} description={t("backupsPage.description")} />
+			{/* A queued or running backup finishes on its own: keep the list current until it has. */}
+			<BackupsAutoRefresh active={backups.some((backup) => isActiveBackupStatus(backup.status))} />
 			<PageGuide
 				className="mb-5"
 				title={t("backupsPage.guide.title")}
@@ -117,7 +121,7 @@ export default async function BackupsPage() {
 			{canCreate && (
 				<div className="mb-5">
 					<SurfacePanel title={t("backupsPage.create.title")} description={t("backupsPage.create.description")}>
-						<CreateBackupForm />
+						<CreateBackupForm canReadTasks={canReadTasks} />
 					</SurfacePanel>
 				</div>
 			)}

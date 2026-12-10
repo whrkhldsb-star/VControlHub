@@ -6,6 +6,7 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
 import type { SnippetOsDialectValue, SnippetTargetOs } from "./schema";
+import { canMutateSnippet } from "./permissions";
 
 /** Who reads snippets: their customer and role decide which shared ones show. */
 export type SnippetViewer = { userId: string; currentTeamId: string | null; platformAdmin: boolean };
@@ -82,14 +83,6 @@ function tags(input?: string[]) {
 
 function requireNonBlank(value: string, message: string) {
   if (!value.trim()) throw new ValidationError(message);
-}
-
-function canMutateSnippet(
-  ownerId: string | null,
-  actor?: MutationActor,
-) {
-  if (actor?.canManageAll) return true;
-  return Boolean(ownerId && actor?.userId && ownerId === actor.userId);
 }
 
 export async function createSnippet(

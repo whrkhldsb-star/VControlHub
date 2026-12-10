@@ -32,7 +32,8 @@ it("preselects only available targets, confirms multi-server dispatch and uses t
 	const dialog = screen.getByRole("dialog");
 	expect(dialog).toHaveTextContent("Beta"); expect(command).not.toHaveBeenCalled();
 	fireEvent.click(within(dialog).getByRole("button", { name: "Run command" }));
-	expect(await screen.findByText("PENDING_APPROVAL")).toBeVisible();
+	// The receipt says the status in the reader's language, not the enum (S1 polish).
+	expect(await screen.findByText("Pending approval")).toBeVisible(); expect(screen.queryByText("PENDING_APPROVAL")).toBeNull();
 	expect(screen.getByText("Targets: 1")).toBeVisible(); expect(screen.getByText("High")).toBeVisible();
 	// A blank title is a neutral label, never a copy of the (possibly secret) command line.
 	expect(command.mock.calls[0]![0]).toMatchObject({ title: "Run VPS command", serverIds: ["a", "b"] });
@@ -93,6 +94,36 @@ it.each(["replace", "disable"])("blocks an unavailable rerun canary until the op
 	else fireEvent.click(screen.getByLabelText("Canary first"));
 	await screen.findByText("Will queue for approval"); fireEvent.click(submit); await screen.findByText("Command receipt");
 	expect(command).toHaveBeenCalledWith(expect.objectContaining({ canaryFirst: action === "replace", serverIds: action === "replace" ? ["b", "a"] : ["a", "b"] }));
+});
+
+it("S1-P2-5: says why the command will wait, which targets set the policy, and where an administrator changes it", async () => {
+	vi.mocked(api.post).mockResolvedValue({ preview: { riskLevel: "high", riskReasons: [], denylisted: false, requiresApproval: true, effectivePolicy: "high_risk",
+		reason: "risk_high", canBypassApproval: false, policy: { overridden: false, degraded: false, platformPolicy: "high_risk", matchedRules: [], strictestTargetIds: ["b"] } } });
+	const view = mount({ canManagePolicy: true, initial: { command: "systemctl restart app", serverIds: ["a", "b"] } });
+	const reason = await screen.findByText(/rated high risk/);
+	expect(reason).toHaveAttribute("data-approval-reason", "risk_high");
+	expect(reason).toHaveTextContent("The strictest policy comes from: Beta.");
+	expect(within(reason).getByRole("link", { name: "Change the approval policy in Settings" })).toHaveAttribute("href", "/settings#approval-overrides");
+	view.unmount();
+	// Without the administrator's permission the reason is still given, the link is not.
+	mount({ initial: { command: "systemctl restart app", serverIds: ["a", "b"] } });
+	expect(await screen.findByText(/rated high risk/)).toBeVisible(); expect(screen.queryByRole("link", { name: /approval policy/ })).toBeNull();
+});
+
+it("S1-P2-5: a review the caller chose says so, and that the command could have run directly", async () => {
+	vi.mocked(api.post).mockResolvedValue({ preview: { riskLevel: "low", riskReasons: [], denylisted: false, requiresApproval: true, effectivePolicy: "never", reason: "requested", canBypassApproval: true } });
+	mount(); fireEvent.click(screen.getByLabelText("Request peer review"));
+	const reason = await screen.findByText(/You asked for a review/);
+	expect(reason).toHaveAttribute("data-approval-reason", "requested"); expect(reason).toHaveTextContent("would run directly");
+});
+
+it("Ops polish: rollout controls appear only once there is more than one target, and none of it is sent for one", async () => {
+	mount();
+	expect(screen.queryByLabelText("Canary first")).toBeNull(); expect(screen.queryByLabelText("Stop on failure")).toBeNull();
+	await screen.findByText("Low");
+	expect(api.post).toHaveBeenLastCalledWith("/api/commands/preview", expect.objectContaining({ serverIds: ["a"], canaryFirst: false, stopOnFailure: false }), expect.anything());
+	fireEvent.click(screen.getByLabelText(/Beta/));
+	expect(screen.getByLabelText("Canary first")).toBeVisible();
 });
 
 it("shows the evaluated approval rules and degraded warning without exposing redacted tag metadata", async () => {

@@ -44,6 +44,32 @@ import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./targ
 import { approvalEndpointSelect, approvalReceiptId, matchingApprovalReceiptIds, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/ai/config-write-policy";
+import { expireSupersededScheduledRequest, scheduledRequestStanding } from "@/lib/scheduled-task/supersede";
+import { commandRiskAckKind, type CommandRiskAckKind } from "./risk-ack";
+
+export { commandRiskAckKind, type CommandRiskAckKind };
+
+/**
+ * Why a request waits (or waited) for a reviewer, as far as the stored row can say: the policy that applied, then
+ * the command's risk. What is left ("requested") covers a submitter who asked for review, one who may not execute
+ * commands directly, and a schedule saved to need approval for every run: the row does not tell those apart.
+ */
+export type CommandApprovalReason = "policy_always" | "denylisted_command" | "risk_high" | "requested";
+
+export function deriveApprovalReason(input: {
+  status: string;
+  decisionSource: string | null;
+  effectivePolicy: string | null;
+  riskLevel: string | null;
+  denylisted: boolean;
+}): CommandApprovalReason | null {
+  const reviewed = input.decisionSource === "REVIEWER" || input.decisionSource === "SELF_REVIEW";
+  if (input.status !== "PENDING_APPROVAL" && input.status !== "REJECTED" && !reviewed) return null;
+  if (input.effectivePolicy === "always") return "policy_always";
+  if (input.denylisted && input.effectivePolicy !== "never") return "denylisted_command";
+  if (input.effectivePolicy === "high_risk" && (input.riskLevel === "high" || input.riskLevel === "critical")) return "risk_high";
+  return "requested";
+}
 
 export type CommandConfigReviewPreview = {
   actionType: "modify_config" | "rollback_config";
@@ -282,7 +308,7 @@ function mapCommandRequest(
   viewer?: { isGlobalAdmin: boolean; configChangePreview?: CommandConfigReviewPreview | null; commandHidden?: boolean },
 ) {
   const targets = request.targets.map((target) => {
-    const server = target.server as { id: string; name: string; host: string; port: number; teamId: string | null } | undefined;
+    const server = target.server as { id: string; name: string; host: string; port: number; teamId: string | null; operatingSystem?: string | null } | undefined;
     const visible = server && server.teamId === request.teamId;
     return {
       id: target.id as string,
@@ -315,6 +341,12 @@ function mapCommandRequest(
   });
   const commandHidden = viewer?.commandHidden === true;
   const titleHidden = commandHidden && isCommandDerivedTitle(request.title, request.command);
+  const riskAck = commandRiskAckKind(
+    request,
+    request.targets.map((target) => (target.server as { operatingSystem?: string | null } | undefined)?.operatingSystem),
+  );
+  const riskAckKind: CommandRiskAckKind | null = viewer?.configChangePreview?.protected ? "protected_config" : riskAck;
+  const riskLevel = (request.riskLevel as CommandRiskLevel | null) ?? null;
   return {
     id: request.id,
     title: titleHidden ? "" : request.title,
@@ -326,12 +358,22 @@ function mapCommandRequest(
     status: request.status,
     initiatedByType: request.initiatedByType,
     origin,
-    riskLevel: (request.riskLevel as CommandRiskLevel | null) ?? null,
+    riskLevel,
     riskReasons,
     decisionSource: request.decisionSource ?? null,
     policyEvidence,
     configChangePreview: viewer?.configChangePreview ?? null,
-    requiresCriticalAck: Boolean(viewer?.configChangePreview?.protected),
+    denylisted: riskAck === "denylisted",
+    // Approving takes an explicit acknowledgement, and the request is left out of batch approval.
+    requiresCriticalAck: riskAckKind !== null,
+    riskAckKind,
+    approvalReason: deriveApprovalReason({
+      status: request.status,
+      decisionSource: request.decisionSource ?? null,
+      effectivePolicy: policyEvidence?.effectivePolicy ?? null,
+      riskLevel,
+      denylisted: riskAck === "denylisted",
+    }),
     canaryFirst: request.canaryFirst === true,
     maxConcurrency: clampRolloutConcurrency(request.maxConcurrency),
     stopOnFailure: request.stopOnFailure === true,
@@ -582,6 +624,11 @@ export type CreateCommandInternalOptions = {
   scheduledTaskGuard?: (tx: Prisma.TransactionClient) => Promise<{ approvalRequired: boolean; aiSchedule?: boolean; recordEndpointReceipts?: boolean }>;
   /** Lock and reclassify the reviewed playbook snapshot before granting a command-step exemption (including retries). */
   reviewedPlaybookGuard?: (tx: Prisma.TransactionClient, command: string, serverIds: string[]) => Promise<string[]>;
+  /**
+   * Asked once the request is committed: true leaves out the "waiting for approval" notification. A schedule whose
+   * new occurrence replaced an unapproved older one has already told its approvers that something waits.
+   */
+  skipPendingNotification?: () => boolean;
 };
 
 export async function previewCommandSubmission(
@@ -1029,7 +1076,7 @@ export async function createCommandRequest(
 
     // Notify requester that command execution has started; final status will be visible on the task row/logs.
     notifyCommandResult(payload.requesterId, payload.title, "approved", commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
-  } else {
+  } else if (!internalOptions?.skipPendingNotification?.()) {
     // Notify admins about pending command approval
     notifyCommandPending(payload.requesterId, payload.title, commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandPending failed", { error: err instanceof Error ? err.message : String(err) }); });
   }
@@ -1064,7 +1111,24 @@ export async function reviewCommandRequest(
   }
 
   if (request.status !== "PENDING_APPROVAL") {
+    // Say why, when the reason is that its schedule moved on: "not pending" read like someone else had decided it.
+    if (request.status === "CANCELLED" && (await scheduledRequestStanding(request.id)).state === "superseded") {
+      throw new ConflictError(t("backend.command.scheduledRequestSuperseded"));
+    }
     throw new BusinessError(t("backend.command.notPendingApproval"));
+  }
+
+  // A schedule's older occurrence must not be approved once a newer one has been filed: it would run late, next to
+  // the newer one. The worker expires it when it files the newer request; this covers the moment before that.
+  if (payload.approved) {
+    const standing = await scheduledRequestStanding(request.id);
+    if (standing.state === "superseded") {
+      if (standing.expire) {
+        const expired = await prisma.$transaction((tx) => expireSupersededScheduledRequest(tx, request.id));
+        if (expired) publishOperationTasksUpdated({ source: "command", teamId: request.teamId, ownerUserId: request.requesterId });
+      }
+      throw new ConflictError(t("backend.command.scheduledRequestSuperseded"));
+    }
   }
 
   // Separation of duties: requester cannot approve/reject their own request
@@ -1098,6 +1162,21 @@ export async function reviewCommandRequest(
       ) {
         throw new BusinessError(t("backend.ai.criticalAckRequired"));
       }
+    }
+  }
+
+  // A critical-risk or denylisted command is approved knowingly or not at all. The checkbox on the page is a
+  // convenience; this is the rule, and it also keeps such a request out of any approval sent without it (batch).
+  if (payload.approved && payload.acknowledgeRisk !== true && payload.acknowledgeCritical !== true) {
+    const targetSystems = typeof prisma.commandTarget?.findMany === "function"
+      ? await prisma.commandTarget.findMany({
+          where: { commandRequestId: request.id },
+          select: { server: { select: { operatingSystem: true } } },
+        })
+      : [];
+    const systems = (Array.isArray(targetSystems) ? targetSystems : []).map((target) => target?.server?.operatingSystem);
+    if (commandRiskAckKind(request, systems)) {
+      throw new BusinessError(t("backend.command.riskAckRequired"));
     }
   }
 
@@ -1238,7 +1317,7 @@ const COMMAND_LIST_INCLUDE = {
     orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
     select: {
       id: true, status: true, dispatchOrder: true, skipReason: true, executionChannel: true, fallbackReason: true, outcomeUnknown: true, finishedAt: true,
-      server: { select: { id: true, name: true, host: true, port: true, teamId: true } },
+      server: { select: { id: true, name: true, host: true, port: true, teamId: true, operatingSystem: true } },
     },
   },
   executionLogs: { orderBy: { createdAt: "desc" }, take: RECENT_COMMAND_LOG_LIMIT },
@@ -1497,6 +1576,39 @@ export async function getCommandRequestDetailForViewer(session: CommandSessionSc
       };
     }),
   };
+}
+
+/**
+ * Of the given requests, those that must be reviewed one at a time: approving them takes an explicit
+ * acknowledgement (critical-risk, denylisted, or a protected configuration file), which a batch cannot give.
+ * Scoped like every other read: an id outside the caller's customer is simply not reported.
+ */
+export async function listRequestsRequiringIndividualReview(
+  commandRequestIds: readonly string[],
+  session?: CommandSessionScope | null,
+): Promise<Set<string>> {
+  const ids = [...new Set(commandRequestIds.map((id) => id.trim()).filter(Boolean))];
+  const flagged = new Set<string>();
+  if (ids.length === 0) return flagged;
+  const rows = await prisma.commandRequest.findMany({
+    where: { id: { in: ids }, ...(session ? commandRequestTeamWhere(session) : {}) },
+    select: {
+      id: true, teamId: true, idempotencyKey: true, riskLevel: true, command: true,
+      targets: { select: { server: { select: { operatingSystem: true } } } },
+    },
+  });
+  const requests = Array.isArray(rows) ? rows : [];
+  const configActions = await loadConfigReviewActionsByRequestId(requests);
+  for (const row of requests) {
+    const action = configActions.get(row.id);
+    if (action && isProtectedConfigAction(action.actionType, parseHostedActionParams(action.params))) {
+      flagged.add(row.id);
+      continue;
+    }
+    const systems = (Array.isArray(row.targets) ? row.targets : []).map((target) => target?.server?.operatingSystem);
+    if (commandRiskAckKind(row, systems)) flagged.add(row.id);
+  }
+  return flagged;
 }
 
 export async function listCommandRequests(session?: CommandSessionScope | null) {

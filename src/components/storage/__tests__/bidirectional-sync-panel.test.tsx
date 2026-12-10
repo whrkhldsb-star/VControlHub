@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
@@ -64,6 +64,167 @@ describe("BidirectionalSyncPanel", () => {
 			targetServerId: "server-b",
 			syncType: "BIDIRECTIONAL",
 		});
+	});
+
+	// S3-P0-1: the box is off by default and the job is sent exactly as shown.
+	it("creates a one-way mirror that keeps the target's extra files unless deletion is ticked", async () => {
+		vi.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(jsonResponse({ jobs: [] }))
+			.mockResolvedValueOnce(jsonResponse({ job: { id: "job-1" } }, 201))
+			.mockResolvedValueOnce(jsonResponse({ jobs: [] }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+		await screen.findByText("暂无同步任务");
+
+		fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "MIRROR" } });
+		expect(screen.getByText("从 Source (10.0.0.1):/data/share 复制到 Target (10.0.0.2):/data/share")).toBeVisible();
+		expect(screen.queryByText(/精确镜像/)).not.toBeInTheDocument();
+		fireEvent.click(screen.getByRole("button", { name: "创建同步任务" }));
+		await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		const [, createInit] = vi.mocked(globalThis.fetch).mock.calls[1] ?? [];
+		expect(JSON.parse(String(createInit?.body))).toMatchObject({ syncType: "MIRROR", deleteOrphans: false });
+	});
+
+	it("warns about a deleting mirror and creates it only after confirming the named target", async () => {
+		vi.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(jsonResponse({ jobs: [] }))
+			.mockResolvedValueOnce(jsonResponse({ job: { id: "job-1" } }, 201))
+			.mockResolvedValueOnce(jsonResponse({ jobs: [] }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+		await screen.findByText("暂无同步任务");
+
+		fireEvent.change(screen.getAllByRole("combobox")[0]!, { target: { value: "MIRROR" } });
+		fireEvent.click(screen.getByRole("checkbox", { name: /删除目标端多余文件/ }));
+		expect(screen.getByText(/^精确镜像/)).toBeVisible();
+		expect(screen.getByRole("alert")).toHaveTextContent("Target (10.0.0.2):/data/share");
+
+		fireEvent.click(screen.getByRole("button", { name: "创建同步任务" }));
+		expect(await screen.findByTestId("sync-delete-target")).toHaveTextContent("Target (10.0.0.2):/data/share");
+		// Nothing is sent until the operator confirms.
+		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+
+		fireEvent.click(screen.getByRole("button", { name: "创建并允许删除" }));
+		await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+		const [, createInit] = vi.mocked(globalThis.fetch).mock.calls[1] ?? [];
+		expect(JSON.parse(String(createInit?.body))).toMatchObject({ syncType: "MIRROR", deleteOrphans: true });
+	});
+
+	it("asks before running a job that deletes on its target", async () => {
+		const job = {
+			id: "job-9", name: "exact", syncType: "MIRROR", status: "IDLE", schedule: null, deleteOrphans: true,
+			sourcePath: "/data/a", targetPath: "/data/b", lastSyncAt: null, lastSyncResult: null,
+			sourceServer: servers[0], targetServer: servers[1],
+		};
+		vi.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(jsonResponse({ jobs: [job] }))
+			.mockResolvedValueOnce(jsonResponse({ success: true }, 202))
+			.mockResolvedValueOnce(jsonResponse({ jobs: [job] }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "立即同步" }));
+		expect(await screen.findByTestId("sync-delete-target")).toHaveTextContent("Target (10.0.0.2):/data/b");
+		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+
+		fireEvent.click(screen.getByRole("button", { name: "同步并删除多余文件" }));
+		await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+		expect(vi.mocked(globalThis.fetch).mock.calls[1]?.[0]).toBe("/api/sync-jobs/job-9/run");
+	});
+
+	it("stops a running job after asking, and shows that the stop is under way (S3-P2-9)", async () => {
+		const running = {
+			id: "job-run", name: "nightly", syncType: "MIRROR", status: "RUNNING", schedule: null, deleteOrphans: false,
+			sourcePath: "/data/a", targetPath: "/data/b", lastSyncAt: null, lastSyncResult: null,
+			sourceServer: servers[0], targetServer: servers[1],
+		};
+		vi.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(jsonResponse({ jobs: [running] }))
+			.mockResolvedValueOnce(jsonResponse({ success: true, cancelRequested: true }))
+			.mockResolvedValue(jsonResponse({ jobs: [{ ...running, lastSyncResult: "Cancel requested" }] }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+
+		// A running job had a disabled "run now" and nothing else: it could only be waited out.
+		expect(await screen.findByRole("button", { name: "停止同步" })).toBeEnabled();
+		expect(screen.queryByRole("button", { name: "立即同步" })).not.toBeInTheDocument();
+		// It is not edited while it runs.
+		expect(screen.getByRole("button", { name: "编辑" })).toBeDisabled();
+		fireEvent.click(screen.getByRole("button", { name: "停止同步" }));
+		expect(await screen.findByText("“nightly”正在运行。停止后已传输的文件会保留，下次同步从中断处继续。")).toBeVisible();
+		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+		fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "停止同步" }));
+
+		await waitFor(() => expect(vi.mocked(globalThis.fetch).mock.calls[1]?.[0]).toBe("/api/sync-jobs/job-run"));
+		const request = vi.mocked(globalThis.fetch).mock.calls[1]![1] as RequestInit;
+		expect(request.method).toBe("PATCH");
+		expect(JSON.parse(String(request.body))).toEqual({ action: "cancel" });
+		// The runner ends the transfer a few seconds later: until then the job says so.
+		expect(await screen.findByText("已请求停止，正在结束本次传输…")).toBeVisible();
+		expect(screen.getByRole("button", { name: "正在停止…" })).toBeDisabled();
+	});
+
+	it("says that a job was stopped by hand", async () => {
+		vi.mocked(globalThis.fetch).mockResolvedValueOnce(jsonResponse({ jobs: [{
+			id: "job-stopped", name: "nightly", syncType: "MIRROR", status: "IDLE", schedule: null, deleteOrphans: false,
+			sourcePath: "/data/a", targetPath: "/data/b", lastSyncAt: null, lastSyncResult: "Cancelled",
+			sourceServer: servers[0], targetServer: servers[1],
+		}] }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+		expect(await screen.findByText("已手动停止，已传输的文件保留在目标端")).toBeVisible();
+		expect(screen.getByRole("button", { name: "立即同步" })).toBeEnabled();
+	});
+
+	it("edits a job's name, paths, schedule and compression, sending only what changed (S3-P2-9)", async () => {
+		const job = {
+			id: "job-edit", name: "mirror", syncType: "MIRROR", status: "IDLE", schedule: null, deleteOrphans: false, compress: false,
+			sourcePath: "/data/a", targetPath: "/data/b", lastSyncAt: null, lastSyncResult: null,
+			sourceServer: servers[0], targetServer: servers[1],
+		};
+		vi.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(jsonResponse({ jobs: [job] }))
+			.mockResolvedValueOnce(jsonResponse({ success: true }))
+			.mockResolvedValue(jsonResponse({ jobs: [{ ...job, name: "mirror v2" }] }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+		const dialog = await screen.findByRole("dialog", { name: "编辑同步任务" });
+		fireEvent.change(within(dialog).getByLabelText("任务名称"), { target: { value: "mirror v2" } });
+		fireEvent.change(within(dialog).getByLabelText("目标路径"), { target: { value: "/data/c" } });
+		fireEvent.change(within(dialog).getByLabelText("调度频率"), { target: { value: "every:6h" } });
+		fireEvent.click(within(dialog).getByLabelText("传输时压缩（rsync -z）"));
+		// The servers of a job stay as they are.
+		expect(within(dialog).getByText("源节点和目标节点不能修改；需要换节点时请新建任务。")).toBeVisible();
+		fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+
+		await waitFor(() => expect(vi.mocked(globalThis.fetch).mock.calls[1]?.[0]).toBe("/api/sync-jobs/job-edit"));
+		const request = vi.mocked(globalThis.fetch).mock.calls[1]![1] as RequestInit;
+		expect(request.method).toBe("PATCH");
+		// The source path was left alone and is not sent.
+		expect(JSON.parse(String(request.body))).toEqual({ name: "mirror v2", targetPath: "/data/c", schedule: "every:6h", compress: true });
+		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+	});
+
+	it("confirms against the named target before an edit switches deletion on (S3-P2-9)", async () => {
+		const job = {
+			id: "job-del", name: "mirror", syncType: "MIRROR", status: "IDLE", schedule: null, deleteOrphans: false, compress: false,
+			sourcePath: "/data/a", targetPath: "/data/b", lastSyncAt: null, lastSyncResult: null,
+			sourceServer: servers[0], targetServer: servers[1],
+		};
+		vi.mocked(globalThis.fetch)
+			.mockResolvedValueOnce(jsonResponse({ jobs: [job] }))
+			.mockResolvedValueOnce(jsonResponse({ success: true }))
+			.mockResolvedValue(jsonResponse({ jobs: [{ ...job, deleteOrphans: true }] }));
+		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
+
+		fireEvent.click(await screen.findByRole("button", { name: "编辑" }));
+		const dialog = await screen.findByRole("dialog", { name: "编辑同步任务" });
+		fireEvent.click(within(dialog).getByLabelText("删除目标端多余文件（仅镜像）"));
+		fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
+		// Nothing is saved yet: the target that will lose files is named first.
+		expect(await screen.findByTestId("sync-delete-target")).toHaveTextContent("Target (10.0.0.2):/data/b");
+		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+		fireEvent.click(screen.getByRole("button", { name: "保存并允许删除" }));
+		await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+		expect(JSON.parse(String((vi.mocked(globalThis.fetch).mock.calls[1]![1] as RequestInit).body))).toEqual({ deleteOrphans: true });
 	});
 
 	it("shows why a run failed instead of only its counters", async () => {

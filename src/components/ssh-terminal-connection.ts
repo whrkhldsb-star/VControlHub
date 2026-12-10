@@ -46,6 +46,8 @@ export const SSH_HEARTBEAT_INTERVAL_MS = 15_000;
 export const SSH_HEARTBEAT_TIMEOUT_MS = 12_000;
 /** Close code of a socket whose shell another connection continued (see ssh-ws-proxy). */
 export const SSH_CLOSE_REPLACED = 4001;
+/** "Try again later": the gateway refused for capacity (or a resume in progress). */
+export const SSH_CLOSE_TRY_AGAIN_LATER = 1013;
 
 type ConnectionTerminal = {
 	readonly cols: number;
@@ -407,9 +409,13 @@ export function createSshTerminalConnection(options: SshTerminalConnectionOption
 				waitingForUser = true;
 				ending ??= { status: "closed", message: t("sshTerminalModal.errReplaced") };
 			}
-			const fallback = opened
-				? { status: "closed" as const, message: t("sshTerminalModal.errDisconnected") }
-				: { status: "error" as const, message: t("sshTerminalModal.errConnectionFailed") };
+			// "Try again later" without a word first (an older gateway, or a proxy in between): say the gateway is
+			// busy, not that the connection failed. The gateway's own refusals carry their reason (`error` above).
+			const fallback = event?.code === SSH_CLOSE_TRY_AGAIN_LATER
+				? { status: "error" as const, message: t("shell.terminal.gatewayBusy") }
+				: opened
+					? { status: "closed" as const, message: t("sshTerminalModal.errDisconnected") }
+					: { status: "error" as const, message: t("sshTerminalModal.errConnectionFailed") };
 			const end = ending ?? fallback;
 			settle(id, end.status, end.message);
 		};

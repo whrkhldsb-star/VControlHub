@@ -79,6 +79,11 @@ export const createStorageNodeSchema = z.object({
   if (value.driver === "AGENT" && (!value.serverId || value.basePath !== "/")) {
     ctx.addIssue({ code: "custom", path: ["serverId"], message: t("backend.fileAgent.binding") });
   }
+  // A storage node has no SSH credential of its own: the key or password comes from the bound server.
+  // An SFTP node created from a remote host alone was accepted and could never connect (S3-P1-1).
+  if (value.driver === "SFTP" && !value.serverId) {
+    ctx.addIssue({ code: "custom", path: ["serverId"], message: t("backend.storage.sftpNeedsServer") });
+  }
   if (value.driver === "WEBDAV" && !value.webdavConfig) ctx.addIssue({ code: "custom", path: ["webdavConfig"], message: t("backend.webdav.configurationRequired") });
   if (value.directAccessMode !== "PROXY" && !value.publicBaseUrl) {
     ctx.addIssue({ code: "custom", path: ["publicBaseUrl"], message: t("backend.storage.urlRequired") });

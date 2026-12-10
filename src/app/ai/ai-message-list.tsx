@@ -24,9 +24,9 @@ import { renderContent } from "./ai-markdown-renderer";
 import type { Message, ModelCapabilities, StreamStep, ToolApprovalNeeded } from "./ai-types";
 import { type AiCapabilities, DEFAULT_AI_CAPABILITIES } from "./ai-automation-mode";
 import { formatAllowedTypes } from "./ai-file-helpers";
-import { canRollbackConfig, hostedActionCommandRequestId, rollbackSourceOf } from "./ai-hosted-action-utils";
+import { canRollbackConfig, hostedActionCommandRequestId, rollbackSourceOf, summarizeActionResult } from "./ai-hosted-action-utils";
 import { isStreamErrorMessage } from "./ai-stream-error";
-import { AlertTriangle, ArrowDown, ArrowUp } from "@/components/icons";
+import { AlertTriangle, ArrowDown, ArrowUp, Loader2 } from "@/components/icons";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { CountBadge } from "@/components/page-shell";
 import { AiCopyButton, type AiCopyLabels } from "./ai-copy-button";
@@ -69,6 +69,8 @@ type Props = {
   streamReasoning: string;
   /** The answer's tool calls so far, shown under its text. */
   streamSteps?: StreamStep[];
+  /** The tools of a round are done and the model is writing its answer. */
+  streamWriting?: boolean;
   pendingApprovals: ToolApprovalNeeded[];
   approvalBusyById: Record<string, boolean>;
   onApproval: (
@@ -106,6 +108,7 @@ export function AiMessageList({
   streamContent,
   streamReasoning,
   streamSteps = [],
+  streamWriting = false,
   pendingApprovals,
   approvalBusyById,
   onApproval,
@@ -185,6 +188,8 @@ export function AiMessageList({
           hostedActions.length > 0 &&
           (!msg.content.trim() || EMPTY_TOOL_CONTENT.has(msg.content.trim()));
         const isErrorBubble = isStreamErrorMessage(msg);
+        // A reply the server withheld from this viewer: a notice says so and why. It has no text to copy.
+        const withheld = msg.withheld === true;
         const showRegenerate = Boolean(onRegenerate) && idx === lastIdx && msg.role === "assistant" && !streaming && !isErrorBubble;
         const showRetry = Boolean(onRetry) && idx === lastIdx && isErrorBubble && !streaming;
         return (
@@ -229,7 +234,15 @@ export function AiMessageList({
                 </div>
               </details>
             )}
-            {!hasToolOnlyContent && (isErrorBubble ? (
+            {withheld ? (
+              <div data-withheld-reply={msg.withheldReason ?? "access_changed"} className="flex items-start gap-2 text-[var(--text-muted)]">
+                <AlertTriangle size={14} aria-hidden className="mt-0.5 shrink-0 text-[var(--warning)]" />
+                <div className="min-w-0 break-words">
+                  <p className="font-medium text-[var(--text-secondary)]">{t("aiPage.withheld.title")}</p>
+                  <p className="mt-0.5 text-xs">{label(`aiPage.withheld.${msg.withheldReason ?? "access_changed"}`, t("aiPage.withheld.access_changed"))}</p>
+                </div>
+              </div>
+            ) : !hasToolOnlyContent && (isErrorBubble ? (
               // The colours say "failed" only to those who see them: the icon says it too.
               <div className="flex items-start gap-2">
                 <AlertTriangle size={14} aria-hidden className="mt-1 shrink-0" />
@@ -314,6 +327,34 @@ export function AiMessageList({
                         />
                       </div>
                     ) : null}
+                    {(() => {
+                      // What ran and how it ended, readable at a glance; the stored result stays below it.
+                      const summary = summarizeActionResult(action);
+                      if (!summary) return null;
+                      const facts = [
+                        typeof summary.exitCode === "number" ? t("aiPage.live.exitCode", { code: summary.exitCode }) : null,
+                        typeof summary.targets === "number" ? t("aiPage.resultSummary.targets", { count: summary.targets }) : null,
+                        typeof summary.count === "number" ? t("aiPage.step.resultCount", { count: summary.count }) : null,
+                        summary.range
+                          ? t(summary.range.totalLines === null ? "aiPage.resultSummary.linesUnknown" : "aiPage.resultSummary.lines", {
+                              start: summary.range.startLine, end: summary.range.endLine, total: summary.range.totalLines ?? 0,
+                            })
+                          : null,
+                        summary.range?.truncated ? t("aiPage.resultSummary.partial") : null,
+                        summary.redacted ? t("aiPage.resultSummary.redacted") : null,
+                      ].filter((fact): fact is string => Boolean(fact));
+                      return (
+                        <div data-action-summary="" className="mt-1 space-y-1 text-xs">
+                          {summary.command ? (
+                            <pre data-inset="" className="max-h-24 overflow-auto whitespace-pre-wrap break-all px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]">{summary.command}</pre>
+                          ) : null}
+                          {facts.length > 0 ? <p className="text-[var(--text-muted)]">{facts.join(t("common.listSeparator"))}</p> : null}
+                          {summary.output ? (
+                            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all border-l border-[var(--border)] pl-2 font-mono text-[11px] text-[var(--text-secondary)]">{summary.output}</pre>
+                          ) : null}
+                        </div>
+                      );
+                    })()}
                     {action.result && action.result !== "null" && (
                       <details className="mt-1 text-xs">
                         <summary className="cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)]">
@@ -380,7 +421,7 @@ export function AiMessageList({
                   )}
                 </div>
               )}
-            {!hasToolOnlyContent && (
+            {!hasToolOnlyContent && !withheld && (
               <div className="mt-1.5 flex items-center gap-3">
               <AiCopyButton text={msg.content} ariaLabel={t("aiPage.copyAria")} {...copyLabels} label={t("aiPage.copy")} />
               {(showRegenerate || showRetry) && (
@@ -447,6 +488,12 @@ export function AiMessageList({
                 onCancelAction={cancel}
               />
             ) : null}
+            {streamWriting ? (
+              <p data-stream-writing="" role="status" className="mt-2 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
+                <Loader2 size={12} aria-hidden className="animate-spin" />
+                {t("aiPage.step.writingAnswer")}
+              </p>
+            ) : null}
           </div>
         </div>
       )}
@@ -466,7 +513,9 @@ export function AiMessageList({
       )}
       {continuation && !streaming ? <AiContinueBanner view={continuation} /> : null}
       {pendingApprovals.length > 0 && (
-        <div className="sticky bottom-0 z-10 border-t border-[var(--warning-border)] bg-[color-mix(in_srgb,var(--warning-bg)_96%,var(--surface))] px-2 py-2 shadow-[0_-8px_20px_rgba(0,0,0,0.16)] backdrop-blur sm:px-4">
+        // Never taller than 40% of the viewport: several cards used to cover the whole transcript, so what they
+        // were about could not be read while deciding. The bar scrolls inside itself instead.
+        <div data-pending-approvals="" className="sticky bottom-0 z-10 max-h-[40vh] overflow-y-auto overscroll-contain border-t border-[var(--warning-border)] bg-[color-mix(in_srgb,var(--warning-bg)_96%,var(--surface))] px-2 py-2 shadow-[0_-8px_20px_rgba(0,0,0,0.16)] backdrop-blur sm:px-4">
           <div className="mb-2 flex items-center gap-2 text-xs font-medium text-[var(--warning)]">
             <span>{t("aiPage.pendingApprovalsTitle")}</span>
             <CountBadge>{pendingApprovals.length}</CountBadge>

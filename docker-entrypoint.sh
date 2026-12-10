@@ -97,10 +97,83 @@ release_migration_lock() {
   cleanup_lock_dir
 }
 
+# What `prisma migrate deploy` is about to find: "fresh" (no migration has ever
+# been applied: nothing to protect), "current" (nothing to apply) or "pending".
+# Read from the same ledger Prisma uses, in the schema DATABASE_URL names.
+migration_state() {
+  node -e '
+    const fs = require("node:fs");
+    const { Client } = require("pg");
+    const url = process.env.DATABASE_URL;
+    let schema = "public";
+    try { schema = new URL(url).searchParams.get("schema") || "public"; } catch { /* a socket-style URL: the default schema */ }
+    const shipped = fs.readdirSync("prisma/migrations", { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && fs.existsSync("prisma/migrations/" + entry.name + "/migration.sql"))
+      .map((entry) => entry.name);
+    const ledger = "\"" + schema.replace(/"/g, "\"\"") + "\"._prisma_migrations";
+    const client = new Client({ connectionString: url });
+    (async () => {
+      await client.connect();
+      const present = (await client.query("SELECT to_regclass($1) IS NOT NULL AS present", [ledger])).rows[0].present;
+      if (!present) return "fresh";
+      const rows = (await client.query("SELECT migration_name FROM " + ledger + " WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL")).rows;
+      if (rows.length === 0) return "fresh";
+      const applied = new Set(rows.map((row) => row.migration_name));
+      return shipped.some((name) => !applied.has(name)) ? "pending" : "current";
+    })()
+      .then((state) => { process.stdout.write(state); })
+      .catch((error) => { console.error("entrypoint migration state: " + error.message); process.exitCode = 1; })
+      .finally(() => client.end().catch(() => undefined));
+  '
+}
+
+# A migration rewrites the schema in place and nothing here can reverse it: a
+# release that turns out bad is rolled back by starting the old image, which
+# then meets a database it does not know. So before pending migrations are
+# applied to a database that already holds data, a dump of it as it is goes to
+# BACKUP_DIR as pre-migrate-<UTC timestamp>.sql.gz (restore: scripts/restore-db.sh).
+#
+# If the dump cannot be written, the migrations are not applied and the
+# container does not start: a start that silently skipped the snapshot would
+# look exactly like one that took it. SKIP_PRE_MIGRATE_BACKUP=true opts out,
+# for example when the database volume was just snapshotted, or when the server
+# is newer than the bundled pg_dump. The newest PRE_MIGRATE_BACKUP_KEEP
+# (default 5) snapshots are kept.
+pre_migrate_backup() {
+  if [ "${SKIP_PRE_MIGRATE_BACKUP:-false}" = "true" ]; then
+    echo "entrypoint: SKIP_PRE_MIGRATE_BACKUP=true, applying migrations without a pre-migration snapshot" >&2
+    return 0
+  fi
+  state="$(migration_state)" || { echo "entrypoint: cannot read the migration ledger; migrations were not applied" >&2; return 1; }
+  [ "${state}" = "pending" ] || return 0
+  backup_dir="${BACKUP_DIR:-/app/backups}"
+  snapshot="${backup_dir}/pre-migrate-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
+  echo "entrypoint: pending migrations; writing a database snapshot to ${snapshot} first"
+  node scripts/backup.mjs "${snapshot}" || {
+    echo "entrypoint: the pre-migration snapshot failed, so the migrations were NOT applied." >&2
+    echo "entrypoint: fix the backup (free space in ${backup_dir}, pg_dump matching the server), or start once with SKIP_PRE_MIGRATE_BACKUP=true to migrate without it." >&2
+    return 1
+  }
+  keep="${PRE_MIGRATE_BACKUP_KEEP:-5}"
+  case "${keep}" in ''|*[!0-9]*) keep=5 ;; esac
+  [ "${keep}" -ge 1 ] || keep=1
+  # shellcheck disable=SC2012 # names are generated above: no whitespace or newlines
+  ls -1t "${backup_dir}"/pre-migrate-*.sql.gz 2>/dev/null | tail -n +"$((keep + 1))" | while IFS= read -r old; do
+    rm -f -- "${old}"
+  done
+  return 0
+}
+
 run_startup_migrations() {
   trap 'release_migration_lock; exit 143' INT TERM
   start_migration_lock || { trap - INT TERM; return 1; }
   if [ "${RUN_MIGRATIONS_ON_START:-true}" = "true" ]; then
+    # Under the migration lock: only the replica that will apply them snapshots.
+    if ! pre_migrate_backup; then
+      trap - INT TERM
+      release_migration_lock
+      return 1
+    fi
     ./node_modules/.bin/prisma migrate deploy || { echo "entrypoint: prisma migrate deploy failed" >&2; trap - INT TERM; release_migration_lock; return 1; }
   fi
   if [ "${SEED_ON_START:-true}" = "true" ]; then

@@ -2,7 +2,7 @@ import { manualRunKeyPrefix, manualRunPrefix } from "@/lib/command/approval-iden
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { activeCustomerTeamWhere, commandRequestTeamWhere, rawActiveCustomerScope, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, commandRequestTeamWhere, isGlobalTeamManager, rawActiveCustomerScope, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { readableDownloadTargets } from "./download-summary";
@@ -17,9 +17,13 @@ import { FAILED_TASK_WINDOW_MS } from "./attention";
 export async function openIncidentSummary(session: TeamSession) {
 	const teamId = session.currentTeamId;
 	if (!teamId && !seesAllCustomers(session)) return { count: 0, latest: undefined };
+	// What the check counts is what the account can act on. A customer also sees the incidents a platform
+	// rule raised on its servers, but only the platform may acknowledge those (acknowledgeAlertIncident):
+	// counted here they were a red "needs attention" that no button on the alerts page could clear.
+	const platformRule = isGlobalTeamManager(session) ? Prisma.sql` OR r."teamId" IS NULL` : Prisma.empty;
 	const scope = teamId ? Prisma.sql`AND (
 		(i."serverId" IS NULL AND r."teamId" = ${teamId}) OR
-		((r."teamId" = ${teamId} OR r."teamId" IS NULL) AND EXISTS (
+		((r."teamId" = ${teamId}${platformRule}) AND EXISTS (
 			SELECT 1 FROM servers s WHERE s.id = i."serverId" AND (${rawServerScope(session, "canRead")})
 		))
 	)` : Prisma.empty;

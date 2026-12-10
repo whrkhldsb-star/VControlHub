@@ -16,6 +16,7 @@ import { usesWindowsOpenSsh, type StorageSshCredentialNode } from "@/lib/storage
 import { sameStorageRoot, storageRootSelect, type StorageRoot } from "@/lib/storage/node-root";
 import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { shareDownloadLimitReached, SharePasswordIncorrectError, SharePasswordRequiredError } from "@/lib/share-link/download-accounting";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { SHARE_BATCH_MAX } from "@/lib/share-link/policy";
 import { t } from "@/lib/i18n/service-translations";
@@ -26,6 +27,7 @@ import { isStorageStagingPath, storageStagingPathRegex } from "@/lib/storage/sta
 import { hasCaseInsensitiveLocalPaths, normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
 import { syncSftpDirectoryEntries } from "@/lib/storage/sftp-sync";
+import { indexStorageTree, type RecursiveIndexLimits, type RecursiveIndexResult } from "@/lib/storage/recursive-index";
 import type { SessionPayload } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { loadJobOwnerSession } from "@/lib/api-token/authorization";
@@ -328,7 +330,27 @@ async function createShareForNode(input: CreateShareInput, node: ShareNode | nul
     passwordHash: input.password ? await hashSharePassword(input.password) : null,
   });
   const [share] = await insertShareRows(input.session, [{ token, data }], new Map([[input.storageNodeId, node]]), entry ? [entry] : []);
-  return { share: withoutShareSecrets(share!), token };
+  if (data.entryType !== "DIRECTORY") return { share: withoutShareSecrets(share!), token };
+  // A shared folder lists the files the index has below it, and a visit only refreshes the folder itself:
+  // subfolders nobody had opened were missing from the share. They are indexed now, while the person who
+  // can read the folder is creating the link (S3-P1-6) — bounded, and never a reason for the link to fail.
+  const indexing = await indexShareDirectoryTree({ id: input.storageNodeId, driver: node.driver }, normalizedPath);
+  return { share: withoutShareSecrets(share!), token, indexing };
+}
+
+/** Indexing a new folder share does up front: small, because it runs inside the request that creates the link. */
+export const SHARE_DIRECTORY_INDEX_LIMITS: RecursiveIndexLimits = { maxDirectories: 300, maxDepth: 16, maxDurationMs: 20_000 };
+
+/** What the caller is told about it: how far the indexing got, and whether the share's list may be partial. */
+export type ShareDirectoryIndexing = Pick<RecursiveIndexResult, "directories" | "partial" | "errorCount" | "reasons">;
+
+async function indexShareDirectoryTree(node: { id: string; driver: string }, path: string): Promise<ShareDirectoryIndexing> {
+  try {
+    const { directories, partial, errorCount, reasons } = await indexStorageTree({ node, relativePath: path, limits: SHARE_DIRECTORY_INDEX_LIMITS });
+    return { directories, partial, errorCount, reasons };
+  } catch {
+    return { directories: 0, partial: true, errorCount: 1, reasons: ["errors"] };
+  }
 }
 
 /**
@@ -463,7 +485,9 @@ export async function authorizeShareDownload(
   if (share.passwordHash) {
     if (!password || !(await verifySharePassword(password, share.passwordHash))) {
       await recordShareAccess({ shareLinkId: share.id, action: "password_attempt", ip: context?.ip, userAgent: context?.userAgent });
-      throw new ValidationError(password ? t("backend.shareLink.passwordIncorrect") : t("backend.shareLink.passwordRequired"));
+      throw password
+        ? new SharePasswordIncorrectError(t("backend.shareLink.passwordIncorrect"))
+        : new SharePasswordRequiredError(t("backend.shareLink.passwordRequired"));
     }
   }
   return share;
@@ -607,8 +631,10 @@ export async function resolveShareToken(
    * `claimDownload: false` checks everything a download would (password,
    * expiry, the download limit) without counting or logging a download: a
    * HEAD request only asks about the file.
+   * `ignoreDownloadLimit` leaves the limit to the caller, which knows whether
+   * this browser was already counted for the file it asks for again.
    */
-  options?: { authorizedShareId?: string | null; claimDownload?: boolean },
+  options?: { authorizedShareId?: string | null; claimDownload?: boolean; ignoreDownloadLimit?: boolean },
 ) {
   const t = await serviceT();
   const share = await loadActiveShare(token);
@@ -617,15 +643,15 @@ export async function resolveShareToken(
   if (share.passwordHash && !hasTicketAuthorization) {
     if (!password) {
       await recordShareAccess({ shareLinkId: share.id, action: "password_attempt", ip: context?.ip, userAgent: context?.userAgent });
-      throw new ValidationError(t("backend.shareLink.passwordRequired"));
+      throw new SharePasswordRequiredError(t("backend.shareLink.passwordRequired"));
     }
     if (!(await verifySharePassword(password, share.passwordHash))) {
       await recordShareAccess({ shareLinkId: share.id, action: "password_attempt", ip: context?.ip, userAgent: context?.userAgent });
-      throw new ValidationError(t("backend.shareLink.passwordIncorrect"));
+      throw new SharePasswordIncorrectError(t("backend.shareLink.passwordIncorrect"));
     }
   }
   if (options?.claimDownload === false) {
-    if (share.maxDownloads != null && share.accessCount >= share.maxDownloads) throw new ValidationError(t("backend.shareLink.maxDownloadsExceeded"));
+    if (!options.ignoreDownloadLimit && shareDownloadLimitReached(share)) throw new ValidationError(t("backend.shareLink.maxDownloadsExceeded"));
     return share;
   }
   // A claim may wait behind a revocation or another download. Evaluate the database clock and

@@ -45,6 +45,40 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # The same two gates as ci.yml. CI is started by hand, so a tag can be pushed
+      # from a commit it never ran on: a migration that does not apply to a clean
+      # database, or a schema.prisma change without its migration, would otherwise
+      # be published and break `prisma migrate deploy` on every installation.
+      - name: Verify migration chain applies to a fresh database
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_release_migrate
+        run: |
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_release -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_release_migrate;'
+          npx prisma migrate deploy
+
+      - name: Fail on schema/migration drift
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_release_migrate
+          SHADOW_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_release_shadow
+        run: |
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_release -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_release_shadow;'
+          npx prisma migrate diff \
+            --from-migrations prisma/migrations \
+            --to-schema prisma/schema.prisma \
+            > drift-report.txt
+          # Keep only structural change lines for the gate.
+          grep -E '^\s*\[(\*|\+|-)\]' drift-report.txt \
+            | grep -v '^\s*\[\*\] Changed the' \
+            | grep -Ev '^\s*\[\*\] Renamed (the primary key|index|the foreign key|the unique) ' \
+            > drift-gate.txt || true
+          if [ -s drift-gate.txt ]; then
+            echo '::error::schema.prisma and prisma/migrations have drifted. Add a migration (npx prisma migrate dev) or revert the schema change.'
+            cat drift-gate.txt
+            exit 1
+          fi
+          rm -f drift-report.txt drift-gate.txt
+          echo 'No structural drift between schema and migrations.'
+
       - name: Verify tag and project
         run: |
           npm run version:check -- "$GITHUB_REF_NAME"

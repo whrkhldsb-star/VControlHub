@@ -23,8 +23,11 @@ import { t } from "@/lib/i18n/service-translations";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
+import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+
 import { lockScheduledTaskForDispatch, ScheduledTaskDispatchChangedError } from "./dispatch-guard";
 import { reconcileScheduledTaskRuns, recordTaskDispatch, recordTaskRun } from "./service";
+import { findInFlightScheduledRun, supersedePendingScheduledRequests } from "./supersede";
 
 const logger = createLogger("scheduled-task-worker");
 
@@ -188,6 +191,24 @@ async function dispatchDueTask(task: {
     }
   }
 
+  // The schedule's previous run is approved or still executing: this occurrence does not start a second copy
+  // next to it (a late approval of an old request used to do exactly that). The occurrence is recorded as
+  // skipped and the schedule moves on to its next time.
+  const inFlight = await findInFlightScheduledRun(task.id);
+  if (inFlight) {
+    await recordTaskRun(
+      task.id,
+      t("backend.scheduled-task.skippedPreviousRunActive", { id: inFlight.commandRequestId }),
+      "skipped", expected,
+    );
+    logger.info("Scheduled task skipped: its previous run has not finished", {
+      taskId: task.id,
+      taskName: task.name,
+      commandRequestId: inFlight.commandRequestId,
+    });
+    return false;
+  }
+
   // New-B (2026-06-15): row-level CAS so two workers that both observed
   // the same `dueTasks` list (via findMany) cannot both call
   // createCommandRequest for the same ScheduledTask. We race an
@@ -231,6 +252,8 @@ async function dispatchDueTask(task: {
     // listCommandRequests(teamWhere) does not treat the request as shared null-team.
     signal?.throwIfAborted();
     let linked = false;
+    // Unapproved requests of earlier occurrences, expired by this one (at most one stays open per schedule).
+    let superseded: string[] = [];
     const claim = { occurrence, lease: claimLease, definitionVersion: task.definitionVersion };
     const createdById = task.createdById;
     const result = await createCommandRequest({
@@ -246,7 +269,13 @@ async function dispatchDueTask(task: {
     }, undefined, undefined, async (tx, requestId) => {
       await recordTaskDispatch(task.id, requestId, false, claim, tx);
       linked = true;
+      // Same transaction as the new request: either both happen or neither, so the queue never holds two
+      // waiting requests of one schedule, and never none because the old one expired without a successor.
+      superseded = await supersedePendingScheduledRequests(tx, task.id, requestId);
     }, {
+      // The approvers were told when the request this one replaces was filed; every occurrence telling them
+      // again was the other half of the flood.
+      skipPendingNotification: () => superseded.length > 0,
       // In the same transaction as the request, before it is written: the task row is locked and
       // must still be this claimed definition (else everything rolls back), and its live approval
       // setting decides whether the request waits for a reviewer.
@@ -265,6 +294,15 @@ async function dispatchDueTask(task: {
         expectedEndpointFingerprints: task.expectedEndpointFingerprints,
       }),
     });
+
+    if (superseded.length > 0) {
+      publishOperationTasksUpdated({ source: "command", teamId: task.teamId, ownerUserId: createdById });
+      logger.info("Scheduled task occurrence superseded its unapproved predecessors", {
+        taskId: task.id,
+        commandRequestId: result.id,
+        superseded,
+      });
+    }
 
     try {
       // An existing idempotent submission from an older worker may still need its link.

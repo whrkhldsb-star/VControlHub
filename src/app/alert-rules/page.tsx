@@ -1,7 +1,11 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
+import { requireSession } from "@/lib/auth/require-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { hasAlertOnCallDuty } from "@/lib/alert/incidents";
 import { ensureDefaultAlertRules, listAlertRules } from "@/lib/alert/service";
 import { toAlertRuleDto } from "@/lib/alert/rule-dto";
+import { firstSearchParam } from "@/lib/http/first-search-param";
 import { listServerProfiles } from "@/lib/server/service";
 import { listPlaybooks } from "@/lib/playbook/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
@@ -12,26 +16,36 @@ import { PageShell } from "@/components/page-shell";
 
 export const dynamic = "force-dynamic";
 
-export default async function AlertRulesPage() {
-	const session = await requirePagePermission("notification:manage", { redirectTo: "/alert-rules" });
+export default async function AlertRulesPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+	const session = await requireSession("/alert-rules");
 	const canManage = sessionHasPermission(session, "notification:manage");
+	// A rule's on-call accounts are paged with a link to this page. Without the permission they get the
+	// incidents of those rules, to read and acknowledge; the rules themselves stay with the alert managers.
+	const onCallOnly = !canManage && await hasAlertOnCallDuty(session);
+	if (!canManage && !onCallOnly) {
+		// Neither: the ordinary refusal, naming the permission that manages this page.
+		await requirePagePermission("notification:manage", { redirectTo: "/alert-rules" });
+	}
 	const canManageSettings = sessionHasPermission(session, "user:manage");
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const canReadHealth = sessionHasPermission(session, "health:read");
 	const canReadPlaybooks = sessionHasPermission(session, "playbook:read");
 	const locale = await getServerLocale();
+	// `?incident=<id>` is where an alert notification points: the list opens on that incident.
+	const focusIncidentId = firstSearchParam((await searchParams)?.incident)?.trim().slice(0, 128) || null;
 
 	if (canManage) {
 		// The starter rules are named in the language of whoever opens the page first.
 		await withServerActionLocale(() => ensureDefaultAlertRules(session));
 	}
 
-	const [rules, servers, playbooks] = await Promise.all([
-		// requirePagePermission("notification:manage") above makes canManage always true (A8-04).
-		listAlertRules(session),
-		canReadServers ? listServerProfiles(session) : Promise.resolve([]),
-		canReadPlaybooks ? listPlaybooks(session) : Promise.resolve([]),
-	]);
+	const [rules, servers, playbooks] = canManage
+		? await Promise.all([
+				listAlertRules(session),
+				canReadServers ? listServerProfiles(session) : Promise.resolve([]),
+				canReadPlaybooks ? listPlaybooks(session) : Promise.resolve([]),
+			])
+		: [[], [], []];
 
 	// The same shape the API answers with, so that a list refreshed from the API is the list rendered here.
 	const serialized = rules.map(toAlertRuleDto);
@@ -42,11 +56,18 @@ export default async function AlertRulesPage() {
 	return (
 		<PageShell>
 			<AlertRuleListClient
-				header={{ eyebrow: t("alertRulesPage.eyebrow", locale), title: t("alertRulesPage.title", locale), description: t("alertRulesPage.desc", locale) }}
+				header={{
+					eyebrow: t("alertRulesPage.eyebrow", locale),
+					title: t("alertRulesPage.title", locale),
+					description: t(canManage ? "alertRulesPage.desc" : "alertRulesPage.onCall.desc", locale),
+				}}
 				rules={serialized}
 				servers={serverOptions}
 				playbooks={playbookOptions}
 				canManage={canManage}
+				onCallOnly={onCallOnly}
+				canUsePlatformChannels={isGlobalTeamManager(session)}
+				focusIncidentId={focusIncidentId}
 				canManageSettings={canManageSettings}
 				canReadPlaybooks={canReadPlaybooks}
 				canReadHealth={canReadHealth}

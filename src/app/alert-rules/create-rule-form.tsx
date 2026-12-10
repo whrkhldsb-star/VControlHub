@@ -10,24 +10,41 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
-import type { PlaybookOption, ServerOption, AlertRule } from "./alert-rule-types";
+import { isCapacityMetric, type PlaybookOption, type ServerOption, type AlertRule } from "./alert-rule-types";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 
 const selectClass = UI_INPUT;
 
+/**
+ * A capacity forecast counts the days left until a resource reaches 85%: the alarming direction is *down*.
+ * The usage default (>= 85) on such a metric read "fire while more than 85 days remain", that is, always on
+ * healthy hosts and never on the ones about to fill up.
+ */
+export const CAPACITY_RULE_DEFAULTS = { operator: "lte", threshold: 14 } as const;
+export const USAGE_RULE_DEFAULTS = { operator: "gte", threshold: 85 } as const;
+
+/** Email and Telegram deliver to the platform's own recipients (lib/alert/channel-grants.ts). */
+const PLATFORM_CHANNELS = ["email", "telegram"];
+
 export function CreateRuleForm({
 	servers,
 	playbooks,
 	onClose,
 	initialRule,
+	canUsePlatformChannels = true,
 }: {
 	servers: ServerOption[];
 	playbooks: PlaybookOption[];
 	onClose: () => void;
 	/** Editing an existing rule (A8-04): the same form, saved through PATCH so incidents keep their rule. */
 	initialRule?: AlertRule;
+	/**
+	 * A platform administrator may route a rule to email and Telegram. For a customer the server refuses
+	 * them, so their tiles are not offered; a rule an administrator already routed there still shows them.
+	 */
+	canUsePlatformChannels?: boolean;
 }) {
 	const { t } = useI18n();
 	const [name, setName] = useState(initialRule?.name ?? "");
@@ -84,6 +101,21 @@ export function CreateRuleForm({
 		dirty,
 		onDiscard: onClose,
 	});
+
+	// Channels a customer cannot pick, but that an administrator put on this rule. The server refuses a
+	// customer's save that carries them, so they can be taken off here (and not put back), and the form says so.
+	const grantedPlatformChannels = canUsePlatformChannels
+		? []
+		: PLATFORM_CHANNELS.filter((channel) => initialRule?.notifyChannels.includes(channel));
+	const heldPlatformChannels = grantedPlatformChannels.filter((channel) => channels.includes(channel));
+	const channelTiles = [
+		{ key: "in_app", i18nKey: "alertRulesPage.channel.in_app" },
+		{ key: "email", i18nKey: "alertRulesPage.channel.email" },
+		{ key: "telegram", i18nKey: "alertRulesPage.channel.telegram" },
+		{ key: "webhook", i18nKey: "alertRulesPage.channel.webhook" },
+	].filter(({ key }) => canUsePlatformChannels || !PLATFORM_CHANNELS.includes(key) || grantedPlatformChannels.includes(key));
+	const capacityMetric = isCapacityMetric(metric);
+	const invertedCapacityRule = capacityMetric && (operator === "gt" || operator === "gte");
 
 	const toggleChannel = (ch: string) => {
 		setDirty(true);
@@ -199,7 +231,14 @@ export function CreateRuleForm({
 							const next = e.target.value;
 							setMetric(next);
 							const nextMax = percentMetrics.has(next) ? 100 : 100_000;
-							setThreshold((prev) => Math.min(prev, nextMax));
+							if (isCapacityMetric(next) !== isCapacityMetric(metric)) {
+								// Days remaining and a usage level alarm in opposite directions: start each from its own default.
+								const defaults = isCapacityMetric(next) ? CAPACITY_RULE_DEFAULTS : USAGE_RULE_DEFAULTS;
+								setOperator(defaults.operator);
+								setThreshold(defaults.threshold);
+							} else {
+								setThreshold((prev) => Math.min(prev, nextMax));
+							}
 						}}
 						className={selectClass}
 					>
@@ -232,7 +271,7 @@ export function CreateRuleForm({
 					</FormField>
 				)}
 				{metric !== "server_offline" && (
-					<FormField label={t("alertRulesPage.createForm.threshold")} htmlFor="alertThreshold">
+					<FormField label={t(capacityMetric ? "alertRulesPage.createForm.thresholdDays" : "alertRulesPage.createForm.threshold")} htmlFor="alertThreshold">
 						<NumberInput
 							id="alertThreshold"
 							value={threshold}
@@ -244,6 +283,15 @@ export function CreateRuleForm({
 					</FormField>
 				)}
 			</div>
+
+			{capacityMetric && (
+				<p className="text-xs text-[var(--text-muted)]">{t("alertRulesPage.createForm.capacityHint")}</p>
+			)}
+			{invertedCapacityRule && (
+				<Notice tone="warning" compact data-testid="capacity-operator-warning">
+					{t("alertRulesPage.createForm.capacityOperatorWarning")}
+				</Notice>
+			)}
 
 			<div className="grid gap-3 sm:grid-cols-2">
 				<FormField
@@ -327,21 +375,28 @@ export function CreateRuleForm({
 					{t("alertRulesPage.createForm.channels")}
 				</label>
 				<div className="flex flex-wrap gap-2">
-					{[
-						{ key: "in_app", i18nKey: "alertRulesPage.channel.in_app" },
-						{ key: "email", i18nKey: "alertRulesPage.channel.email" },
-						{ key: "telegram", i18nKey: "alertRulesPage.channel.telegram" },
-						{ key: "webhook", i18nKey: "alertRulesPage.channel.webhook" },
-					].map(({ key, i18nKey }) => (
+					{channelTiles.map(({ key, i18nKey }) => (
 						<CheckboxField
 							key={key}
 							checked={channels.includes(key)}
+							// Taken off, a platform channel cannot be put back by a customer.
+							disabled={grantedPlatformChannels.includes(key) && !channels.includes(key)}
 							onChange={() => toggleChannel(key)}
 							label={t(i18nKey)}
 							variant="tile"
 						/>
 					))}
 				</div>
+				{!canUsePlatformChannels && (
+					<p className="text-xs text-[var(--text-muted)]">{t("alertRulesPage.createForm.platformChannelsHint")}</p>
+				)}
+				{heldPlatformChannels.length > 0 && (
+					<Notice tone="warning" compact data-testid="platform-channels-warning">
+						{t("alertRulesPage.createForm.platformChannelsGranted", {
+							channels: heldPlatformChannels.map((channel) => t(`alertRulesPage.channel.${channel}`)).join(t("common.listSeparator")),
+						})}
+					</Notice>
+				)}
 			</div>
 
 			{channels.includes("webhook") && (

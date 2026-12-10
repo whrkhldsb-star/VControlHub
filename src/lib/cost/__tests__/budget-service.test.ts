@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { prismaMock, announceMock, claimDeliveries } = vi.hoisted(() => ({
+const { prismaMock, announceMock, claimDeliveries, resetDeliveries } = vi.hoisted(() => ({
 	prismaMock: {
-		costBudget: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), delete: vi.fn() },
+		costBudget: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), delete: vi.fn() },
 		costEntry: { aggregate: vi.fn(), groupBy: vi.fn() },
 		user: { findMany: vi.fn() },
 		notification: { findMany: vi.fn(), createManyAndReturn: vi.fn() },
@@ -10,9 +10,13 @@ const { prismaMock, announceMock, claimDeliveries } = vi.hoisted(() => ({
 	},
 	announceMock: vi.fn(),
 	claimDeliveries: vi.fn(),
+	resetDeliveries: vi.fn(),
 }));
 
-vi.mock("../budget-deliveries", () => ({ ensureBudgetDeliveryTable: vi.fn(), claimBudgetDeliveries: claimDeliveries }));
+vi.mock("../budget-deliveries", async (importOriginal) => ({
+	...await importOriginal<typeof import("../budget-deliveries")>(),
+	ensureBudgetDeliveryTable: vi.fn(), claimBudgetDeliveries: claimDeliveries, resetBudgetDeliveries: resetDeliveries,
+}));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 vi.mock("@/lib/notification/service", async (importOriginal) => ({ ...await importOriginal<typeof import("@/lib/notification/service")>(), announceStoredNotifications: announceMock }));
 // Two evaluators must not both alert one budget period: serialised per period.
@@ -38,6 +42,7 @@ describe("cost budget service", () => {
 		vi.clearAllMocks();
 		prismaMock.costBudget.create.mockResolvedValue(budgetRow);
 		prismaMock.costBudget.update.mockResolvedValue({ ...budgetRow, name: "更新预算" });
+		prismaMock.costBudget.updateMany.mockResolvedValue({ count: 1 });
 		prismaMock.costBudget.delete.mockResolvedValue(budgetRow);
 		prismaMock.costBudget.findMany.mockResolvedValue([budgetRow]);
 		prismaMock.costBudget.findFirst.mockImplementation(async ({ where }) => (await prismaMock.costBudget.findMany()).find((row: { id: string }) => row.id === where.id));
@@ -48,8 +53,9 @@ describe("cost budget service", () => {
 		prismaMock.notification.findMany.mockResolvedValue([]);
 		const receipts = new Set<string>();
 		prismaMock.$transaction.mockImplementation(fn => fn(prismaMock));
-		claimDeliveries.mockImplementation((_tx, budget, period, users: string[]) => users.filter(id => {
-			const key = JSON.stringify([budget, period, id]);
+		// One receipt per budget, period, user and stage (the warning threshold, then the limit).
+		claimDeliveries.mockImplementation((_tx, budget, period, users: string[], stage = "threshold") => users.filter(id => {
+			const key = JSON.stringify([budget, period, id, stage]);
 			if (receipts.has(key)) return false;
 			receipts.add(key);
 			return true;
@@ -69,7 +75,9 @@ describe("cost budget service", () => {
 			_count: { _all: true },
 		});
 		await updateCostBudget("budget-1", { name: "更新预算" });
-		expect(prismaMock.costBudget.update).toHaveBeenCalled();
+		expect(prismaMock.costBudget.updateMany).toHaveBeenCalledWith({ where: { id: "budget-1" }, data: { name: "更新预算" } });
+		// A new name changes nothing the budget alerts on: the period's receipts stay.
+		expect(resetDeliveries).not.toHaveBeenCalled();
 		await deleteCostBudget("budget-1");
 		expect(prismaMock.costBudget.delete).toHaveBeenCalledWith({ where: { id: "budget-1" } });
 	});
@@ -112,6 +120,128 @@ describe("cost budget service", () => {
 		expect(second.duplicatesSkipped).toBe(2);
 		expect(lockKeys).toContain("cost-budget-alert|budget-1:2026-06-01");
 		expect(prismaMock.notification.createManyAndReturn).not.toHaveBeenCalled();
+	});
+
+	describe("two stages per period, and a reset when the budget changes (S4-P2-5)", () => {
+		const usage = (amount: string) => prismaMock.costEntry.groupBy.mockResolvedValue([
+			{ category: "vps", currency: "CNY", teamId: null, _sum: { amount: decimal(amount) }, _count: { _all: 1 } },
+		]);
+		const sentCodes = () => prismaMock.notification.createManyAndReturn.mock.calls.flatMap(([arg]) =>
+			(arg.data as Array<{ userId: string; messageCode: string; actionUrl: string }>).map((row) => `${row.userId}:${row.messageCode}`));
+
+		it("alerts again when usage reaches the limit after the warning was sent", async () => {
+			// Warned at 85%. The budget then ran out, and the one receipt of the period kept everyone unaware.
+			await checkBudgetAlerts(new Date("2026-06-10T10:00:00.000Z"));
+			expect(sentCodes()).toEqual(["admin-1:costBudgetAlert", "admin-2:costBudgetAlert"]);
+
+			prismaMock.notification.createManyAndReturn.mockClear();
+			usage("100.00");
+			const exhausted = await checkBudgetAlerts(new Date("2026-06-20T10:00:00.000Z"));
+			expect(exhausted).toMatchObject({ triggered: 1, notificationsSent: 2, budgets: [{ usageStatus: "exhausted" }] });
+			expect(sentCodes()).toEqual(["admin-1:costBudgetExhausted", "admin-2:costBudgetExhausted"]);
+			expect(prismaMock.notification.createManyAndReturn.mock.calls[0]![0].data[0]).toMatchObject({
+				actionUrl: "/cost-summary?budget=budget-1&periodStart=2026-06-01&stage=exhausted",
+			});
+
+			// And only once: the over-limit notice has its own receipt.
+			prismaMock.notification.createManyAndReturn.mockClear();
+			usage("140.00");
+			expect(await checkBudgetAlerts(new Date("2026-06-21T10:00:00.000Z"))).toMatchObject({ notificationsSent: 0, duplicatesSkipped: 2 });
+		});
+
+		it("sends only the over-limit notice when usage jumps past the limit, and no warning afterwards", async () => {
+			usage("120.00");
+			await checkBudgetAlerts(new Date("2026-06-10T10:00:00.000Z"));
+			expect(sentCodes()).toEqual(["admin-1:costBudgetExhausted", "admin-2:costBudgetExhausted"]);
+
+			// An entry is corrected and usage falls back between the threshold and the limit: the lesser
+			// notice does not follow the greater one.
+			prismaMock.notification.createManyAndReturn.mockClear();
+			usage("90.00");
+			expect(await checkBudgetAlerts(new Date("2026-06-11T10:00:00.000Z"))).toMatchObject({ notificationsSent: 0 });
+			expect(claimDeliveries.mock.calls.map((call) => call[4] ?? "threshold")).toContain("exhausted");
+		});
+
+		it("forgets the period's receipts when the limit or the threshold is edited", async () => {
+			prismaMock.costBudget.findFirst
+				.mockResolvedValueOnce(budgetRow)
+				.mockResolvedValueOnce({ ...budgetRow, limitAmount: decimal("50.00") });
+			await updateCostBudget("budget-1", { limitAmount: "50.00" });
+			expect(prismaMock.costBudget.updateMany).toHaveBeenCalledWith({ where: { id: "budget-1" }, data: expect.objectContaining({ limitAmount: expect.anything() }) });
+			expect(resetDeliveries).toHaveBeenCalledWith(prismaMock, "budget-1", expect.stringMatching(/^\d{4}-\d{2}-01$/));
+
+			resetDeliveries.mockClear();
+			prismaMock.costBudget.findFirst
+				.mockResolvedValueOnce(budgetRow)
+				.mockResolvedValueOnce({ ...budgetRow, alertThresholdPercent: 60 });
+			await updateCostBudget("budget-1", { alertThresholdPercent: 60 });
+			expect(resetDeliveries).toHaveBeenCalledTimes(1);
+		});
+
+		it("alerts again after an edit although the notices of the old limit are still in the inbox (FR2-P2-2)", async () => {
+			// The inbox answers as the database does: only the rows the query's own cutoff lets through.
+			const inbox = [
+				{ userId: "admin-1", createdAt: new Date("2026-06-10T10:00:00.000Z") },
+				{ userId: "admin-2", createdAt: new Date("2026-06-10T10:00:00.000Z") },
+			];
+			prismaMock.notification.findMany.mockImplementation(async ({ where }) => inbox
+				.filter((row) => where.userId.in.includes(row.userId) && row.createdAt > where.createdAt.gt)
+				.map((row) => ({ userId: row.userId })));
+			// Edited on the 12th (the edit cleared the receipts: the fresh ledger of this test). Both managers
+			// were told on the 10th about the budget as it was, under the same link. Those notices used to be
+			// adopted as deliveries in the very next check, which put back what the edit had just cleared.
+			const edited = { ...budgetRow, limitAmount: decimal("90.00"), updatedAt: new Date("2026-06-12T08:00:00.000Z") };
+			prismaMock.costBudget.findMany.mockResolvedValue([edited]);
+
+			const result = await checkBudgetAlerts(new Date("2026-06-12T10:00:00.000Z"));
+			expect(result).toMatchObject({ triggered: 1, notificationsSent: 2, duplicatesSkipped: 0 });
+			expect(sentCodes()).toEqual(["admin-1:costBudgetAlert", "admin-2:costBudgetAlert"]);
+			expect(prismaMock.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({
+				where: expect.objectContaining({ actionUrl: "/cost-summary?budget=budget-1&periodStart=2026-06-01", createdAt: { gt: edited.updatedAt } }),
+			}));
+		});
+
+		it("still adopts a notice a pre-ledger process sent after the budget's last edit", async () => {
+			const edited = { ...budgetRow, updatedAt: new Date("2026-06-12T08:00:00.000Z") };
+			prismaMock.costBudget.findMany.mockResolvedValue([edited]);
+			const inbox = [{ userId: "admin-1", createdAt: new Date("2026-06-12T09:00:00.000Z") }];
+			prismaMock.notification.findMany.mockImplementation(async ({ where }) => inbox
+				.filter((row) => where.userId.in.includes(row.userId) && row.createdAt > where.createdAt.gt)
+				.map((row) => ({ userId: row.userId })));
+
+			const result = await checkBudgetAlerts(new Date("2026-06-12T10:00:00.000Z"));
+			expect(result).toMatchObject({ notificationsSent: 1, duplicatesSkipped: 1 });
+			expect(sentCodes()).toEqual(["admin-2:costBudgetAlert"]);
+		});
+
+		it("clears from the earlier period start when the period itself changes", async () => {
+			vi.useFakeTimers();
+			vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));
+			try {
+				prismaMock.costBudget.findFirst
+					.mockResolvedValueOnce(budgetRow)
+					.mockResolvedValueOnce({ ...budgetRow, period: "quarterly" });
+				await updateCostBudget("budget-1", { period: "quarterly" });
+				// June's month starts 06-01, its quarter 04-01: both sets of receipts go.
+				expect(resetDeliveries).toHaveBeenCalledWith(prismaMock, "budget-1", "2026-04-01");
+			} finally {
+				vi.useRealTimers();
+			}
+		});
+
+		it("locks the budget row before reading what it alerted on", async () => {
+			prismaMock.costBudget.findFirst.mockResolvedValueOnce(budgetRow).mockResolvedValueOnce(budgetRow);
+			await updateCostBudget("budget-1", { enabled: false });
+			const [strings] = prismaMock.$queryRaw.mock.calls[0] as [ReadonlyArray<string>];
+			expect(strings.join("?")).toContain("SELECT id FROM cost_budgets WHERE id = ? FOR UPDATE");
+		});
+
+		it("answers “not found” for a budget outside the caller's customer", async () => {
+			prismaMock.costBudget.findFirst.mockResolvedValueOnce(undefined);
+			await expect(updateCostBudget("budget-x", { name: "x" }, { userId: "u1", roles: ["operator"], currentTeamId: "team-a" } as never))
+				.rejects.toMatchObject({ name: "NotFoundError" });
+			expect(prismaMock.costBudget.updateMany).not.toHaveBeenCalled();
+		});
 	});
 
 	it("displays 80.0% at 79.96 without consuming the alert due at 80.00", async () => {

@@ -11,6 +11,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 
 import { ActionButton } from "@/components/action-button";
+import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { getErrorMessage } from "@/lib/http/error-message";
 import type { SnippetOsDialectValue } from "@/lib/snippet/schema";
 export interface SnippetFormValue {
@@ -37,11 +38,14 @@ const EMPTY_SNIPPET: SnippetFormValue = {
 export function SnippetModal({
 	mode,
 	snippet = EMPTY_SNIPPET,
+	defaultOsDialect,
 	onClose,
 	onSaved,
 }: {
 	mode: "create" | "edit";
 	snippet?: SnippetFormValue;
+	/** A new snippet's system when the snippet does not name one (the list's filter). */
+	defaultOsDialect?: SnippetOsDialectValue;
 	onClose: () => void;
 	onSaved: (snippet: SnippetFormValue) => void;
 }) {
@@ -49,19 +53,29 @@ export function SnippetModal({
 	const { addToast } = useToast();
 	const prefix = mode === "create" ? "create" : "edit";
 	const savingRef = useRef(false);
-	const requestClose = () => {
-		if (savingRef.current) return;
-		onClose();
-	};
+	const initialOsDialect = snippet.osDialect ?? defaultOsDialect ?? "ANY";
 	const [title, setTitle] = useState(snippet.title);
 	const [content, setContent] = useState(snippet.content);
 	const [language, setLanguage] = useState(snippet.language);
-	const [osDialect, setOsDialect] = useState(snippet.osDialect ?? "ANY");
+	const [osDialect, setOsDialect] = useState<SnippetOsDialectValue>(initialOsDialect);
 	const [description, setDescription] = useState(snippet.description ?? "");
 	const [tagsInput, setTagsInput] = useState(snippet.tags.join(", "));
 	const [isPrivate, setIsPrivate] = useState(snippet.isPrivate);
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState("");
+	// Cancel, Escape and the close button dropped whatever had been typed without a word.
+	const dirty = title !== snippet.title
+		|| content !== snippet.content
+		|| language !== snippet.language
+		|| osDialect !== initialOsDialect
+		|| description !== (snippet.description ?? "")
+		|| tagsInput !== snippet.tags.join(", ")
+		|| isPrivate !== snippet.isPrivate;
+	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
+	const requestClose = () => {
+		if (savingRef.current) return;
+		requestDiscard();
+	};
 
 	const fieldId = (name: string) => `${prefix}-snippet-${name}-input`;
 
@@ -158,6 +172,7 @@ export function SnippetModal({
 				</FormField>
 				<CheckboxField label={t("snippetsPage.modal.field.private")} checked={isPrivate} onChange={(event) => setIsPrivate(event.target.checked)} />
 			</div>
+			{discardDialog}
 		</Dialog>
 	);
 }

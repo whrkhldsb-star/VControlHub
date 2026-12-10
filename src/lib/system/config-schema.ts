@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { createPlaybookSchema } from "@/lib/playbook/schema";
 import { createServerSchema } from "@/lib/server/schema";
+import { assertRdpHostAllowed } from "@/lib/rdp/protocol";
 import { MAX_SERVER_POLICY_TAGS, POLICY_TAG_REGEX } from "@/lib/command/approval-policy";
 import { createAnnouncementSchema, isAnnouncementWindowValid } from "@/lib/announcement/schema";
 import { isSensitiveKey } from "@/lib/settings/schema";
@@ -449,6 +450,16 @@ const importedServer = serverExportSchema.extend({
   for (const key of ["host", "username", "connectionType"] as const) {
     if (!fields[key].safeParse(row[key]).success) ctx.addIssue({ code: "custom", path: [key] });
   }
+  // A Windows node is a remote-desktop target: the same address rule as a connection applies (a customer's node
+  // a public IPv4 literal; a platform node never the hub itself, a link-local or a metadata address). A package
+  // could otherwise bring in a node that every later connection refuses, or that points the gateway inward.
+  if (row.operatingSystem === "WINDOWS") {
+    try {
+      assertRdpHostAllowed(row.host, row.origin ?? "PLATFORM");
+    } catch {
+      ctx.addIssue({ code: "custom", path: ["host"] });
+    }
+  }
 });
 
 export const importAlertConditions = {
@@ -533,7 +544,9 @@ export type ImportPreview = {
 
 export const importOptionsSchema = z.object({
   dryRun: z.boolean().default(false),
-  overwriteExisting: z.boolean().default(true),
+  // Off unless asked for: an import that silently replaces existing users, servers and settings is the
+  // destructive choice, and a caller that forgot the flag got exactly that.
+  overwriteExisting: z.boolean().default(false),
   importUsers: z.boolean().default(true),
   importSettings: z.boolean().default(true),
 });

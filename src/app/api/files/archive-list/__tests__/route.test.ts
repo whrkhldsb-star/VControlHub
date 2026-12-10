@@ -254,9 +254,24 @@ describe("GET /api/files/archive-list", () => {
     );
 
     expect(response.status).toBe(400);
-    await expect(response.json()).resolves.toMatchObject({
-      error: "Only local storage node archive viewing is supported",
-    });
+    // Words the page can show, and a flag it can act on: download instead (S3-P2-4).
+    const body = await response.json();
+    expect(body.remoteArchive).toBe(true);
+    expect([
+      "只有本地存储节点支持在线查看压缩包内容。请下载该压缩包后在设备上打开。",
+      "Only local storage nodes can list what an archive holds. Download the archive and open it on your device.",
+    ]).toContain(body.error);
+    expect(assertStorageAccessMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["WEBDAV", "AGENT"])("answers a %s node the same way instead of failing the query (S3-P2-4)", async (driver) => {
+    prismaMock.storageNode.findFirst.mockResolvedValue({ id: "node_remote", name: "remote", driver, basePath: "/" });
+    // The page names the node's driver: it used to be refused as "Invalid enum value" before the route was reached.
+    const response = await GET(
+      new NextRequest(`https://app.example.test/api/files/archive-list?nodeId=node_remote&driver=${driver}&relativePath=backup.zip&name=backup.zip`),
+    );
+    expect(response.status).toBe(400);
+    expect((await response.json()).remoteArchive).toBe(true);
     expect(assertStorageAccessMock).not.toHaveBeenCalled();
   });
 

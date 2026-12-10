@@ -55,7 +55,10 @@ export async function POST(request: Request) {
       if (!release) throw new BusinessError(t("backend.media.scanInProgress"), undefined, 409);
       let result: Awaited<ReturnType<typeof scanMediaFromFileEntries>>;
       try {
-        result = await scanMediaFromFileEntries(session.userId, session);
+        // The scan reads the file index, so the folders are indexed first, subfolders included (S3-P1-6);
+        // `?index=0` scans what is already indexed. Bounded: `indexing.partial` says when part was left out.
+        const indexFolders = new URL(request.url).searchParams.get("index") !== "0";
+        result = await scanMediaFromFileEntries(session.userId, session, { indexFolders });
       } finally {
         await release();
       }
@@ -64,6 +67,9 @@ export async function POST(request: Request) {
         scanned: result.scanned,
         upserted: result.upserted,
         removed: result.removed,
+        ...(result.indexing
+          ? { indexedDirectories: result.indexing.directories, indexPartial: result.indexing.partial, indexErrors: result.indexing.errorCount }
+          : {}),
       }, undefined, session.currentTeamId);
       return NextResponse.json(result);
     },

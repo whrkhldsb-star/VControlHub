@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/auth/authorization";
 import { auditUserAction } from "@/lib/audit/service";
-import { reviewCommandRequest } from "@/lib/command/service";
+import { listRequestsRequiringIndividualReview, reviewCommandRequest } from "@/lib/command/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -49,14 +49,16 @@ async function reviewCommandActionImpl(_prevState: ReviewActionState | null, for
         approverId: session.userId,
         approved,
         comment,
-        ...(acknowledgeCritical ? { acknowledgeCritical: true } : {}),
+        // One checkbox, one statement: the reviewer acknowledged what makes this request dangerous (a protected
+        // configuration file, a denylisted or critical-risk command). The service decides whether it was needed.
+        ...(acknowledgeCritical ? { acknowledgeCritical: true, acknowledgeRisk: true } : {}),
       },
       session,
     );
     await auditUserAction(
       session.userId,
       approved ? "command.approve" : "command.reject",
-      { commandRequestId, comment: comment || null },
+      { commandRequestId, comment: comment || null, ...(approved && acknowledgeCritical ? { riskAcknowledged: true } : {}) },
       undefined,
       session.currentTeamId,
     );
@@ -126,7 +128,16 @@ async function batchReviewCommandActionImpl(
   let okCount = 0;
   let failCount = 0;
 
+  // Critical-risk, denylisted and protected-configuration requests are approved one at a time, each with its own
+  // acknowledgement: a batch approves none of them, and says which it left. Rejecting them in a batch is harmless.
+  const individualOnly = approved ? await listRequestsRequiringIndividualReview(ids, session) : new Set<string>();
+
   for (const commandRequestId of ids) {
+    if (individualOnly.has(commandRequestId)) {
+      results[commandRequestId] = tr("requestsPage.batch.requiresIndividualReview", { id: commandRequestId });
+      failCount++;
+      continue;
+    }
     try {
       await reviewCommandRequest(
         {
@@ -157,6 +168,13 @@ async function batchReviewCommandActionImpl(
   revalidatePath("/requests");
 
   const verb = approved ? tr("requestsPage.batch.verbApprove") : tr("requestsPage.batch.verbReject");
+  if (individualOnly.size > 0 && okCount === 0 && failCount === individualOnly.size) {
+    // Nothing failed: everything selected simply has to be opened and acknowledged on its own card.
+    return {
+      error: tr("requestsPage.batch.errorIndividualOnly", { count: individualOnly.size }),
+      results,
+    } satisfies BatchReviewActionState;
+  }
   if (failCount === 0) {
     return {
       success: tr("requestsPage.batch.successAll", { verb, count: okCount }),

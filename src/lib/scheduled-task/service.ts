@@ -17,7 +17,8 @@ import { activeCustomerTeamWhere, serverTeamWhere, isGlobalTeamManager, teamCrea
 import { t } from "@/lib/i18n/service-translations";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { lockScheduledEndpoints, reviewedScheduleEndpoints, ScheduledTaskDispatchChangedError } from "./dispatch-guard";
-import { HOSTED_ENDPOINT_SELECT, hostedEndpointChangedError, hostedEndpointMatches } from "@/lib/ai/hosted-endpoint";
+import { SUPERSEDED_RUN_STATUS } from "./supersede";
+import { HOSTED_ENDPOINT_SELECT, hostedEndpointChangedError, hostedEndpointFingerprint, hostedEndpointMatches } from "@/lib/ai/hosted-endpoint";
 
 const taskLogger = createLogger("scheduled-task");
 
@@ -227,6 +228,55 @@ export async function listScheduledTasks(
 	return visibleScheduledTargets(tasks, session);
 }
 
+export type ScheduledTaskRunSummary = {
+	id: string;
+	commandRequestId: string;
+	/** The command's own status while the run is in flight, else how the run settled (SUPERSEDED: expired unapproved). */
+	status: string;
+	manual: boolean;
+	dispatchedAt: Date;
+	completedAt: Date | null;
+};
+
+/**
+ * The latest runs of each task, newest first: what a card lists under the task so a run's command request (and its
+ * output) is one click away, instead of the single `lastResult` sentence. Scoped like the task list itself.
+ */
+export async function listRecentScheduledTaskRuns(
+	taskIds: readonly string[],
+	session: SessionScope,
+	perTask = 5,
+): Promise<Record<string, ScheduledTaskRunSummary[]>> {
+	const out: Record<string, ScheduledTaskRunSummary[]> = {};
+	const ids = [...new Set(taskIds)];
+	if (ids.length === 0) return out;
+	const tasks = await prisma.scheduledTask.findMany({
+		where: { id: { in: ids }, ...activeCustomerTeamWhere(session) },
+		select: {
+			id: true,
+			runs: {
+				orderBy: [{ dispatchedAt: "desc" }, { id: "desc" }],
+				take: Math.max(1, Math.min(20, Math.trunc(perTask))),
+				select: {
+					id: true, commandRequestId: true, status: true, manual: true, dispatchedAt: true, completedAt: true,
+					commandRequest: { select: { status: true } },
+				},
+			},
+		},
+	});
+	for (const task of Array.isArray(tasks) ? tasks : []) {
+		out[task.id] = (task.runs ?? []).map((run) => ({
+			id: run.id,
+			commandRequestId: run.commandRequestId,
+			status: run.status === "DISPATCHED" ? run.commandRequest?.status ?? run.status : run.status,
+			manual: run.manual,
+			dispatchedAt: run.dispatchedAt,
+			completedAt: run.completedAt,
+		}));
+	}
+	return out;
+}
+
 async function requireScheduledTask(
 	id: string,
 	session: SessionScope,
@@ -403,8 +453,19 @@ export async function updateScheduledTask(
 			);
 		}
 		if (existing.expectedEndpointFingerprints != null) {
-			// The fingerprints are parallel to the saved order. A different target set needs a new proposal.
-			if (changesWhatRuns(existing, { serverIds })) throw hostedEndpointChangedError();
+			// The fingerprints are parallel to the saved order, and they are what a reviewer signed off on.
+			if (changesWhatRuns(existing, { serverIds })) {
+				// An approver choosing other targets is that review, made again: the new endpoints are frozen in place of
+				// the old ones. Anyone else still needs a new proposal (every save used to fail with "endpoint changed",
+				// approver or not, so the targets of an AI-created schedule could never be corrected).
+				if (!sessionHasPermission(session, "command:approve")) throw hostedEndpointChangedError();
+				data.serverIds = serverIds;
+				data.expectedEndpointFingerprints = await freezeScheduledEndpoints(
+					serverIds,
+					input.teamId === undefined ? existing.teamId : input.teamId,
+					input.expectedOperatingSystem === undefined ? existing.expectedOperatingSystem : input.expectedOperatingSystem,
+				);
+			}
 		} else data.serverIds = serverIds;
 	}
 	if (input.status !== undefined && input.status !== existing.status) {
@@ -433,6 +494,29 @@ export async function updateScheduledTask(
 		throw new ConflictError(t("backend.scheduled-task.taskChangedRetry"));
 	}
 	return getScheduledTask(id, session);
+}
+
+/**
+ * One fingerprint per ordered target, from the rows as they are now: what a later dispatch compares the servers
+ * against (lockScheduledEndpoints). Only enabled servers of the task's customer can be frozen, and each must be the
+ * operating system the task was written for.
+ */
+async function freezeScheduledEndpoints(serverIds: string[], teamId: string | null, expectedOperatingSystem: string | null | undefined): Promise<string[]> {
+	const rows = await prisma.server.findMany({
+		where: { id: { in: serverIds }, teamId, enabled: true },
+		select: HOSTED_ENDPOINT_SELECT,
+	});
+	const byId = new Map(rows.map((row) => [row.id, row]));
+	const expectedOs = expectedOperatingSystem?.trim().toUpperCase() || null;
+	return serverIds.map((id) => {
+		const row = byId.get(id);
+		if (!row) throw new ValidationError(t("backend.command.targetsDisabled"));
+		const os = (row.operatingSystem || "LINUX").toUpperCase();
+		if (expectedOs && os !== expectedOs) {
+			throw new ValidationError(t("backend.scheduled-task.osDriftDetected", { serverId: row.id, os, expectedOs }));
+		}
+		return hostedEndpointFingerprint(row);
+	});
 }
 
 function changesScheduleDefinition(
@@ -761,6 +845,8 @@ export async function reconcileScheduledTaskRuns(limit = 500, signal?: AbortSign
 					scheduledTaskId: run.scheduledTaskId,
 					dispatchedAt: { lt: run.dispatchedAt },
 					completedAt: { not: null },
+					// An expired, never-approved request is not a run that failed.
+					status: { not: SUPERSEDED_RUN_STATUS },
 				},
 				orderBy: { dispatchedAt: "desc" },
 				select: { status: true },
@@ -796,7 +882,7 @@ export type ScheduledTaskRunOutcome = "completed" | "failed" | "skipped";
  */
 async function wasPreviousRunFailed(taskId: string): Promise<boolean> {
 	const previous = await prisma.scheduledTaskRun.findFirst({
-		where: { scheduledTaskId: taskId, completedAt: { not: null } },
+		where: { scheduledTaskId: taskId, completedAt: { not: null }, status: { not: SUPERSEDED_RUN_STATUS } },
 		orderBy: { dispatchedAt: "desc" },
 		select: { status: true },
 	});

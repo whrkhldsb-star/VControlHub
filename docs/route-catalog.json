@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-04T03:10:01.797Z",
+  "generatedAt": "2026-12-10T05:55:00.808Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
     "sidebarMobile": 4,
     "pages": 59,
-    "apiRoutes": 206,
+    "apiRoutes": 209,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -236,6 +236,7 @@
         "command:approve",
         "command:execute",
         "server:read",
+        "server:ssh",
         "team:manage"
       ],
       "navigationPermissions": [
@@ -697,6 +698,7 @@
         "ai:ops:read",
         "audit:read",
         "command:approve",
+        "command:create",
         "command:read",
         "server:read",
         "team:manage"
@@ -1823,6 +1825,22 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "command:approve",
+        "command:execute",
+        "command:read",
+        "deploy:run",
+        "server:read"
+      ]
+    },
+    {
+      "path": "/api/deployments/preview",
+      "file": "src/app/api/deployments/preview/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:approve",
+        "command:execute",
         "command:read",
         "deploy:run",
         "server:read"
@@ -1838,6 +1856,7 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "command:approve",
+        "command:execute",
         "command:read",
         "deploy:read",
         "deploy:run",
@@ -2520,6 +2539,19 @@
       ]
     },
     {
+      "path": "/api/playbooks/[id]/runs/[runId]/cancel",
+      "file": "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:approve",
+        "command:execute",
+        "playbook:run"
+      ]
+    },
+    {
       "path": "/api/playbooks/[id]/runs",
       "file": "src/app/api/playbooks/[id]/runs/route.ts",
       "methods": [
@@ -2740,6 +2772,7 @@
       "path": "/api/servers/[id]/transfer",
       "file": "src/app/api/servers/[id]/transfer/route.ts",
       "methods": [
+        "GET",
         "POST"
       ],
       "guardMode": "withApiRoute",
@@ -2894,6 +2927,17 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:ops:manage",
+        "user:manage"
+      ]
+    },
+    {
+      "path": "/api/settings/test-channel",
+      "file": "src/app/api/settings/test-channel/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
         "user:manage"
       ]
     },
@@ -3224,7 +3268,8 @@
       "path": "/api/system/export",
       "file": "src/app/api/system/export/route.ts",
       "methods": [
-        "GET"
+        "GET",
+        "POST"
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [

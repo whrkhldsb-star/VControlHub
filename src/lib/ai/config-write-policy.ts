@@ -103,20 +103,25 @@ export function isProtectedConfigAction(actionType: string, params: Record<strin
 }
 
 /**
- * True whenever a config write/rollback lacks a verified compare-and-swap baseline
- * or touches a protected credential-shaped path — forcing manual confirmation and
- * blocking unattended AUTO / FULL_AUTO blind writes.
+ * True whenever a config write/rollback lacks a verified compare-and-swap baseline,
+ * touches a protected credential-shaped path, or changes a line that holds a secret —
+ * forcing manual confirmation and blocking unattended AUTO / FULL_AUTO blind writes.
  */
 export function requiresConfigExplicitAck(actionType: string, params: Record<string, unknown>): boolean {
   if (isProtectedConfigAction(actionType, params)) return true;
   if (actionType !== "modify_config") return false;
   const expected = normalizeExpectedBefore(params.expectedBeforeSha256);
-  const preview = params.configPreview;
-  const status =
-    preview && typeof preview === "object" && !Array.isArray(preview)
-      ? (preview as Record<string, unknown>).status
-      : null;
-  return expected === "*" || status === "unavailable";
+  const preview = params.configPreview && typeof params.configPreview === "object" && !Array.isArray(params.configPreview)
+    ? (params.configPreview as Record<string, unknown>)
+    : null;
+  const status = preview ? preview.status : null;
+  // A change that touches a line holding a secret is never run unattended: the masked diff cannot show what the
+  // secret becomes, so a person has to say they mean it.
+  const secret = preview?.secretChange && typeof preview.secretChange === "object"
+    ? (preview.secretChange as Record<string, unknown>)
+    : null;
+  const touchesSecret = Boolean(secret && (Number(secret.modified) > 0 || Number(secret.added) > 0));
+  return expected === "*" || status === "unavailable" || touchesSecret;
 }
 
 /** True when a path may be written at all (either tier). */

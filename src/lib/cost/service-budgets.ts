@@ -1,4 +1,4 @@
-import { claimBudgetDeliveries, ensureBudgetDeliveryTable } from "./budget-deliveries";
+import { budgetAlertActionUrl, claimBudgetDeliveries, ensureBudgetDeliveryTable, legacyBudgetNoticeCutoff, resetBudgetDeliveries, type BudgetAlertStage } from "./budget-deliveries";
 import { wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
 import { Prisma } from "@prisma/client";
 import { liveCustomerRowsWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
@@ -106,16 +106,38 @@ function budgetScope(session?: TeamSession | null): Prisma.CostBudgetWhereInput 
 	return session ? { AND: [teamWhere(session), liveCustomerRowsWhere()] } : liveCustomerRowsWhere();
 }
 
+/** What a budget alerts on. An edit of any of these makes the period's delivered alerts stale. */
+function alertConditionChanged(before: BudgetRow, after: BudgetRow): boolean {
+	return before.limitAmount.toFixed(2) !== after.limitAmount.toFixed(2)
+		|| before.alertThresholdPercent !== after.alertThresholdPercent
+		|| before.period !== after.period
+		|| before.currency !== after.currency
+		|| before.category !== after.category;
+}
+
 export async function updateCostBudget(id: string, input: unknown, session?: TeamSession | null): Promise<CostBudgetRecord> {
 	const parsed = updateCostBudgetSchema.parse(input); const data: Prisma.CostBudgetUpdateInput = { ...parsed };
 	if (parsed.limitAmount !== undefined) data.limitAmount = new Prisma.Decimal(parsed.limitAmount);
-	if (session) {
-		const claimed = await prisma.costBudget.updateMany({ where: { id, ...teamWhere(session) }, data });
+	const where = { id, ...(session ? teamWhere(session) : {}) };
+	const now = new Date();
+	const row = await prisma.$transaction(async tx => {
+		// The row lock orders this edit against a running alert check (which holds FOR SHARE on the budget
+		// through its receipts): the receipts cleared below are the ones written for the old condition.
+		await tx.$queryRaw`SELECT id FROM cost_budgets WHERE id = ${id} FOR UPDATE`;
+		const before = await tx.costBudget.findFirst({ where });
+		if (!before) throw new NotFoundError(t("backend.cost.costBudgetNotFound"));
+		const claimed = await tx.costBudget.updateMany({ where, data });
 		if (claimed.count === 0) throw new NotFoundError(t("backend.cost.costBudgetNotFound"));
-		const row = await prisma.costBudget.findFirst({ where: { id, ...teamWhere(session) } });
-		if (!row) throw new NotFoundError(t("backend.cost.costBudgetNotFound")); return budgetToRecord(row);
-	}
-	return budgetToRecord(await prisma.costBudget.update({ where: { id }, data }));
+		const after = await tx.costBudget.findFirst({ where });
+		if (!after) throw new NotFoundError(t("backend.cost.costBudgetNotFound"));
+		if (alertConditionChanged(before, after)) {
+			// Both the old and the new period: a budget moved from monthly to quarterly starts earlier.
+			const starts = [before, after].map(budget => isoDateOnly(getBudgetPeriodRange(budget.period as CostBudgetPeriod, now).start)).sort();
+			await resetBudgetDeliveries(tx, id, starts[0]!);
+		}
+		return after;
+	});
+	return budgetToRecord(row, now);
 }
 export async function deleteCostBudget(id: string, session?: TeamSession | null): Promise<void> {
 	if (session) { const claimed = await prisma.costBudget.deleteMany({ where: { id, ...teamWhere(session) } }); if (claimed.count === 0) throw new NotFoundError(t("backend.cost.costBudgetNotFound")); return; }
@@ -141,8 +163,10 @@ export async function checkBudgetAlerts(now = new Date(), session?: TeamSession 
 				const budget = await budgetToRecord(row, now, usage.get(row.id));
 				budgets[index] = budget;
 				if (!budget.enabled || budget.usageStatus === "within") return null;
-				const actionUrl = `/cost-summary?budget=${budget.id}&periodStart=${budget.periodStart}`;
-				const content = notificationContentData({ notice: { code: "costBudgetAlert", params: {
+				// Two stages, each told once per period: the warning threshold, then the limit itself.
+				const stage: BudgetAlertStage = budget.usageStatus === "exhausted" ? "exhausted" : "threshold";
+				const actionUrl = budgetAlertActionUrl(budget.id, budget.periodStart, stage);
+				const content = notificationContentData({ notice: { code: stage === "exhausted" ? "costBudgetExhausted" : "costBudgetAlert", params: {
 					budget: budget.name, used: budget.usageAmount, currency: budget.currency,
 					percent: budget.usagePercent, threshold: budget.alertThresholdPercent, limit: budget.limitAmount,
 				} } });
@@ -157,10 +181,21 @@ export async function checkBudgetAlerts(now = new Date(), session?: TeamSession 
 					});
 					if (!managers.length) break;
 					recipients += managers.length;
-					const users = await claimBudgetDeliveries(tx, budget.id, budget.periodStart, managers.map(row => row.id));
+					const managerIds = managers.map(row => row.id);
+					const users = await claimBudgetDeliveries(tx, budget.id, budget.periodStart, managerIds, stage);
+					// Over the limit says everything the warning would: usage that later falls back under the limit
+					// (an entry corrected) must not send the lesser notice after the greater one.
+					if (stage === "exhausted") await claimBudgetDeliveries(tx, budget.id, budget.periodStart, managerIds, "threshold");
 					if (users.length) {
-						// Adopt pre-upgrade deliveries while their inbox rows still exist.
-						const legacy = await tx.notification.findMany({ where: { type: "system", actionUrl, userId: { in: users } }, select: { userId: true } });
+						// Adopt deliveries no receipt covers (a pre-ledger release, or one still running during a
+						// rolling upgrade) while their inbox rows still exist. Only a notice sent since the budget
+						// last changed: the link is the same before and after an edit, so an older notice answered
+						// for the budget as it was. Adopted, it took the place of the receipts the edit had just
+						// cleared, and a lowered limit stayed silent for the rest of the period.
+						const legacy = await tx.notification.findMany({
+							where: { type: "system", actionUrl, userId: { in: users }, createdAt: legacyBudgetNoticeCutoff(row.updatedAt) },
+							select: { userId: true },
+						});
 						const sent = new Set(legacy.map(row => row.userId));
 						const data = users.filter(id => !sent.has(id)).map(userId => ({ userId, type: "system", ...content, actionUrl, teamId: budget.teamId ?? null }));
 						if (data.length) pages.push(await tx.notification.createManyAndReturn({ data }));

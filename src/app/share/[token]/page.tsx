@@ -9,6 +9,7 @@ import { headers, cookies } from "next/headers";
 import { getShareDownloadTicketCookieName, verifyShareDownloadTicket } from "@/lib/share-link/download-ticket";
 import { hashShareToken } from "@/lib/share-link/service";
 import { SharePasswordGate } from "./share-password-gate";
+import { ShareDownloadLink } from "./share-download-link";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
 import { Notice } from "@/components/ui-primitives";
@@ -41,10 +42,14 @@ function childHref(token: string, root: string, path: string) {
 
 export default async function SharePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ token: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { token } = await params;
+  // A download or "Open file" sent the visitor back here: the unlock had run out.
+  const relock = (await searchParams)?.relock === "1";
   const locale = await getServerLocale();
 
   // Extract client IP and user-agent for access logging.
@@ -92,6 +97,8 @@ export default async function SharePage({
   // `locked` is true until this visitor holds a valid ticket; `hasPassword`
   // stays true after the password was given, so it must not keep the gate up.
   const isLocked = Boolean(share && (share as { locked?: boolean }).locked);
+  // Downloads of a protected share check that the unlock still stands before they start.
+  const guarded = Boolean(share && (share as { hasPassword?: boolean }).hasPassword);
 
   return (
     <div className="min-h-screen bg-[var(--page-bg)] px-4 py-12 text-[var(--text-primary)] sm:py-16">
@@ -120,6 +127,9 @@ export default async function SharePage({
           </Notice>
         ) : share ? (
           <div className="space-y-5">
+            {isLocked && relock && (
+              <Notice tone="warning">{t("sharePage.relock", locale)}</Notice>
+            )}
             {isLocked && (
               <SharePasswordGate
                 token={token}
@@ -178,10 +188,10 @@ export default async function SharePage({
        <LinkIcon aria-hidden="true" className="h-4 w-4" />
        {t("sharePage.openFile", locale)}
      </a>
-     <a href={`/api/share/${encodeURIComponent(token)}`} download data-action-button data-size="lg" data-variant="secondary" className="flex items-center justify-center gap-2">
+     <ShareDownloadLink href={`/api/share/${encodeURIComponent(token)}`} token={token} guarded={guarded} data-action-button="" data-size="lg" data-variant="secondary" className="flex items-center justify-center gap-2">
        <Download aria-hidden="true" className="h-4 w-4" />
        {t("sharePage.downloadFile", locale)}
-     </a>
+     </ShareDownloadLink>
    </div>
               )
             )}
@@ -191,12 +201,13 @@ export default async function SharePage({
                 <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
                     <h2 className="ui-title-section">{t("sharePage.downloadable", locale)}</h2>
-                    <span className="text-xs text-[var(--text-muted)]">{t("sharePage.maxIndexed", locale)}</span>
+                    <span className="text-xs text-[var(--text-muted)]">{t("sharePage.maxIndexed", locale, { max: SHARE_DIRECTORY_LIST_LIMIT })}</span>
                   </div>
                   {!share.locked && !isPreviewOnly && (share.storageNode.driver !== "WEBDAV" && share.storageNode.driver !== "AGENT") && (
-                    <a
+                    <ShareDownloadLink
                       href={`/api/share/${encodeURIComponent(token)}?archive=1`}
-                      download
+                      token={token}
+                      guarded={guarded}
                       data-action-button=""
                       data-variant="outline"
                       data-size="sm"
@@ -204,7 +215,7 @@ export default async function SharePage({
                     >
                       <Download aria-hidden="true" />
                       {t("sharePage.downloadDirectory", locale)}
-                    </a>
+                    </ShareDownloadLink>
                   )}
                 </div>
                 {isPreviewOnly && (
@@ -238,10 +249,10 @@ export default async function SharePage({
                               <LinkIcon aria-hidden="true" className="h-3.5 w-3.5" />
                               {t("sharePage.openFile", locale)}
                             </a>
-                            <a href={childHref(token, share.path, file.relativePath)} download data-action-button data-size="sm" data-variant="secondary" className="inline-flex items-center gap-1.5">
+                            <ShareDownloadLink href={childHref(token, share.path, file.relativePath)} token={token} guarded={guarded} data-action-button="" data-size="sm" data-variant="secondary" className="inline-flex items-center gap-1.5">
                               <Download aria-hidden="true" className="h-3.5 w-3.5" />
                               {t("sharePage.download", locale)}
-                            </a>
+                            </ShareDownloadLink>
                           </div>
                         )}
                       </div>

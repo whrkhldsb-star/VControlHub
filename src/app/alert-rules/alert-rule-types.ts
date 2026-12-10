@@ -20,6 +20,11 @@ export type AlertIncident = {
 	acknowledgedBy: { id: string; username: string; displayName: string | null } | null;
 	escalatedAt: string | null;
 	createdAt: string;
+	resolvedAt?: string | null;
+	/** False for a platform rule's incident seen by a customer: only the rule's owner may acknowledge. */
+	canAcknowledge?: boolean;
+	/** The rule belongs to the platform, not to a customer. */
+	ownedByPlatform?: boolean;
 	/** Channels the fired notification has not reached yet. */
 	pendingNotifyChannels?: string[];
 	/** Next automatic retry; null once retries stopped. */
@@ -52,6 +57,11 @@ export function channelLabel(t: (key: string, vars?: Record<string, string | num
 	const key = `alertRulesPage.channel.${ch}`;
 	const value = t(key);
 	return value === key ? ch : value;
+}
+
+/** Capacity forecasts count days until the resource runs out; everything else is a level or a rate. */
+export function isCapacityMetric(metric: string): boolean {
+	return metric.startsWith("capacity_");
 }
 
 export function deliveryStatusLabel(

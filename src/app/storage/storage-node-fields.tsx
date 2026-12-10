@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
+import { useId, useState } from "react";
 
-import { CheckboxField, FormField, FormGrid } from "@/components/ui-primitives";
+import { CheckboxField, FormField, FormGrid, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
@@ -46,35 +47,10 @@ export function StorageNodeFields({
   const [davUrl, setDavUrl] = useState(values.webdavConfig?.url ?? "");
   const [davUsername, setDavUsername] = useState(values.webdavConfig?.username ?? "");
   const davIdentityChanged = davUrl.trim() !== (values.webdavConfig?.url ?? "") || webdavAuthType !== values.webdavConfig?.authType || (webdavAuthType === "basic" && davUsername.trim() !== (values.webdavConfig?.username ?? ""));
-  const serverRef = useRef<HTMLSelectElement>(null);
-  const hostRef = useRef<HTMLInputElement>(null);
-  const eitherOrMessage = t("storagePage.form.sftpEndpointEitherOr");
-
-  useEffect(() => {
-    if (!isSftp) return;
-
-    const syncValidity = () => {
-      const serverEl = serverRef.current;
-      const hostEl = hostRef.current;
-      if (!serverEl || !hostEl) return;
-      const hasEndpoint = Boolean(serverEl.value.trim() || hostEl.value.trim());
-      const message = hasEndpoint ? "" : eitherOrMessage;
-      serverEl.setCustomValidity(message);
-      hostEl.setCustomValidity(message);
-    };
-
-    syncValidity();
-    const serverEl = serverRef.current;
-    const hostEl = hostRef.current;
-    serverEl?.addEventListener("change", syncValidity);
-    hostEl?.addEventListener("input", syncValidity);
-    hostEl?.addEventListener("change", syncValidity);
-    return () => {
-      serverEl?.removeEventListener("change", syncValidity);
-      hostEl?.removeEventListener("input", syncValidity);
-      hostEl?.removeEventListener("change", syncValidity);
-    };
-  }, [eitherOrMessage, isSftp]);
+  // An SFTP node has no SSH key or password of its own: it signs in with the bound server's. "Remote
+  // host only" was offered as an alternative and produced nodes that could never connect (S3-P1-1).
+  const bindableServers = servers.filter((server) => !server.storageNodeId || server.id === values.serverId);
+  const legacyUnbound = isSftp && !values.serverId && Boolean(values.host);
 
   return (
     <FormGrid>
@@ -131,25 +107,30 @@ export function StorageNodeFields({
 
       {isSftp ? <>
         <p className="md:col-span-2 text-xs text-[var(--text-muted)]" data-testid="sftp-endpoint-hint">
-          {t("storagePage.form.sftpEndpointHint")}
+          {t("storagePage.form.sftpEndpointHint")}{" "}
+          <Link href="/servers" className="font-medium text-[var(--accent)] underline underline-offset-2">{t("storagePage.form.sftpAddServerLink")}</Link>
         </p>
+        {legacyUnbound ? (
+          <Notice tone="warning" compact className="md:col-span-2" data-testid="sftp-legacy-unbound">{t("storagePage.form.sftpLegacyUnbound")}</Notice>
+        ) : bindableServers.length === 0 ? (
+          <Notice tone="warning" compact className="md:col-span-2" data-testid="sftp-no-servers">{t("storagePage.form.sftpNoServers")}</Notice>
+        ) : null}
         <FormField label={t("storagePage.form.fieldBindVps")} htmlFor={fid("storage-node-server")}>
           <select
             id={fid("storage-node-server")}
             name="serverId"
-            ref={serverRef}
             defaultValue={values.serverId ?? ""}
+            required
             className={UI_INPUT}
           >
-            <option value="">{t("storagePage.form.optionNotBound")}</option>
-            {servers.filter((server) => !server.storageNodeId || server.id === values.serverId).map((server) => <option key={server.id} value={server.id}>{server.name} · {server.host}</option>)}
+            <option value="">{t("storagePage.form.optionSelectServer")}</option>
+            {bindableServers.map((server) => <option key={server.id} value={server.id}>{server.name} · {server.host}</option>)}
           </select>
         </FormField>
         <FormField label={t("storagePage.form.fieldRemoteHost")} htmlFor={fid("storage-node-host")}>
           <input
             id={fid("storage-node-host")}
             name="host"
-            ref={hostRef}
             defaultValue={values.host ?? ""}
             className={UI_INPUT}
             placeholder={t("storagePage.form.hostPlaceholder")}

@@ -30,7 +30,7 @@ import {
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
-import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { rateLimitResponse, STORAGE_SMALL_UPLOAD_IP_CEILING, STORAGE_SMALL_UPLOAD_LIMIT, withUserRateLimit } from "@/lib/http/rate-limit-presets";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { getStorageUploadMaxBytes } from "@/lib/upload/limits";
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
@@ -42,6 +42,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { t as serviceTranslate } from "@/lib/i18n/service-translations";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { handleLocalStorageGet } from "./route-get";
+import { releaseStaleTombstones } from "@/lib/storage/recycled-backing";
 import { writeStorageFileBuffer } from "@/lib/storage/file-content";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 
@@ -98,6 +99,13 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   const storageNodeId = String(formData.get("storageNodeId") ?? "").trim();
   const relativePath = String(formData.get("relativePath") ?? "");
   const file = formData.get("file");
+  // "fail": the caller believes the name is free. A file that is there after all is not replaced without
+  // being asked about (S3-P2-3); the caller sends the upload again without it once the person chose to replace.
+  const refuseExisting = String(formData.get("ifExists") ?? "") === "fail";
+  const targetExists = () => NextResponse.json(
+    { error: serviceTranslate("backend.storageHardening.upload.targetExists", { path: `/${normalizedUploadPath.ok ? normalizedUploadPath.path : relativePath}` }), code: "CONFLICT", targetExists: true },
+    { status: 409 },
+  );
 
   if (!storageNodeId) {
     return NextResponse.json(
@@ -240,19 +248,26 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
     storageNodeId, relativePath: normalizedRelativePath, mimeType: file.type, size: byteSize,
   });
   const caseInsensitive = isCaseInsensitiveStorageNode(storageNode);
-  const existingEntryForVersion = await prisma.fileEntry.findFirst({
+  const findIndexedEntry = () => prisma.fileEntry.findFirst({
     where: {
       storageNodeId,
       relativePath: pathEquals(normalizedRelativePath, caseInsensitive),
     },
     select: previousFileIndexFields,
   });
+  let existingEntryForVersion = await findIndexedEntry();
+  // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is let
+  // go, so the name can be uploaded again. A file deleted in the hub still has its bytes and stays held.
+  const releaseStale = () => releaseStaleTombstones({ storageNode, relativePath: normalizedRelativePath, caseInsensitive });
+  if (existingEntryForVersion?.isDeleted && await releaseStale()) existingEntryForVersion = await findIndexedEntry();
   // A folder (or one in the recycle bin) of that name is in the way: writing would turn its row into a file's
   // and the move into place fail on the real folder.
   if (existingEntryForVersion?.entryType === "DIRECTORY") {
     return NextResponse.json({ error: t("api.storage.targetIsDirectory", locale) }, { status: 409 });
   }
   if (existingEntryForVersion?.isDeleted) throw new ConflictError(serviceTranslate("backend.webdav.destinationHeldByRecycleBin", { path: `/${normalizedRelativePath}` }));
+  if (refuseExisting && existingEntryForVersion) return targetExists();
+  // Releases a stale row on a folder above the target the same way.
   await assertNotRecycled(storageNodeId, normalizedRelativePath, "write", storageNode.driver, caseInsensitive);
   await assertCanonicalWritePath(storageNodeId, normalizedRelativePath, storageNode.driver, caseInsensitive);
   const originalVersion = existingEntryForVersion
@@ -285,6 +300,8 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   if (backing?.isDirectory) {
     return NextResponse.json({ error: t("api.storage.targetIsDirectory", locale) }, { status: 409 });
   }
+  // On the node but not listed yet: still a file the upload would replace.
+  if (refuseExisting && backing) return targetExists();
 
   let stagedLocalPath: string | undefined;
   let originalChecksum = originalVersion?.checksumSha256;
@@ -375,10 +392,15 @@ export async function POST(request: Request) {
     request,
     {
       permission: "storage:write",
-      rateLimit: GENERAL_WRITE_LIMIT,
+      // Before authentication only a per-address ceiling applies; the real limit is the user's own, below.
+      rateLimit: STORAGE_SMALL_UPLOAD_IP_CEILING,
       errorMessage: t("api.image.uploadFailed", locale),
     },
     async ({ session }) => {
+      // One request per small file: counted per user (S3-P1-3), and before the body is read, so a 429
+      // always means nothing was written and the upload queue can send the same file again.
+      const limit = await withUserRateLimit(session.userId, STORAGE_SMALL_UPLOAD_LIMIT);
+      if (!limit.allowed) return rateLimitResponse(limit.retryAfterMs);
       return handlePost(request, session, locale);
     },
   );

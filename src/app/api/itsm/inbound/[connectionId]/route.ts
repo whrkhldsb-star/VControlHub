@@ -24,7 +24,27 @@ const logger = createLogger("itsm-inbound");
 /** Cap public webhook body size before JSON parse / HMAC (DoS guard). */
 const MAX_INBOUND_BODY_BYTES = 1 * 1024 * 1024; // 1 MiB
 
+/**
+ * Ceiling on unverified requests per connection: twenty times the verified budget. Wide enough that no
+ * single address (held to GENERAL_WRITE_LIMIT) comes near it.
+ */
+const PRE_AUTH_CONNECTION_LIMIT = { maxRequests: GENERAL_WRITE_LIMIT.maxRequests * 20, windowMs: GENERAL_WRITE_LIMIT.windowMs };
+
 type RouteContext = { params: Promise<{ connectionId: string }> };
+
+/** The verified sender exceeded the connection's own budget. */
+class ConnectionRateLimited extends Error {
+	constructor(readonly retryAfterMs: number) {
+		super("ITSM inbound connection rate limit exceeded");
+	}
+}
+
+function tooManyRequests(retryAfterMs: number) {
+	return NextResponse.json(
+		{ error: apiCopy("apiCopy.rate.limit.exceeded.95a111e3") },
+		{ status: 429, headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) } },
+	);
+}
 
 function pickSignature(headers: Headers): string | null {
 	return (
@@ -45,22 +65,23 @@ export async function POST(request: Request, context: RouteContext) {
 	// one silently counted per process, so N instances meant N× the intended budget
 	// on the one surface an anonymous caller can reach.
 	//
-	// Limit per connection AND per source IP: keyed on connectionId alone, anyone who
-	// learns one id can exhaust that connection's budget and lock out its real sender.
+	// Before the signature is known, the caller is anonymous and the connection id is not a secret (it is
+	// the address shown on the ITSM page). So what an anonymous caller can spend is its own budget:
+	//
+	// - per source IP, the ordinary write limit;
+	// - per connection, only a wide ceiling on unverified traffic (PRE_AUTH_CONNECTION_LIMIT), which bounds
+	//   the work a flood from many addresses can cause.
+	//
+	// The connection's real budget is charged in `onVerified`, after the signature has passed. Charged here
+	// as it used to be, one address sending its own 30 requests a minute used up the connection's 30 and
+	// every event of the real sender was answered 429.
 	const clientIp = getClientIp(request);
-	const [connectionLimit, ipLimit] = await Promise.all([
-		checkRateLimitAsync(`itsm-inbound:conn:${connectionId}`, GENERAL_WRITE_LIMIT),
+	const [preAuthLimit, ipLimit] = await Promise.all([
+		checkRateLimitAsync(`itsm-inbound:preauth:${connectionId}`, PRE_AUTH_CONNECTION_LIMIT),
 		checkRateLimitAsync(`itsm-inbound:ip:${rateLimitIpKey(clientIp)}`, GENERAL_WRITE_LIMIT),
 	]);
-	if (!connectionLimit.allowed || !ipLimit.allowed) {
-		const retryAfterMs = Math.max(connectionLimit.retryAfterMs, ipLimit.retryAfterMs);
-		return NextResponse.json(
-			{ error: apiCopy("apiCopy.rate.limit.exceeded.95a111e3") },
-			{
-				status: 429,
-				headers: { "Retry-After": String(Math.ceil(retryAfterMs / 1000)) },
-			},
-		);
+	if (!preAuthLimit.allowed || !ipLimit.allowed) {
+		return tooManyRequests(Math.max(preAuthLimit.retryAfterMs, ipLimit.retryAfterMs));
 	}
 
 	// Stream-read with a hard in-memory cap: `request.text()` buffers the whole
@@ -117,6 +138,10 @@ export async function POST(request: Request, context: RouteContext) {
 			headers: request.headers,
 			json,
 			resolveSystemUserId,
+			onVerified: async () => {
+				const limit = await checkRateLimitAsync(`itsm-inbound:conn:${connectionId}`, GENERAL_WRITE_LIMIT);
+				if (!limit.allowed) throw new ConnectionRateLimited(limit.retryAfterMs);
+			},
 		});
 		if (result.challenge !== undefined) return NextResponse.json({ challenge: result.challenge });
 		return NextResponse.json({
@@ -127,6 +152,7 @@ export async function POST(request: Request, context: RouteContext) {
 			status: result.event.status,
 		});
 	} catch (err) {
+		if (err instanceof ConnectionRateLimited) return tooManyRequests(err.retryAfterMs);
 		const message = getErrorMessage(err, "Inbound webhook failed");
 		logger.warn("inbound rejected", { connectionId, message });
 		// Typed AppError (NotFound/Forbidden/Validation) maps status correctly.

@@ -21,6 +21,8 @@ import { auditUserAction } from "@/lib/audit/service";
 import { t } from "@/lib/i18n/service-translations";
 import { ValidationError } from "@/lib/errors";
 import { localizeSchemaMessage } from "@/lib/i18n/schema-copy";
+import { turnstileProbeNeeded, verifyTurnstileProbe } from "@/lib/auth/turnstile";
+import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING } from "@/lib/auth/turnstile-preflight";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +33,14 @@ const patchEntrySchema = z.object({
 	value: z.string(),
 });
 
-const patchBodySchema = z.object({ reauthorizeProvider: z.boolean().optional() }).catchall(z.string());
+/**
+ * `turnstileProbeToken`: the widget token the settings page got from the Turnstile site key being saved. A new
+ * or changed pair of keys is stored only once it verifies with the secret being saved (verifyTurnstileProbe).
+ */
+const patchBodySchema = z.object({
+	reauthorizeProvider: z.boolean().optional(),
+	turnstileProbeToken: z.string().max(4096).optional(),
+}).catchall(z.string());
 
 function normalizeIntegerSetting(
 	key: string,
@@ -211,7 +220,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
 	return withApiRoute(request, { permission: "user:manage", rateLimit: GENERAL_WRITE_LIMIT, errorStatus: 400, errorMessage: apiCopy("apiCopy.failed.to.save.2c079972"), bodySchema: patchBodySchema }, async ({ session, body }) => {
 		// 1. Validate the body is a string→string record
-		const { reauthorizeProvider, ...settings } = body;
+		const { reauthorizeProvider, turnstileProbeToken, ...settings } = body;
 
 		// 2. Filter entries: reject keys not in whitelist, skip sentinel values, normalize supported value types.
 		const entries: Array<{ key: string; value: string }> = [];
@@ -306,6 +315,35 @@ export async function PATCH(request: Request) {
 				success: true,
 				message: t("backend.settings.noValidUpdates"),
 			});
+		}
+
+		// Turning Cloudflare Turnstile on (or changing its keys) with a pair that does not belong together refuses
+		// every login, the administrator's too: the page proves the pair with a live widget first.
+		const turnstileWrites = new Map(entries
+			.filter((entry) => entry.key === TURNSTILE_SITE_KEY_SETTING || entry.key === TURNSTILE_SECRET_KEY_SETTING)
+			.map((entry) => [entry.key, entry.value]));
+		if (turnstileWrites.size > 0) {
+			const [siteKey, secretKey] = await Promise.all([
+				getSetting(TURNSTILE_SITE_KEY_SETTING).catch(() => ""),
+				getSetting(TURNSTILE_SECRET_KEY_SETTING).catch(() => ""),
+			]);
+			const next = {
+				siteKey: turnstileWrites.get(TURNSTILE_SITE_KEY_SETTING) ?? siteKey,
+				secretKey: turnstileWrites.get(TURNSTILE_SECRET_KEY_SETTING) ?? secretKey,
+			};
+			if (turnstileProbeNeeded({ siteKey, secretKey }, next)) {
+				const verdict = await verifyTurnstileProbe(next, turnstileProbeToken);
+				if (!verdict.ok) {
+					return NextResponse.json({
+						error: verdict.reason === "missing"
+							? t("backend.settings.turnstileProbeRequired")
+							: verdict.reason === "unreachable"
+								? t("backend.settings.turnstileProbeUnreachable")
+								: t("backend.settings.turnstileProbeRejected", { codes: verdict.codes || "rejected" }),
+						turnstileProbe: verdict.reason,
+					}, { status: 400 });
+				}
+			}
 		}
 
 		const auditedChanges: Record<string, { before: string; after: string }> = {};

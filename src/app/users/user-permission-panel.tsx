@@ -16,8 +16,20 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
+import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { ApiError } from "@/lib/http/api-client-error";
 
 import { permissionChanges } from "@/lib/user/permission-editor-client";
+
+/** `details.reason` of the API's answer when the account changed after the editor read it (route-patch.ts). */
+const PERMISSIONS_CHANGED = "PERMISSIONS_CHANGED";
+
+export function isPermissionsChangedError(error: unknown): boolean {
+  if (!(error instanceof ApiError) || error.status !== 409) return false;
+  // From the body itself: ApiError.details is left out of production builds.
+  const details = error.body?.details as { reason?: unknown } | undefined;
+  return details?.reason === PERMISSIONS_CHANGED;
+}
 import {
   readPermissionPage, usePermissionOptions, type PermissionOptionPage, type ServerInfo, type StorageNodeInfo, type IdentityTemplateInfo,
 } from "./permission-option-page";
@@ -138,7 +150,8 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
   const [serverGrants, setServerGrants] = useState<ServerGrant[]>([]);
   // A refusal stays in the dialog, at its top; that it was saved is a toast, which is in view wherever the
   // long dialog has been scrolled to (the Save button is in its footer).
-  const [message, setMessage] = useState<{ type: "error"; text: string } | null>(null);
+  // `stale`: the account changed elsewhere since this editor read it; the way on is to read it again.
+  const [message, setMessage] = useState<{ type: "error"; text: string; stale?: boolean } | null>(null);
   const { addToast } = useToast();
   const bodyTopRef = useRef<HTMLDivElement>(null);
   const [loading, setLoading] = useState(true);
@@ -187,6 +200,20 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
   // Narrowing lists the saved customer's servers; edit it once the customer is saved.
   const narrowingEditable = accountType === "customer" && Boolean(payload?.user.teamId) && teamId === payload?.user.teamId;
   const previewPermissions = accountType === "admin" ? null : groupPermissionsByDomain(selectedTemplate?.permissions ?? []);
+  // What a save would send, compared with what was read: Cancel and × used to drop every change without a word.
+  const draftChanges = payload && narrowingEditable ? permissionChanges(payload, {
+    userId,
+    storageAccess: grants,
+    storageAccessScopeIds: [...payload.user.storageAccess, ...grants].map(grant => grant.storageNodeId),
+    serverAccess: serverGrants,
+    serverAccessScopeIds: [...payload.user.serverAccess, ...serverGrants].map(grant => grant.serverId),
+  }) : null;
+  const dirty = accountChange !== undefined || Boolean(draftChanges?.storageAccess || draftChanges?.serverAccess);
+  const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
+  const requestClose = () => {
+    if (saving) return;
+    requestDiscard();
+  };
 
   const addGrant = () => {
     if (!newNode) return;
@@ -240,7 +267,10 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
       if (accountChange) reload();
       onSaved();
     } catch (error) {
-      setMessage({ type: "error", text: getErrorMessage(error, t("usersPerm.error.saveFailed")) });
+      // Changed elsewhere meanwhile: no retry helps, reading the account again does (the dialog stays open).
+      setMessage(isPermissionsChangedError(error)
+        ? { type: "error", text: getErrorMessage(error, t("usersPerm.error.changedElsewhere")), stale: true }
+        : { type: "error", text: getErrorMessage(error, t("usersPerm.error.saveFailed")) });
     } finally {
       setSaving(false);
     }
@@ -251,7 +281,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
       size="full"
       placement="top"
       open
-      onClose={onClose}
+      onClose={requestClose}
       closeOnBackdrop={false}
       busy={saving}
       eyebrow={t("usersPerm.title")}
@@ -259,12 +289,23 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
       description={t("usersPerm.desc")}
       closeLabel={t("usersPerm.action.close")}
       footer={<>
-        <ActionButton variant="secondary" onClick={onClose}>{t("usersPerm.action.cancel")}</ActionButton>
-        {payload ? <ActionButton onClick={save} loading={saving} disabled={incompleteDestination}>{saving ? t("usersPerm.action.saving") : t("usersPerm.action.save")}</ActionButton> : null}
+        <ActionButton variant="secondary" onClick={requestClose}>{t("usersPerm.action.cancel")}</ActionButton>
+        {payload ? <ActionButton onClick={save} loading={saving} disabled={incompleteDestination || message?.stale === true}>{saving ? t("usersPerm.action.saving") : t("usersPerm.action.save")}</ActionButton> : null}
       </>}
     >
         <div ref={bodyTopRef} />
-        {message && <Notice tone="danger" compact className="mb-4">{message.text}</Notice>}
+        {message && (
+          <Notice
+            tone="danger"
+            compact
+            className="mb-4"
+            data-testid={message.stale ? "permissions-changed-elsewhere" : undefined}
+            action={message.stale ? { label: t("usersPerm.action.reloadLatest"), onClick: reload } : undefined}
+          >
+            {message.text}
+          </Notice>
+        )}
+        {discardDialog}
         {/* Not loading and nothing loaded: the reason is above, and there is nothing to wait for. */}
         {loading ? <InlineLoading label={t("usersPerm.loading")} /> : !payload ? null : (
           <fieldset disabled={saving} className="min-w-0 space-y-6">

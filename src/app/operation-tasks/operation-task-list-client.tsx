@@ -150,7 +150,8 @@ const TaskRow = memo(function TaskRow({
     commandId && (task.canInspectCommand ?? (canReadCommands && (task.source === "command" || task.source === "scheduled"))),
   );
   const showRerun = Boolean(commandId && task.canRerunCommand);
-  const showCancel = Boolean(commandId && task.canCancelCommand);
+  // A command that can be cancelled, or a playbook run that can be stopped (which also cancels its command).
+  const showCancel = Boolean((commandId && task.canCancelCommand) || task.playbookRun);
 
   return (
     <ListRow className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -238,7 +239,7 @@ const TaskRow = memo(function TaskRow({
             onClick={() => onRequestCancel(task)}
             className="text-xs font-medium text-[var(--danger)] hover:opacity-80"
           >
-            {t("operationTasksPage.task.cancel")}
+            {task.playbookRun ? t("operationTasksPage.task.stopPlaybookRun") : t("operationTasksPage.task.cancel")}
           </button>
         ) : null}
         {task.href && (
@@ -513,10 +514,14 @@ export function OperationTaskListClient({
   const handleConfirmCancel = async () => {
     if (!cancelTarget || cancelling) return;
     const commandRequestId = cancelTarget.commandRequestId ?? cancelTarget.sourceId;
+    const playbookRun = cancelTarget.playbookRun;
     setCancelling(true);
     setError(null);
     try {
-      await csrfFetch("/api/commands", {
+      if (playbookRun) {
+        // Stops the chain and the command its current step is waiting on.
+        await csrfFetch(`/api/playbooks/${encodeURIComponent(playbookRun.playbookId)}/runs/${encodeURIComponent(playbookRun.id)}/cancel`, { method: "POST" });
+      } else await csrfFetch("/api/commands", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "cancel", commandRequestId }),
@@ -788,14 +793,14 @@ export function OperationTaskListClient({
       />
       <ConfirmDialog
         open={cancelTarget !== null}
-        title={t("operationTasksPage.task.cancelConfirmTitle")}
+        title={cancelTarget?.playbookRun ? t("operationTasksPage.task.stopPlaybookRunConfirmTitle") : t("operationTasksPage.task.cancelConfirmTitle")}
         description={
           cancelTarget
-            ? t("operationTasksPage.task.cancelConfirmDesc", { title: getOperationTaskTitle(t, cancelTarget) })
+            ? t(cancelTarget.playbookRun ? "operationTasksPage.task.stopPlaybookRunConfirmDesc" : "operationTasksPage.task.cancelConfirmDesc", { title: getOperationTaskTitle(t, cancelTarget) })
             : undefined
         }
         cancelLabel={t("common.cancel")}
-        confirmLabel={t("operationTasksPage.task.cancel")}
+        confirmLabel={cancelTarget?.playbookRun ? t("operationTasksPage.task.stopPlaybookRun") : t("operationTasksPage.task.cancel")}
         confirmVariant="danger-solid"
         busy={cancelling}
         onCancel={() => setCancelTarget(null)}

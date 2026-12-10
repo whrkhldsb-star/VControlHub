@@ -43,6 +43,16 @@ export const zh: Record<string, string> = {
 	"accountPasswordPage.action.invalidInput": "新密码需为 8–128 位，且当前密码不能为空",
 	"accountPasswordPage.action.mismatch": "两次输入的新密码不一致",
 	"accountPasswordPage.action.tooManyAttempts": "尝试次数过多，请 15 分钟后再试",
+
+	// forced change (mustChangePassword) and the platform's password rules
+	"accountPasswordPage.forced.title": "需要先设置新密码",
+	"accountPasswordPage.forced.body": "管理员为这个账号设置了临时密码。设置一个只有你知道的新密码后，才能使用控制台的其他页面。“当前密码”一栏请填写收到的临时密码。",
+	"accountPasswordPage.policy.title": "新密码要求",
+	"accountPasswordPage.policy.minLength": "至少 {min} 个字符",
+	"accountPasswordPage.policy.uppercase": "包含至少一个大写字母",
+	"accountPasswordPage.policy.digit": "包含至少一个数字",
+	"accountPasswordPage.policy.special": "包含至少一个特殊字符（如 !@#$%）",
+	"accountPasswordPage.policy.notTemporary": "不能与临时密码相同",
 };
 
 export const en: Record<string, string> = {
@@ -74,4 +84,14 @@ export const en: Record<string, string> = {
 	"accountPasswordPage.action.invalidInput": "The new password must be 8–128 characters, and the current password is required",
 	"accountPasswordPage.action.mismatch": "The two new passwords do not match",
 	"accountPasswordPage.action.tooManyAttempts": "Too many attempts — try again in 15 minutes",
+
+	// forced change (mustChangePassword) and the platform's password rules
+	"accountPasswordPage.forced.title": "Set a new password first",
+	"accountPasswordPage.forced.body": "An administrator gave this account a temporary password. The rest of the console opens once you set a new password only you know. Enter the temporary password you received as the current password.",
+	"accountPasswordPage.policy.title": "New password requirements",
+	"accountPasswordPage.policy.minLength": "At least {min} characters",
+	"accountPasswordPage.policy.uppercase": "At least one uppercase letter",
+	"accountPasswordPage.policy.digit": "At least one number",
+	"accountPasswordPage.policy.special": "At least one special character (such as !@#$%)",
+	"accountPasswordPage.policy.notTemporary": "Different from the temporary password",
 };

@@ -141,6 +141,8 @@ describe("SettingsClient", () => {
     vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
 
     render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
+    // Save is enabled once something in the section changed; every field of it is checked then.
+    fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "新名称" } });
     await user.click(screen.getAllByRole("button", { name: "保存" })[0]!);
 
     expect(screen.getByText("Logo URL 只支持 http(s) 或站内路径")).toBeInTheDocument();
@@ -327,6 +329,7 @@ describe("SettingsClient", () => {
     vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
 
     render(<SettingsClient settings={{ "runtime.commandExecutionTimeoutMs": "1", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} canManage />);
+    fireEvent.change(screen.getByLabelText("命令输出保留上限（字节）"), { target: { value: "300000" } });
     await user.click(within(document.getElementById("runtime")!).getByRole("button", { name: "保存" }));
 
     expect(screen.getByText("命令执行超时（毫秒） 必须在 5000 到 3600000 之间")).toBeInTheDocument();
@@ -340,6 +343,7 @@ describe("SettingsClient", () => {
       // Save changed nothing on screen.
       const user = userEvent.setup();
       render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
+      fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "新名称" } });
       await user.click(section("platform").getByRole("button", { name: "保存" }));
 
       const logo = screen.getByLabelText("Logo URL");
@@ -375,6 +379,8 @@ describe("SettingsClient", () => {
       vi.mocked(csrfFetch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
       render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "", "runtime.commandExecutionTimeoutMs": "60000" }} canManage />);
       fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "更新" } });
+      // An edit waits in the runtime section too: its Save is enabled, except while another section saves.
+      fireEvent.change(screen.getByLabelText("命令执行超时（毫秒）"), { target: { value: "70000" } });
       await user.click(section("platform").getByRole("button", { name: "保存" }));
 
       // Only the pressed button says so; the others wait.

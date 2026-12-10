@@ -61,6 +61,28 @@ const logger = createLogger("playbook-run-worker");
 // terminal sweep (pruneTerminalJobs).
 const PLAYBOOK_RUN_KEEP_LATEST = 25;
 
+/**
+ * How many playbook runs this process executes at once. A chain spends most of its time waiting for its command
+ * steps, and one at a time meant a single slow playbook held every other one in the queue, including the
+ * remediation an alert had just asked for. Runs of the SAME playbook still take turns: each holds that playbook's
+ * `playbook-execute` advisory lock, and a second one is handed back to the queue until the first lets go.
+ * Each run holds a lock connection for its lifetime, so the bound stays small.
+ */
+export const DEFAULT_PLAYBOOK_RUN_CONCURRENCY = 4;
+const MAX_PLAYBOOK_RUN_CONCURRENCY = 16;
+
+export function resolvePlaybookRunConcurrency(raw: string | undefined = process.env.PLAYBOOK_RUN_CONCURRENCY): number {
+  const value = raw === undefined || raw.trim() === "" ? Number.NaN : Number(raw);
+  if (!Number.isInteger(value) || value < 1) return DEFAULT_PLAYBOOK_RUN_CONCURRENCY;
+  return Math.min(MAX_PLAYBOOK_RUN_CONCURRENCY, value);
+}
+
+/** Runs this process is executing, across ticks. Kept on globalThis like the worker state (dev module reloads). */
+const activeRunsHolder = globalThis as typeof globalThis & { __vcontrolhubPlaybookActiveRuns?: Set<Promise<boolean>> };
+function activeRuns(): Set<Promise<boolean>> {
+  return (activeRunsHolder.__vcontrolhubPlaybookActiveRuns ??= new Set());
+}
+
 type Payload = { runId: string };
 type ExecutionState =
   | { schemaVersion: 1; stepsSnapshot: PlaybookStep[] }
@@ -425,32 +447,57 @@ async function handleJob(job: NonNullable<Awaited<ReturnType<typeof claimNextJob
   }
 }
 
-export async function runPlaybookRunWorkerOnce(): Promise<boolean> {
+/**
+ * One worker tick: claim queued runs up to the concurrency bound and execute them side by side.
+ *
+ * Only the claiming is single-flight (`state.running`). The runs it starts keep executing after the claim phase
+ * ends, so the next tick can claim more while they wait on their commands; the bound counts the runs still in
+ * flight from earlier ticks. Resolves once the runs THIS tick started have settled (true when it started any).
+ */
+export async function runPlaybookRunWorkerOnce(options: { concurrency?: number } = {}): Promise<boolean> {
   const state = getState();
   if (state.running) return false;
   state.running = true;
+  const limit = Math.max(1, Math.trunc(options.concurrency ?? resolvePlaybookRunConcurrency()));
+  const active = activeRuns();
+  const started: Promise<boolean>[] = [];
   try {
-    const job = await claimNextJob({ workerId: WORKER_ID, types: [PLAYBOOK_RUN_JOB_TYPE], leaseMs: LEASE_MS });
-    if (!job) return false;
-    const handled = await handleJob(job);
-    // Runs on both the success and the failure path (handleJob always resolves
-    // the job to a terminal state or requeues it); best-effort so a prune
-    // hiccup never masks the real job outcome.
-    try {
-      await pruneTerminalJobsByType({
-        type: PLAYBOOK_RUN_JOB_TYPE,
-        statuses: [JobStatus.COMPLETED],
-        keepLatest: PLAYBOOK_RUN_KEEP_LATEST,
-      });
-    } catch (pruneError) {
-      logger.warn("Failed to prune playbook.run completed jobs", {
-        error: pruneError instanceof Error ? pruneError.message : String(pruneError),
-      });
+    while (active.size < limit) {
+      const job = await claimNextJob({ workerId: WORKER_ID, types: [PLAYBOOK_RUN_JOB_TYPE], leaseMs: LEASE_MS });
+      if (!job) break;
+      // handleJob settles every outcome itself; the catch only keeps one run's surprise from failing the others.
+      const run: Promise<boolean> = handleJob(job)
+        .catch((error) => {
+          logger.error("playbook run job crashed outside its handler", {
+            jobId: job.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+          return true;
+        })
+        .finally(() => { active.delete(run); });
+      active.add(run);
+      started.push(run);
     }
-    return handled;
   } finally {
     state.running = false;
   }
+  if (started.length === 0) return false;
+  const handled = await Promise.all(started);
+  // Runs on both the success and the failure path (handleJob always resolves
+  // the job to a terminal state or requeues it); best-effort so a prune
+  // hiccup never masks the real job outcome.
+  try {
+    await pruneTerminalJobsByType({
+      type: PLAYBOOK_RUN_JOB_TYPE,
+      statuses: [JobStatus.COMPLETED],
+      keepLatest: PLAYBOOK_RUN_KEEP_LATEST,
+    });
+  } catch (pruneError) {
+    logger.warn("Failed to prune playbook.run completed jobs", {
+      error: pruneError instanceof Error ? pruneError.message : String(pruneError),
+    });
+  }
+  return handled.every(Boolean);
 }
 
 export async function startPlaybookRunWorker(options: { intervalMs?: number } = {}): Promise<State> {
@@ -461,4 +508,5 @@ export async function startPlaybookRunWorker(options: { intervalMs?: number } = 
 
 export function stopPlaybookRunWorkerForTests(): void {
   playbookRunWorker.stopForTests();
+  activeRuns().clear();
 }

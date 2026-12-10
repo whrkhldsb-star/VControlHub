@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { ChevronRight, Folder, Home } from "@/components/icons";
+import { useEffect, useId, useRef, useState } from "react";
+import { ActionButton } from "@/components/action-button";
+import { ChevronRight, Folder, FolderPlus, Home } from "@/components/icons";
 import { Pagination } from "@/components/pagination";
 import { IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
 import { csrfFetch } from "@/lib/auth/csrf-client";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { getErrorMessage, thrownActionMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { UI_INPUT } from "@/lib/ui/classes";
+import { createFolderAction } from "../storage/actions";
 import type { FilesApiResponse } from "./files-browser-helpers";
 
 type FolderPage = Pick<FilesApiResponse, "folders" | "pagination" | "syncWarning">;
@@ -17,7 +20,7 @@ type FolderPage = Pick<FilesApiResponse, "folders" | "pagination" | "syncWarning
  * acts on the folder that is on screen. Only the first page syncs the remote
  * directory; later pages read the index (`sync=0`).
  */
-export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPaths, onReadyChange }: {
+export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPaths, onReadyChange, allowCreate }: {
 	nodeId: string;
 	/** Shown as the root of the location bar. */
 	nodeName?: string;
@@ -27,8 +30,19 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 	disabledPaths?: ReadonlySet<string>;
 	/** True once the listing of `path` loaded, false while loading or failed. */
 	onReadyChange?: (ready: boolean) => void;
+	/** Offer "New folder" in the folder on screen, and open the folder once it is made (S3-P2-8). */
+	allowCreate?: boolean;
 }) {
 	const { t } = useI18n();
+	const createId = useId();
+	const [creating, setCreating] = useState(false);
+	const [folderName, setFolderName] = useState("");
+	const [createBusy, setCreateBusy] = useState(false);
+	const [createError, setCreateError] = useState("");
+	const nameRef = useRef<HTMLInputElement>(null);
+	useEffect(() => {
+		if (creating) nameRef.current?.focus();
+	}, [creating]);
 	const [page, setPage] = useState(1);
 	const [retry, setRetry] = useState(0);
 	const [state, setState] = useState<{ key: string; data: FolderPage | null; error: string }>({ key: "", data: null, error: "" });
@@ -57,8 +71,34 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 
 	const navigate = (next: string) => {
 		setPage(1);
+		setCreating(false);
+		setFolderName("");
+		setCreateError("");
 		onPathChange(next);
 	};
+	async function createFolder() {
+		const name = folderName.trim();
+		if (!name || createBusy) return;
+		setCreateBusy(true);
+		setCreateError("");
+		const formData = new FormData();
+		formData.set("storageNodeId", nodeId);
+		formData.set("currentPath", path);
+		formData.set("folderName", name);
+		try {
+			const result = await createFolderAction(null, formData);
+			if (result?.error) {
+				setCreateError(result.error);
+				return;
+			}
+			// The new folder is where the items are most likely headed.
+			navigate(path ? `${path}/${name}` : name);
+		} catch (cause) {
+			setCreateError(thrownActionMessage(cause, t, t("storagePage.action.folderCreateFailed")));
+		} finally {
+			setCreateBusy(false);
+		}
+	}
 	const segments = path ? path.split("/") : [];
 
 	return (
@@ -110,6 +150,44 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 			</div>
 			{data?.pagination && data.pagination.totalItems > data.pagination.pageSize ? (
 				<Pagination {...data.pagination} loading={loading} onPageChange={(next) => setPage(next)} />
+			) : null}
+			{allowCreate ? (
+				creating ? (
+					<form
+						className="flex flex-col gap-2"
+						noValidate
+						onSubmit={(event) => {
+							event.preventDefault();
+							// The picker sits inside the dialog of the move or copy: only the folder is created here.
+							event.stopPropagation();
+							void createFolder();
+						}}
+					>
+						<label htmlFor={createId} className="text-xs font-medium text-[var(--text-secondary)]">{t("common.folderName")}</label>
+						<div className="flex flex-wrap items-center gap-2">
+							<input
+								id={createId}
+								className={`${UI_INPUT} min-w-0 flex-1`}
+								value={folderName}
+								maxLength={255}
+								disabled={createBusy}
+								autoComplete="off"
+								ref={nameRef}
+								placeholder={t("common.folderNamePlaceholder")}
+								onChange={(event) => setFolderName(event.currentTarget.value)}
+							/>
+							<ActionButton type="submit" size="sm" loading={createBusy} disabled={!folderName.trim()}>{t("common.create")}</ActionButton>
+							<ActionButton size="sm" variant="secondary" disabled={createBusy} onClick={() => { setCreating(false); setCreateError(""); }}>{t("common.cancel")}</ActionButton>
+						</div>
+						{createError ? <p role="alert" className="text-xs text-[var(--danger)]">{createError}</p> : null}
+					</form>
+				) : (
+					<div>
+						<ActionButton size="sm" variant="secondary" icon={<FolderPlus aria-hidden />} disabled={loading || Boolean(error)} onClick={() => setCreating(true)}>
+							{t("common.newFolder")}
+						</ActionButton>
+					</div>
+				)
 			) : null}
 		</div>
 	);

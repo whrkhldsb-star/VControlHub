@@ -38,7 +38,11 @@ export type NotificationType =
 	/** Free text sent by a playbook's "send notification" step. */
 	| "playbook"
 	/** A ticket past its SLA was raised one priority (written by the SLA sweep). */
-	| "ticket_escalation";
+	| "ticket_escalation"
+	/** A ticket was assigned to the recipient, changed status, or got a reply (lib/ticket/notify.ts). */
+	| "ticket_assigned"
+	| "ticket_status"
+	| "ticket_comment";
 
 /**
  * Either an event `notice` (rendered per viewer locale; explicit title/message

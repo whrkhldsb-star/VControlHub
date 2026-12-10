@@ -93,7 +93,8 @@ describe("useQuickServiceActions", () => {
       expect(await promise).toBe(true);
     });
     expect(result.current.actionSlug).toBeNull();
-    expect(lastMessage()?.type).toBe("ok");
+    // Queued, not done: neutral, not a green success.
+    expect(addToast.mock.calls.at(-1)?.[0]).toBe("info");
     expect(lastMessage()?.text).toMatch(/安装已排队/);
     expect(lastMessage()?.options?.action?.href).toBe("/operation-tasks?task=job%3Ains_1");
     expect(csrfFetch).toHaveBeenCalledWith(

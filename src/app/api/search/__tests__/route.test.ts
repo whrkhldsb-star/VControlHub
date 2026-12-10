@@ -111,4 +111,16 @@ describe("/api/search", () => {
     const hit = (body.results as Array<{ id: string; href: string }>).find((result) => result.id === "server:srv_9");
     expect(hit?.href).toBe("/servers?query=web%2001%20(prod)");
   });
+
+  it("links a quick service hit to the page filtered to it, on the tab and target that list it (S5-P2-1)", async () => {
+    // Every hit opened the store's first page: an installed app is listed under "installed", on its own server.
+    mocks.sessionHasPermission.mockImplementation((_session, permission: string) => permission === "docker:manage");
+    mocks.prisma.quickService.findMany.mockResolvedValueOnce([{ slug: "wiki", name: "Team Wiki", description: "notes", serverId: "srv_2" }]);
+    mocks.getRemoteApps.mockResolvedValueOnce([{ slug: "ls-heimdall", name: "Heimdall", description: "dashboard", sourceName: "LinuxServer" }]);
+
+    const body = await (await route.GET(new Request("http://local/api/search?q=a"))).json() as { results: Array<{ id: string; href: string; category: string }> };
+    expect(body.results.find((result) => result.id === "quick-service:wiki")?.href).toBe("/quick-services?tab=installed&q=Team+Wiki&server=srv_2");
+    expect(body.results.find((result) => result.id === "quick-service:ls-heimdall")?.href).toBe("/quick-services?tab=community&q=Heimdall");
+    expect(body.results.every((result) => result.category === "quick-service")).toBe(true);
+  });
 });

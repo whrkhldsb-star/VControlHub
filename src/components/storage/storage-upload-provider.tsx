@@ -148,6 +148,9 @@ export function UploadQueueItems({
                 {item.error.startsWith("storageUpload.") ? t(item.error) : item.error}
               </p>
             ) : null}
+            {item.notice && !item.error ? (
+              <p className="break-words text-xs text-[var(--text-secondary)]">{t(item.notice)}</p>
+            ) : null}
             {ACTIVE_STATES.has(item.state) ? (
               <progress
                 aria-label={item.name}
@@ -163,19 +166,24 @@ export function UploadQueueItems({
                 <Pause size={15} aria-hidden />
               </IconButton>
             ) : null}
-            {["paused", "error", "cancel-error"].includes(item.state) ? (
+            {["paused", "error", "cancel-error", "unknown"].includes(item.state) ? (
               <IconButton
-                label={t(item.state === "paused" ? "storageUpload.resume" : "storageUpload.retry")}
-                title={t(item.state === "paused" ? "storageUpload.resume" : "storageUpload.retry")}
+                label={t(item.state === "paused" ? "storageUpload.resume" : item.conflict ? "storageUpload.replace" : item.state === "unknown" ? "storageUpload.retryUnknown" : "storageUpload.retry")}
+                title={t(item.state === "paused" ? "storageUpload.resume" : item.conflict ? "storageUpload.replace" : item.state === "unknown" ? "storageUpload.retryUnknown" : "storageUpload.retry")}
                 disabled={queue.isSettling(item.id)}
                 className="h-8 w-8 disabled:opacity-40"
-                onClick={() => queue.resume(item.id)}
+                onClick={() => (item.state === "unknown" ? queue.retryUnknown(item.id) : queue.resume(item.id))}
               >
                 {item.state === "paused" ? <Play size={15} aria-hidden /> : <RotateCcw size={15} aria-hidden />}
               </IconButton>
             ) : null}
             {["pending", "uploading", "paused", "error"].includes(item.state) ? (
               <IconButton label={t("storageUpload.cancel")} title={t("storageUpload.cancel")} className="h-8 w-8" onClick={() => queue.cancel(item.id)}>
+                <X size={15} aria-hidden />
+              </IconButton>
+            ) : null}
+            {item.state === "unknown" ? (
+              <IconButton label={t("storageUpload.dismiss")} title={t("storageUpload.dismiss")} disabled={queue.isSettling(item.id)} className="h-8 w-8 disabled:opacity-40" onClick={() => queue.dismiss(item.id)}>
                 <X size={15} aria-hidden />
               </IconButton>
             ) : null}

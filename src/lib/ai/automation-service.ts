@@ -133,7 +133,14 @@ export async function materializeAutomationProposal(
   let runAt: string | undefined;
   if (input.executionMode === "once") {
     const at = resolveAutomationRunAt(input.runAt ?? "");
-    if (!at || at.getTime() <= Date.now()) throw markNonDisclosingError(new ValidationError(t("backend.scheduled-task.futureOnce")));
+    if (!at) throw markNonDisclosingError(new ValidationError(t("backend.scheduled-task.futureOnce")));
+    // A time already past is usually a date worked out from the wrong "today": the answer says what the run time
+    // was read as and what time it is now, in the zone schedules run in, so the model can correct it.
+    if (at.getTime() <= Date.now()) {
+      throw markNonDisclosingError(new ValidationError(t("apiAiChat.automationRunAtPast", {
+        runAt: at.toISOString(), now: new Date().toISOString(), zone: APP_TIME_ZONE,
+      })));
+    }
     runAt = at.toISOString();
   }
 

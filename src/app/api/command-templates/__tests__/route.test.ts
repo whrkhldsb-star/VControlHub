@@ -4,6 +4,7 @@ const { mocks } = vi.hoisted(() => ({
   mocks: {
     requireApiPermission: vi.fn(),
     listTemplates: vi.fn(),
+    listTemplatePage: vi.fn(),
     createTemplate: vi.fn(),
     updateTemplate: vi.fn(),
     deleteTemplate: vi.fn(),
@@ -14,6 +15,7 @@ const { mocks } = vi.hoisted(() => ({
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
 vi.mock("@/lib/command-template/service", () => ({
   listTemplates: mocks.listTemplates,
+  listTemplatePage: mocks.listTemplatePage,
   createTemplate: mocks.createTemplate,
   updateTemplate: mocks.updateTemplate,
   deleteTemplate: mocks.deleteTemplate,
@@ -81,5 +83,22 @@ describe("/api/command-templates audit coverage", () => {
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "command_template.update", expect.objectContaining({ templateId: "tmpl1", name: "Restart web" }), undefined, null);
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "command_template.delete", expect.objectContaining({ templateId: "tmpl1" }), undefined, null);
     expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain("systemctl restart");
+  });
+
+  it("says per template whether its command is withheld and whether the caller may change it, and when the list is cut (S5-P2-2)", async () => {
+    mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u2", username: "bob", roles: [], permissions: ["command:read", "command:create"], user: { id: "u2" }, currentTeamId: "team-a" } });
+    const row = { name: "Deploy", description: null, rollbackCommand: null, variables: [], tags: [], isBuiltin: false, createdAt: new Date("2026-01-01T00:00:00Z"), creator: null };
+    mocks.listTemplatePage.mockResolvedValue({
+      rows: [{ ...row, id: "mine", command: "make deploy", createdById: "u2" }, { ...row, id: "theirs", command: "make secret", createdById: "u9" }],
+      truncated: true,
+      limit: 200,
+    });
+    const body = await (await route.GET(new Request("http://local/api/command-templates"))).json();
+    expect(body).toMatchObject({ truncated: true, limit: 200 });
+    expect(body.templates).toEqual([
+      expect.objectContaining({ id: "mine", command: "make deploy", bodyHidden: false, canEdit: true }),
+      expect.objectContaining({ id: "theirs", command: "", bodyHidden: true, canEdit: false }),
+    ]);
+    expect(JSON.stringify(body)).not.toContain("make secret");
   });
 });

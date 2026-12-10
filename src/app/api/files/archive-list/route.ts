@@ -21,6 +21,7 @@ import { openManagedLocalFile, pinWindowsArchivePath } from "@/lib/storage/open-
 import { AppError, NotFoundError, ValidationError } from "@/lib/errors";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { archiveErrorCopy, externalArchiveErrorCopy } from "@/lib/storage/archive-error-copy";
+import { t as serviceTranslate } from "@/lib/i18n/service-translations";
 
 export const dynamic = "force-dynamic";
 
@@ -55,8 +56,9 @@ export async function GET(request: NextRequest) {
         throw new NotFoundError(apiCopy("apiCopy.storage.node.not.found.3b3ec488"));
       }
       if (node.driver !== "LOCAL") {
+        // Said in words the page can show, with a flag it can act on: download instead (S3-P2-4).
         return NextResponse.json(
-          { error: apiCopy("apiCopy.only.local.storage.node.archive.viewing.is.supported.c4ef9adc") },
+          { error: serviceTranslate("backend.storageHardening.archive.remoteListingUnsupported"), code: "BAD_REQUEST", remoteArchive: true },
           { status: 400 },
         );
       }

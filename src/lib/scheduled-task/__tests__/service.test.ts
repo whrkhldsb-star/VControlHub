@@ -364,6 +364,8 @@ describe("scheduled task service", () => {
         scheduledTaskId: "task1",
         dispatchedAt: { lt: dispatchedAt },
         completedAt: { not: null },
+        // A request that expired unapproved (superseded by a newer occurrence) is not a failed run.
+        status: { not: "SUPERSEDED" },
       },
       orderBy: { dispatchedAt: "desc" },
       select: { status: true },
@@ -665,7 +667,7 @@ describe("scheduled task service", () => {
       await service.recordTaskRun("task1", "执行失败：脚本退出码 1", "failed");
 
       expect(mockPrisma.scheduledTaskRun.findFirst).toHaveBeenCalledWith({
-        where: { scheduledTaskId: "task1", completedAt: { not: null } },
+        where: { scheduledTaskId: "task1", completedAt: { not: null }, status: { not: "SUPERSEDED" } },
         orderBy: { dispatchedAt: "desc" },
         select: { status: true },
       });

@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { assertNotRecycled } from "./archive-access";
 import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import { isStorageStagingPath } from "./staging-paths";
@@ -11,6 +10,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { readDirectoryIndex, type DirectoryIndexEntry } from "./directory-index";
+import { keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeEmptyTombstones, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone } from "./sync-reconcile";
 import { guessMimeType } from "@/lib/image-bed/constants";
 import {
   expandStorageBasePath,
@@ -46,6 +46,8 @@ async function upsertLocalEntry(input: {
   entryType: "DIRECTORY" | "FILE";
   size: bigint | null;
   storageVersion: string | null;
+  /** When the object on disk was last written or put in place (ms); null when it could not be read. */
+  writtenAtMs: number | null;
 }, existing: DirectoryIndexEntry) {
   const data = {
     name: input.name,
@@ -56,8 +58,17 @@ async function upsertLocalEntry(input: {
         : "inode/directory",
     size: input.size,
   };
-  // A recycle-bin row must stay deleted while its backing object still exists.
-  if (existing.isDeleted) return 0;
+  if (existing.isDeleted) {
+    // A recycle-bin row stays deleted while the object it holds is still there. The one exception is a row
+    // no delete bound to this root, for an object written after the row was: the old sync left such rows
+    // behind for files removed outside the hub, and they hid the file when it came back (S3-P1-2).
+    if (!shouldReviveTombstone(existing, input.writtenAtMs)) return 0;
+    const revived = await prisma.fileEntry.updateMany({
+      where: reviveTombstoneWhere(existing),
+      data: { ...data, ...REVIVED_TOMBSTONE_DATA },
+    });
+    return revived.count;
+  }
   const contentChanged = existing.size !== data.size || Boolean(existing.checksumSha256 && (!input.storageVersion || input.storageVersion !== existing.storageVersion));
   if (!contentChanged && existing.name === data.name && existing.entryType === data.entryType &&
       existing.mimeType === data.mimeType && existing.size === data.size) return 0;
@@ -69,22 +80,26 @@ async function upsertLocalEntry(input: {
   return updated.count;
 }
 
+/**
+ * Forget the live rows of entries the disk no longer has. A file removed outside the hub was never
+ * deleted in it: its row is removed, not sent to the recycle bin (S3-P1-2).
+ */
 async function pruneStaleEntries(
   nodeId: string,
   indexedEntries: DirectoryIndexEntry[],
   diskRelativePaths: Set<string>,
+  listedAt: Date,
   caseInsensitive = false,
 ) {
   const keyOf = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
   const stale = indexedEntries.filter((entry) => !entry.isDeleted && !diskRelativePaths.has(keyOf(entry.relativePath)));
-  let deleted = 0;
-  for (let offset = 0; offset < stale.length; offset += WRITE_BATCH_SIZE) {
-    const result = await prisma.fileEntry.updateMany({
-      where: { storageNodeId: nodeId, isDeleted: false, OR: stale.slice(offset, offset + WRITE_BATCH_SIZE).map((entry) => ({ id: entry.id, updatedAt: entry.updatedAt })) },
-      data: { isDeleted: true, deleteBatchId: randomUUID() },
-    });
-    deleted += result.count;
-  }
+  const { deleted } = await removeMissingIndexRows({ storageNodeId: nodeId, stale, listedAt, caseInsensitive });
+  // Recycle-bin rows of this folder whose object is not on disk hold nothing: the leftovers of the old sync.
+  // A file deleted in the hub is bound to this root and still on disk, so it is never among them.
+  await removeEmptyTombstones({
+    storageNodeId: nodeId, caseInsensitive,
+    empty: indexedEntries.filter((entry) => entry.isDeleted && !diskRelativePaths.has(keyOf(entry.relativePath))),
+  });
   return deleted;
 }
 
@@ -131,6 +146,7 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
   // scan must never be deleted by an older directory inventory.
   const caseInsensitive = hasCaseInsensitiveLocalPaths("LOCAL");
   const keyOf = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
+  const listedAt = new Date();
   const indexed = new Map<string, DirectoryIndexEntry>();
   const indexedEntries: DirectoryIndexEntry[] = [];
   for await (const page of readDirectoryIndex(node.id, directory, prisma, caseInsensitive)) {
@@ -180,12 +196,15 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
 
     let size: bigint | null = null;
     let storageVersion: string | null = null;
+    let writtenAtMs: number | null = null;
     if (entry.isFile()) {
       try {
         const fileStat = await stat(absolutePath.path);
         if (!fileStat.isFile()) continue;
         size = BigInt(fileStat.size);
         storageVersion = String(fileStat.mtimeMs);
+        // ctime moves when a file is created, renamed into place or restored, even with an old mtime kept.
+        writtenAtMs = Math.max(fileStat.mtimeMs, fileStat.ctimeMs);
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown error";
         result.errors.push(`Reading ${relativePath.path} failed: ${message}`);
@@ -205,7 +224,12 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
       };
       const existing = indexed.get(keyOf(relativePath.path));
       if (existing) {
-        result.updated += await upsertLocalEntry(data, existing);
+        // Only a folder held by a recycle-bin row needs its own stat; live folders carry no version.
+        if (existing.isDeleted && writtenAtMs === null && entry.isDirectory()) {
+          const directoryStat = await stat(absolutePath.path).catch(() => null);
+          if (directoryStat?.isDirectory()) writtenAtMs = Math.max(directoryStat.mtimeMs, directoryStat.ctimeMs);
+        }
+        result.updated += await upsertLocalEntry({ ...data, writtenAtMs }, existing);
       } else {
         missing.push({
           storageNodeId: node.id, relativePath: data.relativePath, name: data.name,
@@ -234,10 +258,22 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
   // Only prune from a complete inventory. A permission/stat/name error must not
   // make an existing, still-present entry look deleted.
   if (result.errors.length === 0) {
+    // Nor from a root that shows nothing while the index has files in it: that is what a disk that is not
+    // mounted looks like, and pruning from it wiped the node's whole index (FR2-P2-5).
+    const kept = keptIndexOfEmptyRoot({
+      storageNodeId: node.id, driver: "LOCAL", directory,
+      listed: diskRelativePaths.size,
+      liveIndexed: indexedEntries.filter((entry) => !entry.isDeleted).length,
+    });
+    if (kept) {
+      result.errors.push(kept);
+      return result;
+    }
     result.deleted = await pruneStaleEntries(
       node.id,
       indexedEntries,
       diskRelativePaths,
+      listedAt,
       caseInsensitive,
     );
   }

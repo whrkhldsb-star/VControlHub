@@ -1,7 +1,7 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { assertNotRecycled, releaseStaleRecycleHold } from "@/lib/storage/archive-access";
 import { copyWorkspace } from "./copy-workspace";
 import { readdir, lstat, rmdir } from "node:fs/promises";
 import path from "node:path";
@@ -34,8 +34,8 @@ import {
   normalizeStorageTargetDirectory,
 } from "@/lib/storage/path-utils";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { FileOperationUncertainError } from "./operation-schema";
+import { lockStorageOperation } from "@/lib/storage/operation-lock";
+import { FileOperationBusyError, FileOperationUncertainError } from "./operation-schema";
 
 export type ConflictPolicy = "skip" | "rename" | "overwrite";
 type CopyItem = { path: string; directory: boolean };
@@ -163,6 +163,8 @@ export async function copyFileEntry(input: {
   policy: ConflictPolicy;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => Promise<void>;
+  /** How long to wait for another operation on the same paths (a queued job waits longer). */
+  lockWaitMs?: number;
 }) {
   const entry = await prisma.fileEntry.findFirst({
     where: {
@@ -182,12 +184,40 @@ export async function copyFileEntry(input: {
     (target.path === source.path || target.path.startsWith(`${source.path}/`))
   )
     throw new Error(apiCopy("apiCopy.files.op.descendant"));
-  const release = await tryAcquireAdvisoryLock(
-    "storage-file-operation",
-    entry.storageNodeId,
-  );
-  if (!release) throw new Error(apiCopy("apiCopy.files.op.busy"));
   const node = entry.storageNode;
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
+  const keyOf = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
+  const candidatePath = (index: number) =>
+    [target.path, copyCandidateName(entry.name, index, entry.entryType === "DIRECTORY")]
+      .filter(Boolean)
+      .join("/");
+  /**
+   * The name the copy will most likely get, found before anything is locked,
+   * so that only the source and that one destination are locked instead of the
+   * whole node (S3-P2-2). The choice is made again under the lock.
+   */
+  const probeRoot = async () => {
+    if (input.policy !== "rename") return candidatePath(0);
+    // The index alone: what is on the node but not listed is found under the lock, which then moves to that name.
+    for (let index = 0; index < 1000; index++) {
+      const candidate = candidatePath(index);
+      const normalized = normalizeStorageRelativePath(candidate);
+      if (!normalized.ok) throw new Error(normalized.reason);
+      // The same lookups the choice under the lock makes: a name in the recycle bin is taken too.
+      const indexed = caseInsensitive
+        ? await prisma.fileEntry.findFirst({
+            where: { storageNodeId: node.id, relativePath: pathEquals(candidate, true) },
+            select: { id: true },
+          })
+        : await prisma.fileEntry.findUnique({
+            where: { storageNodeId_relativePath: { storageNodeId: node.id, relativePath: candidate } },
+            select: { id: true },
+          });
+      if (!indexed) return candidate;
+    }
+    throw new Error(apiCopy("apiCopy.files.op.names"));
+  };
+  const copyUnderLock = async (lockedRoot: string, release: () => Promise<void>) => {
   let copied = 0;
   try {
     const currentEntry = await prisma.fileEntry.findFirst({
@@ -252,7 +282,6 @@ export async function copyFileEntry(input: {
     const items: CopyItem[] = [
       { path: source.path, directory: entry.entryType === "DIRECTORY" },
     ];
-    const caseInsensitive = isCaseInsensitiveStorageNode(node);
     const deleted = await prisma.fileEntry.findMany({
       where: {
         storageNodeId: node.id,
@@ -264,7 +293,6 @@ export async function copyFileEntry(input: {
     });
     if (deleted.length > 10000)
       throw new Error(apiCopy("apiCopy.files.op.entries"));
-    const keyOf = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
     const deletedPaths = new Set(deleted.map((item) => keyOf(item.relativePath)));
     const seen = new Set([source.path]);
     for (let index = 0; index < items.length; index++) {
@@ -319,30 +347,30 @@ export async function copyFileEntry(input: {
           );
     let root = "";
     for (let index = 0; index < 1000; index++) {
-      root = [
-        target.path,
-        copyCandidateName(entry.name, index, entry.entryType === "DIRECTORY"),
-      ]
-        .filter(Boolean)
-        .join("/");
+      root = candidatePath(index);
       const normalized = normalizeStorageRelativePath(root);
       if (!normalized.ok) throw new Error(normalized.reason);
-      const indexed = caseInsensitive
-        ? await prisma.fileEntry.findFirst({
+      const candidate = root;
+      const findIndexed = () => caseInsensitive
+        ? prisma.fileEntry.findFirst({
             where: {
               storageNodeId: node.id,
-              relativePath: pathEquals(root, true),
+              relativePath: pathEquals(candidate, true),
             },
             orderBy: [{ isDeleted: "desc" }],
           })
-        : await prisma.fileEntry.findUnique({
+        : prisma.fileEntry.findUnique({
             where: {
               storageNodeId_relativePath: {
                 storageNodeId: node.id,
-                relativePath: root,
+                relativePath: candidate,
               },
             },
           });
+      let indexed = await findIndexed();
+      // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is
+      // let go instead of taking the name; one made by a delete in the hub still has its bytes (S3-P1-2).
+      if (indexed?.isDeleted && await releaseStaleRecycleHold(node.id, candidate, caseInsensitive)) indexed = await findIndexed();
       const physical = await physicalExists(root);
       if (!indexed && !physical) break;
       if (input.policy === "skip")
@@ -356,6 +384,9 @@ export async function copyFileEntry(input: {
       }
       if (index === 999) throw new Error(apiCopy("apiCopy.files.op.names"));
     }
+    // The name chosen before the lock was taken has gone to someone else:
+    // nothing was written yet, so lock the name chosen now and start over.
+    if (root.toLowerCase() !== lockedRoot.toLowerCase()) return { relock: root };
     if (keyOf(source.path).startsWith(`${keyOf(root)}/`))
       throw new Error(apiCopy("apiCopy.files.op.ancestor"));
     const destinations = items.map((item) => root + item.path.slice(source.path.length));
@@ -405,6 +436,14 @@ export async function copyFileEntry(input: {
       input.signal?.throwIfAborted();
       const destination = root + item.path.slice(source.path.length);
       let occupant = occupantsByPath.get(keyOf(destination));
+      // The same for a stale row on something inside the copied folder.
+      if (occupant?.isDeleted && await releaseStaleRecycleHold(node.id, destination, caseInsensitive)) {
+        occupant = await prisma.fileEntry.findFirst({
+          where: { storageNodeId: node.id, relativePath: pathEquals(destination, caseInsensitive) },
+          select: { id: true, relativePath: true, entryType: true, isDeleted: true },
+          orderBy: [{ isDeleted: "desc" }],
+        }) ?? undefined;
+      }
       if (occupant?.isDeleted)
         throw new Error(
           apiCopy("apiCopy.files.op.trashPath", { v0: destination }),
@@ -649,4 +688,20 @@ export async function copyFileEntry(input: {
   } finally {
     await release();
   }
+  };
+  let lockedRoot = await probeRoot();
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const release = await lockStorageOperation(entry.storageNodeId, lockedRoot, {
+      sourcePath: source.path,
+      waitMs: input.lockWaitMs,
+    });
+    if (!release) throw new FileOperationBusyError(apiCopy("apiCopy.files.op.busy"));
+    const outcome = await copyUnderLock(lockedRoot, release);
+    if ("relock" in outcome && typeof outcome.relock === "string") {
+      lockedRoot = outcome.relock;
+      continue;
+    }
+    return outcome;
+  }
+  throw new FileOperationBusyError(apiCopy("apiCopy.files.op.busy"));
 }

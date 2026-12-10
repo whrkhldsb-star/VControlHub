@@ -228,6 +228,19 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 - 锁获取、迁移或 seed 任一失败都会让入口脚本立即非零退出，不允许半迁移状态对外服务；
 - 多副本部署：只给一个副本（或一次性 migrate Job）保留 `RUN_MIGRATIONS_ON_START=true` / `SEED_ON_START=true`，其余副本设为 `false`；两者都为 `false` 时整个块被跳过，不取锁、不迁移、不 seed。
 
+#### 迁移前数据库快照（`SKIP_PRE_MIGRATE_BACKUP` / `PRE_MIGRATE_BACKUP_KEEP`）
+
+迁移会就地改写表结构，回滚只能换回旧版本程序，无法撤销已执行的迁移。因此在 `RUN_MIGRATIONS_ON_START=true` 且存在待应用的迁移、数据库中已有数据时，`docker-entrypoint.sh` 会先把当前数据库导出到备份目录（`BACKUP_DIR`，默认 `/app/backups`），文件名为 `pre-migrate-<UTC 时间戳>.sql.gz`，可用 `scripts/restore-db.sh` 恢复。快照写入失败时不会应用任何迁移，容器也不会启动。
+
+两个开关与 `RUN_MIGRATIONS_ON_START` 一样，写在宿主机环境或 `.env` 中，由 `docker-compose.yml` 传入容器：
+
+| 变量 | 默认值 | 作用 |
+| --- | --- | --- |
+| `SKIP_PRE_MIGRATE_BACKUP` | `false` | 设为 `true` 时跳过迁移前快照、直接迁移。仅在已有可用备份时使用，例如刚做过数据库卷快照，或数据库服务端版本高于镜像内置的 `pg_dump` 而导致导出失败。用完请改回 `false`。 |
+| `PRE_MIGRATE_BACKUP_KEEP` | `5` | 保留最新的若干份 `pre-migrate-*.sql.gz`，更早的在新快照写入成功后删除。非数字按 `5` 处理，最小为 `1`。 |
+
+原生部署的 `deploy.sh` 采用相同的两个变量：检测到待应用的迁移时先调用 `deploy/backup.sh` 写入快照，失败则中止部署；成功后同样只保留最新的 `PRE_MIGRATE_BACKUP_KEEP` 份。清理只涉及 `pre-migrate-*.sql.gz`，定时备份和 `pre-upgrade-*.sql.gz` 按各自的保留策略处理。
+
 脚本默认创建 `pre-upgrade-*.sql.gz` 备份，记录 systemd 状态，再停服务、迁移数据库并切换整个发布目录。运行数据和环境文件随目录切换保留原路径。启动、就绪探测或部署检查失败时，脚本恢复旧代码、客户文件以及先前运行的服务，数据库保留已执行的迁移。成功后旧代码保存在 `$APP_DIR/dist.releases/`，可在确认版本后按主机容量清理。升级沿用已安装的 systemd 和反向代理配置。
 
 `SKIP_PRE_BACKUP=1` 跳过数据库备份。`SKIP_POST_CHECK=1` 跳过扩展自检，启动和本机就绪检查仍会执行。`CHECK_PUBLIC_URL=https://your.example.com` 增加公网检查。`SKIP_BUILD=1` 需要提供独立、完整的预构建版本。旧版安装首次升级可使用最新的一键菜单，菜单会从目标提交读取升级驱动。

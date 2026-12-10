@@ -97,19 +97,33 @@ describe("AuditLogClient", () => {
   });
 
   it("exports what the search box shows right after it is cleared", async () => {
-    // The export read the 350 ms debounced copy and still sent the old keyword.
+    // The export read the 350 ms debounced copy and still sent the old keyword. It is fetched now (S5-P2-4):
+    // window.open(…, "_self") replaced the page with a refusal's JSON.
     const actor = userEvent.setup();
     window.history.replaceState({}, "", "/audit?q=previous-keyword");
-    vi.mocked(csrfFetch).mockResolvedValue(auditResponse);
+    const exported = new Response("a,b\n", { status: 200, headers: { "content-type": "text/csv", "x-audit-export-truncated": "false" } });
+    vi.mocked(csrfFetch).mockImplementation((async (url: string) => (String(url).startsWith("/api/audit/export") ? exported : auditResponse)) as never);
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
-    render(<AuditLogClient />);
-    await screen.findByText("删除节点");
-    await actor.click(screen.getByRole("button", { name: "清除" }));
-    await actor.click(screen.getByRole("button", { name: "导出 CSV" }));
-    expect(open).toHaveBeenCalledTimes(1);
-    expect(String(open.mock.calls[0]![0])).not.toContain("search=");
-    open.mockRestore();
-    window.history.replaceState({}, "", "/");
+    const createUrl = vi.fn(() => "blob:audit");
+    const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = createUrl;
+    URL.revokeObjectURL = vi.fn();
+    try {
+      render(<AuditLogClient />);
+      await screen.findByText("删除节点");
+      await actor.click(screen.getByRole("button", { name: "清除" }));
+      await actor.click(screen.getByRole("button", { name: "导出 CSV" }));
+      await waitFor(() => expect(createUrl).toHaveBeenCalledTimes(1));
+      const exportCall = vi.mocked(csrfFetch).mock.calls.find(([url]) => String(url).startsWith("/api/audit/export"))!;
+      expect(String(exportCall[0])).not.toContain("search=");
+      expect(exportCall[1]).toMatchObject({ method: "GET", raw: true });
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      URL.createObjectURL = original.create;
+      URL.revokeObjectURL = original.revoke;
+      open.mockRestore();
+      window.history.replaceState({}, "", "/");
+    }
   });
 });
 

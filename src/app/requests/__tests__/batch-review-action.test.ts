@@ -18,8 +18,11 @@ vi.mock("@/lib/auth/authorization", () => ({
 }));
 
 const reviewCommandRequest = vi.fn();
+// Requests that take their own risk acknowledgement and so are never batch-approved (S1-P2-3).
+const listRequestsRequiringIndividualReview = vi.fn(async (..._args: unknown[]) => new Set<string>());
 vi.mock("@/lib/command/service", () => ({
 	reviewCommandRequest: (...args: unknown[]) => reviewCommandRequest(...args),
+	listRequestsRequiringIndividualReview: (...args: unknown[]) => listRequestsRequiringIndividualReview(...args),
 }));
 
 vi.mock("next/cache", () => ({
@@ -130,6 +133,45 @@ describe("batchReviewCommandAction", () => {
 		);
 		expect(result.error).toBe("批量拒绝失败：2 条全部失败。");
 		expect(result.success).toBeUndefined();
+	});
+
+	it("S1-P2-3: leaves critical, denylisted and protected-config requests out of a batch approval, and says which", async () => {
+		listRequestsRequiringIndividualReview.mockResolvedValueOnce(new Set(["req_critical"]));
+		const mixed = await batchReviewCommandAction(null, buildFormData(["req_1", "req_critical"]));
+		expect(reviewCommandRequest).toHaveBeenCalledTimes(1);
+		expect(reviewCommandRequest).toHaveBeenCalledWith(expect.objectContaining({ commandRequestId: "req_1" }), expect.anything());
+		expect(mixed.results?.req_1).toBe("ok");
+		expect(mixed.results?.req_critical).toContain("req_critical");
+		expect(mixed.results?.req_critical).toContain("单独审批");
+
+		reviewCommandRequest.mockClear();
+		listRequestsRequiringIndividualReview.mockResolvedValueOnce(new Set(["req_critical"]));
+		const only = await batchReviewCommandAction(null, buildFormData(["req_critical"]));
+		expect(reviewCommandRequest).not.toHaveBeenCalled();
+		expect(only.success).toBeUndefined();
+		expect(only.error).toContain("单独审批");
+
+		// Rejecting needs no acknowledgement: a batch may reject them, and does not ask which they are.
+		listRequestsRequiringIndividualReview.mockClear();
+		await batchReviewCommandAction(null, buildFormData(["req_critical"], "reject"));
+		expect(listRequestsRequiringIndividualReview).not.toHaveBeenCalled();
+		expect(reviewCommandRequest).toHaveBeenCalledWith(expect.objectContaining({ commandRequestId: "req_critical", approved: false }), expect.anything());
+	});
+
+	it("S1-P2-3: the single review sends the reviewer's acknowledgement to the service", async () => {
+		const fd = new FormData();
+		fd.set("decision", "approve");
+		fd.set("commandRequestId", "req_critical");
+		fd.set("acknowledgeCritical", "true");
+		await reviewCommandAction(null, fd);
+		expect(reviewCommandRequest).toHaveBeenCalledWith(
+			expect.objectContaining({ commandRequestId: "req_critical", approved: true, acknowledgeCritical: true, acknowledgeRisk: true }),
+			expect.anything(),
+		);
+		reviewCommandRequest.mockClear();
+		fd.delete("acknowledgeCritical");
+		await reviewCommandAction(null, fd);
+		expect(reviewCommandRequest.mock.calls[0]![0]).not.toHaveProperty("acknowledgeRisk");
 	});
 
 	it("forwards approved=false for reject decision", async () => {

@@ -21,7 +21,7 @@ import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
 import type { StorageDeleteActionState } from "@/app/storage/actions-helpers";
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 
@@ -64,6 +64,7 @@ export async function executeDeleteFile(
   session: SessionPayload,
   formData: FormData,
   locale?: Locale,
+  options: { lockWaitMs?: number } = {},
 ): Promise<StorageDeleteActionState> {
 
   const t = await serviceT(locale);
@@ -121,8 +122,10 @@ export async function executeDeleteFile(
     if (!entry) {
       return { error: t("storagePage.action.fileEntryNotFound") } satisfies StorageDeleteActionState;
     }
-    release = await tryAcquireAdvisoryLock("storage-file-operation", entry.storageNodeId);
-    if (!release) throw new Error(apiCopy("apiCopy.files.op.busy"));
+    // Only this entry's subtree is locked: a delete no longer fails as busy
+    // because a copy is running somewhere else on the node (S3-P2-2).
+    release = await lockStorageOperation(entry.storageNodeId, entry.relativePath, { waitMs: options.lockWaitMs });
+    if (!release) return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies StorageDeleteActionState;
     unlockPath = await lockStorageFileOverwrite(entry.storageNodeId, entry.relativePath);
     const current = await prisma.fileEntry.findFirst({
       where: { id: fileEntryId, isDeleted: false, storageNode: teamWhere(session) },

@@ -15,9 +15,12 @@ const initialState: ReviewActionState = {};
 export function ReviewCommandForm({
   commandRequestId,
   requiresCriticalAck = false,
+  riskAckKind = null,
 }: {
   commandRequestId: string;
   requiresCriticalAck?: boolean;
+  /** Why the acknowledgement is asked for: it words the checkbox (a protected file, a denylisted or a critical command). */
+  riskAckKind?: "protected_config" | "denylisted" | "critical" | null;
 }) {
   const { t } = useI18n();
   const [state, formAction] = useActionState(reviewCommandAction, initialState);
@@ -34,7 +37,7 @@ export function ReviewCommandForm({
       </label>
 
       {requiresCriticalAck ? (
-        <label className="mt-3 flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--danger)]/40 bg-[var(--danger-bg)] p-3 text-xs text-[var(--text-primary)]">
+        <label data-risk-ack={riskAckKind ?? "protected_config"} className="mt-3 flex items-start gap-2 rounded-[var(--radius-sm)] border border-[var(--danger)]/40 bg-[var(--danger-bg)] p-3 text-xs text-[var(--text-primary)]">
           <input
             type="checkbox"
             name="acknowledgeCritical"
@@ -43,7 +46,11 @@ export function ReviewCommandForm({
             onChange={(event) => setAcknowledged(event.target.checked)}
             className="mt-0.5 shrink-0"
           />
-          <span>{t("requestsPage.review.criticalAckLabel")}</span>
+          <span>{riskAckKind === "denylisted"
+            ? t("requestsPage.review.riskAckLabel.denylisted")
+            : riskAckKind === "critical"
+              ? t("requestsPage.review.riskAckLabel.critical")
+              : t("requestsPage.review.criticalAckLabel")}</span>
         </label>
       ) : null}
 

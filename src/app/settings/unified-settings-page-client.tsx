@@ -20,6 +20,7 @@ import { AI_POLICY_EDITABLE } from "./field-schema-platform-ops";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { EXTRA_SECTION_TITLE_KEYS, TOC_SUBTITLE_KEYS } from "./settings-toc";
 import { DEFAULT_PAGE_OPTIONS, type DefaultPageOption } from "@/lib/preferences/user-preferences";
+import type { ServerPickerOption } from "@/lib/server/option-pages";
 import { UI_INPUT } from "@/lib/ui/classes";
 
 type Props = {
@@ -31,6 +32,8 @@ type Props = {
   isPlatformAdmin?: boolean;
   /** Platform administrator (global team manager): may manage layered approval policy overrides. */
   canManagePolicyOverrides?: boolean;
+  /** The servers the approval-policy preview picks from (platform administrators only). */
+  policyPreviewServers?: ServerPickerOption[];
   defaultPageOptions?: readonly DefaultPageOption[];
 };
 
@@ -120,6 +123,7 @@ export function UnifiedSettingsPageClient({
   canManage,
   isPlatformAdmin = false,
   canManagePolicyOverrides = false,
+  policyPreviewServers,
   defaultPageOptions = DEFAULT_PAGE_OPTIONS,
 }: Props) {
   const { t } = useI18n();
@@ -361,7 +365,7 @@ export function UnifiedSettingsPageClient({
             <SystemConfigSection isPlatformAdmin={isPlatformAdmin} onSettingsImported={refreshImportedSettings} />
           </div>}
           {/* Mounted only while its tab is open: it loads the rules from the API (admin-only). */}
-          {canManage && canManagePolicyOverrides && activeTab === APPROVAL_OVERRIDES_TAB ? <ApprovalOverridesSection /> : null}
+          {canManage && canManagePolicyOverrides && activeTab === APPROVAL_OVERRIDES_TAB ? <ApprovalOverridesSection serverOptions={policyPreviewServers} /> : null}
         </div>
       </SplitPane>
       </div>

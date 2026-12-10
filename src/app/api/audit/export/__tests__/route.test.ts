@@ -203,4 +203,16 @@ describe("/api/audit/export GET", () => {
 		expect(res.status).toBe(403);
 		expect(mocks.exportAuditLogs).not.toHaveBeenCalled();
 	});
+
+	it("exports the list's whole filter, time window and actor included, and says on both formats whether the cap cut it (S5-P2-4)", async () => {
+		mocks.prepareAuditExport.mockImplementation(() => ({ truncated: true, batches: (async function* () { yield sampleLogs; })() }));
+		const res = await route.GET(new Request("http://local/api/audit/export?actorId=u1&from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-02T00%3A00%3A00.000Z"));
+		expect(mocks.prepareAuditExport).toHaveBeenCalledWith(expect.objectContaining({
+			actorId: "u1", from: new Date("2026-12-01T00:00:00.000Z"), to: new Date("2026-12-02T00:00:00.000Z"),
+		}), expect.anything());
+		// The CSV says so too, not only its last line: the page warns from the header.
+		expect(res.headers.get("X-Audit-Export-Truncated")).toBe("true");
+		expect(res.headers.get("X-Audit-Export-Max-Rows")).toBe("100000");
+		await res.text();
+	});
 });

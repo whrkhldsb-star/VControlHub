@@ -409,14 +409,17 @@ export async function testAlertRule(id: string, session?: TeamSession | null): P
 			teamId: rule.teamId ?? null,
 		})));
 		const failed = results.filter((result) => result.status === "rejected").length;
-		deliveries.push({
-			channel: "in_app",
-			status: failed === 0 ? "sent" : "failed",
-			message:
-				failed === 0
-					? t("backend.alert.testInAppSent", { count: admins.length })
-					: t("backend.alert.testInAppPartialFail", { failed, total: admins.length }),
-		});
+		deliveries.push(admins.length === 0
+			// Nobody to tell is not a delivery: "sent to 0 administrators" read as a success.
+			? { channel: "in_app", status: "skipped", message: t("backend.alert.testInAppNoRecipients") }
+			: {
+				channel: "in_app",
+				status: failed === 0 ? "sent" : "failed",
+				message:
+					failed === 0
+						? t("backend.alert.testInAppSent", { count: admins.length })
+						: t("backend.alert.testInAppPartialFail", { failed, total: admins.length }),
+			});
 	}
 
 	if (rule.notifyChannels.includes("webhook")) {

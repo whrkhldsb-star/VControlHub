@@ -14,6 +14,8 @@ const { mocks } = vi.hoisted(() => ({
     assertUserInActorScope: vi.fn(),
     userDirectoryWhere: vi.fn(),
     isGlobalTeamManager: vi.fn(),
+    clearLockouts: vi.fn(),
+    lockedUntil: vi.fn(),
     prisma: {
       user: {
         findMany: vi.fn(),
@@ -72,6 +74,11 @@ vi.mock("@/lib/db", () => ({
   prisma: mocks.prisma,
   isUniqueViolation: () => false,
 }));
+vi.mock("@/lib/rate-limit", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
+  clearAccountLoginLockoutsAsync: mocks.clearLockouts,
+  accountWideLockedUntilAsync: mocks.lockedUntil,
+}));
 
 const route = await import("../route");
 
@@ -112,6 +119,75 @@ describe("/api/users", () => {
     mocks.prisma.role.findUnique.mockResolvedValue({ id: "role-admin" });
     mocks.prisma.team.findUnique.mockResolvedValue({ deletedAt: null });
     mocks.prisma.identityTemplate.findUnique.mockResolvedValue({ id: "identity:operator" });
+    mocks.clearLockouts.mockResolvedValue(undefined);
+    mocks.lockedUntil.mockResolvedValue(null);
+  });
+
+  const patch = (body: unknown) => route.PATCH(new Request("http://local/api/users", {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }));
+
+  describe("sign-in lockouts (S5-P2-8)", () => {
+    it("lifts an account's lockouts as an audited action that changes nothing else of it", async () => {
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: false, teamMembership: { teamId: "team-b" } });
+      const res = await patch({ userId: "user1", action: "unlock_login" });
+      expect(res.status).toBe(200);
+      expect(mocks.assertUserInActorScope).toHaveBeenCalledWith(session, "user1", mocks.prisma);
+      expect(mocks.clearLockouts).toHaveBeenCalledWith("alice");
+      // Its sessions and API tokens stay: nothing of the account itself is written.
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+      expect(mocks.writeAuditLog).toHaveBeenCalledWith(expect.objectContaining({
+        action: "user.unlock_login", severity: "WARNING", teamId: "team-b", detail: { targetUsername: "alice" },
+      }), mocks.prisma);
+      // Lifted before the record is written: a store that is down leaves no row saying it was done.
+      expect(mocks.clearLockouts.mock.invocationCallOrder[0]!).toBeLessThan(mocks.writeAuditLog.mock.invocationCallOrder[0]!);
+    });
+
+    it("writes no record when the lockouts could not be lifted", async () => {
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: false, teamMembership: null });
+      mocks.clearLockouts.mockRejectedValue(new Error("redis down"));
+      const res = await patch({ userId: "user1", action: "unlock_login" });
+      expect(res.status).toBeGreaterThanOrEqual(500);
+      expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("lifts them with a password reset too, so the owner is not kept out by their own mistyping", async () => {
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: false, teamMembership: null });
+      mocks.prisma.user.update.mockResolvedValue({ id: "user1" });
+      expect((await patch({ userId: "user1", action: "reset_password", newPassword: "Secret123" })).status).toBe(200);
+      expect(mocks.clearLockouts).toHaveBeenCalledWith("alice");
+      mocks.clearLockouts.mockClear();
+      expect((await patch({ userId: "user1", action: "disable" })).status).toBe(200);
+      expect(mocks.clearLockouts).not.toHaveBeenCalled();
+    });
+
+    it("tells whoever may lift it which accounts are locked for every address", async () => {
+      mocks.prisma.user.findMany.mockResolvedValue([
+        { id: "u1", username: "alice", displayName: null, status: "ACTIVE", mustChangePassword: false, twoFactorEnabled: false, createdAt: new Date(), updatedAt: new Date(), roles: [], teamMembership: null },
+        { id: "u2", username: "bob", displayName: null, status: "ACTIVE", mustChangePassword: false, twoFactorEnabled: false, createdAt: new Date(), updatedAt: new Date(), roles: [], teamMembership: null },
+      ]);
+      mocks.prisma.user.count.mockResolvedValue(2);
+      mocks.lockedUntil.mockImplementation(async (username: string) => (username === "bob" ? Date.parse("2026-12-10T12:00:00Z") : null));
+      const body = await (await route.GET(new Request("http://local/api/users"))).json();
+      expect(body.users.map((user: { username: string; loginLockedUntil: string | null }) => [user.username, user.loginLockedUntil])).toEqual([["alice", null], ["bob", "2026-12-10T12:00:00.000Z"]]);
+    });
+  });
+
+  it("narrows the directory by status and by customer, inside what the session may read (S2-P2-11)", async () => {
+    mocks.prisma.user.findMany.mockResolvedValue([]);
+    mocks.prisma.user.count.mockResolvedValue(0);
+    const scope = { OR: [{ id: "admin1" }, { teamMembership: { is: { teamId: "team-a" } } }] };
+    const whereFor = async (query: string) => {
+      mocks.prisma.user.findMany.mockClear();
+      await route.GET(new Request(`http://local/api/users?${query}`));
+      return mocks.prisma.user.findMany.mock.calls[0]![0].where;
+    };
+    expect(await whereFor("status=DISABLED&customer=team-b")).toEqual({ AND: [scope, { status: "DISABLED" }, { teamMembership: { is: { teamId: "team-b" } } }] });
+    expect(await whereFor("customer=admins")).toEqual({ AND: [scope, { roles: { some: { role: { key: "admin" } } } }] });
+    expect(await whereFor("customer=none")).toEqual({ AND: [scope, { teamMembership: null, roles: { none: { role: { key: "admin" } } } }] });
+    expect((await route.GET(new Request("http://local/api/users?status=LOCKED"))).status).toBe(400);
   });
 
   const post = (body: unknown) => new Request("http://local/api/users", {
@@ -368,6 +444,72 @@ describe("/api/users", () => {
     expect(mocks.prisma.user.update).toHaveBeenCalledWith({
       where: { id: "user1" },
       data: { passwordHash: "hashed-password", mustChangePassword: true, sessionEpoch: { increment: 1 }, apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: expect.any(Date) } } } },
+    });
+  });
+
+  describe("reset_2fa (S2-P1-4)", () => {
+    const reset = (userId = "user1") => route.PATCH(new Request("http://local/api/users", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ userId, action: "reset_2fa" }),
+    }));
+
+    it("clears the second factor, ends the account's sessions and writes a WARNING audit entry", async () => {
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: true, teamMembership: { teamId: "team-b" } });
+      mocks.prisma.user.update.mockResolvedValue({ id: "user1" });
+      const res = await reset();
+      expect(res.status).toBe(200);
+      expect(mocks.assertUserInActorScope).toHaveBeenCalledWith(session, "user1", mocks.prisma);
+      const update = mocks.prisma.user.update.mock.calls[0]![0] as { where: unknown; data: Record<string, unknown> };
+      expect(update.where).toEqual({ id: "user1" });
+      expect(update.data).toMatchObject({ twoFactorEnabled: false, twoFactorSecret: null, lastAcceptedTotpStep: null, sessionEpoch: { increment: 1 } });
+      // Recovery codes go with the secret (Prisma's database NULL, not a JSON null).
+      expect(update.data.twoFactorRecoveryCodes).toBeDefined();
+      expect(update.data.twoFactorRecoveryCodes).not.toBeNull();
+      // Account recovery leaves the owner's API tokens alone, unlike a disable or a password reset.
+      expect(update.data).not.toHaveProperty("apiTokens");
+      expect(mocks.writeAuditLog).toHaveBeenCalledWith({
+        actorType: "USER", actorId: "admin1", teamId: "team-b", action: "user.two_factor_reset", severity: "WARNING",
+        detail: { targetUsername: "alice" },
+      }, mocks.prisma);
+    });
+
+    it("is for platform administrators only, whatever user:manage a customer account holds", async () => {
+      mocks.isGlobalTeamManager.mockReturnValue(false);
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: true, teamMembership: { teamId: "team-a" } });
+      const res = await reset();
+      expect(res.status).toBe(403);
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+      expect(mocks.writeAuditLog).not.toHaveBeenCalled();
+    });
+
+    it("does not let an administrator skip the code on their own account", async () => {
+      const res = await reset("admin1");
+      expect(res.status).toBe(400);
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it("refuses an account without two-factor, and one outside the administrator's scope", async () => {
+      mocks.prisma.user.findUnique.mockResolvedValue({ username: "alice", twoFactorEnabled: false, teamMembership: null });
+      expect((await reset()).status).toBe(400);
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+
+      const { NotFoundError } = await import("@/lib/errors");
+      mocks.assertUserInActorScope.mockRejectedValueOnce(new NotFoundError("User not found"));
+      expect((await reset()).status).toBe(404);
+      expect(mocks.prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it("tells only platform administrators which accounts have two-factor on", async () => {
+      const row = {
+        id: "user1", username: "alice", displayName: null, status: "ACTIVE", mustChangePassword: false, twoFactorEnabled: true,
+        createdAt: new Date("2026-01-01"), updatedAt: new Date("2026-01-01"), roles: [], teamMembership: null,
+      };
+      mocks.prisma.user.findMany.mockResolvedValue([row]);
+      mocks.prisma.user.count.mockResolvedValue(1);
+      expect((await (await route.GET(new Request("http://local/api/users"))).json()).users[0].twoFactorEnabled).toBe(true);
+      mocks.isGlobalTeamManager.mockReturnValue(false);
+      expect((await (await route.GET(new Request("http://local/api/users"))).json()).users[0]).not.toHaveProperty("twoFactorEnabled");
     });
   });
 

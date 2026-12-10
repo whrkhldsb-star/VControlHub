@@ -50,6 +50,7 @@ import {
   formatEntryTime,
   getPreviewActionCopy,
   getPreviewHref,
+  isRemoteArchive,
   getThumbnailUrl,
   toStorageEntry,
   type FileProp,
@@ -341,7 +342,7 @@ function FileListBody({
     const canRead = entryCanRead(file);
     const canWrite = entryCanWrite(file);
     const mayDelete = canDelete && entryCanDelete(file);
-    const previewHref = entry.previewable && canRead ? getPreviewHref(entry) : null;
+    const previewHref = entry.previewable && canRead && !isRemoteArchive(entry) ? getPreviewHref(entry) : null;
     const isImage = Boolean(previewHref) && getFileKind(file) === "image";
     const openDetails = () => {
       recordFileOpen(file.id);

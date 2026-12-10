@@ -17,7 +17,7 @@ import {
   normalizeExpectedBefore,
   SHA256_HEX_REGEX,
 } from "./config-write-policy";
-import type { HostedActionType } from "./hosted-tools";
+import { MAX_CONFIG_PATCH_EDITS, MAX_READ_FILE_LINES, type HostedActionType } from "./hosted-tools";
 
 export { isSensitiveRemotePath };
 
@@ -227,20 +227,76 @@ function normalizeShellLiteral(value: unknown, maxLength = 10_000): string | nul
 }
 
 /**
+ * Placeholders the platform writes where it withheld something from the model: the secret masker's
+ * (`[REDACTED]`, `[REDACTED_TOKEN]`, `[REDACTED PRIVATE KEY]`), the tool-call sanitizer's
+ * (`[REDACTED_CONFIG_CONTENT]`) and the common spellings of other tools (`***REDACTED***`, `<redacted>`).
+ */
+const REDACTION_PLACEHOLDER = /\[REDACTED(?:[ _][A-Z_ ]{1,40})?\]|\*{3}\s*REDACTED\s*\*{3}|<redacted>/i;
+
+/**
+ * True when a text a model wants written still carries a redaction placeholder. File reads mask secrets, so a
+ * model that echoes what it read back into `modify_config` would replace the real secret with the literal
+ * placeholder (and the masked review diff would show no change at all). Such content is never written.
+ */
+export function containsRedactionPlaceholder(value: unknown): boolean {
+  return typeof value === "string" && REDACTION_PLACEHOLDER.test(value);
+}
+
+/**
  * The exact bytes `modify_config` writes for a proposed content: a non-empty text gets a final newline when it
  * has none (as the heredoc it replaces always wrote one), so the reviewed diff and the written file agree.
  */
 export function normalizeConfigContentForWrite(value: unknown): string | null {
   const content = normalizeShellLiteral(value);
   if (content === null) return null;
-  if (content.trim() === "[REDACTED_CONFIG_CONTENT]") return null;
+  if (containsRedactionPlaceholder(content)) return null;
   return content === "" || content.endsWith("\n") ? content : `${content}\n`;
+}
+
+export type ConfigPatchEdit = { oldText: string; newText: string };
+export type ConfigPatchRefusal = "shape" | "count" | "empty_old" | "noop" | "placeholder" | "too_long";
+
+/** Longest combined text of a patch (the command that carries it is bounded like any other). */
+export const MAX_CONFIG_PATCH_CHARS = 8_000;
+
+/**
+ * The ordered replacements of a `patch_config` call, or why they are refused. Applied on the server against the
+ * real file, so neither side of an edit may be a redaction placeholder: the old text could never match and the
+ * new text would be written literally.
+ */
+export function normalizeConfigPatchEdits(value: unknown): { edits: ConfigPatchEdit[] } | { refusal: ConfigPatchRefusal } {
+  if (!Array.isArray(value)) return { refusal: "shape" };
+  if (value.length === 0 || value.length > MAX_CONFIG_PATCH_EDITS) return { refusal: "count" };
+  const edits: ConfigPatchEdit[] = [];
+  let total = 0;
+  for (const entry of value) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) return { refusal: "shape" };
+    const { oldText, newText, ...rest } = entry as Record<string, unknown>;
+    if (typeof oldText !== "string" || typeof newText !== "string" || Object.keys(rest).length > 0) return { refusal: "shape" };
+    if (oldText.includes("\0") || newText.includes("\0")) return { refusal: "shape" };
+    if (oldText === "") return { refusal: "empty_old" };
+    if (oldText === newText) return { refusal: "noop" };
+    if (containsRedactionPlaceholder(oldText) || containsRedactionPlaceholder(newText)) return { refusal: "placeholder" };
+    total += oldText.length + newText.length;
+    if (total > MAX_CONFIG_PATCH_CHARS) return { refusal: "too_long" };
+    edits.push({ oldText, newText });
+  }
+  return { edits };
+}
+
+/** A patch as the remote programs take it: compressed JSON pairs, never interpreted by a shell. */
+function encodeConfigPatch(edits: readonly ConfigPatchEdit[]): string {
+  return deflateSync(Buffer.from(JSON.stringify(edits.map((edit) => [edit.oldText, edit.newText])), "utf8"), { level: 9 }).toString("base64");
 }
 
 /** First token of the one-line JSON trailer the config write / restore script prints last. */
 export const CONFIG_RESULT_MARKER = "VCH_CONFIG_RESULT";
 /** First token of the one-line JSON answer of the read-only preview probe. */
 export const CONFIG_PROBE_MARKER = "VCH_CONFIG_PROBE";
+/** First token of the first line `read_file` prints: what part of the file follows. */
+export const READ_FILE_META_MARKER = "VCH_READ_META";
+/** Bytes of file content one `read_file` call returns at most (whole lines; a longer first line is cut). */
+export const READ_FILE_BYTE_BUDGET = 12_000;
 
 /** One space per indentation level: the same program, in fewer characters of the 10,000 a command may take. */
 function compactPython(source: string): string {
@@ -464,6 +520,31 @@ def main():
     dfd=odir(d)
 `;
 
+/** Where the patch step goes in the write program (only the program of a patch carries it). */
+const CONFIG_PATCH_SLOT = "#PATCH#\n";
+
+/**
+ * `patch_config`: the payload is a list of [old, new] pairs, applied in order to the file as it is now. Each old
+ * text must occur exactly once; the result must have the digest that was reviewed (A[7], or "*" when the file was
+ * never read for a preview). Nothing is written when any step fails.
+ */
+const CONFIG_PATCH_STEP = `        if before is None:
+            fail("patch_target_missing",path=path)
+        try:
+            cur=before.decode("utf-8")
+        except UnicodeDecodeError:
+            fail("patch_binary",path=path)
+        for o,n in json.loads(data.decode("utf-8")):
+            if cur.count(o)!=1:
+                fail("patch_ambiguous" if o in cur else "patch_no_match",path=path)
+            cur=cur.replace(o,n)
+        data=cur.encode("utf-8")
+        if len(data)>LIM:
+            fail("file_too_large",path=path)
+        if A[7]!="*" and sha(data)!=A[7]:
+            fail("patch_result_changed",path=path)
+`;
+
 const CONFIG_WRITE_MAIN = `    data=zlib.decompress(base64.b64decode(A[3],validate=True))
     exp,cid,prot=A[4],A[5],A[6]=="1"
     rfd=broot(True)
@@ -473,7 +554,7 @@ const CONFIG_WRITE_MAIN = `    data=zlib.decompress(base64.b64decode(A[3],valida
         bsha=None if before is None else sha(before)
         if (exp=="absent" and before is not None) or (exp not in ("*","absent") and bsha!=exp):
             fail("before_changed",path=path,actualBeforeSha256=bsha)
-        asha=sha(data)
+${CONFIG_PATCH_SLOT}        asha=sha(data)
         orig_mode=stat.S_IMODE(st.st_mode) if st else (0o600 if prot else 0o644)
         mode=0o600 if prot else orig_mode
         uid=st.st_uid if st else None
@@ -535,10 +616,12 @@ except Exception as e:
     fail("unexpected",detail=type(e).__name__)`;
 
 /** Only the branch an operation needs is sent: the write program leaves room for the content. */
-function configProgram(op: "write" | "restore"): string {
-  return compactPython(`${CONFIG_PROGRAM_PRELUDE}${op === "write" ? CONFIG_WRITE_MAIN : CONFIG_RESTORE_MAIN}${CONFIG_PROGRAM_EPILOGUE}`);
+function configProgram(op: "write" | "patch" | "restore"): string {
+  const main = op === "restore" ? CONFIG_RESTORE_MAIN : CONFIG_WRITE_MAIN.replace(CONFIG_PATCH_SLOT, op === "patch" ? CONFIG_PATCH_STEP : "");
+  return compactPython(`${CONFIG_PROGRAM_PRELUDE}${main}${CONFIG_PROGRAM_EPILOGUE}`);
 }
 const CONFIG_WRITE_PROGRAM = configProgram("write");
+const CONFIG_PATCH_PROGRAM = configProgram("patch");
 const CONFIG_RESTORE_PROGRAM = configProgram("restore");
 
 /**
@@ -547,7 +630,7 @@ const CONFIG_RESTORE_PROGRAM = configProgram("restore");
  * by the effective user of at most 512 KiB. Computes the raw SHA-256 first, detects binary without emitting
  * content, and masks recognizable secrets BEFORE base64-encoding so raw secrets never land in Agent job stdout.
  */
-const CONFIG_PROBE_PROGRAM = compactPython(`import base64,hashlib,json,os,re,stat,sys
+const CONFIG_PROBE_PROGRAM = compactPython(`import base64,hashlib,json,os,re,stat,sys,zlib
 LIM=524288
 EU=os.geteuid()
 PATS=[
@@ -566,6 +649,24 @@ def out(**k):
     sys.stdout.write("${CONFIG_PROBE_MARKER} "+json.dumps(k,sort_keys=True)+"\\n")
     sys.stdout.flush()
     sys.exit(0)
+def seclines(t):
+    r=[];pem=False
+    for i,l in enumerate(t.split("\\n"),1):
+        b="-----BEGIN" in l and "PRIVATE KEY-----" in l
+        e="-----END" in l and "PRIVATE KEY-----" in l
+        if pem or b or e or mask(l)!=l:
+            r.append((i,l))
+        if b and not e:
+            pem=True
+        elif e:
+            pem=False
+    return r
+def lcount(t):
+    return len(t.split("\\n"))-(1 if t.endswith("\\n") or t=="" else 0)
+NON=sys.argv[2] if len(sys.argv)>2 else ""
+ED=json.loads(zlib.decompress(base64.b64decode(sys.argv[3],validate=True)).decode("utf-8")) if len(sys.argv)>3 else None
+def dg(l):
+    return hashlib.sha256((NON+"\\n"+l).encode("utf-8")).hexdigest()[:20]
 p=sys.argv[1]
 d,n=os.path.split(p)
 NF=os.O_NOFOLLOW|os.O_NOCTTY|os.O_CLOEXEC
@@ -603,43 +704,221 @@ try:
         if len(b)>LIM:
             out(ok=False,error="file_too_large")
     raw=bytes(b)
-    dg=hashlib.sha256(raw).hexdigest()
+    dig=hashlib.sha256(raw).hexdigest()
     if b"\\x00" in raw:
-        out(ok=True,exists=True,size=len(raw),sha256=dg,mode=stat.S_IMODE(s.st_mode),binary=True)
+        out(ok=True,exists=True,size=len(raw),sha256=dig,mode=stat.S_IMODE(s.st_mode),binary=True)
     try:
         txt=raw.decode("utf-8")
     except UnicodeDecodeError:
-        out(ok=True,exists=True,size=len(raw),sha256=dg,mode=stat.S_IMODE(s.st_mode),binary=True)
-    out(ok=True,exists=True,size=len(raw),sha256=dg,mode=stat.S_IMODE(s.st_mode),masked=True,content=base64.b64encode(mask(txt).encode("utf-8")).decode())
+        out(ok=True,exists=True,size=len(raw),sha256=dig,mode=stat.S_IMODE(s.st_mode),binary=True)
+    sb=seclines(txt)
+    x={"lines":lcount(txt),"secret":[[i,dg(l)] for i,l in sb[:400]],"secretCount":len(sb)}
+    if ED is None:
+        out(ok=True,exists=True,size=len(raw),sha256=dig,mode=stat.S_IMODE(s.st_mode),masked=True,content=base64.b64encode(mask(txt).encode("utf-8")).decode(),**x)
+    cur=txt;at=[]
+    for k,(o,n) in enumerate(ED):
+        c=cur.count(o)
+        if c!=1:
+            out(ok=True,exists=True,size=len(raw),sha256=dig,mode=stat.S_IMODE(s.st_mode),masked=True,content="",patch={"ok":False,"index":k,"error":"ambiguous" if c else "no_match","count":min(c,99)},**x)
+        at.append(cur[:cur.index(o)].count("\\n")+1)
+        cur=cur.replace(o,n)
+    pool={}
+    for l in cur.split("\\n"):
+        pool[l]=pool.get(l,0)+1
+    mod=[]
+    was={}
+    for i,l in sb:
+        was[l]=was.get(l,0)+1
+        if pool.get(l,0)>0:
+            pool[l]-=1
+        else:
+            mod.append(i)
+    add=0
+    for i,l in seclines(cur):
+        if was.get(l,0)>0:
+            was[l]-=1
+        else:
+            add+=1
+    enc=cur.encode("utf-8")
+    out(ok=True,exists=True,size=len(raw),sha256=dig,mode=stat.S_IMODE(s.st_mode),masked=True,content="",patch={"ok":True,"afterSha256":hashlib.sha256(enc).hexdigest(),"afterSize":len(enc),"afterLines":lcount(cur),"at":at,"secretModified":mod[:50],"secretModifiedCount":len(mod),"secretAdded":add},**x)
 except OSError as e:
     out(ok=False,error="os_error",detail=e.strerror or "")`);
 
-/** The read-only preview probe for one config path; null when the path is refused or protected. */
-export function buildConfigProbeCommand(rawPath: unknown): string | null {
+/**
+ * The read-only preview probe for one config path; null when the path is refused or protected.
+ *
+ * `nonce` keys the digests of the file's secret-bearing lines (compared with the proposed content, so a masked
+ * diff can never hide that a secret line changes). With `edits` the probe also applies the patch to the real
+ * file in memory, on the server: it answers whether every replacement matches exactly once, where, and the digest
+ * of the result, never the content.
+ */
+export function buildConfigProbeCommand(rawPath: unknown, options?: { nonce?: string; edits?: readonly ConfigPatchEdit[] }): string | null {
   const classification = classifyConfigWritePath(rawPath);
   // A protected file is never read for a preview.
   if (!classification.allowed || classification.protected) return null;
-  return `python3 -I -c ${shellQuote(CONFIG_PROBE_PROGRAM)} ${shellQuote(classification.path)}`;
+  const nonce = options?.nonce && /^[A-Za-z0-9]{8,64}$/.test(options.nonce) ? options.nonce : "";
+  const base = `python3 -I -c ${shellQuote(CONFIG_PROBE_PROGRAM)} ${shellQuote(classification.path)}`;
+  if (options?.edits) return `${base} ${shellQuote(nonce)} ${encodeConfigPatch(options.edits)}`;
+  return nonce ? `${base} ${nonce}` : base;
 }
 
 function buildConfigWriteCommand(params: Record<string, unknown>): string | null {
   const classification = classifyConfigWritePath(params.configPath);
-  const content = normalizeConfigContentForWrite(params.content);
   const changeId = typeof params.changeId === "string" ? params.changeId : "";
-  if (!classification.allowed || content === null || !CONFIG_CHANGE_ID_REGEX.test(changeId)) return null;
+  if (!classification.allowed || !CONFIG_CHANGE_ID_REGEX.test(changeId)) return null;
   // A protected file is never read for the preview, so it has no reviewed digest to compare against.
   const expected = classification.protected ? "*" : normalizeExpectedBefore(params.expectedBeforeSha256);
-  const payload = deflateSync(Buffer.from(content, "utf8"), { level: 9 }).toString("base64");
+  let payload: string;
+  // "-": the payload is the whole new content. Otherwise the payload is a patch, applied on the server to the
+  // file as it is then, and this is the digest the reviewed result must have ("*" when it was never read).
+  let patchMode = "-";
+  if (params.edits !== undefined) {
+    // A patch and a whole content never travel together: which one would run must not be a guess.
+    if (params.content !== undefined) return null;
+    const patch = normalizeConfigPatchEdits(params.edits);
+    if (!("edits" in patch)) return null;
+    payload = encodeConfigPatch(patch.edits);
+    patchMode = typeof params.patchAfterSha256 === "string" && SHA256_HEX_REGEX.test(params.patchAfterSha256) ? params.patchAfterSha256 : "*";
+  } else {
+    const content = normalizeConfigContentForWrite(params.content);
+    if (content === null) return null;
+    payload = deflateSync(Buffer.from(content, "utf8"), { level: 9 }).toString("base64");
+  }
   return [
     "python3 -I -c",
-    shellQuote(CONFIG_WRITE_PROGRAM),
+    // The patch step travels only with a patch: a whole content keeps every character the command may take.
+    shellQuote(patchMode === "-" ? CONFIG_WRITE_PROGRAM : CONFIG_PATCH_PROGRAM),
     "write",
     shellQuote(classification.path),
     payload,
     shellQuote(expected),
     changeId,
     classification.protected ? "1" : "0",
+    ...(patchMode === "-" ? [] : [shellQuote(patchMode)]),
   ].join(" ");
+}
+
+/**
+ * `read_file`: one page of a text file, read from the descriptor OPEN_READABLE_TARGET checked and handed over as
+ * stdin. The first line printed is `VCH_READ_META {json}` (the file's own content can never come first), then the
+ * lines themselves. Arguments: start line, line limit, tail count (0 = read from the start line), byte budget.
+ *
+ * It replaces `tail -n 100`, which returned the end of the file with nothing to say that the rest was missing:
+ * a model then rewrote whole files from their last hundred lines.
+ * - binary files (NUL in the first 32 KiB) are reported, never printed;
+ * - whole lines only, within the byte budget (a first line longer than the budget is cut and flagged);
+ * - lines are counted to the end of the file (up to 64 MiB; beyond that the total is unknown, never guessed);
+ * - a private key block is withheld here, on the host: every line from `-----BEGIN ... PRIVATE KEY-----` to its
+ *   `-----END` line is printed as `[REDACTED PRIVATE KEY]`. The block is followed from line 1, whatever page was
+ *   asked for: a page that starts inside a key has no BEGIN line for the output masker to find, and its base64
+ *   would reach the model as ordinary text. Where the start of the file is skipped (the tail of a file past
+ *   64 MiB) an END line without its BEGIN withholds every line held before it as well.
+ */
+const READ_FILE_PROGRAM = compactPython(`import collections,json,os,sys
+S,L,T,B=[int(x) for x in sys.argv[1:5]]
+CAP=67108864
+O=sys.stdout.buffer
+def meta(**k):
+    O.write(("${READ_FILE_META_MARKER} "+json.dumps(k,sort_keys=True)+"\\n").encode("utf-8"))
+f=os.fdopen(0,"rb")
+size=os.fstat(0).st_size
+if b"\\0" in f.read(32768):
+    meta(binary=True,sizeBytes=size)
+    O.flush()
+    sys.exit(0)
+f.seek(0)
+rows=[];n=0;known=True;cut=False;used=0;pem=False
+R=b"[REDACTED PRIVATE KEY]"
+def red(line):
+    global pem
+    b=b"-----BEGIN" in line and b"PRIVATE KEY-----" in line
+    e=b"-----END" in line and b"PRIVATE KEY-----" in line
+    orphan=e and not b and not pem
+    if pem or b or e:
+        line=R+(b"\\r\\n" if line.endswith(b"\\r\\n") else b"\\n" if line.endswith(b"\\n") else b"")
+    if b and not e:
+        pem=True
+    elif e:
+        pem=False
+    return line,orphan
+if T>0:
+    if size>CAP:
+        known=False
+        f.seek(size-4194304)
+        f.readline()
+    q=collections.deque(maxlen=T)
+    for line in f:
+        n+=1
+        line,orphan=red(line)
+        if orphan and not known:
+            q=collections.deque([(i,R+b"\\n") for i,_ in q],maxlen=T)
+        q.append((n,line))
+    for item in reversed(q):
+        if rows and used+len(item[1])>B:
+            break
+        rows.append(item)
+        used+=len(item[1])
+    rows.reverse()
+    before=(not known) or (bool(rows) and rows[0][0]>1)
+    after=False
+else:
+    full=False;seen=0
+    for line in f:
+        n+=1
+        seen+=len(line)
+        line,_=red(line)
+        if n>=S and not full:
+            if len(rows)>=L or (rows and used+len(line)>B):
+                full=True
+            else:
+                rows.append((n,line))
+                used+=len(line)
+        if full and seen>CAP:
+            known=False
+            break
+    before=S>1 and n>0
+    after=full
+if rows and len(rows[0][1])>B:
+    rows[0]=(rows[0][0],rows[0][1][:B])
+    cut=True
+num=known or T==0
+meta(totalLines=n if known else None,startLine=rows[0][0] if rows and num else None,endLine=rows[-1][0] if rows and num else None,returnedLines=len(rows),moreBefore=before,moreAfter=after,lineCut=cut,truncated=bool(before or after or cut),sizeBytes=size)
+for _,line in rows:
+    O.write(line)
+O.flush()`);
+
+/** The header and the content of a `read_file` answer (no header: the output as it came). */
+export function parseReadFileOutput(stdout: string | null | undefined): { meta: Record<string, unknown> | null; content: string } {
+  const text = stdout ?? "";
+  const prefix = `${READ_FILE_META_MARKER} `;
+  if (!text.startsWith(prefix)) return { meta: null, content: text };
+  const end = text.indexOf("\n");
+  try {
+    const parsed: unknown = JSON.parse(text.slice(prefix.length, end === -1 ? undefined : end));
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return { meta: null, content: text };
+    return { meta: parsed as Record<string, unknown>, content: end === -1 ? "" : text.slice(end + 1) };
+  } catch {
+    return { meta: null, content: text };
+  }
+}
+
+export type ReadFileRange = { startLine: number; limit: number; tail: number };
+
+/** The page a `read_file` call asks for, or null when its arguments are not valid. */
+export function normalizeReadFileRange(params: Record<string, unknown>): ReadFileRange | null {
+  const integer = (value: unknown, max: number): number | null | undefined => {
+    if (value === undefined || value === null || value === "") return undefined;
+    const parsed = typeof value === "number" ? value : Number(value);
+    return Number.isInteger(parsed) && parsed >= 1 && parsed <= max ? parsed : null;
+  };
+  // `offset` and `head` are accepted as other names of the same two numbers.
+  const startLine = integer(params.startLine ?? params.offset, 100_000_000);
+  const limit = integer(params.limit ?? params.head, MAX_READ_FILE_LINES);
+  const tail = integer(params.tail, MAX_READ_FILE_LINES);
+  if (startLine === null || limit === null || tail === null) return null;
+  // The end of the file or a page from a line: never both.
+  if (tail !== undefined && startLine !== undefined) return null;
+  return { startLine: startLine ?? 1, limit: limit ?? MAX_READ_FILE_LINES, tail: tail ?? 0 };
 }
 
 function buildConfigRestoreCommand(params: Record<string, unknown>): string | null {
@@ -832,9 +1111,9 @@ with os.scandir(".") as entries:
 
     case "read_file": {
       const filePath = normalizeReadablePath(params.filePath);
-      const tail = normalizeTail(params.tail ?? 100);
-      if (!filePath || !tail) return null;
-      return `${openReadableTarget(filePath, "file")} tail -n ${tail}`;
+      const range = normalizeReadFileRange(params);
+      if (!filePath || !range) return null;
+      return `${openReadableTarget(filePath, "file")} python3 -I -c ${shellQuote(READ_FILE_PROGRAM)} ${range.startLine} ${range.limit} ${range.tail} ${READ_FILE_BYTE_BUDGET}`;
     }
 
     case "get_docker_logs": {

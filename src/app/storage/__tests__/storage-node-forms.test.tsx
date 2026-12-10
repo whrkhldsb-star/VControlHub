@@ -32,6 +32,8 @@ describe("storage node forms", () => {
 		fireEvent.change(screen.getByLabelText("驱动"), { target: { value: "SFTP" } });
 		fireEvent.change(screen.getByLabelText("节点名称"), { target: { value: "素材库" } });
 		fireEvent.change(screen.getByLabelText("根目录"), { target: { value: "/data/media" } });
+		// An SFTP node signs in with a bound server's credentials: the form does not submit without one (S3-P1-1).
+		fireEvent.change(screen.getByLabelText("绑定 VPS"), { target: { value: servers[0]!.id } });
 		fireEvent.change(screen.getByLabelText(/远端主机/), { target: { value: "sftp.example.com" } });
 		fireEvent.change(screen.getByLabelText("端口"), { target: { value: "2200" } });
 		fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "deploy" } });

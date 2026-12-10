@@ -92,6 +92,31 @@ it.each([[769, "rdp.error.credentials"], [771, "rdp.error.accountRefused"]])("st
   expect(Socket.instances).toHaveLength(1);
 });
 
+it.each([
+  [0x0207, "rdp.error.unreachable"], [0x0208, "rdp.error.refused"], [0x0202, "rdp.error.timeout"], [0x0203, "rdp.error.upstream"],
+  [0x0a03, "rdp.error.notPermitted"], [0x0a04, "rdp.error.ticketExpired"], [0x0a05, "rdp.error.gatewayDown"], [0x0a06, "rdp.error.gatewayFull"],
+  [0x0a07, "rdp.error.certificate"],
+])("says why a first connection failed instead of one generic message (status %i)", async (status, message) => {
+  // Unreachable, timed out, no permission, a used ticket, a gateway down or full: each needs something else done.
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ token: "test-ticket", path: "/rdp" }), { status: 200 }))));
+  renderPanel();
+  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+  const socket = Socket.instances[0]!;
+  act(() => { socket.onopen?.(); });
+  act(() => { socket.onmessage?.({ data: instruction("error", "RDP authorization or gateway unavailable", String(status)) }); });
+  act(() => { socket.onclose?.(); });
+  expect(overlay()).toHaveTextContent(message);
+  expect(overlay()).toHaveAttribute("role", "alert");
+});
+
+it("shows the ticket API's own sentence for a refusal it words", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ code: "BUSINESS_RULE_FAILED", message: "此节点未启用 RDP", error: "此节点未启用 RDP" }), { status: 422 })));
+  renderPanel();
+  await waitFor(() => expect(overlay()).toHaveTextContent("此节点未启用 RDP"));
+  expect(Socket.instances).toHaveLength(0);
+});
+
 it.each([[0x0a01, "rdp.error.idleLimit"], [0x0a02, "rdp.error.timeLimit"]])("stops and explains when the platform's own session limit ends the desktop (status %i)", async (status, message) => {
   // The limits arrived as a plain error, a dropped connection to the page: it reconnected after three seconds,
   // so neither the idle limit nor the longest session time ended anything.

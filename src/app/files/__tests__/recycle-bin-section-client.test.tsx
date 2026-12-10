@@ -3,10 +3,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-const mocks = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), restore: vi.fn(), purge: vi.fn(), toast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ refresh: vi.fn(), push: vi.fn(), restore: vi.fn(), purge: vi.fn(), empty: vi.fn(), toast: vi.fn() }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: mocks.push }) }));
-vi.mock("../../storage/actions", () => ({ restoreFileEntryAction: mocks.restore, permanentDeleteFileEntryAction: mocks.purge }));
+vi.mock("../../storage/actions", () => ({ restoreFileEntryAction: mocks.restore, permanentDeleteFileEntryAction: mocks.purge, emptyRecycleBinAction: mocks.empty }));
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),
 	useToast: () => ({ addToast: mocks.toast }),
@@ -34,6 +34,89 @@ describe("RecycleBinSectionClient", () => {
 		fireEvent.click(screen.getAllByRole("button", { name: actionName })[0]!);
 		expect(screen.queryByText("obsolete.txt")).not.toBeInTheDocument();
 		expect(mocks.refresh).toHaveBeenCalledOnce();
+	});
+
+	it("lists a deleted folder once and says how much went with it (S3-P2-1)", () => {
+		// Five thousand rows for one deleted folder; now the folder, with its count.
+		const folder: DeletedEntryProp = { id: "dir", name: "old-photos", entryType: "DIRECTORY", relativePath: "old-photos", size: null, storageNodeId: "node-1", deleteBatchId: "batch-1", childCount: 5000 };
+		render(<RecycleBinSectionClient canDelete deletedEntries={[folder, entries[0]!]} pagination={{ page: 1, pageSize: 50, totalItems: 2 }} />);
+		expect(within(screen.getByRole("table")).getByText("含 5000 项，随文件夹一并恢复或删除")).toBeInTheDocument();
+		expect(screen.getByText("共 2 个已删除条目，文件夹连同其中内容计为一项。恢复后文件将回到原路径。")).toBeVisible();
+		// A file, and a folder that was empty, say nothing of the kind.
+		expect(screen.getAllByText(/随文件夹一并恢复或删除/)).toHaveLength(2);
+	});
+
+	it("narrows the bin to one storage node through the address (S3-P2-1)", () => {
+		const nodes = [{ id: "node-1", name: "本机存储" }, { id: "node-2", name: "东京 VPS" }];
+		render(<RecycleBinSectionClient canDelete deletedEntries={entries} nodes={nodes} nodeId={null} pagination={{ page: 3, pageSize: 50, totalItems: 120 }} />);
+		const filter = screen.getByLabelText("存储节点");
+		expect(within(filter).getAllByRole("option").map((option) => option.textContent)).toEqual(["全部节点", "本机存储", "东京 VPS"]);
+		fireEvent.change(filter, { target: { value: "node-2" } });
+		// Back to the first page of that node.
+		expect(mocks.push).toHaveBeenCalledWith(expect.stringMatching(/\?nodeId=node-2&page=1$/), { scroll: false });
+		fireEvent.change(filter, { target: { value: "" } });
+		expect(mocks.push).toHaveBeenLastCalledWith(expect.stringMatching(/\?page=1$/), { scroll: false });
+	});
+
+	it("shows no filter where there is one node and nothing to choose", () => {
+		render(<RecycleBinSectionClient canDelete deletedEntries={entries} nodes={[{ id: "node-1", name: "本机存储" }]} />);
+		expect(screen.queryByLabelText("存储节点")).not.toBeInTheDocument();
+	});
+
+	it("empties the bin of the chosen node in rounds, after one confirmation (S3-P2-1)", async () => {
+		mocks.empty
+			.mockResolvedValueOnce({ deleted: 40, failed: 1, failures: ["held.txt: 该存储节点正在执行其他文件操作"], cursor: "2:entry-40" })
+			.mockResolvedValueOnce({ deleted: 12, failed: 0, failures: [], cursor: null });
+		const nodes = [{ id: "node-1", name: "本机存储" }, { id: "node-2", name: "东京 VPS" }];
+		render(<RecycleBinSectionClient canDelete deletedEntries={entries} nodes={nodes} nodeId="node-2" pagination={{ page: 1, pageSize: 50, totalItems: 5000 }} />);
+
+		fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+		// The confirmation names the node and the number, and nothing is deleted before it.
+		expect(screen.getByText("永久删除“东京 VPS”在回收站中的全部 5000 项？文件夹会连同其中内容一并删除，此操作不可恢复。")).toBeVisible();
+		expect(mocks.empty).not.toHaveBeenCalled();
+		await act(async () => {
+			fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "清空回收站" }));
+		});
+
+		expect(mocks.empty).toHaveBeenCalledTimes(2);
+		const [first, second] = mocks.empty.mock.calls.map((call) => call[1] as FormData);
+		expect([first!.get("storageNodeId"), first!.get("cursor")]).toEqual(["node-2", null]);
+		// The second round continues where the first stopped, past what it could not delete.
+		expect([second!.get("storageNodeId"), second!.get("cursor")]).toEqual(["node-2", "2:entry-40"]);
+		expect(mocks.toast).toHaveBeenCalledWith("warning", "已永久删除 52 项，另有 1 项未能删除");
+		expect(screen.getByText("held.txt: 该存储节点正在执行其他文件操作")).toBeInTheDocument();
+		expect(mocks.refresh).toHaveBeenCalled();
+	});
+
+	it("empties the whole bin when no node is chosen, and says so when it is done", async () => {
+		mocks.empty.mockResolvedValueOnce({ deleted: 3, failed: 0, failures: [], cursor: null });
+		render(<RecycleBinSectionClient canDelete deletedEntries={entries} pagination={{ page: 1, pageSize: 50, totalItems: 3 }} />);
+		fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+		expect(screen.getByText("永久删除回收站中的全部 3 项？文件夹会连同其中内容一并删除，此操作不可恢复。")).toBeVisible();
+		await act(async () => {
+			fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "清空回收站" }));
+		});
+		expect((mocks.empty.mock.calls[0]![1] as FormData).get("storageNodeId")).toBeNull();
+		expect(mocks.toast).toHaveBeenCalledWith("success", "已清空回收站，永久删除 3 项");
+	});
+
+	it("stops on a refusal of the whole action instead of asking again and again", async () => {
+		mocks.empty.mockResolvedValue({ error: "没有删除权限", deleted: 0, failed: 0, failures: [], cursor: null });
+		render(<RecycleBinSectionClient canDelete deletedEntries={entries} pagination={{ page: 1, pageSize: 50, totalItems: 3 }} />);
+		fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+		await act(async () => {
+			fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "清空回收站" }));
+		});
+		expect(mocks.empty).toHaveBeenCalledTimes(1);
+		expect(screen.getByText("没有删除权限")).toBeInTheDocument();
+	});
+
+	it("offers no emptying to someone who may not delete, or of an empty bin", () => {
+		const { unmount } = render(<RecycleBinSectionClient canDelete={false} deletedEntries={entries} />);
+		expect(screen.queryByRole("button", { name: "清空回收站" })).not.toBeInTheDocument();
+		unmount();
+		render(<RecycleBinSectionClient canDelete deletedEntries={[]} />);
+		expect(screen.queryByRole("button", { name: "清空回收站" })).not.toBeInTheDocument();
 	});
 
 	it("shows where each entry came from and when it was deleted", () => {

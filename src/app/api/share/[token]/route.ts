@@ -33,6 +33,10 @@ import {
 	releaseShareQuotaClaim,
 	resolveShareToken,
 } from "@/lib/share-link/service";
+import {
+	shareDownloadLimitReached,
+	SharePasswordRequiredError,
+} from "@/lib/share-link/download-accounting";
 import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
@@ -40,7 +44,9 @@ import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
 
 import { apiError } from "@/lib/http/api-error";
 import { ForbiddenError, ValidationError } from "@/lib/errors";
-import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
+import { getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
+import { getRateLimitStore } from "@/lib/rate-limit-store";
+import { requestedShareRange, type ByteRange } from "@/lib/share-link/byte-range";
 import { rateLimitResponse, withRateLimit, type RateLimitConfig } from "@/lib/http/rate-limit-presets";
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
@@ -50,7 +56,10 @@ import { NextResponse } from "next/server";
 import { isRequestHttps } from "@/lib/http/request-https";
 import {
 	createShareDownloadTicket,
+	extendShareViewPass,
 	getShareDownloadTicketCookieName,
+	getShareViewPassCookieName,
+	readShareViewPass,
 	SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS,
 	verifyShareDownloadTicket,
 } from "@/lib/share-link/download-ticket";
@@ -60,6 +69,7 @@ export const dynamic = "force-dynamic";
 function shareTokenLimit(tokenHash: string): RateLimitConfig {
 	return { bucketKey: `share-access:${tokenHash}`, maxRequests: 60, windowMs: 60_000 };
 }
+/** Wrong passwords one client may try on one share before it has to wait. */
 const SHARE_PASSWORD_LIMIT: RateLimitConfig = { maxRequests: 8, windowMs: 15 * 60_000 };
 /** Guesses one client may make across every share: made-up tokens count too, so they cannot buy fresh per-share budgets. */
 const SHARE_PASSWORD_CLIENT_LIMIT: RateLimitConfig = { maxRequests: 40, windowMs: 15 * 60_000 };
@@ -81,14 +91,56 @@ function readCookie(request: Request, name: string): string | undefined {
  * which normalizeClientIp rejects once it exceeds 64 characters (tokens are 48),
  * so every guess for a share landed in one shared "unknown" bucket and eight
  * wrong guesses from anyone locked that share for everybody for 15 minutes.
+ *
+ * Only a wrong guess is charged (S3-P2-6). Every attempt used to count, the
+ * right password included, so a visitor who unlocked a folder a few times in a
+ * quarter of an hour was locked out of it like an attacker. A place is reserved
+ * before the password is checked, so parallel guesses cannot outrun the budget,
+ * and given back when the password was right.
  */
-async function checkSharePasswordRateLimit(clientIp: string, tokenHash: string) {
+async function reserveSharePasswordAttempt(clientIp: string, tokenHash: string) {
+	const store = getRateLimitStore();
 	const ipBucket = rateLimitIpKey(clientIp);
-	// The per-client budget is checked first and in its own namespace: its keys grow only with the number of
+	const ticket = randomUUID();
+	// The per-client budget is taken first and in its own namespace: its keys grow only with the number of
 	// clients, so requests for made-up tokens cannot evict it, and they spend it like any other guess.
-	const client = await checkRateLimitAsync(`share-password-client:${ipBucket}`, SHARE_PASSWORD_CLIENT_LIMIT);
-	if (!client.allowed) return client;
-	return checkRateLimitAsync(`share-password:${tokenHash}:${ipBucket}`, SHARE_PASSWORD_LIMIT);
+	const clientKey = `share-password-client:${ipBucket}`;
+	const shareKey = `share-password:${tokenHash}:${ipBucket}`;
+	const { windowMs } = SHARE_PASSWORD_LIMIT;
+	if (!(await store.reserveChallenge(clientKey, ticket, SHARE_PASSWORD_CLIENT_LIMIT.windowMs, SHARE_PASSWORD_CLIENT_LIMIT.maxRequests))) {
+		return { allowed: false as const, retryAfterMs: SHARE_PASSWORD_CLIENT_LIMIT.windowMs };
+	}
+	if (!(await store.reserveChallenge(shareKey, ticket, windowMs, SHARE_PASSWORD_LIMIT.maxRequests))) {
+		await store.settleChallenge(clientKey, ticket, false, SHARE_PASSWORD_CLIENT_LIMIT.windowMs, SHARE_PASSWORD_CLIENT_LIMIT.maxRequests);
+		return { allowed: false as const, retryAfterMs: windowMs };
+	}
+	return {
+		allowed: true as const,
+		/** `failed`: the password was wrong, or the link does not exist. */
+		settle: async (failed: boolean) => {
+			await store.settleChallenge(shareKey, ticket, failed, windowMs, SHARE_PASSWORD_LIMIT.maxRequests);
+			await store.settleChallenge(clientKey, ticket, failed, SHARE_PASSWORD_CLIENT_LIMIT.windowMs, SHARE_PASSWORD_CLIENT_LIMIT.maxRequests);
+		},
+	};
+}
+
+/**
+ * Whether a refused attempt is charged to the budget. Everything is, a made-up link included, except the
+ * one refusal that is made before the password is looked at: a link that only allows viewing.
+ */
+function isFailedPasswordGuess(error: unknown) {
+	return !(error instanceof ForbiddenError);
+}
+
+function ticketCookie(request: Request, name: string, value: string, maxAgeSeconds: number) {
+	return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax${isRequestHttps(request) ? "; Secure" : ""}`;
+}
+
+/** A link followed in a browser tab, as opposed to a download, a media element or a script. */
+function isDocumentNavigation(request: Request) {
+	const destination = request.headers.get("sec-fetch-dest");
+	if (destination) return destination === "document";
+	return request.headers.get("sec-fetch-mode") === "navigate";
 }
 
 const passwordAuthorizationSchema = z.object({
@@ -137,13 +189,16 @@ async function authorizeShare(
 	}
 
 	const clientIp = getClientIp(request);
-	const passwordLimit = await checkSharePasswordRateLimit(clientIp, tokenHash);
-	if (!passwordLimit.allowed) return rateLimitResponse(passwordLimit.retryAfterMs);
+	const attempt = await reserveSharePasswordAttempt(clientIp, tokenHash);
+	if (!attempt.allowed) return rateLimitResponse(attempt.retryAfterMs);
 	try {
 		const share = await authorizeShareDownload(token, parsed.data.password, {
 			ip: clientIp ?? undefined,
 			userAgent: request.headers.get("user-agent") ?? undefined,
-		});
+		}).then(
+			async (found) => { await attempt.settle(false); return found; },
+			async (error: unknown) => { await attempt.settle(isFailedPasswordGuess(error)); throw error; },
+		);
 		const response = NextResponse.json({ success: true });
 		response.headers.set("cache-control", "no-store");
 		response.cookies.set(getShareDownloadTicketCookieName(), createShareDownloadTicket({
@@ -163,8 +218,9 @@ async function authorizeShare(
 	}
 }
 
-async function openSftpFile(client: Client, remotePath: string) {
-	return new Promise<{ stream: import("stream").Readable; size: number }>((resolve, reject) => {
+/** Open the file and, once its size is known, the part of it `select` picks (null: all of it). */
+async function openSftpFile(client: Client, remotePath: string, select: (size: number) => ByteRange | "unsatisfiable" | null) {
+	return new Promise<{ stream: import("stream").Readable | null; size: number; range: ByteRange | null }>((resolve, reject) => {
 		client.sftp((err, sftp) => {
 			if (err) return reject(err);
 			sftp.open(remotePath, "r", (openError, handle) => {
@@ -174,17 +230,32 @@ async function openSftpFile(client: Client, remotePath: string) {
 						sftp.close(handle, () => {});
 						return reject(statErr ?? new Error("Missing share target"));
 					}
-					resolve({ stream: sftp.createReadStream(remotePath, { handle }) as import("stream").Readable, size: stats.size });
+					const range = select(stats.size);
+					if (range === "unsatisfiable") {
+						sftp.close(handle, () => {});
+						return resolve({ stream: null, size: stats.size, range: null });
+					}
+					resolve({
+						stream: sftp.createReadStream(remotePath, { handle, ...(range ? { start: range.start, end: range.end } : {}) }) as import("stream").Readable,
+						size: stats.size,
+						range,
+					});
 				});
 			});
 		});
 	});
 }
 
-function fileHeaders(input: { size?: number; fileName: string; inline?: boolean }) {
+function fileHeaders(input: { size?: number; fileName: string; inline?: boolean; range?: ByteRange | null }) {
 	const headers = new Headers();
 	headers.set("content-type", guessContentType(input.fileName));
-	if (input.size !== undefined) headers.set("content-length", String(input.size));
+	if (input.size !== undefined) {
+		headers.set("accept-ranges", "bytes");
+		if (input.range) {
+			headers.set("content-length", String(input.range.end - input.range.start + 1));
+			headers.set("content-range", `bytes ${input.range.start}-${input.range.end}/${input.size}`);
+		} else headers.set("content-length", String(input.size));
+	}
 	headers.set("cache-control", "private, no-store");
 	// Never execute shared HTML/SVG/other active documents on the application's origin.
 	const safeInline = input.inline && /^(?:image\/(?:png|jpeg|gif|webp|avif)|audio\/[\w.+-]+|video\/[\w.+-]+|text\/plain|application\/pdf)$/.test(guessContentType(input.fileName).split(';')[0]!.trim());
@@ -203,8 +274,12 @@ function fileHeaders(input: { size?: number; fileName: string; inline?: boolean 
 	return headers;
 }
 
-function fileResponse(stream: import("stream").Readable, input: { size: number; fileName: string; inline?: boolean }, idleTimeoutMs?: number) {
-	return new Response(nodeStreamToWeb(stream, idleTimeoutMs), { status: 200, headers: fileHeaders(input) });
+function fileResponse(stream: import("stream").Readable, input: { size: number; fileName: string; inline?: boolean; range?: ByteRange | null }, idleTimeoutMs?: number) {
+	return new Response(nodeStreamToWeb(stream, idleTimeoutMs), { status: input.range ? 206 : 200, headers: fileHeaders(input) });
+}
+
+function rangeNotSatisfiable(size: number) {
+	return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}`, "accept-ranges": "bytes", "cache-control": "private, no-store" } });
 }
 
 /**
@@ -258,48 +333,96 @@ async function serveShareIn(
 	}
 
 	let share: Awaited<ReturnType<typeof resolveShareToken>>;
+	// Password travels in the x-share-password header, or (for browsers) the
+	// HttpOnly download-ticket cookie minted by the POST gate. It is NEVER read
+	// from the query string: a `?password=` secret leaks into proxy/access logs,
+	// the Referer header, and browser history. Programmatic callers use the
+	// header; the UI uses the POST→cookie flow (share-password-gate.tsx).
+	const password = request.headers.get("x-share-password")?.trim() || undefined;
+	const ticket = readCookie(request, getShareDownloadTicketCookieName());
+	const authorizedShareId = ticket ? verifyShareDownloadTicket(ticket, tokenHash) : null;
+	// What this browser was already counted for (S3-P2-7): the signed pass a counted download hands out.
+	const viewPass = readShareViewPass(readCookie(request, getShareViewPassCookieName()), tokenHash);
+	const userAgent = request.headers.get("user-agent") ?? undefined;
+	let attempt: Awaited<ReturnType<typeof reserveSharePasswordAttempt>> | undefined;
 	try {
-		// Password travels in the x-share-password header, or (for browsers) the
-		// HttpOnly download-ticket cookie minted by the POST gate. It is NEVER read
-		// from the query string: a `?password=` secret leaks into proxy/access logs,
-		// the Referer header, and browser history. Programmatic callers use the
-		// header; the UI uses the POST→cookie flow (share-password-gate.tsx).
-		const password = request.headers.get("x-share-password")?.trim() || undefined;
-		const ticket = readCookie(request, getShareDownloadTicketCookieName());
-		const authorizedShareId = ticket ? verifyShareDownloadTicket(ticket, tokenHash) : null;
 		if (password) {
-			const passwordLimit = await checkSharePasswordRateLimit(clientIp, tokenHash);
-			if (!passwordLimit.allowed) return rateLimitResponse(passwordLimit.retryAfterMs);
+			attempt = await reserveSharePasswordAttempt(clientIp, tokenHash);
+			if (!attempt.allowed) return rateLimitResponse(attempt.retryAfterMs);
 		}
 		share = await resolveShareToken(
 			token,
 			password,
-			{ ip: clientIp ?? undefined, userAgent: request.headers.get("user-agent") ?? undefined },
-			{ authorizedShareId, claimDownload: false },
+			{ ip: clientIp ?? undefined, userAgent },
+			// The limit is judged below, once it is known which file is asked for and whether this browser
+			// was already counted for it.
+			{ authorizedShareId, claimDownload: false, ignoreDownloadLimit: true },
 		);
+		if (attempt?.allowed) await attempt.settle(false);
 	} catch (err) {
+		if (attempt?.allowed) await attempt.settle(isFailedPasswordGuess(err));
+		const locked = err instanceof SharePasswordRequiredError;
+		// The unlock ran out (or was never made) and a link was followed in a tab: the share page asks for the
+		// password again. It used to show this error as raw JSON (S3-P2-6).
+		if (locked && !head && isDocumentNavigation(request)) {
+			return new Response(null, { status: 303, headers: { location: `/share/${encodeURIComponent(token)}?relock=1`, "cache-control": "no-store" } });
+		}
 		const message = getErrorMessage(err, t("apiShareToken.invalidToken", locale));
-		return apiError({ code: err instanceof ForbiddenError ? "FORBIDDEN" : "NOT_FOUND", message, status: err instanceof ForbiddenError ? 403 : 404 });
+		const refused = apiError({ code: err instanceof ForbiddenError ? "FORBIDDEN" : "NOT_FOUND", message, status: err instanceof ForbiddenError ? 403 : 404 });
+		// For the page's own check before a download: ask for the password, do not show an error.
+		if (locked) refused.headers.set("x-share-locked", "1");
+		return refused;
 	}
 
 	let release: (() => Promise<void>) | undefined;
 	let receipt: string | undefined;
 	let response: Response | undefined;
+	const limitReached = () => apiError({ code: "NOT_FOUND", message: t("backend.shareLink.maxDownloadsExceeded", locale), status: 404 });
 	try {
 		const target = shareRequestTarget(share, request, locale);
 		if (target instanceof Response) return target;
+		const passCovers = viewPass?.covers(share.id, target.targetPath) ?? false;
+		// Only a client that proves it was counted for this very file may read it once the limit is reached,
+		// and the proof is the signed pass. A Range header is not one: `Range: bytes=1-` used to be let through
+		// here and then matched against the access log by address and browser name alone, so for six hours
+		// after one counted download anyone behind the same address (or anyone repeating the request) read
+		// the rest of the file as often as they liked, whatever maxDownloads said (FR2-P2-3).
+		if (!passCovers && shareDownloadLimitReached(share)) return limitReached();
 		release = await lockStorageFileOverwrite(share.storageNodeId, share.path);
 		await assertShareStillAt(share.id, share.storageNodeId, share.path);
 		response = await openShareResponse(share, request, head, locale, target);
 		if (!head && response.ok) {
 			request.signal.throwIfAborted();
-			receipt = randomUUID();
-			await recordShareDownload(share, receipt, clientIp ?? undefined, request.headers.get("user-agent") ?? undefined);
+			// One download is counted once (S3-P2-7). A video played in the page arrives as dozens of range
+			// requests, and "Open file" followed by "Download" as two: each used to count, so one viewing used
+			// up a link limited to a few downloads. Not counted again: a file this browser was already counted
+			// for. Its pass names the file and is signed for this link, so nothing else stands in for it; a
+			// client that keeps no cookies is counted for each request it makes, wherever in the file it
+			// starts (FR2-P2-3).
+			if (!passCovers) {
+				if (shareDownloadLimitReached(share)) {
+					await response.body?.cancel().catch(() => {});
+					return limitReached();
+				}
+				receipt = randomUUID();
+				await recordShareDownload(share, receipt, clientIp ?? undefined, userAgent);
+			}
 		}
 		const unlock = release;
 		release = undefined;
 		await unlock();
 		if (receipt) request.signal.throwIfAborted();
+		if (response.ok) {
+			// Each use renews the unlock: it runs out after half an hour without one.
+			if (authorizedShareId === share.id) {
+				response.headers.append("set-cookie", ticketCookie(request, getShareDownloadTicketCookieName(),
+					createShareDownloadTicket({ shareId: share.id, tokenHash }), SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS));
+			}
+			if (receipt) {
+				const pass = extendShareViewPass(viewPass, { shareId: share.id, tokenHash, path: target.targetPath });
+				response.headers.append("set-cookie", ticketCookie(request, getShareViewPassCookieName(), pass.value, pass.maxAgeSeconds));
+			}
+		}
 		return response;
 	} catch {
 		await response?.body?.cancel().catch(() => {});
@@ -392,11 +515,22 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 				return headResponse(entry.size);
 			}
 			const { streamStorageFile } = await import("@/lib/storage/file-content");
-			const opened = await streamStorageFile({ ...node, expectedRoot: share.agentRootIdentity ?? undefined }, targetPath);
+			const remoteNode = { ...node, expectedRoot: share.agentRootIdentity ?? undefined };
+			let range: ByteRange | null = null;
+			if (request.headers.has("range")) {
+				// The range is sent on to the node, so the size has to be known first.
+				const { createRemoteStorageClient } = await import("@/lib/storage/agent-file-client");
+				const entry = await createRemoteStorageClient(remoteNode).stat(targetPath, true);
+				if (!entry || entry.isDirectory) throw new Error("Missing share target");
+				const selected = requestedShareRange(request, entry.size);
+				if (selected === "unsatisfiable") return rangeNotSatisfiable(entry.size);
+				range = selected;
+			}
+			const opened = range ? await streamStorageFile(remoteNode, targetPath, range) : await streamStorageFile(remoteNode, targetPath);
 			const stream = opened.stream as Readable;
 			stream.once("close", opened.close);
 			stream.once("error", opened.close);
-			return fileResponse(stream, { size: opened.size, fileName, inline });
+			return fileResponse(stream, { size: opened.size, fileName, inline, range });
 		} catch {
 			return apiError({ code: "NOT_FOUND", message: t("apiShareToken.remoteNotFound", locale), status: 404 });
 		}
@@ -436,7 +570,9 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 			try {
 				const { size } = await handle.stat();
 				if (head) { await handle.close(); return headResponse(size); }
-				return fileResponse(handle.createReadStream(), { size, fileName, inline });
+				const range = requestedShareRange(request, size);
+				if (range === "unsatisfiable") { await handle.close(); return rangeNotSatisfiable(size); }
+				return fileResponse(handle.createReadStream(range ?? undefined), { size, fileName, inline, range });
 			} catch (error) { await handle.close(); throw error; }
 		} catch {
 			return apiError({ code: "NOT_FOUND", message: t("apiShareToken.localNotFound", locale), status: 404 });
@@ -477,7 +613,9 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 						return headResponse(entry.size);
 					}
 					const buffer = await readRemoteFile({ ...credentials, remotePath });
-					return fileResponse(Readable.from(buffer), { size: buffer.length, fileName, inline: inline && !wantsArchive });
+					const range = requestedShareRange(request, buffer.length);
+					if (range === "unsatisfiable") return rangeNotSatisfiable(buffer.length);
+					return fileResponse(Readable.from(range ? buffer.subarray(range.start, range.end + 1) : buffer), { size: buffer.length, fileName, inline: inline && !wantsArchive, range });
 				} catch {
 					return apiError({
 						code: "VALIDATION_FAILED",
@@ -521,8 +659,9 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 				client = null;
 				return response;
 			}
-			const { stream, size } = await openSftpFile(client, remotePath);
-			const response = fileResponse(stream, { size, fileName, inline }, SFTP_TRANSFER_IDLE_TIMEOUT_MS);
+			const { stream, size, range } = await openSftpFile(client, remotePath, (fileSize) => requestedShareRange(request, fileSize));
+			if (!stream) return rangeNotSatisfiable(size);
+			const response = fileResponse(stream, { size, fileName, inline, range }, SFTP_TRANSFER_IDLE_TIMEOUT_MS);
 			closeSshClientOnStreamEnd(stream, client);
 			client = null;
 			return response;

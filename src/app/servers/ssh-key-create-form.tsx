@@ -8,10 +8,11 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Notice } from "@/components/ui-primitives";
 import { cn } from "@/lib/ui/cn";
+import { CreateTargetCustomerField, type CreateTargetCustomer } from "./create-target-customer";
 
 const initialState: ServerActionState = {};
 
-export function SshKeyCreateForm() {
+export function SshKeyCreateForm({ targetCustomer }: { targetCustomer?: CreateTargetCustomer } = {}) {
   const { t } = useI18n();
   const [state, formAction] = useActionState(createSshKeyAction, initialState);
   const [hasFile, setHasFile] = useState(false);
@@ -21,6 +22,7 @@ export function SshKeyCreateForm() {
   return (
     <form ref={formRef} action={formAction} onSubmit={captureBeforeSubmit} data-card className="grid gap-4" onReset={() => setHasFile(false)}>
       <h2 className="ui-title-section">{t("serversPage.sshKeyCreate.title")}</h2>
+      <CreateTargetCustomerField target={targetCustomer} idPrefix="ssh-key-create" />
       {state.error && <Notice tone="danger">{state.error}</Notice>}
       {state.success && <Notice tone="success">{state.success}</Notice>}
       <div className="space-y-1.5">

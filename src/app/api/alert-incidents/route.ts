@@ -2,17 +2,24 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/alert-incidents — list open/ack/resolved incidents
  * POST /api/alert-incidents — acknowledge an incident { incidentId }
+ *
+ * Both are for `notification:manage`, and for the accounts a rule names on call: they are paged for its
+ * incidents, so they may read and acknowledge those (and only those) without managing alert rules.
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
   acknowledgeAlertIncident,
+  hasAlertOnCallDuty,
   listAlertIncidents,
 } from "@/lib/alert/incidents";
-import { canSeeIncidentDelivery } from "@/lib/alert/incident-visibility";
+import { canSeeIncidentDelivery, incidentOwnership } from "@/lib/alert/incident-visibility";
 import { auditUserAction } from "@/lib/audit/service";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
@@ -26,22 +33,39 @@ const ackSchema = z.object({
   openedAt: z.iso.datetime(),
 });
 
+/**
+ * An API token needs the `notification:manage` scope, as before. A browser session is admitted signed in and
+ * the handler decides: alert managers see everything in their scope, an on-call account its own rules' incidents.
+ */
+function incidentGuard(request: Request) {
+  return hasBearerAuthorization(request)
+    ? { permission: "notification:manage" as const }
+    : { requireAuth: true as const };
+}
+
 export async function GET(request: Request) {
   return withApiRoute(
     request,
     {
-      permission: "notification:manage",
+      ...incidentGuard(request),
       rateLimit: GENERAL_READ_LIMIT,
       errorMessage: apiCopy("apiCopy.failed.to.list.alert.incidents.ec5a7436"),
     },
     async ({ session }) => {
       const { status } = parseSearchParams(request, listQuerySchema);
-      const incidents = await listAlertIncidents({ status, session });
+      const canManage = sessionHasPermission(session, "notification:manage");
+      if (!canManage && !(await hasAlertOnCallDuty(session))) {
+        throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "notification:manage" }), {
+          permission: "notification:manage",
+        });
+      }
+      const incidents = await listAlertIncidents({ status, session, onCallOnly: !canManage });
       return NextResponse.json({
         incidents: incidents.map((i) => {
           // Delivery state of a platform rule (its mail/bot errors, on-call admins) is the owner's, not the customer's.
           const delivery = canSeeIncidentDelivery(session, i.rule);
           return {
+            ...incidentOwnership(session, i.rule),
             id: i.id,
             fingerprint: i.fingerprint,
             ruleId: i.ruleId,
@@ -89,7 +113,7 @@ export async function POST(request: Request) {
   return withApiRoute(
     request,
     {
-      permission: "notification:manage",
+      ...incidentGuard(request),
       rateLimit: GENERAL_WRITE_LIMIT,
       bodySchema: ackSchema,
       errorMessage: apiCopy("apiCopy.failed.to.acknowledge.alert.incident.fc342151"),
@@ -100,6 +124,9 @@ export async function POST(request: Request) {
         openedAt: body.openedAt,
         userId: session.userId,
         session,
+        // Without the permission the acknowledgement reaches the caller's on-call incidents only; any other
+        // id answers "not found", so it cannot be used to probe which incidents exist.
+        onCallOnly: !sessionHasPermission(session, "notification:manage"),
       });
       await auditUserAction(session.userId, "alert_incident.acknowledge", {
         incidentId: result.id,

@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, mkdtempSync, mkdirSync, openSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { buildCommand, isSensitiveRemotePath } from "../hosted-command-builder";
+import { buildCommand, isSensitiveRemotePath, parseReadFileOutput } from "../hosted-command-builder";
 
 describe("hosted AI command builder", () => {
 	it("writes a config file through the atomic writer with a server-generated change id", () => {
@@ -19,8 +19,12 @@ describe("hosted AI command builder", () => {
 		expect(command).not.toContain("$(date");
 	});
 
-	it("single-quotes file paths handed to tail and find", () => {
-		expect(buildCommand("read_file", { filePath: "/var/log/app log.txt", tail: 20 })).toContain("'/var/log/app log.txt' file tail -n 20");
+	it("single-quotes file paths handed to the file reader and find", () => {
+		// read_file pages through the checked descriptor (start line, line limit, tail count, byte budget).
+		const tail = buildCommand("read_file", { filePath: "/var/log/app log.txt", tail: 20 });
+		expect(tail).toContain("'/var/log/app log.txt' file python3 -I -c ");
+		expect(tail).toMatch(/ 1 1000 20 12000$/);
+		expect(tail).not.toContain("tail -n");
 		expect(buildCommand("list_files", { path: "/srv" })).toContain("'/srv' directory");
 		expect(buildCommand("read_file", { filePath: "/etc/../etc/passwd" })).toBeNull();
 		expect(buildCommand("read_file", { filePath: "/etc/passwd;id" })).toBeNull();
@@ -187,5 +191,90 @@ describe("hosted AI command builder", () => {
 			expect(isSensitiveRemotePath(path), path).toBe(false);
 			expect(buildCommand("read_file", { filePath: path }), path).not.toBeNull();
 		}
+	});
+
+	describe("read_file withholds private key blocks on the host", () => {
+		// The shipped program, run on a real file as its stdin: any Python 3 will do, on any platform.
+		const python = ["python3", "python"].find((bin) => spawnSync(bin, ["-I", "--version"], { timeout: 15_000 }).status === 0);
+		const program = (() => {
+			const command = buildCommand("read_file", { filePath: "/tmp/x.txt" })!;
+			const start = command.lastIndexOf(" python3 -I -c '") + " python3 -I -c '".length;
+			return command.slice(start, command.lastIndexOf("' 1 1000 0 12000")).replace(/'\\''/g, "'");
+		})();
+		const read = (content: string, args: Array<number | string>) => {
+			const root = mkdtempSync(join(tmpdir(), "vch-read-pem-"));
+			const file = join(root, "input.txt");
+			writeFileSync(file, content);
+			const fd = openSync(file, "r");
+			try {
+				const result = spawnSync(python!, ["-I", "-c", program, ...args.map(String)], { stdio: [fd, "pipe", "pipe"], encoding: "utf8", timeout: 30_000 });
+				expect(result.stderr).toBe("");
+				expect(result.status).toBe(0);
+				return parseReadFileOutput(result.stdout);
+			} finally {
+				closeSync(fd);
+				rmSync(root, { recursive: true, force: true });
+			}
+		};
+		const body = Array.from({ length: 20 }, (_, i) => `KEYBYTES${String(i).padStart(2, "0")}b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQ`);
+		const keyFile = [
+			"# deploy key for app", "Host example", "  User deploy", "", "note=before",
+			"-----BEGIN OPENSSH PRIVATE KEY-----", ...body, "-----END OPENSSH PRIVATE KEY-----",
+			"note=after", "port=22", "done",
+		].join("\n") + "\n";
+
+		it("tracks the block in the shipped program text", () => {
+			expect(program).toContain("[REDACTED PRIVATE KEY]");
+			expect(program).toContain("PRIVATE KEY-----");
+		});
+
+		it.skipIf(!python)("never prints key bytes for a page that starts inside the block", () => {
+			// Lines 6..27 are the key: a page from line 10 has no BEGIN line for any later masker to find.
+			const page = read(keyFile, [10, 5, 0, 12000]);
+			expect(page.meta).toMatchObject({ startLine: 10, endLine: 14, returnedLines: 5, moreBefore: true, moreAfter: true, totalLines: 30 });
+			expect(page.content).toBe("[REDACTED PRIVATE KEY]\n".repeat(5));
+			for (const start of [6, 7, 15, 26, 27]) {
+				const content = read(keyFile, [start, 1000, 0, 12000]).content;
+				expect(content, `start ${start}`).not.toMatch(/KEYBYTES|BEGIN|END OPENSSH/);
+				expect(content.endsWith("note=after\nport=22\ndone\n"), `start ${start}`).toBe(true);
+			}
+		});
+
+		it.skipIf(!python)("keeps line numbers and everything outside the block", () => {
+			const whole = read(keyFile, [1, 1000, 0, 12000]);
+			expect(whole.meta).toMatchObject({ startLine: 1, endLine: 30, totalLines: 30, truncated: false });
+			const lines = whole.content.split("\n");
+			expect(lines.slice(0, 5)).toEqual(["# deploy key for app", "Host example", "  User deploy", "", "note=before"]);
+			expect(lines.slice(5, 27)).toEqual(Array.from({ length: 22 }, () => "[REDACTED PRIVATE KEY]"));
+			expect(lines.slice(27, 30)).toEqual(["note=after", "port=22", "done"]);
+			// The page after the block reads normally again.
+			expect(read(keyFile, [28, 1000, 0, 12000]).content).toBe("note=after\nport=22\ndone\n");
+		});
+
+		it.skipIf(!python)("withholds the block from a tail that starts inside it", () => {
+			const tail = read(keyFile, [1, 1000, 6, 12000]);
+			expect(tail.meta).toMatchObject({ startLine: 25, endLine: 30 });
+			expect(tail.content).toBe("[REDACTED PRIVATE KEY]\n".repeat(3) + "note=after\nport=22\ndone\n");
+		});
+
+		it.skipIf(!python)("handles CRLF files, several keys, one-line keys and a key without its END line", () => {
+			const crlf = read(keyFile.replace(/\n/g, "\r\n"), [12, 3, 0, 12000]);
+			expect(crlf.content).toBe("[REDACTED PRIVATE KEY]\r\n".repeat(3));
+			const two = [
+				"a=1", "-----BEGIN RSA PRIVATE KEY-----", "FIRSTKEYBYTES", "-----END RSA PRIVATE KEY-----", "b=2",
+				"-----BEGIN ENCRYPTED PRIVATE KEY-----", "SECONDKEYBYTES", "MORESECONDKEYBYTES", "-----END ENCRYPTED PRIVATE KEY-----", "c=3",
+			].join("\n") + "\n";
+			expect(read(two, [3, 1000, 0, 12000]).content).toBe("[REDACTED PRIVATE KEY]\n[REDACTED PRIVATE KEY]\nb=2\n" + "[REDACTED PRIVATE KEY]\n".repeat(4) + "c=3\n");
+			expect(read(two, [8, 1000, 0, 12000]).content).toBe("[REDACTED PRIVATE KEY]\n[REDACTED PRIVATE KEY]\nc=3\n");
+			// A service-account JSON keeps its key on one line: withheld, and the block does not stay open.
+			const json = '{\n  "private_key": "-----BEGIN PRIVATE KEY-----\\nJSONKEYBYTES\\n-----END PRIVATE KEY-----\\n",\n  "client_email": "svc@example.test"\n}\n';
+			expect(read(json, [1, 1000, 0, 12000]).content).toBe('{\n[REDACTED PRIVATE KEY]\n  "client_email": "svc@example.test"\n}\n');
+			// No END line: everything after the BEGIN line stays withheld.
+			const open = "x=1\n-----BEGIN EC PRIVATE KEY-----\nOPENKEYBYTES1\nOPENKEYBYTES2\nOPENKEYBYTES3";
+			expect(read(open, [4, 1000, 0, 12000]).content).toBe("[REDACTED PRIVATE KEY]\n[REDACTED PRIVATE KEY]");
+			// A certificate is not a private key.
+			const cert = "-----BEGIN CERTIFICATE-----\nPUBLICBYTES\n-----END CERTIFICATE-----\n";
+			expect(read(cert, [2, 1000, 0, 12000]).content).toBe("PUBLICBYTES\n-----END CERTIFICATE-----\n");
+		});
 	});
 });

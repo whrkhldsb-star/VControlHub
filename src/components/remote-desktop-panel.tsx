@@ -11,10 +11,14 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { createStickyModifiers, type KeyAction, type Modifier, type ModifierStates } from "@/lib/rdp/sticky-modifiers";
 import { createTouchGestures, type GestureOutput, type TouchPoint } from "@/lib/rdp/touch-gestures";
-import { RDP_STATUS_IDLE_LIMIT, RDP_STATUS_TIME_LIMIT } from "@/lib/rdp/status";
+import {
+	GUAC_UPSTREAM_ERROR, GUAC_UPSTREAM_NOT_FOUND, GUAC_UPSTREAM_TIMEOUT, GUAC_UPSTREAM_UNAVAILABLE,
+	RDP_STATUS_CERTIFICATE, RDP_STATUS_DENIED, RDP_STATUS_GATEWAY_DOWN, RDP_STATUS_GATEWAY_FULL,
+	RDP_STATUS_IDLE_LIMIT, RDP_STATUS_TICKET_EXPIRED, RDP_STATUS_TIME_LIMIT,
+} from "@/lib/rdp/status";
 import { clampView, panBy as panViewBy, revealPoint, viewTransform, zoomAround, type ViewState } from "@/lib/rdp/view-transform";
 import { cn } from "@/lib/ui/cn";
-import { createRdpTunnel, rdpTicketError, rdpWebSocketUrl } from "./rdp-tunnel";
+import { createRdpTunnel, rdpTicketRefusal, rdpWebSocketUrl } from "./rdp-tunnel";
 
 /** Bounded recovery: transient gateway drops retry, a flapping gateway gives up. */
 const MAX_RECONNECT_ATTEMPTS = 8;
@@ -36,6 +40,24 @@ const SESSION_ENDED_ERRORS: Record<number, string> = {
 	0x0000: "rdp.error.sessionEnded", 0x0209: "rdp.error.sessionConflict", 0x020a: "rdp.error.sessionIdle", 0x020b: "rdp.error.sessionEnded",
 	// The platform's own limits (settings → runtime): reconnecting at once would undo them.
 	[RDP_STATUS_IDLE_LIMIT]: "rdp.error.idleLimit", [RDP_STATUS_TIME_LIMIT]: "rdp.error.timeLimit",
+};
+/**
+ * Refused for a reason another attempt does not change: no permission for this desktop, or a certificate the node
+ * does not trust. Said, and not retried.
+ */
+const GATEWAY_REFUSED_ERRORS: Record<number, string> = {
+	[RDP_STATUS_DENIED]: "rdp.error.notPermitted", [RDP_STATUS_CERTIFICATE]: "rdp.error.certificate",
+};
+/**
+ * Why a desktop could not be reached, by the status the gateway passed on: each with what to check. An
+ * established session still reconnects on these (a dropped network comes back); a first connection stops and
+ * says why instead of one "connection failed" for all of them.
+ */
+const CONNECTION_ERRORS: Record<number, string> = {
+	[GUAC_UPSTREAM_NOT_FOUND]: "rdp.error.unreachable", [GUAC_UPSTREAM_UNAVAILABLE]: "rdp.error.refused",
+	[GUAC_UPSTREAM_TIMEOUT]: "rdp.error.timeout", [GUAC_UPSTREAM_ERROR]: "rdp.error.upstream",
+	[RDP_STATUS_TICKET_EXPIRED]: "rdp.error.ticketExpired", [RDP_STATUS_GATEWAY_DOWN]: "rdp.error.gatewayDown",
+	[RDP_STATUS_GATEWAY_FULL]: "rdp.error.gatewayFull",
 };
 /** Guacamole keysyms for the SAS (secure attention sequence) shortcut. */
 const KEYSYM_CTRL = 0xffe3, KEYSYM_ALT = 0xffe9, KEYSYM_DELETE = 0xffff;
@@ -208,6 +230,8 @@ export function RemoteDesktopPanel({
 	const [phase, setPhase] = useState<Phase>("connecting");
 	const [reconnectAttempt, setReconnectAttempt] = useState(0);
 	const [error, setError] = useState<string | null>(null);
+	// The ticket API's own sentence for a refusal, already in the page's language; shown instead of the key's.
+	const [errorDetail, setErrorDetail] = useState<string | null>(null);
 	const [clipboardError, setClipboardError] = useState<string | null>(null);
 	const [resolution, setResolution] = useState<RemoteDesktopResolution>(() => storedResolution(serverId));
 	const resolutionRef = useRef<RemoteDesktopResolution>(resolution);
@@ -293,7 +317,8 @@ export function RemoteDesktopPanel({
 					body: JSON.stringify({ serverId }), signal: abort.signal,
 				});
 				if (!response.ok) {
-					if (!disposed) setError(rdpTicketError(response.status));
+					const refusal = await rdpTicketRefusal(response);
+					if (!disposed) { setError(refusal.key); setErrorDetail(refusal.detail); }
 					throw new Error("ticket");
 				}
 				const ticket: unknown = await response.json();
@@ -829,14 +854,20 @@ export function RemoteDesktopPanel({
 				const failed = (status?: { code?: number }) => {
 					if (disposed) return;
 					const code = status?.code;
-					const final = code === undefined ? undefined : LOGIN_REFUSED_ERRORS[code] ?? SESSION_ENDED_ERRORS[code];
+					const final = code === undefined ? undefined : LOGIN_REFUSED_ERRORS[code] ?? SESSION_ENDED_ERRORS[code] ?? GATEWAY_REFUSED_ERRORS[code];
+					// Unreachable, timed out, gateway down or full: said with what to check, still worth another try.
+					const described = code === undefined ? undefined : CONNECTION_ERRORS[code];
 					if (final) {
 						// Windows answered (the session is "ready" first): say why, do not retry.
 						finalError = true;
 						setError(final);
+					} else if (described) {
+						// Kept while reconnecting: if the attempts run out, this is what the page says.
+						setError(described);
 					}
+					setErrorDetail(null);
 					if (everConnected) drop();
-					else { setError(final ?? "rdp.error.connection"); setPhase("disconnected"); cleanup(); }
+					else { setError(final ?? described ?? "rdp.error.connection"); setPhase("disconnected"); cleanup(); }
 				};
 				client.onerror = failed;
 				tunnel.onerror = failed;
@@ -850,7 +881,7 @@ export function RemoteDesktopPanel({
 				client.onstatechange = state => {
 					if (disposed) return;
 					if (state === 3) {
-						setPhase("connected"); setError(null); reconnects = 0; setReconnectAttempt(0);
+						setPhase("connected"); setError(null); setErrorDetail(null); reconnects = 0; setReconnectAttempt(0);
 						resize();
 						confirmTimers.forEach(clearTimeout);
 						confirmTimers = RESIZE_CONFIRM_MS.map(delay => setTimeout(sendArea, delay));
@@ -947,6 +978,7 @@ export function RemoteDesktopPanel({
 	const reconnect = () => {
 		stop.current();
 		setError(null);
+		setErrorDetail(null);
 		setClipboardError(null);
 		setPhase("connecting");
 		setAttempt(value => value + 1);
@@ -958,7 +990,7 @@ export function RemoteDesktopPanel({
 			? t("rdp.status.reconnecting", { attempt: reconnectAttempt })
 			: phase === "connecting"
 				? t("rdp.status.connecting")
-				: error ? t(error) : t("rdp.status.disconnected");
+				: error ? (errorDetail ?? t(error)) : t("rdp.status.disconnected");
 
 	return (
 		<div

@@ -177,3 +177,50 @@ describe("TicketDetailClient", () => {
   });
 });
 
+describe("TicketDetailClient: priority", () => {
+  beforeEach(() => {
+    vi.mocked(csrfFetch).mockReset();
+  });
+
+  it("lets a manager change the priority, and shows the SLA deadline that comes back with it", async () => {
+    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/timeline")) return emptyTimeline;
+      if ((init as RequestInit | undefined)?.method === "PATCH") {
+        return { ticket: { ...initial, priority: "LOW", slaDueAt: "2026-01-04T00:00:00Z", updatedAt: "2026-01-01T03:00:00Z" } };
+      }
+      throw new Error(`Unexpected request: ${String(input)}`);
+    });
+    render(<TicketDetailClient initial={initial} canManage users={[]} />, { locale: "en" });
+
+    const priority = await screen.findByRole("combobox", { name: "Priority" });
+    expect(priority).toHaveValue("URGENT");
+    fireEvent.change(priority, { target: { value: "LOW" } });
+
+    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/tickets/ticket-1", expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ priority: "LOW" }),
+    })));
+    await waitFor(() => expect(priority).toHaveValue("LOW"));
+    expect(screen.getByText(/Priority changed to Low/)).toBeInTheDocument();
+    expect(screen.getByText(/restarts the SLA deadline from now/)).toBeInTheDocument();
+  });
+
+  it("keeps the priority and says why when the change is refused", async () => {
+    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/timeline")) return emptyTimeline;
+      if ((init as RequestInit | undefined)?.method === "PATCH") throw new Error("Priority API unavailable");
+      throw new Error(`Unexpected request: ${String(input)}`);
+    });
+    render(<TicketDetailClient initial={initial} canManage users={[]} />, { locale: "en" });
+    const priority = await screen.findByRole("combobox", { name: "Priority" });
+    fireEvent.change(priority, { target: { value: "HIGH" } });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Priority API unavailable");
+    expect(priority).toHaveValue("URGENT");
+  });
+
+  it("offers no priority selector to a reader who cannot manage tickets", async () => {
+    vi.mocked(csrfFetch).mockImplementation(async () => emptyTimeline);
+    render(<TicketDetailClient initial={initial} canManage={false} users={[]} />, { locale: "en" });
+    await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
+    expect(screen.queryByRole("combobox", { name: "Priority" })).not.toBeInTheDocument();
+  });
+});

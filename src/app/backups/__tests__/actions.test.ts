@@ -53,7 +53,7 @@ describe("createBackupAction", () => {
     formData.set("type", "FULL");
     formData.set("note", "  upgrade canary  ");
 
-    await expect(createBackupAction({ success: false }, formData)).resolves.toEqual({ success: true });
+    await expect(createBackupAction({ success: false }, formData)).resolves.toEqual({ success: true, taskId: "job:job1" });
 
     expect(mocks.createBackupRecord).toHaveBeenCalledWith({ type: "FULL", createdBy: "u1", note: "upgrade canary", teamId: null }, mocks.tx);
     expect(mocks.enqueueJob).toHaveBeenCalledWith({

@@ -245,3 +245,125 @@ describe("KnowledgeClient", () => {
     expect(alert.compareDocumentPosition(screen.getByLabelText("knowledgePage.queryLabel")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
+
+/**
+ * Fable UX audit, wave 2A (S1-P2-9): a knowledge base could only be filled by pasting, never viewed, edited,
+ * renamed or switched off, the same text was stored as often as it was pasted, and "all customers" could not
+ * create one at all.
+ */
+describe("KnowledgeClient — S1-P2-9", () => {
+  const post = () => mocks.csrfFetch.mock.calls
+    .filter(([url, init]) => url === "/api/knowledge" && (init as RequestInit | undefined)?.method === "POST")
+    .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.csrfFetch.mockReset();
+    seed();
+  });
+
+  it("asks an account working across all customers whose base it is, and sends that customer", async () => {
+    render(<KnowledgeClient canManage needsCustomer customers={[{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Globex" }]} />);
+    await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("knowledgePage.namePlaceholder"), { target: { value: "Ops" } });
+    // No customer chosen yet: it cannot be created.
+    expect(screen.getByRole("button", { name: "knowledgePage.create" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("knowledgePage.customerLabel"), { target: { value: "team_b" } });
+    fireEvent.click(screen.getByRole("button", { name: "knowledgePage.create" }));
+    await waitFor(() => expect(post()).toContainEqual({ action: "create_base", name: "Ops", teamId: "team_b" }));
+  });
+
+  it("says a customer must be selected first when there is none to choose from", async () => {
+    render(<KnowledgeClient canManage needsCustomer />);
+    await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
+    expect(screen.getByText("knowledgePage.customerRequired")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("knowledgePage.namePlaceholder"), { target: { value: "Ops" } });
+    expect(screen.getByRole("button", { name: "knowledgePage.create" })).toBeDisabled();
+  });
+
+  it("reads a text file into the document form and refuses other files", async () => {
+    renderClient();
+    await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge/kb_1"));
+    const input = document.querySelector("[data-knowledge-upload]") as HTMLInputElement;
+    expect(input.accept).toBe(".txt,.md,.markdown,.json,.yaml,.yml");
+    const file = new File(["# Restart nginx\n\nsystemctl reload nginx\n"], "restart-nginx.md", { type: "text/markdown" });
+    fireEvent.change(input, { target: { files: [file] } });
+    await waitFor(() => expect((screen.getByLabelText("knowledgePage.docContentLabel") as HTMLTextAreaElement).value).toContain("systemctl reload nginx"));
+    expect((screen.getByLabelText("knowledgePage.docTitlePlaceholder") as HTMLInputElement).value).toBe("restart-nginx");
+    fireEvent.change(input, { target: { files: [new File(["%PDF-1.7"], "report.pdf")] } });
+    await waitFor(() => expect(screen.getByText(/knowledgePage.uploadUnsupported/)).toBeInTheDocument());
+  });
+
+  it("tells that a pasted text was already there instead of counting it as added", async () => {
+    seed();
+    const list = mocks.csrfFetch.getMockImplementation()!;
+    mocks.csrfFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return { duplicate: true, chunkCount: 3, document: { id: "doc_1", title: "restart nginx" } };
+      return list(url, init);
+    });
+    renderClient();
+    await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge/kb_1"));
+    fireEvent.change(screen.getByLabelText("knowledgePage.docTitlePlaceholder"), { target: { value: "again" } });
+    fireEvent.change(screen.getByLabelText("knowledgePage.docContentLabel"), { target: { value: "same text" } });
+    fireEvent.click(screen.getByRole("button", { name: "knowledgePage.ingest" }));
+    await waitFor(() => expect(mocks.addToast).toHaveBeenCalledWith("info", "knowledgePage.duplicate:restart nginx"));
+    expect(mocks.addToast).not.toHaveBeenCalledWith("success", expect.stringContaining("knowledgePage.ingested"));
+  });
+
+  it("marks a disabled base, offers to enable it again and holds back documents for it", async () => {
+    seed({ bases: [{ id: "kb_1", name: "runbooks", description: "ops notes", documentCount: 2, chunkCount: 10, updatedAt: "2026-08-31T00:00:00.000Z", isActive: false }] });
+    renderClient();
+    await waitFor(() => expect(screen.getByText("knowledgePage.disabledBadge")).toBeInTheDocument());
+    expect(screen.getByText("ops notes")).toBeInTheDocument();
+    expect(screen.getByText("knowledgePage.ingestDisabledBase:runbooks")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "knowledgePage.enableBaseAria:runbooks" }));
+    await waitFor(() => expect(post()).toContainEqual({ action: "update_base", knowledgeBaseId: "kb_1", isActive: true }));
+  });
+
+  it("renames a base", async () => {
+    renderClient();
+    await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "knowledgePage.editBaseAria:runbooks" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("knowledgePage.namePlaceholder"), { target: { value: "Runbooks 2026" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "common.saveChanges" }));
+    await waitFor(() => expect(post()).toContainEqual({ action: "update_base", knowledgeBaseId: "kb_1", name: "Runbooks 2026", description: null }));
+  });
+
+  it("opens a document with its content and saves only what changed", async () => {
+    seed();
+    const list = mocks.csrfFetch.getMockImplementation()!;
+    mocks.csrfFetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      const body = init?.method === "POST" ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
+      if (body?.action === "get_document") return { document: { id: "doc_1", title: "restart nginx", content: "systemctl restart nginx" } };
+      if (body?.action === "update_document") return { document: { id: "doc_1" }, chunkCount: 1, changed: true };
+      return list(url, init);
+    });
+    renderClient();
+    await waitFor(() => expect(screen.getByText("restart nginx")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "knowledgePage.editDocumentAria:restart nginx" }));
+    const dialog = await screen.findByRole("dialog");
+    const content = within(dialog).getByLabelText("knowledgePage.docContentLabel") as HTMLTextAreaElement;
+    await waitFor(() => expect(content.value).toBe("systemctl restart nginx"));
+    // Nothing changed yet: nothing to save.
+    expect(within(dialog).getByRole("button", { name: "common.saveChanges" })).toBeDisabled();
+    fireEvent.change(content, { target: { value: "systemctl reload nginx" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "common.saveChanges" }));
+    await waitFor(() => expect(post()).toContainEqual({ action: "update_document", documentId: "doc_1", content: "systemctl reload nginx" }));
+  });
+
+  it("lets a reader view a document without offering to change it", async () => {
+    seed();
+    const list = mocks.csrfFetch.getMockImplementation()!;
+    mocks.csrfFetch.mockImplementation(async (url: string, init?: RequestInit) =>
+      init?.method === "POST" ? { document: { id: "doc_1", title: "restart nginx", content: "systemctl restart nginx" } } : list(url, init));
+    renderClient(false);
+    await waitFor(() => expect(screen.getByText("restart nginx")).toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "knowledgePage.viewDocumentAria:restart nginx" }));
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() => expect((within(dialog).getByLabelText("knowledgePage.docContentLabel") as HTMLTextAreaElement).value).toBe("systemctl restart nginx"));
+    expect(within(dialog).getByLabelText("knowledgePage.docContentLabel")).toHaveAttribute("readonly");
+    expect(within(dialog).queryByRole("button", { name: "common.saveChanges" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /knowledgePage.editBaseAria/ })).not.toBeInTheDocument();
+  });
+});

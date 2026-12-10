@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
-import { listTemplates, createTemplate, updateTemplate, deleteTemplate } from "@/lib/command-template/service";
+import { listTemplatePage, createTemplate, updateTemplate, deleteTemplate } from "@/lib/command-template/service";
 import { auditUserAction } from "@/lib/audit/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -12,7 +12,7 @@ import { createCommandTemplateSchema, updateCommandTemplateSchema } from "@/lib/
 
 import { ValidationError } from "@/lib/errors";
 import { localizeBuiltinTemplate } from "@/lib/command-template/builtin-labels";
-import { redactTemplateBody } from "@/lib/command-template/visibility";
+import { serializeTemplateForViewer, type TemplateActor } from "@/lib/command-template/visibility";
 import { t as translate } from "@/lib/i18n/translations";
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,8 @@ function auditTemplateDetail(template: { id: string; name?: string | null; isBui
 	};
 }
 
-function templateActor(session: SessionPayload) {
+/** The same rule as templateActorFor (lib/command-template/visibility), which the templates page applies. */
+function templateActor(session: SessionPayload): TemplateActor {
 	return {
 		userId: session.userId,
 		// Cross-user template cleanup: a platform administrator (role:manage), or whoever governs deployments and
@@ -40,16 +41,13 @@ function templateActor(session: SessionPayload) {
 export async function GET(request: Request) {
 	return withApiRoute(request, { permission: "command:read", rateLimit: GENERAL_READ_LIMIT, optionalTokenPermissions: ["command:approve"], errorStatus: 500, errorMessage: apiCopy("apiCopy.server.error.dfe0c2e8") }, async ({ session }) => {
 		const locale = await requestLocale(request);
-		const templates = (await listTemplates(200, session)).map((row) => localizeBuiltinTemplate(row, (key) => translate(key, locale)));
-		// Another author's command bodies stay hidden from non-approvers, as on /deployments (R14 D5-02).
-		const serialized = templates.map((row) => redactTemplateBody(row, session)).map((t) => ({
-			id: t.id, name: t.name, description: t.description,
-			command: t.command, rollbackCommand: t.rollbackCommand, variables: t.variables, tags: t.tags,
-			isBuiltin: t.isBuiltin,
-			createdAt: t.createdAt.toISOString(),
-			creator: t.creator ? { username: t.creator.username, displayName: t.creator.displayName } : null,
-		}));
-		return NextResponse.json({ templates: serialized });
+		const page = await listTemplatePage(session);
+		const templates = page.rows.map((row) => localizeBuiltinTemplate(row, (key) => translate(key, locale)));
+		// Another author's command bodies stay hidden from non-approvers, as on /deployments (R14 D5-02); each row
+		// also says so, and whether this reader may change it.
+		const actor = templateActor(session);
+		const serialized = templates.map((row) => serializeTemplateForViewer(row, session, actor));
+		return NextResponse.json({ templates: serialized, truncated: page.truncated, limit: page.limit });
 	});
 }
 

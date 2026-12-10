@@ -1,10 +1,14 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * GET /api/itsm/events — recent ITSM event log (ticket:manage)
+ * GET  /api/itsm/events — recent ITSM event log (ticket:manage); `?attention=1` lists the outbound
+ *      deliveries that wait for an operator instead
+ * POST /api/itsm/events — settle one of those: { eventId, received } (received: the receiver has it, do
+ *      not send again; otherwise queue it once more)
  */
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { auditUserAction } from "@/lib/audit/service";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -27,6 +31,7 @@ const eventsQuerySchema = z.object({
 		(value) => (value === "" || value == null ? undefined : value),
 		z.coerce.number().int().min(1).max(200).default(50),
 	),
+	attention: z.enum(["1", "true"]).optional(),
 });
 
 export async function GET(request: Request) {
@@ -39,7 +44,7 @@ export async function GET(request: Request) {
 			errorMessage: apiCopy("apiCopy.failed.to.list.itsm.events.18cabf07"),
 		},
 		async ({ session }) => {
-			const { connectionId, ticketId, limit } = parseSearchParams(
+			const { connectionId, ticketId, limit, attention } = parseSearchParams(
 				request,
 				eventsQuerySchema,
 			);
@@ -47,6 +52,7 @@ export async function GET(request: Request) {
 				connectionId,
 				ticketId,
 				limit,
+				needsAttention: attention !== undefined,
 				session,
 			});
 			return NextResponse.json({ events });
@@ -58,6 +64,12 @@ const reconciliation = z.object({ eventId: z.string().min(1).max(256), received:
 
 export async function POST(request: Request) {
 	return withApiRoute(request, { permission: "ticket:manage", rateLimit: GENERAL_WRITE_LIMIT, bodySchema: reconciliation }, async ({ session, body }) => {
-		return NextResponse.json(await reconcileDelivery(session, body.eventId, body.received));
+		const result = await reconcileDelivery(session, body.eventId, body.received);
+		await auditUserAction(session.userId, "itsm.connection.update", {
+			eventId: result.id,
+			reconciled: body.received ? "received" : "resend",
+			status: result.status,
+		}, undefined, session.currentTeamId);
+		return NextResponse.json(result);
 	});
 }

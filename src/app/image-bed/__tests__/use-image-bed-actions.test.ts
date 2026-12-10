@@ -1,5 +1,6 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@/lib/http/api-client-error";
 
 /**
  * Tests for `useImageBedActions`.
@@ -169,6 +170,41 @@ describe("useImageBedActions", () => {
 			Object.defineProperty(big, "size", { value: 21 * 1024 * 1024 });
 			await act(async () => { await result.current.handleUpload(fileList([big])); });
 			expect(mocks.csrfFetch.mock.calls.filter((c) => c[0] === "/api/images/upload")).toHaveLength(0);
+		});
+
+		// S3-P1-4: the sixth picture of a selection used to fail for good on the upload rate limit.
+		it("waits out a 429 and sends the same picture again", async () => {
+			vi.useFakeTimers();
+			try {
+				mocks.csrfFetch
+					.mockRejectedValueOnce(new ApiError(429, { code: "RATE_LIMITED", message: "请求过于频繁", retryAfterMs: 2_000 }))
+					.mockResolvedValue({});
+				const fill = (key: string, vars?: Record<string, string | number>) =>
+					key === "imageBedPage.queue.rateLimited" ? `wait ${String(vars?.seconds)}s` : key;
+				const { args } = setup({ t: fill });
+				const { result } = renderHook(() => useImageBedActions(args as never));
+				let done: Promise<void> | undefined;
+				await act(async () => {
+					done = result.current.handleUpload(fileList([imageFile("a.png")]));
+					await vi.advanceTimersByTimeAsync(0);
+				});
+				// Refused once: the item says it is waiting, and how long.
+				expect(mocks.csrfFetch.mock.calls.filter((c) => c[0] === "/api/images/upload")).toHaveLength(1);
+				expect(result.current.uploadProgress?.queue[0]).toMatchObject({ status: "uploading", message: "wait 2s" });
+
+				await act(async () => {
+					await vi.advanceTimersByTimeAsync(2_000);
+					await done;
+				});
+				const uploads = mocks.csrfFetch.mock.calls.filter((c) => c[0] === "/api/images/upload");
+				expect(uploads).toHaveLength(2);
+				// The same form, picture included.
+				expect(uploads[1]![1].body).toBe(uploads[0]![1].body);
+				expect(result.current.uploadProgress).toMatchObject({ success: 1, failure: 0 });
+				expect(result.current.uploadProgress?.queue[0]?.status).toBe("success");
+			} finally {
+				vi.useRealTimers();
+			}
 		});
 
 		it("continues the queue after one upload fails", async () => {

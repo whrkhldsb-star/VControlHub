@@ -16,6 +16,8 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
 		layout: "grid-2",
 		saveMessageKey: "settingsClient.schema.section.smtp.saveMessage",
 		headerSwitchKey: "smtp.enabled",
+		// "Send test" with the values on the page: a wrong login shows up here, not at the first real alert.
+		testChannel: "smtp",
 		fields: [
 			{ key: "smtp.enabled", labelKey: "settingsClient.field.smtp.enabled.label", type: "switch" },
 			{
@@ -105,6 +107,7 @@ export const NOTIFICATION_SETTINGS_SECTIONS: SectionDef[] = [
 		layout: "grid-2",
 		saveMessageKey: "settingsClient.schema.section.telegram.saveMessage",
 		headerSwitchKey: "telegram.enabled",
+		testChannel: "telegram",
 		fields: [
 			{ key: "telegram.enabled", labelKey: "settingsClient.field.telegram.enabled.label", type: "switch" },
 			{

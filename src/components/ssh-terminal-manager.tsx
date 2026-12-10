@@ -11,6 +11,15 @@ import { useVisualViewportBox } from "@/components/ssh-terminal-viewport";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { SshTerminalOperatingSystem } from "@/components/ssh-terminal-types";
+import { sshTerminalResumeStore } from "@/components/ssh-terminal-keep-alive";
+
+/**
+ * Whether closing the tab ends a live shell: an SSH session that is connected. Its running programs (an editor,
+ * a long job) die with it, so the close asks first — a misclick on a tab's × used to end them at once.
+ */
+export function closingEndsLiveShell(tab: Pick<SshTerminalTab, "kind" | "status"> | undefined): boolean {
+	return Boolean(tab && (tab.kind ?? "ssh") === "ssh" && tab.status === "connected");
+}
 
 /* ------------------------------------------------------------------ */
 /* SshTerminalManager — multi-tab SSH terminal floating workbench     */
@@ -37,6 +46,13 @@ export type SshTerminalTab = {
 	host: string;
 	operatingSystem?: SshTerminalOperatingSystem;
 	status: TerminalStatus;
+	/** The second, third… shell on one server ("New session"); the first has none. Shown on the tab. */
+	sessionOrdinal?: number;
+	/**
+	 * A new shell, never the one this page last kept for the server: the stored resume id belongs to the
+	 * server's other tab, and resuming it would take that tab's shell over instead of starting another.
+	 */
+	freshSession?: boolean;
 };
 
 export type SshTerminalManagerProps = {
@@ -56,6 +72,14 @@ export type SshTerminalManagerProps = {
 	 * wrong tab.
 	 */
 	onStatusChange: (tabId: string, status: TerminalStatus) => void;
+	/**
+	 * Whether the workbench is folded to its pill. Owned by the provider so that opening a terminal or a remote
+	 * desktop from anywhere brings the workbench back; without it the manager keeps the state itself.
+	 */
+	minimized?: boolean;
+	onMinimizedChange?: (minimized: boolean) => void;
+	/** Bumped by every open request, also one for a tab that is already active: focus goes to that tab. */
+	openSeq?: number;
 };
 
 export function SshTerminalManager({
@@ -65,18 +89,56 @@ export function SshTerminalManager({
 	onTabClose,
 	onClose,
 	onStatusChange,
+	minimized: controlledMinimized,
+	onMinimizedChange,
+	openSeq = 0,
 }: SshTerminalManagerProps) {
 	const { t } = useI18n();
-	const [minimized, setMinimized] = useState(false);
+	const [localMinimized, setLocalMinimized] = useState(false);
+	const minimized = controlledMinimized ?? localMinimized;
+	const setMinimized = useCallback((next: boolean | ((current: boolean) => boolean)) => {
+		const value = typeof next === "function" ? next(minimized) : next;
+		if (onMinimizedChange) onMinimizedChange(value);
+		else setLocalMinimized(value);
+	}, [minimized, onMinimizedChange]);
+	const workbenchRef = useRef<HTMLDivElement | null>(null);
+	// An open request for a tab that already exists changed nothing visible before: with the workbench folded the
+	// click seemed dead. The provider unfolds it; here the keyboard focus follows to the requested tab.
+	useEffect(() => {
+		if (openSeq === 0) return;
+		const timer = window.setTimeout(() => {
+			const root = workbenchRef.current;
+			if (!root) return;
+			// A touch device raises its keyboard for the terminal input: there the tab gets the focus instead.
+			const finePointer = typeof window.matchMedia !== "function" || window.matchMedia("(pointer: fine)").matches;
+			const surface = finePointer
+				? root.querySelector<HTMLElement>("[data-terminal-active='true'] .xterm-helper-textarea")
+				: null;
+			(surface ?? root.querySelector<HTMLElement>("[role='tab'][aria-selected='true']"))?.focus({ preventScroll: true });
+		}, 0);
+		return () => window.clearTimeout(timer);
+	}, [openSeq]);
 	const [confirmCloseAll, setConfirmCloseAll] = useState(false);
+	// A connected SSH tab whose close waits for a confirmation (by id: the tabs may shift meanwhile).
+	const [confirmCloseTabId, setConfirmCloseTabId] = useState<string | null>(null);
 	// Closing a tab or the manager on purpose ends those shells; an unmount for
 	// any other reason (navigation, reload) leaves them resumable.
 	const panelHandles = useRef(new Map<string, SshTerminalPanelHandle | RemoteDesktopPanelHandle>());
+	// "New session" tabs whose server's stored resume id was set aside before their shell connected.
+	const freshSessionsPrepared = useRef(new Set<string>());
 	const closeTab = useCallback((index: number) => {
 		const tab = tabs[index];
 		if (tab) panelHandles.current.get(tab.id)?.endSession();
 		onTabClose(index);
 	}, [tabs, onTabClose]);
+	/** The × of a tab and the close button of its panel: a live shell is closed only once the user confirms it. */
+	const requestCloseTab = useCallback((index: number) => {
+		const tab = tabs[index];
+		if (closingEndsLiveShell(tab)) setConfirmCloseTabId(tab!.id);
+		else closeTab(index);
+	}, [tabs, closeTab]);
+	const confirmCloseIndex = confirmCloseTabId ? tabs.findIndex((tab) => tab.id === confirmCloseTabId) : -1;
+	const confirmCloseTab = confirmCloseIndex >= 0 ? tabs[confirmCloseIndex] : undefined;
 	const closeAll = useCallback(() => {
 		for (const tab of tabs) panelHandles.current.get(tab.id)?.endSession();
 		onClose();
@@ -224,7 +286,7 @@ export function SshTerminalManager({
 				setMinimized(true);
 			}
 		},
-		[activeTabIndex, tabs.length, onTabSelect, minimized, fullscreen, exitFullscreen],
+		[activeTabIndex, tabs.length, onTabSelect, minimized, setMinimized, fullscreen, exitFullscreen],
 	);
 
 	useEffect(() => {
@@ -301,11 +363,16 @@ export function SshTerminalManager({
 						<span className={`h-2 w-2 shrink-0 rounded-full ${statusColor}`} aria-hidden="true" />
 						{tab.kind === "rdp" && <span className="shrink-0 text-[10px] font-semibold text-[var(--text-muted)]">RDP</span>}
 						<span className="max-w-[160px] truncate font-medium">{tab.serverName}</span>
+						{tab.sessionOrdinal ? (
+							<span className="shrink-0 rounded bg-[var(--surface-subtle)] px-1 text-[10px] font-semibold text-[var(--text-muted)]" aria-label={t("sshTerminalManager.sessionOrdinal", { n: tab.sessionOrdinal })} data-testid="ssh-terminal-session-ordinal">
+								{tab.sessionOrdinal}
+							</span>
+						) : null}
 						<button
 							type="button"
 							onClick={(e) => {
 								e.stopPropagation();
-								closeTab(i);
+								requestCloseTab(i);
 							}}
 							aria-label={t("sshTerminalManager.closeTab", { serverName: tab.serverName })}
 							className={cn(
@@ -354,6 +421,7 @@ export function SshTerminalManager({
 
 			{/* Expanded workbench — hidden via CSS when minimized so panels never unmount */}
 			<div
+				ref={workbenchRef}
 				role="region"
 				data-ssh-terminal-dialog="true"
 				data-mobile-fullscreen="true"
@@ -421,6 +489,8 @@ export function SshTerminalManager({
 									// (especially on mobile) must not drop every PTY.
 									// Escape intentionally closes only the active tab.
 									if (tabs.length > 1) setConfirmCloseAll(true);
+									// A single live shell is asked about too: its programs end with it.
+									else if (closingEndsLiveShell(tabs[0])) setConfirmCloseTabId(tabs[0]!.id);
 									else closeAll();
 								}}
 								aria-label={t("sshTerminalModal.ariaClose")}
@@ -443,9 +513,8 @@ export function SshTerminalManager({
 				{/* Terminal panels — always mounted; only active tab is visible.
 				    Minimize does NOT unmount these (keeps WebSocket + xterm alive). */}
 				<div className="flex min-h-0 flex-1 flex-col">
-					{tabs.map((tab, i) => tab.kind === "rdp" ? (
+					{tabs.map((tab, i) => <div key={tab.id} className="contents" data-terminal-active={i === activeTabIndex ? "true" : undefined}>{tab.kind === "rdp" ? (
 						<RemoteDesktopPanel
-							key={tab.id}
 							ref={(handle) => {
 								if (handle) panelHandles.current.set(tab.id, handle);
 								else panelHandles.current.delete(tab.id);
@@ -461,10 +530,19 @@ export function SshTerminalManager({
 						/>
 					) : (
 						<SshTerminalPanel
-							key={tab.id}
 							ref={(handle) => {
-								if (handle) panelHandles.current.set(tab.id, handle);
-								else panelHandles.current.delete(tab.id);
+								if (handle) {
+									// Before this panel's connection reads the stored resume id (after its terminal has
+									// loaded): a "New session" starts its own shell instead of taking over the other
+									// tab's. That tab keeps its id in memory and reconnects to its own shell.
+									if (tab.freshSession && !freshSessionsPrepared.current.has(tab.id)) {
+										freshSessionsPrepared.current.add(tab.id);
+										sshTerminalResumeStore(tab.serverId).save(null);
+									}
+									panelHandles.current.set(tab.id, handle);
+								} else {
+									panelHandles.current.delete(tab.id);
+								}
 							}}
 							serverId={tab.serverId}
 							serverName={tab.serverName}
@@ -476,9 +554,12 @@ export function SshTerminalManager({
 							fullscreen={fullscreen}
 							onToggleFullscreen={toggleFullscreen}
 							onClose={() => onTabClose(i)}
+							// The panel's own close button asks like the tab's ×: a connected shell ends only once the
+							// user confirmed it (closeTab then ends it through the panel's handle).
+							onCloseRequest={() => requestCloseTab(i)}
 							onStatusChange={(status) => onStatusChange(tab.id, status)}
 						/>
-					))}
+					)}</div>)}
 				</div>
 			</div>
 
@@ -493,6 +574,18 @@ export function SshTerminalManager({
 					closeAll();
 				}}
 				onCancel={() => setConfirmCloseAll(false)}
+			/>
+			<ConfirmDialog
+				open={Boolean(confirmCloseTab)}
+				title={t("sshTerminalManager.closeConnectedTitle", { serverName: confirmCloseTab?.serverName ?? "" })}
+				description={t("sshTerminalManager.closeConnectedDescription")}
+				confirmLabel={t("sshTerminalManager.closeConnectedConfirm")}
+				cancelLabel={t("common.cancel")}
+				onConfirm={() => {
+					setConfirmCloseTabId(null);
+					if (confirmCloseIndex >= 0) closeTab(confirmCloseIndex);
+				}}
+				onCancel={() => setConfirmCloseTabId(null)}
 			/>
 		</div>
 	);

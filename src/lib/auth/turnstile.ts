@@ -57,6 +57,38 @@ export async function verifyTurnstileToken(config: TurnstileConfig, token: unkno
 }
 
 /**
+ * Whether a settings write leaves Turnstile on with a pair of keys that has not been proven to work: both keys
+ * set, and the site key or the secret differs from the pair in force. Clearing either key (turning it off) never
+ * needs a proof.
+ */
+export function turnstileProbeNeeded(current: TurnstileConfig, next: TurnstileConfig): boolean {
+  const site = next.siteKey.trim();
+  const secret = next.secretKey.trim();
+  return Boolean(site && secret && (site !== current.siteKey.trim() || secret !== current.secretKey.trim()));
+}
+
+export type TurnstileProbeVerdict = { ok: true } | { ok: false; reason: "missing" | "rejected" | "unreachable"; codes?: string };
+
+/**
+ * The proof a new pair of keys works before it guards the login: a widget token the administrator's browser got
+ * from the candidate site key, verified with the candidate secret. A site key and secret of two different widgets
+ * each pass alone and refuse every login together — the administrator's own included. Unlike a login, an
+ * unreachable Cloudflare fails this closed: nothing was proven.
+ */
+export async function verifyTurnstileProbe(candidate: TurnstileConfig, token: unknown): Promise<TurnstileProbeVerdict> {
+  if (typeof token !== "string" || !token.trim()) return { ok: false, reason: "missing" };
+  let result: SiteverifyResult;
+  try {
+    result = await siteverify(candidate.secretKey.trim(), token.trim().slice(0, 2048));
+  } catch (error) {
+    logger.warn("Turnstile key check unreachable; the new keys were not saved", { error: error instanceof Error ? error.message : String(error) });
+    return { ok: false, reason: "unreachable" };
+  }
+  if (result.success === true) return { ok: true };
+  return { ok: false, reason: "rejected", codes: (result["error-codes"] ?? []).join(",").slice(0, 120) };
+}
+
+/**
  * Whether Cloudflare knows this secret: asked with a token that cannot be
  * valid, a good secret answers "invalid-input-response", a wrong one
  * "invalid-input-secret". Null when it is fine or Cloudflare cannot be reached.
