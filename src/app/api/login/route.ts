@@ -46,6 +46,12 @@ const loginFormSchema = z.object({
 	remember: z.string().optional(),
 });
 
+/** Which field of the sign-in form was refused, as the code /login shows a sentence for (see LOGIN_ERROR_DETAILS). */
+function loginFormIssueCode(issue: { path?: PropertyKey[]; code?: string } | undefined): "username_required" | "username_too_long" | "password_required" {
+	if (issue?.path?.[0] === "password") return "password_required";
+	return issue?.code === "too_big" ? "username_too_long" : "username_required";
+}
+
 function safeNextPath(nextValue: FormDataEntryValue | null) {
 	// Rejects protocol-relative forms in either slash direction (`//host`,
 	// `/\host` — WHATWG normalizes backslashes) plus control characters; see
@@ -123,8 +129,9 @@ export async function POST(request: Request) {
 		};
 		const parsed = loginFormSchema.safeParse(formRaw);
 		if (!parsed.success) {
-			const firstError = Object.values(parsed.error.flatten().fieldErrors)[0]?.[0] ?? "Validation failed";
-			const params = new URLSearchParams({ error: "invalid", detail: firstError });
+			// A code the login page turns into a sentence in its language; it used to carry the schema's English
+			// sentence, which the page did not show at all.
+			const params = new URLSearchParams({ error: "invalid", detail: loginFormIssueCode(parsed.error.issues[0]) });
 			return redirectWithRelativeLocation(`/login?${params.toString()}`);
 		}
 		const { password } = parsed.data;

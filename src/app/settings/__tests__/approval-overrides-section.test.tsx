@@ -96,24 +96,76 @@ describe("ApprovalOverridesSection", () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
   });
 
-  it("warns before saving a relaxing edit, sends the version it started from, and reloads on a 409", async () => {
+  it("warns before saving a relaxing edit, sends the version it started from, and keeps the draft beside the latest values on a 409", async () => {
+    const patches: unknown[] = [];
+    let reads = 0;
+    respond({
+      "GET /api/settings/approval-overrides": () => {
+        reads += 1;
+        // Someone else saved version 4 meanwhile.
+        return reads === 1 ? list() : list({ overrides: [{ ...list().overrides[0]!, version: 4, aiMaxAutomationMode: "plan", description: "Changed elsewhere" }] });
+      },
+      "PATCH /api/settings/approval-overrides/rule_1": (init: RequestInit | undefined) => {
+        patches.push(JSON.parse(String(init?.body)));
+        if (patches.length === 1) throw new ApiError(409, { message: "version_conflict" });
+        return { override: {} };
+      },
+    });
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    let form = screen.getByRole("form", { name: "Edit approval policy rule" });
+    expect(within(form).getByText("This rule relaxes the platform defaults")).toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("Note (optional)"), { target: { value: "Mine" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
+    // The list was read again, and the draft is still there with the latest values beside it.
+    const conflict = await screen.findByTestId("approval-override-conflict");
+    expect(within(conflict).getByText("Someone else changed this rule")).toBeInTheDocument();
+    expect(conflict.querySelector("[data-field='aiMaxAutomationMode'] dd")).toHaveTextContent("Plan only");
+    form = screen.getByRole("form", { name: "Edit approval policy rule" });
+    expect(within(form).getByLabelText("Note (optional)")).toHaveValue("Mine");
+    expect(patches[0]).toMatchObject({ expectedVersion: 3, teamId: "team_a", commandApprovalPolicy: "never" });
+    // Saving is held until the administrator decides; keeping the draft takes the new version.
+    expect(within(form).getByRole("button", { name: "Save rule" })).toBeDisabled();
+    fireEvent.click(within(conflict).getByRole("button", { name: "Keep my changes" }));
+    fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
+    await waitFor(() => expect(patches).toHaveLength(2));
+    expect(patches[1]).toMatchObject({ expectedVersion: 4, description: "Mine" });
+  });
+
+  it("says the scope is taken when an edit moves a rule onto another rule's scope, without a version conflict", async () => {
     const patches: unknown[] = [];
     respond({
       "GET /api/settings/approval-overrides": list(),
       "PATCH /api/settings/approval-overrides/rule_1": (init: RequestInit | undefined) => {
         patches.push(JSON.parse(String(init?.body)));
-        throw new ApiError(409, { message: "version_conflict" });
+        throw new ApiError(409, { message: "scope_exists" });
       },
     });
     render(<ApprovalOverridesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: "Edit approval policy rule" });
-    expect(within(form).getByText("This rule relaxes the platform defaults")).toBeInTheDocument();
+    fireEvent.change(within(form).getByLabelText("Customer"), { target: { value: "team_b" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
-    expect(await screen.findByText("Someone else changed the rules")).toBeInTheDocument();
-    expect(patches[0]).toMatchObject({ expectedVersion: 3, teamId: "team_a", commandApprovalPolicy: "never" });
-    // The list was read again.
-    await waitFor(() => expect(fetchMock.mock.calls.filter(([url, init]) => url === "/api/settings/approval-overrides" && !init?.method).length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(await within(form).findByText(/A rule for this customer \/ tag already exists/)).toBeInTheDocument();
+    expect(screen.queryByTestId("approval-override-conflict")).not.toBeInTheDocument();
+    // Nothing to decide about: the draft can be changed and saved again at once.
+    expect(within(form).getByRole("button", { name: "Save rule" })).not.toBeDisabled();
+  });
+
+  it("asks before a Cancel throws an edited draft away", async () => {
+    respond({ "GET /api/settings/approval-overrides": list() });
+    render(<ApprovalOverridesSection />);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+    const form = screen.getByRole("form", { name: "Edit approval policy rule" });
+    fireEvent.change(within(form).getByLabelText("Note (optional)"), { target: { value: "Half typed" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("Discard unsaved changes?")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(within(screen.getByRole("form", { name: "Edit approval policy rule" })).getByLabelText("Note (optional)")).toHaveValue("Half typed");
+    fireEvent.click(within(screen.getByRole("form", { name: "Edit approval policy rule" })).getByRole("button", { name: "Cancel" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard changes" }));
+    await waitFor(() => expect(screen.queryByRole("form", { name: "Edit approval policy rule" })).not.toBeInTheDocument());
   });
 
   it("deletes with the expected version after an explicit confirmation", async () => {
@@ -129,7 +181,12 @@ describe("ApprovalOverridesSection", () => {
     await waitFor(() => expect(deletes).toEqual([{ expectedVersion: 3 }]));
   });
 
-  it("previews the effective policy for servers", async () => {
+  it("previews the effective policy for servers picked by name, customer or tag", async () => {
+    const servers = [
+      { id: "srv_1", name: "web-1", host: "10.0.0.1", teamName: "Acme", policyTags: ["prod"] },
+      { id: "srv_2", name: "db-1", host: "10.0.0.2", teamName: "Beta", policyTags: ["prod", "pci"] },
+      { id: "srv_3", name: "lab", host: "10.0.0.3", teamName: "Acme", policyTags: [] },
+    ];
     respond({
       "GET /api/settings/approval-overrides": list(),
       "POST /api/settings/approval-overrides/resolve": (init: RequestInit | undefined) => {
@@ -143,9 +200,18 @@ describe("ApprovalOverridesSection", () => {
         };
       },
     });
-    const { container } = render(<ApprovalOverridesSection />);
+    const { container } = render(<ApprovalOverridesSection serverOptions={servers} />);
     await screen.findByText("Customer: Acme");
-    fireEvent.change(screen.getByLabelText("Server IDs to preview"), { target: { value: "srv_1, srv_2 srv_1" } });
+    const search = screen.getByLabelText("Search servers to preview");
+    // By customer: both of Acme's servers are offered.
+    fireEvent.change(search, { target: { value: "acme" } });
+    expect(container.querySelectorAll("[data-preview-option]")).toHaveLength(2);
+    fireEvent.click(container.querySelector("[data-preview-option='srv_1']")!);
+    // By tag: the one chosen already is not offered again.
+    fireEvent.change(search, { target: { value: "prod" } });
+    expect([...container.querySelectorAll("[data-preview-option]")].map((option) => option.getAttribute("data-preview-option"))).toEqual(["srv_2"]);
+    fireEvent.click(container.querySelector("[data-preview-option='srv_2']")!);
+    expect(screen.getByTestId("policy-preview-selection")).toHaveTextContent("2 servers chosen");
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText("Overrides apply")).toBeInTheDocument();
     expect(container.querySelector("[data-effective='commandApprovalPolicy']")).toHaveTextContent("Always require review");

@@ -10,6 +10,7 @@ import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { SERVICE_CATALOG } from "@/lib/quick-service/catalog";
 import { getRemoteApps } from "@/lib/quick-service/app-source-sync";
+import { quickServiceSearchHref } from "./quick-service-href";
 
 export const dynamic = "force-dynamic";
 
@@ -124,13 +125,17 @@ export async function GET(request: Request) {
 				orderBy: [{ category: "asc" }, { name: "asc" }],
 				distinct: ["slug"],
 				take,
-				select: { slug: true, name: true, description: true },
+				select: { slug: true, name: true, description: true, serverId: true },
 			});
 			const remoteApps = await getRemoteApps(undefined, { searchQuery: q, limit: take });
+			// An installed app is listed on the installed tab of its target only (the store lists what is not
+			// installed there), so an installation comes first and links there.
 			const matches = [
-				...SERVICE_CATALOG.filter(item => includesQuery([item.name, item.slug, item.description, "catalog"], q)),
-				...installed,
-				...remoteApps.filter(item => includesQuery([item.name, item.slug, item.description, item.sourceName], q)),
+				...installed.map((item) => ({ ...item, href: quickServiceSearchHref({ tab: "installed", slug: item.slug, name: item.name, serverId: item.serverId }) })),
+				...SERVICE_CATALOG.filter(item => includesQuery([item.name, item.slug, item.description, "catalog"], q))
+					.map((item) => ({ ...item, href: quickServiceSearchHref({ tab: "store", slug: item.slug, name: item.name }) })),
+				...remoteApps.filter(item => includesQuery([item.name, item.slug, item.description, item.sourceName], q))
+					.map((item) => ({ ...item, href: quickServiceSearchHref({ tab: "community", slug: item.slug, name: item.name }) })),
 			];
 			const seen = new Set<string>();
 			const quickServices = matches.filter(item => {
@@ -143,7 +148,7 @@ export async function GET(request: Request) {
 				id: `quick-service:${item.slug}`,
 				label: item.name,
 				description: item.description,
-				href: "/quick-services",
+				href: item.href,
 				icon: "⚡",
 				category: "quick-service" as const,
 			})));

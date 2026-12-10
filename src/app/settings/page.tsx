@@ -6,6 +6,7 @@ import { getRuntimeSettingSummaries } from "@/lib/runtime-settings/service";
 import { getAvailableDefaultPageOptions } from "@/lib/preferences/user-preferences";
 import { isPlatformAdmin as checkPlatformAdmin } from "@/lib/system/platform-admin";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { listAllServerPickerOptions } from "@/lib/server/option-pages";
 
 import { UnifiedSettingsPageClient } from "./unified-settings-page-client";
 import { PageShell } from "@/components/page-shell";
@@ -31,7 +32,7 @@ export default async function SettingsPage() {
 		sessionHasPermission(session, permission),
 	);
 
-	const [settings, runtimeSettings, settingUpdateMetadata] = canManage
+	const [settings, runtimeSettings, settingUpdateMetadata, policyPreviewServers] = canManage
 		? await Promise.all([
 			// Masked read: sensitive values (smtp.pass, telegram.botToken, …)
 			// must not ship to the browser in the SSR payload. The save path
@@ -39,8 +40,10 @@ export default async function SettingsPage() {
 			getAllSettingsMasked(),
 			getRuntimeSettingSummaries(),
 			getSettingUpdateMetadata(SETTINGS_AUDIT_KEYS),
+			// The approval-policy preview picks servers by name, customer and tag, not by typed ids.
+			canManagePolicyOverrides ? listAllServerPickerOptions() : Promise.resolve(undefined),
 		])
-		: [{}, [], {}];
+		: [{}, [], {}, undefined];
 	// Show each runtime knob's effective value: without a database row that is
 	// the environment variable (or the built-in default), not the default alone.
 	const effectiveSettings: Record<string, string> = { ...settings };
@@ -56,6 +59,7 @@ export default async function SettingsPage() {
 				canManage={canManage}
 				isPlatformAdmin={isPlatformAdmin}
 				canManagePolicyOverrides={canManagePolicyOverrides}
+				policyPreviewServers={policyPreviewServers}
 				defaultPageOptions={defaultPageOptions}
 			/>
 		</PageShell>

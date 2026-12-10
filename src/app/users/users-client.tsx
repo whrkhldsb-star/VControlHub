@@ -8,10 +8,11 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { EmptyState, ListPanel, ListRow, PageHeader, Toolbar } from "@/components/page-shell";
 import { Pagination } from "@/components/pagination";
 import { SkeletonList } from "@/components/skeleton";
-import { formatDate } from "@/lib/datetime/format";
+import { formatDate, formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import {
+  OneTimePasswordDialog,
   UsersCreateForm,
   UsersResetPasswordDialog,
   statusLabel,
@@ -23,7 +24,7 @@ import {
 } from "./users-forms";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { ActionButton } from "@/components/action-button";
+import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Plus, Search } from "@/components/icons";
 import { StatusBadge } from "@/components/status-badge";
@@ -46,7 +47,12 @@ type UserInfo = {
   accountType: "admin" | "customer";
   customer: { id: string; name: string; deleted: boolean } | null;
   identityTemplate: IdentityTemplateOption | null;
+  /** Locked for every address until then (sent to those who may lift it); null when it is not. */
+  loginLockedUntil?: string | null;
 };
+
+/** The directory's status filter; "" is every state. */
+const STATUS_FILTERS = ["", "ACTIVE", "DISABLED", "PENDING_PASSWORD_RESET"] as const;
 
 const EMPTY_CREATE_FORM: CreateUserFormState = { username: "", displayName: "", password: "", accountType: "customer", teamId: "", identityTemplateId: "identity:viewer" };
 
@@ -78,8 +84,12 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
 }) {
   const { t, locale } = useI18n();
   const { addToast } = useToast();
-  const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({ page: "1", q: "" });
+  const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({ page: "1", q: "", status: "", customer: "" });
   const page = Math.max(1, Number.parseInt(urlState.page || "1", 10) || 1);
+  // Narrow the directory to one state, one customer, the platform administrators or the accounts without a customer.
+  const statusFilter = (STATUS_FILTERS as readonly string[]).includes(urlState.status || "") ? urlState.status || "" : "";
+  const customerFilter = urlState.customer || "";
+  const filtered = Boolean(statusFilter || customerFilter);
   const setPage = (value: number) => setUrlField("page", String(Math.max(1, value)));
   // The box stays controlled; the query the list reads lags behind it while typing.
   const searchQuery = urlState.q || "";
@@ -119,7 +129,9 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
     const gen = ++fetchGenRef.current;
     setLoadFailed(false);
     try {
-      const query = search ? `&q=${encodeURIComponent(search)}` : "";
+      const query = (search ? `&q=${encodeURIComponent(search)}` : "")
+        + (statusFilter ? `&status=${encodeURIComponent(statusFilter)}` : "")
+        + (customerFilter ? `&customer=${encodeURIComponent(customerFilter)}` : "");
       const data = await csrfFetch(`/api/users?page=${page}&pageSize=${USER_PAGE_SIZE}${query}`) as { users?: UserInfo[]; total?: number } | UserInfo[];
       // Ignore out-of-order responses from rapid pagination.
       if (gen !== fetchGenRef.current) return;
@@ -136,7 +148,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
     finally {
       if (gen === fetchGenRef.current) setLoading(false);
     }
-  }, [t, page, search, addToast]);
+  }, [t, page, search, statusFilter, customerFilter, addToast]);
 
   useEffect(() => {
     setLoading(true);
@@ -154,10 +166,10 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
       csrfFetch<{ teams: CustomerOption[] }>("/api/teams"),
       csrfFetch<{ templates: IdentityTemplateOption[] }>("/api/identity-templates"),
     ]).then(([teamData, templateData]) => {
-      setCustomers(teamData.teams);
-      setTemplates(templateData.templates);
+      setCustomers(teamData.teams ?? []);
+      setTemplates(templateData.templates ?? []);
       setOptionsLoaded(true);
-      const firstCustomer = teamData.teams[0]?.id ?? "";
+      const firstCustomer = teamData.teams?.[0]?.id ?? "";
       setCreateForm((form) => form.teamId ? form : { ...form, teamId: firstCustomer });
       setCreateBaseline((form) => form.teamId ? form : { ...form, teamId: firstCustomer });
       setOptionsError(null);
@@ -208,7 +220,10 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
   const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty: createDirty, onDiscard: closeCreateForm });
 
   // Something to search once the directory has shown an account, and for as long as a search is typed.
-  const showSearch = seenAccounts || searchQuery !== "";
+  const showSearch = seenAccounts || searchQuery !== "" || filtered;
+
+  // The password just set for an account, shown once with a copy button (create and reset).
+  const [oneTimePassword, setOneTimePassword] = useState<{ username: string; password: string } | null>(null);
 
   const handleCreate = async () => {
     const submitted = createForm;
@@ -224,6 +239,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
         }),
       });
       addToast("success", t("usersPage.success.created", { name: submitted.username }));
+      setOneTimePassword({ username: submitted.username, password: submitted.password });
       if (latestCreateForm.current === submitted) {
         const fresh = { ...EMPTY_CREATE_FORM, teamId: customers[0]?.id ?? "" };
         setCreateForm(fresh);
@@ -310,6 +326,7 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
         body: JSON.stringify({ userId: resetPasswordUser.id, action: "reset_password", newPassword: resetPasswordValue }),
       });
       addToast("success", t("usersPage.success.passwordReset", { name: resetPasswordUser.username }));
+      setOneTimePassword({ username: resetPasswordUser.username, password: resetPasswordValue });
       setResetPasswordUser(null);
       setResetPasswordValue("");
       // The reset sets mustChangePassword; without a refetch the row keeps
@@ -320,6 +337,27 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
       setResetError(messageFromError(err, t("usersPage.error.resetFailed", { name: resetPasswordUser.username })));
     } finally {
       setResetting(false);
+    }
+  };
+
+  // Lifting a sign-in lockout: an owner locked out by failed sign-ins (from anywhere, for the whole account) had to
+  // wait it out. Changes nothing else of the account, so it is not asked first.
+  const [unlockingUserId, setUnlockingUserId] = useState<string | null>(null);
+  const handleUnlockLogin = async (user: UserInfo) => {
+    if (unlockingUserId) return;
+    setUnlockingUserId(user.id);
+    try {
+      await csrfFetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: user.id, action: "unlock_login" }),
+      });
+      addToast("success", t("usersPage.success.unlocked", { name: user.username }));
+      await fetchUsers();
+    } catch (err) {
+      addToast("error", messageFromError(err, t("usersPage.error.unlockFailed", { name: user.username })));
+    } finally {
+      setUnlockingUserId(null);
     }
   };
 
@@ -357,24 +395,52 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
         title={t("usersPage.title2")}
         count={loading ? "…" : total || users.length}
         actions={showSearch ? (
-          <div className="relative w-full sm:w-64">
-            <Search size={14} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
-            <input
-              type="search"
-              value={searchQuery}
-              maxLength={100}
-              aria-label={t("usersPage.search.label")}
-              placeholder={t("usersPage.search.placeholder")}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onKeyDown={(event) => {
-                // Enter asks at once; the Enter that confirms an input method's candidate is part of the typing.
-                if (event.key !== "Enter" || isImeComposition(event)) return;
-                event.preventDefault();
-                if (debouncedSearch !== searchQuery) setDebouncedSearch(searchQuery);
-                else { setLoading(true); void fetchUsers(); }
-              }}
-              className={cn(UI_INPUT, "pl-9")}
-            />
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <select
+              value={statusFilter}
+              aria-label={t("usersPage.filter.status")}
+              onChange={(event) => patchUrl({ status: event.target.value, page: "1" })}
+              className={cn(UI_INPUT, "w-auto")}
+            >
+              <option value="">{t("usersPage.filter.allStatuses")}</option>
+              {STATUS_FILTERS.filter(Boolean).map((status) => <option key={status} value={status}>{statusLabel(status, t)}</option>)}
+            </select>
+            {/* Only an administrator sees more than one customer's accounts; a customer account's colleagues are all its own. */}
+            {canManage ? (
+              <select
+                value={customerFilter}
+                aria-label={t("usersPage.filter.customer")}
+                onChange={(event) => patchUrl({ customer: event.target.value, page: "1" })}
+                className={cn(UI_INPUT, "w-auto max-w-[14rem]")}
+              >
+                <option value="">{t("usersPage.filter.allAccounts")}</option>
+                <option value="admins">{t("usersPage.filter.admins")}</option>
+                <option value="none">{t("usersPage.noCustomer")}</option>
+                {customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
+                {/* A customer from the address that the list above does not hold (archived, not loaded yet): shown, not lost. */}
+                {customerFilter && customerFilter !== "admins" && customerFilter !== "none" && !customers.some((customer) => customer.id === customerFilter)
+                  ? <option value={customerFilter}>{customerFilter}</option> : null}
+              </select>
+            ) : null}
+            <div className="relative w-full sm:w-64">
+              <Search size={14} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+              <input
+                type="search"
+                value={searchQuery}
+                maxLength={100}
+                aria-label={t("usersPage.search.label")}
+                placeholder={t("usersPage.search.placeholder")}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  // Enter asks at once; the Enter that confirms an input method's candidate is part of the typing.
+                  if (event.key !== "Enter" || isImeComposition(event)) return;
+                  event.preventDefault();
+                  if (debouncedSearch !== searchQuery) setDebouncedSearch(searchQuery);
+                  else { setLoading(true); void fetchUsers(); }
+                }}
+                className={cn(UI_INPUT, "pl-9")}
+              />
+            </div>
           </div>
         ) : undefined}
         empty={
@@ -395,6 +461,12 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
                 title={t("common.noMatches")}
                 text={t("usersPage.search.noMatches", { query: search })}
                 action={<ActionButton size="sm" variant="secondary" onClick={() => { setSearchQuery(""); setDebouncedSearch(""); }}>{t("common.clearSearch")}</ActionButton>}
+              />
+            ) : filtered ? (
+              <EmptyState
+                title={t("common.noMatches")}
+                text={t("usersPage.filter.noMatches")}
+                action={<ActionButton size="sm" variant="secondary" onClick={() => patchUrl({ status: "", customer: "", page: "1" })}>{t("common.clearFilters")}</ActionButton>}
               />
             ) : (
               <EmptyState
@@ -420,6 +492,11 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
                     </StatusBadge>
                     {user.mustChangePassword && user.status === "ACTIVE" ? <StatusBadge tone="warning">{t("usersPage.status.mustChange")}</StatusBadge> : null}
                     {user.twoFactorEnabled ? <StatusBadge tone="success">{t("usersPage.status.twoFactor")}</StatusBadge> : null}
+                    {user.loginLockedUntil ? (
+                      <StatusBadge tone="danger" title={t("usersPage.status.loginLockedUntil", { time: formatDateTime(user.loginLockedUntil, locale) })}>
+                        {t("usersPage.status.loginLocked")}
+                      </StatusBadge>
+                    ) : null}
                   </div>
                   <div className="mt-1 flex items-center gap-2 text-xs text-[var(--text-secondary)]">
                     <span>@{user.username}</span>
@@ -447,11 +524,29 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
                     onClick={() => setEditingPermissionsUser(user)}>{t("usersPage.action.permissions")}</ActionButton>}
                   {canManage ? (
                     <>
-                      <ActionButton size="sm"
-                        variant="warning"
-                        onClick={() => { setResetPasswordUser(user); setResetPasswordValue(""); setResetError(null); }}>
-                        {t("usersPage.action.resetPassword")}
-                      </ActionButton>
+                      {/* One's own password is changed where the current one is asked for, not reset blind from here
+                          (which also signed the administrator out of every session). */}
+                      {user.id === currentUserId ? (
+                        <ButtonLink size="sm" variant="secondary" href="/account/password">
+                          {t("usersPage.action.changeOwnPassword")}
+                        </ButtonLink>
+                      ) : (
+                        <ActionButton size="sm"
+                          variant="warning"
+                          onClick={() => { setResetPasswordUser(user); setResetPasswordValue(""); setResetError(null); }}>
+                          {t("usersPage.action.resetPassword")}
+                        </ActionButton>
+                      )}
+                      {user.id !== currentUserId ? (
+                        <ActionButton size="sm"
+                          variant={user.loginLockedUntil ? "warning" : "outline"}
+                          title={t("usersPage.unlock.hint")}
+                          loading={unlockingUserId === user.id}
+                          disabled={unlockingUserId !== null}
+                          onClick={() => void handleUnlockLogin(user)}>
+                          {t("usersPage.action.unlockLogin")}
+                        </ActionButton>
+                      ) : null}
                       {user.twoFactorEnabled && user.id !== currentUserId ? (
                         <ActionButton size="sm"
                           variant="warning"
@@ -513,6 +608,14 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
           onConfirm={handleResetPassword}
         />
       )}
+      {oneTimePassword ? (
+        <OneTimePasswordDialog
+          t={t}
+          username={oneTimePassword.username}
+          password={oneTimePassword.password}
+          onClose={() => setOneTimePassword(null)}
+        />
+      ) : null}
       <ConfirmDialog
         open={resetTwoFactorUser !== null}
         title={t("usersPage.twoFactorReset.title", { name: resetTwoFactorUser?.username ?? "" })}

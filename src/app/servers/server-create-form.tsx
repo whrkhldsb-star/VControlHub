@@ -34,12 +34,19 @@ export function ServerCreateForm({
     name: string;
     fingerprint: string;
     description: string | null;
+    /** The customer the key belongs to: in the all-customers view only the chosen customer's keys are offered. */
+    teamId?: string | null;
   }>;
 }) {
   const { t } = useI18n();
   const router = useRouter();
   const [operatingSystem, setOperatingSystem] = useState("LINUX");
   const windows = operatingSystem === "WINDOWS";
+  // All-customers view of a platform administrator: the customer is picked in this form.
+  const choosesCustomer = Boolean(targetCustomer && !targetCustomer.teamId && targetCustomer.options?.length);
+  const [targetTeamId, setTargetTeamId] = useState("");
+  // A server can only use a key of its own customer (the action refuses any other).
+  const offeredSshKeys = choosesCustomer ? sshKeys.filter((key) => key.teamId === targetTeamId) : sshKeys;
   const [state, formAction] = useActionState(createServerAction, initialState);
   const [observedHostKeySha256, setObservedHostKeySha256] = useState(
     () => state.hostKeySha256 ?? "",
@@ -93,7 +100,7 @@ export function ServerCreateForm({
           {t(windows ? "serversPage.windows.hint" : "serversPage.create.desc")}
         </p>
       </div>
-      <CreateTargetCustomerField target={targetCustomer} />
+      <CreateTargetCustomerField target={targetCustomer} idPrefix="server-create" selectedTeamId={targetTeamId} onSelectTeam={setTargetTeamId} />
       <div className="space-y-1.5">
         <label htmlFor="serverOperatingSystem" className="ui-label">{t("serversPage.windows.os")}</label>
         <select id="serverOperatingSystem" name="operatingSystem" className={UI_INPUT} value={operatingSystem} onChange={(event) => { setOperatingSystem(event.target.value); setObservedHostKeySha256(""); setHostKeyConfirmed(false); }}>
@@ -182,7 +189,7 @@ export function ServerCreateForm({
       </Notice> : null}
       </> : <>
       <ServerManagementModeFields />
-      <ConnectionTypeFields sshKeys={sshKeys} />
+      <ConnectionTypeFields key={choosesCustomer ? targetTeamId : "keys"} sshKeys={offeredSshKeys} />
       {observedHostKeySha256 ? <Notice tone="warning" role="group">
         <div className="space-y-2">
           <span className="block font-medium text-[var(--text-primary)]">

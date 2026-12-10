@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-09T02:39:24.261Z",
+  "generatedAt": "2026-12-10T05:55:00.808Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
     "sidebarMobile": 4,
     "pages": 59,
-    "apiRoutes": 208,
+    "apiRoutes": 209,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -2772,6 +2772,7 @@
       "path": "/api/servers/[id]/transfer",
       "file": "src/app/api/servers/[id]/transfer/route.ts",
       "methods": [
+        "GET",
         "POST"
       ],
       "guardMode": "withApiRoute",
@@ -2926,6 +2927,17 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "ai:ops:manage",
+        "user:manage"
+      ]
+    },
+    {
+      "path": "/api/settings/test-channel",
+      "file": "src/app/api/settings/test-channel/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
         "user:manage"
       ]
     },
@@ -3256,7 +3268,8 @@
       "path": "/api/system/export",
       "file": "src/app/api/system/export/route.ts",
       "methods": [
-        "GET"
+        "GET",
+        "POST"
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [

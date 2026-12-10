@@ -357,10 +357,10 @@ export function ServerCardEditForm({
             {t("serverCardActions.edit.storagePathHint")}
           </p>
           <label className="flex items-start gap-2 text-xs text-[var(--text-secondary)]">
+            {/* Off unless asked for: on, every save of any field logged in over SSH to recreate the directory. */}
             <input
               name="repairStoragePath"
               type="checkbox"
-              defaultChecked
               className="mt-0.5 h-4 w-4 rounded border-[var(--border)] bg-[var(--input-bg)]"
             />
             <span>{t("serverCardActions.edit.repairStoragePath")}</span>

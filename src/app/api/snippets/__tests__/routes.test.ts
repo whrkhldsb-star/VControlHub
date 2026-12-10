@@ -177,10 +177,17 @@ describe("/api/snippets routes", () => {
 			});
 		});
 
-		it("returns the rows under a `snippets` key", async () => {
-			mocks.listSnippets.mockResolvedValue([{ id: "sn_1", contentPreview: "sys…" }]);
+		it("returns the rows under a `snippets` key, each saying whether the caller may change it", async () => {
+			mocks.listSnippets.mockResolvedValue([
+				{ id: "sn_1", contentPreview: "sys…", createdBy: "u_1" },
+				{ id: "sn_2", contentPreview: "ls…", createdBy: "u_2" },
+			]);
 			const res = await route.GET(req("GET"));
-			await expect(res.json()).resolves.toEqual({ snippets: [{ id: "sn_1", contentPreview: "sys…" }] });
+			await expect(res.json()).resolves.toEqual({ snippets: [
+				{ id: "sn_1", contentPreview: "sys…", createdBy: "u_1", canEdit: true },
+				// Another author's shared snippet: the service refuses to change it, so the list offers no edit.
+				{ id: "sn_2", contentPreview: "ls…", createdBy: "u_2", canEdit: false },
+			] });
 		});
 
 		it("rejects a blank q rather than treating it as 'match everything'", async () => {
@@ -194,7 +201,7 @@ describe("/api/snippets routes", () => {
 		it("switches to getSnippet and does not list", async () => {
 			const res = await route.GET(req("GET", undefined, "https://a.test/api/snippets?id=sn_1"));
 			expect(res.status).toBe(200);
-			await expect(res.json()).resolves.toEqual({ snippet: snippetView });
+			await expect(res.json()).resolves.toEqual({ snippet: { ...snippetView, canEdit: true } });
 			expect(mocks.listSnippets).not.toHaveBeenCalled();
 		});
 

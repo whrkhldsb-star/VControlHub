@@ -62,6 +62,24 @@ export const zh: Record<string, string> = {
 	"backend.user.twoFactorResetSelf": "不能在这里重置自己的两步验证，请在“账号安全”中使用验证码关闭",
 	"backend.docker.selfTargetBlocked": "{name} 是 VControlHub 自身正在运行的容器。在这里停止或删除它会让控制台立即不可用，且无法再从页面恢复，操作已被阻止。如确需执行，请登录宿主机用 docker 命令操作。",
 	"backend.docker.selfTargetConfirmRequired": "{name} 属于 VControlHub 自身的控制面（应用、数据库等）。该操作会中断所有用户的访问，需要输入名称进行二次确认后才能执行。",
+
+	// ── Server profiles, transfer and remote desktop ──────────────────────
+	"backend.server.duplicateEndpoint": "已有节点使用相同的地址和端口：{name}（{endpoint}）。为避免重复管理同一台服务器，请编辑现有节点，或先删除旧节点再添加；同一公网 IP 上通过不同端口转发的服务器可以分别添加。",
+	"backend.server.transfer.stale": "这台服务器在你打开转移面板后已被转移或修改。请刷新页面，确认它当前所属的客户后再转移。",
+	"backend.rdp.serverUnavailable": "找不到这台 Windows 服务器，或你没有连接它的权限。",
+	"backend.rdp.gatewayDown": "远程桌面网关（guacd）未运行或无法访问，请管理员检查网关服务。",
+	"backend.rdp.hostNotAllowed": "这个地址不能用作远程桌面目标：控制中心本机、链路本地和云元数据地址都不可用。请填写服务器的 IP 地址（可以是内网、VPN 或 IPv6 地址）或主机名。",
+	"backend.rdp.hostUnresolvable": "无法解析远程桌面主机名 {host}，请检查 DNS 或改用 IP 地址。",
+
+	// ── Settings: notification test and Turnstile key check ───────────────
+	"backend.settings.testChannel.subject": "{app} 测试消息",
+	"backend.settings.testChannel.body": "{user} 于 {time} 在设置页面发送了这条测试消息。收到即说明该通知渠道配置正确。",
+	"backend.settings.testChannel.retypeSmtpPassword": "SMTP 服务器、端口或用户名已修改：请重新输入 SMTP 密码后再测试。已保存的密码只会发给保存它时的服务器。",
+	"backend.settings.testChannel.noRecipients": "请先填写至少一个告警收件人，测试邮件会发给他们。",
+	"backend.settings.testChannel.recipientRejected": "收件服务器拒收了该地址",
+	"backend.settings.turnstileProbeRequired": "启用 Cloudflare Turnstile 或更换其密钥前，请先在设置页完成一次人机验证：用新站点密钥得到的结果必须能被新的密钥验证通过，否则所有人（包括管理员）都将无法登录。",
+	"backend.settings.turnstileProbeRejected": "Cloudflare 未通过这次验证（{codes}）：站点密钥与密钥可能不匹配，或验证已过期。请核对两个密钥后重新完成验证。",
+	"backend.settings.turnstileProbeUnreachable": "无法连接 Cloudflare 核对这对密钥，Turnstile 设置未保存。请稍后重试。",
 };
 
 export const en: Record<string, string> = {
@@ -120,4 +138,22 @@ export const en: Record<string, string> = {
 	"backend.user.twoFactorResetSelf": "You cannot reset your own two-factor authentication here; turn it off with a code under Account security",
 	"backend.docker.selfTargetBlocked": "{name} is the container VControlHub itself runs in. Stopping or removing it here takes the console down immediately, with no way to bring it back from this page, so the action was blocked. If you really need to, run the docker command on the host.",
 	"backend.docker.selfTargetConfirmRequired": "{name} belongs to VControlHub's own control plane (application, database and related services). This action interrupts access for every user and needs a second confirmation: type the name to proceed.",
+
+	// ── Server profiles, transfer and remote desktop ──────────────────────
+	"backend.server.duplicateEndpoint": "A node already uses this address and port: {name} ({endpoint}). To avoid managing one server twice, edit the existing node or delete it first. Servers forwarded on different ports of one public IP can be added separately.",
+	"backend.server.transfer.stale": "This server was moved or changed after you opened the transfer panel. Reload the page and check its current customer before transferring it.",
+	"backend.rdp.serverUnavailable": "This Windows server does not exist, or you may not connect to it.",
+	"backend.rdp.gatewayDown": "The remote desktop gateway (guacd) is not running or cannot be reached. Ask an administrator to check the gateway service.",
+	"backend.rdp.hostNotAllowed": "This address cannot be a remote desktop target: the hub itself, link-local and cloud metadata addresses are not allowed. Enter the server's IP address (private, VPN and IPv6 addresses are fine) or host name.",
+	"backend.rdp.hostUnresolvable": "The remote desktop host name {host} could not be resolved. Check DNS or use an IP address.",
+
+	// ── Settings: notification test and Turnstile key check ───────────────
+	"backend.settings.testChannel.subject": "{app} test message",
+	"backend.settings.testChannel.body": "{user} sent this test message at {time}. If it arrived, the notification channel works.",
+	"backend.settings.testChannel.retypeSmtpPassword": "The SMTP server, port or user changed: type the SMTP password again to test. The saved password is only sent to the server it was saved for.",
+	"backend.settings.testChannel.noRecipients": "Add at least one alert recipient first; the test email goes to them.",
+	"backend.settings.testChannel.recipientRejected": "The mail server refused this address",
+	"backend.settings.turnstileProbeRequired": "Before Cloudflare Turnstile is turned on or its keys change, complete the check on the settings page: a token from the new site key has to verify with the new secret key, or nobody — administrators included — could sign in.",
+	"backend.settings.turnstileProbeRejected": "Cloudflare did not accept the check ({codes}): the site key and secret key may not belong together, or the check expired. Compare both keys and complete the check again.",
+	"backend.settings.turnstileProbeUnreachable": "Cloudflare could not be reached to check the keys, so the Turnstile settings were not saved. Try again later.",
 };

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { listAuditLogs } from "@/lib/audit/service";
+import { auditFilterQuerySchema } from "@/lib/audit/filters";
 import { withApiRoute } from "@/lib/http/api-guard";
 import {
   paginationQuerySchema,
@@ -11,16 +12,14 @@ import { z } from "zod";
 export const dynamic = "force-dynamic";
 
 const auditQuerySchema = paginationQuerySchema.extend({
-  action: z.string().trim().min(1).optional(),
-  severity: z.enum(["INFO", "WARNING", "CRITICAL"]).optional(),
-  search: z.string().trim().min(1).optional(),
+  ...auditFilterQuerySchema.shape,
   sort: z.enum(["time", "actor", "action"]).optional(),
   direction: z.enum(["asc", "desc"]).optional(),
 });
 
 export async function GET(request: Request) {
   return withApiRoute(request, { permission: "audit:read" }, async ({ session }) => {
-    const { page, pageSize, action, severity, search, sort, direction } =
+    const { page, pageSize, action, severity, search, actorId, from, to, sort, direction } =
       parseSearchParams(request, auditQuerySchema);
 
     const result = await listAuditLogs({
@@ -29,6 +28,9 @@ export async function GET(request: Request) {
       action,
       severity,
       search,
+      actorId,
+      from,
+      to,
       sort,
       direction,
       session,

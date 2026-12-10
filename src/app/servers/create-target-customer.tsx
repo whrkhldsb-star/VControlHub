@@ -1,20 +1,47 @@
 "use client";
 
+import type { ChangeEvent } from "react";
 import { Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { UI_INPUT } from "@/lib/ui/classes";
 
 /** The customer a create form of this tab writes to, as the server rendered it. */
-export type CreateTargetCustomer = { teamId: string | null; name: string | null };
+export type CreateTargetCustomer = {
+	teamId: string | null;
+	name: string | null;
+	/**
+	 * A platform administrator in the all-customers view: the live customers a new VPS or SSH key may be created
+	 * for. The form then asks for one itself, instead of the administrator switching the sidebar customer first
+	 * (which reloaded the page and threw away everything typed so far).
+	 */
+	options?: Array<{ id: string; name: string }>;
+};
 
 /**
  * Names the customer a new VPS or SSH key will belong to and sends the id the
  * tab was rendered with. The active customer is a browser-wide cookie: without
  * the id, a tab left open across a switch in another tab would create the
  * resource under the other customer. The action compares it to the session.
+ *
+ * In the all-customers view (`options`) the customer is chosen here, as a required field named `targetTeamId`.
  */
-export function CreateTargetCustomerField({ target }: { target?: CreateTargetCustomer }) {
+export function CreateTargetCustomerField({
+	target,
+	idPrefix = "create",
+	selectedTeamId,
+	onSelectTeam,
+}: {
+	target?: CreateTargetCustomer;
+	/** Keeps the select's id unique when two create forms share a page. */
+	idPrefix?: string;
+	/** Controlled choice of the all-customers select (the VPS form narrows its SSH keys to it). */
+	selectedTeamId?: string;
+	onSelectTeam?: (teamId: string) => void;
+}) {
 	const { t } = useI18n();
 	if (!target) return null;
+	const chooses = !target.teamId && (target.options?.length ?? 0) > 0;
+	const selectId = `${idPrefix}-target-team`;
 	return (
 		<>
 			<input type="hidden" name="expectedTeamId" value={target.teamId ?? ""} />
@@ -24,6 +51,25 @@ export function CreateTargetCustomerField({ target }: { target?: CreateTargetCus
 					{t("common.colon")}
 					<strong className="font-semibold text-[var(--text-primary)]">{target.name ?? target.teamId}</strong>
 				</p>
+			) : chooses ? (
+				<div className="space-y-1.5" data-testid="create-target-customer">
+					<label htmlFor={selectId} className="ui-label">{t("serversPage.create.targetCustomerChoose")}</label>
+					<select
+						id={selectId}
+						name="targetTeamId"
+						required
+						className={UI_INPUT}
+						{...(onSelectTeam
+							? { value: selectedTeamId ?? "", onChange: (event: ChangeEvent<HTMLSelectElement>) => onSelectTeam(event.target.value) }
+							: { defaultValue: "" })}
+					>
+						<option value="">{t("serversPage.create.targetCustomerPlaceholder")}</option>
+						{target.options!.map((customer) => (
+							<option key={customer.id} value={customer.id}>{customer.name}</option>
+						))}
+					</select>
+					<p className="text-xs text-[var(--text-muted)]">{t("serversPage.create.targetCustomerChooseHint")}</p>
+				</div>
 			) : (
 				<Notice tone="warning" compact data-testid="create-target-customer">
 					{t("serversPage.create.targetCustomerMissing")}

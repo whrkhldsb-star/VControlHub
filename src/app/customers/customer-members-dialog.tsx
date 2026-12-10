@@ -53,6 +53,9 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	// click on a red button next to the template picker did all of that without a question.
 	const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
 	const [removeError, setRemoveError] = useState<string | null>(null);
+	// The template picked for a member before Apply: changing the picker used to change the member's role at once,
+	// so scrolling over it or arrowing through it rewrote their permissions.
+	const [pendingTemplates, setPendingTemplates] = useState<Record<string, string>>({});
 	const base = `/api/teams/${encodeURIComponent(customer.id)}/members`;
 
 	const load = useCallback(async () => {
@@ -132,31 +135,53 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 					<EmptyState>{t("customersPage.noMembers")}</EmptyState>
 				) : (
 					<ul className="divide-y divide-[var(--border-subtle)]">
-						{members.map((member) => (
-							<li key={member.user.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
-								<div className="min-w-0 text-sm">
-									<span className="font-medium text-[var(--text-primary)]">{member.user.displayName ?? member.user.username}</span>
-									<span className="ml-2 text-xs text-[var(--text-muted)]">@{member.user.username}</span>
-								</div>
-								<div className="flex flex-wrap items-center gap-2">
-									<select
-										aria-label={t("usersPerm.account.template")}
-										value={member.identityTemplate.id}
-										disabled={busy}
-										onChange={(event) => void run(
-											() => csrfFetch(`${base}/${encodeURIComponent(member.user.id)}`, json("PATCH", { identityTemplateId: event.target.value })),
-											t("customersPage.memberUpdated", { name: member.user.username }),
-										)}
-										className={cn(UI_INPUT, "w-auto min-h-9 text-sm")}
-									>
-										{templates.map((template) => <option key={template.id} value={template.id}>{identityTemplateName(template, t)}</option>)}
-									</select>
-									<ActionButton size="sm" variant="danger" disabled={busy} onClick={() => { setRemoveError(null); setRemoveTarget(member); }}>
-										{t("customersPage.action.removeMember")}
-									</ActionButton>
-								</div>
-							</li>
-						))}
+						{members.map((member) => {
+							const chosen = pendingTemplates[member.user.id] ?? member.identityTemplate.id;
+							const changed = chosen !== member.identityTemplate.id;
+							return (
+								<li key={member.user.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+									<div className="min-w-0 text-sm">
+										<span className="font-medium text-[var(--text-primary)]">{member.user.displayName ?? member.user.username}</span>
+										<span className="ml-2 text-xs text-[var(--text-muted)]">@{member.user.username}</span>
+									</div>
+									<div className="flex flex-wrap items-center gap-2">
+										<select
+											aria-label={t("usersPerm.account.template")}
+											value={chosen}
+											disabled={busy}
+											onChange={(event) => setPendingTemplates((current) => ({ ...current, [member.user.id]: event.target.value }))}
+											className={cn(UI_INPUT, "w-auto min-h-9 text-sm")}
+										>
+											{templates.map((template) => <option key={template.id} value={template.id}>{identityTemplateName(template, t)}</option>)}
+										</select>
+										{changed ? (
+											<ActionButton
+												size="sm"
+												variant="primary"
+												disabled={busy}
+												aria-label={t("customersPage.applyTemplateNamed", { name: member.user.username })}
+												onClick={() => void run(
+													async () => {
+														await csrfFetch(`${base}/${encodeURIComponent(member.user.id)}`, json("PATCH", { identityTemplateId: chosen }));
+														setPendingTemplates((current) => {
+															const next = { ...current };
+															delete next[member.user.id];
+															return next;
+														});
+													},
+													t("customersPage.memberUpdated", { name: member.user.username }),
+												)}
+											>
+												{t("customersPage.applyTemplate")}
+											</ActionButton>
+										) : null}
+										<ActionButton size="sm" variant="danger" disabled={busy} onClick={() => { setRemoveError(null); setRemoveTarget(member); }}>
+											{t("customersPage.action.removeMember")}
+										</ActionButton>
+									</div>
+								</li>
+							);
+						})}
 					</ul>
 				)}
 

@@ -1,9 +1,23 @@
 import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
-import { ValidationError } from "@/lib/errors";
+import { ConflictError, ValidationError } from "@/lib/errors";
+import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
+import { t as translate } from "@/lib/i18n/translations";
 import { parseNullableBigIntInput } from "@/lib/storage/access-control";
 import { normalizeStorageTargetDirectory } from "@/lib/storage/path-utils";
+
+/** `details.reason` of the conflict a save meets when the account changed after the editor read it. */
+export const PERMISSIONS_CHANGED = "PERMISSIONS_CHANGED";
+
+/**
+ * The account's permissions were changed elsewhere (another administrator, another tab) since the editor read
+ * them. It was answered as "another operation is in progress", which a retry never cured: the editor has to read
+ * the account again. Distinct reason, so the page can offer exactly that.
+ */
+export function permissionsChangedError(): ConflictError {
+  return new ConflictError(translate("usersPerm.error.changedElsewhere", currentCopyLocale() ?? "zh"), { reason: PERMISSIONS_CHANGED });
+}
 
 export const permissionAccountIdentity = {
   id: true, username: true, displayName: true,

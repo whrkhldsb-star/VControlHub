@@ -196,6 +196,8 @@ type SchemaDrivenSectionProps = {
   blurredHighRiskKeys: Set<string>;
   onHighRiskBlur: (field: FieldDef, currentValue: string) => void;
   onHighRiskChange: (field: FieldDef) => void;
+  /** What the section offers beside its fields (a channel test, the Turnstile check): above its Save button. */
+  extra?: ReactNode;
 };
 
 export function SchemaDrivenSection({
@@ -218,6 +220,7 @@ export function SchemaDrivenSection({
   blurredHighRiskKeys,
   onHighRiskBlur,
   onHighRiskChange,
+  extra,
 }: SchemaDrivenSectionProps) {
   const { t } = useI18n();
   const saveKeys = getSectionSaveKeys(section);
@@ -334,6 +337,7 @@ export function SchemaDrivenSection({
               </div>
             );
           })()}
+          {extra}
           {hasSaveButton && (
             <SaveButtonWithDiff
               pendingChanges={getPendingChanges(

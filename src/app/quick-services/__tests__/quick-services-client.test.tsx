@@ -121,6 +121,40 @@ describe("QuickServicesClient", () => {
 		await waitFor(() => expect(select).toHaveValue(""));
 	});
 
+	it("says why an install failed when its failure notice leads here, with the task", async () => {
+		// The notice itself never carries Docker's text; the page reads the job's reason for the person who opens it.
+		mockInitialLoads();
+		const jobStateReader = vi.fn(async () => [{ id: "j7", status: "failed" as const, action: "install", slug: "alist", error: "port is already allocated" }]);
+		render(<QuickServicesClient canManage canManageHubHost failedInstall={{ slug: "alist", taskId: "job:j7" }} jobStateReader={jobStateReader} />);
+		const notice = await screen.findByTestId("quick-service-failed-install");
+		expect(within(notice).getByText("AList 网盘 安装失败")).toBeInTheDocument();
+		expect(within(notice).getByText("port is already allocated")).toBeInTheDocument();
+		expect(within(notice).getByRole("link", { name: "查看任务中心" })).toHaveAttribute("href", "/operation-tasks?task=job%3Aj7");
+		expect(jobStateReader).toHaveBeenCalledWith(["j7"]);
+	});
+
+	it("follows a queued install on the Installed tab, where its card waits for the worker", async () => {
+		vi.mocked(csrfFetch).mockImplementation(async (url: unknown, init?: RequestInit) => {
+			const path = String(url);
+			if (path.startsWith("/api/quick-services/check-port")) return { available: true, usedBy: null };
+			if (path === "/api/quick-services" && init?.method === "POST") return { success: true, queued: true, jobId: "j8", taskId: "job:j8", status: "PENDING" };
+			if (path.startsWith("/api/quick-services")) return availableCatalogResponse;
+			return sourcesResponse;
+		});
+		const jobStateReader = vi.fn(async () => [{ id: "j8", status: "pending" as const, action: "install", slug: "alist", error: null }]);
+		render(<QuickServicesClient canManage canManageHubHost jobStateReader={jobStateReader} />);
+		const user = userEvent.setup();
+		await user.click((await screen.findAllByRole("button", { name: "一键安装" }))[0]!);
+		const next = await screen.findByRole("button", { name: "下一步" });
+		await waitFor(() => expect(next).toBeEnabled());
+		await user.click(next);
+		await user.click(await screen.findByRole("button", { name: "确认安装" }));
+		await waitFor(() => expect(screen.getByRole("tab", { name: /已安装/ })).toHaveAttribute("aria-selected", "true"));
+		// No service row exists yet: the app is shown as queued, waiting for the worker, with its task.
+		expect(await screen.findByText("等待后台任务开始…")).toBeInTheDocument();
+		expect(screen.getAllByText("已排队").length).toBeGreaterThan(0);
+	});
+
 	it("opens on local picks so the built-in catalog is immediately useful", async () => {
 		vi.mocked(csrfFetch)
 			.mockResolvedValueOnce(availableCatalogResponse)

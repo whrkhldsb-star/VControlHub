@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createServerSchema } from "@/lib/server/schema";
+import { assertRdpHostAllowed } from "@/lib/rdp/protocol";
 
 describe("unified server profile validation", () => {
  const windows = { operatingSystem: "WINDOWS", name: "Windows VPS", host: "8.8.8.8", username: "DOMAIN\\Administrator", rdpPassword: "  exact password  " };
@@ -14,7 +15,14 @@ describe("unified server profile validation", () => {
   const value = createServerSchema.parse({ ...windows, managementMode: "AGENT" });
   expect(value).toMatchObject({ operatingSystem: "WINDOWS", managementMode: "AGENT" });
  });
- it.each([{rdpPassword:""}, {host:"127.0.0.1"}, {host:"internal.example"}, {port:0}, {enableDirectGateway:true}])("rejects invalid Windows %j", bad => {
+ it.each([{rdpPassword:""}, {host:"http://internal.example"}, {host:"-internal"}, {host:"a b"}, {port:0}, {enableDirectGateway:true}])("rejects invalid Windows %j", bad => {
   expect(createServerSchema.safeParse({...windows,...bad}).success).toBe(false);
+ });
+ // S2-P2-5: the schema checks the address syntax; where a node may point depends on who registered it.
+ it("leaves the address rule to the node's origin: never the hub, and a public IPv4 for a customer", () => {
+  for (const host of ["10.0.0.5", "internal.example", "fd12::5"]) expect(createServerSchema.safeParse({...windows, host}).success).toBe(true);
+  expect(() => assertRdpHostAllowed("internal.example", "PLATFORM")).not.toThrow();
+  expect(() => assertRdpHostAllowed("internal.example", "CUSTOMER")).toThrow();
+  for (const origin of ["PLATFORM", "CUSTOMER"] as const) expect(() => assertRdpHostAllowed("127.0.0.1", origin)).toThrow();
  });
 });

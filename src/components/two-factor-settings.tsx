@@ -16,6 +16,14 @@ import { cn } from "@/lib/ui/cn";
 import { getErrorMessage } from "@/lib/http/error-message";
 type Step = "idle" | "setup" | "verify" | "disable" | "regenerate" | "recovery";
 
+/**
+ * The six digits of a setup code as typed or pasted: authenticator apps show "123 456" (some "123-456"), and a
+ * copied code can carry spaces. Everything but the digits goes; more than six digits keep the first six.
+ */
+export function normalizeSetupCode(value: string): string {
+	return value.replace(/\D/g, "").slice(0, 6);
+}
+
 export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: boolean; recoveryGraceUntil?: number }) {
 	const { t } = useI18n();
 	const router = useRouter();
@@ -233,12 +241,15 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 						{t("auth.2fa-code-label")}
 					</label>
 					<div className="flex gap-2">
+						{/* No maxLength: the browser cut a pasted "123 456" to "123 45" before the spaces were stripped.
+						    The digits are kept, six at most. */}
 						<input
 							id="two-factor-setup-code"
 							type="text"
-							maxLength={6}
+							inputMode="numeric"
+							autoComplete="one-time-code"
 							value={code}
-							onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+							onChange={(e) => setCode(normalizeSetupCode(e.target.value))}
 							placeholder="000000"
 							className={cn(UI_INPUT, "flex-1")}
 						/>

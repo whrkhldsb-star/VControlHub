@@ -13,11 +13,10 @@ import {
   getSessionCookieName,
   sessionTokenExpiresAt,
 } from "@/lib/auth/session";
-import { changePassword } from "@/lib/auth/service";
+import { changePassword, precheckPasswordChange, reservePasswordChangeAttempt } from "@/lib/auth/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { isRequestHttps } from "@/lib/http/request-https";
-import { checkRateLimitAsync } from "@/lib/rate-limit";
 import { withServerActionLocale } from "@/lib/i18n/server-locale";
 
 export type AccountPasswordActionState = {
@@ -39,20 +38,30 @@ async function changePasswordActionImpl(
   const session = await requireSession("/account/password");
   const locale = await getServerLocale();
   const tr = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
+  const input = {
+    currentPassword: String(formData.get("currentPassword") ?? ""),
+    newPassword: String(formData.get("newPassword") ?? ""),
+    confirmPassword: String(formData.get("confirmPassword") ?? ""),
+  };
 
-  // Every attempt checks the current password, so an open session (a stolen cookie, an unattended
-  // browser) must not be able to guess it here without limit — nor to saturate the bcrypt pool.
-  const attempts = await checkRateLimitAsync(`password-change:${session.userId}`, { maxRequests: 5, windowMs: 15 * 60 * 1000 });
-  if (!attempts.allowed) {
-    return { error: tr("accountPasswordPage.action.tooManyAttempts") } satisfies AccountPasswordActionState;
-  }
-
+  let attempt: Awaited<ReturnType<typeof reservePasswordChangeAttempt>> = null;
   try {
-    const result = await changePassword({
-      currentPassword: String(formData.get("currentPassword") ?? ""),
-      newPassword: String(formData.get("newPassword") ?? ""),
-      confirmPassword: String(formData.get("confirmPassword") ?? ""),
-    }, session);
+    // What can be refused without the current password — a mismatched confirmation, the password policy, the
+    // temporary password typed again — is refused first and costs no attempt.
+    const refused = await precheckPasswordChange(input, session);
+    if (refused) return { error: refused } satisfies AccountPasswordActionState;
+
+    // Every check of the current password counts, so an open session (a stolen cookie, an unattended browser)
+    // cannot guess it here without limit — nor saturate the bcrypt pool. Only a wrong one is charged.
+    attempt = await reservePasswordChangeAttempt(session.userId);
+    if (!attempt) {
+      return { error: tr("accountPasswordPage.action.tooManyAttempts") } satisfies AccountPasswordActionState;
+    }
+
+    const result = await changePassword(input, session);
+    const reservation = attempt;
+    attempt = null;
+    await reservation.settle(!result.success && result.reason === "currentPasswordIncorrect");
 
     if (!result.success) {
       return {
@@ -118,6 +127,8 @@ async function changePasswordActionImpl(
       success: tr("accountPasswordPage.action.success"),
     } satisfies AccountPasswordActionState;
   } catch (error) {
+    // A failure that is not about the current password (a revoked session, a database fault) costs no attempt.
+    await attempt?.settle(false);
     if (error instanceof ZodError) {
       // Input validation: say what is wrong in the user's language, not the validator's JSON.
       const mismatch = error.issues.some((issue) => issue.path.includes("confirmPassword"));

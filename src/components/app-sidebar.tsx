@@ -252,13 +252,32 @@ export function AppSidebar({
 							onToggle: () => setGroupOpen(group.id, !open),
 						});
 					})}
-					{quickServices.length > 0 && !compact
+					{quickServices.length > 0
 						? section(
 							"quick",
 							t("nav.quickservice"),
 							quickServices.map((service) => {
 								const nameKey = `qsCatalog.${service.slug}.name`;
 								const name = t(nameKey) === nameKey ? service.name : t(nameKey);
+								// The collapsed rail keeps the running services, as icons named on hover: they used to
+								// vanish with the labels, the only way to reach them from the sidebar.
+								if (compact) {
+									const label = t("shell.nav.quickServiceLink", { name });
+									return (
+										<a
+											key={service.slug}
+											href={service.path}
+											target="_blank"
+											rel="noopener noreferrer"
+											onClick={close}
+											aria-label={label}
+											title={label}
+											className="mx-auto flex h-9 w-9 items-center justify-center rounded-md text-[15px] leading-none text-[var(--text-secondary)] transition-colors hover:bg-[var(--sidebar-hover)] hover:text-[var(--text-primary)]"
+										>
+											<span aria-hidden="true">{service.icon}</span>
+										</a>
+									);
+								}
 								return (
 								<a
 									key={service.slug}

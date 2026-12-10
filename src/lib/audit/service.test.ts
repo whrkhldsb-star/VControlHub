@@ -24,7 +24,10 @@ vi.mock("@/lib/auth/authorization", () => ({
   }),
 }));
 
-const { listAuditLogs, getAuditStats, prepareAuditExport, writeAuditLog } = await import("./service");
+const { AUDIT_DETAIL_SEARCH_KEYS, listAuditLogs, getAuditStats, prepareAuditExport, writeAuditLog } = await import("./service");
+
+/** The detail fields the search box reads too (an address, a server, a file), each case-insensitively. */
+const detailMatches = (literal: string) => AUDIT_DETAIL_SEARCH_KEYS.map((key) => ({ detail: { path: [key], string_contains: literal, mode: "insensitive" } }));
 
 import type { RoleKey } from "@/lib/auth/rbac";
 
@@ -50,7 +53,8 @@ describe("listAuditLogs", () => {
     await listAuditLogs({ search: "srv_a%" });
     const { where } = mockPrisma.auditLog.findMany.mock.calls[0]![0];
     const match = { contains: "srv\\_a\\%", mode: "insensitive" };
-    expect(where.OR).toEqual([{ action: match }, { actor: { is: { OR: [{ username: match }, { displayName: match }] } } }]);
+    // An address, a server or a file name is matched in the detail too, escaped the same way.
+    expect(where.OR).toEqual([{ action: match }, { actor: { is: { OR: [{ username: match }, { displayName: match }] } } }, ...detailMatches("srv\\_a\\%")]);
   });
 
   it("uses PostgreSQL-compatible case-insensitive search filters without querying enum fields for arbitrary terms", async () => {
@@ -70,6 +74,7 @@ describe("listAuditLogs", () => {
             },
           },
         },
+        ...detailMatches("login"),
       ],
     });
     expect(mockPrisma.auditLog.count).toHaveBeenCalledWith({ where });
@@ -102,6 +107,7 @@ describe("listAuditLogs", () => {
                 },
               },
             },
+            ...detailMatches("login"),
           ],
         },
       ],
@@ -170,11 +176,13 @@ it("groups terminal command execution events with historical bare actions and fi
 });
 
 it.each([false, true])("probes the first omitted key before signalling truncation (%s)", async (overflow) => {
+  // The snapshot reads ids only, 5,000 a page: ten full pages reach the cap, then one more key is asked for.
   const key = { id: "start", createdAt: new Date() };
-  for (let i = 0; i < 50; i++) mockPrisma.auditLog.findMany.mockResolvedValueOnce(Array(1_000).fill(key));
+  for (let i = 0; i < 10; i++) mockPrisma.auditLog.findMany.mockResolvedValueOnce(Array(5_000).fill(key));
   mockPrisma.auditLog.findMany.mockResolvedValueOnce(overflow ? [key] : []);
   const result = await prepareAuditExport({ session: teamUser });
   expect(result.truncated).toBe(overflow);
-  expect(mockPrisma.auditLog.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 1 }));
+  expect(result.count).toBe(50_000);
+  expect(mockPrisma.auditLog.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ take: 1, select: { id: true, createdAt: true } }));
   expect(mockPrisma.$transaction).toHaveBeenCalledWith(expect.any(Function), expect.objectContaining({ isolationLevel: "RepeatableRead" }));
 });

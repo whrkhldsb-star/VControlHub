@@ -48,6 +48,29 @@ function isValidTail(value: string): boolean {
 }
 
 /**
+ * The name of the container an action addresses, for its audit row: an id says little to whoever reads the
+ * log later, and a removed container cannot be looked up any more. Taken from the list already read for the
+ * hub host's self-protection, else asked of the engine; null when neither answers (the action is not held up).
+ */
+async function addressedContainerName(
+  id: string,
+  target: { serverId?: string; expectedTeamId?: string | null; expectedEndpoint?: SshEndpointIdentity },
+  listed: SelfProtectionContainer[] | null,
+): Promise<string | null> {
+  // The daemon's own list, read a moment ago, is the answer when there is one: no second request.
+  if (listed) return findAddressedContainer(listed, id)?.Names?.[0]?.replace(/^\//, "") ?? null;
+  try {
+    const { result } = await dockerRequest(`/containers/${id}/json`, {
+      ...target, unavailableData: null, loggerScope: "api:docker:containers", timeoutMs: 5_000,
+    });
+    const name = result.ok && result.data && typeof result.data === "object" ? (result.data as { Name?: unknown }).Name : null;
+    return typeof name === "string" && name ? name.replace(/^\//, "") : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Call Docker Engine API via Node.js HTTP over unix socket.
  * No curl, no child_process — pure Node.js http.request.
  */
@@ -227,8 +250,8 @@ export async function POST(req: NextRequest) {
       // The hub host runs VControlHub itself. Stopping or removing the container this API answers from cannot
       // be undone from here, and the database and the other services need a typed confirmation.
       let selfTarget = false;
+      let containers: SelfProtectionContainer[] | null = null;
       if (!serverId && action !== "start") {
-        let containers: SelfProtectionContainer[] | null = null;
         try {
           const { result: listed } = await dockerRequest("/containers/json?all=true", {
             unavailableData: [], loggerScope: "api:docker:containers",
@@ -246,6 +269,12 @@ export async function POST(req: NextRequest) {
         }
       }
 
+      // The name for the audit row: from the list when one was read, else asked of the engine — before a removal
+      // (a removed container cannot be looked up), after any other action (so it does not hold the action up).
+      const nameTarget = { serverId, expectedTeamId, expectedEndpoint };
+      const lookUpNameFirst = Boolean(containers) || action === "remove";
+      const nameBefore = lookUpNameFirst ? await addressedContainerName(id, nameTarget, containers) : null;
+
       const actionMap: Record<string, { path: string; method: string }> = {
         start: { path: `/containers/${id}/start`, method: "POST" },
         stop: { path: `/containers/${id}/stop`, method: "POST" },
@@ -260,6 +289,9 @@ export async function POST(req: NextRequest) {
         unavailableData: {},
         loggerScope: "api:docker:containers",
       });
+      const containerName = lookUpNameFirst || result.dockerAvailable === false
+        ? nameBefore
+        : await addressedContainerName(id, nameTarget, null);
       // Engine unavailable is not a successful lifecycle action (do not 200 + ok:true).
       if (result.dockerAvailable === false) {
         await auditUserAction(
@@ -267,6 +299,7 @@ export async function POST(req: NextRequest) {
           `docker.container.${action}`,
           {
             containerId: id,
+            containerName,
             serverId: serverId || "hub-host",
             status: 503,
             ok: false,
@@ -291,6 +324,7 @@ export async function POST(req: NextRequest) {
         `docker.container.${action}`,
         {
           containerId: id,
+          containerName,
           serverId: serverId || "hub-host",
           status: result.status,
           ok: result.ok,

@@ -15,10 +15,16 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { CONFIG_MAX_FILE_BYTES, EXPORT_SCHEMA_VERSION } from "@/lib/system/config-format";
 import type { ExportFile, ImportPreview } from "@/lib/system/config-schema";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
+import { formatBytes } from "@/lib/format/bytes";
+import { UI_INPUT } from "@/lib/ui/classes";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { Notice } from "@/components/ui-primitives";
+import { Dialog } from "@/components/ui/dialog";
+import { FormField, Notice } from "@/components/ui-primitives";
 import { ApiError } from "@/lib/http/api-client-error";
+
+/** A full export waiting for the password that releases it: where it goes and under which file name. */
+type PendingFullExport = { scope: "team" | "global"; prefix: string; purpose: "export" | "backup" };
 
 /** A failed preview or import: the sentence, the step it stopped at and the server's reason when it gave one. */
 type ImportFailure = { message: string; stage?: string; reason?: string };
@@ -81,6 +87,11 @@ export function SystemConfigSection({
 
   const [exportMode, setExportMode] = useState<"standard" | "full">("standard");
   const [exportScope, setExportScope] = useState<"team" | "global">("team");
+  // A full export takes the current password again (the API refuses it without): asked for in a dialog.
+  const [pendingFullExport, setPendingFullExport] = useState<PendingFullExport | null>(null);
+  const [stepUpPassword, setStepUpPassword] = useState("");
+  const [stepUpBusy, setStepUpBusy] = useState(false);
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
   const readerRef = useRef<FileReader | null>(null);
   const previewRequest = useRef<AbortController | null>(null);
   const executingRef = useRef(false);
@@ -125,9 +136,20 @@ export function SystemConfigSection({
 
   // ── Export ──────────────────────────────────────────────
 
-  async function downloadExport(mode: "standard" | "full", scope: "team" | "global", prefix: string) {
-    // Export returns a file body — use raw Response mode (default csrfFetch auto-parses JSON).
-    const res = await csrfFetch<Response>(`/api/system/export?mode=${mode}&scope=${scope}`, { method: "GET", raw: true });
+  async function downloadExport(mode: "standard" | "full", scope: "team" | "global", prefix: string, currentPassword?: string) {
+    // Export returns a file body — use raw Response mode (default csrfFetch auto-parses JSON). A full export is a
+    // POST that carries the current password: the API refuses it as a link.
+    const request = mode === "full"
+      ? {
+        url: "/api/system/export",
+        init: {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "full", scope, currentPassword: currentPassword ?? "" }),
+        },
+      }
+      : { url: `/api/system/export?mode=standard&scope=${scope}`, init: { method: "GET" } };
+    const res = await csrfFetch<Response>(request.url, { ...request.init, raw: true });
     // Taken as it comes, a refusal is not thrown: quote its sentence, which used to be dropped.
     if (!res.ok) throw new Error((await readRefusal(res)) || t("systemConfig.export.error"));
     const blob = await res.blob();
@@ -141,8 +163,18 @@ export function SystemConfigSection({
     URL.revokeObjectURL(url);
   }
 
+  function askForPassword(pending: PendingFullExport) {
+    setStepUpPassword("");
+    setStepUpError(null);
+    setPendingFullExport(pending);
+  }
+
   /** One click before an import: the whole platform's current configuration, in the export mode chosen above. */
   async function handleBackupExport() {
+    if (exportMode === "full") {
+      askForPassword({ scope: "global", prefix: "vch-config-backup", purpose: "backup" });
+      return;
+    }
     setBackupState("exporting");
     setBackupError(null);
     try {
@@ -155,6 +187,10 @@ export function SystemConfigSection({
   }
 
   async function handleExport() {
+    if (exportMode === "full") {
+      askForPassword({ scope: exportScope, prefix: "vch-config", purpose: "export" });
+      return;
+    }
     setExporting(true);
     setExportError(null);
     try {
@@ -163,6 +199,26 @@ export function SystemConfigSection({
       setExportError(getErrorMessage(err, t("systemConfig.export.error")));
     } finally {
       setExporting(false);
+    }
+  }
+
+  /** The password was given: the full export runs; a refusal stays in the dialog, where the password is corrected. */
+  async function confirmFullExport() {
+    if (!pendingFullExport || stepUpBusy || !stepUpPassword) return;
+    const pending = pendingFullExport;
+    setStepUpBusy(true);
+    setStepUpError(null);
+    if (pending.purpose === "backup") setBackupState("exporting");
+    try {
+      await downloadExport("full", pending.scope, pending.prefix, stepUpPassword);
+      setPendingFullExport(null);
+      setStepUpPassword("");
+      if (pending.purpose === "backup") setBackupState("done");
+    } catch (err) {
+      setStepUpError(getErrorMessage(err, t("systemConfig.export.error")));
+      if (pending.purpose === "backup") setBackupState("idle");
+    } finally {
+      setStepUpBusy(false);
     }
   }
 
@@ -180,7 +236,7 @@ export function SystemConfigSection({
     if (!file) return;
     // Leave room for the options sent alongside the file.
     if (file.size > CONFIG_MAX_FILE_BYTES) {
-      setFileError(t("systemConfig.import.fileTooLarge", { limit: `${CONFIG_MAX_FILE_BYTES} B` }));
+      setFileError(t("systemConfig.import.fileTooLarge", { limit: formatBytes(CONFIG_MAX_FILE_BYTES) }));
       return;
     }
 
@@ -391,6 +447,41 @@ export function SystemConfigSection({
           <p className="text-sm text-[var(--danger)] light:text-[var(--danger)]">{exportError}</p>
         )}
       </div>
+
+      <Dialog
+        open={pendingFullExport !== null}
+        onClose={() => { if (!stepUpBusy) setPendingFullExport(null); }}
+        busy={stepUpBusy}
+        closeOnBackdrop={false}
+        title={t("systemConfig.export.stepUp.title")}
+        description={t("systemConfig.export.stepUp.desc")}
+        footer={<>
+          <ActionButton type="button" variant="secondary" disabled={stepUpBusy} onClick={() => setPendingFullExport(null)}>
+            {t("common.cancel")}
+          </ActionButton>
+          <ActionButton type="button" variant="warning" loading={stepUpBusy} disabled={!stepUpPassword || stepUpBusy} onClick={() => void confirmFullExport()}>
+            {t("systemConfig.export.stepUp.confirm")}
+          </ActionButton>
+        </>}
+      >
+        <form
+          className="space-y-3"
+          onSubmit={(event) => { event.preventDefault(); void confirmFullExport(); }}
+        >
+          <FormField label={t("systemConfig.export.stepUp.password")} htmlFor="system-export-step-up-password">
+            <input
+              id="system-export-step-up-password"
+              type="password"
+              autoComplete="current-password"
+              autoFocus
+              value={stepUpPassword}
+              onChange={(event) => { setStepUpPassword(event.target.value); setStepUpError(null); }}
+              className={UI_INPUT}
+            />
+          </FormField>
+          {stepUpError ? <Notice tone="danger" compact>{stepUpError}</Notice> : null}
+        </form>
+      </Dialog>
 
       {/* Divider + import: import writes the global RBAC catalog, so it is
           platform-admin only and the API refuses everyone else. */}

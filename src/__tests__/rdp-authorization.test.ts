@@ -71,9 +71,10 @@ describe("established RDP authorization", () => {
     expect(failed()).toEqual([["u", "server.rdp.failed", { serverId: "s", status: "519", message: "Upstream not found" }, undefined, "t"]]);
   });
 
-  it("tells the browser when Windows refuses the account, and keeps other failures generic", async () => {
-    // guacd: error,<message>,<status>; Windows' refusal arrives after "ready".
-    for (const [status, sent] of [["769", "769"], ["771", "771"], ["519", "512"]] as const) {
+  it("tells the browser when Windows refuses the account, and passes an unreachable or failing host on as such", async () => {
+    // guacd: error,<message>,<status>; Windows' refusal arrives after "ready". An unreachable host (519) keeps its
+    // status so the page can say so; anything else guacd reports stays the generic 512.
+    for (const [status, sent] of [["769", "769"], ["771", "771"], ["519", "519"], ["517", "512"]] as const) {
       const { ws, tunnel } = await connect();
       tunnel.emit("data", Buffer.from(instruction("error", "Authentication failure (invalid credentials?)", status)));
       expect(ws.send).toHaveBeenLastCalledWith(expect.stringMatching(new RegExp(`,3\\.${sent};$`)));
@@ -276,7 +277,7 @@ describe("ending an RDP session", () => {
   });
 
   it("passes on when Windows ended the session itself, so the browser does not take it back", async () => {
-    for (const [status, sent] of [["521", "3.521"], ["523", "3.523"], ["0", "1.0"], ["515", "3.512"]] as const) {
+    for (const [status, sent] of [["521", "3.521"], ["523", "3.523"], ["0", "1.0"], ["515", "3.515"]] as const) {
       const { ws, tunnel } = await live();
       tunnel.emit("data", Buffer.from(instruction("error", "Disconnected by other connection.", status)));
       expect(ws.send).toHaveBeenLastCalledWith(expect.stringMatching(new RegExp(`,${sent.replace(".", "\\.")};$`)));

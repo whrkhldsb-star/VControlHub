@@ -7,7 +7,7 @@ import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { rdpCertificatePinSupported } from "@/lib/rdp/certificate";
-import { rdpProfileSchema } from "@/lib/rdp/protocol";
+import { assertRdpHostAllowed, rdpProfileSchema } from "@/lib/rdp/protocol";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import { isHostKeyReplacement, requireApprovedSshHostKey } from "@/lib/ssh/host-key";
 import { auditHostKeyRetrust } from "./host-key-reverify";
@@ -38,6 +38,9 @@ export async function createWindowsServerProfile(
   t: TFn,
 ) {
   await assertServerHostAllowedForSession(payload.host, session, t);
+  // A customer's Windows node stays on a public IPv4 address; one a platform administrator (or the system)
+  // registers may be private, a VPN address, IPv6 or a host name — never the hub itself or a metadata address.
+  assertRdpHostAllowed(payload.host, session ? serverOriginData(session).origin : "PLATFORM");
   let sftpHostKey: string | null = null;
   if (payload.windowsSftpEnabled) {
     const ssh = {
@@ -59,7 +62,7 @@ export async function createWindowsServerProfile(
   if (payload.rdpCertificateSha256 && !rdpCertificatePinSupported()) throw new ValidationError(t("backend.server.rdpPinUnsupported"));
   const release = await acquireAdvisoryLock("server-host", payload.host);
   try {
-    await assertNoDuplicateServerHost(payload, { session: sessionForTeamWhere(session) });
+    await assertNoDuplicateServerHost({ host: payload.host, port: payload.port, operatingSystem: "WINDOWS" }, { session: sessionForTeamWhere(session) });
     const serverData = {
       name: payload.name, host: payload.host, port: payload.port, username: payload.username,
       operatingSystem: "WINDOWS", connectionType: "PASSWORD",
@@ -131,6 +134,8 @@ export async function updateWindowsServerProfile(
     description: input.description ?? current.description ?? "",
   });
   await assertServerHostAllowedForSession(payload.host, session, t);
+  // The node keeps the origin it was registered with: the connection is checked by the same rule (getRdpServer).
+  assertRdpHostAllowed(payload.host, current.origin ?? "PLATFORM");
   if (rdpInput.rdpPassword === undefined && !current.rdpPassword) throw new ValidationError(t("backend.server.windowsPasswordRequiredOnUpdate"));
   // The stored password belongs to the account the node used so far: keeping
   // it for another user name or domain makes every login fail (and repeated
@@ -205,7 +210,7 @@ export async function updateWindowsServerProfile(
   if (payload.certificateSha256 && !rdpCertificatePinSupported()) throw new ValidationError(t("backend.server.rdpPinUnsupported"));
   const release = await acquireAdvisoryLock("server-host", payload.host);
   try {
-    await assertNoDuplicateServerHost(payload, { excludeId: serverId, session: sessionForTeamWhere(session) });
+    await assertNoDuplicateServerHost({ host: payload.host, port: payload.port, operatingSystem: "WINDOWS" }, { excludeId: serverId, session: sessionForTeamWhere(session) });
     const onboardingWarnings: string[] = [];
     if (reconfigureAgent && current.managementMode === "AGENT") {
       const cleanup = await removeAgentFromHost(serverId);

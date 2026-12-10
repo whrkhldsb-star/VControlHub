@@ -12,7 +12,12 @@ import { checkGuacd, consumeRdpTicket, getRdpServer, guacdPort, rdpEndpointHash,
 import { GuacParser, instruction, validateClientInstruction } from "./protocol";
 import { getRdpSessionRuntimeConfig } from "@/lib/runtime-settings/service";
 import { rdpAudioEnabled, rdpClipboardEnabled, rdpImageMimetypes, RDP_AUDIO_MIMETYPES } from "./features";
-import { RDP_STATUS_IDLE_LIMIT, RDP_STATUS_TIME_LIMIT } from "./status";
+import {
+ GUAC_UPSTREAM_ERROR, GUAC_UPSTREAM_NOT_FOUND, GUAC_UPSTREAM_TIMEOUT, GUAC_UPSTREAM_UNAVAILABLE,
+ RDP_GATEWAY_SESSION_CAP, RDP_STATUS_CERTIFICATE, RDP_STATUS_DENIED, RDP_STATUS_GATEWAY_DOWN, RDP_STATUS_GATEWAY_FULL,
+ RDP_STATUS_IDLE_LIMIT, RDP_STATUS_TICKET_EXPIRED, RDP_STATUS_TIME_LIMIT, isCertificateFailureMessage,
+} from "./status";
+import { ForbiddenError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
 import { closeSocket } from "@/lib/ws/close-socket";
 import { PreAuthLimiter, upgradeClientAddress } from "@/lib/ws/pre-auth-limiter";
@@ -93,7 +98,29 @@ const MAX_CLIPBOARD_BLOBS = 256;
 /** Concurrently open client→guacd clipboard streams; the protocol uses one. */
 const MAX_CLIPBOARD_STREAMS = 16;
 /** Concurrent authenticated RDP sessions per process. */
-const MAX_RDP_SESSIONS = 20;
+const MAX_RDP_SESSIONS = RDP_GATEWAY_SESSION_CAP;
+/**
+ * guacd's statuses for a Windows host it could not reach or that failed the connection: passed on as they are, so
+ * the page can say "unreachable", "timed out" or "refused" instead of one "connection failed".
+ */
+const UPSTREAM_STATUSES = new Set([GUAC_UPSTREAM_TIMEOUT, GUAC_UPSTREAM_ERROR, GUAC_UPSTREAM_NOT_FOUND, GUAC_UPSTREAM_UNAVAILABLE].map(String));
+
+/** The status a failed connection is reported with, from guacd's own status and words. */
+export function upstreamFailureStatus(status: string, message: string): string {
+ if (isCertificateFailureMessage(message)) return String(RDP_STATUS_CERTIFICATE);
+ return UPSTREAM_STATUSES.has(status) ? status : "512";
+}
+
+/** Where the authentication of a new desktop stood when it failed, and the status that says why. */
+type PreSessionStage = "auth" | "ticket" | "gateway" | "setup";
+export function preSessionFailureStatus(stage: PreSessionStage, error: unknown, gatewayFull: boolean): string {
+ if (gatewayFull) return String(RDP_STATUS_GATEWAY_FULL);
+ if (stage === "auth") return String(RDP_STATUS_DENIED);
+ // A ticket refused as such: used, expired, another sign-in's, or minted before the node changed.
+ if (stage === "ticket") return String(error instanceof ForbiddenError ? RDP_STATUS_TICKET_EXPIRED : RDP_STATUS_DENIED);
+ if (stage === "gateway") return String(RDP_STATUS_GATEWAY_DOWN);
+ return "512";
+}
 /**
  * Credential-less sockets must not be able to squat the session cap: the
  * upgrade gate only keeps a generous headroom for in-flight handshakes, the
@@ -358,7 +385,8 @@ export function setupRdpWebSocket(server: HttpServer) {
    if (ws.readyState === WebSocket.OPEN) { ws.send(instruction("error", reason, status)); closeSocket(ws, code); }
    endTunnel();
   };
-  const handshakeTimeout = setTimeout(() => close("RDP handshake timed out"), 30_000);
+  // Windows did not finish the connection in time (host down, port filtered, a slow domain controller).
+  const handshakeTimeout = setTimeout(() => close("RDP handshake timed out", 1011, String(GUAC_UPSTREAM_TIMEOUT)), 30_000);
   // No ticket within PRE_AUTH_TICKET_WINDOW_MS: dropped. One presented and still being authorized keeps the
   // remainder of PRE_AUTH_WINDOW_MS (the housekeeping tick below enforces that as well).
   let preAuthTimer: ReturnType<typeof setTimeout> | undefined;
@@ -485,6 +513,8 @@ export function setupRdpWebSocket(server: HttpServer) {
    if (claiming) { close("Authentication pending", 1008); return; }
    claiming = true;
    let tooMany = false;
+   let gatewayFull = false;
+   let stage: PreSessionStage = "auth";
    try {
     // Ticket travels in first WS frame, never URLs / access logs.
     const token = raw.toString();
@@ -492,11 +522,14 @@ export function setupRdpWebSocket(server: HttpServer) {
     if (session.mustChangePassword || !sessionHasPermission(session, "server:ssh")) throw new Error("Denied");
     // The per-user cap is checked once the ticket names the server: a
     // reconnect to the same server replaces its old session instead.
+    stage = "ticket";
     const target = await consumeRdpTicket(token, session, sessionCookie, req.headers.origin ?? "",
      () => close("RDP session authorization expired", 1008));
     releaseRegistration = target.releaseRegistration;
     if (stopped || ws.readyState !== WebSocket.OPEN) { releaseRegistration?.(); return; }
+    stage = "gateway";
     await checkGuacd();
+    stage = "setup";
     const { idleTimeoutMs: idleMs, maxSessionMs: maxMs } = await getRdpSessionRuntimeConfig();
     idleTimeoutMs = idleMs; maxSessionMs = maxMs;
     clipboardAllowed = rdpClipboardEnabled(); audioAllowed = rdpAudioEnabled(); imageMimetypes = await rdpImageMimetypes();
@@ -505,7 +538,8 @@ export function setupRdpWebSocket(server: HttpServer) {
     revalidate = async () => {
      const current = await verifySessionToken(sessionCookie);
      if (current.mustChangePassword || !sessionHasPermission(current, "server:ssh") || current.userId !== session.userId || current.currentTeamId !== session.currentTeamId) throw new Error("Denied");
-     if (rdpEndpointHash(await getRdpServer(target.id, current)) !== endpointHash) throw new Error("Changed");
+     // The desktop is connected already: a DNS hiccup of a platform node's host name must not end it.
+     if (rdpEndpointHash(await getRdpServer(target.id, current, { resolveHost: false })) !== endpointHash) throw new Error("Changed");
     };
     lastRevalidatedAt = Date.now();
     // After async authentication, so the process-local caps stay atomic.
@@ -516,7 +550,7 @@ export function setupRdpWebSocket(server: HttpServer) {
      silent.sort((a, b) => b.silentMs() - a.silentMs())[0]?.supersede("RDP session given up for a new desktop: its browser had stopped answering");
     }
     if ((users.get(session.userId) ?? 0) >= MAX_RDP_SESSIONS_PER_USER) { tooMany = true; throw new Error("Too many sessions"); }
-    if (authedSessions >= MAX_RDP_SESSIONS) throw new Error("Denied");
+    if (authedSessions >= MAX_RDP_SESSIONS) { gatewayFull = true; throw new Error("Gateway full"); }
     userId = session.userId; serverId = target.id; teamId = target.teamId;
     users.set(userId, (users.get(userId) ?? 0) + 1); authedSessions++; authenticated = true; releasePreAuth(); clearTimeout(preAuthTimer);
     slotKey = key; liveSessions.set(key, { userId, silentMs, supersede });
@@ -544,7 +578,8 @@ export function setupRdpWebSocket(server: HttpServer) {
     const decoder = new StringDecoder("utf8");
     tunnel = createConnection({ host: "127.0.0.1", port: guacdPort() });
     tunnel.once("connect", () => { if (!tunnelEnding) tunnel?.write(instruction("select", "rdp")); });
-    tunnel.on("error", () => close("RDP gateway connection failed"));
+    // guacd went away (or never answered this connection): the gateway, not Windows.
+    tunnel.on("error", () => close("RDP gateway connection failed", 1011, String(RDP_STATUS_GATEWAY_DOWN)));
     tunnel.on("close", () => { releaseRegistration?.(); endedBy ??= "guacd closed the connection"; if (ws.readyState === WebSocket.OPEN) closeSocket(ws, 1000); });
     const output = new GuacParser(row => {
      if (stopped) return;
@@ -563,7 +598,8 @@ export function setupRdpWebSocket(server: HttpServer) {
       const status = row[2] ?? "";
       if (status === RDP_STATUS_UNAUTHORIZED || status === RDP_STATUS_FORBIDDEN) { close("Windows refused the login", 1000, status); return; }
       if (RDP_SESSION_ENDED.has(status)) { close("Windows ended the session", 1000, status); return; }
-      close("Windows RDP connection failed (check credentials, NLA and certificate)"); return;
+      // Unreachable, timed out, refused, or a certificate the node does not trust: each has its own status.
+      close("Windows RDP connection failed (check credentials, NLA and certificate)", 1011, upstreamFailureStatus(status, row[1] ?? "")); return;
      }
      if (phase === "args") {
       if (row[0] !== "args") throw new Error("Expected args");
@@ -611,10 +647,11 @@ export function setupRdpWebSocket(server: HttpServer) {
      try { output.feed(decoder.write(data)); } catch { close("Invalid RDP gateway response"); return; }
      flushOutbox();
     });
-   } catch {
+   } catch (error) {
     // The browser tells the user why and does not retry the cap.
     if (tooMany) close("Too many RDP sessions for this user", 1008, RDP_STATUS_TOO_MANY);
-    else close("RDP authorization or gateway unavailable", 1008);
+    // No permission, a used ticket, a gateway that is down and a full gateway are said apart.
+    else close("RDP authorization or gateway unavailable", 1008, preSessionFailureStatus(stage, error, gatewayFull));
    }
   });
  });

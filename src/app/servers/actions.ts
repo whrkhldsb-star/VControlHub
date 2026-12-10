@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/auth/authorization";
-import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { auditUserAction } from "@/lib/audit/service";
 import {
   createServerProfile,
@@ -63,6 +63,28 @@ function customerScopeConflict(formData: FormData, session: { currentTeamId: str
   return String(formData.get("expectedTeamId") ?? "") !== (session.currentTeamId ?? "");
 }
 
+/**
+ * The session a create action writes as. A platform administrator in the all-customers view has no active
+ * customer, and every create refused — after the whole form was filled in. Their form names the customer itself
+ * (`targetTeamId`, a live customer): the resource is created for it exactly as if that customer were selected.
+ * Anyone else, or anyone with an active customer, writes as the session; the field is then ignored.
+ * (Not exported: every export of a "use server" module is an action a browser can call.)
+ */
+async function resolveCreateTargetSession<S extends TeamSession>(
+  formData: FormData,
+  session: S,
+): Promise<{ session: S } | { error: "customerRequired" | "customerNotFound" }> {
+  if (session.currentTeamId || !isGlobalTeamManager(session)) return { session };
+  const chosen = String(formData.get("targetTeamId") ?? "").trim();
+  if (!chosen) return { error: "customerRequired" };
+  const { prisma } = await import("@/lib/db");
+  const customer = chosen.length <= 64
+    ? await prisma.team.findFirst({ where: { id: chosen, deletedAt: null }, select: { id: true } })
+    : null;
+  if (!customer) return { error: "customerNotFound" };
+  return { session: { ...session, currentTeamId: customer.id } };
+}
+
 /** Both fingerprints of a pending host-key approval, for the old/new comparison. */
 function hostKeyApprovalState(error: unknown): Pick<ServerActionState, "hostKeySha256" | "previousHostKeySha256"> {
   if (!(error instanceof SshHostKeyApprovalRequiredError)) return {};
@@ -88,11 +110,17 @@ async function createServerActionImpl(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("server:write");
+  const actor = await requirePermission("server:write");
   const tr = await serverActionTranslator();
-  if (customerScopeConflict(formData, session)) {
+  if (customerScopeConflict(formData, actor)) {
     return { error: tr("serversPage.action.customerScopeChanged"), scopeConflict: true } as ServerActionState;
   }
+  const target = await resolveCreateTargetSession(formData, actor);
+  if ("error" in target) {
+    return { error: tr(target.error === "customerRequired" ? "serversPage.action.createCustomerRequired" : "serversPage.action.createCustomerNotFound") } as ServerActionState;
+  }
+  // The customer the server is created for: the active one, or the one an all-customers administrator chose.
+  const session = target.session;
 
   try {
     const name = String(formData.get("name") ?? "");
@@ -321,11 +349,16 @@ async function createSshKeyActionImpl(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("server:write");
+  const actor = await requirePermission("server:write");
   const tr = await serverActionTranslator();
-  if (customerScopeConflict(formData, session)) {
+  if (customerScopeConflict(formData, actor)) {
     return { error: tr("serversPage.action.customerScopeChanged"), scopeConflict: true } as ServerActionState;
   }
+  const target = await resolveCreateTargetSession(formData, actor);
+  if ("error" in target) {
+    return { error: tr(target.error === "customerRequired" ? "serversPage.action.createCustomerRequired" : "serversPage.action.createCustomerNotFound") } as ServerActionState;
+  }
+  const session = target.session;
 
   try {
     const uploadedFile = formData.get("keyFile");
@@ -478,11 +511,13 @@ async function toggleDirectGatewayActionImpl(
     const directGatewayProtocol =
       formData.get("directGatewayProtocol") === "https" ? "https" : "http";
     const directGatewayDomain = String(formData.get("directGatewayDomain") ?? "").trim();
+    // The domain is used only by HTTPS (the reverse proxy's certificate); HTTP ignores it, so it is not recorded either.
+    const publicDomain = enabled && directGatewayProtocol === "https" ? directGatewayDomain || null : null;
     await setServerDirectGatewayEnabled(serverId, enabled, {
       publicProtocol: directGatewayProtocol,
       // Always public-listen for HTTP; HTTPS uses loopback + auto reverse-proxy.
       publicListen: enabled ? true : undefined,
-      publicDomain: enabled && directGatewayProtocol === "https" ? directGatewayDomain || null : null,
+      publicDomain,
     }, session);
     await auditUserAction(
       session.userId,
@@ -491,7 +526,7 @@ async function toggleDirectGatewayActionImpl(
         serverId,
         enabled,
         protocol: directGatewayProtocol,
-        publicDomain: directGatewayDomain || null,
+        publicDomain,
       },
       undefined,
       session.currentTeamId,
@@ -511,6 +546,9 @@ async function toggleDirectGatewayActionImpl(
     } as ServerActionState;
   }
 }
+
+/** Servers one batch disable may name. */
+const BATCH_TOGGLE_MAX = 200;
 
 export async function batchToggleServerAction(
   _prevState: ServerActionState | null,
@@ -533,8 +571,9 @@ async function batchToggleServerActionImpl(
     if (serverIds.length === 0) {
       return { error: tr("serversPage.action.batchEmpty") } as ServerActionState;
     }
-    if (serverIds.length > 200) {
-      return { error: tr("serversPage.action.batchEmpty") } as ServerActionState;
+    if (serverIds.length > BATCH_TOGGLE_MAX) {
+      // Said as what it is: "select at least one node" answered a selection of 201.
+      return { error: tr("serversPage.action.batchTooMany", { count: serverIds.length, max: BATCH_TOGGLE_MAX }) } as ServerActionState;
     }
     if (enabled) {
       return { error: tr("serversPage.action.batchEnableIndividual") } as ServerActionState;

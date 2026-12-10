@@ -60,6 +60,15 @@ describe("LoginPage", () => {
 		expect(screen.queryByText(/555/)).not.toBeInTheDocument();
 	});
 
+	it("says which field the sign-in refused for a detail code, and never prints other text from the URL", async () => {
+		const { unmount } = renderPage(await LoginPage({ searchParams: Promise.resolve({ error: "invalid", detail: "password_required" }) }));
+		expect(screen.getByText("请输入密码")).toBeInTheDocument();
+		unmount();
+		renderPage(await LoginPage({ searchParams: Promise.resolve({ error: "invalid", detail: "Call +1-555-0100 to unlock" }) }));
+		expect(screen.queryByText(/555/)).not.toBeInTheDocument();
+		expect(screen.getByText("用户名或密码错误")).toBeInTheDocument();
+	});
+
 	it("survives a repeated next parameter", async () => {
 		await expect(LoginPage({ searchParams: Promise.resolve({ next: ["/files", "/servers"] }) })).resolves.toBeTruthy();
 	});

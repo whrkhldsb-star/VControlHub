@@ -26,11 +26,16 @@ import { Badge } from "@/components/ui-primitives";
 
 const statusLabelKeys: Record<string, string> = {
 	available: "qsPage.statusAvailable",
+	// Queued by this page, not yet taken by the worker (the page's own status: the catalog has no row yet).
+	queued: "qsPage.statusQueued",
 	installing: "qsPage.statusInstalling",
 	running: "qsPage.statusRunning",
 	stopped: "qsPage.statusStopped",
 	error: "qsPage.statusError",
 };
+
+/** An error longer than this (or on several lines) is clamped to two lines with a control to read it whole. */
+const LONG_ERROR_CHARS = 90;
 
 /** 3400000 → "340万" / "3.4M": a count for reading, in the page's language. */
 function compactCount(value: number, locale: "zh" | "en"): string {
@@ -58,6 +63,7 @@ export function ServiceCard({
 	item,
 	tab,
 	busy,
+	pendingTaskHref,
 	onInstall,
 	onStart,
 	onStop,
@@ -65,6 +71,7 @@ export function ServiceCard({
 	onSync,
 	onUninstall,
 	onResetCredentials,
+	onManage,
 	dockerHref,
 	accessHost,
 	accessProtocol,
@@ -72,6 +79,8 @@ export function ServiceCard({
 	item: CatalogItemLike;
 	tab: string;
 	busy: boolean;
+	/** The task of a queued job of this app that has not finished yet. */
+	pendingTaskHref?: string;
 	onInstall: () => void;
 	onStart: () => void;
 	onStop: () => void;
@@ -80,12 +89,19 @@ export function ServiceCard({
 	onUninstall: () => void;
 	/** Recreate the container with fresh sign-in secrets; offered only for apps where that takes effect. */
 	onResetCredentials?: () => void;
+	/**
+	 * An installed app outside the Installed tab (the recommended rail): open it where it is managed. Without it
+	 * such a card had no action at all.
+	 */
+	onManage?: () => void;
 	dockerHref?: string;
 	accessHost: string;
 	accessProtocol?: string;
 }) {
 	const { t, locale } = useI18n();
 	const [confirmReset, setConfirmReset] = useState(false);
+	const [errorExpanded, setErrorExpanded] = useState(false);
+	const longError = Boolean(item.error && (item.error.length > LONG_ERROR_CHARS || item.error.includes("\n")));
 	const canResetCredentials = Boolean(onResetCredentials) && supportsCredentialReset(item.slug)
 		&& (item.status === "running" || item.status === "stopped" || item.status === "error");
 	const displayPort = item.port ?? item.defaultPort;
@@ -115,7 +131,7 @@ export function ServiceCard({
 							{item.source}
 						</Badge>
 					)}
-					<StatusBadge tone={item.status === "running" ? "success" : item.status === "error" ? "danger" : item.status === "installing" ? "warning" : "neutral"} size="sm">
+					<StatusBadge tone={item.status === "running" ? "success" : item.status === "error" ? "danger" : item.status === "installing" ? "warning" : item.status === "queued" ? "accent" : "neutral"} size="sm">
 						{(statusLabelKeys[item.status] && t(statusLabelKeys[item.status] as string)) || item.status}
 					</StatusBadge>
 				</div>
@@ -132,9 +148,21 @@ export function ServiceCard({
 				{item.stars != null && <span className="inline-flex items-center gap-1"><Star size={12} aria-hidden />{t("qsPage.stars", { stars: compactCount(item.stars, locale) })}</span>}
 			</div>
 
-			{/* Error message */}
+			{/* Error message: two lines, and the rest on request (a Docker error often says why only at its end). */}
 			{item.error && (
-				<div className="rounded bg-[var(--danger-bg)] px-2 py-1 text-xs leading-5 text-[var(--danger)] line-clamp-2">{item.error}</div>
+				<div className="rounded bg-[var(--danger-bg)] px-2 py-1 text-xs leading-5 text-[var(--danger)]">
+					<p className={errorExpanded ? "whitespace-pre-wrap break-words" : "line-clamp-2 break-words"} data-testid="quick-service-card-error">{item.error}</p>
+					{longError ? (
+						<button
+							type="button"
+							className="mt-0.5 font-medium underline underline-offset-2"
+							aria-expanded={errorExpanded}
+							onClick={() => setErrorExpanded((open) => !open)}
+						>
+							{errorExpanded ? t("qsPage.errorCollapse") : t("qsPage.errorExpand")}
+						</button>
+					) : null}
+				</div>
 			)}
 
 			{/* Actions */}
@@ -144,7 +172,18 @@ export function ServiceCard({
 						{busy ? t("qsPage.installingLabel") : t("qsPage.installNow")}
 					</ActionButton>
 				)}
-				{tab === "installed" && (
+				{tab !== "installed" && item.status !== "available" && onManage && (
+					<ActionButton size="sm" variant="secondary" onClick={onManage} aria-label={t("qsPage.manageInstalledAria", { name: item.name })}>
+						{t("qsPage.manageInstalled")}
+					</ActionButton>
+				)}
+				{tab === "installed" && item.status === "queued" && (
+					<>
+						<span className="text-xs text-[var(--text-muted)] animate-pulse">{t("qsPage.waitingForWorker")}</span>
+						{pendingTaskHref ? <ButtonLink href={pendingTaskHref} size="sm" className="ml-auto">{t("qsPage.viewTask")}</ButtonLink> : null}
+					</>
+				)}
+				{tab === "installed" && item.status !== "queued" && (
 					<>
 						{dockerHref && <ButtonLink href={dockerHref} size="sm">{t("qsPage.inspectContainers")}</ButtonLink>}
 						{item.status === "running" && access && (
@@ -171,6 +210,9 @@ export function ServiceCard({
 						)}
 						{item.status === "installing" && (
 							<span className="text-xs text-[var(--warning)] animate-pulse">{t("qsPage.pullingImage")}</span>
+						)}
+						{busy && pendingTaskHref && item.status !== "installing" && (
+							<ButtonLink href={pendingTaskHref} size="sm" variant="ghost">{t("qsPage.viewTask")}</ButtonLink>
 						)}
 						{item.status === "error" && (
 							<ActionButton size="sm" type="button" variant="secondary" onClick={onSync} disabled={busy}>

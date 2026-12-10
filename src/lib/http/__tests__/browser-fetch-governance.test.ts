@@ -10,7 +10,10 @@ const ts: typeof TypeScript = createRequire(import.meta.url)("typescript");
  * Keep its native fetch (redirect: error) independent of the dashboard client.
  * All other browser requests must use api-client / csrfFetch, including raw bodies.
  */
-const nativeFetchExceptions = new Set(["src/app/share/[token]/share-password-gate.tsx"]);
+const nativeFetchExceptions = new Set([
+  "src/app/share/[token]/share-password-gate.tsx",
+  "src/app/share/[token]/share-download-link.tsx",
+]);
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (entry.name === "api" || entry.name === "__tests__") return [];

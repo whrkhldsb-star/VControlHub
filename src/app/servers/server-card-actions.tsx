@@ -123,7 +123,10 @@ export function ServerCardActions({
 	const [showEdit, setShowEdit] = useState(false);
 	const [dirty, setDirty] = useState(false);
 	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: () => { setDirty(false); setShowEdit(false); } });
-	const { openTerminal } = useSshTerminal();
+	const terminal = useSshTerminal();
+	const { openTerminal } = terminal;
+	// Another shell on the same server, once one is open (the terminal button focuses the open tab).
+	const terminalOpen = terminal.hasTerminal?.(serverId) ?? false;
 	const canEditProfile = canManageServers && !profileLocked;
 
 	useEffect(() => {
@@ -142,14 +145,14 @@ export function ServerCardActions({
 		}
 	}, [editState, router]);
 
-	const handleOpenTerminal = () => {
+	const handleOpenTerminal = (newSession = false) => {
 		onSshConnect?.();
 		openTerminal({
 			serverId,
 			serverName,
 			host: `${host}:${port}`,
 			operatingSystem: operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX",
-		});
+		}, { newSession });
 	};
 
 	return (
@@ -157,8 +160,18 @@ export function ServerCardActions({
 			{/* Windows terminals require the cloud-storage OpenSSH binding
 					(storageNodeId present) — the proxy resolves the SFTP endpoint. */}
 			{enabled && canUseSshTerminal && (operatingSystem !== "WINDOWS" || Boolean(storageNodeId)) ? (
-				<ServerConnectionAction protocol="ssh" serverId={serverId} serverName={serverName}
-					size={terminalSize} block={terminalBlock} onClick={handleOpenTerminal} />
+				<>
+					<ServerConnectionAction protocol="ssh" serverId={serverId} serverName={serverName}
+						size={terminalSize} block={terminalBlock} onClick={() => handleOpenTerminal()} />
+					{terminalOpen ? (
+						<ActionButton variant="ghost" size="sm" block={terminalBlock}
+							aria-label={t("serverCardActions.sshNewSessionAria", { name: serverName })}
+							data-server-connection="ssh-new-session"
+							onClick={() => handleOpenTerminal(true)}>
+							{t("serverCardActions.sshNewSession")}
+						</ActionButton>
+					) : null}
+				</>
 			) : null}
 
 			{canEditProfile && directGateway && (operatingSystem !== "WINDOWS" || storageNodeId) ? (

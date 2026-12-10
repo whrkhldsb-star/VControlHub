@@ -75,7 +75,8 @@ vi.mock("@/lib/db", () => ({
 describe("server actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    requirePermissionMock.mockResolvedValue({ userId: "user_1", roles: ["admin"], currentTeamId: null, username: "admin", mustChangePassword: false });
+    // A customer is active: in the all-customers view a create names its customer in the form (see fable-w4a-fixes).
+    requirePermissionMock.mockResolvedValue({ userId: "user_1", roles: ["admin"], currentTeamId: "team_1", username: "admin", mustChangePassword: false });
     prismaServerFindFirstMock.mockResolvedValue({ name: "prod" });
     prismaStorageNodeCountMock.mockResolvedValue(0);
     getServerDeletionImpactMock.mockResolvedValue({ storageNodes: 0 });

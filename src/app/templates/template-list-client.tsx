@@ -16,7 +16,7 @@ import { DeployButton } from "./template-deploy-button";
 import type { ServerOption, Template } from "./template-types";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
-import { Badge, Chip } from "@/components/ui-primitives";
+import { Badge, Chip, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { Plus } from "@/components/icons";
@@ -27,6 +27,11 @@ type Props = {
 	servers: ServerOption[];
 	canCreate: boolean;
 	canDeploy?: boolean;
+	/** Without server:read the deploy panel has no target to offer, and says why rather than "no servers". */
+	canReadServers?: boolean;
+	/** More templates exist than the list holds (listLimit). */
+	truncated?: boolean;
+	listLimit?: number;
 	canManageSnippets?: boolean;
 	canReadDeployments?: boolean;
 	locale?: Locale;
@@ -40,6 +45,9 @@ export function TemplateListClient({
 	servers,
 	canCreate,
 	canDeploy = false,
+	canReadServers = true,
+	truncated: initialTruncated = false,
+	listLimit: initialListLimit = 200,
 	canManageSnippets = false,
 	canReadDeployments = false,
 	locale: _locale,
@@ -47,6 +55,7 @@ export function TemplateListClient({
 	const { t } = useI18n();
 	const { addToast } = useToast();
 	const [templates, setTemplates] = useState(initialTemplates);
+	const [listShape, setListShape] = useState({ truncated: initialTruncated, limit: initialListLimit });
 	const [showCreate, setShowCreate] = useState(false);
 	// The template whose changes the form holds; null while it makes a new one.
 	const [editing, setEditing] = useState<Template | null>(null);
@@ -83,8 +92,9 @@ export function TemplateListClient({
 	// Reads the list again; says so when it cannot. It used to throw into whatever had just succeeded.
 	const refresh = useCallback(async () => {
 		try {
-			const data = await csrfFetch("/api/command-templates");
+			const data = await csrfFetch<{ templates?: Template[]; truncated?: boolean; limit?: number }>("/api/command-templates");
 			setTemplates(data.templates ?? []);
+			setListShape((current) => ({ truncated: data.truncated === true, limit: data.limit ?? current.limit }));
 		} catch (err) {
 			addToast("error", getErrorMessage(err, t("templatesPage.toast.refreshFailed")));
 		}
@@ -203,6 +213,10 @@ export function TemplateListClient({
 				closeOnBackdrop={false}
 			/>
 
+			{listShape.truncated ? (
+				<Notice tone="warning" compact>{t("templatesPage.truncated", { limit: listShape.limit })}</Notice>
+			) : null}
+
 			{templates.length > 0 && (
 				<Toolbar className="flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center">
 					<label htmlFor="templates-search" className="sr-only">{t("common.search")}</label>
@@ -318,10 +332,17 @@ export function TemplateListClient({
 								)}
 							</div>
 							{/* Clamp an inner block: clamping the padded box itself leaves a sliced
-							    third line visible inside the bottom padding. */}
-							<div data-inset className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-secondary)]" title={tmpl.command}>
-								<span className="line-clamp-2 break-all">{tmpl.command}</span>
-							</div>
+							    third line visible inside the bottom padding. Another author's command
+							    withheld from this reader says so, instead of an empty box. */}
+							{tmpl.bodyHidden ? (
+								<div data-inset className="mt-2.5 px-3 py-2 text-xs text-[var(--text-muted)]" data-testid="template-body-hidden">
+									{t("templatesPage.bodyHidden")}
+								</div>
+							) : (
+								<div data-inset className="mt-2.5 px-3 py-2 font-mono text-xs text-[var(--text-secondary)]" title={tmpl.command}>
+									<span className="line-clamp-2 break-all">{tmpl.command}</span>
+								</div>
+							)}
 							{tmpl.rollbackCommand && (
 								<div
 									className="ui-mono mt-2 rounded-md bg-[var(--surface-elevated)] px-3 py-2 text-xs text-[var(--text-secondary)]"
@@ -360,11 +381,13 @@ export function TemplateListClient({
 										<DeployButton
 											template={tmpl}
 											servers={servers}
+											canReadServers={canReadServers}
 											onDeploy={handleDeploy}
 											loading={deploying === tmpl.id}
 										/>
 									)}
-									{canCreate && !tmpl.isBuiltin && (
+									{/* Offered only where the server accepts it: another author's template is not this reader's to change. */}
+									{canCreate && !tmpl.isBuiltin && tmpl.canEdit !== false && (
 										<ActionButton size="sm" variant="outline"
 											onClick={() => { setEditing(tmpl); setShowCreate(true); }}
 											disabled={showCreate}
@@ -372,7 +395,7 @@ export function TemplateListClient({
 											{t("templatesPage.edit.action")}
 										</ActionButton>
 									)}
-									{canCreate && !tmpl.isBuiltin && (
+									{canCreate && !tmpl.isBuiltin && tmpl.canEdit !== false && (
 										<ActionButton size="sm" variant="danger" onClick={() => { setDeleteError(null); setTemplatePendingDelete(tmpl); }}>
 											{t("templatesPage.delete.action")}
 										</ActionButton>

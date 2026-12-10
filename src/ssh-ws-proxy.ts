@@ -38,7 +38,8 @@ import { AuthError } from "./lib/errors";
 import { createLogger } from "./lib/logging";
 import { backgroundCopyLocale } from "./lib/i18n/api-copy";
 import { startBackgroundCopyLocaleSync } from "./lib/i18n/background-locale";
-import type { Locale } from "./lib/i18n/core";
+import { interpolate, type Locale } from "./lib/i18n/core";
+import { en as shellCopyEn, zh as shellCopyZh } from "./lib/i18n/dictionaries/shell";
 import { t } from "./lib/i18n/service-translations";
 import { parseTcpPort } from "./lib/runtime/listen-port";
 import { verifySshWsHandshakeToken } from "./lib/auth/ssh-ws-token";
@@ -414,6 +415,31 @@ const EARLY_MESSAGE_BUFFER = 16;
 const PRE_AUTH_WINDOW_MS = 10_000;
 /** Terminals open at once in this process (all users). */
 const TERMINAL_CAPACITY = 64;
+/** Terminals one account may have open at once. */
+const SSH_MAX_TERMINALS_PER_USER = 8;
+
+/**
+ * The gateway's own notices (capacity, restart): kept with the browser's shell copy, worded for the page
+ * the socket came from.
+ */
+type GatewayCopyKey = "shell.terminal.gatewayFull" | "shell.terminal.userLimit" | "shell.terminal.resumePending" | "shell.terminal.gatewayRestarting";
+function gatewayCopy(key: GatewayCopyKey, locale: Locale, vars?: Record<string, string | number>): string {
+	return interpolate((locale === "en" ? shellCopyEn : shellCopyZh)[key] ?? key, vars);
+}
+
+/**
+ * Refuse a socket for capacity: "try again later" (1013), with the reason in words first. Closed bare, the
+ * terminal showed a generic "connection failed" for a full gateway, a full set of the account's terminals and
+ * a resume already in progress alike. `fatal`: retrying on its own cannot help, the user decides.
+ */
+function refuseForCapacity(ws: WebSocket, closeReason: string, message: string, fatal: boolean) {
+	if (ws.readyState === WebSocket.OPEN) {
+		try {
+			ws.send(JSON.stringify({ type: "error", data: message, ...(fatal ? { fatal: true } : {}) }));
+		} catch { /* closing anyway */ }
+	}
+	closeSocket(ws, 1013, closeReason);
+}
 /** The browser probes once per heartbeat interval; a client pinging faster than this is not a browser. */
 const SSH_MAX_PINGS_PER_SECOND = 20;
 async function withAuthorizationDeadline<T>(operation: PromiseLike<T>): Promise<T> {
@@ -571,8 +597,9 @@ type ShellEndReason = "exit" | "idle" | "lost";
  * Why a shell ended, before it is put into words: a shell outlives the socket
  * that opened it, so the notice is worded for whichever page is attached when
  * it ends, and once more, in the platform's language, for the audit log.
+ * `auditReason`: why it closed, in its `server.ssh.closed` row (a gateway shutdown says so).
  */
-type ShellNotice = { key: string; vars?: Record<string, string | number> };
+type ShellNotice = { key: string; vars?: Record<string, string | number>; auditReason?: string };
 
 type ShellSession = {
 	releaseRegistration?: () => void;
@@ -646,13 +673,22 @@ function setShellPaused(session: ShellSession, paused: boolean) {
 	else session.stream?.resume();
 }
 
+/** Audit writes still in flight: a graceful shutdown waits for them before it closes the database. */
+const pendingTerminalAudits = new Set<Promise<void>>();
+
 /**
  * Terminal sessions in the audit log, as RDP sessions are: who opened a shell
  * on which server, and when it ended or why it could not open. Interactive
  * shells left no trace there at all.
  */
 async function auditTerminal(session: ShellSession, action: "server.ssh.connected" | "server.ssh.closed" | "server.ssh.failed", detail: Record<string, string> = {}) {
-	await auditUserAction(session.userId, action, { serverId: session.serverId, ...detail }, undefined, session.teamId);
+	const write = auditUserAction(session.userId, action, { serverId: session.serverId, ...detail }, undefined, session.teamId);
+	pendingTerminalAudits.add(write);
+	try {
+		await write;
+	} finally {
+		pendingTerminalAudits.delete(write);
+	}
 }
 
 function auditTerminalFailure(session: ShellSession, message: string) {
@@ -661,11 +697,18 @@ function auditTerminalFailure(session: ShellSession, message: string) {
 	void auditTerminal(session, "server.ssh.failed", { message }).catch(() => undefined);
 }
 
+/** A notice in words: the gateway's own (capacity, restart) are kept with the shell copy, the rest with the services'. */
+function noticeText(notice: ShellNotice, locale: Locale): string {
+	return notice.key.startsWith("shell.terminal.")
+		? gatewayCopy(notice.key as GatewayCopyKey, locale, notice.vars)
+		: t(notice.key, locale, notice.vars);
+}
+
 /** Close the shell and its SSH connection; the attached browser, if any, learns why. */
 function endShellSession(session: ShellSession, notice?: ShellNotice, reason: ShellEndReason = "lost") {
 	if (session.ended) return;
-	if (session.stream) void auditTerminal(session, "server.ssh.closed").catch(() => undefined);
-	else if (!session.failureAudited) void auditTerminal(session, "server.ssh.failed", notice ? { message: t(notice.key, notice.vars) } : {}).catch(() => undefined);
+	if (session.stream) void auditTerminal(session, "server.ssh.closed", notice?.auditReason ? { reason: notice.auditReason } : {}).catch(() => undefined);
+	else if (!session.failureAudited) void auditTerminal(session, "server.ssh.failed", notice ? { message: noticeText(notice, backgroundCopyLocale() ?? "zh") } : {}).catch(() => undefined);
 	session.ended = true;
 	liveShells.delete(session);
 	clearInterval(session.authorizationTimer);
@@ -677,7 +720,7 @@ function endShellSession(session: ShellSession, notice?: ShellNotice, reason: Sh
 	if (detachedSessions.delete(session.id)) adjustDetachedCount(session.userId, -1);
 	session.history = [];
 	session.historyBytes = 0;
-	if (notice && session.attachment) session.attachment.notifyClosed(t(notice.key, session.attachment.locale, notice.vars), reason);
+	if (notice && session.attachment) session.attachment.notifyClosed(noticeText(notice, session.attachment.locale), reason);
 	session.attachment = null;
 	try { session.stream?.close(); } catch { /* already closed */ }
 	try { session.sshClient.end(); } finally { session.releaseRegistration?.(); }
@@ -828,6 +871,19 @@ function endAllDetachedSessions() {
 }
 
 /**
+ * A graceful stop ends every shell, the attached ones too, and waits for their audit rows. Only detached shells
+ * were ended before: an attached terminal just stopped with the process, so the audit log had its
+ * `server.ssh.connected` and never a `server.ssh.closed`. Each browser is told the gateway is restarting and
+ * reconnects on its own once it is back (`lost`).
+ */
+export async function endAllShellsForShutdown(): Promise<void> {
+	for (const shell of [...liveShells]) {
+		endShellSession(shell, { key: "shell.terminal.gatewayRestarting", auditReason: "gateway_shutdown" }, "lost");
+	}
+	await Promise.allSettled([...pendingTerminalAudits]);
+}
+
+/**
  * A session cookie was signed out on its device (see lib/ws/session-signout):
  * end the shells it opened or last continued — a keep-alive shell waiting
  * detached included, which would otherwise outlive the sign-out by
@@ -925,7 +981,7 @@ wss.on("connection", async (ws, req) => {
 	// address the way HTTP rate limits count it (an IPv6 client by its /64, which one host has to itself).
 	const releasePreAuth = preAuthSockets.acquire(rateLimitIpKey(upgradeClientAddress(req)));
 	if (!releasePreAuth) {
-		closeSocket(ws, 1013, "Too many connections");
+		refuseForCapacity(ws, "Too many connections", gatewayCopy("shell.terminal.gatewayFull", locale), true);
 		return;
 	}
 	const preAuthTimer = setTimeout(() => ws.terminate(), PRE_AUTH_WINDOW_MS);
@@ -956,20 +1012,14 @@ wss.on("connection", async (ws, req) => {
 
 	if (ws.readyState !== WebSocket.OPEN) return;
 	if (authenticatedSockets.size >= TERMINAL_CAPACITY) {
-		closeSocket(ws, 1013, "Terminal capacity reached");
+		refuseForCapacity(ws, "Terminal capacity reached", gatewayCopy("shell.terminal.gatewayFull", locale), true);
 		return;
 	}
 	authenticatedSockets.add(ws);
 	clearTimeout(preAuthTimer);
 	releasePreAuth();
-	const userConnections = activeSshConnectionsByUser.get(session.userId) ?? 0;
-	if (userConnections >= 8) { closeSocket(ws, 1013, "User terminal capacity reached"); return; }
-	activeSshConnectionsByUser.set(session.userId, userConnections + 1);
-	ws.once("close", () => {
-		const count = (activeSshConnectionsByUser.get(session.userId) ?? 1) - 1;
-		if (count <= 0) activeSshConnectionsByUser.delete(session.userId);
-		else activeSshConnectionsByUser.set(session.userId, count);
-	});
+	// The account's own cap is counted once the shell is known (below): a reconnect that continues one of its
+	// shells is not one more terminal.
 
 	// The handshake's signature was checked before the pre-auth place; who it was minted for needs the session.
 	if (handshakePayload && handshakePayload.userId !== session.userId) {
@@ -1000,8 +1050,30 @@ wss.on("connection", async (ws, req) => {
 	// How much of that shell's output the browser already has (absent: an older client).
 	const offsetParam = url.searchParams.get("offset");
 	const resumeOffset = offsetParam !== null && /^\d{1,15}$/.test(offsetParam) ? Number(offsetParam) : null;
-	if (resumeId && resumableSessions.get(resumeId)?.claiming) { closeSocket(ws, 1013, "SSH resume pending"); return; }
+	// The socket may have gone while the connection was resolved: then it must neither claim a shell nor be counted
+	// (its close has already run, and nothing would take the count back).
+	if (ws.readyState !== WebSocket.OPEN) return;
+	// Another connection is taking this shell over right now. Not fatal: that claim settles within moments, and the
+	// browser's next try (seconds away) either continues the shell or opens a new one.
+	if (resumeId && resumableSessions.get(resumeId)?.claiming) {
+		refuseForCapacity(ws, "SSH resume pending", gatewayCopy("shell.terminal.resumePending", locale), false);
+		return;
+	}
+	// A reconnect continues its shell before the account's cap is counted. The socket it replaces still counts
+	// until its close handshake ends — after a network drop it stays half-open for a while — so with a full set of
+	// terminals every reconnect after a drop used to be refused as over the cap, the shells waiting behind it.
 	const resumedShell = resumeId ? claimShellSession(resumeId, session.userId, serverId, endpointHash) : null;
+	const userConnections = activeSshConnectionsByUser.get(session.userId) ?? 0;
+	if (!resumedShell && userConnections >= SSH_MAX_TERMINALS_PER_USER) {
+		refuseForCapacity(ws, "User terminal capacity reached", gatewayCopy("shell.terminal.userLimit", locale, { limit: SSH_MAX_TERMINALS_PER_USER }), true);
+		return;
+	}
+	activeSshConnectionsByUser.set(session.userId, userConnections + 1);
+	ws.once("close", () => {
+		const count = (activeSshConnectionsByUser.get(session.userId) ?? 1) - 1;
+		if (count <= 0) activeSshConnectionsByUser.delete(session.userId);
+		else activeSshConnectionsByUser.set(session.userId, count);
+	});
 	const shell: ShellSession = resumedShell ?? {
 		id: randomBytes(16).toString("hex"),
 		userId: session.userId,
@@ -1420,7 +1492,8 @@ if (shouldStartServer) {
 
 function shutdown() {
 	closeRdp();
-	endAllDetachedSessions();
+	// Every shell ends with an audit row; the database is closed only after those writes.
+	const shellsEnded = endAllShellsForShutdown();
 	if (wsHeartbeatTimer) clearInterval(wsHeartbeatTimer);
 	wss.close();
 	server.close();
@@ -1429,7 +1502,9 @@ function shutdown() {
 	// timer mirrors server.ts so a stuck handle can never hang the exit.
 	const forceExit = setTimeout(() => process.exit(0), 15_000);
 	forceExit.unref?.();
-	void Promise.allSettled([closeTerminalRegistry(), getNotificationBus().stop(), prisma.$disconnect()]).finally(() => process.exit(0));
+	void shellsEnded
+		.finally(() => Promise.allSettled([closeTerminalRegistry(), getNotificationBus().stop(), prisma.$disconnect()]))
+		.finally(() => process.exit(0));
 }
 
 process.on("SIGTERM", shutdown);

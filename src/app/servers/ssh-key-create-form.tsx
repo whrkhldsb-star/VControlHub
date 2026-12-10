@@ -22,7 +22,7 @@ export function SshKeyCreateForm({ targetCustomer }: { targetCustomer?: CreateTa
   return (
     <form ref={formRef} action={formAction} onSubmit={captureBeforeSubmit} data-card className="grid gap-4" onReset={() => setHasFile(false)}>
       <h2 className="ui-title-section">{t("serversPage.sshKeyCreate.title")}</h2>
-      <CreateTargetCustomerField target={targetCustomer} />
+      <CreateTargetCustomerField target={targetCustomer} idPrefix="ssh-key-create" />
       {state.error && <Notice tone="danger">{state.error}</Notice>}
       {state.success && <Notice tone="success">{state.success}</Notice>}
       <div className="space-y-1.5">

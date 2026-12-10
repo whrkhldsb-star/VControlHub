@@ -101,6 +101,10 @@ export const zh: Record<string, string> = {
 	"sshTerminalManager.closeAllTitle": "关闭全部终端会话？",
 	"sshTerminalManager.closeAllDescription": "即将断开 {count} 个 SSH 会话（包括正在运行的进程与回滚内容），且无法恢复。",
 	"sshTerminalManager.closeAllConfirm": "全部关闭",
+	"sshTerminalManager.sessionOrdinal": "第 {n} 个会话",
+	"sshTerminalManager.closeConnectedTitle": "关闭 {serverName} 的会话？",
+	"sshTerminalManager.closeConnectedDescription": "这个 SSH 会话仍在连接中：关闭后其中正在运行的程序（编辑器、长时间任务等）会被终止，且无法恢复。",
+	"sshTerminalManager.closeConnectedConfirm": "关闭会话",
 
 	// File manager (SFTP)
 	"sshFileManager.toggle": "文件",
@@ -218,8 +222,12 @@ export const en: Record<string, string> = {
 	"sshTerminalManager.expand": "Expand",
 	"sshTerminalManager.resizeHandle": "Drag to resize the SSH terminal",
 	"sshTerminalManager.closeAllTitle": "Close all terminal sessions?",
-	"sshTerminalManager.closeAllDescription": "This disconnects {count} SSH sessions (including running processes and scrollback) and cannot be undone.",
+	"sshTerminalManager.closeAllDescription": "This disconnects {count} SSH {count|session|sessions} (including running processes and scrollback) and cannot be undone.",
 	"sshTerminalManager.closeAllConfirm": "Close all",
+	"sshTerminalManager.sessionOrdinal": "Session {n}",
+	"sshTerminalManager.closeConnectedTitle": "Close the session on {serverName}?",
+	"sshTerminalManager.closeConnectedDescription": "This SSH session is still connected. Closing it stops the programs running in it (an editor, a long job) and cannot be undone.",
+	"sshTerminalManager.closeConnectedConfirm": "Close session",
 
 	// File manager (SFTP)
 	"sshFileManager.toggle": "Files",

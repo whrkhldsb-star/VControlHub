@@ -83,7 +83,8 @@ export function sortByPriority(items: CatalogItem[]): CatalogItem[] {
 	return [...items].sort((a, b) => {
 		const rank = (item: CatalogItem) => {
 			if (item.status === "error") return 0;
-			if (item.status === "installing") return 1;
+			// "queued": an install this page queued that the worker has not taken yet.
+			if (item.status === "installing" || item.status === "queued") return 1;
 			if (item.status === "stopped") return 2;
 			if (item.status === "running") return 3;
 			return 4;

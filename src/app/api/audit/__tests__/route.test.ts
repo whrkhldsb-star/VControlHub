@@ -82,3 +82,15 @@ it("rejects a severity the audit log never stores with 400 instead of a database
 	const response = await GET(new Request("http://local/api/audit?severity=bogus"));
 	expect(response.status).toBe(400);
 });
+
+it("passes an incident's time window and actor to the service (S5-P2-4)", async () => {
+	const { GET } = await import("../route");
+	const { listAuditLogs } = await import("@/lib/audit/service");
+	vi.mocked(listAuditLogs).mockResolvedValue({ logs: [], total: 0, page: 1, pageSize: 20, totalPages: 0 } as never);
+	const response = await GET(new Request("http://local/api/audit?from=2026-12-01T00%3A00%3A00.000Z&to=2026-12-02T00%3A00%3A00.000Z&actorId=user_9"));
+	expect(response.status).toBe(200);
+	expect(listAuditLogs).toHaveBeenLastCalledWith(expect.objectContaining({
+		from: new Date("2026-12-01T00:00:00.000Z"), to: new Date("2026-12-02T00:00:00.000Z"), actorId: "user_9",
+	}));
+	expect((await GET(new Request("http://local/api/audit?from=last-tuesday"))).status).toBe(400);
+});

@@ -57,6 +57,9 @@ import { ActionButton } from "@/components/action-button";
 import { useToast } from "@/components/toast-provider";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { IconChevronRight, IconShield } from "@/components/nav-icons";
+import { ChannelTestPanel, TurnstileProbe, turnstileProbeRequired } from "./settings-section-extras";
+
+const TURNSTILE_KEYS = new Set(["security.turnstileSiteKey", "security.turnstileSecretKey"]);
 
 // Re-export so test files importing from `settings-client` keep working.
 export { FieldRiskBadge, FieldRollbackButton } from "./settings-field-risk";
@@ -185,6 +188,11 @@ export function SettingsClient({
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(SETTINGS_SCHEMA.map((s) => [s.id, s.defaultOpen])),
   );
+  // The Turnstile widget's token for the site key being saved: a new or changed pair of keys is saved only with
+  // one (the server verifies it with the secret). A token is used up by a save attempt; the widget then renews.
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileProbeRound, setTurnstileProbeRound] = useState(0);
+  const needsTurnstileProbe = turnstileProbeRequired(settings, baselineSettings);
 
   // TR-014 M02: track which high-risk fields the user has blurred with
   // a pending edit. Only fires when level==='high' and the value
@@ -302,6 +310,8 @@ export function SettingsClient({
 
   const updateField = (key: string, value: string) => {
     setSettings((prev) => ({ ...prev, [key]: value }));
+    // A token proves the keys it was issued for; edited keys need a new one.
+    if (TURNSTILE_KEYS.has(key)) setTurnstileToken(null);
     // An edited field is no longer marked; the section's notice goes with its last mark.
     setFailure((prev) => {
       if (!prev || !(key in prev.fields)) return prev;
@@ -329,6 +339,14 @@ export function SettingsClient({
         return;
       }
       if (keys.length === 0) return;
+      // Turnstile on with keys never seen to work would refuse every sign-in: the check comes first.
+      const probeToken = keys.some((key) => TURNSTILE_KEYS.has(key)) && turnstileProbeRequired(settings, baselineSettings)
+        ? turnstileToken
+        : undefined;
+      if (probeToken === null) {
+        setFailure({ sectionId: section.id, message: t("settingsClient.turnstileProbe.required"), fields: {} });
+        return;
+      }
       // TR-014 M01b: if any pending change in this section is high-risk,
       // show the confirm modal before performing the save.
       const pendingForSection = getPendingChanges(
@@ -348,11 +366,19 @@ export function SettingsClient({
             payload[k] = settings[k] ?? "";
           }
           if (Object.keys(payload).length > 0) {
-            await csrfFetch("/api/settings", {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify(payload),
-            });
+            try {
+              await csrfFetch("/api/settings", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(probeToken ? { ...payload, turnstileProbeToken: probeToken } : payload),
+              });
+            } finally {
+              // Cloudflare accepts a token once: whatever the answer, the next save needs a new check.
+              if (probeToken) {
+                setTurnstileToken(null);
+                setTurnstileProbeRound((round) => round + 1);
+              }
+            }
             // The effective-value panel and "last changed by" come from the
             // server render: refresh it (form state is client state and stays).
             router.refresh();
@@ -401,7 +427,7 @@ export function SettingsClient({
       }
       await performSave();
     },
-    [settings, baselineSettings, router, t, addToast],
+    [settings, baselineSettings, router, t, addToast, turnstileToken],
   );
 
   if (!canManage) {
@@ -510,6 +536,11 @@ export function SettingsClient({
           blurredHighRiskKeys={blurredHighRiskKeys}
           onHighRiskBlur={handleHighRiskBlur}
           onHighRiskChange={clearHighRiskBlur}
+          extra={section.testChannel
+            ? <ChannelTestPanel channel={section.testChannel} settings={settings} />
+            : needsTurnstileProbe && section.fields.some((field) => TURNSTILE_KEYS.has(field.key))
+              ? <TurnstileProbe key={turnstileProbeRound} siteKey={(settings["security.turnstileSiteKey"] ?? "").trim()} token={turnstileToken} onToken={setTurnstileToken} />
+              : null}
         />
       ))}
       {highRiskConfirm && (

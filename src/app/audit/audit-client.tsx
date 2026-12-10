@@ -8,8 +8,9 @@ import { Chip, CONTROL_CLASS, Notice } from "@/components/ui-primitives";
 import { SkeletonList } from "@/components/skeleton";
 import { Pagination } from "@/components/pagination";
 import { formatDateTime, formatShortDate, formatShortTime } from "@/lib/datetime/format";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
 import { formatAuditDetail, formatAuditDetailValue } from "@/lib/audit/detail-format";
+import { AUDIT_EXPORT_MAX_ROWS } from "@/lib/audit/filters";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
@@ -21,7 +22,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { isImeComposition } from "@/lib/ui/keyboard";
 
-import { ArrowDown, ArrowUp, Download } from "@/components/icons";
+import { ArrowDown, ArrowUp, Download, X } from "@/components/icons";
 type AuditLog = {
   id: string;
   actorType: string;
@@ -57,6 +58,35 @@ const KNOWN_ACTION_OPTIONS = ["auth.login_password_ok", "auth.login_failed", "au
 
 function SortArrow({ dir }: { dir: string }) {
   return dir === "asc" ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />;
+}
+
+/**
+ * A `datetime-local` value (the viewer's clock, to the minute) as the instant the API filters by; empty or unreadable
+ * gives nothing. `endOfMinute`: the end of a window takes in the whole minute it names ("to 08:30" keeps 08:30:45).
+ */
+export function localInputToIso(value: string, endOfMinute = false): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Date(date.getTime() + (endOfMinute && date.getSeconds() === 0 && date.getMilliseconds() === 0 ? 59_999 : 0)).toISOString();
+}
+
+/** The filters as the list and the export take them: both read the same names, so an export is what the page shows. */
+export function auditFilterParams(filters: { severity: string; action: string; search: string; actorId: string; from: string; to: string }): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.severity) params.set("severity", filters.severity);
+  if (filters.action) params.set("action", filters.action);
+  if (filters.search.trim()) params.set("search", filters.search.trim());
+  if (filters.actorId) params.set("actorId", filters.actorId);
+  const from = localInputToIso(filters.from);
+  const to = localInputToIso(filters.to, true);
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  return params;
+}
+
+function attachmentName(disposition: string | null, fallback: string): string {
+  return /filename="?([^";]+)"?/.exec(disposition ?? "")?.[1] ?? fallback;
 }
 
 function extractCommandRequestId(detail: Record<string, unknown> | null | undefined): string | null {
@@ -126,7 +156,16 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     q: "",
     sort: "time",
     dir: "desc",
+    // An incident's window (datetime-local values, the viewer's clock) and one account's actions.
+    from: "",
+    to: "",
+    actorId: "",
+    actorName: "",
   });
+  const fromFilter = urlState.from || "";
+  const toFilter = urlState.to || "";
+  const actorIdFilter = urlState.actorId || "";
+  const actorNameFilter = urlState.actorName || "";
   const page = Math.max(1, Number.parseInt(urlState.page || "1", 10) || 1);
   const setPage = (value: number) => setUrlField("page", String(Math.max(1, value)));
   const severityFilter = urlState.severity || "";
@@ -166,14 +205,13 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
   }, [searchQuery]);
 
   const fetchAudit = useCallback(async (): Promise<AuditListResponse> => {
-    const params = new URLSearchParams({ page: String(page), pageSize:"50" });
-    if (severityFilter) params.set("severity", severityFilter);
-    if (actionFilter) params.set("action", actionFilter);
-    if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
+    const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: debouncedSearch, actorId: actorIdFilter, from: fromFilter, to: toFilter });
+    params.set("page", String(page));
+    params.set("pageSize", "50");
     params.set("sort", sortColumn);
     params.set("direction", sortDir);
     return (await csrfFetch(`/api/audit?${params}`)) as AuditListResponse;
-  }, [page, severityFilter, actionFilter, debouncedSearch, sortColumn, sortDir]);
+  }, [page, severityFilter, actionFilter, debouncedSearch, actorIdFilter, fromFilter, toFilter, sortColumn, sortDir]);
 
   const getAuditErrorMessage = useCallback(
     (error: unknown) => getErrorMessage(error, t("audit.loadFailed")),
@@ -186,10 +224,48 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     getErrorMessage: getAuditErrorMessage,
   });
 
-  const hasFilters = Boolean(severityFilter || actionFilter || searchQuery.trim());
+  const hasFilters = Boolean(severityFilter || actionFilter || searchQuery.trim() || fromFilter || toFilter || actorIdFilter);
   const clearFilters = () => {
-    patchUrl({ severity: "", action: "", q: "", page: "1" });
+    patchUrl({ severity: "", action: "", q: "", from: "", to: "", actorId: "", actorName: "", page: "1" });
     setDebouncedSearch("");
+  };
+
+  // The export is fetched rather than opened in this tab: a refusal (a rate limit, a lost session) replaced the
+  // whole page with its JSON. The button is busy meanwhile, a failure is said here, and so is a cut at the cap.
+  const [exporting, setExporting] = useState(false);
+  const [exportNotice, setExportNotice] = useState<{ tone: "danger" | "warning"; text: string } | null>(null);
+  const exportCap = AUDIT_EXPORT_MAX_ROWS.toLocaleString(locale === "zh" ? "zh-CN" : "en-US");
+  const handleExport = async () => {
+    if (exporting) return;
+    setExporting(true);
+    setExportNotice(null);
+    try {
+      // What the search box shows now: the debounced copy lags 350 ms, so clearing then exporting still sent the old keyword.
+      const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: searchQuery, actorId: actorIdFilter, from: fromFilter, to: toFilter });
+      const response = await csrfFetch<Response>(`/api/audit/export?${params}`, { method: "GET", raw: true });
+      if (!response.ok) throw new Error((await readRefusal(response)) || t("audit.export.failed"));
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = attachmentName(response.headers.get("content-disposition"), `audit-export-${new Date().toISOString().slice(0, 10)}.csv`);
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      if (response.headers.get("x-audit-export-truncated") === "true") {
+        setExportNotice({ tone: "warning", text: t("audit.export.truncated", { max: exportCap }) });
+      }
+    } catch (exportError) {
+      setExportNotice({ tone: "danger", text: getErrorMessage(exportError, t("audit.export.failed")) });
+    } finally {
+      setExporting(false);
+    }
+  };
+  const filterByActor = (log: AuditLog) => {
+    if (!log.actorId) return;
+    patchUrl({ actorId: log.actorId, actorName: log.actor ? (log.actor.displayName ?? log.actor.username) : log.actorId, page: "1" });
+    setOpenLog(null);
   };
   // A filter that matched nothing is not an empty log: say which, and offer the way back.
   const emptyState = hasFilters ? (
@@ -282,19 +358,51 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
           <ActionButton
             variant="secondary"
             icon={<Download aria-hidden />}
-            onClick={() => {
-              const params = new URLSearchParams();
-              if (severityFilter) params.set("severity", severityFilter);
-              if (actionFilter) params.set("action", actionFilter);
-              // What the search box shows now: the debounced copy lags 350 ms,
-              // so clearing then exporting still sent the old keyword.
-              if (searchQuery.trim()) params.set("search", searchQuery.trim());
-              window.open(`/api/audit/export?${params.toString()}`,"_self");
-            }}
+            loading={exporting}
+            disabled={exporting}
+            aria-describedby="audit-export-cap"
+            onClick={() => void handleExport()}
           >
-            {t("audit.exportCsv")}
+            {exporting ? t("audit.export.busy") : t("audit.exportCsv")}
           </ActionButton>
         </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="ui-label grid gap-1">
+            {t("audit.filter.from")}
+            <input
+              type="datetime-local"
+              value={fromFilter}
+              max={toFilter || undefined}
+              onChange={(e) => patchUrl({ from: e.target.value, page: "1" })}
+              className={cn(UI_INPUT, "w-auto")}
+            />
+          </label>
+          <label className="ui-label grid gap-1">
+            {t("audit.filter.to")}
+            <input
+              type="datetime-local"
+              value={toFilter}
+              min={fromFilter || undefined}
+              onChange={(e) => patchUrl({ to: e.target.value, page: "1" })}
+              className={cn(UI_INPUT, "w-auto")}
+            />
+          </label>
+          {actorIdFilter ? (
+            <Chip
+              selected
+              icon={<X size={12} aria-hidden />}
+              aria-label={t("audit.filter.clearActor", { name: actorNameFilter || actorIdFilter })}
+              title={t("audit.filter.clearActor", { name: actorNameFilter || actorIdFilter })}
+              onClick={() => patchUrl({ actorId: "", actorName: "", page: "1" })}
+            >
+              {t("audit.filter.actor", { name: actorNameFilter || actorIdFilter })}
+            </Chip>
+          ) : null}
+        </div>
+        <p id="audit-export-cap" className="text-xs text-[var(--text-muted)]">{t("audit.export.capHint", { max: exportCap })}</p>
+        {exportNotice ? (
+          <Notice tone={exportNotice.tone} compact data-testid="audit-export-notice">{exportNotice.text}</Notice>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           {["auth.login_password_ok","command.execute","storage.file_delete","server.delete","api_token.create"].map((action) => (
             <Chip
@@ -452,17 +560,27 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
         title={openLog ? formatAction(openLog.action, t) : ""}
         description={openLog ? formatDateTime(openLog.createdAt, locale) : undefined}
         footer={
-          openLog && extractCommandRequestId(openLog.detail) ? (
-            <ActionButton
-              variant="secondary"
-              onClick={() => {
-                const targetId = extractCommandRequestId(openLog.detail);
-                setOpenLog(null);
-                if (targetId) setChainCommandId(targetId);
-              }}
-            >
-              {t("audit.chain.openButton")}
-            </ActionButton>
+          openLog && (openLog.actorId || extractCommandRequestId(openLog.detail)) ? (
+            <>
+              {openLog.actorId ? (
+                // From one entry to everything the same account did: the list had no way to narrow to an actor.
+                <ActionButton variant="secondary" onClick={() => filterByActor(openLog)}>
+                  {t("audit.filter.onlyThisActor")}
+                </ActionButton>
+              ) : null}
+              {extractCommandRequestId(openLog.detail) ? (
+                <ActionButton
+                  variant="secondary"
+                  onClick={() => {
+                    const targetId = extractCommandRequestId(openLog.detail);
+                    setOpenLog(null);
+                    if (targetId) setChainCommandId(targetId);
+                  }}
+                >
+                  {t("audit.chain.openButton")}
+                </ActionButton>
+              ) : null}
+            </>
           ) : undefined
         }
       >

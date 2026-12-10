@@ -180,7 +180,7 @@ describe("changePassword", () => {
  newPassword: "Newpass123",
  confirmPassword: "Newpass123",
  }, session),
- ).resolves.toEqual({ success: false, error: t("backend.auth.currentPasswordIncorrect") });
+ ).resolves.toEqual({ success: false, error: t("backend.auth.currentPasswordIncorrect"), reason: "currentPasswordIncorrect" });
  expect(prisma.user.update).not.toHaveBeenCalled();
  expect(prisma.user.updateMany).not.toHaveBeenCalled();
  }, 15_000);

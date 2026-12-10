@@ -229,6 +229,58 @@ export async function enqueueQuickServiceJob(input: {
 	}
 }
 
+/** Where one queued lifecycle job stands, as the Quick Services page polls it. */
+export type QuickServiceJobState = {
+	id: string;
+	status: "pending" | "running" | "completed" | "failed" | "cancelled";
+	action: string | null;
+	slug: string | null;
+	/** Why it failed: only for the job's own requester or a platform administrator, never for anyone else. */
+	error: string | null;
+};
+
+const QUICK_SERVICE_JOB_STATUS: Record<JobStatus, QuickServiceJobState["status"]> = {
+	PENDING: "pending",
+	RUNNING: "running",
+	COMPLETED: "completed",
+	FAILED: "failed",
+	CANCELLED: "cancelled",
+};
+/** A page asks about the few jobs it queued itself; more is not a page. */
+export const QUICK_SERVICE_JOB_STATE_LIMIT = 20;
+const QUICK_SERVICE_JOB_ERROR_CHARS = 1_000;
+
+/**
+ * The lifecycle jobs among `jobIds` the viewer may see (`scope`), with their status. The page queued them and
+ * polls until each one finishes: a card that went back to "available" three refreshes after "install queued"
+ * looked as if nothing had happened while the job still waited for the worker, and a failed install left no
+ * reason anywhere on the page. An id that is not a visible quick-service job is left out.
+ */
+export async function readQuickServiceJobStates(
+	jobIds: readonly string[],
+	viewer: { userId: string; seesEveryError: boolean; scope: Prisma.JobWhereInput },
+): Promise<QuickServiceJobState[]> {
+	const ids = [...new Set(jobIds.filter((id) => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)))].slice(0, QUICK_SERVICE_JOB_STATE_LIMIT);
+	if (ids.length === 0) return [];
+	const rows = await prisma.job.findMany({
+		where: { AND: [{ id: { in: ids }, type: QUICK_SERVICE_JOB_TYPE }, viewer.scope] },
+		select: { id: true, status: true, payload: true, errorMessage: true, createdBy: true },
+		take: ids.length,
+	});
+	return rows.map((row) => {
+		const payload = isRecord(row.payload) ? row.payload : {};
+		const failed = row.status === JobStatus.FAILED || row.status === JobStatus.CANCELLED;
+		const mayReadError = viewer.seesEveryError || row.createdBy === viewer.userId;
+		return {
+			id: row.id,
+			status: QUICK_SERVICE_JOB_STATUS[row.status],
+			action: typeof payload.action === "string" ? payload.action : null,
+			slug: typeof payload.slug === "string" ? payload.slug : null,
+			error: failed && mayReadError && row.errorMessage ? row.errorMessage.slice(0, QUICK_SERVICE_JOB_ERROR_CHARS) : null,
+		};
+	});
+}
+
 function quickServiceLogPreview(lines: Array<string | null | undefined>) {
 	return lines.filter((line): line is string => typeof line === "string" && line.trim().length > 0).join("\n");
 }

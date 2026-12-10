@@ -1,13 +1,13 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { listTemplates } from "@/lib/command-template/service";
+import { listTemplatePage } from "@/lib/command-template/service";
 import { listServerProfiles } from "@/lib/server/service";
 
 import { TemplateListClient } from "./template-list-client";
 import { PageShell } from "@/components/page-shell";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { localizeBuiltinTemplate } from "@/lib/command-template/builtin-labels";
-import { redactTemplateBody } from "@/lib/command-template/visibility";
+import { serializeTemplateForViewer } from "@/lib/command-template/visibility";
 
 export const dynamic = "force-dynamic";
 
@@ -20,18 +20,16 @@ export default async function CommandTemplatesPage() {
 	const canReadDeployments = sessionHasPermission(session, "deploy:read");
 	const locale = await getServerLocale();
 
-	const [templates, servers] = await Promise.all([
-		listTemplates(200, session).then((rows) => rows.map((row) => localizeBuiltinTemplate(row, (key) => t(key, locale)))),
+	const [page, servers] = await Promise.all([
+		listTemplatePage(session),
 		canDeploy && canReadServers ? listServerProfiles(session) : Promise.resolve([]),
 	]);
 
-	const serialized = templates.map((row) => redactTemplateBody(row, session)).map((t) => ({
-		id: t.id, name: t.name, description: t.description,
-		command: t.command, rollbackCommand: t.rollbackCommand, variables: t.variables, tags: t.tags,
-		isBuiltin: t.isBuiltin,
-		createdAt: t.createdAt.toISOString(),
-		creator: t.creator ? { username: t.creator.username, displayName: t.creator.displayName } : null,
-	}));
+	// Another author's command is withheld from a reader who is not an approver (bodyHidden says so), and each
+	// template says whether this reader may change it (canEdit).
+	const serialized = page.rows
+		.map((row) => localizeBuiltinTemplate(row, (key) => t(key, locale)))
+		.map((row) => serializeTemplateForViewer(row, session));
 
 	const serverOptions = servers.map((s) => ({ id: s.id, name: s.name, enabled: s.enabled }));
 
@@ -39,7 +37,9 @@ export default async function CommandTemplatesPage() {
 		<PageShell>
 			<TemplateListClient
 				header={{ eyebrow: t("templatesPage.eyebrow", locale), title: t("templatesPage.title", locale), description: t("templatesPage.desc", locale) }}
-				templates={serialized} servers={serverOptions} canCreate={canCreate} canDeploy={canDeploy} canManageSnippets={canManageSnippets} canReadDeployments={canReadDeployments} locale={locale} />
+				templates={serialized} servers={serverOptions} canCreate={canCreate} canDeploy={canDeploy} canReadServers={canReadServers}
+				truncated={page.truncated} listLimit={page.limit}
+				canManageSnippets={canManageSnippets} canReadDeployments={canReadDeployments} locale={locale} />
 		</PageShell>
 	);
 }

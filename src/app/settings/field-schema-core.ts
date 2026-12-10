@@ -71,6 +71,8 @@ export type SectionDef = {
 	fields: FieldDef[];
 	headerSwitchKey?: string;
 	custom?: "two-factor";
+	/** The section can send a test message with the values on the page (SMTP, Telegram). */
+	testChannel?: "smtp" | "telegram";
 };
 
 /* ── Validate helpers ────────────────────────────────────── */

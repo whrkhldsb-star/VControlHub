@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Guacamole from "guacamole-common-js";
-import { createRdpTunnel, rdpTicketError, rdpWebSocketUrl } from "../rdp-tunnel";
+import { createRdpTunnel, rdpTicketError, rdpTicketRefusal, rdpWebSocketUrl } from "../rdp-tunnel";
 
 class Socket {
   static OPEN = 1;
@@ -195,10 +195,27 @@ describe("RDP browser tunnel", () => {
     expect(tunnel.onerror).toHaveBeenCalled();
     expect(tunnel.state).toBe(Guacamole.Tunnel.State.CLOSED);
   });
-  it("maps errors to safe translation keys without reflecting server messages", () => {
+  it("maps errors to safe translation keys, and shows the API's own sentence only for refusals it words", async () => {
     expect(rdpTicketError(401)).toBe("rdp.error.session");
     expect(rdpTicketError(403)).toBe("rdp.error.denied");
     expect(rdpTicketError(429)).toBe("rdp.error.rate");
-    expect(rdpTicketError(503)).toBe("rdp.error.connection");
+    expect(rdpTicketError(503)).toBe("rdp.error.gatewayDown");
+    expect(rdpTicketError(500)).toBe("rdp.error.connection");
+    const body = (status: number, payload: unknown) => new Response(JSON.stringify(payload), { status });
+    // A refusal the API words in the page's language ("not enabled on this node") is shown as it is…
+    await expect(rdpTicketRefusal(body(422, { code: "BUSINESS_RULE_FAILED", message: "此节点未启用 RDP", error: "此节点未启用 RDP" })))
+      .resolves.toEqual({ key: "rdp.error.connection", detail: "此节点未启用 RDP" });
+    await expect(rdpTicketRefusal(body(503, { error: "gateway down" }))).resolves.toEqual({ key: "rdp.error.gatewayDown", detail: "gateway down" });
+    // …a 401/403/429 keeps its own key: its body is a bare default, never product copy.
+    await expect(rdpTicketRefusal(body(403, { message: "Access forbidden" }))).resolves.toEqual({ key: "rdp.error.denied", detail: null });
+    await expect(rdpTicketRefusal(new Response("not json", { status: 404 }))).resolves.toEqual({ key: "rdp.error.denied", detail: null });
+  });
+  it("reports a bridge that went silent as a timeout, not as a failed connection", () => {
+    vi.useFakeTimers(); vi.stubGlobal("WebSocket", Socket);
+    const tunnel = createRdpTunnel(Guacamole, "ws://localhost/rdp");
+    const onerror = vi.fn();
+    tunnel.onerror = onerror; tunnel.connect("ticket");
+    vi.advanceTimersByTime(35_000);
+    expect(onerror.mock.calls[0]![0].code).toBe(0x0202);
   });
 });

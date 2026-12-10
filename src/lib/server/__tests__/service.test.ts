@@ -454,12 +454,14 @@ describe("server service", () => {
     });
   });
 
-  it("rejects adding the same host for a different port before creating records", async () => {
+  it("looks for a duplicate by host, port and kind of node, and refuses one before creating records", async () => {
+    // Another port of a shared public address is another machine (NAT port forwarding): the lookup names the
+    // port, so only a node on the same address and port collides.
     vi.mocked(prisma.server.findFirst).mockResolvedValueOnce({
       id: "srv_existing",
       name: "existing-node",
       host: "198.51.100.45",
-      port: 22,
+      port: 61834,
       username: "root",
       enabled: true,
     } as any);
@@ -475,9 +477,12 @@ describe("server service", () => {
         approvedHostKeySha256: "hk-prod-1 storage",
       }),
     ).rejects.toThrow(
-      t("backend.server.duplicateHost", { name: "existing-node", endpoint: "root@198.51.100.45:22" }),
+      t("backend.server.duplicateEndpoint", { name: "existing-node", endpoint: "root@198.51.100.45:61834" }),
     );
 
+    expect(prisma.server.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ host: "198.51.100.45", port: 61834, operatingSystem: "LINUX" }),
+    }));
     expect(prisma.server.create).not.toHaveBeenCalled();
     expect(prisma.storageNode.create).not.toHaveBeenCalled();
   });
@@ -942,9 +947,13 @@ describe("server service", () => {
         connectionType: "PASSWORD",
       }),
     ).rejects.toThrow(
-      t("backend.server.duplicateHost", { name: "existing-node", endpoint: "root@198.51.100.45:22" }),
+      t("backend.server.duplicateEndpoint", { name: "existing-node", endpoint: "root@198.51.100.45:22" }),
     );
 
+    // The edited endpoint is what is looked for, the row itself excluded.
+    expect(prisma.server.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ host: "198.51.100.45", port: 61834, operatingSystem: "LINUX", id: { not: "srv_edit" } }),
+    }));
     expect(prisma.server.update).not.toHaveBeenCalled();
   });
 
@@ -2555,7 +2564,7 @@ describe("server service", () => {
         approvedHostKeySha256: "hk-prod-1 storage",
       }),
     ).rejects.toThrow(
-      t("backend.server.duplicateHost", { name: "existing-node", endpoint: "root@203.0.113.10:22" }),
+      t("backend.server.duplicateEndpoint", { name: "existing-node", endpoint: "root@203.0.113.10:22" }),
     );
 
     expect(prisma.server.create).not.toHaveBeenCalled();
@@ -2849,6 +2858,34 @@ describe("server service", () => {
     );
     expect(result.onboardingWarnings).toEqual([]);
     expect(result.storageNode?.basePath).toBe("/data/vch-files");
+  });
+
+  it("leaves the remote storage alone when an edit keeps its path and asks for no repair (S2-P2-4)", async () => {
+    // The edit form always sends the path it shows: every save of a tag or a description used to log in over SSH
+    // and create the storage directory again.
+    const current = {
+      id: "srv_keep", managementMode: "DIRECT", teamId: "team-1", name: "keep-node", host: "203.0.113.79", port: 22,
+      username: "root", description: null, tags: [] as string[], enabled: true, connectionType: "PASSWORD" as const,
+      sshKeyId: null, password: "enc:v1:old", hostKeySha256: "hk-keep", costAutoSync: false, costMonthlyAmount: null,
+      costCurrency: "CNY", costProvider: null, sshKey: null,
+      storageNode: {
+        teamId: "team-1", id: "sn_keep", host: null, port: null, username: null, hostKeySha256: "hk-keep",
+        name: "keep-node storage", driver: "SFTP", isDefault: true, basePath: "/root/drive", directAccessMode: "PROXY", publicBaseUrl: null,
+      },
+      commandTargets: [], createdAt: new Date(), updatedAt: new Date(),
+    };
+    vi.mocked(prisma.server.findUnique).mockResolvedValue(current as any);
+    vi.mocked(prisma.server.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.server.update).mockResolvedValue(current as any);
+
+    await updateServerProfile("srv_keep", { description: "only the note", storagePath: "/root/drive", repairStoragePath: false });
+    expect(createRemoteDirectory).not.toHaveBeenCalled();
+    expect(prisma.storageNode.update).not.toHaveBeenCalled();
+
+    // Ticked on purpose: the directory is created again (on the same path).
+    vi.mocked(createRemoteDirectory).mockResolvedValueOnce(undefined as any);
+    await updateServerProfile("srv_keep", { storagePath: "/root/drive", repairStoragePath: true });
+    expect(createRemoteDirectory).toHaveBeenCalledWith(expect.objectContaining({ remotePath: "/root/drive", recursive: true }));
   });
 
   it("moves the direct gateway with the storage root, or stops direct links when it cannot", async () => {

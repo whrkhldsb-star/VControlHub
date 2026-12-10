@@ -9,6 +9,10 @@ export type Template = {
 	isBuiltin: boolean;
 	createdAt: string;
 	creator: { username: string; displayName: string | null } | null;
+	/** The command was withheld from this reader (another author's, and the reader approves no commands). */
+	bodyHidden?: boolean;
+	/** The server would accept this reader's change or deletion of the template. */
+	canEdit?: boolean;
 };
 
 export type ServerOption = { id: string; name: string; enabled: boolean };

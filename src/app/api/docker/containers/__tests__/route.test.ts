@@ -191,6 +191,8 @@ describe("/api/docker/containers audit coverage", () => {
       "docker.container.remove",
       {
         containerId: "app_1",
+        // The daemon's list (read for self-protection) does not hold it: no name, and no second request for one.
+        containerName: null,
         serverId: "hub-host",
         status: 204,
         ok: true,
@@ -415,7 +417,7 @@ describe("S5-P1-4 · /api/docker/containers protects VControlHub's own container
     expect(response.status).toBe(200);
     expect(lifecycleCalls()).toEqual([`/containers/${DATABASE}/restart`]);
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "docker.container.restart",
-      { containerId: DATABASE, serverId: "hub-host", status: 204, ok: true, selfTarget: true }, "WARNING", null);
+      { containerId: DATABASE, containerName: "vcontrolhub-postgres-1", serverId: "hub-host", status: 204, ok: true, selfTarget: true }, "WARNING", null);
   });
 
   it("does not stand in the way of anyone else's container", async () => {
@@ -424,16 +426,22 @@ describe("S5-P1-4 · /api/docker/containers protects VControlHub's own container
     const response = await act({ id: OTHER, action: "stop" });
     expect(response.status).toBe(200);
     expect(lifecycleCalls()).toEqual([`/containers/${OTHER}/stop`]);
+    // The audit row names the container (S5 polish): an id alone said little afterwards.
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "docker.container.stop",
-      { containerId: OTHER, serverId: "hub-host", status: 204, ok: true }, "INFO", null);
+      { containerId: OTHER, containerName: "shop-web-1", serverId: "hub-host", status: 204, ok: true }, "INFO", null);
   });
 
   it("does not list or guard a customer's server: none of this runs there", async () => {
-    const dockerRequest = vi.spyOn(engine, "dockerRequest").mockResolvedValue({ scope: engine.remoteVpsDockerScope("srv", "server"), result: { ok: true, status: 204, data: {} } });
+    const dockerRequest = vi.spyOn(engine, "dockerRequest")
+      .mockResolvedValueOnce({ scope: engine.remoteVpsDockerScope("srv", "server"), result: { ok: true, status: 204, data: {} } })
+      .mockResolvedValueOnce({ scope: engine.remoteVpsDockerScope("srv", "server"), result: { ok: true, status: 200, data: { Name: "/customer-app" } } });
     try {
       const response = await act({ id: SELF, action: "stop", serverId: "srv" });
       expect(response.status).toBe(200);
-      expect(dockerRequest.mock.calls.map(([path]) => path)).toEqual([`/containers/${SELF}/stop`]);
+      // No list, no guard: the action, then (after it, so it is not held up) the name for the audit row.
+      expect(dockerRequest.mock.calls.map(([path]) => path)).toEqual([`/containers/${SELF}/stop`, `/containers/${SELF}/json`]);
+      expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "docker.container.stop",
+        expect.objectContaining({ containerId: SELF, containerName: "customer-app", serverId: "srv" }), "INFO", "team-a");
     } finally { dockerRequest.mockRestore(); }
   });
 });

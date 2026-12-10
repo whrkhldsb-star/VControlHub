@@ -134,6 +134,15 @@ describe("POST /api/login", () => {
       expect(audit.auditSystemAction).not.toHaveBeenCalled();
     });
 
+    it("names the empty or over-long field with a code the login page turns into a sentence", async () => {
+      const missingPassword = await POST(makeLoginRequest({ username: "admin", password: "" }));
+      expect(missingPassword.headers.get("location")).toBe("/login?error=invalid&detail=password_required");
+      const missingName = await POST(makeLoginRequest({ username: "", password: "secret-pass" }));
+      expect(missingName.headers.get("location")).toBe("/login?error=invalid&detail=username_required");
+      const tooLong = await POST(makeLoginRequest({ username: "x".repeat(300), password: "secret-pass" }));
+      expect(tooLong.headers.get("location")).toBe("/login?error=invalid&detail=username_too_long");
+    });
+
     it("answers a name holding U+0000 like any wrong login instead of failing in the database", async () => {
       const response = await POST(makeLoginRequest({ username: "adm\u0000in", password: "secret-pass" }));
       expect(response.headers.get("location")).toMatch(/^\/login\?error=invalid/);

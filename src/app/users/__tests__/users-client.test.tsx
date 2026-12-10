@@ -355,7 +355,8 @@ describe("UserManagementClient", () => {
     await actor.click(await screen.findByRole("button", { name: "创建用户" }));
     const username = screen.getByLabelText("用户名 *");
     await actor.type(username, "alice");
-    await actor.type(screen.getByLabelText(/密码/), "Correct-Horse-1");
+    // The field, not its show/hide switch ("显示密码"), which the regex would match as well.
+    await actor.type(screen.getByLabelText("密码 *"), "Correct-Horse-1");
     await actor.click(screen.getByRole("button", { name: "确认创建" }));
     await actor.clear(username);
     await actor.type(username, "bob");

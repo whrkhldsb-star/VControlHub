@@ -406,7 +406,7 @@ export async function createServerProfile(
   let server!: ServerProfileRecord;
   const releaseHostLock = await acquireAdvisoryLock("server-host", normalized.host.toLowerCase());
   try {
-  await assertNoDuplicateServerHost(normalized, { session: sessionForTeamWhere(session) });
+  await assertNoDuplicateServerHost({ host: normalized.host, port: normalized.port, operatingSystem: "LINUX" }, { session: sessionForTeamWhere(session) });
 
   const pendingServerForPreflight = buildPendingServer(normalized, validatedSshKey, teamData.teamId ?? null, session ? serverOriginData(session).origin : "PLATFORM");
   const pendingSsh = await buildSshParamsFromServer(
@@ -578,8 +578,11 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
   const storagePath = storagePathSchema.parse(input.storagePath?.trim() || undefined);
   const priorNode = current.storageNode;
   const moveRoot = Boolean(priorNode && storagePath && storagePath !== priorNode.basePath);
+  // The storage directory is touched only when the path changes or a repair is asked for: the edit form always
+  // sends the path, and every save of any field (a tag, a description) used to log in over SSH to create it again.
+  const touchStorage = moveRoot || input.repairStoragePath === true;
   const remoteNode = priorNode && (priorNode.driver === "SFTP" || (!priorNode.driver && !isLocalHostLiteral(current.host)));
-  if (priorNode && (storagePath || input.repairStoragePath) && !remoteNode && session && !isGlobalTeamManager(session)
+  if (priorNode && touchStorage && !remoteNode && session && !isGlobalTeamManager(session)
     && (!session.currentTeamId || !localBasePathBelongsToTenant(storagePath || priorNode.basePath, session.currentTeamId))) {
     throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
   }
@@ -647,7 +650,7 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
   const onboardingWarnings: string[] = [];
   const releaseHostLock = await acquireAdvisoryLock("server-host", normalized.host.toLowerCase());
   try {
-  await assertNoDuplicateServerHost(normalized, { excludeId: serverId, session: sessionForTeamWhere(session) });
+  await assertNoDuplicateServerHost({ host: normalized.host, port: normalized.port, operatingSystem: "LINUX" }, { excludeId: serverId, session: sessionForTeamWhere(session) });
 
   // The preflight below logs in to the new endpoint. With the stored password that hands it to whatever now
   // answers there: someone allowed to edit a server, but never told its root password, could point it at their
@@ -781,7 +784,7 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
     try { await installServerAgentUnderLock(serverId, updated.teamId, binding); }
     catch (error) { onboardingWarnings.push(t("backend.server.agentInstallFailed", { error: getErrorMessage(error) })); }
   }
-  if (current.storageNode && (input.storagePath?.trim() || input.repairStoragePath)) {
+  if (current.storageNode && touchStorage) {
     const profile = await findServerProfileForSession(serverId, session, binding);
     const node = profile?.storageNode;
     const prior = current.storageNode;

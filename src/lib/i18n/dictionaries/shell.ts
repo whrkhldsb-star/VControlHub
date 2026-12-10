@@ -61,6 +61,13 @@ export const zh: Record<string, string> = {
 	"shell.customerScope.staleTitle": "客户已在其他标签页切换",
 	"shell.customerScope.staleDesc": "当前客户已在另一个标签页切换为“{name}”，而本页仍显示之前客户的数据。继续在此操作会把更改写到错误的客户名下，请刷新页面后再继续。",
 	"shell.customerScope.reload": "刷新页面",
+	"shell.nav.quickServiceLink": "{name}（在新标签页打开）",
+	// The terminal gateway's own refusals (src/ssh-ws-proxy.ts reads them from this dictionary).
+	"shell.terminal.gatewayFull": "终端网关的连接已满，暂时无法打开新的终端。请稍后点击“重连”。",
+	"shell.terminal.userLimit": "你已打开 {limit} 个终端，达到上限。请先关闭一个终端，再点击“重连”。",
+	"shell.terminal.resumePending": "这个终端正在另一个连接中恢复，稍后会自动重试。",
+	"shell.terminal.gatewayRestarting": "终端网关正在重启，稍后会自动重新连接。",
+	"shell.terminal.gatewayBusy": "终端网关繁忙，暂时拒绝了连接，稍后会自动重试。",
 };
 
 export const en: Record<string, string> = {
@@ -121,4 +128,11 @@ export const en: Record<string, string> = {
 	"shell.customerScope.staleTitle": "Customer switched in another tab",
 	"shell.customerScope.staleDesc": "The active customer was switched to “{name}” in another tab, while this page still shows the previous customer's data. Anything you change here would be written under the wrong customer. Reload the page to continue.",
 	"shell.customerScope.reload": "Reload page",
+	"shell.nav.quickServiceLink": "{name} (opens in a new tab)",
+	// The terminal gateway's own refusals (src/ssh-ws-proxy.ts reads them from this dictionary).
+	"shell.terminal.gatewayFull": "The terminal gateway is full and cannot open another terminal now. Click Reconnect in a moment.",
+	"shell.terminal.userLimit": "You already have {limit} terminals open, the most allowed. Close one, then click Reconnect.",
+	"shell.terminal.resumePending": "This terminal is being resumed over another connection. It will retry on its own.",
+	"shell.terminal.gatewayRestarting": "The terminal gateway is restarting. The terminal will reconnect on its own.",
+	"shell.terminal.gatewayBusy": "The terminal gateway is busy and refused the connection. It will retry on its own.",
 };

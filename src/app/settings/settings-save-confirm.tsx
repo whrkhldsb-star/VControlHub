@@ -16,7 +16,7 @@
 import { useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import type { FieldType, SectionDef } from "./field-schema";
+import type { FieldType, SectionDef, SelectOption } from "./field-schema";
 import { FieldRiskBadge } from "./settings-field-risk";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
@@ -33,6 +33,8 @@ export type PendingChange = {
   riskLevel: "low" | "medium" | "high";
   sectionId: string;
   fieldType: FieldType;
+  /** A select's choices: the diff names a value by its label ("High-risk commands only"), not "high_risk". */
+  options?: SelectOption[];
 };
 
 /** Diff current settings against the initial snapshot, returning only
@@ -56,6 +58,7 @@ export function getPendingChanges(
         riskLevel: field.riskLevel ?? "low",
         sectionId: section.id,
         fieldType: field.type,
+        ...(field.options ? { options: field.options } : {}),
       });
     }
   }
@@ -70,9 +73,20 @@ export function renderDiffValue(
   t: (key: string, vars?: Record<string, string | number>) => string,
   max = 60,
   fieldType?: FieldType,
+  options?: SelectOption[],
 ): string {
+  if (fieldType === "password") return value === "" ? t("settingsClient.emptyValue") : t("settingsClient.maskedSecret");
+  // A switch and a select are said in the page's words: "true", "high_risk" and "full_auto" are stored values.
+  if (fieldType === "switch") {
+    if (value === "true") return t("settingsClient.diffValue.on");
+    if (value === "false") return t("settingsClient.diffValue.off");
+    if (value === "") return t("settingsClient.diffValue.default");
+  }
+  if (fieldType === "select") {
+    const option = options?.find((candidate) => candidate.value === value);
+    if (option) return t(option.labelKey);
+  }
   if (value === "") return t("settingsClient.emptyValue");
-  if (fieldType === "password") return t("settingsClient.maskedSecret");
   if (value.length <= max) return value;
   return `${value.slice(0, max)}…`;
 }
@@ -143,10 +157,12 @@ export function SaveButtonWithDiff({
             button out from under the pointer before mouseup, so the click was
             lost. Keeping focus where it is on mousedown avoids that shift;
             the high-risk confirm modal still guards the save. */}
+        {/* Nothing changed in the section: nothing to save, and an enabled button that did nothing read as broken. */}
         <ActionButton variant={highCount > 0 ? "danger" : "primary"}
           onClick={onClick}
           onMouseDown={(event) => event.preventDefault()}
-          disabled={saving || disabled}
+          disabled={saving || disabled || count === 0}
+          title={count === 0 && !saving ? t("settingsClient.saveNothingChanged") : undefined}
           data-component="save-button">
           {saving ? t("settingsClient.saving") : t("settingsClient.save")}
         </ActionButton>
@@ -177,10 +193,10 @@ export function SaveButtonWithDiff({
                 >
                   <td className="px-3 py-2 font-mono text-xs text-[var(--text-primary)]">{t(change.labelKey)}</td>
                   <td className="px-3 py-2 text-[var(--text-muted)] line-through">
-                    {renderDiffValue(change.oldValue, t, 60, change.fieldType)}
+                    {renderDiffValue(change.oldValue, t, 60, change.fieldType, change.options)}
                   </td>
                   <td className="px-3 py-2 text-[var(--text-primary)] light:text-[var(--accent)]">
-                    {renderDiffValue(change.newValue, t, 60, change.fieldType)}
+                    {renderDiffValue(change.newValue, t, 60, change.fieldType, change.options)}
                   </td>
                   <td className="px-3 py-2">
                     <FieldRiskBadge level={change.riskLevel} />
@@ -253,13 +269,13 @@ export function HighRiskConfirmModal({
               <div>
                 <span className="mr-1.5 text-[var(--text-muted)]">{t("settingsClient.confirmOriginal")}</span>
                 <span className="text-[var(--text-secondary)] line-through">
-                  {renderDiffValue(change.oldValue, t, 40, change.fieldType)}
+                  {renderDiffValue(change.oldValue, t, 40, change.fieldType, change.options)}
                 </span>
               </div>
               <div>
                 <span className="mr-1.5 text-[var(--text-muted)]">{t("settingsClient.confirmNew")}</span>
                 <span className="text-[var(--danger)]">
-                  {renderDiffValue(change.newValue, t, 40, change.fieldType)}
+                  {renderDiffValue(change.newValue, t, 40, change.fieldType, change.options)}
                 </span>
               </div>
             </div>

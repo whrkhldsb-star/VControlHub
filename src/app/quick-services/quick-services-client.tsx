@@ -8,10 +8,13 @@ import { buildQuickServiceAccessDescriptor } from "@/lib/quick-service/access-ur
 import { EmptyState, Toolbar } from "@/components/page-shell";
 import { Badge, CONTROL_CLASS, InlineLoading, Notice, SegmentedTabs } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { operationTaskHref } from "@/lib/ui/deep-links";
 import {
 	useQuickServiceActions,
 	type ConfigPreview,
+	type QuickServiceJobStateLike,
 } from "./use-quick-service-actions";
+import { getQuickServiceJobStatesAction } from "./actions";
 import {
 	PendingUninstallDialogLazy,
 	ConfigPreviewDialogLazy,
@@ -28,12 +31,22 @@ import { IconBadgeCheck, IconBlocks, IconGlobe, IconShield } from "@/components/
 
 /* ── Main Component ─────────────────────────────────────────────── */
 
+/** The page's server action, in the shape the actions hook reads job states in. */
+async function readJobStates(jobIds: string[]): Promise<QuickServiceJobStateLike[]> {
+	return (await getQuickServiceJobStatesAction(jobIds)).jobs;
+}
+
+/** A failed install a notification pointed at (`?failed=<slug>&task=job:<id>`). */
+export type FailedInstallLink = { slug: string; taskId: string | null };
+
 export function QuickServicesClient({
 	requestedServer,
 	canManage,
 	canManageHubHost,
 	canReadServers: propsCanReadServers = true,
 	canReadTasks = true,
+	failedInstall = null,
+	jobStateReader = readJobStates,
 }: {
 	requestedServer?: string;
 	canManage: boolean;
@@ -41,6 +54,10 @@ export function QuickServicesClient({
 	canManageHubHost: boolean;
 	canReadServers?: boolean;
 	canReadTasks?: boolean;
+	/** The failed install the failure notification leads to: its reason is shown at the top of the page. */
+	failedInstall?: FailedInstallLink | null;
+	/** Reads where queued jobs stand; the page's server action unless a test hands in its own. */
+	jobStateReader?: (jobIds: string[]) => Promise<QuickServiceJobStateLike[]>;
 }) {
 	const { t } = useI18n();
 	const sourceDraft = useSourceDraft();
@@ -87,7 +104,29 @@ export function QuickServicesClient({
 
 	// Action handlers + message + actionSlug + syncing now live in the
 	// useQuickServiceActions hook (extracted in R23).
-	const actions = useQuickServiceActions({ fetchCatalog, fetchSources, selectedServerId, canReadTasks });
+	const actions = useQuickServiceActions({ fetchCatalog, fetchSources, selectedServerId, canReadTasks, fetchJobStates: jobStateReader });
+	// The failed install a notification led here: its reason, read once from the job (the notice never carries it).
+	const [failure, setFailure] = useState<{ slug: string; reason: string | null; taskId: string | null } | null>(null);
+	const failedTaskId = failedInstall?.taskId ?? null;
+	const failedSlug = failedInstall?.slug ?? null;
+	useEffect(() => {
+		if (!failedSlug) return;
+		let cancelled = false;
+		const jobId = failedTaskId?.startsWith("job:") ? failedTaskId.slice(4) : null;
+		void (async () => {
+			let reason: string | null = null;
+			if (jobId) {
+				try {
+					const [state] = await jobStateReader([jobId]);
+					reason = state && (state.status === "failed" || state.status === "cancelled") ? state.error : null;
+				} catch {
+					reason = null;
+				}
+			}
+			if (!cancelled) setFailure({ slug: failedSlug, reason, taskId: failedTaskId });
+		})();
+		return () => { cancelled = true; };
+	}, [failedSlug, failedTaskId, jobStateReader]);
 	const targetEpoch = useRef(0);
 	useEffect(() => {
 		++targetEpoch.current;
@@ -145,16 +184,26 @@ export function QuickServicesClient({
 			setConfigPreview(null);
 			closeInstallDialog();
 			const epoch = targetEpoch.current;
-			void actions.doInstall(preview).then(ok => { if (ok && epoch === targetEpoch.current) setInstalledOn(selectedServerId); });
+			void actions.doInstall(preview).then(ok => {
+				if (!ok || epoch !== targetEpoch.current) return;
+				setInstalledOn(selectedServerId);
+				// The queued install is followed on the Installed tab, where its card waits for the worker.
+				patch({ tab: "installed", category: "all", q: "" });
+			});
 			return;
 		}
 		const target = configPreview.item;
 		setConfigPreview(null);
-		actions.doAction(target.slug,"update");
+		actions.doAction(target.slug, "update", target.name);
 	};
 
 	const requestUninstall = (item: CatalogItem) => {
 		setPendingUninstall({ slug: item.slug, name: item.name, deleteVolumes: false });
+	};
+
+	/** An installed app shown in the recommended rail: open it where it is managed. */
+	const manageInstalled = (item: CatalogItem) => {
+		patch({ tab: "installed", category: "all", q: item.name });
 	};
 
 	const doUninstall = async () => {
@@ -174,10 +223,17 @@ export function QuickServicesClient({
 		setPendingSourceDelete(null);
 		await actions.doDeleteSource(id);
 	};
-	const { installed, localAvailable, remoteAvailable, summary, grouped, recommendedItems, runningItems, errorItems } = useMemo(
-		() => buildQuickServiceViewModel(catalog, remoteCatalog, tab, search),
-		[catalog, remoteCatalog, search, tab],
-	);
+	// An install still waiting for the worker has no service row yet: it is shown as queued (on the Installed tab,
+	// where the page goes after queueing it) instead of as an app nobody has asked for.
+	const pendingJobs = actions.pendingJobs;
+	const { installed, localAvailable, remoteAvailable, summary, grouped, recommendedItems, runningItems, errorItems } = useMemo(() => {
+		const queuedSlugs = new Set(pendingJobs.filter((job) => job.action === "install").map((job) => job.slug));
+		const withQueued = (items: CatalogItem[]) => queuedSlugs.size === 0
+			? items
+			: items.map((item) => (item.status === "available" && queuedSlugs.has(item.slug) ? { ...item, status: "queued" } : item));
+		return buildQuickServiceViewModel(withQueued(catalog), withQueued(remoteCatalog), tab, search);
+	}, [catalog, remoteCatalog, search, tab, pendingJobs]);
+	const failedName = failure ? ([...catalog, ...remoteCatalog].find((item) => item.slug === failure.slug)?.name ?? failure.slug) : "";
 	const categoryCounts = Object.fromEntries(CATEGORY_ORDER.map((category) => [category, grouped[category]?.length ?? 0]));
 
 	const targetSelect = (
@@ -231,27 +287,46 @@ export function QuickServicesClient({
 		: runningItems.length > 0
 			? { label: t("qsPage.manageRunningServices"), tab:"installed" as Tab, tone:"emerald" }
 			: { label: t("qsPage.installRecommendedServices"), tab:"store" as Tab, tone:"cyan" };
-	const renderServiceCard = (item: CatalogItem, cardTab: Tab, keyPrefix = "") => (
-		<ServiceCard
-			key={`${keyPrefix}${item.slug}`}
-			item={item}
-			tab={cardTab === "community" ? "store" : cardTab}
-			busy={actions.actionSlug === item.slug}
-			onInstall={() => openInstallDialog(item)}
-			onStart={() => actions.doAction(item.slug, "start")}
-			onStop={() => actions.doAction(item.slug, "stop")}
-			onUpdate={() => requestUpdate(item)}
-			onSync={() => actions.doAction(item.slug, "sync")}
-			onUninstall={() => requestUninstall(item)}
-			onResetCredentials={() => void actions.doAction(item.slug, "reset_credentials")}
-			dockerHref={dockerHref}
-			accessHost={quickServiceAccessHost}
-			accessProtocol={quickServiceAccessProtocol}
-		/>
-	);
+	const renderServiceCard = (item: CatalogItem, cardTab: Tab, keyPrefix = "") => {
+		const pendingJob = pendingJobs.find((job) => job.slug === item.slug);
+		return (
+			<ServiceCard
+				key={`${keyPrefix}${item.slug}`}
+				item={item}
+				tab={cardTab === "community" ? "store" : cardTab}
+				busy={actions.isBusy(item.slug)}
+				pendingTaskHref={pendingJob && canReadTasks ? operationTaskHref(pendingJob.taskId) : undefined}
+				onInstall={() => openInstallDialog(item)}
+				onStart={() => actions.doAction(item.slug, "start", item.name)}
+				onStop={() => actions.doAction(item.slug, "stop", item.name)}
+				onUpdate={() => requestUpdate(item)}
+				onSync={() => actions.doAction(item.slug, "sync", item.name)}
+				onUninstall={() => requestUninstall(item)}
+				onResetCredentials={() => void actions.doAction(item.slug, "reset_credentials", item.name)}
+				onManage={() => manageInstalled(item)}
+				dockerHref={dockerHref}
+				accessHost={quickServiceAccessHost}
+				accessProtocol={quickServiceAccessProtocol}
+			/>
+		);
+	};
 
 	return (
 		<div className="space-y-6">
+			{failure ? (
+				<Notice
+					tone="danger"
+					title={t("qsPage.failedInstall.title", { name: failedName })}
+					onDismiss={() => setFailure(null)}
+					dismissLabel={t("common.close")}
+					data-testid="quick-service-failed-install"
+				>
+					<p className="whitespace-pre-wrap break-words">{failure.reason ?? t("qsPage.failedInstall.noReason")}</p>
+					{failure.taskId && canReadTasks ? (
+						<ButtonLink href={operationTaskHref(failure.taskId)} size="sm" className="mt-2">{t("qsPage.viewTaskCenter")}</ButtonLink>
+					) : null}
+				</Notice>
+			) : null}
 			{installedOn === selectedServerId && dockerHref && <Notice tone="success" onDismiss={() => setInstalledOn(null)} dismissLabel={t("common.close")}><ButtonLink href={dockerHref}>{t("qsPage.inspectContainers")}</ButtonLink></Notice>}
 			{sourcesError ? <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void fetchSources() }}>{sourcesError}</Notice> : null}
 			{dockerStatus && !dockerStatus.available ? (
