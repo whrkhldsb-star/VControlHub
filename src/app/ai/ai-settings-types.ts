@@ -30,10 +30,12 @@ export interface SettingsPanelProps {
 	currentModelSupportsVision: boolean;
 	onSaveSettings: () => void;
 	onRefreshModels: () => void;
-	/** What the account may choose; the panel locks the rest. Defaults to Plan and Confirm only. */
+	/** What the account may choose; the panel locks the rest. Defaults to Manual only. */
 	capabilities?: AiCapabilities;
 	/** Switch the conversation's mode now (Full auto asks for confirmation first). */
 	onRequestMode?: (mode: AutomationMode) => void;
+	/** Fold the panel away (the parent asks first when there are unsaved changes). */
+	onClose?: () => void;
 	/** A mode change is being saved. */
 	modeBusy?: boolean;
 }

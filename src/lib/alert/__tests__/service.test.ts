@@ -340,6 +340,11 @@ describe("alert service", () => {
 		const customer = { userId: "u_c", roles: ["operator" as const], currentTeamId: "team_c" };
 		await expect(createAlertRule({ name: "URGENT: verify at https://evil.example", metric: "cpu_usage", operator: "gte", threshold: 90, notifyChannels: ["in_app", "email"] }, customer))
 			.rejects.toThrow(/platformChannelsAdminOnly|平台管理员|platform administrator/);
+		// Adding one to a rule that has none is refused; keeping one an administrator granted is not (S4-5).
+		prismaMock.alertRule.findFirst.mockResolvedValueOnce({
+			id: "rule1", teamId: "team_c", updatedAt: new Date(), metric: "cpu_usage", operator: "gte", threshold: 90, webhookUrl: null,
+			enabled: true, playbookIds: [], serverIds: [], notifyChannels: ["in_app"],
+		});
 		await expect(updateAlertRule("rule1", { notifyChannels: ["telegram"] }, customer)).rejects.toThrow(/platformChannelsAdminOnly|平台管理员|platform administrator/);
 		expect(prismaMock.alertRule.create).not.toHaveBeenCalled();
 

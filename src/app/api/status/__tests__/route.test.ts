@@ -34,6 +34,8 @@ describe("GET /api/status", () => {
     const body = await res.json();
     expect(body).toEqual(summaryPayload);
     expect(body).not.toHaveProperty("checks");
+    // Monitors poll this to learn about an outage: a shared cache may hold it for seconds (45 at most), not minutes.
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=15, stale-while-revalidate=30");
   });
 
   it("a customer account gets the summary, not the platform-wide component counts", async () => {

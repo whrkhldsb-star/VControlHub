@@ -141,7 +141,8 @@ describe("createAiChatResponse", () => {
     expect(mocks.prisma.aiMessage.deleteMany).toHaveBeenCalledWith({ where: { id: "turn", conversationId: conversation.id, role: "user", toolCallId: "original-lease" } });
   });
 
-  it.each([[1, 5], [15, 32]])("bounds repeated batches of %i calls to %i executions even when the provider ignores the final tool list", async (batch, executions) => {
+  // Manual (ASSISTED) answers take at most maxToolRoundsForMode("ASSISTED") = 6 tool rounds.
+  it.each([[1, 6], [15, 32]])("bounds repeated batches of %i calls to %i executions even when the provider ignores the final tool list", async (batch, executions) => {
     repeatedTools(batch);
     const response = await createAiChatResponse({ body: { conversationId: conversation.id, content: "go" }, session, reloadSession, locale: "en" });
     await response.text();
@@ -808,7 +809,7 @@ describe("createAiChatResponse", () => {
     expect(body).not.toContain('"type":"tool_call"');
     expect(body).not.toContain('"type":"tool_approval_needed"');
     expect(mocks.prisma.aiMessage.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({ role: "tool", toolCallId: "late_call", content: expect.stringMatching(/plan-only|方案模式/) }),
+      data: expect.objectContaining({ role: "tool", toolCallId: "late_call", content: expect.stringMatching(/read-only plan|只读规划/) }),
     });
   });
 });
@@ -905,7 +906,7 @@ describe("plan-only conversations", () => {
     expect(body).not.toContain('"type":"tool_call"');
     expect(mocks.prisma.aiMessage.create).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ role: "tool", toolCallId: "tool-7", content: expect.stringContaining("plan-only mode") }),
+        data: expect.objectContaining({ role: "tool", toolCallId: "tool-7", content: expect.stringContaining("read-only plan mode") }),
       }),
     );
   });

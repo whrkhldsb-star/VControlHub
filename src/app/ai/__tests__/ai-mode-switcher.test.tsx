@@ -35,16 +35,16 @@ function renderSwitcher(caps: AiCapabilities, requested: ConvItem["automationMod
 }
 
 describe("AiModeSwitcher", () => {
-	it("offers all four modes and marks the chosen one", () => {
+	it("offers three tiers and marks the chosen one", () => {
 		const { onRequestMode } = renderSwitcher(allModes, "AUTO");
 		const group = screen.getByRole("group", { name: "AI 工作模式" });
 		const buttons = Array.from(group.querySelectorAll("button"));
-		expect(buttons.map((button) => button.textContent)).toEqual(["计划", "确认", "自动", "全自动"]);
+		expect(buttons.map((button) => button.textContent)).toEqual(["手动", "自动", "全自动"]);
 		expect(screen.getByRole("button", { name: "自动" })).toHaveAttribute("aria-pressed", "true");
 		fireEvent.click(screen.getByRole("button", { name: "全自动" }));
 		expect(onRequestMode).toHaveBeenCalledWith("FULL_AUTO");
 		// The hint says what the mode in effect does.
-		expect(screen.getByText("低、中风险的命令自动执行；高风险和严重命令仍会先询问你。")).toBeInTheDocument();
+		expect(screen.getByText("只读诊断和低、中风险命令自动执行；高风险命令（如重启服务、改配置、部署）和超过 5 台服务器的批量操作仍需你一键确认。")).toBeInTheDocument();
 	});
 
 	it("keeps modes beyond the account's permissions visible, locked, with the reason", () => {
@@ -64,12 +64,12 @@ describe("AiModeSwitcher", () => {
 
 	it("shows the mode in effect when the chosen one is downgraded", () => {
 		renderSwitcher({ ...allModes, aiMaxAutomationMode: "confirm" }, "AUTO");
-		expect(screen.getByText("实际生效：确认（受平台上限限制）")).toBeInTheDocument();
+		expect(screen.getByText("实际生效：手动（受平台上限限制）")).toBeInTheDocument();
 	});
 
 	it("says so when the Full auto window ended", () => {
 		renderSwitcher(allModes, "FULL_AUTO", { expiresAt: "2026-11-28T09:00:00.000Z" });
-		expect(screen.getByText("实际生效：确认（全自动时限已到）")).toBeInTheDocument();
+		expect(screen.getByText("实际生效：手动（全自动时限已到）")).toBeInTheDocument();
 	});
 
 	it("selects nothing and explains itself while the server tools are off", () => {
@@ -80,7 +80,7 @@ describe("AiModeSwitcher", () => {
 
 	it("warns that automatic modes still ask when the platform requires approval for every AI command", () => {
 		renderSwitcher({ ...allModes, aiCommandPolicy: "always" }, "AUTO");
-		expect(screen.getByText("平台要求 AI 的每条命令都经过审批，自动模式也会先询问你。")).toBeInTheDocument();
+		expect(screen.getByText("平台要求 AI 的每条命令都经过审批，所以自动和全自动模式也会先询问你。")).toBeInTheDocument();
 	});
 });
 
@@ -89,16 +89,17 @@ describe("AiFullAutoDialog", () => {
 		const onConfirm = vi.fn();
 		const onCancel = vi.fn();
 		render(
-			<AiFullAutoDialog open busy={false} maxTtlMinutes={30} defaultTtlMinutes={30} allowCritical={false} pinnedServerCount={2} onCancel={onCancel} onConfirm={onConfirm} />,
+			<AiFullAutoDialog open busy={false} maxTtlMinutes={240} defaultTtlMinutes={240} allowCritical={false} pinnedServerCount={2} onCancel={onCancel} onConfirm={onConfirm} />,
 		);
 		const dialog = screen.getByRole("alertdialog", { name: "开启全自动模式？" });
 		expect(dialog).toHaveTextContent("严重命令仍需你确认，黑名单命令永远不会自动执行。");
 		expect(dialog).toHaveTextContent("已固定 2 台服务器：只会在这些服务器上自动执行。");
-		const durations = screen.getByRole("group", { name: "持续时间" });
-		expect(Array.from(durations.querySelectorAll("button")).map((button) => button.textContent)).toEqual(["15 分钟", "30 分钟"]);
-		fireEvent.click(screen.getByRole("button", { name: "15 分钟" }));
-		fireEvent.click(screen.getByRole("button", { name: "开启 15 分钟" }));
-		expect(onConfirm).toHaveBeenCalledWith(15);
+		const durations = screen.getByRole("group", { name: "有效期" });
+		expect(Array.from(durations.querySelectorAll("button")).map((button) => button.textContent)).toEqual(["30 分钟", "2 小时", "4 小时"]);
+		expect(screen.getByRole("button", { name: "4 小时" })).toHaveAttribute("aria-pressed", "true");
+		fireEvent.click(screen.getByRole("button", { name: "2 小时" }));
+		fireEvent.click(screen.getByRole("button", { name: "开启 2 小时" }));
+		expect(onConfirm).toHaveBeenCalledWith(120);
 		fireEvent.click(screen.getByRole("button", { name: "取消" }));
 		expect(onCancel).toHaveBeenCalled();
 	});
@@ -145,11 +146,11 @@ describe("AiChatHeader working mode status", () => {
 		/>,
 	);
 
-	it("ticks the time left and drops back to Confirm in one click", () => {
+	it("ticks the time left and drops back to Manual in one click", () => {
 		const automation = controller("2026-11-28T10:12:34.000Z");
 		renderHeader(automation);
 		expect(screen.getByRole("timer", { name: "全自动模式还剩 12:34" })).toHaveTextContent("全自动 · 剩余 12:34");
-		fireEvent.click(screen.getByRole("button", { name: "退回确认模式" }));
+		fireEvent.click(screen.getByRole("button", { name: "退回手动" }));
 		expect(automation.dropToConfirm).toHaveBeenCalledOnce();
 	});
 

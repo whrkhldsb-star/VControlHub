@@ -38,7 +38,12 @@ export const zh: Record<string, string> = {
 
 	"sharePage.permissionDownload": "允许下载",
 
-	"sharePage.previewOnly": "可以查看文件列表，但此链接不允许下载。",
+	"sharePage.previewOnly": "可以浏览文件列表，并在浏览器中查看图片、视频、音频、PDF 和文本文件；此链接不允许下载。",
+	"sharePage.previewOnlyFile": "可以在浏览器中查看此文件；此链接不允许下载。",
+	"sharePage.previewUnavailable": "这种文件无法在浏览器中查看，而此链接不允许下载。",
+	"sharePage.openPreview": "在浏览器中查看",
+	"sharePage.view": "查看",
+	"sharePage.filesTitle": "文件",
 	"sharePage.tooManyRequests": "请求过于频繁，请稍后再试",
 	"sharePage.relock": "解锁已过期，请重新输入密码后再下载或打开文件。",
 };
@@ -50,7 +55,12 @@ export const en: Record<string, string> = {
 
 	"sharePage.permissionDownload": "Download allowed",
 
-	"sharePage.previewOnly": "You can view the file list. Downloads are disabled for this link.",
+	"sharePage.previewOnly": "You can browse the file list and view images, video, audio, PDF and text files in the browser. Downloads are disabled for this link.",
+	"sharePage.previewOnlyFile": "You can view this file in the browser. Downloads are disabled for this link.",
+	"sharePage.previewUnavailable": "This type of file cannot be shown in the browser, and downloads are disabled for this link.",
+	"sharePage.openPreview": "View in browser",
+	"sharePage.view": "View",
+	"sharePage.filesTitle": "Files",
 	"sharePage.sizeUnknown": "Unknown",
 	"sharePage.invalidToken": "Invalid share link",
 	"sharePage.errorTitle": "Cannot access this share",

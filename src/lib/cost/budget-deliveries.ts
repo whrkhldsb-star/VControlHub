@@ -42,8 +42,11 @@ export function legacyBudgetNoticeCutoff(budgetUpdatedAt: Date): { gt: Date } {
 	return { gt: budgetUpdatedAt };
 }
 
-// Native installers provision the ledger with the migration role. Existing
-// installations can initialize it on first use. Ordinary checks need only DML.
+// The ledger is a Prisma model (CostBudgetAlertDelivery) created by the migration
+// 20261210120000_add_cost_budget_alert_deliveries. Creating it here is only the fallback for a
+// database the migrations have not reached, with the migration's exact DDL (FK-less, see the
+// model), so every database ends up with one shape. The installers still call this with
+// `backfill` to adopt receipts from the inbox. Ordinary checks need only DML.
 export async function ensureBudgetDeliveryTable({ backfill = false } = {}) {
 	const [table] = await prisma.$queryRaw<{ present: boolean }[]>`
 		SELECT to_regclass('cost_budget_alert_deliveries') IS NOT NULL AS present
@@ -53,13 +56,13 @@ export async function ensureBudgetDeliveryTable({ backfill = false } = {}) {
 		await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('cost_budget_alert_deliveries'))`;
 		if (!table?.present) {
 			await tx.$executeRaw`
-				CREATE TABLE IF NOT EXISTS cost_budget_alert_deliveries (
-					budget_id text NOT NULL REFERENCES cost_budgets(id) ON DELETE CASCADE,
-					period_start date NOT NULL,
-					user_id text NOT NULL REFERENCES "User"(id) ON DELETE CASCADE,
-					PRIMARY KEY (budget_id, period_start, user_id)
+				CREATE TABLE IF NOT EXISTS "cost_budget_alert_deliveries" (
+					"budget_id" TEXT NOT NULL,
+					"period_start" DATE NOT NULL,
+					"user_id" TEXT NOT NULL,
+					CONSTRAINT "cost_budget_alert_deliveries_pkey" PRIMARY KEY ("budget_id", "period_start", "user_id")
 				)`;
-			await tx.$executeRaw`CREATE INDEX IF NOT EXISTS cost_budget_alert_deliveries_user_idx ON cost_budget_alert_deliveries(user_id)`;
+			await tx.$executeRaw`CREATE INDEX IF NOT EXISTS "cost_budget_alert_deliveries_user_idx" ON "cost_budget_alert_deliveries"("user_id")`;
 		}
 		// Capture surviving receipts at rollout, before users can delete their
 		// old inbox rows. Every budget period starts on the first of a month.

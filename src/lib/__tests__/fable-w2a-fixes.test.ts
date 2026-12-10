@@ -597,7 +597,7 @@ describe("S1-P1-4 the model is told what its mode permits and what time it is", 
     expect(prompt).toMatch(/not one of the pinned servers/);
     expect(prompt).toContain("srv-1, srv-2");
     expect(prompt).toMatch(/run_playbook, manage_cron and create_automation_task always show a confirmation card/);
-    expect(prompt).toMatch(/at most 8 tool rounds/);
+    expect(prompt).toMatch(/at most 10 tool rounds/);
   });
 
   it("explains Full auto, and whether critical commands still pause on this platform", () => {
@@ -1021,7 +1021,9 @@ describe("S1-P2-10 a new conversation starts with the server tools on for an acc
 
   it("asks for them from the page for an account with server:ssh", () => {
     const hook = readFileSync(path.resolve(process.cwd(), "src/app/ai/hooks/use-ai-send-actions.ts"), "utf8");
-    expect(hook).toMatch(/serverToolsByDefault\s*\? \{ hostingEnabled: true, automationMode: "ASSISTED" \}/);
+    // Manual (ASSISTED) unless the quick start chose Auto.
+    expect(hook).toMatch(/const automationMode = options\?\.automationMode \?\? "ASSISTED";/);
+    expect(hook).toMatch(/serverToolsByDefault\s*\? \{ hostingEnabled: true, automationMode \}/);
     expect(readFileSync(path.resolve(process.cwd(), "src/app/ai/page.tsx"), "utf8")).toMatch(/canUseServerTools: sessionHasPermission\(session, "server:ssh"\)/);
   });
 });
@@ -1048,7 +1050,9 @@ describe("polish", () => {
 
   it("caps the pending-approvals bar so cards never bury the transcript", () => {
     const list = readFileSync(path.resolve(process.cwd(), "src/app/ai/ai-message-list.tsx"), "utf8");
-    expect(list).toMatch(/data-pending-approvals="" className="sticky bottom-0 z-10 max-h-\[40vh\] overflow-y-auto/);
+    // A tray under the transcript (not over it), at most 45% of the chat column, scrolling inside itself.
+    expect(list).toMatch(/data-pending-approvals=""[\s\S]{0,120}className="flex max-h-\[45%\] min-h-0 shrink-0 flex-col/);
+    expect(list).toMatch(/className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain/);
   });
 
   it("strips null optional arguments before a tool call is validated", () => {
@@ -1062,8 +1066,9 @@ describe("polish", () => {
     it("is shown for a request error, sanitized and bounded", () => {
       const body = JSON.stringify({ error: { message: "The model `gpt-9` does not exist or you do not have access to it.", type: "invalid_request_error" } });
       const error = new AiProviderHttpError("x", 404, body, null);
-      expect(error).toMatchObject({ failureKind: "request", detail: "The model `gpt-9` does not exist or you do not have access to it." });
-      expect(providerHttpErrorMessage(error, "en")).toBe("The AI provider did not accept the request (404): check the model name, the parameters or the length of the conversation. The provider said: The model `gpt-9` does not exist or you do not have access to it.");
+      expect(error).toMatchObject({ failureKind: "request", requestReason: "model_not_found", detail: "The model `gpt-9` does not exist or you do not have access to it." });
+      // An unknown model is told apart from other refusals (OP1 S5-#7), and the provider's own words still follow.
+      expect(providerHttpErrorMessage(error, "en")).toBe("The AI provider does not know this model, or this API key may not use it (404): choose another model in the conversation settings, or check the model name with Fetch models in provider management. The provider said: The model `gpt-9` does not exist or you do not have access to it.");
       expect(providerHttpErrorMessage(error, "zh")).toContain("服务商返回：The model `gpt-9`");
     });
 

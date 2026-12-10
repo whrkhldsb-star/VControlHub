@@ -66,7 +66,8 @@ describe("checkStorageNodeHealth", () => {
     expect(result.lastHealthError).toBeNull();
     expect(accessMock).toHaveBeenCalledWith("/srv/storage", expect.any(Number));
     expect(prismaMock.storageNode.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "node-1" },
+      // Guarded by the probed root, not by updatedAt (which a rename or another probe moves).
+      where: expect.objectContaining({ id: "node-1", basePath: "/srv/storage", driver: "LOCAL", host: null }),
       data: expect.objectContaining({ healthStatus: "HEALTHY", lastHealthError: null }),
     }));
   });
@@ -167,5 +168,21 @@ describe("checkStorageNodeHealth", () => {
     expect(result.healthStatus).toBe("UNHEALTHY");
     expect(result.lastHealthError).toContain("Auth failed with [REDACTED]");
     expect(result.lastHealthError).not.toContain("SECRET");
+  });
+
+  it("keeps answering for a node edited while it was probed, and says not found only when it is gone", async () => {
+    // S3-7: a rename or a second probe finishing first moved updatedAt, and the probe answered "node not found".
+    const node = { id: "node-1", driver: "LOCAL", basePath: "/srv/storage", host: null, port: null, username: null, server: null };
+    statMock.mockResolvedValue({ isDirectory: () => true });
+    accessMock.mockResolvedValue(undefined);
+    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
+    prismaMock.storageNode.updateMany.mockResolvedValueOnce({ count: 0 });
+    prismaMock.storageNode.findFirst.mockResolvedValueOnce({ id: "node-1", name: "renamed", healthStatus: "UNKNOWN", lastHealthError: null });
+    await expect(checkStorageNodeHealth("node-1")).resolves.toMatchObject({ id: "node-1", healthStatus: "UNKNOWN" });
+
+    prismaMock.storageNode.findUnique.mockResolvedValueOnce(node);
+    prismaMock.storageNode.updateMany.mockResolvedValueOnce({ count: 0 });
+    prismaMock.storageNode.findFirst.mockResolvedValueOnce(null);
+    await expect(checkStorageNodeHealth("node-1")).rejects.toMatchObject({ status: 404 });
   });
 });

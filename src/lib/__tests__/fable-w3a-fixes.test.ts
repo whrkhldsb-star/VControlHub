@@ -554,7 +554,7 @@ describe("Shard 4 polish", () => {
 
 	it("lets an anonymous status answer be cached for seconds, not minutes", () => {
 		const route = text("src/app/api/status/route.ts");
-		expect(route).toContain('{ maxAge: 30, staleWhileRevalidate: 60, visibility: "public" as const }');
+		expect(route).toContain('{ maxAge: 15, staleWhileRevalidate: 30, visibility: "public" as const }');
 		expect(route).not.toContain("longLivedPublic");
 	});
 

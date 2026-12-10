@@ -21,7 +21,12 @@ import { IconArchive } from "@/components/nav-icons";
 import { useToast } from "@/components/toast-provider";
 import { Dialog } from "@/components/ui/dialog";
 import { AnchoredMenu } from "@/components/ui/menu";
+import { FormField } from "@/components/ui-primitives";
+import { UI_INPUT } from "@/lib/ui/classes";
 import {
+  ARCHIVE_NAME_MAX_LENGTH,
+  defaultArchiveName,
+  isValidArchiveName,
   entryCanDelete as canDeleteEntry,
   entryCanRead as canReadEntry,
   entryCanWrite as canWriteEntry,
@@ -121,10 +126,12 @@ export function FileListClient(props: FileListClientProps) {
   const selectionEntries = useMemo(() => [...visibleFiles, ...folders.flatMap((folder): FileProp[] => {
     const nodeId = folder.storageNodeId ?? (folder.sourceKeys.length === 1 ? folder.sourceKeys[0] : undefined);
     if (!folder.entryId || !nodeId) return [];
+    // The node's driver: a folder on a LOCAL node can be archived (S3-3); it read "" and never could.
+    const storageNodeDriver = props.nodes?.find((node) => node.id === nodeId)?.driver ?? "";
     return [{ id: folder.entryId, name: folder.name, entryType: "DIRECTORY", relativePath: folder.relativePath ?? folder.path,
-      storageNodeId: nodeId, storageNodeName: folder.sourceValues[0] ?? "", storageNodeDriver: "", sizeLabel: "", previewable: false,
+      storageNodeId: nodeId, storageNodeName: folder.sourceValues[0] ?? "", storageNodeDriver, sizeLabel: "", previewable: false,
       directAccessMode: "", directAccessDescription: "", capabilities: folder.capabilities, favorite: folder.favorite }];
-  })], [visibleFiles, folders]);
+  })], [visibleFiles, folders, props.nodes]);
   const selectableFiles = useMemo(() => getSelectableFiles(selectionEntries, capabilityFallbacks), [selectionEntries, capabilityFallbacks]);
 
   const selection = useFileSelection({ currentSelectionScopeKey });
@@ -255,6 +262,8 @@ function FileListBody({
   const [contextMenu, setContextMenu] = useState<{ model: EntryMenuModel; label: string; point: { x: number; y: number } } | null>(null);
   const [isPending, startTransition] = useTransition();
   const [dropMove, setDropMove] = useState<{ ids: string[]; path: string; requestId: string } | null>(null);
+  /** The name in the archive dialog; null while it is closed. */
+  const [archiveName, setArchiveName] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const anchorId = useRef<string | null>(null);
 
@@ -342,7 +351,7 @@ function FileListBody({
     const canRead = entryCanRead(file);
     const canWrite = entryCanWrite(file);
     const mayDelete = canDelete && entryCanDelete(file);
-    const previewHref = entry.previewable && canRead && !isRemoteArchive(entry) ? getPreviewHref(entry) : null;
+    const previewHref = entry.previewable && canRead && !isRemoteArchive(entry) ? getPreviewHref(entry, { canWrite }) : null;
     const isImage = Boolean(previewHref) && getFileKind(file) === "image";
     const openDetails = () => {
       recordFileOpen(file.id);
@@ -388,6 +397,8 @@ function FileListBody({
         downloadHref,
         onDetails: openDetails,
         extractable: canWrite && file.storageNodeDriver === "LOCAL" && EXTRACTABLE_ARCHIVE.test(file.name),
+        // Shown, disabled, with the reason: on other nodes the action used to be missing without a word (S3-3).
+        extractLocalOnly: canWrite && file.storageNodeDriver !== "LOCAL" && EXTRACTABLE_ARCHIVE.test(file.name),
       },
       downloadHref,
       onShare: canShare && canRead ? () => actions.share([target]) : undefined,
@@ -511,8 +522,16 @@ function FileListBody({
           {t("sharesPage.button.compact")}
         </ActionButton>
       ) : null}
-      {selectionSummary.selectedEntriesCanCompress ? (
-        <ActionButton size="sm" variant="ghost" icon={<IconArchive size={16} aria-hidden />} loading={selection.batchAction === "compressing"} disabled={batchBusy || !singleNode} title={!singleNode ? t("fileOperations.sameNode") : undefined} onClick={handleBatchCompress}>
+      {selectionSummary.selectedEntriesCanCompress || selectionSummary.selectedEntriesCompressLocalOnly ? (
+        <ActionButton
+          size="sm"
+          variant="ghost"
+          icon={<IconArchive size={16} aria-hidden />}
+          loading={selection.batchAction === "compressing"}
+          disabled={batchBusy || !singleNode || !selectionSummary.selectedEntriesCanCompress}
+          title={!singleNode ? t("fileOperations.sameNode") : !selectionSummary.selectedEntriesCanCompress ? t("filesPage.drive.compressLocalOnlyHint") : undefined}
+          onClick={() => setArchiveName(defaultArchiveName(selectedFileEntries.map((entry) => entry.name)))}
+        >
           {selection.batchAction === "compressing" ? t("filesPage.batchToolbar.compressing") : t("filesPage.drive.compress")}
         </ActionButton>
       ) : null}
@@ -619,6 +638,53 @@ function FileListBody({
         </>}
       >
         <p className="break-all text-sm text-[var(--text-secondary)]">{t("fileOperations.confirmDrop", { count: dropMove?.ids.length ?? 0, path: dropMove?.path ?? "" })}</p>
+      </Dialog>
+
+      <Dialog
+        size="sm"
+        open={archiveName !== null}
+        onClose={() => setArchiveName(null)}
+        title={t("filesPage.compressDialog.title")}
+        description={t("filesPage.compressDialog.description", { count: selectedCount })}
+        footer={<>
+          <ActionButton variant="secondary" onClick={() => setArchiveName(null)}>{t("common.cancel")}</ActionButton>
+          <ActionButton
+            type="submit"
+            form="files-archive-form"
+            icon={<IconArchive size={16} aria-hidden />}
+            disabled={!isValidArchiveName(archiveName ?? "")}
+          >
+            {t("filesPage.compressDialog.submit")}
+          </ActionButton>
+        </>}
+      >
+        <form
+          id="files-archive-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const name = archiveName?.trim() ?? "";
+            if (!isValidArchiveName(name)) return;
+            setArchiveName(null);
+            handleBatchCompress(name);
+          }}
+        >
+          <FormField
+            label={t("filesPage.compressDialog.nameLabel")}
+            htmlFor="files-archive-name"
+            hint={archiveName !== null && archiveName.trim() && !isValidArchiveName(archiveName) ? undefined : t("filesPage.compressDialog.nameHint")}
+            error={archiveName !== null && archiveName.trim() && !isValidArchiveName(archiveName) ? t("filesPage.compressDialog.nameInvalid", { max: ARCHIVE_NAME_MAX_LENGTH }) : undefined}
+          >
+            <input
+              id="files-archive-name"
+              value={archiveName ?? ""}
+              onChange={(event) => setArchiveName(event.currentTarget.value)}
+              maxLength={ARCHIVE_NAME_MAX_LENGTH + 20}
+              autoComplete="off"
+              spellCheck={false}
+              className={UI_INPUT}
+            />
+          </FormField>
+        </form>
       </Dialog>
 
       {detailEntry ? (

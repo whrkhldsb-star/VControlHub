@@ -45,15 +45,24 @@ export function AiSidebar({
     : conversations;
   return (
     <>
-      {/* Mobile sidebar backdrop */}
+      {/* Phones: a drawer over the page (out of the flow, so the chat never moves), above the shell's top bar and
+          navigation (z-30) and below dialogs, with a backdrop that closes it. */}
       {showSidebar && (
         <div
-          className="fixed inset-0 z-30 bg-[var(--overlay)] max-md:block hidden"
+          aria-hidden="true"
+          data-ai-sidebar-backdrop=""
+          className="fixed inset-0 z-40 bg-[var(--overlay)] max-md:block hidden"
           onClick={() => onToggleSidebar(false)}
         />
       )}
       {showSidebar && (
-        <div className="flex w-64 flex-shrink-0 flex-col border-r border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_96%,transparent)] max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:w-72">
+        <div
+          data-ai-sidebar=""
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && window.matchMedia?.("(max-width: 767px)").matches) onToggleSidebar(false);
+          }}
+          className="flex w-64 min-h-0 flex-shrink-0 flex-col border-r border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_96%,transparent)] max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-50 max-md:w-[min(18rem,86vw)] max-md:bg-[var(--surface)] max-md:pb-[env(safe-area-inset-bottom)] max-md:pt-[env(safe-area-inset-top)]"
+        >
           {/* Header */}
           <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3">
             <div>

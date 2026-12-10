@@ -6,6 +6,7 @@ import { Notice } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import { channelLabel, deliveryStatusLabel, type TestDelivery } from "./alert-rule-types";
+import { testSummary, type TestSummary } from "./use-alert-rule-actions";
 
 /** The page's commands, in its header: check the rules now, and create one. */
 export function AlertRulesHeaderActions({
@@ -37,15 +38,19 @@ export function AlertRulesHeaderActions({
 	);
 }
 
+/** The panel's tone for what a test send amounted to (S4-2): it was blue whatever happened. */
+const TEST_SUMMARY_TONE = { sent: "success", partial: "warning", failed: "danger", skipped: "warning" } as const;
+
 export function TestResultPanel({
 	testResult,
 }: {
-	testResult: { ruleName: string; deliveries: TestDelivery[] } | null;
+	testResult: { ruleName: string; deliveries: TestDelivery[]; summary?: TestSummary } | null;
 }) {
 	const { t } = useI18n();
 	if (!testResult) return null;
+	const summary = testResult.summary ?? testSummary(testResult.deliveries);
 	return (
-		<Notice tone="info" title={t("alertRulesPage.testResult", { ruleName: testResult.ruleName })}>
+		<Notice tone={TEST_SUMMARY_TONE[summary]} title={t("alertRulesPage.testResult", { ruleName: testResult.ruleName })} data-test-summary={summary}>
 			<ul className="mt-1 space-y-1">
 				{testResult.deliveries.map((delivery, index) => (
 					<li key={`${delivery.channel}-${index}`} className="flex flex-wrap gap-2 text-xs">
@@ -55,6 +60,9 @@ export function TestResultPanel({
 					</li>
 				))}
 			</ul>
+			{summary === "skipped" || summary === "failed" ? (
+				<p className="mt-2 text-xs font-medium">{t("alertRulesPage.testResult.nothingDelivered")}</p>
+			) : null}
 		</Notice>
 	);
 }

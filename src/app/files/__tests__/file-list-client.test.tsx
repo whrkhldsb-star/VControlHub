@@ -394,12 +394,15 @@ describe("FileListClient", () => {
 		expect(screen.queryByRole("menu")).not.toBeInTheDocument();
 	});
 
-	it("offers extraction for ZIP/tar archives on local nodes only", async () => {
+	it("offers extraction for ZIP/tar archives on local nodes only, and says why elsewhere", async () => {
 		const sftpArchive: FileProp = { ...archiveFile, id: "file_sftp_zip", name: "remote.zip", relativePath: "photos/remote.zip", storageNodeDriver: "SFTP" };
 		renderFileList({ files: [archiveFile, sftpArchive, imageFile], folders: [] });
-		expect(within(await openMore("archive.zip")).getByRole("menuitem", { name: /解压到文件夹/ })).toBeInTheDocument();
+		expect(within(await openMore("archive.zip")).getByRole("menuitem", { name: /解压到文件夹/ })).toBeEnabled();
 		fireEvent.keyDown(document, { key: "Escape" });
-		expect(within(await openMore("remote.zip")).queryByRole("menuitem", { name: /解压到文件夹/ })).not.toBeInTheDocument();
+		// S3-3: on an SFTP node the action was missing without a word; it is shown disabled with the reason.
+		const remote = within(await openMore("remote.zip")).getByRole("menuitem", { name: /解压到文件夹/ });
+		expect(remote).toBeDisabled();
+		expect(remote).toHaveTextContent("只有本地存储节点上的压缩包可以在这里解压");
 		fireEvent.keyDown(document, { key: "Escape" });
 		expect(within(await openMore("cover.jpg")).queryByRole("menuitem", { name: /解压到文件夹/ })).not.toBeInTheDocument();
 	});
@@ -562,12 +565,15 @@ describe("FileListClient", () => {
 		expect(within(screen.getByRole("region", { name: "文件批量操作" })).queryByRole("button", { name: "分享" })).not.toBeInTheDocument();
 	});
 
-	it("hides batch compress for writable SFTP selections (the API is LOCAL-only)", () => {
+	it("offers batch compress disabled, with the reason, for writable SFTP selections (the API is LOCAL-only)", () => {
+		// S3-3: the action used to be missing without a word on any other node.
 		renderFileList({ files: [{ ...sftpDirectFile, capabilities: { canRead: true, canWrite: true, canDelete: true } }], canDelete: true });
 		fireEvent.click(checkbox("movie.mp4"));
 		const bar = screen.getByRole("region", { name: "文件批量操作" });
 		expect(within(bar).getByRole("button", { name: "移动到…" })).toBeInTheDocument();
-		expect(within(bar).queryByRole("button", { name: "压缩" })).not.toBeInTheDocument();
+		const compress = within(bar).getByRole("button", { name: "压缩" });
+		expect(compress).toBeDisabled();
+		expect(compress).toHaveAttribute("title", expect.stringContaining("只有本地存储节点"));
 		expect(within(bar).getByRole("button", { name: "删除" })).toBeInTheDocument();
 	});
 
@@ -577,11 +583,20 @@ describe("FileListClient", () => {
 		fireEvent.click(checkbox("cover.jpg"));
 		fireEvent.click(checkbox("report.pdf"));
 		fireEvent.click(screen.getByRole("button", { name: "压缩" }));
+		// The name is asked for (S3-3): a dated proposal, which can be changed.
+		const dialog = screen.getByRole("dialog", { name: "创建压缩包" });
+		const name = within(dialog).getByLabelText("压缩包名称");
+		expect((name as HTMLInputElement).value).toMatch(/^archive-\d{8}-\d{6}\.tar\.gz$/);
+		fireEvent.change(name, { target: { value: "a/b" } });
+		expect(within(dialog).getByRole("button", { name: "创建压缩包" })).toBeDisabled();
+		expect(mocks.fetch).not.toHaveBeenCalled();
+		fireEvent.change(name, { target: { value: "photos-backup" } });
+		fireEvent.click(within(dialog).getByRole("button", { name: "创建压缩包" }));
 		await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1));
 		expect(mocks.fetch).toHaveBeenCalledWith("/api/files/compress", expect.objectContaining({ method: "POST", headers: { "Content-Type": "application/json" }, body: expect.any(String) }));
 		const body = JSON.parse(mocks.fetch.mock.calls[0]![1].body);
 		expect(body).toMatchObject({ storageNodeId: "node_1", relativePaths: ["photos/cover.jpg", "photos/report.pdf"], targetDir: "" });
-		expect(body.outputName).toMatch(/^selected-.+\.tar\.gz$/);
+		expect(body.outputName).toBe("photos-backup");
 		await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
 		expect(screen.queryByText("已选 2 项")).not.toBeInTheDocument();
 	});
@@ -593,6 +608,7 @@ describe("FileListClient", () => {
 		fireEvent.click(checkbox("cover.jpg"));
 		fireEvent.click(checkbox("report.pdf"));
 		fireEvent.click(screen.getByRole("button", { name: "压缩" }));
+		fireEvent.click(within(screen.getByRole("dialog", { name: "创建压缩包" })).getByRole("button", { name: "创建压缩包" }));
 		await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1));
 		const body = JSON.parse(mocks.fetch.mock.calls[0]![1].body);
 		expect(body).not.toHaveProperty("targetDir");

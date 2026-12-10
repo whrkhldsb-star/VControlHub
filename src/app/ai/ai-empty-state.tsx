@@ -5,14 +5,28 @@
  *
  * Renders when no `activeConv` is selected. Two variants:
  *   - no providers configured → CTA opens the provider panel.
- *   - providers exist         → CTA creates a new conversation.
+ *   - providers exist         → CTA creates a new conversation. For an account that may use the server tools, a
+ *     quick start picks the server to work on and the working tier first, so "start a chat about this server in
+ *     Auto" is one click instead of a new chat, a pin, a mode switch and a confirmation.
  */
+import { useState } from "react";
+
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
 import { Plus } from "@/components/icons";
+import { UI_INPUT } from "@/lib/ui/classes";
+import { cn } from "@/lib/ui/cn";
 
-import { Chip } from "@/components/ui-primitives";
-import type { SlashCommandId } from "./ai-types";
+import { Chip, SegmentedControl } from "@/components/ui-primitives";
+import { type AiCapabilities, type AutomationMode, AUTOMATION_TIERS, DEFAULT_AI_CAPABILITIES, modeLockReason } from "./ai-automation-mode";
+import { modeHint } from "./ai-mode-switcher";
+import type { AiServerOption, SlashCommandId } from "./ai-types";
+
+/** Servers listed in the quick start's picker; the pinned-server picker in the conversation searches the rest. */
+const QUICK_START_SERVER_LIMIT = 200;
+
+export type QuickStartChoice = { serverId: string | null; mode: AutomationMode };
+
 type Props = {
   hasProviders: boolean;
   /** The conversation sidebar is open, and its title is the page's heading. */
@@ -22,6 +36,11 @@ type Props = {
   onOpenSidebar: () => void;
   /** Prefills the composer (creating a conversation first when needed). */
   onExample?: (prompt: string) => void;
+  /** Start a conversation on a server, in a tier (offered when the account may use the server tools). */
+  onQuickStart?: (choice: QuickStartChoice) => void;
+  /** Servers the quick start may pin (`server:read`). */
+  servers?: AiServerOption[];
+  capabilities?: AiCapabilities;
 };
 
 /** Example prompts shown once a provider exists — they double as the
@@ -36,6 +55,9 @@ export function AiEmptyState({
   onNewConv,
   onOpenSidebar,
   onExample,
+  onQuickStart,
+  servers = [],
+  capabilities = DEFAULT_AI_CAPABILITIES,
 }: Props) {
   const { t } = useI18n();
   const exampleLabel = (id: string) => {
@@ -43,9 +65,14 @@ export function AiEmptyState({
     const translated = t(key);
     return translated === key ? id : translated;
   };
+  // One server: it is the one to work on. Several: the first is preselected only when there is no other choice.
+  const [serverId, setServerId] = useState<string>(() => (servers.length === 1 ? servers[0]!.id : ""));
+  const [mode, setMode] = useState<AutomationMode>("ASSISTED");
+  const quickStart = Boolean(onQuickStart) && capabilities.canUseServerTools === true;
+  const pickable = capabilities.canReadServers ? servers.slice(0, QUICK_START_SERVER_LIMIT) : [];
   return (
-    <div className="flex flex-1 flex-col items-center justify-center px-6 text-center text-[var(--text-muted)]">
-      <div data-card className="p-0 w-full max-w-lg px-5 py-8 sm:p-8">
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-6 text-center text-[var(--text-muted)] sm:px-6">
+      <div data-card className="p-0 w-full max-w-lg px-5 py-6 sm:p-8">
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--surface-elevated)] text-[var(--accent)]">
           <svg
             className="h-7 w-7 opacity-80"
@@ -92,6 +119,39 @@ export function AiEmptyState({
           <>
             <h2 className="ui-title-page mb-4">{t("aiPage.emptySelectConv")}</h2>
             <p className="mb-4 text-xs leading-5 text-[var(--text-muted)]">{t("aiPage.capabilityHint")}</p>
+            {quickStart ? (
+              <div data-ai-quick-start="" className="mb-4 space-y-2 text-left">
+                <p className="ui-label">{t("aiPage.quickStart.title")}</p>
+                {pickable.length > 0 ? (
+                  <select
+                    aria-label={t("aiPage.quickStart.server")}
+                    value={serverId}
+                    onChange={(event) => setServerId(event.target.value)}
+                    className={cn(UI_INPUT, "w-full text-sm")}
+                  >
+                    <option value="">{t("aiPage.quickStart.anyServer")}</option>
+                    {pickable.map((server) => (
+                      <option key={server.id} value={server.id}>{t("aiPage.quickStart.serverOption", { name: server.name, host: server.host })}</option>
+                    ))}
+                  </select>
+                ) : null}
+                <SegmentedControl
+                  ariaLabel={t("aiPage.quickStart.mode")}
+                  value={mode}
+                  onChange={setMode}
+                  size="sm"
+                  block
+                  options={AUTOMATION_TIERS.map((tier) => ({
+                    value: tier,
+                    label: t(`aiPage.mode.${tier}.label`),
+                    disabled: modeLockReason(tier, capabilities) !== null,
+                    title: modeHint(t, tier, capabilities),
+                    tone: tier === "FULL_AUTO" ? "danger" as const : tier === "AUTO" ? "warning" as const : undefined,
+                  }))}
+                />
+                <p className="text-xs leading-5 text-[var(--text-muted)]">{modeHint(t, mode, capabilities)}</p>
+              </div>
+            ) : null}
             {onExample && (
               <div className="mb-4 flex flex-wrap justify-center gap-2">
                 {EXAMPLE_IDS.map((id) => (
@@ -108,9 +168,20 @@ export function AiEmptyState({
               <ActionButton variant="secondary" onClick={onOpenSidebar}>
                 {t("aiPage.openConversations")}
               </ActionButton>
-              <ActionButton icon={<Plus size={16} aria-hidden />} variant="primary" onClick={onNewConv}>
-                {t("aiPage.newConversation")}
-              </ActionButton>
+              {quickStart ? (
+                <ActionButton
+                  icon={<Plus size={16} aria-hidden />}
+                  variant="primary"
+                  data-quick-start-submit=""
+                  onClick={() => onQuickStart?.({ serverId: serverId || null, mode })}
+                >
+                  {t("aiPage.quickStart.start")}
+                </ActionButton>
+              ) : (
+                <ActionButton icon={<Plus size={16} aria-hidden />} variant="primary" onClick={onNewConv}>
+                  {t("aiPage.newConversation")}
+                </ActionButton>
+              )}
             </div>
           </>
         )}

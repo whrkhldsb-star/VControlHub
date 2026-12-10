@@ -370,7 +370,9 @@ describe("AiClient destructive actions", () => {
     expect((await screen.findAllByText("管理定时任务")).length).toBeGreaterThan(0);
     expect(screen.getByText("等待确认")).toBeInTheDocument();
     expect(screen.queryByText("(无响应内容)")).not.toBeInTheDocument();
-    expect(screen.getByText(/待审批操作/).closest(".sticky")).not.toBeNull();
+    // The decision tray sits under the transcript, outside its scroll viewport.
+    expect(screen.getByText(/待审批操作/).closest("[data-pending-approvals]")).not.toBeNull();
+    expect(screen.getByText(/待审批操作/).closest("[data-ai-scroll]")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "确认执行" }));
 

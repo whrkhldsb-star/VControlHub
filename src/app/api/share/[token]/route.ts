@@ -47,6 +47,7 @@ import { ForbiddenError, ValidationError } from "@/lib/errors";
 import { getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
 import { getRateLimitStore } from "@/lib/rate-limit-store";
 import { requestedShareRange, type ByteRange } from "@/lib/share-link/byte-range";
+import { sharePreviewContentType, sharePreviewKind } from "@/lib/share-link/preview";
 import { rateLimitResponse, withRateLimit, type RateLimitConfig } from "@/lib/http/rate-limit-presets";
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
@@ -59,9 +60,9 @@ import {
 	extendShareViewPass,
 	getShareDownloadTicketCookieName,
 	getShareViewPassCookieName,
+	readShareDownloadTicket,
 	readShareViewPass,
 	SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS,
-	verifyShareDownloadTicket,
 } from "@/lib/share-link/download-ticket";
 export const dynamic = "force-dynamic";
 // guardMode: public
@@ -204,6 +205,8 @@ async function authorizeShare(
 		response.cookies.set(getShareDownloadTicketCookieName(), createShareDownloadTicket({
 			shareId: share.id,
 			tokenHash,
+			// Bound to this password: changing it ends the unlock (S3-5).
+			passwordHash: share.passwordHash,
 		}), {
 			httpOnly: true,
 			sameSite: "lax",
@@ -246,9 +249,11 @@ async function openSftpFile(client: Client, remotePath: string, select: (size: n
 	});
 }
 
-function fileHeaders(input: { size?: number; fileName: string; inline?: boolean; range?: ByteRange | null }) {
+function fileHeaders(input: { size?: number; fileName: string; inline?: boolean; range?: ByteRange | null; preview?: boolean }) {
 	const headers = new Headers();
-	headers.set("content-type", guessContentType(input.fileName));
+	// A preview-only link shows a text-like file as plain text (S3-4): a shared .html is its source, never a page.
+	const contentType = (input.preview ? sharePreviewContentType(input.fileName) : null) ?? guessContentType(input.fileName);
+	headers.set("content-type", contentType);
 	if (input.size !== undefined) {
 		headers.set("accept-ranges", "bytes");
 		if (input.range) {
@@ -258,13 +263,13 @@ function fileHeaders(input: { size?: number; fileName: string; inline?: boolean;
 	}
 	headers.set("cache-control", "private, no-store");
 	// Never execute shared HTML/SVG/other active documents on the application's origin.
-	const safeInline = input.inline && /^(?:image\/(?:png|jpeg|gif|webp|avif)|audio\/[\w.+-]+|video\/[\w.+-]+|text\/plain|application\/pdf)$/.test(guessContentType(input.fileName).split(';')[0]!.trim());
+	const safeInline = input.inline && /^(?:image\/(?:png|jpeg|gif|webp|avif)|audio\/[\w.+-]+|video\/[\w.+-]+|text\/plain|application\/pdf)$/.test(contentType.split(';')[0]!.trim());
 	headers.set("x-content-type-options", "nosniff");
 	// Same rule as storage/streaming.ts (A4-24): `default-src 'none'` blanks a
 	// directly opened image/video (the MediaDocument's own fetch is blocked), and a
 	// sandboxed document blocks the browser's PDF viewer. Inline media keeps the
 	// bare sandbox; a PDF keeps only the framing rule; everything else stays locked.
-	const inlinePdf = safeInline && /^application\/pdf\b/i.test(guessContentType(input.fileName));
+	const inlinePdf = safeInline && /^application\/pdf\b/i.test(contentType);
 	headers.set(
 		"content-security-policy",
 		!safeInline ? "sandbox; default-src 'none'; frame-ancestors 'none'" : inlinePdf ? "frame-ancestors 'none'" : "sandbox; frame-ancestors 'none'",
@@ -274,7 +279,7 @@ function fileHeaders(input: { size?: number; fileName: string; inline?: boolean;
 	return headers;
 }
 
-function fileResponse(stream: import("stream").Readable, input: { size: number; fileName: string; inline?: boolean; range?: ByteRange | null }, idleTimeoutMs?: number) {
+function fileResponse(stream: import("stream").Readable, input: { size: number; fileName: string; inline?: boolean; range?: ByteRange | null; preview?: boolean }, idleTimeoutMs?: number) {
 	return new Response(nodeStreamToWeb(stream, idleTimeoutMs), { status: input.range ? 206 : 200, headers: fileHeaders(input) });
 }
 
@@ -340,10 +345,13 @@ async function serveShareIn(
 	// header; the UI uses the POST→cookie flow (share-password-gate.tsx).
 	const password = request.headers.get("x-share-password")?.trim() || undefined;
 	const ticket = readCookie(request, getShareDownloadTicketCookieName());
-	const authorizedShareId = ticket ? verifyShareDownloadTicket(ticket, tokenHash) : null;
+	const ticketGrant = ticket ? readShareDownloadTicket(ticket, tokenHash) : null;
+	const authorizedShareId = ticketGrant?.shareId ?? null;
 	// What this browser was already counted for (S3-P2-7): the signed pass a counted download hands out.
 	const viewPass = readShareViewPass(readCookie(request, getShareViewPassCookieName()), tokenHash);
 	const userAgent = request.headers.get("user-agent") ?? undefined;
+	// A preview-only link is opened for an inline look (S3-4); every other request on it stays refused.
+	const inlineRequested = new URL(request.url).searchParams.get("inline") === "1";
 	let attempt: Awaited<ReturnType<typeof reserveSharePasswordAttempt>> | undefined;
 	try {
 		if (password) {
@@ -356,7 +364,13 @@ async function serveShareIn(
 			{ ip: clientIp ?? undefined, userAgent },
 			// The limit is judged below, once it is known which file is asked for and whether this browser
 			// was already counted for it.
-			{ authorizedShareId, claimDownload: false, ignoreDownloadLimit: true },
+			{
+				authorizedShareId,
+				...(ticketGrant ? { authorizedPasswordFingerprint: ticketGrant.passwordFingerprint } : {}),
+				claimDownload: false,
+				ignoreDownloadLimit: true,
+				allowPreview: inlineRequested,
+			},
 		);
 		if (attempt?.allowed) await attempt.settle(false);
 	} catch (err) {
@@ -381,6 +395,12 @@ async function serveShareIn(
 	try {
 		const target = shareRequestTarget(share, request, locale);
 		if (target instanceof Response) return target;
+		// A preview-only link serves a file the browser shows without running anything from it, inline, and
+		// nothing else: no archive, no attachment, no other type (lib/share-link/preview.ts).
+		const previewOnly = share.permissionLevel === "preview";
+		if (previewOnly && (target.wantsArchive || !target.inline || !sharePreviewKind(target.targetPath.split("/").pop() || share.name || target.targetPath))) {
+			return apiError({ code: "FORBIDDEN", message: t("backend.shareLink.previewOnly", locale), status: 403 });
+		}
 		const passCovers = viewPass?.covers(share.id, target.targetPath) ?? false;
 		// Only a client that proves it was counted for this very file may read it once the limit is reached,
 		// and the proof is the signed pass. A Range header is not one: `Range: bytes=1-` used to be let through
@@ -390,8 +410,9 @@ async function serveShareIn(
 		if (!passCovers && shareDownloadLimitReached(share)) return limitReached();
 		release = await lockStorageFileOverwrite(share.storageNodeId, share.path);
 		await assertShareStillAt(share.id, share.storageNodeId, share.path);
-		response = await openShareResponse(share, request, head, locale, target);
-		if (!head && response.ok) {
+		response = await openShareResponse(share, request, head, locale, { ...target, preview: previewOnly });
+		// A look at a preview-only link is not a download: it is neither counted nor given a download pass.
+		if (!head && response.ok && !previewOnly) {
 			request.signal.throwIfAborted();
 			// One download is counted once (S3-P2-7). A video played in the page arrives as dozens of range
 			// requests, and "Open file" followed by "Download" as two: each used to count, so one viewing used
@@ -416,7 +437,7 @@ async function serveShareIn(
 			// Each use renews the unlock: it runs out after half an hour without one.
 			if (authorizedShareId === share.id) {
 				response.headers.append("set-cookie", ticketCookie(request, getShareDownloadTicketCookieName(),
-					createShareDownloadTicket({ shareId: share.id, tokenHash }), SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS));
+					createShareDownloadTicket({ shareId: share.id, tokenHash, passwordHash: share.passwordHash }), SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS));
 			}
 			if (receipt) {
 				const pass = extendShareViewPass(viewPass, { shareId: share.id, tokenHash, path: target.targetPath });
@@ -490,7 +511,7 @@ function shareRequestTarget(share: Awaited<ReturnType<typeof resolveShareToken>>
 }
 
 async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareToken>>, request: Request, head: boolean, locale: Locale,
-	{ targetPath, wantsArchive, inline, ignoreCase }: Exclude<ReturnType<typeof shareRequestTarget>, Response>) {
+	{ targetPath, wantsArchive, inline, ignoreCase, preview = false }: Exclude<ReturnType<typeof shareRequestTarget>, Response> & { preview?: boolean }) {
 	const node = share.storageNode;
 	try {
 		await assertShareTargetNotDeleted(share.storageNodeId, targetPath, node.driver, ignoreCase);
@@ -503,7 +524,7 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 	}
 	const fileName = targetPath.split("/").pop() || share.name || targetPath;
 	const headResponse = (size?: number) => new Response(null, { headers: wantsArchive
-		? buildArchiveHeaders(safeArchiveName(share.name || fileName)) : fileHeaders({ fileName, size, inline }) });
+		? buildArchiveHeaders(safeArchiveName(share.name || fileName)) : fileHeaders({ fileName, size, inline, preview }) });
 
 	if (node.driver === "WEBDAV" || node.driver === "AGENT") {
 		if (wantsArchive) return apiError({ code: "VALIDATION_FAILED", message: t("apiShareToken.unsupportedDriver", locale), status: 400 });
@@ -530,7 +551,7 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 			const stream = opened.stream as Readable;
 			stream.once("close", opened.close);
 			stream.once("error", opened.close);
-			return fileResponse(stream, { size: opened.size, fileName, inline, range });
+			return fileResponse(stream, { size: opened.size, fileName, inline, range, preview });
 		} catch {
 			return apiError({ code: "NOT_FOUND", message: t("apiShareToken.remoteNotFound", locale), status: 404 });
 		}
@@ -572,7 +593,7 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 				if (head) { await handle.close(); return headResponse(size); }
 				const range = requestedShareRange(request, size);
 				if (range === "unsatisfiable") { await handle.close(); return rangeNotSatisfiable(size); }
-				return fileResponse(handle.createReadStream(range ?? undefined), { size, fileName, inline, range });
+				return fileResponse(handle.createReadStream(range ?? undefined), { size, fileName, inline, range, preview });
 			} catch (error) { await handle.close(); throw error; }
 		} catch {
 			return apiError({ code: "NOT_FOUND", message: t("apiShareToken.localNotFound", locale), status: 404 });
@@ -615,7 +636,7 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 					const buffer = await readRemoteFile({ ...credentials, remotePath });
 					const range = requestedShareRange(request, buffer.length);
 					if (range === "unsatisfiable") return rangeNotSatisfiable(buffer.length);
-					return fileResponse(Readable.from(range ? buffer.subarray(range.start, range.end + 1) : buffer), { size: buffer.length, fileName, inline: inline && !wantsArchive, range });
+					return fileResponse(Readable.from(range ? buffer.subarray(range.start, range.end + 1) : buffer), { size: buffer.length, fileName, inline: inline && !wantsArchive, range, preview });
 				} catch {
 					return apiError({
 						code: "VALIDATION_FAILED",
@@ -661,7 +682,7 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 			}
 			const { stream, size, range } = await openSftpFile(client, remotePath, (fileSize) => requestedShareRange(request, fileSize));
 			if (!stream) return rangeNotSatisfiable(size);
-			const response = fileResponse(stream, { size, fileName, inline, range }, SFTP_TRANSFER_IDLE_TIMEOUT_MS);
+			const response = fileResponse(stream, { size, fileName, inline, range, preview }, SFTP_TRANSFER_IDLE_TIMEOUT_MS);
 			closeSshClientOnStreamEnd(stream, client);
 			client = null;
 			return response;

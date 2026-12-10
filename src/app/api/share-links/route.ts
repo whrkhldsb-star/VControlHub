@@ -3,17 +3,21 @@ import { z } from "zod";
 
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
+import { parseSearchParams } from "@/lib/http/parse-search-params";
 import {
   createShareLink,
   createShareLinkFromFileEntry,
   createShareLinksFromFileEntries,
+  deleteShareLink,
   listShareLinkPage,
+  purgeInactiveShareLinks,
   revokeShareLink,
   SHARE_LINK_MAX_PAGE_SIZE,
   SHARE_LINK_STATUS_FILTERS,
+  updateShareLink,
 } from "@/lib/share-link/service";
-import { QUICK_SHARE_DEFAULT_EXPIRY_HOURS, SHARE_BATCH_MAX } from "@/lib/share-link/policy";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import { INACTIVE_SHARE_SCOPES, QUICK_SHARE_DEFAULT_EXPIRY_HOURS, SHARE_BATCH_MAX } from "@/lib/share-link/policy";
 import { auditUserAction } from "@/lib/audit/service";
 import { currentApiRequestLocale } from "@/lib/i18n/api-copy";
 import { getServerLocale, t } from "@/lib/i18n/translations";
@@ -48,6 +52,34 @@ const shareLinkPostSchema = z.object({
     (data) => data.permissionLevel !== "preview" || (!data.password && data.maxDownloads == null),
     { error: inRequestLanguage("api.share.previewPolicyConflict") },
   );
+
+/**
+ * PATCH: change an active link (S3-5). null takes a setting off: no expiry, no download limit, no password,
+ * the file's own name.
+ */
+const shareLinkPatchSchema = z.object({
+  id: z.string().trim().min(1),
+  expiresInHours: z.number().positive().max(24 * 3650).nullable().optional(),
+  maxDownloads: z.number().int().positive().max(2_147_483_647).nullable().optional(),
+  password: z.string().max(128).regex(/\S/u, { error: inRequestLanguage("backend.shareLink.passwordRequired") }).nullable().optional(),
+  name: z.string().max(255).nullable().optional(),
+}).refine(
+  (data) => data.expiresInHours !== undefined || data.maxDownloads !== undefined || data.password !== undefined || data.name !== undefined,
+  { error: () => apiCopy("apiCopy.share.editNothing") },
+);
+
+/**
+ * DELETE ?id=…           revokes the link (as before);
+ * DELETE ?id=…&remove=1  deletes the record of a revoked or expired link (S3-5);
+ * DELETE ?purge=…        deletes every revoked and/or expired link the caller manages.
+ */
+const shareLinkDeleteQuerySchema = z.object({
+  id: z.string().trim().min(1).optional(),
+  remove: z.literal("1").optional(),
+  purge: z.enum(INACTIVE_SHARE_SCOPES).optional(),
+}).refine((query) => (query.purge ? !query.id && !query.remove : Boolean(query.id)), {
+  error: () => apiCopy("apiCopy.share.deleteTarget"),
+});
 
 // Without parameters the response is the newest 200 shares, as before; `total`
 // tells the caller whether more pages exist.
@@ -144,9 +176,46 @@ export async function DELETE(request: Request) {
       errorMessage: t("api.share.operationFailed", locale),
     },
     async ({ session }) => {
-      const { id } = parseSearchParams(request, idQuerySchema);
+      const query = parseSearchParams(request, shareLinkDeleteQuerySchema);
+      if (query.purge) {
+        const result = await purgeInactiveShareLinks(session, query.purge);
+        await auditUserAction(session.userId, "share-link.purge", { scope: result.scope, deleted: result.deleted }, undefined, session.currentTeamId);
+        return NextResponse.json(result);
+      }
+      const id = query.id!;
+      if (query.remove) {
+        const result = await deleteShareLink(id, session);
+        await auditUserAction(session.userId, "share-link.purge", { shareId: id, deleted: 1 }, undefined, session.currentTeamId);
+        return NextResponse.json(result);
+      }
       const share = await revokeShareLink(id, session.userId, session);
       await auditUserAction(session.userId, "share-link.delete", { shareId: id }, undefined, session.currentTeamId);
+      return NextResponse.json({ share });
+    },
+  );
+}
+
+export async function PATCH(request: Request) {
+  const locale = await getServerLocale();
+  return withApiRoute(
+    request,
+    {
+      permission: "share:manage",
+      rateLimit: GENERAL_WRITE_LIMIT,
+      errorMessage: t("api.share.operationFailed", locale),
+      bodySchema: shareLinkPatchSchema,
+    },
+    async ({ session, body }) => {
+      const { id, ...patch } = body;
+      const share = await updateShareLink(id, session, patch);
+      // What changed, never the password itself.
+      await auditUserAction(session.userId, "share-link.update", {
+        shareId: id,
+        ...(patch.expiresInHours !== undefined ? { expiresInHours: patch.expiresInHours } : {}),
+        ...(patch.maxDownloads !== undefined ? { maxDownloads: patch.maxDownloads } : {}),
+        ...(patch.password !== undefined ? { password: patch.password === null ? "removed" : "changed" } : {}),
+        ...(patch.name !== undefined ? { name: share.name } : {}),
+      }, undefined, session.currentTeamId);
       return NextResponse.json({ share });
     },
   );

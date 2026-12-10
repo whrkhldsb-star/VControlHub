@@ -2119,6 +2119,22 @@ model CostBudget {
   @@map("cost_budgets")
 }
 
+// Budget alert delivery receipts (src/lib/cost/budget-deliveries.ts): one row per budget, period and
+// user; the "exhausted" stage is filed under the second day of the period. The runtime role may hold
+// only SELECT and INSERT on it. FK-less, like approval_policy_overrides: REFERENCES to existing tables
+// would keep the migration from being approved automatically on upgrade. Installations that created the
+// table at runtime before this model existed keep their ON DELETE CASCADE keys; elsewhere a receipt of a
+// deleted budget or user is inert (budget ids are never reused).
+model CostBudgetAlertDelivery {
+  budgetId    String   @map("budget_id")
+  periodStart DateTime @map("period_start") @db.Date
+  userId      String   @map("user_id")
+
+  @@id([budgetId, periodStart, userId])
+  @@index([userId], map: "cost_budget_alert_deliveries_user_idx")
+  @@map("cost_budget_alert_deliveries")
+}
+
 // FEAT-COST-CLOUD-BILLING: 云厂商账单 API 对接
 // Stores encrypted credentials for cloud providers and tracks import runs.
 // Imported line items land in CostEntry with sourceType=cloud_billing.

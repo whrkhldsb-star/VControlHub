@@ -291,6 +291,7 @@ export async function PATCH(request: Request) {
           name: result.rule.name,
           channels: result.deliveries.map((delivery) => delivery.channel),
           statuses: result.deliveries.map((delivery) => delivery.status),
+          outcome: result.outcome,
         }, undefined, result.rule.teamId);
         const { teamId: _teamId, ...rule } = result.rule;
         return NextResponse.json({ ...result, rule });

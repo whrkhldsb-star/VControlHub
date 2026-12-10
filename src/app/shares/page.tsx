@@ -11,6 +11,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { CreateShareForm } from "./create-share-form";
 import { ShareFilePicker } from "./share-file-picker";
 import { ShareRowActions } from "./share-row-actions";
+import { SharePurgeButton } from "./share-purge-button";
 import { ShareAccessLogsButton } from "./share-access-logs";
 import { ShareAccessReport } from "./share-access-report";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
@@ -59,6 +60,7 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 				className="mb-5"
 				title={t("shares.records")}
 				count={total}
+				actions={canManage ? <SharePurgeButton /> : undefined}
 			>
 				{/* Every share stays reachable: filters run in the database, then pages. */}
 				<form method="get" action="/shares" className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">
@@ -121,7 +123,23 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 									);
 								})()}
 								<ShareAccessLogsButton shareId={s.id} />
-								{canManage ? <ShareRowActions id={s.id} revoked={Boolean(s.revokedAt)} /> : null}
+								{canManage ? (
+									<ShareRowActions
+										id={s.id}
+										revoked={Boolean(s.revokedAt)}
+										expired={!s.revokedAt && Boolean(s.expiresAt && s.expiresAt < new Date())}
+										share={{
+											id: s.id,
+											name: s.name,
+											path: s.path,
+											expiresAt: s.expiresAt ? s.expiresAt.toISOString() : null,
+											maxDownloads: s.maxDownloads,
+											accessCount: s.accessCount,
+											permissionLevel: s.permissionLevel,
+											hasPassword: s.hasPassword,
+										}}
+									/>
+								) : null}
 							</div>
 						</div>
 						<p className="mt-2 text-xs text-[var(--text-muted)]">

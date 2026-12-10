@@ -20,6 +20,7 @@ import { prisma } from "@/lib/db";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 
 type TeamSession = { userId: string; roles: RoleKey[]; currentTeamId: string | null; permissions?: Permission[] };
 
@@ -136,6 +137,72 @@ export function linkTicketCommand(input: LinkInput & { commandRequestId: string 
 
 export function linkTicketServer(input: LinkInput & { serverId: string | null }) {
   return updateTicketLink(input, "relatedServerId", input.serverId);
+}
+
+export type TicketLinkCandidate = {
+  id: string;
+  /** The server's name, or the command request's title ("" when the title is the hidden command text). */
+  label: string;
+  /** The server's host, or the command request's status. */
+  detail: string | null;
+  createdAt?: string;
+  titleHidden?: boolean;
+};
+
+/** How many candidates one search lists. */
+export const TICKET_LINK_CANDIDATE_LIMIT = 20;
+
+/**
+ * What a ticket can be linked to (S4-8): the servers, and the most recent command requests, of the ticket's
+ * customer that the caller may read — the same rule linkTicketServer and linkTicketCommand enforce, so every
+ * candidate can be linked. The page used to ask for their internal ids typed by hand. `q` matches a name,
+ * host or title, or an id pasted whole.
+ */
+export async function listTicketLinkCandidates(input: {
+  ticketId: string;
+  kind: "server" | "command";
+  q?: string;
+  session: TeamSession;
+}): Promise<TicketLinkCandidate[]> {
+  const ticket = await prisma.ticket.findFirst({ where: { id: input.ticketId, ...ticketTeamFilter(input.session) }, select: { id: true, teamId: true } });
+  if (!ticket) throw new NotFoundError(t("backend.ticket.ticketNotFound"));
+  const q = input.q?.trim().slice(0, 200) || "";
+  const contains = q ? { contains: escapeLikeLiteral(q), mode: "insensitive" as const } : null;
+  if (input.kind === "server") {
+    if (!sessionHasPermission(input.session, "server:read")) {
+      throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "server:read" }));
+    }
+    const servers = await prisma.server.findMany({
+      where: { AND: [serverTeamWhere(input.session), { teamId: ticket.teamId }, ...(contains ? [{ OR: [{ name: contains }, { host: contains }, { id: q }] }] : [])] },
+      select: relatedServerSelect,
+      orderBy: [{ name: "asc" }, { id: "asc" }],
+      take: TICKET_LINK_CANDIDATE_LIMIT,
+    });
+    return servers.map((server) => ({ id: server.id, label: server.name, detail: server.host }));
+  }
+  if (!sessionHasPermission(input.session, "command:read")) {
+    throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "command:read" }));
+  }
+  const commands = await prisma.commandRequest.findMany({
+    where: { AND: [commandRequestTeamWhere(input.session), { teamId: ticket.teamId }, ...(contains ? [{ OR: [{ title: contains }, { id: q }] }] : [])] },
+    select: { id: true, title: true, command: true, status: true, createdAt: true, requesterId: true, origin: true, idempotencyKey: true },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: TICKET_LINK_CANDIDATE_LIMIT,
+  });
+  // A title made from the command text stays hidden from someone who may not read the command, as on the timeline.
+  const owners = await resolveCommandBodyOwners(commands);
+  const canApprove = sessionHasPermission(input.session, "command:approve");
+  return commands.map((command) => {
+    const showBody = canReadCommandBody(input.session.userId, owners.get(command.id) ?? null, canApprove);
+    const titleHidden = !showBody && isCommandDerivedTitle(command.title, command.command);
+    return {
+      id: command.id,
+      label: titleHidden ? "" : command.title,
+      detail: command.status,
+      createdAt: command.createdAt.toISOString(),
+      ...(titleHidden ? { titleHidden: true } : {}),
+    };
+  });
 }
 
 type TicketTimeline = {

@@ -1,5 +1,6 @@
 import { isLocalOllamaEndpoint, requiresExplicitDefaultModel } from "./provider-endpoint";
 import { z } from "zod";
+import { MAX_FULL_AUTO_TTL_MINUTES } from "./execution-mode-limits";
 import {
   aiOpsModeSchema,
   aiOpsStatusSchema,
@@ -124,7 +125,12 @@ export const updateProviderSchema = z.object({
 
 // POST /api/ai/conversations body. Provider + model are required; the
 // sampling parameters mirror OpenAI's chat completion API.
+// PLAN_ONLY stays accepted: stored conversations and API clients still use it. The page offers three tiers
+// (Manual = ASSISTED, Auto, Full auto) and shows a PLAN_ONLY conversation as Manual.
 export const aiAutomationModeSchema = z.enum(["ASSISTED", "PLAN_ONLY", "AUTO", "FULL_AUTO"]);
+
+/** The longest Full auto window a request may ask for: seven days (the service clamps to the same value). */
+export const FULL_AUTO_TTL_MAX_MINUTES = MAX_FULL_AUTO_TTL_MINUTES;
 
 export const createConversationSchema = z.object({
   title: z.string().min(1).max(200, "Title is too long").optional(),
@@ -139,7 +145,7 @@ export const createConversationSchema = z.object({
   enableVision: z.boolean().optional(),
   hostingEnabled: z.boolean().optional(),
   automationMode: aiAutomationModeSchema.optional(),
-  automationModeTtlMinutes: z.number().int().min(5).max(60).optional(),
+  automationModeTtlMinutes: z.number().int().min(5).max(FULL_AUTO_TTL_MAX_MINUTES).optional(),
   pinnedServerIds: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
 });
 
@@ -158,7 +164,7 @@ export const updateConversationSchema = z.object({
   enableVision: z.boolean().optional(),
   hostingEnabled: z.boolean().optional(),
   automationMode: aiAutomationModeSchema.optional(),
-  automationModeTtlMinutes: z.number().int().min(5).max(60).optional(),
+  automationModeTtlMinutes: z.number().int().min(5).max(FULL_AUTO_TTL_MAX_MINUTES).optional(),
   pinnedServerIds: z.array(z.string().trim().min(1).max(64)).max(20).optional(),
   clearMessages: z.boolean().optional(),
 });

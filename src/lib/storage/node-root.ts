@@ -11,6 +11,14 @@ export function sameStorageRoot(first: StorageRoot, second: StorageRoot): boolea
   return rootFields.every((field) => first[field] === second[field]);
 }
 
+/**
+ * A `where` fragment that matches the node only while it still has this root. Unlike `updatedAt`, which
+ * every write moves (a rename, a health probe), it changes only when the node is pointed somewhere else.
+ */
+export function storageRootMatch(root: StorageRoot): StorageRoot {
+  return Object.fromEntries(rootFields.map((field) => [field, root[field]])) as StorageRoot;
+}
+
 export function revokeNodeShares() {
   return { shareLinks: { updateMany: { where: { revokedAt: null }, data: { revokedAt: new Date() } } } };
 }

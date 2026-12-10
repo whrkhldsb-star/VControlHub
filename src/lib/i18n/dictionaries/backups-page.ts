@@ -129,6 +129,12 @@ export const zh: Record<string, string> = {
 	"backupsPage.records.restoreHint": "只有已完成的备份可以恢复。",
 	"backupsPage.records.voidedLabel": "已作废（不可重试）",
 	"backupsPage.records.voidHint": "将历史等待中或失败记录标记为已作废，不删除备份审计记录。",
+	"backupsPage.records.download": "下载",
+	"backupsPage.records.delete": "删除",
+	"backupsPage.records.deleteTitle": "删除这个备份？",
+	"backupsPage.records.deleteDesc": "备份记录和它的文件（{path}）会被永久删除，无法恢复。若其他记录仍使用同一个文件，该文件会保留。",
+	"backupsPage.records.deleteConfirm": "删除备份",
+	"backupsPage.records.deleteFailed": "删除备份失败",
 	"backupsPage.drill.submit": "执行无损恢复演练",
 	"backupsPage.drill.pending": "演练排队中…",
 	"backupsPage.drill.queued": "演练任务已创建：{taskId}",
@@ -249,6 +255,10 @@ export const zh: Record<string, string> = {
 	"backupsPage.restore.copyAll": "复制全部步骤",
 	"backupsPage.restore.copiedAll": "已复制全部步骤",
 	"backupsPage.restore.copyAllHint": "第一步会停止本应用，此页面也将无法访问。请先把全部步骤复制到别处保存。",
+	"backupsPage.restore.stopWarningTitle": "执行第 1 步前，先把这些步骤保存下来",
+	"backupsPage.restore.stopWarning": "第 1 步会停止本平台，这个页面也会随之无法访问。请先复制或下载全部步骤，保存到服务停止后仍能打开的地方，例如终端、笔记或本地文件。",
+	"backupsPage.restore.download": "下载步骤（.txt）",
+	"backupsPage.restore.downloadHeader": "离线恢复步骤：备份 {id}（{type}），生成于 {time}。请在服务停止后按顺序逐条执行。",
 };
 
 export const en: Record<string, string> = {
@@ -368,6 +378,12 @@ export const en: Record<string, string> = {
 	"backupsPage.records.restoreHint": "Only completed backups can be restored.",
 	"backupsPage.records.voidedLabel": "Voided (cannot retry)",
 	"backupsPage.records.voidHint": "Historical waiting or failed records are marked void but not deleted; the audit record is preserved.",
+	"backupsPage.records.download": "Download",
+	"backupsPage.records.delete": "Delete",
+	"backupsPage.records.deleteTitle": "Delete this backup?",
+	"backupsPage.records.deleteDesc": "The backup record and its file ({path}) are deleted permanently and cannot be recovered. If another record still uses the same file, the file is kept.",
+	"backupsPage.records.deleteConfirm": "Delete backup",
+	"backupsPage.records.deleteFailed": "Failed to delete the backup",
 
 	// TR-007 M03: 异地备份 (S3-compatible) overview section
 	"backupsPage.offsite.title": "Offsite backup (S3-compatible storage)",
@@ -481,4 +497,8 @@ export const en: Record<string, string> = {
 	"backupsPage.restore.copyAll": "Copy all steps",
 	"backupsPage.restore.copiedAll": "All steps copied",
 	"backupsPage.restore.copyAllHint": "The first step stops this app, and this page with it. Copy all steps somewhere else before you start.",
+	"backupsPage.restore.stopWarningTitle": "Save these steps before step 1",
+	"backupsPage.restore.stopWarning": "Step 1 stops this platform, and this page goes with it. Copy or download every step first, and keep them somewhere that stays open once the services are stopped, such as a terminal, a note or a local file.",
+	"backupsPage.restore.download": "Download steps (.txt)",
+	"backupsPage.restore.downloadHeader": "Offline restore steps for backup {id} ({type}), prepared {time}. Run them one by one, in order, once the services are stopped.",
 };

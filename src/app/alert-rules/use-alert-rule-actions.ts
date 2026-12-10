@@ -18,6 +18,19 @@ export function testOutcome(deliveries: ReadonlyArray<Pick<TestDelivery, "status
 	return deliveries.some((delivery) => delivery.status === "sent") ? "sent" : "skipped";
 }
 
+/**
+ * How the result of a test send reads (S4-2): delivered everywhere, partly, nowhere because every channel
+ * failed, or nowhere because every channel was skipped. The last two used to share the green "test sent".
+ */
+export type TestSummary = "sent" | "partial" | "failed" | "skipped";
+
+export function testSummary(deliveries: ReadonlyArray<Pick<TestDelivery, "status">>): TestSummary {
+	const sent = deliveries.some((delivery) => delivery.status === "sent");
+	const failed = deliveries.some((delivery) => delivery.status === "failed");
+	if (sent) return failed ? "partial" : "sent";
+	return failed ? "failed" : "skipped";
+}
+
 export function useAlertRuleActions({
 	initialRules,
 	canManage,
@@ -40,7 +53,11 @@ export function useAlertRuleActions({
 	const [testResult, setTestResult] = useState<{
 		ruleName: string;
 		deliveries: TestDelivery[];
+		summary?: TestSummary;
 	} | null>(null);
+	/** Where the incident list continues; null when everything is loaded (S4-6). */
+	const [incidentsCursor, setIncidentsCursor] = useState<string | null>(null);
+	const [incidentsLoadingMore, setIncidentsLoadingMore] = useState(false);
 	const [busyAction, setBusyAction] = useState<string | null>(null);
 	const busyActionRef = useRef<string | null>(null);
 	const [rulePendingDelete, setPendingDelete] = useState<AlertRule | null>(null);
@@ -105,6 +122,7 @@ export function useAlertRuleActions({
 		try {
 			const data = await csrfFetch("/api/alert-incidents");
 			setIncidents((data?.incidents ?? []) as AlertIncident[]);
+			setIncidentsCursor(typeof data?.nextCursor === "string" ? data.nextCursor : null);
 			setIncidentsLoaded(true);
 		} catch (error) {
 			setActionError(getErrorMessage(error, t("alertRulesPage.error.loadIncidents")));
@@ -112,6 +130,25 @@ export function useAlertRuleActions({
 			setIncidentsLoading(false);
 		}
 	}, [canViewIncidents, t]);
+
+	/** The next page of incidents, after the first 100 (S4-6): they used to be out of reach. */
+	const loadMoreIncidents = useCallback(async () => {
+		if (!canViewIncidents || !incidentsCursor || incidentsLoadingMore) return;
+		setIncidentsLoadingMore(true);
+		try {
+			const data = await csrfFetch(`/api/alert-incidents?cursor=${encodeURIComponent(incidentsCursor)}`);
+			const next = (data?.incidents ?? []) as AlertIncident[];
+			setIncidents((current) => {
+				const seen = new Set(current.map((incident) => incident.id));
+				return [...current, ...next.filter((incident) => !seen.has(incident.id))];
+			});
+			setIncidentsCursor(typeof data?.nextCursor === "string" ? data.nextCursor : null);
+		} catch (error) {
+			setActionError(getErrorMessage(error, t("alertRulesPage.error.loadIncidents")));
+		} finally {
+			setIncidentsLoadingMore(false);
+		}
+	}, [canViewIncidents, incidentsCursor, incidentsLoadingMore, t]);
 
 	/* eslint-disable react-hooks/set-state-in-effect -- bootstrap open incidents panel */
 	useEffect(() => {
@@ -134,6 +171,29 @@ export function useAlertRuleActions({
 				await loadIncidents();
 			} catch (error) {
 				setActionError(getErrorMessage(error, t("alertRulesPage.error.ack")));
+			} finally {
+				endBusy();
+			}
+		},
+		[addToast, beginBusy, endBusy, loadIncidents, t],
+	);
+
+	/** Close an incident by hand (S4-6); a later check that still matches opens it again. */
+	const resolveIncident = useCallback(
+		async (incidentId: string, openedAt: string) => {
+			if (!beginBusy(`resolve:${incidentId}`)) return;
+			// As for an acknowledgement: an earlier failure is not news about this action.
+			setActionError(null);
+			try {
+				await csrfFetch("/api/alert-incidents", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ incidentId, openedAt, action: "resolve" }),
+				});
+				addToast("success", t("alertRulesPage.incidents.resolvedToast"));
+				await loadIncidents();
+			} catch (error) {
+				setActionError(getErrorMessage(error, t("alertRulesPage.error.resolve")));
 			} finally {
 				endBusy();
 			}
@@ -237,16 +297,19 @@ export function useAlertRuleActions({
 					body: JSON.stringify({ testId: rule.id }),
 				});
 				const deliveries = Array.isArray(data?.deliveries) ? data?.deliveries : [];
-				setTestResult({ ruleName: rule.name, deliveries });
-				const outcome = testOutcome(deliveries);
+				const summary = testSummary(deliveries);
+				setTestResult({ ruleName: rule.name, deliveries, summary });
+				// Green only when a channel took the message; every channel failing is an error, not "partly".
 				addToast(
-					outcome === "sent" ? "success" : "warning",
+					summary === "sent" ? "success" : summary === "failed" ? "error" : "warning",
 					t(
-						outcome === "sent"
+						summary === "sent"
 							? "alertRulesPage.toast.testSucceeded"
-							: outcome === "skipped"
+							: summary === "skipped"
 								? "alertRulesPage.toast.testSkipped"
-								: "alertRulesPage.toast.testPartial",
+								: summary === "failed"
+									? "alertRulesPage.toast.testFailed"
+									: "alertRulesPage.toast.testPartial",
 					),
 				);
 			} catch (error) {
@@ -264,6 +327,10 @@ export function useAlertRuleActions({
 		incidents,
 		incidentsLoading,
 		incidentsLoaded,
+		incidentsHasMore: incidentsCursor !== null,
+		incidentsLoadingMore,
+		loadMoreIncidents,
+		resolveIncident,
 		showCreate,
 		setShowCreate,
 		actionError,

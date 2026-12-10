@@ -22,6 +22,7 @@ import { cn } from "@/lib/ui/cn";
 import { type AiCapabilities, DEFAULT_AI_CAPABILITIES, isCommandActionType, predictInlineExecution } from "./ai-automation-mode";
 import { AiConfigDiff } from "./ai-config-diff";
 import { approvalDetails, automationSummary, configPreviewOf, isCriticalApproval, multiTargetSummary, type MultiTargetSummary } from "./ai-hosted-action-utils";
+import { scrollIntoContainer } from "./ai-scroll";
 import type { ToolApprovalNeeded } from "./ai-types";
 import type { ApprovalDecisionOptions } from "./hooks/use-ai-chat-stream";
 
@@ -103,7 +104,8 @@ export function AiToolApprovalCard({
 	const [acknowledged, setAcknowledged] = useState(false);
 
 	useEffect(() => {
-		if (highlighted) cardRef.current?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+		// Within the approvals tray only: scrollIntoView moved the page as well.
+		if (highlighted) scrollIntoContainer(cardRef.current);
 	}, [highlighted]);
 
 	const edited = editable && draft !== originalCommand;

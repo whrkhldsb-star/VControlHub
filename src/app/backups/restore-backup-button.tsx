@@ -6,12 +6,13 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
-import { Check, Copy } from "@/components/icons";
+import { Check, Copy, Download } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice, SegmentedControl } from "@/components/ui-primitives";
 import { UI_LABEL } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { getBackupTypeLabel } from "@/lib/i18n/domain-labels";
+import { formatDateTime } from "@/lib/datetime/format";
 
 type Props = {
   backupId: string;
@@ -24,6 +25,12 @@ const COPY_ALL_KEY = "all";
 /** The steps as one text to paste into a terminal or a note: numbered comment, then the command. */
 export function buildRestoreRunbook(steps: ReadonlyArray<{ label: string; command: string }>): string {
   return steps.map((step, index) => `# ${index + 1}. ${step.label}\n${step.command}`).join("\n\n") + "\n";
+}
+
+/** The file "Download steps" saves (S4-10): a heading line saying what it is for, then the runbook. */
+export function restoreRunbookFile(header: string, steps: ReadonlyArray<{ label: string; command: string }>, backupId: string) {
+  const name = `restore-${backupId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || "backup"}.txt`;
+  return { name, text: `# ${header}\n\n${buildRestoreRunbook(steps)}` };
 }
 
 type OfflineRestorePlan = {
@@ -44,7 +51,7 @@ type OfflineRestorePlan = {
  * restore scripts refuse to run while the platform is online.
  */
 export function RestoreBackupButton({ backupId, backupType, disabled = false }: Props) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [component, setComponent] = useState<"all" | "database" | "files">("all");
@@ -107,6 +114,24 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
       copiedTimerRef.current = null;
       setCopiedKey(null);
     }, 2000);
+  };
+
+  /** Save the steps as a text file, to keep them once this page is gone with the stopped services. */
+  const downloadSteps = () => {
+    const file = restoreRunbookFile(
+      t("backupsPage.restore.downloadHeader", { id: backupId, type: getBackupTypeLabel(t, backupType), time: formatDateTime(new Date(), locale) }),
+      steps,
+      backupId,
+    );
+    const url = URL.createObjectURL(new Blob([file.text], { type: "text/plain;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.name;
+    anchor.rel = "noopener";
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const steps = plan
@@ -172,17 +197,23 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
                   {t("backupsPage.restore.verified", { checksum: plan.checksumSha256.slice(0, 12) })}
                 </Notice>
                 {/* The first step stops this app, and this page with it: the whole runbook goes somewhere that stays open. */}
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs text-[var(--text-muted)]">{t("backupsPage.restore.copyAllHint")}</p>
-                  <ActionButton
-                    size="sm"
-                    variant="secondary"
-                    icon={copiedKey === COPY_ALL_KEY ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-                    onClick={() => void copyAll()}
-                  >
-                    {copiedKey === COPY_ALL_KEY ? t("backupsPage.restore.copiedAll") : t("backupsPage.restore.copyAll")}
-                  </ActionButton>
-                </div>
+                <Notice tone="warning" title={t("backupsPage.restore.stopWarningTitle")} data-testid="restore-stop-warning">
+                  <p>{t("backupsPage.restore.stopWarning")}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <ActionButton
+                      size="sm"
+                      variant="secondary"
+                      icon={copiedKey === COPY_ALL_KEY ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+                      onClick={() => void copyAll()}
+                    >
+                      {copiedKey === COPY_ALL_KEY ? t("backupsPage.restore.copiedAll") : t("backupsPage.restore.copyAll")}
+                    </ActionButton>
+                    <ActionButton size="sm" variant="secondary" icon={<Download size={14} aria-hidden />} onClick={downloadSteps}>
+                      {t("backupsPage.restore.download")}
+                    </ActionButton>
+                  </div>
+                </Notice>
+                <p className="text-xs text-[var(--text-muted)]">{t("backupsPage.restore.copyAllHint")}</p>
                 <ol className="space-y-3">
                   {steps.map((step) => (
                     <li key={step.key} className="grid gap-1">

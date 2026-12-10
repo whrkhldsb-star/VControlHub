@@ -24,6 +24,8 @@ export type FieldType = "text" | "number" | "password" | "select" | "switch" | "
 export type SelectOption = {
 	value: string;
 	labelKey: string;
+	/** Kept for backward compatibility: only shown when the setting currently holds this value. */
+	legacy?: boolean;
 };
 
 export type FieldRiskLevel = "low" | "medium" | "high";

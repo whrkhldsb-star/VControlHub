@@ -1328,7 +1328,8 @@ export async function executeAutoHostedCommandAction(input: {
           submitterMayExecute: sessionHasPermission(session, "command:execute"),
           targetServerId: action.serverId,
           targetServerIds: targetIds,
-          ...(Array.isArray(params.serverIds) ? { rollout: normalizeHostedRollout(params, targetIds.length) } : {}),
+          // The same rollout the stream decided with (the staged default when the model left the flags out).
+          ...(Array.isArray(params.serverIds) || targetIds.length > 1 ? { rollout: normalizeHostedRollout(params, targetIds.length) } : {}),
           requiresExplicitAck: requiresConfigExplicitAck(action.actionType, params),
           pinnedServerIds: effectivePinnedServerIds,
           hasSelectedCustomer: Boolean(session.currentTeamId),

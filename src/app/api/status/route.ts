@@ -12,9 +12,11 @@ export const dynamic = "force-dynamic";
 /**
  * How long a shared cache may answer the anonymous status. This is what uptime monitors and the sign-in
  * page poll to learn about an outage: at the 300 s + 600 s of the long-lived preset a proxy could go on
- * answering "operational" for a quarter of an hour after the platform went down.
+ * answering "operational" for a quarter of an hour after the platform went down, and even 30 s + 60 s
+ * left a minute and a half of stale "operational" answers. 15 s + 30 s bounds that to 45 seconds while a
+ * burst of monitors still shares one answer.
  */
-const ANONYMOUS_STATUS_CACHE = { maxAge: 30, staleWhileRevalidate: 60, visibility: "public" as const };
+const ANONYMOUS_STATUS_CACHE = { maxAge: 15, staleWhileRevalidate: 30, visibility: "public" as const };
 
 export async function GET(request: Request) {
 	return withApiRoute(request, { rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.status.6d03908a") }, async () => {

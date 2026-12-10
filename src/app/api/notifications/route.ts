@@ -13,6 +13,21 @@ import {
   markAllAsRead,
   markAsRead,
 } from "@/lib/notification/service";
+import { customerInbox, inboxWhere } from "@/lib/notification/inbox";
+import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
+import { prisma } from "@/lib/db";
+
+/**
+ * Delete every read notification of the caller's inbox (S4-9): they could only be deleted one by one. The
+ * inbox is the one the list shows — the customer in view and platform announcements, or everything for a
+ * platform administrator — so nothing outside it is touched. Unread ones stay; the unread count is unchanged.
+ */
+async function deleteReadNotifications(session: TeamSession): Promise<number> {
+  if (!isGlobalTeamManager(session)) {
+    return prisma.$executeRaw`DELETE FROM notifications WHERE id IN (SELECT n.id ${customerInbox(session)} AND n."isRead")`;
+  }
+  return (await prisma.notification.deleteMany({ where: { ...inboxWhere(session), isRead: true } })).count;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +48,7 @@ const patchSchema = z.union([
       notificationId: z.string().min(1),
     }),
     z.object({ action: z.literal("delete"), notificationId: z.string().min(1) }),
+    z.object({ action: z.literal("deleteRead") }),
   ]),
   // Legacy format support
   z.strictObject({ markAllAsRead: z.literal(true) }),
@@ -104,6 +120,11 @@ export async function PATCH(request: Request) {
             session.currentTeamId,
           );
           break;
+        case "deleteRead": {
+          const deleted = await deleteReadNotifications(session);
+          await auditUserAction(session.userId, "notification.delete", { scope: "read", deleted }, undefined, session.currentTeamId);
+          return NextResponse.json({ success: true, deleted });
+        }
       }
 
       return NextResponse.json({ success: true });

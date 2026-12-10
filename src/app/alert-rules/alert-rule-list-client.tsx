@@ -55,6 +55,10 @@ export function AlertRuleListClient({
 		incidents,
 		incidentsLoading,
 		incidentsLoaded,
+		incidentsHasMore,
+		incidentsLoadingMore,
+		loadMoreIncidents,
+		resolveIncident,
 		showCreate,
 		setShowCreate,
 		actionError,
@@ -159,6 +163,10 @@ export function AlertRuleListClient({
 				busyAction={busyAction}
 				loadIncidents={loadIncidents}
 				ackIncident={ackIncident}
+				resolveIncident={resolveIncident}
+				hasMore={incidentsHasMore}
+				loadingMore={incidentsLoadingMore}
+				loadMore={loadMoreIncidents}
 			/>
 
 			{onCallOnly ? null : rules.length === 0 ? (

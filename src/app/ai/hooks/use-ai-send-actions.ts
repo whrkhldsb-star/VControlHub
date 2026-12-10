@@ -22,8 +22,13 @@ import type { ToastFn } from "@/components/toast-provider";
 import { randomId } from "@/lib/ui/random-id";
 
 export type NewConversationOptions = {
-  /** Servers to pin at creation (a `/ai?server=<id>` deep link). */
+  /** Servers to pin at creation (a `/ai?server=<id>` deep link, or the quick start). */
   pinnedServerIds?: string[];
+  /**
+   * The tier to start in (the quick start): Manual or Auto. Full auto is never created directly — the conversation
+   * starts in Manual and its confirmation dialog opens, which asks for the duration.
+   */
+  automationMode?: "ASSISTED" | "AUTO";
 };
 
 export function useAiSendActions({
@@ -59,7 +64,7 @@ export function useAiSendActions({
   setActiveConvId: (id: string | null) => void;
   openProviderPanel: () => void;
   addToast: ToastFn;
-  /** The account may use the server tools (`server:ssh`): a new conversation starts with them on, in Confirm mode. */
+  /** The account may use the server tools (`server:ssh`): a new conversation starts with them on, in Manual mode. */
   serverToolsByDefault?: boolean;
 }) {
   const { t } = useI18n();
@@ -121,20 +126,21 @@ export function useAiSendActions({
 
   /**
    * Create a conversation with the default provider. For an account that may use them, the server tools are on
-   * from the start, in Confirm mode: every change still waits for the user's confirmation, and the assistant no
+   * from the start, in Manual mode: every change still waits for the user's confirmation, and the assistant no
    * longer answers a first "check my server" with "I have no tools" until a switch in the settings is found. A
    * server deep link (`/ai?server=<id>`) also passes the server to pin.
    */
-  const handleNewConv = useCallback(async (options?: NewConversationOptions) => {
+  const handleNewConv = useCallback(async (options?: NewConversationOptions): Promise<string | null> => {
     const defaultProvider =
       providers.find((p) => p.isDefault && p.enabled) ||
       providers.find((p) => p.enabled);
     if (!defaultProvider) {
       addToast("error", t("aiPage.noProviderToast"));
       openProviderPanel();
-      return;
+      return null;
     }
     const pinnedServerIds = options?.pinnedServerIds?.filter(Boolean) ?? [];
+    const automationMode = options?.automationMode ?? "ASSISTED";
     try {
       const data = await csrfFetch("/api/ai/conversations", {
         method: "POST",
@@ -143,9 +149,9 @@ export function useAiSendActions({
           providerId: defaultProvider.id,
           model: defaultProvider.defaultModel,
           ...(pinnedServerIds.length > 0
-            ? { pinnedServerIds, hostingEnabled: true, automationMode: "ASSISTED" }
+            ? { pinnedServerIds, hostingEnabled: true, automationMode }
             : serverToolsByDefault
-              ? { hostingEnabled: true, automationMode: "ASSISTED" }
+              ? { hostingEnabled: true, automationMode }
               // Said explicitly: the server would otherwise decide by the account's permissions.
               : { hostingEnabled: false }),
         }),
@@ -153,10 +159,13 @@ export function useAiSendActions({
       if (data.conversation) {
         await refreshConversations();
         setActiveConvId(data.conversation.id);
+        return typeof data.conversation.id === "string" ? data.conversation.id : null;
       }
+      return null;
     } catch (error) {
       // Conversation creation failed: the server's reason, or the plain label.
       addToast("error", getErrorMessage(error, t("aiPage.createConvFailed")));
+      return null;
     }
   }, [
     providers,

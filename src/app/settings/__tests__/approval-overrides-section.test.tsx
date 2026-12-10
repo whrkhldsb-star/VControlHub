@@ -56,7 +56,8 @@ describe("ApprovalOverridesSection", () => {
     expect(within(row).getByText("Relaxes 1 field")).toBeInTheDocument();
     expect(row.querySelector("[data-field='aiCommandApprovalPolicy'] dd")).toHaveTextContent("Inherit platform default");
     expect(row.querySelector("[data-field='commandApprovalPolicy'] dd")).toHaveTextContent("No additional policy review");
-    expect(row.querySelector("[data-field='aiMaxAutomationMode'] dd")).toHaveTextContent("Confirm each action");
+    // An AI ceiling reads as the assistant's tier (Manual / Auto / Full auto).
+    expect(row.querySelector("[data-field='aiMaxAutomationMode'] dd")).toHaveTextContent("Manual");
     expect(screen.getByText(/Platform defaults — direct commands: Require review for high or critical risk/)).toBeInTheDocument();
   });
 
@@ -75,13 +76,16 @@ describe("ApprovalOverridesSection", () => {
     expect([...deploy.options].find((option) => option.value === "never")!.disabled).toBe(true);
     const ceiling = within(form).getByLabelText(/^Maximum AI automation mode/) as HTMLSelectElement;
     expect([...ceiling.options].find((option) => option.value === "full_auto")!.disabled).toBe(true);
+    // Three tiers for a new rule; the legacy plan ceiling is not offered.
+    expect([...ceiling.options].map((option) => option.value)).toEqual(["", "confirm", "auto", "full_auto"]);
+    expect([...ceiling.options].map((option) => option.textContent)).toEqual([expect.stringContaining("Inherit"), "Manual", "Auto", "Full auto"]);
     expect([...(within(form).getByLabelText(/^Allow critical actions in full auto/) as HTMLSelectElement).options].map((option) => option.value)).toEqual(["", "false"]);
-    fireEvent.change(ceiling, { target: { value: "plan" } });
+    fireEvent.change(ceiling, { target: { value: "confirm" } });
     fireEvent.click(within(form).getByRole("button", { name: "Create rule" }));
     await waitFor(() => expect(posted).toHaveLength(1));
     expect(posted[0]).toEqual({
       teamId: null, serverTag: "prod", commandApprovalPolicy: null, aiCommandApprovalPolicy: null, deployApprovalPolicy: null,
-      aiMaxAutomationMode: "plan", aiFullAutoAllowCritical: null, description: null, enabled: true,
+      aiMaxAutomationMode: "confirm", aiFullAutoAllowCritical: null, description: null, enabled: true,
     });
   });
 
@@ -120,7 +124,8 @@ describe("ApprovalOverridesSection", () => {
     // The list was read again, and the draft is still there with the latest values beside it.
     const conflict = await screen.findByTestId("approval-override-conflict");
     expect(within(conflict).getByText("Someone else changed this rule")).toBeInTheDocument();
-    expect(conflict.querySelector("[data-field='aiMaxAutomationMode'] dd")).toHaveTextContent("Plan only");
+    // A legacy plan ceiling still reads clearly: Manual, read-only.
+    expect(conflict.querySelector("[data-field='aiMaxAutomationMode'] dd")).toHaveTextContent("Manual (read-only)");
     form = screen.getByRole("form", { name: "Edit approval policy rule" });
     expect(within(form).getByLabelText("Note (optional)")).toHaveValue("Mine");
     expect(patches[0]).toMatchObject({ expectedVersion: 3, teamId: "team_a", commandApprovalPolicy: "never" });
@@ -215,7 +220,7 @@ describe("ApprovalOverridesSection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText("Overrides apply")).toBeInTheDocument();
     expect(container.querySelector("[data-effective='commandApprovalPolicy']")).toHaveTextContent("Always require review");
-    expect(container.querySelector("[data-effective='aiMaxAutomationMode']")).toHaveTextContent("Confirm each action");
+    expect(container.querySelector("[data-effective='aiMaxAutomationMode']")).toHaveTextContent("Manual");
     expect(container.querySelector("[data-preview-server='srv_1']")).toHaveTextContent("team:team_a");
   });
 

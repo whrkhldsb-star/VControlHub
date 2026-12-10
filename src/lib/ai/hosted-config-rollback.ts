@@ -8,8 +8,9 @@
  *
  * Guards: the source must be a COMPLETED `modify_config` in the selected customer, with an applied
  * `result.configChange` and its `backupId`. It is the caller's own, or — so a bad change can be undone when its
- * requester is not around — any requester's when the caller may manage the server (`server:write`) and is a
- * platform administrator (`team:manage`) or a command approver (`command:approve`); the rollback card is then the
+ * requester is not around — any requester's in the selected customer when the caller may manage the server
+ * (`server:write`) and is a platform administrator (`team:manage`), a command approver (`command:approve`) or may run
+ * commands directly (`command:execute`); the rollback card is then the
  * caller's, confirmed under the same policy as their own changes. The server is re-checked (enabled, in scope, Linux); an
  * advisory lock on the source action serializes concurrent requests, and an open rollback of the same source
  * is answered instead of a second one. The restore compares the file against the change's `afterSha256`
@@ -53,13 +54,18 @@ function record(raw: string | null | undefined): Record<string, unknown> {
 export type ConfigRollbackRequest = { force?: boolean; reason?: string };
 
 /**
- * Whether the caller may propose the rollback of a change someone else requested: they must be able to manage
- * servers at all, and hold a reviewing role (platform administrator, or command approver of the customer). The
- * target server itself is still checked against their own connect scope below.
+ * Whether the caller may propose the rollback of a change someone else requested (an emergency undo while its
+ * requester is away): they must be able to manage servers at all, and be a platform administrator, a command
+ * approver of the customer, or a colleague who may run commands directly (`command:execute`) — a restore of the
+ * backup is no more than such a colleague could already run. The source is still looked up inside the caller's
+ * selected customer, the target server against their own connect scope, and the proposed restore is confirmed by the
+ * caller under the same approval policy as their own changes.
  */
 export function mayRollbackOthersConfigChange(session: HostedActionSession): boolean {
   return sessionHasPermission(session, "server:write") &&
-    (sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "command:approve"));
+    (sessionHasPermission(session, "team:manage") ||
+      sessionHasPermission(session, "command:approve") ||
+      sessionHasPermission(session, "command:execute"));
 }
 
 export async function requestConfigRollback(

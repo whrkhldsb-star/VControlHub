@@ -144,6 +144,7 @@ import { getConversationById, listConversations, updateProvider } from "@/lib/ai
 import { claimContinuationGeneration } from "@/lib/ai/service-runtime";
 import { serializeConversation } from "@/lib/ai/service-serialize";
 import { countTurnAutomaticMutations } from "@/lib/ai/turn-budget";
+import { MAX_MUTATING_STEPS_ANY_MODE, MAX_MUTATING_STEPS_FULL_AUTO } from "@/lib/ai/execution-mode";
 import {
   playbookDefinitionSha256,
   playbookRiskInputsSha256,
@@ -1021,7 +1022,8 @@ describe("P2-6 the automatic-mutation budget belongs to the user turn", () => {
       conversationId: "conv-1", createdAt: { gte: now }, decisionSource: { in: ["AI_MODE_AUTO", "AI_MODE_FULL_AUTO"] }, id: { not: "act-x" },
     } });
     mocks.prisma.aiMessage.findFirst.mockResolvedValueOnce(null);
-    expect(await countTurnAutomaticMutations(mocks.prisma as never, "conv-1", "gone")).toBe(6);
+    // Unknown is the largest budget of any mode: exhausted in Full auto (20) as well as in Auto (6).
+    expect(await countTurnAutomaticMutations(mocks.prisma as never, "conv-1", "gone")).toBe(MAX_MUTATING_STEPS_ANY_MODE);
   });
 
   it("refuses an automatic run when the turn already spent its budget in an earlier stream", async () => {
@@ -1044,9 +1046,10 @@ describe("P2-6 the automatic-mutation budget belongs to the user turn", () => {
       session: admin, streamStartMode: "FULL_AUTO", decisionSource: "AI_MODE_FULL_AUTO", effectiveRisk: "low", riskReasons: [],
       mutatingStepsThisTurn: 0, userMessageId: "u-turn",
     });
-    mocks.prisma.aiHostedAction.count.mockResolvedValue(5);
+    // Full auto spends up to MAX_MUTATING_STEPS_FULL_AUTO (20) automatic changes a turn.
+    mocks.prisma.aiHostedAction.count.mockResolvedValue(MAX_MUTATING_STEPS_FULL_AUTO - 1);
     await expect(run()).resolves.toMatchObject({ commandRequestId: "cmd-1" });
-    mocks.prisma.aiHostedAction.count.mockResolvedValue(6);
+    mocks.prisma.aiHostedAction.count.mockResolvedValue(MAX_MUTATING_STEPS_FULL_AUTO);
     await expect(run()).rejects.toThrow(/权限|permissions/i);
     const lockSql = mocks.prisma.$queryRaw.mock.calls.map((call) => (call[0] as string[]).join("?")).find((sql) => sql.includes("FROM ai_messages"));
     expect(lockSql).toContain("FOR UPDATE");

@@ -150,12 +150,13 @@ describe("/api/alert-incidents", () => {
 		it("passes the session so incidents stay team-scoped", async () => {
 			const res = await route.GET(req("GET"));
 			expect(res.status).toBe(200);
-			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: undefined, session, onCallOnly: false });
+			// A page of 100, asked for one more to know whether another follows (S4-6).
+			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: undefined, session, onCallOnly: false, cursor: null, take: 101 });
 		});
 
 		it("forwards a status filter", async () => {
 			await route.GET(req("GET", undefined, "https://a.test/api/alert-incidents?status=RESOLVED"));
-			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: "RESOLVED", session, onCallOnly: false });
+			expect(mocks.listAlertIncidents).toHaveBeenCalledWith({ status: "RESOLVED", session, onCallOnly: false, cursor: null, take: 101 });
 		});
 
 		it("rejects an unknown status as 400, not 500", async () => {
@@ -268,7 +269,7 @@ describe("/api/alert-incidents", () => {
 			mocks.listAlertIncidents.mockResolvedValue([]);
 			const res = await route.GET(req("GET"));
 			expect(res.status).toBe(200);
-			await expect(res.json()).resolves.toEqual({ incidents: [] });
+			await expect(res.json()).resolves.toEqual({ incidents: [], nextCursor: null });
 		});
 	});
 

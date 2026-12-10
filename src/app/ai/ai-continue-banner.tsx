@@ -25,7 +25,7 @@ export function AiContinueBanner({ view }: { view: ContinuationView }) {
 				{auto
 					? t("aiPage.continue.auto")
 					: view.limitReached
-						? t("aiPage.continue.limit", { count: MAX_CONSECUTIVE_AUTO_CONTINUES })
+						? t("aiPage.continue.limit", { count: view.limit ?? MAX_CONSECUTIVE_AUTO_CONTINUES })
 						: t("aiPage.continue.available")}
 			</span>
 			{auto ? (

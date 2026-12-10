@@ -32,11 +32,17 @@ describe("FileOperationTasks", () => {
 
 	it("stays quiet until a job is submitted, then reports it without opening the list", async () => {
 		mocks.fetch
+			// The look on mount for jobs still running from before a reload: none, so no polling follows.
+			.mockResolvedValueOnce({ jobs: [job("COMPLETED", { id: "old" })] })
 			.mockResolvedValueOnce({ id: "job_1" })
 			.mockResolvedValueOnce({ jobs: [job("RUNNING")] })
 			.mockResolvedValueOnce({ jobs: [job("COMPLETED", { result: { items: [{ id: "a", state: "success" }, { id: "b", state: "success" }] } })] });
 		renderTasks();
-		expect(mocks.fetch).not.toHaveBeenCalled();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(5000);
+		});
+		expect(mocks.fetch).toHaveBeenCalledOnce();
+		expect(mocks.fetch).toHaveBeenCalledWith("/api/files/operations", expect.objectContaining({ signal: expect.any(AbortSignal) }));
 		const completed = vi.fn();
 		window.addEventListener("file-operation-completed", completed);
 
@@ -56,13 +62,39 @@ describe("FileOperationTasks", () => {
 
 	it("warns when a watched job finished with failed items, even if it finished before the first poll", async () => {
 		mocks.fetch
+			.mockResolvedValueOnce({ jobs: [] })
 			.mockResolvedValueOnce({ id: "job_1" })
 			.mockResolvedValueOnce({ jobs: [job("COMPLETED", { result: { items: [{ id: "a", state: "error", error: "exists" }] } })] });
 		renderTasks();
 		await act(async () => {
+			await vi.advanceTimersByTimeAsync(0);
 			await submitFileOperation({ action: "move", fileEntryIds: ["a", "b"], targetDir: "docs", policy: "skip" });
 		});
 		expect(mocks.toast).toHaveBeenCalledWith("warning", expect.stringContaining("未全部完成"));
+	});
+
+	it("keeps watching a job that was still running when the page was reloaded", async () => {
+		// S3-2: the badge, the completion notice and the listing refresh were lost on a reload.
+		mocks.fetch
+			.mockResolvedValueOnce({ jobs: [job("RUNNING"), job("COMPLETED", { id: "old" })] })
+			.mockResolvedValueOnce({ jobs: [job("RUNNING"), job("COMPLETED", { id: "old" })] })
+			.mockResolvedValue({ jobs: [job("COMPLETED"), job("COMPLETED", { id: "old" })] });
+		const completed = vi.fn();
+		window.addEventListener("file-operation-completed", completed);
+		renderTasks();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(0);
+		});
+		expect(screen.getByRole("button", { name: "tasks 1" })).toBeInTheDocument();
+		await act(async () => {
+			await vi.advanceTimersByTimeAsync(2600);
+		});
+		expect(mocks.toast).toHaveBeenCalledOnce();
+		expect(mocks.toast).toHaveBeenCalledWith("success", "移动 2 项已完成");
+		// The job that finished before the reload is history: it neither toasts nor refreshes the listing.
+		expect(completed).toHaveBeenCalledOnce();
+		expect(screen.getByRole("button", { name: "tasks 0" })).toBeInTheDocument();
+		window.removeEventListener("file-operation-completed", completed);
 	});
 
 	it("does not toast old history and opens the list on request", async () => {

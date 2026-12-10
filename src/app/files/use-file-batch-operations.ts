@@ -19,6 +19,7 @@ import type { useRouter } from "next/navigation";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import type { FileProp } from "./file-entry-utils";
+import { defaultArchiveName } from "./file-list-model";
 import type {
   BatchAction,
   BatchProgress,
@@ -83,12 +84,14 @@ export function useBatchCompress(input: UseBatchCompressInput) {
   const abortRef = useRef<AbortController | null>(null);
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  return useCallback(() => {
+  return useCallback((outputName?: string) => {
     const ids = [...effectiveSelectedIds];
     const selectedFiles = ids
       .map((id) => files.find((file) => file.id === id))
       .filter((file): file is FileProp => Boolean(file));
     if (selectedFiles.length === 0) return;
+    // The name chosen in the archive dialog; the dialog's own proposal when none was given.
+    const archiveName = outputName?.trim() || defaultArchiveName(selectedFiles.map((file) => file.name));
 
     const storageNodeId = selectedFiles[0]!.storageNodeId;
     if (selectedFiles.some((file) => file.storageNodeId !== storageNodeId)) {
@@ -110,7 +113,6 @@ export function useBatchCompress(input: UseBatchCompressInput) {
     setProgress({ done: 0, total: selectedFiles.length, errors: [] });
     startTransition(async () => {
       try {
-        const stamp = new Date().toISOString().replace(/[:.]/g, "-");
         const data = await csrfFetch("/api/files/compress", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -119,7 +121,7 @@ export function useBatchCompress(input: UseBatchCompressInput) {
             storageNodeId,
             relativePaths: selectedFiles.map((file) => file.relativePath),
             targetDir: currentPath,
-            outputName: `selected-${stamp}.tar.gz`,
+            outputName: archiveName,
           }),
         });
         if (data.error) throw new Error(data.error);

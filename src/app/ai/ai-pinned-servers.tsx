@@ -56,6 +56,8 @@ export function AiPinnedServers({
 		if (pinnedIds.includes(id)) onChange(pinnedIds.filter((pinned) => pinned !== id));
 		else if (!full) onChange([...pinnedIds, id]);
 	};
+	// One server to choose from: pinning it is one click, no picker.
+	const onlyServer = canEdit && pinnedIds.length === 0 && servers.length === 1 ? servers[0]! : null;
 
 	return (
 		<div
@@ -66,7 +68,8 @@ export function AiPinnedServers({
 		>
 			<span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
 				<Server size={12} aria-hidden />
-				{t("aiPage.pins.label")}
+				{/* The icon says it on a phone (the words stay for screen readers); the chips keep the row. */}
+				<span className="max-sm:sr-only">{t("aiPage.pins.label")}</span>
 			</span>
 			{pinnedIds.map((id) => {
 				const name = nameOf(id);
@@ -93,7 +96,18 @@ export function AiPinnedServers({
 					</span>
 				);
 			})}
-			{canEdit && servers.length > 0 ? (
+			{onlyServer ? (
+				<Chip
+					dashed
+					data-quick-pin={onlyServer.id}
+					icon={<Plus size={12} aria-hidden />}
+					disabled={saving}
+					title={t("aiPage.pins.quickPinTitle", { name: onlyServer.name })}
+					onClick={() => onChange([onlyServer.id])}
+				>
+					<span className="max-w-[10rem] truncate">{t("aiPage.pins.quickPin", { name: onlyServer.name })}</span>
+				</Chip>
+			) : canEdit && servers.length > 0 ? (
 				<div ref={menuRef} className="relative">
 					<Chip
 						dashed
@@ -101,11 +115,12 @@ export function AiPinnedServers({
 						aria-expanded={open}
 						aria-haspopup="listbox"
 						aria-controls={open ? listId : undefined}
+						aria-label={t("aiPage.pins.add")}
 						disabled={full}
 						title={full ? t("aiPage.pins.max", { max: MAX_PINNED_SERVERS }) : t("aiPage.pins.hint")}
 						onClick={() => setOpen((value) => !value)}
 					>
-						{t("aiPage.pins.add")}
+						<span className="hidden sm:inline">{t("aiPage.pins.add")}</span>
 					</Chip>
 					{open ? (
 						<div data-popover className="absolute bottom-full left-0 z-30 mb-1.5 w-72 max-w-[calc(100vw-2rem)] p-2">

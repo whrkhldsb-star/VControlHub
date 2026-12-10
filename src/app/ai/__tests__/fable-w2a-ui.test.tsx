@@ -1,4 +1,3 @@
-import { createRef } from "react";
 import { screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -18,7 +17,6 @@ const listProps = {
 	approvalBusyById: {},
 	onApproval: vi.fn(),
 	currentModelCaps: {} as never,
-	messagesEndRef: createRef<HTMLDivElement>(),
 	onDrop: vi.fn(),
 	onDragOver: vi.fn(),
 	streaming: false,
@@ -137,11 +135,13 @@ describe("the transcript (S1-P1-6 and polish)", () => {
 		expect(screen.getByText("查看执行结果")).toBeInTheDocument();
 	});
 
-	it("keeps the pending-approvals bar within 40% of the viewport, scrolling inside itself", () => {
+	it("keeps the pending-approvals tray under the transcript, within 45% of the chat column, scrolling inside itself", () => {
 		render(<AiMessageList {...listProps} messages={[]} pendingApprovals={[approval(), approval({ actionId: "act-2", toolCallId: "tc-2" })]} />);
 		const bar = document.querySelector("[data-pending-approvals]")!;
-		expect(bar.className).toContain("max-h-[40vh]");
-		expect(bar.className).toContain("overflow-y-auto");
+		expect(bar.className).toContain("max-h-[45%]");
+		// Not inside the transcript's scroll viewport: the cards never cover what they are about.
+		expect(bar.closest("[data-ai-scroll]")).toBeNull();
+		expect(bar.querySelector(".overflow-y-auto")).not.toBeNull();
 		expect(bar.querySelectorAll("[data-approval-card]")).toHaveLength(2);
 	});
 });

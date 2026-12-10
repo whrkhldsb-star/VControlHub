@@ -9,6 +9,7 @@ const { mockPrisma } = vi.hoisted(() => ({
     userStorageAccess: { findMany: vi.fn() },
     mediaItem: {
       upsert: vi.fn(),
+      createMany: vi.fn(),
       findMany: vi.fn(),
       findUnique: vi.fn(),
       findFirst: vi.fn(),
@@ -36,6 +37,7 @@ describe("media service", () => {
     mockPrisma.fileEntry.findMany.mockResolvedValue([]);
     mockPrisma.mediaItem.findMany.mockResolvedValue([]);
     mockPrisma.mediaItem.deleteMany.mockResolvedValue({ count: 0 });
+    mockPrisma.mediaItem.createMany.mockImplementation(async ({ data }) => ({ count: data.length }));
     // The customer's one node, without path grants: readable whole.
     mockPrisma.storageNode.findMany.mockResolvedValue([{ id: "node_a" }]);
     mockPrisma.userStorageAccess.findMany.mockResolvedValue([]);
@@ -58,10 +60,11 @@ describe("media service", () => {
         },
       ])
       .mockResolvedValueOnce([]);
-    mockPrisma.mediaItem.upsert.mockResolvedValue({});
     const res = await scanMediaFromFileEntries("u1");
-    expect(res).toEqual({ scanned: 1, upserted: 1, removed: 0 });
-    expect(mockPrisma.mediaItem.upsert.mock.calls[0]![0].create.mediaType).toBe(
+    expect(res).toMatchObject({ scanned: 1, upserted: 1, removed: 0, created: 1, updated: 0, unchanged: 0, byType: { image: 1, video: 0, audio: 0 } });
+    // One insert for the page, not an upsert per entry (S3-6).
+    expect(mockPrisma.mediaItem.upsert).not.toHaveBeenCalled();
+    expect(mockPrisma.mediaItem.createMany.mock.calls[0]![0].data[0].mediaType).toBe(
       "image",
     );
   });
@@ -79,12 +82,10 @@ describe("media service", () => {
         },
       ])
       .mockResolvedValueOnce([]);
-    mockPrisma.mediaItem.upsert.mockResolvedValue({});
-
     const res = await scanMediaFromFileEntries("u1");
 
-    expect(res).toEqual({ scanned: 1, upserted: 1, removed: 0 });
-    expect(mockPrisma.mediaItem.upsert.mock.calls[0]![0].create).toMatchObject({
+    expect(res).toMatchObject({ scanned: 1, upserted: 1, removed: 0 });
+    expect(mockPrisma.mediaItem.createMany.mock.calls[0]![0].data[0]).toMatchObject({
       fileEntryId: "f_mp4",
       mediaType: "video",
       mimeType: "video/mp4",
@@ -100,7 +101,7 @@ describe("media service", () => {
 
     const res = await scanMediaFromFileEntries("u1");
 
-    expect(res).toEqual({ scanned: 0, upserted: 0, removed: 2 });
+    expect(res).toMatchObject({ scanned: 0, upserted: 0, removed: 2 });
     expect(mockPrisma.fileEntry.findMany.mock.calls[1]![0]).toMatchObject({
       where: {
         OR: [{ isDeleted: true }, { entryType: { not: "FILE" } }],
@@ -155,11 +156,13 @@ describe("media service", () => {
       .mockResolvedValueOnce(tail)
       .mockResolvedValueOnce([]) // stale page 1 (empty → loop ends)
       .mockResolvedValue([]);
-    mockPrisma.mediaItem.upsert.mockResolvedValue({});
 
     const res = await scanMediaFromFileEntries("u1");
 
     expect(res.scanned).toBe(1001);
+    // Two pages, two inserts: not 1001 round trips.
+    expect(mockPrisma.mediaItem.createMany).toHaveBeenCalledTimes(2);
+    expect(res.created).toBe(1001);
     // Every scan page must be deterministically ordered and follow the cursor.
     const scanCalls = mockPrisma.fileEntry.findMany.mock.calls.slice(0, 2);
     for (const [arg] of scanCalls) {

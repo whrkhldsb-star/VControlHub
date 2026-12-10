@@ -72,6 +72,8 @@ export type EntryMenuModel = {
 	onDetails?: () => void;
 	/** A ZIP/tar archive on a LOCAL node that can be unpacked here. */
 	extractable?: boolean;
+	/** The same archive on an SFTP, WebDAV or Agent node: offered disabled, with the reason (S3-3). */
+	extractLocalOnly?: boolean;
 };
 
 export function EntryMenuItems({ model }: { model: EntryMenuModel }) {
@@ -140,6 +142,12 @@ export function EntryMenuItems({ model }: { model: EntryMenuModel }) {
 		if (canRead && model.extractable) {
 			groups[2]!.push(
 				<MenuItem key="extract" icon={<FolderOpen aria-hidden />} description={t("archivePreview.extractHint")} onSelect={() => void actions.extract(target)}>
+					{t("archivePreview.extract")}
+				</MenuItem>,
+			);
+		} else if (canRead && model.extractLocalOnly) {
+			groups[2]!.push(
+				<MenuItem key="extract" icon={<FolderOpen aria-hidden />} description={t("filesPage.drive.extractLocalOnly")} disabled onSelect={() => undefined}>
 					{t("archivePreview.extract")}
 				</MenuItem>,
 			);

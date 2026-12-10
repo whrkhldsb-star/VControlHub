@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、209 个 API 路由文件、86 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、209 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -1847,7 +1847,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 | 部署与应用，7 个 | `DeploymentRun`、`DeploymentSnapshot`、`DeploymentRollbackRun`、`DeploymentExport`、`QuickService`、`AppSource`、`AppSourceApp` | 部署快照、回滚、导出、应用实例及来源目录 |
 | AI 与知识，8 个 | `AiProvider`、`AiConversation`、`AiMessage`、`AiHostedAction`、`AiOpsLog`、`KnowledgeBase`、`KnowledgeDocument`、`KnowledgeChunk` | 模型连接、对话、工具结果、巡检及文档分块 |
 | 工单与集成，5 个 | `Ticket`、`TicketEscalation`、`TicketComment`、`ItsmConnection`、`ItsmEvent` | 工单、升级、讨论和外部事件 |
-| 成本，5 个 | `CostEntry`、`CostSnapshot`、`CostBudget`、`CloudBillingAccount`、`CloudBillingSyncRun` | 费用、快照、预算、账户和同步批次 |
+| 成本，6 个 | `CostEntry`、`CostSnapshot`、`CostBudget`、`CostBudgetAlertDelivery`、`CloudBillingAccount`、`CloudBillingSyncRun` | 费用、快照、预算、预算告警投递、账户和同步批次 |
 | 文本复用，1 个 | `Snippet` | 脚本、命令和配置片段 |
 
 ### 20.2 主要关系
@@ -2440,7 +2440,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 本地快捷服务模板 | 42 | 第 10.4 节 |
 | AI 托管工具 | 21 | 第 14.4 节 |
 | Worker 类型 | 24 | 第 20.4 节 |
-| Prisma 数据模型 | 86 | 第 20.1 节 |
+| Prisma 数据模型 | 87 | 第 20.1 节 |
 
 通知 `/ws`、SSH `/ssh`、RDP `/rdp`、自定义 WebDAV 方法、Agent 轮询、系统恢复归档及部署入口，分别在实时链路、文件接入、服务器管理、备份和运行维护章节说明。
 

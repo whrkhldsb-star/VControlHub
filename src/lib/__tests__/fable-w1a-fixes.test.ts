@@ -523,7 +523,9 @@ describe("S3-P1-6 folders are indexed with their subfolders, within bounds, and 
     tree.synced.length = 0;
     const plain = await scanMediaFromFileEntries("user", null);
     expect(tree.synced).toEqual([]);
-    expect(plain).toEqual({ scanned: 0, upserted: 0, removed: 0 });
+    // No indexing without the option; the scan now also reports what it created and changed (S3-6).
+    expect(plain).toMatchObject({ scanned: 0, upserted: 0, removed: 0, created: 0, updated: 0 });
+    expect(plain).not.toHaveProperty("indexing");
   });
 
   it("the scan route, the search page and folder shares all go through the bounded indexer and say when it is partial", () => {

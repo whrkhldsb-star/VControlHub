@@ -22,6 +22,11 @@ vi.mock("@/lib/share-link/service", () => ({
 vi.mock("@/lib/share-link/download-ticket", () => ({
 	getShareDownloadTicketCookieName: () => "share_ticket",
 	verifyShareDownloadTicket: mocks.verifyShareDownloadTicket,
+	// The page reads the grant (share and password fingerprint) through the same stub.
+	readShareDownloadTicket: (...args: [string, string]) => {
+		const shareId = mocks.verifyShareDownloadTicket(...args);
+		return shareId ? { shareId, passwordFingerprint: "fingerprint" } : null;
+	},
 }));
 // The real client-IP rule (TRUSTED_PROXY_HOPS, default 1); only the store is stubbed.
 vi.mock("@/lib/rate-limit", async (importOriginal) => ({

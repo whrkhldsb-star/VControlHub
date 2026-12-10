@@ -197,7 +197,11 @@ export function UnifiedFileSearch({
 				onSubmit={(event) => {
 					event.preventDefault();
 					const query = searchInput.trim();
-					if (!query) return;
+					// Enter on an emptied box leaves the search, as in the drive: the last content results stayed (S3-8).
+					if (!query) {
+						content.reset();
+						return;
+					}
 					if (mode === "filename") onFilenameSearch(scope);
 					else content.run(query);
 				}}
@@ -218,7 +222,8 @@ export function UnifiedFileSearch({
 						className={cn(UI_INPUT, "px-4")}
 					/>
 				</div>
-				<ActionButton variant="primary" type="submit" disabled={!searchInput.trim() || content.state.loading}>
+				{/* Enabled on an emptied box while results are shown: a disabled submit button also stops Enter. */}
+				<ActionButton variant="primary" type="submit" disabled={(!searchInput.trim() && !content.state.lastQuery) || content.state.loading}>
 					{content.state.loading && mode === "content" ? t("filesBrowserSpa.contentSearching") : t("filesBrowserSpa.searchLabel")}
 				</ActionButton>
 			</form>

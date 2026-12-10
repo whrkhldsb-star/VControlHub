@@ -11,6 +11,7 @@ import { formatImageSize, type ImageBedT } from "./image-bed-sections";
 import { ActionButton } from "@/components/action-button";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { Check, LinkIcon, Trash2 } from "@/components/icons";
+import { StorageImagePicker } from "./storage-image-picker";
 
 type PublishForm = {
   storageNodeId: string;
@@ -228,9 +229,11 @@ export function PublishFromStorageModal({
               id="imageBedPublishNode"
               value={publishForm.storageNodeId}
               onChange={(e) =>
+                // A path belongs to its node: another node starts without one.
                 setPublishForm({
                   ...publishForm,
                   storageNodeId: e.target.value,
+                  relativePath: "",
                 })
               }
               className={UI_INPUT}
@@ -244,6 +247,16 @@ export function PublishFromStorageModal({
                 </option>
               ))}
             </select>
+          </div>
+          {/* Browse the node for the image (S3-9); the path can still be typed below. */}
+          <div className="space-y-1.5">
+            <span className="ui-label block">{t("imageBedPage.picker.title")}</span>
+            <StorageImagePicker
+              nodeId={publishForm.storageNodeId}
+              selectedPath={publishForm.relativePath}
+              t={t}
+              onPick={(relativePath) => setPublishForm((form) => ({ ...form, relativePath }))}
+            />
           </div>
           <div>
             <label
