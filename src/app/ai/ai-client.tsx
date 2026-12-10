@@ -9,12 +9,18 @@
  * hooks/use-provider-form. Transcript + attachments + rename + empty
  * state moved to sibling components.
  *
- * R19 adds the working mode (Plan / Confirm / Auto / Full auto, with the
+ * R19 adds the working mode (three tiers: Manual / Auto / Full auto, with the
  * Full auto confirmation and countdown: hooks/use-automation-mode), pinned
  * servers (hooks/use-pinned-servers, `?server=<id>` deep links), the live
  * follow-up of inline-confirmed and automatically run commands
  * (hooks/use-hosted-action-tracker) and the continuation of the answer once
  * they settle (hooks/use-ai-continuation).
+ *
+ * Layout: the workspace is exactly the viewport below the shell's top bar (and
+ * above the phone navigation the shell's <main> pads for), so the page itself
+ * never scrolls. The chat column is a `min-h-0` flex column whose transcript
+ * owns the only scroll viewport; the settings open as a sheet over the
+ * transcript instead of pushing it out of sight.
  *
  * This file owns:
  *   - top-level state (providers, sidebar, modal toggles, model list,
@@ -34,9 +40,9 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
 
 import { AiAttachmentsPreview } from "./ai-attachments-preview";
-import { type AiCapabilities, DEFAULT_AI_CAPABILITIES } from "./ai-automation-mode";
+import { type AiCapabilities, DEFAULT_AI_CAPABILITIES, modeCapNotice } from "./ai-automation-mode";
 import { AiChatHeader } from "./ai-chat-header";
-import { AiEmptyState } from "./ai-empty-state";
+import { AiEmptyState, type QuickStartChoice } from "./ai-empty-state";
 import { exportConversationToMarkdown } from "./ai-export";
 import { AiFullAutoDialog } from "./ai-full-auto-dialog";
 import { AiInputAreaLazy } from "./ai-input-area-lazy";
@@ -46,7 +52,7 @@ import {
   settledActionIds,
 } from "./ai-hosted-action-utils";
 import { AiMessageList } from "./ai-message-list";
-import { AiModeSwitcher } from "./ai-mode-switcher";
+import { AiModeCapBanner, AiModeSwitcher } from "./ai-mode-switcher";
 import { AiPinnedServers } from "./ai-pinned-servers";
 import { AiProviderPanelLazy } from "./ai-provider-panel-lazy";
 import { AiRenameDialog } from "./ai-rename-dialog";
@@ -176,7 +182,6 @@ export function AiClient({
   const [modelsLoading, setModelsLoading] = useState(false);
   const [modelDropdownOpen, setModelDropdownOpen] = useState(false);
   const [modelSearch, setModelSearch] = useState("");
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -325,10 +330,8 @@ export function AiClient({
     }
   }, [activeConvId, clearAttachments]);
 
-  // Auto-scroll
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, streamContent, streamReasoning, streamSteps]);
+  // Following the end of the transcript is AiMessageList's own: it scrolls its viewport and nothing else (the
+  // scrollIntoView that used to run here moved the whole page as well).
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -402,6 +405,7 @@ export function AiClient({
     activeConv,
     onConversationUpdated: upsertConversation,
     addToast,
+    canUseServerTools: capabilities.canUseServerTools === true,
   });
 
   /* ── Send + new-conversation ───────────────────────────────── */
@@ -432,6 +436,8 @@ export function AiClient({
     streaming,
     composerDirty,
     continueConversation,
+    // Full auto finishes a multi-step job by itself: up to ten continuations in a row instead of three.
+    mode: automation.hostingEnabled ? automation.effective.effective : null,
   });
   const { resetAutoBudget } = continuation;
   useEffect(() => {
@@ -577,9 +583,54 @@ export function AiClient({
     });
   };
 
+  /* ── Quick start: a new conversation on a server, in a tier ───── */
+  // Full auto is never created directly: the conversation starts in Manual and the confirmation dialog (with its
+  // duration) opens as soon as it is the open conversation.
+  const pendingFullAutoConvRef = useRef<string | null>(null);
+  const handleQuickStart = useCallback(async ({ serverId, mode }: QuickStartChoice) => {
+    const id = await handleNewConv({
+      ...(serverId ? { pinnedServerIds: [serverId] } : {}),
+      automationMode: mode === "AUTO" ? "AUTO" : "ASSISTED",
+    });
+    if (id && mode === "FULL_AUTO") pendingFullAutoConvRef.current = id;
+  }, [handleNewConv]);
+  const requestModeForQuickStart = automation.requestMode;
+  useEffect(() => {
+    if (!activeConv || pendingFullAutoConvRef.current !== activeConv.id) return;
+    pendingFullAutoConvRef.current = null;
+    requestModeForQuickStart("FULL_AUTO");
+  }, [activeConv, requestModeForQuickStart]);
+
+  /* ── Why Auto / Full auto is held back, under the switcher ───── */
+  const capNotice = modeCapNotice({
+    requested: automation.requested,
+    effective: automation.effective,
+    caps: capabilities,
+    hostingEnabled: automation.hostingEnabled,
+  });
+  // Dismissed per conversation and reason: a different cap (or another conversation) shows again.
+  const capNoticeKey = capNotice && activeConvId ? `${activeConvId}:${capNotice.reason}:${capNotice.mode}` : null;
+  const [dismissedCapNotice, setDismissedCapNotice] = useState<string | null>(null);
+
   const canPin = capabilities.canReadServers && servers.length > 0;
   const composerToolbar = activeConv ? (
     <>
+      {capNotice && capNoticeKey !== dismissedCapNotice ? (
+        <AiModeCapBanner
+          notice={capNotice}
+          isPlatformAdmin={capabilities.isPlatformAdmin}
+          onDismiss={() => setDismissedCapNotice(capNoticeKey)}
+        />
+      ) : null}
+      <AiModeSwitcher
+        inline
+        capabilities={capabilities}
+        requested={automation.requested}
+        effective={automation.effective}
+        hostingEnabled={automation.hostingEnabled}
+        busy={automation.busy}
+        onRequestMode={automation.requestMode}
+      />
       {canPin || pins.pinnedIds.length > 0 ? (
         <AiPinnedServers
           servers={servers}
@@ -589,21 +640,21 @@ export function AiClient({
           onChange={(ids) => void pins.setPinned(ids)}
         />
       ) : null}
-      <AiModeSwitcher
-        capabilities={capabilities}
-        requested={automation.requested}
-        effective={automation.effective}
-        hostingEnabled={automation.hostingEnabled}
-        busy={automation.busy}
-        onRequestMode={automation.requestMode}
-      />
     </>
   ) : null;
+
+  const closeSettings = () => {
+    if (settingsDirty) requestCloseSettings();
+    else setShowSettings(false);
+  };
 
   return (
     <div
       data-ai-workspace
-      className="flex h-[calc(100dvh-5.5rem-env(safe-area-inset-bottom))] min-h-80 overflow-hidden bg-[var(--page-bg)] pt-16 lg:h-[calc(100dvh-var(--topbar-height))] lg:pt-0"
+      // Exactly the viewport under the shell's top bar; on phones also above the bottom navigation, whose height
+      // (4.25rem + the safe area) the shell's <main> already pads. Nothing outside it scrolls, so following the
+      // transcript can never pull the page up, and no minimum height pushes it past a phone's keyboard.
+      className="flex h-[calc(100dvh-var(--topbar-height)-4.25rem-env(safe-area-inset-bottom))] min-h-0 overflow-hidden bg-[var(--page-bg)] lg:h-[calc(100dvh-var(--topbar-height))]"
     >
       {confirm.copy && (
         <ConfirmDialog
@@ -641,6 +692,7 @@ export function AiClient({
           defaultTtlMinutes={automation.defaultTtlMinutes}
           allowCritical={capabilities.fullAutoAllowCritical}
           pinnedServerCount={pins.pinnedIds.length}
+          renewing={automation.effective.effective === "FULL_AUTO" && automation.effective.remainingMs !== null}
           onCancel={automation.closeFullAutoDialog}
           onConfirm={(ttl) => void automation.confirmFullAuto(ttl)}
         />
@@ -697,7 +749,9 @@ export function AiClient({
         onToggleSidebar={setShowSidebar}
         onToggleProviders={canManageProviders ? () => setShowProviders(!showProviders) : undefined}
       />
-      <div className="flex-1 flex flex-col min-w-0">
+      {/* The chat column: `min-h-0` and `overflow-hidden`, so the transcript is the one thing that scrolls and
+          neither it nor the settings sheet can stretch the column past the workspace. */}
+      <div data-ai-chat-column="" className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {activeConv ? (
           <>
             <AiChatHeader
@@ -708,64 +762,65 @@ export function AiClient({
               onQuickSwitchModel={(model) => void handleQuickSwitchModel(model)}
               sidebarShown={showSidebar}
               onToggleSidebar={() => setShowSidebar(true)}
+              settingsOpen={showSettings}
               onToggleSettings={() => {
-                if (showSettings) {
-                  if (settingsDirty) requestCloseSettings();
-                  else setShowSettings(false);
-                } else {
-                  setShowSettings(true);
-                }
+                if (showSettings) closeSettings();
+                else setShowSettings(true);
               }}
               onClearMessages={() => confirm.open({ type: "clear-messages" })}
               onRenameConv={() => rename.openWith(activeConv.title)}
               onExportConv={handleExportConversation}
               automation={automation}
             />
-            <AiSettingsPanelLazy
-              show={showSettings}
-              settingsForm={settingsForm}
-              setSettingsForm={setSettingsForm}
-              modelList={modelList}
-              modelsLoading={modelsLoading}
-              modelDropdownOpen={modelDropdownOpen}
-              setModelDropdownOpen={setModelDropdownOpen}
-              modelSearch={modelSearch}
-              setModelSearch={setModelSearch}
-              currentModelSupportsVision={currentModelSupportsVision}
-              onSaveSettings={handleSaveSettings}
-              onRefreshModels={() =>
-                activeConv?.providerId && fetchModels(activeConv.providerId)
-              }
-              capabilities={capabilities}
-              onRequestMode={automation.requestMode}
-              modeBusy={automation.busy}
-            />
-            <AiMessageList
-              messages={messages}
-              streaming={streaming}
-              streamContent={streamContent}
-              streamReasoning={streamReasoning}
-              streamSteps={streamSteps}
-              streamWriting={streamWriting}
-              pendingApprovals={pendingApprovals}
-              approvalBusyById={approvalBusyById}
-              onApproval={(approval, action, options) => void handleApproval(approval, action, options)}
-              currentModelCaps={attachmentCapabilities(currentModelCaps, activeConv.provider?.type, activeConv.enableVision)}
-              messagesEndRef={messagesEndRef}
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onRegenerate={handleRegenerate}
-              onRetry={retryFailedMessage}
-              loadError={messagesError ? getErrorMessage(messagesError, t("aiPage.historyLoadFailed")) : null}
-              onRetryLoad={retryMessages}
-              capabilities={capabilities}
-              trackedActions={tracker.tracked}
-              onCancelAction={(actionId) => void tracker.cancel(actionId)}
-              onRollbackAction={(actionId, options) => void tracker.rollback(actionId, options)}
-              rollbackById={tracker.rollbackById}
-              continuation={continuation}
-              highlightActionId={highlightActionId}
-            />
+            {/* The settings open as a sheet over the top of the transcript: the transcript keeps its size. */}
+            <div className="relative flex min-h-0 flex-1 flex-col">
+              <AiSettingsPanelLazy
+                show={showSettings}
+                settingsForm={settingsForm}
+                setSettingsForm={setSettingsForm}
+                modelList={modelList}
+                modelsLoading={modelsLoading}
+                modelDropdownOpen={modelDropdownOpen}
+                setModelDropdownOpen={setModelDropdownOpen}
+                modelSearch={modelSearch}
+                setModelSearch={setModelSearch}
+                currentModelSupportsVision={currentModelSupportsVision}
+                onSaveSettings={handleSaveSettings}
+                onRefreshModels={() =>
+                  activeConv?.providerId && fetchModels(activeConv.providerId)
+                }
+                capabilities={capabilities}
+                onRequestMode={automation.requestMode}
+                modeBusy={automation.busy}
+                onClose={closeSettings}
+              />
+              <AiMessageList
+                messages={messages}
+                streaming={streaming}
+                streamContent={streamContent}
+                streamReasoning={streamReasoning}
+                streamSteps={streamSteps}
+                streamWriting={streamWriting}
+                pendingApprovals={pendingApprovals}
+                approvalBusyById={approvalBusyById}
+                onApproval={(approval, action, options) => void handleApproval(approval, action, options)}
+                currentModelCaps={attachmentCapabilities(currentModelCaps, activeConv.provider?.type, activeConv.enableVision)}
+                conversationKey={activeConvId}
+                onDrop={handleDrop}
+                onDragOver={handleDragOver}
+                onRegenerate={handleRegenerate}
+                onRetry={retryFailedMessage}
+                loadError={messagesError ? getErrorMessage(messagesError, t("aiPage.historyLoadFailed")) : null}
+                onRetryLoad={retryMessages}
+                capabilities={capabilities}
+                trackedActions={tracker.tracked}
+                onCancelAction={(actionId) => void tracker.cancel(actionId)}
+                onRollbackAction={(actionId, options) => void tracker.rollback(actionId, options)}
+                rollbackById={tracker.rollbackById}
+                continuation={continuation}
+                highlightActionId={highlightActionId}
+              />
+            </div>
             <AiAttachmentsPreview
               enableVision={activeConv.enableVision}
               imageUrls={imageUrls}
@@ -807,6 +862,9 @@ export function AiClient({
             sidebarShown={showSidebar}
             onOpenProviders={canManageProviders ? () => setShowProviders(true) : undefined}
             onNewConv={() => void handleNewConv()}
+            onQuickStart={(choice) => void handleQuickStart(choice)}
+            servers={servers}
+            capabilities={capabilities}
             onOpenSidebar={() => setShowSidebar(true)}
             onExample={(prompt) => {
               // Start a conversation (when none is open) and drop the prompt

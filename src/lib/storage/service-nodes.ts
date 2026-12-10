@@ -17,7 +17,7 @@ import { normalizeRemotePath } from "@/lib/storage/remote-path";
 import { purgeStorageNodeVersionBlobs } from "@/lib/storage/file-versions";
 import { resolveStorageSshCredentials, resolveStorageSshPort } from "@/lib/storage/ssh-credentials";
 import { expandStorageBasePath, localBasePathBelongsToTenant } from "@/lib/storage/path-utils";
-import { sameStorageRoot, type StorageRoot } from "./node-root";
+import { sameStorageRoot, storageRootMatch, type StorageRoot } from "./node-root";
 import { decrypt, encrypt } from "@/lib/crypto/service";
 
 import {
@@ -288,13 +288,15 @@ export async function checkStorageNodeHealth(
     lastHealthError,
     lastHealthLatencyMs,
   };
-  const claimed = await prisma.storageNode.updateMany({
-    where: { id: storageNodeId, updatedAt: node.updatedAt, ...(session ? teamWhere(session) : {}) },
+  // The result describes the root that was probed, so it is written only while the node still has that root.
+  // The guard used to be `updatedAt`, which every write moves: a rename, a default switch or another probe
+  // finishing first made this one answer "node not found" for a node that was right there. Now an edit that
+  // keeps the root keeps the result, and a re-rooted node simply keeps the state it has (the next probe
+  // checks the new root); only a node that is really gone is "not found".
+  await prisma.storageNode.updateMany({
+    where: { id: storageNodeId, ...storageRootMatch(node), ...(session ? teamWhere(session) : {}) },
     data: healthData,
   });
-  if (claimed.count === 0) {
-    throw new NotFoundError(t("backend.storage.nodeNotFound"));
-  }
   const updated = await prisma.storageNode.findFirst({
     where: { id: storageNodeId, ...(session ? teamWhere(session) : {}) },
   });

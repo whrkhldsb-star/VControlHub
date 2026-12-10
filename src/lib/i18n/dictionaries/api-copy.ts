@@ -418,7 +418,18 @@ export const en = {
   "apiCopy.oncalluserids.must.be.members.of.the.current.team.28c63b6c": "onCallUserIds must be members of the current customer",
   "apiCopy.oncalluserids.require.a.team.context.895b2a56": "onCallUserIds require a customer context",
   "apiCopy.port.is.already.in.use.please.change.port.and.retry.07290591": "port {v0} is already in use ({v1}), please change port and retry",
-  "apiCopy.providerid.can.only.contain.letters.digits.dots.underscores.colo.634437fd": "providerId can only contain letters/digits/dots/underscores/colons/hyphens, up to 64 characters"
+  "apiCopy.providerid.can.only.contain.letters.digits.dots.underscores.colo.634437fd": "providerId can only contain letters/digits/dots/underscores/colons/hyphens, up to 64 characters",
+  "apiCopy.share.editInactive": "Only an active share link can be changed: this one was revoked or has expired",
+  "apiCopy.share.deleteActive": "Revoke the share link before deleting it",
+  "apiCopy.share.editNothing": "Nothing to change was given",
+  "apiCopy.share.deleteTarget": "Give either the share link to delete or which inactive links to clean up",
+  "apiCopy.alertIncident.invalidCursor": "Invalid page cursor",
+  "apiCopy.backup.downloadFailed": "Failed to download the backup",
+  "apiCopy.backup.deleteFailed": "Failed to delete the backup",
+  "apiCopy.backup.notCompleted": "Only a completed backup can be downloaded",
+  "apiCopy.backup.deleteActive": "A backup that is queued or running cannot be deleted",
+  "apiCopy.backup.platformOnly": "Only a platform administrator can download or delete the platform's backups",
+  "apiCopy.backup.busy": "Another request is working on this backup; try again shortly",
 } as const;
 
 export const zh: Record<keyof typeof en, string> = {
@@ -840,5 +851,16 @@ export const zh: Record<keyof typeof en, string> = {
   "apiCopy.oncalluserids.must.be.members.of.the.current.team.28c63b6c": "onCallUserIds 中的用户必须是当前客户的账号",
   "apiCopy.oncalluserids.require.a.team.context.895b2a56": "onCallUserIds 需要先选择客户",
   "apiCopy.port.is.already.in.use.please.change.port.and.retry.07290591": "端口 {v0} 已被占用（{v1}），请更换端口后重试",
-  "apiCopy.providerid.can.only.contain.letters.digits.dots.underscores.colo.634437fd": "providerId 仅允许字母、数字、点、下划线、冒号和连字符，最多 64 个字符"
+  "apiCopy.providerid.can.only.contain.letters.digits.dots.underscores.colo.634437fd": "providerId 仅允许字母、数字、点、下划线、冒号和连字符，最多 64 个字符",
+  "apiCopy.share.editInactive": "只能修改仍然有效的分享链接：此链接已被撤销或已过期",
+  "apiCopy.share.deleteActive": "请先撤销分享链接，再删除它",
+  "apiCopy.share.editNothing": "没有提供要修改的内容",
+  "apiCopy.share.deleteTarget": "请指定要删除的分享链接，或要清理的已失效链接范围",
+  "apiCopy.alertIncident.invalidCursor": "分页游标无效",
+  "apiCopy.backup.downloadFailed": "下载备份失败",
+  "apiCopy.backup.deleteFailed": "删除备份失败",
+  "apiCopy.backup.notCompleted": "只能下载已完成的备份",
+  "apiCopy.backup.deleteActive": "排队中或执行中的备份不能删除",
+  "apiCopy.backup.platformOnly": "只有平台管理员可以下载或删除平台备份",
+  "apiCopy.backup.busy": "该备份正被其他操作处理，请稍后重试",
 };

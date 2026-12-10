@@ -17,6 +17,8 @@ import { RestoreBackupButton } from "./restore-backup-button";
 import { RetentionButton } from "./retention-button";
 import { RetryBackupRecordButton } from "./retry-backup-record-button";
 import { VoidBackupRecordButton } from "./void-backup-record-button";
+import { DeleteBackupRecordButton, DELETABLE_BACKUP_STATUSES } from "./delete-backup-record-button";
+import { Download } from "@/components/icons";
 import { OffsiteDryRunButton } from "./offsite-dry-run-button";
 import { BackupDrillButton } from "./backup-drill-button";
 import { MigrationWizardPanel } from "./migration-wizard-panel";
@@ -256,6 +258,14 @@ export default async function BackupsPage() {
 									{canRestore ? <BackupDrillButton backupId={b.id} disabled={b.status !== "COMPLETED"} /> : null}
 									{canCreate && b.status === "FAILED" ? <RetryBackupRecordButton backupId={b.id} status={b.status} /> : null}
 									{canCreate && b.status !== "COMPLETED" ? <VoidBackupRecordButton backupId={b.id} status={b.status} /> : null}
+									{/* One backup at a time (S4-10): its file, or the record with its file. */}
+									{canRestore && b.status === "COMPLETED" ? (
+										<a href={`/api/backups?download=${encodeURIComponent(b.id)}`} download data-action-button="" data-size="sm" data-variant="secondary" className="inline-flex w-fit items-center gap-1.5">
+											<Download aria-hidden />
+											<span>{t("backupsPage.records.download")}</span>
+										</a>
+									) : null}
+									{canCreate && DELETABLE_BACKUP_STATUSES.has(b.status) ? <DeleteBackupRecordButton backupId={b.id} filePath={b.filePath} /> : null}
 								</div>
 							) : null}
 							{b.status !== "COMPLETED" && (canRestore || canCreate) ? (

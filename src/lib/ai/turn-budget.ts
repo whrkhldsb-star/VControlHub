@@ -1,5 +1,6 @@
 /**
- * The automatic-mutation budget of one user turn (MAX_MUTATING_STEPS_PER_TURN), counted durably.
+ * The automatic-mutation budget of one user turn (maxMutatingStepsForMode: 6 in AUTO, 20 in FULL_AUTO), counted
+ * durably.
  *
  * A turn is everything generated after one real user message, across every stream that serves it: `/continue`
  * re-arms the same user message, so it spends from the same budget instead of starting a fresh in-memory counter.
@@ -9,14 +10,17 @@
  */
 import type { Prisma } from "@prisma/client";
 
-import { MAX_MUTATING_STEPS_PER_TURN } from "./execution-mode";
+import { MAX_MUTATING_STEPS_ANY_MODE } from "./execution-mode-limits";
 
 /** Decision sources of the automatic command runs a user turn spends its budget on. */
 export const AUTOMATIC_DECISION_SOURCES = ["AI_MODE_AUTO", "AI_MODE_FULL_AUTO"] as const;
 
 type TurnBudgetDb = Partial<Pick<Prisma.TransactionClient, "aiMessage" | "aiHostedAction">>;
 
-/** Automatic mutations already spent by the turn `userMessageId` started; unknown counts as exhausted (fail closed). */
+/**
+ * Automatic mutations already spent by the turn `userMessageId` started. An unknown spend counts as the largest
+ * budget of any mode, so it is exhausted in Full auto as well as in Auto (fail closed).
+ */
 export async function countTurnAutomaticMutations(
   db: TurnBudgetDb,
   conversationId: string,
@@ -24,12 +28,12 @@ export async function countTurnAutomaticMutations(
   excludeActionId?: string,
 ): Promise<number> {
   const { aiMessage, aiHostedAction } = db;
-  if (typeof aiMessage?.findFirst !== "function" || typeof aiHostedAction?.count !== "function") return MAX_MUTATING_STEPS_PER_TURN;
+  if (typeof aiMessage?.findFirst !== "function" || typeof aiHostedAction?.count !== "function") return MAX_MUTATING_STEPS_ANY_MODE;
   const user = await aiMessage.findFirst({
     where: { id: userMessageId, conversationId, role: "user" },
     select: { createdAt: true },
   });
-  if (!user?.createdAt) return MAX_MUTATING_STEPS_PER_TURN;
+  if (!user?.createdAt) return MAX_MUTATING_STEPS_ANY_MODE;
   const spent = await aiHostedAction.count({
     where: {
       conversationId,
@@ -38,5 +42,5 @@ export async function countTurnAutomaticMutations(
       ...(excludeActionId ? { id: { not: excludeActionId } } : {}),
     },
   });
-  return typeof spent === "number" ? spent : MAX_MUTATING_STEPS_PER_TURN;
+  return typeof spent === "number" ? spent : MAX_MUTATING_STEPS_ANY_MODE;
 }

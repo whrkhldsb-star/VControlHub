@@ -19,12 +19,20 @@ import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import type { ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/command/approval-policy";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "@/lib/command/risk-classifier";
 import type { HostedActionType } from "./hosted-tools";
+import { MAX_AUTO_MULTI_TARGETS, maxMutatingStepsForMode } from "./execution-mode-limits";
 
-export const MAX_MUTATING_STEPS_PER_TURN = 6;
-/** AUTO may run a multi-target command unattended on at most this many servers (with canary + stop-on-failure). */
-export const MAX_AUTO_MULTI_TARGETS = 5;
-export const MAX_FULL_AUTO_TTL_MINUTES = 60;
-export const DEFAULT_FULL_AUTO_TTL_MINUTES = 30;
+// The budgets live in a module the page can import too (no authorization or risk classifier behind it).
+export {
+  DEFAULT_FULL_AUTO_TTL_MINUTES,
+  MAX_AUTO_MULTI_TARGETS,
+  MAX_FULL_AUTO_TTL_MINUTES,
+  MAX_MUTATING_STEPS_ANY_MODE,
+  MAX_MUTATING_STEPS_FULL_AUTO,
+  MAX_MUTATING_STEPS_PER_TURN,
+  maxMutatingStepsForMode,
+  maxToolRoundsForMode,
+} from "./execution-mode-limits";
+
 /** Well below the 90-minute chat-generation lock expiry. */
 export const MAX_INLINE_TURN_WAIT_BUDGET_MS = 10 * 60_000;
 
@@ -276,7 +284,8 @@ export function decideAiAutoExecution(input: {
   if (input.requiresExplicitAck) {
     return { autoRun: false, reason: "explicit_ack_required" };
   }
-  if (input.mutatingStepsThisTurn >= MAX_MUTATING_STEPS_PER_TURN) {
+  // The budget of the mode in effect after the target ceiling: a Full auto turn capped to Auto spends Auto's.
+  if (input.mutatingStepsThisTurn >= maxMutatingStepsForMode(effectiveMode)) {
     return { autoRun: false, reason: "turn_mutation_cap_reached" };
   }
   // Never auto-run denylisted catastrophic commands even in FULL_AUTO
@@ -303,8 +312,11 @@ export function decideAiAutoExecution(input: {
     return { autoRun: false, reason: "full_auto_requires_customer_or_pins" };
   }
   if (targets.length > 1) {
-    const canary = input.rollout?.canaryFirst === true;
-    const stop = input.rollout?.stopOnFailure === true;
+    // A rollout the model left out is the staged default every multi-server run gets (normalizeHostedRollout: the
+    // first server alone first, stop at the first failure); only an explicit opt-out is refused.
+    const rollout = input.rollout ?? { canaryFirst: true, stopOnFailure: true };
+    const canary = rollout.canaryFirst === true;
+    const stop = rollout.stopOnFailure === true;
     if (effectiveMode === "AUTO") {
       if (targets.length > MAX_AUTO_MULTI_TARGETS) return { autoRun: false, reason: "auto_multi_target_cap" };
       if (!canary || !stop) return { autoRun: false, reason: "auto_multi_target_requires_canary" };
@@ -325,10 +337,4 @@ export function decideAiAutoExecution(input: {
     return { autoRun: false, reason: "critical_requires_confirm" };
   }
   return { autoRun: true, decisionSource: "AI_MODE_FULL_AUTO" };
-}
-
-export function maxToolRoundsForMode(mode: AiAutomationMode): number {
-  if (mode === "FULL_AUTO") return 10;
-  if (mode === "AUTO") return 8;
-  return 5;
 }

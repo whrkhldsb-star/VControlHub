@@ -4,9 +4,10 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ActionButton } from "@/components/action-button";
-import { Plus, RefreshCw, X } from "@/components/icons";
+import { Plus, RefreshCw } from "@/components/icons";
 import { Card, CountBadge } from "@/components/page-shell";
-import { FormField, IconButton, Notice } from "@/components/ui-primitives";
+import { Dialog } from "@/components/ui/dialog";
+import { FormField, Notice } from "@/components/ui-primitives";
 import { cn } from "@/lib/ui/cn";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -370,7 +371,15 @@ function HostResources({ serverId, serverLabel }: HostProps) {
       <ConfirmDialog
         open={pendingDelete !== null}
         title={pendingDelete ? t("dockerResources.confirm.delete", { kind: resourceKind(pendingDelete.type), name: pendingDelete.name }) : ""}
-        description={serverLabel || serverId || t("dockerPage.scope.hubHost")}
+        description={pendingDelete?.type === "volumes" ? (
+          // A volume holds data (a database, uploads): deleting it is not undone, and the dialog said only where.
+          <>
+            <span className="block">{serverLabel || serverId || t("dockerPage.scope.hubHost")}</span>
+            <Notice tone="danger" compact className="mt-2" data-testid="docker-volume-data-loss">
+              {t("dockerResources.confirm.volumeDataLoss", { name: pendingDelete.name })}
+            </Notice>
+          </>
+        ) : (serverLabel || serverId || t("dockerPage.scope.hubHost"))}
         cancelLabel={t("dockerResources.cancel")}
         confirmLabel={t("dockerResources.confirm")}
         busy={pendingDelete ? busyKey === `delete:${pendingDelete.type}:${pendingDelete.name}` : false}
@@ -380,15 +389,23 @@ function HostResources({ serverId, serverLabel }: HostProps) {
         closeOnBackdrop={false}
       />
       {detail ? (
-        <div data-inset className="mt-4 p-3">
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <h3 className="ui-title-group">{detail.title}</h3>
-            <IconButton label={t("dockerResources.close")} onClick={() => setDetail(null)} className="h-8 w-8">
-              <X size={16} aria-hidden />
-            </IconButton>
-          </div>
-          <pre className="max-h-72 overflow-auto whitespace-pre-wrap text-xs text-[var(--text-secondary)]">{detail.json}</pre>
-        </div>
+        // In a dialog, over the page: drawn under the create form it opened out of sight, below the fold.
+        <Dialog
+          open
+          size="xl"
+          placement="top"
+          onClose={() => setDetail(null)}
+          title={detail.title}
+          closeLabel={t("dockerResources.close")}
+          panelProps={{ "data-testid": "docker-resource-inspect" }}
+          footer={(
+            <ActionButton variant="secondary" onClick={() => setDetail(null)}>
+              {t("dockerResources.close")}
+            </ActionButton>
+          )}
+        >
+          <pre data-inset="" className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all p-3 font-mono text-xs text-[var(--text-secondary)]">{detail.json}</pre>
+        </Dialog>
       ) : null}
     </Card>
   );

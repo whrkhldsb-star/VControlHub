@@ -333,7 +333,7 @@ describe("S3-P2-4: an archive on a remote node is downloaded, not opened into an
 
   it("opens the details (with the download) in the list, and says so on the preview page", () => {
     const list = source("src/app/files/file-list-client.tsx");
-    expect(list).toContain("entry.previewable && canRead && !isRemoteArchive(entry) ? getPreviewHref(entry) : null");
+    expect(list).toContain("entry.previewable && canRead && !isRemoteArchive(entry) ? getPreviewHref(entry, { canWrite }) : null");
     const panel = source("src/app/files/file-detail-panel.tsx");
     expect(panel).toContain("detailEntry.previewable && canRead && !remoteArchive");
     expect(panel).toContain('t("filesPage.preview.archiveRemoteHint")');
@@ -425,7 +425,8 @@ describe("S3-P2-7: byte ranges on a shared file", () => {
     // The pass is given only after a counted download.
     expect(route).toMatch(/if \(receipt\) \{\s+const pass = extendShareViewPass/);
     // HEAD never counts, as before.
-    expect(route).toContain("if (!head && response.ok) {");
+    // A preview-only look (S3-4) is never counted: the counting branch skips it.
+    expect(route).toContain("if (!head && response.ok && !previewOnly) {");
   });
 });
 

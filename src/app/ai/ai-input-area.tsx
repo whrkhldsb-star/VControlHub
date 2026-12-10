@@ -40,7 +40,10 @@ export interface AiInputAreaProps {
   fileAttachmentsState: UseFileAttachmentsReturn;
   handleSend: () => void;
   handleStopGeneration: () => void;
-  /** Above the message box: the pinned servers and the working mode switcher. */
+  /**
+   * Above the message box, on one wrapping row: the working mode switcher (laid out inline), the pinned servers,
+   * and a full-width notice when the mode is held back.
+   */
   toolbar?: ReactNode;
   /**
    * Shift+Tab in the message box moves to the next permitted working mode. Returns false when it did not (server
@@ -89,13 +92,15 @@ export function AiInputArea({
   };
 
   return (
-    <div className="relative border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] px-4 py-3 backdrop-blur">
+    // Compact on a phone (the transcript above needs the height, the keyboard takes half the screen): tight padding,
+    // and the toolbar on one wrapping row whose mode explanation folds behind an info button.
+    <div data-ai-composer="" className="relative shrink-0 border-t border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_94%,transparent)] px-3 py-2 backdrop-blur sm:px-4 sm:py-3">
       {/* Slash-command palette */}
       {slashOpen && !streaming && (
         <div data-popover=""
           role="listbox"
           aria-label={t("aiPage.slashPaletteLabel")}
-          className="absolute bottom-full left-4 z-20 mb-2 w-full max-w-md overflow-hidden py-1"
+          className="absolute bottom-full left-3 right-3 z-20 mb-2 max-w-md overflow-hidden py-1 sm:left-4 sm:right-auto sm:w-full"
         >
           {SLASH_COMMAND_IDS.map((id) => (
             <button
@@ -120,7 +125,7 @@ export function AiInputArea({
           {fileRejectionMsg}
         </Notice>
       )}
-      {toolbar ? <div data-ai-composer-toolbar className="mb-2 space-y-2">{toolbar}</div> : null}
+      {toolbar ? <div data-ai-composer-toolbar className="mb-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">{toolbar}</div> : null}
       <div className="flex gap-2 items-end">
         {/* File upload button */}
         <ActionButton

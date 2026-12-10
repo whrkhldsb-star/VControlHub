@@ -55,7 +55,7 @@ describe("CreateShareForm", () => {
 
     expect(screen.queryByLabelText("最大下载次数（空=不限）")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("访问密码（可选）")).not.toBeInTheDocument();
-    expect(screen.getByText(/仅查看模式会展示目录和文件元数据/)).toBeInTheDocument();
+    expect(screen.getByText(/仅查看模式可在浏览器中查看图片、视频、音频、PDF 和文本文件/)).toBeInTheDocument();
   });
 
   it("keeps a path typed while the previous share was being created", async () => {

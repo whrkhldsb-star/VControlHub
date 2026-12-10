@@ -175,8 +175,20 @@ export function deriveReloadTarget(entry: StorageEntry): {
   return { kind: "compose" };
 }
 
-export function getPreviewHref(entry: StorageEntry) {
+/**
+ * Whether the viewer may edit the entry: the caller's answer when it has one — the list and the details
+ * drawer resolve the entry's capabilities with the account's storage:write as the fallback, so an entry
+ * listed without capabilities no longer opens with the Edit button for a read-only account, whose save was
+ * then refused (S3-1) — else the entry's own capabilities. The preview page checks the write access again
+ * on the server before it offers editing, whatever the link says.
+ */
+export function entryEditable(entry: Pick<StorageEntry, "localEditable" | "capabilities">, canWrite?: boolean) {
+  return Boolean(entry.localEditable) && (canWrite ?? entry.capabilities?.canWrite !== false);
+}
+
+export function getPreviewHref(entry: StorageEntry, options: { canWrite?: boolean } = {}) {
   const mime = entry.mimeType ?? "";
+  const editable = entryEditable(entry, options.canWrite);
   const isPreviewableMime =
     mime.startsWith("video/") ||
     mime.startsWith("audio/") ||
@@ -198,12 +210,12 @@ export function getPreviewHref(entry: StorageEntry) {
       // The preview page warns before loading a large text file by this (A4-35).
       ...(entry.size != null ? { size: String(entry.size) } : {}),
       // A reader gets the viewer without the Edit button: saving would only be refused.
-      ...(entry.localEditable && entry.capabilities?.canWrite !== false ? { fileEntryId: entry.id, editable: "1" } : {}),
+      ...(editable ? { fileEntryId: entry.id, editable: "1" } : {}),
       ...(entry.storageNode.serverId
         ? { serverId: entry.storageNode.serverId }
         : {}),
     });
-    const reloadTarget = entry.localEditable && entry.capabilities?.canWrite !== false ? deriveReloadTarget(entry) : null;
+    const reloadTarget = editable ? deriveReloadTarget(entry) : null;
     if (reloadTarget) {
       params.set("reloadKind", reloadTarget.kind);
       if (reloadTarget.unit) params.set("reloadUnit", reloadTarget.unit);

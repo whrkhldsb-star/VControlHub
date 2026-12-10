@@ -27,7 +27,7 @@ import { Chip, Notice } from "@/components/ui-primitives";
 import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { Plus } from "@/components/icons";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
-import { describeCron, isFiveFieldCron } from "@/lib/scheduled-task/describe-cron";
+import { cronExpressionProblem, describeCron } from "@/lib/scheduled-task/describe-cron";
 
 /** The value of a trigger setting, as the form keeps it (a string), or the default for a new playbook. */
 function triggerValue(playbook: SerializedPlaybook | undefined, key: string, fallback: string): string {
@@ -78,6 +78,14 @@ export function PlaybookForm({
 		dirty,
 		onDiscard: onClose,
 	});
+	// A schedule the form can already tell is wrong is said under the field and not sent: the server refused it in
+	// English after the submit, and an imported one that slipped through left the playbook parked.
+	const cronProblem = triggerType === "cron" ? cronExpressionProblem(cronExpression) : null;
+	const cronProblemText = cronProblem === null
+		? null
+		: cronProblem.kind === "fields"
+			? t("scheduledTasks.cron.invalid")
+			: t("playbooksPage.cron.fieldInvalid", { field: t(`playbooksPage.cron.field.${cronProblem.field}`) });
 
 	const addStep = () => {
 		setDirty(true); setSteps((prev) => [...prev, makeNewStep()]);
@@ -118,6 +126,12 @@ export function PlaybookForm({
 			);
 			if (!stepsRedacted && missingTargets) {
 				setError(t("playbooksPage.step.serversRequired"));
+				setSubmitting(false);
+				return;
+			}
+			// A schedule this account may not change is not sent either, so it does not hold the other fields up.
+			if (cronProblemText && !scheduleLocked) {
+				setError(t("playbooksPage.cron.fixFirst"));
 				setSubmitting(false);
 				return;
 			}
@@ -256,13 +270,15 @@ export function PlaybookForm({
 						placeholder={t("playbooksPage.triggerConfig.cronPlaceholder")}
 						className={monoFieldInputClass}
 					/>
-					<Notice tone="info" compact>
-						{t("scheduledTasksPage.preview.label", {
-							value: isFiveFieldCron(cronExpression)
-								? (describeCron(cronExpression, t) ?? t("scheduledTasks.cron.custom"))
-								: t("scheduledTasks.cron.invalid"),
-						})}
-					</Notice>
+					{cronProblemText ? (
+						<Notice tone="danger" compact data-testid="playbook-cron-problem">{cronProblemText}</Notice>
+					) : (
+						<Notice tone="info" compact>
+							{t("scheduledTasksPage.preview.label", {
+								value: describeCron(cronExpression, t) ?? t("scheduledTasks.cron.custom"),
+							})}
+						</Notice>
+					)}
 					<p className="text-xs text-[var(--text-muted)]">{t("playbooksPage.createForm.cronHint", { zone: APP_TIME_ZONE })}</p>
 					{!scheduleLocked && (
 						<div className="flex flex-wrap gap-1.5">

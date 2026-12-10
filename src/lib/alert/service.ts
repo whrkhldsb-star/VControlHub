@@ -82,9 +82,15 @@ function mayUsePlatformChannels(session?: TeamSession | null): boolean {
 	return !session || isGlobalTeamManager(session);
 }
 
-function assertChannelsAllowed(channels: string[] | undefined, session?: TeamSession | null) {
+/**
+ * `granted`: the channels the rule already has. A customer may keep the email or Telegram routing a platform
+ * administrator gave a rule when editing it (S4-5) — the edit used to be refused until they were taken off,
+ * and the form took them off — but cannot add one. Kept channels still deliver only while the rule matches
+ * the configuration the administrator approved (channel-grants.ts): the form says so.
+ */
+function assertChannelsAllowed(channels: string[] | undefined, session?: TeamSession | null, granted: readonly string[] = []) {
 	if (!channels || mayUsePlatformChannels(session)) return;
-	if (channels.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel))) {
+	if (channels.some((channel) => PLATFORM_ONLY_CHANNELS.includes(channel) && !granted.includes(channel))) {
 		throw new ValidationError(t("backend.alert.platformChannelsAdminOnly"));
 	}
 }
@@ -242,7 +248,7 @@ async function assertRuleChangeInScope(db: Prisma.TransactionClient, current: Ru
 	}
 	const disablingOnly = input.enabled === false && Object.keys(input).length === 1;
 	if (!disablingOnly) {
-		assertChannelsAllowed(input.notifyChannels ?? current.notifyChannels, session);
+		assertChannelsAllowed(input.notifyChannels ?? current.notifyChannels, session, current.notifyChannels);
 		const requiresRun = input.playbookIds !== undefined || (input.enabled ?? current.enabled);
 		await assertPlaybookIdsInTeam(db, input.playbookIds ?? current.playbookIds, session, current.teamId, requiresRun);
 	}
@@ -309,12 +315,13 @@ export async function updateAlertRule(
 	session?: TeamSession | null,
 ) {
 	if (input.playbookIds) input = { ...input, playbookIds: [...new Set(input.playbookIds)] };
-	assertChannelsAllowed(input.notifyChannels, session);
 	const select = { teamId: true, updatedAt: true, metric: true, operator: true, threshold: true, webhookUrl: true, enabled: true, playbookIds: true, serverIds: true, notifyChannels: true } as const;
 	let existing: Pick<AlertRule, keyof typeof select> | null = null;
 	if (session) {
 		existing = await prisma.alertRule.findFirst({ where: { id, ...teamWhere(session) }, select });
 		if (!existing) throw new NotFoundError(t("backend.alert.ruleNotFound"));
+		// Against what the rule already has: a customer keeps an administrator's grant, never adds one.
+		assertChannelsAllowed(input.notifyChannels, session, existing.notifyChannels);
 	} else if (input.playbookIds !== undefined || input.enabled === true || input.threshold !== undefined || input.operator !== undefined || input.metric !== undefined || input.notifyChannels !== undefined || input.webhookUrl !== undefined) {
 		existing = await prisma.alertRule.findUnique({ where: { id }, select });
 	}
@@ -383,7 +390,21 @@ export type AlertRuleTestDelivery = {
 	message: string;
 };
 
-export async function testAlertRule(id: string, session?: TeamSession | null): Promise<{ rule: { id: string; teamId: string | null; name: string; metric: string; notifyChannels: string[]; webhookConfigured: boolean }; deliveries: AlertRuleTestDelivery[] }> {
+/**
+ * What a test send amounted to (S4-2): delivered everywhere, partly, nowhere because every channel failed, or
+ * nowhere because every channel was skipped. Answered with the deliveries, so no caller has to work it out
+ * and none can call "nothing was delivered" a success.
+ */
+export type AlertRuleTestOutcome = "sent" | "partial" | "failed" | "skipped";
+
+export function summarizeTestDeliveries(deliveries: ReadonlyArray<Pick<AlertRuleTestDelivery, "status">>): AlertRuleTestOutcome {
+	const sent = deliveries.some((delivery) => delivery.status === "sent");
+	const failed = deliveries.some((delivery) => delivery.status === "failed");
+	if (sent) return failed ? "partial" : "sent";
+	return failed ? "failed" : "skipped";
+}
+
+export async function testAlertRule(id: string, session?: TeamSession | null): Promise<{ rule: { id: string; teamId: string | null; name: string; metric: string; notifyChannels: string[]; webhookConfigured: boolean }; deliveries: AlertRuleTestDelivery[]; outcome: AlertRuleTestOutcome }> {
 	const rule = session
 		? await prisma.alertRule.findFirst({ where: { id, ...activeCustomerTeamWhere(session) } })
 		: await prisma.alertRule.findUnique({ where: { id } });
@@ -538,6 +559,7 @@ export async function testAlertRule(id: string, session?: TeamSession | null): P
 			webhookConfigured: Boolean(rule.webhookUrl),
 		},
 		deliveries,
+		outcome: summarizeTestDeliveries(deliveries),
 	};
 }
 

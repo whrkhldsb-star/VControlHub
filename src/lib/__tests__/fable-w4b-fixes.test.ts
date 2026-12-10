@@ -270,11 +270,13 @@ describe("S5-P2-2: templates say when a command is withheld and who may change t
 	};
 
 	it("shows a withheld command as such, offers no Edit or Delete on it, and warns of a cut list", () => {
-		render(createElement(TemplateListClient, { templates: [listed], servers: [], canCreate: true, truncated: true, listLimit: 200 }), { locale: "en" });
+		render(createElement(TemplateListClient, { templates: [listed], servers: [], canCreate: true, truncated: true, listLimit: 200, listTotal: 450 }), { locale: "en" });
 		expect(screen.getByTestId("template-body-hidden")).toHaveTextContent("Command hidden: visible to its author and command approvers");
 		expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
-		expect(screen.getByText(/Only the first 200 templates are listed/)).toBeInTheDocument();
+		// How many of how many, and the way to the rest (S5-5: the list used to stop at 200 for good).
+		expect(screen.getByText(/Showing 1 of 450 templates/)).toBeInTheDocument();
+		expect(screen.getByTestId("templates-load-more")).toHaveTextContent("Load more");
 	});
 
 	const deployable: Template = {

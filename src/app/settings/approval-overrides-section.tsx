@@ -91,7 +91,18 @@ type Draft = {
 };
 
 const POLICY_MODES: ApprovalPolicyMode[] = ["always", "high_risk", "never"];
-const MAX_MODES: MaxAiAutomationMode[] = ["plan", "confirm", "auto", "full_auto"];
+/**
+ * The AI ceilings an override offers: the three tiers of the assistant (Manual, Auto, Full auto). A legacy `plan`
+ * ceiling stays valid; it is listed only while a rule already holds it, as the read-only form of Manual.
+ */
+const MAX_MODES: MaxAiAutomationMode[] = ["confirm", "auto", "full_auto"];
+/** The assistant's tier a ceiling value is named after (the composer uses the same words). */
+const CEILING_TIER: Record<MaxAiAutomationMode, "PLAN_ONLY" | "ASSISTED" | "AUTO" | "FULL_AUTO"> = {
+  plan: "PLAN_ONLY",
+  confirm: "ASSISTED",
+  auto: "AUTO",
+  full_auto: "FULL_AUTO",
+};
 const STRICTNESS: Record<ApprovalPolicyMode, number> = { never: 0, high_risk: 1, always: 2 };
 const MAX_MODE_RANK: Record<MaxAiAutomationMode, number> = { plan: 0, confirm: 1, auto: 2, full_auto: 3 };
 
@@ -249,6 +260,11 @@ export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions
   const data = load.status === "ready" ? load.data : null;
   const customersById = useMemo(() => new Map((data?.customers ?? []).map((customer) => [customer.id, customer])), [data]);
   const optionLabel = (value: string) => t(`settingsClient.option.approval.${value}`);
+  // An AI ceiling reads as the assistant's tier: Manual / Auto / Full auto (a legacy plan ceiling: Manual, read-only).
+  const ceilingLabel = (value: string) => {
+    const tier = CEILING_TIER[value as MaxAiAutomationMode];
+    return tier ? t(`aiPage.mode.${tier}.label`) : optionLabel(value);
+  };
   const inheritLabel = t("settingsPage.approvalOverrides.inherit");
 
   const scopeLabel = (row: Pick<ApprovalOverrideRow, "teamId" | "teamName" | "serverTag">) => {
@@ -261,6 +277,7 @@ export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions
   const fieldValue = (value: string | false | null, field: OverrideField) => {
     if (value === null) return inheritLabel;
     if (field === "aiFullAutoAllowCritical") return t("settingsPage.approvalOverrides.neverAllowCritical");
+    if (field === "aiMaxAutomationMode") return ceilingLabel(String(value));
     return optionLabel(String(value));
   };
 
@@ -462,7 +479,7 @@ export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions
             command: optionLabel(concretePlatformValue(platform, "commandApprovalPolicy")),
             ai: optionLabel(concretePlatformValue(platform, "aiCommandApprovalPolicy")),
             deploy: optionLabel(concretePlatformValue(platform, "deployApprovalPolicy")),
-            ceiling: optionLabel(platform.aiMaxAutomationMode),
+            ceiling: ceilingLabel(platform.aiMaxAutomationMode),
             critical: optionLabel(String(platform.aiFullAutoAllowCritical)),
           })}
         </p>
@@ -604,11 +621,12 @@ export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions
                 disabled={ceilingLocked}
                 onChange={(event) => setDraft({ ...draft, aiMaxAutomationMode: event.target.value as MaxAiAutomationMode | "" })}
               >
-                <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: optionLabel(platform.aiMaxAutomationMode) })}</option>
-                {MAX_MODES.map((mode) => (
+                <option value="">{t("settingsPage.approvalOverrides.inheritWithValue", { value: ceilingLabel(platform.aiMaxAutomationMode) })}</option>
+                {/* A legacy plan ceiling stays selectable while the rule holds it; new rules pick one of three tiers. */}
+                {(draft.aiMaxAutomationMode === "plan" ? (["plan", ...MAX_MODES] as MaxAiAutomationMode[]) : MAX_MODES).map((mode) => (
                   // Tighten-only: a ceiling above the platform's would have no effect.
                   <option key={mode} value={mode} disabled={MAX_MODE_RANK[mode] > MAX_MODE_RANK[platform.aiMaxAutomationMode]}>
-                    {optionLabel(mode)}
+                    {ceilingLabel(mode)}
                   </option>
                 ))}
               </select>
@@ -815,7 +833,7 @@ export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions
               ))}
               <div className="flex flex-wrap gap-1">
                 <dt className="text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.field.aiMaxAutomationMode")}{t("common.colon")}</dt>
-                <dd data-effective="aiMaxAutomationMode" className="text-[var(--text-primary)]">{optionLabel(preview.policies.aiMaxAutomationMode)}</dd>
+                <dd data-effective="aiMaxAutomationMode" className="text-[var(--text-primary)]">{ceilingLabel(preview.policies.aiMaxAutomationMode)}</dd>
               </div>
               <div className="flex flex-wrap gap-1">
                 <dt className="text-[var(--text-muted)]">{t("settingsPage.approvalOverrides.field.aiFullAutoAllowCritical")}{t("common.colon")}</dt>

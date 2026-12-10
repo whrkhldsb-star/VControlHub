@@ -28,22 +28,25 @@ const caps = (overrides: Partial<AiCapabilities> = {}): AiCapabilities => ({
  * platform ceiling or the account's permissions, so the page must lock those rather than send them.
  */
 describe("AI working mode rules (client mirror of lib/ai/execution-mode)", () => {
-	it("permits Plan and Confirm to everyone, Auto and Full auto by permission and ceiling", () => {
-		expect(permittedModes(DEFAULT_AI_CAPABILITIES)).toEqual(["PLAN_ONLY", "ASSISTED"]);
-		expect(permittedModes(caps())).toEqual(["PLAN_ONLY", "ASSISTED", "AUTO", "FULL_AUTO"]);
-		expect(permittedModes(caps({ canFullAuto: false }))).toEqual(["PLAN_ONLY", "ASSISTED", "AUTO"]);
+	it("permits Manual to everyone, Auto and Full auto by permission and ceiling (three tiers)", () => {
+		expect(permittedModes(DEFAULT_AI_CAPABILITIES)).toEqual(["ASSISTED"]);
+		expect(permittedModes(caps())).toEqual(["ASSISTED", "AUTO", "FULL_AUTO"]);
+		expect(permittedModes(caps({ canFullAuto: false }))).toEqual(["ASSISTED", "AUTO"]);
 		// ai:action:full-auto implies Auto, as userModeCeiling does.
-		expect(permittedModes(caps({ canAuto: false }))).toEqual(["PLAN_ONLY", "ASSISTED", "AUTO", "FULL_AUTO"]);
-		// Without command:execute nothing above Confirm runs.
-		expect(permittedModes(caps({ canExecute: false }))).toEqual(["PLAN_ONLY", "ASSISTED"]);
-		expect(permittedModes(caps({ aiMaxAutomationMode: "plan" }))).toEqual(["PLAN_ONLY"]);
+		expect(permittedModes(caps({ canAuto: false }))).toEqual(["ASSISTED", "AUTO", "FULL_AUTO"]);
+		// Without command:execute nothing above Manual runs.
+		expect(permittedModes(caps({ canExecute: false }))).toEqual(["ASSISTED"]);
+		// A legacy plan ceiling: Manual stays choosable (it resolves read-only, and the badge says so).
+		expect(permittedModes(caps({ aiMaxAutomationMode: "plan" }))).toEqual(["ASSISTED"]);
 	});
 
 	it("names the platform ceiling before the missing permission", () => {
 		expect(modeLockReason("FULL_AUTO", caps({ aiMaxAutomationMode: "auto", canFullAuto: false }))).toBe("platform_ceiling");
 		expect(modeLockReason("FULL_AUTO", caps({ canFullAuto: false }))).toBe("missing_permission");
 		expect(modeLockReason("AUTO", caps({ canExecute: false }))).toBe("missing_permission");
-		expect(modeLockReason("ASSISTED", caps({ aiMaxAutomationMode: "plan" }))).toBe("platform_ceiling");
+		// Manual is the floor of the three tiers: never locked.
+		expect(modeLockReason("ASSISTED", caps({ aiMaxAutomationMode: "plan" }))).toBeNull();
+		expect(modeLockReason("AUTO", caps({ aiMaxAutomationMode: "plan" }))).toBe("platform_ceiling");
 		expect(modeLockReason("PLAN_ONLY", caps({ aiMaxAutomationMode: "plan" }))).toBeNull();
 	});
 
@@ -67,25 +70,31 @@ describe("AI working mode rules (client mirror of lib/ai/execution-mode)", () =>
 
 	it("cycles through the permitted modes and wraps around (Shift+Tab)", () => {
 		const all = caps();
-		expect(nextCycleMode("PLAN_ONLY", all)).toBe("ASSISTED");
+		// A legacy PLAN_ONLY conversation counts as Manual.
+		expect(nextCycleMode("PLAN_ONLY", all)).toBe("AUTO");
 		expect(nextCycleMode("ASSISTED", all)).toBe("AUTO");
 		expect(nextCycleMode("AUTO", all)).toBe("FULL_AUTO");
-		expect(nextCycleMode("FULL_AUTO", all)).toBe("PLAN_ONLY");
+		expect(nextCycleMode("FULL_AUTO", all)).toBe("ASSISTED");
 		// A locked mode is skipped.
-		expect(nextCycleMode("ASSISTED", caps({ canFullAuto: false, canAuto: false }))).toBe("PLAN_ONLY");
+		expect(nextCycleMode("ASSISTED", caps({ canFullAuto: false }))).toBe("AUTO");
+		expect(nextCycleMode("AUTO", caps({ canFullAuto: false }))).toBe("ASSISTED");
 		// Nothing to cycle between.
+		expect(nextCycleMode("ASSISTED", caps({ canFullAuto: false, canAuto: false }))).toBeNull();
 		expect(nextCycleMode("PLAN_ONLY", caps({ aiMaxAutomationMode: "plan" }))).toBeNull();
 	});
 
-	it("offers 15 / 30 / 60 minute Full auto windows, capped by the platform maximum", () => {
-		expect(fullAutoTtlOptions(60)).toEqual([15, 30, 60]);
-		expect(fullAutoTtlOptions(45)).toEqual([15, 30]);
+	it("offers Full auto windows from 30 minutes to 7 days, capped by the platform maximum", () => {
+		expect(fullAutoTtlOptions(10_080)).toEqual([30, 120, 240, 480, 1_440, 10_080]);
+		expect(fullAutoTtlOptions(500)).toEqual([30, 120, 240, 480]);
+		expect(fullAutoTtlOptions(45)).toEqual([30]);
 		expect(fullAutoTtlOptions(10)).toEqual([10]);
-		expect(defaultFullAutoTtl({ defaultFullAutoTtlMinutes: 30, maxFullAutoTtlMinutes: 60 })).toBe(30);
-		expect(defaultFullAutoTtl({ defaultFullAutoTtlMinutes: 30, maxFullAutoTtlMinutes: 20 })).toBe(15);
+		expect(defaultFullAutoTtl({ defaultFullAutoTtlMinutes: 240, maxFullAutoTtlMinutes: 10_080 })).toBe(240);
+		expect(defaultFullAutoTtl({ defaultFullAutoTtlMinutes: 240, maxFullAutoTtlMinutes: 200 })).toBe(120);
+		expect(defaultFullAutoTtl({ defaultFullAutoTtlMinutes: 30, maxFullAutoTtlMinutes: 20 })).toBe(20);
 	});
 
-	it("formats the countdown as mm:ss, and h:mm:ss past the hour", () => {
+	it("formats the countdown as mm:ss, h:mm:ss past the hour, and days with hours past a day", () => {
+		expect(formatCountdown(26 * 3_600_000)).toBe("1d 2h");
 		expect(formatCountdown(65_000)).toBe("01:05");
 		expect(formatCountdown(1_000)).toBe("00:01");
 		expect(formatCountdown(-5)).toBe("00:00");

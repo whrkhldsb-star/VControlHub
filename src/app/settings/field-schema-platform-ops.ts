@@ -189,7 +189,15 @@ export const AI_SETTINGS_SECTIONS: SectionDef[] = [
 				helperTextKey: "settingsClient.field.command.maskOutputAtRest.helper",
 				riskLevel: "high",
 			},
-			policySelect("ai.maxAutomationMode", defaults.aiMaxAutomationMode, ["plan", "confirm", "auto", "full_auto"], true),
+			{
+				...policySelect("ai.maxAutomationMode", defaults.aiMaxAutomationMode, ["confirm", "auto", "full_auto"], true),
+				options: [
+					{ value: "plan", labelKey: "settingsClient.option.approval.plan", legacy: true },
+					{ value: "confirm", labelKey: "settingsClient.option.approval.confirm" },
+					{ value: "auto", labelKey: "settingsClient.option.approval.auto" },
+					{ value: "full_auto", labelKey: "settingsClient.option.approval.full_auto" },
+				],
+			},
 			policySelect("ai.fullAutoAllowCritical", String(defaults.aiFullAutoAllowCritical), ["false", "true"], true),
 		],
 	},

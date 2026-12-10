@@ -208,7 +208,11 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
     serverAccess: serverGrants,
     serverAccessScopeIds: [...payload.user.serverAccess, ...serverGrants].map(grant => grant.serverId),
   }) : null;
-  const dirty = accountChange !== undefined || Boolean(draftChanges?.storageAccess || draftChanges?.serverAccess);
+  // A destination half chosen (customer picked, template not yet; administrator turned customer) is not a change a
+  // save would send, but it is input Cancel would throw away: it counts as unsaved too.
+  const accountDraftChanged = saved !== undefined && (accountType !== saved.accountType
+    || (accountType === "customer" && (teamId !== (saved.teamId ?? "") || identityTemplateId !== (saved.identityTemplateId ?? ""))));
+  const dirty = accountChange !== undefined || accountDraftChanged || Boolean(draftChanges?.storageAccess || draftChanges?.serverAccess);
   const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
   const requestClose = () => {
     if (saving) return;

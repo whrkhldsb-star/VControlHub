@@ -1,14 +1,16 @@
 import Link from "next/link";
-import { AlertTriangle, Download, File, Folder, LinkIcon } from "@/components/icons";
+import { AlertTriangle, Download, Eye, File, Folder, LinkIcon } from "@/components/icons";
 
 import { listShareDirectoryFiles, peekShareToken, SHARE_DIRECTORY_LIST_LIMIT } from "@/lib/share-link/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { formatDateTime } from "@/lib/datetime/format";
 import { formatBytes } from "@/lib/format/bytes";
 import { headers, cookies } from "next/headers";
-import { getShareDownloadTicketCookieName, verifyShareDownloadTicket } from "@/lib/share-link/download-ticket";
+import { getShareDownloadTicketCookieName, readShareDownloadTicket } from "@/lib/share-link/download-ticket";
 import { hashShareToken } from "@/lib/share-link/service";
+import { sharePreviewKind } from "@/lib/share-link/preview";
 import { SharePasswordGate } from "./share-password-gate";
+import { SharePreview } from "./share-preview";
 import { ShareDownloadLink } from "./share-download-link";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
@@ -75,8 +77,14 @@ export default async function SharePage({
   } else {
     try {
       const ticket = (await cookies()).get(getShareDownloadTicketCookieName())?.value;
-      const authorizedShareId = ticket ? verifyShareDownloadTicket(ticket, hashShareToken(token)) : null;
-      share = await peekShareToken(token, { ip: ip ?? undefined, userAgent: userAgent ?? undefined, authorizedShareId });
+      // A ticket opens a protected share only for the password it was issued for (S3-5).
+      const grant = ticket ? readShareDownloadTicket(ticket, hashShareToken(token)) : null;
+      share = await peekShareToken(token, {
+        ip: ip ?? undefined,
+        userAgent: userAgent ?? undefined,
+        authorizedShareId: grant?.shareId ?? null,
+        ...(grant ? { authorizedPasswordFingerprint: grant.passwordFingerprint } : {}),
+      });
       // Password-locked peeks return a redacted stub (locked=true). Never enumerate
       // directory contents or expose node paths until the password gate succeeds via API.
       if (
@@ -94,6 +102,9 @@ export default async function SharePage({
   }
 
   const isPreviewOnly = share?.permissionLevel === "preview";
+  // What a preview-only file link can show (S3-4): it used to show nothing but "downloads are disabled".
+  const sharedFileName = isPreviewOnly && share ? (share.path ?? "").split("/").filter(Boolean).pop() || share.name || "" : "";
+  const filePreviewKind = isPreviewOnly && share?.entryType !== "DIRECTORY" ? sharePreviewKind(sharedFileName) : null;
   // `locked` is true until this visitor holds a valid ticket; `hasPassword`
   // stays true after the password was given, so it must not keep the gate up.
   const isLocked = Boolean(share && (share as { locked?: boolean }).locked);
@@ -179,9 +190,21 @@ export default async function SharePage({
 
             {!share.locked && share.entryType !== "DIRECTORY" && (
               isPreviewOnly ? (
-                <Notice tone="warning" className="text-center">
-                  {t("sharePage.previewOnly", locale)}
-                </Notice>
+                filePreviewKind ? (
+                  <div className="space-y-3">
+                    <SharePreview
+                      href={`/api/share/${encodeURIComponent(token)}?inline=1`}
+                      name={sharedFileName}
+                      kind={filePreviewKind}
+                      openLabel={t("sharePage.openPreview", locale)}
+                    />
+                    <p className="text-center text-xs text-[var(--text-muted)]">{t("sharePage.previewOnlyFile", locale)}</p>
+                  </div>
+                ) : (
+                  <Notice tone="warning" className="text-center">
+                    {t("sharePage.previewUnavailable", locale)}
+                  </Notice>
+                )
               ) : (
    <div className="grid gap-2 sm:grid-cols-2">
      <a href={`/api/share/${encodeURIComponent(token)}?inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="lg" data-variant="primary" className="flex items-center justify-center gap-2">
@@ -200,7 +223,7 @@ export default async function SharePage({
               <div data-card className="p-4">
                 <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <h2 className="ui-title-section">{t("sharePage.downloadable", locale)}</h2>
+                    <h2 className="ui-title-section">{t(isPreviewOnly ? "sharePage.filesTitle" : "sharePage.downloadable", locale)}</h2>
                     <span className="text-xs text-[var(--text-muted)]">{t("sharePage.maxIndexed", locale, { max: SHARE_DIRECTORY_LIST_LIMIT })}</span>
                   </div>
                   {!share.locked && !isPreviewOnly && (share.storageNode.driver !== "WEBDAV" && share.storageNode.driver !== "AGENT") && (
@@ -243,6 +266,13 @@ export default async function SharePage({
                             })()}{formatSize(locale, file.size)}
                           </div>
                         </div>
+                        {/* A preview-only folder link opens what the browser can show, inline, and nothing else. */}
+                        {!share.locked && isPreviewOnly && sharePreviewKind(file.name) ? (
+                          <a href={`${childHref(token, share.path, file.relativePath)}&inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="sm" data-variant="secondary" className="inline-flex shrink-0 items-center gap-1.5">
+                            <Eye aria-hidden="true" className="h-3.5 w-3.5" />
+                            {t("sharePage.view", locale)}
+                          </a>
+                        ) : null}
                         {!share.locked && !isPreviewOnly && (
                           <div className="flex shrink-0 gap-2">
                             <a href={`${childHref(token, share.path, file.relativePath)}&inline=1`} target="_blank" rel="noreferrer" data-action-button data-size="sm" data-variant="secondary" className="inline-flex items-center gap-1.5">

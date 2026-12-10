@@ -1,6 +1,6 @@
 import { firstSearchParam } from "@/lib/http/first-search-param";
 import { readPrefixedCookieFromStore } from "@/lib/auth/cookie-prefix";
-import { getPending2faCookieName } from "@/lib/auth/session";
+import { getPending2faCookieName, pending2faExpiresAt } from "@/lib/auth/session";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -22,6 +22,16 @@ function resolveErrorMessage(locale: Locale, error?: string) {
 	return undefined;
 }
 
+/**
+ * What the pending challenge has left, in milliseconds: the form turns into "expired, sign in again" when it runs
+ * out, instead of refusing the code typed after the five minutes as if it were wrong. Undefined when the cookie
+ * cannot be read: the verification answer says so then.
+ */
+function challengeTimeLeft(pendingToken: string | undefined): number | undefined {
+	const expiresAt = pendingToken ? pending2faExpiresAt(pendingToken) : null;
+	return expiresAt === null ? undefined : Math.max(0, expiresAt - Date.now());
+}
+
 export default async function Verify2faPage({ searchParams }: Verify2faPageProps) {
 	const locale = await getServerLocale();
 	const resolvedSearchParams = (await searchParams) ?? {};
@@ -41,6 +51,7 @@ export default async function Verify2faPage({ searchParams }: Verify2faPageProps
 	}
 
 	const error = resolveErrorMessage(locale, firstSearchParam(resolvedSearchParams.error));
+	const expiresInMs = challengeTimeLeft(pendingToken);
 
 	return (
 		<div className="relative flex min-h-screen items-center justify-center overflow-hidden text-[var(--text-primary)]">
@@ -67,7 +78,7 @@ export default async function Verify2faPage({ searchParams }: Verify2faPageProps
 						<p className="mt-2 text-sm text-[var(--text-secondary)]">{t("login.verify2faDescription", locale)}</p>
 					</div>
 
-					<Verify2faForm nextPath={nextPath} error={error} />
+					<Verify2faForm nextPath={nextPath} error={error} expiresInMs={expiresInMs} loginHref={loginHref} />
 
 					<p className="mt-4 text-xs leading-5 text-[var(--text-muted)]">{t("login.verify2faLostDevice", locale)}</p>
 

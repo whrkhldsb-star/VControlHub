@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { RefreshCw } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
@@ -21,6 +22,12 @@ type Props = {
 	busyAction: string | null;
 	loadIncidents: () => Promise<void>;
 	ackIncident: (incidentId: string, openedAt: string) => Promise<void>;
+	/** Close an incident by hand (S4-6). Absent: the list offers no such action. */
+	resolveIncident?: (incidentId: string, openedAt: string) => Promise<void>;
+	/** More incidents than the first page (S4-6): the list used to stop at 100. */
+	hasMore?: boolean;
+	loadingMore?: boolean;
+	loadMore?: () => Promise<void>;
 	/** The incident an alert notification linked to (`/alert-rules?incident=<id>`). */
 	focusIncidentId?: string | null;
 };
@@ -39,9 +46,15 @@ export function AlertIncidentsSection({
 	busyAction,
 	loadIncidents,
 	ackIncident,
+	resolveIncident,
+	hasMore = false,
+	loadingMore = false,
+	loadMore,
 	focusIncidentId = null,
 }: Props) {
 	const { t, locale } = useI18n();
+	/** The incident whose manual resolution is being confirmed. */
+	const [pendingResolve, setPendingResolve] = useState<AlertIncident | null>(null);
 	// Unresolved incidents beyond the first 20 were previously unreachable:
 	// no pagination, no ack button — alerts could be silently missed. "Show all"
 	// expands the remaining ones so every incident stays actionable.
@@ -152,19 +165,43 @@ export function AlertIncidentsSection({
 									</p>
 								) : null}
 							</div>
-							{incident.status === "OPEN" && !managedByPlatform ? (
-								<ActionButton
-									size="sm"
-									variant="secondary"
-									loading={busyAction === `ack:${incident.id}`}
-									onClick={() => void ackIncident(incident.id, incident.createdAt)}
-								>
-									{t("alertRulesPage.incidents.ack")}
-								</ActionButton>
+							{!managedByPlatform && (incident.status === "OPEN" || resolveIncident) ? (
+								<div className="flex shrink-0 flex-wrap gap-2">
+									{incident.status === "OPEN" ? (
+										<ActionButton
+											size="sm"
+											variant="secondary"
+											loading={busyAction === `ack:${incident.id}`}
+											onClick={() => void ackIncident(incident.id, incident.createdAt)}
+										>
+											{t("alertRulesPage.incidents.ack")}
+										</ActionButton>
+									) : null}
+									{resolveIncident ? (
+										<ActionButton
+											size="sm"
+											variant="ghost"
+											loading={busyAction === `resolve:${incident.id}`}
+											onClick={() => setPendingResolve(incident)}
+										>
+											{t("alertRulesPage.incidents.resolve")}
+										</ActionButton>
+									) : null}
+								</div>
 							) : null}
 						</ListRow>
 					);
 				})}
+				{(expanded || unresolved.length <= COLLAPSED_COUNT) && hasMore && loadMore ? (
+					<button
+						type="button"
+						onClick={() => void loadMore()}
+						disabled={loadingMore}
+						className="w-full px-4 py-2.5 text-center text-xs font-medium text-[var(--text-muted)] transition hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-60"
+					>
+						{loadingMore ? t("alertRulesPage.incidents.loadingMore") : t("alertRulesPage.incidents.loadMore")}
+					</button>
+				) : null}
 				{!expanded && unresolved.length > COLLAPSED_COUNT ? (
 					<button
 						type="button"
@@ -175,6 +212,22 @@ export function AlertIncidentsSection({
 					</button>
 				) : null}
 			</ListPanel>
+			{resolveIncident ? (
+				<ConfirmDialog
+					open={pendingResolve !== null}
+					title={t("alertRulesPage.incidents.resolveTitle")}
+					description={pendingResolve ? t("alertRulesPage.incidents.resolveDesc", { title: incidentTitle(pendingResolve, t) }) : undefined}
+					cancelLabel={t("common.cancel")}
+					confirmLabel={t("alertRulesPage.incidents.resolve")}
+					busy={pendingResolve !== null && busyAction === `resolve:${pendingResolve.id}`}
+					onCancel={() => setPendingResolve(null)}
+					onConfirm={() => {
+						const target = pendingResolve;
+						if (!target) return;
+						void resolveIncident(target.id, target.createdAt).finally(() => setPendingResolve(null));
+					}}
+				/>
+			) : null}
 		</section>
 	);
 }

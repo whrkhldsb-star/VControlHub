@@ -4,9 +4,8 @@
  * Chat transcript renderer for the AI page.
  *
  * Owns the scrollable message viewport: history messages, streaming
- * preview bubble, "thinking…" placeholder, hosted-action approval
- * panel, drag-drop wiring, and the bottom-anchor ref used for
- * auto-scroll.
+ * preview bubble, "thinking…" placeholder, drag-drop wiring, and the
+ * tray of actions that wait for a decision under it.
  *
  * Extracted from ai-client.tsx in R31. Pure presentation — the parent
  * still drives streaming/approval state.
@@ -15,9 +14,14 @@
  * critical acknowledgement); an action the page follows shows its live run or
  * review receipt under its transcript entry; the streaming timeline shows what
  * each call returned; and a settled turn offers to continue the answer.
+ *
+ * Scrolling: the transcript is its own viewport (`min-h-0` in the chat column) and only that viewport is moved.
+ * It follows new content while the reader is at the bottom, stays put while they read further up (a "jump to latest"
+ * button appears), and goes to the end when a conversation opens or the user sends a message. It used to call
+ * scrollIntoView on a bottom marker, which also scrolled the page and pulled the composer and the shell upward.
  */
 import Image from "next/image";
-import { type DragEvent, type RefObject, useMemo } from "react";
+import { type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
 import { renderContent } from "./ai-markdown-renderer";
@@ -25,10 +29,13 @@ import type { Message, ModelCapabilities, StreamStep, ToolApprovalNeeded } from 
 import { type AiCapabilities, DEFAULT_AI_CAPABILITIES } from "./ai-automation-mode";
 import { formatAllowedTypes } from "./ai-file-helpers";
 import { canRollbackConfig, hostedActionCommandRequestId, rollbackSourceOf, summarizeActionResult } from "./ai-hosted-action-utils";
+import { distanceFromBottom, JUMP_BUTTON_PX, scrollContainerToBottom, STICK_TO_BOTTOM_PX } from "./ai-scroll";
 import { isStreamErrorMessage } from "./ai-stream-error";
 import { AlertTriangle, ArrowDown, ArrowUp, Loader2 } from "@/components/icons";
+import { IconChevronDown } from "@/components/nav-icons";
 import { Badge, Notice } from "@/components/ui-primitives";
 import { CountBadge } from "@/components/page-shell";
+import { cn } from "@/lib/ui/cn";
 import { AiCopyButton, type AiCopyLabels } from "./ai-copy-button";
 import { AiContinueBanner } from "./ai-continue-banner";
 import { AiConfigRollbackButton, AiLiveActionPanel } from "./ai-live-action-panel";
@@ -79,7 +86,8 @@ type Props = {
     options?: ApprovalDecisionOptions,
   ) => void;
   currentModelCaps: ModelCapabilities;
-  messagesEndRef: RefObject<HTMLDivElement | null>;
+  /** The open conversation: when it changes the transcript starts again at its end. */
+  conversationKey?: string | null;
   onDrop: (event: DragEvent<HTMLDivElement>) => void;
   onDragOver: (event: DragEvent<HTMLDivElement>) => void;
   /** Re-send the latest accepted turn. An error bubble retries its own request. */
@@ -113,7 +121,7 @@ export function AiMessageList({
   approvalBusyById,
   onApproval,
   currentModelCaps,
-  messagesEndRef,
+  conversationKey = null,
   onDrop,
   onDragOver,
   onRegenerate,
@@ -149,12 +157,79 @@ export function AiMessageList({
     copiedLabel: t("aiPage.copyOrCopied"),
     failedLabel: t("aiPage.copyFailed"),
   };
+
+  /* ── The transcript's own viewport: follow the end while the reader is there ── */
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  // At (or near) the bottom: new content keeps it there. Reading further up: it stays put.
+  const stickRef = useRef(true);
+  // The latest message the user sent: a new one brings the reader to the end.
+  const latestUserMessageId = useMemo(() => {
+    for (let index = visibleMsgs.length - 1; index >= 0; index -= 1) {
+      if (visibleMsgs[index]!.role === "user") return visibleMsgs[index]!.id;
+    }
+    return null;
+  }, [visibleMsgs]);
+  // Where the reader scrolled up, if they did: the button belongs to that conversation and that last message, so
+  // opening another conversation or sending a message (both go to the end) takes it away without another render.
+  const [scrolledUp, setScrolledUp] = useState<{ conversation: string | null; message: string | null } | null>(null);
+  const showJump = scrolledUp !== null && scrolledUp.conversation === conversationKey && scrolledUp.message === latestUserMessageId;
+  const followIfStuck = useCallback(() => {
+    if (stickRef.current) scrollContainerToBottom(scrollRef.current);
+  }, []);
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const distance = distanceFromBottom(el);
+    stickRef.current = distance <= STICK_TO_BOTTOM_PX;
+    // Scroll events come in bursts: the state changes (and the list renders again) only when the button should
+    // appear or go, never on every event.
+    setScrolledUp((current) => {
+      if (distance <= JUMP_BUTTON_PX) return null;
+      if (current && current.conversation === conversationKey && current.message === latestUserMessageId) return current;
+      return { conversation: conversationKey, message: latestUserMessageId };
+    });
+  }, [conversationKey, latestUserMessageId]);
+  const jumpToLatest = useCallback(() => {
+    stickRef.current = true;
+    setScrolledUp(null);
+    scrollContainerToBottom(scrollRef.current, true);
+  }, []);
+  // Another conversation opens at its end; a message the user just sent is shown with the answer that follows,
+  // wherever they were reading.
+  useLayoutEffect(() => {
+    stickRef.current = true;
+    scrollContainerToBottom(scrollRef.current);
+  }, [conversationKey, latestUserMessageId]);
+  // New or longer content: followed while stuck to the bottom.
+  useLayoutEffect(followIfStuck, [followIfStuck, messages, streamContent, streamReasoning, streamSteps, streamWriting, continuation?.state]);
+  // Content that grows by itself (an image that loads, a details block that opens, a code block that renders).
+  useEffect(() => {
+    const content = contentRef.current;
+    if (!content || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => followIfStuck());
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [followIfStuck]);
+
+  // The approvals tray folds to its header; a new card opens it again.
+  const [collapsedAtCount, setCollapsedAtCount] = useState<number | null>(null);
+  const trayCollapsed = collapsedAtCount !== null && pendingApprovals.length <= collapsedAtCount
+    && !pendingApprovals.some((approval) => approval.actionId === highlightActionId);
+
   return (
+    <div data-ai-transcript="" className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
     <div
-      className="flex-1 min-h-0 overflow-y-auto px-3 py-3 sm:px-4 sm:py-4 space-y-4"
+      ref={scrollRef}
+      data-ai-scroll=""
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4 sm:py-4"
+      onScroll={onScroll}
       onDrop={onDrop}
       onDragOver={onDragOver}
     >
+    {/* An empty conversation centres its placeholder in the viewport; otherwise the turns stack from the top. */}
+    <div ref={contentRef} className={messages.length === 0 && !streaming && !loadError ? "h-full" : "space-y-4"}>
       {loadError && messages.length === 0 && !streaming ? (
         <Notice tone="danger" action={onRetryLoad ? { label: t("common.retry"), onClick: onRetryLoad } : undefined}>
           {loadError}
@@ -328,11 +403,13 @@ export function AiMessageList({
                       </div>
                     ) : null}
                     {(() => {
-                      // What ran and how it ended, readable at a glance; the stored result stays below it.
+                      // What ran, where, and how it ended, as a receipt a person reads at a glance: the command, the
+                      // server, the exit code and the end of what it printed. The stored result stays below it,
+                      // folded, for whoever needs every field.
                       const summary = summarizeActionResult(action);
                       if (!summary) return null;
+                      const exitCode = typeof summary.exitCode === "number" ? summary.exitCode : null;
                       const facts = [
-                        typeof summary.exitCode === "number" ? t("aiPage.live.exitCode", { code: summary.exitCode }) : null,
                         typeof summary.targets === "number" ? t("aiPage.resultSummary.targets", { count: summary.targets }) : null,
                         typeof summary.count === "number" ? t("aiPage.step.resultCount", { count: summary.count }) : null,
                         summary.range
@@ -344,13 +421,32 @@ export function AiMessageList({
                         summary.redacted ? t("aiPage.resultSummary.redacted") : null,
                       ].filter((fact): fact is string => Boolean(fact));
                       return (
-                        <div data-action-summary="" className="mt-1 space-y-1 text-xs">
-                          {summary.command ? (
-                            <pre data-inset="" className="max-h-24 overflow-auto whitespace-pre-wrap break-all px-2 py-1 font-mono text-[11px] text-[var(--text-primary)]">{summary.command}</pre>
+                        <div data-action-summary="" data-inset="" className="mt-1.5 space-y-1.5 p-2 text-xs">
+                          {exitCode !== null || facts.length > 0 || action.server ? (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              {exitCode !== null ? (
+                                <Badge tone={exitCode === 0 ? "success" : "danger"} data-exit-code={exitCode}>
+                                  {t("aiPage.live.exitCode", { code: exitCode })}
+                                </Badge>
+                              ) : null}
+                              {action.server ? <span className="min-w-0 truncate text-[var(--text-muted)]">{action.server.name}</span> : null}
+                              {facts.length > 0 ? <span className="text-[var(--text-muted)]">{facts.join(t("common.listSeparator"))}</span> : null}
+                            </div>
                           ) : null}
-                          {facts.length > 0 ? <p className="text-[var(--text-muted)]">{facts.join(t("common.listSeparator"))}</p> : null}
+                          {summary.command ? (
+                            <pre data-action-command="" className="max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-[11px] text-[var(--text-primary)]">
+                              <span aria-hidden className="select-none text-[var(--text-muted)]">$ </span>
+                              {summary.command}
+                            </pre>
+                          ) : null}
                           {summary.output ? (
-                            <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all border-l border-[var(--border)] pl-2 font-mono text-[11px] text-[var(--text-secondary)]">{summary.output}</pre>
+                            <div>
+                              <p className="text-[11px] text-[var(--text-muted)]">{t("aiPage.live.stdout")}</p>
+                              <pre data-action-output="" className={cn(
+                                "mt-0.5 max-h-32 overflow-auto whitespace-pre-wrap break-all border-l pl-2 font-mono text-[11px] text-[var(--text-secondary)]",
+                                exitCode !== null && exitCode !== 0 ? "border-[var(--danger-border)]" : "border-[var(--border)]",
+                              )}>{summary.output}</pre>
+                            </div>
                           ) : null}
                         </div>
                       );
@@ -512,15 +608,45 @@ export function AiMessageList({
         </div>
       )}
       {continuation && !streaming ? <AiContinueBanner view={continuation} /> : null}
-      {pendingApprovals.length > 0 && (
-        // Never taller than 40% of the viewport: several cards used to cover the whole transcript, so what they
-        // were about could not be read while deciding. The bar scrolls inside itself instead.
-        <div data-pending-approvals="" className="sticky bottom-0 z-10 max-h-[40vh] overflow-y-auto overscroll-contain border-t border-[var(--warning-border)] bg-[color-mix(in_srgb,var(--warning-bg)_96%,var(--surface))] px-2 py-2 shadow-[0_-8px_20px_rgba(0,0,0,0.16)] backdrop-blur sm:px-4">
-          <div className="mb-2 flex items-center gap-2 text-xs font-medium text-[var(--warning)]">
-            <span>{t("aiPage.pendingApprovalsTitle")}</span>
-            <CountBadge>{pendingApprovals.length}</CountBadge>
-          </div>
-          <div className="space-y-2">
+    </div>
+    </div>
+    {showJump ? (
+      <button
+        type="button"
+        data-ai-jump-latest=""
+        onClick={jumpToLatest}
+        aria-label={t("aiPage.jumpToLatest")}
+        className="absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)] shadow-[var(--shadow-md)] transition hover:text-[var(--accent)]"
+      >
+        <ArrowDown size={13} aria-hidden />
+        {t("aiPage.jumpToLatest")}
+      </button>
+    ) : null}
+    </div>
+    {pendingApprovals.length > 0 && (
+      // Under the transcript, not over it: at most 45% of the chat column (several cards used to cover the whole
+      // transcript, so what they were about could not be read while deciding), scrolling inside itself, and folding
+      // to its header on a small screen. A new card opens it again.
+      <section
+        data-pending-approvals=""
+        aria-label={t("aiPage.pendingApprovalsTitle")}
+        className="flex max-h-[45%] min-h-0 shrink-0 flex-col border-t border-[var(--warning-border)] bg-[color-mix(in_srgb,var(--warning-bg)_96%,var(--surface))] shadow-[0_-8px_20px_rgba(0,0,0,0.16)]"
+      >
+        <button
+          type="button"
+          aria-expanded={!trayCollapsed}
+          onClick={() => setCollapsedAtCount(trayCollapsed ? null : pendingApprovals.length)}
+          className="flex w-full shrink-0 items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-[var(--warning)] sm:px-4"
+        >
+          <span>{t("aiPage.pendingApprovalsTitle")}</span>
+          <CountBadge>{pendingApprovals.length}</CountBadge>
+          <span className="ml-auto text-[11px] font-normal text-[var(--text-muted)]">
+            {t(trayCollapsed ? "aiPage.pendingApprovals.expand" : "aiPage.pendingApprovals.collapse")}
+          </span>
+          <IconChevronDown size={14} aria-hidden className={cn("shrink-0 transition-transform", !trayCollapsed && "rotate-180")} />
+        </button>
+        {trayCollapsed ? null : (
+          <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain px-2 pb-2 sm:px-4">
             {pendingApprovals.map((approval) => (
               <AiToolApprovalCard
                 key={approval.actionId}
@@ -532,9 +658,9 @@ export function AiMessageList({
               />
             ))}
           </div>
-        </div>
-      )}
-      <div ref={messagesEndRef} />
+        )}
+      </section>
+    )}
     </div>
   );
 }

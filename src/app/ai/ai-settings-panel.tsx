@@ -1,12 +1,20 @@
 "use client";
 
+/**
+ * The open conversation's settings, as a sheet laid over the top of the transcript: bounded to most of the chat
+ * column's height and scrolling inside itself. It used to sit in the column's flow, where on a phone it pushed the
+ * transcript down to nothing. Escape or the close button folds it away (the parent asks first when it has unsaved
+ * changes).
+ */
 import type { SettingsPanelProps } from "./ai-settings-types";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { AiSettingsModelSelector } from "./ai-settings-model-selector";
 import { ActionButton } from "@/components/action-button";
-import { AUTOMATION_MODES, DEFAULT_AI_CAPABILITIES } from "./ai-automation-mode";
+import { X } from "@/components/icons";
+import { IconButton } from "@/components/ui-primitives";
+import { AUTOMATION_TIERS, DEFAULT_AI_CAPABILITIES, tierOf } from "./ai-automation-mode";
 import { LockGlyph, modeHint } from "./ai-mode-switcher";
 import { modeLockMessage } from "./hooks/use-automation-mode";
 
@@ -26,14 +34,33 @@ export function AiSettingsPanel({
   capabilities,
   onRequestMode,
   modeBusy = false,
+  onClose,
 }: SettingsPanelProps) {
   const { t } = useI18n();
   if (!show) return null;
   const caps = capabilities ?? DEFAULT_AI_CAPABILITIES;
 
   return (
-    <div className="max-h-[50vh] overflow-y-auto border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--surface)_96%,transparent)] p-4">
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+    <div
+      data-ai-settings-panel=""
+      role="region"
+      aria-label={t("aiPage.settings")}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || !onClose) return;
+        event.stopPropagation();
+        onClose();
+      }}
+      className="absolute inset-x-0 top-0 z-20 max-h-[min(36rem,85%)] overflow-y-auto overscroll-contain border-b border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow-lg)] sm:p-4"
+    >
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 className="ui-title-section">{t("aiPage.settings")}</h2>
+        {onClose ? (
+          <IconButton label={t("aiPage.settingsClose")} onClick={onClose}>
+            <X size={16} aria-hidden />
+          </IconButton>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-1 gap-3 min-[420px]:grid-cols-2 md:grid-cols-4">
         <AiSettingsModelSelector
           settingsForm={settingsForm}
           setSettingsForm={setSettingsForm}
@@ -245,15 +272,16 @@ export function AiSettingsPanel({
         </div>
 
         {settingsForm.hostingEnabled && (
-          <fieldset className="col-span-2 flex min-w-0 flex-col gap-1.5 md:col-span-2">
+          <fieldset className="col-span-full flex min-w-0 flex-col gap-1.5 md:col-span-2">
             <legend className="ui-label">
               {t("aiPage.automationMode")}
             </legend>
-            {/* The same four modes, locks and reasons as the composer: a change here is saved at once. */}
-            <div data-inset className="grid min-h-10 grid-cols-2 gap-1 p-1 sm:grid-cols-4">
-              {AUTOMATION_MODES.map((mode) => {
+            {/* The same three tiers, locks and reasons as the composer: a change here is saved at once. A legacy
+                PLAN_ONLY conversation shows under Manual. */}
+            <div data-inset className="grid min-h-10 grid-cols-3 gap-1 p-1">
+              {AUTOMATION_TIERS.map((mode) => {
                 const lock = modeLockMessage(t, mode, caps);
-                const selected = settingsForm.automationMode === mode;
+                const selected = tierOf(settingsForm.automationMode) === mode;
                 return (
                   <button
                     key={mode}

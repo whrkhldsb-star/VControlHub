@@ -675,6 +675,19 @@ function readPending2faEnvelope(token: string): (Pending2faPayload & { iss: stri
   return payload;
 }
 
+/**
+ * When a pending second-factor challenge stops being exchangeable (ms since the epoch), read from its signed
+ * envelope; null when the token is not a live challenge or cannot be read. The verification page counts down to
+ * it, so a challenge that ran out is said as such instead of refusing the next code typed.
+ */
+export function pending2faExpiresAt(token: string): number | null {
+  try {
+    return readPending2faEnvelope(token)?.exp ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function verifyPending2faToken(token: string): Promise<(Pending2faSessionPayload & {
   credentialBinding: SessionCredentialBinding;
 }) | null> {

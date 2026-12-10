@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { USER_DISPLAY_NAME_MAX } from "./limits";
+
 /* ── POST /api/users ─────────────────────────────────────────────────── */
 
 export const createUserSchema = z.object({
@@ -20,11 +22,14 @@ export const createUserSchema = z.object({
 
 /* ── PATCH /api/users ────────────────────────────────────────────────── */
 
+export { USER_DISPLAY_NAME_MAX };
+
 /**
  * `reset_2fa` turns two-factor authentication off for an account whose owner lost the authenticator and the recovery codes.
  * `unlock_login` lifts the account's sign-in lockouts (the account-wide one could otherwise only be waited out).
+ * `update_display_name` changes the name the console shows for the account (`displayName`; empty shows the username).
  */
-export const USER_PATCH_ACTIONS = ["disable", "enable", "reset_password", "reset_2fa", "unlock_login"] as const;
+export const USER_PATCH_ACTIONS = ["disable", "enable", "reset_password", "reset_2fa", "unlock_login", "update_display_name"] as const;
 
 export const updateUserSchema = z
   .object({
@@ -34,6 +39,14 @@ export const updateUserSchema = z
       .string()
       .min(8, "New password must be at least 8 characters")
       .max(128, "New password must be at most 128 characters")
+      .optional(),
+    displayName: z
+      .string()
+      .trim()
+      // The sentence is a literal: the Chinese one is found by it (schema-copy.ts).
+      .max(USER_DISPLAY_NAME_MAX, "Display name must be at most 80 characters")
+      // A line break or another control character would break every list and audit row that shows the name.
+      .regex(/^[^\p{Cc}]*$/u, "Display name cannot contain control characters")
       .optional(),
   })
   .refine(
@@ -46,4 +59,9 @@ export const updateUserSchema = z
   .refine(
     (data) => data.action !== "reset_password" || Boolean(data.newPassword),
     { message: "reset_password must provide newPassword", path: ["newPassword"] },
+  )
+  // update_display_name says what the name becomes ("" clears it).
+  .refine(
+    (data) => data.action !== "update_display_name" || data.displayName !== undefined,
+    { message: "update_display_name must provide displayName", path: ["displayName"] },
   );

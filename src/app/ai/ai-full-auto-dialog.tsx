@@ -1,18 +1,21 @@
 "use client";
 
 /**
- * Explicit confirmation before a conversation enters Full auto: what it allows, what it never allows, which
- * servers it reaches, and for how long (15 / 30 / 60 minutes, capped by the platform's maximum).
+ * Explicit confirmation before a conversation enters Full auto (or renews it): what it allows, what it never allows,
+ * how much one turn may do, which servers it reaches, and for how long — from half an hour to seven days, capped by
+ * the platform's maximum.
  */
 import { useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { AlertTriangle } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
-import { Notice, SegmentedControl } from "@/components/ui-primitives";
+import { Chip, Notice } from "@/components/ui-primitives";
+import { MAX_MUTATING_STEPS_FULL_AUTO, maxToolRoundsForMode } from "@/lib/ai/execution-mode-limits";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-import { fullAutoTtlOptions } from "./ai-automation-mode";
+import { defaultFullAutoTtl, formatTtlDuration, fullAutoTtlOptions } from "./ai-automation-mode";
+import { maxConsecutiveAutoContinues } from "./hooks/use-ai-continuation";
 
 export function AiFullAutoDialog({
 	open,
@@ -21,6 +24,7 @@ export function AiFullAutoDialog({
 	defaultTtlMinutes,
 	allowCritical,
 	pinnedServerCount,
+	renewing = false,
 	onCancel,
 	onConfirm,
 }: {
@@ -30,12 +34,16 @@ export function AiFullAutoDialog({
 	defaultTtlMinutes: number;
 	allowCritical: boolean;
 	pinnedServerCount: number;
+	/** Full auto is already on: confirming starts the window again from now. */
+	renewing?: boolean;
 	onCancel: () => void;
 	onConfirm: (ttlMinutes: number) => void;
 }) {
 	const { t } = useI18n();
 	const options = fullAutoTtlOptions(maxTtlMinutes);
-	const [ttl, setTtl] = useState(() => (options.includes(defaultTtlMinutes) ? defaultTtlMinutes : options[options.length - 1] ?? 15));
+	// The default when offered; otherwise never a longer window than the default (a week is chosen, not fallen into).
+	const [ttl, setTtl] = useState(() => defaultFullAutoTtl({ maxFullAutoTtlMinutes: maxTtlMinutes, defaultFullAutoTtlMinutes: defaultTtlMinutes }));
+	const duration = (minutes: number) => formatTtlDuration(minutes, t);
 
 	return (
 		<Dialog
@@ -54,7 +62,7 @@ export function AiFullAutoDialog({
 						{t("aiPage.cancel")}
 					</ActionButton>
 					<ActionButton variant="danger-solid" loading={busy} onClick={() => onConfirm(ttl)}>
-						{t("aiPage.fullAuto.confirm", { minutes: ttl })}
+						{t("aiPage.fullAuto.confirm", { duration: duration(ttl) })}
 					</ActionButton>
 				</>
 			}
@@ -63,6 +71,14 @@ export function AiFullAutoDialog({
 				<Notice tone="warning">{t("aiPage.fullAuto.warning")}</Notice>
 				<ul className="list-disc space-y-1 pl-5 text-xs text-[var(--text-secondary)]">
 					<li>{t(allowCritical ? "aiPage.fullAuto.criticalAllowedNote" : "aiPage.fullAuto.criticalNote")}</li>
+					<li>{t("aiPage.fullAuto.secretNote")}</li>
+					<li>
+						{t("aiPage.fullAuto.budgetNote", {
+							steps: MAX_MUTATING_STEPS_FULL_AUTO,
+							rounds: maxToolRoundsForMode("FULL_AUTO"),
+							continues: maxConsecutiveAutoContinues("FULL_AUTO"),
+						})}
+					</li>
 					<li>
 						{pinnedServerCount > 0
 							? t("aiPage.fullAuto.pinsNote", { count: pinnedServerCount })
@@ -71,16 +87,22 @@ export function AiFullAutoDialog({
 				</ul>
 				<div>
 					<p className="ui-label mb-1.5">{t("aiPage.fullAuto.ttlLabel")}</p>
-					<SegmentedControl
-						ariaLabel={t("aiPage.fullAuto.ttlLabel")}
-						options={options.map((minutes) => ({
-							value: String(minutes),
-							label: t("aiPage.fullAuto.ttlOption", { minutes }),
-						}))}
-						value={String(ttl)}
-						onChange={(value) => setTtl(Number(value))}
-						size="sm"
-					/>
+					{/* Six windows wrap onto a second row on a phone instead of scrolling out of sight. */}
+					<div role="group" aria-label={t("aiPage.fullAuto.ttlLabel")} data-full-auto-ttl="" className="flex flex-wrap gap-1.5">
+						{options.map((minutes) => (
+							<Chip
+								key={minutes}
+								selected={ttl === minutes}
+								tone="danger"
+								disabled={busy}
+								data-ttl-minutes={minutes}
+								onClick={() => setTtl(minutes)}
+							>
+								{duration(minutes)}
+							</Chip>
+						))}
+					</div>
+					{renewing ? <p className="mt-1.5 text-xs text-[var(--text-muted)]">{t("aiPage.fullAuto.restartsNote")}</p> : null}
 				</div>
 			</div>
 		</Dialog>

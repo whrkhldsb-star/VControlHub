@@ -16,8 +16,32 @@ import { ActionButton, ButtonLink } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { PageGuide } from "@/components/page-guide";
 import { PaginatedList } from "@/components/paginated-list";
+import { Notice } from "@/components/ui-primitives";
+import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+
+/** The element id of a playbook's card: a search link (`?highlight=<id>`) scrolls to it. */
+export function playbookCardId(playbookId: string): string {
+  return `playbook-${playbookId}`;
+}
+
+/**
+ * The playbooks the list shows for a search: those whose name or description holds it, the one a link points at
+ * first (so it is on the first page of the list whatever its place).
+ */
+export function visiblePlaybooks<T extends { id: string; name: string; description?: string | null }>(
+  playbooks: T[],
+  searchQuery: string,
+  highlightId: string,
+): T[] {
+  const needle = searchQuery.trim().toLowerCase();
+  const matching = needle
+    ? playbooks.filter((pb) => pb.name.toLowerCase().includes(needle) || (pb.description ?? "").toLowerCase().includes(needle))
+    : playbooks;
+  const linked = highlightId ? matching.find((pb) => pb.id === highlightId) : undefined;
+  return linked ? [linked, ...matching.filter((pb) => pb !== linked)] : matching;
+}
 
 const RUN_POLL_DELAYS_MS = [2_000, 5_000, 10_000, 20_000, 30_000, 45_000, 60_000, 90_000, 120_000, 180_000, 240_000, 300_000] as const;
 
@@ -54,20 +78,28 @@ export function PlaybookListClient({
   const [pendingDelete, setPendingDelete] = useState<SerializedPlaybook | null>(null);
   const [pendingRun, setPendingRun] = useState<SerializedPlaybook | null>(null);
   const [pendingCancel, setPendingCancel] = useState<{ playbook: SerializedPlaybook; run: RunSummary } | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
+  // The search box and the playbook a search link points at (`?q=…&highlight=<id>`) live in the address: the
+  // global search opens the list filtered to its hit, scrolled to it and marked.
+  const { state: listQuery, patch: patchListQuery } = useUrlQueryState({ q: "", highlight: "" });
+  const searchQuery = listQuery.q;
+  const highlightId = listQuery.highlight;
+  const setSearchQuery = useCallback((value: string) => patchListQuery({ q: value, highlight: "" }), [patchListQuery]);
   // A refused deletion is said in its dialog; every other action answers with a toast, where the click was.
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const filteredPlaybooks = useMemo(() => {
-    const needle = searchQuery.trim().toLowerCase();
-    if (!needle) return playbooks;
-    return playbooks.filter(
-      (pb) =>
-        pb.name.toLowerCase().includes(needle) ||
-        (pb.description ?? "").toLowerCase().includes(needle),
-    );
-  }, [playbooks, searchQuery]);
+  const filteredPlaybooks = useMemo(
+    () => visiblePlaybooks(playbooks, searchQuery, highlightId),
+    [playbooks, searchQuery, highlightId],
+  );
+  const highlightedId = highlightId && playbooks.some((pb) => pb.id === highlightId) ? highlightId : null;
+  // Once per link: a refresh of the list must not pull the page back to the card.
+  const scrolledTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!highlightedId || scrolledTo.current === highlightedId) return;
+    scrolledTo.current = highlightedId;
+    document.getElementById(playbookCardId(highlightedId))?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+  }, [highlightedId]);
 
   const refreshRuns = useCallback(async (playbookId: string) => {
     const data = await csrfFetch<{ runs: RunSummary[] }>(`/api/playbooks/${playbookId}/runs`);
@@ -364,6 +396,18 @@ export function PlaybookListClient({
         </div>
       )}
 
+      {highlightId && !highlightedId ? (
+        // The link outlived its playbook (deleted, or another customer's): said, instead of a list without it.
+        <Notice
+          tone="info"
+          data-testid="playbook-highlight-missing"
+          onDismiss={() => patchListQuery({ highlight: "" })}
+          dismissLabel={t("common.close")}
+        >
+          {t("playbooksPage.highlight.missing")}
+        </Notice>
+      ) : null}
+
       {playbooks.length > 0 ? (
         <Toolbar>
           <label htmlFor="playbooks-search" className="sr-only">{t("common.search")}</label>
@@ -413,7 +457,12 @@ export function PlaybookListClient({
       >
         <PaginatedList pageSize={20} resetKey={searchQuery}>
           {filteredPlaybooks.map((playbook) => (
-            <div key={playbook.id} className="mb-3 last:mb-0">
+            <div
+              key={playbook.id}
+              id={playbookCardId(playbook.id)}
+              data-highlighted={playbook.id === highlightedId ? "" : undefined}
+              className={cn("mb-3 scroll-mt-24 rounded-[var(--radius-card)] last:mb-0", playbook.id === highlightedId && "ring-2 ring-[var(--accent)]")}
+            >
               <PlaybookCard
                 playbook={playbook}
                 runs={runsByPlaybook[playbook.id]}

@@ -284,7 +284,9 @@ describe("share token file route", () => {
       undefined,
       expect.any(Object),
       // The download limit is judged by the route, which knows whether this browser was already counted.
-      { authorizedShareId: "share-password", claimDownload: false, ignoreDownloadLimit: true },
+      // allowPreview: only an inline request may open a preview-only link (S3-4); this is a download. The
+      // ticket also names the password it was issued for (S3-5).
+      expect.objectContaining({ authorizedShareId: "share-password", authorizedPasswordFingerprint: null, claimDownload: false, ignoreDownloadLimit: true, allowPreview: false }),
     );
   });
 

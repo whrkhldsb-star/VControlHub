@@ -29,6 +29,8 @@ type ShareDownloadTicketPayload = {
   shareId: string;
   tokenHash: string;
   exp: number;
+  /** Fingerprint of the password the ticket was issued for (sharePasswordFingerprint); absent in older tickets. */
+  pw?: string;
 };
 
 type ShareViewPassPayload = ShareDownloadTicketPayload & {
@@ -68,18 +70,31 @@ export function getShareDownloadTicketCookieName(): string {
   return `${getAppSlug()}_share_download_ticket`;
 }
 
+/**
+ * Which password a ticket was issued for, without carrying anything of it: a keyed hash of the stored
+ * scrypt string, cut short. Editing a share's password (S3-5) changes it, so the unlocks made with the old
+ * one end at once — a ticket is renewed on every use and would otherwise outlive the change indefinitely.
+ */
+export function sharePasswordFingerprint(passwordHash: string | null | undefined): string {
+  return createHmac("sha256", ticketKey("share-password-fingerprint:v1")).update(passwordHash ?? "").digest("base64url").slice(0, 22);
+}
+
 /** Create a short-lived, token-bound proof of successful password verification. */
-export function createShareDownloadTicket(input: { shareId: string; tokenHash: string }): string {
+export function createShareDownloadTicket(input: { shareId: string; tokenHash: string; passwordHash?: string | null }): string {
   const payload: ShareDownloadTicketPayload = {
     shareId: input.shareId,
     tokenHash: input.tokenHash,
     exp: Date.now() + DOWNLOAD_TICKET_TTL_MS,
+    ...(input.passwordHash !== undefined ? { pw: sharePasswordFingerprint(input.passwordHash) } : {}),
   };
   return writeSigned(payload);
 }
 
-/** Return the linked share id only for an unexpired ticket bound to this URL token. */
-export function verifyShareDownloadTicket(ticket: string, tokenHash: string): string | null {
+/**
+ * The grant of an unexpired ticket bound to this URL token: the share, and the fingerprint of the password
+ * it was issued for (null in a ticket from before fingerprints, which a protected share no longer accepts).
+ */
+export function readShareDownloadTicket(ticket: string, tokenHash: string): { shareId: string; passwordFingerprint: string | null } | null {
   const payload = readSigned<ShareDownloadTicketPayload>(ticket);
   if (
     !payload ||
@@ -91,7 +106,12 @@ export function verifyShareDownloadTicket(ticket: string, tokenHash: string): st
   ) {
     return null;
   }
-  return payload.shareId;
+  return { shareId: payload.shareId, passwordFingerprint: typeof payload.pw === "string" ? payload.pw : null };
+}
+
+/** Return the linked share id only for an unexpired ticket bound to this URL token. */
+export function verifyShareDownloadTicket(ticket: string, tokenHash: string): string | null {
+  return readShareDownloadTicket(ticket, tokenHash)?.shareId ?? null;
 }
 
 export const SHARE_DOWNLOAD_TICKET_MAX_AGE_SECONDS = Math.ceil(DOWNLOAD_TICKET_TTL_MS / 1000);

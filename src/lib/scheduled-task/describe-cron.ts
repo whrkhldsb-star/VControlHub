@@ -80,3 +80,32 @@ export function isShortIntervalWithApproval(task: { scheduleType?: string | null
 	const interval = minCronIntervalMinutes(task.cronExpression);
 	return interval !== null && interval <= SHORT_APPROVAL_INTERVAL_MINUTES;
 }
+
+/** The five fields of a cron expression, in order, with the numbers each accepts. */
+const CRON_FIELDS = [
+	{ name: "minute", min: 0, max: 59 },
+	{ name: "hour", min: 0, max: 23 },
+	{ name: "day", min: 1, max: 31 },
+	{ name: "month", min: 1, max: 12 },
+	{ name: "weekday", min: 0, max: 7 },
+] as const;
+
+export type CronFieldName = (typeof CRON_FIELDS)[number]["name"];
+
+/**
+ * What is wrong with a cron expression as typed, found before anything is sent: not five fields, or a field that
+ * is not cron at all or whose numbers fall outside its range ("60" minutes, "25" hours, a step of 0). Null when
+ * nothing is found here; names (MON, JAN) and the special characters (L, W, #, ?) are left to the server, which
+ * parses the whole expression.
+ */
+export function cronExpressionProblem(expression: string): { kind: "fields" } | { kind: "field"; field: CronFieldName } | null {
+	const parts = expression.trim().split(/\s+/).filter(Boolean);
+	if (parts.length !== 5) return { kind: "fields" };
+	for (let index = 0; index < CRON_FIELDS.length; index += 1) {
+		const part = parts[index]!;
+		const field = CRON_FIELDS[index]!;
+		if (!/^[A-Za-z0-9*,/?#-]+$/.test(part)) return { kind: "field", field: field.name };
+		if (/^[\d*,/-]+$/.test(part) && cronFieldValues(part, field.min, field.max) === null) return { kind: "field", field: field.name };
+	}
+	return null;
+}

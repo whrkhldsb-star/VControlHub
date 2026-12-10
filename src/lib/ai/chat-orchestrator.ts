@@ -35,7 +35,7 @@ import {
   decideAiAutoExecution,
   MAX_AUTO_MULTI_TARGETS,
   MAX_INLINE_TURN_WAIT_BUDGET_MS,
-  MAX_MUTATING_STEPS_PER_TURN,
+  maxMutatingStepsForMode,
   maxToolRoundsForMode,
   resolveEffectiveAutomationMode,
 } from "./execution-mode";
@@ -334,7 +334,8 @@ const STREAM_GRANT_RECHECK_INTERVAL_MS = 5_000;
  * dropped, so "request rejected (400)" was all there was to go on for an unknown model or an oversized request.
  */
 export function providerHttpErrorMessage(error: AiProviderHttpError, locale: Locale): string {
-  const message = t(`apiAiChat.providerError.${error.failureKind}`, locale, { status: error.status });
+  // A fixable refusal (unknown model, oversized conversation, rejected key) says what to do; any other one its kind.
+  const message = t(`apiAiChat.providerError.${error.requestReason ?? error.failureKind}`, locale, { status: error.status });
   return error.detail ? t("apiAiChat.providerError.withDetail", locale, { message, detail: error.detail }) : message;
 }
 
@@ -545,7 +546,9 @@ async function processHostedTools(input: HostedStreamIdentity & {
           submitterMayExecute,
           targetServerId: action.serverId,
           targetServerIds: targetIds,
-          ...(Array.isArray(params.serverIds) ? { rollout: normalizeHostedRollout(params, targetIds.length) } : {}),
+          // Every multi-server run is decided with the rollout it will get: the staged default (canary first, stop on
+          // failure) when the model left the flags out, so an omitted optional flag never bounces Auto / Full auto.
+          ...(Array.isArray(params.serverIds) || targetIds.length > 1 ? { rollout: normalizeHostedRollout(params, targetIds.length) } : {}),
           requiresExplicitAck: requiresConfigExplicitAck(tool.actionType, params),
           pinnedServerIds: input.pinnedServerIds,
           hasSelectedCustomer: Boolean(dispatchSession.currentTeamId),
@@ -1533,7 +1536,7 @@ export function buildModeSystemPrompt(
       effectiveMode === "AUTO"
         ? `a multi-server run names more than ${MAX_AUTO_MULTI_TARGETS} servers, or turns off canaryFirst or stopOnFailure (the first server is the canary and a failure stops the rest)`
         : "a multi-server run turns off canaryFirst (the first server always runs alone first), or spans customers with no pinned servers",
-      `this turn has already run ${MAX_MUTATING_STEPS_PER_TURN} changes automatically`,
+      `this turn has already run ${maxMutatingStepsForMode(effectiveMode)} changes automatically`,
       "the platform's, the customer's or the target's approval policy requires a person (the card then says why)",
     ];
     mode = [
@@ -1548,6 +1551,15 @@ export function buildModeSystemPrompt(
       `It pauses for the user's confirmation instead (a card is shown, nothing runs, your turn ends) when: ${pauses.map((pause, index) => `(${index + 1}) ${pause}`).join("; ")}.`,
       effectiveMode === "AUTO"
         ? "Chains and pipes of read-only commands (a && b, a; b, a | b) stay low risk. Prefer plain read-only commands with absolute paths so inspection never has to pause."
+        : "",
+      // Full auto is a hand-over: the user asked for the job to be done, not for a plan to approve step by step.
+      effectiveMode === "FULL_AUTO"
+        ? [
+            "The user handed this job over to you: act as an autonomous SRE and carry it through to a verified result without asking for permission at each step.",
+            "Work in this loop: find the target (call list_servers when no server is pinned or named), inspect its real state (status, services, logs, configs), make the change (execute_command, restart_service, deploy_docker; patch_config for a targeted edit of a standard config such as /etc/nginx, /etc/systemd or a docker-compose.yml, modify_config for a whole file), then verify it (service status, logs, a local curl, the exit code) and fix what the check finds.",
+            "Validate a config before reloading what reads it (nginx -t, systemd-analyze verify, docker compose config), keep a change small enough to undo, and say what you changed and how it was verified.",
+            "Only stop to ask when the request itself is ambiguous or a step would destroy data the user did not mention; a confirmation card that does appear is the platform's safety net, not something to apologise for.",
+          ].join(" ")
         : "",
       `${ALWAYS_CONFIRM_TOOLS} always show a confirmation card, in every mode.`,
     ].filter(Boolean).join(" ");

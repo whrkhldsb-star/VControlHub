@@ -1,6 +1,8 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 import { listTemplatePage, createTemplate, updateTemplate, deleteTemplate } from "@/lib/command-template/service";
+import { TEMPLATE_LIST_MAX_OFFSET } from "@/lib/command-template/list-limits";
 import { auditUserAction } from "@/lib/audit/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -38,16 +40,21 @@ function templateActor(session: SessionPayload): TemplateActor {
 	};
 }
 
+/** `offset`: where the page starts, for the list's "load more" (the first page when absent). */
+const templateListQuerySchema = z.object({
+	offset: z.coerce.number().int().min(0).max(TEMPLATE_LIST_MAX_OFFSET).default(0),
+});
+
 export async function GET(request: Request) {
-	return withApiRoute(request, { permission: "command:read", rateLimit: GENERAL_READ_LIMIT, optionalTokenPermissions: ["command:approve"], errorStatus: 500, errorMessage: apiCopy("apiCopy.server.error.dfe0c2e8") }, async ({ session }) => {
+	return withApiRoute(request, { permission: "command:read", rateLimit: GENERAL_READ_LIMIT, optionalTokenPermissions: ["command:approve"], errorStatus: 500, errorMessage: apiCopy("apiCopy.server.error.dfe0c2e8"), querySchema: templateListQuerySchema }, async ({ session, query }) => {
 		const locale = await requestLocale(request);
-		const page = await listTemplatePage(session);
+		const page = await listTemplatePage(session, undefined, query.offset);
 		const templates = page.rows.map((row) => localizeBuiltinTemplate(row, (key) => translate(key, locale)));
 		// Another author's command bodies stay hidden from non-approvers, as on /deployments (R14 D5-02); each row
 		// also says so, and whether this reader may change it.
 		const actor = templateActor(session);
 		const serialized = templates.map((row) => serializeTemplateForViewer(row, session, actor));
-		return NextResponse.json({ templates: serialized, truncated: page.truncated, limit: page.limit });
+		return NextResponse.json({ templates: serialized, truncated: page.truncated, limit: page.limit, offset: page.offset, total: page.total });
 	});
 }
 

@@ -1,4 +1,3 @@
-import { createRef } from "react";
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -18,7 +17,6 @@ describe("AiMessageList and a failed reply", () => {
 		approvalBusyById: {},
 		onApproval: vi.fn(),
 		currentModelCaps: {} as never,
-		messagesEndRef: createRef<HTMLDivElement>(),
 		onDrop: vi.fn(),
 		onDragOver: vi.fn(),
 		streaming: false,

@@ -1,4 +1,3 @@
-import { createRef } from "react";
 import { screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -31,7 +30,6 @@ describe("the answer's tool steps", () => {
 		approvalBusyById: {},
 		onApproval: vi.fn(),
 		currentModelCaps: {} as never,
-		messagesEndRef: createRef<HTMLDivElement>(),
 		onDrop: vi.fn(),
 		onDragOver: vi.fn(),
 	};

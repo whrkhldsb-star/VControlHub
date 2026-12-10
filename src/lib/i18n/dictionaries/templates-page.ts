@@ -110,7 +110,9 @@ export const zh: Record<string, string> = {
 	"templatesPage.deploy.previewRollback": "回滚命令",
 	"templatesPage.deploy.previewHidden": "命令对你隐藏，审批人审核时可以看到完整命令。",
 	"templatesPage.bodyHidden": "命令已隐藏：只有作者和命令审批人可以查看",
-	"templatesPage.truncated": "仅列出前 {limit} 个模板（内置模板在前，其余按名称排序），排在后面的模板不会出现在列表和搜索结果中。",
+	"templatesPage.truncated": "已列出 {shown} 个模板，共 {total} 个（内置模板在前，其余按名称排序）。搜索和标签筛选只作用于已列出的模板，点击“加载更多”可列出其余模板。",
+	"templatesPage.loadMore": "加载更多",
+	"templatesPage.loadMoreFailed": "加载更多模板失败",
 	"templatesPage.variable": "变量 {name}",
 	"templatesPage.deployReason": "从模板中心下发：{name}",
 };
@@ -220,7 +222,9 @@ export const en: Record<string, string> = {
 	"templatesPage.deploy.previewRollback": "Rollback command",
 	"templatesPage.deploy.previewHidden": "The command is hidden from you. Approvers see all of it when they review the deployment.",
 	"templatesPage.bodyHidden": "Command hidden: visible to its author and command approvers",
-	"templatesPage.truncated": "Only the first {limit} templates are listed (built-in ones first, then by name). Templates after them do not appear in the list or in search.",
+	"templatesPage.truncated": "Showing {shown} of {total} {total|template|templates} (built-in ones first, then by name). Search and tag filters only cover the templates listed; choose “Load more” to list the rest.",
+	"templatesPage.loadMore": "Load more",
+	"templatesPage.loadMoreFailed": "Could not load more templates",
 	"templatesPage.variable": "Variable {name}",
 	"templatesPage.deployReason": "Launched from template center: {name}",
 };

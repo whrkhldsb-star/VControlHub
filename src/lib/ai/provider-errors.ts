@@ -38,11 +38,43 @@ export function sanitizeProviderErrorDetail(body: string | null | undefined): st
 }
 
 /**
- * Typed metadata for retry decisions. The raw provider body is never kept: only the kind of failure and a
- * sanitized, bounded reason (`detail`) to show the person who made the request.
+ * The common refusals a person can fix themselves, told apart so the page can say what to do: a model id the
+ * provider does not know (or the key may not use), a conversation longer than the model's context window, a key
+ * the provider rejects. They used to read alike ("request rejected (400)").
+ */
+export type ProviderRequestReason = "model_not_found" | "context_length" | "invalid_key";
+
+/** Only the start of a body is looked at: error documents put their reason first. */
+const REASON_SCAN_CHARS = 4_000;
+const CONTEXT_LENGTH = /context[_\s-]?length|context[_\s-]?window|maximum context|too many tokens|prompt is too long|input is too long|reduce the length of the messages|exceeds? the (?:model'?s? )?(?:context|maximum (?:context|input))|token limit/i;
+const MODEL_NOT_FOUND = /model[_\s-]?not[_\s-]?found|no such model|unknown model|invalid model|does not exist or you do not have access|model\b[^.\n]{0,80}\b(?:does not exist|not found|is not supported|not supported|is unavailable)/i;
+const INVALID_KEY = /invalid[_\s-]?api[_\s-]?key|incorrect api key|invalid x-api-key|api[_\s-]?key[^.\n]{0,40}\b(?:invalid|not valid|expired|revoked)/i;
+
+/**
+ * Which fixable refusal a provider's 4xx is, read from its status and body (the body is matched, never kept).
+ * Null when it is none of them, or the failure is of another kind.
+ */
+export function providerRequestReason(
+	failureKind: "access" | "quota" | "rate_limit" | "upstream" | "request",
+	status: number,
+	body: string,
+): ProviderRequestReason | null {
+	const text = (body ?? "").slice(0, REASON_SCAN_CHARS);
+	if (failureKind === "access") return INVALID_KEY.test(text) ? "invalid_key" : null;
+	if (failureKind !== "request") return null;
+	if (status === 413 || CONTEXT_LENGTH.test(text)) return "context_length";
+	if (MODEL_NOT_FOUND.test(text) || (status === 404 && /\bmodel\b/i.test(text))) return "model_not_found";
+	return null;
+}
+
+/**
+ * Typed metadata for retry decisions. The raw provider body is never kept: only the kind of failure, which fixable
+ * refusal it is (`requestReason`), and a sanitized, bounded reason (`detail`) to show the person who made the request.
  */
 export class AiProviderHttpError extends Error {
 	readonly failureKind: "access" | "quota" | "rate_limit" | "upstream" | "request";
+	/** A model the provider does not know, an oversized conversation or a rejected key; null otherwise. */
+	readonly requestReason: ProviderRequestReason | null;
 	readonly retryAfterMs: number | null;
 	/** The provider's reason for refusing the request itself (4xx), sanitized; null when it gave none or the failure is of another kind. */
 	readonly detail: string | null;
@@ -51,6 +83,7 @@ export class AiProviderHttpError extends Error {
 		this.name = "AiProviderHttpError";
 		this.failureKind = /insufficient[_\s-]*(quota|balance)|billing|payment.required|credit.*exhaust/i.test(body)
 			? "quota" : status === 401 || status === 403 ? "access" : status === 429 ? "rate_limit" : status >= 500 ? "upstream" : "request";
+		this.requestReason = providerRequestReason(this.failureKind, status, body);
 		// Only a request the provider refused as such (400, 404, 413, 422: an unknown model, an oversized context, a
 		// bad parameter) carries its reason on: the person can act on it. An access, quota, rate-limit or upstream
 		// failure is described by its kind alone, and whatever diagnostics came with it stay out of the response.

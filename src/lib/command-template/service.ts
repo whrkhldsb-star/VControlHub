@@ -3,6 +3,7 @@ import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { type TeamSession, seesAllCustomers } from "@/lib/auth/team-scope";
+import { TEMPLATE_LIST_LIMIT, TEMPLATE_LIST_MAX_OFFSET } from "./list-limits";
 import { extractTemplateVariables } from "./render";
 import { canMutateTemplate, type TemplateActor } from "./visibility";
 
@@ -91,27 +92,32 @@ export function commandTemplateScopeWhere(session: TeamSession) {
 		: { isBuiltin: true };
 }
 
-export async function listTemplates(limit = 200, session: TeamSession) {
+export async function listTemplates(limit = 200, session: TeamSession, offset = 0) {
 	await seedBuiltinTemplates();
 	const where = commandTemplateScopeWhere(session);
 	return prisma.commandTemplate.findMany({
 		...(Object.keys(where).length > 0 ? { where } : {}),
-		orderBy: [{ isBuiltin: "desc" }, { name: "asc" }],
+		// The id settles equal names, so that one page ends where the next one starts.
+		orderBy: [{ isBuiltin: "desc" }, { name: "asc" }, { id: "asc" }],
+		...(offset > 0 ? { skip: offset } : {}),
 		take: limit,
 		include: { creator: { select: { username: true, displayName: true } } },
 	});
 }
 
-/** How many templates the templates page lists; the rest are not shown, which the page says. */
-export const TEMPLATE_LIST_LIMIT = 200;
+export { TEMPLATE_LIST_LIMIT, TEMPLATE_LIST_MAX_OFFSET };
 
 /**
- * The templates page's list, and whether more exist than it shows. The page listed the first 200 with no
- * word that others existed: a template past them could not be found by its search either.
+ * One page of the templates list (`offset` templates in), whether more follow, and how many there are in all. The
+ * page listed the first 200 with no word that others existed, and a template past them could not be reached: it
+ * says how many it shows of how many, and loads the next page on request.
  */
-export async function listTemplatePage(session: TeamSession, limit = TEMPLATE_LIST_LIMIT) {
-	const rows = await listTemplates(limit + 1, session);
-	return { rows: rows.slice(0, limit), truncated: rows.length > limit, limit };
+export async function listTemplatePage(session: TeamSession, limit = TEMPLATE_LIST_LIMIT, offset = 0) {
+	const start = Math.min(Math.max(0, Math.trunc(offset)), TEMPLATE_LIST_MAX_OFFSET);
+	const rows = await listTemplates(limit + 1, session, start);
+	const where = commandTemplateScopeWhere(session);
+	const total = await prisma.commandTemplate.count(Object.keys(where).length > 0 ? { where } : undefined);
+	return { rows: rows.slice(0, limit), truncated: rows.length > limit, limit, offset: start, total: Math.max(total, start + Math.min(rows.length, limit)) };
 }
 
 export async function createTemplate(input: CreateTemplateInput) {

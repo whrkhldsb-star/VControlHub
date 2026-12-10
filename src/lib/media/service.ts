@@ -247,11 +247,31 @@ export async function indexMediaSourceFolders(
   return indexStorageNodes({ nodes, session: null, readable, limits });
 }
 
+/** What a scan did, for the summary under the scan button (S3-6). */
+export type MediaScanResult = {
+  /** Media-like file entries the caller may read. */
+  scanned: number;
+  /** Entries indexed as media: created + updated + unchanged. */
+  upserted: number;
+  /** Media rows of entries that are gone or no longer media. */
+  removed: number;
+  created: number;
+  updated: number;
+  unchanged: number;
+  byType: { image: number; video: number; audio: number };
+  durationMs: number;
+  indexing?: MediaScanIndexing;
+};
+
+/** Updates sent per transaction; inserts go as one statement per page. */
+const MEDIA_UPDATE_BATCH = 100;
+
 export async function scanMediaFromFileEntries(
   userId?: string,
   session?: TeamSession | null,
   options: { indexFolders?: boolean; indexLimits?: Partial<RecursiveIndexLimits> } = {},
-): Promise<{ scanned: number; upserted: number; removed: number; indexing?: MediaScanIndexing }> {
+): Promise<MediaScanResult> {
+  const startedAt = Date.now();
   const indexing = options.indexFolders ? await indexMediaSourceFolders(session, options.indexLimits) : undefined;
   const nodeScope = session ? activeCustomerTeamWhere(session) : {};
   const readable = session ? await getReadableStorageScope(session) : null;
@@ -306,15 +326,14 @@ export async function scanMediaFromFileEntries(
         },
       },
     });
-  let scanned = 0, upserted = 0, removed = 0;
+  let scanned = 0, upserted = 0, removed = 0, created = 0, updated = 0, unchanged = 0;
+  const byType = { image: 0, video: 0, audio: 0 };
   let scanCursor: { id: string } | undefined;
   for (;;) {
     const page = await fetchScanPage(scanCursor);
-    for (const entry of page) {
-      if (isStorageStagingPath(entry.relativePath) || !readableStoragePath(readable, entry.storageNodeId, entry.relativePath)) continue;
-      scanned++;
-      await indexEntry(entry);
-    }
+    const readablePage = page.filter((entry) => !isStorageStagingPath(entry.relativePath) && readableStoragePath(readable, entry.storageNodeId, entry.relativePath));
+    scanned += readablePage.length;
+    await indexPage(readablePage);
     if (page.length < 1000) break;
     scanCursor = { id: page[page.length - 1]!.id };
   }
@@ -370,47 +389,59 @@ export async function scanMediaFromFileEntries(
       afterId = page[page.length - 1]!.id;
     }
   }
-  return indexing ? { scanned, upserted, removed, indexing } : { scanned, upserted, removed };
-  // N+1 acceptable: Prisma has no batch upsert; each entry needs a per-row
-  // create-or-update with a different `where: { fileEntryId }` and computed
-  // fields (mediaType, indexedMimeType). The loop cannot be collapsed into
-  // updateMany because the "create" path must run when no row exists yet.
-  async function indexEntry(entry: Awaited<ReturnType<typeof fetchScanPage>>[number]) {
-    const mediaType = classifyMedia(
-      entry.mimeType,
-      entry.name || entry.relativePath,
-    );
-    if (!mediaType) return;
-    const indexedMimeType = inferMediaMimeType({
-      mimeType: entry.mimeType,
-      name: entry.name,
-      relativePath: entry.relativePath,
-      mediaType,
-    });
+  const result: MediaScanResult = { scanned, upserted, removed, created, updated, unchanged, byType, durationMs: Date.now() - startedAt };
+  return indexing ? { ...result, indexing } : result;
 
-    await prisma.mediaItem.upsert({
-      where: { fileEntryId: entry.id },
-      update: {
+  /**
+   * One page of entries in a few statements (S3-6): their media rows are read at once, new ones are inserted
+   * in one statement, and only rows whose fields changed are written. The scan used to upsert every entry on
+   * its own — a thousand round trips for a page that usually changed nothing.
+   */
+  async function indexPage(entries: Awaited<ReturnType<typeof fetchScanPage>>) {
+    const media = entries.flatMap((entry) => {
+      const mediaType = classifyMedia(entry.mimeType, entry.name || entry.relativePath);
+      if (!mediaType) return [];
+      const fields = {
         name: entry.name,
         relativePath: entry.relativePath,
-        mimeType: indexedMimeType,
+        mimeType: inferMediaMimeType({ mimeType: entry.mimeType, name: entry.name, relativePath: entry.relativePath, mediaType }),
         mediaType,
         size: entry.size ?? null,
         storageNodeId: entry.storageNodeId,
-      },
-      create: {
-        fileEntryId: entry.id,
-        storageNodeId: entry.storageNodeId,
-        name: entry.name,
-        relativePath: entry.relativePath,
-        mimeType: indexedMimeType,
-        mediaType,
-        size: entry.size ?? null,
-        tags: [],
-        createdBy: userId ?? null,
-      },
+      };
+      return [{ fileEntryId: entry.id, fields }];
     });
-    upserted += 1;
+    if (media.length === 0) return;
+    const existing = await prisma.mediaItem.findMany({
+      where: { fileEntryId: { in: media.map((item) => item.fileEntryId) } },
+      select: { id: true, fileEntryId: true, name: true, relativePath: true, mimeType: true, mediaType: true, size: true, storageNodeId: true },
+    });
+    const byEntry = new Map(existing.map((row) => [row.fileEntryId, row]));
+    const inserts: Prisma.MediaItemCreateManyInput[] = [];
+    const changes: Array<{ id: string; fields: (typeof media)[number]["fields"] }> = [];
+    for (const item of media) {
+      if (item.fields.mediaType in byType) byType[item.fields.mediaType as keyof typeof byType] += 1;
+      const row = byEntry.get(item.fileEntryId);
+      if (!row) {
+        inserts.push({ fileEntryId: item.fileEntryId, ...item.fields, tags: [], createdBy: userId ?? null });
+      } else if (
+        row.name !== item.fields.name || row.relativePath !== item.fields.relativePath || row.mimeType !== item.fields.mimeType
+        || row.mediaType !== item.fields.mediaType || row.storageNodeId !== item.fields.storageNodeId
+        || String(row.size ?? "") !== String(item.fields.size ?? "")
+      ) {
+        changes.push({ id: row.id, fields: item.fields });
+      } else {
+        unchanged += 1;
+      }
+    }
+    // skipDuplicates: a row an upload added since the read above is left to that upload.
+    if (inserts.length) created += (await prisma.mediaItem.createMany({ data: inserts, skipDuplicates: true })).count;
+    for (let start = 0; start < changes.length; start += MEDIA_UPDATE_BATCH) {
+      const batch = changes.slice(start, start + MEDIA_UPDATE_BATCH);
+      await prisma.$transaction(batch.map((change) => prisma.mediaItem.update({ where: { id: change.id }, data: change.fields })));
+      updated += batch.length;
+    }
+    upserted += media.length;
   }
 
 }

@@ -71,6 +71,26 @@ export function FileOperationTasks({ trigger }: {
     latest.current = { addToast, t };
   }, [addToast, t]);
 
+  // A reload forgot what was being watched (S3-2): a copy or move still running lost its badge, its
+  // completion notice and the refresh of the listing. Ask once which jobs are running and watch those as
+  // if they had been submitted here; what already finished is history, neither announced nor refreshed.
+  useEffect(() => {
+    const controller = new AbortController();
+    csrfFetch<{ jobs?: Job[] }>("/api/files/operations", { signal: controller.signal }).then((result) => {
+      if (controller.signal.aborted) return;
+      const listed = result?.jobs ?? [];
+      for (const job of listed) {
+        if (ACTIVE.includes(job.status)) seenActive.current.add(job.id);
+        // A job submitted while this answer was on its way is reported when it finishes, not taken for history.
+        else if (!seenActive.current.has(job.id)) known.current.add(job.id);
+      }
+      if (!listed.some((job) => ACTIVE.includes(job.status))) return;
+      setJobs(listed);
+      setWatching(true);
+    }, () => undefined);
+    return () => controller.abort();
+  }, []);
+
   useEffect(() => {
     const changed = (event: Event) => {
       // A job submitted here is watched even if it finishes before the next poll.

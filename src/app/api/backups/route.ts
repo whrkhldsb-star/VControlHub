@@ -11,7 +11,11 @@ import {
 } from "@/lib/backup/service";
 import { BACKUP_CREATE_JOB_TYPE } from "@/lib/backup/job-worker";
 import { createBackupSchema } from "@/lib/backup/schema";
-import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
+import { createReadStream } from "node:fs";
+import { buildContentDisposition } from "@/lib/http/content-disposition";
+import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
+import { deleteBackupRecord, openBackupArtifact } from "@/lib/backup/record-actions";
 import { prisma } from "@/lib/db";
 import { enqueueJob } from "@/lib/job/service";
 
@@ -24,11 +28,63 @@ import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 import { containsNul } from "@/lib/text/strip-nul";
 export const dynamic = "force-dynamic";
 
+const backupIdQuerySchema = z.object({ id: z.string().trim().min(1).max(128) });
+const backupDownloadQuerySchema = z.object({ download: z.string().trim().min(1).max(128) });
+
 export async function GET(request: Request) {
+  // `?download=<id>`: the artifact of one completed backup (S4-10). A backup holds the database and the
+  // files it was made of, so it is for those who may restore one, not for every reader of the list.
+  if (new URL(request.url).searchParams.has("download")) return downloadBackup(request);
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
     const backups = await listBackupRecords(session);
     return NextResponse.json({ backups, summary: backups.policySummary });
   });
+}
+
+function downloadBackup(request: Request) {
+  return withApiRoute(
+    request,
+    { permission: "backup:restore", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.backup.downloadFailed") },
+    async ({ session }) => {
+      const { download: id } = parseSearchParams(request, backupDownloadQuerySchema);
+      const artifact = await openBackupArtifact({ id, session });
+      await auditUserAction(session.userId, "backup.download", { backupId: artifact.record.id, size: artifact.size }, undefined, artifact.record.teamId ?? null);
+      const stream = createReadStream(artifact.fullPath);
+      return new Response(nodeStreamToWeb(stream), {
+        headers: {
+          "content-type": artifact.fileName.endsWith(".gz") ? "application/gzip" : "application/octet-stream",
+          "content-length": String(artifact.size),
+          "content-disposition": buildContentDisposition("attachment", artifact.fileName),
+          "cache-control": "private, no-store",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "sandbox; default-src 'none'; frame-ancestors 'none'",
+        },
+      });
+    },
+  );
+}
+
+/**
+ * DELETE ?id=<id>: a finished backup and its file (S4-10). Only the retention clean-up could remove one; a
+ * failed or voided record, or a completed backup nobody wants, stayed in the list until it aged out.
+ */
+export async function DELETE(request: Request) {
+  return withApiRoute(
+    request,
+    { permission: "backup:create", rateLimit: GENERAL_WRITE_LIMIT, errorMessage: apiCopy("apiCopy.backup.deleteFailed") },
+    async ({ session }) => {
+      const { id } = parseSearchParams(request, backupIdQuerySchema);
+      const result = await deleteBackupRecord({ id, session });
+      await auditUserAction(session.userId, "backup.delete", {
+        backupId: result.id,
+        type: result.type,
+        status: result.status,
+        filePath: result.filePath,
+        file: result.outcome,
+      }, undefined, null);
+      return NextResponse.json({ deleted: true, id: result.id, file: result.outcome });
+    },
+  );
 }
 
 async function readRequestBody(request: Request) {

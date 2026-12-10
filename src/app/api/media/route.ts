@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { listMediaPage, MEDIA_MAX_PAGE_SIZE, scanMediaFromFileEntries } from "@/lib/media/service";
+import { indexMediaSourceFolders, listMediaPage, MEDIA_MAX_PAGE_SIZE, scanMediaFromFileEntries } from "@/lib/media/service";
 
 import { auditUserAction } from "@/lib/audit/service";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -53,20 +53,41 @@ export async function POST(request: Request) {
       // concurrent full scan that overwrote the first one's results.
       const release = await tryAcquireAdvisoryLock("media-scan", session.currentTeamId ?? "platform");
       if (!release) throw new BusinessError(t("backend.media.scanInProgress"), undefined, 409);
+      const search = new URL(request.url).searchParams;
+      // `?scan=0` only indexes the folders: the scan button runs the two stages as two requests, so it can
+      // say which one is under way instead of one long silent wait (S3-6).
+      if (search.get("scan") === "0") {
+        let indexing: Awaited<ReturnType<typeof indexMediaSourceFolders>>;
+        try {
+          indexing = await indexMediaSourceFolders(session);
+        } finally {
+          await release();
+        }
+        await auditUserAction(session.userId, "media.scan", {
+          stage: "index",
+          indexedDirectories: indexing.directories,
+          indexPartial: indexing.partial,
+          indexErrors: indexing.errorCount,
+        }, undefined, session.currentTeamId);
+        return NextResponse.json({ stage: "index", indexing });
+      }
       let result: Awaited<ReturnType<typeof scanMediaFromFileEntries>>;
       try {
         // The scan reads the file index, so the folders are indexed first, subfolders included (S3-P1-6);
         // `?index=0` scans what is already indexed. Bounded: `indexing.partial` says when part was left out.
-        const indexFolders = new URL(request.url).searchParams.get("index") !== "0";
+        const indexFolders = search.get("index") !== "0";
         result = await scanMediaFromFileEntries(session.userId, session, { indexFolders });
       } finally {
         await release();
       }
-      // The scan reports `upserted`/`removed`; the old `created` field never existed and audited as null.
+      // What the scan indexed (`upserted`), of which new (`created`) and changed (`updated`), and what it removed.
       await auditUserAction(session.userId, "media.scan", {
         scanned: result.scanned,
         upserted: result.upserted,
         removed: result.removed,
+        created: result.created,
+        updated: result.updated,
+        durationMs: result.durationMs,
         ...(result.indexing
           ? { indexedDirectories: result.indexing.directories, indexPartial: result.indexing.partial, indexErrors: result.indexing.errorCount }
           : {}),

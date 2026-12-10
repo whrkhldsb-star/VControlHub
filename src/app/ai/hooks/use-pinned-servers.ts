@@ -21,10 +21,13 @@ export function usePinnedServers({
 	activeConv,
 	onConversationUpdated,
 	addToast,
+	canUseServerTools = false,
 }: {
 	activeConv: ConvItem | null;
 	onConversationUpdated: (conversation: ConvItem) => void;
 	addToast: ToastFn;
+	/** `server:ssh`: pinning a server in a conversation whose server tools are off turns them on (Manual mode). */
+	canUseServerTools?: boolean;
 }) {
 	const { t } = useI18n();
 	const [pending, setPending] = useState<{ conversationId: string; ids: string[] } | null>(null);
@@ -37,11 +40,14 @@ export function usePinnedServers({
 		const unique = Array.from(new Set(ids)).slice(0, MAX_PINNED_SERVERS);
 		const conversationId = activeConv.id;
 		setPending({ conversationId, ids: unique });
+		// A pinned server is a server to work on: the tools that reach it come on with the pin (still Manual, so every
+		// change waits for a confirmation). Without them the pin did nothing until a switch in the settings was found.
+		const enableTools = canUseServerTools && !activeConv.hostingEnabled && unique.length > 0;
 		try {
 			const data = await csrfFetch<{ conversation?: ConvItem }>(`/api/ai/conversations/${conversationId}`, {
 				method: "PATCH",
 				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ pinnedServerIds: unique }),
+				body: JSON.stringify(enableTools ? { pinnedServerIds: unique, hostingEnabled: true } : { pinnedServerIds: unique }),
 			});
 			if (data?.conversation) onConversationUpdated(data.conversation);
 		} catch (error) {
@@ -49,7 +55,7 @@ export function usePinnedServers({
 		} finally {
 			setPending((current) => (current?.conversationId === conversationId && current.ids === unique ? null : current));
 		}
-	}, [activeConv, addToast, onConversationUpdated, t]);
+	}, [activeConv, addToast, canUseServerTools, onConversationUpdated, t]);
 
 	return { pinnedIds, saving: pending !== null && pending.conversationId === activeConv?.id, setPinned };
 }

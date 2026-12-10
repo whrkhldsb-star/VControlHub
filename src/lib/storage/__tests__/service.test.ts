@@ -1305,7 +1305,8 @@ describe("storage service", () => {
       expect(result.healthStatus).toBe("HEALTHY");
       expect(prisma.storageNode.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { id: "node_health_expanded" },
+          // The result is written while the node still has the root that was probed (S3-7).
+          where: expect.objectContaining({ id: "node_health_expanded", driver: "LOCAL", basePath: path.join(tempParent, "${APP_SLUG:-vcontrolhub}", "storage") }),
           data: expect.objectContaining({ healthStatus: "HEALTHY" }),
         }),
       );

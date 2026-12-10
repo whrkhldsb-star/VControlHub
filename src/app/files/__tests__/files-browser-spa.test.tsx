@@ -26,6 +26,13 @@ vi.mock("../recent-downloads-panel", () => ({
 	RecentDownloadsPanel: () => React.createElement("button", { type: "button" }, "打开最近下载"),
 }));
 
+// The task list asks on mount which file operations are running (S3-2): its own suite covers that, and here
+// it would take the answers queued for the listing.
+vi.mock("../file-operation-controls", async (importOriginal) => ({
+	...await importOriginal<typeof import("../file-operation-controls")>(),
+	FileOperationTasks: ({ trigger }: { trigger: (state: { active: number; open: () => void }) => React.ReactNode }) => trigger({ active: 0, open: () => undefined }),
+}));
+
 vi.mock("../file-list-client", () => ({
 	FileListClient: (props: { files: Array<{ name: string }> }) =>
 		React.createElement("div", { "data-testid": "file-list" }, props.files.map((file) => React.createElement("span", { key: file.name }, file.name))),

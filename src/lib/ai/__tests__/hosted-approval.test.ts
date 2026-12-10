@@ -174,7 +174,7 @@ describe("AI hosted action approvals", () => {
 			prismaMock.$queryRaw.mockResolvedValue([{ hostingEnabled: true, automationMode: "PLAN_ONLY" }]);
 
 			await expect(service[method](action.id, method === "confirmHostedAction" ? requester : approver))
-				.rejects.toMatchObject({ name: "BusinessError", message: expect.stringMatching(/plan-only|方案模式/) });
+				.rejects.toMatchObject({ name: "BusinessError", message: expect.stringMatching(/read-only plan|只读规划/) });
 			expect(prismaMock.$queryRaw).toHaveBeenLastCalledWith(expect.any(Array), action.conversationId);
 			expect(prismaMock.aiHostedAction.updateMany).not.toHaveBeenCalled();
 			expect(scheduledTaskServiceMock.toggleScheduledTask).not.toHaveBeenCalled();

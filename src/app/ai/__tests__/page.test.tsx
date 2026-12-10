@@ -104,8 +104,9 @@ describe("/ai page", () => {
 			// "inherit" is resolved: the AI chat policy follows the command policy.
 			aiCommandPolicy: "never",
 			fullAutoAllowCritical: true,
-			maxFullAutoTtlMinutes: 60,
-			defaultFullAutoTtlMinutes: 30,
+			// Full auto lasts up to seven days, four hours unless chosen otherwise.
+			maxFullAutoTtlMinutes: 10_080,
+			defaultFullAutoTtlMinutes: 240,
 		});
 	});
 

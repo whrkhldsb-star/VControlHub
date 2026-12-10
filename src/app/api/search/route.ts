@@ -10,6 +10,7 @@ import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { SERVICE_CATALOG } from "@/lib/quick-service/catalog";
 import { getRemoteApps } from "@/lib/quick-service/app-source-sync";
+import { playbookHref } from "@/lib/ui/deep-links";
 import { quickServiceSearchHref } from "./quick-service-href";
 
 export const dynamic = "force-dynamic";
@@ -89,7 +90,8 @@ export async function GET(request: Request) {
 				id: `playbook:${playbook.id}`,
 				label: playbook.name,
 				description: playbook.description,
-				href: "/playbooks",
+				// The list searched for it and scrolled to it: the bare /playbooks left the hit to be found again.
+				href: playbookHref(playbook.id, playbook.name),
 				icon: "📘",
 				category: "playbook" as const,
 			})));

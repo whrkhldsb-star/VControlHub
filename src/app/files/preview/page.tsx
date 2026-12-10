@@ -1,5 +1,7 @@
 import { firstSearchParams } from "@/lib/http/first-search-param";
 import { requireSession } from "@/lib/auth/require-session";
+import type { SessionPayload } from "@/lib/auth/session";
+import { assertStorageAccess } from "@/lib/storage/access-control";
 import { OFFICE_MIME_TYPES, ARCHIVE_MIME_TYPES, CSV_MIME_TYPES, MARKDOWN_MIME_TYPES, EXTENDED_TEXT_MIME_TYPES } from "@/lib/storage/mime-constants";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { Notice } from "@/components/ui-primitives";
@@ -48,6 +50,20 @@ function detectByExtension(name: string): { isMarkdown: boolean; isCsv: boolean;
 	};
 }
 
+/**
+ * The Edit button only for a viewer who may write this file (S3-1). The link's `editable=1` is what the list
+ * offered when it was made: a link kept from before a grant was narrowed, or typed by hand, opened the
+ * editor for a read-only account, which learnt it on saving. The same check as the save's, on this path.
+ */
+async function mayEditPreviewedFile(session: SessionPayload, nodeId: string, relativePath: string) {
+	if (!nodeId || !relativePath) return false;
+	try {
+		return (await assertStorageAccess({ session, storageNodeId: nodeId, relativePath, operation: "write" })).allowed;
+	} catch {
+		return false;
+	}
+}
+
 function isAllowedPreviewHref(href: string): boolean {
 	if (!href || !href.startsWith("/") || href.startsWith("//")) return false;
 	return ["/api/files/","/api/storage/","/api/media/","/api/images/","/api/share/",
@@ -60,7 +76,7 @@ export default async function FilePreviewPage({ searchParams }: PreviewPageProps
 	for (const [key, value] of Object.entries(query ?? {})) {
 		for (const part of Array.isArray(value) ? value : [value]) if (part !== undefined) address.append(key, part);
 	}
-	await requireSession(`/files/preview${address.size ? `?${address}` : ""}`);
+	const session = await requireSession(`/files/preview${address.size ? `?${address}` : ""}`);
 	const locale = await getServerLocale();
 
 	const params = firstSearchParams(query);
@@ -74,7 +90,7 @@ export default async function FilePreviewPage({ searchParams }: PreviewPageProps
 	const nodeId = params?.nodeId ?? "";
 	const relativePath = params?.relativePath ?? "";
 	const fileEntryId = params?.fileEntryId ?? "";
-	const editable = params?.editable ==="1";
+	const editable = params?.editable === "1" && Boolean(fileEntryId) && await mayEditPreviewedFile(session, nodeId, relativePath);
 	const serverId = params?.serverId ?? "";
 	const reloadUnit = params?.reloadUnit ?? "";
 	const reloadKind:"systemd" |"compose" | undefined =

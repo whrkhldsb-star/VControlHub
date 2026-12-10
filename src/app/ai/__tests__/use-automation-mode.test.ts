@@ -112,10 +112,10 @@ describe("useAutomationMode", () => {
 		expect(patchBodies()).toHaveLength(1);
 		act(() => { result.current.closeFullAutoDialog(); });
 
-		// The next press goes on to Plan instead of opening the dialog again.
+		// The next press wraps around to Manual instead of opening the dialog again (three tiers: no Plan).
 		await act(async () => { result.current.cycleMode(); });
 		expect(result.current.fullAutoDialogOpen).toBe(false);
-		expect(patchBodies().at(-1)).toEqual(["/api/ai/conversations/conv-1", { automationMode: "PLAN_ONLY" }]);
+		expect(patchBodies().at(-1)).toEqual(["/api/ai/conversations/conv-1", { automationMode: "ASSISTED" }]);
 	});
 
 	it("leaves Shift+Tab alone when there is nothing to cycle (server tools off, a single mode)", () => {

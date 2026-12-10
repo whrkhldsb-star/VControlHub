@@ -12,6 +12,7 @@ import { AlertTriangle, Bell, Check, ChevronRight, ClipboardList, Download, Serv
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { cn } from "@/lib/ui/cn";
 import { localizeNotification } from "@/lib/notification/message";
 import { useNotificationLink } from "@/lib/notification/use-notification-link";
@@ -152,8 +153,16 @@ const NotificationRow = memo(function NotificationRow({
 
 export function NotificationListClient({ initialNotifications, initialUnreadCount, initialNow }: Props) {
 	const { t, locale } = useI18n();
-	const parsedNow = Date.parse(initialNow);
-	const nowMs = Number.isFinite(parsedNow) ? parsedNow : 0;
+	// "5 minutes ago" moves on while the page stays open (S4-9): it stayed at the time the server rendered it.
+	// The first value is the server's, so the hydrated page reads as the rendered one.
+	const [nowMs, setNowMs] = useState(() => {
+		const parsedNow = Date.parse(initialNow);
+		return Number.isFinite(parsedNow) ? parsedNow : 0;
+	});
+	useEffect(() => {
+		const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
+		return () => window.clearInterval(timer);
+	}, []);
 	// The list and the unread count change together, in one update: deciding
 	// the count from a stale copy of the list let a delete and a mark-read
 	// that finished together both subtract the same notification.
@@ -161,6 +170,10 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	const setNotifications = useCallback((update: (prev: NotificationItem[]) => NotificationItem[]) =>
 		setView((view) => ({ ...view, notifications: update(view.notifications) })), []);
 	const [error, setError] = useState<string | null>(null);
+	/** What the last bulk deletion did, said once. */
+	const [info, setInfo] = useState<string | null>(null);
+	const [confirmClearRead, setConfirmClearRead] = useState(false);
+	const [clearingRead, setClearingRead] = useState(false);
 	const [hasMore, setHasMore] = useState(initialNotifications.length >= 50);
 	const [loadingMore, setLoadingMore] = useState(false);
 	// Unread-only view: with hundreds of read notifications, finding the new
@@ -239,6 +252,28 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 		}
 	}, [t]);
 
+	/** Delete every read notification at once (S4-9): they could only go one by one. Unread ones stay. */
+	const clearRead = useCallback(async () => {
+		setClearingRead(true);
+		setError(null);
+		setInfo(null);
+		try {
+			const result = await csrfFetch<{ deleted?: number }>("/api/notifications", {
+				method: "PATCH",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify({ action: "deleteRead" }),
+			});
+			setView((view) => ({ ...view, notifications: view.notifications.filter((n) => !n.isRead) }));
+			setInfo(t("notificationsPage.clearRead.done", { count: result?.deleted ?? 0 }));
+			setConfirmClearRead(false);
+		} catch (err) {
+			setError(messageFromError(err, t("notificationsPage.error.clearReadFailed")));
+			setConfirmClearRead(false);
+		} finally {
+			setClearingRead(false);
+		}
+	}, [t]);
+
 	const loadMore = useCallback(async () => {
 		if (loadingMore || !hasMore) return;
 		setLoadingMore(true);
@@ -298,17 +333,36 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	return (
 		<>{header}<div className="space-y-3">
 			{error && <Notice tone="danger" compact onDismiss={() => setError(null)} dismissLabel={t("common.close")}>{error}</Notice>}
+			{info && <Notice tone="success" compact onDismiss={() => setInfo(null)} dismissLabel={t("common.close")}>{info}</Notice>}
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<ToggleChip active={unreadOnly} onClick={() => setUnreadOnly((v) => !v)} ariaLabel={t("notificationsPage.action.unreadOnly")}>
 					{t("notificationsPage.action.unreadOnly")}
 					{unreadCount > 0 ? <CountBadge>{unreadCount}</CountBadge> : null}
 				</ToggleChip>
-				{unreadCount > 0 && (
-					<ActionButton size="sm" variant="ghost" onClick={markAllRead}>
-						{t("notificationsPage.action.markAll")}
-					</ActionButton>
-				)}
+				<div className="flex flex-wrap items-center gap-2">
+					{unreadCount > 0 && (
+						<ActionButton size="sm" variant="ghost" onClick={markAllRead}>
+							{t("notificationsPage.action.markAll")}
+						</ActionButton>
+					)}
+					{/* Also when the read ones are further down: the server clears them all. */}
+					{notifications.some((n) => n.isRead) || hasMore ? (
+						<ActionButton size="sm" variant="ghost" onClick={() => setConfirmClearRead(true)} className="hover:text-[var(--danger)]">
+							{t("notificationsPage.action.clearRead")}
+						</ActionButton>
+					) : null}
+				</div>
 			</div>
+			<ConfirmDialog
+				open={confirmClearRead}
+				title={t("notificationsPage.clearRead.title")}
+				description={t("notificationsPage.clearRead.desc")}
+				cancelLabel={t("common.cancel")}
+				confirmLabel={t("notificationsPage.clearRead.confirm")}
+				busy={clearingRead}
+				onCancel={() => { if (!clearingRead) setConfirmClearRead(false); }}
+				onConfirm={() => void clearRead()}
+			/>
 			{unreadOnly && visible.length === 0 ? (
 				// Nothing unread among the loaded ones: say so (it was a blank area), and whether more may be further down.
 				<EmptyState

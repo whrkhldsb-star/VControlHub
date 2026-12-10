@@ -15,10 +15,12 @@ import { Prisma } from "@prisma/client";
 import { usesWindowsOpenSsh, type StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
 import { sameStorageRoot, storageRootSelect, type StorageRoot } from "@/lib/storage/node-root";
 import { prisma } from "@/lib/db";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { shareDownloadLimitReached, SharePasswordIncorrectError, SharePasswordRequiredError } from "@/lib/share-link/download-accounting";
 import { serviceT } from "@/lib/i18n/service-locale";
-import { SHARE_BATCH_MAX } from "@/lib/share-link/policy";
+import { SHARE_BATCH_MAX, type InactiveShareScope } from "@/lib/share-link/policy";
+import { sharePasswordFingerprint } from "@/lib/share-link/download-ticket";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { assertStorageAccess } from "@/lib/storage/access-control";
@@ -596,7 +598,12 @@ export async function listShareLinkPage(session: ShareListSession, options: Shar
       select: SHARE_LINK_LIST_SELECT,
     }),
   ], { isolationLevel: "RepeatableRead" });
-  return { shares, total, page, pageSize };
+  // Whether each link has a password, for the edit dialog (S3-5): asked apart, so the page's select never
+  // carries the hash itself.
+  const protectedIds = shares.length
+    ? new Set(((await prisma.shareLink.findMany({ where: { id: { in: shares.map((share) => share.id) }, passwordHash: { not: null } }, select: { id: true } })) ?? []).map((row) => row.id))
+    : new Set<string>();
+  return { shares: shares.map((share) => ({ ...share, hasPassword: protectedIds.has(share.id) })), total, page, pageSize };
 }
 
 export async function revokeShareLink(
@@ -622,6 +629,125 @@ export async function revokeShareLink(
   if (!share) throw new NotFoundError(t("backend.shareLink.notFoundOrUnauthorized"));
   return prisma.shareLink.update({ where: { id: share.id }, data: { revokedAt: new Date() }, select: { id: true, revokedAt: true } });
 }
+type ShareManageSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+
+/**
+ * The share links the caller may change: those of the customer in view (an archived customer's stay as they
+ * are), and only their own unless they hold share:manage — the rule of revokeShareLink.
+ */
+function manageableShareWhere(session: ShareManageSession): Prisma.ShareLinkWhereInput {
+  return {
+    AND: [
+      activeCustomerTeamWhere(session) as Prisma.ShareLinkWhereInput,
+      sessionHasPermission(session, "share:manage") ? {} : { createdBy: session.userId },
+    ],
+  };
+}
+
+/** Still serving: not revoked and not past its expiry. */
+function liveShareWhere(now: Date): Prisma.ShareLinkWhereInput {
+  return { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
+}
+
+/** Revoked, or past its expiry: a record that only remains for the list (S3-5). */
+function inactiveShareWhere(now: Date, scope: InactiveShareScope = "inactive"): Prisma.ShareLinkWhereInput {
+  if (scope === "revoked") return { revokedAt: { not: null } };
+  if (scope === "expired") return { revokedAt: null, expiresAt: { lte: now } };
+  return { OR: [{ revokedAt: { not: null } }, { expiresAt: { lte: now } }] };
+}
+
+export type ShareLinkUpdate = {
+  /** Hours from now; null: never expires. */
+  expiresInHours?: number | null;
+  /** null: no limit. */
+  maxDownloads?: number | null;
+  /** A new password; null removes it. Either ends the unlocks made with the old one. */
+  password?: string | null;
+  /** The name the list and the share page show; null or blank: the file's own name. */
+  name?: string | null;
+};
+
+/**
+ * Change an active link's expiry, download limit, password or name (S3-5): the only way to change one used to
+ * be to revoke it and send a new link. A preview-only link keeps having no password and no download limit,
+ * and a revoked or expired one is not brought back to life here.
+ */
+export async function updateShareLink(id: string, session: ShareManageSession, patch: ShareLinkUpdate) {
+  const now = new Date();
+  const share = await prisma.shareLink.findFirst({
+    where: { AND: [{ id }, manageableShareWhere(session)] },
+    select: { id: true, revokedAt: true, expiresAt: true, permissionLevel: true, name: true, path: true },
+  });
+  if (!share) throw new NotFoundError(t("backend.shareLink.notFoundOrUnauthorized"));
+  if (share.revokedAt || (share.expiresAt && share.expiresAt.getTime() <= now.getTime())) {
+    throw new ValidationError(apiCopy("apiCopy.share.editInactive"));
+  }
+  if (typeof patch.password === "string" && !patch.password.trim()) throw new ValidationError(t("backend.shareLink.passwordRequired"));
+  if (share.permissionLevel === "preview" && (typeof patch.password === "string" || (patch.maxDownloads ?? null) !== null)) {
+    throw new ValidationError((await serviceT())("api.share.previewPolicyConflict"));
+  }
+  const data: Prisma.ShareLinkUpdateManyMutationInput = {};
+  if (patch.expiresInHours !== undefined) {
+    data.expiresAt = patch.expiresInHours === null ? null : new Date(now.getTime() + patch.expiresInHours * 60 * 60 * 1000);
+  }
+  if (patch.maxDownloads !== undefined) data.maxDownloads = patch.maxDownloads;
+  if (patch.password !== undefined) data.passwordHash = patch.password === null ? null : await hashSharePassword(patch.password);
+  if (patch.name !== undefined) data.name = patch.name?.trim() || share.path.split("/").filter(Boolean).pop() || share.path;
+  // Written only while the link is still live: a revocation or an expiry that came first stands.
+  const claimed = await prisma.shareLink.updateMany({ where: { AND: [{ id: share.id }, liveShareWhere(new Date())] }, data });
+  if (claimed.count === 0) throw new ConflictError(apiCopy("apiCopy.share.editInactive"));
+  const updated = await prisma.shareLink.findUniqueOrThrow({ where: { id: share.id }, select: { ...SHARE_LINK_LIST_SELECT, passwordHash: true } });
+  const { passwordHash, ...safe } = updated;
+  return { ...safe, hasPassword: Boolean(passwordHash) };
+}
+
+/**
+ * Remove the record of a revoked or expired link, with its access log (S3-5). Revoked and expired links
+ * could only pile up in the list. An active link is revoked first: its token may still be in use.
+ */
+export async function deleteShareLink(id: string, session: ShareManageSession) {
+  const removed = await prisma.shareLink.deleteMany({
+    where: { AND: [{ id }, manageableShareWhere(session), inactiveShareWhere(new Date())] },
+  });
+  if (removed.count > 0) return { id, deleted: true as const };
+  const exists = await prisma.shareLink.findFirst({ where: { AND: [{ id }, manageableShareWhere(session)] }, select: { id: true } });
+  if (exists) throw new ValidationError(apiCopy("apiCopy.share.deleteActive"));
+  throw new NotFoundError(t("backend.shareLink.notFoundOrUnauthorized"));
+}
+
+/** How many links one clean-up removes per statement. */
+const SHARE_PURGE_BATCH = 500;
+
+/** Remove every revoked and/or expired link the caller may manage, in bounded batches. */
+export async function purgeInactiveShareLinks(session: ShareManageSession, scope: InactiveShareScope = "inactive") {
+  const now = new Date();
+  const where: Prisma.ShareLinkWhereInput = { AND: [manageableShareWhere(session), inactiveShareWhere(now, scope)] };
+  let deleted = 0;
+  for (;;) {
+    const ids = (await prisma.shareLink.findMany({ where, select: { id: true }, orderBy: { id: "asc" }, take: SHARE_PURGE_BATCH })).map((row) => row.id);
+    if (ids.length === 0) break;
+    deleted += (await prisma.shareLink.deleteMany({ where: { AND: [where, { id: { in: ids } }] } })).count;
+    if (ids.length < SHARE_PURGE_BATCH) break;
+  }
+  return { deleted, scope };
+}
+
+type TicketGrant = {
+  /** The share an unlock ticket names (readShareDownloadTicket). */
+  authorizedShareId?: string | null;
+  /**
+   * The fingerprint of the password the ticket was issued for. Given (null for an older ticket), a protected
+   * share accepts the ticket only for its current password: changing the password (S3-5) ends every unlock.
+   */
+  authorizedPasswordFingerprint?: string | null;
+};
+
+/** Whether an unlock ticket opens this share. */
+function ticketOpensShare(share: { id: string; passwordHash: string | null }, grant?: TicketGrant | null) {
+  if (!grant?.authorizedShareId || grant.authorizedShareId !== share.id) return false;
+  if (grant.authorizedPasswordFingerprint === undefined || !share.passwordHash) return true;
+  return grant.authorizedPasswordFingerprint === sharePasswordFingerprint(share.passwordHash);
+}
 
 export async function resolveShareToken(
   token: string,
@@ -634,12 +760,20 @@ export async function resolveShareToken(
    * `ignoreDownloadLimit` leaves the limit to the caller, which knows whether
    * this browser was already counted for the file it asks for again.
    */
-  options?: { authorizedShareId?: string | null; claimDownload?: boolean; ignoreDownloadLimit?: boolean },
+  options?: TicketGrant & {
+    claimDownload?: boolean;
+    ignoreDownloadLimit?: boolean;
+    /**
+     * The caller serves the file inline only, as a preview-only link allows (S3-4): such a link is
+     * resolved instead of refused. The caller must not count or offer it as a download.
+     */
+    allowPreview?: boolean;
+  },
 ) {
   const t = await serviceT();
   const share = await loadActiveShare(token);
-  if (share.permissionLevel === "preview") throw new ForbiddenError(t("backend.shareLink.previewOnly"));
-  const hasTicketAuthorization = options?.authorizedShareId === share.id;
+  if (share.permissionLevel === "preview" && !options?.allowPreview) throw new ForbiddenError(t("backend.shareLink.previewOnly"));
+  const hasTicketAuthorization = ticketOpensShare(share, options);
   if (share.passwordHash && !hasTicketAuthorization) {
     if (!password) {
       await recordShareAccess({ shareLinkId: share.id, action: "password_attempt", ip: context?.ip, userAgent: context?.userAgent });
@@ -699,13 +833,13 @@ export async function releaseShareQuotaClaim(shareLinkId: string, receipt: strin
  */
 export async function peekShareToken(
   token: string,
-  context?: { ip?: string; userAgent?: string; password?: string; authorizedShareId?: string | null },
+  context?: TicketGrant & { ip?: string; userAgent?: string; password?: string },
 ) {
   const t = await serviceT();
   const share = await loadActiveShare(token);
 
   const hasPassword = Boolean(share.passwordHash);
-  if (hasPassword && context?.authorizedShareId !== share.id) {
+  if (hasPassword && !ticketOpensShare(share, context)) {
     if (!context?.password) {
       // Password-gated links must not leak path / node / directory listings on the landing page.
       await recordShareAccess({

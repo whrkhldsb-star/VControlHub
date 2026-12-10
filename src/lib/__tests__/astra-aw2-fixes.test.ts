@@ -14,7 +14,7 @@ const db = vi.hoisted(() => ({
   shareLink: { create: vi.fn(), count: vi.fn(), findFirst: vi.fn(), findMany: vi.fn() },
   shareAccessLog: { findMany: vi.fn(), groupBy: vi.fn() }, user: { findUnique: vi.fn() },
   mediaUploadSession: { findFirst: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
-  mediaItem: { upsert: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
+  mediaItem: { upsert: vi.fn(), createMany: vi.fn(), update: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
   syncJob: { findMany: vi.fn(), findFirst: vi.fn(), updateMany: vi.fn() }, syncLog: { create: vi.fn() },
   server: { findMany: vi.fn() }, downloadTask: { updateMany: vi.fn() },
 }));
@@ -330,10 +330,12 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
 
   it("S4B-P2-8: a page of media is indexed and stale rows removed before either next page is fetched", async () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, name: "img.png", relativePath: `docs/${i}.png`, storageNodeId: node.id, mimeType: "image/png" }));
-    db.fileEntry.findMany.mockResolvedValueOnce(rows).mockImplementationOnce(async () => { expect(db.mediaItem.upsert).toHaveBeenCalledTimes(1000); return []; })
+    // The page is written (in one statement since S3-6) before the next one is read.
+    db.fileEntry.findMany.mockResolvedValueOnce(rows).mockImplementationOnce(async () => { expect(db.mediaItem.createMany.mock.calls[0]![0].data).toHaveLength(1000); return []; })
       .mockResolvedValueOnce(rows).mockImplementationOnce(async () => { expect(db.mediaItem.deleteMany).toHaveBeenCalledOnce(); return []; });
     db.mediaItem.findMany.mockResolvedValue([]); db.mediaItem.deleteMany.mockResolvedValue({ count: 1000 });
-    expect(await scanMediaFromFileEntries()).toEqual({ scanned: 1000, upserted: 1000, removed: 1000 });
+    db.mediaItem.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
+    expect(await scanMediaFromFileEntries()).toMatchObject({ scanned: 1000, upserted: 1000, removed: 1000 });
   });
 
   it("S4B-P2-9: a readable download drive beyond 200 invisible destinations reaches the form", async () => {

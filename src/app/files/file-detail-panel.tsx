@@ -112,7 +112,7 @@ export function FileDetailPanel({
 
         <div className="flex flex-wrap gap-2">
           {detailEntry.previewable && canRead && !remoteArchive ? (
-            <ButtonLink href={getPreviewHref(detailEntry)} variant="primary" icon={<Eye aria-hidden />}>
+            <ButtonLink href={getPreviewHref(detailEntry, { canWrite })} variant="primary" icon={<Eye aria-hidden />}>
               {t("fileDetailPanel.preview")}
             </ButtonLink>
           ) : null}

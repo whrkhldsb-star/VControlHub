@@ -71,7 +71,8 @@ export function AiAttachmentsPreview({
   return (
     <>
       {hasAnyPreview && (
-        <div className="px-4 pb-1.5 border-t border-[var(--border)] bg-[var(--surface-subtle)]">
+        // Bounded: many attachments scroll here instead of squeezing the transcript out of a phone screen.
+        <div data-ai-attachments="" className="max-h-32 shrink-0 overflow-y-auto border-t border-[var(--border)] bg-[var(--surface-subtle)] px-3 pb-1.5 sm:px-4">
           <div className="flex flex-wrap gap-2 py-2">
             {imageUrls.map((url, i) => (
               <AttachmentThumb
@@ -151,7 +152,7 @@ export function AiAttachmentsPreview({
       )}
 
       {enableVision && (
-        <div className="px-4 pb-1">
+        <div className="shrink-0 px-3 pb-1 sm:px-4">
           <div className="flex gap-2">
             <input
               value={imageUrlInput}

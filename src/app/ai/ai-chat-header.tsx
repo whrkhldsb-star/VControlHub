@@ -1,5 +1,10 @@
 "use client";
 
+/**
+ * The open conversation's header: one compact row on every screen, so the transcript keeps the height. The title,
+ * the model (one click switches it), the Full auto status with its way out and its renewal, and the settings stay
+ * one tap away; rename, export and clear sit in a "more" menu below the desktop width.
+ */
 import { useRef, useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -8,40 +13,66 @@ import type { ConvItem, ModelInfo, Provider, ModelCapabilities } from "./ai-type
 import { formatCountdown } from "./ai-automation-mode";
 import type { AutomationModeController } from "./hooks/use-automation-mode";
 import { ActionButton } from "@/components/action-button";
-import { Download, Pencil, Settings, Trash2, Zap } from "@/components/icons";
-import { useDismiss } from "@/components/ui/menu";
+import { Download, Pencil, Settings, Trash2, X, Zap } from "@/components/icons";
+import { IconMore } from "@/components/nav-icons";
+import { Chip, IconButton } from "@/components/ui-primitives";
+import { Menu, MenuItem, MenuSeparator, useDismiss } from "@/components/ui/menu";
 
 /**
- * While Full auto is on, its time left ticks in the header beside a one-click way back to Confirm; once it
- * ended, the header says so (the composer's badge says what is in effect).
+ * While Full auto is on, its time left ticks in the header; the badge renews the window (the dialog asks for the new
+ * duration) and the button beside it goes back to Manual at once. Once it ended, the header says so and offers to turn
+ * it on again (the composer's badge says what is in effect).
  */
 function FullAutoStatus({ automation }: { automation: AutomationModeController }) {
   const { t } = useI18n();
   const { effective } = automation;
   if (!automation.hostingEnabled || effective.requested !== "FULL_AUTO") return null;
   if (effective.effective === "FULL_AUTO" && effective.remainingMs !== null) {
-    const time = formatCountdown(effective.remainingMs);
+    const time = formatCountdown(effective.remainingMs, t);
     return (
-      <div data-full-auto-status="active" className="flex flex-wrap items-center gap-1.5">
-        <span
-          role="timer"
-          aria-label={t("aiPage.fullAuto.countdownAria", { time })}
-          className="inline-flex items-center gap-1 rounded-full border border-[var(--danger-border)] bg-[var(--danger-bg)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--danger)]"
+      <div data-full-auto-status="active" className="flex shrink-0 items-center gap-1">
+        {/* The badge is the renewal: one click opens the dialog with the durations, from now. */}
+        <Chip
+          tone="danger"
+          icon={<Zap size={12} aria-hidden className="shrink-0" />}
+          title={t("aiPage.fullAuto.extendTitle", { time })}
+          disabled={automation.busy}
+          onClick={() => automation.requestMode("FULL_AUTO")}
+          data-full-auto-extend=""
+          className="max-w-[10rem] tabular-nums"
         >
-          <Zap size={12} aria-hidden />
-          {t("aiPage.fullAuto.countdown", { time })}
-        </span>
-        <ActionButton size="xs" variant="secondary" loading={automation.busy} onClick={automation.dropToConfirm}>
-          {t("aiPage.fullAuto.drop")}
+          <span role="timer" aria-label={t("aiPage.fullAuto.countdownAria", { time })} className="truncate">
+            <span className="sm:hidden">{time}</span>
+            <span className="hidden sm:inline">{t("aiPage.fullAuto.countdown", { time })}</span>
+          </span>
+        </Chip>
+        <ActionButton
+          size="xs"
+          variant="secondary"
+          loading={automation.busy}
+          onClick={automation.dropToConfirm}
+          aria-label={t("aiPage.fullAuto.drop")}
+          title={t("aiPage.fullAuto.drop")}
+          icon={<X size={12} aria-hidden />}
+        >
+          <span className="hidden sm:inline">{t("aiPage.fullAuto.drop")}</span>
         </ActionButton>
       </div>
     );
   }
   if (effective.reasons.includes("expired")) {
     return (
-      <div data-full-auto-status="expired" className="flex flex-wrap items-center gap-1.5 text-xs text-[var(--warning)]">
-        <span>{t("aiPage.fullAuto.expired")}</span>
-        <ActionButton size="xs" variant="secondary" disabled={automation.busy} onClick={() => automation.requestMode("FULL_AUTO")}>
+      <div data-full-auto-status="expired" className="flex shrink-0 items-center gap-1.5 text-xs text-[var(--warning)]">
+        <span className="hidden md:inline">{t("aiPage.fullAuto.expired")}</span>
+        <span className="hidden sm:inline md:hidden">{t("aiPage.fullAuto.expiredShort")}</span>
+        <ActionButton
+          size="xs"
+          variant="secondary"
+          disabled={automation.busy}
+          onClick={() => automation.requestMode("FULL_AUTO")}
+          title={t("aiPage.fullAuto.expired")}
+          icon={<Zap size={12} aria-hidden />}
+        >
           {t("aiPage.fullAuto.renew")}
         </ActionButton>
       </div>
@@ -61,10 +92,12 @@ interface ChatHeaderProps {
   sidebarShown?: boolean;
   onToggleSidebar: () => void;
   onToggleSettings: () => void;
+  /** The settings sheet is open (the button shows it pressed). */
+  settingsOpen?: boolean;
   onClearMessages: () => void;
   onRenameConv: () => void;
   onExportConv: () => void;
-  /** The conversation's working mode: shows the Full auto countdown and the way back to Confirm. */
+  /** The conversation's working mode: shows the Full auto countdown, its renewal and the way back to Manual. */
   automation?: AutomationModeController;
 }
 
@@ -77,6 +110,7 @@ export function AiChatHeader({
   sidebarShown,
   onToggleSidebar,
   onToggleSettings,
+  settingsOpen = false,
   onClearMessages,
   onRenameConv,
   onExportConv,
@@ -93,22 +127,28 @@ export function AiChatHeader({
     : activeConv.model
       ? [activeConv.model]
       : [];
+  const capabilities = [
+    activeConv.enableVision && t("aiPage.vision"),
+    currentModelCaps.video && t("aiPage.videoCap"),
+    currentModelCaps.audio && t("aiPage.audioCap"),
+    currentModelCaps.document && t("aiPage.documentCap"),
+  ].filter(Boolean).join(t("common.listSeparator"));
 
   return (
-    <header className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-      {!sidebarShown && <button
-        type="button"
-        onClick={onToggleSidebar}
-        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[var(--text-secondary)] transition hover:bg-[var(--surface-hover)]"
-        aria-label={t("common.openSidebar")}
-      >
-        <svg className="h-5 w-5" fill="none" stroke="currentColor" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </button>}
-      <div className="min-w-0 flex-1 basis-[calc(100%-3.5rem)] md:basis-64">
-        <h1 className="ui-title-section line-clamp-2 break-words" title={activeConv.title}>{activeConv.title}</h1>
-        <div ref={menuRef} className="relative mt-0.5">
+    <header
+      data-ai-chat-header=""
+      className="relative flex min-w-0 shrink-0 items-center gap-1.5 border-b border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 sm:gap-2 sm:px-4 sm:py-2"
+    >
+      {!sidebarShown && (
+        <IconButton label={t("common.openSidebar")} onClick={onToggleSidebar}>
+          <svg className="h-5 w-5" fill="none" stroke="currentColor" width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 6h16M4 12h16M4 18h16" />
+          </svg>
+        </IconButton>
+      )}
+      <div className="min-w-0 flex-1">
+        <h1 className="ui-title-section truncate" title={activeConv.title}>{activeConv.title}</h1>
+        <div ref={menuRef} className="relative flex min-w-0 items-center gap-2">
           <button
             type="button"
             disabled={!onQuickSwitchModel || switchableModels.length === 0}
@@ -116,7 +156,7 @@ export function AiChatHeader({
             aria-expanded={modelMenuOpen}
             aria-haspopup="listbox"
             title={t("aiPage.quickSwitchModelTitle")}
-            className="flex max-w-full items-center gap-1 break-words text-xs text-[var(--text-muted)] transition enabled:hover:text-[var(--accent)] disabled:cursor-default"
+            className="flex min-w-0 max-w-full items-center gap-1 text-xs text-[var(--text-muted)] transition enabled:hover:text-[var(--accent)] disabled:cursor-default"
           >
             <span className="truncate">
               {t("aiPage.modelCaps", { provider: activeProvider?.name || t("aiPage.unknown"), model: activeConv.model })}
@@ -127,12 +167,16 @@ export function AiChatHeader({
               </svg>
             )}
           </button>
+          {capabilities ? (
+            // Secondary: on a phone it gives way to the title and the model.
+            <span data-model-capabilities="" className="hidden min-w-0 truncate text-xs text-[var(--text-muted)] md:inline">{capabilities}</span>
+          ) : null}
           {modelMenuOpen && (
             <div
               role="listbox"
               aria-label={t("aiPage.quickSwitchModelTitle")}
               data-popover
-              className="absolute left-0 top-full mt-1 max-h-64 w-72 overflow-y-auto"
+              className="absolute left-0 top-full z-30 mt-1 max-h-64 w-72 max-w-[calc(100vw-2rem)] overflow-y-auto"
             >
               {switchableModels.map((model) => (
                 <button
@@ -158,50 +202,47 @@ export function AiChatHeader({
             </div>
           )}
         </div>
-        <p className="mt-0.5 break-words text-xs text-[var(--text-muted)]">
-          {[
-            activeConv.enableVision && t("aiPage.vision"),
-            currentModelCaps.video && t("aiPage.videoCap"),
-            currentModelCaps.audio && t("aiPage.audioCap"),
-            currentModelCaps.document && t("aiPage.documentCap"),
-          ].filter(Boolean).join(" · ")}
-        </p>
       </div>
-      <div className="flex max-w-full flex-wrap items-center gap-2">
-        {automation ? <FullAutoStatus automation={automation} /> : null}
-        <ActionButton type="button" variant="secondary"
-          onClick={onToggleSettings}
-          aria-label={t("aiPage.settings")}
-          title={t("aiPage.settings")}
-          className="flex h-9 w-9 shrink-0 items-center justify-center !p-0 lg:h-8 lg:w-auto lg:!px-2.5 lg:!text-sm">
-          <Settings size={15} aria-hidden="true" />
-          <span className="hidden lg:ml-1.5 lg:inline">{t("aiPage.settings")}</span>
+      {automation ? <FullAutoStatus automation={automation} /> : null}
+      <ActionButton
+        type="button"
+        size="sm"
+        variant={settingsOpen ? "outline" : "secondary"}
+        onClick={onToggleSettings}
+        aria-label={t("aiPage.settings")}
+        aria-expanded={settingsOpen}
+        title={t("aiPage.settings")}
+        icon={<Settings size={15} aria-hidden="true" />}
+      >
+        <span className="hidden lg:inline">{t("aiPage.settings")}</span>
+      </ActionButton>
+      {/* Desktop: the three actions side by side. Below it: one "more" menu. */}
+      <div className="hidden items-center gap-1.5 lg:flex">
+        <ActionButton type="button" size="sm" variant="secondary" onClick={onRenameConv} aria-label={t("aiPage.rename")} title={t("aiPage.rename")} icon={<Pencil size={15} aria-hidden="true" />}>
+          {t("aiPage.rename")}
         </ActionButton>
-        <ActionButton type="button" variant="danger"
-          onClick={onClearMessages}
-          aria-label={t("aiPage.clearMessagesTitle")}
-          title={t("aiPage.clearMessagesTitle")}
-          className="flex h-9 w-9 shrink-0 items-center justify-center !p-0 lg:h-8 lg:w-auto lg:!px-2.5 lg:!text-sm">
-          <Trash2 size={15} aria-hidden="true" />
-          <span className="hidden lg:ml-1.5 lg:inline">{t("aiPage.clear")}</span>
+        <ActionButton type="button" size="sm" variant="secondary" onClick={onExportConv} aria-label={t("aiPage.exportTitle")} title={t("aiPage.exportTitle")} icon={<Download size={15} aria-hidden="true" />}>
+          {t("aiPage.export")}
         </ActionButton>
-        <ActionButton type="button" variant="secondary"
-          onClick={onRenameConv}
-          aria-label={t("aiPage.rename")}
-          title={t("aiPage.rename")}
-          className="flex h-9 w-9 shrink-0 items-center justify-center !p-0 lg:h-8 lg:w-auto lg:!px-2.5 lg:!text-sm">
-          <Pencil size={15} aria-hidden="true" />
-          <span className="hidden lg:ml-1.5 lg:inline">{t("aiPage.rename")}</span>
-        </ActionButton>
-        <ActionButton type="button" variant="secondary"
-          onClick={onExportConv}
-          aria-label={t("aiPage.exportTitle")}
-          title={t("aiPage.exportTitle")}
-          className="flex h-9 w-9 shrink-0 items-center justify-center !p-0 lg:h-8 lg:w-auto lg:!px-2.5 lg:!text-sm">
-          <Download size={15} aria-hidden="true" />
-          <span className="hidden lg:ml-1.5 lg:inline">{t("aiPage.export")}</span>
+        <ActionButton type="button" size="sm" variant="danger" onClick={onClearMessages} aria-label={t("aiPage.clearMessagesTitle")} title={t("aiPage.clearMessagesTitle")} icon={<Trash2 size={15} aria-hidden="true" />}>
+          {t("aiPage.clear")}
         </ActionButton>
       </div>
+      <Menu
+        label={t("aiPage.header.more")}
+        trigger={<IconMore size={16} aria-hidden />}
+        caret={false}
+        align="end"
+        variant="secondary"
+        size="sm"
+        className="lg:hidden"
+        panelClassName="z-30 w-48"
+      >
+        <MenuItem icon={<Pencil size={14} aria-hidden />} onSelect={onRenameConv}>{t("aiPage.rename")}</MenuItem>
+        <MenuItem icon={<Download size={14} aria-hidden />} onSelect={onExportConv}>{t("aiPage.export")}</MenuItem>
+        <MenuSeparator />
+        <MenuItem danger icon={<Trash2 size={14} aria-hidden />} onSelect={onClearMessages}>{t("aiPage.clear")}</MenuItem>
+      </Menu>
     </header>
   );
 }

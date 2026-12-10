@@ -17,6 +17,7 @@ import { ArrowLeft } from "@/components/icons";
 import { CountBadge } from "@/components/page-shell";
 import { registerActiveWork } from "@/lib/forms/active-work-guard";
 import { commandRequestHref } from "@/lib/ui/deep-links";
+import { linkTargetId, TicketLinkPicker, type TicketLinkCandidate } from "./ticket-link-picker";
 
 export interface TicketUser { id: string; username: string; displayName: string | null; }
 export interface TicketComment { id: string; body: string; createdAt: string; author: TicketUser; }
@@ -144,6 +145,11 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commandIdInput, setCommandIdInput] = useState(initial.relatedCommandId ?? "");
   const [serverIdInput, setServerIdInput] = useState(initial.relatedServerId ?? "");
+  // What was picked in the search below each box (S4-8); the typed text is sent as an id when nothing is.
+  const [commandPick, setCommandPick] = useState<TicketLinkCandidate | null>(null);
+  const [serverPick, setServerPick] = useState<TicketLinkCandidate | null>(null);
+  const commandTarget = linkTargetId(commandPick, commandIdInput);
+  const serverTarget = linkTargetId(serverPick, serverIdInput);
 
   // Bumped by every timeline the page shows: a read that started before a
   // newer one (or before a saved link) must not put the older state back.
@@ -158,8 +164,15 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
       const data = await csrfFetch<TimelineResponse>(`/api/tickets/${ticket.id}/timeline${opts?.cursor ? `?cursor=${encodeURIComponent(opts.cursor)}` : ""}`);
       if (stale()) return;
       setTimeline(prev => opts?.cursor && prev ? { ...data, events: [...data.events, ...prev.events].sort((a, b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)) } : data);
-      if (data.related.command) setCommandIdInput(data.related.command.id);
-      if (data.related.server) setServerIdInput(data.related.server.id);
+      // The linked objects by name, as the pickers show them; the link keeps their ids.
+      if (data.related.command) {
+        setCommandIdInput(data.related.command.title || data.related.command.id);
+        setCommandPick({ id: data.related.command.id, label: data.related.command.title, detail: data.related.command.status });
+      }
+      if (data.related.server) {
+        setServerIdInput(data.related.server.name);
+        setServerPick({ id: data.related.server.id, label: data.related.server.name, detail: data.related.server.host });
+      }
     } catch (e: unknown) {
       if (stale()) return;
       setTimelineError(getErrorMessage(e, t("ticketsDetail.error.timelineFailed")));
@@ -498,16 +511,17 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
             ) : null}
             {canManage && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <input
-                  aria-label={t("ticketsDetail.commandIdPlaceholder")}
-                  className={`${UI_INPUT} min-w-0 flex-1`}
-                  value={commandIdInput}
-                  onChange={(e) => setCommandIdInput(e.target.value)}
-                  placeholder={t("ticketsDetail.commandIdPlaceholder")}
+                <TicketLinkPicker
+                  ticketId={ticket.id}
+                  kind="command"
+                  ariaLabel={t("ticketsDetail.commandIdPlaceholder")}
+                  inputValue={commandIdInput}
+                  onInputChange={(value) => { setCommandIdInput(value); setCommandPick(null); }}
+                  onPick={(candidate) => { setCommandIdInput(candidate.label || candidate.id); setCommandPick(candidate); }}
                 />
                 <ActionButton size="sm" variant="outline"
-                  disabled={saving || !commandIdInput.trim()}
-                  onClick={() => void runLink({ action: "link_command", commandRequestId: commandIdInput.trim() })}>
+                  disabled={saving || !commandTarget}
+                  onClick={() => void runLink({ action: "link_command", commandRequestId: commandTarget })}>
                   {t("ticketsDetail.linkCommand")}
                 </ActionButton>
                 <ActionButton size="sm" variant="secondary"
@@ -533,16 +547,17 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
             ) : null}
             {canManage && (
               <div className="mt-2 flex flex-wrap gap-2">
-                <input
-                  aria-label={t("ticketsDetail.serverIdPlaceholder")}
-                  className={`${UI_INPUT} min-w-0 flex-1`}
-                  value={serverIdInput}
-                  onChange={(e) => setServerIdInput(e.target.value)}
-                  placeholder={t("ticketsDetail.serverIdPlaceholder")}
+                <TicketLinkPicker
+                  ticketId={ticket.id}
+                  kind="server"
+                  ariaLabel={t("ticketsDetail.serverIdPlaceholder")}
+                  inputValue={serverIdInput}
+                  onInputChange={(value) => { setServerIdInput(value); setServerPick(null); }}
+                  onPick={(candidate) => { setServerIdInput(candidate.label || candidate.id); setServerPick(candidate); }}
                 />
                 <ActionButton size="sm" variant="outline"
-                  disabled={saving || !serverIdInput.trim()}
-                  onClick={() => void runLink({ action: "link_server", serverId: serverIdInput.trim() })}>
+                  disabled={saving || !serverTarget}
+                  onClick={() => void runLink({ action: "link_server", serverId: serverTarget })}>
                   {t("ticketsDetail.linkServer")}
                 </ActionButton>
                 <ActionButton size="sm" variant="secondary"

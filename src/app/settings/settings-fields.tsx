@@ -192,7 +192,7 @@ export function SelectField({
     ]
       .filter(Boolean)
       .join(" ") || undefined;
-  const options = field.options ?? [];
+  const options = (field.options ?? []).filter((opt) => !opt.legacy || opt.value === value);
   // If the persisted value isn't one of the listed options (legacy rows,
   // custom edit), still render it as the current selection so users can
   // see and switch away.

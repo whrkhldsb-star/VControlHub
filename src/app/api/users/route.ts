@@ -183,7 +183,7 @@ export async function POST(request: Request) {
   );
 }
 
-/** PATCH: Update user (status, roles, password reset) */
+/** PATCH: Update user (status, password reset, two-factor reset, sign-in unlock, display name) */
 export async function PATCH(request: Request) {
   return withApiRoute(
     request,
@@ -207,6 +207,8 @@ export async function PATCH(request: Request) {
         // An administrator's own second factor is turned off in account security, where a code is required.
         if (userId === session.userId) throw new ValidationError(t("backend.user.twoFactorResetSelf"));
       }
+      // The name a rename gives the account (null shows the username); undefined for every other action.
+      const renamed = userAction === "update_display_name" ? body.displayName?.trim() || null : undefined;
       let data: Prisma.UserUpdateInput | null;
       if (userAction === "reset_2fa") {
         // Ends the account's sessions as well: whoever is signed in with the old factor signs in again.
@@ -222,6 +224,9 @@ export async function PATCH(request: Request) {
       } else if (userAction === "unlock_login") {
         // Lifting a lockout changes nothing of the account itself: its sessions and API tokens stay.
         data = null;
+      } else if (userAction === "update_display_name") {
+        // Only the name the console shows: sessions, API tokens and sign-in state stay. Empty shows the username.
+        data = { displayName: renamed ?? null };
       } else {
         data = userAction === "disable" ? { status: "DISABLED", sessionEpoch: { increment: 1 } } : { status: "ACTIVE" };
       }
@@ -230,18 +235,21 @@ export async function PATCH(request: Request) {
         await lockManagedAccount(tx, session, userId);
         await assertUserInActorScope(session, userId, tx);
         const target = await tx.user.findUnique({
-          where: { id: userId }, select: { username: true, twoFactorEnabled: true, teamMembership: { select: { teamId: true } } },
+          where: { id: userId }, select: { username: true, displayName: true, twoFactorEnabled: true, teamMembership: { select: { teamId: true } } },
         });
         if (!target) throw new NotFoundError(t("backend.user.notFound"));
         if (userAction === "reset_2fa" && !target.twoFactorEnabled) throw new ValidationError(t("api.auth.twoFactor.notEnabled"));
         const teamId = target.teamMembership?.teamId ?? null;
         if (userAction === "disable") await assertAdminAccessMayBeRemoved(userId, tx);
+        // A rename to the name the account already has changes nothing and records nothing.
+        if (renamed !== undefined && renamed === (target.displayName ?? null)) return;
         if (data) {
           await tx.user.update({ where: { id: userId }, data: {
             ...data,
             // A second-factor reset is account recovery for an owner who lost a device: the API tokens they
-            // created stay valid (revoking them silently broke their automation), unlike a disable or a password reset.
-            ...(userAction !== "enable" && userAction !== "reset_2fa" ? { apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: new Date() } } } } : {}),
+            // created stay valid (revoking them silently broke their automation), unlike a disable or a password
+            // reset. A rename touches nothing but the name.
+            ...(userAction === "disable" || userAction === "reset_password" ? { apiTokens: { updateMany: { where: { revokedAt: null }, data: { revokedAt: new Date() } } } } : {}),
           } });
         }
         // The owner who locked themselves out by mistyping must not wait out the lockout after an administrator
@@ -249,9 +257,12 @@ export async function PATCH(request: Request) {
         if (userAction === "unlock_login" || userAction === "reset_password") await clearAccountLoginLockoutsAsync(target.username);
         await writeAuditLog({
           actorType: "USER", actorId: session.userId, teamId,
-          action: userAction === "unlock_login" ? "user.unlock_login" : userAction === "reset_2fa" ? "user.two_factor_reset" : userAction === "reset_password" ? "user.password_reset" : userAction === "disable" ? "user.disable" : "user.enable",
+          action: userAction === "update_display_name" ? "user.display_name_update" : userAction === "unlock_login" ? "user.unlock_login" : userAction === "reset_2fa" ? "user.two_factor_reset" : userAction === "reset_password" ? "user.password_reset" : userAction === "disable" ? "user.disable" : "user.enable",
           severity: userAction === "reset_password" || userAction === "reset_2fa" || userAction === "unlock_login" ? "WARNING" : "INFO",
-          detail: { targetUsername: target.username },
+          // A rename says from what to what: the audit log is read after the old name is gone from every page.
+          detail: renamed !== undefined
+            ? { targetUsername: target.username, previousDisplayName: target.displayName ?? null, displayName: renamed }
+            : { targetUsername: target.username },
         }, tx);
       };
       if (userAction === "disable") await withAdminInvariantLock(update);

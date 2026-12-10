@@ -10,9 +10,11 @@ import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Check, Copy, Eye, EyeOff } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
 
-import { Notice, SegmentedControl } from "@/components/ui-primitives";
+import { FormField, Notice, SegmentedControl } from "@/components/ui-primitives";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
+import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { generateStrongPassword } from "@/lib/user/generate-password";
+import { USER_DISPLAY_NAME_MAX } from "@/lib/user/limits";
 
 type Translate = (k: string, vars?: Record<string, string | number>) => string;
 
@@ -349,6 +351,87 @@ export function UsersResetPasswordDialog({
         onEnter={() => { if (password && !resetting) onConfirm(); }}
       />
       {error ? <Notice tone="danger" compact className="mt-3">{error}</Notice> : null}
+    </Dialog>
+  );
+}
+
+/**
+ * The display name of an account, changed in place: the directory showed it everywhere and offered no way to
+ * correct it after the account was made. Saves only a changed name (an unchanged one closes without a request),
+ * and asks before Cancel drops a typed one.
+ */
+export function UsersDisplayNameDialog({
+  t,
+  username,
+  displayName,
+  saving,
+  error,
+  onCancel,
+  onSave,
+}: {
+  t: Translate;
+  username: string;
+  /** The name the account has now; null shows the username. */
+  displayName: string | null;
+  saving: boolean;
+  /** Why the last save was refused; shown here, where the name is corrected. */
+  error?: string | null;
+  onCancel: () => void;
+  onSave: (displayName: string) => void;
+}) {
+  const [value, setValue] = useState(displayName ?? "");
+  const changed = value.trim() !== (displayName ?? "").trim();
+  const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty: changed, onDiscard: onCancel });
+  const requestClose = () => {
+    if (saving) return;
+    requestDiscard();
+  };
+  const submit = () => {
+    if (saving) return;
+    if (!changed) {
+      onCancel();
+      return;
+    }
+    onSave(value.trim());
+  };
+  return (
+    <Dialog
+      open
+      onClose={requestClose}
+      busy={saving}
+      closeOnBackdrop={false}
+      title={t("usersPage.rename.title", { name: username })}
+      description={t("usersPage.rename.desc")}
+      footer={<>
+        <ActionButton variant="secondary" onClick={requestClose} disabled={saving}>
+          {t("usersPage.action.cancel")}
+        </ActionButton>
+        <ActionButton variant="primary" type="submit" form="user-display-name-form" loading={saving}>
+          {t("common.saveChanges")}
+        </ActionButton>
+      </>}
+    >
+      <form
+        id="user-display-name-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit();
+        }}
+      >
+        <FormField label={t("usersPage.form.displayName")} htmlFor="user-display-name" hint={t("usersPage.rename.hint", { max: USER_DISPLAY_NAME_MAX })}>
+          <input
+            id="user-display-name"
+            value={value}
+            maxLength={USER_DISPLAY_NAME_MAX}
+            autoFocus
+            placeholder={`@${username}`}
+            onChange={(event) => setValue(event.target.value)}
+            data-input className={UI_INPUT}
+          />
+        </FormField>
+      </form>
+      {error ? <Notice tone="danger" compact className="mt-3">{error}</Notice> : null}
+      {discardDialog}
     </Dialog>
   );
 }

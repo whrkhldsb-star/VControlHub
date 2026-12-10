@@ -112,8 +112,13 @@ export type FileSelectionSummary = {
 	selectedCount: number;
 	selectedEntriesCanDelete: boolean;
 	selectedEntriesCanMove: boolean;
-	/** Batch compress is LOCAL-only (server tar). */
+	/** Batch compress is LOCAL-only (server tar); files and folders alike. */
 	selectedEntriesCanCompress: boolean;
+	/**
+	 * The selection could be archived but sits (partly) on a node that is not LOCAL: the toolbar shows
+	 * the action disabled with the reason instead of leaving it out without a word (S3-3).
+	 */
+	selectedEntriesCompressLocalOnly: boolean;
 	allSelected: boolean;
 	someSelected: boolean;
 	selectableFileIds: string[];
@@ -152,12 +157,16 @@ export function getSelectionSummary({
 		selectedFileEntries.every((entry) =>
 			entryCanWrite(entry, { canEditLocalFiles: fallbacks.canEditLocalFiles }),
 		);
-	// `/api/files/compress` only supports LOCAL storage nodes. Hide the
-	// toolbar action for SFTP (or mixed) selections so the UI does not
-	// offer a path that always fails with 400 after the user clicks.
+	// `/api/files/compress` only supports LOCAL storage nodes, where it archives
+	// files and folders (tar recurses into a folder, stores links as links and
+	// leaves out what is in the recycle bin). On SFTP (or mixed) selections the
+	// action is shown disabled with the reason, never offered to fail with 400.
+	const allLocal = selectedFileEntries.every((entry) => entry.storageNodeDriver === "LOCAL");
 	const selectedEntriesCanCompress =
 		selectedEntriesCanMove &&
-		selectedFileEntries.every((entry) => entry.storageNodeDriver === "LOCAL" && entry.entryType === "FILE");
+		allLocal &&
+		selectedFileEntries.every((entry) => entry.entryType === "FILE" || entry.entryType === "DIRECTORY");
+	const selectedEntriesCompressLocalOnly = selectedEntriesCanMove && !allLocal;
 	const allSelected =
 		selectableFiles.length > 0 &&
 		selectableFileIds.every((id) => effectiveSelectedIdSet.has(id));
@@ -170,8 +179,32 @@ export function getSelectionSummary({
 		selectedEntriesCanDelete,
 		selectedEntriesCanMove,
 		selectedEntriesCanCompress,
+		selectedEntriesCompressLocalOnly,
 		allSelected,
 		someSelected: selectedCount > 0 && !allSelected,
 		selectableFileIds,
 	};
+}
+
+/** The longest archive name `/api/files/compress` accepts (before ".tar.gz" is added). */
+export const ARCHIVE_NAME_MAX_LENGTH = 120;
+
+/**
+ * The name the archive dialog proposes: one entry gives its own name ("logs" → "logs.tar.gz"), several a
+ * dated one. The old fixed `selected-<timestamp>.tar.gz` could not be changed at all (S3-3).
+ */
+export function defaultArchiveName(names: readonly string[], now = new Date()) {
+	if (names.length === 1 && names[0]) return `${names[0]}.tar.gz`;
+	const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-");
+	return `archive-${stamp}.tar.gz`;
+}
+
+/** The rule of the compress API's `outputName`: a plain name, no folder, no NUL, at most 120 characters. */
+export function isValidArchiveName(name: string) {
+	const value = name.trim();
+	return value.length > 0
+		&& value.length <= ARCHIVE_NAME_MAX_LENGTH
+		&& !/[/\\\0]/.test(value)
+		&& value !== "."
+		&& value !== "..";
 }

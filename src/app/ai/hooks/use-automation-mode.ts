@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * `useAutomationMode` — the conversation's AI working mode: what is requested, what is in effect (platform
+ * `useAutomationMode` — the conversation's AI working mode (Manual / Auto / Full auto): what is requested, what is in effect (platform
  * ceiling, the account's permissions, the Full auto window), and the changes made from the composer switcher,
  * the header, the settings panel and Shift+Tab. A change is saved at once with PATCH /api/ai/conversations/[id];
  * Full auto first asks for confirmation and a duration.
@@ -49,10 +49,11 @@ export type AutomationModeController = {
 	hostingEnabled: boolean;
 	busy: boolean;
 	fullAutoDialogOpen: boolean;
-	/** Choose a mode (Full auto opens its confirmation first). */
+	/** Choose a tier (Full auto opens its confirmation first; choosing it while it is on renews the window). */
 	requestMode: (mode: AutomationMode) => void;
 	confirmFullAuto: (ttlMinutes: number) => Promise<void>;
 	closeFullAutoDialog: () => void;
+	/** Back to Manual (ASSISTED) at once. */
 	dropToConfirm: () => void;
 	/** Shift+Tab in the composer: true when it changed (or is about to change) the mode. */
 	cycleMode: () => boolean;

@@ -1,6 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/tickets/[id]/timeline — unified ticket ↔ command timeline
+ * GET  /api/tickets/[id]/timeline?candidates=server|command&q=… — what the ticket can be linked to (S4-8)
  * POST /api/tickets/[id]/timeline — link/unlink command or server
  *      { action: "link_command"|"unlink_command"|"link_server"|"unlink_server", commandRequestId?, serverId? }
  */
@@ -9,13 +10,23 @@ import { requestHistoryCursor } from "@/lib/ticket/history-page";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { ForbiddenError } from "@/lib/errors";
+import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import {
   getTicketTimeline,
   linkTicketCommand,
   linkTicketServer,
+  listTicketLinkCandidates,
 } from "@/lib/ticket/timeline";
+
+/** The pickers of the ticket page: servers or recent command requests of its customer, by name or pasted id. */
+const candidateQuerySchema = z.object({
+  candidates: z.enum(["server", "command"]),
+  q: z.string().trim().max(200).optional(),
+});
 
 const postSchema = z.discriminatedUnion("action", [
   z.object({
@@ -48,6 +59,14 @@ export async function GET(
     },
     async ({ session }) => {
       const { id } = await context.params;
+      if (new URL(request.url).searchParams.has("candidates")) {
+        const { candidates: kind, q } = parseSearchParams(request, candidateQuerySchema);
+        // For whoever may change the links: the same permission as the POST below.
+        if (!sessionHasPermission(session, "ticket:manage")) {
+          throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "ticket:manage" }), { permission: "ticket:manage" });
+        }
+        return NextResponse.json({ candidates: await listTicketLinkCandidates({ ticketId: id, kind, q, session }) });
+      }
       const cursor = requestHistoryCursor(request);
       const timeline = cursor ? await getTicketTimeline(id, session, cursor) : await getTicketTimeline(id, session);
       return NextResponse.json(timeline);
