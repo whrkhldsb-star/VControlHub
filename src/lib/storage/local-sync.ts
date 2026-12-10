@@ -10,7 +10,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { readDirectoryIndex, type DirectoryIndexEntry } from "./directory-index";
-import { REVIVED_TOMBSTONE_DATA, removeEmptyTombstones, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone } from "./sync-reconcile";
+import { keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeEmptyTombstones, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone } from "./sync-reconcile";
 import { guessMimeType } from "@/lib/image-bed/constants";
 import {
   expandStorageBasePath,
@@ -258,6 +258,17 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
   // Only prune from a complete inventory. A permission/stat/name error must not
   // make an existing, still-present entry look deleted.
   if (result.errors.length === 0) {
+    // Nor from a root that shows nothing while the index has files in it: that is what a disk that is not
+    // mounted looks like, and pruning from it wiped the node's whole index (FR2-P2-5).
+    const kept = keptIndexOfEmptyRoot({
+      storageNodeId: node.id, driver: "LOCAL", directory,
+      listed: diskRelativePaths.size,
+      liveIndexed: indexedEntries.filter((entry) => !entry.isDeleted).length,
+    });
+    if (kept) {
+      result.errors.push(kept);
+      return result;
+    }
     result.deleted = await pruneStaleEntries(
       node.id,
       indexedEntries,

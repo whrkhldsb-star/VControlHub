@@ -107,8 +107,9 @@ export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: 
 					teamId: target.id,
 					previousTeamId: currentTeamId,
 					credentialsRotated,
-					// Only where a lost receipt was found: the confirmation clears the old Agent's pending writes.
-					fileAgentStopped: Boolean(preview && preview.lostFileReceipts > 0 && fileAgentStopped),
+					// The confirmation clears the old Agent's pending writes: sent where a lost receipt was found, or
+					// where the dry run could not say (the operator ticked it knowing that).
+					fileAgentStopped: fileAgentStopped && (previewFailed || (preview?.lostFileReceipts ?? 0) > 0),
 				}),
 			});
 			addToast("success", t("serverCardActions.transfer.done", { server: serverName, customer: target.name }));
@@ -144,7 +145,14 @@ export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: 
 				</Notice>
 			) : null}
 			{checking && !preview ? <p className="text-xs text-[var(--text-muted)]">{t("serverCardActions.transfer.checking")}</p> : null}
-			{previewFailed ? <Notice tone="warning" compact>{t("serverCardActions.transfer.previewFailed")}</Notice> : null}
+			{previewFailed ? (
+				<Notice tone="warning" compact data-testid="server-transfer-preview-failed">
+					<p>{t("serverCardActions.transfer.previewFailed")}</p>
+					<ActionButton size="xs" variant="secondary" className="mt-2" loading={checking} onClick={() => void check()}>
+						{t("serverCardActions.transfer.retryPreview")}
+					</ActionButton>
+				</Notice>
+			) : null}
 			{preview && !blocked && lostReceipts === 0 ? (
 				<Notice tone="success" compact data-testid="server-transfer-ready">{t("serverCardActions.transfer.ready")}</Notice>
 			) : null}
@@ -180,13 +188,24 @@ export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: 
 					onChange={event => setCredentialsRotated(event.target.checked)} />
 				{t("serverCardActions.transfer.credentialsRotated")}
 			</label>
-			{/* Destructive (it drops the old Agent's pending writes): offered only where such a receipt was found. */}
-			{lostReceipts > 0 ? (
-				<label className="flex items-start gap-2" htmlFor={`file-agent-stopped-${serverId}`}>
-					<input id={`file-agent-stopped-${serverId}`} type="checkbox" checked={fileAgentStopped}
-						onChange={event => setFileAgentStopped(event.target.checked)} />
-					{t("serverCardActions.transfer.fileAgentStopped")}
-				</label>
+			{/*
+				Destructive (it drops the old Agent's pending writes): offered where such a receipt was found. Also
+				where the dry run failed: it could not say whether there is one, and a transfer refused for a lost
+				receipt had no way forward while the confirmation stayed hidden. Required only where one was found.
+			*/}
+			{lostReceipts > 0 || previewFailed ? (
+				<div className="space-y-1">
+					<label className="flex items-start gap-2" htmlFor={`file-agent-stopped-${serverId}`}>
+						<input id={`file-agent-stopped-${serverId}`} type="checkbox" checked={fileAgentStopped}
+							onChange={event => setFileAgentStopped(event.target.checked)} />
+						{t("serverCardActions.transfer.fileAgentStopped")}
+					</label>
+					{previewFailed ? (
+						<p className="text-xs text-[var(--text-muted)]" data-testid="server-transfer-agent-fallback-hint">
+							{t("serverCardActions.transfer.fileAgentStoppedUnknown")}
+						</p>
+					) : null}
+				</div>
 			) : null}
 			<div className="flex gap-2">
 				<ActionButton variant="primary" size="sm" onClick={() => void transfer()}

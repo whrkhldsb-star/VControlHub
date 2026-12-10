@@ -453,12 +453,13 @@ describe("sftp sync pruning", () => {
         server: { teamId: null, id: "srv", origin: "PLATFORM", agentTokenHash: null, host: "203.0.113.20", port: 22, username: "deploy", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX" as const, password: "ENCRYPTED PASSWORD", hostKeySha256: null, sshKey: null },
       } as const;
       type Row = { id: string; relativePath: string; isDeleted: boolean; updatedAt: Date };
-      const rows: Row[] = [{ id: "gone", relativePath: "old.txt", isDeleted: false, updatedAt: new Date("2026-10-25T00:00:00Z") }];
+      // A folder below the root: the root itself is not pruned from a listing that shows nothing (FR2-P2-5).
+      const rows: Row[] = [{ id: "gone", relativePath: "docs/old.txt", isDeleted: false, updatedAt: new Date("2026-10-25T00:00:00Z") }];
       // The listing is read, then another user uploads "new.txt" before the
       // prune reads the index: the listing does not have it.
       listRemoteDirectoryMock.mockImplementationOnce(async () => {
         vi.setSystemTime(new Date("2026-10-26T01:00:05Z"));
-        rows.push({ id: "fresh", relativePath: "new.txt", isDeleted: false, updatedAt: new Date() });
+        rows.push({ id: "fresh", relativePath: "docs/new.txt", isDeleted: false, updatedAt: new Date() });
         return [];
       });
       const matches = (row: Row, where: { id?: { in: string[] }; isDeleted?: boolean; updatedAt?: { lt: Date }; OR?: Array<{ id: string; updatedAt: Date }> }) =>
@@ -475,7 +476,7 @@ describe("sftp sync pruning", () => {
         for (const row of hit) rows.splice(rows.indexOf(row), 1);
         return { count: hit.length };
       });
-      const result = await syncSftpDirectoryEntries({ node, recursive: false });
+      const result = await syncSftpDirectoryEntries({ node, remotePath: "docs", recursive: false });
       expect(rows.find((row) => row.id === "gone")).toBeUndefined();
       expect(rows.find((row) => row.id === "fresh")).toMatchObject({ isDeleted: false });
       expect(prismaMock.fileEntry.updateMany).not.toHaveBeenCalled();
@@ -483,5 +484,78 @@ describe("sftp sync pruning", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+// FR2-P2-5: an SFTP account that lands in a fresh home, or a remote mount that went away, lists the node's
+// root as an empty directory without any error. Pruning from that listing removed the node's whole index, and
+// with it the favourites and tags that hang on the rows by cascade.
+describe("sftp sync of a root that lists as empty", () => {
+  const node = {
+    id: "node_1", name: "remote", teamId: null, driver: "SFTP", basePath: "/data/files",
+    host: null, port: null, username: null, hostKeySha256: null,
+    server: {
+      teamId: null, id: "srv_1", origin: "PLATFORM", agentTokenHash: null, host: "203.0.113.20", port: 22,
+      username: "root", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX" as const,
+      password: "secret", hostKeySha256: null, sshKey: null,
+    },
+  } as const;
+  const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const rootIndex = [
+    { id: "a", relativePath: "a.txt", isDeleted: false, updatedAt: yesterday },
+    { id: "docs", relativePath: "docs", isDeleted: false, updatedAt: yesterday },
+    { id: "binned", relativePath: "binned.txt", isDeleted: true, updatedAt: yesterday },
+  ];
+
+  it("keeps the index while it has live entries, and reports why", async () => {
+    vi.clearAllMocks();
+    listRemoteDirectoryMock.mockResolvedValueOnce([]);
+    prismaMock.$queryRaw.mockResolvedValueOnce(rootIndex);
+
+    const result = await syncSftpDirectoryEntries({ node, recursive: false });
+
+    expect(prismaMock.fileEntry.deleteMany).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ synced: 0, created: 0, updated: 0, deleted: 0 });
+    expect(result.errors).toHaveLength(1);
+    // The two live entries; the recycled one is not what a missing mount would cost.
+    expect(result.errors[0]).toContain("2");
+    expect(result.errors[0]).not.toContain("backend.storage");
+  });
+
+  it("holds nothing back when the listing only has entries the index cannot hold, as long as it has any it can", async () => {
+    vi.clearAllMocks();
+    // A link is not indexed: with nothing else there, the root still counts as showing nothing.
+    listRemoteDirectoryMock.mockResolvedValueOnce([
+      { name: "link", longname: "lrwxrwxrwx link", type: "other", size: 0, modifyTime: 1, accessTime: 1 },
+    ]);
+    prismaMock.$queryRaw.mockResolvedValueOnce(rootIndex);
+    expect((await syncSftpDirectoryEntries({ node, recursive: false })).errors).toHaveLength(1);
+    expect(prismaMock.fileEntry.deleteMany).not.toHaveBeenCalled();
+
+    // One real file is back: the listing is believed again, and what it does not have is forgotten.
+    vi.clearAllMocks();
+    listRemoteDirectoryMock.mockResolvedValueOnce([
+      { name: "a.txt", longname: "-rw-r--r-- a.txt", type: "file", size: 1, modifyTime: 1, accessTime: 1 },
+    ]);
+    prismaMock.fileEntry.findMany.mockResolvedValueOnce([]);
+    prismaMock.fileEntry.createMany.mockResolvedValue({ count: 0 });
+    prismaMock.$queryRaw.mockResolvedValueOnce(rootIndex);
+    prismaMock.fileEntry.deleteMany.mockResolvedValue({ count: 1 });
+    const result = await syncSftpDirectoryEntries({ node, recursive: false });
+    expect(result).toMatchObject({ deleted: 1, errors: [] });
+    expect(prismaMock.fileEntry.deleteMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ OR: [{ id: "docs", updatedAt: yesterday }] }),
+    }));
+  });
+
+  it("still empties the index of a folder below the root that was emptied", async () => {
+    vi.clearAllMocks();
+    listRemoteDirectoryMock.mockResolvedValueOnce([]);
+    prismaMock.$queryRaw.mockResolvedValueOnce([{ id: "old", relativePath: "docs/old.txt", isDeleted: false, updatedAt: yesterday }]);
+    prismaMock.fileEntry.deleteMany.mockResolvedValue({ count: 1 });
+
+    const result = await syncSftpDirectoryEntries({ node, remotePath: "docs", recursive: false });
+
+    expect(result).toMatchObject({ deleted: 1, errors: [] });
   });
 });

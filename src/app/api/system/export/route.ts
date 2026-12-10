@@ -132,7 +132,26 @@ export async function POST(request: Request) {
       if (!isPlatformAdmin(session)) {
         return NextResponse.json({ error: t("backend.system.fullExportWithSecretsRequiresPlatformAdmin", locale) }, { status: 403 });
       }
-      if (!await verifyExportStepUp(session, body.currentPassword)) {
+      // A refused confirmation is recorded too: a signed-in browser asking for every secret of the platform
+      // with a password that is not the account's is what an administrator wants to hear about. It is filed
+      // under the export's own action, marked as denied, so it shows next to the exports that went through.
+      const stepUpDenied = (reason: "password_incorrect" | "refused") => auditUserAction(
+        session.userId,
+        "system.export.full",
+        { outcome: "step_up_denied", reason, exportMode: body.mode, exportScope: body.scope, sourceDomain: new URL(request.url).host || "unknown" },
+        "WARNING",
+        session.currentTeamId ?? null,
+      );
+      let confirmed: boolean;
+      try {
+        confirmed = await verifyExportStepUp(session, body.currentPassword);
+      } catch (error) {
+        // A stale session, or the account's challenge budget used up by earlier wrong passwords.
+        await stepUpDenied("refused");
+        throw error;
+      }
+      if (!confirmed) {
+        await stepUpDenied("password_incorrect");
         return NextResponse.json({ error: t("systemConfig.export.passwordIncorrect", locale) }, { status: 403 });
       }
       return exportResponse({ request, session, mode: body.mode, scope: body.scope, locale });

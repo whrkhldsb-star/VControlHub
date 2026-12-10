@@ -554,6 +554,8 @@ export const en: Record<string, string> = {
 	"serverCardActions.transfer.previewFailed": "Could not check what blocks the transfer. You can still try it; it is checked again when submitted.",
 	"serverCardActions.transfer.blockedTitle": "Resolve these before transferring:",
 	"serverCardActions.transfer.recheck": "Check again",
+	"serverCardActions.transfer.retryPreview": "Retry pre-check",
+	"serverCardActions.transfer.fileAgentStoppedUnknown": "The pre-check failed, so it is not known whether the old file Agent left unconfirmed file writes. Tick this only if the transfer is refused because of them and you have verified that Agent has stopped.",
 	"serverCardActions.transfer.resolve": "Open",
 	"serverCardActions.transfer.stale": "This server was moved or changed after this page was loaded. Reload the page and check its current customer before transferring it.",
 	"serverCardActions.transfer.reload": "Reload page",

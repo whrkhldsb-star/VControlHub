@@ -13,7 +13,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { dockerReadStatus, dockerRequest } from "@/lib/docker/engine-client";
+import { dockerReadStatus, dockerRequest, type DockerEngineResult } from "@/lib/docker/engine-client";
 import { parseDockerStats } from "@/lib/docker/stats";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -22,7 +22,10 @@ import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
-import { annotateControlPlane, assertControlPlaneActionAllowed, classifyControlPlane, findAddressedContainer, type SelfProtectionContainer } from "@/lib/docker/self-protection";
+import {
+  annotateControlPlane, assertControlPlaneActionAllowed, classifyControlPlane, findAddressedContainer, HubTargetUnverifiedError,
+  resolveHubHostTarget, type SelfProtectionContainer,
+} from "@/lib/docker/self-protection";
 
 const containerActionSchema = z.object({
   id: z.string().min(1),
@@ -251,21 +254,31 @@ export async function POST(req: NextRequest) {
       // be undone from here, and the database and the other services need a typed confirmation.
       let selfTarget = false;
       let containers: SelfProtectionContainer[] | null = null;
+      // What the engine is asked to act on. On the hub host: the full id of the container the guard checked, never
+      // the request's own spelling (the daemon takes id prefixes this route does not match).
+      let engineId = id;
+      // The hub host's engine did not answer the list: reported as unavailable below, and nothing is sent to it.
+      let unavailable: DockerEngineResult | null = null;
       if (!serverId && action !== "start") {
+        let listed: DockerEngineResult;
         try {
-          const { result: listed } = await dockerRequest("/containers/json?all=true", {
+          ({ result: listed } = await dockerRequest("/containers/json?all=true", {
             unavailableData: [], loggerScope: "api:docker:containers",
-          });
-          if (listed.ok && Array.isArray(listed.data)) containers = listed.data as SelfProtectionContainer[];
+          }));
         } catch {
-          // An engine that cannot list its containers will not run the action either: its own answer is reported below.
+          // Without the list nothing says whether the target is VControlHub itself: the action is not sent.
+          throw new HubTargetUnverifiedError();
         }
-        if (containers) {
-          const addressed = findAddressedContainer(containers, id);
-          if (addressed) {
-            assertControlPlaneActionAllowed({ containers, targets: [addressed], action, confirmSelfTarget });
-            selfTarget = Boolean(addressed.Id && classifyControlPlane(containers).has(addressed.Id));
-          }
+        if (listed.dockerAvailable === false) {
+          unavailable = listed;
+        } else {
+          if (!listed.ok || !Array.isArray(listed.data)) throw new HubTargetUnverifiedError();
+          containers = listed.data as SelfProtectionContainer[];
+          // A target the list does not hold is refused here (404): it is never left to the daemon to resolve.
+          const addressed = resolveHubHostTarget(containers, id);
+          assertControlPlaneActionAllowed({ containers, targets: [addressed], action, confirmSelfTarget });
+          selfTarget = classifyControlPlane(containers).has(addressed.Id);
+          engineId = addressed.Id;
         }
       }
 
@@ -276,14 +289,14 @@ export async function POST(req: NextRequest) {
       const nameBefore = lookUpNameFirst ? await addressedContainerName(id, nameTarget, containers) : null;
 
       const actionMap: Record<string, { path: string; method: string }> = {
-        start: { path: `/containers/${id}/start`, method: "POST" },
-        stop: { path: `/containers/${id}/stop`, method: "POST" },
-        restart: { path: `/containers/${id}/restart`, method: "POST" },
-        remove: { path: `/containers/${id}?force=true`, method: "DELETE" },
+        start: { path: `/containers/${engineId}/start`, method: "POST" },
+        stop: { path: `/containers/${engineId}/stop`, method: "POST" },
+        restart: { path: `/containers/${engineId}/restart`, method: "POST" },
+        remove: { path: `/containers/${engineId}?force=true`, method: "DELETE" },
       };
 
       const target = actionMap[action]!;
-      const { result } = await dockerRequest(target.path, {
+      const { result } = unavailable ? { result: unavailable } : await dockerRequest(target.path, {
         method: target.method,
         serverId, expectedTeamId, expectedEndpoint,
         unavailableData: {},

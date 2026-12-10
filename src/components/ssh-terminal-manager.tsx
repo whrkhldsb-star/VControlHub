@@ -131,7 +131,7 @@ export function SshTerminalManager({
 		if (tab) panelHandles.current.get(tab.id)?.endSession();
 		onTabClose(index);
 	}, [tabs, onTabClose]);
-	/** The × of a tab: a live shell is closed only once the user confirms it. */
+	/** The × of a tab and the close button of its panel: a live shell is closed only once the user confirms it. */
 	const requestCloseTab = useCallback((index: number) => {
 		const tab = tabs[index];
 		if (closingEndsLiveShell(tab)) setConfirmCloseTabId(tab!.id);
@@ -554,6 +554,9 @@ export function SshTerminalManager({
 							fullscreen={fullscreen}
 							onToggleFullscreen={toggleFullscreen}
 							onClose={() => onTabClose(i)}
+							// The panel's own close button asks like the tab's ×: a connected shell ends only once the
+							// user confirmed it (closeTab then ends it through the panel's handle).
+							onCloseRequest={() => requestCloseTab(i)}
 							onStatusChange={(status) => onStatusChange(tab.id, status)}
 						/>
 					)}</div>)}

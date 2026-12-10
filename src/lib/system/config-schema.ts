@@ -17,6 +17,7 @@ import { z } from "zod";
 
 import { createPlaybookSchema } from "@/lib/playbook/schema";
 import { createServerSchema } from "@/lib/server/schema";
+import { assertRdpHostAllowed } from "@/lib/rdp/protocol";
 import { MAX_SERVER_POLICY_TAGS, POLICY_TAG_REGEX } from "@/lib/command/approval-policy";
 import { createAnnouncementSchema, isAnnouncementWindowValid } from "@/lib/announcement/schema";
 import { isSensitiveKey } from "@/lib/settings/schema";
@@ -448,6 +449,16 @@ const importedServer = serverExportSchema.extend({
   const fields = row.operatingSystem === "WINDOWS" ? createServerSchema.options[1].shape : createServerSchema.options[0].shape;
   for (const key of ["host", "username", "connectionType"] as const) {
     if (!fields[key].safeParse(row[key]).success) ctx.addIssue({ code: "custom", path: [key] });
+  }
+  // A Windows node is a remote-desktop target: the same address rule as a connection applies (a customer's node
+  // a public IPv4 literal; a platform node never the hub itself, a link-local or a metadata address). A package
+  // could otherwise bring in a node that every later connection refuses, or that points the gateway inward.
+  if (row.operatingSystem === "WINDOWS") {
+    try {
+      assertRdpHostAllowed(row.host, row.origin ?? "PLATFORM");
+    } catch {
+      ctx.addIssue({ code: "custom", path: ["host"] });
+    }
   }
 });
 

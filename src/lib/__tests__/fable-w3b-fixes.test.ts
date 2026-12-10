@@ -418,8 +418,10 @@ describe("S3-P2-7: byte ranges on a shared file", () => {
   it("counts a download once: not for a file this browser was counted for, nor for a later range of it", () => {
     const route = source("src/app/api/share/[token]/route.ts");
     expect(route).toContain("const passCovers = viewPass?.covers(share.id, target.targetPath) ?? false;");
-    expect(route).toContain('share.entryType === "FILE" && delivery.start > 0');
-    expect(route).toContain("if (!counted) {");
+    // A later range belongs to a counted download only for the browser that holds its pass. Matching the
+    // access log by address and browser name let anyone continue it (FR2-P2-3) and is gone.
+    expect(route).not.toContain("delivery.start > 0");
+    expect(route).toContain("if (!passCovers) {");
     // The pass is given only after a counted download.
     expect(route).toMatch(/if \(receipt\) \{\s+const pass = extendShareViewPass/);
     // HEAD never counts, as before.

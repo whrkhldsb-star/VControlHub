@@ -159,14 +159,39 @@ describe("GET /api/system/export", () => {
 		);
 	});
 
-	it("exports nothing for a wrong password", async () => {
+	it("exports nothing for a wrong password, and records the refused confirmation as a warning", async () => {
 		session.roles = ["admin"];
 		mocks.verifyStepUp.mockResolvedValue(false);
 		const res = await route.POST(post({ mode: "full", scope: "team", currentPassword: "wrong" }));
 		expect(res.status).toBe(403);
 		expect((await res.json()).error).toMatch(/password/i);
 		expect(mocks.buildExportFile).not.toHaveBeenCalled();
-		expect(mocks.auditUserAction).not.toHaveBeenCalled();
+		// Filed under the export's own action (no new audit code), told apart by its outcome and severity.
+		expect(mocks.auditUserAction).toHaveBeenCalledTimes(1);
+		expect(mocks.auditUserAction).toHaveBeenCalledWith(
+			"u_1",
+			"system.export.full",
+			{ outcome: "step_up_denied", reason: "password_incorrect", exportMode: "full", exportScope: "team", sourceDomain: "vch.example.com" },
+			"WARNING",
+			"team_1",
+		);
+		// The password itself is never written down.
+		expect(JSON.stringify(mocks.auditUserAction.mock.calls)).not.toContain("wrong");
+	});
+
+	it("records a confirmation that was refused outright (stale session, challenge budget used up) and keeps its status", async () => {
+		session.roles = ["admin"];
+		mocks.verifyStepUp.mockRejectedValue(Object.assign(new Error("too many attempts"), { status: 429 }));
+		const res = await route.POST(post({ mode: "full", scope: "global", currentPassword: "whatever" }));
+		expect(res.status).toBe(429);
+		expect(mocks.buildExportFile).not.toHaveBeenCalled();
+		expect(mocks.auditUserAction).toHaveBeenCalledWith(
+			"u_1",
+			"system.export.full",
+			expect.objectContaining({ outcome: "step_up_denied", reason: "refused", exportScope: "global" }),
+			"WARNING",
+			"team_1",
+		);
 	});
 
 	it("refuses a non-administrator before looking at the password, and a body without one", async () => {

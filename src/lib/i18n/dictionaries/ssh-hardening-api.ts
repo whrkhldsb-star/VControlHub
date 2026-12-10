@@ -62,6 +62,8 @@ export const zh: Record<string, string> = {
 	"backend.user.twoFactorResetSelf": "不能在这里重置自己的两步验证，请在“账号安全”中使用验证码关闭",
 	"backend.docker.selfTargetBlocked": "{name} 是 VControlHub 自身正在运行的容器。在这里停止或删除它会让控制台立即不可用，且无法再从页面恢复，操作已被阻止。如确需执行，请登录宿主机用 docker 命令操作。",
 	"backend.docker.selfTargetConfirmRequired": "{name} 属于 VControlHub 自身的控制面（应用、数据库等）。该操作会中断所有用户的访问，需要输入名称进行二次确认后才能执行。",
+	"backend.docker.hubTargetNotFound": "控制中心主机上找不到容器 {id}。请使用容器的完整 ID 或名称；过短或不唯一的 ID 前缀不会被接受。",
+	"backend.docker.hubTargetUnverified": "无法读取控制中心主机的容器列表，不能确认目标是否为 VControlHub 自身的容器，操作未执行。请稍后重试。",
 
 	// ── Server profiles, transfer and remote desktop ──────────────────────
 	"backend.server.duplicateEndpoint": "已有节点使用相同的地址和端口：{name}（{endpoint}）。为避免重复管理同一台服务器，请编辑现有节点，或先删除旧节点再添加；同一公网 IP 上通过不同端口转发的服务器可以分别添加。",
@@ -70,6 +72,7 @@ export const zh: Record<string, string> = {
 	"backend.rdp.gatewayDown": "远程桌面网关（guacd）未运行或无法访问，请管理员检查网关服务。",
 	"backend.rdp.hostNotAllowed": "这个地址不能用作远程桌面目标：控制中心本机、链路本地和云元数据地址都不可用。请填写服务器的 IP 地址（可以是内网、VPN 或 IPv6 地址）或主机名。",
 	"backend.rdp.hostUnresolvable": "无法解析远程桌面主机名 {host}，请检查 DNS 或改用 IP 地址。",
+	"backend.rdp.hostNameNeedsCertificate": "这台 Windows 服务器按主机名登记：连接前会先解析并检查它的地址，再让网关直接连到该地址，因此无法按主机名核对证书。请在节点设置里填写证书的 SHA-256 指纹，或明确勾选忽略证书校验，也可以把地址改为 IP。",
 
 	// ── Settings: notification test and Turnstile key check ───────────────
 	"backend.settings.testChannel.subject": "{app} 测试消息",
@@ -138,6 +141,8 @@ export const en: Record<string, string> = {
 	"backend.user.twoFactorResetSelf": "You cannot reset your own two-factor authentication here; turn it off with a code under Account security",
 	"backend.docker.selfTargetBlocked": "{name} is the container VControlHub itself runs in. Stopping or removing it here takes the console down immediately, with no way to bring it back from this page, so the action was blocked. If you really need to, run the docker command on the host.",
 	"backend.docker.selfTargetConfirmRequired": "{name} belongs to VControlHub's own control plane (application, database and related services). This action interrupts access for every user and needs a second confirmation: type the name to proceed.",
+	"backend.docker.hubTargetNotFound": "No container {id} on the hub host. Use the container's full ID or its name; an ID prefix that is too short or not unique is not accepted.",
+	"backend.docker.hubTargetUnverified": "The hub host's container list could not be read, so it cannot be told whether the target is one of VControlHub's own containers. Nothing was done. Try again shortly.",
 
 	// ── Server profiles, transfer and remote desktop ──────────────────────
 	"backend.server.duplicateEndpoint": "A node already uses this address and port: {name} ({endpoint}). To avoid managing one server twice, edit the existing node or delete it first. Servers forwarded on different ports of one public IP can be added separately.",
@@ -146,6 +151,7 @@ export const en: Record<string, string> = {
 	"backend.rdp.gatewayDown": "The remote desktop gateway (guacd) is not running or cannot be reached. Ask an administrator to check the gateway service.",
 	"backend.rdp.hostNotAllowed": "This address cannot be a remote desktop target: the hub itself, link-local and cloud metadata addresses are not allowed. Enter the server's IP address (private, VPN and IPv6 addresses are fine) or host name.",
 	"backend.rdp.hostUnresolvable": "The remote desktop host name {host} could not be resolved. Check DNS or use an IP address.",
+	"backend.rdp.hostNameNeedsCertificate": "This Windows server is registered by host name. The name is resolved and checked before each connection and the gateway connects to that address, so the certificate cannot be matched against the name. Set the certificate's SHA-256 fingerprint in the node settings, or explicitly choose to ignore certificate verification, or register the node by IP address.",
 
 	// ── Settings: notification test and Turnstile key check ───────────────
 	"backend.settings.testChannel.subject": "{app} test message",

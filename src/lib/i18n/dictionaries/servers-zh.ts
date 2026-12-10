@@ -566,6 +566,8 @@ export const zh: Record<string, string> = {
 	"serverCardActions.transfer.previewFailed": "暂时无法检查转移条件。仍可尝试转移，提交时会再次检查。",
 	"serverCardActions.transfer.blockedTitle": "转移前需要先处理：",
 	"serverCardActions.transfer.recheck": "重新检查",
+	"serverCardActions.transfer.retryPreview": "重试预检",
+	"serverCardActions.transfer.fileAgentStoppedUnknown": "预检失败，无法确认旧文件 Agent 是否留有未回执的文件写入。仅当转移因此被拒绝，且你已核实该 Agent 已停止时才勾选。",
 	"serverCardActions.transfer.resolve": "前往处理",
 	"serverCardActions.transfer.stale": "这台服务器在本页打开后已被转移或修改。请刷新页面，确认它当前所属的客户后再转移。",
 	"serverCardActions.transfer.reload": "刷新页面",

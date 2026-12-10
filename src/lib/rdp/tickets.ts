@@ -9,7 +9,7 @@ import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { config } from "@/lib/config/env";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
-import { assertRdpHostAllowed, assertRdpHostResolvesSafely } from "./protocol";
+import { assertRdpHostAllowed, assertRdpNameCertificatePolicy, resolveRdpConnectAddress } from "./protocol";
 import { t } from "@/lib/i18n/service-translations";
 
 export const hashRdpValue = (value: string) => createHash("sha256").update(value).digest("hex");
@@ -31,10 +31,15 @@ export function rdpOriginAllowed(origin: string) {
   );
 }
 /**
+ * A node a desktop may be opened on. `resolvedAddress` is set for a node registered by host name: the one
+ * address its name was resolved to and checked against, which the gateway is sent to instead of the name.
+ */
+export type RdpTarget = Server & { resolvedAddress?: string };
+/**
  * `resolveHost: false` is for the revalidation of a running desktop: its connection is already made, so a
  * passing DNS hiccup must not end it. The address rule itself (assertRdpHostAllowed) is checked every time.
  */
-export async function getRdpServer(serverId: string, session: TeamSession, options: { resolveHost?: boolean } = {}) {
+export async function getRdpServer(serverId: string, session: TeamSession, options: { resolveHost?: boolean } = {}): Promise<RdpTarget> {
  const server = await prisma.server.findFirst({ where: { AND: [{ id: serverId }, serverTeamWhere(session, "connect")] } });
  // Said as what it is (no such node, or not yours to connect to): a bare 404 read "connection failed".
  if (!server) throw new NotFoundError(t("backend.rdp.serverUnavailable"));
@@ -42,9 +47,13 @@ export async function getRdpServer(serverId: string, session: TeamSession, optio
  rdpCertificateOptions(server);
  // A customer's node: a public IPv4 address. A platform node may be private, IPv6 or a name, which is resolved
  // before a ticket is issued and claimed, never to the hub itself or a metadata address.
- if (options.resolveHost === false) assertRdpHostAllowed(server.host, server.origin);
- else await assertRdpHostResolvesSafely(server.host, server.origin);
- return server;
+ if (options.resolveHost === false) { assertRdpHostAllowed(server.host, server.origin); return server; }
+ const resolvedAddress = await resolveRdpConnectAddress(server.host, server.origin);
+ // A literal comes back as itself: the gateway connects to it as it is written.
+ if (resolvedAddress === server.host.replace(/^\[(.+)\]$/, "$1")) return server;
+ // The name is resolved once, here: the claim of a ticket keeps this address and the gateway connects to it.
+ assertRdpNameCertificatePolicy(server);
+ return { ...server, resolvedAddress };
 }
 export function guacdPort() {
  const port = Number(process.env.GUACD_PORT ?? 4822);
@@ -76,7 +85,7 @@ export async function mintRdpTicket(serverId: string, session: TeamSession, cook
  return token;
 }
 /** Atomic delete is the single-use claim, including across proxy processes. */
-export async function consumeRdpTicket(token: string, session: TeamSession, cookie: string, origin: string, onRevoke?: () => void): Promise<Awaited<ReturnType<typeof getRdpServer>> & { releaseRegistration?: () => void }> {
+export async function consumeRdpTicket(token: string, session: TeamSession, cookie: string, origin: string, onRevoke?: () => void): Promise<RdpTarget & { releaseRegistration?: () => void }> {
  if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !rdpOriginAllowed(origin)) throw new ForbiddenError();
  const ticket = await prisma.rdpTicket.findUnique({ where: { hash: hashRdpValue(token) } });
  if (!ticket || ticket.userId !== session.userId || ticket.teamId !== (session.currentTeamId ?? null) || ticket.sessionHash !== hashRdpValue(cookie) || ticket.origin !== origin || ticket.expiresAt.getTime() <= Date.now()) throw new ForbiddenError();

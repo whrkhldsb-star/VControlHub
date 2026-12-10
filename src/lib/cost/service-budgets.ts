@@ -1,4 +1,4 @@
-import { budgetAlertActionUrl, claimBudgetDeliveries, ensureBudgetDeliveryTable, resetBudgetDeliveries, type BudgetAlertStage } from "./budget-deliveries";
+import { budgetAlertActionUrl, claimBudgetDeliveries, ensureBudgetDeliveryTable, legacyBudgetNoticeCutoff, resetBudgetDeliveries, type BudgetAlertStage } from "./budget-deliveries";
 import { wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
 import { Prisma } from "@prisma/client";
 import { liveCustomerRowsWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
@@ -187,8 +187,15 @@ export async function checkBudgetAlerts(now = new Date(), session?: TeamSession 
 					// (an entry corrected) must not send the lesser notice after the greater one.
 					if (stage === "exhausted") await claimBudgetDeliveries(tx, budget.id, budget.periodStart, managerIds, "threshold");
 					if (users.length) {
-						// Adopt pre-upgrade deliveries while their inbox rows still exist.
-						const legacy = await tx.notification.findMany({ where: { type: "system", actionUrl, userId: { in: users } }, select: { userId: true } });
+						// Adopt deliveries no receipt covers (a pre-ledger release, or one still running during a
+						// rolling upgrade) while their inbox rows still exist. Only a notice sent since the budget
+						// last changed: the link is the same before and after an edit, so an older notice answered
+						// for the budget as it was. Adopted, it took the place of the receipts the edit had just
+						// cleared, and a lowered limit stayed silent for the rest of the period.
+						const legacy = await tx.notification.findMany({
+							where: { type: "system", actionUrl, userId: { in: users }, createdAt: legacyBudgetNoticeCutoff(row.updatedAt) },
+							select: { userId: true },
+						});
 						const sent = new Set(legacy.map(row => row.userId));
 						const data = users.filter(id => !sent.has(id)).map(userId => ({ userId, type: "system", ...content, actionUrl, teamId: budget.teamId ?? null }));
 						if (data.length) pages.push(await tx.notification.createManyAndReturn({ data }));

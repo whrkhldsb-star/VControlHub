@@ -24,6 +24,7 @@ export const zh: Record<string, string> = {
 	"backend.storage.sftpNeedsServer": "SFTP 存储节点必须绑定一台 VPS：节点使用该 VPS 的 SSH 密钥或密码登录。请先在“服务器”页面（/servers）添加这台 VPS，再回来绑定。",
 	"backend.storage.sftpNotBound": "此 SFTP 存储节点没有绑定 VPS，因而没有可用的 SSH 凭据。请先在“服务器”页面（/servers）添加这台 VPS，再编辑该存储节点并绑定它。",
 	"backend.storage.nodeHasActiveShares": "该存储节点还有 {count} 个有效的分享链接（{names}）。请先在“分享”页面撤销这些链接，或等它们过期，再移除节点。",
+	"backend.storage.syncEmptyRootKept": "存储根目录当前显示为空，但索引中仍有 {count} 个条目，因此已保留索引、未作清理。请确认磁盘或远程目录已正常挂载。如果文件确实已全部移除，请在根目录放入任意一个文件后再刷新。",
 	// Access-denial copy for assertStorageAccess decision codes (see
 	// src/lib/storage/access-denied.ts for the code → key mapping).
 	"backend.storageHardening.access.noPermission":
@@ -82,6 +83,7 @@ export const en: Record<string, string> = {
 	"backend.storage.sftpNeedsServer": "An SFTP storage node must be bound to a VPS: it signs in with that server's SSH key or password. Add the VPS under Servers (/servers) first, then bind it here.",
 	"backend.storage.sftpNotBound": "This SFTP storage node is not bound to a VPS, so it has no SSH credentials to sign in with. Add the VPS under Servers (/servers) first, then edit this storage node and bind it.",
 	"backend.storage.nodeHasActiveShares": "This storage node still has {count} active share {count|link|links} ({names}). Revoke {count|it|them} on the Shares page, or wait until {count|it expires|they expire}, before removing the node.",
+	"backend.storage.syncEmptyRootKept": "The storage root is listed as empty while the index still has {count} {count|entry|entries} in it, so the index was kept and nothing was removed. Check that the disk or remote directory is mounted. If the files really were all removed, put any file into the root and refresh.",
 	"backend.storageHardening.access.noPermission":
 		"Missing the storage permission required for this operation",
 	"backend.storageHardening.access.noAccess":

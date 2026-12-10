@@ -196,7 +196,10 @@ fi
 # something to apply, a dump of the database as it is goes to the backup
 # directory first, as pre-migrate-<UTC timestamp>.sql.gz. A failed dump stops
 # the deployment before any migration runs. SKIP_PRE_MIGRATE_BACKUP=true opts
-# out (for example right after a volume snapshot).
+# out (for example right after a volume snapshot). The newest
+# PRE_MIGRATE_BACKUP_KEEP (default 5) snapshots are kept, as in
+# docker-entrypoint.sh: every deployment with a migration added one and none
+# was ever removed, until the backup directory filled the disk.
 if [ "${SKIP_PRE_MIGRATE_BACKUP:-false}" = "true" ]; then
 	echo "WARN: SKIP_PRE_MIGRATE_BACKUP=true，跳过迁移前数据库快照"
 else
@@ -214,6 +217,19 @@ else
 			echo "FAIL: 迁移前数据库快照失败，未应用任何迁移。请修复备份（磁盘空间、pg_dump 版本）后重试，或确认已有快照后使用 SKIP_PRE_MIGRATE_BACKUP=true 重新部署。" >&2
 			exit 1
 		}
+		# Only after the new snapshot is written, and only this script's own
+		# pre-migrate-*.sql.gz files: scheduled and pre-upgrade backups in the
+		# same directory have their own retention.
+		pre_migrate_keep="${PRE_MIGRATE_BACKUP_KEEP:-5}"
+		case "$pre_migrate_keep" in ''|*[!0-9]*) pre_migrate_keep=5 ;; esac
+		[ "$pre_migrate_keep" -ge 1 ] || pre_migrate_keep=1
+		# Names are generated above (no whitespace or newlines); newest first by name,
+		# which sorts by the UTC timestamp and does not depend on file times.
+		# Housekeeping never stops a deployment: the snapshot it needs is already written.
+		sudo -u "$APP_USER" find "$pre_migrate_dir" -maxdepth 1 -type f -name 'pre-migrate-*.sql.gz' -print | sort -r | tail -n +"$((pre_migrate_keep + 1))" | while IFS= read -r pre_migrate_old; do
+			echo "    清理较早的迁移前快照: $pre_migrate_old"
+			sudo -u "$APP_USER" rm -f -- "$pre_migrate_old" || echo "WARN: 无法删除较早的迁移前快照 $pre_migrate_old" >&2
+		done || echo "WARN: 清理较早的迁移前快照失败，已保留全部快照: $pre_migrate_dir" >&2
 	fi
 fi
 sudo -u "$APP_USER" npx prisma migrate deploy

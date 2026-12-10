@@ -1,4 +1,3 @@
-import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 
 /** No password was presented (or the unlock ran out): the page asks for it instead of showing an error. */
@@ -6,30 +5,16 @@ export class SharePasswordRequiredError extends ValidationError {}
 /** A password was presented and is wrong: the one outcome that counts as a guess. */
 export class SharePasswordIncorrectError extends ValidationError {}
 
-/** Whether every download the link allows has been handed out. */
+/**
+ * Whether every download the link allows has been handed out.
+ *
+ * Past this point a file is read only with the signed view pass of a download
+ * that was counted for it (download-ticket.ts). The access log is not asked:
+ * it used to recognise "the client that was just counted" by address and
+ * browser name for six hours, which let any `Range: bytes=1-` request from
+ * such a client (or from anyone sharing its address) read the file again
+ * without being counted (FR2-P2-3).
+ */
 export function shareDownloadLimitReached(share: { maxDownloads: number | null; accessCount: number }) {
   return share.maxDownloads != null && share.accessCount >= share.maxDownloads;
-}
-
-/** How long the ranges of a download belong to the download the same client was counted for. */
-const RECENT_SHARE_DOWNLOAD_MS = 6 * 60 * 60 * 1000;
-
-/**
- * Whether this client (address and browser) was counted for a download of the
- * share a moment ago. The later byte ranges of that download are not another
- * one (S3-P2-7). Without an address nobody is recognised.
- */
-export async function hasRecentShareDownload(shareLinkId: string, ip: string | undefined, userAgent: string | undefined) {
-  if (!ip || ip === "unknown") return false;
-  const found = await prisma.shareAccessLog.findFirst({
-    where: {
-      shareLinkId,
-      action: "download",
-      ip,
-      userAgent: userAgent ?? null,
-      accessedAt: { gt: new Date(Date.now() - RECENT_SHARE_DOWNLOAD_MS) },
-    },
-    select: { id: true },
-  });
-  return found !== null;
 }

@@ -6,6 +6,7 @@ import { lockLiveCustomer, teamCreateData, seesAllCustomers } from "@/lib/auth/t
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { createLogger } from "@/lib/logging";
 
 import { assertOutboundReady } from "./adapters";
 import { eventsWithQueuedDelivery, listOutboundBacklog } from "./outbox";
@@ -26,6 +27,8 @@ import type {
   ItsmEventRecord,
   ItsmProvider,
 } from "./types";
+
+const logger = createLogger("itsm");
 
 type ConnectionSession = Pick<
   SessionPayload,
@@ -140,9 +143,13 @@ export async function listItsmConnections(
   });
   const records = rows.map(toConnectionRecord);
   // Which connections have a ticket stream waiting for an operator. Best effort: the list is still the list
-  // when this read fails.
+  // when this read fails. The failure is logged: swallowed, a list that never showed a backlog looked the
+  // same as one with nothing waiting.
   const backlog = typeof prisma.$queryRaw === "function"
-    ? await listOutboundBacklog(rows.map((row) => row.id)).catch(() => null)
+    ? await listOutboundBacklog(rows.map((row) => row.id)).catch((error: unknown) => {
+      logger.warn("ITSM outbound backlog could not be read; the connection list is shown without it", error, { connections: rows.length });
+      return null;
+    })
     : null;
   if (backlog) {
     for (const record of records) {

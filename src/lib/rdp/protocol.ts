@@ -50,7 +50,7 @@ export const customerRdpHostSchema = rdpHostSchema
  * Where a Windows node may point. A customer's node stays on a public IPv4 literal. A node the platform registered
  * may also be a private, LAN or VPN address, an IPv6 address or a host name — as its SSH servers may — but never
  * the hub itself, a link-local or a metadata address. A host name is checked again by what it resolves to before
- * each connection (assertRdpHostResolvesSafely).
+ * each connection, and the gateway is then sent to that checked address (resolveRdpConnectAddress).
  */
 export function assertRdpHostAllowed(host: string, origin: RdpHostOrigin | null | undefined) {
  if (origin === "CUSTOMER") {
@@ -64,15 +64,32 @@ export function assertRdpHostAllowed(host: string, origin: RdpHostOrigin | null 
  }
 }
 
+const RDP_ADDRESS_LITERAL = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}|[0-9a-f:]*:[0-9a-f:]*(?:\d{1,3}(?:\.\d{1,3}){3})?)$/i;
+
 /**
- * A host name of a platform node, resolved right before a connection: every address it names must be one a
- * desktop may have (see assertRdpHostAllowed), and a name that does not resolve is refused with its own reason.
- * A literal is already checked; a customer's node is never a name.
+ * `host` as an address the gateway can only dial as it is written (brackets dropped), or null when it is, or
+ * could be read as, a name the gateway would look up itself. Syntax only and on the strict side: a canonical
+ * dotted quad, or hexadecimal groups with a colon, which no host name can contain.
  */
-export async function assertRdpHostResolvesSafely(host: string, origin: RdpHostOrigin | null | undefined) {
+export function rdpAddressLiteral(host: string): string | null {
+ const value = host.replace(/^\[(.+)\]$/, "$1");
+ return RDP_ADDRESS_LITERAL.test(value) ? value : null;
+}
+
+/**
+ * The address the gateway connects to for a node, checked once: a literal is itself, and a platform node's host
+ * name is resolved here, right before a connection. Every address the name has must be one a desktop may have
+ * (see assertRdpHostAllowed), and a name that does not resolve is refused with its own reason. A customer's node
+ * is never a name.
+ *
+ * The caller hands guacd the address returned here, never the name. guacd resolving the name a second time was
+ * a rebinding window: a name could answer this check with a server and guacd's lookup, a moment later, with the
+ * hub itself or a metadata address. An IPv4 address is preferred: the gateway often has no IPv6 route.
+ */
+export async function resolveRdpConnectAddress(host: string, origin: RdpHostOrigin | null | undefined): Promise<string> {
  assertRdpHostAllowed(host, origin);
  const value = host.replace(/^\[(.+)\]$/, "$1");
- if (origin === "CUSTOMER" || isIP(value) !== 0) return;
+ if (origin === "CUSTOMER" || isIP(value) !== 0) return value;
  let addresses: Array<{ address: string }>;
  try {
   addresses = await resolveOutboundAddresses(value, AbortSignal.timeout(5_000));
@@ -82,6 +99,23 @@ export async function assertRdpHostResolvesSafely(host: string, origin: RdpHostO
  if (addresses.length === 0) throw new BusinessError(t("backend.rdp.hostUnresolvable", { host: value }));
  if (addresses.some(({ address }) => isIP(address) === 0 || isReservedRdpAddress(address))) {
   throw new ValidationError(t("backend.rdp.hostNotAllowed"));
+ }
+ return (addresses.find(({ address }) => isIP(address) === 4) ?? addresses[0]!).address;
+}
+
+/** The same check, for callers that only need the refusal (see resolveRdpConnectAddress). */
+export async function assertRdpHostResolvesSafely(host: string, origin: RdpHostOrigin | null | undefined) {
+ await resolveRdpConnectAddress(host, origin);
+}
+
+/**
+ * A node reached by name is connected by the address the name was checked against, so the gateway can no longer
+ * match the certificate's name: only a pinned fingerprint, or an explicit decision not to verify, says which
+ * certificate is expected. Refused here with that reason, not left to fail as a certificate error in the gateway.
+ */
+export function assertRdpNameCertificatePolicy(target: { rdpCertificateSha256?: string | null; rdpIgnoreCertificate?: boolean | null }) {
+ if (!target.rdpCertificateSha256 && target.rdpIgnoreCertificate !== true) {
+  throw new BusinessError(t("backend.rdp.hostNameNeedsCertificate"));
  }
 }
 

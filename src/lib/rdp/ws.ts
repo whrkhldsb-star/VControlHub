@@ -9,7 +9,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { auditUserAction } from "@/lib/audit/service";
 import { decrypt } from "@/lib/crypto/service";
 import { checkGuacd, consumeRdpTicket, getRdpServer, guacdPort, rdpEndpointHash, rdpOriginAllowed } from "./tickets";
-import { GuacParser, instruction, validateClientInstruction } from "./protocol";
+import { GuacParser, instruction, rdpAddressLiteral, validateClientInstruction } from "./protocol";
 import { getRdpSessionRuntimeConfig } from "@/lib/runtime-settings/service";
 import { rdpAudioEnabled, rdpClipboardEnabled, rdpImageMimetypes, RDP_AUDIO_MIMETYPES } from "./features";
 import {
@@ -527,6 +527,10 @@ export function setupRdpWebSocket(server: HttpServer) {
      () => close("RDP session authorization expired", 1008));
     releaseRegistration = target.releaseRegistration;
     if (stopped || ws.readyState !== WebSocket.OPEN) { releaseRegistration?.(); return; }
+    // The one address the claim of the ticket checked. guacd is sent there and never resolves a name itself:
+    // its own lookup, a moment after the check, could answer with the hub or a metadata address (DNS rebinding).
+    const connectAddress = target.resolvedAddress ?? rdpAddressLiteral(target.host);
+    if (!connectAddress) throw new Error("RDP host was not resolved");
     stage = "gateway";
     await checkGuacd();
     stage = "setup";
@@ -554,10 +558,10 @@ export function setupRdpWebSocket(server: HttpServer) {
     userId = session.userId; serverId = target.id; teamId = target.teamId;
     users.set(userId, (users.get(userId) ?? 0) + 1); authedSessions++; authenticated = true; releasePreAuth(); clearTimeout(preAuthTimer);
     slotKey = key; liveSessions.set(key, { userId, silentMs, supersede });
-    audit("server.rdp.connecting");
+    audit("server.rdp.connecting", { resolvedAddress: connectAddress });
     let phase: "args" | "authorizing" | "ready" | "stream" = "args";
     const options: Record<string, string> = {
-     hostname: target.host, port: String(target.port), username: target.username,
+     hostname: connectAddress, port: String(target.port), username: target.username,
      domain: target.rdpDomain ?? "",
      security: "nla", ...rdpCertificateOptions(target),
      ...(clipboardAllowed ? {} : { "disable-copy": "true", "disable-paste": "true" }),

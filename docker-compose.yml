@@ -71,6 +71,14 @@ services:
       # kept their history rows. Kept under /app so full backups include it.
       FILE_VERSION_DIR: /app/file-versions
       RUN_MIGRATIONS_ON_START: ${RUN_MIGRATIONS_ON_START:-true}
+      # Before pending migrations are applied to a database that holds data,
+      # the entrypoint writes pre-migrate-<UTC timestamp>.sql.gz to the backup
+      # volume and refuses to migrate when that dump fails. Both switches are
+      # read from the host environment / .env: they were documented but never
+      # reached the container, so SKIP_PRE_MIGRATE_BACKUP=true in .env changed
+      # nothing and the snapshots were always pruned to the default of five.
+      SKIP_PRE_MIGRATE_BACKUP: ${SKIP_PRE_MIGRATE_BACKUP:-false}
+      PRE_MIGRATE_BACKUP_KEEP: ${PRE_MIGRATE_BACKUP_KEEP:-5}
       SEED_ON_START: ${SEED_ON_START:-true}
     ports:
       - "${APP_BIND_HOST:-127.0.0.1}:${APP_PORT:-3000}:3000"

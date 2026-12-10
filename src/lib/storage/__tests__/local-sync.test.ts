@@ -192,8 +192,14 @@ describe("local storage directory sync", () => {
   });
 
   it("prunes only unchanged live rows from the completed inventory", async () => {
+    // Something is still on disk: a root that lists as empty is not pruned from at all (FR2-P2-5, below).
+    await writeFile(path.join(root, "kept.txt"), "kept");
     const row = indexed();
-    prismaMock.$queryRaw.mockResolvedValueOnce([row, indexed({ id: "trash", relativePath: "trash.txt", isDeleted: true })]);
+    prismaMock.$queryRaw.mockResolvedValueOnce([
+      row,
+      indexed({ id: "kept", relativePath: "kept.txt", name: "kept.txt", size: BigInt(4) }),
+      indexed({ id: "trash", relativePath: "trash.txt", isDeleted: true }),
+    ]);
     prismaMock.fileEntry.deleteMany.mockResolvedValueOnce({ count: 1 });
     const result = await sync(root);
     // S3-P1-2: a file removed outside the hub was never deleted in it. Its index row is removed; it used to be
@@ -207,6 +213,66 @@ describe("local storage directory sync", () => {
       },
     });
     expect(result.deleted).toBe(1);
+  });
+
+  // FR2-P2-5: a disk that is not mounted lists as an empty root that reads without error. The sync took
+  // that for the truth and removed every index row of the node, and with them the favourites and tags that
+  // hang on the rows by cascade.
+  describe("a root that lists as empty", () => {
+    it("keeps the index while it has live entries, and reports why", async () => {
+      prismaMock.$queryRaw.mockResolvedValueOnce([
+        indexed(),
+        indexed({ id: "photos", relativePath: "photos", name: "photos", entryType: "DIRECTORY", mimeType: "inode/directory", size: null }),
+        // A leftover of the old sync: cleared by an ordinary sync, not by this one.
+        indexed({ id: "legacy", relativePath: "gone.txt", name: "gone.txt", isDeleted: true, deletedAgentRoot: null }),
+      ]);
+
+      const result = await sync(root);
+
+      expect(prismaMock.fileEntry.deleteMany).not.toHaveBeenCalled();
+      expect(prismaMock.fileEntry.updateMany).not.toHaveBeenCalled();
+      expect(result).toMatchObject({ synced: 0, created: 0, updated: 0, deleted: 0 });
+      // One message, naming how many entries were kept.
+      expect(result.errors).toHaveLength(1);
+      expect(result.errors[0]).toContain("2");
+      expect(result.errors[0]).not.toContain("backend.storage");
+    });
+
+    it("reconciles as usual once anything is in the root again", async () => {
+      await writeFile(path.join(root, "back.txt"), "back");
+      const row = indexed();
+      prismaMock.$queryRaw.mockResolvedValueOnce([row]);
+      prismaMock.fileEntry.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+      const result = await sync(root);
+
+      expect(result).toMatchObject({ created: 1, deleted: 1, errors: [] });
+      expect(prismaMock.fileEntry.deleteMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ isDeleted: false, OR: [{ id: row.id, updatedAt: row.updatedAt }] }),
+      }));
+    });
+
+    it("still empties the index of a folder below the root that was emptied", async () => {
+      await mkdir(path.join(root, "photos"));
+      const row = indexed({ id: "old", relativePath: "photos/old.jpg", name: "old.jpg" });
+      prismaMock.$queryRaw.mockResolvedValueOnce([row]);
+      prismaMock.fileEntry.deleteMany.mockResolvedValueOnce({ count: 1 });
+
+      const result = await syncLocalDirectoryEntries({ node: { id: "node_local", name: "Local", driver: "LOCAL", basePath: root }, relativePath: "photos" });
+
+      expect(result).toMatchObject({ deleted: 1, errors: [] });
+    });
+
+    it("has nothing to hold back when the root's index has no live entry", async () => {
+      const legacy = indexed({ id: "legacy", relativePath: "gone.txt", name: "gone.txt", isDeleted: true, deletedAgentRoot: null });
+      prismaMock.$queryRaw.mockResolvedValueOnce([legacy]);
+      prismaMock.fileEntry.deleteMany.mockResolvedValue({ count: 1 });
+
+      const result = await sync(root);
+
+      expect(result.errors).toEqual([]);
+      expect(prismaMock.fileEntry.deleteMany).toHaveBeenCalledTimes(1);
+    });
   });
 
   // S3-P1-2: the old sync sent every file it found missing to the recycle bin. Those rows hold nothing; a

@@ -87,8 +87,14 @@ export type SshTerminalPanelProps = {
 	operatingSystem?: SshTerminalOperatingSystem;
 	/** When false, the panel is hidden via CSS but keeps its WS + terminal alive. */
 	visible: boolean;
-	/** Called when the user clicks the close button on this tab. */
+	/** Called when the user clicks the close button on this tab, after its shell was ended. */
 	onClose: () => void;
+	/**
+	 * The owner decides about the close button. When given, the button ends nothing and only calls this: the
+	 * owner asks the user first where a live shell would die, and ends it through `endSession` once the close is
+	 * confirmed. Without it the button ends the shell and calls `onClose` at once.
+	 */
+	onCloseRequest?: () => void;
 	/** Called when connection status changes (for tab badge display). */
 	onStatusChange?: (status: TerminalStatus) => void;
 	/** Full screen: the terminal fills the viewport, chrome shrinks to a strip. */
@@ -105,6 +111,7 @@ export function SshTerminalPanel({
 	operatingSystem = "LINUX",
 	visible,
 	onClose,
+	onCloseRequest,
 	onStatusChange,
 	fullscreen = false,
 	onToggleFullscreen,
@@ -467,8 +474,15 @@ export function SshTerminalPanel({
 	// for a reconnect (see ssh-terminal-connection's resumeStore).
 	useImperativeHandle(ref, () => ({ endSession: () => connectionRef.current?.end() }), []);
 
-	/** Closing the tab ends its shell; leaving the page keeps it for a reconnect. */
+	/**
+	 * Closing the tab ends its shell; leaving the page keeps it for a reconnect. Inside the workbench the close
+	 * is the manager's to confirm: this button used to end a connected shell before anybody was asked.
+	 */
 	const closeTerminal = () => {
+		if (onCloseRequest) {
+			onCloseRequest();
+			return;
+		}
 		connectionRef.current?.end();
 		onClose();
 	};

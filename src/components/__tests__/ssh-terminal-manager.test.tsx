@@ -1,5 +1,6 @@
 /** @vitest-environment jsdom */
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { useImperativeHandle, type Ref } from "react";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 
 vi.mock("@/lib/i18n/use-locale", () => ({
@@ -10,6 +11,8 @@ vi.mock("@/lib/i18n/use-locale", () => ({
 }));
 
 const panelMountLog: string[] = [];
+/** Each `endSession` the manager asks of a panel, by server: closing a tab on purpose ends its shell. */
+const endedSessions = vi.hoisted(() => [] as string[]);
 
 vi.mock("@/components/ssh-terminal-panel", () => ({
 	SshTerminalPanel: (props: {
@@ -17,7 +20,12 @@ vi.mock("@/components/ssh-terminal-panel", () => ({
 		visible: boolean;
 		fullscreen?: boolean;
 		onToggleFullscreen?: () => void;
+		onClose: () => void;
+		onCloseRequest?: () => void;
+		ref?: Ref<{ endSession(): void }>;
 	}) => {
+		// The handle the real panel gives the manager (a function component's ref is a prop).
+		useImperativeHandle(props.ref, () => ({ endSession: () => { endedSessions.push(props.serverId); } }), [props.serverId]);
 		// Track mounts via module-level side effect in render (strict-mode may double).
 		// We care that minimize does not unmount: serverId stays present in DOM.
 		return (
@@ -29,6 +37,10 @@ vi.mock("@/components/ssh-terminal-panel", () => ({
 				panel-{props.serverId}
 				<button type="button" onClick={props.onToggleFullscreen} data-testid={`mock-fullscreen-${props.serverId}`}>
 					fullscreen
+				</button>
+				{/* The panel's own close button: with an owner that decides it only asks, as the real panel does. */}
+				<button type="button" onClick={props.onCloseRequest ?? props.onClose} data-testid={`mock-close-${props.serverId}`}>
+					close
 				</button>
 			</div>
 		);
@@ -308,5 +320,52 @@ describe("SshTerminalManager follows the provider's open requests (S2-P1-5)", ()
 		} finally {
 			vi.useRealTimers();
 		}
+	});
+});
+
+describe("SshTerminalManager asks before the panel's own close button ends a live shell", () => {
+	const manager = (status: SshTerminalTab["status"], onTabClose = vi.fn()) => {
+		const view = render(
+			<SshTerminalManager
+				tabs={[{ id: "srv1-1", serverId: "srv1", serverName: "Alpha", host: "1.1.1.1", status }]}
+				activeTabIndex={0} onTabSelect={vi.fn()} onTabClose={onTabClose} onClose={vi.fn()} onStatusChange={vi.fn()}
+			/>,
+		);
+		return { ...view, onTabClose };
+	};
+	beforeEach(() => { endedSessions.length = 0; });
+
+	it("opens the confirmation and ends nothing until it is confirmed", () => {
+		const { onTabClose } = manager("connected");
+		fireEvent.click(screen.getByTestId("mock-close-srv1"));
+		// The shell is still there: nothing was ended and the tab stays.
+		const dialog = screen.getByRole("dialog");
+		expect(within(dialog).getByText("sshTerminalManager.closeConnectedDescription")).toBeInTheDocument();
+		expect(endedSessions).toEqual([]);
+		expect(onTabClose).not.toHaveBeenCalled();
+
+		fireEvent.click(within(dialog).getByRole("button", { name: "sshTerminalManager.closeConnectedConfirm" }));
+		expect(endedSessions).toEqual(["srv1"]);
+		expect(onTabClose).toHaveBeenCalledTimes(1);
+		expect(onTabClose).toHaveBeenCalledWith(0);
+	});
+
+	it("keeps the shell when the confirmation is cancelled", () => {
+		const { onTabClose } = manager("connected");
+		fireEvent.click(screen.getByTestId("mock-close-srv1"));
+		fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "common.cancel" }));
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		expect(endedSessions).toEqual([]);
+		expect(onTabClose).not.toHaveBeenCalled();
+		expect(screen.getByTestId("mock-panel-srv1")).toBeInTheDocument();
+	});
+
+	it.each(["connecting", "error", "closed"] as const)("closes a %s tab at once: no live shell is lost", (status) => {
+		const { onTabClose } = manager(status);
+		fireEvent.click(screen.getByTestId("mock-close-srv1"));
+		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+		// The session is still ended on purpose (a kept shell must not linger), exactly once.
+		expect(endedSessions).toEqual(["srv1"]);
+		expect(onTabClose).toHaveBeenCalledWith(0);
 	});
 });

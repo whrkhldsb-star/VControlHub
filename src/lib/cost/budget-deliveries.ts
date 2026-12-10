@@ -26,6 +26,22 @@ export function budgetAlertActionUrl(budgetId: string, periodStart: string, stag
 	return stage === "exhausted" ? `${base}&stage=exhausted` : base;
 }
 
+/**
+ * Which inbox notices may stand in for a missing receipt: those sent after the budget was last written.
+ *
+ * A notice carries the budget and the period in its link, not the limit or threshold it was sent for. An edit
+ * of those clears the period's receipts ({@link resetBudgetDeliveries}) so the budget alerts again, and the
+ * notices of the old condition are still in the inbox under the same link: counted as deliveries, they undid
+ * the reset in the very next check (and in the installer's backfill). Strictly after: a notice written in the
+ * same millisecond as the edit is taken for the older one, which costs at most one repeated alert.
+ *
+ * Any edit moves `updatedAt`, a rename included. That matters only where no receipt exists (a pre-ledger
+ * release delivered the notice): there the price of a rename is again one repeated alert, never a missed one.
+ */
+export function legacyBudgetNoticeCutoff(budgetUpdatedAt: Date): { gt: Date } {
+	return { gt: budgetUpdatedAt };
+}
+
 // Native installers provision the ledger with the migration role. Existing
 // installations can initialize it on first use. Ordinary checks need only DML.
 export async function ensureBudgetDeliveryTable({ backfill = false } = {}) {
@@ -47,6 +63,9 @@ export async function ensureBudgetDeliveryTable({ backfill = false } = {}) {
 		}
 		// Capture surviving receipts at rollout, before users can delete their
 		// old inbox rows. Every budget period starts on the first of a month.
+		// Only notices sent since the budget last changed (legacyBudgetNoticeCutoff):
+		// the installers run this on every upgrade, and a notice of the limit a
+		// budget had before its edit must not restore the receipts the edit cleared.
 		await tx.$executeRaw`
 			INSERT INTO cost_budget_alert_deliveries (budget_id, period_start, user_id)
 			SELECT b.id, link.parts[2]::date, n."userId"
@@ -55,6 +74,7 @@ export async function ensureBudgetDeliveryTable({ backfill = false } = {}) {
 				'^/cost-summary[?]budget=([^&]+)&periodStart=((?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-01)$') AS link(parts)
 			JOIN cost_budgets b ON b.id = link.parts[1] AND b."teamId" IS NOT DISTINCT FROM n."teamId"
 			WHERE n.type = 'system' AND (n."messageCode" = 'costBudgetAlert' OR n."messageCode" IS NULL)
+				AND n."createdAt" > b."updatedAt"
 			ON CONFLICT DO NOTHING`;
 		// The over-limit notices, filed under the second of the month like their receipts.
 		await tx.$executeRaw`
@@ -65,6 +85,7 @@ export async function ensureBudgetDeliveryTable({ backfill = false } = {}) {
 				'^/cost-summary[?]budget=([^&]+)&periodStart=((?!0000)[0-9]{4}-(?:0[1-9]|1[0-2])-01)&stage=exhausted$') AS link(parts)
 			JOIN cost_budgets b ON b.id = link.parts[1] AND b."teamId" IS NOT DISTINCT FROM n."teamId"
 			WHERE n.type = 'system' AND n."messageCode" = 'costBudgetExhausted'
+				AND n."createdAt" > b."updatedAt"
 			ON CONFLICT DO NOTHING`;
 	}, { timeout: 120_000 });
 }

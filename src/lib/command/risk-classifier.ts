@@ -18,7 +18,7 @@ import { commandMentionsSensitivePath } from "./sensitive-paths";
 
 export type CommandRiskLevel = "low" | "medium" | "high" | "critical";
 
-export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v3";
+export const COMMAND_RISK_CLASSIFIER_VERSION = "r19.v4";
 
 const RISK_RANK: Record<CommandRiskLevel, number> = {
   low: 0,
@@ -594,6 +594,12 @@ export type ShellChain = {
  * Substitution is reported as unsafe wherever the shell would still perform it: `$(` and backticks outside
  * single quotes (double quotes do not stop them), `<(` / `>(` outside quotes. A lone `&` that is not part of a
  * redirection (`>&`, `<&`, `&>`) runs the statement in the background and is unsafe too.
+ *
+ * A comment is unsafe as well. The shell drops everything from an unquoted `#` that starts a word to the end of
+ * the line, quotes included, while this parser would open a string at a quote inside the comment and read the
+ * lines after it as text (`echo ok # don't` + newline + `kubectl delete ns prod # it's` is two commands, not one
+ * `echo`). Nothing after such a `#` can be trusted to be what the shell runs, so the command is never judged
+ * statement by statement.
  */
 export function parseShellChain(command: string): ShellChain {
   const statements: string[][] = [];
@@ -634,6 +640,8 @@ export function parseShellChain(command: string): ShellChain {
     if (ch === "'") { inSingle = true; current += ch; continue; }
     if (ch === '"') { inDouble = true; current += ch; continue; }
     if ((ch === "<" || ch === ">") && next === "(") unsafe = true;
+    // A word starts at the beginning of a segment, after a blank or after an operator character.
+    if (ch === "#" && (current === "" || /[\s()<>&]$/.test(current))) unsafe = true;
     if (ch === "\n" || ch === ";") { endStatement(ch); continue; }
     if (ch === "&" && next === "&") { endStatement("&&"); i += 1; continue; }
     if (ch === "|" && next === "|") { endStatement("||"); i += 1; continue; }
@@ -1142,13 +1150,21 @@ const CURL_NUMERIC_VALUE_FLAGS = new Set(["-m", "--max-time", "--connect-timeout
 const CURL_LOOPBACK_URL = /^(?:https?:\/\/)?(?:localhost|127(?:\.\d{1,3}){3})(?::\d{1,5})?(?:[/?][A-Za-z0-9._~\-/%?&=+,:]*)?$/i;
 
 /**
+ * A `-w` format that only prints: literal text, `\n` `\r` `\t` `\\`, `%%` and plain `%{variable}` (`%{http_code}`,
+ * `%{time_total}`). An allowlist, because the other `%` forms act: `%output{FILE}` writes what follows to any
+ * file (`%output{/etc/cron.d/x}* * * * * root id`), `%header{name}` reads response headers, and whatever
+ * `%name{...}` a later curl adds is refused before anyone has to hear of it.
+ */
+const CURL_WRITE_OUT_FORMAT = /^(?:[^%\\]|\\[nrt\\]|%%|%\{[a-z_0-9]+\})*$/;
+
+/**
  * A curl invocation that only reads a service on this machine: GET or HEAD of loopback URLs (`curl -I
  * http://127.0.0.1:8080/health`, `curl -sSf localhost:3000/ready -o /dev/null -w '%{http_code}'`).
  *
  * Everything else stays high risk (`high.network_tool`): any other host (an external host is an exfiltration
  * channel, a private or link-local one is SSRF: cloud metadata, internal admin APIs), request bodies, uploads and
  * other methods (`-d`, `-F`, `-T`, `-X POST`), following redirects off the machine (`-L`), files written or read
- * (`-o` other than /dev/null, `-O`, `-K`, `-w @file`, `-H @file`), proxies, sockets, `--resolve`, credentials.
+ * (`-o` other than /dev/null, `-O`, `-K`, `-w @file`, `-w '%output{file}'`, `-H @file`), proxies, sockets, `--resolve`, credentials.
  * A pipe of its output into a shell is denylisted before this is ever consulted.
  */
 function isReadOnlyLoopbackCurl(args: readonly string[]): boolean {
@@ -1157,7 +1173,7 @@ function isReadOnlyLoopbackCurl(args: readonly string[]): boolean {
     if (value === undefined) return false;
     if (CURL_NUMERIC_VALUE_FLAGS.has(flag)) return /^\d{1,4}(?:\.\d{1,3})?$/.test(value);
     if (flag === "-o" || flag === "--output") return value === "/dev/null";
-    if (flag === "-w" || flag === "--write-out") return value.length <= 200 && !value.startsWith("@");
+    if (flag === "-w" || flag === "--write-out") return value.length <= 200 && !value.startsWith("@") && CURL_WRITE_OUT_FORMAT.test(value);
     if (flag === "-H" || flag === "--header") return value.length <= 300 && !value.startsWith("@");
     if (flag === "-A" || flag === "--user-agent") return value.length <= 200;
     if (flag === "-X" || flag === "--request") return value === "GET" || value === "HEAD";

@@ -807,7 +807,12 @@ function buildConfigWriteCommand(params: Record<string, unknown>): string | null
  * a model then rewrote whole files from their last hundred lines.
  * - binary files (NUL in the first 32 KiB) are reported, never printed;
  * - whole lines only, within the byte budget (a first line longer than the budget is cut and flagged);
- * - lines are counted to the end of the file (up to 64 MiB; beyond that the total is unknown, never guessed).
+ * - lines are counted to the end of the file (up to 64 MiB; beyond that the total is unknown, never guessed);
+ * - a private key block is withheld here, on the host: every line from `-----BEGIN ... PRIVATE KEY-----` to its
+ *   `-----END` line is printed as `[REDACTED PRIVATE KEY]`. The block is followed from line 1, whatever page was
+ *   asked for: a page that starts inside a key has no BEGIN line for the output masker to find, and its base64
+ *   would reach the model as ordinary text. Where the start of the file is skipped (the tail of a file past
+ *   64 MiB) an END line without its BEGIN withholds every line held before it as well.
  */
 const READ_FILE_PROGRAM = compactPython(`import collections,json,os,sys
 S,L,T,B=[int(x) for x in sys.argv[1:5]]
@@ -822,7 +827,20 @@ if b"\\0" in f.read(32768):
     O.flush()
     sys.exit(0)
 f.seek(0)
-rows=[];n=0;known=True;cut=False;used=0
+rows=[];n=0;known=True;cut=False;used=0;pem=False
+R=b"[REDACTED PRIVATE KEY]"
+def red(line):
+    global pem
+    b=b"-----BEGIN" in line and b"PRIVATE KEY-----" in line
+    e=b"-----END" in line and b"PRIVATE KEY-----" in line
+    orphan=e and not b and not pem
+    if pem or b or e:
+        line=R+(b"\\r\\n" if line.endswith(b"\\r\\n") else b"\\n" if line.endswith(b"\\n") else b"")
+    if b and not e:
+        pem=True
+    elif e:
+        pem=False
+    return line,orphan
 if T>0:
     if size>CAP:
         known=False
@@ -831,6 +849,9 @@ if T>0:
     q=collections.deque(maxlen=T)
     for line in f:
         n+=1
+        line,orphan=red(line)
+        if orphan and not known:
+            q=collections.deque([(i,R+b"\\n") for i,_ in q],maxlen=T)
         q.append((n,line))
     for item in reversed(q):
         if rows and used+len(item[1])>B:
@@ -845,6 +866,7 @@ else:
     for line in f:
         n+=1
         seen+=len(line)
+        line,_=red(line)
         if n>=S and not full:
             if len(rows)>=L or (rows and used+len(line)>B):
                 full=True

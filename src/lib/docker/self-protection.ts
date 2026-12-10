@@ -22,7 +22,7 @@
  */
 import os from "node:os";
 
-import { ConflictError } from "@/lib/errors";
+import { BusinessError, ConflictError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 
 const COMPOSE_PROJECT_LABEL = "com.docker.compose.project";
@@ -160,12 +160,40 @@ export function assertControlPlaneActionAllowed(input: {
 	}
 }
 
-/** The container a lifecycle request addresses: by full id, id prefix or name, as the Engine API accepts them. */
+/**
+ * The container a lifecycle request addresses: by full id, by name, or by an id prefix of at least four
+ * characters that only one container has. The Engine API resolves in the same order, but it also takes shorter
+ * prefixes: those are not matched here, and the hub host never passes on what this did not match (see
+ * resolveHubHostTarget).
+ */
 export function findAddressedContainer<T extends SelfProtectionContainer>(containers: T[], idOrName: string): T | undefined {
 	const wanted = idOrName.replace(/^\//, "").toLowerCase();
-	return containers.find((container) => (container.Id ?? "").toLowerCase() === wanted)
-		?? containers.find((container) => names(container).includes(wanted))
-		?? (wanted.length >= 4 && /^[a-f0-9]+$/.test(wanted)
-			? containers.find((container) => (container.Id ?? "").toLowerCase().startsWith(wanted))
-			: undefined);
+	const exact = containers.find((container) => (container.Id ?? "").toLowerCase() === wanted)
+		?? containers.find((container) => names(container).includes(wanted));
+	if (exact) return exact;
+	if (wanted.length < 4 || !/^[a-f0-9]+$/.test(wanted)) return undefined;
+	const byPrefix = containers.filter((container) => (container.Id ?? "").toLowerCase().startsWith(wanted));
+	return byPrefix.length === 1 ? byPrefix[0] : undefined;
+}
+
+/**
+ * The one container a disruptive request on the hub host addresses, from the daemon's own list.
+ *
+ * A request that names nothing in the list is refused, never passed on: the daemon accepts any unique id prefix,
+ * one to three characters included, so `{ id: "a1b", action: "stop" }` matched nothing here, skipped the
+ * self-protection and stopped the console's own container all the same. The caller acts on the full id returned
+ * here, so the container that was checked is the container the daemon is asked about.
+ */
+export function resolveHubHostTarget<T extends SelfProtectionContainer>(containers: T[], idOrName: string): T & { Id: string } {
+	const addressed = findAddressedContainer(containers, idOrName);
+	if (!addressed?.Id) throw new NotFoundError(t("backend.docker.hubTargetNotFound", { id: idOrName.slice(0, 64) }));
+	return addressed as T & { Id: string };
+}
+
+/** The hub host's container list could not be read: nothing says whether the target is VControlHub itself. */
+export class HubTargetUnverifiedError extends BusinessError {
+	constructor() {
+		super(t("backend.docker.hubTargetUnverified"), undefined, 503);
+		this.name = "HubTargetUnverifiedError";
+	}
 }

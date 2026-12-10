@@ -23,13 +23,6 @@ vi.mock("@/lib/share-link/service", async (importOriginal) => ({
   resolveShareToken: vi.fn(),
 }));
 
-// Whether the same client was counted for a download a moment ago (read from the access log).
-const recentDownload = vi.hoisted(() => vi.fn(async () => false));
-vi.mock("@/lib/share-link/download-accounting", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/share-link/download-accounting")>()),
-  hasRecentShareDownload: recentDownload,
-}));
-
 const { authorizeShareDownload, hashShareToken, recordShareDownload, resolveShareToken } = await import("@/lib/share-link/service");
 const { SharePasswordIncorrectError, SharePasswordRequiredError } = await import("@/lib/share-link/download-accounting");
 const { createShareDownloadTicket } = await import("@/lib/share-link/download-ticket");
@@ -421,44 +414,50 @@ describe("share token file route", () => {
     }
   });
 
-  it("recognises a player without cookies by its ranges, for a single shared file only (S3-P2-7)", async () => {
+  it("continues a counted download only with the signed pass, never by address and browser name (FR2-P2-3)", async () => {
     const token = "share-token-range-0002";
-    await mkdir(path.join(tempRoot, "album"), { recursive: true });
     await writeFile(path.join(tempRoot, "clip.mp4"), "0123456789");
-    await writeFile(path.join(tempRoot, "album", "a.mp4"), "0123456789");
     const node = { id: "node_1", driver: "LOCAL", basePath: tempRoot };
-    const fileShare = { id: "share_file", storageNodeId: "node_1", storageNode: node, entryType: "FILE", path: "clip.mp4", name: "clip.mp4" };
-    const folderShare = { id: "share_folder", storageNodeId: "node_1", storageNode: node, entryType: "DIRECTORY", path: "album", name: "album" };
-    const get = (query: string, headers: Record<string, string>) => route.GET(
-      new Request(`https://local/api/share/${token}${query}`, { headers }), { params: Promise.resolve({ token }) });
+    const share = { id: "share_file", storageNodeId: "node_1", storageNode: node, entryType: "FILE", path: "clip.mp4", name: "clip.mp4", maxDownloads: 2, accessCount: 0 };
+    // The same address and the same browser name on every request: what the access log used to match on.
+    const client = { "user-agent": "VLC/3", "x-forwarded-for": "203.0.113.7" };
+    const get = (headers: Record<string, string>) => route.GET(
+      new Request(`https://local/api/share/${token}`, { headers: { ...client, ...headers } }), { params: Promise.resolve({ token }) });
     vi.mocked(recordShareDownload).mockClear();
-    recentDownload.mockClear();
     try {
-      // The log says this client was counted a moment ago: a later range of that file is the same download.
-      recentDownload.mockResolvedValue(true);
-      vi.mocked(resolveShareToken).mockResolvedValue(fileShare as never);
-      const later = await get("", { range: "bytes=4-", "user-agent": "VLC/3" });
-      expect(later.status).toBe(206);
-      expect(await later.text()).toBe("456789");
-      expect(recentDownload).toHaveBeenCalledWith("share_file", expect.any(String), "VLC/3");
-      expect(recordShareDownload).not.toHaveBeenCalled();
-      // A request for the start of the file is a download, whatever the log says.
-      await (await get("", { range: "bytes=0-", "user-agent": "VLC/3" })).body?.cancel();
+      vi.mocked(resolveShareToken).mockResolvedValue(share as never);
+      const first = await get({ range: "bytes=0-" });
+      expect(first.status).toBe(206);
+      await first.body?.cancel();
       expect(recordShareDownload).toHaveBeenCalledTimes(1);
-      // The log of a folder does not say which file was read: there every request without a pass counts.
-      recentDownload.mockClear();
-      vi.mocked(resolveShareToken).mockResolvedValue(folderShare as never);
-      await (await get("?path=album/a.mp4", { range: "bytes=4-", "user-agent": "VLC/3" })).body?.cancel();
-      expect(recentDownload).not.toHaveBeenCalled();
+      const cookie = first.headers.getSetCookie().find((value) => value.startsWith("vcontrolhub_share_view_pass="))!.split(";")[0]!;
+
+      // A range inside the file without the pass is another download: it is counted, wherever it starts.
+      vi.mocked(resolveShareToken).mockResolvedValue({ ...share, accessCount: 1 } as never);
+      const second = await get({ range: "bytes=1-" });
+      expect(second.status).toBe(206);
+      expect(await second.text()).toBe("123456789");
       expect(recordShareDownload).toHaveBeenCalledTimes(2);
-      // Not known to the log: counted.
-      recentDownload.mockResolvedValue(false);
-      vi.mocked(resolveShareToken).mockResolvedValue(fileShare as never);
-      await (await get("", { range: "bytes=4-" })).body?.cancel();
-      expect(recordShareDownload).toHaveBeenCalledTimes(3);
+
+      // Both downloads are used up. `Range: bytes=1-` from the client that was just counted read the rest of
+      // the file for six hours; it is refused now, like any other request without the pass.
+      vi.mocked(resolveShareToken).mockResolvedValue({ ...share, accessCount: 2 } as never);
+      for (const range of ["bytes=1-", "bytes=4-", "bytes=-2", "bytes=0-"]) {
+        const refused = await get({ range });
+        expect(refused.status).toBe(404);
+        expect(refused.headers.get("content-range")).toBeNull();
+      }
+      expect((await get({})).status).toBe(404);
+      // A pass somebody made up, or one signed for another link, is no pass.
+      expect((await get({ range: "bytes=1-", cookie: "vcontrolhub_share_view_pass=forged.signature" })).status).toBe(404);
+      expect(recordShareDownload).toHaveBeenCalledTimes(2);
+
+      // The browser that holds the pass of a counted download plays on.
+      const resumed = await get({ range: "bytes=1-", cookie });
+      expect(resumed.status).toBe(206);
+      expect(await resumed.text()).toBe("123456789");
+      expect(recordShareDownload).toHaveBeenCalledTimes(2);
     } finally {
-      recentDownload.mockReset();
-      recentDownload.mockResolvedValue(false);
       vi.mocked(resolveShareToken).mockReset();
     }
   });

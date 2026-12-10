@@ -46,6 +46,10 @@ function engineListsContainers(containers: unknown[] = []) {
   });
 }
 
+/** A container of somebody's on the hub host: stop, restart and remove only act on what the daemon's list holds. */
+const APP_ID = "f".repeat(64);
+const APP = { Id: APP_ID, Names: ["/app_1"], State: "running", Labels: {} };
+
 // Requests without a serverId are served by the hub host's own daemon — shared
 // platform infrastructure — so the default fixture is a platform manager.
 const session = {
@@ -150,7 +154,7 @@ describe("/api/docker/containers audit coverage", () => {
   });
 
   it("audits container lifecycle actions without leaking logs or commands", async () => {
-    engineListsContainers();
+    engineListsContainers([APP]);
     httpRequestMock.mockImplementationOnce((_options, callback) => {
       const responseHandlers: Record<string, (chunk?: Buffer) => void> = {};
       const response = {
@@ -181,7 +185,8 @@ describe("/api/docker/containers audit coverage", () => {
     expect(mocks.requireApiPermission).toHaveBeenCalledWith("docker:manage");
     expect(httpRequestMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        path: "/containers/app_1?force=true",
+        // The engine is asked about the full id of the container the list resolved the name to.
+        path: `/containers/${APP_ID}?force=true`,
         method: "DELETE",
       }),
       expect.any(Function),
@@ -191,8 +196,8 @@ describe("/api/docker/containers audit coverage", () => {
       "docker.container.remove",
       {
         containerId: "app_1",
-        // The daemon's list (read for self-protection) does not hold it: no name, and no second request for one.
-        containerName: null,
+        // The name comes from the daemon's list (read for self-protection): no second request for one.
+        containerName: "app_1",
         serverId: "hub-host",
         status: 204,
         ok: true,
@@ -234,7 +239,7 @@ describe("/api/docker/containers audit coverage", () => {
 
   it("answers 502 when the engine's status cannot be read, instead of failing on it", async () => {
     // A failed result with no usable status was passed to NextResponse.json as the status: a RangeError, shown as a 500.
-    engineListsContainers();
+    engineListsContainers([APP]);
     httpRequestMock.mockImplementationOnce((_options, callback) => {
       const responseHandlers: Record<string, (chunk?: Buffer) => void> = {};
       const response = {
@@ -429,6 +434,73 @@ describe("S5-P1-4 · /api/docker/containers protects VControlHub's own container
     // The audit row names the container (S5 polish): an id alone said little afterwards.
     expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "docker.container.stop",
       { containerId: OTHER, containerName: "shop-web-1", serverId: "hub-host", status: 204, ok: true }, "INFO", null);
+  });
+
+  it.each(["a", "01", "012", "db0", "aa1"])("refuses the id prefix %s the daemon would resolve but the guard does not match", async (id) => {
+    // Docker takes any unique id prefix. One of one to three characters matched nothing in the guard's lookup,
+    // so the request went to the daemon unchecked and stopped the console's own container.
+    for (const action of ["stop", "restart", "remove"] as const) {
+      engineListsContainers(daemon);
+      const response = await act({ id, action, confirmSelfTarget: true });
+      expect(response.status, `${action} ${id}`).toBe(404);
+      expect(JSON.stringify(await response.json()), `${action} ${id}`).toContain(id);
+    }
+    expect(lifecycleCalls()).toEqual([]);
+    expect(mocks.auditUserAction).not.toHaveBeenCalled();
+  });
+
+  it("refuses a target the list does not hold, and an id prefix two containers share", async () => {
+    engineListsContainers(daemon);
+    expect((await act({ id: "no-such-container", action: "stop" })).status).toBe(404);
+    const twins = [{ Id: "abcd" + "1".repeat(60), Names: ["/one"] }, { Id: "abcd" + "2".repeat(60), Names: ["/two"] }];
+    engineListsContainers(twins);
+    expect((await act({ id: "abcd", action: "stop" })).status).toBe(404);
+    expect(lifecycleCalls()).toEqual([]);
+  });
+
+  it("acts on the full id of the container it checked, whatever spelling the request used", async () => {
+    engineListsContainers(daemon);
+    engineAnswers(204);
+    expect((await act({ id: "shop-web-1", action: "stop" })).status).toBe(200);
+    engineListsContainers(daemon);
+    engineAnswers(204);
+    expect((await act({ id: OTHER.slice(0, 12), action: "restart" })).status).toBe(200);
+    expect(lifecycleCalls()).toEqual([`/containers/${OTHER}/stop`, `/containers/${OTHER}/restart`]);
+    // The control plane is recognised by a short spelling as well.
+    engineListsContainers(daemon);
+    expect((await act({ id: SELF.slice(0, 4), action: "stop", confirmSelfTarget: true })).status).toBe(409);
+    expect(lifecycleCalls()).toHaveLength(2);
+  });
+
+  it("sends nothing when the list cannot be read, and reports an engine that is down as down", async () => {
+    // The list answers with an error: nothing says whether the target is the console itself.
+    httpRequestMock.mockImplementationOnce((_options, callback) => {
+      const handlers: Record<string, (chunk?: Buffer) => void> = {};
+      callback({ statusCode: 500, on: vi.fn((event: string, handler: (chunk?: Buffer) => void) => { handlers[event] = handler; }) });
+      handlers.data?.(Buffer.from(JSON.stringify({ message: "boom" })));
+      handlers.end?.();
+      return { on: vi.fn(), write: vi.fn(), end: vi.fn(), destroy: vi.fn() };
+    });
+    const unverified = await act({ id: SELF, action: "stop" });
+    expect(unverified.status).toBe(503);
+    expect(lifecycleCalls()).toEqual([]);
+    expect(mocks.auditUserAction).not.toHaveBeenCalled();
+    // No socket at all: the usual "Docker is unavailable", audited, and still no lifecycle request.
+    httpRequestMock.mockImplementationOnce(() => {
+      const handlers: Record<string, (error?: Error) => void> = {};
+      const request = {
+        on: vi.fn((event: string, handler: (error?: Error) => void) => { handlers[event] = handler; return request; }),
+        write: vi.fn(), destroy: vi.fn(),
+        end: vi.fn(() => { handlers.error?.(Object.assign(new Error("ENOENT"), { code: "ENOENT" })); }),
+      };
+      return request;
+    });
+    const down = await act({ id: "012", action: "stop" });
+    expect(down.status).toBe(503);
+    expect(await down.json()).toMatchObject({ ok: false, dockerAvailable: false });
+    expect(lifecycleCalls()).toEqual([]);
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("u1", "docker.container.stop",
+      expect.objectContaining({ containerId: "012", ok: false, status: 503, dockerAvailable: false }), "INFO", null);
   });
 
   it("does not list or guard a customer's server: none of this runs there", async () => {

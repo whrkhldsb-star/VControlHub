@@ -15,6 +15,11 @@ const DOWNLOAD_TICKET_TTL_MS = 30 * 60 * 1000;
  * byte ranges a player asks for while a video plays, an inline view opened a
  * second time, the download after "Open file" (S3-P2-7). Long enough for a
  * film; the pass names the files, so it opens nothing else.
+ *
+ * The pass is the only thing that continues a counted download (FR2-P2-3). It
+ * is signed with the control plane's key for one link and handed out with the
+ * counted response, so presenting it proves that response was received; an
+ * address and a browser name prove nothing of the kind.
  */
 const VIEW_PASS_TTL_MS = 6 * 60 * 60 * 1000;
 /** Files one pass remembers: the most recently counted ones of a shared folder. */

@@ -98,6 +98,35 @@ describe("config-schema", () => {
       expect(schema.shape.announcements.safeParse([content]).success).toBe(true);
       for (const fields of [{ title: " " }, { body: "" }, { level: "unknown" }]) expect(schema.shape.announcements.safeParse([{ ...content, ...fields }]).success).toBe(false);
     });
+
+    it("holds an imported Windows node to the address rule of a remote-desktop connection", () => {
+      const windows = { id: "win", name: "desktop", host: "203.0.113.10", port: 3389, connectionType: "PASSWORD", username: "Administrator", sshKeyId: null,
+        description: null, tags: [], enabled: true, publicUrl: null, fileProxyPort: 0, osDialect: null, osInfo: null, createdAt: "2026-01-01",
+        operatingSystem: "WINDOWS" };
+      const accepts = (fields: Record<string, unknown>) => schema.shape.servers.safeParse([{ ...windows, ...fields }]).success;
+      const hostIssue = (fields: Record<string, unknown>) => {
+        const result = schema.shape.servers.safeParse([{ ...windows, ...fields }]);
+        return result.success ? [] : result.error.issues.map((issue) => issue.path.join("."));
+      };
+      // A platform node (also a package without the field): private, VPN, IPv6 and named hosts are fine.
+      for (const host of ["203.0.113.10", "10.20.0.5", "fd12::5", "win.corp.example"]) {
+        expect(accepts({ host }), host).toBe(true);
+        expect(accepts({ host, origin: "PLATFORM" }), host).toBe(true);
+      }
+      // Never the hub itself, a link-local or a metadata address, whoever registered the node.
+      for (const host of ["127.0.0.1", "localhost", "app.localhost", "169.254.169.254", "::1", "0.0.0.0", "fe80::1"]) {
+        expect(accepts({ host }), host).toBe(false);
+        expect(accepts({ host, origin: "PLATFORM" }), host).toBe(false);
+        expect(hostIssue({ host }), host).toContain("0.host");
+      }
+      // A customer's node stays on a public IPv4 literal.
+      expect(accepts({ origin: "CUSTOMER" })).toBe(true);
+      for (const host of ["10.20.0.5", "192.168.1.9", "win.corp.example", "fd12::5", "127.0.0.1"]) {
+        expect(accepts({ host, origin: "CUSTOMER" }), host).toBe(false);
+      }
+      // The rule is a desktop's: a Linux node on a private address is not held to it.
+      expect(schema.shape.servers.safeParse([{ ...windows, operatingSystem: "LINUX", connectionType: "SSH_KEY", username: "root", port: 22, host: "10.20.0.5", origin: "CUSTOMER" }]).success).toBe(true);
+    });
   });
 
   describe("importOptionsSchema", () => {

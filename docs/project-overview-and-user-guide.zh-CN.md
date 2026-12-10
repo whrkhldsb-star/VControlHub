@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、206 个 API 路由文件、86 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、209 个 API 路由文件、86 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -2339,7 +2339,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/cost`](../src/app/api/cost/) | 10 | 费用、预算、快照、账单账户及同步 |
 | [`/api/dashboard`](../src/app/api/dashboard/) | 1 | 仪表盘趋势分析 |
 | [`/api/deploy-export`](../src/app/api/deploy-export/) | 2 | 部署模板导出和包下载 |
-| [`/api/deployments`](../src/app/api/deployments/) | 2 | 部署记录及回滚 |
+| [`/api/deployments`](../src/app/api/deployments/) | 3 | 部署记录、发起前预览及回滚 |
 | [`/api/docker`](../src/app/api/docker/) | 3 | 容器、Compose、网络和数据卷 |
 | [`/api/docs`](../src/app/api/docs/) | 2 | OpenAPI 两种输出地址 |
 | [`/api/downloads`](../src/app/api/downloads/) | 2 | 下载任务及最近完成记录 |
@@ -2355,13 +2355,13 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/monitoring`](../src/app/api/monitoring/) | 4 | 主机统计、SSE、Web Vitals 和应用观测 |
 | [`/api/notifications`](../src/app/api/notifications/) | 1 | 个人通知 |
 | [`/api/operation-tasks`](../src/app/api/operation-tasks/) | 1 | 聚合业务任务 |
-| [`/api/playbooks`](../src/app/api/playbooks/) | 5 | 编排配置、运行、演练和历史 |
+| [`/api/playbooks`](../src/app/api/playbooks/) | 6 | 编排配置、运行、演练、历史和取消运行 |
 | [`/api/preferences`](../src/app/api/preferences/) | 1 | 个人偏好 |
 | [`/api/quick-services`](../src/app/api/quick-services/) | 3 | 应用目录、实例动作与端口检查 |
 | [`/api/scheduled-tasks`](../src/app/api/scheduled-tasks/) | 1 | 周期及一次性命令计划 |
 | [`/api/search`](../src/app/api/search/) | 1 | 全局动态资源搜索 |
 | [`/api/servers`](../src/app/api/servers/) | 19 | 采样、SFTP、OS 探测、重载、RDP、网关、VPS 备份及客户间转移 |
-| [`/api/settings`](../src/app/api/settings/) | 4 | 平台设置与分层审批策略覆盖 |
+| [`/api/settings`](../src/app/api/settings/) | 5 | 平台设置、通知渠道测试与分层审批策略覆盖 |
 | [`/api/share`](../src/app/api/share/) | 2 | 持链接访问的公开文件／目录 |
 | [`/api/share-links`](../src/app/api/share-links/) | 1 | 创建、列出和撤销分享 |
 | [`/api/shares`](../src/app/api/shares/) | 2 | 分享访问明细与报告 |
@@ -2376,7 +2376,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 2 | 流量汇总与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **206** | **所有 API 路由文件** |
+| **合计** | **209** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用节点令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2432,7 +2432,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 实现对象 | 数量 | 文档位置 |
 | --- | ---: | --- |
 | 页面文件 | 59 | 第 24.1 节及对应功能章节 |
-| API 路由文件 | 206 | 第 24.3 节分组及第 24.7 节逐项索引 |
+| API 路由文件 | 209 | 第 24.3 节分组及第 24.7 节逐项索引 |
 | Server Action 运行时导出 | 25，分布在 9 个模块 | 第 24.8 节，包含表单选项／目标查询入口 |
 | 系统设置表单字段 | 77 | 第 18.5 节 |
 | 持久化个人偏好字段 | 9 | 第 3.3 节 |
@@ -2525,6 +2525,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/deploy-export/[id]/zip`](../src/app/api/deploy-export/[id]/zip/route.ts) | GET | 下载指定部署模板 ZIP | [命令模板、应用部署与 Docker](#deployment) |
 | [`/api/deployments`](../src/app/api/deployments/route.ts) | GET / POST | 部署历史及提交新的模板部署 | [命令模板、应用部署与 Docker](#deployment) |
 | [`/api/deployments/[id]/rollback`](../src/app/api/deployments/[id]/rollback/route.ts) | POST | 基于部署快照的回滚脚本提交回滚 | [命令模板、应用部署与 Docker](#deployment) |
+| [`/api/deployments/preview`](../src/app/api/deployments/preview/route.ts) | POST | 发起部署前预览：实际执行的命令、风险级别、是否需要审批及原因、发起人能否自行审批；不写入任何数据 | [命令模板、应用部署与 Docker](#deployment) |
 | [`/api/docker/compose`](../src/app/api/docker/compose/route.ts) | GET / POST | 发现项目并执行 ps／up／down／start／stop／restart | [命令模板、应用部署与 Docker](#deployment) |
 | [`/api/docker/containers`](../src/app/api/docker/containers/route.ts) | GET / POST | 容器列表、详情、日志、资源统计及启停／重启／删除 | [命令模板、应用部署与 Docker](#deployment) |
 | [`/api/docker/resources`](../src/app/api/docker/resources/route.ts) | GET / POST | 网络和卷的列表、详情、创建及删除 | [命令模板、应用部署与 Docker](#deployment) |
@@ -2584,6 +2585,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/playbooks/[id]/dry-run`](../src/app/api/playbooks/[id]/dry-run/route.ts) | POST | 检查并展示不实际执行的编排计划 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/playbooks/[id]/run`](../src/app/api/playbooks/[id]/run/route.ts) | POST | 提交一次实际 Playbook 运行 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/playbooks/[id]/runs`](../src/app/api/playbooks/[id]/runs/route.ts) | GET | 查看编排运行历史及结果 | [审批、定时任务、Playbook 与任务中心](#automation) |
+| [`/api/playbooks/[id]/runs/[runId]/cancel`](../src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts) | POST | 停止排队中或运行中的编排：不再派发后续步骤，并取消当前步骤等待的命令 | [审批、定时任务、Playbook 与任务中心](#automation) |
 | [`/api/preferences`](../src/app/api/preferences/route.ts) | GET / PUT | 读取及保存当前用户偏好 | [全站交互与个人工作台](#workspace) |
 | [`/api/quick-services`](../src/app/api/quick-services/route.ts) | GET / POST | 应用目录／实例列表、安装及配置预览相关流程 | [快捷服务与应用目录](#quick-services) |
 | [`/api/quick-services/[slug]`](../src/app/api/quick-services/[slug]/route.ts) | PATCH / DELETE | 启动、停止、同步状态、更新及卸载实例 | [快捷服务与应用目录](#quick-services) |
@@ -2613,6 +2615,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/settings/approval-overrides`](../src/app/api/settings/approval-overrides/route.ts) | GET / POST | 列出与创建按客户／策略标签分层的审批与 AI 上限覆盖规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/settings/approval-overrides/[id]`](../src/app/api/settings/approval-overrides/[id]/route.ts) | PATCH / DELETE | 基于版本号 CAS 修改或删除单条分层审批策略覆盖规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/settings/approval-overrides/resolve`](../src/app/api/settings/approval-overrides/resolve/route.ts) | POST | 针对指定目标服务器集合演练解析最终分层审批策略与命中规则（仅平台管理员） | [系统设置、配置导入导出与开放 API](#settings-api) |
+| [`/api/settings/test-channel`](../src/app/api/settings/test-channel/route.ts) | POST | 用设置页当前填写的值通过 SMTP 或 Telegram 发送测试消息，返回送达对象及失败原因；不保存任何设置 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/share-links`](../src/app/api/share-links/route.ts) | GET / POST / DELETE | 分享列表、创建及撤销／删除 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/share/[token]`](../src/app/api/share/[token]/route.ts) | GET / POST | 访客验证分享密码并按策略读取文件／目录 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/share/[token]/files`](../src/app/api/share/[token]/files/route.ts) | GET / HEAD | 按分享目录相对路径下载或预览子文件 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
@@ -2640,7 +2643,7 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/sync-jobs/[id]/report`](../src/app/api/sync-jobs/[id]/report/route.ts) | GET | 查看同步执行统计和报告 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/sync-jobs/[id]/run`](../src/app/api/sync-jobs/[id]/run/route.ts) | POST | 立即运行跨节点同步 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
 | [`/api/system-health`](../src/app/api/system-health/route.ts) | GET | 检查平台依赖、服务、目录、配置及同步状态 | [监控、健康检查、流量与告警](#observability) |
-| [`/api/system/export`](../src/app/api/system/export/route.ts) | GET | 导出当前客户／全平台及标准／完整配置快照 | [系统设置、配置导入导出与开放 API](#settings-api) |
+| [`/api/system/export`](../src/app/api/system/export/route.ts) | GET / POST | GET 导出当前客户／全平台的标准配置快照（不含密钥）；POST 导出完整配置快照（含密钥），仅限平台管理员，并须在请求体中再次提交当前账户密码确认 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/system/import`](../src/app/api/system/import/route.ts) | POST | 预览及执行配置导入，处理范围和对象关系 | [系统设置、配置导入导出与开放 API](#settings-api) |
 | [`/api/system/uptime/all`](../src/app/api/system/uptime/all/route.ts) | GET | 汇总当前可见服务器的历史可用率 | [监控、健康检查、流量与告警](#observability) |
 | [`/api/teams`](../src/app/api/teams/route.ts) | GET / POST | 客户列表（含资源计数和已删除客户）及新建客户 | [账号、客户与资源授权](#permissions) |

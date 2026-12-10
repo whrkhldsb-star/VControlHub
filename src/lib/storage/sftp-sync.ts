@@ -1,6 +1,6 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { assertNotRecycled } from "./archive-access";
-import { REVIVED_TOMBSTONE_DATA, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone, type ReconcileRow } from "./sync-reconcile";
+import { keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone, type ReconcileRow } from "./sync-reconcile";
 import { isStorageStagingPath } from "./staging-paths";
 import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import { Prisma } from "@prisma/client";
@@ -269,6 +269,10 @@ async function loadIndexedEntries(nodeId: string, paths: string[], caseInsensiti
  * whole node for its root — on each folder the file manager opened, to pick
  * the direct children out in memory (measured on a node with 200,000 entries:
  * 101 queries and 200,000 rows for a root with 20 children).
+ *
+ * `kept` is set, and nothing removed, when the node's root lists as empty while
+ * its index has live entries: the remote directory is most likely not mounted
+ * (FR2-P2-5, see keptIndexOfEmptyRoot).
  */
 async function pruneStaleEntries(
   nodeId: string,
@@ -277,9 +281,9 @@ async function pruneStaleEntries(
   remoteRelativePaths: Set<string>,
   listingStartedAt: Date,
   caseInsensitive = false,
-) {
+): Promise<{ deleted: number; kept: string | null }> {
   const relativeDir = computeDirectoryRelativePath(basePath, dirPath);
-  if (relativeDir === null) return 0;
+  if (relativeDir === null) return { deleted: 0, kept: null };
 
   const keyOf = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
   const normalizedRemote = caseInsensitive ? new Set([...remoteRelativePaths].map(keyOf)) : remoteRelativePaths;
@@ -297,8 +301,13 @@ async function pruneStaleEntries(
     }
   }
 
+  // With nothing listed, `stale` is every live entry the root had before the listing started: the rows (and
+  // everything indexed below them) this prune would remove. One uploaded meanwhile is not among them.
+  const kept = keptIndexOfEmptyRoot({ storageNodeId: nodeId, driver: "SFTP", directory: relativeDir, listed: normalizedRemote.size, liveIndexed: stale.length });
+  if (kept) return { deleted: 0, kept };
+
   const { deleted } = await removeMissingIndexRows({ storageNodeId: nodeId, stale, listedAt: listingStartedAt, caseInsensitive });
-  return deleted;
+  return { deleted, kept: null };
 }
 
 export async function syncSftpDirectoryEntries(input: {
@@ -419,7 +428,7 @@ export async function syncSftpDirectoryEntries(input: {
       result.updated += synced.updated;
       result.errors.push(...synced.errors);
 
-      result.deleted += await pruneStaleEntries(
+      const pruned = await pruneStaleEntries(
         node.id,
         basePath,
         dirPath,
@@ -427,6 +436,8 @@ export async function syncSftpDirectoryEntries(input: {
         listingStartedAt,
         caseInsensitive,
       );
+      result.deleted += pruned.deleted;
+      if (pruned.kept) result.errors.push(pruned.kept);
 
     } catch (error) {
       result.errors.push(`Indexing ${dirPath} failed: ${describeError(error)}`);

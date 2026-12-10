@@ -178,6 +178,42 @@ describe("cost budget service", () => {
 			expect(resetDeliveries).toHaveBeenCalledTimes(1);
 		});
 
+		it("alerts again after an edit although the notices of the old limit are still in the inbox (FR2-P2-2)", async () => {
+			// The inbox answers as the database does: only the rows the query's own cutoff lets through.
+			const inbox = [
+				{ userId: "admin-1", createdAt: new Date("2026-06-10T10:00:00.000Z") },
+				{ userId: "admin-2", createdAt: new Date("2026-06-10T10:00:00.000Z") },
+			];
+			prismaMock.notification.findMany.mockImplementation(async ({ where }) => inbox
+				.filter((row) => where.userId.in.includes(row.userId) && row.createdAt > where.createdAt.gt)
+				.map((row) => ({ userId: row.userId })));
+			// Edited on the 12th (the edit cleared the receipts: the fresh ledger of this test). Both managers
+			// were told on the 10th about the budget as it was, under the same link. Those notices used to be
+			// adopted as deliveries in the very next check, which put back what the edit had just cleared.
+			const edited = { ...budgetRow, limitAmount: decimal("90.00"), updatedAt: new Date("2026-06-12T08:00:00.000Z") };
+			prismaMock.costBudget.findMany.mockResolvedValue([edited]);
+
+			const result = await checkBudgetAlerts(new Date("2026-06-12T10:00:00.000Z"));
+			expect(result).toMatchObject({ triggered: 1, notificationsSent: 2, duplicatesSkipped: 0 });
+			expect(sentCodes()).toEqual(["admin-1:costBudgetAlert", "admin-2:costBudgetAlert"]);
+			expect(prismaMock.notification.findMany).toHaveBeenCalledWith(expect.objectContaining({
+				where: expect.objectContaining({ actionUrl: "/cost-summary?budget=budget-1&periodStart=2026-06-01", createdAt: { gt: edited.updatedAt } }),
+			}));
+		});
+
+		it("still adopts a notice a pre-ledger process sent after the budget's last edit", async () => {
+			const edited = { ...budgetRow, updatedAt: new Date("2026-06-12T08:00:00.000Z") };
+			prismaMock.costBudget.findMany.mockResolvedValue([edited]);
+			const inbox = [{ userId: "admin-1", createdAt: new Date("2026-06-12T09:00:00.000Z") }];
+			prismaMock.notification.findMany.mockImplementation(async ({ where }) => inbox
+				.filter((row) => where.userId.in.includes(row.userId) && row.createdAt > where.createdAt.gt)
+				.map((row) => ({ userId: row.userId })));
+
+			const result = await checkBudgetAlerts(new Date("2026-06-12T10:00:00.000Z"));
+			expect(result).toMatchObject({ notificationsSent: 1, duplicatesSkipped: 1 });
+			expect(sentCodes()).toEqual(["admin-2:costBudgetAlert"]);
+		});
+
 		it("clears from the earlier period start when the period itself changes", async () => {
 			vi.useFakeTimers();
 			vi.setSystemTime(new Date("2026-06-15T10:00:00.000Z"));

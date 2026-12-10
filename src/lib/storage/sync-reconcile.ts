@@ -2,6 +2,10 @@ import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { t } from "@/lib/i18n/service-translations";
+import { createLogger } from "@/lib/logging";
+
+const logger = createLogger("storage:sync");
 
 /**
  * How a LOCAL / SFTP directory sync reconciles the index with what is really
@@ -14,6 +18,38 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
  * could not be used again. It now does what the WebDAV sync does: the stale
  * index row is removed, and a file that comes back is indexed afresh.
  */
+
+/**
+ * Whether the index of a node's root is kept although the listing of that root shows nothing (FR2-P2-5).
+ * Returns what to tell the user when it is (and logs it), null when the listing may be acted on.
+ *
+ * A disk that is not mounted, a network export that went away, an SFTP account that landed in a fresh home:
+ * each lists as an empty directory that reads without any error. A sync took that listing for the truth and
+ * removed every index row of the node, and with the rows went what hangs on them by cascade and is not on
+ * any disk: the favourites and tags people had set (file preferences), and the checksums recorded on the
+ * rows. The files were all still there once the disk was back.
+ *
+ * So an empty root is not believed while the index still has live entries in it. The cost is small: a root
+ * that really was emptied outside the hub keeps its rows until anything is put into it, at which point the
+ * listing is no longer empty and the sync reconciles as usual. Folders below the root are not held back: a
+ * mount that is gone empties the root, while an emptied subfolder is an ordinary thing to find.
+ */
+export function keptIndexOfEmptyRoot(input: {
+  storageNodeId: string;
+  driver: string;
+  /** The synced folder, relative to the node's root ("" for the root itself). */
+  directory: string;
+  /** Entries of the listing the index can hold. */
+  listed: number;
+  /** Live (not recycled) index rows directly in the folder. */
+  liveIndexed: number;
+}): string | null {
+  if (input.directory !== "" || input.listed > 0 || input.liveIndexed <= 0) return null;
+  logger.warn("storage root listed as empty while its index has live entries: index kept, nothing pruned", {
+    storageNodeId: input.storageNodeId, driver: input.driver, liveIndexed: input.liveIndexed,
+  });
+  return t("backend.storage.syncEmptyRootKept", { count: input.liveIndexed });
+}
 
 /** Allowance for clock difference between the database host and the host the files are on. */
 export const TOMBSTONE_REVIVE_SKEW_MS = 5 * 60_000;

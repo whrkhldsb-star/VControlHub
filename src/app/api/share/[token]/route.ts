@@ -34,7 +34,6 @@ import {
 	resolveShareToken,
 } from "@/lib/share-link/service";
 import {
-	hasRecentShareDownload,
 	shareDownloadLimitReached,
 	SharePasswordRequiredError,
 } from "@/lib/share-link/download-accounting";
@@ -283,9 +282,6 @@ function rangeNotSatisfiable(size: number) {
 	return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}`, "accept-ranges": "bytes", "cache-control": "private, no-store" } });
 }
 
-/** Where a delivered body starts: the first byte of the file, or somewhere inside it. */
-type ShareDelivery = { start: number };
-
 /**
  * Public share-link file access.
  * No authentication required — the share token itself is the credential.
@@ -345,7 +341,7 @@ async function serveShareIn(
 	const password = request.headers.get("x-share-password")?.trim() || undefined;
 	const ticket = readCookie(request, getShareDownloadTicketCookieName());
 	const authorizedShareId = ticket ? verifyShareDownloadTicket(ticket, tokenHash) : null;
-	// What this browser was already counted for (S3-P2-7).
+	// What this browser was already counted for (S3-P2-7): the signed pass a counted download hands out.
 	const viewPass = readShareViewPass(readCookie(request, getShareViewPassCookieName()), tokenHash);
 	const userAgent = request.headers.get("user-agent") ?? undefined;
 	let attempt: Awaited<ReturnType<typeof reserveSharePasswordAttempt>> | undefined;
@@ -386,25 +382,24 @@ async function serveShareIn(
 		const target = shareRequestTarget(share, request, locale);
 		if (target instanceof Response) return target;
 		const passCovers = viewPass?.covers(share.id, target.targetPath) ?? false;
-		// Only a client that was counted for this very file may read it once the limit is reached. A player
-		// without cookies is recognised below, by the range it asks for.
-		if (!passCovers && shareDownloadLimitReached(share) && !(share.entryType === "FILE" && request.headers.has("range") && !head)) return limitReached();
+		// Only a client that proves it was counted for this very file may read it once the limit is reached,
+		// and the proof is the signed pass. A Range header is not one: `Range: bytes=1-` used to be let through
+		// here and then matched against the access log by address and browser name alone, so for six hours
+		// after one counted download anyone behind the same address (or anyone repeating the request) read
+		// the rest of the file as often as they liked, whatever maxDownloads said (FR2-P2-3).
+		if (!passCovers && shareDownloadLimitReached(share)) return limitReached();
 		release = await lockStorageFileOverwrite(share.storageNodeId, share.path);
 		await assertShareStillAt(share.id, share.storageNodeId, share.path);
-		const delivery: ShareDelivery = { start: 0 };
-		response = await openShareResponse(share, request, head, locale, target, delivery);
+		response = await openShareResponse(share, request, head, locale, target);
 		if (!head && response.ok) {
 			request.signal.throwIfAborted();
 			// One download is counted once (S3-P2-7). A video played in the page arrives as dozens of range
 			// requests, and "Open file" followed by "Download" as two: each used to count, so one viewing used
-			// up a link limited to a few downloads. Not counted again:
-			//  - a file this browser was already counted for (its pass names the file);
-			//  - a range that starts inside a single shared file, asked for by the client (address and
-			//    browser) that was just counted for that file: a player or download manager without cookies.
-			// A folder's log does not say which file was read, so there only the pass counts.
-			const counted = passCovers || (share.entryType === "FILE" && delivery.start > 0
-				&& await hasRecentShareDownload(share.id, clientIp ?? undefined, userAgent));
-			if (!counted) {
+			// up a link limited to a few downloads. Not counted again: a file this browser was already counted
+			// for. Its pass names the file and is signed for this link, so nothing else stands in for it; a
+			// client that keeps no cookies is counted for each request it makes, wherever in the file it
+			// starts (FR2-P2-3).
+			if (!passCovers) {
 				if (shareDownloadLimitReached(share)) {
 					await response.body?.cancel().catch(() => {});
 					return limitReached();
@@ -495,7 +490,7 @@ function shareRequestTarget(share: Awaited<ReturnType<typeof resolveShareToken>>
 }
 
 async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareToken>>, request: Request, head: boolean, locale: Locale,
-	{ targetPath, wantsArchive, inline, ignoreCase }: Exclude<ReturnType<typeof shareRequestTarget>, Response>, delivery: ShareDelivery) {
+	{ targetPath, wantsArchive, inline, ignoreCase }: Exclude<ReturnType<typeof shareRequestTarget>, Response>) {
 	const node = share.storageNode;
 	try {
 		await assertShareTargetNotDeleted(share.storageNodeId, targetPath, node.driver, ignoreCase);
@@ -535,7 +530,6 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 			const stream = opened.stream as Readable;
 			stream.once("close", opened.close);
 			stream.once("error", opened.close);
-			delivery.start = range?.start ?? 0;
 			return fileResponse(stream, { size: opened.size, fileName, inline, range });
 		} catch {
 			return apiError({ code: "NOT_FOUND", message: t("apiShareToken.remoteNotFound", locale), status: 404 });
@@ -578,7 +572,6 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 				if (head) { await handle.close(); return headResponse(size); }
 				const range = requestedShareRange(request, size);
 				if (range === "unsatisfiable") { await handle.close(); return rangeNotSatisfiable(size); }
-				delivery.start = range?.start ?? 0;
 				return fileResponse(handle.createReadStream(range ?? undefined), { size, fileName, inline, range });
 			} catch (error) { await handle.close(); throw error; }
 		} catch {
@@ -622,7 +615,6 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 					const buffer = await readRemoteFile({ ...credentials, remotePath });
 					const range = requestedShareRange(request, buffer.length);
 					if (range === "unsatisfiable") return rangeNotSatisfiable(buffer.length);
-					delivery.start = range?.start ?? 0;
 					return fileResponse(Readable.from(range ? buffer.subarray(range.start, range.end + 1) : buffer), { size: buffer.length, fileName, inline: inline && !wantsArchive, range });
 				} catch {
 					return apiError({
@@ -669,7 +661,6 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 			}
 			const { stream, size, range } = await openSftpFile(client, remotePath, (fileSize) => requestedShareRange(request, fileSize));
 			if (!stream) return rangeNotSatisfiable(size);
-			delivery.start = range?.start ?? 0;
 			const response = fileResponse(stream, { size, fileName, inline, range }, SFTP_TRANSFER_IDLE_TIMEOUT_MS);
 			closeSshClientOnStreamEnd(stream, client);
 			client = null;
