@@ -194,7 +194,8 @@ describe("alert rules client", () => {
 	});
 
 	it("redacts webhook URLs before passing server-rendered rules to the client", async () => {
-		const page = await AlertRulesPage();
+			// The page takes no required props: `?incident=` only picks which incident the list opens on.
+		const page = await AlertRulesPage({});
 		render(wrap(page));
 
 		await waitFor(() => expect(screen.getByText("Webhook rule")).toBeInTheDocument());

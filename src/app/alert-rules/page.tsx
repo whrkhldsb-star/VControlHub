@@ -16,7 +16,11 @@ import { PageShell } from "@/components/page-shell";
 
 export const dynamic = "force-dynamic";
 
-export default async function AlertRulesPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+type AlertRulesPageProps = {
+	searchParams?: Promise<Record<string, string | string[] | undefined>>;
+};
+
+export default async function AlertRulesPage({ searchParams }: AlertRulesPageProps) {
 	const session = await requireSession("/alert-rules");
 	const canManage = sessionHasPermission(session, "notification:manage");
 	// A rule's on-call accounts are paged with a link to this page. Without the permission they get the
