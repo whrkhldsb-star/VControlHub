@@ -93,6 +93,13 @@ export const zh: Record<string, string> = {
 	"usersPage.filter.allAccounts": "全部账号",
 	"usersPage.filter.admins": "平台管理员",
 	"usersPage.filter.noMatches": "没有符合当前筛选条件的用户。",
+	"usersPage.action.rename": "修改名称",
+	"usersPage.action.renameAria": "修改名称：{name}",
+	"usersPage.rename.title": "编辑显示名称：{name}",
+	"usersPage.rename.desc": "显示名称会出现在用户列表、审计日志和通知中。留空则显示用户名。",
+	"usersPage.rename.hint": "最多 {max} 个字符。",
+	"usersPage.success.renamed": "已更新 {name} 的显示名称",
+	"usersPage.error.renameFailed": "无法更新 {name} 的显示名称",
 };
 
 export const en: Record<string, string> = {
@@ -183,4 +190,11 @@ export const en: Record<string, string> = {
 	"usersPage.filter.allAccounts": "All accounts",
 	"usersPage.filter.admins": "Platform administrators",
 	"usersPage.filter.noMatches": "No user matches the current filters.",
+	"usersPage.action.rename": "Edit name",
+	"usersPage.action.renameAria": "Edit name: {name}",
+	"usersPage.rename.title": "Edit display name: {name}",
+	"usersPage.rename.desc": "The display name is shown in the user list, the audit log and notifications. Leave it empty to show the username.",
+	"usersPage.rename.hint": "Up to {max} characters.",
+	"usersPage.success.renamed": "Display name of {name} updated",
+	"usersPage.error.renameFailed": "Could not update the display name of {name}",
 };

@@ -29,11 +29,16 @@ ENV VCONTROLHUB_DEPLOY_MODE=compose
 # Platform backup and restore run pg_dump / psql. Debian's own client is
 # PostgreSQL 15, which refuses to dump the 16 server of docker-compose.yml,
 # so the matching client comes from the PostgreSQL project's repository.
+# Compose projects on the hub host run through `docker compose`, else
+# `docker-compose` (src/lib/docker/compose-projects.ts). Debian's docker.io
+# has no Compose plugin, so its docker-compose package is installed with it:
+# without either, a project's "Up" could never run from this image.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
       ca-certificates \
       curl \
       docker.io \
+      docker-compose \
       openssh-client \
       openssl \
       sshpass \

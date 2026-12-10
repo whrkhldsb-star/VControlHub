@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { listPlaybooks, listRecentPlaybookRunsForPlaybooks } from "@/lib/playbook/service";
+import { firstSearchParam } from "@/lib/http/first-search-param";
+import { getPlaybook, listPlaybooks, listRecentPlaybookRunsForPlaybooks } from "@/lib/playbook/service";
 import { listServerProfiles } from "@/lib/server/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
@@ -10,7 +11,10 @@ import { PlaybookListClient } from "./playbook-list-client";
 
 export const dynamic = "force-dynamic";
 
-export default async function PlaybooksPage({ searchParams }: { searchParams?: Promise<{ after?: string }> }) {
+/** A playbook id as the search links carry it: anything else in the address is not looked up. */
+const PLAYBOOK_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export default async function PlaybooksPage({ searchParams }: { searchParams?: Promise<{ after?: string; highlight?: string | string[] }> }) {
 	// Reading playbooks admits to the page (and decides whether the sidebar offers it); managing and running
 	// are controls inside it. With a bare session check, an account without it saw "no playbooks yet".
 	const session = await requirePagePermission("playbook:read", { redirectTo: "/playbooks" });
@@ -22,9 +26,17 @@ export default async function PlaybooksPage({ searchParams }: { searchParams?: P
 	const locale = await getServerLocale();
 
 	// listPlaybooks projects webhook configuration for this reader before steps enter RSC props.
-	const after = (await searchParams)?.after;
+	const params = await searchParams;
+	const after = params?.after;
 	const rows = await listPlaybooks(session, { after, take: 101 });
 	const playbooks = rows.slice(0, 100);
+	// A search hit names the playbook it found (`highlight`): it is shown even when it sits past this page of 100,
+	// read with the same scope and projection as the list (none when it is gone or not this reader's).
+	const highlightId = firstSearchParam(params?.highlight);
+	if (highlightId && PLAYBOOK_ID_RE.test(highlightId) && !playbooks.some((playbook) => playbook.id === highlightId)) {
+		const linked = await getPlaybook(highlightId, session).catch(() => null);
+		if (linked) playbooks.unshift(linked);
+	}
 	// Team-scoped VPS options for run_command step target picker (create form).
 	const serverOptions = canManage && canReadServers
 		? (await listServerProfiles(session)).map((s) => ({

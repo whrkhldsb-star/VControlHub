@@ -357,7 +357,9 @@ describe("compose project helpers", () => {
         scope: hubScope,
       });
 
-    runFileImpl.mockImplementation(async (_file: string, argv: string[]) => {
+    runFileImpl.mockImplementation(async (file: string, argv: string[]) => {
+      // Neither way of running Compose is installed: the standalone binary is tried after the plugin (S5-10).
+      if (file === "docker-compose") throw Object.assign(new Error("spawn docker-compose ENOENT"), { code: "ENOENT" });
       if (argv.includes("compose")) {
         // compose CLI missing → engine fallback path
         throw Object.assign(new Error("not found"), {
@@ -423,7 +425,9 @@ describe("compose project helpers", () => {
         scope: hubScope,
       });
 
-    runFileImpl.mockImplementation(async (_file: string, argv: string[]) => {
+    runFileImpl.mockImplementation(async (file: string, argv: string[]) => {
+      // Neither way of running Compose is installed: the standalone binary is tried after the plugin (S5-10).
+      if (file === "docker-compose") throw Object.assign(new Error("spawn docker-compose ENOENT"), { code: "ENOENT" });
       // Every CLI attempt fails: compose missing AND the bulk start errors.
       throw Object.assign(new Error("daemon busy"), {
         code: 1,

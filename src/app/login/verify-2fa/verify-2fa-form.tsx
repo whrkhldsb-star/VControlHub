@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useRef, type KeyboardEvent, type ClipboardEvent } from "react";
+import { useEffect, useState, useRef, type KeyboardEvent, type ClipboardEvent } from "react";
+import { ButtonLink } from "@/components/action-button";
 import { SubmitButton } from "@/components/submit-button";
 import { Notice, SegmentedControl } from "@/components/ui-primitives";
 import { csrfFetch } from "@/lib/auth/csrf-client";
@@ -14,16 +15,43 @@ import { cn } from "@/lib/ui/cn";
 type Verify2faFormProps = {
 	nextPath: string;
 	error?: string;
+	/**
+	 * What the pending challenge had left when the page was rendered (five minutes from the password step). Once it
+	 * runs out the form says so and offers signing in again: a code typed after it was refused like a wrong one, and
+	 * the way out was the small "back to sign in" link under the card.
+	 */
+	expiresInMs?: number;
+	/** Where signing in again starts; keeps where the person was going. */
+	loginHref?: string;
 };
 
-export function Verify2faForm({ nextPath, error }: Verify2faFormProps) {
+/** The verification answer for a challenge that ran out (or was spent): the password step has to be done again. */
+export function isExpiredChallengeError(error: unknown): boolean {
+	return error instanceof ApiError && error.code === "PENDING_2FA_EXPIRED";
+}
+
+export function Verify2faForm({ nextPath, error, expiresInMs, loginHref = "/login" }: Verify2faFormProps) {
 	const { t } = useI18n();
 	const [digits, setDigits] = useState<string[]>(() => Array<string>(6).fill(""));
 	const [mode, setMode] = useState<"totp" | "recovery">("totp");
 	const [recoveryCode, setRecoveryCode] = useState("");
 	const [submitting, setSubmitting] = useState(false);
 	const [errorMsg, setErrorMsg] = useState(error);
+	const [expired, setExpired] = useState(false);
 	const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+	const signInAgainRef = useRef<HTMLAnchorElement>(null);
+
+	// The challenge runs out on its own: say so when it does, not on the next code.
+	useEffect(() => {
+		if (expiresInMs === undefined) return;
+		const timer = window.setTimeout(() => setExpired(true), Math.max(0, expiresInMs));
+		return () => window.clearTimeout(timer);
+	}, [expiresInMs]);
+
+	// The one thing left to do is the button: the keyboard lands on it.
+	useEffect(() => {
+		if (expired) signInAgainRef.current?.focus();
+	}, [expired]);
 
 	const EMPTY_CODE = Array<string>(6).fill("");
 
@@ -87,6 +115,11 @@ export function Verify2faForm({ nextPath, error }: Verify2faFormProps) {
 			setErrorMsg(data.error || t("login.verify2faFailed"));
 			startOver();
 		} catch (error) {
+			// Ran out (or was used up elsewhere): no code can pass any more, signing in again is the way on.
+			if (isExpiredChallengeError(error)) {
+				setExpired(true);
+				return;
+			}
 			setErrorMsg(error instanceof ApiError ? getErrorMessage(error, t("login.verify2faFailed")) : t("login.verify2faNetworkError"));
 			// A refused code is typed again from the first box. One that never reached the server stays: it may
 			// still be good, and the button sends it again.
@@ -108,6 +141,19 @@ export function Verify2faForm({ nextPath, error }: Verify2faFormProps) {
 		if ((mode === "totp" && code.length === 6) || (mode === "recovery" && code.length > 0)) {
 			submitCode(code);
 		}
+	}
+
+	if (expired) {
+		return (
+			<div className="space-y-4" data-testid="verify-2fa-expired">
+				<Notice tone="warning" title={t("login.verify2faExpiredTitle")}>
+					{t("login.verify2faExpiredBody")}
+				</Notice>
+				<ButtonLink ref={signInAgainRef} href={loginHref} variant="primary" size="lg" block>
+					{t("login.verify2faSignInAgain")}
+				</ButtonLink>
+			</div>
+		);
 	}
 
 	return (

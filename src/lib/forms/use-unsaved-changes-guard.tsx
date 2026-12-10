@@ -80,11 +80,15 @@ type PendingDiscard =
   | { kind: "action"; run: () => void }
   | null;
 
+/** The question's own words, where leaving loses something other than typed changes (codes shown only once). */
+export type UnsavedChangesCopy = { title: string; description: string; stay: string; discard: string };
+
 export function useUnsavedChangesGuard(input: {
   dirty: boolean;
   onDiscard?: () => void;
+  copy?: UnsavedChangesCopy;
 }) {
-  const { dirty, onDiscard } = input;
+  const { dirty, onDiscard, copy } = input;
   const { t } = useI18n();
   const router = useRouter();
   const [pending, setPending] = useState<PendingDiscard>(null);
@@ -190,10 +194,10 @@ export function useUnsavedChangesGuard(input: {
   const discardDialog = (
     <ConfirmDialog
       open={pending !== null}
-      title={t("common.unsaved.title")}
-      description={t("common.unsaved.description")}
-      cancelLabel={t("common.unsaved.stay")}
-      confirmLabel={t("common.unsaved.discard")}
+      title={copy?.title ?? t("common.unsaved.title")}
+      description={copy?.description ?? t("common.unsaved.description")}
+      cancelLabel={copy?.stay ?? t("common.unsaved.stay")}
+      confirmLabel={copy?.discard ?? t("common.unsaved.discard")}
       onCancel={() => setPending(null)}
       onConfirm={() => {
         const action = pending;

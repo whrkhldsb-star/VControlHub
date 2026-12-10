@@ -54,3 +54,14 @@ export function userCreateHref(teamId?: string | null): string {
 export function apiTokenCreateHref(): string {
 	return "/api-tokens?create=1";
 }
+
+/**
+ * The playbooks page filtered to one playbook and showing it (`q` fills the page's search box, `highlight` brings
+ * the card into view and marks it). A search hit used to open the bare list, with the playbook somewhere in it.
+ */
+export function playbookHref(playbookId: string, name?: string): string {
+	const params = new URLSearchParams();
+	if (name) params.set("q", name);
+	params.set("highlight", playbookId);
+	return `/playbooks?${params.toString()}`;
+}

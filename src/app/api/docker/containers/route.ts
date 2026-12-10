@@ -50,27 +50,45 @@ function isValidTail(value: string): boolean {
   return /^\d{1,5}$/.test(value) && parseInt(value, 10) <= 50000;
 }
 
+/** What an audit row says about the container an action addressed, beside its id. */
+type AddressedContainer = { name: string | null; image: string | null };
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+
 /**
- * The name of the container an action addresses, for its audit row: an id says little to whoever reads the
- * log later, and a removed container cannot be looked up any more. Taken from the list already read for the
- * hub host's self-protection, else asked of the engine; null when neither answers (the action is not held up).
+ * The name and image of the container an action addresses, for its audit row: an id says little to whoever reads
+ * the log later, and a removed container cannot be looked up any more. Taken from the list already read for the hub
+ * host's self-protection, else asked of the engine; null when neither answers (the action is not held up).
  */
-async function addressedContainerName(
+async function addressedContainer(
   id: string,
   target: { serverId?: string; expectedTeamId?: string | null; expectedEndpoint?: SshEndpointIdentity },
   listed: SelfProtectionContainer[] | null,
-): Promise<string | null> {
+): Promise<AddressedContainer> {
   // The daemon's own list, read a moment ago, is the answer when there is one: no second request.
-  if (listed) return findAddressedContainer(listed, id)?.Names?.[0]?.replace(/^\//, "") ?? null;
+  if (listed) {
+    const found = findAddressedContainer(listed, id) as (SelfProtectionContainer & { Image?: unknown }) | undefined;
+    return { name: textOrNull(found?.Names?.[0]?.replace(/^\//, "")), image: textOrNull(found?.Image) };
+  }
   try {
     const { result } = await dockerRequest(`/containers/${id}/json`, {
       ...target, unavailableData: null, loggerScope: "api:docker:containers", timeoutMs: 5_000,
     });
-    const name = result.ok && result.data && typeof result.data === "object" ? (result.data as { Name?: unknown }).Name : null;
-    return typeof name === "string" && name ? name.replace(/^\//, "") : null;
+    const data = result.ok && result.data && typeof result.data === "object"
+      ? result.data as { Name?: unknown; Config?: { Image?: unknown } | null }
+      : null;
+    const name = textOrNull(data?.Name);
+    return { name: name ? name.replace(/^\//, "") : null, image: textOrNull(data?.Config?.Image) };
   } catch {
-    return null;
+    return { name: null, image: null };
   }
+}
+
+/** The container's name for an audit row, and its image when it is known (a removed container's says what it ran). */
+function containerAuditFields(container: AddressedContainer | null): { containerName: string | null; image?: string } {
+  return { containerName: container?.name ?? null, ...(container?.image ? { image: container.image } : {}) };
 }
 
 /**
@@ -282,11 +300,11 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // The name for the audit row: from the list when one was read, else asked of the engine — before a removal
-      // (a removed container cannot be looked up), after any other action (so it does not hold the action up).
+      // The name and image for the audit row: from the list when one was read, else asked of the engine — before a
+      // removal (a removed container cannot be looked up), after any other action (so it does not hold the action up).
       const nameTarget = { serverId, expectedTeamId, expectedEndpoint };
       const lookUpNameFirst = Boolean(containers) || action === "remove";
-      const nameBefore = lookUpNameFirst ? await addressedContainerName(id, nameTarget, containers) : null;
+      const nameBefore = lookUpNameFirst ? await addressedContainer(id, nameTarget, containers) : null;
 
       const actionMap: Record<string, { path: string; method: string }> = {
         start: { path: `/containers/${engineId}/start`, method: "POST" },
@@ -302,9 +320,9 @@ export async function POST(req: NextRequest) {
         unavailableData: {},
         loggerScope: "api:docker:containers",
       });
-      const containerName = lookUpNameFirst || result.dockerAvailable === false
+      const addressed = lookUpNameFirst || result.dockerAvailable === false
         ? nameBefore
-        : await addressedContainerName(id, nameTarget, null);
+        : await addressedContainer(id, nameTarget, null);
       // Engine unavailable is not a successful lifecycle action (do not 200 + ok:true).
       if (result.dockerAvailable === false) {
         await auditUserAction(
@@ -312,7 +330,7 @@ export async function POST(req: NextRequest) {
           `docker.container.${action}`,
           {
             containerId: id,
-            containerName,
+            ...containerAuditFields(addressed),
             serverId: serverId || "hub-host",
             status: 503,
             ok: false,
@@ -337,7 +355,7 @@ export async function POST(req: NextRequest) {
         `docker.container.${action}`,
         {
           containerId: id,
-          containerName,
+          ...containerAuditFields(addressed),
           serverId: serverId || "hub-host",
           status: result.status,
           ok: result.ok,

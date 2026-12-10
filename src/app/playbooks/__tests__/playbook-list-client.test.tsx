@@ -15,6 +15,8 @@ vi.mock("@/lib/auth/csrf-client", () => ({
 }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn() }),
+	// The search box lives in the address (?q=…&highlight=…); outside the App Router the list reads the address bar.
+	useSearchParams: () => null,
 }));
 
 vi.mock("@/components/toast-provider", () => ({

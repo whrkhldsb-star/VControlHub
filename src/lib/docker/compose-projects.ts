@@ -261,15 +261,22 @@ async function runRemoteDockerCommand(
   };
 }
 
-function buildComposeCliArgs(
+/**
+ * How Compose is run on a host: the Docker CLI plugin (`docker compose`), else the standalone binary
+ * (`docker-compose`) — what Debian's and older installs have. Docker's `docker.io` package ships neither.
+ */
+export type ComposeCliVariant = "plugin" | "standalone";
+
+export function buildComposeCliArgs(
   project: string,
   action: ComposeProjectAction,
   options: { removeVolumes?: boolean; workingDir?: string | null; configFiles?: string | null },
+  variant: ComposeCliVariant = "plugin",
 ): { argv: string[]; remoteCommand: string; timeoutMs: number } {
   const timeoutMs =
     action === "up" || action === "down" ? 300_000 : action === "ps" ? 30_000 : 120_000;
 
-  const base: string[] = ["docker", "compose", "-p", project];
+  const base: string[] = variant === "plugin" ? ["docker", "compose", "-p", project] : ["docker-compose", "-p", project];
   // Prefer original compose files/working dir when labels expose them.
   if (options.workingDir && options.workingDir.startsWith("/") && !options.workingDir.includes("..")) {
     base.push("--project-directory", options.workingDir);
@@ -284,7 +291,8 @@ function buildComposeCliArgs(
 
   switch (action) {
     case "ps":
-      base.push("ps", "--format", "json");
+      // docker-compose 1.x has no --format; its table is shown as it is.
+      base.push(...(variant === "plugin" ? ["ps", "--format", "json"] : ["ps"]));
       break;
     case "up":
       base.push("up", "-d", "--remove-orphans");
@@ -310,14 +318,23 @@ function buildComposeCliArgs(
   return { argv: base, remoteCommand, timeoutMs };
 }
 
-async function tryComposeCli(
+/** Why the Compose CLI did not run an action: Compose itself is not installed, or the project's files are not there. */
+export type ComposeCliUnavailable = "cli-missing" | "config-missing";
+
+type ComposeCliAttempt =
+  | { ok: true; stdout: string; stderr: string }
+  | { ok: false; reason: ComposeCliUnavailable; stdout: string; stderr: string };
+
+/** One run of an action through one way of invoking Compose. Throws on an ordinary Compose failure. */
+async function runComposeVariant(
   project: string,
   action: ComposeProjectAction,
   target: ComposeTarget,
   options: { removeVolumes?: boolean; workingDir?: string | null; configFiles?: string | null },
-): Promise<{ ok: boolean; stdout: string; stderr: string; mode: "compose-cli" }> {
+  variant: ComposeCliVariant,
+): Promise<ComposeCliAttempt> {
   const { serverId, expectedTeamId, expectedEndpoint } = target;
-  const { argv, remoteCommand, timeoutMs } = buildComposeCliArgs(project, action, options);
+  const { argv, remoteCommand, timeoutMs } = buildComposeCliArgs(project, action, options, variant);
   let result: Awaited<ReturnType<typeof runLocalCommand>>;
   try {
     result = serverId
@@ -328,14 +345,13 @@ async function tryComposeCli(
     // Compose plugin is missing, the Engine fallback can still act. The
     // thrown ENOENT used to skip it, so status and start simply failed.
     if (!serverId && (error as { code?: unknown }).code === "ENOENT") {
-      logger.info("docker CLI not found; will fall back to the Engine API", { project, action });
-      return { ok: false, stdout: "", stderr: "docker CLI not found", mode: "compose-cli" };
+      return { ok: false, reason: "cli-missing", stdout: "", stderr: `${argv[0]} CLI not found` };
     }
     throw error;
   }
 
   if (result.exitCode === 0) {
-    return { ok: true, stdout: result.stdout, stderr: result.stderr, mode: "compose-cli" };
+    return { ok: true, stdout: result.stdout, stderr: result.stderr };
   }
 
   const combined = `${result.stderr}\n${result.stdout}`.toLowerCase();
@@ -343,14 +359,12 @@ async function tryComposeCli(
   // Do NOT match bare "not found" / "no such file" / "compose file" — those also appear in
   // real compose failures (image pull, volume path, invalid compose YAML) and would silently
   // fall through to Engine start/stop, masking a failed `up`/`down` as a partial success.
-  if (isComposeCliFallbackError(combined)) {
-    logger.info("compose CLI unavailable or project config missing; will fall back", {
-      project,
-      action,
-      serverId: serverId ?? "hub-host",
-      stderr: result.stderr.slice(0, 300),
-    });
-    return { ok: false, stdout: result.stdout, stderr: result.stderr, mode: "compose-cli" };
+  // A shell answers 127 for a command it cannot find (a remote host without docker-compose).
+  if (result.exitCode === 127 || isComposeCliMissingError(combined)) {
+    return { ok: false, reason: "cli-missing", stdout: result.stdout, stderr: result.stderr };
+  }
+  if (isComposeConfigMissingError(combined)) {
+    return { ok: false, reason: "config-missing", stdout: result.stdout, stderr: result.stderr };
   }
 
   throw new BusinessError(
@@ -359,10 +373,43 @@ async function tryComposeCli(
 }
 
 /**
- * True when compose CLI itself is missing/miswired or no project config can be loaded —
- * safe to fall back to label-scoped Engine API ops. False for ordinary compose business errors.
+ * Run an action through Compose: the `docker compose` plugin first, else the standalone `docker-compose` (what
+ * Debian's packages and older installs provide; the image's docker.io has no plugin, so `up` could never run on the
+ * hub host). `unavailable` says why neither ran it, so a caller can fall back or say what to install.
  */
-export function isComposeCliFallbackError(combinedLower: string): boolean {
+async function tryComposeCli(
+  project: string,
+  action: ComposeProjectAction,
+  target: ComposeTarget,
+  options: { removeVolumes?: boolean; workingDir?: string | null; configFiles?: string | null },
+): Promise<{ ok: boolean; stdout: string; stderr: string; mode: "compose-cli"; unavailable?: ComposeCliUnavailable }> {
+  const scope = target.serverId ?? "hub-host";
+  const plugin = await runComposeVariant(project, action, target, options, "plugin");
+  if (plugin.ok) return { ok: true, stdout: plugin.stdout, stderr: plugin.stderr, mode: "compose-cli" };
+  let attempt: ComposeCliAttempt = plugin;
+  if (plugin.reason === "cli-missing") {
+    logger.info("docker compose plugin unavailable; trying docker-compose", { project, action, serverId: scope });
+    try {
+      attempt = await runComposeVariant(project, action, target, options, "standalone");
+    } catch (error) {
+      // A status read is shown from the container labels instead; anything else is the action's own failure.
+      if (action !== "ps") throw error;
+      attempt = { ok: false, reason: "cli-missing", stdout: "", stderr: error instanceof Error ? error.message : String(error) };
+    }
+    if (attempt.ok) return { ok: true, stdout: attempt.stdout, stderr: attempt.stderr, mode: "compose-cli" };
+  }
+  logger.info("compose CLI unavailable or project config missing; will fall back", {
+    project,
+    action,
+    serverId: scope,
+    reason: attempt.reason,
+    stderr: attempt.stderr.slice(0, 300),
+  });
+  return { ok: false, stdout: attempt.stdout, stderr: attempt.stderr, mode: "compose-cli", unavailable: attempt.reason };
+}
+
+/** True when Compose itself is missing or miswired on the host: neither the plugin nor the standalone binary ran. */
+export function isComposeCliMissingError(combinedLower: string): boolean {
   const text = combinedLower.toLowerCase();
   // Plugin / binary missing
   if (text.includes("is not a docker command")) return true;
@@ -373,19 +420,37 @@ export function isComposeCliFallbackError(combinedLower: string): boolean {
   if (text.includes("compose: command not found") || text.includes("docker-compose: command not found")) {
     return true;
   }
+  // dash's wording ("sh: 1: docker-compose: not found"), and a host without docker at all.
+  if (text.includes("docker-compose: not found") || text.includes("docker: command not found") || text.includes("docker: not found")) {
+    return true;
+  }
   // When `docker compose` is unknown, flags like -p are parsed by docker CLI itself
   if (text.includes("unknown shorthand flag") || (text.includes("unknown flag") && text.includes("compose"))) {
     return true;
   }
+  // Local ENOENT surfaces as this message from runComposeVariant
+  if (text.includes("docker cli not found") || text.includes("docker-compose cli not found")) return true;
+  return false;
+}
+
+/** True when Compose ran but cannot load the project's files (or its working directory) on this host. */
+export function isComposeConfigMissingError(combinedLower: string): boolean {
+  const text = combinedLower.toLowerCase();
   // No compose project files / working dir (specific phrases only)
   if (text.includes("no configuration file")) return true;
   if (text.includes("can't find a suitable configuration file")) return true;
   if (text.includes("could not find a suitable configuration file")) return true;
   if (text.includes("couldn't find a project")) return true;
   if (text.includes("couldn't find env file") || text.includes("could not find env file")) return true;
-  // Local ENOENT surfaces as this message from runLocalCommand
-  if (text.includes("docker cli not found")) return true;
   return false;
+}
+
+/**
+ * True when compose CLI itself is missing/miswired or no project config can be loaded —
+ * safe to fall back to label-scoped Engine API ops. False for ordinary compose business errors.
+ */
+export function isComposeCliFallbackError(combinedLower: string): boolean {
+  return isComposeCliMissingError(combinedLower) || isComposeConfigMissingError(combinedLower);
 }
 
 /**
@@ -666,8 +731,29 @@ async function runGuardedComposeProjectAction(input: {
     };
   }
 
+  // Bringing a project up, or down with its volumes, needs Compose itself with the project's files; the Engine
+  // cannot apply a configuration. Say which of the two is missing here, and what to do about it: "unsupported
+  // action: up" sent the operator looking for a bug.
+  if (action === "up" || action === "down") {
+    throw new BusinessError(composeUnavailableMessage(project, hasConfig ? (cli ? cli.unavailable : undefined) : "unknown-config", configFiles));
+  }
   throw new BusinessError(t("backend.docker.composeUnsupportedAction", { action }));
   } finally {
     if (releaseLock) await releaseLock();
   }
+}
+
+/**
+ * Why a project could not be brought up (or down with its volumes) where it runs, in words that say what to do:
+ * Compose is not installed on the host, its containers do not say where their Compose files are, or those files
+ * are not readable here (a console in a container does not see the host's paths unless they are mounted).
+ */
+export function composeUnavailableMessage(
+  project: string,
+  reason: ComposeCliUnavailable | "unknown-config" | undefined,
+  configFiles: string | null,
+): string {
+  if (reason === "cli-missing") return t("backend.docker.composeCliMissing");
+  if (reason === "unknown-config") return t("backend.docker.composeConfigUnknown", { project });
+  return t("backend.docker.composeConfigUnavailable", { project, files: configFiles ?? "" });
 }

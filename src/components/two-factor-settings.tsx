@@ -9,7 +9,8 @@ import { useI18n } from "@/lib/i18n/use-locale";
 
 import { ActionButton } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
-import { Notice } from "@/components/ui-primitives";
+import { CheckboxField, Notice } from "@/components/ui-primitives";
+import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { cn } from "@/lib/ui/cn";
@@ -22,6 +23,16 @@ type Step = "idle" | "setup" | "verify" | "disable" | "regenerate" | "recovery";
  */
 export function normalizeSetupCode(value: string): string {
 	return value.replace(/\D/g, "").slice(0, 6);
+}
+
+/**
+ * What the "code or recovery code" field keeps of what was typed or pasted. An authenticator code pasted as
+ * "123 456" or "123-456" is six digits: the separators go, or the code never had the shape the button waits for.
+ * Anything else (a recovery code, with or without its dashes) stays as typed; the server reads its separators.
+ */
+export function normalizeSecondFactorInput(value: string): string {
+	const compact = value.replace(/[\s-]/g, "");
+	return /^\d{1,6}$/.test(compact) ? compact : value;
 }
 
 export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: boolean; recoveryGraceUntil?: number }) {
@@ -50,6 +61,25 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 	const [error, setError] = useState("");
 	// The codes are shown once: whether the copy worked has to be said, or they are dismissed uncopied.
 	const [copyOutcome, setCopyOutcome] = useState<"copied" | "failed" | null>(null);
+	// Shown once and gone for good: they are put away only once the person says they kept them, and leaving the
+	// page before that (a reload, a link, Back) asks first.
+	const [codesSaved, setCodesSaved] = useState(false);
+	const codesAtRisk = step === "recovery" && recoveryCodes.length > 0 && !codesSaved;
+	const { discardDialog: leaveCodesDialog } = useUnsavedChangesGuard({
+		dirty: codesAtRisk,
+		copy: {
+			title: t("auth.2fa-recovery-leave-title"),
+			description: t("auth.2fa-recovery-leave-description"),
+			stay: t("auth.2fa-recovery-leave-stay"),
+			discard: t("auth.2fa-recovery-leave-confirm"),
+		},
+	});
+	const showRecoveryCodes = (codes: string[]) => {
+		setRecoveryCodes(codes);
+		setCopyOutcome(null);
+		setCodesSaved(false);
+		setStep("recovery");
+	};
 
 	const messageFromError = (err: unknown, fallback: string) => getErrorMessage(err, fallback);
 	// Disable / regenerate accept an authenticator code OR a recovery code — a user
@@ -107,9 +137,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			setQrDataUrl("");
 			setEnrollmentToken("");
 			setCode("");
-			setRecoveryCodes(enableData.recoveryCodes);
-			setCopyOutcome(null);
-			setStep("recovery");
+			showRecoveryCodes(enableData.recoveryCodes);
 			setEnabledOverride(true);
 			router.refresh();
 		} catch (err) { setError(messageFromError(err, t("auth.2fa-error-request-failed"))); }
@@ -134,9 +162,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			setCode("");
 			setCurrentPassword("");
 			setSpentGrace(true);
-			setRecoveryCodes(data.recoveryCodes);
-			setCopyOutcome(null);
-			setStep("recovery");
+			showRecoveryCodes(data.recoveryCodes);
 		} catch (err) { setError(messageFromError(err, t("auth.2fa-error-request-failed"))); }
 		finally { setLoading(false); }
 	};
@@ -280,7 +306,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 							autoComplete={recoveryGrace ? "current-password" : "one-time-code"}
 							maxLength={recoveryGrace ? 128 : 19}
 							value={recoveryGrace ? currentPassword : code}
-							onChange={(e) => (recoveryGrace ? setCurrentPassword : setCode)(e.target.value)}
+							onChange={(e) => (recoveryGrace ? setCurrentPassword(e.target.value) : setCode(normalizeSecondFactorInput(e.target.value)))}
 							placeholder={recoveryGrace ? undefined : t("auth.2fa-code-or-recovery-placeholder")}
 							className={cn(UI_INPUT, "flex-1")}
 						/>
@@ -316,7 +342,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 							autoComplete={recoveryGrace ? "current-password" : "one-time-code"}
 							maxLength={recoveryGrace ? 128 : 19}
 							value={recoveryGrace ? currentPassword : code}
-							onChange={(e) => (recoveryGrace ? setCurrentPassword : setCode)(e.target.value)}
+							onChange={(e) => (recoveryGrace ? setCurrentPassword(e.target.value) : setCode(normalizeSecondFactorInput(e.target.value)))}
 							placeholder={recoveryGrace ? undefined : t("auth.2fa-code-or-recovery-placeholder")}
 							className={cn(UI_INPUT, "flex-1")}
 						/>
@@ -353,17 +379,26 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 							onClick={async () => setCopyOutcome((await copyText(recoveryCodes.join("\n"))) ? "copied" : "failed")}>
 							{t("auth.2fa-recovery-copy")}
 						</ActionButton>
-						<ActionButton size="sm" type="button" onClick={() => { setRecoveryCodes([]); setCopyOutcome(null); setStep("idle"); }}>
-							{t("auth.2fa-recovery-saved")}
-						</ActionButton>
 					</div>
 					{copyOutcome ? (
 						<p role="status" className={cn("text-xs", copyOutcome === "copied" ? "text-[var(--success)]" : "text-[var(--danger)]")}>
 							{t(copyOutcome === "copied" ? "auth.2fa-recovery-copied" : "auth.2fa-recovery-copy-failed")}
 						</p>
 					) : null}
+					{/* Put away only on the person's word: one click on "done" used to drop codes never copied. */}
+					<CheckboxField
+						label={t("auth.2fa-recovery-saved")}
+						hint={t("auth.2fa-recovery-saved-hint")}
+						checked={codesSaved}
+						onChange={(event) => setCodesSaved(event.target.checked)}
+						data-testid="two-factor-recovery-ack"
+					/>
+					<ActionButton size="sm" type="button" disabled={!codesSaved} onClick={() => { setRecoveryCodes([]); setCopyOutcome(null); setCodesSaved(false); setStep("idle"); }}>
+						{t("auth.2fa-recovery-done")}
+					</ActionButton>
 				</div>
 			)}
+			{leaveCodesDialog}
 		</div>
 	);
 }

@@ -22,6 +22,15 @@ import { cn } from "@/lib/ui/cn";
 import { Plus } from "@/components/icons";
 import { IconFileCode } from "@/components/nav-icons";
 
+/** What `/api/command-templates` answers with: one page of the list and where it stands in the whole. */
+type TemplateListPage = { templates?: Template[]; truncated?: boolean; limit?: number; total?: number };
+
+/** The list with the next page added after it; a template already listed (the list moved meanwhile) appears once. */
+export function appendTemplatePage(current: Template[], next: Template[]): Template[] {
+	const listed = new Set(current.map((template) => template.id));
+	return [...current, ...next.filter((template) => !listed.has(template.id))];
+}
+
 type Props = {
 	templates: Template[];
 	servers: ServerOption[];
@@ -32,6 +41,8 @@ type Props = {
 	/** More templates exist than the list holds (listLimit). */
 	truncated?: boolean;
 	listLimit?: number;
+	/** How many templates there are in all; "load more" reads the ones after the list. */
+	listTotal?: number;
 	canManageSnippets?: boolean;
 	canReadDeployments?: boolean;
 	locale?: Locale;
@@ -48,6 +59,7 @@ export function TemplateListClient({
 	canReadServers = true,
 	truncated: initialTruncated = false,
 	listLimit: initialListLimit = 200,
+	listTotal: initialListTotal,
 	canManageSnippets = false,
 	canReadDeployments = false,
 	locale: _locale,
@@ -55,7 +67,8 @@ export function TemplateListClient({
 	const { t } = useI18n();
 	const { addToast } = useToast();
 	const [templates, setTemplates] = useState(initialTemplates);
-	const [listShape, setListShape] = useState({ truncated: initialTruncated, limit: initialListLimit });
+	const [listShape, setListShape] = useState({ truncated: initialTruncated, limit: initialListLimit, total: initialListTotal ?? initialTemplates.length });
+	const [loadingMore, setLoadingMore] = useState(false);
 	const [showCreate, setShowCreate] = useState(false);
 	// The template whose changes the form holds; null while it makes a new one.
 	const [editing, setEditing] = useState<Template | null>(null);
@@ -92,13 +105,28 @@ export function TemplateListClient({
 	// Reads the list again; says so when it cannot. It used to throw into whatever had just succeeded.
 	const refresh = useCallback(async () => {
 		try {
-			const data = await csrfFetch<{ templates?: Template[]; truncated?: boolean; limit?: number }>("/api/command-templates");
+			const data = await csrfFetch<TemplateListPage>("/api/command-templates");
 			setTemplates(data.templates ?? []);
-			setListShape((current) => ({ truncated: data.truncated === true, limit: data.limit ?? current.limit }));
+			setListShape((current) => ({ truncated: data.truncated === true, limit: data.limit ?? current.limit, total: data.total ?? data.templates?.length ?? 0 }));
 		} catch (err) {
 			addToast("error", getErrorMessage(err, t("templatesPage.toast.refreshFailed")));
 		}
 	}, [addToast, t]);
+
+	// The templates after the ones listed, one page at a time: past the first page they could not be reached at all.
+	const loadMore = useCallback(async () => {
+		if (loadingMore) return;
+		setLoadingMore(true);
+		try {
+			const data = await csrfFetch<TemplateListPage>(`/api/command-templates?offset=${templates.length}`);
+			setTemplates((current) => appendTemplatePage(current, data.templates ?? []));
+			setListShape((current) => ({ truncated: data.truncated === true, limit: data.limit ?? current.limit, total: data.total ?? current.total }));
+		} catch (err) {
+			addToast("error", getErrorMessage(err, t("templatesPage.loadMoreFailed")));
+		} finally {
+			setLoadingMore(false);
+		}
+	}, [addToast, loadingMore, t, templates.length]);
 
 	const handleDelete = useCallback(
 		async (id: string) => {
@@ -214,7 +242,15 @@ export function TemplateListClient({
 			/>
 
 			{listShape.truncated ? (
-				<Notice tone="warning" compact>{t("templatesPage.truncated", { limit: listShape.limit })}</Notice>
+				// How many are shown of how many, and the way to the rest: search and tags only see what is listed.
+				<Notice
+					tone="warning"
+					compact
+					data-testid="templates-truncated"
+					action={{ label: t("templatesPage.loadMore"), onClick: () => void loadMore(), disabled: loadingMore }}
+				>
+					{t("templatesPage.truncated", { shown: templates.length, total: Math.max(listShape.total, templates.length) })}
+				</Notice>
 			) : null}
 
 			{templates.length > 0 && (
@@ -406,6 +442,13 @@ export function TemplateListClient({
 					))}
 				</div>
 			)}
+			{listShape.truncated ? (
+				<div className="flex justify-center">
+					<ActionButton variant="secondary" loading={loadingMore} onClick={() => void loadMore()} data-testid="templates-load-more">
+						{t("templatesPage.loadMore")}
+					</ActionButton>
+				</div>
+			) : null}
 		</div>
 	);
 }

@@ -14,6 +14,7 @@ import { useToast } from "@/components/toast-provider";
 import {
   OneTimePasswordDialog,
   UsersCreateForm,
+  UsersDisplayNameDialog,
   UsersResetPasswordDialog,
   statusLabel,
   statusTone,
@@ -340,6 +341,32 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
     }
   };
 
+  // The display name, changed in place: it was set once at creation and could not be corrected afterwards.
+  const [renameUser, setRenameUser] = useState<UserInfo | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const handleRename = async (displayName: string) => {
+    if (!renameUser || renaming) return;
+    const target = renameUser;
+    setRenaming(true);
+    setRenameError(null);
+    try {
+      await csrfFetch("/api/users", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: target.id, action: "update_display_name", displayName }),
+      });
+      addToast("success", t("usersPage.success.renamed", { name: target.username }));
+      setRenameUser(null);
+      await fetchUsers();
+    } catch (err) {
+      // In the dialog the name was typed in, which stays open to correct it.
+      setRenameError(messageFromError(err, t("usersPage.error.renameFailed", { name: target.username })));
+    } finally {
+      setRenaming(false);
+    }
+  };
+
   // Lifting a sign-in lockout: an owner locked out by failed sign-ins (from anywhere, for the whole account) had to
   // wait it out. Changes nothing else of the account, so it is not asked first.
   const [unlockingUserId, setUnlockingUserId] = useState<string | null>(null);
@@ -524,6 +551,12 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
                     onClick={() => setEditingPermissionsUser(user)}>{t("usersPage.action.permissions")}</ActionButton>}
                   {canManage ? (
                     <>
+                      <ActionButton size="sm"
+                        variant="secondary"
+                        aria-label={t("usersPage.action.renameAria", { name: user.username })}
+                        onClick={() => { setRenameError(null); setRenameUser(user); }}>
+                        {t("usersPage.action.rename")}
+                      </ActionButton>
                       {/* One's own password is changed where the current one is asked for, not reset blind from here
                           (which also signed the administrator out of every session). */}
                       {user.id === currentUserId ? (
@@ -593,6 +626,17 @@ export function UserManagementClient({ header, canManage = false, currentUserId 
           username={editingPermissionsUser.username}
           onClose={() => setEditingPermissionsUser(null)}
           onSaved={fetchUsers}
+        />
+      )}
+      {renameUser && (
+        <UsersDisplayNameDialog
+          t={t}
+          username={renameUser.username}
+          displayName={renameUser.displayName}
+          saving={renaming}
+          error={renameError}
+          onCancel={() => { if (!renaming) setRenameUser(null); }}
+          onSave={(displayName) => void handleRename(displayName)}
         />
       )}
       {resetPasswordUser && (

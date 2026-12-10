@@ -38,7 +38,7 @@ export default async function CommandTemplatesPage() {
 			<TemplateListClient
 				header={{ eyebrow: t("templatesPage.eyebrow", locale), title: t("templatesPage.title", locale), description: t("templatesPage.desc", locale) }}
 				templates={serialized} servers={serverOptions} canCreate={canCreate} canDeploy={canDeploy} canReadServers={canReadServers}
-				truncated={page.truncated} listLimit={page.limit}
+				truncated={page.truncated} listLimit={page.limit} listTotal={page.total}
 				canManageSnippets={canManageSnippets} canReadDeployments={canReadDeployments} locale={locale} />
 		</PageShell>
 	);

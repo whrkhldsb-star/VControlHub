@@ -106,7 +106,10 @@ describe("TwoFactorSettings", () => {
 			body: JSON.stringify({ code: "123456", enrollmentToken: "ticket.sig" }),
 		}));
 		expect(screen.getByText("这些恢复码只会显示这一次；离开此页面后无法再次查看。")).toBeInTheDocument();
-		await user.click(screen.getByRole("button", { name: "我已安全保存" }));
+		// Put away only on the person's word: "done" waits for the tick (S2-7).
+		expect(screen.getByRole("button", { name: "完成" })).toBeDisabled();
+		await user.click(screen.getByRole("checkbox", { name: "我已安全保存" }));
+		await user.click(screen.getByRole("button", { name: "完成" }));
 		expect(screen.getByRole("button", { name: "关闭两步验证" })).toBeEnabled();
 		expect(refreshMock).toHaveBeenCalledTimes(1);
 		expect(window.location.reload).not.toHaveBeenCalled();
