@@ -67,24 +67,6 @@ export function cancelActiveCommandChild(targetId: string) {
   return cancelRunningCommandChild(targetId);
 }
 
-/**
- * Legacy helper kept exported for compatibility tests. Enqueue now leaves
- * targets in `APPROVED` so the worker reserves slots lazily under canary and
- * concurrency bounds.
- */
-export async function markTargetsRunning(commandRequestId: string, client: Prisma.TransactionClient = prisma) {
-  await client.commandTarget.updateMany({
-    where: {
-      commandRequestId,
-      status: { in: ["PENDING_APPROVAL", "APPROVED"] },
-    },
-    data: {
-      status: "RUNNING",
-      startedAt: new Date(),
-    },
-  });
-}
-
 const TERMINAL_TARGET_STATUSES = new Set([
   "CANCELLED",
   "COMPLETED",
@@ -155,65 +137,6 @@ type TargetExecutionRow = Awaited<ReturnType<typeof prisma.commandTarget.findMan
   };
   commandRequest: { command: string; title: string };
 };
-
-/**
- * Latch the first halt reason on a rolling/canary request and mark ONLY
- * unreserved `APPROVED` targets as `CANCELLED` with `skipReason`.
- * Already-dispatched `RUNNING` peers are NEVER aborted mid-transport (INV-C2).
- */
-export async function latchCommandHalt(
-  commandRequestId: string,
-  reason: CommandHaltReason,
-  expectedEpoch?: number,
-): Promise<boolean> {
-  if (typeof prisma.$transaction !== "function") return false;
-  return prisma.$transaction(async (tx) => {
-    await lockDispatchParent(tx, commandRequestId);
-    const req = await tx.commandRequest.findUnique({
-      where: { id: commandRequestId },
-      select: { id: true, status: true, executionEpoch: true, haltReason: true },
-    });
-    if (!req || TERMINAL_REQUEST_STATUSES.has(req.status)) return false;
-    if (expectedEpoch !== undefined && req.executionEpoch !== expectedEpoch) return false;
-
-    const effectiveReason = req.haltReason ?? reason;
-    const now = new Date();
-    if (!req.haltReason) {
-      const won = await tx.commandRequest.updateMany({
-        where: {
-          id: commandRequestId,
-          haltReason: null,
-          ...(expectedEpoch !== undefined ? { executionEpoch: expectedEpoch } : {}),
-        },
-        data: { haltReason: effectiveReason, haltedAt: now },
-      });
-      if (!won.count) return false;
-    }
-    // Cancel ONLY unreserved queued targets — never touch RUNNING peers, and
-    // leave skipped rows with no startedAt / executionChannel / exitCode / outcomeUnknown.
-    const skipped = await tx.commandTarget.updateMany({
-      where: {
-        commandRequestId,
-        status: { in: ["APPROVED", "PENDING_APPROVAL"] },
-      },
-      data: {
-        status: "CANCELLED",
-        skipReason: effectiveReason,
-        finishedAt: now,
-      },
-    });
-    if (skipped.count > 0 || !req.haltReason) {
-      await tx.executionLog.create({
-        data: {
-          commandRequestId,
-          serverId: null,
-          summary: `Rollout halted (${effectiveReason}); skipped ${skipped.count} unreserved queued target(s) while already-dispatched peers drain.`,
-        },
-      });
-    }
-    return true;
-  });
-}
 
 /**
  * CAS-fail one target with a client-facing summary. Only transitions
@@ -1149,13 +1072,6 @@ export async function markCommandExecutionFailed(
     error instanceof Error ? error.message : "Command background execution failed",
     expectedEpoch,
   );
-}
-
-export function scheduleCommandExecution(commandRequestId: string) {
-  return enqueueCommandExecutionJob({
-    commandRequestId,
-    summary: `Command request ${commandRequestId} has been enqueued for background execution`,
-  });
 }
 
 export async function enqueueApprovedCommandExecution(

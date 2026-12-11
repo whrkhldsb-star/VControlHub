@@ -63,14 +63,12 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
 import {
   cancelActiveCommandChild,
   COMMAND_WORKER_ID,
-  latchCommandHalt,
   enqueueApprovedCommandExecution,
   executeAndFinalizeCommand,
   executeTarget,
   executeTargets,
   heartbeatRunningCommandRequest,
   markCommandExecutionFailed,
-  markTargetsRunning,
 } from "../service-execution";
 
 const RUNTIME = { executionTimeoutMs: 1000, outputLimitBytes: 1000, staleRunningAfterMs: 1000, executionHeartbeatMs: 100 };
@@ -160,17 +158,6 @@ describe("cancelActiveCommandChild", () => {
   });
 });
 
-describe("markTargetsRunning", () => {
-  it("only advances PENDING_APPROVAL/APPROVED targets to RUNNING", async () => {
-    mocks.prisma.commandTarget.updateMany.mockResolvedValue({ count: 2 });
-    await markTargetsRunning("req-1");
-    expect(mocks.prisma.commandTarget.updateMany).toHaveBeenCalledWith({
-      where: { commandRequestId: "req-1", status: { in: ["PENDING_APPROVAL", "APPROVED"] } },
-      data: expect.objectContaining({ status: "RUNNING", startedAt: expect.any(Date) }),
-    });
-  });
-});
-
 describe("executeTarget", () => {
   it("settles a revoked reservation and skips its queued peers inside the same transaction", async () => {
     const target = { ...buildTarget(), startedAt: new Date() };
@@ -185,13 +172,6 @@ describe("executeTarget", () => {
     expect(mocks.prisma.commandTarget.updateMany).not.toHaveBeenCalled();
   });
 
-  it("does not skip peers or log a halt when the epoch-fenced parent update loses", async () => {
-    mocks.prisma.commandRequest.findUnique.mockResolvedValueOnce({ status: "RUNNING", executionEpoch: 4, haltReason: null });
-    mocks.prisma.commandRequest.updateMany.mockResolvedValueOnce({ count: 0 });
-    await expect(latchCommandHalt("request", "TARGET_FAILED", 4)).resolves.toBe(false);
-    expect(mocks.prisma.commandTarget.updateMany).not.toHaveBeenCalled();
-    expect(mocks.prisma.executionLog.create).not.toHaveBeenCalled();
-  });
   it("runs every target of a large request, reading them in pages", async () => {
     const page = (from: number, count: number) => Array.from({ length: count }, (_, i) => ({ ...buildTarget(), id: `t-${String(from + i).padStart(4, "0")}` }));
     mocks.prisma.commandTarget.findMany.mockResolvedValueOnce(page(0, 500)).mockResolvedValueOnce(page(500, 500)).mockResolvedValueOnce(page(1000, 1));

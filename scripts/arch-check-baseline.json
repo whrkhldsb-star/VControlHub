@@ -385,7 +385,7 @@
     "hygiene.auditComments": {
       "title": "comment lines citing audit IDs, rounds or models in production src/",
       "gate": "capped",
-      "value": 759,
+      "value": 758,
       "items": {
         "src/app/account/password/change-password-form.tsx": 1,
         "src/app/ai-ops/ai-ops-page-client.tsx": 2,
@@ -641,7 +641,7 @@
         "src/lib/command/execution-worker.ts": 3,
         "src/lib/command/output-masker-settings.ts": 1,
         "src/lib/command/policy-evidence.ts": 2,
-        "src/lib/command/service-execution.ts": 3,
+        "src/lib/command/service-execution.ts": 2,
         "src/lib/command/service-recovery.ts": 5,
         "src/lib/command/service.ts": 2,
         "src/lib/config/env.ts": 4,
@@ -895,7 +895,7 @@
         "src/lib/command/approval-policy.ts": 629,
         "src/lib/command/risk-classifier.ts": 1381,
         "src/lib/command/sensitive-paths.ts": 702,
-        "src/lib/command/service-execution.ts": 1198,
+        "src/lib/command/service-execution.ts": 1114,
         "src/lib/command/service-recovery.ts": 727,
         "src/lib/command/service-requests.ts": 1623,
         "src/lib/cost/cloud-billing/adapters.ts": 502,
