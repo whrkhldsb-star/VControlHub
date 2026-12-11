@@ -235,7 +235,17 @@ function main() {
     }
   }
 
+  const checkOnly = process.argv.includes('--check');
   const nextText = JSON.stringify(outputCatalog, null, 2) + '\n';
+  if (checkOnly) {
+    if (nextText !== previousText) {
+      console.error(`stale ${OUT}: run npm run route:catalog`);
+      process.exit(1);
+    }
+    console.log(`up to date ${OUT} (${statSync(OUT).size} bytes)`);
+    console.log('summary:', catalog.summary);
+    return;
+  }
   if (nextText !== previousText) {
     writeFileSync(OUT, nextText);
     console.log(`wrote ${OUT} (${statSync(OUT).size} bytes)`);
