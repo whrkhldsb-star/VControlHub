@@ -111,7 +111,7 @@ describe("one-click config rollback (R20 Item 5)", () => {
     liveSource(source({ result: JSON.stringify({ configChange: { v: 1, path: "/etc/nginx/nginx.conf", backupId: null, status: "failed:before_changed" } }) }));
     await expect(requestConfigRollback("act_src", requester)).rejects.toThrow();
     // An administrator may roll back any requester's change of the selected customer: the source is scoped to
-    // the customer, not to the caller (an account without that standing is scoped to its own: fable-w2a-fixes).
+    // the customer, not to the caller (an account without that standing is scoped to its own: provider-refusals-and-rollback-rights.test.ts).
     expect(prismaMock.aiHostedAction.findFirst).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "act_src", teamId: "team_a" },
     }));

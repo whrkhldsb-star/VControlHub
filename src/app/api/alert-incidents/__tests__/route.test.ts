@@ -6,7 +6,7 @@ import { NotFoundError } from "@/lib/errors";
  * Contract tests for `/api/alert-incidents`.
  *
  * Both methods are for `notification:manage` (an API token needs that scope; a browser session without it
- * is admitted only for the rules that name it on call — see fable-w3a-fixes.test.ts). The tenant boundary lives in
+ * is admitted only for the rules that name it on call — see src/lib/alert/__tests__/on-call-access-and-test-sends.test.ts). The tenant boundary lives in
  * `@/lib/alert/incidents` (see `src/lib/alert/__tests__/incidents.test.ts`),
  * which cross-checks the incident's rule *and* its server against `teamWhere`
  * and throws NotFoundError — deliberately not ForbiddenError — for anything

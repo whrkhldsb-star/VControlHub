@@ -71,7 +71,7 @@ Running shell commands on managed servers under change control. A `CommandReques
   - integration: `dispatch-transactions`, `execution-authorization`, `recovery-heartbeat`, `cross-process-cancellation`;
   - unit: `rolling-canary`, `service-execution`, `service` (customer IDOR, idempotency, approval target scope, self-review), `cancellation`, `approval-policy*`, `risk-classifier`.
 - `src/lib/command/execution-worker.test.ts`, `src/app/requests/__tests__/batch-review-action.test.ts`, `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`.
-- Audit-round files that still guard rules here: `src/lib/__tests__/fable-w2b-fixes.test.ts` (acknowledgement rule) and `astra-cf1-fixes.test.ts` (receipt versions). Move these cases into `src/lib/command/__tests__/` when you touch them.
+- The acknowledgement rule: `src/lib/command/__tests__/critical-approval-acknowledgement.test.ts`; receipt versions: `legacy-password-receipt.test.ts`.
 
 ## Known debt (do not copy)
 

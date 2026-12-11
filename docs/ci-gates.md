@@ -243,7 +243,7 @@ changing the pages they cover:
 | --- | --- |
 | `windows-rdp` | `E2E_RDP_CANARY=1` for the fixture test; the ticket test sends `E2E_RDP_ORIGIN` (by default the base URL) as its origin, which must be in the server's `SSH_WS_ALLOWED_ORIGINS` |
 | `ssh-terminal-layout`, `ssh-terminal-modes`, `ssh-terminal-resilience` | the app **and** `dist/ssh-ws-proxy.js` on a test database, `E2E_SSH_LAYOUT_LAB=1` / `E2E_SSH_LAB=1`, and `SSH_WS_ALLOWED_ORIGINS` listing the app origin and the relay origins `http://127.0.0.1:3495`–`3497` |
-| `audit-remediation-isolated` | a one-off environment (fixed port and database name); kept as a record |
+| `storage-grant-boundaries-isolated` | a one-off environment (fixed port and database name, `AUDIT_REMEDIATION_ISOLATED=1`); kept as a record |
 | `live-production-acceptance` | a real installation and an explicitly authorised VPS; see the header of the spec |
 
 

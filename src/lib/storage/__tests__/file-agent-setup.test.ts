@@ -1,0 +1,122 @@
+/**
+ * Fable UX audit, Wave 3B: storage, files, downloads, shares, sync, WebDAV and the file Agent.
+ *
+ * Each block names the finding it pins. The code under test runs for real; only what it reaches outside the
+ * process (the database, the lock connection, the network) is stood in for. The same findings are also pinned
+ * where their code lives: recycle-bin.test.ts, operation-job.test.ts, move-file-action.test.ts,
+ * files-browser-spa.test.tsx, the share route tests and storage/actions.test.ts.
+ */
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import * as storagePageCopy from "@/lib/i18n/dictionaries/storage-page";
+import {
+  buildFileAgentCommands,
+  buildFileAgentConfig,
+  FILE_AGENT_CONFIG_PATH,
+  isAbsoluteAgentRoot,
+} from "@/lib/storage/file-agent-setup";
+
+const source = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
+
+beforeEach(() => {
+  vi.resetAllMocks();
+});
+
+describe("S3-P2-11: the file Agent", () => {
+  const pairing = { hub: "https://hub.example.com", token: "vcf_secret", root: " /srv/backups ", writable: false };
+
+  it("fills the configuration in, instead of handing over an empty root", () => {
+    expect(JSON.parse(buildFileAgentConfig(pairing))).toEqual({ hub: "https://hub.example.com", token: "vcf_secret", root: "/srv/backups", writable: false });
+    // Exactly the four fields the Agent accepts: it refuses a configuration with any other.
+    expect(Object.keys(JSON.parse(buildFileAgentConfig({ ...pairing, writable: true })))).toEqual(["hub", "token", "root", "writable"]);
+  });
+
+  it("gives the commands for Linux: a file only the Agent's account reads, then the start", () => {
+    const commands = buildFileAgentCommands({ ...pairing, platform: "linux" });
+    expect(commands).toContain("install -d -m 700 ~/.config/vcontrolhub");
+    expect(commands).toContain(`(umask 077 && cat > ${FILE_AGENT_CONFIG_PATH.linux} <<'VCH_FILE_AGENT'`);
+    expect(commands).toContain('"root": "/srv/backups"');
+    expect(commands.trim().split("\n").at(-1)).toBe(`./vch-files -config ${FILE_AGENT_CONFIG_PATH.linux}`);
+    // Not as root: the account that runs these runs the Agent.
+    expect(commands).not.toContain("sudo");
+  });
+
+  it("gives the commands for Windows, with the path escaped and no byte-order mark", () => {
+    const commands = buildFileAgentCommands({ ...pairing, root: "D:\\Backups", writable: true, platform: "windows" });
+    expect(commands).toContain('"root": "D:\\\\Backups"');
+    expect(commands).toContain('"writable": true');
+    // Set-Content -Encoding utf8 writes a BOM in Windows PowerShell, which the Agent's JSON reader refuses.
+    expect(commands).toContain(`[System.IO.File]::WriteAllText('${FILE_AGENT_CONFIG_PATH.windows}', $config)`);
+    expect(commands).not.toContain("Set-Content");
+    expect(commands).toContain("/inheritance:r");
+    expect(commands.trim().split("\n").at(-1)).toBe(`.\\vch-files.exe -config ${FILE_AGENT_CONFIG_PATH.windows}`);
+  });
+
+  it("adds the flag an http hub needs, and only then", () => {
+    expect(buildFileAgentCommands({ ...pairing, hub: "http://192.168.1.10:3000", platform: "linux" }).trim().endsWith("-allow-insecure-http")).toBe(true);
+    expect(buildFileAgentCommands({ ...pairing, hub: "http://192.168.1.10:3000", platform: "windows" }).trim().endsWith("-allow-insecure-http")).toBe(true);
+    expect(buildFileAgentCommands({ ...pairing, platform: "linux" })).not.toContain("-allow-insecure-http");
+  });
+
+  it("knows an absolute shared directory from a relative one or a disk root", () => {
+    for (const root of ["/srv/backups", " /data ", "/a/b/"]) expect(isAbsoluteAgentRoot(root, "linux"), root).toBe(true);
+    for (const root of ["", "/", "//", "backups", "./backups", "D:\\Backups"]) expect(isAbsoluteAgentRoot(root, "linux"), root).toBe(false);
+    for (const root of ["D:\\Backups", "c:/data"]) expect(isAbsoluteAgentRoot(root, "windows"), root).toBe(true);
+    for (const root of ["", "D:\\", "D:", "Backups", "/srv/backups"]) expect(isAbsoluteAgentRoot(root, "windows"), root).toBe(false);
+  });
+
+  it("walks through the setup on the pairing card", () => {
+    const card = source("src/app/storage/file-agent-pairing.tsx");
+    expect(card).toContain("buildFileAgentCommands(setup)");
+    expect(card).toContain('copy("commands", buildFileAgentCommands(setup))');
+    expect(card).toContain('copy("config", buildFileAgentConfig(setup))');
+    // The commands are copied once the directory is a usable one.
+    expect(card).toContain("disabled={!rootReady}");
+    for (const key of ["storagePage.agent.stepDirectory", "storagePage.agent.stepProgram", "storagePage.agent.stepCommands", "storagePage.agent.insecureHub", "storagePage.agent.tokenOnce"]) {
+      expect(storagePageCopy.zh[key], key).toBeTruthy();
+      expect(storagePageCopy.en[key], key).toBeTruthy();
+    }
+  });
+
+  it("reads files with several hard links, and still changes only files with one (Go)", () => {
+    const linux = source("agent-files/regular_linux.go");
+    const windows = source("agent-files/regular_windows.go");
+    // rsync --link-dest and rsnapshot backups consist of hard-linked files: they could be listed, never read.
+    expect(linux).toMatch(/func readableLink\(_ \*os\.File, st os\.FileInfo\) bool \{\s+raw, ok := st\.Sys\(\)\.\(\*syscall\.Stat_t\)\s+return ok && raw\.Nlink >= 1/);
+    expect(windows).toContain("i.NumberOfLinks >= 1 && i.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0");
+    // The rule for changes is untouched.
+    expect(linux).toMatch(/func singleLink\(_ \*os\.File, st os\.FileInfo\) bool \{\s+raw, ok := st\.Sys\(\)\.\(\*syscall\.Stat_t\)\s+return ok && raw\.Nlink == 1/);
+    expect(windows).toContain("i.NumberOfLinks == 1 && i.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0");
+
+    const files = source("agent-files/files.go");
+    // Only a read-only open may accept more links, and only where it was asked for.
+    expect(files).toContain("!(singleLink(f, st) || (anyLinkCount && flags == os.O_RDONLY && readableLink(f, st)))");
+    expect(files).toContain("return s.openRegularLinks(name, flags, false)");
+    expect(files).toContain("return s.openRegularLinks(name, os.O_RDONLY, true)");
+    // Reading and checksumming use it; the move's identity check and every write keep the strict open.
+    expect(files.match(/s\.openRegularForRead\(/g)).toHaveLength(1);
+    expect(files).toContain("open := s.openRegularForRead");
+    expect(files).toContain("open = func(name string) (*os.File, error) { return s.openRegular(name, os.O_RDONLY) }");
+    expect(source("agent-files/delete.go")).toContain("!singleLink(original, st)");
+    for (const file of ["agent-files/copy.go", "agent-files/publish.go", "agent-files/receipts.go", "agent-files/delete.go"]) {
+      expect(source(file), file).not.toContain("openRegularForRead");
+      expect(source(file), file).not.toContain("readableLink");
+    }
+  });
+
+  it("stops on SIGTERM, says why a poll failed, and names the way to an http hub (Go)", () => {
+    const main = source("agent-files/main.go");
+    expect(main).toContain("signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)");
+    expect(main).not.toContain("file Agent poll unavailable");
+    expect(main).toContain('log.Print("file Agent poll failed: " + failure)');
+    expect(main).toContain('flag.Bool("allow-insecure-http", false,');
+    expect(main).toContain('case hub.Scheme == "http" && allowInsecureHTTP:');
+    // Without the flag an http hub is still refused, now with the reason and the way out.
+    expect(main).toMatch(/case hub\.Scheme == "http":\s+return nil, errors\.New\("the hub address uses http/);
+    const tests = source("agent-files/main_test.go");
+    expect(tests).toContain("TestHubAddressNeedsHTTPSUnlessAllowed");
+    expect(tests).toContain("TestPollFailureSaysWhy");
+  });
+});

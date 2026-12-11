@@ -1,0 +1,48 @@
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createPsqlMetaCommandFilter } from "../lib/backup-common.mjs";
+import { acquireComposeLock, OTHER_CLIENTS_SQL, prepareRecoveryEnvironment } from "../restore.mjs";
+
+const text = (p: string) => readFile(path.resolve(p), "utf8");
+async function filter(s: string) {
+  const bytes = Buffer.from(s);
+  const chunks = Array.from({ length: Math.ceil(bytes.length / 3) }, (_, i) => bytes.subarray(i * 3, i * 3 + 3));
+  return Buffer.concat(await Array.fromAsync(createPsqlMetaCommandFilter({ targetSchema: "Tenant", dropRestrictLines: true })(chunks))).toString();
+}
+afterEach(() => vi.unstubAllEnvs());
+
+describe("AW6 restore and retention boundaries", () => {
+  it("S6-P1-1: validates complete statements, preserving multiline literals, nested comments and COPY data", async () => {
+    const data = "not SQL;\t' ; -- text";
+    const dump = `-- header\nCREATE /* a /* b */ */ TABLE\n"Tenant".notes (id text DEFAULT 'one;\ntwo'); COPY\n"Tenant".notes (id) FROM stdin;\n${data}\n\\.\n-- PostgreSQL database dump complete\n`;
+    const out = await filter(dump);
+    expect(out).toContain("'one;\ntwo'"); expect(out).toContain(data); expect(out).toContain("dump complete");
+    for (const sql of ['CREATE TABLE\nother.notes(id text);', 'CREATE TABLE "Tenant".notes(id text); DROP TABLE\nother.notes;',
+      'ALTER TABLE "Tenant".notes ADD FOREIGN KEY(id) REFERENCES other.t(id);', 'SET search_path TO other;',
+      'CREATE TABLE "Tenant".notes(id text); unknown;', 'CREATE FUNCTION "Tenant".new_fn() RETURNS trigger LANGUAGE plpgsql AS $b$BEGIN; END$b$;',
+      'COPY "Tenant".notes(id) FROM stdin;\nx\n', 'CREATE TABLE "Tenant".notes (id text)']) await expect(filter(sql)).rejects.toThrow();
+  });
+  it.skipIf(process.platform !== "linux")("S6-P1-2: independent open descriptions contend until release", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "aw6-lock-")); vi.stubEnv("VCH_RESTORE_LOCK_DIR", dir);
+    try { const release = await acquireComposeLock(); try { await expect(acquireComposeLock()).rejects.toThrow(/lock/); } finally { await release(); }
+      await (await acquireComposeLock())(); } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+  it("S6-P1-3: mismatched or missing archived keys refuse Compose FULL before import without logging keys", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "aw6-key-"));
+    vi.stubEnv("VCONTROLHUB_DEPLOY_MODE", "compose"); vi.stubEnv("ENCRYPTION_KEY", "runtime-private");
+    try {
+      await writeFile(path.join(dir, ".env.local"), "ENCRYPTION_KEY=source-private");
+      const err = await prepareRecoveryEnvironment(dir, dir, true).then(() => "", (e: Error) => e.message);
+      expect(err).toContain("host Compose .env"); expect(err).not.toMatch(/source-private|runtime-private/);
+      await expect(prepareRecoveryEnvironment(dir, dir, true)).rejects.toThrow("ENCRYPTION_KEY");
+      await writeFile(path.join(dir, ".env.local"), "ENCRYPTION_KEY=runtime-private");
+      await expect(prepareRecoveryEnvironment(dir, dir, true)).resolves.toBeUndefined();
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  });
+  it("S6-P2-1: guards both phases with the same fail-closed backend classification", async () => {
+    expect(OTHER_CLIENTS_SQL).toContain("backend_type IS NULL OR");
+    const restore = await text("scripts/restore.mjs"); expect(restore).toContain("${OTHER_CLIENTS_SQL} INTO other"); expect(restore).toContain('"-c", OTHER_CLIENTS_SQL');
+  });
+});

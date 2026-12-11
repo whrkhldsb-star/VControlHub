@@ -53,7 +53,7 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 
 - Behaviour tests: `src/lib/ai/__tests__/` (`execution-mode`, `chat-message-payload`, `openai-request-body`, `anthropic-sampling`, …).
 - Integration tests: `hosted-history.integration.test.ts`, `conversation-team.integration.test.ts`, `ops/__tests__/action-receipts.integration.test.ts`.
-- Invariants 1–6 are still guarded mostly by audit-round files in `src/lib/__tests__/`. `xhigh-w4-shard2-fixes.test.ts` covers digests, fingerprints, replay, budgets and pins; `fable-w2a-fixes.test.ts` covers the placeholder refusal; `opus-op1-ai-overhaul.test.ts` covers modes. When you touch one of them, move the cases to `src/lib/ai/__tests__/<behaviour>.test.ts`.
+- Invariants 1–6: `playbook-and-schedule-proposal-integrity`, `frozen-endpoints-approval-and-budget` and `disclosure-reauthorization` cover digests, fingerprints, replay, budgets and pins; `config-patch-and-read-file-pages` covers the placeholder refusal; `full-auto-limits-and-provider-errors` covers modes (all in `src/lib/ai/__tests__/`).
 
 ## Known debt (do not copy)
 
