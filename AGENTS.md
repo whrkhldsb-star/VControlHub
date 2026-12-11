@@ -13,7 +13,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - **Remote GitHub Actions CI (`.github/workflows/ci.yml`) is manual-only (`workflow_dispatch`).** Pushing commits or opening PRs will **not** trigger remote CI automatically.
 - **Do NOT wait for or watch remote CI** (do not `watch_pull_request` waiting for automatic checks, and do not trigger `gh workflow run ci.yml` unless the user explicitly asks).
 - **Run all verification locally before committing/merging:**
-  - Fast gate (typecheck + lint + RBAC/i18n/copy/docs audits + unit tests): `npm run ci:local`
+  - Fast gate (typecheck + lint + architecture ratchet + RBAC/i18n/copy/docs audits + unit tests): `npm run ci:local`
+  - Architecture ratchet alone (~10 s): `npm run arch:check`. Every metric in `scripts/arch-check-baseline.json` may only go down. A regression fails; so does an unrecorded improvement — run `npm run arch:check:baseline` and commit the baseline in the same commit. Never raise the baseline to get a change through (`--allow-regression` needs owner sign-off).
   - Full gate (+ coverage + Next.js build + runtime bundle): `npm run ci:local:full`
   - Faster local Vitest concurrency (default `vitest.config.ts` caps `maxWorkers: 2` for 2-vCPU runners): `npx vitest run --maxWorkers=8` (or with `--coverage`)
   - PostgreSQL integration tests (against a dedicated disposable `*_test` DB): set `TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_test` and run `npm run ci:local` (or `RUN_DATABASE_INTEGRATION_TESTS=1 npx vitest run integration --maxWorkers=1 --no-file-parallelism`)

@@ -1,0 +1,267 @@
+/**
+ * Per-file facts for the architecture ratchet (`npm run arch:check`).
+ *
+ * Every function here is a pure function of (path, text), so the rules can be
+ * unit tested without a repository. The facts are syntactic on purpose: each
+ * one is a pattern AGENTS.md forbids or wants gone, and the ratchet only needs
+ * stable counts, not type information.
+ */
+import ts from "typescript";
+
+/** Helpers that were copy-pasted across domains. Each group should end with one canonical definition. */
+export const TRACKED_HELPERS: Readonly<Record<string, readonly string[]>> = {
+  isRecord: ["isRecord"],
+  isLeaseLostError: ["isLeaseLostError"],
+  getWorkerState: ["getWorkerState"],
+  formatBytes: ["formatBytes"],
+  formatTime: ["formatTime"],
+  formatSize: ["formatSize"],
+  readCookie: ["readCookie", "extractCookie"],
+};
+
+const HELPER_GROUP = new Map(
+  Object.entries(TRACKED_HELPERS).flatMap(([group, names]) => names.map((name) => [name, group] as const)),
+);
+
+const MODEL_NAMES = "astra|fable|opus|gemini|sonnet|haiku|gpt|codex|claude|xhigh|glm|qwen|kimi|deepseek";
+const AUDIT_WORDS = "audit(?:ed)? (?:round|pass|fix(?:es)?|findings?)|review(?:ed)?|round|wave|shard|remediation|closeout|findings?";
+
+/**
+ * Audit references in comments: finding IDs (`TR-012`, `S3-P1-01`, `P2-8`, `A4-24`,
+ * `S3-5`, `D6-01`, `INV-A1`, `OPEN-1`), audit rounds and task IDs (`R31`, `T17b`),
+ * and model names next to an audit word. A bare model name is not enough: the AI
+ * domain documents provider behaviour ("Gemini sends no index", "GPT-5 refuses
+ * max_tokens") and `.opus` is an audio codec. Standard names such as `SHA-256`,
+ * `UTF-8`, `ISO-8601`, `TEST-NET-1`, curve `P-256` and Cloudflare `R2/` do not match.
+ */
+export const AUDIT_COMMENT_PATTERNS: readonly RegExp[] = [
+  /\bTR-\d{3}\b/,
+  /\b(?:[A-Z][A-Z0-9]{0,4}-P\d-\d{1,3}|FEAT-P\d)\b/,
+  /\bP[0-3]-\d{1,3}\b/,
+  /\b[ADS]\d{1,2}-\d{1,3}\b/,
+  /\b(?:INV-[A-Z]\d+|OPEN-\d+|FE-\d+|D-\d{2}|P-0\d\d|OPT-\d+)\b/,
+  /\bR\d{1,2}[a-z]?\b(?!\s*\/)/,
+  /\bT\d{2}[a-z]\b/,
+  /\b(?:wave|shard)[ -]?\d+[a-z]?\b/i,
+  /\bcloseout\b/i,
+  new RegExp(`\\b(?:${MODEL_NAMES})\\b[^\\n]{0,40}?\\b(?:${AUDIT_WORDS})\\b`, "i"),
+  new RegExp(`\\b(?:${AUDIT_WORDS})\\b[^\\n]{0,40}?\\b(?:${MODEL_NAMES})\\b`, "i"),
+];
+
+export type FileFacts = {
+  /** Module specifiers: static and dynamic imports, re-exports, `require`, `import("x")` types. */
+  imports: string[];
+  /** Trimmed comment lines that cite an audit finding, round or model. */
+  auditCommentLines: string[];
+  /** One entry (the TRACKED_HELPERS group) per local definition of a tracked helper. */
+  helperDefinitions: string[];
+  /** Comparisons of a `*driver` value against a driver string or `StorageDriver.X`. */
+  driverBranches: number;
+  /** References to `csrfFetch` other than imports, exports and its own declaration. */
+  csrfFetchUses: number;
+  /** `err.message.includes("...")`-style string matching on error messages. */
+  errorMessageMatches: number;
+  /** A `'use server'` directive at module or function level. */
+  usesServerDirective: boolean;
+};
+
+export function scriptKindFor(path: string): ts.ScriptKind {
+  if (/\.[cm]?tsx$/.test(path) || path.endsWith(".jsx")) return path.endsWith(".jsx") ? ts.ScriptKind.JSX : ts.ScriptKind.TSX;
+  return /\.[cm]?js$/.test(path) ? ts.ScriptKind.JS : ts.ScriptKind.TS;
+}
+
+export function countLines(text: string): number {
+  if (text.length === 0) return 0;
+  const breaks = text.split("\n").length - 1;
+  return text.endsWith("\n") ? breaks : breaks + 1;
+}
+
+function unwrap(expression: ts.Expression): ts.Expression {
+  let current = expression;
+  while (
+    ts.isParenthesizedExpression(current) ||
+    ts.isAsExpression(current) ||
+    ts.isNonNullExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isTypeAssertionExpression(current)
+  ) {
+    current = current.expression;
+  }
+  return current;
+}
+
+function terminalName(expression: ts.Expression): string | undefined {
+  const node = unwrap(expression);
+  if (ts.isIdentifier(node)) return node.text;
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  return undefined;
+}
+
+const isDriverValue = (expression: ts.Expression): boolean => /driver$/i.test(terminalName(expression) ?? "");
+
+/** `"SFTP"` or `StorageDriver.SFTP`. Storage drivers are upper-case enum values; lower-case strings ("json-file") are not. */
+function isDriverConstant(expression: ts.Expression): boolean {
+  const node = unwrap(expression);
+  if (ts.isStringLiteralLike(node)) return /^[A-Z][A-Z0-9_]*$/.test(node.text);
+  return ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && /Driver$/.test(node.expression.text);
+}
+
+const EQUALITY = new Set([
+  ts.SyntaxKind.EqualsEqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsEqualsToken,
+  ts.SyntaxKind.EqualsEqualsToken,
+  ts.SyntaxKind.ExclamationEqualsToken,
+]);
+
+function isMessageValue(expression: ts.Expression): boolean {
+  const node = unwrap(expression);
+  if (ts.isPropertyAccessExpression(node)) return node.name.text === "message";
+  if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "String") {
+    const [argument] = node.arguments;
+    return argument !== undefined && isMessageValue(argument);
+  }
+  return false;
+}
+
+const STRING_MATCHERS = new Set(["includes", "startsWith", "endsWith", "match", "matchAll", "search", "indexOf", "lastIndexOf"]);
+
+function isFunctionLike(expression: ts.Expression | undefined): boolean {
+  if (!expression) return false;
+  const node = unwrap(expression);
+  if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return true;
+  // `const formatTime = useCallback((value) => ..., [])` defines the helper too.
+  return ts.isCallExpression(node) && isFunctionLike(node.arguments[0]);
+}
+
+function hasUseServerDirective(statements: ts.NodeArray<ts.Statement>): boolean {
+  for (const statement of statements) {
+    if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) return false;
+    if (statement.expression.text === "use server") return true;
+  }
+  return false;
+}
+
+/** An identifier that names a binding (import, export, declaration, key) rather than using it. */
+function isBindingName(node: ts.Identifier): boolean {
+  const parent = node.parent;
+  if (ts.isImportSpecifier(parent) || ts.isImportClause(parent) || ts.isNamespaceImport(parent) || ts.isExportSpecifier(parent)) return true;
+  return (
+    (ts.isFunctionDeclaration(parent) ||
+      ts.isVariableDeclaration(parent) ||
+      ts.isPropertyAssignment(parent) ||
+      ts.isMethodDeclaration(parent) ||
+      ts.isPropertyDeclaration(parent) ||
+      ts.isPropertySignature(parent) ||
+      ts.isParameter(parent)) &&
+    parent.name === node
+  );
+}
+
+function isFunctionWithBody(node: ts.Node): node is ts.FunctionDeclaration | ts.FunctionExpression | ts.ArrowFunction | ts.MethodDeclaration {
+  return ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) || ts.isArrowFunction(node) || ts.isMethodDeclaration(node);
+}
+
+/** Comment text, found by skipping string, template, regex and JSX-text tokens. */
+export function extractComments(text: string, source: ts.SourceFile): string[] {
+  const opaque: Array<[number, number]> = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxText(node)) opaque.push([node.pos, node.end]);
+    else if (ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isRegularExpressionLiteral(node)) {
+      opaque.push([node.getStart(source), node.end]);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  opaque.sort((a, b) => a[0] - b[0]);
+  const comments: string[] = [];
+  let next = 0;
+  let index = 0;
+  while (index < text.length) {
+    while (next < opaque.length && opaque[next]![1] <= index) next++;
+    const range = opaque[next];
+    if (range && range[0] <= index) {
+      index = range[1];
+      continue;
+    }
+    if (text[index] === "/" && (text[index + 1] === "/" || text[index + 1] === "*")) {
+      const block = text[index + 1] === "*";
+      const close = block ? text.indexOf("*/", index + 2) : text.indexOf("\n", index);
+      const end = close < 0 ? text.length : close + (block ? 2 : 0);
+      comments.push(text.slice(index, end));
+      index = end;
+      continue;
+    }
+    index++;
+  }
+  return comments;
+}
+
+export function auditCommentLines(comments: readonly string[]): string[] {
+  return comments
+    .flatMap((comment) => comment.split("\n"))
+    .map((line) => line.replace(/^\s*(?:\/\/+|\/\*+|\*+\/?)?\s*/, "").replace(/\s*\*\/\s*$/, "").trim())
+    .filter((line) => AUDIT_COMMENT_PATTERNS.some((pattern) => pattern.test(line)));
+}
+
+export function scanSourceFile(path: string, text: string): FileFacts {
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
+  const facts: FileFacts = {
+    imports: [],
+    auditCommentLines: auditCommentLines(extractComments(text, source)),
+    helperDefinitions: [],
+    driverBranches: 0,
+    csrfFetchUses: 0,
+    errorMessageMatches: 0,
+    usesServerDirective: hasUseServerDirective(source.statements),
+  };
+  const defineHelper = (name: ts.Node | undefined, isFunction: boolean) => {
+    if (!isFunction || !name || !(ts.isIdentifier(name) || ts.isStringLiteral(name))) return;
+    const group = HELPER_GROUP.get(name.text);
+    if (group) facts.helperDefinitions.push(group);
+  };
+  const visit = (node: ts.Node): void => {
+    if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
+      facts.imports.push(node.moduleSpecifier.text);
+    } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
+      facts.imports.push(node.moduleReference.expression.text);
+    } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
+      facts.imports.push(node.argument.literal.text);
+    } else if (ts.isCallExpression(node)) {
+      const [first] = node.arguments;
+      const isImportCall = node.expression.kind === ts.SyntaxKind.ImportKeyword;
+      const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
+      if ((isImportCall || isRequire) && first && ts.isStringLiteralLike(first)) facts.imports.push(first.text);
+      if (ts.isPropertyAccessExpression(node.expression)) {
+        const method = node.expression.name.text;
+        const target = node.expression.expression;
+        if (STRING_MATCHERS.has(method) && isMessageValue(target)) facts.errorMessageMatches++;
+        if ((method === "test" || method === "exec") && first && isMessageValue(first)) facts.errorMessageMatches++;
+        if (method === "includes" && first && isDriverValue(first)) {
+          const list = unwrap(target);
+          if (ts.isArrayLiteralExpression(list) && list.elements.every((element) => ts.isStringLiteralLike(element))) facts.driverBranches++;
+        }
+      }
+    } else if (ts.isBinaryExpression(node) && EQUALITY.has(node.operatorToken.kind)) {
+      if ((isDriverValue(node.left) && isDriverConstant(node.right)) || (isDriverValue(node.right) && isDriverConstant(node.left))) {
+        facts.driverBranches++;
+      }
+    } else if (ts.isSwitchStatement(node) && isDriverValue(node.expression)) {
+      for (const clause of node.caseBlock.clauses) {
+        if (ts.isCaseClause(clause) && isDriverConstant(clause.expression)) facts.driverBranches++;
+      }
+    } else if (ts.isIdentifier(node) && node.text === "csrfFetch" && !isBindingName(node)) {
+      facts.csrfFetchUses++;
+    }
+
+    if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) defineHelper(node.name, true);
+    else if (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) {
+      defineHelper(node.name, isFunctionLike(node.initializer));
+    }
+    if (isFunctionWithBody(node) && node.body && ts.isBlock(node.body) && hasUseServerDirective(node.body.statements)) {
+      facts.usesServerDirective = true;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return facts;
+}

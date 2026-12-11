@@ -41,6 +41,9 @@ npm run route:catalog -- --check
 npm run a11y:audit -- --check
 npm run docs:check
 
+step "architecture ratchet (layering, cycles, audit hygiene, file size, legacy patterns)"
+npm run arch:check
+
 step "toolchain security regression"
 npm run toolchain:security
 

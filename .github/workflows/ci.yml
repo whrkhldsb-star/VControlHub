@@ -95,6 +95,9 @@ jobs:
       - name: Verify project documentation
         run: npm run docs:check
 
+      - name: Architecture ratchet
+        run: npm run arch:check
+
       # Match pg_dump to the PostgreSQL 16 service: newer clients emit SET
       # transaction_timeout, which PG16 rejects on restore. Keep the real
       # restore integration assertions; do not filter SQL or skip the suite.

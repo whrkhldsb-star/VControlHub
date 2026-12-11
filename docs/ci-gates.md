@@ -27,7 +27,8 @@ Both local gates start with `npm run route:catalog -- --check`,
 `npm run a11y:audit -- --check`, and `npm run docs:check`. These compare the
 checked-in route catalog, accessibility snapshot, and project documentation
 without rewriting them. Drift stops the gate before generation or a build;
-regenerate and review the affected snapshot separately.
+regenerate and review the affected snapshot separately. The architecture
+ratchet (`npm run arch:check`, below) runs right after them.
 
 On Linux outside CI, `npm run build` first asks systemd about
 `vcontrolhub-next.service` and refuses when it cannot tell that no live
@@ -54,6 +55,28 @@ soft `page-button-perm-unused` signal — e.g. a route whose
 after review. Without `--no-write` the command also refreshes
 `docs/rbac-audit.{json,md}`; `--report-only` keeps the old informational
 exit 0.
+
+## Architecture ratchet
+
+`npm run arch:check` runs in `ci:local` and in the CI `test` job. It measures
+domain import cycles in `src/lib`, foundation back-edges, `src/app` imports of
+`@/lib/db`, audit-named test files, audit IDs in comments, files over 500
+lines, copy-pasted helpers, storage driver branches, `csrfFetch` call sites,
+`error.message` matching and `'use server'` modules, and compares them with
+`scripts/arch-check-baseline.json`. Every number may only go down:
+
+- A regression fails the gate: a number above the baseline, a new item in a
+  listed metric (a new mutual import, a new oversized file), or a listed item
+  that grew. Fix the code, not the baseline. `--write-baseline` refuses while a
+  regression exists; raising a number needs owner sign-off and
+  `--allow-regression`.
+- An improvement fails too until it is recorded: run
+  `npm run arch:check:baseline` and commit the baseline with the change, so the
+  next regression is caught at once.
+
+`npm run arch:check -- --verbose` lists the items behind every metric and
+`--json` prints the measurements. `AGENTS.md` states the rule behind each
+metric; the patterns live in `scripts/arch/`.
 
 ## Dictionary and deployment-asset gates
 
