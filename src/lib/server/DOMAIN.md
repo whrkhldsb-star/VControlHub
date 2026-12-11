@@ -8,6 +8,7 @@ The managed `Server` and its endpoint, credentials, customer, lifecycle, Agent i
 
 | File | Owns |
 |---|---|
+| `service-profile-writes.ts`, `service-profile-input.ts`, `billing.ts` | Platform selection, policy tag authorization, write guards and billing validation |
 | `service-profiles.ts`, `service-profiles-windows.ts`, `service-internals.ts` | Profile changes, endpoint validation, credential handling and preflight |
 | `team-access.ts`, `service-profile-includes.ts` | Capability checks, scoped profile reads and endpoint predicates |
 | `lifecycle-lock.ts`, `transfer.ts`, `terminal-handover.ts` | Cross-process operation locks and ownership handover |
@@ -30,10 +31,12 @@ Resolve customer and validate endpoint → preflight or pair an Agent → operat
 6. **Never deliver twice.** Enqueue command attempts against the live reservation and server identity. At poll time reject expired pending jobs, recheck the request epoch and requester authority, and mark the running target `outcomeUnknown` in the claim transaction. Only an offline Agent or a successful cancellation of a still-pending job permits SSH fallback, and Windows commands are Agent-only. After claim, wait for a real result or cancellation acknowledgement. Lease expiry alone proves neither.
 7. **Handover is a platform operation.** Recheck the previous owner, active destination, credential confirmation, gateways, keys and blockers under the server lock in a serializable transaction. Drain terminals. Revoke old pairings, rotate gateway identity, drop per-user server/storage grants and RDP tickets, move bound storage and metrics, and transfer VPS backup ownership to the administrator. A lost file-write receipt requires explicit confirmation that the old executor stopped.
 8. **Recheck blockers on deletion.** Acquire the lifecycle lock before the host lock. Re-read the profile, proxies and dependencies inside the serializable transaction. Independently configured Agent drives survive with unknown health. Remove the remote gateway and Agent only after commit, using the old endpoint snapshot while the host lock is still held. Return `cleanupSkipped` when cleanup could not be confirmed.
+9. **Save the profile and billing atomically.** Normalize rental expiry, traffic allowance and counting mode before provisioning or persistence. Include the supplied columns in the same Linux or Windows server insert or guarded update, including direct writes without a storage transaction. Updates recheck the snapshot owner, endpoint and caller's profile scope. Omitted fields retain their values. Blank expiry and allowance clear the respective columns. Audit the saved changes and refresh affected pages after success.
 
 ## Tests
 
 - `__tests__/team-access.test.ts`, `customer-host-address-blocking.test.ts`, `local-host-literal-and-dns-pinning.test.ts`, `host-key-retrust.test.ts` and `profile-ownership.integration.test.ts` cover scope and endpoint identity.
+- `__tests__/billing.test.ts` and `../../app/servers/__tests__/profile-billing.test.ts` cover normalization and atomic form writes on both platforms.
 - `__tests__/agent-pending-live.integration.test.ts`, `agent-timeout-race.test.ts`, `expired-agent-backlog.test.ts`, `mode-switch.integration.test.ts`, `gateway-root-and-lifecycle-lock.test.ts`, `transfer.integration.test.ts` and `service-deletion-impact.test.ts` cover lifecycle races. `../__tests__/external-persisted-contracts.test.ts` fixes the Agent v1 route surface.
 
 ## Known debt (do not copy)

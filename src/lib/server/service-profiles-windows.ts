@@ -14,8 +14,8 @@ import { auditHostKeyRetrust } from "./host-key-reverify";
 import { decryptServerPassword, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
 import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-gateway-key";
-import { createServerSchema, type CreateServerInput, type CreateServerPayload } from "./schema";
-import { findServerProfileForSession, savedProfileBinding, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "./service-profile-includes";
+import { createServerSchema, type CreateServerInput } from "./schema";
+import { findServerProfileForSession, savedProfileBinding, SERVER_PROFILE_INCLUDE } from "./service-profile-includes";
 import {
   assertNoDuplicateServerHost,
   assertServerHostAllowedForSession,
@@ -24,7 +24,7 @@ import {
   sessionForTeamWhere,
   type ProfileSession,
 } from "./service-internals";
-import { resolveAuthorizedPolicyTags, type UpdateServerInput } from "./service-profiles";
+import { profileUpdateWhere, resolveAuthorizedPolicyTags, type ProfileCreate, type ProfileUpdate } from "./service-profile-input";
 import { revokeInheritedSftpShares, revokeNodeShares } from "@/lib/storage/node-root";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 
@@ -33,7 +33,7 @@ import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
  * is connected manually afterwards via the PowerShell command on the node card.
  */
 export async function createWindowsServerProfile(
-  payload: Extract<CreateServerPayload, { operatingSystem: "WINDOWS" }>,
+  payload: ProfileCreate<"WINDOWS">,
   session: ProfileSession | null | undefined,
   t: TFn,
 ) {
@@ -73,13 +73,12 @@ export async function createWindowsServerProfile(
       sshKeyId: null, hostKeySha256: sftpHostKey, rdpPassword: encrypt(payload.rdpPassword),
       rdpDomain: payload.rdpDomain || null, rdpIgnoreCertificate: payload.rdpIgnoreCertificate,
       rdpCertificateSha256: payload.rdpCertificateSha256 || null,
-      // Windows VPS nodes carry the same billing fields as Linux ones so the
-      // cost pages can cover the whole fleet.
+      ...payload.billing,
       costAutoSync: payload.costAutoSync,
       costMonthlyAmount: payload.costMonthlyAmount ? new Prisma.Decimal(payload.costMonthlyAmount) : null,
       costCurrency: payload.costCurrency,
       costProvider: payload.costProvider || null,
-      description: payload.description, tags: payload.tags, policyTags: payload.policyTags ?? [], enabled: true,
+      description: payload.description, tags: payload.tags, policyTags: payload.policyTags, enabled: true,
       onboardingStatus: "NEEDS_ATTENTION", onboardingLastError: null,
       ...(session ? { ...teamCreateData(session), ...serverOriginData(session) } : {}),
     } as const;
@@ -109,13 +108,10 @@ export async function createWindowsServerProfile(
 }
 
 export async function updateWindowsServerProfile(
-  serverId: string,
-  current: ServerProfileRecord,
-  input: UpdateServerInput,
-  session: ProfileSession | null | undefined,
+  { current, input, session, billing, reconfigureAgent }: ProfileUpdate,
   t: TFn,
-  reconfigureAgent: boolean,
 ) {
+  const serverId = current.id;
   if (input.enableDirectGateway || input.repairStoragePath || input.removeSshCredential || input.sshKeyId || input.password) {
     throw new ValidationError(t("backend.server.linuxOnly"));
   }
@@ -217,7 +213,8 @@ export async function updateWindowsServerProfile(
       if (!cleanup.removed) onboardingWarnings.push(t(cleanup.requested ? "backend.server.agentCleanupRequested" : "backend.server.agentCleanupPending"));
     }
     const updated = await prisma.$transaction(async (tx) => {
-    const saved = await tx.server.update({ where: { id: serverId, teamId: current.teamId, host: current.host, port: current.port, username: current.username, managementMode: current.managementMode, hostKeySha256: current.hostKeySha256, directGatewayKeyVersion: current.directGatewayKeyVersion, directGatewayDesiredEnabled: current.directGatewayDesiredEnabled, enabled: current.enabled, password: current.password, rdpPassword: current.rdpPassword }, data: {
+    const saved = await tx.server.update({ where: { ...profileUpdateWhere(current, session), rdpPassword: current.rdpPassword }, data: {
+      ...billing,
       ...(reconfigureAgent ? { ...resetAgentForModeChange(), onboardingStatus: "NEEDS_ATTENTION", onboardingLastError: null } : {}),
       name: payload.name, host: payload.host, port: payload.port, username: payload.username,
       description: payload.description, tags: payload.tags,

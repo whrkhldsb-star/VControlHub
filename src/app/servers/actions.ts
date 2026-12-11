@@ -14,7 +14,7 @@ import {
   updateServerProfile,
 } from "@/lib/server/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
-import { billingInputFromForm, normalizeServerBilling, updateServerBilling } from "@/lib/server/billing";
+import { billingAuditFields, billingInputFromForm } from "@/lib/server/billing";
 import { SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { SERVER_SYNC_TARGET_AUTH_VALUES, type ServerSyncTargetAuth } from "@/lib/sync/target-auth";
@@ -160,13 +160,11 @@ async function createServerActionImpl(
     const approvedHostKeySha256 = String(formData.get("approvedHostKeySha256") ?? "") || undefined;
     const saveAsDraftOnConnectionFailure =
       formData.get("saveAsDraftOnConnectionFailure") === "on";
-    // Checked before anything is created, stored once the profile exists.
-    const billingInput = billingInputFromForm(formData);
-    const billing = billingInput ? normalizeServerBilling(billingInput) : null;
+    const billing = billingInputFromForm(formData) ?? undefined;
 
     const windows = formData.get("operatingSystem") === "WINDOWS";
     const created = await createServerProfile(windows ? {
-      operatingSystem: "WINDOWS", name, host,
+      operatingSystem: "WINDOWS", name, host, billing,
       port: Number(formData.get("port") ?? 3389), username: username ?? "", description, tags,
       ...(policyTags !== undefined ? { policyTags } : {}),
       managementMode,
@@ -176,14 +174,15 @@ async function createServerActionImpl(
       rdpCertificateSha256: String(formData.get("rdpCertificateSha256") ?? ""),
       windowsSftpEnabled: formData.get("windowsSftpEnabled") === "on",
       windowsSftpPort: Number(formData.get("windowsSftpPort") ?? 22),
-      windowsSftpUsername: String(formData.get("windowsSftpUsername") ?? ""),
-      windowsSftpPassword: String(formData.get("windowsSftpPassword") ?? ""),
+      windowsSftpUsername: String(formData.get("windowsSftpUsername") ?? "") || undefined,
+      windowsSftpPassword: String(formData.get("windowsSftpPassword") ?? "") || undefined,
       windowsSftpPath: String(formData.get("windowsSftpPath") ?? ""),
       approvedHostKeySha256,
       costAutoSync, costMonthlyAmount, costCurrency, costProvider,
     } : {
       name,
       host,
+      billing,
       port,
       username,
       connectionType,
@@ -205,7 +204,6 @@ async function createServerActionImpl(
       approvedHostKeySha256,
       saveAsDraftOnConnectionFailure,
     }, session);
-    if (billing) await updateServerBilling(created.id, created.teamId, billing, session);
 
     await auditUserAction(
       session.userId,
@@ -265,8 +263,7 @@ async function updateServerActionImpl(
     const storagePathRaw = String(formData.get("storagePath") ?? "").trim();
     const repairStoragePath = formData.get("repairStoragePath") === "on";
     const updatedSyncTargetAuth = syncTargetAuthFromForm(formData);
-    const billingInput = billingInputFromForm(formData);
-    const billing = billingInput ? normalizeServerBilling(billingInput) : null;
+    const billing = billingInputFromForm(formData);
     const policyTags = parseOptionalPolicyTags(formData, isGlobalTeamManager(session));
     const changes = formData.get("operatingSystem") === "WINDOWS" ? {
       operatingSystem: "WINDOWS" as const,
@@ -314,13 +311,12 @@ async function updateServerActionImpl(
       removeSshCredential: formData.get("removeSshCredential") === "on",
     };
 
-    const updated = await updateServerProfile(serverId, changes, session);
-    if (billing) await updateServerBilling(serverId, updated.teamId, billing, session);
+    const updated = await updateServerProfile(serverId, billing ? { ...changes, billing } : changes, session);
 
     await auditUserAction(
       session.userId,
       "server.update",
-      { serverId, fields: [...Object.keys(changes), ...(billing ? ["expiresAt", "trafficQuotaBytes", "trafficQuotaMode"] : [])] },
+      { serverId, fields: [...Object.keys(changes), ...billingAuditFields(billing)] },
       undefined,
       session.currentTeamId,
     );

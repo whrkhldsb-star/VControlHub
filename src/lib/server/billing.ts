@@ -1,14 +1,6 @@
-/**
- * Rental expiry and monthly traffic allowance of a server — the facts Komari
- * shows as "23 days left" and a quota bar. Kept apart from the profile
- * create/update flow: the server actions validate the three fields first,
- * then store them once the profile itself was saved. Edits use the same
- * scope as editing the profile.
- */
-import { serverProfileTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
+/** Rental expiry and monthly traffic allowance are part of the profile write. */
 import { zonedDateTimeToDate } from "@/lib/datetime/time-zone";
-import { prisma } from "@/lib/db";
-import { NotFoundError, ValidationError } from "@/lib/errors";
+import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { isTrafficQuotaMode, type TrafficQuotaMode } from "@/lib/public-status/billing";
 import { GIB } from "./billing-form";
@@ -18,30 +10,31 @@ const MAX_QUOTA_BYTES = 1024 ** 5;
 
 export type ServerBillingInput = {
 	/** `YYYY-MM-DD` in the application time zone, or empty to clear. */
-	expiresOn: string;
+	expiresOn?: string;
 	/** Allowance in GiB, or empty for unlimited. */
-	trafficQuotaGb: string;
-	trafficQuotaMode: string;
+	trafficQuotaGb?: string;
+	trafficQuotaMode?: string;
 };
 
 export type ServerBillingValues = {
-	expiresAt: Date | null;
-	trafficQuotaBytes: bigint | null;
-	trafficQuotaMode: TrafficQuotaMode;
+	expiresAt?: Date | null;
+	trafficQuotaBytes?: bigint | null;
+	trafficQuotaMode?: TrafficQuotaMode;
 };
 
 /** The billing inputs of a server form; null when the form has none (nothing to change). */
 export function billingInputFromForm(formData: FormData): ServerBillingInput | null {
-	if (!formData.has("trafficQuotaMode")) return null;
-	return {
-		expiresOn: String(formData.get("expiresOn") ?? ""),
-		trafficQuotaGb: String(formData.get("trafficQuotaGb") ?? ""),
-		trafficQuotaMode: String(formData.get("trafficQuotaMode") ?? "sum"),
-	};
+	const input: ServerBillingInput = {};
+	for (const field of ["expiresOn", "trafficQuotaGb", "trafficQuotaMode"] as const) {
+		const value = formData.get(field);
+		if (value !== null) input[field] = String(value);
+	}
+	return Object.keys(input).length ? input : null;
 }
 
-export function normalizeServerBilling(input: ServerBillingInput): ServerBillingValues {
-	const day = input.expiresOn.trim();
+/** Omit untouched columns entirely. Empty form controls explicitly clear their values. */
+export function normalizeServerBilling(input: ServerBillingInput = {}): ServerBillingValues {
+	const day = input.expiresOn?.trim();
 	let expiresAt: Date | null = null;
 	if (day) {
 		if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw new ValidationError(t("backend.server.billing.expiryInvalid"));
@@ -52,7 +45,7 @@ export function normalizeServerBilling(input: ServerBillingInput): ServerBilling
 			throw new ValidationError(t("backend.server.billing.expiryInvalid"));
 		}
 	}
-	const quotaText = input.trafficQuotaGb.trim();
+	const quotaText = input.trafficQuotaGb?.trim();
 	let trafficQuotaBytes: bigint | null = null;
 	if (quotaText) {
 		const gib = Number(quotaText);
@@ -62,16 +55,18 @@ export function normalizeServerBilling(input: ServerBillingInput): ServerBilling
 		trafficQuotaBytes = BigInt(Math.round(gib * GIB));
 	}
 	return {
-		expiresAt,
-		trafficQuotaBytes,
-		trafficQuotaMode: isTrafficQuotaMode(input.trafficQuotaMode) ? input.trafficQuotaMode : "sum",
+		...(day !== undefined && { expiresAt }),
+		...(quotaText !== undefined && { trafficQuotaBytes }),
+		...(input.trafficQuotaMode !== undefined && {
+			trafficQuotaMode: isTrafficQuotaMode(input.trafficQuotaMode) ? input.trafficQuotaMode : "sum",
+		}),
 	};
 }
 
-/** Bind the actual write to the owner of the profile returned to this form. */
-export async function updateServerBilling(serverId: string, teamId: string | null, values: ServerBillingValues, session: TeamSession): Promise<void> {
-	const saved = await prisma.server.updateMany({
-		where: { id: serverId, teamId, AND: serverProfileTeamWhere(session) }, data: values,
-	});
-	if (!saved.count) throw new NotFoundError(t("backend.server.nodeNotFound"));
+export function billingAuditFields(input: ServerBillingInput | null) {
+	const fields: (keyof ServerBillingValues)[] = [];
+	if (input?.expiresOn !== undefined) fields.push("expiresAt");
+	if (input?.trafficQuotaGb !== undefined) fields.push("trafficQuotaBytes");
+	if (input?.trafficQuotaMode !== undefined) fields.push("trafficQuotaMode");
+	return fields;
 }

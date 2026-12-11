@@ -2,12 +2,10 @@ import { Prisma, type Server } from "@prisma/client";
 import { mkdir } from "node:fs/promises";
 import { canonicalHostKeyFingerprint } from "@/lib/ssh/fingerprint";
 
-import type { SessionPayload } from "@/lib/auth/session";
-import { isGlobalTeamManager, serverOriginData, serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, serverOriginData, serverTeamWhere, teamCreateData, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
-import { t } from "@/lib/i18n/service-translations";
 import {
   buildSshParamsFromServer,
   createRemoteDirectory,
@@ -27,12 +25,19 @@ import { checkStorageNodeHealth } from "@/lib/storage/service-nodes";
 import { normalizeServerInput } from "./config";
 import { defaultStoragePath } from "./default-storage-path";
 import { findServerProfileForSession, probeEndpointWhere, serverCommandCounts, savedProfileBinding, SERVER_PROFILE_INCLUDE, type ServerProfileRecord } from "./service-profile-includes";
-import { createServerSchema, serverPolicyTagSchema, storagePathSchema, type CreateServerInput } from "./schema";
-import { MAX_SERVER_POLICY_TAGS } from "@/lib/command/approval-policy";
+import { storagePathSchema } from "./schema";
 import { parseServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { applyServerDirectGatewayState, applyServerDirectGatewayStateUnderLock } from "./service-direct-gateway";
 import { installServerAgent, installServerAgentUnderLock, removeAgentFromHost, resetAgentForModeChange, withServerLifecycleLock } from "./agent-service";
-import { createWindowsServerProfile, updateWindowsServerProfile } from "./service-profiles-windows";
+import { createProfileForPlatform, updateProfileForPlatform } from "./service-profile-writes";
+import {
+  profileUpdateWhere,
+  resolveAuthorizedPolicyTags,
+  type CreateProfileInput,
+  type ProfileCreate,
+  type ProfileUpdate,
+  type UpdateServerInput,
+} from "./service-profile-input";
 import { mayHaveManagedGateway, firstDirectGatewayKeyVersion } from "./direct-gateway-key";
 import { countActiveFileProxies } from "./service-deletion-impact";
 import { lockForTransaction, acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -50,59 +55,7 @@ import {
   type ServerWithRelations,
 } from "./service-internals";
 
-type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
-
-/**
- * Resolve admin-only `Server.policyTags` writes.
- * Only platform administrators (`isGlobalTeamManager`) may set or modify policyTags.
- * Omitting `inputPolicyTags` preserves existing tags unchanged.
- */
-export function resolveAuthorizedPolicyTags(
-  inputPolicyTags: readonly string[] | undefined,
-  currentPolicyTags: readonly string[],
-  session: Pick<ProfileSession, "roles"> | null | undefined,
-): string[] | undefined {
-  if (inputPolicyTags === undefined) return undefined;
-  const parsed = zPolicyTags(inputPolicyTags);
-  const same =
-    parsed.length === currentPolicyTags.length &&
-    parsed.every((tag, idx) => tag === currentPolicyTags[idx]);
-  if (same) return parsed;
-  if (session && !isGlobalTeamManager({ roles: session.roles ?? [] } as TeamSession)) {
-    throw new ForbiddenError(t("backend.server.policyTagsAdminOnly"));
-  }
-  return parsed;
-}
-
-function zPolicyTags(raw: readonly string[]): string[] {
-  const seen = new Set<string>();
-  const normalized: string[] = [];
-  for (const item of raw) {
-    const result = serverPolicyTagSchema.safeParse(item);
-    if (!result.success) {
-      throw new ValidationError(result.error.issues[0]?.message ?? "Invalid policy tag");
-    }
-    if (!seen.has(result.data)) {
-      seen.add(result.data);
-      normalized.push(result.data);
-    }
-  }
-  if (normalized.length > MAX_SERVER_POLICY_TAGS) {
-    throw new ValidationError(t("backend.server.policyTagsTooMany", { max: MAX_SERVER_POLICY_TAGS }));
-  }
-  return normalized;
-}
-
-export type UpdateServerInput = Partial<CreateServerInput> & {
-  enabled?: boolean;
-  repairStoragePath?: boolean;
-  removeSshCredential?: boolean;
-  windowsSftpEnabled?: boolean;
-  windowsSftpPort?: number;
-  windowsSftpUsername?: string;
-  windowsSftpPassword?: string;
-  windowsSftpPath?: string;
-};
+export { resolveAuthorizedPolicyTags, type UpdateServerInput } from "./service-profile-input";
 
 function toStoredDirectGatewayProtocol(value: "http" | "https") {
   return value === "https" ? "HTTPS" as const : "HTTP" as const;
@@ -377,13 +330,17 @@ async function moveDirectGatewayRoot(
 }
 
 export async function createServerProfile(
-  input: CreateServerInput,
+  input: CreateProfileInput,
   session?: ProfileSession | null,
 ) {
-  const t = await serviceT();
-  const payload = createServerSchema.parse(input);
-  const authorizedPolicyTags = resolveAuthorizedPolicyTags(payload.policyTags, [], session) ?? [];
-  if (payload.operatingSystem === "WINDOWS") return createWindowsServerProfile({ ...payload, policyTags: authorizedPolicyTags }, session, t);
+  return createProfileForPlatform(input, session, createLinuxServerProfile);
+}
+
+async function createLinuxServerProfile(
+  payload: ProfileCreate<"LINUX">,
+  session: ProfileSession | null | undefined,
+  t: TFn,
+) {
   const normalized = normalizeServerInput(payload);
   await assertServerHostAllowedForSession(normalized.host, session, t);
   const onboardingWarnings: string[] = [];
@@ -445,7 +402,8 @@ export async function createServerProfile(
         username: normalized.username,
         description: normalized.description,
         tags: normalized.tags,
-        policyTags: authorizedPolicyTags,
+        policyTags: payload.policyTags,
+        ...payload.billing,
         connectionType: normalized.connectionType,
         managementMode: normalized.managementMode,
         hostKeySha256,
@@ -549,30 +507,11 @@ export async function updateServerProfile(
   input: UpdateServerInput,
   session?: TeamSession | null,
 ) {
-  const t = await serviceT();
-  return withServerLifecycleLock(serverId, async () => {
-    const current = await findServerProfileForSession(serverId, session);
-    if (!current) throw new NotFoundError(t("backend.server.nodeNotFound"));
-    const modeChanged = input.managementMode !== undefined && input.managementMode !== current.managementMode;
-    const hostChanged = input.host !== undefined && input.host.trim().toLowerCase() !== current.host.toLowerCase();
-    const portChanged = current.operatingSystem !== "WINDOWS" && input.port !== undefined && Number(input.port) !== current.port;
-    const reconfigureAgent = modeChanged || (current.managementMode === "AGENT" && (hostChanged || portChanged));
-    try {
-      return await saveServerProfile(serverId, current, input, session, t, reconfigureAgent);
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
-        throw new ConflictError(t("backend.command.connectionChanged"));
-      }
-      throw error;
-    }
-  });
+  return updateProfileForPlatform(serverId, input, session, updateLinuxServerProfile);
 }
 
-async function saveServerProfile(serverId: string, current: ServerProfileRecord, input: UpdateServerInput, session: TeamSession | null | undefined, t: TFn, reconfigureAgent: boolean) {
-  if (input.operatingSystem && input.operatingSystem !== (current.operatingSystem ?? "LINUX")) {
-    throw new ValidationError(t("backend.server.osImmutable"));
-  }
-  if (current.operatingSystem === "WINDOWS") return updateWindowsServerProfile(serverId, current, input, session, t, reconfigureAgent);
+async function updateLinuxServerProfile({ current, input, session, billing, reconfigureAgent }: ProfileUpdate, t: TFn) {
+  const serverId = current.id;
   const authorizedPolicyTags = resolveAuthorizedPolicyTags(input.policyTags, current.policyTags ?? [], session);
 
   const storagePath = storagePathSchema.parse(input.storagePath?.trim() || undefined);
@@ -717,8 +656,9 @@ async function saveServerProfile(serverId: string, current: ServerProfileRecord,
   }
 
   const update = {
-    where: { ...probeEndpointWhere(current, current.enabled), directGatewayKeyVersion: current.directGatewayKeyVersion, directGatewayDesiredEnabled: current.directGatewayDesiredEnabled },
+    where: profileUpdateWhere(current, session),
     data: {
+      ...billing,
       ...(reconfigureAgent ? resetAgentForModeChange() : {}),
       name: normalized.name,
       host: normalized.host,
