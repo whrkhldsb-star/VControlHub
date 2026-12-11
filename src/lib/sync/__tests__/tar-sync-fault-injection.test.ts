@@ -1,5 +1,5 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +34,9 @@ function writeExecutable(path: string, body: string) {
 
 function runTarSync(options: { deleteOrphans: boolean; confined?: boolean; failArchive?: boolean; failExtract?: boolean; failCommit?: boolean }) {
   const jobId = "fault-injection";
-  const physical = execFileSync(sh, ["-c", "pwd -P"], { cwd: root, encoding: "utf8" }).trim();
+  // Expand any 8.3 names before converting the drive: Git Bash's /tmp mount varies between processes.
+  const nativeRoot = realpathSync.native(root);
+  const physical = windows ? nativeRoot.replaceAll("\\", "/").replace(/^([a-z]):/i, (_, drive: string) => `/${drive.toLowerCase()}`) : nativeRoot;
   const sourcePath = `${physical}/source`, targetPath = `${physical}/target`;
   const roster = (directory: string) => readMirrorRoster(execFileSync(sh, ["-c", buildMirrorRosterCommand(directory, "")], { encoding: "utf8" }));
   const src = options.deleteOrphans ? roster(sourcePath) : null, dst = src ? roster(targetPath) : null;
@@ -49,8 +51,11 @@ function runTarSync(options: { deleteOrphans: boolean; confined?: boolean; failA
   } else {
     command = buildTarSyncCommand({ ...transport, auth, sourcePath, targetPath, deleteOrphans: options.deleteOrphans });
   }
-  writeFileSync(join(root, "transfer.sh"), `export PATH="$VCH_TEST_BIN:$PATH"\n${command}\n`);
-  return spawnSync(sh, ["transfer.sh"], {
+  writeFileSync(join(root, "transfer.sh"), `export PATH="$VCH_TEST_BIN:$PATH"
+fixture_ssh=$(command -v ssh)
+[ "$fixture_ssh" = "$VCH_TEST_BIN/ssh" ] || { echo "Expected $VCH_TEST_BIN/ssh, found $fixture_ssh" >&2; exit 125; }
+${command}\n`);
+  const result = spawnSync(sh, ["transfer.sh"], {
     cwd: root, encoding: "utf8",
     env: {
       ...process.env,
@@ -63,6 +68,9 @@ function runTarSync(options: { deleteOrphans: boolean; confined?: boolean; failA
       VCH_TEST_REAL_MV: realMv,
     },
   });
+  if (result.error) throw result.error;
+  expect(result.status, result.stderr).not.toBe(125);
+  return result;
 }
 
 function listTree(dir: string): string[] {

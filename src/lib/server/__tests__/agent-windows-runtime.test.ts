@@ -50,10 +50,22 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     expect(parseErrors("install-command", installCommand)).toBe("");
   });
 
-  it("removes old explicit grants and verifies both ACLs before installing the script", () => {
+  it("requires elevation to remove old explicit grants and verify both installation ACLs", () => {
     const installer = buildWindowsAgentInstaller(HUB, TOKEN);
     const protect = installer.slice(installer.indexOf("function Protect-AgentPath"), installer.indexOf("Protect-AgentPath $agentDir $true"));
     const file = join(dir, "permissions.ps1");
+    const token = powershell(["-Command", "([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)"]);
+    expect(token.status, token.stderr).toBe(0);
+    expect(token.stdout.trim()).toMatch(/^(True|False)$/);
+    if (token.stdout.trim() === "False") {
+      expect(parseErrors("protect-agent-path", protect)).toBe("");
+      // Run just the generated installer's prerequisite, before any host or task mutation.
+      writeFileSync(file, installer.slice(installer.indexOf("$ErrorActionPreference"), installer.indexOf("$taskName =")), "utf8");
+      const refused = powershell(["-File", file]);
+      expect(refused.status).toBe(1);
+      expect(refused.stderr.replace(/\s+/g, " ")).toContain("requires an elevated (Administrator) PowerShell");
+      return;
+    }
     writeFileSync(file, [
       "$ErrorActionPreference = 'Stop'",
       protect,
@@ -75,20 +87,38 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     expect(result.status, result.stderr).toBe(0);
   });
 
-  it.each([401, 403])("stops a long job on HTTP %i", status => {
+  function runHeartbeatJob(status: 401 | 403, lines: string[]) {
     const script = buildAgentPowerShell(HUB, TOKEN);
-    const file = join(dir, `revoke-${status}.ps1`);
+    const file = join(dir, `heartbeat-${status}.ps1`);
     writeFileSync(file, [
       script.slice(0, script.search(/^while \(\$true\) \{/m)),
       "$HEARTBEAT_SECONDS = 0",
       "$script:lastMetrics = [DateTime]::UtcNow",
       `function Invoke-AgentPost { $script:LastStatus = ${status}; throw 'denied' }`,
+      ...lines,
+    ].join("\n"), "utf8");
+    return powershell(["-File", file]);
+  }
+
+  it("stops a long job on an HTTP 401 heartbeat", () => {
+    const result = runHeartbeatJob(401, [
       "$watch = [Diagnostics.Stopwatch]::StartNew()",
       "try { Invoke-AgentJob ([pscustomobject]@{ id = 'running'; command = 'ping -n 30 127.0.0.1'; timeoutMs = 60000 }); exit 1 }",
       "catch { if ($_.Exception.Message -ne 'Agent authorization revoked' -or $watch.Elapsed.TotalSeconds -gt 15) { exit 1 } }",
-    ].join("\n"), "utf8");
-    const result = powershell(["-File", file]);
+    ]);
     expect(result.status, result.stderr).toBe(0);
+  }, 30_000);
+
+  it("lets the job finish after an HTTP 403 heartbeat", () => {
+    const result = runHeartbeatJob(403, [
+      "$result = Invoke-AgentJob ([pscustomobject]@{ id = 'finishing'; command = 'ping -n 3 127.0.0.1 >nul && echo finished'; timeoutMs = 15000 })",
+      "if ($script:LastStatus -ne 403) { throw 'No forbidden heartbeat was sent' }",
+      "$result | ConvertTo-Json -Compress",
+    ]);
+    expect(result.status, result.stderr).toBe(0);
+    const receipt = JSON.parse(result.stdout.trim());
+    expect(receipt).toMatchObject({ jobId: "finishing", exitCode: 0, stderr: "" });
+    expect(receipt.stdout.trim()).toBe("finished");
   }, 30_000);
 
   it("restores the terminal receipt in a fresh PowerShell process", () => {

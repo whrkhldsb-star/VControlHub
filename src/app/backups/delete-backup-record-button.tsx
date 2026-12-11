@@ -10,9 +10,6 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
-/** States the API deletes (lib/backup/record-actions.ts): a finished backup, or an interrupted clean-up. */
-export const DELETABLE_BACKUP_STATUSES = new Set(["COMPLETED", "FAILED", "VOIDED", "PRUNING"]);
-
 /**
  * Delete one finished backup and its file (S4-10), after saying what goes. Only the retention clean-up used
  * to remove a backup.

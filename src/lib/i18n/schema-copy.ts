@@ -209,7 +209,6 @@ export const SCHEMA_COPY_ZH: Readonly<Record<string, string>> = {
 	"totalSize must be an integer": "totalSize 必须是整数",
 	"Unknown operation task status": "未知的操作任务状态",
 	"Unsupported action": "不支持的操作",
-	"Unsupported storage node type": "不支持的存储节点类型",
 	"Use 64 hexadecimal characters or 32 colon-separated bytes": "请填写 64 位十六进制字符，或 32 个以冒号分隔的字节",
 	"Use a Windows OpenSSH path such as /C:/VControlHub/Files": "请使用 Windows OpenSSH 路径，例如 /C:/VControlHub/Files",
 	"Username can only contain letters, numbers, underscores, dots, and hyphens": "用户名只能包含字母、数字、下划线、点和连字符",

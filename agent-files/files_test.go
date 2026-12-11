@@ -184,8 +184,18 @@ func TestResumeAndVerifyBackup(t *testing.T) {
 	}
 	op.Op = "publish"
 	op.Version, op.jobID, op.deadline = "absent", "publish-fixture", time.Now().Add(time.Minute)
-	run(op)
+	published := run(op).Entry
+	if published == nil || published.Version == "" {
+		t.Fatal("publish returned no version")
+	}
 	meta := run(operation{Op: "stat", Path: op.Path}).Entry
+	if meta == nil || meta.Version != published.Version {
+		t.Fatalf("publish version %q does not match immediate stat: %+v", published.Version, meta)
+	}
+	list := run(operation{Op: "list", Path: "nightly"}).Entries
+	if list == nil || len(*list) != 1 || (*list)[0].Name != meta.Name || (*list)[0].Version != published.Version {
+		t.Fatalf("publish version %q does not match immediate list: %+v", published.Version, list)
+	}
 	full := run(operation{Op: "checksum", Path: op.Path, Version: meta.Version})
 	if full.Digest != digest(data) {
 		t.Fatal("published digest")
@@ -200,10 +210,6 @@ func TestResumeAndVerifyBackup(t *testing.T) {
 	}
 	run(operation{Op: "rename", Path: "copy.tar", Destination: "moved.tar"})
 	run(operation{Op: "delete", Path: "moved.tar", Version: run(operation{Op: "stat", Path: "moved.tar"}).Entry.Version})
-	list := run(operation{Op: "list", Path: "nightly"})
-	if list.Entries == nil || len(*list.Entries) != 1 {
-		t.Fatal("directory listing")
-	}
 	bad := operation{Op: "begin", Path: op.Path, Size: 1, Digest: digest([]byte{1})}
 	run(bad)
 	bad.Op = "chunk"

@@ -35,9 +35,12 @@ describe("Round 3B restore privilege boundary", () => {
 			await extractRestoreFiles('archive.tar.gz', 'output', await inspectArchive('archive.tar.gz'));
 			await import('./restore.mjs');
 		`], { cwd: dir, encoding: "utf8" });
-		expect(result.status, result.stderr).toBe(1);
-		expect(result.stderr).toContain("Usage: node scripts/restore.mjs");
+		expect(result.status, result.stderr).toBe(0);
+		expect(result.stderr).toBe("");
 		expect(readFileSync(path.join(dir, "output/.env.local"), "utf8")).toBe("ENCRYPTION_KEY='target#key'\n");
+		const cli = spawnSync(process.execPath, ["restore.mjs"], { cwd: dir, encoding: "utf8" });
+		expect(cli.status, cli.stderr).toBe(1);
+		expect(cli.stderr).toContain("Usage: node scripts/restore.mjs");
 		expect(parseEnvFile('export ENCRYPTION_KEY="first\nsecond" # comment\n').ENCRYPTION_KEY).toBe("first\nsecond");
 		expect(parseEnvFile('ENCRYPTION_KEY="first\\"second"').ENCRYPTION_KEY).toBe('first\\"second');
 	});

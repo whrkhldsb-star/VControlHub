@@ -9,8 +9,6 @@ import { promisify } from "node:util";
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
 import { activeCustomerTeamWhere, lockLiveCustomer, seesAllCustomers, shareLinkTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";
 import { writeAuditLog } from "@/lib/audit/service";
-import { currentCopyLocale } from "@/lib/i18n/api-copy";
-import { t as pageT } from "@/lib/i18n/translations";
 import { PERMISSIONS } from "@/lib/auth/rbac";
 import { withAccountTransaction } from "@/lib/user/admin-invariant";
 
@@ -23,7 +21,7 @@ import { shareDownloadLimitReached, SharePasswordIncorrectError, SharePasswordRe
 import { serviceT } from "@/lib/i18n/service-locale";
 import { SHARE_BATCH_MAX, type InactiveShareScope } from "@/lib/share-link/policy";
 import { sharePasswordFingerprint } from "@/lib/share-link/download-ticket";
-import { apiCopy } from "@/lib/i18n/api-copy";
+import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { assertStorageAccess } from "@/lib/storage/access-control";
@@ -722,7 +720,7 @@ export async function deleteShareLink(id: string, session: ShareManageSession) {
 const SHARE_PURGE_BATCH = 500;
 
 type PurgeConsent = { revision: string; allCustomers: boolean };
-const purgeChanged = () => new ConflictError(pageT("sharesPage.purge.changed", currentCopyLocale() ?? "en"));
+const purgeChanged = () => new ConflictError(t("sharesPage.purge.changed", currentCopyLocale() ?? "en"));
 
 async function inspectPurge(tx: Prisma.TransactionClient, session: ShareManageSession, scope: InactiveShareScope, now: Date, consent?: PurgeConsent) {
   const where = { AND: [manageableShareWhere(session), inactiveShareWhere(now, scope)] };

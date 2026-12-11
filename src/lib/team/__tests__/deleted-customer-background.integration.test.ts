@@ -41,7 +41,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("a deleted c
     }
     // A platform administrator: holds ticket:manage for every customer.
     const adminRole = await prisma.role.upsert({ where: { key: "admin" }, update: {}, create: { key: "admin", name: "admin" } });
-    await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash", roles: { create: { roleId: adminRole.id } } } });
+    await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash",
+      status: "ACTIVE", mustChangePassword: false, roles: { create: { roleId: adminRole.id } } } });
     await prisma.team.create({ data: { id: live.team, slug: live.team, name: live.team } });
     await prisma.team.create({ data: { id: gone.team, slug: gone.team, name: gone.team, deletedAt: new Date() } });
     for (const { team, server } of [live, gone]) {

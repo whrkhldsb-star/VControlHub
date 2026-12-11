@@ -67,12 +67,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("platform ro
     let result!: Promise<unknown>;
     await prisma.$transaction(async tx => {
       await lockForTransaction(tx, "user-admin-invariant", "global");
-      const [backend] = await tx.$queryRaw<Array<{ pid: number }>>`SELECT pg_backend_pid() AS pid`;
       result = setAccountType(targetId, { type: "admin" }, session).then(() => null, (error: unknown) => error);
-      // Wait until the other transaction started its snapshot and is waiting on this advisory lock.
+      // pg_locks sees new waiters even when this transaction's pg_stat_activity snapshot is cached.
       await vi.waitFor(async () => {
         const [row] = await tx.$queryRaw<Array<{ blocked: boolean }>>`
-          SELECT EXISTS (SELECT 1 FROM pg_stat_activity a WHERE ${backend!.pid} = ANY(pg_blocking_pids(a.pid))) AS blocked
+          SELECT EXISTS (
+            SELECT 1 FROM pg_locks l WHERE l.locktype = 'advisory' AND NOT l.granted
+              AND pg_backend_pid() = ANY(pg_blocking_pids(l.pid))
+          ) AS blocked
         `;
         expect(row!.blocked).toBe(true);
       }, { interval: 20, timeout: 4000 });

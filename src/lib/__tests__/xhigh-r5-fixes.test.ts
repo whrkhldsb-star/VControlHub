@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { classifyCommandRisk } from "@/lib/command/risk-classifier";
 import { commandMentionsSensitivePath } from "@/lib/command/sensitive-paths";
+import { emptyDisclosureDependencies, encodeAssistantDisclosure } from "@/lib/ai/hosted-disclosure";
 import { getConversationById } from "@/lib/ai/service-crud";
 import type { SessionPayload } from "@/lib/auth/session";
 
@@ -114,20 +115,22 @@ describe("Round 5 Opus Convergence Gate fixes", () => {
       status: "PENDING_APPROVAL",
       createdAt: now,
     };
+    // Neither assistant used protected input: the only intervening result is the non-disclosing error.
+    const noSources = encodeAssistantDisclosure(emptyDisclosureDependencies());
     const messages = [
       { id: "m-user", role: "user", content: "restart nginx", reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [] },
-      { id: "m-asst-1", role: "assistant", content: "trying", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "bad_tool", arguments: "{}" } }]), toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [] },
+      { id: "m-asst-1", role: "assistant", content: "trying", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "bad_tool", arguments: "{}" } }]), toolCallId: null, imageUrls: noSources, createdAt: now, hostedActions: [] },
       { id: "m-tool-err", role: "tool", content: JSON.stringify({ success: false, data: null, error: "Unknown tool", nonDisclosing: true }), reasoningContent: null, toolCalls: "[]", toolCallId: "call-1", imageUrls: "[]", createdAt: now, hostedActions: [] },
-      { id: "m-asst-2", role: "assistant", content: "Please approve restarting nginx.", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-2", type: "function", function: { name: "execute_command", arguments: "{}" } }]), toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [approvalCard] },
+      { id: "m-asst-2", role: "assistant", content: "Please approve restarting nginx.", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-2", type: "function", function: { name: "execute_command", arguments: approvalCard.params } }]), toolCallId: null, imageUrls: noSources, createdAt: now, hostedActions: [approvalCard] },
     ];
     db.aiConversation.findFirst.mockResolvedValue({ id: "conv-1", createdAt: now, updatedAt: now, messages: [...messages].reverse() });
     db.aiHostedAction.findMany.mockResolvedValue([]);
     db.server.findMany.mockResolvedValue([{ id: "srv-1", teamId: "team-1" }]);
 
     const conv = await getConversationById("conv-1", session);
+    expect(conv.messages[1]!.content).toBe("trying");
     expect(conv.messages[3]!.content).toBe("Please approve restarting nginx.");
-    expect(conv.messages[3]!.hostedActions).toHaveLength(1);
-    expect(conv.messages[3]!.hostedActions[0]!.id).toBe("act-approve");
+    expect(conv.messages[3]!.hostedActions).toMatchObject([{ id: approvalCard.id, params: approvalCard.params, targetServerIds: ["srv-1"] }]);
   });
 
   it("P2-4: hosted-service stamps playbook.teamId and chat-orchestrator allows all-customers admin run_playbook disclosure", () => {

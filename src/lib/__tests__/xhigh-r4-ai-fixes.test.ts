@@ -6,7 +6,7 @@ import { getPendingActions } from "@/lib/ai/hosted-service";
 import { getHostedActionLiveStatus } from "@/lib/ai/hosted-outcome";
 import { executeServerlessQuery } from "@/lib/ai/hosted-safe-queries";
 import { buildAiChatMessagePayload } from "@/lib/ai/chat-message-payload";
-import { encodeAssistantDisclosure } from "@/lib/ai/hosted-disclosure";
+import { emptyDisclosureDependencies, encodeAssistantDisclosure, type DisclosureDependencies } from "@/lib/ai/hosted-disclosure";
 import { GET as conversationGet } from "@/app/api/ai/conversations/[id]/route";
 import { GET as pendingGet } from "@/app/api/ai/hosted-actions/route";
 import { GET as statusGet } from "@/app/api/ai/hosted-actions/[id]/route";
@@ -14,6 +14,7 @@ import { GET as statusGet } from "@/app/api/ai/hosted-actions/[id]/route";
 // Keep the real route, bearer intersection, history builder and card projections. Only the data sources are replaced.
 const db = vi.hoisted(() => ({
   aiHostedAction: { findMany: vi.fn(), findFirst: vi.fn() }, aiConversation: { findFirst: vi.fn() },
+  knowledgeBase: { count: vi.fn(), findMany: vi.fn() },
   server: { findMany: vi.fn() }, trafficSnapshot: { groupBy: vi.fn(), findFirst: vi.fn() },
 }));
 const auth = vi.hoisted(() => ({ verify: vi.fn(), owner: vi.fn() }));
@@ -35,11 +36,14 @@ function msg(role: string, id: string, content: string, hostedActions: Card[] = 
   return { id, role, content, reasoningContent: null as string | null, toolCalls: "[]", toolCallId: role === "tool" ? "call" : null,
     imageUrls: "[]", createdAt: now, hostedActions };
 }
-function history(messages: ReturnType<typeof msg>[]) {
-  db.aiConversation.findFirst.mockImplementation(async () => ({ id: "c", createdAt: now, updatedAt: now, messages: [...messages].reverse() }));
+function assistant(id: string, content: string, sources: Partial<DisclosureDependencies> = {}, hostedActions: Card[] = []) {
+  return { ...msg("assistant", id, content, hostedActions), imageUrls: encodeAssistantDisclosure({ ...emptyDisclosureDependencies(), ...sources }) };
 }
-function calls(args: string) {
-  return JSON.stringify([{ id: "call", type: "function", function: { name: "list_servers", arguments: args } }]);
+function history(messages: ReturnType<typeof msg>[]) {
+  db.aiConversation.findFirst.mockImplementation(async () => ({ id: "c", teamId: session.currentTeamId, createdAt: now, updatedAt: now, messages: [...messages].reverse() }));
+}
+function calls(args: string, name = "list_servers") {
+  return JSON.stringify([{ id: "call", type: "function", function: { name, arguments: args } }]);
 }
 function install(action: Card) {
   db.aiHostedAction.findFirst.mockResolvedValue(action);
@@ -110,17 +114,25 @@ describe("hosted action disclosure", () => {
 });
 
 describe("derived replies and replay", () => {
+  const knowledgeBaseId = "kb-team";
+  beforeEach(() => {
+    db.aiHostedAction.findMany.mockResolvedValue([]);
+    db.knowledgeBase.count.mockResolvedValue(1);
+    db.knowledgeBase.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] }; teamId: string } }) =>
+      where.teamId === session.currentTeamId && where.id.in.includes(knowledgeBaseId) ? [{ id: knowledgeBaseId }] : []);
+  });
+
   it("withholds every dependent assistant and its generated cards/replies; a later reply only by its recorded sources", async () => {
     const a = card("list_servers", {}, { servers: [{ id: "hidden", host: "SECRET" }] });
-    const b = { ...card("search_knowledge", { query: "SECRET-copy" }, { hits: ["SECRET-copy"] }), id: "b" };
-    const turn = [msg("user", "u", "lookup"), { ...msg("assistant", "m1", "plan", [a]), toolCalls: calls("{}") }, msg("tool", "a", a.result),
-      { ...msg("assistant", "m2", "SECRET-answer", [b]), toolCalls: calls("SECRET-args"), reasoningContent: "SECRET-thought" }, msg("tool", "b", b.result),
-      msg("assistant", "m3", "SECRET-after-second-tool"), msg("user", "u2", "unrelated")];
+    const b = { ...card("search_knowledge", { query: "SECRET-copy" }, { hits: [{ knowledgeBaseId, excerpt: "SECRET-copy" }] }), id: "b" };
+    const turn = [msg("user", "u", "lookup"), { ...assistant("m1", "plan", {}, [a]), toolCalls: calls(a.params) }, msg("tool", a.id, a.result),
+      { ...assistant("m2", "SECRET-answer", { actions: [a.id] }, [b]), toolCalls: calls(b.params, b.actionType), reasoningContent: "SECRET-thought" }, msg("tool", b.id, b.result),
+      assistant("m3", "SECRET-after-second-tool", { actions: [a.id, b.id], knowledgeBases: [knowledgeBaseId] }), msg("user", "u2", "unrelated")];
     // A legacy reply (no recorded sources) after a withheld turn cannot prove it does not quote it (W4 P1-7).
     history([...turn, msg("assistant", "m4", "legacy answer")]);
     expect((await getConversationById("c", session)).messages.at(-1)!.content).toBe("");
     // A reply that recorded its sources (none of them withheld) stays visible in the next turn.
-    history([...turn, { ...msg("assistant", "m4", "independent answer"), imageUrls: encodeAssistantDisclosure({ actions: [], servers: [], knowledgeBases: [] }) }]);
+    history([...turn, assistant("m4", "independent answer")]);
     const conv = await getConversationById("c", session);
     const payload = buildAiChatMessagePayload({ conv, body: { content: "next" }, isVisionCapable: false, locale: "en" });
     for (const view of [conv.messages, payload.historyMessages]) {
@@ -131,14 +143,17 @@ describe("derived replies and replay", () => {
     db.server.findMany.mockResolvedValue([{ id: "hidden", teamId: "team" }]);
     const authorized = await getConversationById("c", session);
     expect(authorized.messages[3]!.reasoningContent).toBe("SECRET-thought");
+    expect(authorized.messages[3]!.hostedActions).toMatchObject([{ id: b.id, params: b.params }]);
     expect(authorized.messages[5]!.content).toBe("SECRET-after-second-tool");
+    const replay = buildAiChatMessagePayload({ conv: authorized, body: { content: "next" }, isVisionCapable: false, locale: "en" });
+    expect(replay.historyMessages).toContainEqual({ role: "tool", tool_call_id: b.toolCallId, content: b.result });
   });
 
   it("fails closed for the leading assistant on a full history page cut after a tool result", async () => {
     history([msg("assistant", "orphan", "SECRET"), msg("user", "u", "next"),
-      ...Array.from({ length: 498 }, (_, i) => msg("assistant", `m${i}`, "independent"))]);
+      ...Array.from({ length: 498 }, (_, i) => assistant(`m${i}`, "independent"))]);
     const conv = await getConversationById("c", session, { id: "cursor", createdAt: now });
-    expect(conv.messages[0]!.content).toBe("");
+    expect(conv.messages[0]).toMatchObject({ content: "", withheldReason: "history_window" });
     expect(conv.messages[2]!.content).toBe("independent");
   });
 });

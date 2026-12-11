@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -18,14 +18,20 @@ describe.skipIf(!existsSync(bash) || process.platform === "darwin")("mirror publ
       const root = mkdtempSync(join(tmpdir(), "mirror-publish-"));
       try {
         for (const d of ["src", "dst", "bin"]) mkdirSync(join(root, d));
-        const physical = execFileSync(bash, ["-c", "pwd -P"], { cwd: root, encoding: "utf8" }).trim();
+        // Expand any 8.3 names before converting the drive: Git Bash's /tmp mount varies between processes.
+        const nativeRoot = realpathSync.native(root);
+        const physical = win ? nativeRoot.replaceAll("\\", "/").replace(/^([a-z]):/i, (_, drive: string) => `/${drive.toLowerCase()}`) : nativeRoot;
         const src = physical + "/src", dst = physical + "/dst";
         for (const dir of ["src", "dst"]) {
           writeFileSync(join(root, dir, "keep"), dir === "dst" ? "last copy" : "new bytes");
           mkdirSync(join(root, dir, "folder with space")); writeFileSync(join(root, dir, "folder with space", "nested"), dir);
         }
         const run = (script: string, env = process.env) => spawnSync(bash, ["-c", script], { cwd: root, env, encoding: "utf8", timeout: 20_000 });
-        const roster = (dir: string) => readMirrorRoster(run(buildMirrorRosterCommand(dir, "")).stdout);
+        const roster = (dir: string) => {
+          const result = run(buildMirrorRosterCommand(dir, ""));
+          expect(result.status, result.stderr).toBe(0);
+          return readMirrorRoster(result.stdout);
+        };
         const from = roster(src), to = roster(dst);
         expect(from.entries).toEqual(to.entries); // zero approved deletions
         const proof = { sourceRoster: from.digest, sourceManifest: from.manifest, targetRoster: to.digest, displacedRoster: to.displaced };
@@ -57,18 +63,22 @@ if [ "$1" = xf ]; then ${afterReceive}; fi`);
   for arg do case "$arg" in --delete*) exit 33 ;; --rsync-path=*) receiver=\${arg#--rsync-path=} ;; esac; done
   exec ssh fixture.invalid "$receiver --server -r . ./"
 fi
-[ "$(pwd -P)" != "$ROOT/dst" ] || exit 34
+[ ! . -ef "$ROOT/dst" ] || exit 34
 if [ -n "$REAL_RSYNC" ]; then "$REAL_RSYNC" "$@" || exit 1; else cp -a -- "$ROOT/src/." . || exit 1; fi
 ${afterReceive}`);
         const command = mode === "rsync" ? buildRsyncCommand({ ...common, auth, flags: ["-a", "--delete"] })
           : buildTarSyncCommand({ ...common, auth, deleteOrphans: true });
         // SSH sends the command as a byte stream. Passing it as bash.exe's -c argument can
         // truncate a long credential-mode script on Windows before the shell even parses it.
-        writeFileSync(join(root, "transfer.sh"), `export PATH="$ROOT/bin:$PATH"\n${command}\n`);
+        writeFileSync(join(root, "transfer.sh"), `export PATH="$ROOT/bin:$PATH"
+fixture_ssh=$(command -v ssh)
+[ "$fixture_ssh" = "$ROOT/bin/ssh" ] || { echo "Expected $ROOT/bin/ssh, found $fixture_ssh" >&2; exit 125; }
+${command}\n`);
         const result = spawnSync(bash, ["transfer.sh"], { cwd: root, encoding: "utf8", timeout: 20_000,
           env: { ...process.env, AUTH: auth, RACE: race, ROOT: physical,
             REAL_TAR: run("command -v tar").stdout.trim(), REAL_RSYNC: run("command -v rsync").stdout.trim() } });
         const message = result.stderr + result.stdout;
+        expect(result.status, message).not.toBe(125);
         if (race === "healthy") {
           expect(result.status, message).toBe(0); expect(readFileSync(join(root, "dst/keep"), "utf8")).toBe("new bytes");
         } else {

@@ -12,6 +12,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildAiChatMessagePayload } from "@/lib/ai/chat-message-payload";
+import { emptyDisclosureDependencies, encodeAssistantDisclosure } from "@/lib/ai/hosted-disclosure";
 import {
   allowsAnyLiveTeamForAction,
   HostedServerDisclosureError,
@@ -35,6 +36,13 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/db", () => ({ prisma: db }));
 
 const now = new Date("2026-12-01T00:00:00Z");
+const independentDisclosure = encodeAssistantDisclosure(emptyDisclosureDependencies());
+
+// These rows satisfy both the read and connect lookups for each requested ID.
+function grantServers(...rows: Array<{ id: string; teamId: string }>) {
+  db.server.findMany.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
+    rows.filter(row => where.id.in.includes(row.id)));
+}
 
 const baseSession: SessionPayload = {
   userId: "u1",
@@ -82,6 +90,12 @@ describe("Round 6 Opus max convergence fixes", () => {
   it("withholds follow-up assistant text after serverQueryAmbiguous when viewer lacks server:read or loses access to any named server", async () => {
     const ambiguousError = '"web" fits several servers: web-1 (10.0.0.11, id srv-1); web-2 (10.0.0.12, id srv-2). Ask the user which one is meant.';
     const followUp = "Which server did you mean: web-1 (10.0.0.11) or web-2 (10.0.0.12)?";
+    const web1 = { id: "srv-1", teamId: "team-1" };
+    const web2 = { id: "srv-2", teamId: "team-1" };
+    const disclosedServers = [web1, web2];
+    const followUpDisclosure = encodeAssistantDisclosure({ ...emptyDisclosureDependencies(),
+      servers: disclosedServers.map(server => ({ ...server, capability: "read" })),
+    });
     const approvalCard = {
       id: "act-approve",
       teamId: "team-1",
@@ -101,24 +115,22 @@ describe("Round 6 Opus max convergence fixes", () => {
       updatedAt: now,
       messages: [
         { id: "m-user", role: "user", content: "check nginx on web", reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [] },
-        { id: "m-asst-1", role: "assistant", content: "checking", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "check_service_status", arguments: '{"serverQuery":"web"}' } }]), toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [] },
+        { id: "m-asst-1", role: "assistant", content: "checking", reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-1", type: "function", function: { name: "check_service_status", arguments: '{"serverQuery":"web"}' } }]), toolCallId: null, imageUrls: independentDisclosure, createdAt: now, hostedActions: [] },
         { id: "m-tool-err", role: "tool", content: toolContent, reasoningContent: null, toolCalls: "[]", toolCallId: "call-1", imageUrls: "[]", createdAt: now, hostedActions: [] },
-        { id: "m-asst-2", role: "assistant", content: followUp, reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-2", type: "function", function: { name: "execute_command", arguments: "{}" } }]), toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [approvalCard] },
+        { id: "m-asst-2", role: "assistant", content: followUp, reasoningContent: null, toolCalls: JSON.stringify([{ id: "call-2", type: "function", function: { name: "execute_command", arguments: approvalCard.params } }]), toolCallId: null, imageUrls: followUpDisclosure, createdAt: now, hostedActions: [approvalCard] },
       ].reverse(),
     });
     const disclosedEnvelope = JSON.stringify({
       success: false,
       data: null,
       error: ambiguousError,
-      disclosedServers: [
-        { id: "srv-1", teamId: "team-1" },
-        { id: "srv-2", teamId: "team-1" },
-      ],
+      disclosedServers,
     });
+    db.aiConversation.findFirst.mockResolvedValue(buildConv(disclosedEnvelope));
+    db.aiHostedAction.findMany.mockResolvedValue([]);
 
     // 1. Viewer with ai:chat only (no server:read): follow-up IP and replay are blanked.
-    db.aiConversation.findFirst.mockResolvedValueOnce(buildConv(disclosedEnvelope));
-    db.aiHostedAction.findMany.mockResolvedValueOnce([]);
+    grantServers(web1, web2);
     const noServerRead = await getConversationById("conv-1", { ...baseSession, permissions: ["ai:chat"] });
     const replayNoRead = buildAiChatMessagePayload({ conv: noServerRead, body: { content: "next" }, isVisionCapable: false, locale: "en" });
     expect(noServerRead.messages[3]!.content).toBe("");
@@ -126,44 +138,26 @@ describe("Round 6 Opus max convergence fixes", () => {
     expect(JSON.stringify(replayNoRead.historyMessages)).not.toContain("10.0.0.12");
 
     // 2. Owner after web-2 moved to another customer (team-2): follow-up IP is blanked.
-    db.aiConversation.findFirst.mockResolvedValueOnce(buildConv(disclosedEnvelope));
-    db.aiHostedAction.findMany.mockResolvedValueOnce([]);
-    db.server.findMany.mockResolvedValueOnce([
-      { id: "srv-1", teamId: "team-1" },
-      { id: "srv-2", teamId: "team-2" },
-    ]);
+    grantServers(web1, { ...web2, teamId: "team-2" });
     const moved = await getConversationById("conv-1", baseSession);
     expect(moved.messages[3]!.content).toBe("");
     expect(JSON.stringify(moved)).not.toContain("10.0.0.12");
 
     // 3. Owner after read access to web-2 was revoked: follow-up IP is blanked.
-    db.aiConversation.findFirst.mockResolvedValueOnce(buildConv(disclosedEnvelope));
-    db.aiHostedAction.findMany.mockResolvedValueOnce([]);
-    db.server.findMany.mockResolvedValueOnce([{ id: "srv-1", teamId: "team-1" }]);
+    grantServers(web1);
     const revoked = await getConversationById("conv-1", baseSession);
     expect(revoked.messages[3]!.content).toBe("");
     expect(JSON.stringify(revoked)).not.toContain("10.0.0.12");
 
     // 4. Owner who can still see both servers in their original team: follow-up and approval card stay visible.
-    db.aiConversation.findFirst.mockResolvedValueOnce(buildConv(disclosedEnvelope));
-    db.aiHostedAction.findMany.mockResolvedValueOnce([]);
-    db.server.findMany.mockResolvedValueOnce([
-      { id: "srv-1", teamId: "team-1" },
-      { id: "srv-2", teamId: "team-1" },
-    ]);
+    grantServers(web1, web2);
     const allowed = await getConversationById("conv-1", baseSession);
     expect(allowed.messages[3]!.content).toBe(followUp);
-    expect(allowed.messages[3]!.hostedActions).toHaveLength(1);
-    expect(allowed.messages[3]!.hostedActions[0]!.id).toBe("act-approve");
+    expect(allowed.messages[3]!.hostedActions).toMatchObject([{ id: approvalCard.id, params: approvalCard.params, targetServerIds: [web1.id] }]);
 
     // 5. Legacy/unmarked unbound error (no nonDisclosing, no disclosedServers) fails closed.
     const unmarkedEnvelope = JSON.stringify({ success: false, data: null, error: ambiguousError });
     db.aiConversation.findFirst.mockResolvedValueOnce(buildConv(unmarkedEnvelope));
-    db.aiHostedAction.findMany.mockResolvedValueOnce([]);
-    db.server.findMany.mockResolvedValueOnce([
-      { id: "srv-1", teamId: "team-1" },
-      { id: "srv-2", teamId: "team-1" },
-    ]);
     const legacy = await getConversationById("conv-1", baseSession);
     expect(legacy.messages[3]!.content).toBe("");
     expect(JSON.stringify(legacy)).not.toContain("10.0.0.12");
@@ -256,14 +250,16 @@ describe("Round 6 Opus max convergence fixes", () => {
       completedAt: null,
     };
 
-    db.aiHostedAction.findMany.mockResolvedValueOnce([legacyPlaybookAction]);
-    db.server.findMany.mockResolvedValueOnce([{ id: "srv-t1", teamId: "team-1" }]);
+    const parent = { id: legacyPlaybookAction.messageId, conversationId: legacyPlaybookAction.conversationId, role: "assistant", content: "Ready to run",
+      reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: independentDisclosure, createdAt: now };
+    const actionWithParent = { ...legacyPlaybookAction, message: parent };
+    db.aiHostedAction.findMany.mockResolvedValueOnce([actionWithParent]);
+    grantServers({ id: "srv-t1", teamId: "team-1" });
     const pending = await getPendingActions(adminSession);
     expect(pending[0]!.targetServerIds).toEqual(["srv-t1"]);
     expect(JSON.parse(pending[0]!.params)).toEqual({ playbookId: "pb-1", targetServerIds: ["srv-t1"] });
 
-    db.aiHostedAction.findFirst.mockResolvedValueOnce(legacyPlaybookAction);
-    db.server.findMany.mockResolvedValueOnce([{ id: "srv-t1" }]);
+    db.aiHostedAction.findFirst.mockResolvedValueOnce(actionWithParent);
     const live = await getHostedActionLiveStatus("act-pb", adminSession);
     expect(live!.action.targetServerIds).toEqual(["srv-t1"]);
     expect(db.server.findMany.mock.calls.at(-1)![0].where).not.toHaveProperty("teamId");
@@ -273,12 +269,11 @@ describe("Round 6 Opus max convergence fixes", () => {
       createdAt: now,
       updatedAt: now,
       messages: [
-        { id: "m-asst", role: "assistant", content: "Ready to run", reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [legacyPlaybookAction] },
+        { ...parent, hostedActions: [legacyPlaybookAction] },
         { id: "m-user", role: "user", content: "run playbook", reasoningContent: null, toolCalls: "[]", toolCallId: null, imageUrls: "[]", createdAt: now, hostedActions: [] },
       ],
     });
-    db.server.findMany.mockResolvedValueOnce([{ id: "srv-t1", teamId: "team-1" }]);
     const conv = await getConversationById("conv-pb", adminSession);
-    expect(conv.messages[1]!.hostedActions[0]!.targetServerIds).toEqual(["srv-t1"]);
+    expect(conv.messages[1]).toMatchObject({ content: parent.content, hostedActions: [{ teamId: null, targetServerIds: ["srv-t1"] }] });
   });
 });

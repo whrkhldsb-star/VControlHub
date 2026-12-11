@@ -302,7 +302,7 @@ describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
 		const meta = await openRepresentation(sftpNode, "huge.iso", { metadataOnly: true, actorId: "u1" });
 		expect(mocks.streamStorageFile).not.toHaveBeenCalled();
 		expect(meta.size).toBe(1024 * 1024 * 1024);
-		expect(meta.etag).toMatch(/^"[a-f0-9]{64}"$/);
+		expect(meta.etag).toMatch(/^W\/"[a-f0-9]{64}"$/);
 		await meta.close();
 
 		// Concurrent full snapshots per user are capped at 2

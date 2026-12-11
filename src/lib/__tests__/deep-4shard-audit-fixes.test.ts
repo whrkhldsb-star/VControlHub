@@ -294,8 +294,11 @@ describe("Deep 4-shard Opus high audit remediation", () => {
 		});
 		const full = await openRepresentation(sftpNode, "doc.txt", { actorId: "u1", teamId: "team_a" });
 		try {
+			expect(meta.etag).toMatch(/^W\/"[a-f0-9]{64}"$/);
 			expect(full.etag).toBe(meta.etag);
-			expect(putConditionsPass(new Headers({ "if-match": meta.etag }), true, full.etag)).toBe(true);
+			expect(putConditionsPass(new Headers({ "if-match": meta.etag }), true, full.etag)).toBe(false);
+			expect(putConditionsPass(new Headers({ "if-match": "*" }), true, full.etag)).toBe(true);
+			expect(putConditionsPass(new Headers({ "if-none-match": meta.etag }), true, full.etag)).toBe(false);
 			// Download concurrency slot was already released when the temp file finished downloading,
 			// while reservedSnapshotBytes stays tracked until close() unlinks the temp file.
 			const metricsWhileOpen = __getWebDavSnapshotMetricsForTest();

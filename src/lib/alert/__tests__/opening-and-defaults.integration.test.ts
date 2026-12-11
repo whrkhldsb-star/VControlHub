@@ -95,16 +95,23 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("alert trans
   });
 
   it("requires approval of the effective platform channels and invalidates a changed or imported configuration", async () => {
-    const channels = ["in_app", "email", "telegram"];
+    const channels = ["in_app", "email"];
     const rule = await createAlertRule({ ...config, notifyChannels: channels }, admin);
     expect(await verifiedRuleChannels(rule)).toEqual(channels);
     expect(await prisma.setting.findUnique({ where: { key: "alerts.platformChannels." + rule.id } })).toMatchObject({ updatedBy: owner });
-    await expect(updateAlertRule(rule.id, { name: "unapproved" }, customer)).rejects.toMatchObject({ status: 400 });
+    const renamed = await updateAlertRule(rule.id, { name: "unapproved" }, customer);
+    expect(renamed).toMatchObject({ name: "unapproved", notifyChannels: channels });
+    expect(await verifiedRuleChannels(renamed)).toEqual(["in_app"]);
     await updateAlertRule(rule.id, { enabled: false }, customer);
-    await expect(toggleAlertRule(rule.id, customer)).rejects.toMatchObject({ status: 400 });
-    const imported = await prisma.alertRule.update({ where: { id: rule.id }, data: { enabled: true, name: "imported" } });
+    const reenabled = await toggleAlertRule(rule.id, customer);
+    expect(reenabled).toMatchObject({ enabled: true, notifyChannels: channels });
+    expect(await verifiedRuleChannels(reenabled)).toEqual(["in_app"]);
+
+    const expanded = [...channels, "telegram"];
+    await expect(updateAlertRule(rule.id, { notifyChannels: expanded }, customer)).rejects.toMatchObject({ status: 400 });
+    const imported = await prisma.alertRule.update({ where: { id: rule.id }, data: { name: "imported", notifyChannels: expanded } });
     expect(await verifiedRuleChannels(imported)).toEqual(["in_app"]);
     const approved = await updateAlertRule(rule.id, { name: "reviewed" }, admin);
-    expect(await verifiedRuleChannels(approved)).toEqual(channels);
+    expect(await verifiedRuleChannels(approved)).toEqual(expanded);
   });
 });
