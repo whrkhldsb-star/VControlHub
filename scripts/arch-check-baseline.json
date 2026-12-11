@@ -140,6 +140,15 @@
         "team <-> user": 1
       }
     },
+    "cycles.staticRuntimeFileCycles": {
+      "title": "src/lib files in static runtime import cycles",
+      "gate": "set",
+      "value": 7,
+      "items": {
+        "src/lib/job/service-maintenance.ts | src/lib/job/service.ts | src/lib/playbook/run-queue.ts | src/lib/playbook/service.ts": 4,
+        "src/lib/settings/bindings.ts | src/lib/settings/service.ts | src/lib/storage/offsite/schema.ts": 3
+      }
+    },
     "layers.foundationBackEdges": {
       "title": "foundation -> higher-layer domain edges (files per edge)",
       "gate": "capped",
@@ -149,7 +158,7 @@
     "layers.platformBackEdges": {
       "title": "platform -> domain or composition edges (files per edge)",
       "gate": "capped",
-      "value": 19,
+      "value": 18,
       "items": {
         "audit -> ai": 1,
         "audit -> command": 1,
@@ -159,7 +168,7 @@
         "auth -> preferences": 1,
         "auth -> server": 1,
         "auth -> storage": 1,
-        "auth -> user": 3,
+        "auth -> user": 2,
         "job -> downloads": 1,
         "job -> playbook": 1,
         "job -> quick-service": 2,
@@ -168,7 +177,6 @@
         "notification -> command": 1,
         "notification -> ws": 1,
         "settings -> branding": 1,
-        "settings -> command": 1,
         "settings -> storage": 1
       }
     },
@@ -289,6 +297,15 @@
       "value": 0,
       "items": {}
     },
+    "layers.componentsImportsApp": {
+      "title": "src/components files importing src/app",
+      "gate": "set",
+      "value": 2,
+      "items": {
+        "src/components/change-password-modal.tsx": 1,
+        "src/components/notification-bell.tsx": 1
+      }
+    },
     "hygiene.auditNamedTests": {
       "title": "test files named after an audit model/round/wave/shard",
       "gate": "set",
@@ -365,7 +382,7 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 117,
+      "value": 116,
       "items": {
         "src/app/ai/ai-client.tsx": 907,
         "src/app/ai/ai-hosted-action-utils.ts": 525,
@@ -390,7 +407,7 @@
         "src/app/quick-services/use-quick-service-actions.ts": 573,
         "src/app/requests/page.tsx": 606,
         "src/app/scheduled-tasks/scheduled-task-list-client.tsx": 738,
-        "src/app/servers/actions.ts": 853,
+        "src/app/servers/actions.ts": 849,
         "src/app/servers/vps-backup-section.tsx": 707,
         "src/app/settings/approval-overrides-section.tsx": 866,
         "src/app/settings/settings-client.tsx": 575,
@@ -428,7 +445,7 @@
         "src/lib/backup/service-runtime.ts": 589,
         "src/lib/backup/vps-backup-service.ts": 923,
         "src/lib/command/approval-policy-overrides-service.ts": 611,
-        "src/lib/command/approval-policy.ts": 629,
+        "src/lib/command/approval-policy.ts": 607,
         "src/lib/command/risk-classifier.ts": 1381,
         "src/lib/command/sensitive-paths.ts": 702,
         "src/lib/command/service-execution.ts": 1091,
@@ -455,13 +472,12 @@
         "src/lib/quick-service/service-lifecycle.ts": 695,
         "src/lib/rate-limit-store.ts": 561,
         "src/lib/rdp/ws.ts": 663,
-        "src/lib/runtime-settings/service.ts": 670,
         "src/lib/scheduled-task/service.ts": 929,
         "src/lib/server/agent-service.ts": 1513,
         "src/lib/server/direct-gateway.ts": 633,
         "src/lib/server/service-direct-gateway.ts": 620,
         "src/lib/server/service-internals.ts": 571,
-        "src/lib/server/service-profiles.ts": 1075,
+        "src/lib/server/service-profiles.ts": 1015,
         "src/lib/share-link/service.ts": 1105,
         "src/lib/ssh/client.ts": 1206,
         "src/lib/ssh/sftp-service.ts": 523,

@@ -1,27 +1,33 @@
 /**
- * Domain-level import graph over `src/lib/<domain>` for the architecture ratchet.
+ * Domain and file import graphs over `src/lib` for the architecture ratchet.
  *
  * A domain is a directory under `src/lib` (`src/lib/storage/**` is `storage`) or a
  * root file (`src/lib/db.ts` is `db`, `src/lib/rate-limit-store.ts` is `rate-limit`).
- * Type-only imports count: they couple domains as much as value imports do.
+ * All imports couple domains. File cycles distinguish runtime and type dependencies.
  */
 import { posix } from "node:path";
+import type { FileFacts, ImportKind } from "./scan";
 
 export type DomainGraph = Map<string, Map<string, Set<string>>>;
 
 /** Root files of `src/lib` that belong to another root domain. */
 const ROOT_FILE_DOMAINS: Readonly<Record<string, string>> = { "rate-limit-store": "rate-limit" };
 
-const RESOLVE_SUFFIXES = ["", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", "/index.ts", "/index.tsx", "/index.js"];
+const EXTENSIONS = [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"];
+const INDEX_SUFFIXES = EXTENSIONS.map((extension) => `/index${extension}`);
+const RESOLVE_SUFFIXES = ["", ...EXTENSIONS, ...INDEX_SUFFIXES];
 
 /** Repo-relative target of a `@/` or relative specifier; null for packages. Unresolvable paths are returned as written. */
 export function resolveImport(from: string, specifier: string, exists: (path: string) => boolean): string | null {
   let base: string;
-  if (specifier.startsWith("@/")) base = `src/${specifier.slice(2)}`;
+  if (specifier.startsWith("@/")) base = posix.join("src", specifier.slice(2));
   else if (specifier === "." || specifier === ".." || specifier.startsWith("./") || specifier.startsWith("../")) {
-    base = posix.normalize(posix.join(posix.dirname(from), specifier));
+    base = posix.join(posix.dirname(from), specifier);
   } else return null;
-  for (const suffix of RESOLVE_SUFFIXES) if (exists(base + suffix)) return base + suffix;
+  // An explicit directory import (./, .., @/lib/foo/) must bypass a sibling foo.ts.
+  const suffixes = /(?:^|\/)\.{0,2}$/.test(specifier) ? INDEX_SUFFIXES : RESOLVE_SUFFIXES;
+  base = base.replace(/\/$/, "");
+  for (const suffix of suffixes) if (exists(base + suffix)) return base + suffix;
   const jsExtension = /^(.*)\.(?:js|jsx|mjs|cjs)$/.exec(base);
   if (jsExtension) {
     for (const suffix of [".ts", ".tsx", ".mts", ".cts"]) if (exists(jsExtension[1] + suffix)) return jsExtension[1] + suffix;
@@ -58,8 +64,8 @@ export function buildDomainGraph(
   return graph;
 }
 
-/** Tarjan's algorithm; returns only components with more than one domain, largest first. */
-export function stronglyConnectedComponents(graph: DomainGraph): string[][] {
+/** Tarjan's algorithm returns cyclic components, including direct self-imports, largest first. */
+export function stronglyConnectedComponents(graph: ReadonlyMap<string, ReadonlyMap<string, unknown> | ReadonlySet<string>>): string[][] {
   const index = new Map<string, number>();
   const lowLink = new Map<string, number>();
   const onStack = new Set<string>();
@@ -88,10 +94,36 @@ export function stronglyConnectedComponents(graph: DomainGraph): string[][] {
       onStack.delete(member);
       component.push(member);
     } while (member !== node);
-    if (component.length > 1) components.push(component.sort());
+    if (component.length > 1 || graph.get(node)?.has(node)) components.push(component.sort());
   };
   for (const node of [...graph.keys()].sort()) if (!index.has(node)) connect(node);
   return components.sort((a, b) => b.length - a.length || a[0]!.localeCompare(b[0]!));
+}
+
+/** Add lazy and type edges in turn so diagnostics include cycles closed by just one such edge. */
+export function fileCycles(
+  files: ReadonlyArray<{ path: string } & Pick<FileFacts, "importsByKind">>,
+  exists: (path: string) => boolean,
+) {
+  const graph = new Map(files.map(({ path }) => [path, new Set<string>()]));
+  const addImports = (kind: ImportKind): Record<string, number> => {
+    for (const file of files) {
+      const edges = graph.get(file.path)!;
+      for (const specifier of file.importsByKind[kind]) {
+        const target = resolveImport(file.path, specifier, exists);
+        if (target && graph.has(target)) edges.add(target);
+      }
+    }
+    // Tarjan sorts members, so the key identifies the entire SCC regardless of traversal order.
+    return Object.fromEntries(stronglyConnectedComponents(graph).map((group) => [group.join(" | "), group.length]));
+  };
+  const added = (current: Record<string, number>, previous: Record<string, number>) =>
+    Object.fromEntries(Object.entries(current).filter(([group]) => !Object.hasOwn(previous, group)));
+
+  const staticRuntime = addImports("static");
+  const runtime = addImports("dynamic");
+  const all = addImports("typeOnly");
+  return { staticRuntime, dynamic: added(runtime, staticRuntime), typeOnly: added(all, runtime) };
 }
 
 /** Domain pairs that import each other directly, as `a <-> b` with a < b. */

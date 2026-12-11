@@ -21,6 +21,21 @@ describe("arch scan: imports and comments", () => {
       'type F = typeof import("@/lib/f");',
     ].join("\n"));
     expect(facts.imports).toEqual(["@/lib/a", "./b", "../c", "@/lib/d", "node:fs", "@/lib/f"]);
+    expect(facts.importsByKind).toEqual({
+      static: ["@/lib/a", "../c", "node:fs"], dynamic: ["@/lib/d"], typeOnly: ["./b", "@/lib/f"],
+    });
+  });
+
+  it("distinguishes erased specifiers from side effects, mixed bindings and runtime re-exports", () => {
+    const facts = scan(`
+      import "./init"; import { type A, type B as C } from "./types";
+      import d, { type D } from "./default"; import { type T, foo } from "./mixed";
+      export type * from "./dto"; export { type T } from "./type";
+      export { type A, b } from "./values"; export * as ns from "./namespace";
+      import fn = require("./fn"); import type Shape = require("./shape");
+    `);
+    expect(facts.importsByKind.static).toEqual(["./init", "./default", "./mixed", "./values", "./namespace", "./fn"]);
+    expect(facts.importsByKind.typeOnly).toEqual(["./types", "./dto", "./type", "./shape"]);
   });
 
   it("finds real comments and skips look-alikes inside strings, templates, regexes and JSX text", () => {
@@ -170,7 +185,47 @@ describe("arch measure", () => {
   it("classifies test and production files", () => {
     expect(["src/lib/__tests__/a.ts", "src/app/b.test.tsx", "e2e/c.spec.ts"].every(isTestFile)).toBe(true);
     expect(isProductionSource("src/lib/a.ts")).toBe(true);
-    expect(["src/lib/a.test.ts", "src/test/setup.ts", "src/types/x.d.ts", "scripts/a.ts", "src/app/globals.css"].some(isProductionSource)).toBe(false);
+    expect(["src/lib/a.test.ts", "src/test/setup.ts", "src/types/x.d.ts", "src/lib/y.d.mts", "scripts/a.ts", "src/app/globals.css"].some(isProductionSource)).toBe(false);
+  });
+
+  it("counts files in each sorted static SCC, including intra-domain cycles and direct self-imports", () => {
+    const metrics = measured({
+      "src/lib/jobs.ts": "",
+      "src/lib/jobs/worker.ts": 'import { type Job, run } from "@/lib/jobs/"; import type { Meta } from "./index";',
+      "src/lib/jobs/index.ts": 'export { run } from "./queue.js";',
+      "src/lib/jobs/queue.ts": 'import "./worker"; import "../self";',
+      "src/lib/self.ts": 'import "./self";',
+      "src/lib/other.ts": 'import "@/components/other"; import "./missing";',
+      "src/components/other.tsx": 'import "@/lib/other";',
+    });
+    const cycles = metrics["cycles.staticRuntimeFileCycles"];
+    expect(cycles).toMatchObject({ gate: "set", value: 4 });
+    expect(cycles?.items).toEqual({
+      "src/lib/jobs/index.ts | src/lib/jobs/queue.ts | src/lib/jobs/worker.ts": 3, "src/lib/self.ts": 1,
+    });
+  });
+
+  it("keeps dynamic and type-only edges in the domain graph and out of the static file gate", () => {
+    const metrics = measured({
+      "src/lib/a.ts": 'import "./b"; import "./c";',
+      "src/lib/b.ts": 'export { type A } from "./a"; type T = import("./a").A;',
+      "src/lib/c.ts": 'void import("./a");',
+    });
+    expect(metrics["cycles.cyclicDomains"]?.value).toBe(3);
+    expect(metrics["cycles.staticRuntimeFileCycles"]).toMatchObject({ value: 0, items: {} });
+  });
+
+  it("counts each component importing app code once, including relative, lazy and type imports", () => {
+    const metrics = measured({
+      "src/components/bell.tsx": 'import "@/app/time"; export { now } from "@/app/time";',
+      "src/components/forms/user.tsx": 'import type { User } from "../../app/account/types";',
+      "src/components/lazy.ts": 'void import("../app/account/actions");',
+      "src/components/ok.ts": 'import "@/application/time"; import "../lib/app"; import "./app/view";',
+      "src/app/page.tsx": 'import "./time"; import "@/components/bell";',
+    });
+    expect(metrics["layers.componentsImportsApp"]).toMatchObject({ gate: "set", value: 3, items: {
+      "src/components/bell.tsx": 1, "src/components/forms/user.tsx": 1, "src/components/lazy.ts": 1,
+    } });
   });
 
   it("names audit-round tests, not behaviour tests that mention a provider or feature", () => {
@@ -227,6 +282,7 @@ describe("arch measure", () => {
       "src/lib/job/other.ts": 'void import("@/lib/storage/service");',
       "src/lib/http/util.ts": 'import "@/lib/composition/maintenance-worker";',
       "src/lib/settings/policy.ts": 'import "../type-guards"; import "../auth/session"; import "../settings/values";',
+      "src/lib/auth/session.ts": 'import "../settings/runtime";',
       "src/lib/backup/worker.ts": 'import "../job/queue";',
     });
     expect(metrics["layers.foundationBackEdges"]?.items).toEqual({ "http -> composition": 1 });

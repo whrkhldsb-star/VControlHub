@@ -90,12 +90,14 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | Metric | Rule | How to fix a failure |
 |---|---|---|
 | `cycles.largestScc`, `cycles.cyclicDomains`, `cycles.mutualPairs` | `src/lib` domains form no new cycles | Remove the new import. Move the shared code down a layer or invert the dependency with a callback. |
+| `cycles.staticRuntimeFileCycles` | No new sets of `src/lib` files in static runtime cycles, even within one domain | Extract shared code or use `import type` for type dependencies. |
 | `layers.foundationBackEdges` | Foundation imports nothing above it (§1) | Pass the dependency in from the caller. |
 | `layers.platformBackEdges` | Platform imports only foundation and platform modules; both back-edge metrics cap the importing files per edge | Move domain wiring into `src/lib/composition/` or inject a callback. |
 | `layers.appImportsDb` | `src/app` and `src/components` never touch `@/lib/db` | Move the query into a `src/lib/<domain>` function. |
 | `layers.appImportsPrismaClient` | App and component files never import `@prisma/client` | Expose domain types and operations instead. |
 | `layers.libReexportsPrisma` | No `src/lib` module outside `db` re-exports `prisma` | Export the operation, keeping the client private. |
 | `layers.libImportsUi` | `src/lib` never imports `src/app` or `src/components` | Move the shared code into `src/lib`. |
+| `layers.componentsImportsApp` | `src/components` never imports `src/app` | Move shared code into `src/lib` or pass a callback from the page. |
 | `hygiene.auditNamedTests` | Tests are named after behaviour | Rename the file (§3). |
 | `hygiene.auditComments` | No audit IDs or model names in comments | Delete the ID and keep the reason; put the ID in the commit trailer. |
 | `hygiene.exportStarBarrels` | No new `export *` re-exports in `src/lib` | Name the public exports explicitly. |

@@ -38,9 +38,12 @@ export const AUDIT_COMMENT_PATTERNS: readonly RegExp[] = [
   new RegExp(`\\b(?:${AUDIT_WORDS})\\b[^\\n]{0,40}?\\b(?:${MODEL_NAMES})\\b`, "i"),
 ];
 
+export type ImportKind = "static" | "dynamic" | "typeOnly";
+
 export type FileFacts = {
   /** Module specifiers: static and dynamic imports, re-exports, `require`, `import("x")` types. */
   imports: string[];
+  importsByKind: Record<ImportKind, string[]>;
   exportStars: { from: string; typeOnly: boolean }[];
   reexportsPrisma: boolean;
   /** Trimmed comment lines that cite an audit finding, round or model. */
@@ -236,10 +239,22 @@ export function auditCommentLines(comments: readonly string[]): string[] {
     .filter((line) => AUDIT_COMMENT_PATTERNS.some((pattern) => pattern.test(line)));
 }
 
+/** Inline type specifiers erase the entire edge only when there is no value or default binding. */
+function declarationKind(node: ts.ImportDeclaration | ts.ExportDeclaration): ImportKind {
+  const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+  if (!clause) return "static"; // Side-effect import.
+  if (clause.isTypeOnly) return "typeOnly";
+  if (ts.isImportClause(clause) && clause.name) return "static";
+  const bindings = ts.isImportClause(clause) ? clause.namedBindings : clause.exportClause;
+  if (!bindings || !(ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) return "static";
+  return bindings.elements.length > 0 && bindings.elements.every((element) => element.isTypeOnly) ? "typeOnly" : "static";
+}
+
 export function scanSourceFile(path: string, text: string): FileFacts {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
   const facts: FileFacts = {
     imports: [],
+    importsByKind: { static: [], dynamic: [], typeOnly: [] },
     exportStars: [],
     reexportsPrisma: reexportsPrisma(source),
     auditCommentLines: auditCommentLines(extractComments(text, source)),
@@ -253,6 +268,10 @@ export function scanSourceFile(path: string, text: string): FileFacts {
     errorMessageExact: 0,
     usesServerDirective: hasUseServerDirective(source.statements),
   };
+  const addImport = (specifier: string, kind: ImportKind) => {
+    facts.imports.push(specifier);
+    facts.importsByKind[kind].push(specifier);
+  };
   const defineHelper = (name: ts.Node | undefined, isFunction: boolean) => {
     if (!isFunction || !name || !(ts.isIdentifier(name) || ts.isStringLiteral(name))) return;
     const group = HELPER_GROUP.get(name.text);
@@ -261,19 +280,19 @@ export function scanSourceFile(path: string, text: string): FileFacts {
   };
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      facts.imports.push(node.moduleSpecifier.text);
+      addImport(node.moduleSpecifier.text, declarationKind(node));
       if (ts.isExportDeclaration(node) && (!node.exportClause || ts.isNamespaceExport(node.exportClause))) {
         facts.exportStars.push({ from: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
       }
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
-      facts.imports.push(node.moduleReference.expression.text);
+      addImport(node.moduleReference.expression.text, node.isTypeOnly ? "typeOnly" : "static");
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
-      facts.imports.push(node.argument.literal.text);
+      addImport(node.argument.literal.text, "typeOnly");
     } else if (ts.isCallExpression(node)) {
       const [first] = node.arguments;
       const isImportCall = node.expression.kind === ts.SyntaxKind.ImportKeyword;
       const isRequire = ts.isIdentifier(node.expression) && node.expression.text === "require";
-      if ((isImportCall || isRequire) && first && ts.isStringLiteralLike(first)) facts.imports.push(first.text);
+      if ((isImportCall || isRequire) && first && ts.isStringLiteralLike(first)) addImport(first.text, isImportCall ? "dynamic" : "static");
       if (ts.isPropertyAccessExpression(node.expression)) {
         const method = node.expression.name.text;
         const target = node.expression.expression;

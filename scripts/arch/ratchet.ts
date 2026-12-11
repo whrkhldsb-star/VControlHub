@@ -13,12 +13,10 @@
  */
 export type Gate = "total" | "set" | "capped";
 
-export type Metric = {
+export type Metric = BaselineMetric & {
   id: string;
-  title: string;
-  gate: Gate;
-  value: number;
-  items: Record<string, number>;
+  /** Informational output for --verbose, excluded from the baseline and comparisons. */
+  diagnostics?: string[];
 };
 
 export type BaselineMetric = { title: string; gate: Gate; value: number; items: Record<string, number> };

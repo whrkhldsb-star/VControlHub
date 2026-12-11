@@ -55,6 +55,56 @@ describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
     expect(check.stdout).toMatch(/arch:check ok/);
   });
 
+  it("reports cycles closed by dynamic or type edges and gates only production static cycles", () => {
+    expect(run("--write-baseline").status).toBe(0);
+    write("src/lib/servers/lazy.ts", 'import "./loader";');
+    write("src/lib/servers/loader.ts", 'void import("./lazy");');
+    write("src/lib/servers/model.ts", 'import "./dto"; import "./model.test";');
+    write("src/lib/servers/dto.ts", 'import type { Model } from "./model";');
+    write("src/lib/servers/model.test.ts", 'import "./model";');
+    write("src/components/__tests__/view.tsx", 'import "@/app/servers/page";');
+    const info = run("--verbose");
+    expect(info.status, info.stdout + info.stderr).toBe(0);
+    expect(info.stdout).toContain("Dynamic-import file cycles (informational): SCCs=1, files=2");
+    expect(info.stdout).toContain("src/lib/servers/lazy.ts | src/lib/servers/loader.ts");
+    expect(info.stdout).toContain("Type-only file cycles (informational): SCCs=1, files=2");
+    expect(info.stdout).toContain("src/lib/servers/dto.ts | src/lib/servers/model.ts");
+
+    write("src/lib/servers/dto.ts", 'import { Model } from "./model";');
+    const check = run();
+    expect(check.status).toBe(1);
+    expect(check.stderr).toContain("cycles.staticRuntimeFileCycles: new: src/lib/servers/dto.ts | src/lib/servers/model.ts");
+  });
+
+  it("rejects a new static component even when exactly the same files were cyclic before", () => {
+    write("src/lib/servers/a.ts", 'import "./b";');
+    write("src/lib/servers/b.ts", 'import "./a";');
+    write("src/lib/servers/c.ts", 'import "./d";');
+    write("src/lib/servers/d.ts", 'import "./c";');
+    expect(run("--write-baseline").status).toBe(0);
+    write("src/lib/servers/b.ts", 'import "./c";');
+    write("src/lib/servers/d.ts", 'import "./a";');
+    const check = run("--write-baseline");
+    expect(check.status).toBe(1);
+    expect(check.stderr).toContain("cycles.staticRuntimeFileCycles: new: src/lib/servers/a.ts | src/lib/servers/b.ts | src/lib/servers/c.ts | src/lib/servers/d.ts");
+  });
+
+  it("rejects swapped component importers and locks in removal of the last app import", () => {
+    write("src/components/old.tsx", 'import "@/app/servers/page";');
+    expect(run("--write-baseline").status).toBe(0);
+    write("src/components/old.tsx", "");
+    write("src/components/nested/new.tsx", 'import "../../app/servers/page";');
+    const swap = run("--write-baseline");
+    expect(swap.status).toBe(1);
+    expect(swap.stderr).toContain("layers.componentsImportsApp: new: src/components/nested/new.tsx");
+    write("src/components/nested/new.tsx", "");
+    expect(run("--write-baseline").status).toBe(0);
+    write("src/components/old.tsx", 'import "@/app/servers/page";');
+    const regression = run();
+    expect(regression.status).toBe(1);
+    expect(regression.stderr).toContain("layers.componentsImportsApp: new: src/components/old.tsx");
+  });
+
   it("fails on a regression and refuses to raise the baseline over it", () => {
     expect(run("--write-baseline").status).toBe(0);
     write("src/app/users/page.tsx", 'import { prisma } from "@/lib/db";\nexport default function Page() { return prisma; }\n');

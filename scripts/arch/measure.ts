@@ -6,7 +6,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import { buildDomainGraph, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "./graph";
+import { buildDomainGraph, fileCycles, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "./graph";
 import { TRACKED_HELPERS } from "./helpers.mjs";
 import type { Metric } from "./ratchet";
 import { countLines, scanSourceFile, type FileFacts } from "./scan";
@@ -16,7 +16,7 @@ export const FOUNDATION_DOMAINS = ["db", "errors", "http", "i18n", "crypto", "co
 /** Dependency-free utilities that sit in the foundation layer; they are held to the same rule. */
 export const FOUNDATION_UTILITIES = ["config", "logging", "text", "format", "datetime", "shell-quote", "bigint-patch", "cache", "sanitize", "type-guards"];
 /** Process wiring (`composition`) sits above domains, never in the platform allowlist. */
-export const PLATFORM_DOMAINS = ["auth", "audit", "job", "workers", "notification", "settings", "runtime-settings"];
+export const PLATFORM_DOMAINS = ["auth", "audit", "job", "workers", "notification", "settings"];
 
 export const OVERSIZED_LOC = 500;
 /** Data files where length is not a design smell: translation dictionaries only grow with features. */
@@ -44,7 +44,7 @@ export function isTestFile(path: string): boolean {
 }
 
 export function isProductionSource(path: string): boolean {
-  return path.startsWith("src/") && SOURCE_FILE.test(path) && !path.endsWith(".d.ts") && !path.startsWith("src/test/") && !isTestFile(path);
+  return path.startsWith("src/") && SOURCE_FILE.test(path) && !/\.d\.[cm]?ts$/.test(path) && !path.startsWith("src/test/") && !isTestFile(path);
 }
 
 function walk(root: string, directory: string, out: string[]): void {
@@ -97,6 +97,13 @@ const asSet = (keys: readonly string[]) => Object.fromEntries(keys.map((key) => 
 const size = (items: Record<string, number>) => Object.keys(items).length;
 const sum = (items: Record<string, number>) => Object.values(items).reduce((total, value) => total + value, 0);
 
+function cycleDiagnostics(kind: string, groups: Record<string, number>): string[] {
+  return [
+    `${kind} file cycles (informational): SCCs=${size(groups)}, files=${sum(groups)}`,
+    ...Object.keys(groups).map((group) => `  ${group}`),
+  ];
+}
+
 export function measure(files: readonly ScannedFile[], allPaths: readonly string[]): Metric[] {
   const known = new Set(allPaths);
   const exists = (path: string) => known.has(path);
@@ -116,6 +123,7 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
   const cycles = stronglyConnectedComponents(graph);
   const foundation = [...FOUNDATION_DOMAINS, ...FOUNDATION_UTILITIES];
   const lib = files.filter((file) => file.path.startsWith("src/lib/"));
+  const { staticRuntime, dynamic, typeOnly } = fileCycles(lib, exists);
   const ui = files.filter((file) => /^src\/(?:app|components)\//.test(file.path));
   const helpers: Record<string, number> = Object.fromEntries(Object.keys(TRACKED_HELPERS).map((group) => [group, 0]));
   for (const file of files) for (const group of file.helperDefinitions) helpers[group] = (helpers[group] ?? 0) + 1;
@@ -128,6 +136,10 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
   const uiImportsDb = importers(ui, (target) => libDomainOf(target) === "db");
   const uiImportsPrisma = perFile(ui, (file) => Number(file.imports.some((specifier) => /^@prisma\/client(?:\/|$)/.test(specifier))));
   const libImportsUi = importers(lib, (target) => /^src\/(?:app|components)(?:\/|$)/.test(target));
+  const componentsImportsApp = importers(
+    ui.filter((file) => file.path.startsWith("src/components/")),
+    (target) => /^src\/app(?:\/|$)/.test(target),
+  );
   const libReexportsPrisma = perFile(lib, (file) => {
     if (libDomainOf(file.path) === "db") return 0;
     const exportsDb = file.exportStars.some(({ from, typeOnly }) => {
@@ -153,12 +165,18 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "cycles.largestScc", title: "domains in the largest src/lib import cycle", gate: "total", value: size(largestCycle), items: largestCycle },
     { id: "cycles.cyclicDomains", title: "src/lib domains inside any import cycle", gate: "total", value: size(cyclicDomains), items: cyclicDomains },
     { id: "cycles.mutualPairs", title: "src/lib domain pairs that import each other", gate: "set", value: size(pairs), items: pairs },
+    {
+      id: "cycles.staticRuntimeFileCycles", title: "src/lib files in static runtime import cycles", gate: "set",
+      value: sum(staticRuntime), items: staticRuntime,
+      diagnostics: [...cycleDiagnostics("Dynamic-import", dynamic), ...cycleDiagnostics("Type-only", typeOnly)],
+    },
     { id: "layers.foundationBackEdges", title: "foundation -> higher-layer domain edges (files per edge)", gate: "capped", value: size(backEdges), items: backEdges },
     { id: "layers.platformBackEdges", title: "platform -> domain or composition edges (files per edge)", gate: "capped", value: size(platformBackEdges), items: platformBackEdges },
     { id: "layers.appImportsDb", title: "src/app + src/components files importing @/lib/db or @/lib/db/*", gate: "set", value: size(uiImportsDb), items: uiImportsDb },
     { id: "layers.appImportsPrismaClient", title: "src/app + src/components files importing @prisma/client", gate: "set", value: size(uiImportsPrisma), items: uiImportsPrisma },
     { id: "layers.libReexportsPrisma", title: "src/lib files re-exporting prisma outside db", gate: "set", value: size(libReexportsPrisma), items: libReexportsPrisma },
     { id: "layers.libImportsUi", title: "src/lib files importing src/app or src/components", gate: "set", value: size(libImportsUi), items: libImportsUi },
+    { id: "layers.componentsImportsApp", title: "src/components files importing src/app", gate: "set", value: size(componentsImportsApp), items: componentsImportsApp },
     { id: "hygiene.auditNamedTests", title: "test files named after an audit model/round/wave/shard", gate: "set", value: size(auditTests), items: auditTests },
     { id: "hygiene.auditComments", title: "comment lines citing audit IDs, rounds or models in production src/", gate: "capped", value: sum(auditComments), items: auditComments },
     { id: "hygiene.exportStarBarrels", title: "export * re-exports in src/lib/", gate: "capped", value: sum(exportStars), items: exportStars },

@@ -36,6 +36,7 @@ function printItems(metrics: readonly Metric[]): void {
     for (const [item, value] of Object.entries(metric.items).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
       console.log(`  ${String(value).padStart(5)}  ${item}`);
     }
+    for (const line of metric.diagnostics ?? []) console.log(`  ${line}`);
   }
 }
 
