@@ -7,7 +7,7 @@ import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { decideCommandApproval, type ApprovalPolicySnapshot } from "@/lib/command/approval-policy";
 import { maySelfReviewCommands } from "@/lib/command/review-scope";
-import { getAiInlineWaitSeconds } from "@/lib/runtime-settings/service";
+import { getAiInlineWaitSeconds } from "@/lib/settings/runtime";
 import {
   allowsAnyLiveTeamForAction,
   HostedServerDisclosureError,

@@ -14,7 +14,7 @@ vi.mock("redis", async (importOriginal) => {
     },
   };
 });
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getRuntimeSettingNumbers: () => ({
     "security.loginLockoutClientFailures": 5, "security.loginLockoutAccountFailures": 25, "security.loginLockoutMinutes": 1,
   }),

@@ -27,7 +27,7 @@ vi.mock("@/lib/logging", () => ({
   }),
 }));
 
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getRuntimeSettingNumber: getRuntimeSettingNumberMock,
 }));
 

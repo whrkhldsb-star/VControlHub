@@ -16,7 +16,7 @@ import { MAX_STORAGE_PATH_BYTES } from "@/lib/storage/path-utils";
 import { readDirectoryIndex } from "@/lib/storage/directory-index";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
 import { comparableLinkedSftpVersion, isSftpChildName, legacyLinkedSftpVersion, probeLinkedSftpVersions } from "./linked-sftp-version";
-import { getSftpSyncDirectoryTimeoutMs } from "@/lib/runtime-settings/service";
+import { getSftpSyncDirectoryTimeoutMs } from "@/lib/settings/runtime";
 import { t } from "@/lib/i18n/service-translations";
 import {
   computeDirectoryRelativePath,

@@ -9,7 +9,7 @@ vi.mock("@/lib/crypto/service", () => ({
   },
   isEncrypted: (value: string) => value.startsWith("encrypted:"),
 }));
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getAiProviderListLimit: async () => 50,
   getAiConversationListLimit: async () => 50,
 }));

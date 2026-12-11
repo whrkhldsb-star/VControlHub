@@ -44,8 +44,8 @@ vi.mock("@/lib/crypto/service", () => ({
   decrypt: (value: string) => value.replace(/^encrypted:/, ""),
   isEncrypted: (value: string) => value.startsWith("encrypted:"),
 }));
-vi.mock("@/lib/runtime-settings/service", async (original) => ({
-  ...await original<typeof import("@/lib/runtime-settings/service")>(),
+vi.mock("@/lib/settings/runtime", async (original) => ({
+  ...await original<typeof import("@/lib/settings/runtime")>(),
   getAiProviderListLimit: vi.fn(async () => 42),
   getAiConversationListLimit: vi.fn(async () => 123),
 }));

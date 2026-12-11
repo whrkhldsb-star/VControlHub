@@ -2,7 +2,7 @@ import { requireSession } from "@/lib/auth/require-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getAllSettingsMasked, getSettingUpdateMetadata } from "@/lib/settings/service";
 import { VALID_SETTING_KEYS } from "@/lib/settings/schema";
-import { getRuntimeSettingSummaries } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingSummaries } from "@/lib/settings/runtime";
 import { getAvailableDefaultPageOptions } from "@/lib/preferences/user-preferences";
 import { isPlatformAdmin as checkPlatformAdmin } from "@/lib/system/platform-admin";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";

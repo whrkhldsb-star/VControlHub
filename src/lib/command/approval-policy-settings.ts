@@ -3,14 +3,15 @@
  *
  * - Short TTL (5 s) for interactive reads, plus `fresh: true` option to read
  *   directly from the database inside critical creation transactions.
- * - Immediately invalidated in-process via `invalidateApprovalPolicyCache()`
- *   from `rememberSaved` in `src/lib/settings/service.ts`.
+ * - Subscribes to committed policy changes in the current process.
  * - Distinguishes:
  *   - missing row (unset) -> documented default (`DEFAULT_APPROVAL_POLICIES`)
  *   - invalid stored value or DB read error -> fail-closed (`FAIL_CLOSED_APPROVAL_POLICIES`)
  *   - unit test mock without `prisma.setting.findMany` -> documented defaults
  */
 import { prisma } from "@/lib/db";
+import { registerSettingCacheInvalidator } from "@/lib/settings/cache-invalidation";
+import { APPROVAL_POLICY_SETTING_KEYS } from "@/lib/settings/command-policy";
 import {
   DEFAULT_APPROVAL_POLICIES,
   FAIL_CLOSED_APPROVAL_POLICIES,
@@ -25,17 +26,6 @@ import {
   type ScopedPolicyResolution,
   type SelfReviewPolicy,
 } from "./approval-policy";
-
-export const APPROVAL_POLICY_SETTING_KEYS = [
-  "command.approvalPolicy",
-  "ai.commandApprovalPolicy",
-  "deploy.approvalPolicy",
-  "command.selfReview",
-  "ai.maxAutomationMode",
-  "ai.fullAutoAllowCritical",
-] as const;
-
-export type ApprovalPolicySettingKey = (typeof APPROVAL_POLICY_SETTING_KEYS)[number];
 
 const CACHE_TTL_MS = 5_000;
 
@@ -383,6 +373,4 @@ export function invalidateApprovalPolicyCache(): void {
   invalidateApprovalPolicyOverrideCache();
 }
 
-export function isApprovalPolicySettingKey(key: string): key is ApprovalPolicySettingKey {
-  return (APPROVAL_POLICY_SETTING_KEYS as readonly string[]).includes(key);
-}
+registerSettingCacheInvalidator(APPROVAL_POLICY_SETTING_KEYS, invalidateApprovalPolicyCache);

@@ -9,13 +9,19 @@
  * - Scheduled tasks & AI automations
  */
 import type { CommandOrigin } from "@prisma/client";
+import type { ApprovalPolicyMode, ApprovalPolicySnapshot, MaxAiAutomationMode } from "@/lib/settings/command-policy";
 import { isHighOrCriticalRisk, type CommandRiskLevel } from "./risk-classifier";
 import type { PolicyEvidenceV1 } from "./policy-evidence";
 
-export type ApprovalPolicyMode = "always" | "high_risk" | "never";
-export type ScopedApprovalPolicyMode = "inherit" | ApprovalPolicyMode;
-export type SelfReviewPolicy = "platform_admins" | "approvers";
-export type MaxAiAutomationMode = "plan" | "confirm" | "auto" | "full_auto";
+export {
+  DEFAULT_APPROVAL_POLICIES,
+  FAIL_CLOSED_APPROVAL_POLICIES,
+  type ApprovalPolicyMode,
+  type ApprovalPolicySnapshot,
+  type MaxAiAutomationMode,
+  type ScopedApprovalPolicyMode,
+  type SelfReviewPolicy,
+} from "@/lib/settings/command-policy";
 
 /** Single shared format for admin-only `Server.policyTags` and `ApprovalPolicyOverride.serverTag`. */
 export const POLICY_TAG_REGEX = /^[a-z0-9][a-z0-9_.:-]{0,63}$/;
@@ -135,34 +141,6 @@ export type CommandDecisionSource =
   | "SELF_REVIEW"
   | "STANDING_APPROVAL"
   | "PLAYBOOK_EXEMPT";
-
-export type ApprovalPolicySnapshot = {
-  commandApprovalPolicy: ApprovalPolicyMode;
-  aiCommandApprovalPolicy: ScopedApprovalPolicyMode;
-  deployApprovalPolicy: ScopedApprovalPolicyMode;
-  commandSelfReview: SelfReviewPolicy;
-  aiMaxAutomationMode: MaxAiAutomationMode;
-  aiFullAutoAllowCritical: boolean;
-};
-
-export const DEFAULT_APPROVAL_POLICIES: ApprovalPolicySnapshot = {
-  commandApprovalPolicy: "never",
-  aiCommandApprovalPolicy: "high_risk",
-  deployApprovalPolicy: "always",
-  commandSelfReview: "platform_admins",
-  aiMaxAutomationMode: "full_auto",
-  aiFullAutoAllowCritical: true,
-};
-
-/** Fail-closed values used whenever DB settings cannot be read or contain invalid data. */
-export const FAIL_CLOSED_APPROVAL_POLICIES: ApprovalPolicySnapshot = {
-  commandApprovalPolicy: "always",
-  aiCommandApprovalPolicy: "always",
-  deployApprovalPolicy: "always",
-  commandSelfReview: "platform_admins",
-  aiMaxAutomationMode: "confirm",
-  aiFullAutoAllowCritical: false,
-};
 
 const POLICY_STRICTNESS: Record<ApprovalPolicyMode, number> = {
   never: 0,

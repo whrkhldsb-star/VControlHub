@@ -26,7 +26,7 @@ import { sendAlertEmail } from "@/lib/notification/email";
 import { sendAlertTelegram } from "@/lib/notification/telegram";
 import { fetchWebhookSafely } from "@/lib/security/webhook-url";
 import { t } from "@/lib/i18n/service-translations";
-import { getRuntimeSettingNumber } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { isNowInAlertSilenceWindow } from "@/lib/health/service-types";
 import type { NotificationMessage } from "@/lib/notification/message";
 import type { AlertIncidentStatus } from "@prisma/client";

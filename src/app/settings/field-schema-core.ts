@@ -10,7 +10,7 @@ import type { NavGlyph } from "@/components/nav-icons";
  * The rendering layer resolves them via t(key) / t(key, params).
  *
  * Adding a new setting:
- *   1. Backend: add setting key (service / dto / runtime-settings)
+ *   1. Backend: add the key to settings/schema and its default to settings/service or settings/runtime-definitions
  *   2. Add a FieldDef to the appropriate section's fields[]
  *   3. Add the i18n keys to src/lib/i18n/dictionaries/settings-page.ts
  *   4. (Optional) For a new section, add a SectionDef to SETTINGS_SCHEMA

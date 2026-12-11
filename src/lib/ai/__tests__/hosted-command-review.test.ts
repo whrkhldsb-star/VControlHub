@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "@/lib/i18n/service-translations";
 import { commandContentSha256 } from "@/lib/command/service";
-import { getRuntimeSettingFallback } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingFallback } from "@/lib/settings/runtime-values";
 import { approveHostedAction, confirmHostedAction, createHostedAction, executeAutoHostedCommandAction } from "../hosted-service";
 import { publicHostedParams } from "../hosted-snapshot";
 import { getToolByName } from "../hosted-tools";

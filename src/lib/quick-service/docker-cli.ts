@@ -6,7 +6,7 @@
  * target-aware helpers.
  */
 import { execFile, execFileSync, spawnSync } from "child_process";
-import { getRuntimeSettingNumberCached } from "@/lib/runtime-settings/cached";
+import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import { promisify } from "util";
 
 import { BusinessError, ForbiddenError } from "@/lib/errors";

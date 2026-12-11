@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { ConflictError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { getRuntimeSettingFallback, normalizeRuntimeSettingValue } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingFallback, normalizeRuntimeSettingValue } from "@/lib/settings/runtime-values";
 import { isRecord } from "@/lib/type-guards";
 import { DEFAULT_ROLLOUT_CONCURRENCY, type CreateCommandInput } from "./schema";
 

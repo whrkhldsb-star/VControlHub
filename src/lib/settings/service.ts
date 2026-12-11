@@ -12,16 +12,13 @@ import {
 	MASKED_VALUE,
 } from "@/lib/settings/schema";
 import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
-import { RUNTIME_SETTING_DEFINITIONS, isRuntimeSettingKey, normalizeRuntimeSettingValue } from "@/lib/runtime-settings/service";
-import { rememberRuntimeSettingNumber } from "@/lib/runtime-settings/cached";
+import { RUNTIME_SETTING_DEFINITIONS, isRuntimeSettingKey } from "./runtime-definitions";
+import { normalizeRuntimeSettingValue } from "./runtime-values";
+import { rememberRuntimeSettingNumber } from "./runtime-cache";
 import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
-import { invalidateApprovalPolicyCache, isApprovalPolicySettingKey } from "@/lib/command/approval-policy-settings";
-import { DEFAULT_APPROVAL_POLICIES as policyDefaults } from "@/lib/command/approval-policy";
-import {
-	invalidateMaskOutputAtRestCache,
-	MASK_OUTPUT_AT_REST_SETTING_KEY,
-} from "@/lib/command/output-masker-settings";
+import { invalidateSettingCaches } from "./cache-invalidation";
+import { DEFAULT_APPROVAL_POLICIES as policyDefaults, MASK_OUTPUT_AT_REST_SETTING_KEY } from "./command-policy";
 import { isRecord } from "@/lib/type-guards";
 
 /* ── Safe decrypt helper ──────────────────────────────────── */
@@ -101,7 +98,7 @@ const DEFAULTS: Record<string, string> = {
 	"ai.commandApprovalPolicy": policyDefaults.aiCommandApprovalPolicy,
 	"deploy.approvalPolicy": policyDefaults.deployApprovalPolicy,
 	"command.selfReview": policyDefaults.commandSelfReview,
-	"command.maskOutputAtRest": "true",
+	[MASK_OUTPUT_AT_REST_SETTING_KEY]: "true",
 	"ai.maxAutomationMode": policyDefaults.aiMaxAutomationMode,
 	"ai.maxFullAutoTtlMinutes": String(FULL_AUTO_TTL_MINUTES.default),
 	"ai.fullAutoAllowCritical": String(policyDefaults.aiFullAutoAllowCritical),
@@ -279,8 +276,7 @@ export function rememberSaved(entries: Array<{ key: string; value: string }>) {
 	}
 	if (entries.some(({ key }) => key.startsWith("platform."))) invalidatePlatformDefaults();
 	if (entries.some(({ key }) => key === "security.sshEnforceHostKeyPin")) invalidateCachedFlags();
-	if (entries.some(({ key }) => isApprovalPolicySettingKey(key))) invalidateApprovalPolicyCache();
-	if (entries.some(({ key }) => key === MASK_OUTPUT_AT_REST_SETTING_KEY)) invalidateMaskOutputAtRestCache();
+	invalidateSettingCaches(entries);
 }
 
 export async function setManySettings(

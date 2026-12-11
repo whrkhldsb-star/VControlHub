@@ -5,16 +5,15 @@
  * - Default: `true` (mask secrets at rest before persisting stdout/stderr to
  *   `command_targets` and `server_agent_jobs`).
  * - Fail-closed: any DB read error or invalid stored value resolves to `true`.
- * - Short TTL (5 s) + generation-guarded invalidation wired from
- *   `rememberSaved` in `src/lib/settings/service.ts`.
+ * - Short TTL (5 s) and generation-guarded invalidation on committed changes.
  * - Uses `maskSecretsOnly` (no truncation) so full command/deploy logs and
  *   structured trailers (`VCH_CONFIG_RESULT`) are preserved intact within the
  *   transport's own byte caps.
  */
 import { prisma } from "@/lib/db";
+import { registerSettingCacheInvalidator } from "@/lib/settings/cache-invalidation";
+import { MASK_OUTPUT_AT_REST_SETTING_KEY } from "@/lib/settings/command-policy";
 import { maskSecretsOnly } from "./output-masker";
-
-export const MASK_OUTPUT_AT_REST_SETTING_KEY = "command.maskOutputAtRest";
 
 const CACHE_TTL_MS = 5_000;
 
@@ -94,6 +93,8 @@ export function invalidateMaskOutputAtRestCache(): void {
   cached = null;
   inflight = null;
 }
+
+registerSettingCacheInvalidator([MASK_OUTPUT_AT_REST_SETTING_KEY], invalidateMaskOutputAtRestCache);
 
 export async function maskOutputAtRestFor(input: {
   stdout?: string | null;

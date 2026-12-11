@@ -21,7 +21,7 @@ import { type ReactNode, type SyntheticEvent } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import type { Locale } from "@/lib/i18n/translations";
-import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/runtime-settings/dto";
+import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
 import type { SettingUpdateMetadata } from "@/lib/settings/service";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 

@@ -25,7 +25,7 @@ import { createLogger } from "@/lib/logging";
 import { listRemoteDirectory, type SftpListEntry } from "@/lib/ssh/client";
 import { normalizeRemotePath } from "@/lib/storage/remote-path";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
-import { getSftpSyncDirectoryTimeoutMs } from "@/lib/runtime-settings/service";
+import { getSftpSyncDirectoryTimeoutMs } from "@/lib/settings/runtime";
 import {
   computeDirectoryRelativePath,
   computeRelativePath,

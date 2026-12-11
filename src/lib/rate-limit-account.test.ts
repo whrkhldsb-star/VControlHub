@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { clearLoginFailureAsync, isAccountLockedAsync } from "./rate-limit";
 import { recordLoginFailureAsync } from "./auth/login-lockout";
 
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getRuntimeSettingNumbers: () => ({ "security.loginLockoutClientFailures": 5, "security.loginLockoutAccountFailures": 25, "security.loginLockoutMinutes": 15 }),
 }));
 

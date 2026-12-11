@@ -14,7 +14,7 @@
 import fs from "node:fs/promises";
 import { constants } from "node:fs";
 import { indexedAncestors } from "@/lib/storage/archive-access";
-import { getRuntimeSettingNumberCached } from "@/lib/runtime-settings/cached";
+import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import path from "node:path";
 
 import { createLogger } from "@/lib/logging";

@@ -1,9 +1,6 @@
-import {
-  RUNTIME_SETTING_DEFINITIONS,
-  getRuntimeSettingFallback,
-  readPersistedRuntimeSettingNumberStrict,
-  type RuntimeSettingKey,
-} from "./service";
+import { readPersistedRuntimeSettingNumberStrict } from "./runtime";
+import { RUNTIME_SETTING_DEFINITIONS, type RuntimeSettingKey } from "./runtime-definitions";
+import { getRuntimeSettingFallback } from "./runtime-values";
 
 /**
  * Runtime settings for callers that cannot await (schema parsing, a sync

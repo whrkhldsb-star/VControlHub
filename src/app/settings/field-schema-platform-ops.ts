@@ -1,5 +1,5 @@
 import { runtimeNumber, type FieldDef, type SectionDef } from "./field-schema-core";
-import { DEFAULT_APPROVAL_POLICIES as defaults } from "@/lib/command/approval-policy";
+import { DEFAULT_APPROVAL_POLICIES as defaults } from "@/lib/settings/command-policy";
 import { FULL_AUTO_TTL_MINUTES, validFullAutoTtl } from "@/lib/settings/field-predicates";
 import { IconFolder, IconGauge, IconHistory, IconListChecks, IconLock, IconSiren, IconSparkles } from "@/components/nav-icons";
 
@@ -7,7 +7,7 @@ import { IconFolder, IconGauge, IconHistory, IconListChecks, IconLock, IconSiren
  * Sections added in the 2026-10 settings expansion: security policy, jobs,
  * alerts, storage, monitoring, data retention and AI. Every numeric field is
  * a runtime setting (database over environment variable over default) whose
- * range lives in src/lib/runtime-settings/service.ts; the schema repeats it
+ * range lives in src/lib/settings/runtime-definitions.ts; the schema repeats it
  * for client-side validation.
  */
 function knob(key: string, defaultValue: string, min: number, max: number, riskLevel: FieldDef["riskLevel"] = "medium"): FieldDef {

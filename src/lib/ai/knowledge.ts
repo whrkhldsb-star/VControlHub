@@ -1,5 +1,5 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { getRuntimeSettingNumber } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 /**
  * Knowledge Base / RAG — chunking + lexical retrieval.
  *

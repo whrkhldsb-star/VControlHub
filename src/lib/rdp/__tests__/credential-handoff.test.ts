@@ -21,7 +21,7 @@ vi.mock("@/lib/rdp/tickets", () => ({
   checkGuacd: async () => undefined, consumeRdpTicket: () => mocks.getServer(), getRdpServer: mocks.getServer,
   guacdPort: () => 4822, rdpEndpointHash: () => "endpoint", rdpOriginAllowed: () => true,
 }));
-vi.mock("@/lib/runtime-settings/service", () => ({ getRdpSessionRuntimeConfig: async () => ({ idleTimeoutMs: 0, maxSessionMs: 0 }) }));
+vi.mock("@/lib/settings/runtime", () => ({ getRdpSessionRuntimeConfig: async () => ({ idleTimeoutMs: 0, maxSessionMs: 0 }) }));
 vi.mock("@/lib/rdp/features", () => ({ rdpAudioEnabled: () => false, rdpClipboardEnabled: mocks.clipboard, rdpImageMimetypes: mocks.images, RDP_AUDIO_MIMETYPES: [] }));
 
 import { setupRdpWebSocket } from "@/lib/rdp/ws";

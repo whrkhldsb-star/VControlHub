@@ -11,7 +11,7 @@ const io = vi.hoisted(() => ({
   jar: new Map<string, string>(), csrf: vi.fn(), publish: vi.fn(), revoke: vi.fn(), audit: vi.fn(), checkSecret: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: io.db, isUniqueViolation: () => false }));
-vi.mock("@/lib/runtime-settings/service", async original => ({ ...await original<typeof import("@/lib/runtime-settings/service")>(),
+vi.mock("@/lib/settings/runtime", async original => ({ ...await original<typeof import("@/lib/settings/runtime")>(),
   getRuntimeSettingNumbers: () => ({ "security.loginLockoutClientFailures": 5, "security.loginLockoutAccountFailures": 25, "security.loginLockoutMinutes": 15 }),
   getRuntimeSettingNumber: async () => 2592000,
 }));

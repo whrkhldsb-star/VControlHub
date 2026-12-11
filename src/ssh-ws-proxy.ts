@@ -44,7 +44,7 @@ import { en as shellCopyEn, zh as shellCopyZh } from "./lib/i18n/dictionaries/sh
 import { t } from "./lib/i18n/service-translations";
 import { parseTcpPort } from "./lib/runtime/listen-port";
 import { verifySshWsHandshakeToken } from "./lib/auth/ssh-ws-token";
-import { getSshTerminalRuntimeConfig } from "./lib/runtime-settings/service";
+import { getSshTerminalRuntimeConfig } from "./lib/settings/runtime";
 import {
 	getWsSnapshot,
 	recordWsEvent,
@@ -298,7 +298,7 @@ export function isPermanentTerminalSshError(err: Error): boolean {
 // ── WebSocket server ────────────────────────────────────────────────
 
 const MAX_WS_CONNECTIONS = config.ssh.wsMaxConnections;
-// Legacy env fallback only: when the runtime-settings DB read fails at boot,
+// Legacy env fallback only: when the runtime settings DB read fails at boot,
 // the old SSH_WS_IDLE_TIMEOUT_MS behavior keeps the reaper bounded.
 const LEGACY_WS_IDLE_TIMEOUT_MS = config.ssh.wsIdleTimeoutMs;
 const DEFAULT_WS_HEARTBEAT_INTERVAL_MS = config.ssh.wsHeartbeatIntervalMs;

@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({ scanPinnedKnownHost: vi.fn(), runSshCommandPro
 vi.mock("@/lib/ssh/known-hosts", () => ({ scanPinnedKnownHost: mocks.scanPinnedKnownHost }));
 vi.mock("../ssh-executor", () => ({ runSshCommandProcess: mocks.runSshCommandProcess, cancelRunningCommandChild: vi.fn(), markCommandTargetCancelled: vi.fn() }));
 vi.mock("../ssh2-executor", () => ({ runSsh2Command: mocks.runSsh2Command }));
-vi.mock("@/lib/runtime-settings/service", async (original) => ({ ...await original<typeof import("@/lib/runtime-settings/service")>(), getCommandRuntimeConfig: mocks.runtime }));
+vi.mock("@/lib/settings/runtime", async (original) => ({ ...await original<typeof import("@/lib/settings/runtime")>(), getCommandRuntimeConfig: mocks.runtime }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 
 import { executeCommandOverSsh, setPasswordExecutorMode } from "../service-execution";

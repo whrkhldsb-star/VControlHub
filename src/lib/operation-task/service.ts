@@ -13,7 +13,7 @@ import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/l
 import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
 import { actorName } from "@/lib/ticket/timeline";
 import { prisma } from "@/lib/db";
-import { getOperationTaskListLimit } from "@/lib/runtime-settings/service";
+import { getOperationTaskListLimit } from "@/lib/settings/runtime";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { localizeStoredSentence, localizeStoredText } from "@/lib/i18n/stored-sentences";

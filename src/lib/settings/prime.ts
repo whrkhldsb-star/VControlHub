@@ -1,6 +1,6 @@
 import { createLogger } from "@/lib/logging";
 import { registerDefaultLocaleReader } from "@/lib/i18n/server-locale-cookie";
-import { primeRuntimeSettingCache } from "@/lib/runtime-settings/cached";
+import { primeRuntimeSettingCache } from "./runtime-cache";
 import { primeCachedFlags } from "./cached-flags";
 import { getPlatformDefaults } from "./platform-defaults";
 

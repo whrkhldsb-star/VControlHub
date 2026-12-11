@@ -20,7 +20,7 @@ const { mockPrisma, mockStorageCaps } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getOperationTaskListLimit: vi.fn(async () => 100),
 }));
 vi.mock("@/lib/storage/access-control", () => ({

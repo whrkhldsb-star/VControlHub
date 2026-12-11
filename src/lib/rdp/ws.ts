@@ -10,7 +10,7 @@ import { auditUserAction } from "@/lib/audit/service";
 import { decrypt } from "@/lib/crypto/service";
 import { checkGuacd, consumeRdpTicket, getRdpServer, guacdPort, rdpEndpointHash, rdpOriginAllowed } from "./tickets";
 import { GuacParser, instruction, rdpAddressLiteral, validateClientInstruction } from "./protocol";
-import { getRdpSessionRuntimeConfig } from "@/lib/runtime-settings/service";
+import { getRdpSessionRuntimeConfig } from "@/lib/settings/runtime";
 import { rdpAudioEnabled, rdpClipboardEnabled, rdpImageMimetypes, RDP_AUDIO_MIMETYPES } from "./features";
 import {
  GUAC_UPSTREAM_ERROR, GUAC_UPSTREAM_NOT_FOUND, GUAC_UPSTREAM_TIMEOUT, GUAC_UPSTREAM_UNAVAILABLE,

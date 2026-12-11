@@ -17,7 +17,7 @@ import { createLogger } from "@/lib/logging";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { collectAllHealth } from "./service-collect";
 import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "./service-types";
-import { getRuntimeSettingNumber, getRuntimeSettingNumberStrict } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumber, getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import {
   pruneMetricSnapshots,
   snapshotHealthOverview,

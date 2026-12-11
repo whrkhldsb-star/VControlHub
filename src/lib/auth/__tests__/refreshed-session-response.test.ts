@@ -7,8 +7,8 @@ vi.mock("@/lib/db", () => {
     roleKeys: [], memberTeamId: null, selectedTeamId: null, identityPermissions: null, revoked: false }]) } };
 });
 // A 30-day "remember me" lifetime, as the security settings resolve it.
-vi.mock("@/lib/runtime-settings/service", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/runtime-settings/service")>()),
+vi.mock("@/lib/settings/runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/settings/runtime")>()),
   getRuntimeSettingNumber: async (key: string) => (key === "security.rememberSessionTtlSeconds" ? 30 * 24 * 3600 : 7 * 24 * 3600),
 }));
 

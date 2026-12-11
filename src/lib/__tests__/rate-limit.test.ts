@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RateLimitStore } from "../rate-limit-store";
 
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getRuntimeSettingNumbers: () => { throw new Error("Settings unavailable"); },
 }));
 

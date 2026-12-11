@@ -19,7 +19,7 @@ vi.mock("@/lib/ssh/client", () => ({
   listRemoteDirectory: listRemoteDirectoryMock,
 }));
 
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getSftpSyncDirectoryTimeoutMs: vi.fn(async () => 60_000),
 }));
 

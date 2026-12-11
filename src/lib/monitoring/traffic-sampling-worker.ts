@@ -15,7 +15,7 @@
  * - Persist one row per primary interface sample into traffic_snapshots.
  * - Prune completed traffic.sample jobs after each successful tick.
  */
-import { getRuntimeSettingNumberStrict } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { JobStatus } from "@prisma/client";
 

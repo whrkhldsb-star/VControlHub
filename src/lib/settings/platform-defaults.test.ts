@@ -7,7 +7,7 @@ const { rows, findMany } = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({ prisma: { setting: { findMany } } }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("./cached-flags", () => ({ primeCachedFlags: vi.fn() }));
-vi.mock("@/lib/runtime-settings/cached", () => ({ primeRuntimeSettingCache: vi.fn() }));
+vi.mock("./runtime-cache", () => ({ primeRuntimeSettingCache: vi.fn() }));
 
 import { getPlatformDefaults, invalidatePlatformDefaults } from "./platform-defaults";
 

@@ -61,7 +61,7 @@ export async function getConfiguredSessionTtlSeconds(remember = false): Promise<
   }
   if (remember) {
     try {
-      const { getRuntimeSettingNumber } = await import("@/lib/runtime-settings/service");
+      const { getRuntimeSettingNumber } = await import("@/lib/settings/runtime");
       return await getRuntimeSettingNumber("security.rememberSessionTtlSeconds");
     } catch (error) {
       logger.warn("Failed to read security.rememberSessionTtlSeconds setting, using default remember-me duration", error);

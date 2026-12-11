@@ -1,7 +1,7 @@
 import { reconcileTerminalPlaybookJobs } from "@/lib/playbook/service";
 import { scrubQuickServiceJobPayloadSecrets } from "@/lib/quick-service/payload-scrub";
 import { JobStatus, Prisma } from "@prisma/client";
-import { getRuntimeSettingNumberStrict } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";

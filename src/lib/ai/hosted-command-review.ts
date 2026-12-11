@@ -2,7 +2,7 @@ import type { AiAutomationMode, Prisma } from "@prisma/client";
 import { commandContentSha256, type CommandReview } from "@/lib/command/service";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { getRuntimeSettingNumberStrict } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 import { isRecord } from "@/lib/type-guards";
 import { assertFrozenHostedEndpoints, hostedEndpointChangedError } from "./hosted-endpoint";
 import { buildAssistantCommandRequestPayload } from "./hosted-helpers";

@@ -7,7 +7,7 @@
  * can leave forever-PENDING rows that no worker claims. This keeps the
  * queue honest without reintroducing those dead types.
  */
-import { getRuntimeSettingNumberStrict } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 
 import { config } from "@/lib/config/env";
 import { createLogger } from "@/lib/logging";

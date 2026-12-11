@@ -3,7 +3,7 @@ import { JobStatus, Prisma } from "@prisma/client";
 import { beginJobClaim } from "./claim-context";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { getRuntimeSettingNumberCached } from "@/lib/runtime-settings/cached";
+import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
 import {

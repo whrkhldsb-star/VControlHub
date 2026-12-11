@@ -12,7 +12,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-import { getRuntimeSettingNumberCached, primeRuntimeSettingCache, rememberRuntimeSettingNumber, resetRuntimeSettingCache } from "./cached";
+import { getRuntimeSettingNumberCached, primeRuntimeSettingCache, rememberRuntimeSettingNumber, resetRuntimeSettingCache } from "./runtime-cache";
 
 describe("getRuntimeSettingNumberCached", () => {
   beforeEach(() => {

@@ -12,7 +12,9 @@ import {
 	isValidSettingKey,
 } from "@/lib/settings/service";
 import { SettingKey, MASKED_VALUE, fullAutoTtlMinutesSchema, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey } from "@/lib/settings/schema";
-import { isRuntimeSettingKey, normalizeRuntimeSettingValue } from "@/lib/runtime-settings/service";
+import { isApprovalPolicySettingKey } from "@/lib/settings/command-policy";
+import { isRuntimeSettingKey } from "@/lib/settings/runtime-definitions";
+import { normalizeRuntimeSettingValue } from "@/lib/settings/runtime-values";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/audit/service";
@@ -352,17 +354,8 @@ export async function PATCH(request: Request) {
 		}
 
 		const auditedChanges: Record<string, { before: string; after: string }> = {};
-		const POLICY_AUDIT_KEYS = new Set([
-			"command.approvalPolicy",
-			"ai.commandApprovalPolicy",
-			"deploy.approvalPolicy",
-			"command.selfReview",
-			"ai.maxAutomationMode",
-			"ai.maxFullAutoTtlMinutes",
-			"ai.fullAutoAllowCritical",
-		]);
 		for (const entry of entries) {
-			if (POLICY_AUDIT_KEYS.has(entry.key)) {
+			if (isApprovalPolicySettingKey(entry.key) || entry.key === "ai.maxFullAutoTtlMinutes") {
 				const before = await getSetting(entry.key).catch(() => "");
 				if (before !== entry.value) {
 					auditedChanges[entry.key] = { before, after: entry.value };

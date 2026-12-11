@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
+import { RUNTIME_SETTING_DEFINITIONS } from "./runtime-definitions";
+import { getRuntimeSettingFallback, normalizeRuntimeSettingValue } from "./runtime-values";
 
 const { prismaMock } = vi.hoisted(() => ({
   prismaMock: {
@@ -19,11 +21,8 @@ const {
   getOperationTaskListLimit,
   getAiProviderListLimit,
   getAiConversationListLimit,
-  getRuntimeSettingFallback,
   getRuntimeSettingSummaries,
-  normalizeRuntimeSettingValue,
-  RUNTIME_SETTING_DEFINITIONS,
-} = await import("./service");
+} = await import("./runtime");
 
 describe("runtime settings", () => {
   beforeEach(() => {

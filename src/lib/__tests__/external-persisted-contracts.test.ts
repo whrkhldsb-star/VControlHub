@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { HOSTED_TOOLS } from "../ai/hosted-tools";
 import { PERMISSIONS } from "../auth/rbac";
 import { abandonOrphanPendingJobs } from "../composition/maintenance-worker";
-import { RUNTIME_SETTING_DEFINITIONS } from "../runtime-settings/service";
+import { RUNTIME_SETTING_DEFINITIONS } from "../settings/runtime-definitions";
 import { SettingKey, VALID_SETTING_KEYS } from "../settings/schema";
 
 const jobs = vi.hoisted(() => ({ findMany: vi.fn().mockResolvedValue([]) }));

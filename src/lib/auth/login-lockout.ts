@@ -3,7 +3,7 @@ import { clearAccountLoginLockouts, recordLoginFailure, reserveLoginAttempt, typ
 /** Resolve the live thresholds for each operation, including after a slow credential check. */
 async function loginLockoutPolicy(): Promise<LoginLockoutPolicy> {
 	try {
-		const { getRuntimeSettingNumbers } = await import("@/lib/runtime-settings/service");
+		const { getRuntimeSettingNumbers } = await import("@/lib/settings/runtime");
 		const values = await getRuntimeSettingNumbers([
 			"security.loginLockoutClientFailures",
 			"security.loginLockoutAccountFailures",

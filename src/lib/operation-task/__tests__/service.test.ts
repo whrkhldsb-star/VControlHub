@@ -25,7 +25,7 @@ vi.mock("@/lib/storage/access-control", () => ({
   ),
 }));
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getOperationTaskListLimit: vi.fn(async () => 100),
 }));
 
@@ -38,7 +38,7 @@ const MANAGER = { userId: "admin-1", roles: ["admin"] as const, currentTeamId: "
 type ListOptions = Parameters<typeof listOperationTaskResult>[0];
 const listTasks = async (options: ListOptions = {}) =>
   (await listOperationTaskResult(options, { ...MANAGER, roles: [...MANAGER.roles] })).tasks;
-const { getOperationTaskListLimit } = await import("@/lib/runtime-settings/service");
+const { getOperationTaskListLimit } = await import("@/lib/settings/runtime");
 
 describe("operation task service", () => {
   beforeEach(() => {

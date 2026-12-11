@@ -6,7 +6,7 @@ import { Bell, Database, Globe, HardDrive, Settings, Sparkles, User } from "@/co
 import { IconKey } from "@/components/nav-items";
 import { PageHeader } from "@/components/page-shell";
 import { Notice, SegmentedTabs, SideNav, SplitPane } from "@/components/ui-primitives";
-import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/runtime-settings/dto";
+import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
 import type { SettingUpdateMetadata } from "@/lib/settings/service";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { replaceBrowserUrl } from "@/lib/browser-history";

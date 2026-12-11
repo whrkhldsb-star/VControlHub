@@ -2,7 +2,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { getCommandRuntimeConfig, MAX_COMMAND_HEARTBEAT_MS } from "@/lib/runtime-settings/service";
+import { getCommandRuntimeConfig } from "@/lib/settings/runtime";
+import { MAX_COMMAND_HEARTBEAT_MS } from "@/lib/settings/runtime-definitions";
 import { IS_WINDOWS, NULL_DEVICE } from "@/lib/runtime/platform-paths";
 import { scanPinnedKnownHost } from "@/lib/ssh/known-hosts";
 import { runSshCommandProcess, type SshExecutionResult } from "./ssh-executor";

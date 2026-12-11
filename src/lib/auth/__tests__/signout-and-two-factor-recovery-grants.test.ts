@@ -20,7 +20,7 @@ vi.mock("@/lib/auth/session", async original => ({ ...await original<typeof impo
 vi.mock("@/lib/ws/session-signout", () => ({ publishSessionSignout: io.publish }));
 vi.mock("@/lib/audit/service", async original => ({ ...await original<typeof import("@/lib/audit/service")>(), auditUserAction: io.audit, auditSystemAction: io.audit }));
 vi.mock("@/lib/auth/turnstile", () => ({ checkTurnstileSecret: io.checkSecret }));
-vi.mock("@/lib/runtime-settings/service", async original => ({ ...await original<typeof import("@/lib/runtime-settings/service")>(),
+vi.mock("@/lib/settings/runtime", async original => ({ ...await original<typeof import("@/lib/settings/runtime")>(),
   getRuntimeSettingNumbers: () => ({ "security.loginLockoutClientFailures": 5, "security.loginLockoutAccountFailures": 25, "security.loginLockoutMinutes": 15 }),
   getRuntimeSettingNumber: async () => 2592000,
 }));

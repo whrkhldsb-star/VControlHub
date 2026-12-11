@@ -1,7 +1,7 @@
 import { assertNotRecycled } from "./archive-access";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { config } from "@/lib/config/env";
-import { readPersistedRuntimeSettingNumber } from "@/lib/runtime-settings/service";
+import { readPersistedRuntimeSettingNumber } from "@/lib/settings/runtime";
 
 /**
  * File version history — control-plane snapshots for ordinary files.

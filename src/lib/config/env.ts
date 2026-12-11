@@ -159,7 +159,7 @@ export const config = {
 	/** Command execution worker / runtime. */
 	command: {
 		// Timeout, output limit, heartbeat, reconcile interval and stale-after are runtime settings: their
-		// environment names and the defaults in effect are in RUNTIME_SETTING_DEFINITIONS (runtime-settings/service).
+		// environment names and the defaults in effect are in RUNTIME_SETTING_DEFINITIONS (settings/runtime-definitions).
 		// Five getters here read the same names with other defaults (60 s, 1 MiB, 5 s, 30 s, 5 min) and were
 		// read by nothing.
 		get demoFallback(): boolean { return readBool("COMMAND_DEMO_FALLBACK", false); },

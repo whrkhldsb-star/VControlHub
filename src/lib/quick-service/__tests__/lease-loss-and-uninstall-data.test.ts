@@ -133,7 +133,7 @@ vi.mock("node:fs", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs")>();
   return { ...actual, default: { ...actual, lstatSync: h.lstatSync, rmSync: h.rmSync }, lstatSync: h.lstatSync, rmSync: h.rmSync };
 });
-vi.mock("@/lib/runtime-settings/service", () => ({ getOperationTaskListLimit: vi.fn(async () => 100) }));
+vi.mock("@/lib/settings/runtime", () => ({ getOperationTaskListLimit: vi.fn(async () => 100) }));
 vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: vi.fn(async () => ({ allowed: true })),
   getStorageAccessCapabilityKey: vi.fn(() => "k"),

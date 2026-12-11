@@ -1,5 +1,5 @@
 import { createLogger } from "@/lib/logging";
-import { getRuntimeSettingNumber } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
 import {

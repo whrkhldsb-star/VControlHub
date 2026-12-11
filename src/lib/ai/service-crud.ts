@@ -48,7 +48,7 @@ import { clampFullAutoTtlMinutes } from "./execution-mode-limits";
 import { resolveHostedPolicies } from "./hosted-policy";
 import { isInterruptedMarkerMessage } from "./chat-message-payload";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
-import { getAiConversationListLimit, getAiProviderListLimit } from "@/lib/runtime-settings/service";
+import { getAiConversationListLimit, getAiProviderListLimit } from "@/lib/settings/runtime";
 import { normalizePublicHttpUrl } from "@/lib/storage/direct-access-url";
 import { isLinkLocalAddress } from "@/lib/security/pinned-fetch";
 import { aiProviderTypeSchema, providerModelIdSchema, providerModelListSchema, type AiProviderType } from "./schema";

@@ -12,7 +12,10 @@ Platform-wide string values in `Setting`, their public allowlist, defaults, vali
 | `service.ts` | Reads, writes, writer metadata, masked projection and notification tests |
 | `bindings.ts` | Related-key lock, merged validation and destination/credential binding |
 | `prime.ts`, `cached-flags.ts`, `platform-defaults.ts` | Process startup, synchronous policy flags, locale and theme defaults |
-| `../runtime-settings/service.ts`, `../runtime-settings/cached.ts` | Numeric ranges, environment defaults, strict reads and synchronous cache |
+| `command-policy.ts` | Shared approval defaults, fail-closed values, policy keys and the output-masking key |
+| `cache-invalidation.ts` | Process-local subscriptions for caches owned by other domains |
+| `runtime-definitions.ts`, `runtime-values.ts` | Numeric key inventory, ranges, normalization, environment defaults and summary resolution |
+| `runtime.ts`, `runtime-cache.ts`, `runtime-dto.ts` | Database reads, derived runtime configuration, synchronous cache and browser-safe summary types |
 
 ## Read and write paths
 
@@ -25,13 +28,13 @@ Validate a public key → normalize its value → check related values in the wr
 3. **An unset secret stays empty.** `toStoredValue` encrypts nonempty sensitive values. The reader also treats historical encrypted-empty values as unset. Mask only configured secrets; the form's mask is not a new credential. Strip user information from a public offsite endpoint. Test sends use only the channel's fields and do not persist changes.
 4. **Bind credentials to their destination.** `setSetting` routes related keys through `setManySettings`. Take `lockSettingBindings` before reading the current group, including when a key is absent. A changed SMTP host/user/port/TLS mode or offsite endpoint/provider/bucket requires clearing or replacing the existing bound credentials. Replaying the old plaintext or ciphertext does not count as rotation.
 5. **Validate the merged configuration.** An enabled offsite target needs a prefix; an enabled Telegram channel needs a chat id. The Turnstile pair is checked together. AI-Ops mode/provider/binding writes take the `ai-ops-settings` global transaction lock. A failed batch must not prime a cache with uncommitted values.
-6. **Caches are per process.** `rememberSaved` updates runtime numbers and invalidates the affected platform, host-key, approval and output-masking caches. Startup priming is best effort. Use a fresh or strict read where a stale or default value could extend authority.
+6. **Caches are per process.** Single writes, batches and configuration imports call `rememberSaved` after commit. It updates runtime numbers, invalidates affected platform and host-key caches, and runs each matching subscriber once. Command loaders register their approval (including overrides) and output-masking invalidators when loaded. Server bundles in the same process share the subscriptions. In other processes, the next read after expiry triggers a refresh (five seconds for command caches, one minute for synchronous runtime numbers). Startup priming is best effort. Use a fresh or strict read where a stale or default value could extend authority.
 7. **Credit the actual writer.** Prefer `updatedBy`. For older rows an audit event must refer to that key and fall within the minute following the stored update; do not credit an earlier edit.
 
 ## Tests
 
-`service.test.ts`, `cached-flags.test.ts`, `platform-defaults.test.ts`, `__tests__/notification-test-sends.test.ts` and `__tests__/mail-address-boundaries.test.ts` cover reads, rotation, defaults and test sends. `../__tests__/external-persisted-contracts.test.ts` snapshots both key inventories.
+`service.test.ts`, `cached-flags.test.ts`, `platform-defaults.test.ts`, `__tests__/notification-test-sends.test.ts` and `__tests__/mail-address-boundaries.test.ts` cover reads, rotation, defaults and test sends. `runtime.test.ts` and `runtime-cache.test.ts` cover numeric resolution and cache refresh. `../command/__tests__/approval-policy-cache-invalidation.test.ts` covers committed writes across bundles. `../__tests__/external-persisted-contracts.test.ts` snapshots both key inventories.
 
 ## Known debt (do not copy)
 
-Public keys are declared twice, and runtime definitions live in a second module. Check both registries before changing a key. A cache invalidation in the web process does not synchronously reach a worker process.
+Public keys are declared twice in `schema.ts`. Keep both declarations in sync with `runtime-definitions.ts` when changing numeric keys.

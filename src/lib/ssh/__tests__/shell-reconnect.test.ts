@@ -49,7 +49,7 @@ vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: () => ({ teamId: "aud
 vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({ decryptServerPassword: (v: string) => v, decryptSshPrivateKey: (v: string) => v, decryptSshKeyPassphrase: (v: string) => v }));
 vi.mock("@/lib/ssh/client", () => ({ createVerifiedSshConfig: (v: unknown) => v }));
 vi.mock("@/lib/rdp/ws", () => ({ setupRdpWebSocket: () => () => undefined }));
-vi.mock("@/lib/runtime-settings/service", () => ({ getSshTerminalRuntimeConfig: async () => ({ wsHeartbeatIntervalMs: 30_000, sshIdleTimeoutMs: 0 }) }));
+vi.mock("@/lib/settings/runtime", () => ({ getSshTerminalRuntimeConfig: async () => ({ wsHeartbeatIntervalMs: 30_000, sshIdleTimeoutMs: 0 }) }));
 
 const initialProcessListeners = new Map<string, ReturnType<typeof process.listeners>>();
 beforeEach(() => {

@@ -1,7 +1,8 @@
 import { statfs } from "node:fs/promises";
 
-import { getRuntimeSettingNumberCached } from "@/lib/runtime-settings/cached";
-import { getRuntimeSettingFallback, readPersistedRuntimeSettingNumberStrict } from "@/lib/runtime-settings/service";
+import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
+import { readPersistedRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
+import { getRuntimeSettingFallback } from "@/lib/settings/runtime-values";
 
 /**
  * Largest chunked storage upload: the `storage.uploadMaxBytes` setting, else

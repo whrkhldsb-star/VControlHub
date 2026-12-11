@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 // The proxy module wires up an HTTP server + WS server at import time. It
-// does not listen under NODE_ENV=test, but its runtime-settings bootstrap
+// does not listen under NODE_ENV=test, but its runtime settings bootstrap
 // would hit the database — stub that plus the prisma/RDP imports the module
 // graph pulls in so the import stays hermetic.
 vi.mock("@/lib/db", () => ({
@@ -10,7 +10,7 @@ vi.mock("@/lib/db", () => ({
     server: { findFirst: vi.fn(async () => null) },
   },
 }));
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/settings/runtime", () => ({
   getSshTerminalRuntimeConfig: vi.fn(async () => ({
     wsHeartbeatIntervalMs: 30_000,
     sshKeepaliveIntervalMs: 15_000,
