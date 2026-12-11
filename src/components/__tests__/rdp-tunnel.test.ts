@@ -208,6 +208,8 @@ describe("RDP browser tunnel", () => {
     await expect(rdpTicketRefusal(body(503, { error: "gateway down" }))).resolves.toEqual({ key: "rdp.error.gatewayDown", detail: "gateway down" });
     // …a 401/403/429 keeps its own key: its body is a bare default, never product copy.
     await expect(rdpTicketRefusal(body(403, { message: "Access forbidden" }))).resolves.toEqual({ key: "rdp.error.denied", detail: null });
+    await expect(rdpTicketRefusal(body(403, { reason: "GATEWAY_ORIGIN_NOT_CONFIGURED", message: "Check SSH_WS_ALLOWED_ORIGINS" })))
+      .resolves.toEqual({ key: "rdp.error.denied", detail: "Check SSH_WS_ALLOWED_ORIGINS" });
     await expect(rdpTicketRefusal(new Response("not json", { status: 404 }))).resolves.toEqual({ key: "rdp.error.denied", detail: null });
   });
   it("reports a bridge that went silent as a timeout, not as a failed connection", () => {

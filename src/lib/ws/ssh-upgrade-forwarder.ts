@@ -25,6 +25,7 @@ import type { Duplex } from "node:stream";
 
 import { createLogger } from "@/lib/logging";
 import { parseTcpPort } from "@/lib/runtime/listen-port";
+import { getWebDrainSignal, onWebDrain } from "@/lib/runtime/web-drain";
 
 const logger = createLogger("ssh-upgrade-forwarder");
 
@@ -71,7 +72,7 @@ export function isGatewayUpgradePath(rawUrl: string | undefined): boolean {
 
 /**
  * Handle a `/ssh` or `/rdp` upgrade by piping the raw socket to the gateway.
- * Returns true when the upgrade was forwarded; false lets the caller fall
+ * Returns true when the upgrade was handled; false lets the caller fall
  * through (disabled via SSH_GATEWAY_FORWARD=0, or another path).
  */
 export function forwardSshUpgrade(
@@ -82,6 +83,7 @@ export function forwardSshUpgrade(
 ): boolean {
 	if (!isGatewayUpgradePath(request.url)) return false;
 	if (!isSshGatewayForwardingEnabled(env)) return false;
+	if (getWebDrainSignal().aborted) { socket.destroy(); return true; }
 
 	const port = sshGatewayPort(env);
 
@@ -127,18 +129,22 @@ export function forwardSshUpgrade(
 		socket.pipe(upstream);
 	});
 
-	const teardown = (side: import("node:net").Socket | Duplex, other: import("node:net").Socket | Duplex) => {
-		if (!other.destroyed) other.destroy();
-		if (!side.destroyed) side.destroy();
+	const teardown = () => {
+		settled = true;
+		if (!upstream.destroyed) upstream.destroy();
+		if (!socket.destroyed) socket.destroy();
 	};
-	socket.once("close", () => teardown(socket, upstream));
-	upstream.once("close", () => teardown(upstream, socket));
+	// Upgraded sockets are outside closeAllConnections(), including while the gateway connect is pending.
+	const unregister = onWebDrain(teardown);
+	const onClose = () => { unregister(); teardown(); };
+	socket.once("close", onClose);
+	upstream.once("close", onClose);
 	// Persistent handlers: a socket can emit "error" more than once (a reset during teardown after a write error),
 	// and an "error" with no listener left is thrown — one browser's broken connection would end the web process.
 	upstream.on("error", (error: Error) => {
 		if (!settled) fail("SSH gateway connection failed", error);
-		else teardown(upstream, socket);
+		else teardown();
 	});
-	socket.on("error", () => teardown(socket, upstream));
+	socket.on("error", teardown);
 	return true;
 }

@@ -48,10 +48,13 @@ vi.mock("@/lib/auth/team-scope", async (original) => ({
 const { accessMock, lockMock, readEntryMock, streamMock } = vi.hoisted(() => ({
   accessMock: vi.fn().mockResolvedValue({ allowed: true }),
   lockMock: vi.fn(async () => async () => {}),
-  readEntryMock: vi.fn().mockResolvedValue({ id: "img_1" }),
+  readEntryMock: vi.fn().mockResolvedValue({ storageVersion: "linked-local:original" }),
   streamMock: vi.fn(async () => ({ size: 3, stream: Readable.from([Buffer.from("img")]), close: () => {} })),
 }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: accessMock }));
+vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));
+vi.mock("@/lib/storage/local-identity", () => ({ localPathVersion: async () => "original" }));
+vi.mock("@/lib/storage/linked-sftp-version", () => ({ linkedSftpVersion: async () => "linked-sftp:original" }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: lockMock }));
 vi.mock("@/lib/storage/file-content", () => ({ storageFileNodeSelect: { id: true }, streamStorageFile: streamMock }));
 vi.mock("node:fs/promises", () => ({ default: { unlink: unlinkMock }, unlink: unlinkMock }));
@@ -224,7 +227,7 @@ describe("/api/images/[id]", () => {
     expect(deleteBackingObjectMock).toHaveBeenCalledWith(expect.objectContaining({ relativePath: expect.stringMatching(/^album\/\.vch-backup-/), isDirectory: false }));
     expect(fileDeleteManyMock).toHaveBeenCalledWith({ where: {
       id: "img_1", storageNodeId: "node_1", relativePath: "album/img.png", updatedAt: imageGeneration.createdAt,
-      entryType: "FILE", isDeleted: false, size: BigInt(3), checksumSha256: imageGeneration.checksum,
+      entryType: "FILE", isDeleted: false, size: BigInt(3), checksumSha256: imageGeneration.checksum, storageVersion: "linked-local:original",
     } });
     expect(mediaDeleteManyMock).toHaveBeenCalledWith({ where: { storageNodeId: "node_1", relativePath: "album/img.png", fileEntryId: "img_1" } });
     expect(imageDeleteMock.mock.invocationCallOrder[0]).toBeLessThan(deleteBackingObjectMock.mock.invocationCallOrder[0]!);
@@ -241,6 +244,7 @@ describe("/api/images/[id]", () => {
     sessionHasPermissionMock.mockImplementation((_session: unknown, permission: string) => permission === "image:write");
     imageFindUniqueMock.mockResolvedValueOnce({ id: "img_s", userId: "u_1", teamId: "team_1", storageKey: "img.png", storageNodeId: "node_s", relativePath: "album/img.png", ...imageGeneration });
     const node = { id: "node_s", driver: "SFTP", teamId: "team_1", basePath: "/data" };
+    readEntryMock.mockResolvedValueOnce({ storageVersion: "linked-sftp:original" });
     storageFindFirstMock.mockResolvedValueOnce(node);
     unlinkMock.mockResolvedValue(undefined);
 
@@ -324,7 +328,8 @@ describe("/api/images/[id]", () => {
       if (reason === "same-size external replacement") streamMock.mockResolvedValueOnce({ size: 3, stream: Readable.from(["new"]), close: () => {} });
       if (reason === "changed during index deletion") fileDeleteManyMock.mockResolvedValueOnce({ count: 0 });
       const response = await DELETE(new Request("https://example.com/api/images/img_1", { method: "DELETE" }), { params: Promise.resolve({ id: "img_1" }) });
-      expect(response.status).toBe(200);
+      expect(response.status).toBe(207);
+      expect(await response.json()).toMatchObject({ deleted: true, cleanupPending: true, cleanupFailures: ["linkedStorage"] });
       expect(imageDeleteMock).toHaveBeenCalled();
       expect(mediaDeleteManyMock).not.toHaveBeenCalled();
       expect(deleteBackingObjectMock).not.toHaveBeenCalled();
@@ -357,7 +362,7 @@ describe("/api/images/[id]", () => {
     deleteBackingObjectMock.mockImplementationOnce(async ({ relativePath }) => { files.delete(relativePath); });
 
     const response = await DELETE(new Request("http://local/api/images/img_1", { method: "DELETE" }), { params: Promise.resolve({ id: "img_1" }) });
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(timing === "before index cleanup" ? 207 : 200);
     const stage = renameBackingObjectMock.mock.calls[0]![0].newRelativePath;
     expect(streamMock).toHaveBeenCalledWith(node, stage);
     expect([...files]).toEqual([[publicPath, "new"]]);
@@ -369,6 +374,7 @@ describe("/api/images/[id]", () => {
     requireApiSessionMock.mockResolvedValueOnce(session);
     sessionHasPermissionMock.mockImplementation((_s, permission) => permission === "image:write");
     const node = { id: "node_1", driver: "SFTP", teamId: "team_1", basePath: "/srv/images" };
+    readEntryMock.mockResolvedValueOnce({ storageVersion: "linked-sftp:original" });
     const publicPath = "album/img.png";
     imageFindUniqueMock.mockResolvedValueOnce({ ...imageGeneration, id: "img_1", userId: session.userId, teamId: "team_1", storageKey: "img.png", storageNodeId: node.id, relativePath: publicPath });
     storageFindFirstMock.mockResolvedValueOnce(node);
@@ -563,7 +569,8 @@ describe("/api/images/[id]", () => {
       { params: Promise.resolve({ id: "img_1" }) },
     );
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(207);
+    expect(await response.json()).toMatchObject({ cleanupPending: true, cleanupFailures: ["linkedStorage"] });
     expect(mediaDeleteManyMock).not.toHaveBeenCalled();
     expect(fileDeleteManyMock).not.toHaveBeenCalled();
     expect(imageDeleteMock).toHaveBeenCalledWith({ where: { id: "img_1", teamId: "team_1", userId: "u_1" } });

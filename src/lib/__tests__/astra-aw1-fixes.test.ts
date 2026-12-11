@@ -89,6 +89,14 @@ beforeEach(() => {
   io.db.setting.findUnique.mockResolvedValue(null);
   io.db.setting.findMany.mockResolvedValue([]);
   io.db.revokedSession.findUnique.mockResolvedValue(null);
+  io.db.$queryRaw.mockImplementation(async (parts: TemplateStringsArray, inputs: string) => {
+    if (!parts.join("?").includes('AS "roleKeys"')) return [];
+    const row: ReturnType<typeof account> | null = await io.db.user.findUnique();
+    if (!row) return [];
+    return Promise.all((JSON.parse(inputs) as [string, string | null, string][]).map(async ([, selectedTeamId, sid]) => ({ ...row,
+      roleKeys: row.roles.map(({ role }) => role.key), selectedTeamId, memberTeamId: null, identityPermissions: null,
+      revoked: !!await io.db.revokedSession.findUnique({ where: { sid } }) })));
+  });
   io.db.role.findUnique.mockResolvedValue({ id: "admin-role" });
   io.audit.mockResolvedValue(undefined);
 });

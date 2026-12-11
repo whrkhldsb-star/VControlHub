@@ -74,6 +74,8 @@ export function useImageBedActions({
 	const [showLegacyUpload, setShowLegacyUpload] = useState(false);
 	const [storageNodes, setStorageNodes] = useState<Array<{ id: string; name: string }>>([]);
 	const [publishNodes, setPublishNodes] = useState<Array<{ id: string; name: string }>>([]);
+	const [nodeCursors, setNodeCursors] = useState<{ read?: string; write?: string }>({});
+	const loadingNodes = useRef({ read: false, write: false });
 	const [publishForm, setPublishForm] = useState<PublishForm>(EMPTY_PUBLISH_FORM);
 	const [uploadForm, setUploadForm] = useState({ storageNodeId: "", relativePath: "", album: "" });
 	const [uploadProgress, setUploadProgress] = useState<UploadProgress>(null);
@@ -100,9 +102,11 @@ export function useImageBedActions({
 		}
 	}, [showToast, t]);
 
-	const loadNodes = useCallback(async (operation: "read" | "write", required: boolean) => {
+	const loadNodes = useCallback(async (operation: "read" | "write", required: boolean, cursor?: string) => {
+		if (loadingNodes.current[operation]) return;
+		loadingNodes.current[operation] = true;
 		try {
-			const data = await csrfFetch(`/api/storage/nodes?operation=${operation}`);
+			const data = await csrfFetch(`/api/storage/nodes?operation=${operation}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
 			// Uploads and publish-from-storage accept LOCAL/SFTP nodes only; a WebDAV or File Agent node was offered
 			// and then refused on every attempt.
 			const nodes = ((data.nodes || data || []) as Array<{ id: string; name: string; driver?: string; serverName?: string | null }>)
@@ -111,11 +115,14 @@ export function useImageBedActions({
 					id: n.id,
 					name: n.serverName ? `${n.name} · ${n.serverName}` : n.name,
 				}));
-			if (operation === "write") setStorageNodes(nodes);
-			else setPublishNodes(nodes);
-			if (required && !nodes.length) showToast(t("imageBed.toast.noPublishNodes"), "alert");
+			const setNodes = operation === "write" ? setStorageNodes : setPublishNodes;
+			setNodes(previous => cursor ? [...previous, ...nodes.filter(node => !previous.some(item => item.id === node.id))] : nodes);
+			setNodeCursors(previous => ({ ...previous, [operation]: data.nextCursor }));
+			if (required && !nodes.length && !cursor && !data.nextCursor) showToast(t("imageBed.toast.noPublishNodes"), "alert");
 		} catch (err) {
 			showToast(getErrorMessage(err, t("imageBed.toast.fetchNodesFailed")), "alert");
+		} finally {
+			loadingNodes.current[operation] = false;
 		}
 	}, [showToast, t]);
 
@@ -494,6 +501,8 @@ export function useImageBedActions({
 		showToast,
 		fetchStats,
 		fetchStorageNodes,
+		morePublishNodes: nodeCursors.read ? () => loadNodes("read", false, nodeCursors.read) : undefined,
+		moreUploadNodes: nodeCursors.write ? () => loadNodes("write", false, nodeCursors.write) : undefined,
 		handleUpload,
 		requestDelete,
 		requestBatchDelete,

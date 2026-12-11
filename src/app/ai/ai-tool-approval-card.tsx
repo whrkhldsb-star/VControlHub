@@ -8,7 +8,7 @@
  * A critical / denylisted command needs an explicit "I understand" before Confirm is enabled. The confirm
  * button says what happens: run now (live output follows here), or file a request for another reviewer.
  */
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { AlertTriangle, Pencil, RotateCcw } from "@/components/icons";
@@ -44,10 +44,10 @@ export function riskTone(risk: string | null | undefined): BadgeTone {
 /** Translates a label family member, falling back to the raw value for codes the dictionary does not know. */
 export function useLabel() {
 	const { t } = useI18n();
-	return (key: string, fallback: string) => {
+	return useCallback((key: string, fallback: string) => {
 		const translated = t(key);
 		return translated === key ? fallback : translated;
-	};
+	}, [t]);
 }
 
 /** The ordered targets of a multi-server command and how it rolls out (canary first, then N at a time). */

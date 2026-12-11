@@ -359,6 +359,8 @@ export const zh: Record<string, string> = {
 	"qsActions.jobFailedWithReason": "{name}：{action}失败：{reason}",
 	"qsActions.jobCancelled": "{name}：{action}已取消。",
 	"qsActions.jobStillRunning": "{name}：{action}仍在进行，本页已停止跟踪，请稍后在任务中心查看。",
+	"qsActions.jobAccessChanged": "你已无权查看任务状态，本页已停止跟踪。",
+	"qsPage.reviewChanged": "应用配置已变更。请查看最新配置，再确认是否安装。",
 };
 
 export const en: Record<string, string> = {
@@ -717,4 +719,6 @@ export const en: Record<string, string> = {
 	"qsActions.jobFailedWithReason": "{name}: {action} failed: {reason}",
 	"qsActions.jobCancelled": "{name}: {action} was cancelled.",
 	"qsActions.jobStillRunning": "{name}: {action} is still running; this page stopped following it. Check the task center later.",
+	"qsActions.jobAccessChanged": "You no longer have access to the job status. This page has stopped tracking it.",
+	"qsPage.reviewChanged": "The app configuration changed. Review the current configuration before confirming installation.",
 };

@@ -5,6 +5,7 @@ import { AuthError, ForbiddenError, ValidationError } from "@/lib/errors";
 
 const { mockPrisma, tx } = vi.hoisted(() => ({
   mockPrisma: {
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
     apiToken: { count: vi.fn(), findMany: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
     team: { findUnique: vi.fn() },
@@ -44,6 +45,12 @@ describe("api token service", () => {
     memberTeamId = "team_1";
     templatePermissions = ["api-token:manage", "health:read"];
     mockPrisma.user.findUnique.mockResolvedValue(ownerAtAuthentication);
+    mockPrisma.$queryRaw.mockImplementation(async (_sql, inputs: string) => {
+      const owner = await mockPrisma.user.findUnique();
+      return (JSON.parse(inputs) as [string, string | null, string][]).map(([, selectedTeamId]) => ({ ...owner, roleKeys: owner.roles.map(({ role }: { role: { key: string } }) => role.key),
+        memberTeamId: owner.teamMembership?.teamId ?? null, identityPermissions: owner.teamMembership?.identityTemplate.permissions ?? null,
+        selectedTeamId, revoked: false }));
+    });
     mockPrisma.$transaction.mockImplementation((operation) => operation(tx));
     tx.user.findUnique.mockResolvedValue(ownerAtAuthentication);
     tx.$queryRaw.mockImplementation((strings: TemplateStringsArray, ...values: string[]) => {

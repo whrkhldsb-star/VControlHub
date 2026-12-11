@@ -479,8 +479,9 @@ function paxFields(body) {
   return fields;
 }
 
-async function walkArchive(archive, visit) {
-  const file = createReadStream(archive);
+async function walkArchive(archive, visit, signal) {
+  signal?.throwIfAborted();
+  const file = createReadStream(archive, { signal });
   const chunks = file.pipe(createGunzip());
   file.on("error", error => chunks.destroy(error));
   try {
@@ -555,22 +556,22 @@ async function walkArchive(archive, visit) {
   }
 }
 
-export async function extractDatabaseMember(archive, targetDir, databaseMember) {
+export async function extractDatabaseMember(archive, targetDir, databaseMember, signal) {
   const target = path.join(targetDir, "database.sql.gz");
   let found = false;
   await walkArchive(archive, async (entry, name) => {
     if (name !== "database.sql.gz") return;
     if (entry.header.type !== "file" || entry.header.name !== databaseMember) throw new Error("invalid database member");
-    await pipeline(entry, createWriteStream(target, { flags: "wx", mode: 0o600 }));
+    await pipeline(entry, createWriteStream(target, { flags: "wx", mode: 0o600 }), { signal });
     found = true;
-  });
+  }, signal);
   if (!found) throw new Error("archive does not contain database.sql.gz");
   return target;
 }
 
 const withinMember = (name, root) => name === root || name.startsWith(root + "/");
 
-export async function inspectArchive(archive) {
+export async function inspectArchive(archive, signal) {
   const members = new Map();
   const metadata = new Map();
   let databaseMember = null;
@@ -591,7 +592,7 @@ export async function inspectArchive(archive) {
       if (manifest?.version !== 1) throw new Error("invalid archive manifest version");
       metadata.set(name, manifest);
     }
-  });
+  }, signal);
   function declaredRoot(entry, history) {
     if (typeof entry?.member !== "string" || !entry.member || memberName(entry.member) !== entry.member ||
         !members.has(entry.member) || (history && members.get(entry.member) !== "directory") ||
@@ -1200,23 +1201,27 @@ export async function* checkedDatabaseDump(chunks) {
   if (!/^-- PostgreSQL database dump complete\r?$/m.test(tail)) throw new Error("Missing pg_dump completion marker");
 }
 
-async function verifySqlGzip(file) {
+async function verifySqlGzip(file, signal) {
   await pipeline(createReadStream(file), createGunzip(), rejectPsqlMetaCommands, checkedDatabaseDump, async (chunks) => {
     let head = "";
     for await (const chunk of chunks) {
       if (head.length < 8192) head += chunk.subarray(0, 8192 - head.length).toString("latin1");
     }
     if (!/PostgreSQL|SET |CREATE |DROP |COPY /i.test(head)) throw new Error("Expected PostgreSQL SQL dump");
-  }, { signal: AbortSignal.timeout(600_000) });
+  }, { signal });
 }
 
-export async function verifyBackupPayload(type, archive) {
-  if (type === "DATABASE") return verifySqlGzip(archive);
+/** @param {string} type @param {string} archive @param {AbortSignal} [lease] */
+export async function verifyBackupPayload(type, archive, lease) {
+  const timeout = AbortSignal.timeout(600_000);
+  const signal = lease ? AbortSignal.any([lease, timeout]) : timeout;
+  signal.throwIfAborted();
+  if (type === "DATABASE") return verifySqlGzip(archive, signal);
   // tar can stop at its end-of-archive marker before reading the gzip trailer.
   await pipeline(createReadStream(archive), createGunzip(), new Writable({
     write(_chunk, _encoding, done) { done(); },
-  }), { signal: AbortSignal.timeout(600_000) });
-  const { databaseMember } = await inspectArchive(archive);
+  }), { signal });
+  const { databaseMember } = await inspectArchive(archive, signal);
   if (type === "FILES") {
     if (databaseMember) throw new Error("FILES archive contains a FULL database member");
     return;
@@ -1224,7 +1229,7 @@ export async function verifyBackupPayload(type, archive) {
   if (type !== "FULL" || !databaseMember) throw new Error("Expected FULL archive with database.sql.gz");
   const staging = await fs.mkdtemp(path.join(os.tmpdir(), "vch-drill-"));
   try {
-    await verifySqlGzip(await extractDatabaseMember(archive, staging, databaseMember));
+    await verifySqlGzip(await extractDatabaseMember(archive, staging, databaseMember, signal), signal);
   } finally {
     await fs.rm(staging, { recursive: true, force: true });
   }

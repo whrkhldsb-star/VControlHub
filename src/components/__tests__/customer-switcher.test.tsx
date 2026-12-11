@@ -71,6 +71,20 @@ describe("CustomerSwitcher", () => {
 		await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
 	});
 
+	it("keeps the confirmed B selection when an older list for A resolves", async () => {
+		const data = { teams: [{ id: "a", name: "Acme" }, { id: "b", name: "Beta" }], currentTeamId: "a" };
+		const old = Promise.withResolvers<typeof data>();
+		vi.mocked(csrfFetch).mockResolvedValueOnce(data).mockReturnValueOnce(old.promise).mockResolvedValueOnce({ ok: true });
+		renderAs(["team:read", "team:manage"]);
+		await screen.findByRole("option", { name: "Beta" });
+		act(() => notifyCustomersChanged());
+		fireEvent.change(screen.getByRole("combobox"), { target: { value: "b" } });
+		await waitFor(() => expect(mockRefresh).toHaveBeenCalledOnce());
+		await act(async () => old.resolve(data));
+		expect(screen.getByRole("combobox")).toHaveValue("b");
+		expect(screen.getByRole("option", { name: "Beta", selected: true })).toBeInTheDocument();
+	});
+
 	it("says the customer list could not load instead of showing none", async () => {
 		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("Network down"));
 		renderAs(["team:read", "team:manage"]);

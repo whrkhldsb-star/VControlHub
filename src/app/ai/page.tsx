@@ -2,10 +2,11 @@ import { firstSearchParams } from "@/lib/http/first-search-param";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
-import { DEFAULT_FULL_AUTO_TTL_MINUTES, MAX_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode";
+import { DEFAULT_FULL_AUTO_TTL_MINUTES } from "@/lib/ai/execution-mode-limits";
 import { resolveEffectivePolicyForOrigin } from "@/lib/command/approval-policy";
 import { getApprovalPolicySettings } from "@/lib/command/approval-policy-settings";
 import { prisma } from "@/lib/db";
+import { getAiMaxFullAutoTtlMinutes } from "@/lib/settings/service";
 import {
   listProviders,
   listChatProviders,
@@ -36,7 +37,7 @@ export default async function AiPage({
   const params = firstSearchParams(await searchParams);
   const requestedServer = params.server?.trim().slice(0, 64) || null;
   const requestedConvId = params.c?.trim().slice(0, 64) || null;
-  const [providers, conversations, policies, servers] = await Promise.all([
+  const [providers, conversations, policies, maxFullAutoTtlMinutes, servers] = await Promise.all([
     canManageProviders
       ? listProviders(session.userId).then((rows) => rows.map((p) => ({
           ...serializeProvider(p), settings: JSON.stringify(p.settings ?? {}), defaultModel: p.defaultModel ?? "",
@@ -44,6 +45,8 @@ export default async function AiPage({
       : listChatProviders(session.userId),
     listConversations(session),
     getApprovalPolicySettings(),
+    // Only new Full auto grants need this setting. Chat and existing grants remain available.
+    getAiMaxFullAutoTtlMinutes().catch(() => null),
     // The servers a pin may name: those PATCH /api/ai/conversations/[id] accepts (enabled, reachable for this
     // account). Only with server:read — without it the page lists no inventory.
     canReadServers
@@ -105,8 +108,8 @@ export default async function AiPage({
     isPlatformAdmin: sessionHasPermission(session, "team:manage"),
     aiCommandPolicy: resolveEffectivePolicyForOrigin(policies, "AI_CHAT"),
     fullAutoAllowCritical: policies.aiFullAutoAllowCritical,
-    maxFullAutoTtlMinutes: MAX_FULL_AUTO_TTL_MINUTES,
-    defaultFullAutoTtlMinutes: DEFAULT_FULL_AUTO_TTL_MINUTES,
+    maxFullAutoTtlMinutes,
+    defaultFullAutoTtlMinutes: Math.min(DEFAULT_FULL_AUTO_TTL_MINUTES, maxFullAutoTtlMinutes ?? DEFAULT_FULL_AUTO_TTL_MINUTES),
   };
 
   return (

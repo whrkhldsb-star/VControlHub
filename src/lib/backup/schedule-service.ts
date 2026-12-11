@@ -171,8 +171,7 @@ export async function updateBackupSchedule(id: string, input: UpdateBackupSchedu
 export async function deleteBackupSchedule(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
   const existing = await getBackupSchedule(id, session);
   if (!existing) throw new NotFoundError(t("backend.backup.scheduleNotFound"));
-  await prisma.backupSchedule.delete({ where: { id, teamId: existing.teamId ?? null } });
-  return { id };
+  return prisma.backupSchedule.delete({ where: { id, teamId: existing.teamId ?? null }, select: { id: true, teamId: true } });
 }
 
 export async function toggleBackupSchedule(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {

@@ -7,7 +7,10 @@ import { promisify } from "node:util";
 
 /** Async scrypt: runs on the libuv pool instead of blocking the event loop (~90 ms per call). */
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
-import { activeCustomerTeamWhere, lockLiveCustomer, shareLinkTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, lockLiveCustomer, seesAllCustomers, shareLinkTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";
+import { writeAuditLog } from "@/lib/audit/service";
+import { currentCopyLocale } from "@/lib/i18n/api-copy";
+import { t as pageT } from "@/lib/i18n/translations";
 import { PERMISSIONS } from "@/lib/auth/rbac";
 import { withAccountTransaction } from "@/lib/user/admin-invariant";
 
@@ -718,18 +721,68 @@ export async function deleteShareLink(id: string, session: ShareManageSession) {
 /** How many links one clean-up removes per statement. */
 const SHARE_PURGE_BATCH = 500;
 
-/** Remove every revoked and/or expired link the caller may manage, in bounded batches. */
-export async function purgeInactiveShareLinks(session: ShareManageSession, scope: InactiveShareScope = "inactive") {
-  const now = new Date();
-  const where: Prisma.ShareLinkWhereInput = { AND: [manageableShareWhere(session), inactiveShareWhere(now, scope)] };
-  let deleted = 0;
+type PurgeConsent = { revision: string; allCustomers: boolean };
+const purgeChanged = () => new ConflictError(pageT("sharesPage.purge.changed", currentCopyLocale() ?? "en"));
+
+async function inspectPurge(tx: Prisma.TransactionClient, session: ShareManageSession, scope: InactiveShareScope, now: Date, consent?: PurgeConsent) {
+  const where = { AND: [manageableShareWhere(session), inactiveShareWhere(now, scope)] };
+  const allCustomers = seesAllCustomers(session);
+  const teamId = session.currentTeamId;
+  const hash = createHash("sha256");
+  const add = (...fields: (string | boolean | null)[]) => hash.update(JSON.stringify(fields) + "\n");
+  add(scope, session.userId, teamId, allCustomers);
+  let links = 0, logs = 0;
+  const owners = new Set<string>();
+  let after: string | undefined;
   for (;;) {
-    const ids = (await prisma.shareLink.findMany({ where, select: { id: true }, orderBy: { id: "asc" }, take: SHARE_PURGE_BATCH })).map((row) => row.id);
-    if (ids.length === 0) break;
-    deleted += (await prisma.shareLink.deleteMany({ where: { AND: [where, { id: { in: ids } }] } })).count;
-    if (ids.length < SHARE_PURGE_BATCH) break;
+    const rows = await tx.shareAccessLog.findMany({ where: { shareLink: where, ...(after && { id: { gt: after } }) },
+      select: { id: true, shareLinkId: true }, orderBy: { id: "asc" }, take: SHARE_PURGE_BATCH });
+    for (const row of rows) add("log", row.id, row.shareLinkId);
+    logs += rows.length;
+    if (rows.length < SHARE_PURGE_BATCH) break;
+    after = rows.at(-1)!.id;
   }
-  return { deleted, scope };
+  after = undefined;
+  for (;;) {
+    const rows: { id: string; teamId: string | null }[] = await tx.shareLink.findMany({ where: { AND: [where, ...(after ? [{ id: { gt: after } }] : [])] },
+      select: { id: true, teamId: true }, orderBy: { id: "asc" }, take: SHARE_PURGE_BATCH });
+    const groups = new Map<string | null, string[]>();
+    for (const row of rows) {
+      add("link", row.id, row.teamId);
+      if (row.teamId !== null) owners.add(row.teamId);
+      if (!groups.has(row.teamId)) groups.set(row.teamId, []);
+      groups.get(row.teamId)!.push(row.id);
+    }
+    links += rows.length;
+    // All changes, including the audit, roll back if even the last row differs from the preview.
+    if (consent && rows.length) {
+      const removed = await tx.shareLink.deleteMany({ where: { AND: [where, { id: { in: rows.map(row => row.id) } }] } });
+      if (removed.count !== rows.length) throw purgeChanged();
+      for (const [owner, ids] of groups) await writeAuditLog({ actorType: "USER", actorId: session.userId, teamId: owner,
+        action: "share-link.purge", detail: { scope, allCustomers, deleted: ids.length, shareIds: ids.slice(0, 16) } }, tx);
+    }
+    if (rows.length < SHARE_PURGE_BATCH) break;
+    after = rows.at(-1)!.id;
+  }
+  const revision = hash.digest("hex");
+  if (consent && (revision !== consent.revision || (allCustomers && !consent.allCustomers))) throw purgeChanged();
+  const team = teamId ? await tx.team.findFirst({ where: { id: teamId, deletedAt: null }, select: { name: true } }) : null;
+  return { links, logs, customers: owners.size, teamId, teamName: team?.name ?? null, allCustomers, revision };
+}
+
+export function previewInactiveSharePurge(session: ShareManageSession, scope: InactiveShareScope) {
+  return prisma.$transaction(tx => inspectPurge(tx, session, scope, new Date()), { isolationLevel: "RepeatableRead", timeout: 30_000 });
+}
+
+export async function purgeInactiveShareLinks(session: ShareManageSession, scope: InactiveShareScope, consent?: PurgeConsent) {
+  if (!consent || !/^[a-f0-9]{64}$/.test(consent.revision) || (seesAllCustomers(session) && !consent.allCustomers)) throw purgeChanged();
+  try {
+    const result = await prisma.$transaction(tx => inspectPurge(tx, session, scope, new Date(), consent), { isolationLevel: "Serializable", timeout: 30_000 });
+    return { deleted: result.links, scope };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034") throw purgeChanged();
+    throw error;
+  }
 }
 
 type TicketGrant = {

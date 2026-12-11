@@ -504,6 +504,7 @@ async function handleJob(job: Awaited<ReturnType<typeof claimNextJob>>) {
         run: (signal) => {
           signal?.throwIfAborted();
           return drillBackupRecord({
+            signal,
             id: payload.backupId,
             projectRoot: payload.projectRoot,
             session: scope,

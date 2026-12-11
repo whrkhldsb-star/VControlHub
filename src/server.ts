@@ -24,6 +24,8 @@ import { forwardSshUpgrade } from "@/lib/ws/ssh-upgrade-forwarder";
 import { markPeerAddressStamping, stampPeerAddress } from "@/lib/http/peer-address";
 import { createLogger } from "@/lib/logging";
 import { parseTcpPort } from "@/lib/runtime/listen-port";
+import { beginWebDrain, getWebDrainSignal } from "@/lib/runtime/web-drain";
+import { disconnectInitializedPrisma } from "@/lib/db";
 
 const logger = createLogger("server");
 
@@ -75,6 +77,7 @@ async function main() {
 	// Rate limits key on the connection's address when no proxy is trusted: stamp it on every request.
 	markPeerAddressStamping();
 	const server = createServer(async (req, res) => {
+		if (getWebDrainSignal().aborted) { res.writeHead(503, { Connection: "close" }).end(); return; }
 		stampPeerAddress(req);
 		const method = (req.method ?? "GET").toUpperCase();
 		if (isWebDavRequestTarget(req.url)) {
@@ -126,24 +129,35 @@ async function main() {
 		if (shuttingDown) return;
 		shuttingDown = true;
 		logger.info("HTTP server shutdown started", { signal });
+		let timedOut = false;
 		const forceTimer = setTimeout(() => {
+			timedOut = true;
 			logger.warn("HTTP server graceful shutdown timed out; closing remaining connections");
 			server.closeAllConnections();
 			process.exit(0);
 		}, 15_000);
 		forceTimer.unref();
-		// Upgraded WebSocket connections are not managed by server.close().
-		// Terminate them first so routine systemd stops can complete cleanly.
-		closeWebSocketServer();
-		server.close((error) => {
-			clearTimeout(forceTimer);
-			if (error) {
-				logger.error("HTTP server shutdown failed", error);
-				process.exit(1);
+		// Refuse new forwards and release long-lived streams and gateway tunnels before waiting for HTTP close.
+		beginWebDrain();
+		server.close(async (error) => {
+			if (timedOut) return;
+			let exitCode = 0;
+			try {
+				if (error) throw error;
+				await Promise.all([disconnectInitializedPrisma(), (async () => {
+					if (!process.env.SENTRY_DSN) return;
+					const sentry = await import("@sentry/node");
+					if (sentry.getClient() && !await sentry.flush(1_000)) logger.warn("Telemetry flush timed out");
+				})()]);
+				logger.info("HTTP server shutdown complete");
+			} catch (failure) {
+				logger.error("HTTP server shutdown failed", failure);
+				exitCode = 1;
 			}
-			logger.info("HTTP server shutdown complete");
-			process.exit(0);
+			clearTimeout(forceTimer);
+			if (!timedOut) process.exit(exitCode);
 		});
+		closeWebSocketServer();
 	};
 	process.once("SIGTERM", shutdown);
 	process.once("SIGINT", shutdown);

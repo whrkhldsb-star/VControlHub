@@ -1,5 +1,6 @@
 import type * as Guacamole from "guacamole-common-js";
 import { GUAC_UPSTREAM_TIMEOUT } from "@/lib/rdp/status";
+import { wsOriginGuidance } from "@/lib/auth/ws-origin";
 
 /** How the bridge is pinged, and how much later than due a timer means the page itself stood still. */
 const PING_INTERVAL_MS = 5_000;
@@ -170,10 +171,11 @@ const WORDED_TICKET_REFUSALS = new Set([400, 404, 409, 422, 503]);
  */
 export async function rdpTicketRefusal(response: Pick<Response, "status" | "json">): Promise<{ key: string; detail: string | null }> {
   const key = rdpTicketError(response.status);
-  if (!WORDED_TICKET_REFUSALS.has(response.status)) return { key, detail: null };
+  if (response.status !== 403 && !WORDED_TICKET_REFUSALS.has(response.status)) return { key, detail: null };
   try {
     const body: unknown = await response.json();
     const record = body && typeof body === "object" ? body as Record<string, unknown> : {};
+    if (response.status === 403) return { key, detail: wsOriginGuidance(403, record) };
     const message = typeof record.message === "string" ? record.message : typeof record.error === "string" ? record.error : "";
     return { key, detail: message.trim() ? message.trim().slice(0, 300) : null };
   } catch {

@@ -707,7 +707,7 @@ describe("deployment service", () => {
     expect(commandTemplateService.seedBuiltinTemplates).toHaveBeenCalled();
     expect(mockPrisma.commandTemplate.findMany).toHaveBeenCalledWith({
       where: { OR: [{ isBuiltin: true }, { team: { isNot: { deletedAt: { not: null } } } }] },
-      orderBy: [{ isBuiltin: "desc" }, { name: "asc" }], take: 200,
+      orderBy: [{ isBuiltin: "desc" }, { name: "asc" }, { id: "asc" }], take: 200,
     });
   });
 

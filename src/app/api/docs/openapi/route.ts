@@ -3,7 +3,7 @@
  * GET /api/docs/openapi
  */
 import { getSessionCookieName } from "@/lib/auth/session";
-import { machineContracts } from "@/lib/openapi/contracts";
+import { backupDownloadParameter, backupGetContent, machineContracts } from "@/lib/openapi/contracts";
 import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/http/api-guard";
@@ -122,13 +122,15 @@ function buildCatalogPaths(
       const contract = contracts[path]?.[key];
       const groups = requirements[route.path]?.[method] ?? [];
       const expression = groups.map((group) => group.length > 1 ? "(" + group.join(" ∨ ") + ")" : group[0]).join(" ∧ ");
+      // Here the catalog's permission applies only to the list; the operation describes each branch itself.
+      const permissionLabel = path === "/backups" && key === "get" ? "" : expression && tr("openapiSpec.generated.permissions", { permissions: expression });
       item[key] = {
         ...base, ...contract,
         ...(path === "/servers/{id}/vps-backup/records/{recordId}/download" ? { "x-vcontrolhub-server-access": "fileRead" } : {}),
         "x-vcontrolhub-contract": contract ? "documented" : "catalog",
         "x-vcontrolhub-permissions": groups.flat(),
         "x-vcontrolhub-permission-groups": groups,
-        description: [base.description, expression && tr("openapiSpec.generated.permissions", { permissions: expression }), tr(contract ? "openapiSpec.generated.documented" : "openapiSpec.generated.catalog")].filter(Boolean).join(" "),
+        description: [base.description, permissionLabel, tr(contract ? "openapiSpec.generated.documented" : "openapiSpec.generated.catalog")].filter(Boolean).join(" "),
       };
     }
     paths[path] = item;
@@ -447,7 +449,9 @@ function buildOpenApiSpec(t: TFunction) {
         get: {
           tags: [t("openapiSpec.tags.backups.name")],
           summary: t("openapiSpec.paths./backups.get.summary"),
-          responses: { "200": { description: t("openapiSpec.paths./backups.get.responses.200") } },
+          description: t("openapiSpec.paths./backups.get.description"),
+          parameters: [backupDownloadParameter],
+          responses: { "200": { description: t("openapiSpec.paths./backups.get.responses.200"), content: backupGetContent } },
         },
         post: {
           tags: [t("openapiSpec.tags.backups.name")],

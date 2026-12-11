@@ -33,6 +33,10 @@ describe("GET /api/docs/openapi", () => {
     expect(paths["/tickets/{id}"].post["x-vcontrolhub-permission-groups"]).toEqual([["ticket:create", "ticket:manage", "ticket:read"]]);
     expect(paths["/commands/{id}/tickets"].get["x-vcontrolhub-permission-groups"]).toEqual([["command:read"], ["ticket:read"]]);
     expect(paths["/downloads"].delete["x-vcontrolhub-permissions"]).toEqual(["storage:write"]);
+    expect(paths["/backups"].delete["x-vcontrolhub-permissions"]).toEqual(["backup:create"]);
+    expect(paths["/backups"].get["x-vcontrolhub-permissions"]).toEqual(["backup:read"]);
+    expect(paths["/backups"].get.parameters).toContainEqual(expect.objectContaining({ name: "download", in: "query", required: false, "x-vcontrolhub-permissions": ["backup:restore"] }));
+    expect(paths["/share-links"].patch["x-vcontrolhub-permissions"]).toEqual(["share:manage"]);
     expect(paths["/servers/{id}/sftp/upload"].post["x-vcontrolhub-permissions"]).toEqual(["server:ssh"]);
     expect(paths["/servers/{id}/file-proxy"].get.description).toContain("server:ssh ∧ storage:manage-node");
     expect(paths["/storage/nodes"].get.description).toContain("storage:write ∨ storage:read");
@@ -47,6 +51,20 @@ describe("GET /api/docs/openapi", () => {
       const body = await (await GET(new Request("http://local/api/docs/openapi"))).json();
       expect(body.components.securitySchemes.cookieAuth.name).toBe("custom_session_cookie");
     } finally { vi.unstubAllEnvs(); }
+  });
+
+  it.each([["en", "backup list"], ["zh", "备份列表"]])("describes both backup response branches in %s", async (locale, list) => {
+    const { paths } = await (await GET(new Request("http://local/api/docs/openapi", { headers: { cookie: `vps-locale=${locale}` } }))).json();
+    const { description, responses } = paths["/backups"].get;
+    expect(description).toContain(list);
+    expect(description).toContain("?download=<id>");
+    expect(description).toContain("backup:restore");
+    expect(description.match(/backup:read/g)).toHaveLength(1);
+    const binary = { schema: { type: "string", format: "binary" } };
+    expect(responses["200"].content).toEqual({
+      "application/json": { schema: expect.objectContaining({ required: ["backups", "summary"] }) },
+      "application/gzip": binary, "application/octet-stream": binary,
+    });
   });
 
   it("serves the authenticated OpenAPI spec at the route used by the API docs page", async () => {

@@ -40,12 +40,11 @@ import { seesAllCustomers, serverTeamWhere, teamWhere, type TeamSession } from "
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { getScopedApprovalPolicies } from "@/lib/command/approval-policy-settings";
 import {
-	DEFAULT_FULL_AUTO_TTL_MINUTES,
 	mapSettingCeilingToMode,
-	MAX_FULL_AUTO_TTL_MINUTES,
 	MODE_RANK,
 	resolveEffectiveAutomationMode,
 } from "./execution-mode";
+import { clampFullAutoTtlMinutes } from "./execution-mode-limits";
 import { resolveHostedPolicies } from "./hosted-policy";
 import { isInterruptedMarkerMessage } from "./chat-message-payload";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
@@ -496,7 +495,9 @@ async function assertRequestedAutomationModeAllowed(
 		throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission }));
 	}
 	if (mode === "FULL_AUTO") {
-		const clampedMinutes = Math.max(5, Math.min(ttlMinutes ?? DEFAULT_FULL_AUTO_TTL_MINUTES, MAX_FULL_AUTO_TTL_MINUTES));
+		// Existing windows keep their stored expiry. Only a new grant or explicit renewal reads the live cap.
+		const { getAiMaxFullAutoTtlMinutes } = await import("@/lib/settings/service");
+		const clampedMinutes = clampFullAutoTtlMinutes(ttlMinutes, await getAiMaxFullAutoTtlMinutes());
 		return { mode, expiresAt: new Date(Date.now() + clampedMinutes * 60_000) };
 	}
 	return { mode, expiresAt: null };

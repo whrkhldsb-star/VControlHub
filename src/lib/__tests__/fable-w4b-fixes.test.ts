@@ -389,12 +389,12 @@ describe("S5-P2-4: the audit log narrows to an incident and exports it without h
 	it("turns the page's local times into the instants the API filters by", () => {
 		expect(localInputToIso("")).toBeNull();
 		expect(localInputToIso("not a time")).toBeNull();
-		expect(localInputToIso("2026-12-01T08:30")).toBe(new Date("2026-12-01T08:30").toISOString());
+		expect(localInputToIso("2026-12-01T08:30")).toBe("2026-12-01T00:30:00.000Z");
 		const params = auditFilterParams({ severity: "CRITICAL", action: "", search: "  web  ", actorId: "user_1", from: "2026-12-01T08:30", to: "" });
-		expect(Object.fromEntries(params)).toEqual({ severity: "CRITICAL", search: "web", actorId: "user_1", from: new Date("2026-12-01T08:30").toISOString() });
+		expect(Object.fromEntries(params)).toEqual({ severity: "CRITICAL", search: "web", actorId: "user_1", from: "2026-12-01T00:30:00.000Z" });
 		// The end of a window takes in the whole minute it names: "to 09:15" keeps what happened at 09:15:40.
 		const until = auditFilterParams({ severity: "", action: "", search: "", actorId: "", from: "", to: "2026-12-01T09:15" });
-		expect(until.get("to")).toBe(new Date(new Date("2026-12-01T09:15").getTime() + 59_999).toISOString());
+		expect(until.get("to")).toBe("2026-12-01T01:15:59.999Z");
 	});
 
 	const listResponse = { logs: [{ ...auditRow("audit_1"), createdAt: "2026-12-01T10:00:00.000Z" }], total: 1, page: 1, pageSize: 50, totalPages: 1 };
@@ -455,7 +455,7 @@ describe("S5-P2-4: the audit log narrows to an incident and exports it without h
 			await waitFor(() => expect(mocks.csrfFetch).toHaveBeenLastCalledWith(expect.stringContaining("actorId=user_1")));
 			expect(screen.getByRole("button", { name: "Clear the actor filter: Admin" })).toHaveTextContent("Actor: Admin");
 			fireChange(screen.getByLabelText("From"), "2026-12-01T08:30");
-			await waitFor(() => expect(mocks.csrfFetch).toHaveBeenLastCalledWith(expect.stringContaining(`from=${encodeURIComponent(new Date("2026-12-01T08:30").toISOString())}`)));
+			await waitFor(() => expect(mocks.csrfFetch).toHaveBeenLastCalledWith(expect.stringContaining(`from=${encodeURIComponent("2026-12-01T00:30:00.000Z")}`)));
 		} finally {
 			window.history.replaceState({}, "", "/");
 		}

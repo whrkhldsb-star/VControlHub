@@ -16,6 +16,10 @@
 # Linux Docker builds and Prisma checksum verification stay consistent across Windows/Linux.
 *.sh text eol=lf
 prisma/migrations/**/*.sql text eol=lf
+# These generated snapshots are compared byte-for-byte by ci-local.sh.
+/docs/route-catalog.json text eol=lf
+/docs/accessibility-audit.json text eol=lf
+/README.md text eol=lf
 
 *.tsbuildinfo export-ignore
 *.log export-ignore

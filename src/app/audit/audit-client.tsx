@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { EmptyState, ListPanel, Toolbar } from "@/components/page-shell";
@@ -8,6 +8,7 @@ import { Chip, CONTROL_CLASS, Notice } from "@/components/ui-primitives";
 import { SkeletonList } from "@/components/skeleton";
 import { Pagination } from "@/components/pagination";
 import { formatDateTime, formatShortDate, formatShortTime } from "@/lib/datetime/format";
+import { APP_TIME_ZONE, wallClockInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
 import { formatAuditDetail, formatAuditDetailValue } from "@/lib/audit/detail-format";
 import { AUDIT_EXPORT_MAX_ROWS } from "@/lib/audit/filters";
@@ -60,28 +61,49 @@ function SortArrow({ dir }: { dir: string }) {
   return dir === "asc" ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />;
 }
 
-/**
- * A `datetime-local` value (the viewer's clock, to the minute) as the instant the API filters by; empty or unreadable
- * gives nothing. `endOfMinute`: the end of a window takes in the whole minute it names ("to 08:30" keeps 08:30:45).
- */
-export function localInputToIso(value: string, endOfMinute = false): string | null {
-  if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Date(date.getTime() + (endOfMinute && date.getSeconds() === 0 && date.getMilliseconds() === 0 ? 59_999 : 0)).toISOString();
+function wallTime(date: Date): number {
+  const { year, month, day, hour, minute, second } = wallClockInAppTimeZone(date, APP_TIME_ZONE);
+  return Date.UTC(year, month - 1, day, hour, minute, second, date.getUTCMilliseconds());
 }
 
-/** The filters as the list and the export take them: both read the same names, so an export is what the page shows. */
-export function auditFilterParams(filters: { severity: string; action: string; search: string; actorId: string; from: string; to: string }): URLSearchParams {
+/** Start at the earliest matching instant, end at the latest, including the whole final minute. */
+export function localInputToIso(value: string, endOfMinute = false): string | null {
+  if (!value) return null;
+  try {
+    let date = zonedDateTimeToDate(value, APP_TIME_ZONE);
+    // Compare the offset on the other side of a possible fold. Its size need not be one hour.
+    const day = (endOfMinute ? 1 : -1) * 86_400_000;
+    const wall = wallTime(date);
+    const shift = day - (wallTime(new Date(date.getTime() + day)) - wall);
+    if (endOfMinute ? shift > 0 : shift < 0) {
+      const other = new Date(date.getTime() + shift);
+      if (wallTime(other) === wall) date = other;
+    }
+    if (endOfMinute && !date.getUTCSeconds() && !date.getUTCMilliseconds()) date.setUTCSeconds(59, 999);
+    return date.toISOString();
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
+}
+
+function resolveAuditWindow(from: string, to: string) {
+  const start = localInputToIso(from), end = localInputToIso(to, true);
+  return { start, end, invalidFrom: Boolean(from && !start), invalidTo: Boolean(to && !end) };
+}
+
+type AuditFilters = { severity: string; action: string; search: string; actorId: string; from: string; to: string };
+
+/** The list and CSV share resolved bounds; an invalid bound must never become an unbounded query. */
+export function auditFilterParams(filters: AuditFilters, bounds = resolveAuditWindow(filters.from, filters.to)): URLSearchParams {
+  if (bounds.invalidFrom || bounds.invalidTo) throw new RangeError("Invalid audit time range");
   const params = new URLSearchParams();
   if (filters.severity) params.set("severity", filters.severity);
   if (filters.action) params.set("action", filters.action);
   if (filters.search.trim()) params.set("search", filters.search.trim());
   if (filters.actorId) params.set("actorId", filters.actorId);
-  const from = localInputToIso(filters.from);
-  const to = localInputToIso(filters.to, true);
-  if (from) params.set("from", from);
-  if (to) params.set("to", to);
+  if (bounds.start) params.set("from", bounds.start);
+  if (bounds.end) params.set("to", bounds.end);
   return params;
 }
 
@@ -156,7 +178,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     q: "",
     sort: "time",
     dir: "desc",
-    // An incident's window (datetime-local values, the viewer's clock) and one account's actions.
+    // An incident's window on the same clock as the rows, and one account's actions.
     from: "",
     to: "",
     actorId: "",
@@ -164,6 +186,8 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
   });
   const fromFilter = urlState.from || "";
   const toFilter = urlState.to || "";
+  const bounds = useMemo(() => resolveAuditWindow(fromFilter, toFilter), [fromFilter, toFilter]);
+  const invalidWindow = bounds.invalidFrom || bounds.invalidTo;
   const actorIdFilter = urlState.actorId || "";
   const actorNameFilter = urlState.actorName || "";
   const page = Math.max(1, Number.parseInt(urlState.page || "1", 10) || 1);
@@ -204,21 +228,22 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     return () => window.clearTimeout(timer);
   }, [searchQuery]);
 
-  const fetchAudit = useCallback(async (): Promise<AuditListResponse> => {
-    const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: debouncedSearch, actorId: actorIdFilter, from: fromFilter, to: toFilter });
+  const fetchAudit = useCallback(async (): Promise<AuditListResponse | null> => {
+    if (invalidWindow) return null;
+    const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: debouncedSearch, actorId: actorIdFilter, from: fromFilter, to: toFilter }, bounds);
     params.set("page", String(page));
     params.set("pageSize", "50");
     params.set("sort", sortColumn);
     params.set("direction", sortDir);
     return (await csrfFetch(`/api/audit?${params}`)) as AuditListResponse;
-  }, [page, severityFilter, actionFilter, debouncedSearch, actorIdFilter, fromFilter, toFilter, sortColumn, sortDir]);
+  }, [page, severityFilter, actionFilter, debouncedSearch, actorIdFilter, fromFilter, toFilter, bounds, invalidWindow, sortColumn, sortDir]);
 
   const getAuditErrorMessage = useCallback(
     (error: unknown) => getErrorMessage(error, t("audit.loadFailed")),
     [t],
   );
 
-  const { data, loading, error, refresh: fetchLogs } = useResourcePolling<AuditListResponse>({
+  const { data, loading, error, refresh: fetchLogs } = useResourcePolling<AuditListResponse | null>({
     fetcher: fetchAudit,
     intervalSeconds: 0,
     getErrorMessage: getAuditErrorMessage,
@@ -236,12 +261,12 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
   const [exportNotice, setExportNotice] = useState<{ tone: "danger" | "warning"; text: string } | null>(null);
   const exportCap = AUDIT_EXPORT_MAX_ROWS.toLocaleString(locale === "zh" ? "zh-CN" : "en-US");
   const handleExport = async () => {
-    if (exporting) return;
+    if (exporting || invalidWindow) return;
     setExporting(true);
     setExportNotice(null);
     try {
       // What the search box shows now: the debounced copy lags 350 ms, so clearing then exporting still sent the old keyword.
-      const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: searchQuery, actorId: actorIdFilter, from: fromFilter, to: toFilter });
+      const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: searchQuery, actorId: actorIdFilter, from: fromFilter, to: toFilter }, bounds);
       const response = await csrfFetch<Response>(`/api/audit/export?${params}`, { method: "GET", raw: true });
       if (!response.ok) throw new Error((await readRefusal(response)) || t("audit.export.failed"));
       const blob = await response.blob();
@@ -297,7 +322,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
               setSearchQuery(e.target.value);
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !isImeComposition(e)) {
+              if (e.key === "Enter" && !invalidWindow && !isImeComposition(e)) {
                 setDebouncedSearch(searchQuery);
                 fetchLogs();
               }
@@ -306,6 +331,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             className={`${CONTROL_CLASS} min-w-[240px] flex-1`}
           />
           <ActionButton variant="secondary"
+            disabled={invalidWindow}
             onClick={() => {
               // Explicit search skips the debounce window.
               setDebouncedSearch(searchQuery);
@@ -352,6 +378,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             {actionFilter && !KNOWN_ACTION_OPTIONS.includes(actionFilter) ? <option value={actionFilter}>{formatAction(actionFilter, t)}</option> : null}
           </select>
           <ActionButton variant="secondary"
+            disabled={invalidWindow}
             onClick={fetchLogs}>
             {t("audit.refresh")}
           </ActionButton>
@@ -359,7 +386,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             variant="secondary"
             icon={<Download aria-hidden />}
             loading={exporting}
-            disabled={exporting}
+            disabled={exporting || invalidWindow}
             aria-describedby="audit-export-cap"
             onClick={() => void handleExport()}
           >
@@ -372,6 +399,8 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             <input
               type="datetime-local"
               value={fromFilter}
+              aria-invalid={bounds.invalidFrom || undefined}
+              aria-describedby={bounds.invalidFrom ? "audit-filter-zone audit-filter-from-error" : "audit-filter-zone"}
               max={toFilter || undefined}
               onChange={(e) => patchUrl({ from: e.target.value, page: "1" })}
               className={cn(UI_INPUT, "w-auto")}
@@ -382,11 +411,14 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             <input
               type="datetime-local"
               value={toFilter}
+              aria-invalid={bounds.invalidTo || undefined}
+              aria-describedby={bounds.invalidTo ? "audit-filter-zone audit-filter-to-error" : "audit-filter-zone"}
               min={fromFilter || undefined}
               onChange={(e) => patchUrl({ to: e.target.value, page: "1" })}
               className={cn(UI_INPUT, "w-auto")}
             />
           </label>
+          <span id="audit-filter-zone" className="text-xs text-[var(--text-muted)]">{t("audit.filter.timeZone", { zone: APP_TIME_ZONE })}</span>
           {actorIdFilter ? (
             <Chip
               selected
@@ -399,6 +431,8 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             </Chip>
           ) : null}
         </div>
+        {bounds.invalidFrom && <Notice id="audit-filter-from-error" tone="danger" compact>{t("audit.filter.invalidTime", { field: t("audit.filter.from"), zone: APP_TIME_ZONE })}</Notice>}
+        {bounds.invalidTo && <Notice id="audit-filter-to-error" tone="danger" compact>{t("audit.filter.invalidTime", { field: t("audit.filter.to"), zone: APP_TIME_ZONE })}</Notice>}
         <p id="audit-export-cap" className="text-xs text-[var(--text-muted)]">{t("audit.export.capHint", { max: exportCap })}</p>
         {exportNotice ? (
           <Notice tone={exportNotice.tone} compact data-testid="audit-export-notice">{exportNotice.text}</Notice>
@@ -419,11 +453,11 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
       </Toolbar>
 
       {/* A refresh that failed over a list already shown; a first load that failed says so inside the list. */}
-      {error && data ? (
+      {!invalidWindow && error && data ? (
         <Notice tone="danger" className="mb-4" action={{ label: t("common.retry"), onClick: fetchLogs }}>{error}</Notice>
       ) : null}
 
-      <ListPanel title={t("audit.details")} count={data?.total ?? (loading ?"…" : 0)}>
+      {!invalidWindow && <ListPanel title={t("audit.details")} count={data?.total ?? (loading ?"…" : 0)}>
         {/* Said once for both layouts below. */}
         {!loading && error && !data ? loadFailure : null}
         {/* Desktop: a grid of divs, given table roles so a screen reader can move by row and column. */}
@@ -551,7 +585,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             ))
           )}
         </div>
-      </ListPanel>
+      </ListPanel>}
 
       <Dialog
         size="lg"
@@ -618,7 +652,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
       />
 
       {/* Pagination — server-side; keep hidden on single pages as before */}
-      {data && data.totalPages > 1 ? (
+      {!invalidWindow && data && data.totalPages > 1 ? (
         <div className="mt-6">
           <Pagination
             page={page}

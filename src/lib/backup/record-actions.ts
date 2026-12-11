@@ -10,7 +10,8 @@ import { lstat, realpath, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { prisma } from "@/lib/db";
-import { lockForTransaction, tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
+import { claimIdleBackupForPruning } from "./artifact-reader-claim";
 import type { SessionPayload } from "@/lib/auth/session";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -34,7 +35,7 @@ export const DELETABLE_BACKUP_STATUSES = ["COMPLETED", "FAILED", "VOIDED", "PRUN
  * BACKUP_OFFSITE_SYNC_JOB_TYPE; a test keeps the two lists equal): a deletion waits until none is pending or
  * running. Named here rather than imported, so this module does not load the worker.
  */
-export const JOBS_READING_A_BACKUP = ["backup.drill", "backup.restore", "backup.offsite-sync"];
+export { JOBS_READING_A_BACKUP } from "./artifact-reader-claim";
 
 async function loadActionableBackup(id: string, session: BackupSession) {
 	const record = await getBackupRecord(id, session);
@@ -87,24 +88,7 @@ export async function deleteBackupRecord(input: { id: string; session: BackupSes
 	if (!(DELETABLE_BACKUP_STATUSES as readonly string[]).includes(record.status)) {
 		throw new ValidationError(apiCopy("apiCopy.backup.deleteActive"));
 	}
-	const readers = await prisma.job.count({
-		where: { type: { in: JOBS_READING_A_BACKUP }, status: { in: ["PENDING", "RUNNING"] }, payload: { path: ["backupId"], equals: record.id } },
-	});
-	if (readers > 0) throw new ConflictError(apiCopy("apiCopy.backup.busy"));
-
-	if (record.status !== "PRUNING") {
-		const release = await tryAcquireAdvisoryLock("platform-backup-artifact", record.id);
-		if (!release) throw new ConflictError(apiCopy("apiCopy.backup.busy"));
-		try {
-			const claimed = await prisma.backupRecord.updateMany({
-				where: { id: record.id, status: record.status, updatedAt: record.updatedAt },
-				data: { status: "PRUNING" },
-			});
-			if (!claimed.count) throw new ConflictError(apiCopy("apiCopy.backup.busy"));
-		} finally {
-			await release();
-		}
-	}
+	if (!await claimIdleBackupForPruning(record)) throw new ConflictError(apiCopy("apiCopy.backup.busy"));
 
 	const artifactKey = backupArtifactKey(record.filePath);
 	// Should this fail, the record stays PRUNING: the file may already be gone, so it is never shown as a
@@ -122,5 +106,5 @@ export async function deleteBackupRecord(input: { id: string; session: BackupSes
 		return "deleted" as const;
 	});
 	publishOperationTasksUpdated({ source: "backup", teamId: record.teamId ?? null, ownerUserId: record.createdBy ?? null });
-	return { id: record.id, type: record.type, status: record.status, filePath: record.filePath, outcome };
+	return { id: record.id, teamId: record.teamId, type: record.type, status: record.status, filePath: record.filePath, outcome };
 }

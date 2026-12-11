@@ -12,8 +12,8 @@ import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { canReadCommandBody, resolveCommandBodyOwners } from "@/lib/command/visibility";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import type { Prisma } from "@prisma/client";
-import { commandRequestTeamWhere, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { Prisma } from "@prisma/client";
+import { commandRequestTeamWhere, rawTeamScope, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { lockTicket } from "./transaction";
 import { historyPage, historyQuery, type HistoryCursor } from "./history-page";
 import { prisma } from "@/lib/db";
@@ -21,6 +21,7 @@ import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { rollbackCommandKey } from "@/lib/deployment/command-keys";
 
 type TeamSession = { userId: string; roles: RoleKey[]; currentTeamId: string | null; permissions?: Permission[] };
 
@@ -152,6 +153,28 @@ export type TicketLinkCandidate = {
 /** How many candidates one search lists. */
 export const TICKET_LINK_CANDIDATE_LIMIT = 20;
 
+/** SQL equivalents of resolveCommandBodyOwners and isCommandDerivedTitle for the link picker. */
+function hiddenPickerTitle(session: TeamSession) {
+  if (sessionHasPermission(session, "command:approve")) return Prisma.sql`FALSE`;
+  const prefix = rollbackCommandKey("");
+  const rollback = Prisma.sql`c.origin = 'DEPLOYMENT_ROLLBACK' OR (c.origin IS NULL AND starts_with(c."idempotencyKey", ${prefix}))`;
+  // Prefer the run named by the key, including before its commandRequestId is linked. An untraceable rollback has no owner.
+  const keyedRun = Prisma.sql`CASE WHEN starts_with(c."idempotencyKey", ${prefix}) THEN substr(c."idempotencyKey", ${prefix.length + 1}::int) END`;
+  const owner = Prisma.sql`CASE WHEN ${rollback} THEN (
+    SELECT COALESCE(snapshot."createdBy", source."createdBy") FROM deployment_rollback_runs rb
+    JOIN deployment_snapshots snapshot ON snapshot.id = rb."snapshotId"
+    JOIN deployment_runs source ON source.id = rb."sourceRunId"
+    WHERE rb.id = ${keyedRun} OR rb."commandRequestId" = c.id
+    ORDER BY (rb.id = ${keyedRun}) DESC NULLS LAST, rb.id LIMIT 1
+  ) ELSE c."requesterId" END`;
+  // btrim/ltrim default to ASCII space; the body policy uses ECMAScript trim/trimStart on every line.
+  const whitespace = " \t\n\r\v\f\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+  const label = Prisma.sql`btrim(c.title, ${whitespace})`;
+  return Prisma.sql`(${owner} IS DISTINCT FROM ${session.userId} AND ${label} <> '' AND EXISTS (
+    SELECT 1 FROM string_to_table(c.command, chr(10)) AS lines(line) WHERE starts_with(ltrim(line, ${whitespace}), ${label})
+  ))`;
+}
+
 /**
  * What a ticket can be linked to (S4-8): the servers, and the most recent command requests, of the ticket's
  * customer that the caller may read — the same rule linkTicketServer and linkTicketCommand enforce, so every
@@ -183,26 +206,15 @@ export async function listTicketLinkCandidates(input: {
   if (!sessionHasPermission(input.session, "command:read")) {
     throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "command:read" }));
   }
-  const commands = await prisma.commandRequest.findMany({
-    where: { AND: [commandRequestTeamWhere(input.session), { teamId: ticket.teamId }, ...(contains ? [{ OR: [{ title: contains }, { id: q }] }] : [])] },
-    select: { id: true, title: true, command: true, status: true, createdAt: true, requesterId: true, origin: true, idempotencyKey: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: TICKET_LINK_CANDIDATE_LIMIT,
-  });
-  // A title made from the command text stays hidden from someone who may not read the command, as on the timeline.
-  const owners = await resolveCommandBodyOwners(commands);
-  const canApprove = sessionHasPermission(input.session, "command:approve");
-  return commands.map((command) => {
-    const showBody = canReadCommandBody(input.session.userId, owners.get(command.id) ?? null, canApprove);
-    const titleHidden = !showBody && isCommandDerivedTitle(command.title, command.command);
-    return {
-      id: command.id,
-      label: titleHidden ? "" : command.title,
-      detail: command.status,
-      createdAt: command.createdAt.toISOString(),
-      ...(titleHidden ? { titleHidden: true } : {}),
-    };
-  });
+  // A blank search lists recent requests (even a hidden title); a pasted ID may find one with a blank label.
+  // For text searches, only a visible label can match, before the page limit and in the same database snapshot.
+  const commands = await prisma.$queryRaw<{ id: string; label: string; detail: string; createdAt: Date; titleHidden: boolean }[]>`
+    SELECT c.id, CASE WHEN v.hidden THEN '' ELSE c.title END AS label, c.status::text AS detail, c."createdAt", v.hidden AS "titleHidden"
+    FROM command_requests c CROSS JOIN LATERAL (SELECT ${hiddenPickerTitle(input.session)} AS hidden) v
+    WHERE ${rawTeamScope(input.session, Prisma.sql`c."teamId"`)} AND c."teamId" IS NOT DISTINCT FROM ${ticket.teamId}
+      ${contains ? Prisma.sql`AND (c.id = ${q} OR (c.title ILIKE ${`%${contains.contains}%`} AND NOT v.hidden))` : Prisma.empty}
+    ORDER BY c."createdAt" DESC, c.id DESC LIMIT ${TICKET_LINK_CANDIDATE_LIMIT}`;
+  return commands.map(({ id, label, detail, createdAt, titleHidden }) => ({ id, label, detail, createdAt: createdAt.toISOString(), ...(titleHidden && { titleHidden }) }));
 }
 
 type TicketTimeline = {

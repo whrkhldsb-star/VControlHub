@@ -37,6 +37,7 @@ import { sweepExpiredMediaUploadSessions } from "@/lib/upload/service";
 import { sweepExpiredFileAgentCalls } from "@/lib/storage/agent-file-queue";
 import { sweepOrphanedUploadStaging } from "@/lib/upload/staging";
 import { pruneThumbnailCache } from "@/lib/media/thumbnail-cache";
+import { MEDIA_SCAN_JOB_TYPE } from "@/lib/media/job-type";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
 const logger = createLogger("job-maintenance-worker");
@@ -47,6 +48,7 @@ const logger = createLogger("job-maintenance-worker");
  * TDZ failures when Next collects `/api/admin/workers` page data).
  */
 const KNOWN_JOB_TYPES = new Set([
+  MEDIA_SCAN_JOB_TYPE,
   "backup.create",
   "backup.restore",
   "backup.retention",
@@ -105,6 +107,7 @@ const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:job-maintenance:${pro
  *     vps-backup-schedule.tick, ai.ops.scan (each worker already prunes)
  */
 const MAINTENANCE_PRUNE_COMPLETED_TYPES = [
+  MEDIA_SCAN_JOB_TYPE,
   "command.execution",
   "quick_service.lifecycle",
   // Historical hyphenated spelling — see KNOWN_JOB_TYPES note.

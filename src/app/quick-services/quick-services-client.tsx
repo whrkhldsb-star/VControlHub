@@ -12,7 +12,7 @@ import { operationTaskHref } from "@/lib/ui/deep-links";
 import {
 	useQuickServiceActions,
 	type ConfigPreview,
-	type QuickServiceJobStateLike,
+	type UseQuickServiceActionsInput,
 } from "./use-quick-service-actions";
 import { getQuickServiceJobStatesAction } from "./actions";
 import {
@@ -32,8 +32,9 @@ import { IconBadgeCheck, IconBlocks, IconGlobe, IconShield } from "@/components/
 /* ── Main Component ─────────────────────────────────────────────── */
 
 /** The page's server action, in the shape the actions hook reads job states in. */
-async function readJobStates(jobIds: string[]): Promise<QuickServiceJobStateLike[]> {
-	return (await getQuickServiceJobStatesAction(jobIds)).jobs;
+async function readJobStates(jobIds: string[]) {
+	const result = await getQuickServiceJobStatesAction(jobIds);
+	return "jobs" in result ? result.jobs : result;
 }
 
 /** A failed install a notification pointed at (`?failed=<slug>&task=job:<id>`). */
@@ -57,7 +58,7 @@ export function QuickServicesClient({
 	/** The failed install the failure notification leads to: its reason is shown at the top of the page. */
 	failedInstall?: FailedInstallLink | null;
 	/** Reads where queued jobs stand; the page's server action unless a test hands in its own. */
-	jobStateReader?: (jobIds: string[]) => Promise<QuickServiceJobStateLike[]>;
+	jobStateReader?: UseQuickServiceActionsInput["fetchJobStates"];
 }) {
 	const { t } = useI18n();
 	const sourceDraft = useSourceDraft();
@@ -117,8 +118,9 @@ export function QuickServicesClient({
 			let reason: string | null = null;
 			if (jobId) {
 				try {
-					const [state] = await jobStateReader([jobId]);
-					reason = state && (state.status === "failed" || state.status === "cancelled") ? state.error : null;
+					const states = await jobStateReader([jobId]);
+					const state = Array.isArray(states) ? states[0] : null;
+					reason = !Array.isArray(states) ? t("qsActions.jobAccessChanged") : state && (state.status === "failed" || state.status === "cancelled") ? state.error : null;
 				} catch {
 					reason = null;
 				}
@@ -126,7 +128,7 @@ export function QuickServicesClient({
 			if (!cancelled) setFailure({ slug: failedSlug, reason, taskId: failedTaskId });
 		})();
 		return () => { cancelled = true; };
-	}, [failedSlug, failedTaskId, jobStateReader]);
+	}, [failedSlug, failedTaskId, jobStateReader, t]);
 	const targetEpoch = useRef(0);
 	useEffect(() => {
 		++targetEpoch.current;
@@ -161,13 +163,8 @@ export function QuickServicesClient({
 		setInstallDialog(null);
 	};
 
-	const advanceInstall = (input: { slug: string; name: string; port: number }) => {
-		const item = [...catalog, ...remoteCatalog].find((candidate) => candidate.slug === input.slug);
-		if (!item) {
-			actions.showMessage({ type:"err", text: t("qsPage.installConfigMissing") });
-			return;
-		}
-		setConfigPreview({ action:"install", item, port: input.port, targetLabel: selectedTargetLabel });
+	const advanceInstall = (port: number) => {
+		if (installDialog) setConfigPreview({ action:"install", item: installDialog, port, targetLabel: selectedTargetLabel });
 	};
 
 	const requestUpdate = (item: CatalogItem) => {
@@ -184,8 +181,16 @@ export function QuickServicesClient({
 			setConfigPreview(null);
 			closeInstallDialog();
 			const epoch = targetEpoch.current;
-			void actions.doInstall(preview).then(ok => {
+			void actions.doInstall(preview).then(async ok => {
 				if (!ok || epoch !== targetEpoch.current) return;
+				if (ok === "reviewChanged") {
+					const refreshed = await fetchCatalog();
+					if (epoch !== targetEpoch.current) return;
+					const item = refreshed?.find(candidate => candidate.slug === preview.item.slug);
+					if (item) setConfigPreview({ ...preview, item, reviewChanged: true });
+					else if (refreshed) actions.showMessage({ type: "err", text: t("qsPage.installConfigMissing") });
+					return;
+				}
 				setInstalledOn(selectedServerId);
 				// The queued install is followed on the Installed tab, where its card waits for the worker.
 				patch({ tab: "installed", category: "all", q: "" });
@@ -260,7 +265,7 @@ export function QuickServicesClient({
 			<div className="grid gap-3">
 				{targetSelect}
 				{requestedServer && <ButtonLink href="/quick-services">{t("qsPage.chooseTarget")}</ButtonLink>}
-				<Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void fetchCatalog() }}>{error}</Notice>
+				<Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void fetchCatalog({ retry: true }) }}>{error}</Notice>
 			</div>
 		);
 	}

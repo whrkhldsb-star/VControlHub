@@ -30,6 +30,8 @@ vi.mock("next/cache", () => ({
 }));
 
 import { batchReviewCommandAction, reviewCommandAction } from "../actions";
+import { requirePermission } from "@/lib/auth/authorization";
+import { ForbiddenError } from "@/lib/errors";
 
 function buildFormData(ids: string[], decision = "approve", comment = "") {
 	const fd = new FormData();
@@ -45,6 +47,13 @@ describe("batchReviewCommandAction", () => {
 		reviewCommandRequest.mockResolvedValue(undefined);
 	});
 	afterEach(() => vi.clearAllMocks());
+
+	it.each([reviewCommandAction, batchReviewCommandAction])("returns an inline denial and does no review after revocation", async (review) => {
+		vi.mocked(requirePermission).mockRejectedValueOnce(new ForbiddenError());
+		expect(await review(null, buildFormData(["req_1"]))).toEqual({ accessDenied: true, error: "你已无权审批命令请求，未提交任何审批决定。" });
+		expect(reviewCommandRequest).not.toHaveBeenCalled();
+		expect(listRequestsRequiringIndividualReview).not.toHaveBeenCalled();
+	});
 
 	it("rejects empty selection with a helpful error", async () => {
 		const result = await batchReviewCommandAction(null, buildFormData([]));

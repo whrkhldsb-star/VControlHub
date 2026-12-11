@@ -129,7 +129,7 @@ export const updateProviderSchema = z.object({
 // (Manual = ASSISTED, Auto, Full auto) and shows a PLAN_ONLY conversation as Manual.
 export const aiAutomationModeSchema = z.enum(["ASSISTED", "PLAN_ONLY", "AUTO", "FULL_AUTO"]);
 
-/** The longest Full auto window a request may ask for: seven days (the service clamps to the same value). */
+/** Absolute request ceiling; the service can grant a shorter window under the current installation policy. */
 export const FULL_AUTO_TTL_MAX_MINUTES = MAX_FULL_AUTO_TTL_MINUTES;
 
 export const createConversationSchema = z.object({

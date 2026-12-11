@@ -110,7 +110,7 @@ describe("BidirectionalSyncPanel", () => {
 		expect(JSON.parse(String(createInit?.body))).toMatchObject({ syncType: "MIRROR", deleteOrphans: true });
 	});
 
-	it("asks before running a job that deletes on its target", async () => {
+	it("previews the named target and requires fresh approval of a high-loss run", async () => {
 		const job = {
 			id: "job-9", name: "exact", syncType: "MIRROR", status: "IDLE", schedule: null, deleteOrphans: true,
 			sourcePath: "/data/a", targetPath: "/data/b", lastSyncAt: null, lastSyncResult: null,
@@ -118,17 +118,23 @@ describe("BidirectionalSyncPanel", () => {
 		};
 		vi.mocked(globalThis.fetch)
 			.mockResolvedValueOnce(jsonResponse({ jobs: [job] }))
+			.mockResolvedValueOnce(jsonResponse({ targetPath: "/data/b", revision: "a".repeat(64), highLoss: true, targetCount: 1000, deletions: 999, percent: 99.9 }))
 			.mockResolvedValueOnce(jsonResponse({ success: true }, 202))
 			.mockResolvedValueOnce(jsonResponse({ jobs: [job] }));
 		renderWithI18n(<BidirectionalSyncPanel canManage servers={servers} />);
 
 		fireEvent.click(await screen.findByRole("button", { name: "立即同步" }));
 		expect(await screen.findByTestId("sync-delete-target")).toHaveTextContent("Target (10.0.0.2):/data/b");
-		expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-
-		fireEvent.click(screen.getByRole("button", { name: "同步并删除多余文件" }));
-		await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
-		expect(vi.mocked(globalThis.fetch).mock.calls[1]?.[0]).toBe("/api/sync-jobs/job-9/run");
+		expect(screen.getByText(/999 项将被删除或替换（99.9%）/)).toBeVisible();
+		expect(vi.mocked(globalThis.fetch).mock.calls[1]?.[0]).toBe("/api/sync-jobs/job-9/run?preview=1");
+		fireEvent.click(screen.getByRole("button", { name: "复核大量删除" }));
+		expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+		fireEvent.click(screen.getByRole("button", { name: "批准此删除计划并运行" }));
+		await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(4));
+		const [url, options] = vi.mocked(globalThis.fetch).mock.calls[2]!;
+		expect(url).toBe("/api/sync-jobs/job-9/run");
+		expect(new Headers(options?.headers).get("x-mirror-revision")).toBe("a".repeat(64));
+		expect(new Headers(options?.headers).get("x-mirror-high-loss")).toBe("1");
 	});
 
 	it("stops a running job after asking, and shows that the stop is under way (S3-P2-9)", async () => {

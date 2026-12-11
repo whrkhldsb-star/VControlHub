@@ -4,13 +4,16 @@ const {
   requireApiPermissionMock,
   listMediaItemsMock,
   scanMediaFromFileEntriesMock,
+  indexFolders, enqueue, status,
 } = vi.hoisted(() => ({
   requireApiPermissionMock: vi.fn(),
   listMediaItemsMock: vi.fn(),
   scanMediaFromFileEntriesMock: vi.fn(),
+  indexFolders: vi.fn(), enqueue: vi.fn(), status: vi.fn(),
 }));
 
-vi.mock("@/lib/concurrency/advisory-lock", () => ({ tryAcquireAdvisoryLock: vi.fn(async () => async () => undefined) }));
+vi.mock("@/lib/media/scan-job", () => ({ admitLegacyMediaScan: vi.fn(async () => async () => undefined), enqueueMediaScan: enqueue, mediaScanStatus: status }));
+vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: requireApiPermissionMock,
 }));
@@ -19,6 +22,7 @@ vi.mock("@/lib/media/service", () => ({
   listMediaPage: listMediaItemsMock,
   MEDIA_MAX_PAGE_SIZE: 200,
   scanMediaFromFileEntries: scanMediaFromFileEntriesMock,
+  indexMediaSourceFolders: indexFolders,
 }));
 
 import { GET, POST } from "../route";
@@ -71,6 +75,10 @@ describe("/api/media", () => {
     vi.clearAllMocks();
     requireApiPermissionMock.mockResolvedValue({ session });
     const indexing = { nodes: 1, directories: 2000, created: 40, updated: 0, deleted: 0, errors: [], errorCount: 0, partial: true, reasons: ["directoryLimit"] };
+    indexFolders.mockResolvedValueOnce(indexing);
+    const split = await POST(new Request("https://example.com/api/media?scan=0", { method: "POST" }));
+    expect(await split.json()).toEqual({ stage: "index", indexing });
+    expect(scanMediaFromFileEntriesMock).not.toHaveBeenCalled();
     scanMediaFromFileEntriesMock.mockResolvedValueOnce({ scanned: 5, upserted: 5, removed: 0, indexing });
 
     const response = await POST(new Request("https://example.com/api/media", { method: "POST" }));
@@ -80,5 +88,34 @@ describe("/api/media", () => {
     scanMediaFromFileEntriesMock.mockResolvedValueOnce({ scanned: 5, upserted: 0, removed: 0 });
     await POST(new Request("https://example.com/api/media?index=0", { method: "POST" }));
     expect(scanMediaFromFileEntriesMock).toHaveBeenLastCalledWith("u_1", expect.anything(), { indexFolders: false });
+  });
+
+  it("only admits on POST and reads persisted status under media management permission", async () => {
+    vi.clearAllMocks();
+    requireApiPermissionMock.mockResolvedValue({ session });
+    enqueue.mockResolvedValue({ id: "j", status: "PENDING" });
+    status.mockResolvedValue({ id: "j", status: "RUNNING", stage: "indexing" });
+    const response = await POST(new Request("https://example.com/api/media?job=1&nodeId=n", { method: "POST" }));
+    expect(response.status).toBe(202);
+    expect(enqueue).toHaveBeenCalledWith(session, "n", null);
+    expect(scanMediaFromFileEntriesMock).not.toHaveBeenCalled();
+    const poll = await GET(new Request("https://example.com/api/media?job=1&id=j"));
+    expect(requireApiPermissionMock).toHaveBeenLastCalledWith("media:manage");
+    expect(status).toHaveBeenCalledWith(session, "j");
+    expect(await poll.json()).toMatchObject({ job: { stage: "indexing" } });
+  });
+
+  it("does not restore another customer's latest job into a stale tab", async () => {
+    vi.clearAllMocks();
+    requireApiPermissionMock.mockResolvedValue({ session: { ...session, currentTeamId: "new-customer" } });
+    const response = await GET(new Request("https://example.com/api/media?job=1&scope=all"));
+    expect(response.status).toBe(409);
+    expect(status).not.toHaveBeenCalled();
+
+    // Concrete team "__ALL__" is distinct from explicit All ("all"), and malformed wire values conflict too.
+    requireApiPermissionMock.mockResolvedValue({ session: { ...session, currentTeamId: null } });
+    expect((await GET(new Request("https://example.com/api/media?job=1&scope=team:__ALL__"))).status).toBe(409);
+    expect((await GET(new Request("https://example.com/api/media?job=1&scope=__ALL__"))).status).toBe(409);
+    expect(status).not.toHaveBeenCalled();
   });
 });

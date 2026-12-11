@@ -9,6 +9,7 @@ import { previewPlaybooks } from "../import-preview-tables";
 
 const playbook = vi.hoisted(() => ({
   findMany: vi.fn().mockResolvedValue([]),
+  findUnique: vi.fn(), update: vi.fn(),
   createMany: vi.fn().mockResolvedValue({ count: 1 }),
 }));
 const user = vi.hoisted(() => ({
@@ -54,6 +55,40 @@ describe("Playbook import validation", () => {
     expect(playbook.findMany).not.toHaveBeenCalled();
     expect(playbook.createMany).not.toHaveBeenCalled();
   });
+
+  it("ignores a supplied parked revision and schedules the valid imported cron", async () => {
+    const tables = { playbooks: [{ ...row, triggerConfig: { expression: row.triggerConfig.expression, parkedCronExpression: row.triggerConfig.expression } }] } as unknown as ExportFile["tables"];
+    await importPlaybooks(tx, tables, options, { created: 0, updated: 0, skipped: 0 });
+    expect(playbook.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ triggerConfig: row.triggerConfig, nextRunAt: expect.any(Date) })], skipDuplicates: true });
+  });
+
+  it("repairs a missing next run even when the expression is unchanged", async () => {
+    playbook.findMany.mockResolvedValueOnce([{ id: row.id }]);
+    playbook.findUnique.mockResolvedValueOnce({ ...row, teamId: null, nextRunAt: null, updatedAt: new Date() });
+    const tables = { playbooks: [{ ...row, triggerConfig: { ...row.triggerConfig, parkedCronExpression: row.triggerConfig.expression } }] } as unknown as ExportFile["tables"];
+    await importPlaybooks(tx, tables, options, { created: 0, updated: 0, skipped: 0 });
+    expect(playbook.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ triggerConfig: row.triggerConfig, nextRunAt: expect.any(Date) }) }));
+  });
+
+  it("keeps the worker's pending occurrence when its enabled cron revision is overwritten within grace", async () => {
+    const due = new Date(Date.now() - 5 * 60_000);
+    playbook.findMany.mockResolvedValueOnce([{ id: row.id }]);
+    playbook.findUnique.mockResolvedValueOnce({ ...row, triggerConfig: { expression: "  0   1 * * *  " }, nextRunAt: due, teamId: null, updatedAt: due });
+    await importPlaybooks(tx, { playbooks: [row] } as ExportFile["tables"], options, { created: 0, updated: 0, skipped: 0 });
+    expect(playbook.findUnique).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ nextRunAt: true }) }));
+    const update = playbook.update.mock.calls[0]![0].data;
+    expect(update.triggerConfig).toEqual(row.triggerConfig);
+    expect(update).not.toHaveProperty("nextRunAt");
+  });
+
+  it.each([{ expression: "0 2 * * *" }, { ...row.triggerConfig, parkedCronExpression: row.triggerConfig.expression }])(
+    "recomputes the cursor for a changed or parked revision: %j", async triggerConfig => {
+      const due = new Date(Date.now() - 5 * 60_000);
+      playbook.findMany.mockResolvedValueOnce([{ id: row.id }]);
+      playbook.findUnique.mockResolvedValueOnce({ ...row, triggerConfig, nextRunAt: due, teamId: null, updatedAt: due });
+      await importPlaybooks(tx, { playbooks: [row] } as ExportFile["tables"], options, { created: 0, updated: 0, skipped: 0 });
+      expect(playbook.update.mock.calls[0]![0].data.nextRunAt.getTime()).toBeGreaterThan(due.getTime());
+    });
 
   it("imports 32 steps with five retries and writes the parsed defaults", async () => {
     const maxSteps = steps(32, 5);

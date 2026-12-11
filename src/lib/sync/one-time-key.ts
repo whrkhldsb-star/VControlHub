@@ -21,6 +21,7 @@
  */
 import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
+import { gzipSync } from "node:zlib";
 
 import { safeFileStem, shellQuote } from "./service-commands";
 
@@ -96,8 +97,12 @@ export function buildAuthorizedKeysGateOption(gateScript: string, expiresAt: Dat
 	const epoch = Math.floor(expiresAt.getTime() / 1000);
 	if (!Number.isSafeInteger(epoch)) throw new Error("Invalid sync key expiry");
 	const guarded = `now=$(date +%s) && [ "$now" -lt ${epoch} ] || exit 126\n${gateScript}`;
-	const encoded = Buffer.from(guarded, "utf8").toString("base64");
-	return `command="exec /bin/sh -c \\"$(printf %s ${encoded} | base64 -d)\\" vch-sync-gate"`;
+	// OpenSSH accepts an authorized_keys line of at most 8 KiB. The staged mirror's
+	// full guard is larger; compress that fixed script, leaving room for the key options.
+	const bytes = Buffer.from(guarded, "utf8");
+	const compressed = bytes.length > 4096;
+	const encoded = (compressed ? gzipSync(bytes) : bytes).toString("base64");
+	return `command="exec /bin/sh -c \\"$(printf %s ${encoded} | base64 -d${compressed ? " | gzip -dc" : ""})\\" vch-sync-gate"`;
 }
 
 /**

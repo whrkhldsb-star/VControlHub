@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { networkInterfaces } from "node:os";
+import { isLocalHostLiteral } from "../src/lib/server/service-internals";
 import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { utils } from "ssh2";
@@ -10,8 +12,8 @@ import { decryptServerPassword, encryptServerPassword, encryptSshPrivateKey } fr
  * A Linux node's login can be changed from its edit form: the username, the
  * password, and a switch to an SSH key from the library. Saving logs in with
  * the new credential first, so a wrong one is refused and nothing changes.
- * The fake SSH server listens on 127.0.0.2: loopback, but not an address the
- * app treats as "this host", so every save really authenticates.
+ * Bind a private local interface on an ephemeral port. The fixture only admits
+ * this machine as its peer; loopback would skip the credential check entirely.
  */
 
 async function openNodeDetails(page: Page, serverName: string): Promise<Locator> {
@@ -51,7 +53,7 @@ async function expectSaved(form: Locator) {
 }
 
 test("a node's username, password and SSH key can be changed, and a wrong credential is refused", async ({ browser, baseURL }, testInfo) => {
-	test.setTimeout(120_000);
+	test.setTimeout(240_000);
 	const suffix = testInfo.project.name;
 	const SERVER_ID = `e2e-cred-edit-${suffix}`;
 	const SERVER_NAME = `cred-edit-${suffix}`;
@@ -59,11 +61,16 @@ test("a node's username, password and SSH key can be changed, and a wrong creden
 	const key = utils.generateKeyPairSync("ed25519");
 	const keyBlob = Buffer.from(key.public.trim().split(/\s+/)[1]!, "base64");
 	const keyFingerprint = `SHA256:${createHash("sha256").update(keyBlob).digest("base64").replace(/=+$/, "")}`;
+	const candidates = Object.values(networkInterfaces()).flat().filter(ip => ip?.family === "IPv4" && !ip.internal)
+		.map(ip => ip!.address).filter(ip => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip));
+	const host = process.env.E2E_SSH_FIXTURE_HOST ?? candidates[0];
+	if (!host || !candidates.includes(host)) throw new Error("Credential E2E requires a private local interface (E2E_SSH_FIXTURE_HOST)");
+	expect(isLocalHostLiteral(host)).toBe(false);
 	const fake = await startScriptedSshServer({
 		username: "first",
 		password: "first-pass",
 		accounts: [{ username: "second", password: "second-pass" }, { username: "keyed", publicKey: key.public }],
-		host: "127.0.0.2",
+		host,
 	});
 	const db = new Client({ connectionString: process.env.DATABASE_URL });
 	await db.connect();
@@ -74,8 +81,8 @@ test("a node's username, password and SSH key can be changed, and a wrong creden
 		await db.query(`DELETE FROM "SshKey" WHERE name = $1`, [KEY_NAME]);
 		await db.query(
 			`INSERT INTO servers (id, name, host, port, username, "connectionType", password, "hostKeySha256", tags, "teamId", "updatedAt")
-			 VALUES ($1, $2, '127.0.0.2', $3, 'first', 'PASSWORD', $4, $5, '{}', $6, now())`,
-			[SERVER_ID, SERVER_NAME, fake.port, encryptServerPassword("first-pass"), fake.fingerprint, teamId],
+			 VALUES ($1, $2, $7, $3, 'first', 'PASSWORD', $4, $5, '{}', $6, now())`,
+			[SERVER_ID, SERVER_NAME, fake.port, encryptServerPassword("first-pass"), fake.fingerprint, teamId, host],
 		);
 		const keyRow = await db.query<{ id: string }>(
 			`INSERT INTO "SshKey" (id, name, fingerprint, "publicKey", "privateKey", "createdById", "teamId", "updatedAt")
@@ -94,9 +101,12 @@ test("a node's username, password and SSH key can be changed, and a wrong creden
 		await form.locator('input[name="password"]').fill("not-the-password");
 		await form.getByRole("button", { name: /保存并校验连接/ }).click();
 		// The refusal comes from the login itself, not from an unreachable server.
-		await expect(form.getByRole("alert").filter({ hasText: /second@127\.0\.0\.2/ })).toBeVisible({ timeout: 30_000 });
+		await expect.poll(() => fake.authentications, { timeout: 60_000 }).toContainEqual({ username: "second", method: "password", accepted: false });
+		await expect(form.getByRole("alert")).toContainText(`second@${host}`, { timeout: 30_000 });
 		await expect(form.getByRole("alert")).not.toContainText("ECONNREFUSED");
-		expect(await row()).toMatchObject({ username: "first", connectionType: "PASSWORD" });
+		const unchanged = await row();
+		expect(unchanged).toMatchObject({ username: "first", connectionType: "PASSWORD", sshKeyId: null });
+		expect(decryptServerPassword(unchanged.password!)).toBe("first-pass");
 
 		// 2. The operator corrects the refused login in the same form.
 		await form.getByLabel(/^用户名$/).fill("second");
@@ -104,6 +114,7 @@ test("a node's username, password and SSH key can be changed, and a wrong creden
 		await form.getByRole("button", { name: /保存并校验连接/ }).click();
 		await expectSaved(form);
 		const afterPassword = await row();
+		expect(fake.authentications).toContainEqual({ username: "second", method: "password", accepted: true });
 		expect(afterPassword).toMatchObject({ username: "second", connectionType: "PASSWORD" });
 		expect(decryptServerPassword(afterPassword.password!)).toBe("second-pass");
 
@@ -115,6 +126,7 @@ test("a node's username, password and SSH key can be changed, and a wrong creden
 		await form.getByRole("button", { name: /保存并校验连接/ }).click();
 		await expectSaved(form);
 		expect(await row()).toEqual({ username: "keyed", connectionType: "SSH_KEY", password: null, sshKeyId: keyRow.rows[0]!.id });
+		expect(fake.authentications).toContainEqual({ username: "keyed", method: "publickey", accepted: true });
 
 		// 4. Back to a password: the field is required, since nothing is kept.
 		form = await openEditForm(context, SERVER_NAME);

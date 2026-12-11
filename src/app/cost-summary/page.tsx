@@ -76,7 +76,8 @@ export default async function CostSummaryPage({ searchParams }: { searchParams?:
 				/>
 			)}
 			<CostPageClient
-				key={selected ? selected.id + selected.periodStart : month}
+				key={JSON.stringify([session.userId, session.currentTeamId ?? null, selected?.id, selected?.periodStart ?? month])}
+				userId={session.userId}
 				initialMonth={month}
 				initialCurrency={defaultCurrency}
 				initialSummary={summary}

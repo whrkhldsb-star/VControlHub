@@ -67,7 +67,8 @@ export function AiEmptyState({
   };
   // One server: it is the one to work on. Several: the first is preselected only when there is no other choice.
   const [serverId, setServerId] = useState<string>(() => (servers.length === 1 ? servers[0]!.id : ""));
-  const [mode, setMode] = useState<AutomationMode>("ASSISTED");
+  const [selection, setMode] = useState<AutomationMode>("ASSISTED");
+  const mode = modeLockReason(selection, capabilities) ? "ASSISTED" : selection;
   const quickStart = Boolean(onQuickStart) && capabilities.canUseServerTools === true;
   const pickable = capabilities.canReadServers ? servers.slice(0, QUICK_START_SERVER_LIMIT) : [];
   return (

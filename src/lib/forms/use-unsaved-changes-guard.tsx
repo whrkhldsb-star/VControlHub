@@ -86,9 +86,11 @@ export type UnsavedChangesCopy = { title: string; description: string; stay: str
 export function useUnsavedChangesGuard(input: {
   dirty: boolean;
   onDiscard?: () => void;
+  /** Clear a persisted draft when the user confirms leaving by a link or Back. */
+  onDiscardAndLeave?: () => void;
   copy?: UnsavedChangesCopy;
 }) {
-  const { dirty, onDiscard, copy } = input;
+  const { dirty, onDiscard, onDiscardAndLeave, copy } = input;
   const { t } = useI18n();
   const router = useRouter();
   const [pending, setPending] = useState<PendingDiscard>(null);
@@ -202,6 +204,7 @@ export function useUnsavedChangesGuard(input: {
       onConfirm={() => {
         const action = pending;
         setPending(null);
+        if (action?.kind === "navigate" || action?.kind === "back") onDiscardAndLeave?.();
         if (action?.kind === "navigate") {
           markAllBackGuardsLeaving();
           leaving.current = true;

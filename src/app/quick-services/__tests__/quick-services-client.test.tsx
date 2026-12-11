@@ -1,9 +1,10 @@
 import { type ReactElement } from "react";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QuickServicesClient } from "../quick-services-client";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { ApiError } from "@/lib/http/api-client-error";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { expectBottomSheet, expectTouchTarget } from "@/test/ui-assertions";
 
@@ -153,6 +154,82 @@ describe("QuickServicesClient", () => {
 		// No service row exists yet: the app is shown as queued, waiting for the worker, with its task.
 		expect(await screen.findByText("等待后台任务开始…")).toBeInTheDocument();
 		expect(screen.getAllByText("已排队").length).toBeGreaterThan(0);
+	});
+
+	it("freezes the chosen community item and requires a second confirmation with the retained target and port", async () => {
+		const user = userEvent.setup();
+		const target = { id: "node-a", name: "Fixture node", host: "fixture.invalid" };
+		const posts: Record<string, unknown>[] = [];
+		let version = 1;
+		let reads = 0;
+		vi.mocked(csrfFetch).mockImplementation(async (url, init) => {
+			if (String(url).includes("check-port")) return { available: true };
+			if (String(url).includes("app-sources")) return sourcesResponse;
+			if (init?.method === "POST") {
+				posts.push(JSON.parse(String(init.body)));
+				if (posts.length === 1) throw new ApiError(409, { reviewChanged: true });
+				return { success: true };
+			}
+			reads++;
+			return { ...availableCatalogResponse, servers: [target], catalog: [{ ...availableCatalogResponse.catalog[0], status: "installing" }],
+				remoteCatalog: [{ ...availableCatalogResponse.catalog[0], slug: "demo", name: "Demo", source: "Fixture", revision: `v${version}`, image: `fixture/demo:${version}` }] };
+		});
+		render(<QuickServicesClient canManage canManageHubHost requestedServer={target.id} />);
+		await user.click(await screen.findByRole("tab", { name: /社区推荐/ }));
+		await user.click(screen.getByRole("button", { name: "一键安装" }));
+		const port = await screen.findByRole("spinbutton");
+		fireEvent.change(port, { target: { value: "8181" } });
+		const beforeRefresh = reads;
+		version = 2;
+		fireEvent(document, new Event("visibilitychange"));
+		await waitFor(() => expect(reads).toBeGreaterThan(beforeRefresh));
+		const next = screen.getByRole("button", { name: "下一步" });
+		await waitFor(() => expect(next).toBeEnabled());
+		await user.click(next);
+		const preview = () => screen.getByRole("dialog", { name: "确认安装配置" });
+		expect(preview()).toHaveTextContent("fixture/demo:1");
+		await user.click(within(preview()).getByRole("button", { name: "确认安装" }));
+		await waitFor(() => expect(preview()).toHaveTextContent("fixture/demo:2"));
+		expect(preview()).toHaveTextContent("应用配置已变更");
+		expect(preview()).toHaveTextContent(target.name);
+		expect(preview()).toHaveTextContent("8181");
+		const selected = { slug: "demo", customPort: 8181, serverId: target.id };
+		expect(posts).toEqual([{ ...selected, revision: "v1" }]);
+		await user.click(within(preview()).getByRole("button", { name: "确认安装" }));
+		expect(posts).toEqual([{ ...selected, revision: "v1" }, { ...selected, revision: "v2" }]);
+	});
+
+	it.each([
+		{ status: 401, changeTarget: false }, { status: 403, changeTarget: true },
+	])("stops polling an installing catalog after HTTP $status and recovers on explicit retry or target change", async ({ status, changeTarget }) => {
+		const target = { id: "node-b", name: "Second node", host: "node-b.invalid" };
+		const installing = { ...catalogResponse, servers: [target], catalog: catalogResponse.catalog.map(row => ({ ...row, status: "installing" })), remoteCatalog: [] };
+		let resolveOld!: (data: typeof installing) => void;
+		const reads = vi.fn().mockResolvedValueOnce(installing)
+			.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
+			.mockRejectedValueOnce(new ApiError(status, { message: "Catalog access changed" }))
+			.mockResolvedValueOnce(installing).mockResolvedValue({ ...availableCatalogResponse, servers: [target] });
+		vi.mocked(csrfFetch).mockImplementation(async url => String(url).includes("app-sources") ? sourcesResponse : reads(String(url)));
+		vi.useFakeTimers();
+		await act(async () => { render(<QuickServicesClient canManage canManageHubHost />); });
+		const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+		await tick(3_000); // One request is still in flight when the next one is denied.
+		await tick(3_000);
+		expect(screen.getByText("Catalog access changed")).toBeInTheDocument();
+		await act(async () => { resolveOld(installing); });
+		fireEvent(document, new Event("visibilitychange"));
+		await tick(12_000);
+		expect(reads).toHaveBeenCalledTimes(3);
+		await act(async () => {
+			if (changeTarget) fireEvent.change(screen.getByLabelText("部署节点"), { target: { value: target.id } });
+			else fireEvent.click(screen.getByRole("button", { name: "重试" }));
+		});
+		expect(reads).toHaveBeenCalledTimes(4);
+		expect(reads).toHaveBeenLastCalledWith(changeTarget ? `/api/quick-services?serverId=${target.id}` : "/api/quick-services");
+		await tick(3_000);
+		expect(reads).toHaveBeenCalledTimes(5);
+		await tick(9_000);
+		expect(reads).toHaveBeenCalledTimes(5);
 	});
 
 	it("opens on local picks so the built-in catalog is immediately useful", async () => {

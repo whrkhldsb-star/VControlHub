@@ -13,6 +13,7 @@ import {
 } from "@/lib/auth/bearer-token";
 import { ValidationError } from "@/lib/errors";
 import { apiCatch, apiError } from "@/lib/http/api-error";
+import { decodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 import { parseSearchParams, zodIssueDetails } from "@/lib/http/parse-search-params";
 import { type RateLimitConfig, rateLimitResponse, withRateLimit } from "@/lib/http/rate-limit-presets";
 import { createLogger } from "@/lib/logging";
@@ -70,6 +71,8 @@ export type ApiRouteOptions<TBody = unknown, TQuery = unknown> = {
    * Use for self-scoped surfaces: preferences, 2FA, notifications, team switch.
    */
   requireAuth?: boolean;
+  /** Compare an optional draft expectation with the authenticated scope; never select a team from it. */
+  enforceExpectedTeam?: boolean;
   /** Only the two password-proved, final-code recovery writes can precede a forced password change. */
   allowFinalCodeRecovery?: true;
   rateLimit?: RateLimitConfig;
@@ -235,7 +238,7 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
     } else if (!session && options.requireAuth) {
       if (hasBearerAuthorization(request)) {
         const dur = performance.now() - startTime;
-        const rejected = apiError({ code: "FORBIDDEN", message: t("api.auth.invalidToken"), status: 403 });
+        const rejected = apiError({ code: "FORBIDDEN", message: t("api.auth.browserSessionRequired"), status: 403 });
         return attachRequestId(rejected, requestId, dur);
       }
       const apiSession = options.allowFinalCodeRecovery ? await requireApiSession({ allowFinalCodeRecovery: true }) : await requireApiSession();
@@ -245,6 +248,13 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
         return attachRequestId(apiSession, requestId, dur);
       }
       session = apiSession;
+    }
+
+    if (options.enforceExpectedTeam && session) {
+      const expected = request.headers.get(EXPECTED_TEAM_HEADER);
+      if (expected !== null && decodeExpectedTeam(expected) !== (session.currentTeamId ?? null)) {
+        return attachRequestId(apiError({ code: "CONFLICT", message: t("api.auth.customerContextChanged"), status: 409 }), requestId, performance.now() - startTime);
+      }
     }
 
     /* ── TR-037: declarative request validation ───────────────── */

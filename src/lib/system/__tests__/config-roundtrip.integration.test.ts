@@ -11,6 +11,7 @@ import { sshFixture } from "./ssh-fixture";
 import { decrypt, encrypt } from "@/lib/crypto/service";
 import { createImportAdmin, importActor } from "./import-admin-fixture";
 import { executeImport } from "../import-executors";
+import { getAiMaxFullAutoTtlMinutes } from "@/lib/settings/service";
 
 /**
  * A full export taken on one instance and imported into another that was
@@ -51,6 +52,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		await prisma.role.create({ data: { id: `${p}-role-src`, key: `${p}-ops`, name: "Ops" } });
 		await prisma.team.create({ data: { id: `${p}-team-src`, slug: `${p}-acme`, name: "Acme" } });
 		await prisma.user.create({ data: { id: `${p}-user`, username: `${p}-user`, passwordHash: "hash", roles: { create: { roleId: `${p}-role-src` } },
+			displayName: "  Legacy\r\n \u2028 operator\t",
 			twoFactorEnabled: true, twoFactorSecret: "JBSWY3DPEHPK3PXP", twoFactorRecoveryCodes: ["hash-1", "hash-2"],
 			teamMembership: { create: { teamId: `${p}-team-src`, identityTemplateId: "identity:customer_admin" } } } });
 		await prisma.sshKey.create({ data: { id: `${p}-key-src`, name: "deploy", ...ssh, teamId: `${p}-team-src` } });
@@ -78,7 +80,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		const ours = <T>(rows: T[]) => rows.filter((row) => JSON.stringify(row).includes(p));
 		const tables = Object.fromEntries(Object.entries(exported.tables).map(([name, rows]) => [name,
 			name === "identityTemplates" ? (rows as Array<{ id: string }>).filter((row) => row.id === "identity:customer_admin") : ours(rows as unknown[])]));
-		file = exportFileSchema.parse(JSON.parse(JSON.stringify({ ...exported, tables })));
+		file = JSON.parse(JSON.stringify({ ...exported, tables }));
+		expect(exportFileSchema.parse(file).tables.users.find(row => row.id === `${p}-user`)?.displayName).toBe("Legacy operator");
 
 		// ── The target instance: same business keys, other ids ──
 		await cleanup();
@@ -93,6 +96,27 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		await prisma.$disconnect();
 	});
 
+	it("round-trips the platform Full Auto cap through the settings section", async () => {
+		const key = "ai.maxFullAutoTtlMinutes";
+		const original = await prisma.setting.findUnique({ where: { key } });
+		try {
+			await prisma.setting.upsert({ where: { key }, create: { key, value: "60" }, update: { value: "60" } });
+			const exported = await buildExportFile({ session: admin as never, mode: "full", scope: "global", sourceDomain: "source.test" });
+			const settings = exported.tables.settings.filter(row => row.key === key);
+			expect(settings).toEqual([{ key, value: "60" }]);
+			const tables = { ...file.tables, ...Object.fromEntries(Object.keys(file.tables).map(name => [name, []])), users: file.tables.users, settings };
+			await prisma.setting.delete({ where: { key } });
+			expect(await getAiMaxFullAutoTtlMinutes()).toBe(240);
+			const result = await executeImport({ ...file, tables }, { dryRun: false, overwriteExisting: true, importUsers: false, importSettings: true }, await importActor(admin.userId));
+			expect(result.errors).toEqual([]);
+			expect(await prisma.user.findUnique({ where: { id: `${p}-user` } })).toBeNull();
+			expect(await getAiMaxFullAutoTtlMinutes()).toBe(60);
+		} finally {
+			if (original) await prisma.setting.upsert({ where: { key }, create: original, update: original });
+			else await prisma.setting.deleteMany({ where: { key } });
+		}
+	});
+
 	it("exports the customer, its member and the servers' profiles", () => {
 		expect(file.tables.teams.map((team) => team.slug)).toEqual([`${p}-acme`]);
 		expect(file.tables.teamMembers).toEqual([expect.objectContaining({ userId: `${p}-user`, identityTemplateId: "identity:customer_admin" })]);
@@ -105,6 +129,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("config expo
 		expect(result.rolledBack).toBeUndefined();
 
 		const user = await prisma.user.findUniqueOrThrow({ where: { id: `${p}-user` }, include: { roles: true, teamMembership: true } });
+		expect(user.displayName).toBe("Legacy operator");
 		expect(user.roles.map((role) => role.roleId)).toEqual([`${p}-role-dst`]);
 		expect(user.teamMembership).toMatchObject({ teamId: `${p}-team-dst`, identityTemplateId: "identity:customer_admin" });
 

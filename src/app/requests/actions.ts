@@ -9,27 +9,37 @@ import { getServerLocale, t } from "@/lib/i18n/translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { withServerActionLocale } from "@/lib/i18n/server-locale";
+import { ForbiddenError } from "@/lib/errors";
 
 export type ReviewActionState = {
+  accessDenied?: true;
   error?: string;
   success?: string;
 };
 
-export type BatchReviewActionState = {
-  error?: string;
-  success?: string;
+export type BatchReviewActionState = ReviewActionState & {
   /** Per-id outcome map for fine-grained UI feedback (id → "ok" | error msg). */
   results?: Record<string, "ok" | string>;
 };
 
-export async function reviewCommandAction(_prevState: ReviewActionState | null, formData: FormData) {
+async function requireReviewer() {
+  try {
+    return await requirePermission("command:approve");
+  } catch (error) {
+    if (error instanceof ForbiddenError) return null;
+    throw error; // Sign-in redirects and unexpected auth failures keep their original behavior.
+  }
+}
+
+export async function reviewCommandAction(_prevState: ReviewActionState | null, formData: FormData): Promise<ReviewActionState> {
   return withServerActionLocale(() => reviewCommandActionImpl(_prevState, formData));
 }
 
 async function reviewCommandActionImpl(_prevState: ReviewActionState | null, formData: FormData) {
-  const session = await requirePermission("command:approve");
+  const session = await requireReviewer();
   const locale = await getServerLocale();
   const tr = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
+  if (!session) return { accessDenied: true, error: tr("requestsPage.action.accessDenied") } as const;
 
   try {
     // An absent decision used to count as approval: a form submitted some other way (Enter in a text box takes the
@@ -102,9 +112,10 @@ async function batchReviewCommandActionImpl(
   _prevState: BatchReviewActionState | null,
   formData: FormData,
 ): Promise<BatchReviewActionState> {
-  const session = await requirePermission("command:approve");
+  const session = await requireReviewer();
   const locale = await getServerLocale();
   const tr = (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
+  if (!session) return { accessDenied: true, error: tr("requestsPage.action.accessDenied") };
 
   const decision = String(formData.get("decision") ?? "");
   if (decision !== "approve" && decision !== "reject") {

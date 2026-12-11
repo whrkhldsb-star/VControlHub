@@ -23,6 +23,7 @@ import { startCommandExecutionWorker, stopCommandExecutionWorkerForTests } from 
 import { startCommandMaintenanceWorker, stopCommandMaintenanceWorkerForTests } from "@/lib/command/worker";
 import { startDownloadJobWorker, stopDownloadJobWorkerForTests } from "@/lib/downloads/execution-worker";
 import { startJobMaintenanceWorker, stopJobMaintenanceWorkerForTests } from "@/lib/job/maintenance-worker";
+import { startMediaScanWorker, stopMediaScanWorker } from "@/lib/media/scan-job";
 import { startQuickServiceJobWorker, stopQuickServiceJobWorkerForTests } from "@/lib/quick-service/job-worker";
 import { startScheduledTaskWorker, stopScheduledTaskWorkerForTests } from "@/lib/scheduled-task/worker";
 import { startPlaybookRunWorker, stopPlaybookRunWorkerForTests } from "@/lib/playbook/worker";
@@ -50,6 +51,7 @@ export type WorkerId =
   | "download-execution"
   | "health-sampling"
   | "job-maintenance"
+  | "media-scan"
   | "itsm-outbound"
   | "quick-service"
   | "scheduled-task"
@@ -104,6 +106,7 @@ function getRegistryState(): Record<WorkerId, { started: boolean }> {
       "download-execution": { started: false },
       "health-sampling": { started: false },
       "job-maintenance": { started: false },
+      "media-scan": { started: false },
       "itsm-outbound": { started: false },
       "quick-service": { started: false },
       "scheduled-task": { started: false },
@@ -383,6 +386,7 @@ export const WORKER_REGISTRY: readonly WorkerSpec[] = Object.freeze([
   TRAFFIC_SAMPLING,
   DOWNLOAD_EXECUTION,
   JOB_MAINTENANCE,
+  { id: "media-scan", label: "Media library scan", jobType: "media.scan", start: startMediaScanWorker, stop: stopMediaScanWorker },
   ITSM_OUTBOUND,
   QUICK_SERVICE,
   SCHEDULED_TASK,

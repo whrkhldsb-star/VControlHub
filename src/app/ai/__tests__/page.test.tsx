@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 	findServer: vi.fn(),
 	findConversation: vi.fn(),
 	getApprovalPolicySettings: vi.fn(),
+	getAiMaxFullAutoTtlMinutes: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: mocks.requirePagePermission }));
@@ -19,6 +20,7 @@ vi.mock("@/lib/db", () => ({
 	},
 }));
 vi.mock("@/lib/command/approval-policy-settings", () => ({ getApprovalPolicySettings: mocks.getApprovalPolicySettings }));
+vi.mock("@/lib/settings/service", () => ({ getAiMaxFullAutoTtlMinutes: mocks.getAiMaxFullAutoTtlMinutes }));
 vi.mock("@/lib/ai/service", async () => {
 	const serialize = await vi.importActual<typeof import("@/lib/ai/service-serialize")>("@/lib/ai/service-serialize");
 	const { disclosablePinnedServerIds } = await vi.importActual<typeof import("@/lib/ai/service-crud")>("@/lib/ai/service-crud");
@@ -35,6 +37,7 @@ vi.mock("@/lib/ai/service", async () => {
 vi.mock("../ai-client", () => ({ AiClient: () => null }));
 
 import AiPage from "../page";
+import { defaultFullAutoTtl, fullAutoTtlOptions } from "../ai-automation-mode";
 
 const provider = {
 	id: "p1", name: "OpenAI", type: "openai", apiKey: "v1:0123456789abcdef0123456789abcdef", baseUrl: "https://api.openai.com/v1",
@@ -61,6 +64,7 @@ describe("/ai page", () => {
 		mocks.findServer.mockResolvedValue(null);
 		mocks.findConversation.mockResolvedValue(null);
 		mocks.getApprovalPolicySettings.mockResolvedValue(policies);
+		mocks.getAiMaxFullAutoTtlMinutes.mockResolvedValue(240);
 	});
 
 	it("asks for the chat permission and bounds the prefilled question", async () => {
@@ -104,10 +108,23 @@ describe("/ai page", () => {
 			// "inherit" is resolved: the AI chat policy follows the command policy.
 			aiCommandPolicy: "never",
 			fullAutoAllowCritical: true,
-			// Full auto lasts up to seven days, four hours unless chosen otherwise.
-			maxFullAutoTtlMinutes: 10_080,
+			maxFullAutoTtlMinutes: 240,
 			defaultFullAutoTtlMinutes: 240,
 		});
+	});
+
+	it("refreshes the Full auto choices and bounds the default when the platform changes its ceiling", async () => {
+		mocks.getAiMaxFullAutoTtlMinutes.mockResolvedValueOnce(5).mockResolvedValueOnce(60).mockResolvedValueOnce(10_080);
+		const load = async () => (await AiPage({ searchParams: Promise.resolve({}) })).props.capabilities;
+		const minimum = await load();
+		expect(minimum).toMatchObject({ maxFullAutoTtlMinutes: 5, defaultFullAutoTtlMinutes: 5 });
+		expect(fullAutoTtlOptions(minimum.maxFullAutoTtlMinutes)).toEqual([5]);
+		const lowered = await load();
+		expect(lowered).toMatchObject({ maxFullAutoTtlMinutes: 60, defaultFullAutoTtlMinutes: 60 });
+		expect(fullAutoTtlOptions(lowered.maxFullAutoTtlMinutes)).toEqual([30]);
+		const raised = await load();
+		expect(fullAutoTtlOptions(raised.maxFullAutoTtlMinutes)).toContain(10_080);
+		expect(defaultFullAutoTtl(raised)).toBe(240);
 	});
 
 	it("names only the modes an operator's permissions allow", async () => {
@@ -122,6 +139,17 @@ describe("/ai page", () => {
 			canReadServers: false,
 			isPlatformAdmin: false,
 		});
+	});
+
+	it.each([false, true])("renders chat when the Full auto setting read fails (grant permission: %s)", async canGrant => {
+		mocks.requirePagePermission.mockResolvedValue(canGrant ? { userId: "u1", roles: ["admin"] } : { userId: "u1", roles: [], permissions: ["ai:chat"] });
+		mocks.getApprovalPolicySettings.mockResolvedValue({ ...policies, aiMaxAutomationMode: "full_auto" });
+		mocks.getAiMaxFullAutoTtlMinutes.mockRejectedValue(new Error("Unreadable grant setting"));
+		mocks.listChatProviders.mockResolvedValue([{ id: "p1", name: "Model", enabled: true }]);
+		const page = await AiPage({ searchParams: Promise.resolve({ q: "hello" }) });
+		expect(page.props.initialDraft).toBe("hello");
+		expect(page.props.initialProviders).toHaveLength(1);
+		expect(page.props.capabilities).toMatchObject({ canFullAuto: canGrant, canAuto: canGrant, aiMaxAutomationMode: "full_auto", maxFullAutoTtlMinutes: null });
 	});
 
 	it("pre-pins a ?server= deep link only when the account may reach that server", async () => {

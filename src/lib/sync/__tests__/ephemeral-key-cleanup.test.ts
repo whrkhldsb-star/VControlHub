@@ -68,6 +68,8 @@ const execRemoteCommand = vi.fn(async ({ host, command, signal }: { host: string
     return { stdout: "", stderr: failure.stderr ?? "injected failure", exitCode: failure.exitCode ?? 1 };
   }
   if (command.startsWith("which rsync")) return { stdout: remote.rsyncInstalled ? "/usr/bin/rsync\n" : "MISSING\n", stderr: "", exitCode: 0 };
+  if (command.startsWith("ssh-keyscan ")) return { stdout: `${command.match(/-- '([^']+)'/)![1]} ssh-ed25519 fixture`, stderr: "", exitCode: 0 };
+  if (command.includes("| ssh-keygen -lf")) return { stdout: "256 SHA256:fixture target", stderr: "", exitCode: 0 };
   if (command.includes("VCH_SYNC_SOURCE=")) return { stdout: "VCH_SYNC_SOURCE=ready\n", stderr: "", exitCode: 0 };
   if (command.includes("VCH_SYNC_TARGET=")) return { stdout: "VCH_SYNC_TARGET=empty\n", stderr: "", exitCode: 0 };
   if (command.includes("echo VCH_SYNC_KEY_INSTALLED")) return { stdout: "VCH_SYNC_KEY_INSTALLED\n", stderr: "", exitCode: 0 };
@@ -181,8 +183,6 @@ describe("what the source host receives with a one-time key", () => {
     vi.mocked(buildSshParamsFromServer)
       .mockResolvedValueOnce({ host: "source", port: 22, username: "root" })
       .mockResolvedValueOnce({ host: "target", port: 22, username: "backup", pinCustomerHost: true, ...(direct ? { connectHost: ip } : { agentServerId: "dst" }) });
-    execRemoteCommand.mockResolvedValueOnce({ stdout: `${ip} ssh-ed25519 fixture`, stderr: "", exitCode: 0 })
-      .mockResolvedValueOnce({ stdout: "256 SHA256:fixture target", stderr: "", exitCode: 0 });
     remote.rsyncInstalled = direct;
     const result = await executeSyncJob("job-1");
     expect(result.ok, result.errorMessage).toBe(true);
@@ -205,10 +205,6 @@ describe("what the source host receives with a one-time key", () => {
     vi.mocked(buildSshParamsFromServer)
       .mockResolvedValueOnce({ host: "source", port: 22, username: "root", password: "source-own-password" })
       .mockResolvedValueOnce(await ssh.buildSshParamsFromServer(target));
-    if (pin) {
-      execRemoteCommand.mockResolvedValueOnce({ stdout: "target ssh-ed25519 fixture", stderr: "", exitCode: 0 });
-      execRemoteCommand.mockResolvedValueOnce({ stdout: `256 ${pin} target`, stderr: "", exitCode: 0 });
-    }
 
     const result = await executeSyncJob("job-1");
     if (!pin) {

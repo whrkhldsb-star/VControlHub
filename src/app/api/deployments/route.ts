@@ -1,6 +1,10 @@
 import { containsNul } from "@/lib/text/strip-nul";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { canReadCommandBody } from "@/lib/command/visibility";
+import { commandTemplateScopeWhere } from "@/lib/command-template/service";
+import { canReadTemplateBody } from "@/lib/command-template/visibility";
+import { localizeBuiltinTemplate } from "@/lib/command-template/builtin-labels";
+import { prisma } from "@/lib/db";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -9,10 +13,12 @@ import { auditUserAction } from "@/lib/audit/service";
 import {
   createDeploymentRunFromTemplate,
   listDeploymentRuns,
+  listDeploymentTemplatePage,
   listDeploymentTemplates,
 } from "@/lib/deployment/service";
 import { rolloutConcurrencySchema } from "@/lib/command/schema";
 import { requestLocale, withApiRoute } from "@/lib/http/api-guard";
+import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
 import { AppError, isAppError, ValidationError } from "@/lib/errors";
@@ -20,10 +26,12 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
 import { t } from "@/lib/i18n/service-translations";
+import { t as translatePage } from "@/lib/i18n/translations";
 import { firstSchemaSentence } from "@/lib/i18n/schema-copy";
 export const dynamic = "force-dynamic";
 
 const deploymentKey = z.string().trim().min(1).max(300);
+const templateLookup = z.object({ id: z.string().trim().min(1).max(128) });
 const createDeploymentSchema = z.object({
   templateId: z.string().trim().min(1, "templateId is required"),
   serverIds: z
@@ -49,6 +57,25 @@ export async function GET(request: Request) {
     request,
     { permission: "deploy:read", rateLimit: GENERAL_READ_LIMIT, optionalTokenPermissions: ["server:read", "command:read", "command:approve"], errorMessage: apiCopy("apiCopy.failed.to.fetch.deployment.list.fa66fa85") },
     async ({ session }) => {
+      const query = new URL(request.url).searchParams;
+      if (query.get("view") === "template") {
+        const { id } = parseSearchParams(request, templateLookup);
+        const row = await prisma.commandTemplate.findFirst({
+          where: { id, ...commandTemplateScopeWhere(session) },
+          select: { id: true, name: true, description: true, variables: true, isBuiltin: true, createdById: true, command: true },
+        });
+        if (!row) return NextResponse.json({ template: null });
+        const locale = await requestLocale(request);
+        const { name, description, variables } = localizeBuiltinTemplate(row, key => translatePage(key, locale));
+        const showBody = row.isBuiltin || (sessionHasPermission(session, "command:read") && canReadTemplateBody(row, session));
+        return NextResponse.json({ template: { id: row.id, name, description, variables, command: showBody ? row.command : "" } });
+      }
+      if (query.get("view") === "templates") {
+        const after = query.get("after");
+        if (after !== null && (!after || after.length > 128)) throw new ValidationError(apiCopy("apiCopy.alertIncident.invalidCursor"));
+        const locale = await requestLocale(request);
+        return NextResponse.json(await listDeploymentTemplatePage(session, key => translatePage(key, locale), after ?? undefined));
+      }
       const [deployments, templates] = await Promise.all([
         listDeploymentRuns(session),
         listDeploymentTemplates(session),

@@ -8,6 +8,7 @@ const {
   statMock,
 } = vi.hoisted(() => ({
   mockPrisma: {
+    job: { count: vi.fn() },
     backupRecord: {
       findMany: vi.fn(),
       deleteMany: vi.fn(),
@@ -24,6 +25,7 @@ const {
 
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
+  getLockKeys: () => ({ k1: 1, k2: 2 }),
   tryAcquireAdvisoryLock: vi.fn(async () => vi.fn(async () => undefined)),
   acquireAdvisoryLock: vi.fn(async () => vi.fn(async () => undefined)),
   lockForTransaction: vi.fn(async () => undefined),
@@ -126,7 +128,8 @@ describe("pruneOldBackupRecordsNow — runtime orchestrator", () => {
     mockPrisma.$transaction.mockImplementation((callback) => callback(mockPrisma));
     mockPrisma.backupRecord.updateMany.mockResolvedValue({ count: 1 });
     mockPrisma.backupRecord.deleteMany.mockResolvedValue({ count: 1 });
-    mockPrisma.$queryRaw.mockResolvedValue([{ used: false }]);
+    mockPrisma.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => sql.join("").includes("pg_try_advisory") ? [{ held: true }] : [{ used: false }]);
+    mockPrisma.job.count.mockResolvedValue(0);
     rmMock.mockReset();
     process.env.BACKUP_DIR = "/var/backups/vcontrolhub";
   });
@@ -204,10 +207,20 @@ describe("pruneOldBackupRecordsNow — runtime orchestrator", () => {
 
   it("keeps an archive referenced by another record even outside the pruned customer", async () => {
     mockPrisma.backupRecord.findMany.mockResolvedValueOnce([baseRecord({ id: "duplicate", status: "PRUNING" })]);
-    mockPrisma.$queryRaw.mockResolvedValueOnce([{ used: true }]);
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ held: true }]).mockResolvedValueOnce([{ used: true }]);
     const result = await pruneOldBackupRecordsNow({ teamId: "team", keepLatestPerType: 0 });
-    expect(mockPrisma.$queryRaw.mock.calls[0]).toContain("backups/db.sql.gz");
+    expect(mockPrisma.$queryRaw.mock.calls[1]).toContain("backups/db.sql.gz");
     expect(result).toMatchObject({ deletedRecords: 1, filesDeleted: 0, filesSkipped: 1 });
+    expect(rmMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["arbitration", "last reference check"])("losing the retention lease during %s prevents unlink", async phase => {
+    const lease = new AbortController();
+    mockPrisma.backupRecord.findMany.mockResolvedValueOnce([baseRecord({})]);
+    if (phase === "arbitration") mockPrisma.job.count.mockImplementationOnce(async () => { lease.abort(new Error("lease lost")); return 0; });
+    else mockPrisma.$queryRaw.mockResolvedValueOnce([{ held: true }]).mockImplementationOnce(async () => { lease.abort(new Error("lease lost")); return [{ used: false }]; });
+    await expect(pruneOldBackupRecordsNow({ teamId: "team", keepLatestPerType: 0, signal: lease.signal })).rejects.toThrow("lease lost");
+    if (phase === "arbitration") expect(mockPrisma.backupRecord.updateMany).not.toHaveBeenCalled();
     expect(rmMock).not.toHaveBeenCalled();
   });
 

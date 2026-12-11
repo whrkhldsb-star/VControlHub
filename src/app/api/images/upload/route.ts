@@ -14,6 +14,7 @@ import { withApiRoute } from "@/lib/http/api-guard";
 import { IMAGE_BED_UPLOAD_IP_CEILING, IMAGE_BED_UPLOAD_LIMIT, rateLimitResponse, withUserRateLimit } from "@/lib/http/rate-limit-presets";
 import { UPLOAD_DIR } from "@/lib/image-bed/constants";
 import { indexLinkedStorageImage } from "@/lib/image-bed/linked-storage";
+import { publishLinkedCopy, rollbackLinkedCopy } from "@/lib/image-bed/linked-copy";
 import {
   canonicalImageMime,
   extractMetadata,
@@ -24,9 +25,7 @@ import { logError } from "@/lib/logging";
 import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import {
-  deleteStorageFileBuffer,
   storageFileNodeSelect,
-  writeStorageFileBuffer,
   type StorageFileNode,
 } from "@/lib/storage/file-content";
 import type { SessionPayload } from "@/lib/auth/session";
@@ -200,6 +199,7 @@ async function handleUpload(request: Request, userId: string, session: SessionPa
 
     let linkedStorageRelativePath: string | null = null;
     let linkedStorageNode: StorageFileNode | null = null;
+    let linkedVersion: string | null = null;
 
     // If linked to a storage node, also copy there (cloud storage integration)
     if (storageNodeId && relativePath !== undefined) {
@@ -229,16 +229,11 @@ async function handleUpload(request: Request, userId: string, session: SessionPa
         await assertNotRecycled(storageNodeId, target.path, "write", storageNode.driver);
         linkedStorageRelativePath = target.path;
         linkedStorageNode = storageNode;
-        await writeStorageFileBuffer(storageNode, linkedStorageRelativePath, buffer);
+        linkedVersion = await publishLinkedCopy(storageNode, linkedStorageRelativePath, originalPath);
       } catch (error) {
         logError("image-bed:cloud-copy-failed", error);
         await Promise.allSettled([
           ...writtenPaths.map((filePath) => rm(filePath, { force: true })),
-          linkedStorageNode && linkedStorageRelativePath
-            ? deleteStorageFileBuffer(linkedStorageNode, linkedStorageRelativePath).catch((cleanupErr) => {
-                logError("image-bed:linked-storage-rollback-failed", cleanupErr);
-              })
-            : Promise.resolve(),
         ]);
         throw error;
       }
@@ -274,6 +269,7 @@ async function handleUpload(request: Request, userId: string, session: SessionPa
           mimeType: detectedMime,
           size: buffer.byteLength,
           checksum,
+          storageVersion: linkedVersion,
         });
       }
     } catch (error) {
@@ -283,7 +279,7 @@ async function handleUpload(request: Request, userId: string, session: SessionPa
           : Promise.resolve(),
         ...writtenPaths.map((filePath) => rm(filePath, { force: true })),
         linkedStorageNode && linkedStorageRelativePath
-          ? deleteStorageFileBuffer(linkedStorageNode, linkedStorageRelativePath).catch((cleanupErr) => {
+          ? rollbackLinkedCopy(linkedStorageNode, linkedStorageRelativePath, linkedVersion).catch((cleanupErr) => {
               logError("image-bed:linked-storage-rollback-failed", cleanupErr);
             })
           : Promise.resolve(),

@@ -4,6 +4,11 @@ import type React from "react";
 
 import { AiCopyButton, type AiCopyLabels } from "./ai-copy-button";
 
+/** Primitive props let memoized transcript rows retain their Markdown when just a card or another row changes. */
+export function renderMessageMarkdown({ content, ...copy }: { content: string } & AiCopyLabels) {
+  return renderContent(content, { copy });
+}
+
 /** Only allow safe navigable schemes for markdown links (blocks javascript:/data: XSS). */
 export function safeMarkdownHref(raw: string): string | null {
   const href = raw.trim();

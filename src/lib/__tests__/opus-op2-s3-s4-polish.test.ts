@@ -18,9 +18,10 @@ const { db, audit, guard } = vi.hoisted(() => {
 		db: {
 			$queryRaw: fn(), $executeRaw: fn(), $transaction: fn(),
 			shareLink: { findFirst: fn(), findMany: fn(), findUniqueOrThrow: fn(), updateMany: fn(), deleteMany: fn() },
+			shareAccessLog: { findMany: fn() }, team: { findFirst: fn() },
 			alertRule: { findFirst: fn(), findUnique: fn() },
 			alertIncident: { findMany: fn() },
-			mediaItem: { findMany: fn(), createMany: fn(), update: fn(), deleteMany: fn() },
+			mediaItem: { findMany: fn(), createMany: fn(), updateMany: fn(), deleteMany: fn() },
 			fileEntry: { findMany: fn() },
 			ticket: { findFirst: fn() },
 			server: { findMany: fn() },
@@ -39,7 +40,8 @@ const { db, audit, guard } = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
-vi.mock("@/lib/concurrency/advisory-lock", () => ({
+vi.mock("@/lib/concurrency/advisory-lock", async importOriginal => ({
+	...await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>(),
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 	tryAcquireAdvisoryLock: vi.fn(async () => async () => undefined),
 	lockForTransaction: vi.fn(async () => undefined),
@@ -59,7 +61,7 @@ vi.mock("@/lib/notification/service", () => ({
 vi.mock("@/lib/notification/email", () => ({ sendAlertEmail: vi.fn() }));
 vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: vi.fn() }));
 vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
-vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit }));
+vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit, writeAuditLog: audit }));
 // The real guard authenticates; here it only hands the handler the session under test.
 vi.mock("@/lib/http/api-guard", () => ({
 	requestLocale: vi.fn(async () => "zh"),
@@ -250,9 +252,17 @@ describe("S3-5: share links can be edited, and dead ones deleted", () => {
 	});
 
 	it("cleans up every inactive link in batches", async () => {
-		db.shareLink.findMany.mockResolvedValueOnce([{ id: "a" }, { id: "b" }]);
+		const links = [{ id: "a", teamId: "team_a" }, { id: "b", teamId: "team_a" }];
+		db.shareLink.findMany.mockResolvedValueOnce(links).mockResolvedValueOnce(links);
+		db.shareAccessLog.findMany.mockResolvedValue([]);
+		db.team.findFirst.mockResolvedValue({ name: "Team A" });
+		await expect(shareService.purgeInactiveShareLinks(customerManager, "expired")).rejects.toMatchObject({ status: 409 });
+		const consent = await shareService.previewInactiveSharePurge(customerManager, "expired");
+		expect(consent).toMatchObject({ links: 2, customers: 1, allCustomers: false, teamId: "team_a" });
+		expect(db.shareLink.deleteMany).not.toHaveBeenCalled();
 		db.shareLink.deleteMany.mockResolvedValueOnce({ count: 2 });
-		await expect(shareService.purgeInactiveShareLinks(customerManager, "expired")).resolves.toEqual({ deleted: 2, scope: "expired" });
+		await expect(shareService.purgeInactiveShareLinks(customerManager, "expired", consent)).resolves.toEqual({ deleted: 2, scope: "expired" });
+		expect(audit).toHaveBeenCalledWith(expect.objectContaining({ teamId: "team_a", action: "share-link.purge" }), db);
 		expect(JSON.stringify(db.shareLink.findMany.mock.calls[0]![0].where)).toContain('"expiresAt":{"lte"');
 	});
 
@@ -286,23 +296,24 @@ describe("S3-6: the media scan writes a page at once", () => {
 				{ id: "m_same", fileEntryId: "same", name: "c.mp3", relativePath: "c.mp3", mimeType: "audio/mpeg", mediaType: "audio", size: BigInt(3), storageNodeId: "n1" },
 			])
 			.mockResolvedValue([]);
-		db.mediaItem.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
-		db.mediaItem.update.mockImplementation(async () => ({}));
+		db.$queryRaw.mockResolvedValueOnce([{ mediaType: "image" }]);
+		db.mediaItem.updateMany.mockResolvedValue({ count: 1 });
 		db.mediaItem.deleteMany.mockResolvedValue({ count: 0 });
 
 		const result = await scanMediaFromFileEntries("u1");
 
 		expect(result).toMatchObject({ scanned: 3, upserted: 3, created: 1, updated: 1, unchanged: 1, byType: { image: 1, video: 1, audio: 1 } });
-		expect(db.mediaItem.createMany).toHaveBeenCalledOnce();
-		expect(db.mediaItem.update).toHaveBeenCalledOnce();
-		expect(db.mediaItem.update.mock.calls[0]![0]).toMatchObject({ where: { id: "m_moved" }, data: { relativePath: "videos/b.mp4" } });
+		expect(db.$queryRaw).toHaveBeenCalledOnce();
+		expect(db.mediaItem.updateMany).toHaveBeenCalledOnce();
+		expect(db.mediaItem.updateMany.mock.calls[0]![0]).toMatchObject({ where: { id: "m_moved" }, data: { relativePath: "videos/b.mp4" } });
 	});
 
-	it("runs indexing and scanning as two requests, so the button can name the stage", () => {
+	it("follows a durable job's named stages while preserving the legacy split requests", () => {
 		const button = text("src/app/media/media-scan-button.tsx");
-		expect(button).toContain('csrfFetch<{ indexing?: Indexing }>("/api/media?scan=0"');
-		expect(button).toContain('csrfFetch<ScanResult>("/api/media?index=0"');
+		expect(button).toContain('"/api/media?job=1"');
+		for (const stage of ["indexing", "scanning"]) expect(button).toContain(`mediaScanButton.stage.${stage}`);
 		expect(text("src/app/api/media/route.ts")).toContain('if (search.get("scan") === "0") {');
+		expect(text("src/app/api/media/route.ts")).toContain('search.get("index") !== "0"');
 	});
 });
 
@@ -435,8 +446,8 @@ describe("S4-8: a ticket is linked by picking, not by typing internal ids", () =
 
 	it("hides a command title made from the command text from someone who may not read the command", async () => {
 		db.ticket.findFirst.mockResolvedValueOnce({ id: "t1", teamId: "team_a" });
-		db.commandRequest.findMany.mockResolvedValueOnce([
-			{ id: "c1", title: "rm -rf /tmp/cache", command: "rm -rf /tmp/cache", status: "COMPLETED", createdAt: new Date("2026-12-01T00:00:00Z"), requesterId: "someone_else", origin: null, idempotencyKey: null },
+		db.$queryRaw.mockResolvedValueOnce([
+			{ id: "c1", label: "", detail: "COMPLETED", createdAt: new Date("2026-12-01T00:00:00Z"), titleHidden: true },
 		]);
 		const [candidate] = await listTicketLinkCandidates({ ticketId: "t1", kind: "command", session: { userId: "u_reader", roles: ["viewer"], currentTeamId: "team_a", permissions: ["command:read", "ticket:manage"] } });
 		expect(candidate).toMatchObject({ id: "c1", label: "", titleHidden: true, detail: "COMPLETED" });
@@ -501,13 +512,17 @@ describe("S4-10: one backup can be downloaded or deleted", () => {
 			db.backupRecord.findFirst.mockResolvedValue(record);
 			db.user.count.mockResolvedValue(1);
 
+			db.$queryRaw.mockResolvedValueOnce([{ held: false }]);
+			await expect(deleteBackupRecord({ id: "b2", session: admin, projectRoot })).rejects.toMatchObject({ status: 409 });
+			expect(db.job.count).not.toHaveBeenCalled();
+			db.$queryRaw.mockResolvedValueOnce([{ held: true }]);
 			db.job.count.mockResolvedValueOnce(1);
 			await expect(deleteBackupRecord({ id: "b2", session: admin, projectRoot })).rejects.toMatchObject({ status: 409 });
 
 			db.job.count.mockResolvedValueOnce(0);
 			db.backupRecord.updateMany.mockResolvedValueOnce({ count: 1 });
 			db.backupRecord.deleteMany.mockResolvedValueOnce({ count: 1 });
-			db.$queryRaw.mockResolvedValueOnce([{ used: false }]);
+			db.$queryRaw.mockResolvedValueOnce([{ held: true }]).mockResolvedValueOnce([{ used: false }]);
 			await expect(deleteBackupRecord({ id: "b2", session: admin, projectRoot })).resolves.toMatchObject({ id: "b2", outcome: "deleted" });
 			expect(db.backupRecord.updateMany.mock.calls[0]![0]).toMatchObject({ where: { id: "b2", status: "FAILED" }, data: { status: "PRUNING" } });
 			await expect(stat(file)).rejects.toMatchObject({ code: "ENOENT" });

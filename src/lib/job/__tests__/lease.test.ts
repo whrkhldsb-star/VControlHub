@@ -24,6 +24,7 @@ describe("TR-002 R2: job lease 公式统一", () => {
 			"health-sampling",
 			"itsm-outbound",
 			"job-maintenance",
+			"media-scan",
 			"operation-task-retention",
 			"playbook-run",
 			"playbook-trigger",

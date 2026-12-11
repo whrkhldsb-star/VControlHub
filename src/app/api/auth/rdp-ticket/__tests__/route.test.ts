@@ -53,11 +53,15 @@ describe("POST /api/auth/rdp-ticket", () => {
 
 	it("refuses foreign origins, bearer-only callers, missing cookies and mismatched cookie sessions", async () => {
 		mocks.rdpOriginAllowed.mockReturnValueOnce(false);
-		expect((await post(withCookie)).status).toBe(403);
+		const refused = await post({ ...withCookie, origin: "https://public.test" });
+		expect(refused.status).toBe(403);
+		expect(await refused.json()).toMatchObject({ code: "FORBIDDEN", reason: "GATEWAY_ORIGIN_NOT_CONFIGURED", message: expect.stringContaining("SSH_WS_ALLOWED_ORIGINS") });
 		expect((await post({ origin: "http://local" })).status).toBe(401);
 		// Even a valid API token with server:ssh is refused: tickets are for browser sessions only.
 		mocks.authenticateBearerForPermissions.mockResolvedValueOnce({ session: customerSession(["server:ssh"]), scopes: [], tokenId: "tok_1" });
-		expect((await post({ ...withCookie, authorization: "Bearer api-token" })).status).toBe(403);
+		const bearer = await post({ ...withCookie, authorization: "Bearer api-token" });
+		expect(bearer.status).toBe(403);
+		expect(await bearer.json()).not.toHaveProperty("reason");
 		mocks.verifySessionToken.mockResolvedValueOnce({ ...customerSession(["server:ssh"], { userId: "u_other" }), mustChangePassword: false });
 		expect((await post(withCookie)).status).toBe(403);
 		mocks.verifySessionToken.mockResolvedValueOnce({ ...customerSession(["server:ssh"]), mustChangePassword: true });

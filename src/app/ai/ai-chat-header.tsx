@@ -35,8 +35,8 @@ function FullAutoStatus({ automation }: { automation: AutomationModeController }
         <Chip
           tone="danger"
           icon={<Zap size={12} aria-hidden className="shrink-0" />}
-          title={t("aiPage.fullAuto.extendTitle", { time })}
-          disabled={automation.busy}
+          title={automation.fullAutoLockMessage ?? t("aiPage.fullAuto.extendTitle", { time })}
+          disabled={automation.busy || Boolean(automation.fullAutoLockMessage)}
           onClick={() => automation.requestMode("FULL_AUTO")}
           data-full-auto-extend=""
           className="max-w-[10rem] tabular-nums"
@@ -68,9 +68,9 @@ function FullAutoStatus({ automation }: { automation: AutomationModeController }
         <ActionButton
           size="xs"
           variant="secondary"
-          disabled={automation.busy}
+          disabled={automation.busy || Boolean(automation.fullAutoLockMessage)}
           onClick={() => automation.requestMode("FULL_AUTO")}
-          title={t("aiPage.fullAuto.expired")}
+          title={automation.fullAutoLockMessage ?? t("aiPage.fullAuto.expired")}
           icon={<Zap size={12} aria-hidden />}
         >
           {t("aiPage.fullAuto.renew")}

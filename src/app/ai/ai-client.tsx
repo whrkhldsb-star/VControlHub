@@ -684,12 +684,12 @@ export function AiClient({
           }}
         />
       ) : null}
-      {automation.fullAutoDialogOpen && activeConv ? (
+      {automation.fullAutoDialogOpen && activeConv && capabilities.maxFullAutoTtlMinutes !== null ? (
         <AiFullAutoDialog
           open
           busy={automation.busy}
           maxTtlMinutes={capabilities.maxFullAutoTtlMinutes}
-          defaultTtlMinutes={automation.defaultTtlMinutes}
+          defaultTtlMinutes={capabilities.defaultFullAutoTtlMinutes}
           allowCritical={capabilities.fullAutoAllowCritical}
           pinnedServerCount={pins.pinnedIds.length}
           renewing={automation.effective.effective === "FULL_AUTO" && automation.effective.remainingMs !== null}
@@ -814,8 +814,8 @@ export function AiClient({
                 onRetryLoad={retryMessages}
                 capabilities={capabilities}
                 trackedActions={tracker.tracked}
-                onCancelAction={(actionId) => void tracker.cancel(actionId)}
-                onRollbackAction={(actionId, options) => void tracker.rollback(actionId, options)}
+                onCancelAction={tracker.cancel}
+                onRollbackAction={tracker.rollback}
                 rollbackById={tracker.rollbackById}
                 continuation={continuation}
                 highlightActionId={highlightActionId}
@@ -853,7 +853,6 @@ export function AiClient({
               handleSend={handleSend}
               handleStopGeneration={stopGeneration}
               toolbar={composerToolbar}
-              onCycleMode={automation.cycleMode}
             />
           </>
         ) : (

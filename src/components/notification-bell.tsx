@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { useEffect, useState, useCallback, useRef, useLayoutEffect } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { useWsNotifications } from "@/lib/ws/use-ws-notifications";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
@@ -57,43 +57,65 @@ export function NotificationBell() {
 	}, []);
 
 	// WebSocket real-time updates
-	const { connected: wsConnected, lastNotification, unreadCount } = useWsNotifications();
+	const ws = useWsNotifications();
+	const { connected: wsConnected, lastNotification, unreadCount } = ws;
+	const wsReady = wsConnected && ws.hasInitialCount;
 
-	// Fallback: poll if WS not connected
-	const [polledUnread, setPolledUnread] = useState(0);
+	// A count belongs to this connection/readiness period. An authoritative frame, disconnect or
+	// reconnect invalidates it, but an ordinary notification carries no count and cannot supersede it.
+	const countEpoch = useMemo(() => ({ wsConnected, wsReady }), [wsConnected, wsReady]);
+	const [fallback, setFallback] = useState<{ epoch: typeof countEpoch; count: number } | null>(null);
+	const countRequest = useRef(0);
+	const listRequest = useRef(0);
+	const pendingSingleReads = useRef(new Set<string>());
 	const refreshIntervalSeconds = useRefreshInterval(30);
-	const effectiveUnread = wsConnected ? unreadCount : polledUnread;
+	const effectiveUnread = !wsReady && fallback?.epoch === countEpoch ? fallback.count : unreadCount;
 
 	const fetchUnread = useCallback(async () => {
-		if (wsConnected) return; // WS handles it
+		if (wsReady) return;
+		const request = ++countRequest.current;
 		try {
-			const data = await csrfFetch("/api/notifications");
-			setPolledUnread(data.unreadCount ?? 0);
+			const data = await csrfFetch("/api/notifications?countOnly=1");
+			if (request === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
 		} catch (error) {
-			setFeedback({ type: "error", message: getErrorMessage(error, t("notificationBell.error.load")) });
+			if (request === countRequest.current) setFeedback({ type: "error", message: getErrorMessage(error, t("notificationBell.error.load")) });
 		}
-	}, [t, wsConnected]);
+	}, [t, countEpoch, wsReady]);
 
 	const fetchList = useCallback(async () => {
+		const count = ++countRequest.current, list = ++listRequest.current;
 		setFeedback(null);
 		try {
 			const data = await csrfFetch("/api/notifications");
+			if (list !== listRequest.current) return;
 			setNotifications(data.notifications ?? []);
-			if (!wsConnected) setPolledUnread(data.unreadCount ?? 0);
+			if (!wsReady && count === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
 		} catch (err) {
+			if (list !== listRequest.current) return;
 			setNotifications([]);
 			setFeedback({ type: "error", message: getErrorMessage(err, t("notificationBell.error.load")) });
 		}
-	}, [t, wsConnected]);
+	}, [t, countEpoch, wsReady]);
 
 	useEffect(() => {
-		if (wsConnected || refreshIntervalSeconds <= 0) return;
+		if (isOpen || wsReady || (!wsConnected && refreshIntervalSeconds <= 0)) return;
+		if (document.hidden) {
+			// Polling already catches visibility changes. Manual mode needs one chance to recover a missing frame.
+			if (refreshIntervalSeconds > 0) return;
+			const onVisible = () => {
+				if (document.hidden) return;
+				document.removeEventListener("visibilitychange", onVisible);
+				void fetchUnread();
+			};
+			document.addEventListener("visibilitychange", onVisible);
+			return () => document.removeEventListener("visibilitychange", onVisible);
+		}
 		const timer = window.setTimeout(() => { void fetchUnread(); }, 0);
 		return () => window.clearTimeout(timer);
-	}, [fetchUnread, wsConnected, refreshIntervalSeconds]);
+	}, [fetchUnread, isOpen, wsReady, wsConnected, refreshIntervalSeconds]);
 	useVisibilityInterval(
-		() => { void fetchUnread(); },
-		!wsConnected && refreshIntervalSeconds > 0 ? refreshIntervalSeconds * 1000 : null,
+		() => { void (isOpen ? fetchList() : fetchUnread()); },
+		!wsReady && refreshIntervalSeconds > 0 ? refreshIntervalSeconds * 1000 : null,
 	);
 
 	// Toast effect when new notification arrives via WS
@@ -161,15 +183,21 @@ export function NotificationBell() {
 		}
 	};
 
-	const markAllRead = async () => {
+	const markRead = async (id?: string) => {
+		if (id && pendingSingleReads.current.has(id)) return;
+		if (id) pendingSingleReads.current.add(id);
 		setFeedback(null);
 		try {
-			await csrfFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markAllAsRead: true }) });
-			if (wsConnected) { /* WS will update count */ }
-			else { setPolledUnread(0); }
-			setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+			await csrfFetch("/api/notifications", { method: "PATCH", keepalive: Boolean(id), headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true }) });
+			++listRequest.current;
+			++countRequest.current;
+			if (!wsReady) setFallback(prev => ({ epoch: countEpoch, count: id ? Math.max(0, (prev?.epoch === countEpoch ? prev.count : unreadCount) - 1) : 0 }));
+			setNotifications(prev => prev.map(n => !id || n.id === id ? { ...n, isRead: true } : n));
 		} catch (err) {
-			setFeedback({ type: "error", message: getErrorMessage(err, t("notificationBell.error.markAll")) });
+			setFeedback({ type: "error", message: getErrorMessage(err, t(id ? "notificationsPage.error.markOneFailed" : "notificationBell.error.markAll")) });
+		} finally {
+			if (id) pendingSingleReads.current.delete(id);
 		}
 	};
 
@@ -235,7 +263,7 @@ export function NotificationBell() {
 								<span className="text-xs text-[var(--text-muted)]">{pollingPrefix} {getRefreshIntervalLabel(refreshIntervalSeconds, t)}</span>
 							)}
 							{effectiveUnread > 0 && (
-								<button type="button" onClick={markAllRead} className="text-xs font-medium text-[var(--accent)] transition hover:text-[var(--accent-hover)]">
+								<button type="button" onClick={() => void markRead()} className="text-xs font-medium text-[var(--accent)] transition hover:text-[var(--accent-hover)]">
 									{markAllReadLabel}
 								</button>
 							)}
@@ -257,7 +285,10 @@ export function NotificationBell() {
 									<Link
 										href={getSafeNotificationActionUrl(n.actionUrl)}
 										data-scope-switch-link={wouldSwitch(n) ? "true" : undefined}
-										onClick={onOpen(n)}
+										onClick={event => {
+											if (!n.isRead) void markRead(n.id);
+											onOpen(n)(event);
+										}}
 										className={`block px-4 py-3 transition hover:bg-[var(--surface-hover)] ${n.isRead ? "opacity-70" : "bg-[color-mix(in_srgb,var(--accent-bg)_35%,transparent)]"}`}
 									>
 										<div className="flex items-center gap-2">

@@ -36,9 +36,9 @@ import type {
 import {
   assertValidPlaybookTriggerConfig,
   computeNextPlaybookCronRun,
+  cronExpressionKey,
   isCronTriggerConfig,
   isMetricTriggerConfig,
-  normalizePlaybookCronExpression,
 } from "./trigger-utils";
 import { queuePlaybookRunWithClient } from "./run-queue";
 import { projectTriggerContexts } from "./trigger-context";
@@ -205,6 +205,9 @@ function projectPlaybook(playbook: PlaybookRecord, session?: TeamSession | null)
   const showCommand = mayReadCommandSteps(session);
   return {
     ...playbook,
+    // The parked revision is worker state; the editor/API sees the expression and its (possibly absent) next date.
+    triggerConfig: playbook.triggerType === "cron" && isCronTriggerConfig(playbook.triggerConfig)
+      ? { expression: playbook.triggerConfig.expression } : playbook.triggerConfig,
     steps: (Array.isArray(playbook.steps) ? playbook.steps : []).filter((step) => step?.type).map((step) => {
       if (step.type === "run_command" && !showCommand) {
         return { id: step.id, type: step.type, name: step.name, retry: step.retry, timeoutSec: step.timeoutSec, config: {} };
@@ -261,6 +264,27 @@ export async function getPlaybook(id: string, session?: TeamSession | null) {
   return playbook ? projectPlaybook(playbook, session) : null;
 }
 
+function validateTriggerConfig(type: TriggerType, config: TriggerConfig): TriggerConfig {
+  try {
+    assertValidPlaybookTriggerConfig(type, config);
+  } catch (error) {
+    throw new ValidationError(error instanceof Error ? error.message : String(error));
+  }
+  if (type === "manual") return {};
+  if (type === "cron" && isCronTriggerConfig(config)) return { expression: cronExpressionKey(config.expression) };
+  return config;
+}
+
+function nextRunForDefinition(type: TriggerType, config: TriggerConfig, enabled: boolean): Date | null {
+  if (!enabled || type !== "cron" || !isCronTriggerConfig(config)) return null;
+  try {
+    return computeNextPlaybookCronRun(config.expression);
+  } catch (error) {
+    // An accepted expression still needs an actual occurrence before it can be enabled.
+    throw new ValidationError(error instanceof Error ? error.message : String(error));
+  }
+}
+
 export async function createPlaybook(
   input: CreatePlaybookInput,
   createdById: string,
@@ -272,20 +296,8 @@ export async function createPlaybook(
     throw new ForbiddenError(t("backend.playbook.triggerChangeRequiresRun"));
   }
   await assertPlaybookStepsInScope(input.steps as PlaybookStep[], session?.currentTeamId ?? null, session);
-  try {
-    assertValidPlaybookTriggerConfig(input.triggerType, input.triggerConfig);
-  } catch (error) {
-    throw new ValidationError(error instanceof Error ? error.message : String(error));
-  }
-  const triggerConfig = input.triggerType === "manual"
-    // Whatever was sent with it, a manual playbook keeps no schedule or threshold.
-    ? {}
-    : input.triggerType === "cron" && isCronTriggerConfig(input.triggerConfig)
-      ? { expression: normalizePlaybookCronExpression(input.triggerConfig.expression) }
-      : input.triggerConfig;
-  const nextRunAt = input.enabled && input.triggerType === "cron" && isCronTriggerConfig(triggerConfig)
-    ? computeNextPlaybookCronRun(triggerConfig.expression)
-    : null;
+  const triggerConfig = validateTriggerConfig(input.triggerType, input.triggerConfig);
+  const nextRunAt = nextRunForDefinition(input.triggerType, triggerConfig, input.enabled);
   const teamData = session ? teamCreateData(session) : {};
   const row = await prisma.$transaction(async tx => {
     if (teamData.teamId) await lockLiveCustomer(tx, teamData.teamId);
@@ -340,7 +352,7 @@ function stableJson(value: unknown): string {
 function sameTriggerConfig(a: TriggerConfig, b: TriggerConfig) {
   // Neither a schedule nor a threshold on either side: two manual configurations.
   if (!isCronTriggerConfig(a) && !isMetricTriggerConfig(a) && !isCronTriggerConfig(b) && !isMetricTriggerConfig(b)) return true;
-  if (isCronTriggerConfig(a) && isCronTriggerConfig(b)) return a.expression.trim().split(/\s+/).join(" ") === b.expression.trim().split(/\s+/).join(" ");
+  if (isCronTriggerConfig(a) && isCronTriggerConfig(b)) return cronExpressionKey(a.expression) === cronExpressionKey(b.expression);
   return isMetricTriggerConfig(a) && isMetricTriggerConfig(b)
     && a.metric === b.metric && a.operator === b.operator && a.threshold === b.threshold;
 }
@@ -398,18 +410,12 @@ export async function updatePlaybook(
     if (rest.claimOwnership && session && !isGlobalTeamManager(session) && existing.createdById !== session.userId) {
       if (existing.ownerActive) throw new ForbiddenError(t("backend.playbook.claimRequiresAdmin"));
     }
-    if (triggerProvided) {
-      try {
-        assertValidPlaybookTriggerConfig(effectiveTriggerType, effectiveTriggerConfig);
-      } catch (error) {
-        throw new ValidationError(error instanceof Error ? error.message : String(error));
-      }
-    }
-    const normalizedTriggerConfig: TriggerConfig = effectiveTriggerType === "manual"
-      ? {}
-      : triggerProvided && effectiveTriggerType === "cron" && isCronTriggerConfig(effectiveTriggerConfig)
-        ? { expression: normalizePlaybookCronExpression(effectiveTriggerConfig.expression) }
-        : effectiveTriggerConfig;
+    // Even a same-expression save can repair a parked revision. Validate before removing its marker;
+    // an invalid save or re-enable must leave the stored definition and its parked state together.
+    const retryParkedCron = (triggerProvided || rest.enabled === true) && effectiveTriggerType === "cron"
+      && isCronTriggerConfig(existing.triggerConfig) && existing.triggerConfig.parkedCronExpression !== undefined;
+    const normalizedTriggerConfig = triggerProvided || (rest.enabled === true && effectiveTriggerType === "cron")
+      ? validateTriggerConfig(effectiveTriggerType, effectiveTriggerConfig) : effectiveTriggerConfig;
     const data: Prisma.PlaybookUncheckedUpdateManyInput = {};
     if (rest.name !== undefined) data.name = rest.name;
     // A playbook whose creator is gone runs as nobody; an administrator takes it over (R0-07).
@@ -424,7 +430,7 @@ export async function updatePlaybook(
     if (rest.description !== undefined) data.description = rest.description;
     if (rest.triggerType !== undefined) data.triggerType = rest.triggerType;
     // Switching to manual drops the old schedule or threshold even when no configuration was sent with it.
-    if (rest.triggerConfig !== undefined || (triggerChanged && effectiveTriggerType === "manual")) {
+    if (rest.triggerConfig !== undefined || retryParkedCron || (triggerChanged && effectiveTriggerType === "manual")) {
       data.triggerConfig = toJsonValue(normalizedTriggerConfig);
     }
     if (rest.steps !== undefined) {
@@ -432,10 +438,8 @@ export async function updatePlaybook(
     }
     if (rest.chainRetry !== undefined) data.chainRetry = rest.chainRetry;
     if (rest.enabled !== undefined) data.enabled = rest.enabled;
-    if (triggerChanged || rest.enabled !== undefined) {
-      data.nextRunAt = effectiveEnabled && effectiveTriggerType === "cron" && isCronTriggerConfig(normalizedTriggerConfig)
-        ? computeNextPlaybookCronRun(normalizedTriggerConfig.expression)
-        : null;
+    if (triggerChanged || rest.enabled !== undefined || retryParkedCron) {
+      data.nextRunAt = nextRunForDefinition(effectiveTriggerType, normalizedTriggerConfig, effectiveEnabled);
     }
     if (triggerChanged) data.metricMatchState = Prisma.DbNull;
     const where = { id, ...(session ? activeCustomerTeamWhere(session) : liveCustomerRowsWhere()), teamId: existing.teamId, updatedAt: existing.updatedAt };

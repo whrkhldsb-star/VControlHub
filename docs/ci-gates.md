@@ -23,6 +23,12 @@ make ci-local-full
 # or: npm run ci:local:full
 ```
 
+Both local gates start with `npm run route:catalog -- --check`,
+`npm run a11y:audit -- --check`, and `npm run docs:check`. These compare the
+checked-in route catalog, accessibility snapshot, and project documentation
+without rewriting them. Drift stops the gate before generation or a build;
+regenerate and review the affected snapshot separately.
+
 On Linux outside CI, `npm run build` first asks systemd about
 `vcontrolhub-next.service` and refuses when it cannot tell that no live
 installation is being overwritten — which includes a checkout on a machine

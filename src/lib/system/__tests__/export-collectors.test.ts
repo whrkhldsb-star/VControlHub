@@ -48,6 +48,7 @@ const {
   exportCommandTemplates,
   exportStorageNodes,
   exportAlertRules,
+  exportPlaybooks,
 } = await import("../export-collectors");
 
 function model(name: (typeof models)[number]) {
@@ -58,6 +59,13 @@ function model(name: (typeof models)[number]) {
 
 beforeEach(() => {
   for (const name of models) model(name).findMany.mockReset().mockResolvedValue([]);
+});
+
+it.each(["standard", "full"] as const)("strips the internal parked cron revision from %s exports", async mode => {
+  const expression = "0 1 * * *";
+  model("playbook").findMany.mockResolvedValueOnce([{ id: "p", name: "scheduled", triggerType: "cron", triggerConfig: { expression, parkedCronExpression: expression }, steps: [], createdAt: new Date() }]);
+  const [row] = await exportPlaybooks(mode, "global", null);
+  expect(row?.triggerConfig).toEqual({ expression });
 });
 
 it("gives locally seeded command templates the same catalog identity on independent instances", async () => {

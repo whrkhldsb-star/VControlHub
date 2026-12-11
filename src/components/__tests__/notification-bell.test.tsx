@@ -8,14 +8,15 @@ import { act } from "react";
 import { NotificationBell } from "../notification-bell";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 
-const wsState = vi.hoisted(() => ({
+const ws = vi.hoisted(() => ({ state: {
   connected: false,
-  lastNotification: null,
+  hasInitialCount: false,
+  lastNotification: null as import("@/lib/ws/use-ws-notifications").WsNotification | null,
   unreadCount: 0,
-}));
+} }));
 
 vi.mock("@/lib/ws/use-ws-notifications", () => ({
-  useWsNotifications: () => wsState,
+  useWsNotifications: () => ws.state,
 }));
 
 vi.mock("@/lib/auth/csrf-client", () => ({
@@ -33,9 +34,7 @@ describe("NotificationBell", () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     window.localStorage.clear();
-    wsState.connected = false;
-    wsState.lastNotification = null;
-    wsState.unreadCount = 0;
+    ws.state = { connected: false, hasInitialCount: false, lastNotification: null, unreadCount: 0 };
     vi.mocked(csrfFetch).mockResolvedValue({ unreadCount: 1, notifications: [] });
   });
 
@@ -48,6 +47,119 @@ describe("NotificationBell", () => {
 
     expect(await screen.findByText("Notification API unavailable")).toBeInTheDocument();
     expect(screen.queryByText("No notifications")).not.toBeInTheDocument();
+  });
+
+  it("polls only the count while closed and requests the list on open", async () => {
+    render(<NotificationBell />, { locale: "en" });
+    await vi.waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/notifications?countOnly=1"));
+    expect(csrfFetch).not.toHaveBeenCalledWith("/api/notifications");
+    await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(csrfFetch).toHaveBeenCalledWith("/api/notifications");
+  });
+
+  it("recovers the badge with a count-only read when a connected socket has no initial count", async () => {
+    ws.state = { ...ws.state, connected: true };
+    vi.mocked(csrfFetch).mockResolvedValue({ unreadCount: 4 });
+    render(<NotificationBell />, { locale: "en" });
+    expect(await screen.findByText("4")).toBeInTheDocument();
+    expect(csrfFetch).toHaveBeenCalledWith("/api/notifications?countOnly=1");
+    expect(csrfFetch).not.toHaveBeenCalledWith("/api/notifications");
+  });
+
+  it("discards a count in flight before the first authoritative frame, even after disconnect", async () => {
+    ws.state = { ...ws.state, connected: true };
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
+    let resolve!: (value: { unreadCount: number }) => void;
+    vi.mocked(csrfFetch).mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+    const view = render(<NotificationBell />, { locale: "en" });
+    await vi.waitFor(() => expect(csrfFetch).toHaveBeenCalledOnce());
+    ws.state = { ...ws.state, hasInitialCount: true, unreadCount: 7 };
+    view.rerender(<NotificationBell />);
+    expect(screen.getByText("7")).toBeInTheDocument();
+    ws.state = { ...ws.state, connected: false, hasInitialCount: false };
+    view.rerender(<NotificationBell />);
+    await act(async () => resolve({ unreadCount: 1 }));
+    expect(screen.getByText("7")).toBeInTheDocument();
+    expect(screen.queryByText("1")).not.toBeInTheDocument();
+  });
+
+  it.each(["visible", "frame", "disconnect", "unmount"])("defers a hidden manual-mode reconnect read until visible, unless superseded: %s", async event => {
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      const view = render(<NotificationBell />, { locale: "en" });
+      ws.state = { ...ws.state, connected: true };
+      view.rerender(<NotificationBell />);
+      expect(csrfFetch).not.toHaveBeenCalled();
+      if (event === "unmount") view.unmount();
+      else if (event !== "visible") {
+        ws.state = { ...ws.state, connected: event === "frame", hasInitialCount: event === "frame", unreadCount: 7 };
+        view.rerender(<NotificationBell />);
+      }
+      hidden.mockReturnValue(false);
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); document.dispatchEvent(new Event("visibilitychange")); });
+      if (event === "visible") {
+        expect(csrfFetch).toHaveBeenCalledExactlyOnceWith("/api/notifications?countOnly=1");
+        expect(screen.getByRole("button", { name: "Notifications" })).toHaveTextContent("1");
+      } else expect(csrfFetch).not.toHaveBeenCalled();
+    } finally { hidden.mockRestore(); }
+  });
+
+  it.each(["all", "single"].flatMap(action => ["result", "error"].map(answer => ({ action, answer }))))(
+    "ignores an older list $answer after a successful mark-$action read", async ({ action, answer }) => {
+      window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
+      const row = { id: "unread", title: "Scope changed", message: "m", type: "system", isRead: false, actionUrl: "/notifications", createdAt: new Date().toISOString() };
+      const list = { unreadCount: 1, notifications: [row] };
+      let finish!: () => void;
+      vi.mocked(csrfFetch).mockResolvedValueOnce(list).mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => answer === "result" ? resolve(list) : reject(new Error("Old list failed"));
+      })).mockResolvedValueOnce({ success: true });
+      render(<NotificationBell />, { locale: "en" });
+      const bell = screen.getByRole("button", { name: "Notifications" });
+      await userEvent.click(bell);
+      const link = () => screen.getByRole("link", { name: /Scope changed/ });
+      expect(link()).not.toHaveClass("opacity-70");
+      await userEvent.click(bell); await userEvent.click(bell);
+      if (action === "all") await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+      else {
+        link().addEventListener("click", event => event.preventDefault(), { once: true });
+        await userEvent.click(link());
+      }
+      expect(csrfFetch).toHaveBeenLastCalledWith("/api/notifications", expect.objectContaining({ method: "PATCH",
+        body: JSON.stringify(action === "all" ? { markAllAsRead: true } : { action: "markAsRead", notificationId: "unread" }) }));
+      await act(async () => finish());
+      expect(link()).toHaveClass("opacity-70");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(bell).toHaveTextContent("");
+      expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
+    });
+
+  it("keeps the inbox count through an ordinary notification until the first socket count", async () => {
+    ws.state = { ...ws.state, connected: true };
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
+    vi.mocked(csrfFetch).mockImplementation(async url => ({ unreadCount: String(url).includes("countOnly") ? 1 : 4, notifications: [] }));
+    const view = render(<NotificationBell />, { locale: "en" });
+    expect(await screen.findByText("1")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(await screen.findByText("4")).toBeInTheDocument();
+    ws.state = { ...ws.state, lastNotification: { id: "new", title: "New item", message: "m", createdAt: new Date().toISOString() } };
+    view.rerender(<NotificationBell />);
+    expect(screen.getByText("New item")).toBeInTheDocument();
+    expect(screen.getByText("4")).toBeInTheDocument();
+    expect(csrfFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears a recovered badge when the reconnected socket reports zero", async () => {
+    vi.mocked(csrfFetch).mockResolvedValue({ unreadCount: 4 });
+    const view = render(<NotificationBell />, { locale: "en" });
+    expect(await screen.findByText("4")).toBeInTheDocument();
+    ws.state = { ...ws.state, connected: true };
+    view.rerender(<NotificationBell />);
+    expect(await screen.findByText("4")).toBeInTheDocument();
+    ws.state = { ...ws.state, hasInitialCount: true, unreadCount: 0 };
+    view.rerender(<NotificationBell />);
+    expect(screen.getByRole("button", { name: "Notifications" })).toHaveTextContent("");
+    expect(screen.queryByText("4")).not.toBeInTheDocument();
   });
 
   it("does not optimistically mark all as read when the API fails", async () => {
@@ -152,7 +264,7 @@ describe("NotificationBell", () => {
   it("shows a notification once when the list already holds what the live connection then delivers", async () => {
     // The row is in the database before it is pushed: a list loaded in between has it, and the push added it again.
     const user = userEvent.setup();
-    wsState.connected = true;
+    ws.state = { ...ws.state, connected: true, hasInitialCount: true };
     const row = { id: "n_live", type: "system", title: "Backup finished", message: "m", isRead: false, actionUrl: null, createdAt: "2026-11-11T00:00:00.000Z" };
     vi.mocked(csrfFetch).mockResolvedValue({ unreadCount: 1, notifications: [row, { ...row, id: "n_old", title: "Older one" }] });
     const errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -161,7 +273,7 @@ describe("NotificationBell", () => {
     await user.click(screen.getByRole("button", { name: "Notifications" }));
     expect(await screen.findByText("Backup finished")).toBeInTheDocument();
 
-    (wsState as { lastNotification: unknown }).lastNotification = { ...row };
+    ws.state = { ...ws.state, lastNotification: row };
     view.rerender(<NotificationBell />);
 
     expect(screen.getAllByText("Backup finished")).toHaveLength(1);

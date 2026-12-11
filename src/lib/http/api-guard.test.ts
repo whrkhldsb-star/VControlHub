@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 const {
   requireApiPermissionMock,
@@ -15,7 +16,7 @@ const {
 }));
 
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: requireApiPermissionMock }));
-vi.mock("@/lib/auth/api-session", () => ({ requireApiSession: requireApiSessionMock }));
+vi.mock("@/lib/auth/api-session", () => ({ requireApiSession: requireApiSessionMock, isSessionPayload: (value: unknown) => !!value && !(value instanceof Response) }));
 vi.mock("@/lib/auth/bearer-token", () => ({
   hasBearerAuthorization: hasBearerAuthorizationMock,
   authenticateBearerForPermissions: authenticateBearerForPermissionsMock,
@@ -121,14 +122,49 @@ describe("api guard", () => {
     expect(requireApiSessionMock).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects bearer tokens on browser-only workspace controls", async () => {
+  it.each(["valid", "invalid"])("explains cookie-only controls without inspecting a %s bearer", async bearer => {
     hasBearerAuthorizationMock.mockReturnValue(true);
     const handler = vi.fn(async () => Response.json({ ok: true }));
-    const response = await withApiRoute(request(), { requireAuth: true }, handler);
+    const response = await withApiRoute(new Request(request(), { headers: { authorization: `Bearer ${bearer}` } }), { requireAuth: true }, handler);
     expect(response.status).toBe(403);
+    expect(await json(response)).toMatchObject({ code: "FORBIDDEN", message: expect.stringMatching(/browser session/i) });
+    expect(authenticateBearerForPermissionsMock).not.toHaveBeenCalled();
     expect(requireApiSessionMock).not.toHaveBeenCalled();
     expect(handler).not.toHaveBeenCalled();
   });
+
+  it("retains the unauthorized invalid-token message on eligible routes", async () => {
+    hasBearerAuthorizationMock.mockReturnValue(true);
+    authenticateBearerForPermissionsMock.mockResolvedValueOnce(null);
+    const res = await withApiRoute(request(), { permission: "server:read" }, vi.fn());
+    expect(res.status).toBe(401);
+    expect(await json(res)).toMatchObject({ code: "AUTH_REQUIRED", message: expect.stringMatching(/invalid.*token/i) });
+  });
+
+  it("gives the same wire refusal for single and any-of permission guards", async () => {
+    const { requireApiPermission } = await vi.importActual<typeof import("@/lib/auth/require-api-permission")>("@/lib/auth/require-api-permission");
+    requireApiPermissionMock.mockImplementationOnce(requireApiPermission);
+    requireApiSessionMock.mockResolvedValue({ ...session, roles: [], permissions: [] });
+    const single = await withApiRoute(request(), { permission: "server:write" }, vi.fn());
+    const any = await withApiRoute(request(), { permissions: ["server:write"] }, vi.fn());
+    for (const res of [single, any]) { expect(res.status).toBe(403); expect(res.headers.get("x-request-id")).toBeTruthy(); }
+    const body = await json(single);
+    expect(body).toEqual({ code: "FORBIDDEN", error: "Insufficient permissions", message: "Insufficient permissions" });
+    expect(await json(any)).toEqual(body);
+  });
+
+  it.each([["team:a", "b", 409], ["team:a", null, 409], ["all", "b", 409], ["all", null, 200], [null, "b", 200],
+    ["team:a", "a", 200], ["team:__ALL__", null, 409], ["team:__ALL__", "__ALL__", 200], ["all", "__ALL__", 409],
+    ["team:a%2Fb%20%25%E8%B5%B5", "a/b %赵", 200], ["team:%zz", null, 409], ["__ALL__", null, 409], ["", null, 409]] as const)(
+    "compares draft %s to verified %s before parsing the body", async (expected, verified, status) => {
+      requireApiSessionMock.mockResolvedValueOnce({ ...session, currentTeamId: verified });
+      const handler = vi.fn(async () => Response.json({}));
+      const req = new Request(request(), { method: "POST", headers: expected !== null ? { "x-vch-expected-team": expected } : {}, body: status === 409 ? "bad json" : "{}" });
+      const res = await withApiRoute(req, { requireAuth: true, enforceExpectedTeam: true, bodySchema: z.object({}) }, handler);
+      expect(res.status).toBe(status);
+      if (status === 409) { expect(await json(res)).toMatchObject({ code: "CONFLICT" }); expect(handler).not.toHaveBeenCalled(); }
+      else expect(handler).toHaveBeenCalledWith(expect.objectContaining({ session: expect.objectContaining({ currentTeamId: verified }) }));
+    });
 
   it("returns api-session 401 responses for auth-only routes", async () => {
     requireApiSessionMock.mockResolvedValueOnce(Response.json({ error: "未登录或会话已过期" }, { status: 401 }));

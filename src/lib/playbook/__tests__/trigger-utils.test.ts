@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   computeNextPlaybookCronRun,
@@ -21,6 +21,29 @@ describe("Playbook trigger utilities", () => {
     // 2026-01-02 02:00 Asia/Shanghai; the next 03:00 occurrence is 19:00Z.
     const next = computeNextPlaybookCronRun("0 3 * * *", new Date("2026-01-01T18:00:00.000Z"));
     expect(next.toISOString()).toBe("2026-01-01T19:00:00.000Z");
+  });
+
+  it("uses the same hashed fields to validate and schedule every parse of a normalized expression", () => {
+    const from = new Date("2026-01-01T00:00:00Z");
+    const valid = "H(1-59) 0 H(28-29) 2 *";
+    const borderline = "0 0 H(28-30) 2 *"; // A draw of February 30 would be rejected.
+    const random = vi.spyOn(Math, "random");
+    try {
+      const next = computeNextPlaybookCronRun(valid, from);
+      const accepted = isValidPlaybookCronExpression(borderline);
+      const boundaryNext = accepted ? computeNextPlaybookCronRun(borderline, from) : null;
+      for (let i = 0; i < 12; i++) {
+        const spaced = (s: string) => ` ${s.replaceAll(" ", i % 2 ? "  " : "\t")} `;
+        expect(isValidPlaybookCronExpression(spaced(valid))).toBe(true);
+        expect(computeNextPlaybookCronRun(spaced(valid), from)).toEqual(next);
+        expect(isValidPlaybookCronExpression(spaced(borderline))).toBe(accepted);
+        if (boundaryNext) expect(computeNextPlaybookCronRun(spaced(borderline), from)).toEqual(boundaryNext);
+        else expect(() => computeNextPlaybookCronRun(spaced(borderline), from)).toThrow();
+      }
+      expect(random).not.toHaveBeenCalled();
+    } finally {
+      random.mockRestore();
+    }
   });
 
   it("maps trigger metrics and evaluates all supported comparison operators", () => {

@@ -634,14 +634,12 @@ export async function deleteStorageNode(
   return { deleted: true, removedIndexEntries: removed };
 }
 
-export async function listStorageNodes(session: TeamSession, operation: "read" | "write" = "read") {
+function storageListWhere(session: TeamSession, operation: "read" | "write"): Prisma.StorageNodeWhereInput {
   const manage = isGlobalTeamManager(session) || sessionHasPermission(session, "storage:manage-node");
-  if (!manage && !sessionHasPermission(session, operation === "read" ? "storage:read" : "storage:write")) return [];
+  if (!manage && !sessionHasPermission(session, operation === "read" ? "storage:read" : "storage:write")) return { id: { in: [] } };
   const grant = { userId: session.userId };
   const capability = operation === "read" ? "canRead" : "canWrite";
-  // P2: take=500 上界。storage node 数量本质有限（每存储设备 1 行），上界即异常告警。
-  const nodes = await prisma.storageNode.findMany({
-    where: {
+  return {
       ...teamWhere(session),
       // An administrator's all-customers view lists no archived customer's
       // storage (its files are not readable until it is restored). A selected
@@ -652,8 +650,33 @@ export async function listStorageNodes(session: TeamSession, operation: "read" |
         { accessGrants: { none: grant } },
         { accessGrants: { some: { ...grant, [capability]: true } } },
       ] }),
-    },
-    orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
+  };
+}
+
+type CompactPage = { compact: true; id?: string; after?: string; take?: number; driver?: "LOCAL" | "SFTP"; picker?: boolean };
+
+function compactNodes(session: TeamSession, operation: "read" | "write", page: CompactPage) {
+  return prisma.storageNode.findMany({
+    where: { AND: [storageListWhere(session, operation), activeCustomerTeamWhere(session),
+      ...(page.id ? [{ id: page.id }] : []), ...(page.after ? [{ id: { gt: page.after } }] : []),
+      ...(page.driver ? [{ driver: page.driver }] : []), ...(page.picker ? [{ OR: [
+        { driver: { not: "SFTP" as const } }, { serverId: { not: null } }, { host: { not: null } },
+      ] }] : [])] },
+    orderBy: { id: "asc" }, take: Math.min(501, page.take ?? 500),
+    select: { id: true, driver: true, name: true, basePath: true, serverId: true, host: true, server: { select: { name: true } } },
+  });
+}
+
+export function listStorageNodes(session: TeamSession, operation: "read" | "write", page: CompactPage): ReturnType<typeof compactNodes>;
+export function listStorageNodes(session: TeamSession, operation?: "read" | "write"): ReturnType<typeof detailedNodes>;
+export function listStorageNodes(session: TeamSession, operation: "read" | "write" = "read", page?: CompactPage) {
+  return page ? compactNodes(session, operation, page) : detailedNodes(session, operation);
+}
+
+async function detailedNodes(session: TeamSession, operation: "read" | "write") {
+  const nodes = await prisma.storageNode.findMany({
+    where: storageListWhere(session, operation),
+    orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }, { id: "asc" }],
     take: 500,
     include: {
       ...STORAGE_NODE_SERVER_INCLUDE,

@@ -7,6 +7,8 @@ export const en: Record<string, string> = {
 	"settingsClient.field.deploy.approvalPolicy.label": "Deployment approval",
 	"settingsClient.field.command.selfReview.label": "Who can review their own request",
 	"settingsClient.field.ai.maxAutomationMode.label": "Maximum AI automation mode",
+	"settingsClient.field.ai.maxFullAutoTtlMinutes.label": "Maximum full auto duration (minutes)",
+	"settingsClient.field.ai.maxFullAutoTtlMinutes.helper": "Platform administrators can limit how long a new or renewed full auto grant lasts.",
 	"settingsClient.field.ai.fullAutoAllowCritical.label": "Allow critical actions in full auto",
 	"settingsClient.field.ai.inlineWaitSeconds.label": "Inline command wait (seconds)",
 	"settingsClient.field.ai.inlineWaitSeconds.helper": "How long the assistant waits for a command result before continuing asynchronously.",

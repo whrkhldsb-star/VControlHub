@@ -1,11 +1,12 @@
 import { after, NextResponse } from "next/server";
 import { auditUserAction } from "@/lib/audit/service";
-import { NotFoundError } from "@/lib/errors";
+import { ConflictError, NotFoundError } from "@/lib/errors";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getSyncJob, assertExistingSyncJobReach } from "@/lib/sync/service-crud";
-import { claimSyncJob } from "@/lib/sync/service-runtime";
+import { claimSyncJob, previewMirrorRun } from "@/lib/sync/service-runtime";
+import { effectiveDeleteOrphans } from "@/lib/sync/bidirectional";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,16 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const job = await getSyncJob(id, session, true);
     if (!job) throw new NotFoundError(t("api.syncJobNotFound", locale));
     await assertExistingSyncJobReach(job, session);
-    const run = await claimSyncJob(id, { actor: session, expectedOccurrence: { updatedAt: job.updatedAt, schedule: job.schedule, lastSyncAt: job.lastSyncAt } });
+    const preview = new URL(request.url).searchParams.get("preview") === "1";
+    if (preview) return NextResponse.json(await previewMirrorRun(id, session, job.updatedAt));
+    let mirrorConsent;
+    if (effectiveDeleteOrphans(job.syncType, job.deleteOrphans)) {
+      const revision = request.headers.get("x-mirror-revision") ?? "";
+      if (!/^[a-f0-9]{64}$/.test(revision)) throw new ConflictError(t("filesPage.syncJobs.previewChanged", locale));
+      mirrorConsent = { revision, highLoss: request.headers.get("x-mirror-high-loss") === "1" };
+      await previewMirrorRun(id, session, job.updatedAt, mirrorConsent);
+    }
+    const run = await claimSyncJob(id, { actor: session, ...(mirrorConsent && { mirrorConsent }), expectedOccurrence: { updatedAt: job.updatedAt, schedule: job.schedule, lastSyncAt: job.lastSyncAt } });
     // The RUNNING log is committed before acknowledgement. After a process loss
     // the same lease is finalized by reclaimStaleRunningSyncJobs.
     after(async () => {

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beginWebDrain, getWebDrainSignal } from "@/lib/runtime/web-drain";
 
 const mocks = vi.hoisted(() => ({ collect: vi.fn(), guard: vi.fn() }));
 vi.mock("@/lib/auth/session", () => ({
@@ -10,12 +11,13 @@ vi.mock("@/lib/monitoring/collector", () => ({ collectMonitoringStats: mocks.col
 vi.mock("@/lib/http/api-guard", () => ({ withApiRoute: mocks.guard }));
 
 beforeEach(() => {
+  Reflect.deleteProperty(process, Symbol.for("vcontrolhub.web-drain"));
   vi.resetModules();
   vi.useFakeTimers();
   mocks.collect.mockReset().mockResolvedValue({ timestamp: 1, cpu: 0 });
   mocks.guard.mockReset().mockImplementation((_request, _options, handler) => handler({ session: { userId: "lifecycle-user", roles: ["admin"] } }));
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { Reflect.deleteProperty(process, Symbol.for("vcontrolhub.web-drain")); vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("monitoring stream lifecycle", () => {
   it("does not reserve connections or start timers for already aborted requests", async () => {
@@ -59,6 +61,31 @@ describe("monitoring stream lifecycle", () => {
       expect(remove).toHaveBeenCalledWith("abort", add.mock.calls.find(([type]) => type === "abort")![1]);
       expect(vi.getTimerCount()).toBe(0);
     }
+  });
+
+  it("drains active readers immediately, even during collection, and releases every slot and listener", async () => {
+    const { GET } = await import("../route");
+    let finish!: () => void;
+    mocks.collect.mockImplementation(() => new Promise(resolve => { finish = () => resolve({ timestamp: 1 }); }));
+    const drain = getWebDrainSignal();
+    const add = vi.spyOn(drain, "addEventListener"), remove = vi.spyOn(drain, "removeEventListener");
+    const requests = Array.from({ length: 3 }, () => new Request("http://local/api/monitoring/stream"));
+    const listeners = requests.map(r => ({ add: vi.spyOn(r.signal, "addEventListener"), remove: vi.spyOn(r.signal, "removeEventListener") }));
+    const streams = await Promise.all(requests.map(GET));
+    expect((await GET(requests[0]!)).status).toBe(429);
+    const reads = streams.map(r => r.body!.getReader().read());
+    beginWebDrain();
+    for (const read of reads) expect((await read).done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(add).toHaveBeenCalledTimes(3);
+    for (const [, cb] of add.mock.calls) expect(remove).toHaveBeenCalledWith("abort", cb);
+    for (const listener of listeners) expect(listener.remove).toHaveBeenCalledWith("abort", listener.add.mock.calls[0]![1]);
+    finish();
+    const late = await GET(requests[0]!);
+    expect(late.status).toBe(200);
+    expect((await late.body!.getReader().read()).done).toBe(true);
+    expect(mocks.collect).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("releases the slot when the initial collector fails", async () => {

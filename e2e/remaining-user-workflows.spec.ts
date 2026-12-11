@@ -139,7 +139,10 @@ test("two-factor setup, password login, TOTP verification and disable lifecycle"
 	const enabled = await enableResponse;
 	await expectOk(enabled, "2FA enable");
 	await expect(section.locator("code")).toHaveCount(10);
-	await section.getByRole("button", { name: /我已安全保存|I saved them securely/i }).click();
+	const done = section.getByRole("button", { name: /^(完成|Done)$/i });
+	await expect(done).toBeDisabled();
+	await section.getByRole("checkbox", { name: /我已安全保存|I saved them securely/i }).check();
+	await done.click();
 	await expect(section.getByRole("button", { name: /关闭两步验证|Disable 2FA/i })).toBeVisible();
 
 	await context.clearCookies();

@@ -600,7 +600,9 @@ export async function exportPlaybooks(
       name: r.name,
       description: r.description,
       triggerType: r.triggerType,
-      triggerConfig: r.triggerConfig,
+      // parkedCronExpression is worker-owned state for a particular revision, not portable configuration.
+      triggerConfig: r.triggerType === "cron" && r.triggerConfig && typeof r.triggerConfig === "object" && !Array.isArray(r.triggerConfig)
+        ? Object.fromEntries(Object.entries(r.triggerConfig).filter(([key]) => key !== "parkedCronExpression")) : r.triggerConfig,
       steps: mode === "full" ? r.steps : redactPlaybookWebhooks(r.steps),
       chainRetry: r.chainRetry,
       enabled: r.enabled,

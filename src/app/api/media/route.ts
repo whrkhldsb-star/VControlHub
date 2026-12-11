@@ -6,15 +6,27 @@ import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
+import { decodeExpectedTeam } from "@/lib/http/expected-team";
+import { ConflictError } from "@/lib/errors";
+import { t } from "@/lib/i18n/service-translations";
 import { indexMediaSourceFolders, listMediaPage, MEDIA_MAX_PAGE_SIZE, scanMediaFromFileEntries } from "@/lib/media/service";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { BusinessError } from "@/lib/errors";
-import { t } from "@/lib/i18n/service-translations";
+import { admitLegacyMediaScan, enqueueMediaScan, mediaScanStatus } from "@/lib/media/scan-job";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
+  if (new URL(request.url).searchParams.get("job") === "1") {
+    return withApiRoute(request, { permission: "media:manage", rateLimit: GENERAL_READ_LIMIT }, async ({ session }) => {
+      const { id, scope } = parseSearchParams(request, z.object({ id: z.string().min(1).max(128).optional(), scope: z.string().min(1).max(256).optional() }));
+      // The expected-team header is write-only. A stale tab must not restore the new customer's latest scan.
+      if (scope !== undefined) {
+        const expected = decodeExpectedTeam(scope);
+        if (expected === undefined || expected !== (session.currentTeamId ?? null)) throw new ConflictError(t("api.auth.customerContextChanged"));
+      }
+      return NextResponse.json({ job: await mediaScanStatus(session, id) }, { headers: { "Cache-Control": "private, no-store" } });
+    });
+  }
   return withApiRoute(
     request,
     { permission: "storage:read", rateLimit: GENERAL_READ_LIMIT, errorMessage: apiCopy("apiCopy.failed.to.fetch.media.list.74ffa9e4") },
@@ -45,17 +57,18 @@ export async function POST(request: Request) {
     request,
     {
       permission: "media:manage",
+      enforceExpectedTeam: true,
       rateLimit: GENERAL_WRITE_LIMIT,
       errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7"),
     },
     async ({ session }) => {
-      // One scan per customer at a time (A5-11): a second click used to start a
-      // concurrent full scan that overwrote the first one's results.
-      const release = await tryAcquireAdvisoryLock("media-scan", session.currentTeamId ?? "platform");
-      if (!release) throw new BusinessError(t("backend.media.scanInProgress"), undefined, 409);
       const search = new URL(request.url).searchParams;
-      // `?scan=0` only indexes the folders: the scan button runs the two stages as two requests, so it can
-      // say which one is under way instead of one long silent wait (S3-6).
+      if (search.get("job") === "1") {
+        const { nodeId, requestKey } = parseSearchParams(request, z.object({ nodeId: z.string().min(1).max(128).optional(), requestKey: z.uuid().optional() }));
+        return NextResponse.json({ job: await enqueueMediaScan(session, nodeId ?? null, requestKey ?? null) }, { status: 202 });
+      }
+      const release = await admitLegacyMediaScan();
+      // Keep the split-stage and combined synchronous contracts for existing callers.
       if (search.get("scan") === "0") {
         let indexing: Awaited<ReturnType<typeof indexMediaSourceFolders>>;
         try {

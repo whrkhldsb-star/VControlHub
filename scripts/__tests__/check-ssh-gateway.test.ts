@@ -1,7 +1,10 @@
 // @vitest-environment node
 import { createServer, type Server } from "node:http";
 import { once } from "node:events";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { WebSocketServer } from "ws";
 import { afterEach, expect, it } from "vitest";
 
@@ -34,9 +37,9 @@ async function start(mode: "good" | "wrong-origin" | "no-auth" | "tcp-only") {
   return `http://127.0.0.1:${address.port}`;
 }
 
-async function run(url: string, configuredOrigin = origin) {
+async function run(url: string, configuredOrigin = origin, publicOrigin?: string) {
   const child = spawn(process.execPath, ["scripts/check-ssh-gateway.mjs"], {
-    cwd: process.cwd(), env: { ...process.env, SSH_GATEWAY_CHECK_URL: url, SSH_WS_ALLOWED_ORIGINS: configuredOrigin, SSH_GATEWAY_CHECK_WAIT_MS: "0" },
+    cwd: process.cwd(), env: { ...process.env, SSH_GATEWAY_CHECK_URL: url, SSH_WS_ALLOWED_ORIGINS: configuredOrigin, SSH_GATEWAY_CHECK_ORIGIN: publicOrigin, SSH_GATEWAY_CHECK_WAIT_MS: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -54,6 +57,36 @@ it("checks actual WebSocket upgrades and both authentication boundaries without 
 
 it("accepts an origin with the casing that the gateway already normalizes", async () => {
   expect((await run(await start("good"), origin.toUpperCase())).code).toBe(0);
+});
+
+it("checks the specified public origin independently of the first listed origin and the probe URL", async () => {
+  const url = await start("good");
+  expect((await run(url, `http://localhost,${origin}`, origin)).code).toBe(0);
+  const missing = await run(url, "http://localhost", origin);
+  expect(missing.code).toBe(1);
+  expect(missing.output).toContain("SSH_WS_ALLOWED_ORIGINS");
+});
+
+it("does not silently substitute the first origin for a supplied empty origin", async () => {
+  const result = await run(await start("good"), origin, "  ");
+  expect(result.code).toBe(1);
+  expect(result.output).toContain("SSH_GATEWAY_CHECK_ORIGIN");
+});
+
+const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "/bin/bash";
+it.skipIf(!existsSync(bash))("passes the public URL's normalized origin from the deployment check to the gateway probe", () => {
+  const dir = mkdtempSync(join(tmpdir(), "vch-deploy-probe-"));
+  try {
+    for (const name of ["storage", "tmp", "uploads", "downloads", "backups", "logs", "dist", "scripts"]) mkdirSync(join(dir, name));
+    for (const name of ["server", "worker", "ssh-ws-proxy"]) writeFileSync(join(dir, "dist", `${name}.js`), "");
+    writeFileSync(join(dir, "scripts/check-ssh-gateway.mjs"), 'import { writeFileSync } from "node:fs"; writeFileSync("probe-origin", process.env.SSH_GATEWAY_CHECK_ORIGIN);');
+    writeFileSync(join(dir, ".env.runtime"), ["DATABASE_URL", "AUTH_SESSION_SECRET", "ADMIN_INITIAL_PASSWORD", "SSH_WS_SECRET", "ENCRYPTION_KEY", "STORAGE_DIRECT_ACCESS_SECRET"]
+      .map(key => `${key}=${"x".repeat(32)}`).concat("SSH_WS_ALLOWED_ORIGINS=http://localhost," + origin).join("\n"));
+    const result = spawnSync(bash, ["-c", 'systemctl() { return 1; }; curl() { printf 200; }; APP_DIR="$PWD" ENV_FILE="$PWD/.env.runtime" APP_USER=root CHECK_PUBLIC_URL="HTTPS://Console.Example.Test:443/console/" source "$1"',
+      "check", resolve("deploy/check.sh").replaceAll("\\", "/")], { cwd: dir, encoding: "utf8" });
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(readFileSync(join(dir, "probe-origin"), "utf8")).toBe(origin);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 it.each(["wrong-origin", "no-auth", "tcp-only"] as const)("rejects a listening but broken %s gateway", async mode => {

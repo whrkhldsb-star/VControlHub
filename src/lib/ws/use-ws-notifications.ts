@@ -7,18 +7,13 @@
 
 import {
 	useWsClientSnapshot,
+	type WsClientSnapshot,
 	type WsMessage,
 	type WsNotification,
 } from "./ws-client-store";
 
 export type { WsMessage, WsNotification };
 
-type UseWsNotificationsReturn = {
-	connected: boolean;
-	lastNotification: WsNotification | null;
-	unreadCount: number;
-};
-
-export function useWsNotifications(): UseWsNotificationsReturn {
+export function useWsNotifications(): WsClientSnapshot {
 	return useWsClientSnapshot();
 }

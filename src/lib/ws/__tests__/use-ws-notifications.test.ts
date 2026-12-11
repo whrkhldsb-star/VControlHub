@@ -110,6 +110,26 @@ describe("useWsNotifications", () => {
 
   });
 
+  it("needs a valid count on each connection, including an authoritative zero", () => {
+    const { result } = renderHook(() => useWsNotifications());
+    const first = FakeWebSocket.instances.at(-1)!;
+    act(() => first.fakeOpen());
+    act(() => first.fakeMessage(JSON.stringify({ type: "unread_count", count: -1 })));
+    expect(result.current).toMatchObject({ connected: true, hasInitialCount: false });
+    act(() => first.fakeMessage(JSON.stringify({ type: "unread_count", count: 0, asOfUs: 10 })));
+    expect(result.current).toMatchObject({ unreadCount: 0, hasInitialCount: true });
+    act(() => first.fakeClose());
+    expect(result.current.hasInitialCount).toBe(false);
+    act(() => vi.advanceTimersByTime(30_000));
+    const second = FakeWebSocket.instances.at(-1)!;
+    expect(second).not.toBe(first);
+    act(() => second.fakeOpen());
+    act(() => first.fakeMessage(JSON.stringify({ type: "unread_count", count: 5, asOfUs: 20 })));
+    expect(result.current).toMatchObject({ connected: true, hasInitialCount: false });
+    act(() => second.fakeMessage(JSON.stringify({ type: "unread_count", count: 4, asOfUs: 30 })));
+    expect(result.current).toMatchObject({ unreadCount: 4, hasInitialCount: true });
+  });
+
   it("keeps the newest unread count when an older one arrives later", () => {
     // Mark-all-read counted 0, then a new notification counted 1; the 0 was
     // delivered last and hid the new notification's badge.

@@ -11,6 +11,7 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
 import { UI_INPUT } from "@/lib/ui/classes";
 
 import { SHARE_EXPIRY_CHOICES, SHARE_MAX_EXPIRY_HOURS, type ShareExpiryChoice } from "./share-policy-fields";
@@ -96,6 +97,8 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
 	const [password, setPassword] = useState("");
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const dirty = name !== (share.name ?? "") || expiry !== "keep" || maxDownloads !== String(share.maxDownloads ?? "") || passwordMode !== "keep";
+	const { requestDiscard, discardDialog } = useUnsavedChangesGuard({ dirty, onDiscard: onClose });
 
 	const currentExpiry = share.expiresAt ? formatDateTime(share.expiresAt, locale) : t("shares.neverExpires");
 
@@ -127,15 +130,15 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
 	};
 
 	return (
-		<Dialog
+		<><Dialog
 			open
 			size="md"
 			busy={saving}
-			onClose={onClose}
+			onClose={requestDiscard}
 			title={t("sharesPage.edit.title")}
 			description={t("sharesPage.edit.description")}
 			footer={<>
-				<ActionButton variant="secondary" disabled={saving} onClick={onClose}>{t("common.cancel")}</ActionButton>
+				<ActionButton variant="secondary" disabled={saving} onClick={requestDiscard}>{t("common.cancel")}</ActionButton>
 				<ActionButton type="submit" form={`share-edit-${share.id}`} loading={saving}>
 					{saving ? t("sharesPage.edit.saving") : t("sharesPage.edit.save")}
 				</ActionButton>
@@ -215,7 +218,7 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
 							<SegmentedControl
 								ariaLabel={t("sharesPage.create.password")}
 								value={passwordMode}
-								onChange={(next) => setPasswordMode(next)}
+								onChange={(next) => { setPasswordMode(next); if (next !== "set") setPassword(""); }}
 								options={[
 									{ value: "keep" as const, label: t(share.hasPassword ? "sharesPage.edit.password.keep" : "sharesPage.edit.password.none") },
 									{ value: "set" as const, label: t("sharesPage.edit.password.set") },
@@ -241,6 +244,6 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
 					</>
 				)}
 			</form>
-		</Dialog>
+		</Dialog>{discardDialog}</>
 	);
 }

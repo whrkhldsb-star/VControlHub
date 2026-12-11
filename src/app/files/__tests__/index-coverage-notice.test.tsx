@@ -46,8 +46,15 @@ describe("IndexCoverageNotice", () => {
     await user.click(screen.getByRole("button", { name: "Index subfolders now" }));
 
     expect(reindex).toHaveBeenCalledWith({ nodeId: undefined, path: undefined });
-    expect(await screen.findByText(/The index may be partial: indexing stopped at its limit after 1000 folders/)).toBeInTheDocument();
+    expect(await screen.findByText(/the time or folder limit was reached after 1000 folders/)).toHaveTextContent("Open a narrower folder");
     expect(screen.queryByText(/Index complete/)).not.toBeInTheDocument();
+  });
+
+  it("directs a depth-limited walk to a deeper folder instead of repeating from the same root", async () => {
+    reindex.mockResolvedValueOnce({ ok: true, directories: 17, created: 0, updated: 0, deleted: 0, partial: true, reasons: ["depthLimit"], errorCount: 0 });
+    renderWithI18n(<IndexCoverageNotice nodeId="n" path="photos" />, { locale: "en" });
+    await userEvent.click(screen.getByRole("button", { name: "Index subfolders now" }));
+    expect(await screen.findByText(/depth limit was reached/)).toHaveTextContent("Open a deeper folder and index its subfolders there");
   });
 
   it("names the folders that could not be read, with the first reason", async () => {

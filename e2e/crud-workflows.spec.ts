@@ -108,7 +108,7 @@ test("ticket create and dynamic detail page", async ({ page }, testInfo) => {
 	await expect(link).toBeVisible();
 	await link.click();
 	await expect(page).toHaveURL(/\/tickets\/[^/]+$/);
-	await expect(page.getByRole("heading", { name: marker, exact: true })).toBeVisible();
+	await expect(page.getByRole("heading", { level: 1, name: marker, exact: true })).toBeVisible();
 	await inspectDetailLayouts(page, testInfo, "ticket-detail");
 });
 

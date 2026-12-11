@@ -31,6 +31,7 @@ import { Plus } from "@/components/icons";
 // csrfFetch kept in hook
 
 type Props = {
+	userId?: string;
 	initialMonth: string;
 	initialCurrency: CostCurrency;
 	initialSummary: CostSummary | null;
@@ -46,6 +47,7 @@ type Props = {
 };
 
 export function CostPageClient({
+	userId,
 	initialMonth,
 	initialCurrency,
 	initialSummary,
@@ -283,7 +285,7 @@ export function CostPageClient({
 					onPageChange={(nextPage) => void state.fetchEntries(month, nextPage)}
 				/>
 			) : null}
-			<CostBudgetPanel selectedBudget={selectedBudget} initialBudgets={initialBudgets} canManage={canManage} currencies={availableCurrencies} refreshToken={state.refreshCount} />
+			<CostBudgetPanel userId={userId} selectedBudget={selectedBudget} initialBudgets={initialBudgets} canManage={canManage} currencies={availableCurrencies} refreshToken={state.refreshCount} />
 			<CostCloudBillingPanel
 				initialAccounts={initialBillingAccounts}
 				canManage={canManage}

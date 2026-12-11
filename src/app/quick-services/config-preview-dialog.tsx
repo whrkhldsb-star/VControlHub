@@ -33,6 +33,7 @@ type ConfigPreviewLike = {
 	item: ConfigPreviewItemLike;
 	port: number;
 	targetLabel?: string;
+	reviewChanged?: boolean;
 };
 
 type ConfigPreviewDialogProps = {
@@ -93,6 +94,7 @@ export function ConfigPreviewDialog({
 				</ActionButton>
 			</>}
 		>
+			{configPreview.reviewChanged && <Notice tone="warning" compact>{t("qsPage.reviewChanged")}</Notice>}
 			<div data-inset className="grid gap-2 p-3 text-xs text-[var(--text-secondary)]">
 				<div>
 					<span className="text-[var(--text-muted)]">{fieldService}</span>

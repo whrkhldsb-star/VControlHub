@@ -7,7 +7,7 @@ import { commandRequestHref } from "@/lib/ui/deep-links";
 import Link from "next/link";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { canRollbackSourceCommand, canSelfApproveDeployments, listDeploymentRuns, listDeploymentTemplates } from "@/lib/deployment/service";
+import { canRollbackSourceCommand, canSelfApproveDeployments, listDeploymentRuns, listDeploymentTemplatePage } from "@/lib/deployment/service";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { OperationLiveRefresh } from "@/app/operation-tasks/operation-live-refresh";
 import { CommandOutputButton } from "@/app/operation-tasks/command-output-button";
@@ -24,7 +24,6 @@ import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
 import { Disclosure } from "@/components/ui/disclosure";
 
 import { ButtonLink } from "@/components/action-button";
-import { localizeBuiltinTemplate } from "@/lib/command-template/builtin-labels";
 export const dynamic = "force-dynamic";
 
 /** One mapping for every deployment/rollback status pill on this page. */
@@ -71,14 +70,13 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 	const formSuccess = params?.success === "1" || params?.success === "true";
 	const canReadBodies = (owner: string | null) => sessionHasPermission(session, "command:read") &&
 		canReadCommandBody(session.userId, owner, sessionHasPermission(session, "command:approve"));
-	const [canSelfApprove, runs, templates] = await Promise.all([
+	const [canSelfApprove, runs, templatePage] = await Promise.all([
 		canRun ? canSelfApproveDeployments(session) : Promise.resolve(false),
 		listDeploymentRuns(session, {
 			skip: (page - 1) * RUNS_PAGE_SIZE,
 			take: RUNS_PAGE_SIZE + 1,
 		}),
-		listDeploymentTemplates(session).then((rows) => rows.map((row) => localizeBuiltinTemplate(row, (key) => t(key, locale)))),
-
+		canRun && canReadServers ? listDeploymentTemplatePage(session, tr) : null,
 	]);
 	const hasNextPage = runs.length > RUNS_PAGE_SIZE;
 	const visibleRuns = runs.slice(0, RUNS_PAGE_SIZE).map(run => ({
@@ -128,13 +126,10 @@ export default async function DeploymentsPage({ searchParams }: { searchParams?:
 			{formSuccess && !formError && latestRun && (
 				<Notice tone="success" className="mb-6">{tr("deploymentsPage.page.submitSuccess")}</Notice>
 			)}
-			{canRun && canReadServers && (
+			{templatePage && (
 				<div className="mb-5">
 					<SurfacePanel title={tr("deploymentsPage.page.launchSection.title")} description={tr("deploymentsPage.page.launchSection.desc")}>
-						<DeploymentLaunchForm canCreateCommand={canCreateCommand} canManagePolicy={isGlobalTeamManager(session)} templates={templates.map(row => ({
-							id: row.id, name: row.name, description: row.description,
-							command: (row.isBuiltin || canReadBodies(row.createdById)) ? row.command : "", variables: row.variables,
-						}))} />
+						<DeploymentLaunchForm canCreateCommand={canCreateCommand} canManagePolicy={isGlobalTeamManager(session)} {...templatePage} />
 					</SurfacePanel>
 				</div>
 			)}

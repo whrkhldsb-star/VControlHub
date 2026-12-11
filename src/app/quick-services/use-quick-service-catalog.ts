@@ -13,6 +13,7 @@ import {
   localizeCatalogItem,
 } from "./quick-services-shared";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { ApiError } from "@/lib/http/api-client-error";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 
 export type QuickServiceServerOption = {
@@ -40,20 +41,23 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
   const [hostName, setHostName] = useState("");
   const [quickServicePublicHost, setQuickServicePublicHost] = useState(QUICK_SERVICE_PUBLIC_HOST);
 
-  const catalogServerRef = useRef(selectedServerId);
+  const catalogAccess = useRef({ serverId: selectedServerId, denied: false });
 
   useEffect(() => {
-    catalogServerRef.current = selectedServerId;
+    catalogAccess.current = { serverId: selectedServerId, denied: false };
   }, [selectedServerId]);
 
-  const fetchCatalog = useCallback(async () => {
+  const fetchCatalog = useCallback(async ({ retry = false } = {}) => {
     const serverAtFetch = selectedServerId;
+    const access = catalogAccess.current;
+    if (access.serverId !== serverAtFetch || (access.denied && !retry)) return;
     try {
       const qs = serverAtFetch
         ? `?serverId=${encodeURIComponent(serverAtFetch)}`
         : "";
       const data = await csrfFetch(`/api/quick-services${qs}`);
-      if (catalogServerRef.current !== serverAtFetch) return;
+      if (catalogAccess.current !== access) return;
+      setLoading(false);
       if (serverAtFetch && !data.servers?.some((s: QuickServiceServerOption) => s.id === serverAtFetch)) {
         setServers(data.servers ?? []);
         setError(t("qsPage.invalidTarget"));
@@ -68,6 +72,7 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
         else setError(t("qsPage.noInstallTargets"));
         return;
       }
+      access.denied = false;
       setError(null);
       setCatalog(data.catalog ?? []);
       setRemoteCatalog(data.remoteCatalog ?? []);
@@ -84,16 +89,24 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
         // sit on it by default — the first catalog load would 403 and the page
         // would render an error instead of their own nodes. The initial state is
         // "" because the server list is not known until this response arrives.
-        if (!canManageHubHost && !catalogServerRef.current && options.length > 0) {
+        if (!canManageHubHost && !serverAtFetch && options.length > 0) {
           setSelectedServerId(options[0]!.id);
         }
       }
       if (typeof data.publicHost === "string") setQuickServicePublicHost(data.publicHost);
+      return ((data.remoteCatalog ?? []) as CatalogItem[]).map((item) => localizeCatalogItem(item, t));
     } catch (err) {
-      if (catalogServerRef.current !== serverAtFetch) return;
+      if (catalogAccess.current !== access) return;
+      setLoading(false);
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        // An older in-flight success must not restore these rows and restart the interval after a denial.
+        catalogAccess.current = { serverId: serverAtFetch, denied: true };
+        setCatalog([]);
+        setRemoteCatalog([]);
+        setUsedPorts([]);
+        setDockerStatus(null);
+      }
       setError(getErrorMessage(err, t("qsPage.loadFailedFallback")));
-    } finally {
-      if (catalogServerRef.current === serverAtFetch) setLoading(false);
     }
   }, [selectedServerId, t, canManageHubHost, setSelectedServerId]);
 
@@ -119,8 +132,10 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
 
   /* eslint-disable react-hooks/set-state-in-effect -- catalog bootstrap + hostName browser capability read. */
   useEffect(() => {
-    setLoading(true);
-    void fetchCatalog();
+    if (!catalogAccess.current.denied) {
+      setLoading(true);
+      void fetchCatalog();
+    }
     void fetchSources();
   }, [fetchCatalog, fetchSources]);
 

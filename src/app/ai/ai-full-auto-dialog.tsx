@@ -41,8 +41,10 @@ export function AiFullAutoDialog({
 }) {
 	const { t } = useI18n();
 	const options = fullAutoTtlOptions(maxTtlMinutes);
-	// The default when offered; otherwise never a longer window than the default (a week is chosen, not fallen into).
-	const [ttl, setTtl] = useState(() => defaultFullAutoTtl({ maxFullAutoTtlMinutes: maxTtlMinutes, defaultFullAutoTtlMinutes: defaultTtlMinutes }));
+	const [chosenTtl, setTtl] = useState<number | null>(null);
+	// A refreshed platform ceiling can invalidate a selection while the dialog is open.
+	const ttl = chosenTtl !== null && options.includes(chosenTtl) ? chosenTtl
+		: defaultFullAutoTtl({ maxFullAutoTtlMinutes: maxTtlMinutes, defaultFullAutoTtlMinutes: defaultTtlMinutes });
 	const duration = (minutes: number) => formatTtlDuration(minutes, t);
 
 	return (

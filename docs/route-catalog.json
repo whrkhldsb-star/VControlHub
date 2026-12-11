@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T05:55:00.808Z",
+  "generatedAt": "2026-12-11T11:19:18.674Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -1566,13 +1566,15 @@
       "path": "/api/backups",
       "file": "src/app/api/backups/route.ts",
       "methods": [
+        "DELETE",
         "GET",
         "POST"
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "backup:create",
-        "backup:read"
+        "backup:read",
+        "backup:restore"
       ]
     },
     {
@@ -2947,6 +2949,7 @@
       "methods": [
         "DELETE",
         "GET",
+        "PATCH",
         "POST"
       ],
       "guardMode": "withApiRoute",

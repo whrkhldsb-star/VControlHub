@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { BusinessError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { config } from "@/lib/config/env";
+import { wsOriginAllowed } from "@/lib/auth/ws-origin";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import { assertRdpHostAllowed, assertRdpNameCertificatePolicy, resolveRdpConnectAddress } from "./protocol";
 import { t } from "@/lib/i18n/service-translations";
@@ -24,11 +25,7 @@ export const rdpEndpointHash = (server: Server) => hashRdpValue(JSON.stringify([
 // a case-sensitive compare here drifted from ssh-ws-proxy's lowercased match:
 // "https://Example.com" was accepted by one and rejected by the other.
 export function rdpOriginAllowed(origin: string) {
-  const normalized = origin.trim().toLowerCase();
-  return Boolean(
-    normalized &&
-      config.ssh.wsAllowedOrigins.some((allowed) => allowed.trim().toLowerCase() === normalized),
-  );
+  return wsOriginAllowed(origin, config.ssh.wsAllowedOrigins);
 }
 /**
  * A node a desktop may be opened on. `resolvedAddress` is set for a node registered by host name: the one

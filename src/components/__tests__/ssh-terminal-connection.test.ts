@@ -234,6 +234,15 @@ describe("SSH terminal connection", () => {
 		connection.dispose();
 	});
 
+	it.each([["GATEWAY_ORIGIN_NOT_CONFIGURED", "Check SSH_WS_ALLOWED_ORIGINS"], ["other", "sshTerminalModal.errTokenFetchFailed"]])(
+		"shows only the public origin refusal (%s)", async (reason, expected) => {
+			const refused = setup({ token: () => Promise.reject(new ApiError(403, { reason, message: "Check SSH_WS_ALLOWED_ORIGINS" })) });
+			refused.connection.start();
+			await flush();
+			expect(refused.last()).toMatchObject({ status: "error", message: expected, waitingForUser: true });
+			refused.connection.dispose();
+		});
+
 	it("treats an expired login as final but a failed token request as transient", async () => {
 		const expired = setup({ token: () => Promise.reject(new ApiError(401, { error: "unauthorized" })) });
 		expired.connection.start();

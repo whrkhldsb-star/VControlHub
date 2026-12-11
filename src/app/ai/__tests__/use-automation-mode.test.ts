@@ -83,6 +83,13 @@ describe("useAutomationMode", () => {
 		expect(result.current.fullAutoDialogOpen).toBe(false);
 	});
 
+	it("caps a submitted Full auto duration at the page's current limit", async () => {
+		const { result } = setup(conv(), { ...allModes, maxFullAutoTtlMinutes: 60 });
+		act(() => { result.current.requestMode("FULL_AUTO"); });
+		await act(async () => { await result.current.confirmFullAuto(10_080); });
+		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "FULL_AUTO", automationModeTtlMinutes: 60 }]]);
+	});
+
 	it("keeps the dialog open when the server refuses Full auto", async () => {
 		fetchMock.mockRejectedValueOnce(new Error("forbidden"));
 		const { result, addToast } = setup(conv());
@@ -92,37 +99,35 @@ describe("useAutomationMode", () => {
 		expect(addToast).toHaveBeenCalledWith("error", "forbidden");
 	});
 
+	it("withdraws an open confirmation when the grant setting becomes unreadable", async () => {
+		const activeConv = conv();
+		const addToast = vi.fn();
+		const updated = vi.fn();
+		const { result, rerender } = renderHook(({ caps }) => useAutomationMode({ activeConv, caps, onConversationUpdated: updated, addToast }), { initialProps: { caps: allModes } });
+		act(() => result.current.requestMode("FULL_AUTO"));
+		expect(result.current.fullAutoDialogOpen).toBe(true);
+		rerender({ caps: { ...allModes, maxFullAutoTtlMinutes: null } });
+		expect(result.current.fullAutoDialogOpen).toBe(false);
+		await act(async () => { result.current.requestMode("FULL_AUTO"); await result.current.confirmFullAuto(30); });
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(addToast).toHaveBeenCalledWith("error", result.current.fullAutoLockMessage);
+		await act(async () => result.current.requestMode("AUTO"));
+		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "AUTO" }]]);
+	});
+
 	it("drops back to Confirm in one call", async () => {
 		const { result } = setup(conv({ automationMode: "FULL_AUTO", automationModeExpiresAt: new Date(Date.now() + 60_000).toISOString() }));
 		await act(async () => { result.current.dropToConfirm(); });
 		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "ASSISTED" }]]);
 	});
 
-	it("cycles with Shift+Tab, asks before Full auto, and moves on when that is dismissed", async () => {
-		const { result, rerender } = setup(conv({ automationMode: "ASSISTED" }));
-		let handled = false;
-		await act(async () => { handled = result.current.cycleMode(); });
-		expect(handled).toBe(true);
-		expect(patchBodies().at(-1)).toEqual(["/api/ai/conversations/conv-1", { automationMode: "AUTO" }]);
-
-		rerender({ activeConv: conv({ automationMode: "AUTO" }) });
-		await act(async () => { result.current.cycleMode(); });
-		// Full auto is never entered by a key press alone.
+	it("keeps the current mode when Full auto is dismissed", () => {
+		const { result } = setup(conv({ automationMode: "AUTO" }));
+		act(() => { result.current.requestMode("FULL_AUTO"); });
 		expect(result.current.fullAutoDialogOpen).toBe(true);
-		expect(patchBodies()).toHaveLength(1);
 		act(() => { result.current.closeFullAutoDialog(); });
-
-		// The next press wraps around to Manual instead of opening the dialog again (three tiers: no Plan).
-		await act(async () => { result.current.cycleMode(); });
 		expect(result.current.fullAutoDialogOpen).toBe(false);
-		expect(patchBodies().at(-1)).toEqual(["/api/ai/conversations/conv-1", { automationMode: "ASSISTED" }]);
-	});
-
-	it("leaves Shift+Tab alone when there is nothing to cycle (server tools off, a single mode)", () => {
-		const off = setup(conv({ hostingEnabled: false }));
-		expect(off.result.current.cycleMode()).toBe(false);
-		const single = setup(conv(), { ...allModes, aiMaxAutomationMode: "plan" });
-		expect(single.result.current.cycleMode()).toBe(false);
+		expect(result.current.requested).toBe("AUTO");
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 

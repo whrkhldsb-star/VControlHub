@@ -7,8 +7,7 @@
  * (tooltip, and the hint line on focus or hover) instead of disappearing. When the mode in effect is lower than
  * the one chosen (a lowered ceiling, a revoked permission, an ended Full auto window) a badge says so, and
  * `AiModeCapBanner` explains a cap with the way to lift it. A legacy PLAN_ONLY conversation shows as Manual with a
- * "read-only plan" badge; choosing Manual moves it to ASSISTED. Shift+Tab in the composer cycles through the
- * permitted tiers (see AiInputArea).
+ * "read-only plan" badge; choosing Manual moves it to ASSISTED.
  *
  * The hint line takes one line on wider screens; on a phone it is folded behind the info button so the composer
  * keeps its height and the transcript stays readable.
@@ -27,7 +26,6 @@ import {
 	type AutomationMode,
 	type EffectiveMode,
 	type ModeCapNotice,
-	permittedModes,
 	tierOf,
 } from "./ai-automation-mode";
 import { modeLockMessage } from "./hooks/use-automation-mode";
@@ -55,7 +53,6 @@ export function AiModeSwitcher({
 	busy = false,
 	onRequestMode,
 	className,
-	showShortcutHint = true,
 	inline = false,
 }: {
 	capabilities: AiCapabilities;
@@ -65,7 +62,6 @@ export function AiModeSwitcher({
 	busy?: boolean;
 	onRequestMode: (mode: AutomationMode) => void;
 	className?: string;
-	showShortcutHint?: boolean;
 	/**
 	 * Lay the parts out in the parent's wrapping row (the composer toolbar): the tiers and badges sit beside the pinned
 	 * servers, and the hint takes its own line at the end of the row.
@@ -90,7 +86,6 @@ export function AiModeSwitcher({
 	const downgraded = hostingEnabled && effective.downgraded && effective.reasons.length > 0;
 	// A stored PLAN_ONLY conversation (not a cap): it shows as Manual, read-only until Manual is chosen.
 	const legacyPlan = hostingEnabled && !downgraded && effective.effective === "PLAN_ONLY";
-	const canCycle = hostingEnabled && permittedModes(capabilities).length > 1;
 	const selectedTier = tierOf(requested);
 
 	return (
@@ -166,9 +161,6 @@ export function AiModeSwitcher({
 			>
 				<Info size={14} aria-hidden />
 			</button>
-			{showShortcutHint && canCycle ? (
-				<span className="hidden text-[11px] text-[var(--text-muted)] lg:inline">{t("aiPage.mode.shortcutHint")}</span>
-			) : null}
 			{/* One line on wider screens (the full text in its title); behind the info button on phones. */}
 			<p
 				id={hintId}

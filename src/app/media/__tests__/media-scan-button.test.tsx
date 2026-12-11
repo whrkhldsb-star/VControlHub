@@ -1,106 +1,83 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { MediaScanButton } from "../media-scan-button";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
-
-const refreshMock = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: refreshMock }),
-}));
-
-const completeIndex = { indexing: { nodes: 1, directories: 5, partial: false, errorCount: 0, reasons: [] } };
+vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+const router = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+const url = "/api/media?job=1";
+const base = { id: "job1", startedAt: new Date().toISOString(), error: null };
+const running = (stage: string) => ({ job: { ...base, status: "RUNNING", stage, result: null } });
+function complete(directories = 5, reasons: string[] = [], errorCount = 0) {
+  return { job: { ...base, status: "COMPLETED", result: { scanned: 4, upserted: 3, removed: 2, created: 1, updated: 1, unchanged: 1,
+    byType: { image: 2, video: 1, audio: 0 }, durationMs: 12670, indexing: { nodes: 1, directories, partial: reasons.length > 0, errorCount, reasons } } } };
+}
 
 describe("MediaScanButton", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
+  beforeEach(() => { vi.mocked(csrfFetch).mockReset(); router.refresh.mockClear(); });
 
-  it("indexes the folders, then scans, and reports what the scan did (S3-6)", async () => {
+  it("enqueues once, reopens the existing job, shows both stages and the persisted counters", async () => {
     const user = userEvent.setup();
-    let finishIndexing: (value: unknown) => void = () => undefined;
-    vi.mocked(csrfFetch)
-      .mockImplementationOnce(() => new Promise((resolve) => { finishIndexing = resolve; }))
-      .mockResolvedValueOnce({
-        scanned: 4,
-        upserted: 3,
-        removed: 2,
-        created: 1,
-        updated: 1,
-        unchanged: 1,
-        byType: { image: 2, video: 1, audio: 0 },
-        durationMs: 120,
-      });
-
-    render(<MediaScanButton />);
-
+    let finish!: (value: unknown) => void;
+    vi.mocked(csrfFetch).mockResolvedValueOnce({ job: null }).mockResolvedValueOnce(running("indexing"))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const view = render(<MediaScanButton />);
+    expect(csrfFetch).toHaveBeenCalledWith(url, expect.objectContaining({ params: { scope: "all" } }));
     await user.click(screen.getByRole("button", { name: "扫描媒体索引" }));
-
-    // The stage under way is named while it runs, instead of one long silent wait.
     expect(await screen.findByText(/第 1 步，共 2 步：正在索引存储文件夹/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "正在扫描…" })).toBeDisabled();
-    finishIndexing(completeIndex);
+    expect(csrfFetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/media\?job=1&requestKey=.+/), { method: "POST", expectedTeamId: null });
+    const expectPoll = () => expect(csrfFetch).toHaveBeenLastCalledWith(url + "&id=job1", expect.objectContaining({ signal: expect.any(AbortSignal), params: { scope: "all" } }));
+    // Rendering the stage precedes the polling effect. Check the actual request before unmounting.
+    await waitFor(expectPoll);
+    const signal = vi.mocked(csrfFetch).mock.calls.at(-1)?.[1]?.signal;
+    view.unmount(); expect(signal?.aborted).toBe(true);
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenNthCalledWith(2, "/api/media?index=0", { method: "POST" }));
-    expect(csrfFetch).toHaveBeenNthCalledWith(1, "/api/media?scan=0", { method: "POST" });
-    expect(await screen.findByRole("status")).toHaveTextContent(
-      "扫描完成：发现 4 个媒体文件，更新 3 条索引，清理 2 条失效索引",
-    );
-    expect(screen.getByText(/新增 1 条，更新 1 条，未变 1 条；图片 2、视频 1、音频 0；索引了 5 个文件夹/)).toBeInTheDocument();
-    expect(refreshMock).toHaveBeenCalledTimes(1);
+    vi.mocked(csrfFetch).mockResolvedValueOnce(running("scanning")).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    render(<MediaScanButton />);
+    expect(await screen.findByText(/第 2 步，共 2 步：正在扫描媒体文件/)).toBeInTheDocument();
+    await waitFor(expectPoll);
+    await act(async () => finish(complete()));
+    expect(screen.getByRole("status")).toHaveTextContent("扫描完成：发现 4 个媒体文件，更新 3 条索引，清理 2 条失效索引");
+    expect(screen.getByText(/新增 1 条，更新 1 条，未变 1 条；图片 2、视频 1、音频 0；索引了 5 个文件夹，用时 13 秒/)).toBeInTheDocument();
+    expect(vi.mocked(csrfFetch).mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+    expect(router.refresh).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
-  // S3-P1-6: the scan indexes the storage folders first, within limits. When that stopped early the
-  // library below is not everything there is, and the page has to say so.
-  it("says the index may be partial when the folder indexing stopped at its limit", async () => {
-    const user = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ indexing: { nodes: 1, directories: 2000, partial: true, errorCount: 0, reasons: ["directoryLimit"] } })
-      .mockResolvedValueOnce({ scanned: 4, upserted: 4, removed: 0 });
-
-    render(<MediaScanButton />);
-    await user.click(screen.getByRole("button", { name: "扫描媒体索引" }));
-
-    expect(await screen.findByRole("note")).toHaveTextContent("文件索引可能不完整：本次已索引 2000 个文件夹后达到上限");
-    expect(screen.getByRole("status")).toHaveTextContent("扫描完成：发现 4 个媒体文件");
+  it.each([
+    ["directoryLimit", "time or folder limit was reached after 17 folders"],
+    ["timeLimit", "time or folder limit was reached after 17 folders"],
+    ["depthLimit", "depth limit was reached after 17 folders. Open a deeper folder in Files"],
+  ])("restores %s and per-folder errors from a completed scan", async (reason, explanation) => {
+    vi.mocked(csrfFetch).mockResolvedValueOnce(complete(17, [reason, "errors"], 3));
+    render(<MediaScanButton />, { locale: "en" });
+    expect(await screen.findByRole("note")).toHaveTextContent(explanation);
+    expect(screen.getByRole("note")).toHaveTextContent("3 could not be read");
+    expect(router.refresh).not.toHaveBeenCalled();
   });
 
-  it("names unreadable folders, and says nothing extra after a complete index", async () => {
-    const user = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ indexing: { nodes: 2, directories: 12, partial: true, errorCount: 3, reasons: ["errors"] } })
-      .mockResolvedValueOnce({ scanned: 1, upserted: 1 })
-      .mockResolvedValueOnce({ indexing: { nodes: 2, directories: 15, partial: false, errorCount: 0, reasons: [] } })
-      .mockResolvedValueOnce({ scanned: 1, upserted: 0 });
-
-    render(<MediaScanButton />);
-    await user.click(screen.getByRole("button", { name: "扫描媒体索引" }));
-    expect(await screen.findByRole("note")).toHaveTextContent("其中 3 个文件夹无法读取");
-
-    await user.click(screen.getByRole("button", { name: "扫描媒体索引" }));
-    await waitFor(() => expect(screen.queryByRole("note")).not.toBeInTheDocument());
+  it("reports an execution failure and permits a new scan", async () => {
+    vi.mocked(csrfFetch).mockResolvedValueOnce(running("scanning"))
+      .mockResolvedValueOnce({ job: { ...base, status: "FAILED", error: "Permission revoked" } });
+    render(<MediaScanButton />, { locale: "en" });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Permission revoked");
+    expect(screen.getByRole("button", { name: "Scan media index" })).toBeEnabled();
   });
 
-  it("surfaces media scan failures and re-enables the button", async () => {
-    const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("存储索引读取失败"));
-
-    render(<MediaScanButton />);
-
-    await user.click(screen.getByRole("button", { name: "扫描媒体索引" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "存储索引读取失败",
-    );
-    // A failed first stage does not start the second.
-    expect(csrfFetch).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "扫描媒体索引" })).toBeEnabled();
-    expect(refreshMock).not.toHaveBeenCalled();
+  it("reuses the admission token after a lost POST response", async () => {
+    vi.mocked(csrfFetch).mockResolvedValueOnce({ job: null }).mockRejectedValueOnce(new Error("Network unavailable"))
+      .mockResolvedValueOnce(complete());
+    render(<MediaScanButton />, { locale: "en" });
+    await userEvent.click(screen.getByRole("button", { name: "Scan media index" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Network unavailable");
+    await userEvent.click(screen.getByRole("button", { name: "Scan media index" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Scan complete"));
+    const posts = vi.mocked(csrfFetch).mock.calls.filter(([, init]) => init?.method === "POST");
+    expect(posts).toHaveLength(2); expect(posts[1]).toEqual(posts[0]);
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 });

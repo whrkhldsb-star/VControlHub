@@ -20,7 +20,8 @@ import { createHash } from "node:crypto";
 import { shellQuote } from "@/lib/shell-quote";
 
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
-import { lockForTransaction, tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
+import { claimIdleBackupForPruning, lockBackupArtifactReader } from "./artifact-reader-claim";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -52,14 +53,10 @@ const offsiteUploadLogger = createLogger("backup-offsite-uploader");
 
 
 
-async function calculateFileSha256(filePath: string): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const hash = createHash("sha256");
-		const stream = createReadStream(filePath);
-		stream.on("data", (chunk) => hash.update(chunk));
-		stream.on("end", () => resolve(hash.digest("hex")));
-		stream.on("error", reject);
-	});
+async function calculateFileSha256(filePath: string, signal?: AbortSignal): Promise<string> {
+	const hash = createHash("sha256");
+	for await (const chunk of createReadStream(filePath, { signal })) hash.update(chunk);
+	return hash.digest("hex");
 }
 
 /**
@@ -287,7 +284,7 @@ export async function prepareOfflineRestore(input: {
 	projectRoot?: string;
 	component?: "database" | "files" | "all";
 	session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
-}): Promise<OfflineRestorePlan> {
+}): Promise<OfflineRestorePlan & { teamId: string | null }> {
 	const record = await getBackupRecord(input.id, input.session);
 	if (!record) {
 		throw new NotFoundError(t("backend.backup.recordNotFound"));
@@ -314,6 +311,7 @@ export async function prepareOfflineRestore(input: {
 	const isCompose = process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
 	if (isCompose) {
 		return {
+			teamId: record.teamId,
 			id: record.id,
 			type,
 			component,
@@ -336,6 +334,7 @@ export async function prepareOfflineRestore(input: {
 	const safetySnapshot = buildPortableBackupCommand({ projectRoot, outputPath: snapshotPath, type: snapshotType, restoreSnapshot: type === "FULL" && component !== "database" });
 	return {
 		id: record.id,
+		teamId: record.teamId,
 		type,
 		component,
 		filePath: record.filePath,
@@ -367,7 +366,17 @@ export type BackupDrillReport = {
 };
 
 /** Non-destructive restore drill: validates the restore artifact without changing data. */
-export async function drillBackupRecord(input: { id: string; projectRoot?: string; session?: Pick<import("@/lib/auth/session").SessionPayload, "userId" | "roles" | "currentTeamId"> }): Promise<BackupDrillReport> {
+type DrillInput = { id: string; projectRoot?: string; session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">; signal?: AbortSignal };
+export async function drillBackupRecord(input: DrillInput): Promise<BackupDrillReport> {
+	input.signal?.throwIfAborted();
+	const release = await lockBackupArtifactReader(input.id);
+	try {
+		input.signal?.throwIfAborted();
+		return await verifyDrill(input);
+	} finally { await release(); }
+}
+
+async function verifyDrill(input: DrillInput): Promise<BackupDrillReport> {
 	const started = new Date();
 	const record = await getBackupRecord(input.id, input.session);
 	if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
@@ -378,13 +387,15 @@ export async function drillBackupRecord(input: { id: string; projectRoot?: strin
 	const backupPath = resolveBackupPath(projectRoot, record.filePath);
 	const info = await statBackupArtifact(backupPath);
 	if (!info.isFile() || info.size <= 0) throw new BusinessError(t("backend.backup.artifactEmpty"));
-	const actualChecksum = await calculateFileSha256(backupPath);
+	const actualChecksum = await calculateFileSha256(backupPath, input.signal);
 	if (actualChecksum !== record.checksumSha256) throw new BusinessError(t("backend.backup.checksumMismatch"));
 	const checks: BackupDrillReport["checks"] = [
 		{ name: "artifact", status: "passed", detail: `Readable regular file (${info.size} bytes)` },
 		{ name: "sha256", status: "passed", detail: actualChecksum },
 	];
-	await verifyBackupPayload(record.type, backupPath);
+	input.signal?.throwIfAborted();
+	await verifyBackupPayload(record.type, backupPath, input.signal);
+	input.signal?.throwIfAborted();
 	checks.push({ name: "gzip", status: "passed", detail: "Compressed stream integrity verified" });
 	if (record.type !== "DATABASE") checks.push({ name: "archive-index", status: "passed", detail: "All member paths and types verified" });
 	if (record.type !== "FILES") checks.push({
@@ -520,18 +531,7 @@ export async function pruneOldBackupRecordsNow(input: {
 		const record = observed.get(candidate.id)!;
 		// Commit the claim before touching the filesystem. A worker crash, even
 		// after unlink but before DB commit, leaves a resumable, non-retryable row.
-		const release = await tryAcquireAdvisoryLock("platform-backup-artifact", record.id);
-		if (!release) continue;
-		try {
-			input.signal?.throwIfAborted();
-			const claimed = await prisma.backupRecord.updateMany({
-				where: { id: record.id, status: record.status, updatedAt: record.updatedAt },
-				data: { status: "PRUNING" },
-			});
-			if (!claimed.count) continue;
-		} finally {
-			await release();
-		}
+		if (!await claimIdleBackupForPruning(record, input.signal)) continue;
 
 		try {
 			const artifactKey = backupArtifactKey(record.filePath);
@@ -539,11 +539,15 @@ export async function pruneOldBackupRecordsNow(input: {
 				// Two historical records can share a filename. Serialize their
 				// reference checks so the last committed removal unlinks the file.
 				await lockForTransaction(tx, "backup-retention-path", artifactKey);
+				input.signal?.throwIfAborted();
 				const removed = await tx.backupRecord.deleteMany({ where: { id: record.id, status: "PRUNING" } });
 				if (!removed.count) return "already-removed";
-				if (await hasBackupArtifactReference(tx, artifactKey)) return "shared";
+				const shared = await hasBackupArtifactReference(tx, artifactKey);
+				input.signal?.throwIfAborted();
+				if (shared) return "shared";
 				const fullPath = resolveBackupPath(projectRoot, record.filePath);
 				try {
+					input.signal?.throwIfAborted();
 					await rm(fullPath);
 					return "deleted";
 				} catch (error) {
@@ -556,6 +560,7 @@ export async function pruneOldBackupRecordsNow(input: {
 			if (outcome === "deleted") filesDeleted++;
 			else filesSkipped++;
 		} catch (error) {
+			input.signal?.throwIfAborted();
 			const message = error instanceof Error ? error.message : String(error);
 			fileErrors.push(`${candidate.id}: ${message.slice(0, 200)}`);
 			retentionLogger.warn("backup retention: cleanup failed", { backupId: record.id, error: message });

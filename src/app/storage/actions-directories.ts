@@ -30,7 +30,7 @@ import {
   normalizeStorageTargetDirectory,
 } from "@/lib/storage/path-utils";
 
-import type { StorageActionState } from "./actions-helpers";
+import { storagePermissionDenied, type StorageActionState } from "./actions-helpers";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
 import { moveSharePaths } from "@/lib/share-link/follow-path";
@@ -38,7 +38,7 @@ import { moveSharePaths } from "@/lib/share-link/follow-path";
 export async function createFolderAction(
   _prev: StorageActionState | null,
   formData: FormData,
-) {
+): Promise<StorageActionState> {
   return withServerActionLocale(() => createFolderActionImpl(_prev, formData));
 }
 
@@ -46,7 +46,8 @@ async function createFolderActionImpl(
   _prev: StorageActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("storage:write");
+  const session = await requirePermission("storage:write").catch(storagePermissionDenied);
+  if ("error" in session) return session;
 
   const t = await serverT();
   try {
@@ -203,7 +204,7 @@ async function createFolderActionImpl(
 export async function renameFileEntryAction(
   _prev: StorageActionState | null,
   formData: FormData,
-) {
+): Promise<StorageActionState> {
   return withServerActionLocale(() => renameFileEntryActionImpl(_prev, formData));
 }
 
@@ -211,7 +212,8 @@ async function renameFileEntryActionImpl(
   _prev: StorageActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("storage:write");
+  const session = await requirePermission("storage:write").catch(storagePermissionDenied);
+  if ("error" in session) return session;
 
   const t = await serverT();
   try {

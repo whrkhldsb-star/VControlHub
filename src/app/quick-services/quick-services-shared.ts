@@ -1,5 +1,6 @@
 export interface CatalogItem {
 	slug: string;
+	revision?: string;
 	name: string;
 	category: string;
 	icon: string;

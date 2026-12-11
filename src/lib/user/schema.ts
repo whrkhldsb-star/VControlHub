@@ -2,6 +2,11 @@ import { z } from "zod";
 
 import { USER_DISPLAY_NAME_MAX } from "./limits";
 
+// Check before trimming so control characters at either end cannot disappear during validation.
+export const userDisplayNameSchema = z.string()
+  .regex(/^[^\p{Cc}\u2028\u2029]*$/u, "Display name cannot contain control characters")
+  .trim().max(USER_DISPLAY_NAME_MAX, "Display name must be at most 80 characters");
+
 /* ── POST /api/users ─────────────────────────────────────────────────── */
 
 export const createUserSchema = z.object({
@@ -12,7 +17,7 @@ export const createUserSchema = z.object({
     .max(40, "Username must be at most 40 characters")
     .regex(/^[A-Za-z0-9_.-]+$/, "Username can only contain letters, numbers, underscores, dots, and hyphens"),
   password: z.string().min(8, "Password must be at least 8 characters").max(128, "Password must be at most 128 characters"),
-  displayName: z.string().trim().max(80, "Display name must be at most 80 characters").optional(),
+  displayName: userDisplayNameSchema.optional(),
   /** A platform administrator, or a customer account with its identity template. */
   account: z.discriminatedUnion("type", [
     z.object({ type: z.literal("admin") }),
@@ -40,14 +45,7 @@ export const updateUserSchema = z
       .min(8, "New password must be at least 8 characters")
       .max(128, "New password must be at most 128 characters")
       .optional(),
-    displayName: z
-      .string()
-      .trim()
-      // The sentence is a literal: the Chinese one is found by it (schema-copy.ts).
-      .max(USER_DISPLAY_NAME_MAX, "Display name must be at most 80 characters")
-      // A line break or another control character would break every list and audit row that shows the name.
-      .regex(/^[^\p{Cc}]*$/u, "Display name cannot contain control characters")
-      .optional(),
+    displayName: userDisplayNameSchema.optional(),
   })
   .refine(
     (data) =>

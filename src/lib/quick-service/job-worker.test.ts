@@ -90,6 +90,21 @@ describe("QuickService lifecycle job enqueue", () => {
 		expect(mocks.enqueueJob).not.toHaveBeenCalled();
 	});
 
+	it("does not reuse an install from another or unknown review, even on the same port", async () => {
+		const { SERVICE_CATALOG } = await import("./catalog");
+		const { ReviewChangedError } = await import("./template-revision");
+		const template = { ...SERVICE_CATALOG[0]!, slug: "community-demo" };
+		const payload = { action: "install" as const, slug: template.slug, template, customPort: 10001, revision: "current" };
+		for (const revision of ["previous", undefined]) {
+			mocks.findMany.mockResolvedValueOnce([{ id: "first", status: "RUNNING", payload: { ...payload, revision } }]);
+			await expect(enqueueQuickServiceJob({ title: "Install", payload })).rejects.toBeInstanceOf(ReviewChangedError);
+		}
+		const job = { id: "same", status: "RUNNING", payload };
+		mocks.findMany.mockResolvedValueOnce([job]);
+		await expect(enqueueQuickServiceJob({ title: "Install", payload })).resolves.toMatchObject({ job, reused: true });
+		expect(mocks.enqueueJob).not.toHaveBeenCalled();
+	});
+
 	it("enqueues a lifecycle job when the same slug has no active work", async () => {
 		const created = { id: "job_new", status: "PENDING", payload: { action: "sync", slug: "alist" } };
 		mocks.findMany.mockResolvedValueOnce([]);
@@ -129,6 +144,15 @@ describe("QuickService lifecycle job worker observability", () => {
 
 		await runQuickServiceJobWorkerOnce(undefined, "test");
 		expect(quickService.installService).toHaveBeenCalledWith(expect.objectContaining({ userId: "u_owner" }));
+	});
+
+	it("runs an already queued community install from its frozen template without a revision", async () => {
+		const { SERVICE_CATALOG } = await import("./catalog");
+		const template = { ...SERVICE_CATALOG[0]!, slug: "former-community-app", image: "example/archived:1", envJson: { CONFIG: "at-review" } };
+		mocks.claimNextJob.mockResolvedValueOnce({ id: "job_legacy", createdBy: "u_owner", payload: { action: "install", slug: template.slug, template, customPort: 10001 } });
+		vi.mocked(quickService.installService).mockResolvedValueOnce({ id: "svc_legacy", status: "running" } as never);
+		await runQuickServiceJobWorkerOnce(undefined, "test");
+		expect(quickService.installService).toHaveBeenCalledWith(expect.objectContaining({ template, customPort: 10001, userId: "u_owner" }));
 	});
 
 	it("records update progress and a log preview result for task-center triage", async () => {

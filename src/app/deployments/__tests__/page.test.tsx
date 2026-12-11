@@ -42,7 +42,7 @@ vi.mock("next/headers", () => ({
 vi.mock("@/lib/deployment/service", async (original) => ({
   ...(await original<typeof import("@/lib/deployment/service")>()),
   listDeploymentRuns: vi.fn().mockResolvedValue([]),
-  listDeploymentTemplates: vi.fn().mockResolvedValue([
+  listDeploymentTemplatePage: vi.fn().mockResolvedValue({ nextCursor: null, templates: [
     {
       id: "tmpl1",
       name: "Docker Compose 更新",
@@ -50,7 +50,7 @@ vi.mock("@/lib/deployment/service", async (original) => ({
       command: "cd {{project_dir}} && docker compose up -d",
       variables: ["project_dir"],
     },
-  ]),
+  ] }),
 }));
 
 const { loadTargets } = vi.hoisted(() => ({ loadTargets: vi.fn() }));

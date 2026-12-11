@@ -16,10 +16,18 @@ export const MAX_MUTATING_STEPS_FULL_AUTO = 20;
 export const MAX_MUTATING_STEPS_ANY_MODE = Math.max(MAX_MUTATING_STEPS_PER_TURN, MAX_MUTATING_STEPS_FULL_AUTO);
 /** AUTO may run a multi-target command unattended on at most this many servers (with canary + stop-on-failure). */
 export const MAX_AUTO_MULTI_TARGETS = 5;
-/** A Full auto window may last up to seven days (a maintenance week); the conversation can leave it at any moment. */
+/** Absolute request limit. The installation may set a shorter ceiling for new grants and renewals. */
 export const MAX_FULL_AUTO_TTL_MINUTES = 10_080;
 /** The window when none is chosen (an API client): half a working day. */
 export const DEFAULT_FULL_AUTO_TTL_MINUTES = 240;
+
+/** The request schema and installation setting each validate their inputs before a grant. */
+export function clampFullAutoTtlMinutes(requested: number | undefined, platformMax: number): number {
+  return Math.max(5, Math.min(requested ?? DEFAULT_FULL_AUTO_TTL_MINUTES, platformMax, MAX_FULL_AUTO_TTL_MINUTES));
+}
+
+/** A second identical successful read round asks Full auto to finish in text. */
+export const FULL_AUTO_IDENTICAL_READ_ROUNDS = 2;
 
 /** How many changes one user turn may run automatically in `mode` (none outside AUTO / FULL_AUTO). */
 export function maxMutatingStepsForMode(mode: AiAutomationMode): number {

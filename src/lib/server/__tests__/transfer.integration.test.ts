@@ -10,6 +10,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { prisma } from "@/lib/db";
 import { claimNextServerAgentJob, completeServerAgentJob, executeCommandWithAgent } from "../agent-service";
 import { transferServerToCustomer } from "../transfer";
+import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover with outstanding Agent and proxy access", () => {
   const id = `transfer-${randomUUID()}`;
@@ -34,6 +35,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
 
   afterAll(async () => {
     await closeTerminalRegistry();
+    await prisma.costEntry.deleteMany({ where: { id: { startsWith: id } } });
+    await prisma.server.deleteMany({ where: { id: id + "-ledger" } });
     await prisma.storageNode.deleteMany({ where: { id } });
     await prisma.setting.deleteMany({ where: { key: { startsWith: fileWriteFence(id) } } });
     await prisma.server.deleteMany({ where: { id } });
@@ -41,6 +44,24 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
     await prisma.user.deleteMany({ where: { id } });
     await prisma.team.deleteMany({ where: { id: { in: [oldTeam, newTeam] } } });
     await prisma.$disconnect();
+  });
+
+  it("moves current and future source rows and their adjustments, preserving prior and unrelated ownership", async () => {
+    const serverId = id + "-ledger";
+    await prisma.server.create({ data: { id: serverId, name: serverId, host: "ledger.test", username: "ops", teamId: oldTeam } });
+    const [year, month] = appTimeZoneDateKey().split("-").map(Number);
+    const date = (offset: number) => new Date(Date.UTC(year!, month! - 1 + offset, 1));
+    const common = { category: "vps", provider: "fixture", amount: 1, teamId: oldTeam };
+    const sources = [-1, 0, 1].map(offset => ({ ...common, id: `${id}-source${offset}`, sourceRef: serverId, sourceType: "server_monthly", effectiveDate: date(offset) }));
+    const adjustments = sources.map((s, i) => ({ ...common, id: `${id}-adjust${i-1}`, sourceType: "manual", effectiveDate: date(0), tags: [`adjustment-for:${s.id}`] }));
+    const other = { ...sources[1]!, id: id + "-other", sourceRef: id + "-unrelated" };
+    await prisma.costEntry.createMany({ data: [...sources, ...adjustments, other] });
+    await transferServerToCustomer(serverId, newTeam, actor, { previousTeamId: oldTeam, credentialsRotated: true });
+    const ownership = await prisma.costEntry.findMany({ where: { id: { in: [...sources, ...adjustments, other].map(row => row.id) } }, select: { id: true, teamId: true } });
+    expect(Object.fromEntries(ownership.map(row => [row.id, row.teamId]))).toEqual({
+      [`${id}-source-1`]: oldTeam, [`${id}-adjust-1`]: oldTeam, [other.id]: oldTeam,
+      [`${id}-source0`]: newTeam, [`${id}-adjust0`]: newTeam, [`${id}-source1`]: newTeam, [`${id}-adjust1`]: newTeam,
+    });
   });
 
   it("requires a terminal receipt even if the transport has lost its unlogged call", async () => {

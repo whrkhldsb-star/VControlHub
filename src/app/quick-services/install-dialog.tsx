@@ -40,7 +40,7 @@ type InstallDialogProps = {
 	targetLabel: string;
 	serverId?: string;
 	onClose: () => void;
-	onAdvance: (input: { slug: string; name: string; port: number }) => void;
+	onAdvance: (port: number) => void;
 	getEnvCount: (item: InstallDialogItem) => number;
 	getVolumeMounts: (item: InstallDialogItem) => Array<{ host: string; container: string }>;
 	getPrimaryContainerPort: (item: InstallDialogItem) => number;
@@ -158,7 +158,7 @@ export function InstallDialog({
 	const handleAdvance = () => {
 		if (!open || port === null) return;
 		if (advanceDisabled) return;
-		onAdvance({ slug: open.slug, name: open.name, port });
+		onAdvance(port);
 	};
 
 	const handleAutoAllocate = async () => {

@@ -6,6 +6,11 @@
  */
 
 export const zh: Record<string, string> = {
+	"sharesPage.purge.all": "范围：所有客户",
+	"sharesPage.purge.counts": "将删除 {links} 条分享记录和 {logs} 条访问日志，涉及 {customers} 个客户。",
+	"sharesPage.purge.acknowledge": "我确认要在所有客户范围内删除上述记录。",
+	"sharesPage.purge.review": "重新预览",
+	"sharesPage.purge.changed": "删除范围或记录已变化，请重新预览后再确认。",
 	"shares.copyNow": "链接仅显示一次，请立即复制。",
 	"shares.createBelow": "暂无分享链接。可在下方创建第一个链接。",
 	"shares.clearFilters": "清除筛选",
@@ -196,6 +201,11 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"sharesPage.purge.all": "Scope: all customers",
+	"sharesPage.purge.counts": "This will delete {links} share {links|record|records} and {logs} access {logs|log|logs} across {customers} {customers|customer|customers}.",
+	"sharesPage.purge.acknowledge": "I confirm this deletion across all customers.",
+	"sharesPage.purge.review": "Review again",
+	"sharesPage.purge.changed": "The scope or records changed. Review the current counts before confirming.",
 	"shares.copyNow": "Shown only once — copy this link now.",
 	"shares.createBelow": "No share links yet. Create your first link below.",
 	"shares.clearFilters": "Clear filters",

@@ -8,6 +8,8 @@ const { prismaMock } = vi.hoisted(() => ({
   $transaction: vi.fn(async (arg: unknown): Promise<unknown> =>
     typeof arg === "function" ? (arg as (tx: unknown) => Promise<unknown>)(prismaMockRef.current) : arg),
     $executeRaw: vi.fn(async () => 0),
+    $queryRaw: vi.fn(),
+    setting: { findUnique: vi.fn() },
     aiProvider: {
       findMany: vi.fn(),
       create: vi.fn(),
@@ -21,6 +23,7 @@ const { prismaMock } = vi.hoisted(() => ({
       create: vi.fn(),
       findFirst: vi.fn(),
       findUnique: vi.fn(),
+      update: vi.fn(),
       updateMany: vi.fn(),
       delete: vi.fn(),
       deleteMany: vi.fn(),
@@ -41,12 +44,13 @@ vi.mock("@/lib/crypto/service", () => ({
   decrypt: (value: string) => value.replace(/^encrypted:/, ""),
   isEncrypted: (value: string) => value.startsWith("encrypted:"),
 }));
-vi.mock("@/lib/runtime-settings/service", () => ({
+vi.mock("@/lib/runtime-settings/service", async (original) => ({
+  ...await original<typeof import("@/lib/runtime-settings/service")>(),
   getAiProviderListLimit: vi.fn(async () => 42),
   getAiConversationListLimit: vi.fn(async () => 123),
 }));
 
-const { listProviders, listConversations, createProvider, updateProvider, createConversation, deleteConversation } = await import("./service");
+const { listProviders, listConversations, createProvider, updateProvider, createConversation, updateConversation, deleteConversation } = await import("./service");
 
 const session = { userId: "u1", roles: ["operator" as const], currentTeamId: "team-a" };
 
@@ -232,5 +236,58 @@ describe("AI service list hydration limits", () => {
 
     prismaMock.aiConversation.deleteMany.mockResolvedValueOnce({ count: 0 });
     await expect(deleteConversation("c-missing", session)).rejects.toThrow(/不存在|not found/i);
+  });
+});
+
+describe("Full auto conversation grants", () => {
+  const admin = { ...session, roles: ["admin" as const] };
+  const grant = { providerId: "p1", model: "m", automationMode: "FULL_AUTO" as const };
+  const now = new Date("2026-12-11T12:00:00Z");
+  const key = "ai.maxFullAutoTtlMinutes";
+  const stored = (minutes: number) => ({ key, value: String(minutes) });
+  const expiresIn = (minutes: number) => new Date(now.getTime() + minutes * 60_000);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers({ now });
+    prismaMock.aiProvider.findFirst.mockResolvedValue({ id: "p1" });
+    prismaMock.$queryRaw.mockResolvedValue([{ updatedAt: now }]);
+    prismaMock.aiConversation.create.mockImplementation(({ data }) => ({ id: "c1", ...data }));
+    prismaMock.aiConversation.update.mockImplementation(({ data }) => ({ id: "c1", ...data }));
+    prismaMock.setting.findUnique.mockReset().mockResolvedValue(null);
+  });
+
+  it("reads the setting afresh for creation and every renewal, in both directions", async () => {
+    prismaMock.setting.findUnique.mockResolvedValueOnce(stored(60)).mockResolvedValueOnce(stored(60))
+      .mockResolvedValueOnce(stored(10_080)).mockResolvedValueOnce(stored(5));
+    const week = { automationMode: "FULL_AUTO" as const, automationModeTtlMinutes: 10_080 };
+    expect((await createConversation({ ...grant, ...week }, admin)).automationModeExpiresAt).toEqual(expiresIn(60));
+    expect((await updateConversation("c1", admin, week)).automationModeExpiresAt).toEqual(expiresIn(60));
+    expect((await updateConversation("c1", admin, week)).automationModeExpiresAt).toEqual(expiresIn(10_080));
+    expect((await updateConversation("c1", admin, { automationMode: "FULL_AUTO" })).automationModeExpiresAt).toEqual(expiresIn(5));
+    expect(prismaMock.setting.findUnique).toHaveBeenCalledTimes(4);
+    expect(prismaMock.setting.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { key } }));
+  });
+
+  it("caps an omitted duration, preserves a shorter request and defaults an unset ceiling to four hours", async () => {
+    prismaMock.setting.findUnique.mockResolvedValueOnce(stored(60)).mockResolvedValueOnce(stored(60));
+    expect((await createConversation(grant, admin)).automationModeExpiresAt).toEqual(expiresIn(60));
+    expect((await createConversation({ ...grant, automationModeTtlMinutes: 15 }, admin)).automationModeExpiresAt).toEqual(expiresIn(15));
+    expect((await createConversation({ ...grant, automationModeTtlMinutes: 10_080 }, admin)).automationModeExpiresAt).toEqual(expiresIn(240));
+  });
+
+  it.each(["failed read", "invalid value"])("refuses to grant or renew on a %s, and leaves other edits usable", async (failure) => {
+    if (failure === "failed read") prismaMock.setting.findUnique.mockRejectedValue(new Error("read failed"));
+    else prismaMock.setting.findUnique.mockResolvedValue(stored(10_081));
+    await expect(createConversation(grant, admin)).rejects.toThrow();
+    await expect(updateConversation("c1", admin, { automationMode: "FULL_AUTO" })).rejects.toThrow();
+    expect(prismaMock.aiConversation.create).not.toHaveBeenCalled();
+    expect(prismaMock.aiConversation.update).not.toHaveBeenCalled();
+
+    // A title change cannot renew or truncate an existing grant, and an operator can always leave Full auto.
+    await updateConversation("c1", admin, { title: "Renamed" });
+    expect(prismaMock.aiConversation.update.mock.lastCall?.[0].data).not.toHaveProperty("automationModeExpiresAt");
+    expect((await updateConversation("c1", admin, { automationMode: "ASSISTED" })).automationModeExpiresAt).toBeNull();
+    expect(prismaMock.setting.findUnique).toHaveBeenCalledTimes(2);
   });
 });

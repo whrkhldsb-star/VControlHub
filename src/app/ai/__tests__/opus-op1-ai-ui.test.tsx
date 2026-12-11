@@ -219,8 +219,7 @@ describe("Full auto that lasts", () => {
 		confirmFullAuto: vi.fn(),
 		closeFullAutoDialog: vi.fn(),
 		dropToConfirm: vi.fn(),
-		cycleMode: vi.fn(() => false),
-		defaultTtlMinutes: 240,
+		fullAutoLockMessage: null,
 	});
 	const header = (automation: AutomationModeController, onToggleSettings = vi.fn()) => render(
 		<AiChatHeader

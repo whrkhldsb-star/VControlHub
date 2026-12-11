@@ -24,6 +24,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { collectMonitoringStats } from "@/lib/monitoring/collector";
+import { onWebDrain } from "@/lib/runtime/web-drain";
 
 const MAX_SSE_CONNECTIONS_PER_USER = 3;
 const MAX_SSE_CONNECTION_AGE_MS = 30 * 60_000;
@@ -90,6 +91,7 @@ export async function GET(request: Request) {
       let keepAlive: ReturnType<typeof setInterval> | undefined;
       let maxAgeTimer: ReturnType<typeof setTimeout> | undefined;
       let onAbort: (() => void) | undefined;
+      let unsubscribeDrain: (() => void) | undefined;
       const release = () => {
         if (released) return;
         released = true;
@@ -97,6 +99,7 @@ export async function GET(request: Request) {
         if (keepAlive) clearInterval(keepAlive);
         if (maxAgeTimer) clearTimeout(maxAgeTimer);
         if (onAbort) request.signal.removeEventListener("abort", onAbort);
+        unsubscribeDrain?.();
         const current = activeConnectionsByUser.get(userId) ?? 1;
         if (current <= 1) activeConnectionsByUser.delete(userId);
         else activeConnectionsByUser.set(userId, current - 1);
@@ -116,6 +119,8 @@ export async function GET(request: Request) {
             close();
             return;
           }
+          unsubscribeDrain = onWebDrain(close);
+          if (released) return; // Shutdown may have started during authorization.
 
           let sending = false;
           async function sendStats() {
@@ -150,20 +155,20 @@ export async function GET(request: Request) {
           }, intervalSeconds * 1000);
 
           // Keep-alive comment every 15s to prevent idle proxy close.
-        keepAlive = setInterval(() => {
+          keepAlive = setInterval(() => {
             if (released || (controller.desiredSize ?? 0) <= 0) return;
             try {
               controller.enqueue(encoder.encode(":keep-alive\n\n"));
             } catch {
-            release();
+              close();
             }
           }, 15_000);
 
           maxAgeTimer = setTimeout(close, MAX_SSE_CONNECTION_AGE_MS);
         },
-      cancel() {
-        release();
-      },
+        cancel() {
+          release();
+        },
       });
 
       return new Response(stream, {

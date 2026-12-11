@@ -417,6 +417,64 @@ export async function reissueSessionForTeam(token: string, teamId: string | null
   };
 }
 
+type LiveSessionRow = {
+  id: string; username: string; status: string; mustChangePassword: boolean;
+  sessionEpoch: number; passwordHash: string; roleKeys: string[];
+  memberTeamId: string | null; identityPermissions: string[] | null;
+  selectedTeamId: string | null; revoked: boolean;
+};
+
+type LiveRead = {
+  input: [userId: string, selectedTeamId: string | null, sid: string];
+  resolve: (row: LiveSessionRow | undefined) => void;
+  reject: (error: unknown) => void;
+};
+let pendingReads: LiveRead[] | undefined;
+const MAX_SESSION_READ_BATCH = 64;
+
+async function dispatchLiveReads(reads: LiveRead[]) {
+  try {
+    // One row per input, including missing users. Ordinality keeps different cookies
+    // of the same account (their selected team and revocation status) independent.
+    const rows = await prisma.$queryRaw<LiveSessionRow[]>`
+      SELECT u.id, u.username, u.status::text, u."mustChangePassword", u."sessionEpoch", u."passwordHash",
+             ARRAY(SELECT r.key FROM "UserRole" ur JOIN "Role" r ON r.id = ur."roleId"
+                   WHERE ur."userId" = u.id ORDER BY r.key) AS "roleKeys",
+             member.id AS "memberTeamId", tpl.permissions AS "identityPermissions", selected.id AS "selectedTeamId",
+             EXISTS(SELECT FROM revoked_session_ids v WHERE v.sid = (q.input->>2)) AS revoked
+      FROM jsonb_array_elements(${JSON.stringify(reads.map(read => read.input))}::jsonb) WITH ORDINALITY AS q(input, pos)
+      LEFT JOIN "User" u ON u.id = (q.input->>0)
+      LEFT JOIN team_members m ON m."userId" = u.id
+      LEFT JOIN teams member ON member.id = m."teamId" AND member."deletedAt" IS NULL
+      LEFT JOIN identity_templates tpl ON member.id IS NOT NULL AND tpl.id = m."identityTemplateId"
+      LEFT JOIN teams selected ON selected.id = (q.input->>1) AND selected."deletedAt" IS NULL
+      ORDER BY q.pos`;
+    for (const [index, read] of reads.entries()) {
+      const row = rows[index];
+      read.resolve(row?.id === read.input[0] ? row : undefined);
+    }
+  } catch (error) {
+    for (const read of reads) read.reject(error);
+  }
+}
+
+/** Concurrent polls share the cost of a fresh statement, never an authorization result.
+ * Remove the batch before issuing SQL: a later verification cannot join an older snapshot. */
+function readLiveSession(userId: string, selectedTeamId: string | null, sid: string) {
+  return new Promise<LiveSessionRow | undefined>((resolve, reject) => {
+    if (!pendingReads) {
+      const batch: LiveRead[] = [];
+      pendingReads = batch;
+      queueMicrotask(() => {
+        if (pendingReads === batch) pendingReads = undefined;
+        void dispatchLiveReads(batch);
+      });
+    }
+    pendingReads.push({ input: [userId, selectedTeamId, sid], resolve, reject });
+    if (pendingReads.length === MAX_SESSION_READ_BATCH) pendingReads = undefined;
+  });
+}
+
 export async function verifySessionToken(token: string) {
   const [encodedPayload, providedSignature, extra] = token.split(".", 3);
 
@@ -452,34 +510,13 @@ export async function verifySessionToken(token: string) {
   }
   const revocationKey = sessionRevocationKey(payload, token);
 
- const [user, revoked] = await Promise.all([prisma.user.findUnique({
-   where: { id: payload.userId },
-   select: {
-     id: true,
-     username: true,
-     status: true,
-     mustChangePassword: true,
-     sessionEpoch: true,
-     // Read fresh on every request so a removed account or a changed
-     // identity template takes effect across all devices immediately.
-     teamMembership: {
-       select: { teamId: true, team: { select: { deletedAt: true } }, identityTemplate: { select: { permissions: true } } },
-     },
-     passwordHash: true,
-     roles: { select: { role: { select: { key: true } } } },
-   },
- }),
- // This one cookie was signed out (on any instance, before any restart).
- prisma.revokedSession.findUnique({
-   where: { sid: revocationKey },
-   select: { sid: true },
- })]);
+ const user = await readLiveSession(payload.userId, payload.currentTeamId ?? null, revocationKey);
 
  if (!user || user.status === "DISABLED") {
    throw new AuthError(apiCopy("apiCopy.session.user.is.disabled.or.no.longer.exists.6b046fab"));
  }
 
- if (revoked) {
+ if (user.revoked) {
    throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
  }
 
@@ -501,33 +538,18 @@ export async function verifySessionToken(token: string) {
    throw new AuthError(t("backend.auth.sessionCredentialsChanged"));
  }
 
- const assignedRoleKeys = user.roles.map((entry) => entry.role.key);
- const roles = assignedRoleKeys.filter(
-   (key): key is RoleKey => key in DEFAULT_ROLE_PERMISSIONS,
+ const roles = user.roleKeys.filter(
+   (key): key is RoleKey => Object.hasOwn(DEFAULT_ROLE_PERMISSIONS, key),
  );
  const accountPermissions = getPermissionsFromRoles(roles);
 
  const isAdmin = roles.includes("admin");
- const membership = user.teamMembership && !user.teamMembership.team.deletedAt
-   ? user.teamMembership
-   : null;
- let currentTeamId: string | null = null;
- if (isAdmin) {
-   // Administrators may select any live customer, or none for "all customers".
-   if (payload.currentTeamId) {
-     const selectedTeam = await prisma.team.findUnique({
-       where: { id: payload.currentTeamId },
-       select: { id: true, deletedAt: true },
-     });
-     if (selectedTeam && !selectedTeam.deletedAt) currentTeamId = selectedTeam.id;
-   }
- } else {
-   currentTeamId = membership?.teamId ?? null;
- }
+ // Only a current administrator may follow the signed cookie's selected team.
+ const currentTeamId = isAdmin ? user.selectedTeamId : user.memberTeamId;
  const permissions = resolveSessionPermissions({
    roles,
    accountPermissions,
-   identityPermissions: !isAdmin && membership ? membership.identityTemplate.permissions : null,
+   identityPermissions: !isAdmin && user.memberTeamId ? user.identityPermissions : null,
  });
 
  const session = {

@@ -15,6 +15,7 @@ import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { MAX_STORAGE_PATH_BYTES } from "@/lib/storage/path-utils";
 import { readDirectoryIndex } from "@/lib/storage/directory-index";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { comparableLinkedSftpVersion, isSftpChildName, legacyLinkedSftpVersion, probeLinkedSftpVersions } from "./linked-sftp-version";
 import { getSftpSyncDirectoryTimeoutMs } from "@/lib/runtime-settings/service";
 import { t } from "@/lib/i18n/service-translations";
 import {
@@ -56,6 +57,7 @@ type SftpSyncNode = Prisma.StorageNodeGetPayload<{
 }>;
 
 export interface SftpSyncResult {
+  partial?: boolean;
   synced: number;
   created: number;
   updated: number;
@@ -76,6 +78,7 @@ type RemoteEntryPayload = {
 
 /** Rows per index lookup / insert batch. Bounds both the IN list and the write. */
 const SFTP_SYNC_BATCH_SIZE = 500;
+type DirectoryRead = <T>(operation: Promise<T>) => Promise<T>;
 
 function payloadData(payload: RemoteEntryPayload) {
   return {
@@ -127,32 +130,83 @@ function describeError(error: unknown) {
  * one indexed lookup per batch, `createMany` for new paths, and no write at all
  * for entries that have not changed.
  */
-async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload[], listingStartedAt: Date, caseInsensitive = false) {
+async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload[], listingStartedAt: Date, caseInsensitive: boolean,
+  probe: (names: string[], legacy: boolean) => ReturnType<typeof probeLinkedSftpVersions>, checkDeadline: () => void, read: DirectoryRead, counts: SftpSyncResult) {
   const keyOf = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
-  const counts = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
+
+  type Indexed = Awaited<ReturnType<typeof loadIndexedEntries>>;
+  type Versions = Awaited<ReturnType<typeof probe>>;
+  const linked = (existing: IndexedContent & { entryType: string }, payload: RemoteEntryPayload) =>
+    !!existing.storageVersion?.startsWith("linked-sftp:") && !!existing.checksumSha256 &&
+    existing.entryType === "FILE" && payload.entryType === "FILE" && existing.size === payload.size;
+  async function probePage(index: Indexed, page: RemoteEntryPayload[]) {
+    const names: string[] = [];
+    let legacy = false;
+    for (const payload of page) {
+      const row = index.get(keyOf(payload.relativePath));
+      if (row && !row.isDeleted && linked(row, payload)) {
+        names.push(payload.name);
+        legacy ||= legacyLinkedSftpVersion(row.storageVersion!);
+      }
+    }
+    checkDeadline();
+    const versions: Versions = names.length ? await read(probe(names, legacy)) : new Map();
+    checkDeadline();
+    return versions;
+  }
+
+  async function reconcile(existing: IndexedContent & { id: string; updatedAt: Date; name: string; entryType: string; mimeType: string | null }, payload: RemoteEntryPayload, versions: Versions) {
+    checkDeadline();
+    if (linked(existing, payload)) {
+      const proof = versions.get(payload.name);
+      const version = comparableLinkedSftpVersion(proof, existing.storageVersion);
+      if (!version || (version !== existing.storageVersion && (legacyLinkedSftpVersion(existing.storageVersion!) || !proof?.birthKnown))) {
+        // A reboot invalidates v1; a mount can also stop reporting birth times. Neither
+        // proves that a different file took this name: leave the logical metadata intact.
+        throw new Error(t("backend.sftp.operationFailed"));
+      }
+      if (version === existing.storageVersion) {
+        // A positively verified v1 row can survive its next reboot. Keep the timestamp
+        // binding the row to the original upload, along with its logical name and MIME.
+        if (proof?.current && version !== proof.current) await prisma.fileEntry.updateMany({
+          where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt }, storageVersion: version },
+          data: { storageVersion: proof.current, updatedAt: existing.updatedAt },
+        });
+        return;
+      }
+    }
+    if (isPayloadUnchanged(existing, payload)) return;
+    const updated = await prisma.fileEntry.updateMany({
+      where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } },
+      data: changedPayloadData(existing, payload),
+    });
+    counts.updated += updated.count;
+  }
 
   // A path the unique index cannot hold (2704 bytes per entry) failed the whole createMany batch it was in, every
   // run, taking the other new files of that batch with it. It is left out and reported on its own.
   const payloads = allPayloads.filter((payload) => Buffer.byteLength(payload.relativePath) <= MAX_STORAGE_PATH_BYTES);
   if (payloads.length < allPayloads.length) {
-    counts.skipped += allPayloads.length - payloads.length;
     counts.errors.push(`${allPayloads.length - payloads.length} entries were not indexed: their path is longer than ${MAX_STORAGE_PATH_BYTES} bytes`);
   }
 
   for (let offset = 0; offset < payloads.length; offset += SFTP_SYNC_BATCH_SIZE) {
+    checkDeadline();
     const batch = payloads.slice(offset, offset + SFTP_SYNC_BATCH_SIZE);
     const paths = batch.map((payload) => payload.relativePath);
 
     let indexed: Awaited<ReturnType<typeof loadIndexedEntries>>;
     try {
-      indexed = await loadIndexedEntries(nodeId, paths, caseInsensitive);
+      indexed = await read(loadIndexedEntries(nodeId, paths, caseInsensitive));
     } catch (error) {
       counts.errors.push(`Indexing ${paths.length} remote entries failed: ${describeError(error)}`);
       continue;
     }
 
+    const versions = await probePage(indexed, batch);
     const missing: RemoteEntryPayload[] = [];
     for (const payload of batch) {
+      checkDeadline();
       const existing = indexed.get(keyOf(payload.relativePath));
       if (!existing) {
         missing.push(payload);
@@ -178,23 +232,16 @@ async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload
             continue;
           }
         }
-        counts.skipped += 1;
         continue;
       }
-      if (isPayloadUnchanged(existing, payload)) continue;
       try {
-        // The predicate keeps a concurrent recycle-bin delete from being
-        // resurrected; never write isDeleted=false here.
-        const updated = await prisma.fileEntry.updateMany({
-          where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } },
-          data: changedPayloadData(existing, payload),
-        });
-        counts.updated += updated.count;
+        await reconcile(existing, payload, versions);
       } catch (error) {
         counts.errors.push(`Saving ${payload.relativePath} failed: ${describeError(error)}`);
       }
     }
 
+    checkDeadline();
     if (missing.length === 0) continue;
     try {
       // skipDuplicates so a concurrent first-time insert on
@@ -210,22 +257,16 @@ async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload
       counts.created += created.count;
       if (created.count === missing.length) continue;
       // Re-read conflicting inserts. Only a row older than this inventory can be reconciled.
-      const raced = await loadIndexedEntries(nodeId, missing.map((payload) => payload.relativePath), caseInsensitive);
+      const raced = await read(loadIndexedEntries(nodeId, missing.map((payload) => payload.relativePath), caseInsensitive));
+      const racedVersions = await probePage(raced, missing);
       for (const payload of missing) {
         const existing = raced.get(keyOf(payload.relativePath));
-        if (!existing || existing.isDeleted || isPayloadUnchanged(existing, payload)) continue;
-        const updated = await prisma.fileEntry.updateMany({
-          where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } },
-          data: changedPayloadData(existing, payload),
-        });
-        counts.updated += updated.count;
+        if (existing && !existing.isDeleted) await reconcile(existing, payload, racedVersions);
       }
     } catch (error) {
       counts.errors.push(`Indexing ${missing.length} new entries failed: ${describeError(error)}`);
     }
   }
-
-  return counts;
 }
 
 /** One query for the current index state of `paths` (tombstones included). */
@@ -281,6 +322,8 @@ async function pruneStaleEntries(
   remoteRelativePaths: Set<string>,
   listingStartedAt: Date,
   caseInsensitive = false,
+  checkDeadline: () => void,
+  read: DirectoryRead,
 ): Promise<{ deleted: number; kept: string | null }> {
   const relativeDir = computeDirectoryRelativePath(basePath, dirPath);
   if (relativeDir === null) return { deleted: 0, kept: null };
@@ -290,7 +333,12 @@ async function pruneStaleEntries(
   const prefix = relativeDir ? `${relativeDir}/` : "";
   const normalizedPrefix = keyOf(prefix);
   const stale: ReconcileRow[] = [];
-  for await (const page of readDirectoryIndex(nodeId, relativeDir, prisma, caseInsensitive)) {
+  const pages = readDirectoryIndex(nodeId, relativeDir, prisma, caseInsensitive);
+  for (;;) {
+    checkDeadline();
+    const { value: page, done } = await read(pages.next());
+    if (done) break;
+    checkDeadline();
     for (const entry of page) {
       if (entry.isDeleted || !(entry.updatedAt < listingStartedAt)) continue;
       if (!keyOf(entry.relativePath).startsWith(normalizedPrefix)) continue;
@@ -306,7 +354,8 @@ async function pruneStaleEntries(
   const kept = keptIndexOfEmptyRoot({ storageNodeId: nodeId, driver: "SFTP", directory: relativeDir, listed: normalizedRemote.size, liveIndexed: stale.length });
   if (kept) return { deleted: 0, kept };
 
-  const { deleted } = await removeMissingIndexRows({ storageNodeId: nodeId, stale, listedAt: listingStartedAt, caseInsensitive });
+  checkDeadline();
+  const { deleted } = await removeMissingIndexRows({ storageNodeId: nodeId, stale, listedAt: listingStartedAt, caseInsensitive, checkDeadline });
   return { deleted, kept: null };
 }
 
@@ -338,14 +387,6 @@ export async function syncSftpDirectoryEntries(input: {
 
   const basePath = normalizeRemotePath(node.basePath);
   const normalizedStartPath = normalizeRemotePath(node.basePath, remotePath);
-  try {
-    // Listing below the start never follows links (they list as "other"), but
-    // the start itself must not be reached through one.
-    await assertRemotePathContained(credentials, node.basePath, normalizedStartPath);
-  } catch (error) {
-    const msg = error instanceof Error ? error.message : "Unknown error";
-    return { synced: 0, created: 0, updated: 0, deleted: 0, errors: [msg] };
-  }
   const result: SftpSyncResult = {
     synced: 0,
     created: 0,
@@ -366,23 +407,31 @@ export async function syncSftpDirectoryEntries(input: {
     if (directory === null) return;
     const childDirectories: Array<{ path: string; depth: number }> = [];
     const release = await lockStorageFileOverwrite(node.id, directory);
+    const end = Date.now() + directoryTimeoutMs;
+    const controller = new AbortController();
+    const expired = new Error(`Scanning ${dirPath} exceeded ${Math.ceil(directoryTimeoutMs / 1000)} seconds; stopped syncing this directory`);
+    const checkDeadline = () => { if (Date.now() >= end) controller.abort(expired); controller.signal.throwIfAborted(); };
+    const timer = setTimeout(() => controller.abort(expired), directoryTimeoutMs);
+    // Only race read-only I/O. Never release the overwrite lock with a detached DB writer.
+    const read = <T>(operation: Promise<T>) => withDirectoryTimeout(operation, dirPath, Math.max(1, end - Date.now()), { stoppedVerb: "syncing" });
     try {
       let entries: SftpListEntry[];
+      let physicalDir: string;
       const listingStartedAt = new Date();
       try {
-        if (directory) await assertNotRecycled(node.id, directory, "read", node.driver, credentials.windowsOpenSsh);
-        entries = await withDirectoryTimeout(
+        if (directory) await read(assertNotRecycled(node.id, directory, "read", node.driver, credentials.windowsOpenSsh));
+        physicalDir = await read(assertRemotePathContained({ ...credentials, signal: controller.signal }, node.basePath, dirPath));
+        checkDeadline();
+        entries = await read(
           listRemoteDirectory({
-            ...credentials,
-            remotePath: dirPath,
+            ...credentials, signal: controller.signal,
+            remotePath: physicalDir,
             // What is missing from this list loses its index row, so an Agent listing cut at 10,000 must fail.
             requireComplete: true,
           }),
-          dirPath,
-          directoryTimeoutMs,
-          { stoppedVerb: "syncing" },
         );
       } catch (error) {
+        result.partial = true;
         const msg = error instanceof Error ? error.message : "Unknown error";
         result.errors.push(`Scanning ${dirPath} failed: ${msg}`);
         return;
@@ -392,6 +441,8 @@ export async function syncSftpDirectoryEntries(input: {
       const payloads: RemoteEntryPayload[] = [];
 
       for (const entry of entries) {
+        checkDeadline();
+        if (!isSftpChildName(entry.name)) throw new Error(t("backend.storagePath.illegalChars"));
         if (entry.type === "other" || isStorageStagingPath(credentials.windowsOpenSsh ? entry.name.toLowerCase() : entry.name)) continue;
         const relativePath = computeRelativePath(basePath, dirPath, entry.name);
         if (!relativePath) {
@@ -423,10 +474,11 @@ export async function syncSftpDirectoryEntries(input: {
       }
 
       const caseInsensitive = Boolean(credentials.windowsOpenSsh) || isCaseInsensitiveStorageNode(node);
-      const synced = await syncRemoteEntries(node.id, payloads, listingStartedAt, caseInsensitive);
-      result.created += synced.created;
-      result.updated += synced.updated;
-      result.errors.push(...synced.errors);
+      const before = result.errors.length;
+      await syncRemoteEntries(node.id, payloads, listingStartedAt, caseInsensitive,
+        (names, legacy) => probeLinkedSftpVersions(credentials, physicalDir, names, legacy, controller.signal), checkDeadline, read, result);
+      if (result.errors.length > before) result.partial = true;
+      checkDeadline();
 
       const pruned = await pruneStaleEntries(
         node.id,
@@ -435,14 +487,18 @@ export async function syncSftpDirectoryEntries(input: {
         remoteRelativePaths,
         listingStartedAt,
         caseInsensitive,
+        checkDeadline,
+        read,
       );
       result.deleted += pruned.deleted;
+      checkDeadline();
       if (pruned.kept) result.errors.push(pruned.kept);
 
     } catch (error) {
+      result.partial = true;
       result.errors.push(`Indexing ${dirPath} failed: ${describeError(error)}`);
       return;
-    } finally { await release(); }
+    } finally { clearTimeout(timer); controller.abort(); await release(); }
     for (const child of childDirectories) {
       await syncDirectory(child.path, child.depth);
     }

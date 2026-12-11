@@ -4,6 +4,7 @@ import { createMouseEchoGuard, MOUSE_TRACKING_OFF, resetTerminalModes, type Term
 import type { TerminalStatus } from "@/components/ssh-terminal-types";
 import { buildSshWebSocketUrl } from "@/components/ssh-terminal-url";
 import { ApiError } from "@/lib/http/api-client-error";
+import { wsOriginGuidance } from "@/lib/auth/ws-origin";
 
 /**
  * One terminal's connection to the SSH gateway, independent of React.
@@ -269,7 +270,8 @@ export function createSshTerminalConnection(options: SshTerminalConnectionOption
 			if (disposed || id !== attemptId) return;
 			// No session any more: retrying cannot help, the user has to sign in.
 			if (error instanceof ApiError && (error.status === 401 || error.status === 403)) waitingForUser = true;
-			settle(id, "error", t("sshTerminalModal.errTokenFetchFailed"));
+			const guidance = error instanceof ApiError ? wsOriginGuidance(error.status, error.body) : null;
+			settle(id, "error", guidance ?? t("sshTerminalModal.errTokenFetchFailed"));
 			return;
 		}
 		if (disposed || id !== attemptId) return;

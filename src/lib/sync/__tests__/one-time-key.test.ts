@@ -124,10 +124,10 @@ describe.skipIf(!posix)("the gate (the one-time key's forced command)", () => {
     ]);
   });
 
-  it("accepts what every job flavour sends: compression, newer-wins, deletion for a deleting job", () => {
+  it("accepts compression and newer-wins, but does not delegate deletion even to a mirror's receiver", () => {
     expect(runGate(rsyncGate(), "rsync --server -vulogDtprze.iLsfxCIvu --timeout=300 --stats --partial . .").status).toBe(0);
-    expect(runGate(rsyncGate(true), "rsync --server -vlogDtpre.iLsfxCIvu --timeout=300 --delete --stats --partial . .").status).toBe(0);
-    expect(readFileSync(rsyncLog, "utf8")).toContain("--delete\n");
+    expect(runGate(rsyncGate(true), "rsync --server -vlogDtpre.iLsfxCIvu --timeout=300 --delete --stats --partial . .").status).toBe(126);
+    expect(readFileSync(rsyncLog, "utf8")).not.toContain("--delete\n");
   });
 
   it("never evaluates the command line it was sent", () => {
