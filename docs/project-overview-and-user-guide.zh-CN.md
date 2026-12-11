@@ -73,13 +73,13 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、209 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、209 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
 这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。
 
-依据：[README](../README.md)、[页面与接口目录](route-catalog.json)、[数据模型](../prisma/schema.prisma)、[Worker 注册表](../src/lib/workers/registry.ts)。
+依据：[README](../README.md)、[页面与接口目录](route-catalog.json)、[数据模型](../prisma/schema.prisma)、[Worker 注册表](../src/lib/composition/worker-registry.ts)。
 
 <a id="functional-goals"></a>
 
@@ -120,7 +120,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 | <a id="feature-f12"></a>`F-12` 上传、下载与传输队列 | 传输耗时，容易丢失进度或不知道失败原因 | 多文件和目录上传、分片续传、下载与范围读取，查看逐任务状态并处理取消、重试 | [第 6 章](#files) | [上传队列](../src/components/storage/storage-upload-queue.ts)、[存储传输](../src/lib/storage/) |
 | <a id="feature-f13"></a>`F-13` 文件预览与文本编辑 | 查看或小幅修改文件总要完整下载 | 对支持类型在线预览；对符合条件的本地和 SFTP 文本查找、编辑、审查差异并保存 | [第 6 章](#files) | [预览入口](../src/app/files/preview/page.tsx)、[编辑界面](../src/app/files/preview/use-text-preview-controller.ts) |
 | <a id="feature-f14"></a>`F-14` 版本与回收站 | 覆盖或误删后缺乏找回入口 | 查看与恢复受限额保护的版本，恢复尚保留正文的回收站条目，并明确永久删除范围 | [第 6 章](#files) | [文件版本](../src/lib/storage/file-versions.ts)、[回收站](../src/app/files/recycle-bin/page.tsx) |
-| <a id="feature-f15"></a>`F-15` 搜索、索引与归档 | 外部文件变动后索引滞后，查找与打包不方便 | 搜索名称及支持范围的正文，同步和校验索引，按驱动能力打包、列压缩包目录，以及在线解压 ZIP、TAR 和 GZ | [第 6 章](#files) | [文件搜索](../src/app/files/search/page.tsx)、[索引任务](../src/lib/workers/registry.ts)、[解压入口](../src/app/api/files/extract/route.ts) |
+| <a id="feature-f15"></a>`F-15` 搜索、索引与归档 | 外部文件变动后索引滞后，查找与打包不方便 | 搜索名称及支持范围的正文，同步和校验索引，按驱动能力打包、列压缩包目录，以及在线解压 ZIP、TAR 和 GZ | [第 6 章](#files) | [文件搜索](../src/app/files/search/page.tsx)、[索引任务](../src/lib/composition/worker-registry.ts)、[解压入口](../src/app/api/files/extract/route.ts) |
 | <a id="feature-f16"></a>`F-16` 文件分享与报告 | 对外传文件需要时效和访问控制 | 发布文件或目录链接，设置密码、期限及下载限制，撤销分享并查看访问记录 | [第 7 章](#sharing-sync) | [分享服务](../src/lib/share-link/service.ts) |
 | <a id="feature-f17"></a>`F-17` 双向 WebDAV 接入 | 已有 WebDAV 存储和桌面挂载工具需要互通 | 接入外部 WebDAV，或将支持节点导出为带 Token 与路径授权的 WebDAV 入口 | [第 7 章](#sharing-sync) | [对外 WebDAV](../src/lib/webdav/handler.ts)、[存储适配](../src/lib/storage/) |
 | <a id="feature-f18"></a>`F-18` 跨节点文件同步 | 两处目录需要周期保持一致 | 保存受支持 Linux VPS 路径间的源、目标、方向及计划，手动或定时同步并查看报告；删除及冲突按现有策略处理 | [第 7 章](#sharing-sync) | [同步配置](../src/lib/sync/service-crud.ts)、[同步执行](../src/lib/sync/service-runtime.ts) |
@@ -1824,7 +1824,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 
 这些机制是实现中的控制点，不构成“绝对安全”或特定合规认证。具体安全属性还依赖运行账号、环境密钥、数据库权限、反向代理和管理员配置。
 
-依据：[Web 入口](../src/server.ts)、[WebSocket 入口](../src/ssh-ws-proxy.ts)、[Worker 入口](../src/worker.ts)、[API 守卫](../src/lib/http/api-guard.ts)、[加密服务](../src/lib/crypto/service.ts)。
+依据：[Web 入口](../src/server.ts)、[WebSocket 入口](../src/ssh-ws-proxy.ts)、[Worker 入口](../src/worker.ts)、[API 守卫](../src/lib/auth/api-guard.ts)、[加密服务](../src/lib/crypto/service.ts)。
 
 <a id="data-workers"></a>
 
@@ -1869,7 +1869,7 @@ RDP：浏览器领取单次票据 → 连接 `/rdp` → 校验票据、用户、
 
 Web 进程读取持久化 Worker 心跳判断后台是否工作，不用“当前 Web 进程里有没有一个定时器”替代真实 Worker 健康。
 
-### 20.4 全部 24 类 Worker
+### 20.4 全部 25 类 Worker
 
 | Worker ID | 职责 |
 | --- | --- |
@@ -1883,6 +1883,7 @@ Web 进程读取持久化 Worker 心跳判断后台是否工作，不用“当�
 | `download-execution` | 远程下载任务执行 |
 | `health-sampling` | 采集被管理节点资源历史 |
 | `job-maintenance` | 任务租约、异常及维护处理 |
+| `media-scan` | 扫描媒体库并更新索引 |
 | `itsm-outbound` | 外部工单／消息投递 |
 | `quick-service` | 快捷服务安装、更新及生命周期任务 |
 | `scheduled-task` | Cron／一次性命令计划派发 |
@@ -1898,9 +1899,9 @@ Web 进程读取持久化 Worker 心跳判断后台是否工作，不用“当�
 | `vps-backup-schedule` | 派发远程 VPS 备份计划 |
 | `traffic-sampling` | 持久化流量采样 |
 
-Worker 生命周期由统一注册表启动和停止。部分任务属于周期扫描，部分消费持久化 Job，不能把上述 24 项都当成独立操作系统进程。
+Worker 生命周期由统一注册表启动和停止。部分任务属于周期扫描，部分消费持久化 Job，不能把上述 25 项都当成独立操作系统进程。
 
-依据：[完整 Prisma Schema](../prisma/schema.prisma)、[Job 业务实现](../src/lib/job/)、[Worker 注册与生命周期](../src/lib/workers/)。
+依据：[完整 Prisma Schema](../prisma/schema.prisma)、[Job 业务实现](../src/lib/job/)、[Worker 定义](../src/lib/workers/definitions.ts)、[Worker 注册与生命周期](../src/lib/composition/)。
 
 <a id="operations"></a>
 
@@ -2402,7 +2403,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 计划与编排 | [src/lib/playbook](../src/lib/playbook) | 触发、步骤、Dry-run 和恢复处理 |
 | 定时命令 | [src/lib/scheduled-task](../src/lib/scheduled-task) | 周期／一次性计划 |
 | 任务底座 | [src/lib/job](../src/lib/job) | 持久化队列、租约、事件和维护 |
-| 后台注册 | [src/lib/workers/registry.ts](../src/lib/workers/registry.ts) | 24 类 Worker |
+| 后台注册 | [src/lib/composition/worker-registry.ts](../src/lib/composition/worker-registry.ts) | 25 类 Worker |
 | 健康与容量 | [src/lib/health](../src/lib/health) | 采样、预测和告警评估 |
 | 监控和流量 | [src/lib/monitoring](../src/lib/monitoring) | Hub 指标、流量与应用观测 |
 | 备份和恢复 | [src/lib/backup](../src/lib/backup) | 平台、VPS、异地、迁移和演练 |

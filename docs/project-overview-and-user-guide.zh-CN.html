@@ -135,10 +135,10 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、209 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、24 类后台 Worker，以及 42 个本地快捷服务模板。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、209 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
-<p>依据：<a href="../README.md">README</a>、<a href="route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/workers/registry.ts">Worker 注册表</a>。</p>
+<p>依据：<a href="../README.md">README</a>、<a href="route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
 <p><a id="functional-goals"></a></p>
 <h3 id="section-1-4">1.4 总体功能设计目标</h3>
 <p>从当前功能和业务流程看，项目的总体目标是：<strong>让个人运维者或服务多个客户的平台方通过自己的控制台，持续完成多主机、多存储、多应用的日常运维，并按客户隔离资源、控制操作权限、查看执行结果、保留处理记录和恢复所需数据。</strong> 以下目标依据现有实现归纳，用于说明产品价值及功能验收方向；各目标已经实现到什么程度，以后续模块说明和能力边界为准。</p>
@@ -271,7 +271,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <td>外部文件变动后索引滞后，查找与打包不方便</td>
 <td>搜索名称及支持范围的正文，同步和校验索引，按驱动能力打包、列压缩包目录，以及在线解压 ZIP、TAR 和 GZ</td>
 <td><a href="#files">第 6 章</a></td>
-<td><a href="../src/app/files/search/page.tsx">文件搜索</a>、<a href="../src/lib/workers/registry.ts">索引任务</a>、<a href="../src/app/api/files/extract/route.ts">解压入口</a></td>
+<td><a href="../src/app/files/search/page.tsx">文件搜索</a>、<a href="../src/lib/composition/worker-registry.ts">索引任务</a>、<a href="../src/app/api/files/extract/route.ts">解压入口</a></td>
 </tr>
 <tr>
 <td><a id="feature-f16"></a><code>F-16</code> 文件分享与报告</td>
@@ -2918,7 +2918,7 @@ sudo npm run admin:reset-2fa -- 账号名
 </tbody>
 </table></div>
 <p>这些机制是实现中的控制点，不构成“绝对安全”或特定合规认证。具体安全属性还依赖运行账号、环境密钥、数据库权限、反向代理和管理员配置。</p>
-<p>依据：<a href="../src/server.ts">Web 入口</a>、<a href="../src/ssh-ws-proxy.ts">WebSocket 入口</a>、<a href="../src/worker.ts">Worker 入口</a>、<a href="../src/lib/http/api-guard.ts">API 守卫</a>、<a href="../src/lib/crypto/service.ts">加密服务</a>。</p>
+<p>依据：<a href="../src/server.ts">Web 入口</a>、<a href="../src/ssh-ws-proxy.ts">WebSocket 入口</a>、<a href="../src/worker.ts">Worker 入口</a>、<a href="../src/lib/auth/api-guard.ts">API 守卫</a>、<a href="../src/lib/crypto/service.ts">加密服务</a>。</p>
 <h2 id="data-workers">20. 数据模型与后台任务设计</h2>
 <h3 id="section-20-1">20.1 82 个数据模型按职责分组</h3>
 <div class="table-scroll" tabindex="0"><table>
@@ -3022,7 +3022,7 @@ sudo npm run admin:reset-2fa -- 账号名
 <p>任务数据包含类型、负载、状态、优先级、可运行时间、尝试次数、锁／租约、心跳、执行器和结果。基本过程是等待认领、执行中、成功／失败／取消，以及符合策略时的重试或过期租约恢复。</p>
 <p>数据库事务和锁控制多个执行者竞争，避免同一时间重复认领。运行时可配置全局、按用户、按节点并发限制；不同业务再增加自己的互斥和去重规则。</p>
 <p>Web 进程读取持久化 Worker 心跳判断后台是否工作，不用“当前 Web 进程里有没有一个定时器”替代真实 Worker 健康。</p>
-<h3 id="section-20-4">20.4 全部 24 类 Worker</h3>
+<h3 id="section-20-4">20.4 全部 25 类 Worker</h3>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
@@ -3070,6 +3070,10 @@ sudo npm run admin:reset-2fa -- 账号名
 <tr>
 <td><code>job-maintenance</code></td>
 <td>任务租约、异常及维护处理</td>
+</tr>
+<tr>
+<td><code>media-scan</code></td>
+<td>扫描媒体库并更新索引</td>
 </tr>
 <tr>
 <td><code>itsm-outbound</code></td>
@@ -3129,8 +3133,8 @@ sudo npm run admin:reset-2fa -- 账号名
 </tr>
 </tbody>
 </table></div>
-<p>Worker 生命周期由统一注册表启动和停止。部分任务属于周期扫描，部分消费持久化 Job，不能把上述 24 项都当成独立操作系统进程。</p>
-<p>依据：<a href="../prisma/schema.prisma">完整 Prisma Schema</a>、<a href="../src/lib/job/">Job 业务实现</a>、<a href="../src/lib/workers/">Worker 注册与生命周期</a>。</p>
+<p>Worker 生命周期由统一注册表启动和停止。部分任务属于周期扫描，部分消费持久化 Job，不能把上述 25 项都当成独立操作系统进程。</p>
+<p>依据：<a href="../prisma/schema.prisma">完整 Prisma Schema</a>、<a href="../src/lib/job/">Job 业务实现</a>、<a href="../src/lib/workers/definitions.ts">Worker 定义</a>、<a href="../src/lib/composition/">Worker 注册与生命周期</a>。</p>
 <h2 id="operations">21. 部署、升级、运行维护与测试体系</h2>
 <h3 id="section-21-1">21.1 支持的部署形态</h3>
 <div class="table-scroll" tabindex="0"><table>
@@ -4919,8 +4923,8 @@ npm run docs:check
 </tr>
 <tr>
 <td>后台注册</td>
-<td><a href="../src/lib/workers/registry.ts">src/lib/workers/registry.ts</a></td>
-<td>24 类 Worker</td>
+<td><a href="../src/lib/composition/worker-registry.ts">src/lib/composition/worker-registry.ts</a></td>
+<td>25 类 Worker</td>
 </tr>
 <tr>
 <td>健康与容量</td>
