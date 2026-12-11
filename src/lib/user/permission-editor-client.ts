@@ -1,5 +1,3 @@
-import { apiRequest, type ApiRequestInit } from "@/lib/http/api-client";
-
 type Grant = Record<string, unknown>;
 type Resource = "server" | "storage";
 type PermissionDraft = {
@@ -9,8 +7,8 @@ type PermissionDraft = {
   serverAccess?: Grant[];
   storageAccessScopeIds?: string[];
   serverAccessScopeIds?: string[];
-  version?: string;
 };
+type PermissionPatch = PermissionDraft & { version: string };
 type EditorView = {
   version: string;
   user: { id: string; storageAccess: Grant[]; serverAccess: Grant[] };
@@ -44,8 +42,8 @@ function changedResources(resource: Resource, before: Grant[], after: Grant[], s
   return { ids: [...ids], rows };
 }
 
-export function permissionChanges(view: EditorView, body: PermissionDraft): PermissionDraft {
-  const patch: PermissionDraft = { userId: body.userId, version: view.version, account: body.account };
+export function permissionChanges(view: EditorView, body: PermissionDraft): PermissionPatch {
+  const patch: PermissionPatch = { userId: body.userId, version: view.version, account: body.account };
   for (const resource of ["storage", "server"] as const) {
     const grants = `${resource}Access` as const;
     const scope = `${resource}AccessScopeIds` as const;
@@ -57,32 +55,4 @@ export function permissionChanges(view: EditorView, body: PermissionDraft): Perm
     }
   }
   return patch;
-}
-
-// The existing dialog uses csrfFetch for its read and save. Keep exactly one
-// edit baseline per browser document. Another tab has its own read version.
-// A read superseded by navigation cannot replace a newer dialog's baseline.
-let activeRead: symbol | undefined;
-let view: EditorView | undefined;
-export async function readPermissionEditor(url: string, init?: ApiRequestInit) {
-  const reading = Symbol();
-  activeRead = reading;
-  view = undefined;
-  const loaded = await apiRequest<EditorView>(url, init);
-  if (activeRead === reading) view = loaded;
-  return loaded;
-}
-
-export async function savePermissionEditor(url: string, init: ApiRequestInit) {
-  const draft: PermissionDraft = JSON.parse(String(init.body));
-  const initial = view;
-  if ("version" in draft || !initial || initial.user.id !== draft.userId) return apiRequest(url, init);
-  const patch = permissionChanges(initial, draft);
-  const result = await apiRequest<{ success: boolean; version: string }>(url, { ...init, body: JSON.stringify(patch) });
-  if (view === initial) {
-    view = { version: result.version, user: { id: draft.userId,
-      storageAccess: draft.storageAccess ?? initial.user.storageAccess,
-      serverAccess: draft.serverAccess ?? initial.user.serverAccess } };
-  }
-  return result;
 }

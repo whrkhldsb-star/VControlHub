@@ -15,24 +15,24 @@ it("submits the edited storage node and the version loaded by this editor", () =
   })).toEqual({ userId: "u", version: "read-version", storageAccess: [], storageAccessScopeIds: ["node"] });
 });
 
-it("keeps the document's edit version across a separate search and advances it only after a successful save", async () => {
+it("submits the version and server changes from each editor's own snapshot", async () => {
   const url = "/api/users/permissions";
   const server = { serverId: "one", canRead: true };
   const initial = { version: "original", user: { id: "u", storageAccess: [], serverAccess: [server] } };
-  const write = (rows: typeof server[]) => csrfFetch(url, {
-    method: "PATCH", body: JSON.stringify({ userId: "u", serverAccessScopeIds: ["one"], serverAccess: rows }),
+  const draft = { userId: "u", serverAccessScopeIds: ["one"], serverAccess: [] };
+  const submit = (view: typeof initial) => csrfFetch<{ version: string }>(url, {
+    method: "PATCH", body: JSON.stringify(permissionChanges(view, draft)),
   });
-  request.mockResolvedValueOnce(initial).mockResolvedValueOnce({ ...initial, version: "search-result" });
-  await csrfFetch(url + "?userId=u");
-  await csrfFetch(url + "?userId=u&pageSize=1");
-  request.mockRejectedValueOnce(new Error("conflict"));
-  await expect(write([])).rejects.toThrow("conflict");
+  request.mockResolvedValue({ version: "committed" });
+  const { version } = await submit(initial);
   const lastPatch = () => JSON.parse(request.mock.lastCall![1].body);
-  expect(lastPatch()).toEqual({ userId: "u", version: "original", serverAccess: [], serverAccessScopeIds: ["one"] });
-  request.mockResolvedValueOnce({ success: true, version: "committed" });
-  await write([]);
-  expect(lastPatch().version).toBe("original");
-  request.mockResolvedValueOnce({ success: true, version: "next" });
-  await write([]);
+  const removal = { userId: "u", version: "original", serverAccess: [], serverAccessScopeIds: ["one"] };
+  expect(lastPatch()).toEqual(removal);
+
+  await submit({ version, user: { ...initial.user, serverAccess: [] } });
   expect(lastPatch()).toEqual({ userId: "u", version: "committed" });
+
+  request.mockRejectedValueOnce(new Error("conflict"));
+  await expect(submit(initial)).rejects.toThrow("conflict");
+  expect(lastPatch()).toEqual(removal);
 });
