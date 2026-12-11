@@ -1,0 +1,39 @@
+# Backup domain (`src/lib/backup`)
+
+Read this before changing backup creation, scheduling, delivery, restore or retention. When you change an invariant, update this file in the same commit.
+
+## What it owns
+
+Platform database, files and full backups (`BackupRecord`), per-server archives (`VpsBackupRecord`), their schedules and the tools for verifying and recovering artifacts. A record describes an artifact. A `Job` owns one attempt to produce or consume it. The two lifecycles can diverge after a crash.
+
+| File | Owns |
+|---|---|
+| `service.ts`, `service-types.ts`, `service-crud.ts` | Platform API, portable paths, record visibility, status transitions, void and retry |
+| `schedule-service.ts`, `schedule-worker.ts`, `job-worker.ts` | Platform occurrence claim, queue, lease renewal and execution |
+| `service-runtime.ts`, `service-policy.ts`, `artifact-reader-claim.ts` | Local creation, restore plans, drills, retention planning and exclusive pruning |
+| `offsite-uploader.ts`, `offsite-retention.ts`, `recovery-offsite.ts` | Remote delivery, cleanup and recovery |
+| `vps-backup-service.ts`, `vps-backup-job-worker.ts`, `vps-backup-schedule-*.ts` | Server-scoped archives, their queue, schedules and offsite retry |
+| `stale-records.ts` | Set-based recovery of orphaned running records and pending VPS records |
+
+## Lifecycle
+
+`PENDING → RUNNING → COMPLETED | FAILED`. Platform records can also move from `PENDING` or `FAILED` to `VOIDED`. A platform retry moves only `FAILED → PENDING`, with a new path and a compare-and-swap on `updatedAt`. A VPS retry creates another record. `PRUNING` reserves a platform record for deletion and can be resumed after a crash.
+
+## Invariants
+
+1. **Authorize against the live owner.** A platform archive can contain every customer. A queued create checks its submitting user, including a retry by another administrator: active, no forced password change, no customer membership, `admin`. A deleted submitter must not turn into a system run. For VPS work re-read the record and server under `withServerLifecycleLock`, check the expected customer, the creator's `server:write`, a live customer and `manage` access to an enabled server.
+2. **Queue an occurrence exactly once.** `dispatchDueSchedule` advances the due occurrence, creates its pending record and enqueues `backup.create` in one transaction. A lost compare-and-swap creates nothing. The worker claims the record separately: only `PENDING`, with matching path and revision for platform backups. A second worker may not fail another worker's running row.
+3. **Fence final writes.** Pass the lease abort signal through the worker and command runner. A platform result with a job claim checks job id, worker, attempt, `RUNNING` and an unexpired lease `FOR SHARE` in the same transaction as the record update. Match the running record and its attempt's path. A lost lease cannot write failure over a newer result.
+4. **Verify the local artifact first.** Resolve platform paths beneath `backups/` with `resolveBackupPath`; reject traversal, leading slashes, backslashes, empty segments and NUL. VPS paths have their own validator. Platform creation requires at least 32 bytes and stores the size and SHA-256 before offsite delivery. Full creation requires coverage. An upload failure does not undo local completion. A replay of a completed create may retry a missing offsite copy without recreating the archive.
+5. **Restore offline.** `prepareOfflineRestore` checks visibility, completion, type, local file and a matching recorded checksum before preparing commands. The durable worker permanently refuses `backup.restore`; a verification drill must not overwrite the live installation.
+6. **Scope retention and serialize file removal.** No unscoped platform prune: require a customer, one schedule or explicit platform scope. Reload the active schedule's retention; manual records follow the owner's longest active retention. Before unlink, exclude readers under `platform-backup-artifact` and check pending/running reader jobs. Commit `PRUNING` first. Under `backup-retention-path` delete the claimed row and unlink only the last reference to the normalized artifact key. An already missing file permits cleanup.
+7. **Recover records independently of jobs.** Exclude live work before `LIMIT` and lock candidates with `SKIP LOCKED`. A stale platform pending record without a pending/running create becomes `VOIDED`; an orphaned pending VPS record becomes `FAILED`. A stale running record without a live job lease becomes `FAILED`, preserving the retry path.
+
+## Tests
+
+- `__tests__/schedule-crash-recovery.integration.test.ts`, `owner-revocation.integration.test.ts`, `backup-stale-running.integration.test.ts` and `vps-backup-stale-running.integration.test.ts` cover ownership and recovery.
+- `__tests__/offline-tools.test.ts`, `offsite-catch-up.integration.test.ts`, `platform-retention-scope.integration.test.ts`, `artifact-reader-claim.integration.test.ts` and `retention-claim.integration.test.ts` cover integrity, delivery and deletion.
+
+## Known debt (do not copy)
+
+Platform and VPS backups have different retry semantics, payload keys (`backupId` versus `recordId`) and artifact locks. Do not infer one from the other. A database rollback cannot restore an unlinked file; retain the committed pruning claim and restartable cleanup.

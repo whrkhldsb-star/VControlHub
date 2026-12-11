@@ -1,0 +1,38 @@
+# Authentication and authorization domain (`src/lib/auth`)
+
+Read this before changing login, sessions, credentials, guards, permissions or customer scoping. When you change an invariant, update this file in the same commit.
+
+## What it owns
+
+Proof of identity, the live account behind a request, effective permissions and reusable customer/resource filters. A valid sign-in, permission for an operation and access to a particular row are three separate checks.
+
+| File | Owns |
+|---|---|
+| `service.ts`, `login-lockout.ts`, `two-factor-challenge.ts`, `two-factor-recovery.ts` | Sign-in, lockout, authenticator and recovery-code verification |
+| `session.ts`, `session-revocation-key.ts`, `session-revocation.ts`, `cookie-prefix.ts` | Signed session and pending challenge envelopes, credential binding, sign-out and cookie names |
+| `rbac.ts`, `identity-templates.ts`, `authorization.ts` | Permission identifiers, account roles, customer templates and `sessionHasPermission` |
+| `api-guard.ts`, `api-session.ts`, `bearer-token.ts`, `bearer-route-policy.ts` | API guard, forced-password gate and scoped API-token authentication |
+| `team-scope.ts`, `command-execution-authz.ts`, `execution-actor.ts` | Prisma/SQL scopes and fresh authority for deferred operations |
+
+## Lifecycle
+
+Password proof → pending second factor when required → full signed cookie → live verification on use → expiry or revocation. Switching the selected customer preserves the session's original expiration and revocation identity.
+
+## Invariants
+
+1. **The cookie cannot grant privileges.** `verifySessionToken` checks the signature, issuer, audience, expiry and session identifier, rejects pending-2FA envelopes, then checks the live user, revocation, password fingerprint and session epoch. Rebuild roles and effective permissions from current data. Only a current administrator follows the signed customer selection; other users follow their live membership.
+2. **Spend a challenge once.** `verifyTwoFactorChallenge` consumes a newer TOTP step with a conditional update against the same enabled credential, or atomically removes a matching recovery fingerprint. Session issuance consumes the pending challenge nonce. A valid cryptographic proof alone cannot win a concurrent replay.
+3. **Revocation survives reissue.** `revokeSessionToken` serializes with writes on the user row and stores the sign-in revocation key. `bumpUserSessionEpoch` also revokes the account's API tokens in its transaction. Sensitive writes that recheck a session under lock must honor both the credential binding and sign-out.
+4. **Use the correct guard.** `withApiRoute` checks rate limits, authentication/permissions, optional expected-customer consistency and request schemas before the handler. `permissions` is any-of; `requireAuth` alone needs a browser session. `requireApiSession` returns 401 for missing/invalid credentials and 403 for a forced password change except the explicit final-code recovery path. Database failures during verification propagate; they do not invalidate the cookie.
+5. **Limit bearer authority twice.** Check the path and method in the route as well as at the proxy. Intersect requested permissions with both token scopes and the current owner's permissions. A required `:read` scope cannot authorize a write. Optional scopes cannot substitute for a required grant. The returned session has no roles. Platform-only permissions require the actual `admin` role even with an explicit permission array.
+6. **Scope the outer query and the deciding write.** `teamWhere` / `rawTeamScope` select the active customer. A non-admin with no customer gets an empty scope. Only an administrator without a selection gets the global scope. Null-owner rows are not shared. Use `activeCustomerTeamWhere` to exclude archived customers and `serverTeamWhere(session, capability)` to honor per-server restrictions.
+7. **Recheck background work.** `assertRequesterMayExecuteCommand` reloads the account, the command's customer and enabled target with `connect`. An approved request still needs `command:create`; one running without approval needs `command:execute`.
+
+## Tests
+
+- `__tests__/session.test.ts`, `session-revocation-row-lock.test.ts`, `signout-revocation-and-pending-challenges.test.ts`, `two-factor-replay.test.ts` and `totp-consumption.integration.test.ts` cover identity and replay.
+- `__tests__/api-guard.test.ts`, `bearer-token.test.ts`, `platform-admin-boundary.test.ts`, `team-scope.test.ts`, `archived-resources.integration.test.ts` and `command-execution-authz.test.ts` cover access. `../__tests__/external-persisted-contracts.test.ts` freezes permission keys and login routes.
+
+## Known debt (do not copy)
+
+`sessionHasPermission` still derives defaults from roles when the permissions array is absent. Do not drop an explicit array, including an empty one, when passing a verified session on. `getApiSession` by itself does not enforce the password-change gate.
