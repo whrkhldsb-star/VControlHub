@@ -3,11 +3,7 @@ import { JobStatus } from "@prisma/client";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-
-function isLeaseLostError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && (error as { name?: unknown }).name === "LeaseLostError");
-}
+import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { claimNextJob, completeJob, enqueueJob, failJob, heartbeatJob, pruneCompletedJobsByType } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
@@ -114,7 +110,7 @@ export async function runTicketSlaJobWorkerOnce(reason = "manual") {
       await pruneCompletedJobs();
       return true;
     } catch (error) {
-      if (isLeaseLostError(error)) return true;
+      if (error instanceof LeaseLostError) return true;
       const message = error instanceof Error ? error.message : "Ticket SLA escalation failed";
       await failJob(job.id, TICKET_SLA_WORKER_ID, message.slice(0, 2000), {
         ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),

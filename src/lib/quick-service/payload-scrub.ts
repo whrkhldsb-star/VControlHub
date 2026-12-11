@@ -2,16 +2,13 @@ import { JobStatus, Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { isSecretEnvKey } from "@/lib/quick-service/install-notice";
+import { isRecord } from "@/lib/type-guards";
 
 const TERMINAL_JOB_STATUSES: ReadonlyArray<JobStatus> = [
 	JobStatus.COMPLETED,
 	JobStatus.FAILED,
 	JobStatus.CANCELLED,
 ];
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 function isTerminalStatus(status: JobStatus): boolean {
 	return status === JobStatus.COMPLETED || status === JobStatus.FAILED || status === JobStatus.CANCELLED;

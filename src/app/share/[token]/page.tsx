@@ -29,10 +29,6 @@ export const dynamic = "force-dynamic";
  */
 const SHARE_PAGE_RENDER_LIMIT = { maxRequests: 30, windowMs: 60_000 };
 
-function formatSize(locale: "zh" | "en", bytes: bigint | number | null) {
-  return formatBytes(bytes, { fallback: t("sharePage.sizeUnknown", locale) });
-}
-
 function childRelativePath(root: string, path: string) {
   return path.split("/").slice(root.split("/").filter(Boolean).length).join("/");
 }
@@ -263,7 +259,7 @@ export default async function SharePage({
                             {(() => {
                               const rel = childRelativePath(share.path, file.relativePath);
                               return rel && rel !== file.name ? `${rel} · ` : "";
-                            })()}{formatSize(locale, file.size)}
+                            })()}{formatBytes(file.size, { fallback: t("sharePage.sizeUnknown", locale) })}
                           </div>
                         </div>
                         {/* A preview-only folder link opens what the browser can show, inline, and nothing else. */}

@@ -11,7 +11,6 @@ import {
 	spawnAria2Detached,
 } from "@/lib/aria2/command-runner";
 import { postAria2Rpc } from "@/lib/aria2/provider-http";
-import { formatBytes as formatBytesShared } from "@/lib/format/bytes";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 
 /* ── Aria2 RPC Configuration ──────────────────────────────── */
@@ -360,19 +359,7 @@ export async function changeGlobalOption(options: Record<string, string>): Promi
 	return result as string;
 }
 
-/* ── Progress Formatting Helpers ──────────────────────────── */
-
-export function formatBytes(bytes: string | number): string {
-	const n = typeof bytes === "string" ? parseInt(bytes, 10) : bytes;
-	if (isNaN(n) || n === 0) return "0 B";
-	return formatBytesShared(n);
-}
-
-export function formatSpeed(bytesPerSec: string | number): string {
-	const n = typeof bytesPerSec === "string" ? parseInt(bytesPerSec, 10) : bytesPerSec;
-	if (isNaN(n) || n === 0) return "0 B/s";
-	return `${formatBytesShared(n)}/s`;
-}
+/* ── Progress Helpers ───────────────────────────────────────── */
 
 export function computeProgress(completed: string, total: string): number {
 	const c = parseInt(completed, 10);

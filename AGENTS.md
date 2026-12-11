@@ -18,7 +18,7 @@ Dependencies point one way: **foundation → platform → domains → features �
 
 | Layer | Contents |
 |---|---|
-| foundation | `src/lib/` `db`, `errors`, `http`, `i18n`, `crypto`, `concurrency`, `rate-limit`, `security`, plus utilities `config`, `logging`, `format`, `datetime`, `text`, `cache`, `sanitize`, `shell-quote` |
+| foundation | `src/lib/` `db`, `errors`, `http`, `i18n`, `crypto`, `concurrency`, `rate-limit`, `security`, plus utilities `config`, `logging`, `format`, `datetime`, `text`, `cache`, `sanitize`, `shell-quote`, `type-guards` |
 | platform | `auth` (`rbac`, `team-scope`, sessions), `audit`, `job`, `workers`, `notification`, `settings`, `runtime-settings` |
 | domains | business capabilities: `server`, `ssh`, `storage`, `files`, `command`, `ai`, `backup`, `sync`, `playbook`, `deployment`, … |
 | features | shared UI and client hooks: `src/components`, `src/lib/hooks`, `src/lib/ui` |
@@ -43,7 +43,8 @@ Search before you write a helper (`git grep -n "function <name>"`). If you find 
 | Locks | `acquireAdvisoryLock` / `lockForTransaction` from `@/lib/concurrency/advisory-lock`; `FOR UPDATE` / `FOR SHARE` in the transaction that decides | in-process flags guarding cross-process work |
 | Work under a job lease | `runWithLeaseHeartbeat` and `LeaseLostError` from `@/lib/job/heartbeat-runner` | local `isLeaseLostError` copies |
 | Interval worker | `createSingletonIntervalWorker` from `@/lib/workers/singleton-interval-worker`, registered in `@/lib/workers/registry` | per-file `globalThis` state and `getWorkerState` copies |
-| Bytes, dates, cookies | `formatBytes` (`@/lib/format/bytes`); `formatDateTime` / `formatTime` (`@/lib/datetime/format`); `readCookie` (`@/lib/http/request-cookie`; a raw-header variant belongs in that file too) | local `formatBytes` / `formatSize` / `formatTime` / `readCookie` / `extractCookie` |
+| Bytes, dates, cookies | `formatBytes` (`@/lib/format/bytes`); `formatDateTime` / `formatTime` (`@/lib/datetime/format`); `readCookie`, or `readCookieFromHeader` for a raw `Cookie` header (`@/lib/http/request-cookie`) | local `formatBytes` / `formatSize` / `formatTime` / `readCookie` / `extractCookie` |
+| Plain-object check | `isRecord` from `@/lib/type-guards` | local `isRecord` copies |
 | UI mutation | a route handler called through `api.*` | new `'use server'` modules |
 | Shared UI | primitives listed in `src/components/README.md` | one-off Tailwind (`ui-conventions.test.ts` rejects the common ones) |
 
@@ -53,7 +54,6 @@ Targets that do not exist yet. Build toward these and do not invent alternatives
 - **`StorageDriver`** interface with capability flags in `src/lib/storage/drivers/`. It is the only place allowed to compare driver names.
 - **`ActionResult<T>`** with `ApiErrorCode` codes as the single result shape for mutations, replacing the `{ ok }`, `{ success }`, `{ error }` and `status: "error"` envelopes.
 - **One settings registry** (`src/lib/settings`), with `runtime-settings` folded into it.
-- **One `isRecord`** type guard shared by every domain.
 
 ## 3. Never
 

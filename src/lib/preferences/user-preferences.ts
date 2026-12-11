@@ -1,6 +1,7 @@
 import { DEFAULT_REFRESH_INTERVAL_SECONDS, normalizeRefreshIntervalSeconds } from "./refresh-interval";
 import { DEFAULT_AUTO_PROBE_INTERVAL_SEC, normalizeAutoProbeIntervalSec } from "./auto-probe";
 import { getPermissionsFromRoles, type Permission, type RoleKey } from "@/lib/auth/rbac";
+import { isRecord } from "@/lib/type-guards";
 
 export type DashboardWidgetId = (typeof DASHBOARD_WIDGET_IDS)[number];
 export type DefaultPageOption = (typeof DEFAULT_PAGE_OPTIONS)[number];
@@ -71,10 +72,6 @@ export const defaultUserPreferences: UserPreferences = {
   autoProbeIntervalSec: DEFAULT_AUTO_PROBE_INTERVAL_SEC,
   rdpAutoProbe: true,
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 export function normalizeDefaultPage(value: unknown): DefaultPageOption {
   if (typeof value !== "string") return defaultUserPreferences.defaultPage;

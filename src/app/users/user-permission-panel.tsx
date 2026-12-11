@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { csrfFetch } from "@/lib/auth/csrf-client";
-import { formatBytes as formatBytesShared } from "@/lib/format/bytes";
+import { formatBytes } from "@/lib/format/bytes";
 import { EmptyState } from "@/components/page-shell";
 import { Badge, InlineLoading, Notice, SegmentedControl } from "@/components/ui-primitives";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -81,13 +81,6 @@ type Props = {
   onClose: () => void;
   onSaved: () => void;
 };
-
-function formatBytes(value: string | null | undefined, t: (k: string, vars?: Record<string, string | number>) => string) {
-  if (!value) return t("usersPerm.bytes.unlimited");
-  const bytes = Number(value);
-  if (!Number.isFinite(bytes) || bytes <= 0) return t("usersPerm.bytes.unlimited");
-  return formatBytesShared(bytes);
-}
 
 function toBytes(value: string): { ok: true; value: string | null } | { ok: false } {
   const trimmed = value.trim();
@@ -439,7 +432,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
                         <label><input type="checkbox" checked={grant.canRead} onChange={(e) => updateGrant(index, { canRead: e.target.checked })} /> {t("usersPerm.grants.read")}</label>
                         <label><input type="checkbox" checked={grant.canWrite} onChange={(e) => updateGrant(index, { canWrite: e.target.checked })} /> {t("usersPerm.grants.write")}</label>
                         <label><input type="checkbox" checked={grant.canDelete} onChange={(e) => updateGrant(index, { canDelete: e.target.checked })} /> {t("usersPerm.grants.delete")}</label>
-                        <span>{t("usersPerm.grants.used", { value: formatBytes(grant.usedBytes, t) })}</span>
+                        <span>{t("usersPerm.grants.used", { value: formatBytes(grant.usedBytes, { zero: t("usersPerm.bytes.unlimited"), fallback: t("usersPerm.bytes.unlimited") }) })}</span>
                         {node && <span className="text-[var(--text-muted)]">{t("usersPerm.grants.basePath", { path: node.basePath })}</span>}
                       </div>
                     </div>

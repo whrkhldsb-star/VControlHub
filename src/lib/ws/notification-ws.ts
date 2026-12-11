@@ -30,6 +30,7 @@ import {
 } from "./operation-task-events";
 import { PreAuthLimiter, upgradeClientAddress } from "./pre-auth-limiter";
 import { ALL_SESSIONS_TOKEN_HASH, deliverSessionSignout, onSessionSignout, sessionTokenHash } from "./session-signout";
+import { readCookieFromHeader } from "@/lib/http/request-cookie";
 
 const logger = createLogger("ws:notification");
 
@@ -314,21 +315,6 @@ export function closeWebSocketServer(): void {
 }
 
 
-function extractCookie(cookieHeader: string | undefined, name: string): string | null {
-	if (!cookieHeader) return null;
-	const prefix = `${name}=`;
-	for (const part of cookieHeader.split(";")) {
-		const trimmed = part.trim();
-		if (!trimmed.startsWith(prefix)) continue;
-		try {
-			return decodeURIComponent(trimmed.slice(prefix.length));
-		} catch {
-			return trimmed.slice(prefix.length);
-		}
-	}
-	return null;
-}
-
 function resolveUpgradeSessionToken(request: IncomingMessage): string | null {
 	// HttpOnly session cookie only. A `?token=` query fallback was removed: the
 	// full session credential in the URL lands in reverse-proxy access logs,
@@ -337,8 +323,8 @@ function resolveUpgradeSessionToken(request: IncomingMessage): string | null {
 	// clients can send the same cookie header.
 	const base = getSessionCookieName();
 	return (
-		(!base.startsWith("__Host-") ? extractCookie(request.headers.cookie, `__Host-${base}`) : null) ??
-		extractCookie(request.headers.cookie, base)
+		(!base.startsWith("__Host-") ? readCookieFromHeader(request.headers.cookie, `__Host-${base}`) : null) ??
+		readCookieFromHeader(request.headers.cookie, base)
 	);
 }
 

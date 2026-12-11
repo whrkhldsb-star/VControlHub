@@ -67,10 +67,6 @@ const operationTaskRetentionWorker = createSingletonIntervalWorker({
   },
 });
 
-function getWorkerState() {
-  return operationTaskRetentionWorker.getState();
-}
-
 async function hasActiveRetentionJob() {
   const existing = await prisma.job.findFirst({
     where: {
@@ -104,7 +100,7 @@ async function enqueueOperationTaskRetentionJob(reason: string) {
 export async function runOperationTaskRetentionJobWorkerOnce(
   reason = "manual",
 ) {
-  const state = getWorkerState();
+  const state = operationTaskRetentionWorker.getState();
   if (state.running) {
     logger.warn(
       "Skipping operation-task retention tick because a previous tick is still running",

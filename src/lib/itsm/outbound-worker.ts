@@ -1,9 +1,5 @@
 import { config } from "@/lib/config/env";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-
-function isLeaseLostError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && (error as { name?: unknown }).name === "LeaseLostError");
-}
+import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import { claimNextJob, completeJob, failJob, heartbeatJob } from "@/lib/job/service";
 import { createLogger } from "@/lib/logging";
@@ -66,7 +62,7 @@ export async function runItsmOutboundWorkerOnce(): Promise<boolean> {
       if (result.failed > 0) throw new Error(`${result.failed} ITSM connection(s) failed; ${result.sent} delivered`);
       await completeJob(job.id, WORKER_ID, result, ...(job.attempts !== undefined ? [job.attempts] : []));
     } catch (error) {
-      if (isLeaseLostError(error)) return true;
+      if (error instanceof LeaseLostError) return true;
       const message = error instanceof Error ? error.message : String(error);
       await failJob(job.id, WORKER_ID, message.slice(0, 2000), {
         ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),

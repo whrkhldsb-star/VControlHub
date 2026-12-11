@@ -79,10 +79,6 @@ const trafficSamplingWorker = createSingletonIntervalWorker({
   },
 });
 
-function getWorkerState() {
-  return trafficSamplingWorker.getState();
-}
-
 async function sampleLocalPrimary(claim: SamplingClaim): Promise<{
   sampled: boolean;
   iface: string | null;
@@ -178,7 +174,7 @@ async function processSample(claim: SamplingClaim) {
 }
 
 export async function runTrafficSamplingWorkerOnce(reason = "manual") {
-  const state = getWorkerState();
+  const state = trafficSamplingWorker.getState();
   if (state.running) {
     logger.warn(
       "Skipping traffic sample tick because a previous tick is still running",

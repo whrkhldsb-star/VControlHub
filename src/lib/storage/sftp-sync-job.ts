@@ -20,6 +20,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import { toJsonValue } from "@/lib/db/json";
+import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("sftp-sync-job-worker");
 
@@ -49,14 +50,6 @@ const sftpSyncWorker = createSingletonIntervalWorker({
     });
   },
 });
-
-function getWorkerState() {
-  return sftpSyncWorker.getState();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 export function parseSftpSyncJobPayload(
   payload: Prisma.JsonValue,
@@ -157,7 +150,7 @@ async function executeSftpSyncJob(job: SftpJob) {
 }
 
 export async function runSftpSyncJobWorkerOnce(
-  state = getWorkerState(),
+  state = sftpSyncWorker.getState(),
   reason = "manual",
 ) {
   if (state.running) {

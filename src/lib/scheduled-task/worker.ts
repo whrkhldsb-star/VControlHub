@@ -62,10 +62,6 @@ const scheduledTaskWorker = createSingletonIntervalWorker({
   },
 });
 
-function getWorkerState() {
-  return scheduledTaskWorker.getState();
-}
-
 async function hasActiveScheduledTaskTickJob() {
   const existing = await prisma.job.findFirst({
     where: {
@@ -431,7 +427,7 @@ export async function dispatchDueScheduledTasks(reason: string, signal?: AbortSi
 }
 
 export async function runScheduledTaskTickJobWorkerOnce(reason = "manual") {
-  const state = getWorkerState();
+  const state = scheduledTaskWorker.getState();
   if (state.running) {
     logger.warn("Skipping scheduled task tick because a previous tick is still running", { reason });
     return false;

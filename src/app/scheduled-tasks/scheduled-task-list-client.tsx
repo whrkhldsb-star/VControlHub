@@ -8,7 +8,6 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
-import type { Locale } from "@/lib/i18n/translations";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { PageGuide } from "@/components/page-guide";
@@ -81,11 +80,6 @@ function statusLabelFor(status: string, t: (key: string, vars?: Record<string, s
 	if (status === "PAUSED") return t("scheduledTasks.status.paused");
 	if (status === "DISABLED") return t("scheduledTasks.status.disabled");
 	return status;
-}
-
-function formatTime(iso: string | null, locale?: Locale): string {
-	if (!iso) return "—";
-	return formatDateTime(iso, locale ?? "zh");
 }
 
 function matchesTask(task: Task, query: string) {
@@ -307,7 +301,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 									<div className="mt-1 flex flex-wrap gap-2 text-xs text-[var(--text-muted)]">
 										<span>{task.source === "AI" ? t("scheduledTasks.source.ai") : t("scheduledTasks.source.manual")}</span>
 										<span>{task.approvalRequired ? t("scheduledTasks.approval.everyRun") : t("scheduledTasks.approval.once")}</span>
-										{task.runAt && <span>{t("scheduledTasks.runAt", { time: formatTime(task.runAt, locale) })}</span>}
+										{task.runAt && <span>{t("scheduledTasks.runAt", { time: formatDateTime(task.runAt, locale) })}</span>}
 									</div>
 									{isShortIntervalWithApproval(task) && (
 										<Notice tone="warning" compact className="mt-2">
@@ -333,8 +327,8 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 									<div className="mt-3 grid grid-cols-2 gap-2 text-xs text-[var(--text-muted)]">
 										<div>{t("scheduledTasksPage.targetNodes", { count: task.serverIds.length })}</div>
 										<div>{t("scheduledTasksPage.runCount", { count: task.runCount })}</div>
-										<div>{t("scheduledTasksPage.lastRun", { time: formatTime(task.lastRunAt, locale) })}</div>
-										<div>{t("scheduledTasksPage.nextRun", { time: formatTime(task.nextRunAt, locale) })}</div>
+										<div>{t("scheduledTasksPage.lastRun", { time: formatDateTime(task.lastRunAt, locale) })}</div>
+										<div>{t("scheduledTasksPage.nextRun", { time: formatDateTime(task.nextRunAt, locale) })}</div>
 									</div>
 									<div data-inset className="mt-3 px-3 py-2 text-xs text-[var(--text-muted)]">
 										<div className="mb-1 font-medium text-[var(--text-secondary)]">{t("scheduledTasksPage.recentLogs")}</div>
@@ -346,7 +340,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 												{task.recentRuns!.map((run) => (
 													<li key={run.id} className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
 														<StatusBadge tone={runTone(run.status)} size="sm">{runStatusLabel(run.status)}</StatusBadge>
-														<span className="text-[var(--text-muted)]">{formatTime(run.dispatchedAt, locale)}</span>
+														<span className="text-[var(--text-muted)]">{formatDateTime(run.dispatchedAt, locale)}</span>
 														{run.manual && <span className="text-[var(--text-muted)]">{t("scheduledTasksPage.runs.manual")}</span>}
 														<CommandOutputButton commandRequestId={run.commandRequestId} canCreateCommands={canCreate} size="xs" />
 														<Link href={commandRequestHref(run.commandRequestId)} className="font-medium text-[var(--accent)] underline underline-offset-2">

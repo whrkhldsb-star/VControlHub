@@ -126,8 +126,6 @@ vi.mock("@/lib/aria2/service", () => ({
   getGlobalStat: getGlobalStatMock,
   changeOption: changeOptionMock,
   changeGlobalOption: changeGlobalOptionMock,
-  formatBytes: (bytes: string | number) => `${bytes} B`,
-  formatSpeed: (bytes: string | number) => `${bytes} B/s`,
   computeProgress: () => 0,
 }));
 vi.mock("@/lib/ssh/client", () => ({

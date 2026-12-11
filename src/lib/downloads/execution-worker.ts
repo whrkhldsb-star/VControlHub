@@ -34,6 +34,7 @@ import {
 } from "./execution";
 import type { DownloadSourceResolution } from "./source-url";
 import { getDownloadTargetRelativePath } from "./target-path";
+import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("download-execution-worker");
 
@@ -96,14 +97,6 @@ const downloadExecutionWorker = createSingletonIntervalWorker({
     });
   },
 });
-
-function getWorkerState() {
-  return downloadExecutionWorker.getState();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 function parseMode(value: unknown): DownloadExecutionMode {
   if (value === "aria2_relay" || value === "direct") return value;
@@ -555,7 +548,7 @@ const MAX_CONCURRENT_DOWNLOAD_JOBS = 3;
 let activeDownloadJobs = 0;
 
 export async function runDownloadExecutionJobWorkerOnce() {
-  const state = getWorkerState();
+  const state = downloadExecutionWorker.getState();
   // `running` guards the claim only (two ticks must not claim at the same moment); the job itself then runs
   // beside the others.
   if (state.running) {

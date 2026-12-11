@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
-import { formatBytes as formatBytesShared } from "@/lib/format/bytes";
+import { formatBytes } from "@/lib/format/bytes";
 import { formatShortTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { EmptyState } from "@/components/page-shell";
@@ -54,11 +54,6 @@ export function formatShortDate(value: string) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return `${date.getMonth() + 1}/${date.getDate()}`;
-}
-
-function formatBytes(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return "0 B";
-  return formatBytesShared(value);
 }
 
 function clampPercent(value: number) {
@@ -183,7 +178,7 @@ export function DashboardAnalyticsPanel() {
                 <p className="mt-3 text-xs text-[var(--text-muted)]">
                   {t("dashboard.analytics.image-total", {
                     count: data.imageBed.reduce((sum, point) => sum + point.count, 0),
-                    size: formatBytes(data.imageBed.reduce((sum, point) => sum + point.size, 0)),
+                    size: formatBytes(data.imageBed.reduce((sum, point) => sum + point.size, 0), { zero: "0 B", fallback: "0 B" }),
                   })}
                 </p>
               </div>

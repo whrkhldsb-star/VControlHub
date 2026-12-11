@@ -127,7 +127,7 @@ function viewPassPath(path: string) {
 }
 
 /** The pass a browser presents, or null when it is not a valid one for this link. */
-export function readShareViewPass(pass: string | undefined, tokenHash: string) {
+export function readShareViewPass(pass: string | null | undefined, tokenHash: string) {
   const payload = pass ? readSigned<ShareViewPassPayload>(pass, VIEW_PASS_PURPOSE) : null;
   if (
     !payload ||

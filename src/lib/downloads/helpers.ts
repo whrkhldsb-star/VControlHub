@@ -5,7 +5,8 @@
 
 import { prisma } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
-import { type Aria2Status, formatBytes, formatSpeed, computeProgress } from "@/lib/aria2/service";
+import { type Aria2Status, computeProgress } from "@/lib/aria2/service";
+import { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";
 import { ValidationError } from "@/lib/errors";
 import { resolveDownloadTargetPath } from "@/lib/downloads/target-path";
 import { toRemoteChildPath } from "@/lib/downloads/remote-command";
@@ -109,12 +110,15 @@ export function mapAria2RelayStatus(s: string): "RUNNING" | "FAILED" | "PENDING"
  return "RUNNING";
 }
 
+/** aria2 reports byte counters as decimal strings; an absent or zero counter reads "0 B". */
+const ARIA2_COUNTER = { zero: "0 B", fallback: "0 B" };
+
 /** Build a progress string from aria2 status */
 export function buildProgressText(st: Aria2Status): string {
  const pct = computeProgress(st.completedLength, st.totalLength);
- const speed = formatSpeed(st.downloadSpeed);
- const completed = formatBytes(st.completedLength);
- const total = formatBytes(st.totalLength);
+ const speed = formatBytesPerSecond(st.downloadSpeed, ARIA2_COUNTER);
+ const completed = formatBytes(st.completedLength, ARIA2_COUNTER);
+ const total = formatBytes(st.totalLength, ARIA2_COUNTER);
  const name =
   st.bittorrent?.info?.name ||
   (st.files?.[0]?.path ? path.basename(st.files[0].path) : "");

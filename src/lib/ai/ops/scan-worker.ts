@@ -63,12 +63,8 @@ export const AI_OPS_SCAN_LEASE_MS = computeLeaseMs("ai-ops-scan");
 const AI_OPS_SCAN_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:ai-ops-scan:${process.pid}`;
 
 type AiOpsScanWorkerState = SingletonIntervalWorkerState & { dailyDueAt?: number };
-
-function getWorkerState(): AiOpsScanWorkerState {
-  // Same singleton-state pattern as the interval workers; this worker instead
-  // schedules a setTimeout chain toward the next daily slot (scheduleNextAiOpsScan).
-  return getSingletonIntervalWorkerState("__vcontrolhubAiOpsScanWorker");
-}
+// Same singleton state as the interval workers, but driven by a setTimeout chain toward the next daily slot (scheduleNextAiOpsScan).
+const AI_OPS_SCAN_STATE_KEY = "__vcontrolhubAiOpsScanWorker";
 
 async function hasActiveScanJob(tx: Prisma.TransactionClient): Promise<boolean> {
   const row = await tx.job.findFirst({
@@ -485,7 +481,7 @@ export async function runAiOpsScanWorkerOnce(
   reason = "manual",
   options?: { notes?: string | null; claimOnly?: boolean },
 ): Promise<boolean> {
-  const state = getWorkerState();
+  const state: AiOpsScanWorkerState = getSingletonIntervalWorkerState(AI_OPS_SCAN_STATE_KEY);
   if (state.running) {
     logger.warn(
       "Skipping AI ops scan tick because a previous tick is still running",
@@ -775,7 +771,7 @@ export async function runAiOpsScanWorkerOnce(
 }
 
 export async function startAiOpsScanWorker() {
-  const state = getWorkerState();
+  const state: AiOpsScanWorkerState = getSingletonIntervalWorkerState(AI_OPS_SCAN_STATE_KEY);
   if (state.started) return state;
   state.started = true;
 
@@ -917,7 +913,7 @@ async function nextPendingScanDelayMs(): Promise<number | null> {
 }
 
 function scheduleNextAiOpsScan() {
-  const state = getWorkerState();
+  const state: AiOpsScanWorkerState = getSingletonIntervalWorkerState(AI_OPS_SCAN_STATE_KEY);
   if (!state.started) return;
   state.dailyDueAt ??= Date.now() + millisecondsUntilNextLocalHour(AI_OPS_DEFAULT_SCHEDULE_HOUR);
   void nextPendingScanDelayMs()
@@ -933,7 +929,7 @@ function scheduleNextAiOpsScan() {
 const AI_OPS_SCAN_QUEUE_POLL_MS = 15_000;
 
 function armAiOpsScanTimer(retryMs: number | null) {
-  const state = getWorkerState();
+  const state: AiOpsScanWorkerState = getSingletonIntervalWorkerState(AI_OPS_SCAN_STATE_KEY);
   if (!state.started) return;
   if (state.timer) clearTimeout(state.timer);
   const dailyDueAt = state.dailyDueAt!;
@@ -956,7 +952,7 @@ function armAiOpsScanTimer(retryMs: number | null) {
 }
 
 export function stopAiOpsScanWorkerForTests() {
-  const state = getWorkerState();
+  const state: AiOpsScanWorkerState = getSingletonIntervalWorkerState(AI_OPS_SCAN_STATE_KEY);
   if (state.timer) clearTimeout(state.timer);
   state.dailyDueAt = undefined;
   state.started = false;

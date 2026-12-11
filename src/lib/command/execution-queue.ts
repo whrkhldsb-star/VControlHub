@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { enqueueJob } from "@/lib/job/service";
 import { manualRunInitiator } from "./approval-identity";
+import { isRecord } from "@/lib/type-guards";
 
 export const COMMAND_EXECUTION_JOB_TYPE = "command.execution";
 
@@ -12,10 +13,6 @@ export type CommandExecutionJobPayload = {
 	summary?: string;
 	requestedAt?: string;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 export function parseCommandExecutionJobPayload(
 	payload: Prisma.JsonValue,

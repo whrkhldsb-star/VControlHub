@@ -30,6 +30,7 @@ import { HUB_HOST_INSTANCE_KEY } from "./docker-cli";
 import { assertQuickServiceExecutionAuthorized } from "./execution-authorization";
 import type { QuickServiceLease } from "./lease";
 import { toJsonValue } from "@/lib/db/json";
+import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("quick-service-job-worker");
 
@@ -72,14 +73,6 @@ const quickServiceWorker = createSingletonIntervalWorker({
 		logger.info("QuickService job worker started", { intervalMs, workerId: QUICK_SERVICE_WORKER_ID });
 	},
 });
-
-function getWorkerState() {
-	return quickServiceWorker.getState();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 function parseString(value: unknown, label: string) {
 	if (typeof value !== "string" || !value.trim()) throw new Error(`QuickService task missing ${label}`);
@@ -479,7 +472,7 @@ export function resetStuckInstallSweepForTests() {
 	lastStuckInstallSweep = 0;
 }
 
-export async function runQuickServiceJobWorkerOnce(state = getWorkerState(), reason = "manual") {
+export async function runQuickServiceJobWorkerOnce(state = quickServiceWorker.getState(), reason = "manual") {
 	if (state.running) {
 		logger.warn("Skipping QuickService job tick because a previous tick is still running", { reason });
 		return false;

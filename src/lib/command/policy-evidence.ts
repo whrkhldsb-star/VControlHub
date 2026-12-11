@@ -12,6 +12,7 @@ import type {
   MaxAiAutomationMode,
   PolicyOverrideScope,
 } from "./approval-policy";
+import { isRecord } from "@/lib/type-guards";
 
 export type PolicyEvidenceRuleV1 = {
   id: string;
@@ -42,10 +43,6 @@ export type PolicyEvidenceV1 = {
   /** Stored only when target count <= 20 to bound JSON column size. */
   perTarget?: Array<{ serverId: string; ruleIds: string[] }>;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 function isPolicyMode(v: unknown): v is ApprovalPolicyMode {
   return v === "always" || v === "high_risk" || v === "never";

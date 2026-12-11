@@ -19,11 +19,7 @@ import { JobStatus } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-
-function isLeaseLostError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && (error as { name?: unknown }).name === "LeaseLostError");
-}
+import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import {
   claimNextJob,
@@ -210,7 +206,7 @@ async function dispatchDueBackupSchedules(reason: string, signal?: AbortSignal) 
       const dispatched = await dispatchDueScheduleRow(schedule);
       if (dispatched) dispatchedCount += 1;
     } catch (error) {
-      if (isLeaseLostError(error) || signal?.aborted) throw error;
+      if (error instanceof LeaseLostError || signal?.aborted) throw error;
       const message = error instanceof Error ? error.message : String(error);
       logger.error("Backup schedule dispatch failed", {
         reason,
@@ -287,7 +283,7 @@ export async function runBackupScheduleTickJobWorkerOnce(reason = "manual") {
       }
       return true;
     } catch (error) {
-      if (isLeaseLostError(error)) return true;
+      if (error instanceof LeaseLostError) return true;
       const message = error instanceof Error ? error.message : String(error);
       await failJob(job.id, BACKUP_SCHEDULE_WORKER_ID, message.slice(0, 2000), {
         ...(job.attempts !== undefined ? { attempts: job.attempts } : {}),

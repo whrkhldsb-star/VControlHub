@@ -6,6 +6,7 @@
  * Next would buffer and cut their bodies), so they make the same comparison
  * themselves with {@link requestPassesCsrfCheck}.
  */
+import { readCookie } from "@/lib/http/request-cookie";
 import { timingSafeEqualString } from "@/lib/security/timing-safe-equal";
 
 /** Same name as `getCsrfCookieName()` in ./csrf; repeated so the proxy does not load node:crypto for it. */
@@ -17,22 +18,6 @@ export const CSRF_FAILURE_MESSAGE = "CSRF token validation failed";
 /** True when the JS-readable cookie and the header the page copied it into are both present and equal. */
 export function csrfTokensMatch(cookieToken: string | null | undefined, headerToken: string | null | undefined): boolean {
 	return Boolean(cookieToken && headerToken && timingSafeEqualString(cookieToken, headerToken));
-}
-
-function readCookie(request: Request, name: string): string | null {
-	const prefix = `${name}=`;
-	let found: string | null = null;
-	for (const part of (request.headers.get("cookie") ?? "").split(";")) {
-		const trimmed = part.trim();
-		if (!trimmed.startsWith(prefix)) continue;
-		const raw = trimmed.slice(prefix.length);
-		try {
-			found = decodeURIComponent(raw);
-		} catch {
-			found = raw;
-		}
-	}
-	return found;
 }
 
 /**

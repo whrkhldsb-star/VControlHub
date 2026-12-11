@@ -12,11 +12,8 @@ import {
 } from "@/lib/backup/service";
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-
-function isLeaseLostError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && (error as { name?: unknown }).name === "LeaseLostError");
-}
+import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
+import { isRecord } from "@/lib/type-guards";
 import {
   claimNextJob,
   completeJob,
@@ -163,10 +160,6 @@ let timer: NodeJS.Timeout | null = null;
 let staleSweepTimer: NodeJS.Timeout | null = null;
 let running = false;
 let sweepingStale = false;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 function parseCreatePayload(payload: Prisma.JsonValue): BackupCreatePayload {
   if (
@@ -387,7 +380,7 @@ async function handleJob(job: Awaited<ReturnType<typeof claimNextJob>>) {
               lastOffsitePruneAt = Date.now();
             }
           } catch (offsiteErr) {
-            if (isLeaseLostError(offsiteErr) || signal?.aborted) {
+            if (offsiteErr instanceof LeaseLostError || signal?.aborted) {
               throw offsiteErr;
             }
             logger.warn("offsite retention prune failed (non-fatal)", {
@@ -517,7 +510,7 @@ async function handleJob(job: Awaited<ReturnType<typeof claimNextJob>>) {
 
     throw new PermanentBackupJobError(`Unsupported backup job type: ${job.type}`);
   } catch (error) {
-    if (isLeaseLostError(error)) {
+    if (error instanceof LeaseLostError) {
       logger.warn("backup job lost lease; leaving row for replacement worker", {
         jobId: job.id,
         type: job.type,

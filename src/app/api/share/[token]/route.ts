@@ -53,6 +53,7 @@ import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { getServerLocale, t, type Locale } from "@/lib/i18n/translations";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { readRequestBodyBuffer } from "@/lib/http/request-body";
+import { readCookie } from "@/lib/http/request-cookie";
 import { NextResponse } from "next/server";
 import { isRequestHttps } from "@/lib/http/request-https";
 import {
@@ -75,16 +76,6 @@ const SHARE_PASSWORD_LIMIT: RateLimitConfig = { maxRequests: 8, windowMs: 15 * 6
 /** Guesses one client may make across every share: made-up tokens count too, so they cannot buy fresh per-share budgets. */
 const SHARE_PASSWORD_CLIENT_LIMIT: RateLimitConfig = { maxRequests: 40, windowMs: 15 * 60_000 };
 const SHARE_PASSWORD_MAX_BODY_BYTES = 1024;
-
-function readCookie(request: Request, name: string): string | undefined {
-	const value = request.headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`))?.[1];
-	if (!value) return undefined;
-	try {
-		return decodeURIComponent(value);
-	} catch {
-		return undefined;
-	}
-}
 
 /**
  * Password guesses are throttled per share AND per client. Keyed directly: the

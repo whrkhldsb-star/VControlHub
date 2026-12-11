@@ -50,6 +50,7 @@ import {
 	recordWsEvent,
 	setWsActive,
 } from "./lib/monitoring/runtime-metrics";
+import { readCookieFromHeader } from "@/lib/http/request-cookie";
 
 const logger = createLogger("ssh-ws-proxy");
 
@@ -497,21 +498,6 @@ function isOriginAllowed(req: import("http").IncomingMessage): boolean {
 }
 
 
-function extractCookie(cookieHeader: string | undefined, name: string): string | null {
-	if (!cookieHeader) return null;
-	const prefix = `${name}=`;
-	for (const part of cookieHeader.split(";")) {
-		const trimmed = part.trim();
-		if (!trimmed.startsWith(prefix)) continue;
-		try {
-			return decodeURIComponent(trimmed.slice(prefix.length));
-		} catch {
-			return trimmed.slice(prefix.length);
-		}
-	}
-	return null;
-}
-
 /**
  * Resolve the session token from the HttpOnly session cookie only.
  *
@@ -524,8 +510,8 @@ function extractCookie(cookieHeader: string | undefined, name: string): string |
 function resolveSshSessionToken(req: import("http").IncomingMessage): string | null {
 	const base = getSessionCookieName();
 	const fromCookie =
-		(!base.startsWith("__Host-") ? extractCookie(req.headers.cookie, `__Host-${base}`) : null) ??
-		extractCookie(req.headers.cookie, base);
+		(!base.startsWith("__Host-") ? readCookieFromHeader(req.headers.cookie, `__Host-${base}`) : null) ??
+		readCookieFromHeader(req.headers.cookie, base);
 	return fromCookie && fromCookie.trim() ? fromCookie.trim() : null;
 }
 
@@ -537,7 +523,7 @@ function resolveSshSessionToken(req: import("http").IncomingMessage): string | n
  * every page.
  */
 function terminalPageLocale(req: import("http").IncomingMessage): Locale {
-	const chosen = extractCookie(req.headers.cookie, "vps-locale");
+	const chosen = readCookieFromHeader(req.headers.cookie, "vps-locale");
 	return chosen === "en" || chosen === "zh" ? chosen : backgroundCopyLocale() ?? "zh";
 }
 

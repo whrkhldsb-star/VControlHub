@@ -1,9 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
 import { ImageIcon, Music2, Video } from "@/components/icons";
+import { formatBytes } from "@/lib/format/bytes";
 
 import {
-  formatSize,
   mediaTypeLabel,
   type MediaItem,
   type MediaTFn,
@@ -70,7 +70,7 @@ export function MediaCover({
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/70 to-transparent" />
       )}
       <div className="absolute bottom-2 right-2 rounded-lg border border-[var(--border)]/10 bg-[color-mix(in_srgb,var(--surface)_40%,#000)] px-2 py-0.5 text-xs text-[var(--text-primary)] backdrop-blur">
-        {formatSize(item.size, t)}
+        {formatBytes(item.size, { fallback: t("mediaItemCard.unknown") })}
       </div>
     </>
   );

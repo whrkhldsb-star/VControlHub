@@ -77,7 +77,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 - **Files over 500 lines**, capped by `size.oversizedFiles`: `service-requests.ts` (1,623), `risk-classifier.ts` (1,381), `service-execution.ts` (1,198), `service-recovery.ts` (727), `sensitive-paths.ts` (702), `approval-policy.ts` (629), `approval-policy-overrides-service.ts` (612). `service.test.ts` is 2,035 lines.
 - **Mutual imports** with `ai`, `audit`, `notification`, `scheduled-task`, `server` and `workers`. Command imports `ai/config-write-policy` statically, and `ai/hosted-outcome` / `ai/hosted-service` dynamically, to project results onto AI cards. The target is a registered outcome callback.
-- **Duplicates.** `isRecord` is defined in `execution-queue.ts` and `policy-evidence.ts`, and `getWorkerState` in `execution-worker.ts` (`dup.helperDefinitions`). Halt latching is written twice (`latchCommandHalt`, `doLatchHalt`), and so is the mapping from key prefix to origin (`service-requests.ts`, `approval-policy.ts`).
+- **Duplicates.** Halt latching is written twice (`latchCommandHalt`, `doLatchHalt`), and so is the mapping from key prefix to origin (`service-requests.ts`, `approval-policy.ts`).
 - **Dead exports:** `markTargetsRunning`, `latchCommandHalt`, `scheduleCommandExecution`.
 - **Locks skipped for mocks.** `lockDispatchParent` and the recovery lock skip silently when `tx.$queryRaw` is missing, to suit test mocks.
 - **Stale comments.** The header of `service.ts` quotes outdated line counts, and the precedence list above `decideCommandApproval` puts the denylist rule before `always` while the code checks `always` first.

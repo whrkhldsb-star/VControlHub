@@ -32,10 +32,6 @@ export interface MediaItem {
 
 export type MediaTFn = (key: string, vars?: Record<string, string | number>) => string;
 
-export function formatSize(bytes: bigint | number | null, t: MediaTFn) {
-  return formatBytes(bytes, { fallback: t("mediaItemCard.unknown") });
-}
-
 export function storageLabel(m: MediaItem, t: MediaTFn) {
   const node = m.storageNode;
   if (!node) return t("mediaItemCard.unknownStorage");
@@ -55,7 +51,7 @@ export function createStorageEntry(item: MediaItem, t: MediaTFn) {
     mimeType: item.mimeType,
     relativePath: item.relativePath,
     sizeBytes: item.size == null ? null : Number(item.size),
-    sizeLabel: formatSize(item.size, t),
+    sizeLabel: formatBytes(item.size, { fallback: t("mediaItemCard.unknown") }),
     previewable: true,
     directAccessMode: isDirectAccess ? "direct-url" : "managed-download",
     directAccessHref:

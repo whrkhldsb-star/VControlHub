@@ -13,7 +13,7 @@ import { countLines, scanSourceFile, TRACKED_HELPERS, type FileFacts } from "./s
 /** Lowest layer: these domains may import only each other and the utilities below. */
 export const FOUNDATION_DOMAINS = ["db", "errors", "http", "i18n", "crypto", "concurrency", "rate-limit", "security"];
 /** Dependency-free utilities that sit in the foundation layer; they are held to the same rule. */
-export const FOUNDATION_UTILITIES = ["config", "logging", "text", "format", "datetime", "shell-quote", "bigint-patch", "cache", "sanitize"];
+export const FOUNDATION_UTILITIES = ["config", "logging", "text", "format", "datetime", "shell-quote", "bigint-patch", "cache", "sanitize", "type-guards"];
 
 export const OVERSIZED_LOC = 500;
 /** Data files where length is not a design smell: translation dictionaries only grow with features. */

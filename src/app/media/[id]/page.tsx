@@ -21,10 +21,6 @@ type PageProps = {
   searchParams?: Promise<{ from?: string | string[] }>;
 };
 
-function formatSize(locale:"zh" |"en", bytes: bigint | number | null) {
-  return formatBytes(bytes, { fallback: t("mediaPage.player.sizeUnknown", locale) });
-}
-
 export default async function MediaPlayerPage({
   params,
   searchParams,
@@ -175,7 +171,7 @@ export default async function MediaPlayerPage({
                   {t("mediaPage.player.sizeLabel", locale)}
                 </dt>
                 <dd className="mt-1 text-[var(--text-secondary)]">
-                  {formatSize(locale, item.size)}
+                  {formatBytes(item.size, { fallback: t("mediaPage.player.sizeUnknown", locale) })}
                 </dd>
               </div>
               <div>

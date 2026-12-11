@@ -32,7 +32,8 @@ vi.mock("@/lib/job/service", () => ({
   enqueueJob: mocks.enqueueJob,
 }));
 
-vi.mock("@/lib/job/heartbeat-runner", () => ({
+vi.mock("@/lib/job/heartbeat-runner", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/job/heartbeat-runner")>()),
   runWithLeaseHeartbeat: mocks.runWithLeaseHeartbeat,
 }));
 

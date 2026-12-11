@@ -41,6 +41,7 @@ import {
   type SftpStaleInventoryResult,
 } from "./sftp-stale-inventory";
 import { toJsonValue } from "@/lib/db/json";
+import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("sftp-stale-inventory-job-worker");
 
@@ -84,14 +85,6 @@ const sftpStaleInventoryWorker = createSingletonIntervalWorker({
     });
   },
 });
-
-function getWorkerState() {
-  return sftpStaleInventoryWorker.getState();
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 export function parseSftpStaleInventoryJobPayload(
   payload: Prisma.JsonValue,
@@ -331,7 +324,7 @@ export async function enqueueSftpStaleInventorySweepIfIdle(
 }
 
 export async function runSftpStaleInventoryJobWorkerOnce(
-  state = getWorkerState(),
+  state = sftpStaleInventoryWorker.getState(),
   reason = "manual",
 ) {
   if (state.running) {

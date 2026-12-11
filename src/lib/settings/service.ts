@@ -22,6 +22,7 @@ import {
 	invalidateMaskOutputAtRestCache,
 	MASK_OUTPUT_AT_REST_SETTING_KEY,
 } from "@/lib/command/output-masker-settings";
+import { isRecord } from "@/lib/type-guards";
 
 /* ── Safe decrypt helper ──────────────────────────────────── */
 /**
@@ -114,10 +115,6 @@ export type SettingUpdateMetadata = {
 	actorId: string | null;
 	actorName: string | null;
 };
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 function auditKeys(detail: unknown): string[] {
 	if (!isRecord(detail) || !Array.isArray(detail.keys)) return [];

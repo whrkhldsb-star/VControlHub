@@ -1,4 +1,3 @@
-import { formatDateTime } from "@/lib/datetime/format";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 
 export type TriggerType = "cron" | "metric" | "manual";
@@ -107,11 +106,6 @@ export function statusLabelFor(t: (k: string, vars?: Record<string, string | num
 		default:
 			return status;
 	}
-}
-
-export function formatTime(iso: string | null, locale: string = "zh"): string {
-	if (!iso) return "—";
-	return formatDateTime(iso, locale as "zh" | "en");
 }
 
 export function defaultConfigFor(type: StepType): Record<string, unknown> {

@@ -52,10 +52,6 @@ const commandExecutionWorker = createSingletonIntervalWorker({
   },
 });
 
-function getWorkerState() {
-  return commandExecutionWorker.getState();
-}
-
 async function handleClaimedJob(
   job: NonNullable<Awaited<ReturnType<typeof claimNextJob>>>,
 ) {
@@ -151,7 +147,7 @@ export function runCommandExecutionJobWorkerOnce() {
 }
 
 async function claimAndRunCommand() {
-  const state = getWorkerState();
+  const state = commandExecutionWorker.getState();
   // `running` guards the claim only (two ticks must not claim at the same moment); the job then runs beside the others.
   if (state.running) {
     logger.warn("Skipping command execution tick because a previous tick is still running");

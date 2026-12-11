@@ -46,6 +46,7 @@ import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { isCommandDerivedTitle, withoutTitle } from "./command-title";
+import { isRecord } from "@/lib/type-guards";
 
 export type AuditChainConfigChangeSummary = {
   v: 1;
@@ -208,10 +209,6 @@ const PRIMARY_SERVER_PARAM_KEYS = new Set([
   "serverId", "serverQuery", "serverSnapshot", "configPreview", "configPath", "configProtected",
   "expectedBeforeSha256", "expectedAfterSha256", "changeId", "backupId",
 ]);
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === "object" && !Array.isArray(value));
-}
 
 function safeJsonParse(raw: string | null | undefined): Record<string, unknown> | null {
   if (!raw) return null;

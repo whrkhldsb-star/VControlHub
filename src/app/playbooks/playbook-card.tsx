@@ -4,11 +4,12 @@ import { memo } from "react";
 import Link from "next/link";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { commandRequestHref } from "@/lib/ui/deep-links";
-import { statusLabelFor, formatTime, isActiveRunStatus, stepSummaryText } from "./playbook-types";
+import { statusLabelFor, isActiveRunStatus, stepSummaryText } from "./playbook-types";
 import type { SerializedPlaybook, RunSummary } from "./playbook-types";
 import { ActionButton } from "@/components/action-button";
 import { StatusBadge } from "@/components/status-badge";
 import { Disclosure } from "@/components/ui/disclosure";
+import { formatDateTime } from "@/lib/datetime/format";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 
 function stepStatusLabel(t: (k: string) => string, status: string): string {
@@ -47,7 +48,7 @@ export function PlaybookRunHistory({ runs, t, canReadCommands = false, canRun = 
                   <StatusBadge tone={r.status === "failed" ? "danger" : r.status === "completed" ? "success" : "neutral"} size="sm">
                     {statusLabelFor(t, r.status)}{r.dryRun ? ` · ${t("playbooksPage.runHistory.dryRun")}` : ""}
                   </StatusBadge>
-                  <span className="text-[var(--text-muted)]">{formatTime(r.startedAt, locale)}</span>
+                  <span className="text-[var(--text-muted)]">{formatDateTime(r.startedAt, locale)}</span>
                   {r.stepResults && r.stepResults.length > 0 && (
                     <span className="flex items-center gap-0.5">
                       {r.stepResults.map((sr, si) => (
@@ -165,7 +166,7 @@ export const PlaybookCard = memo(function PlaybookCard({
             <p className="mt-1 text-xs text-[var(--text-secondary)]">{playbook.description}</p>
           )}
           <div className="mt-2 text-xs text-[var(--text-muted)]">
-            {t("playbooksPage.stepsAndCreatedAt", { count: playbook.steps.length, time: formatTime(playbook.createdAt, locale) })}
+            {t("playbooksPage.stepsAndCreatedAt", { count: playbook.steps.length, time: formatDateTime(playbook.createdAt, locale) })}
           </div>
       {playbook.triggerType === "manual" ? (
         <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -175,7 +176,7 @@ export const PlaybookCard = memo(function PlaybookCard({
         <p className={`mt-1 text-xs ${scheduleInvalid ? "text-[var(--danger)]" : "text-[var(--text-muted)]"}`}>
           {scheduleInvalid
             ? t("playbooksPage.schedule.invalidHint")
-            : t("playbooksPage.schedule.nextRun", { time: formatTime(playbook.nextRunAt, locale), zone: APP_TIME_ZONE })}
+            : t("playbooksPage.schedule.nextRun", { time: formatDateTime(playbook.nextRunAt, locale), zone: APP_TIME_ZONE })}
         </p>
       ) : (
         <p className="mt-1 text-xs text-[var(--text-muted)]">

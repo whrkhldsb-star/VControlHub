@@ -23,11 +23,7 @@ import { type Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
-
-function isLeaseLostError(error: unknown): boolean {
-  return Boolean(error && typeof error === "object" && (error as { name?: unknown }).name === "LeaseLostError");
-}
+import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import {
   claimNextJob,
@@ -360,7 +356,7 @@ async function processNextSnapshotJob(reason: string) {
     });
     return true;
   } catch (error) {
-    if (isLeaseLostError(error)) return true;
+    if (error instanceof LeaseLostError) return true;
     const message =
       error instanceof Error
         ? error.message

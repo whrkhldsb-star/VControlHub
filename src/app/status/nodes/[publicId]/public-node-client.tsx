@@ -221,7 +221,7 @@ function LiveNode({ initial, initialRange, preview, signedIn, withdraw }: NodePr
 	const metrics = detail.site.metrics;
 	const history = historyPoll.data?.range === range ? historyPoll.data : null;
 
-	const formatTime = useCallback(
+	const formatHistoryTick = useCallback(
 		(time: number) => {
 			const options: Intl.DateTimeFormatOptions = range === "30d"
 				? { month: "2-digit", day: "2-digit", timeZone: APP_TIME_ZONE }
@@ -270,7 +270,7 @@ function LiveNode({ initial, initialRange, preview, signedIn, withdraw }: NodePr
 	const quotaPercent = nodeQuotaPercent(node);
 	const system = systemLine(node, t);
 	const price = node.billing?.monthlyPrice !== null && node.billing?.monthlyPrice !== undefined && node.billing.currency ? node.billing : null;
-	const chartProps = { emptyLabel: t("publicStatus.history.empty"), tableLabel: t("publicStatus.history.table"), timeLabel: t("publicStatus.history.time"), formatX: formatTime };
+	const chartProps = { emptyLabel: t("publicStatus.history.empty"), tableLabel: t("publicStatus.history.table"), timeLabel: t("publicStatus.history.time"), formatX: formatHistoryTick };
 
 	return (
 		<div style={accentStyle(detail.site.accent)} className="flex flex-col gap-5" data-public-node-detail={node.id}>

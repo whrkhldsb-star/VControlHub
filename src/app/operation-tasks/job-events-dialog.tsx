@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
-import type { Locale } from "@/lib/i18n/translations";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
@@ -69,12 +68,6 @@ const LEVEL_BADGE_TONE: Record<JobEventLevel, StatusTone> = {
   warn: "warning",
   error: "danger",
 };
-
-function formatTime(value: string, locale?: Locale) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return formatDateTime(date, locale ?? "zh", value);
-}
 
 function summarizePayload(payload: unknown): string | null {
   if (payload === null || payload === undefined) return null;
@@ -234,7 +227,7 @@ export function JobEventsDialog({ jobId, open, onClose }: JobEventsDialogProps) 
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium text-[var(--text-primary)]">{typeLabel}</span>
                       <StatusBadge tone={LEVEL_BADGE_TONE[tone]}>{levelLabels[tone]}</StatusBadge>
-                      <span className="text-[var(--text-muted)]">{formatTime(event.createdAt, locale)}</span>
+                      <span className="text-[var(--text-muted)]">{formatDateTime(event.createdAt, locale, event.createdAt)}</span>
                       {event.workerId ? (
                         <span className="break-all font-mono text-xs text-[var(--text-muted)]" title={t("jobEventsDialog.workerIdTitle")}>
                           {event.workerId}
