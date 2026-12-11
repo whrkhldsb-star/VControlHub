@@ -21,10 +21,10 @@
  * scrollIntoView on a bottom marker, which also scrolled the page and pulled the composer and the shell upward.
  */
 import Image from "next/image";
-import { type DragEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type DragEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { renderContent } from "./ai-markdown-renderer";
+import { renderMessageMarkdown } from "./ai-markdown-renderer";
 import type { Message, ModelCapabilities, StreamStep, ToolApprovalNeeded } from "./ai-types";
 import { type AiCapabilities, DEFAULT_AI_CAPABILITIES } from "./ai-automation-mode";
 import { formatAllowedTypes } from "./ai-file-helpers";
@@ -51,6 +51,9 @@ const EMPTY_TOOL_CONTENT = new Set([
   "(无响应)",
   "(no response)",
 ]);
+
+const EMPTY_ACTIONS = {};
+const MessageMarkdown = memo(renderMessageMarkdown);
 
 function formatActionResult(raw: string): string {
   try {
@@ -129,21 +132,19 @@ export function AiMessageList({
   loadError,
   onRetryLoad,
   capabilities = DEFAULT_AI_CAPABILITIES,
-  trackedActions = {},
+  trackedActions = EMPTY_ACTIONS,
   onCancelAction,
   onRollbackAction,
-  rollbackById = {},
+  rollbackById = EMPTY_ACTIONS,
   continuation,
   highlightActionId = null,
 }: Props) {
   const { t } = useI18n();
   const label = useLabel();
-  const actionDisplayName = (actionType: string, fallback: string) => label(`aiPage.actionType.${actionType}`, fallback);
-  const riskDisplayName = (riskLevel: string) => label(`aiPage.risk.${riskLevel}`, riskLevel);
   // Cancelling needs command:execute (a submitter without it may only withdraw a request still under review).
   const canCancel = capabilities.canExecute;
   const canReviewOwn = capabilities.canApprove && (capabilities.isPlatformAdmin || capabilities.selfReviewPolicy === "approvers");
-  const cancel = (actionId: string) => onCancelAction?.(actionId);
+  const cancel = useCallback((actionId: string) => onCancelAction?.(actionId), [onCancelAction]);
   // Tool-role rows are never rendered; filter once per messages change —
   // re-running this on every stream chunk was pure waste, and the index math
   // below needs the filtered array anyway.
@@ -152,11 +153,11 @@ export function AiMessageList({
     [messages],
   );
   const lastIdx = visibleMsgs.length - 1;
-  const copyLabels: AiCopyLabels = {
+  const copyLabels = useMemo<AiCopyLabels>(() => ({
     label: t("aiPage.copyCode"),
     copiedLabel: t("aiPage.copyOrCopied"),
     failedLabel: t("aiPage.copyFailed"),
-  };
+  }), [t]);
 
   /* ── The transcript's own viewport: follow the end while the reader is there ── */
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -217,47 +218,8 @@ export function AiMessageList({
   const trayCollapsed = collapsedAtCount !== null && pendingApprovals.length <= collapsedAtCount
     && !pendingApprovals.some((approval) => approval.actionId === highlightActionId);
 
-  return (
-    <div data-ai-transcript="" className="flex min-h-0 flex-1 flex-col">
-    <div className="relative flex min-h-0 flex-1 flex-col">
-    <div
-      ref={scrollRef}
-      data-ai-scroll=""
-      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4 sm:py-4"
-      onScroll={onScroll}
-      onDrop={onDrop}
-      onDragOver={onDragOver}
-    >
-    {/* An empty conversation centres its placeholder in the viewport; otherwise the turns stack from the top. */}
-    <div ref={contentRef} className={messages.length === 0 && !streaming && !loadError ? "h-full" : "space-y-4"}>
-      {loadError && messages.length === 0 && !streaming ? (
-        <Notice tone="danger" action={onRetryLoad ? { label: t("common.retry"), onClick: onRetryLoad } : undefined}>
-          {loadError}
-        </Notice>
-      ) : null}
-      {messages.length === 0 && !streaming && !loadError && (
-        <div className="flex flex-col items-center justify-center h-full text-[var(--text-muted)]">
-          <svg
-            className="w-12 h-12 mb-3 opacity-30"
-            fill="none"
-            stroke="currentColor"
-            width="24" height="24" viewBox="0 0 24 24"
-          >
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1}
-              d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
-            />
-          </svg>
-          <p className="text-sm">{t("aiPage.placeholder")}</p>
-          <p className="text-xs mt-1 text-[var(--text-muted)]">
-            {t("aiPage.dragPasteHint", { types: formatAllowedTypes(currentModelCaps, t) })}
-          </p>
-        </div>
-      )}
-
-      {visibleMsgs.map((msg, idx) => {
+  // A token in the streaming tail changes none of the historical rows. Card, access and locale updates still do.
+  const historyRows = useMemo(() => visibleMsgs.map((msg, idx) => {
         const hostedActions = msg.hostedActions ?? [];
         const hasToolOnlyContent =
           hostedActions.length > 0 &&
@@ -321,10 +283,10 @@ export function AiMessageList({
               // The colours say "failed" only to those who see them: the icon says it too.
               <div className="flex items-start gap-2">
                 <AlertTriangle size={14} aria-hidden className="mt-1 shrink-0" />
-                <div className="min-w-0 break-words">{renderContent(msg.content, { copy: copyLabels })}</div>
+                <div className="min-w-0 break-words"><MessageMarkdown content={msg.content} {...copyLabels} /></div>
               </div>
             ) : (
-              <div className="break-words">{renderContent(msg.content, { copy: copyLabels })}</div>
+              <div className="break-words"><MessageMarkdown content={msg.content} {...copyLabels} /></div>
             ))}
             {hostedActions.length > 0 && (
               <div className="mt-2 space-y-2 border-t border-[var(--border-subtle)] pt-2">
@@ -343,10 +305,7 @@ export function AiMessageList({
                   >
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                       <span className="font-medium text-[var(--text-primary)]">
-                        {actionDisplayName(
-                          action.actionType,
-                          action.actionName,
-                        )}
+                        {label(`aiPage.actionType.${action.actionType}`, action.actionName)}
                       </span>
                       <span
                         className={`text-xs font-semibold ${actionStatusClass(action.status)}`}
@@ -365,7 +324,7 @@ export function AiMessageList({
                       <span>{action.actionType}</span>
                       <span className={risk === "critical" ? "text-[var(--danger)]" : risk === "high" ? "text-[var(--warning)]" : undefined}>
                         {t("aiPage.riskLabel")}
-                        {riskDisplayName(risk)}
+                        {label(`aiPage.risk.${risk}`, risk)}
                       </span>
                       {action.server && (
                         <span>
@@ -542,7 +501,48 @@ export function AiMessageList({
           )}
           </div>
         );
-      })}
+      }), [visibleMsgs, lastIdx, streaming, onRegenerate, onRetry, t, label, copyLabels, trackedActions, canReviewOwn, canCancel, cancel, onRollbackAction, rollbackById]);
+
+  return (
+    <div data-ai-transcript="" className="flex min-h-0 flex-1 flex-col">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div
+      ref={scrollRef}
+      data-ai-scroll=""
+      className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 py-3 sm:px-4 sm:py-4"
+      onScroll={onScroll}
+      onDrop={onDrop}
+      onDragOver={onDragOver}
+    >
+    {/* An empty conversation centres its placeholder in the viewport; otherwise the turns stack from the top. */}
+    <div ref={contentRef} className={messages.length === 0 && !streaming && !loadError ? "h-full" : "space-y-4"}>
+      {loadError && messages.length === 0 && !streaming ? (
+        <Notice tone="danger" action={onRetryLoad ? { label: t("common.retry"), onClick: onRetryLoad } : undefined}>
+          {loadError}
+        </Notice>
+      ) : null}
+      {messages.length === 0 && !streaming && !loadError && (
+        <div className="flex flex-col items-center justify-center h-full text-[var(--text-muted)]">
+          <svg
+            className="w-12 h-12 mb-3 opacity-30"
+            fill="none"
+            stroke="currentColor"
+            width="24" height="24" viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={1}
+              d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"
+            />
+          </svg>
+          <p className="text-sm">{t("aiPage.placeholder")}</p>
+          <p className="text-xs mt-1 text-[var(--text-muted)]">
+            {t("aiPage.dragPasteHint", { types: formatAllowedTypes(currentModelCaps, t) })}
+          </p>
+        </div>
+      )}
+      {historyRows}
 
       {/* Reasoning can stream before any answer text: it is shown on its own. */}
       {streaming && (streamContent || streamReasoning || streamSteps.length > 0) && (
@@ -573,7 +573,7 @@ export function AiMessageList({
                 </div>
               </details>
             )}
-            {streamContent ? <div className="break-words">{renderContent(streamContent, { copy: copyLabels })}</div> : null}
+            {streamContent ? <div className="break-words"><MessageMarkdown content={streamContent} {...copyLabels} /></div> : null}
             {streamSteps.length > 0 ? (
               <AiStreamSteps
                 steps={streamSteps}

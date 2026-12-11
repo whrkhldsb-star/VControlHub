@@ -89,6 +89,7 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
         }
       }
       if (typeof data.publicHost === "string") setQuickServicePublicHost(data.publicHost);
+      return ((data.remoteCatalog ?? []) as CatalogItem[]).map((item) => localizeCatalogItem(item, t));
     } catch (err) {
       if (catalogServerRef.current !== serverAtFetch) return;
       setError(getErrorMessage(err, t("qsPage.loadFailedFallback")));

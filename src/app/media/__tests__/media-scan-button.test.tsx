@@ -67,8 +67,17 @@ describe("MediaScanButton", () => {
     render(<MediaScanButton />);
     await user.click(screen.getByRole("button", { name: "扫描媒体索引" }));
 
-    expect(await screen.findByRole("note")).toHaveTextContent("文件索引可能不完整：本次已索引 2000 个文件夹后达到上限");
+    expect(await screen.findByRole("note")).toHaveTextContent("达到本次的时间或数量上限。请在“文件”中打开范围较小的文件夹");
     expect(screen.getByRole("status")).toHaveTextContent("扫描完成：发现 4 个媒体文件");
+  });
+
+  it("explains where to resume when the depth limit was reached", async () => {
+    vi.mocked(csrfFetch)
+      .mockResolvedValueOnce({ indexing: { nodes: 1, directories: 17, partial: true, errorCount: 0, reasons: ["depthLimit"] } })
+      .mockResolvedValueOnce({ scanned: 1, upserted: 1 });
+    render(<MediaScanButton />, { locale: "en" });
+    await userEvent.click(screen.getByRole("button", { name: /scan media index/i }));
+    expect(await screen.findByRole("note")).toHaveTextContent("depth limit was reached after 17 folders. Open a deeper folder in Files");
   });
 
   it("names unreadable folders, and says nothing extra after a complete index", async () => {

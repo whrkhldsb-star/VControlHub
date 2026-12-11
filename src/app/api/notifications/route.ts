@@ -36,6 +36,7 @@ export const dynamic = "force-dynamic";
 // version (which clamped out-of-range values), invalid input is rejected with
 // 400 — external callers must send values inside the bounds.
 const listNotificationsQuerySchema = z.object({
+  countOnly: z.enum(["0", "1"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -60,7 +61,8 @@ export async function GET(request: Request) {
     request,
     { requireAuth: true, errorMessage: apiCopy("apiCopy.failed.to.fetch.notifications.eb5f4282") },
     async ({ session }) => {
-      const { limit, offset } = parseSearchParams(request, listNotificationsQuerySchema);
+      const { limit, offset, countOnly } = parseSearchParams(request, listNotificationsQuerySchema);
+      if (countOnly === "1") return NextResponse.json({ unreadCount: await getUnreadCount(session) });
       const [notifications, unreadCount] = await Promise.all([
         listUserNotifications(session, { limit: limit + 1, skip: offset }),
         getUnreadCount(session),

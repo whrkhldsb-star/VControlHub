@@ -3,7 +3,7 @@
  * GET /api/docs/openapi
  */
 import { getSessionCookieName } from "@/lib/auth/session";
-import { machineContracts } from "@/lib/openapi/contracts";
+import { backupDownloadParameter, machineContracts } from "@/lib/openapi/contracts";
 import { NextResponse } from "next/server";
 
 import { withApiRoute } from "@/lib/http/api-guard";
@@ -447,6 +447,7 @@ function buildOpenApiSpec(t: TFunction) {
         get: {
           tags: [t("openapiSpec.tags.backups.name")],
           summary: t("openapiSpec.paths./backups.get.summary"),
+          parameters: [backupDownloadParameter],
           responses: { "200": { description: t("openapiSpec.paths./backups.get.responses.200") } },
         },
         post: {

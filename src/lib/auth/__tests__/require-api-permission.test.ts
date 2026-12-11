@@ -48,6 +48,7 @@ describe("requireApiPermission", () => {
     const result = await requireApiPermission("user:manage");
     expect(result).toBeInstanceOf(NextResponse);
     expect((result as NextResponse).status).toBe(403);
+    expect(await (result as Response).json()).toEqual({ code: "FORBIDDEN", error: "Insufficient permissions", message: "Insufficient permissions" });
   });
 
   it("returns session when permission is granted", async () => {

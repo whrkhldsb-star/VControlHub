@@ -4,6 +4,8 @@ import { z } from "zod";
 
 import { createSshWsHandshakeToken } from "@/lib/auth/ssh-ws-token";
 import { getSessionCookieName } from "@/lib/auth/session";
+import { WS_ORIGIN_REFUSAL, wsOriginAllowed } from "@/lib/auth/ws-origin";
+import { t } from "@/lib/i18n/service-translations";
 import { config } from "@/lib/config/env";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { WS_TOKEN_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -63,10 +65,15 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: apiCopy("apiCopy.missing.session.01c10f66") }, { status: 401 });
       }
 
+      const origin = resolveRequestOrigin(request);
+      if (!wsOriginAllowed(origin, config.ssh.wsAllowedOrigins)) {
+        const message = t("api.auth.gatewayOriginNotConfigured");
+        return NextResponse.json({ code: "FORBIDDEN", reason: WS_ORIGIN_REFUSAL, message, error: message }, { status: 403 });
+      }
       const token = createSshWsHandshakeToken({
         userId: session.userId,
         serverId: body.serverId,
-        origin: resolveRequestOrigin(request),
+        origin,
         sessionId,
         secret,
         ttlMs: HANDSHAKE_TTL_MS,

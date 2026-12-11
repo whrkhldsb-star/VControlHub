@@ -67,7 +67,7 @@ export function NotificationBell() {
 	const fetchUnread = useCallback(async () => {
 		if (wsConnected) return; // WS handles it
 		try {
-			const data = await csrfFetch("/api/notifications");
+			const data = await csrfFetch("/api/notifications?countOnly=1");
 			setPolledUnread(data.unreadCount ?? 0);
 		} catch (error) {
 			setFeedback({ type: "error", message: getErrorMessage(error, t("notificationBell.error.load")) });
@@ -87,12 +87,12 @@ export function NotificationBell() {
 	}, [t, wsConnected]);
 
 	useEffect(() => {
-		if (wsConnected || refreshIntervalSeconds <= 0) return;
+		if (isOpen || wsConnected || refreshIntervalSeconds <= 0 || document.hidden) return;
 		const timer = window.setTimeout(() => { void fetchUnread(); }, 0);
 		return () => window.clearTimeout(timer);
-	}, [fetchUnread, wsConnected, refreshIntervalSeconds]);
+	}, [fetchUnread, isOpen, wsConnected, refreshIntervalSeconds]);
 	useVisibilityInterval(
-		() => { void fetchUnread(); },
+		() => { void (isOpen ? fetchList() : fetchUnread()); },
 		!wsConnected && refreshIntervalSeconds > 0 ? refreshIntervalSeconds * 1000 : null,
 	);
 

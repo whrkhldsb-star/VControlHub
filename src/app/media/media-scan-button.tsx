@@ -77,13 +77,13 @@ export function MediaScanButton() {
         seconds,
       }));
       // The scan only finds what is indexed. When the indexing before it stopped early, say so: the list
-      // below is then not the whole library, and scanning again continues from where the index is now.
+      // below is then not the whole library. Another root scan starts from the same place.
       if (indexing?.partial) {
-        setPartialNotice(
-          indexing.errorCount > 0
-            ? t("mediaScanButton.partialErrors", { directories: indexing.directories, errors: indexing.errorCount })
-            : t("mediaScanButton.partialLimit", { directories: indexing.directories }),
-        );
+        const bounded = !indexing.errorCount || indexing.reasons?.some(reason => reason !== "errors");
+        setPartialNotice([
+          bounded && t(indexing.reasons?.includes("depthLimit") ? "mediaScanButton.partialDepth" : "mediaScanButton.partialLimit", { directories: indexing.directories }),
+          indexing.errorCount > 0 && t("mediaScanButton.partialErrors", { directories: indexing.directories, errors: indexing.errorCount }),
+        ].filter(Boolean).join(" "));
       }
       startTransition(() => router.refresh());
     } catch (scanError) {

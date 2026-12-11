@@ -1,4 +1,5 @@
 import type { SessionPayload } from "@/lib/auth/session";
+import { DEFAULT_APPROVAL_POLICIES, resolveScopedApprovalPolicies } from "@/lib/command/approval-policy";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({
@@ -12,12 +13,14 @@ const { mocks } = vi.hoisted(() => ({
     getOpenAIToolsFormat: vi.fn(),
     createHostedAction: vi.fn(),
     executeSafeAction: vi.fn(),
+    executeAutoHostedCommandAction: vi.fn(),
     parseToolCall: vi.fn(),
     prisma: {
       server: { count: vi.fn() },
+      commandRequest: { findUnique: vi.fn() },
       knowledgeBase: { findMany: vi.fn() },
-      aiMessage: { upsert: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
-      aiHostedAction: { update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
+      aiMessage: { findFirst: vi.fn(), findUnique: vi.fn(), upsert: vi.fn(), create: vi.fn(), deleteMany: vi.fn() },
+      aiHostedAction: { count: vi.fn(), update: vi.fn(), updateMany: vi.fn(async () => ({ count: 1 })) },
       $transaction: vi.fn(),
     },
   },
@@ -46,6 +49,7 @@ vi.mock("@/lib/ai/hosted-tools", async (importOriginal) => ({
 vi.mock("@/lib/ai/hosted-service", () => ({
   createHostedAction: mocks.createHostedAction,
   executeSafeAction: mocks.executeSafeAction,
+  executeAutoHostedCommandAction: mocks.executeAutoHostedCommandAction,
   parseToolCall: mocks.parseToolCall,
 }));
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma }));
@@ -148,6 +152,58 @@ describe("createAiChatResponse", () => {
     await response.text();
     expect(mocks.executeSafeAction).toHaveBeenCalledTimes(executions);
     expect(mocks.sendChatRequest.mock.calls.at(-1)![0].tools).toBeUndefined();
+  });
+
+  it.each([
+    { kind: "identical", providers: 3, reads: 2, mutations: 0, stalled: true },
+    { kind: "changing answers", providers: 6, reads: 5, mutations: 0, stalled: false },
+    { kind: "different arguments", providers: 6, reads: 5, mutations: 0, stalled: false },
+    { kind: "failed read", providers: 5, reads: 4, mutations: 0, stalled: true },
+    { kind: "intervening mutations", providers: 6, reads: 3, mutations: 2, stalled: true },
+  ])("only closes a Full auto loop after consecutive unchanged successful reads: $kind", async ({ kind, providers, reads, mutations, stalled }) => {
+    const policy = vi.spyOn(await import("../hosted-policy"), "resolveHostedPolicies").mockResolvedValue(resolveScopedApprovalPolicies(DEFAULT_APPROVAL_POLICIES, [], []));
+    const projection = vi.spyOn(await import("../hosted-outcome"), "projectCommandOutcomeToHostedAction").mockResolvedValue(true);
+    try {
+      mocks.getConversationById.mockResolvedValue({ ...conversation, hostingEnabled: true, automationMode: "FULL_AUTO", automationModeExpiresAt: new Date(Date.now() + 60_000) });
+      const hosted = await vi.importActual<typeof import("../hosted-service")>("../hosted-service");
+      const definitions = await vi.importActual<typeof import("../hosted-tools")>("../hosted-tools");
+      mocks.parseToolCall.mockImplementation(hosted.parseToolCall);
+      mocks.getOpenAIToolsFormat.mockImplementation(definitions.getOpenAIToolsFormat);
+      mocks.createHostedAction.mockImplementation(async ({ toolCallId, args }) => ({ id: toolCallId, params: JSON.stringify(args), serverId: args.serverId ?? null, teamId: null, effectiveRisk: "low", denylisted: false }));
+      mocks.executeAutoHostedCommandAction.mockResolvedValue({ commandRequestId: "cmd", requiresApproval: false });
+      for (let i = 0; i < mutations; i++) {
+        mocks.prisma.aiMessage.findFirst.mockResolvedValueOnce({ createdAt: new Date() });
+        mocks.prisma.aiHostedAction.count.mockResolvedValueOnce(i);
+        mocks.prisma.commandRequest.findUnique.mockResolvedValueOnce({ status: "COMPLETED" });
+      }
+      let calls = 0;
+      mocks.sendChatRequest.mockImplementation(async request => {
+        calls++;
+        if (request.tools?.length && calls <= 5) {
+          const mutate = kind === "intervening mutations" && (calls === 2 || calls === 3);
+          const name = mutate ? "restart_service" : "list_backups";
+          // Change only JSON key order for an equivalent call. Different valid filters still count as progress.
+          const status = kind === "different arguments" && calls % 2 === 0 ? "PENDING" : "COMPLETED";
+          const args = mutate ? { serverId: "srv", serviceName: calls === 2 ? "alpha" : "beta", reason: "Scheduled maintenance" }
+            : calls % 2 ? { type: "FILES", status } : { status, type: "FILES" };
+          const toolCall = { index: 0, id: `call-${calls}`, function: { name, arguments: JSON.stringify(args) } };
+          return { response: new Response(`data: ${JSON.stringify({ choices: [{ delta: { tool_calls: [toolCall] } }] })}\n\ndata: [DONE]\n\n`), providerType: "OPENAI", startTime: Date.now() };
+        }
+        return { response: upstreamResponse("Final inventory"), providerType: "OPENAI", startTime: Date.now() };
+      });
+      mocks.executeSafeAction.mockImplementation(async () => kind === "failed read" && calls === 2 ? { success: false, data: null, error: "Temporary failure" }
+        : { success: true, data: { backups: [], count: kind === "changing answers" ? calls : 0 } });
+      const response = await createAiChatResponse({ body: { conversationId: conversation.id, content: "Inventory" }, session, reloadSession, locale: "en" });
+      expect(await response.text()).toContain("Final inventory");
+      expect(mocks.sendChatRequest).toHaveBeenCalledTimes(providers);
+      expect(mocks.executeSafeAction).toHaveBeenCalledTimes(reads);
+      expect(mocks.executeAutoHostedCommandAction).toHaveBeenCalledTimes(mutations);
+      const final = mocks.sendChatRequest.mock.lastCall![0];
+      if (stalled) {
+        expect(final.tools).toBeUndefined();
+        expect(final.messages.at(-1).content).toContain("final answer");
+      } else expect(final.tools).toBeDefined();
+    } finally { policy.mockRestore(); projection.mockRestore(); }
   });
 
   it.each(["remote read", "inventory"])("withholds a %s whose server grant changes during execution, including from storage", async kind => {

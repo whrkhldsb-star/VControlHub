@@ -272,6 +272,14 @@ describe("/api/users", () => {
     expect(mocks.prisma.user.count).not.toHaveBeenCalled();
   });
 
+  it.each(["multi\nline", "trailing\r", "separator\u2028here"])("applies the same single-line name rule to create and rename", async displayName => {
+    const create = await route.POST(post({ username: "operator", password: "Secret123", displayName, account: { type: "admin" } }));
+    expect(create.status).toBe(400);
+    const rename = await patch({ userId: "u", action: "update_display_name", displayName });
+    expect(rename.status).toBe(400);
+    expect(mocks.prisma.user.create).not.toHaveBeenCalled();
+  });
+
   it("creates a customer account with its membership in one write", async () => {
     const res = await route.POST(post({
       username: " alice ",

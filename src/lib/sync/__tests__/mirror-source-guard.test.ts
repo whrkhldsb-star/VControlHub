@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { installFakeSsh } from "./helpers/fake-sshd";
 import { PROTECTED_DELETE_TARGETS } from "../bidirectional";
-import { mirrorDirectoryIdentities } from "../mirror-directories";
+import { MIRROR_ROSTER_END, mirrorDirectoryIdentities, readMirrorRoster } from "../mirror-directories";
+import { execRemoteCommand, writeRemoteFile } from "@/lib/ssh/client";
+import type { SessionPayload } from "@/lib/auth/session";
 
 /**
  * executeSyncJob end to end against real directories: the SSH layer is
@@ -70,7 +72,7 @@ vi.mock("@/lib/ssh/client", () => ({
   }),
 }));
 
-import { executeSyncJob } from "../service-runtime";
+import { executeSyncJob, previewMirrorRun } from "../service-runtime";
 
 let root: string;
 let source: string;
@@ -79,6 +81,7 @@ let target: string;
 function useJob(syncType: string, deleteOrphans = false) {
   state.job = {
     id: "job-1",
+    updatedAt: new Date("2020-01-01"),
     syncType,
     sourceServerId: "src", targetServerId: "dst",
     deleteOrphans,
@@ -90,6 +93,53 @@ function useJob(syncType: string, deleteOrphans = false) {
     targetServer: { id: "dst", host: "target.invalid", port: 22, username: userInfo().username, sshKey: null, hostKeySha256: null, syncTargetAuth: "one-time-key" },
   };
 }
+
+const actor: SessionPayload = { userId: "test", roles: ["admin"], currentTeamId: null, username: "test", mustChangePassword: false };
+const preview = () => previewMirrorRun("job-1", actor, new Date("2020-01-01"));
+
+it("rejects an incomplete mirror inventory", () => {
+  expect(() => readMirrorRoster(Buffer.from("f:1:1:4 file.png\0").toString("base64"))).toThrow(/incomplete/i);
+  // Even a prefix ending at a complete NUL-delimited record is not a complete inventory.
+  expect(() => readMirrorRoster(Buffer.from(`${MIRROR_ROSTER_END}\0f:1:1:4 file.png\0`).toString("base64"))).toThrow(/incomplete/i);
+});
+
+// A protocol-level fixture exercises both admission and the transfer hand-off on Windows too.
+it("stops an anomalous schedule and stale manual approval before setting up a transfer", async () => {
+  source = "/fixture-source"; target = "/fixture-target"; useJob("MIRROR", true);
+  let generation = 1;
+  const commands: string[] = [];
+  const remote = vi.mocked(execRemoteCommand), previous = remote.getMockImplementation();
+  vi.mocked(writeRemoteFile).mockResolvedValueOnce(undefined);
+  remote.mockImplementation(async ({ command }) => {
+    commands.push(command);
+    const src = command.includes(source);
+    const result = (stdout: string) => ({ stdout, exitCode: 0, stderr: "" });
+    if (command.startsWith("realpath")) return result(src ? source : target);
+    if (command.includes("VCH_SYNC_DIRECTORY")) return result(`${src ? "VCH_SYNC_SOURCE=ready" : "VCH_SYNC_TARGET=nonempty"}\nVCH_SYNC_DIRECTORY\n${src ? "1" : "2"}0000000-0000-0000-0000-000000000000\n0:62 / /\n62:3\n62:2\n`);
+    if (command.includes("base64 -w")) {
+      const names = src ? ["kept"] : ["kept", ...Array.from({ length: 999 }, (_, i) => `other-${i}`)];
+      return result(Buffer.from([...names.map(n => `f:${src ? 1 : generation} ${n}`), MIRROR_ROSTER_END, ""].join("\0")).toString("base64"));
+    }
+    if (command.startsWith("which rsync")) return result("/usr/bin/rsync");
+    if (command.includes("VCH_SYNC_KEY_INSTALLED")) return result("VCH_SYNC_KEY_INSTALLED");
+    if (command.includes("vch-sync hello")) return result("VCH_SYNC_PEER=\n");
+    return result("");
+  });
+  const transfers = () => commands.filter(c => c.includes("unset RSYNC_PROTECT_ARGS"));
+  try {
+    const reviewed = await preview();
+    expect(reviewed).toMatchObject({ targetCount: 1000, deletions: 999, percent: 99.9, highLoss: true });
+    expect(await executeSyncJob("job-1")).toMatchObject({ ok: false, errorMessage: expect.stringContaining("999") });
+    expect(commands.some(c => c.startsWith("which rsync"))).toBe(false);
+    generation++;
+    expect(await executeSyncJob("job-1", { actor, mirrorConsent: reviewed })).toMatchObject({ ok: false });
+    expect(transfers()).toHaveLength(0);
+    const renewed = await preview();
+    expect(renewed.revision).not.toBe(reviewed.revision);
+    expect(await executeSyncJob("job-1", { actor, mirrorConsent: renewed })).toMatchObject({ ok: true });
+    expect(transfers()).toHaveLength(1);
+  } finally { if (previous) remote.mockImplementation(previous); }
+});
 
 describe.skipIf(!posix)("executeSyncJob — mirror source guard on real directories", () => {
   beforeEach(() => {
@@ -163,6 +213,20 @@ describe.skipIf(!posix)("executeSyncJob — mirror source guard on real director
     const result = await executeSyncJob("job-1");
     expect(result.ok, result.errorMessage).toBe(true);
     expect(readdirSync(target)).toEqual(["fresh.txt"]);
+  });
+
+  it("executes a high-loss tar mirror only against the filesystem generation that was approved", async () => {
+    mkdirSync(source); writeFileSync(join(source, "kept"), "one");
+    for (let i = 0; i < 100; i++) writeFileSync(join(target, `extra-${i}`), "old");
+    useJob("MIRROR", true);
+    const reviewed = await preview();
+    expect(reviewed.highLoss).toBe(true);
+    expect((await executeSyncJob("job-1")).ok).toBe(false);
+    renameSync(join(target, "extra-0"), join(target, "replacement"));
+    expect((await executeSyncJob("job-1", { actor, mirrorConsent: reviewed })).ok).toBe(false);
+    expect(readdirSync(target)).toHaveLength(101);
+    const done = await executeSyncJob("job-1", { actor, mirrorConsent: await preview() });
+    expect(done.ok, done.errorMessage).toBe(true); expect(readdirSync(target)).toEqual(["kept"]);
   });
 
   // S3-P0-1: an unchecked "delete files missing from the source" must leave the target's own files alone.

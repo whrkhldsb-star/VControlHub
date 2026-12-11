@@ -224,7 +224,7 @@ export function modeCapNotice(input: {
 }
 
 /**
- * The mode Shift+Tab moves to: the next permitted one after `current`, wrapping around.
+ * The next permitted tier after `current`, wrapping around.
  * Null when there is nothing to cycle between.
  */
 export function nextCycleMode(current: AutomationMode, caps: AiCapabilities): AutomationMode | null {

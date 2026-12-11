@@ -128,7 +128,6 @@ describe("AiChatHeader working mode status", () => {
 		confirmFullAuto: vi.fn(),
 		closeFullAutoDialog: vi.fn(),
 		dropToConfirm: vi.fn(),
-		cycleMode: vi.fn(() => false),
 		defaultTtlMinutes: 30,
 		...overrides,
 	});

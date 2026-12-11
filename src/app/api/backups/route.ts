@@ -81,7 +81,7 @@ export async function DELETE(request: Request) {
         status: result.status,
         filePath: result.filePath,
         file: result.outcome,
-      }, undefined, null);
+      }, undefined, result.teamId ?? null);
       return NextResponse.json({ deleted: true, id: result.id, file: result.outcome });
     },
   );

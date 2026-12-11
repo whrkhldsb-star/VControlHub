@@ -34,9 +34,9 @@ async function start(mode: "good" | "wrong-origin" | "no-auth" | "tcp-only") {
   return `http://127.0.0.1:${address.port}`;
 }
 
-async function run(url: string, configuredOrigin = origin) {
+async function run(url: string, configuredOrigin = origin, publicOrigin = "") {
   const child = spawn(process.execPath, ["scripts/check-ssh-gateway.mjs"], {
-    cwd: process.cwd(), env: { ...process.env, SSH_GATEWAY_CHECK_URL: url, SSH_WS_ALLOWED_ORIGINS: configuredOrigin, SSH_GATEWAY_CHECK_WAIT_MS: "0" },
+    cwd: process.cwd(), env: { ...process.env, SSH_GATEWAY_CHECK_URL: url, SSH_WS_ALLOWED_ORIGINS: configuredOrigin, SSH_GATEWAY_CHECK_ORIGIN: publicOrigin, SSH_GATEWAY_CHECK_WAIT_MS: "0" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let output = "";
@@ -54,6 +54,14 @@ it("checks actual WebSocket upgrades and both authentication boundaries without 
 
 it("accepts an origin with the casing that the gateway already normalizes", async () => {
   expect((await run(await start("good"), origin.toUpperCase())).code).toBe(0);
+});
+
+it("checks the specified public origin independently of the first listed origin and the probe URL", async () => {
+  const url = await start("good");
+  expect((await run(url, `http://localhost,${origin}`, origin)).code).toBe(0);
+  const missing = await run(url, "http://localhost", origin);
+  expect(missing.code).toBe(1);
+  expect(missing.output).toContain("SSH_WS_ALLOWED_ORIGINS");
 });
 
 it.each(["wrong-origin", "no-auth", "tcp-only"] as const)("rejects a listening but broken %s gateway", async mode => {

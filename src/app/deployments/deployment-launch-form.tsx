@@ -57,8 +57,9 @@ function uniqueVariables(template?: DeploymentTemplateOption) {
 }
 
 
-export function DeploymentLaunchForm({ templates, canCreateCommand, canManagePolicy = false }: {
+export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: initialCursor = null, canCreateCommand, canManagePolicy = false }: {
 	templates: DeploymentTemplateOption[];
+	nextCursor?: string | null;
 	canCreateCommand?: boolean;
 	/** Platform administrator: the review names where the approval policy is set. */
 	canManagePolicy?: boolean;
@@ -66,6 +67,25 @@ export function DeploymentLaunchForm({ templates, canCreateCommand, canManagePol
 	const { t } = useI18n();
 	const router = useRouter();
 	const { addToast } = useToast();
+	const [more, setMore] = useState<{ initial: DeploymentTemplateOption[]; templates: DeploymentTemplateOption[]; nextCursor: string | null } | null>(null);
+	const [loadingTemplates, setLoadingTemplates] = useState(false);
+	// A fresh server page (including a scope or permission change) supersedes all its old continuations.
+	const current = more?.initial === initialTemplates ? more : null;
+	const templates = current?.templates ?? initialTemplates;
+	const nextCursor = current ? current.nextCursor : initialCursor;
+	async function loadMoreTemplates() {
+		if (!nextCursor || loadingTemplates) return;
+		setLoadingTemplates(true);
+		try {
+			const page = await csrfFetch<{ templates: DeploymentTemplateOption[]; nextCursor: string | null }>(`/api/deployments?view=templates&after=${encodeURIComponent(nextCursor)}`);
+			const byId = new Map([...templates, ...page.templates].map(row => [row.id, row]));
+			setMore({ initial: initialTemplates, templates: [...byId.values()], nextCursor: page.nextCursor });
+		} catch (err) {
+			addToast("error", getErrorMessage(err, t("deploymentsPage.launch.loadTemplatesFailed")));
+		} finally {
+			setLoadingTemplates(false);
+		}
+	}
 	const [enabledCount, setEnabledCount] = useState<number | null>(null);
 	const [selected, setSelected] = useState<ServerTarget[]>([]);
 	const [templateId, setTemplateId] = useState(templates[0]?.id ?? "");
@@ -220,6 +240,7 @@ export function DeploymentLaunchForm({ templates, canCreateCommand, canManagePol
 				</label>
 			</div>
 
+			{nextCursor && <div><ActionButton type="button" size="sm" disabled={loadingTemplates} onClick={loadMoreTemplates}>{t("deploymentsPage.launch.moreTemplates")}</ActionButton></div>}
 			{selectedTemplate?.description && <p className="text-xs text-[var(--text-muted)]">{selectedTemplate.description}</p>}
 
 			{variables.length > 0 ? (

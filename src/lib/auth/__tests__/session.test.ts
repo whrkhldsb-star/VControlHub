@@ -18,12 +18,25 @@ import { prisma } from "@/lib/db";
 const revokedStore = vi.hoisted(() => new Map<string, { userId: string; expiresAt: Date }>());
 
 vi.mock("@/lib/db", () => {
+  type Fixture = { roles?: { role: { key: string } }[]; teamMembership?: { teamId: string; team: { deletedAt: Date | null }; identityTemplate: { permissions: string[] } } };
+  const readUser = vi.fn<() => Promise<Fixture | null>>();
+  const readTeam = vi.fn();
   const prisma = {
     // Sign-out records a revocation under the account's user row lock.
     $transaction: vi.fn(async (operation: (tx: unknown) => Promise<unknown>) => operation(prisma)),
-    $queryRaw: vi.fn(async () => []),
+    $queryRaw: vi.fn(async (parts: TemplateStringsArray, requests: string) => {
+      if (!parts.join("?").includes('AS "roleKeys"')) return [];
+      const row = await readUser();
+      if (!row) return [];
+      const member = row.teamMembership?.team.deletedAt ? null : row.teamMembership;
+      return Promise.all((JSON.parse(requests) as [string, string | null, string][]).map(async ([, selected, sid]) => {
+        const team = selected ? await readTeam({ where: { id: selected } }) : null;
+        return { ...row, roleKeys: row.roles?.map(({ role }) => role.key) ?? [], memberTeamId: member?.teamId ?? null,
+          identityPermissions: member?.identityTemplate.permissions ?? null, selectedTeamId: team && !team.deletedAt ? team.id : null, revoked: revokedStore.has(sid) };
+      }));
+    }),
     user: {
-      findUnique: vi.fn(),
+      findUnique: readUser,
     },
     revokedSession: {
       findUnique: vi.fn(async ({ where }: { where: { sid: string } }) => (revokedStore.has(where.sid) ? { sid: where.sid } : null)),
@@ -38,7 +51,7 @@ vi.mock("@/lib/db", () => {
       }),
     },
     team: {
-      findUnique: vi.fn(),
+      findUnique: readTeam,
     },
     rolePermission: {
       findMany: vi.fn(),
@@ -342,17 +355,15 @@ describe("session auth helpers", () => {
     });
   });
 
-  it("reads the membership in the same user lookup", async () => {
+  it("reads live membership and revocation in one parameterized projection", async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue(customerRow({ teamId: "team_1", team: { deletedAt: null }, identityTemplate: { permissions: ["server:read"] } }) as any);
     const token = await customerToken("team_1");
     // Only count what verification itself queries; minting reads the owner too.
-    vi.mocked(prisma.user.findUnique).mockClear();
+    vi.mocked(prisma.$queryRaw).mockClear();
 
     await verifySessionToken(token);
 
-    expect(prisma.user.findUnique).toHaveBeenCalledTimes(1);
-    const arg = vi.mocked(prisma.user.findUnique).mock.calls[0]?.[0] as any;
-    expect(arg.select.teamMembership.select).toMatchObject({ teamId: true, identityTemplate: { select: { permissions: true } } });
+    expect(prisma.$queryRaw).toHaveBeenCalledExactlyOnceWith(expect.any(Array), JSON.stringify([["u_1", "team_1", sessionEnvelope(token).sid]]));
   });
 
   it("lets a platform admin select any live customer, or all customers, per browser", async () => {
@@ -503,9 +514,6 @@ describe("single-device session revocation", () => {
 
     await expect(verifySessionToken(signedOut)).rejects.toThrow();
     await expect(verifySessionToken(otherDevice)).resolves.toMatchObject({ userId: "u_1" });
-    expect(prisma.revokedSession.findUnique).toHaveBeenCalledWith({
-      where: { sid: sessionEnvelope(otherDevice).sid }, select: { sid: true },
-    });
   });
 
   it("keeps the session id across a customer switch, so signing out either copy retires both", async () => {
@@ -589,7 +597,7 @@ describe("single-device session revocation", () => {
   it("fails closed when the revocation lookup is unavailable", async () => {
     vi.mocked(prisma.user.findUnique).mockResolvedValue(row as any);
     const token = await createSessionToken(payload);
-    vi.mocked(prisma.revokedSession.findUnique).mockRejectedValueOnce(new Error("database unavailable"));
+    vi.mocked(prisma.$queryRaw).mockRejectedValueOnce(new Error("database unavailable"));
     await expect(verifySessionToken(token)).rejects.toThrow("database unavailable");
   });
 });

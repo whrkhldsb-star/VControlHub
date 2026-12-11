@@ -33,12 +33,15 @@ export type WsMessage =
 
 export type WsClientSnapshot = {
 	connected: boolean;
+	/** This socket has delivered an authoritative unread count, including zero. */
+	hasInitialCount: boolean;
 	lastNotification: WsNotification | null;
 	unreadCount: number;
 };
 
 const INITIAL_SNAPSHOT: WsClientSnapshot = {
 	connected: false,
+	hasInitialCount: false,
 	lastNotification: null,
 	unreadCount: 0,
 };
@@ -101,7 +104,7 @@ function connectSocket() {
 		socket.onopen = () => {
 			if (ws !== socket) return;
 			reconnectAttempt = 0;
-			emitSnapshot({ ...snapshot, connected: true });
+			emitSnapshot({ ...snapshot, connected: true, hasInitialCount: false });
 			if (heartbeatTimer !== null) clearInterval(heartbeatTimer);
 			heartbeatTimer = setInterval(() => {
 				if (socket.readyState === WebSocket.OPEN) {
@@ -119,11 +122,12 @@ function connectSocket() {
 						emitSnapshot({ ...snapshot, lastNotification: msg.data });
 						break;
 					case "unread_count":
+						if (!Number.isSafeInteger(msg.count) || msg.count < 0) break;
 						if (typeof msg.asOfUs === "number") {
 							if (msg.asOfUs < unreadAsOfUs) break;
 							unreadAsOfUs = msg.asOfUs;
 						}
-						emitSnapshot({ ...snapshot, unreadCount: msg.count });
+						emitSnapshot({ ...snapshot, unreadCount: msg.count, hasInitialCount: true });
 						break;
 					case "operation_tasks:updated":
 						for (const listener of [...operationTasksListeners]) {
@@ -141,7 +145,7 @@ function connectSocket() {
 			ws = null;
 			clearTimers();
 			if (snapshot.connected) {
-				emitSnapshot({ ...snapshot, connected: false });
+				emitSnapshot({ ...snapshot, connected: false, hasInitialCount: false });
 			}
 			scheduleReconnect();
 		};

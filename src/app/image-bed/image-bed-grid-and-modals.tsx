@@ -184,6 +184,7 @@ export function ImageGrid({
 export function PublishFromStorageModal({
   publishForm,
   storageNodes,
+  loadMoreNodes,
   handlePublishFromStorage,
   setPublishForm,
   onClose,
@@ -192,6 +193,7 @@ export function PublishFromStorageModal({
 }: {
   publishForm: PublishForm;
   storageNodes: StorageNodeOption[];
+  loadMoreNodes?: () => void;
   handlePublishFromStorage: () => void;
   setPublishForm: Dispatch<SetStateAction<PublishForm>>;
   onClose: () => void;
@@ -247,6 +249,7 @@ export function PublishFromStorageModal({
                 </option>
               ))}
             </select>
+            {loadMoreNodes && <ActionButton type="button" size="sm" variant="secondary" onClick={loadMoreNodes}>{t("imageBedPage.moreNodes")}</ActionButton>}
           </div>
           {/* Browse the node for the image (S3-9); the path can still be typed below. */}
           <div className="space-y-1.5">

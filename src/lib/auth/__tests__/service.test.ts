@@ -8,6 +8,7 @@ import { prisma } from "@/lib/db";
 
 vi.mock("@/lib/db", () => {
  const prisma = {
+ $queryRaw: vi.fn(),
  user: {
  findUnique: vi.fn(),
  update: vi.fn(),
@@ -131,6 +132,7 @@ describe("changePassword", () => {
  async function verifiedSession(passwordHash: string, mustChangePassword = false) {
    const row = { id: "u_1", username: "alice", passwordHash, sessionEpoch: 0, mustChangePassword, status: "ACTIVE", roles: [] };
    vi.mocked(prisma.user.findUnique).mockResolvedValue(row as never);
+   vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ ...row, roleKeys: [], memberTeamId: null, selectedTeamId: null, identityPermissions: null, revoked: false }]);
    const token = await createSessionToken({ userId: row.id, username: row.username, roles: [], mustChangePassword, currentTeamId: null });
    return verifySessionToken(token);
  }

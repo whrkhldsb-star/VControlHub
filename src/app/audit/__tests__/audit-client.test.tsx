@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuditLogClient } from "../audit-client";
+import { APP_TIME_ZONE, appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
@@ -74,6 +75,28 @@ describe("AuditLogClient", () => {
     expect(screen.getAllByText("删除节点").length).toBeGreaterThan(1);
     await waitFor(() => expect(screen.getByRole("button", { name: "刷新" })).toBeEnabled());
   });
+
+  it.each(["America/New_York", "Asia/Shanghai"].flatMap(zone => ["2026-01-15", "2026-07-15"].map(day => [zone, day] as const)))(
+    "uses the displayed minute for list and export in %s on %s", async (zone, day) => {
+      vi.stubEnv("TZ", zone);
+      const instant = new Date(`${day}T12:30:14Z`);
+      const clock = new Intl.DateTimeFormat("en-GB", { timeZone: APP_TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant);
+      const wall = `${appTimeZoneDateKey(instant)}T${clock}`;
+      const params = new URLSearchParams({ from: wall, to: wall });
+      window.history.replaceState({}, "", `/audit?${params}`);
+      vi.mocked(csrfFetch).mockImplementation(async url => String(url).startsWith("/api/audit/export") ? Response.json({}, { status: 403 }) : auditResponse);
+      try {
+        render(<AuditLogClient />, { locale: "en" });
+        expect(await screen.findByLabelText("From")).toHaveAccessibleDescription(expect.stringContaining(APP_TIME_ZONE));
+        await userEvent.click(screen.getByRole("button", { name: /export csv/i }));
+        for (const path of ["/api/audit?", "/api/audit/export?"]) {
+          const call = vi.mocked(csrfFetch).mock.calls.find(([url]) => String(url).startsWith(path));
+          const wire = new URL(String(call?.[0]), "http://test").searchParams;
+          expect(wire.get("from")).toBe(`${day}T12:30:00.000Z`);
+          expect(wire.get("to")).toBe(`${day}T12:30:59.999Z`);
+        }
+      } finally { window.history.replaceState({}, "", "/"); vi.unstubAllEnvs(); }
+    });
 
   it("opens the whole record from its row", async () => {
     // The detail column is one truncated line; a long record could not be read on the page at all.

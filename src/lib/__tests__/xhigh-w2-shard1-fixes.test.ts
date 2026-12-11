@@ -158,6 +158,11 @@ async function signIn(row: UserRow, payload: Partial<SessionPayload> = {}) {
 		userId: row.id, username: row.username, roles: row.roles.map(({ role }) => role.key) as SessionPayload["roles"],
 		mustChangePassword: row.mustChangePassword, currentTeamId: row.teamMembership?.teamId ?? null, ...payload,
 	});
+	h.db.$queryRaw.mockImplementation(async (parts: TemplateStringsArray, inputs: string) => {
+		if (!sql(parts).includes('AS "roleKeys"')) return [];
+		return (JSON.parse(inputs) as [string, string | null, string][]).map(([, selected, sid]) => ({ ...row, roleKeys: row.roles.map(({ role }) => role.key),
+			memberTeamId: row.teamMembership?.teamId ?? null, selectedTeamId: selected, identityPermissions: row.teamMembership?.identityTemplate.permissions ?? null, revoked: h.revoked.has(sid) }));
+	});
 	return { cookie, session: await verifySessionToken(cookie) };
 }
 
@@ -239,6 +244,7 @@ describe("F1 — a revoked administrator cannot commit a global import", () => {
 		await expect(assertImportActor(h.db as never, session)).rejects.toBeInstanceOf(AuthError);
 
 		const other = await signIn(row, { currentTeamId: null });
+		actorQuery(lockedActor(row));
 		vi.useFakeTimers({ toFake: ["Date"] });
 		vi.setSystemTime(Date.now() + 40 * 24 * 60 * 60 * 1000);
 		await expect(assertImportActor(h.db as never, other.session)).rejects.toBeInstanceOf(AuthError);
@@ -722,7 +728,9 @@ describe("F9 — sign-out does not claim a revocation it could not write", () =>
 			expect(await screen.findByRole("alert")).toHaveTextContent("Sign-out could not be confirmed");
 			expect(location.href).toBe("http://localhost/dashboard");
 			// This browser is signed out already: the next click only leaves.
-			fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+			const retry = screen.getByRole("button", { name: "Sign out" });
+			await waitFor(() => expect(retry).toBeEnabled());
+			fireEvent.click(retry);
 			await waitFor(() => expect(location.href).toBe("/login"));
 			expect(h.csrfFetch).toHaveBeenCalledTimes(1);
 		} finally {

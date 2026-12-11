@@ -20,7 +20,8 @@ import { createHash } from "node:crypto";
 import { shellQuote } from "@/lib/shell-quote";
 
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
-import { lockForTransaction, tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
+import { claimIdleBackupForPruning } from "./artifact-reader-claim";
 import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
@@ -287,7 +288,7 @@ export async function prepareOfflineRestore(input: {
 	projectRoot?: string;
 	component?: "database" | "files" | "all";
 	session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
-}): Promise<OfflineRestorePlan> {
+}): Promise<OfflineRestorePlan & { teamId: string | null }> {
 	const record = await getBackupRecord(input.id, input.session);
 	if (!record) {
 		throw new NotFoundError(t("backend.backup.recordNotFound"));
@@ -314,6 +315,7 @@ export async function prepareOfflineRestore(input: {
 	const isCompose = process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
 	if (isCompose) {
 		return {
+			teamId: record.teamId,
 			id: record.id,
 			type,
 			component,
@@ -336,6 +338,7 @@ export async function prepareOfflineRestore(input: {
 	const safetySnapshot = buildPortableBackupCommand({ projectRoot, outputPath: snapshotPath, type: snapshotType, restoreSnapshot: type === "FULL" && component !== "database" });
 	return {
 		id: record.id,
+		teamId: record.teamId,
 		type,
 		component,
 		filePath: record.filePath,
@@ -520,18 +523,7 @@ export async function pruneOldBackupRecordsNow(input: {
 		const record = observed.get(candidate.id)!;
 		// Commit the claim before touching the filesystem. A worker crash, even
 		// after unlink but before DB commit, leaves a resumable, non-retryable row.
-		const release = await tryAcquireAdvisoryLock("platform-backup-artifact", record.id);
-		if (!release) continue;
-		try {
-			input.signal?.throwIfAborted();
-			const claimed = await prisma.backupRecord.updateMany({
-				where: { id: record.id, status: record.status, updatedAt: record.updatedAt },
-				data: { status: "PRUNING" },
-			});
-			if (!claimed.count) continue;
-		} finally {
-			await release();
-		}
+		if (!await claimIdleBackupForPruning(record)) continue;
 
 		try {
 			const artifactKey = backupArtifactKey(record.filePath);

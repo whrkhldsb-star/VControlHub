@@ -98,31 +98,13 @@ describe("useAutomationMode", () => {
 		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "ASSISTED" }]]);
 	});
 
-	it("cycles with Shift+Tab, asks before Full auto, and moves on when that is dismissed", async () => {
-		const { result, rerender } = setup(conv({ automationMode: "ASSISTED" }));
-		let handled = false;
-		await act(async () => { handled = result.current.cycleMode(); });
-		expect(handled).toBe(true);
-		expect(patchBodies().at(-1)).toEqual(["/api/ai/conversations/conv-1", { automationMode: "AUTO" }]);
-
-		rerender({ activeConv: conv({ automationMode: "AUTO" }) });
-		await act(async () => { result.current.cycleMode(); });
-		// Full auto is never entered by a key press alone.
+	it("keeps the current mode when Full auto is dismissed", () => {
+		const { result } = setup(conv({ automationMode: "AUTO" }));
+		act(() => { result.current.requestMode("FULL_AUTO"); });
 		expect(result.current.fullAutoDialogOpen).toBe(true);
-		expect(patchBodies()).toHaveLength(1);
 		act(() => { result.current.closeFullAutoDialog(); });
-
-		// The next press wraps around to Manual instead of opening the dialog again (three tiers: no Plan).
-		await act(async () => { result.current.cycleMode(); });
 		expect(result.current.fullAutoDialogOpen).toBe(false);
-		expect(patchBodies().at(-1)).toEqual(["/api/ai/conversations/conv-1", { automationMode: "ASSISTED" }]);
-	});
-
-	it("leaves Shift+Tab alone when there is nothing to cycle (server tools off, a single mode)", () => {
-		const off = setup(conv({ hostingEnabled: false }));
-		expect(off.result.current.cycleMode()).toBe(false);
-		const single = setup(conv(), { ...allModes, aiMaxAutomationMode: "plan" });
-		expect(single.result.current.cycleMode()).toBe(false);
+		expect(result.current.requested).toBe("AUTO");
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 

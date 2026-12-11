@@ -6,6 +6,7 @@
  */
 
 export const zh: Record<string, string> = {
+	"mediaUploadPanel.moreNodes": "加载更多存储节点",
 	"mediaUploadPanel.chooseFiles": "选择图片批量上传",
 	"mediaUploadPanel.defaultStorage": "默认图床存储",
 	"mediaUploadPanel.errorLoadNodes": "加载存储节点失败",
@@ -44,6 +45,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"mediaUploadPanel.moreNodes": "Load more storage nodes",
 	"mediaUploadPanel.chooseFiles": "Choose images to upload",
 	"mediaUploadPanel.defaultStorage": "Default image bed storage",
 	"mediaUploadPanel.errorLoadNodes": "Failed to load storage nodes",

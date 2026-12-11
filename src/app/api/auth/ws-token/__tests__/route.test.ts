@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { withRateLimitMock, rateLimitResponseMock } = vi.hoisted(() => ({
   withRateLimitMock: vi.fn(() => ({ allowed: true, retryAfterMs: 0, remaining: 10 })),
@@ -41,6 +41,19 @@ describe("POST /api/auth/ws-token", () => {
     vi.clearAllMocks();
     withRateLimitMock.mockReturnValue({ allowed: true, retryAfterMs: 0, remaining: 10 });
     process.env.SSH_WS_SECRET = "unit-test-ssh-ws-key";
+    vi.stubEnv("SSH_WS_ALLOWED_ORIGINS", "https://Console.Example.Test");
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("returns guidance only for the authenticated unlisted public origin", async () => {
+    vi.mocked(requireApiPermission).mockResolvedValueOnce({ session: { userId: "u", username: "a", roles: ["admin"], mustChangePassword: false, currentTeamId: null } });
+    const res = await POST(new NextRequest("http://internal/api/auth/ws-token", { method: "POST", body: JSON.stringify({ serverId: "s" }),
+      headers: { cookie: `${SESSION_COOKIE}; vps-locale=en`, origin: "https://public.test" } }));
+    expect(res.status).toBe(403);
+    const refusal = await res.json();
+    expect(refusal).toMatchObject({ code: "FORBIDDEN", reason: "GATEWAY_ORIGIN_NOT_CONFIGURED", message: expect.stringContaining("SSH_WS_ALLOWED_ORIGINS") });
+    expect(JSON.stringify(refusal)).not.toMatch(/console\.example/i);
+    expect(createSshWsHandshakeToken).not.toHaveBeenCalled();
   });
 
   it("returns a short-lived token and never exposes SSH_WS_SECRET", async () => {

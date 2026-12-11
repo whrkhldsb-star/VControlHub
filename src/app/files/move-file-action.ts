@@ -1,6 +1,7 @@
 "use server";
 
 import { requirePermission } from "@/lib/auth/authorization";
+import { storagePermissionDenied } from "../storage/actions-helpers";
 import { executeMoveFile, type MoveFileActionState } from "@/lib/files/move-operation";
 import { moveFileWithPolicy } from "@/lib/files/move-with-policy";
 import { FileOperationUncertainError } from "@/lib/files/operation-schema";
@@ -13,7 +14,8 @@ export async function moveFileAction(_prev: MoveFileActionState | null, formData
 
 async function moveFileActionImpl(_prev: MoveFileActionState | null, formData: FormData): Promise<MoveFileActionState> {
   try {
-    const session = await requirePermission("storage:write");
+    const session = await requirePermission("storage:write").catch(storagePermissionDenied);
+    if ("error" in session) return session;
     const policy = String(formData.get("conflictPolicy") ?? "");
     // Without a conflict policy the move is refused when the name is taken, as before.
     if (policy !== "rename" && policy !== "skip" && policy !== "overwrite") return await executeMoveFile(session, formData);

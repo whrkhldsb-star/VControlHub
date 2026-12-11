@@ -4,6 +4,7 @@ import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { auditUserAction } from "@/lib/audit/service";
 import { requirePermission } from "@/lib/auth/authorization";
+import { storagePermissionDenied } from "./actions-helpers";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
@@ -27,13 +28,14 @@ export async function deleteFileEntryAction(_prev: StorageDeleteActionState | nu
 }
 
 async function deleteFileEntryActionImpl(_prev: StorageDeleteActionState | null, formData: FormData): Promise<StorageDeleteActionState> {
-  return executeDeleteFile(await requirePermission("storage:delete"), formData);
+  const session = await requirePermission("storage:delete").catch(storagePermissionDenied);
+  return "error" in session ? session : executeDeleteFile(session, formData);
 }
 
 export async function restoreFileEntryAction(
   _prev: StorageActionState | null,
   formData: FormData,
-) {
+): Promise<StorageActionState> {
   return withServerActionLocale(() => restoreFileEntryActionImpl(_prev, formData));
 }
 
@@ -41,7 +43,8 @@ async function restoreFileEntryActionImpl(
   _prev: StorageActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("storage:delete");
+  const session = await requirePermission("storage:delete").catch(storagePermissionDenied);
+  if ("error" in session) return session;
 
   const t = await serverT();
   try {
@@ -120,7 +123,7 @@ async function restoreFileEntryActionImpl(
 export async function permanentDeleteFileEntryAction(
   _prev: StorageActionState | null,
   formData: FormData,
-) {
+): Promise<StorageActionState> {
   return withServerActionLocale(() => permanentDeleteFileEntryActionImpl(_prev, formData));
 }
 
@@ -128,7 +131,8 @@ async function permanentDeleteFileEntryActionImpl(
   _prev: StorageActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("storage:delete");
+  const session = await requirePermission("storage:delete").catch(storagePermissionDenied);
+  if ("error" in session) return session;
 
   const t = await serverT();
   const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
@@ -276,7 +280,8 @@ export async function emptyRecycleBinAction(
 }
 
 async function emptyRecycleBinActionImpl(formData: FormData): Promise<EmptyRecycleBinState> {
-  const session = await requirePermission("storage:delete");
+  const session = await requirePermission("storage:delete").catch(storagePermissionDenied);
+  if ("error" in session) return { ...session, deleted: 0, failed: 0, failures: [], cursor: null };
   const t = await serverT();
   const idle = { deleted: 0, failed: 0, failures: [], cursor: null };
   try {

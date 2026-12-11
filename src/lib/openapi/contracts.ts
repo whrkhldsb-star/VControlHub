@@ -68,3 +68,11 @@ export const machineContracts: Record<string, Record<string, Record<string, unkn
     },
   },
 };
+
+export const backupDownloadParameter = {
+  name: "download",
+  in: "query",
+  required: false,
+  schema: { type: "string", minLength: 1, maxLength: 128 },
+  "x-vcontrolhub-permissions": ["backup:restore"],
+} as const;

@@ -6,6 +6,8 @@ import { useToast } from "@/components/toast-provider";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
+import { ApiError } from "@/lib/http/api-client-error";
+import type { JobStateDenial } from "./actions";
 
 export type QuickServiceMessage = {
   /** "info" is neutral: a queued job has not done anything yet, so it is not a green success. */
@@ -54,6 +56,7 @@ export type ConfigPreviewAction = "install" | "update";
 
 export type ConfigPreviewItem = {
   slug: string;
+  revision?: string;
   name: string;
   defaultPort: number;
   port: number | null;
@@ -64,6 +67,7 @@ export type ConfigPreview<TItem extends ConfigPreviewItem = ConfigPreviewItem> =
   item: TItem;
   port: number;
   targetLabel?: string;
+  reviewChanged?: boolean;
 };
 
 export type AddSourceInput = {
@@ -81,7 +85,7 @@ export type UninstallTarget = {
 };
 
 export type UseQuickServiceActionsInput = {
-  fetchCatalog: () => Promise<void>;
+  fetchCatalog: () => Promise<unknown>;
   fetchSources: () => Promise<void>;
   /** empty = hub-host */
   selectedServerId?: string;
@@ -90,7 +94,7 @@ export type UseQuickServiceActionsInput = {
    * Reads where queued jobs stand (the page passes its server action). Without it a queued job is followed by
    * catalog refreshes alone, for a short while.
    */
-  fetchJobStates?: (jobIds: string[]) => Promise<QuickServiceJobStateLike[]>;
+  fetchJobStates?: (jobIds: string[]) => Promise<QuickServiceJobStateLike[] | JobStateDenial>;
 };
 
 export type UseQuickServiceActionsResult = {
@@ -101,7 +105,7 @@ export type UseQuickServiceActionsResult = {
   /** Whether the app has a request in flight or a queued job that has not finished, on the selected target. */
   isBusy: (slug: string) => boolean;
   showMessage: (msg: QuickServiceMessage) => void;
-  doInstall: (preview: ConfigPreview) => Promise<boolean>;
+  doInstall: (preview: ConfigPreview) => Promise<boolean | "reviewChanged">;
   doAction: (slug: string, action: string, name?: string) => Promise<void>;
   doUninstall: (target: UninstallTarget) => Promise<void>;
   doSync: (sourceId?: string) => Promise<void>;
@@ -160,6 +164,7 @@ export function useQuickServiceActions({
   const trackedRef = useRef(new Map<string, QuickServiceTrackedJob>());
   const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pollingRef = useRef(false);
+  const pollFailuresRef = useRef(0);
   const mountedRef = useRef(true);
   // The poll outlives renders: it reads the latest catalog loader (it changes with the target) and reader.
   const fetchCatalogRef = useRef(fetchCatalog);
@@ -219,16 +224,26 @@ export function useQuickServiceActions({
         refresh = true;
       } else {
         pollingRef.current = true;
-        let states: QuickServiceJobStateLike[] | null = null;
+        let states: QuickServiceJobStateLike[] | JobStateDenial | null = null;
         try {
           states = await reader(remaining.map((job) => job.jobId));
-        } catch {
-          // A failed look is tried again at the next tick; the job is still bounded by its deadline.
-          states = null;
+          pollFailuresRef.current = 0;
+        } catch (err) {
+          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+            states = { accessDenied: true, status: err.status };
+          } else {
+            pollFailuresRef.current = Math.min(pollFailuresRef.current + 1, 4);
+          }
         } finally {
           pollingRef.current = false;
         }
         if (!mountedRef.current) return;
+        if (states && !Array.isArray(states)) {
+          trackedRef.current.clear();
+          syncTracked();
+          showMessage({ type: "err", text: t("qsActions.jobAccessChanged") });
+          return;
+        }
         if (states) {
           const byId = new Map(states.map((state) => [state.id, state]));
           for (const job of remaining) {
@@ -269,7 +284,7 @@ export function useQuickServiceActions({
     if (refresh) void fetchCatalogRef.current();
     if (trackedRef.current.size > 0) {
       const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
-      schedulePollRef.current(hidden ? JOB_POLL_HIDDEN_MS : JOB_POLL_INTERVAL_MS);
+      schedulePollRef.current(Math.max(hidden ? JOB_POLL_HIDDEN_MS : 0, JOB_POLL_INTERVAL_MS * 2 ** pollFailuresRef.current));
     }
   }, [actionLabel, showMessage, syncTracked, t]);
 
@@ -318,7 +333,7 @@ export function useQuickServiceActions({
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ slug: preview.item.slug, customPort: preview.port, serverId: selectedServerId || null }),
+            body: JSON.stringify({ slug: preview.item.slug, revision: preview.item.revision, customPort: preview.port, serverId: selectedServerId || null }),
           },
         );
         const tracked = trackJob(data, preview.item.slug, preview.item.name, "install");
@@ -337,6 +352,10 @@ export function useQuickServiceActions({
         if (!tracked) void fetchCatalog();
         return true;
       } catch (err) {
+        if (err instanceof ApiError && err.status === 409 && err.body.reviewChanged === true) {
+          showMessage({ type: "err", text: t("qsPage.reviewChanged") });
+          return "reviewChanged" as const;
+        }
         showMessage({
           type: "err",
           text: getErrorMessage(err, t("qsActions.installFailed")),

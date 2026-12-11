@@ -19,6 +19,7 @@ import { SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { SERVER_SYNC_TARGET_AUTH_VALUES, type ServerSyncTargetAuth } from "@/lib/sync/target-auth";
 import { withServerActionLocale } from "@/lib/i18n/server-locale";
+import { ForbiddenError } from "@/lib/errors";
 
 export type ServerActionState = {
   error?: string;
@@ -99,11 +100,20 @@ async function serverActionTranslator() {
   return (key: string, vars?: Record<string, string | number>) => t(key, locale, vars);
 }
 
+function runServerForm(action: () => Promise<ServerActionState>): Promise<ServerActionState> {
+  return withServerActionLocale(async () => {
+    try { return await action(); } catch (error) {
+      if (error instanceof ForbiddenError) return { error: error.message };
+      throw error;
+    }
+  });
+}
+
 export async function createServerAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => createServerActionImpl(_prevState, formData));
+  return runServerForm(() => createServerActionImpl(_prevState, formData));
 }
 
 async function createServerActionImpl(
@@ -232,7 +242,7 @@ export async function updateServerAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => updateServerActionImpl(_prevState, formData));
+  return runServerForm(() => updateServerActionImpl(_prevState, formData));
 }
 
 async function updateServerActionImpl(
@@ -342,7 +352,7 @@ export async function createSshKeyAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => createSshKeyActionImpl(_prevState, formData));
+  return runServerForm(() => createSshKeyActionImpl(_prevState, formData));
 }
 
 async function createSshKeyActionImpl(
@@ -400,7 +410,7 @@ export async function toggleServerAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => toggleServerActionImpl(_prevState, formData));
+  return runServerForm(() => toggleServerActionImpl(_prevState, formData));
 }
 
 async function toggleServerActionImpl(
@@ -453,7 +463,7 @@ export async function reverifyServerHostKeyAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => reverifyServerHostKeyActionImpl(_prevState, formData));
+  return runServerForm(() => reverifyServerHostKeyActionImpl(_prevState, formData));
 }
 
 async function reverifyServerHostKeyActionImpl(
@@ -495,7 +505,7 @@ export async function toggleDirectGatewayAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => toggleDirectGatewayActionImpl(_prevState, formData));
+  return runServerForm(() => toggleDirectGatewayActionImpl(_prevState, formData));
 }
 
 async function toggleDirectGatewayActionImpl(
@@ -554,7 +564,7 @@ export async function batchToggleServerAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => batchToggleServerActionImpl(_prevState, formData));
+  return runServerForm(() => batchToggleServerActionImpl(_prevState, formData));
 }
 
 async function batchToggleServerActionImpl(
@@ -651,7 +661,7 @@ export async function deleteServerAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => deleteServerActionImpl(_prevState, formData));
+  return runServerForm(() => deleteServerActionImpl(_prevState, formData));
 }
 
 async function deleteServerActionImpl(
@@ -737,7 +747,7 @@ export async function reinstallServerAgentAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => reinstallServerAgentActionImpl(_prevState, formData));
+  return runServerForm(() => reinstallServerAgentActionImpl(_prevState, formData));
 }
 
 async function reinstallServerAgentActionImpl(
@@ -785,7 +795,7 @@ export async function getWindowsAgentInstallCommandAction(
   _prevState: ServerActionState | null,
   formData: FormData,
 ) {
-  return withServerActionLocale(() => getWindowsAgentInstallCommandActionImpl(_prevState, formData));
+  return runServerForm(() => getWindowsAgentInstallCommandActionImpl(_prevState, formData));
 }
 
 async function getWindowsAgentInstallCommandActionImpl(

@@ -90,6 +90,7 @@ export const SettingKey = z.union([
 	z.literal("command.selfReview"),
 	z.literal("command.maskOutputAtRest"),
 	z.literal("ai.maxAutomationMode"),
+	z.literal("ai.maxFullAutoTtlMinutes"),
 	z.literal("ai.fullAutoAllowCritical"),
 	// How sync logs in to target servers that follow the platform setting (see sync/target-auth).
 	z.literal("sync.targetAuthDefault"),
@@ -186,6 +187,7 @@ export const VALID_SETTING_KEYS: string[] = [
 	"command.selfReview",
 	"command.maskOutputAtRest",
 	"ai.maxAutomationMode",
+	"ai.maxFullAutoTtlMinutes",
 	"ai.fullAutoAllowCritical",
 	"sync.targetAuthDefault",
 ];
@@ -194,6 +196,9 @@ export const VALID_SETTING_KEYS: string[] = [
 // packages. Runtime numeric settings use RUNTIME_SETTING_DEFINITIONS instead.
 const bool = z.enum(["true", "false"]);
 const optionalBool = z.union([z.literal(""), bool]);
+export const FULL_AUTO_TTL_MINUTES = { min: 5, max: 10_080, default: 240 } as const;
+export const fullAutoTtlMinutesSchema = z.string().trim().regex(/^\d+$/).transform(Number)
+	.pipe(z.number().int().min(FULL_AUTO_TTL_MINUTES.min).max(FULL_AUTO_TTL_MINUTES.max));
 function integer(min: number, max: number, empty?: string) {
 	return z.string().transform((value) => Math.trunc(Number(value || empty)))
 		.pipe(z.number().int().min(min).max(max)).transform(String);
@@ -261,6 +266,7 @@ export const SETTING_VALUE_SCHEMAS: Partial<Record<SettingKey, z.ZodType<string>
 	"command.selfReview": z.enum(["platform_admins", "approvers"]),
 	"command.maskOutputAtRest": bool,
 	"ai.maxAutomationMode": z.enum(["plan", "confirm", "auto", "full_auto"]),
+	"ai.maxFullAutoTtlMinutes": fullAutoTtlMinutesSchema.transform(String),
 	"ai.fullAutoAllowCritical": bool,
 };
 

@@ -31,6 +31,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
   // Another file's dispatch, without this file's mocks or clock, would run the task this one left claimed.
   oneFileAtATime("scheduled-tasks");
   const prefix = `sched-crash-${randomUUID()}`;
+  const serverIds = [`${prefix}-crash`, `${prefix}-link`] as const;
 
   beforeAll(async () => {
     const database = new URL(process.env.DATABASE_URL!);
@@ -38,12 +39,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
       throw new Error("requires an isolated loopback audit/test database");
     }
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
+    await prisma.server.createMany({ data: serverIds.map(id => ({ id, name: id, host: "fixture.invalid", username: "test", operatingSystem: "LINUX", enabled: true })) });
   });
   afterEach(() => {
     vi.useRealTimers();
   });
   afterAll(async () => {
     await prisma.scheduledTask.deleteMany({ where: { createdById: prefix } });
+    await prisma.server.deleteMany({ where: { id: { in: [...serverIds] } } });
     await prisma.user.delete({ where: { id: prefix } });
     await prisma.$disconnect();
   });
@@ -58,7 +61,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
         name: prefix,
         cronExpression: "0 * * * *",
         command: "uptime",
-        serverIds: ["srv-crash"],
+        serverIds: [serverIds[0]],
+        expectedOperatingSystem: "LINUX",
         createdById: prefix,
         approvalRequired: true,
         status: "ACTIVE",
@@ -106,7 +110,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
         cronExpression: "0 * * * *",
         scheduleType: "ONCE",
         command: "uptime",
-        serverIds: ["srv-link"],
+        serverIds: [serverIds[1]],
+        expectedOperatingSystem: "LINUX",
         createdById: prefix,
         approvalRequired: true,
         status: "ACTIVE",
@@ -130,7 +135,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("scheduled-t
     // The next tick replays the occurrence: same idempotency key, same request, now linked.
     recordTaskDispatch.mockResolvedValue(undefined);
     await dispatchDueScheduledTasks("retry");
-    expect(createCommandRequest).toHaveBeenLastCalledWith(expect.objectContaining({ idempotencyKey: `scheduled-task:${task.id}:${occurrence.toISOString()}` }), undefined, undefined, expect.any(Function), { scheduledTaskGuard: expect.any(Function) });
+    expect(createCommandRequest).toHaveBeenLastCalledWith(expect.objectContaining({ idempotencyKey: `scheduled-task:${task.id}:${occurrence.toISOString()}` }), undefined, undefined, expect.any(Function), { scheduledTaskGuard: expect.any(Function), skipPendingNotification: expect.any(Function) });
     expect(recordTaskDispatch).toHaveBeenLastCalledWith(task.id, "request-linked", false, expect.objectContaining({ occurrence }));
   });
 });

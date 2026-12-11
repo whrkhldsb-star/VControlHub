@@ -80,9 +80,9 @@ export function IndexCoverageNotice({
 			) : null}
 			{result?.ok && result.partial ? (
 				<Notice tone="warning" compact className="mt-2">
-					{result.errorCount > 0
-						? t("filesPage.indexCoverage.partialErrors", { directories: result.directories, errors: result.errorCount })
-						: t("filesPage.indexCoverage.partialLimit", { directories: result.directories })}
+					{(!result.errorCount || result.reasons?.some(reason => reason !== "errors")) &&
+						t(result.reasons?.includes("depthLimit") ? "filesPage.indexCoverage.partialDepth" : "filesPage.indexCoverage.partialLimit", { directories: result.directories })}
+					{result.errorCount > 0 && <span className="block">{t("filesPage.indexCoverage.partialErrors", { directories: result.directories, errors: result.errorCount })}</span>}
 					{result.firstError ? <span className="mt-1 block break-words text-xs">{result.firstError}</span> : null}
 				</Notice>
 			) : null}

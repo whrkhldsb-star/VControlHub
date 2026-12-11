@@ -46,7 +46,9 @@ describe("setAccountType", () => {
 		vi.resetAllMocks();
 		prismaMock.user.findUnique.mockResolvedValue(adminRow);
 		prismaMock.$queryRaw.mockResolvedValue([adminRow]);
+		prismaMock.$queryRaw.mockResolvedValueOnce([{ ...adminRow, roleKeys: ["admin"], selectedTeamId: null, memberTeamId: null, identityPermissions: null, revoked: false }]);
 		admin = await verifySessionToken(await createSessionToken(login));
+		prismaMock.$queryRaw.mockClear();
 		prismaMock.$transaction.mockImplementation(async (arg: unknown) => (typeof arg === "function" ? arg(prismaMock) : Promise.all(arg as unknown[])));
 		prismaMock.role.findUnique.mockResolvedValue({ id: "role_admin" });
 		teamServiceMock.resolveCustomerMembershipTarget.mockImplementation(async (teamId: string, identityTemplateId?: string | null) => ({

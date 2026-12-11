@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useQuickServiceActions } from "../use-quick-service-actions";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { ApiError } from "@/lib/http/api-client-error";
 
 vi.mock("@/lib/auth/csrf-client", () => ({
   csrfFetch: vi.fn(),
@@ -84,7 +85,7 @@ describe("useQuickServiceActions", () => {
       item: { slug: "alist", name: "AList", defaultPort: 5244, port: null },
       port: 5244,
     };
-    let promise!: Promise<boolean>;
+    let promise!: ReturnType<typeof result.current.doInstall>;
     act(() => {
       promise = result.current.doInstall(preview);
     });
@@ -104,6 +105,47 @@ describe("useQuickServiceActions", () => {
         body: JSON.stringify({ slug: "alist", customPort: 5244, serverId: null }),
       }),
     );
+  });
+
+  it("submits the reviewed revision once and distinguishes a review conflict from a port conflict", async () => {
+    const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources, selectedServerId: "node-a" }));
+    const preview = { action: "install" as const, item: { slug: "demo", name: "Demo", defaultPort: 80, port: null, revision: "original" }, port: 8080 };
+    vi.mocked(csrfFetch).mockRejectedValueOnce(new ApiError(409, { reviewChanged: true }));
+    await act(async () => { expect(await result.current.doInstall(preview)).toBe("reviewChanged"); });
+    expect(JSON.parse(String(vi.mocked(csrfFetch).mock.calls[0]![1]?.body))).toEqual({ slug: "demo", revision: "original", customPort: 8080, serverId: "node-a" });
+    expect(csrfFetch).toHaveBeenCalledOnce();
+    vi.mocked(csrfFetch).mockRejectedValueOnce(new ApiError(409, { portConflict: true }));
+    await act(async () => { expect(await result.current.doInstall(preview)).toBe(false); });
+  });
+
+  it.each(["denial", 401, 403])("stops after one permanent status refusal (%s) without resubmitting", async kind => {
+    const reader = vi.fn();
+    if (typeof kind === "string") reader.mockResolvedValue({ accessDenied: true, status: 403 });
+    else reader.mockRejectedValue(new ApiError(kind, {}));
+    vi.mocked(csrfFetch).mockResolvedValue(okResp());
+    const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources, fetchJobStates: reader }));
+    await act(async () => { await result.current.doAction("demo", "start"); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(16 * 60_000); });
+    expect(reader).toHaveBeenCalledOnce();
+    expect(csrfFetch).toHaveBeenCalledOnce();
+    expect(result.current.pendingJobs).toEqual([]);
+    expect(lastMessage()?.text).toContain("已停止跟踪");
+    expect(addToast).toHaveBeenCalledTimes(2);
+  });
+
+  it("backs off a transient status failure and recovers without resubmitting", async () => {
+    const reader = vi.fn().mockRejectedValueOnce(new ApiError(503, {})).mockResolvedValue([{ id: "test", status: "completed" }]);
+    vi.mocked(csrfFetch).mockResolvedValue(okResp());
+    const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources, fetchJobStates: reader }));
+    await act(async () => { await result.current.doAction("demo", "start"); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(7_499); });
+    expect(reader).toHaveBeenCalledOnce();
+    expect(result.current.isBusy("demo")).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(reader).toHaveBeenCalledTimes(2);
+    expect(result.current.isBusy("demo")).toBe(false);
+    expect(lastMessage()?.type).toBe("ok");
+    expect(csrfFetch).toHaveBeenCalledOnce();
   });
 
   it("doInstall surfaces an error message on failure", async () => {

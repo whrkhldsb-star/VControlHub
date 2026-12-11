@@ -7,12 +7,15 @@ import { browserT, pageLocale } from "@/lib/i18n/browser-translations";
 export { ApiError, NetworkError } from "@/lib/http/api-client-error";
 
 const CSRF_HEADER_NAME = "x-csrf-token";
+const EXPECTED_TEAM_HEADER = "x-vch-expected-team";
 
 export type ApiRequestInit = RequestInit & {
 	/** Return the original Response without status or JSON handling. */
 	raw?: boolean;
 	/** Query parameters for string or URL inputs. */
 	params?: Record<string, string>;
+	/** Customer the draft was opened for; null explicitly means all customers. */
+	expectedTeamId?: string | null;
 };
 
 function isStateChanging(method: string): boolean {
@@ -56,7 +59,7 @@ function isSameOrigin(input: RequestInfo | URL): boolean {
 }
 
 export async function apiRequest<T>(input: RequestInfo | URL, init: ApiRequestInit = {}): Promise<T> {
-	const { params, raw = false, ...fetchInit } = init;
+	const { params, expectedTeamId, raw = false, ...fetchInit } = init;
 	const request = typeof Request !== "undefined" && input instanceof Request ? input : undefined;
 	const method = (fetchInit.method ?? request?.method ?? "GET").toUpperCase();
 	const headers = new Headers(fetchInit.headers ?? request?.headers);
@@ -65,9 +68,16 @@ export async function apiRequest<T>(input: RequestInfo | URL, init: ApiRequestIn
 
 	// Never leak the session's CSRF token to external/presigned storage URLs,
 	// including a token explicitly supplied by a legacy caller.
-	if (!isSameOrigin(target)) {
+	const sameOrigin = isSameOrigin(target);
+	const write = isStateChanging(method);
+	if (sameOrigin && write && expectedTeamId !== undefined) {
+		headers.set(EXPECTED_TEAM_HEADER, expectedTeamId ?? "__ALL__");
+	} else {
+		headers.delete(EXPECTED_TEAM_HEADER);
+	}
+	if (!sameOrigin) {
 		headers.delete(CSRF_HEADER_NAME);
-	} else if (isStateChanging(method)) {
+	} else if (write) {
 		const csrfToken = getCsrfTokenFromCookie();
 		if (csrfToken) headers.set(CSRF_HEADER_NAME, csrfToken);
 	}
@@ -75,8 +85,8 @@ export async function apiRequest<T>(input: RequestInfo | URL, init: ApiRequestIn
 		headers.set("Content-Type", "application/json");
 	}
 
-	// A redirect must not forward a custom CSRF header to another origin.
-	const redirect = headers.has(CSRF_HEADER_NAME) ? "error" : fetchInit.redirect;
+	// Fetch can forward custom headers across origins on a redirect.
+	const redirect = headers.has(CSRF_HEADER_NAME) || headers.has(EXPECTED_TEAM_HEADER) ? "error" : fetchInit.redirect;
 	let response: Response;
 	try {
 		response = await fetch(target, { ...fetchInit, method, headers, ...(redirect ? { redirect } : {}) });

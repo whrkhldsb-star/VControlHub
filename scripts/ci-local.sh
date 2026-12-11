@@ -36,6 +36,11 @@ done
 
 step() { printf '\n==> %s\n' "$*"; }
 
+step "checked-in route, accessibility and documentation snapshots (read-only)"
+npm run route:catalog -- --check
+npm run a11y:audit -- --check
+npm run docs:check
+
 step "toolchain security regression"
 npm run toolchain:security
 
@@ -44,9 +49,6 @@ npm run audit:high
 
 step "prisma generate"
 npx prisma generate >/dev/null
-
-step "project documentation"
-npm run docs:check
 
 step "typecheck (CI gate #1)"
 npm run typecheck

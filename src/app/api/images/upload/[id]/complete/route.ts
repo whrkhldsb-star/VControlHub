@@ -27,6 +27,7 @@ import { withApiRoute } from "@/lib/http/api-guard";
 import { IMAGE_UPLOAD_LIMIT } from "@/lib/http/rate-limit-presets";
 import { UPLOAD_DIR } from "@/lib/image-bed/constants";
 import { indexLinkedStorageImage } from "@/lib/image-bed/linked-storage";
+import { publishLinkedCopy } from "@/lib/image-bed/linked-copy";
 import {
   canonicalImageMime,
   extractMetadata,
@@ -53,7 +54,6 @@ import { lockStorageWriteAccess, releaseStorageQuotaGuard } from "@/lib/storage/
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
 import {
   storageFileNodeSelect,
-  writeStorageFileBuffer,
   type StorageFileNode,
 } from "@/lib/storage/file-content";
 
@@ -220,9 +220,10 @@ export async function POST(
         if (originalResult.status === "rejected") throw originalResult.reason;
       }
 
+      let linkedVersion: string | null = null;
       if (linkedStorageNode && linkedStorageRelativePath) {
         await lease.assertActive();
-        await writeStorageFileBuffer(linkedStorageNode, linkedStorageRelativePath, assembled);
+        linkedVersion = await publishLinkedCopy(linkedStorageNode, linkedStorageRelativePath, originalPath);
       }
 
       await lease.assertActive();
@@ -253,6 +254,7 @@ export async function POST(
             mimeType: detectedMime,
             size: assembled.byteLength,
             checksum,
+            storageVersion: linkedVersion,
           }, tx);
         }
         const view = await completeMediaUploadSession({

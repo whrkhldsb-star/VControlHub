@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ForbiddenError } from "@/lib/errors";
 
 const {
   createServerProfileMock,
@@ -82,6 +83,19 @@ describe("server actions", () => {
     getServerDeletionImpactMock.mockResolvedValue({ storageNodes: 0 });
     getBlockingServerDeletionImpactMock.mockReturnValue([]);
   });
+
+  it.each(["createServerAction", "updateServerAction", "createSshKeyAction", "toggleServerAction", "reverifyServerHostKeyAction",
+    "toggleDirectGatewayAction", "batchToggleServerAction", "deleteServerAction", "reinstallServerAgentAction", "getWindowsAgentInstallCommandAction"] as const)(
+    "%s returns the localized permission denial inline before doing any work", async name => {
+      requirePermissionMock.mockRejectedValueOnce(new ForbiddenError("缺少权限：server:write"));
+      expect(await (await import("../actions"))[name](null, new FormData())).toEqual({ error: "缺少权限：server:write" });
+      for (const op of [createServerProfileMock, updateServerProfileMock, deleteServerProfileMock, prismaServerFindFirstMock, prismaServerUpdateManyMock, revalidatePathMock]) expect(op).not.toHaveBeenCalled();
+    });
+  it.each([Object.assign(new Error("redirect"), { digest: "NEXT_REDIRECT;replace;/login;307;" }), new Error("database unavailable")])(
+    "preserves redirects and unexpected permission-check failures", async error => {
+      requirePermissionMock.mockRejectedValueOnce(error);
+      await expect((await import("../actions")).createServerAction(null, new FormData())).rejects.toBe(error);
+    });
 
   it("returns a success message with onboarding warnings when direct setup needs retry", async () => {
     createServerProfileMock.mockResolvedValueOnce({

@@ -17,7 +17,7 @@ import {
 } from "@/lib/storage/service";
 import { listServerProfiles } from "@/lib/server/service";
 
-import type { StorageActionState } from "./actions-helpers";
+import { storagePermissionDenied, type StorageActionState } from "./actions-helpers";
 import { getErrorMessage } from "@/lib/http/error-message";
 
 function webdavConfigFromForm(formData: FormData) {
@@ -86,7 +86,8 @@ export async function checkStorageNodeHealthAction(storageNodeId: string) {
 }
 
 async function checkStorageNodeHealthActionImpl(storageNodeId: string) {
-  const session = await requirePermission("storage:manage-node");
+  const session = await requirePermission("storage:manage-node").catch(storagePermissionDenied);
+  if ("error" in session) return { error: session.error };
 
   const t = await serverT();
   if (typeof storageNodeId !== "string" || !storageNodeId.trim()) {
@@ -123,7 +124,8 @@ async function createStorageNodeActionImpl(
   _prev: StorageActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("storage:manage-node");
+  const session = await requirePermission("storage:manage-node").catch(storagePermissionDenied);
+  if ("error" in session) return { error: session.error };
 
   const t = await serverT();
   try {
@@ -193,7 +195,8 @@ async function updateStorageNodeActionImpl(
   _prev: StorageActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("storage:manage-node");
+  const session = await requirePermission("storage:manage-node").catch(storagePermissionDenied);
+  if ("error" in session) return { error: session.error };
 
   const t = await serverT();
   try {
@@ -288,7 +291,8 @@ async function deleteStorageNodeActionImpl(
   _prev: StorageActionState | null,
   formData: FormData,
 ) {
-  const session = await requirePermission("storage:manage-node");
+  const session = await requirePermission("storage:manage-node").catch(storagePermissionDenied);
+  if ("error" in session) return { error: session.error };
 
   const t = await serverT();
   try {

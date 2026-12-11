@@ -1,6 +1,7 @@
 "use server";
 
 import { requirePermission } from "@/lib/auth/authorization";
+import { storagePermissionDenied } from "../storage/actions-helpers";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { withServerActionLocale } from "@/lib/i18n/server-locale";
@@ -41,7 +42,8 @@ export async function reindexFolderAction(input: { nodeId?: string; path?: strin
 
 async function reindexFolderActionImpl(input: { nodeId?: string; path?: string }): Promise<ReindexFolderResult> {
   // Listing a folder in the file manager indexes it with this permission; this is the same, further down.
-  const session = await requirePermission("storage:read");
+  const session = await requirePermission("storage:read").catch(storagePermissionDenied);
+  if ("error" in session) return { ok: false, error: session.error };
   const nodeId = typeof input?.nodeId === "string" ? input.nodeId.trim() : "";
   // The page may hand over "/photos/2025": a leading slash is how it writes a path, not a way out of the root.
   const directory = normalizeStorageTargetDirectory((typeof input?.path === "string" ? input.path : "").replace(/^\/+/, ""));
@@ -49,9 +51,9 @@ async function reindexFolderActionImpl(input: { nodeId?: string; path?: string }
   // A path means nothing without the node it is on.
   if (directory.path && !nodeId) return { ok: false, error: apiCopy("apiCopy.storage.node.not.found.3b3ec488") };
 
-  const [visibleNodes, readable] = await Promise.all([listStorageNodes(session), getReadableStorageScope(session)]);
-  const nodes = visibleNodes.filter((node) => readableStoragePath(readable, node.id, "", true));
-  const targets = nodeId ? nodes.filter((node) => node.id === nodeId) : nodes;
+  const page = (after?: string) => listStorageNodes(session, "read", { compact: true, id: nodeId || undefined, after });
+  const [nodes, readable] = await Promise.all([page(), getReadableStorageScope(session)]);
+  const targets = nodeId ? nodes.filter((node) => node.id === nodeId && readableStoragePath(readable, node.id, "", true)) : nodes;
   if (nodeId && targets.length === 0) return { ok: false, error: apiCopy("apiCopy.storage.node.not.found.3b3ec488") };
   if (nodeId && !readableStoragePath(readable, nodeId, directory.path, true)) {
     return { ok: false, error: apiCopy("apiCopy.directory.not.found.33df1f77") };
@@ -62,7 +64,7 @@ async function reindexFolderActionImpl(input: { nodeId?: string; path?: string }
   try {
     const result = nodeId
       ? await indexStorageTree({ node: targets[0]!, relativePath: directory.path, session, readable, limits: REINDEX_ACTION_LIMITS })
-      : await indexStorageNodes({ nodes: targets, session, readable, limits: REINDEX_ACTION_LIMITS });
+      : await indexStorageNodes({ nodes: targets, nextNodes: page, session, readable, limits: REINDEX_ACTION_LIMITS });
     return {
       ok: true,
       directories: result.directories,

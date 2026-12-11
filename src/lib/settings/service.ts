@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { prisma } from "@/lib/db";
 import {
 	VALID_SETTING_KEYS, SETTING_VALUE_SCHEMAS, type SettingKey,
+	FULL_AUTO_TTL_MINUTES, fullAutoTtlMinutesSchema,
 	isSensitiveKey,
 	MASKED_VALUE,
 } from "@/lib/settings/schema";
@@ -101,6 +102,7 @@ const DEFAULTS: Record<string, string> = {
 	"command.selfReview": policyDefaults.commandSelfReview,
 	"command.maskOutputAtRest": "true",
 	"ai.maxAutomationMode": policyDefaults.aiMaxAutomationMode,
+	"ai.maxFullAutoTtlMinutes": String(FULL_AUTO_TTL_MINUTES.default),
 	"ai.fullAutoAllowCritical": String(policyDefaults.aiFullAutoAllowCritical),
 	...Object.fromEntries(
 		Object.entries(RUNTIME_SETTING_DEFINITIONS).map(([key, definition]) => [key, String(definition.defaultValue)])
@@ -127,6 +129,11 @@ export async function getSetting(key: string): Promise<string> {
 	const row = await prisma.setting.findUnique({ where: { key }, select: { key: true, value: true } });
 	const raw = row?.value ?? DEFAULTS[key] ?? "";
 	return isSensitiveKey(key) ? readStoredSecret(raw) : raw;
+}
+
+/** A fresh ceiling at grant/renewal time. An invalid row or failed read must not extend a grant. */
+export async function getAiMaxFullAutoTtlMinutes(): Promise<number> {
+	return fullAutoTtlMinutesSchema.parse(await getSetting("ai.maxFullAutoTtlMinutes"));
 }
 
 export async function getAllSettings(): Promise<Record<string, string>> {

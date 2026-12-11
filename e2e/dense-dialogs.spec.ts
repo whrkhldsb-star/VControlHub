@@ -30,6 +30,46 @@ test.beforeEach(async ({ context }) => {
   await installDirectSession(context);
 });
 
+test("Shift+Tab moves back from a draft without changing Manual mode", async ({ page, context, baseURL }) => {
+  test.setTimeout(180_000);
+  const csrf = (await context.cookies()).find(cookie => cookie.name === "csrf_token")!.value;
+  const headers = { "X-CSRF-Token": csrf };
+  const provider = await page.request.post("/api/ai/providers", { headers, data: {
+    name: "Draft navigation fixture", type: "OPENAI_COMPATIBLE", apiKey: "fixture-key-unused", baseUrl: "https://example.com/v1", defaultModel: "fixture-model",
+  } });
+  await expect(provider).toBeOK();
+  const providerId = (await provider.json()).provider.id;
+  let id: string | undefined;
+  try {
+    const created = await page.request.post("/api/ai/conversations", { headers, data: { providerId, model: "fixture-model", hostingEnabled: true, automationMode: "ASSISTED" } });
+    await expect(created).toBeOK();
+    id = (await created.json()).conversation.id;
+    const writes: string[] = [];
+    page.on("request", req => {
+      if (req.method() === "PATCH" && new URL(req.url()).pathname === `/api/ai/conversations/${id}` && req.postDataJSON()?.automationMode) writes.push(req.postDataJSON().automationMode);
+    });
+    for (const [width, height, locale, theme] of [[390, 844, "zh", "dark"], [1440, 900, "en", "light"]] as const) {
+      await page.setViewportSize({ width, height });
+      await context.addCookies([{ name: "vps-locale", value: locale, url: baseURL! }, { name: "vps-theme", value: theme, url: baseURL! }]);
+      await page.goto(`/ai?c=${id}`);
+      const manual = page.locator("[data-ai-composer-toolbar] [data-mode=ASSISTED]");
+      await expect(manual).toHaveAttribute("aria-pressed", "true");
+      await expect(page.locator("[data-ai-composer-toolbar] [data-mode=AUTO]")).toBeEnabled();
+      const draft = page.getByRole("textbox", { name: /消息输入|Message input/ });
+      await draft.fill("Unsent draft");
+      await draft.press("Shift+Tab");
+      await expect(page.getByRole("button", { name: /上传文件|Upload file/i })).toBeFocused();
+      await expect(draft).toHaveValue("Unsent draft");
+      await page.reload();
+      await expect(manual).toHaveAttribute("aria-pressed", "true");
+    }
+    expect(writes).toEqual([]);
+  } finally {
+    if (id) await page.request.delete(`/api/ai/conversations/${id}`, { headers });
+    await page.request.delete(`/api/ai/providers/${providerId}`, { headers });
+  }
+});
+
 test("global search keeps keyboard selection and close controls visible", async ({ page, context, baseURL }, testInfo) => {
   test.setTimeout(120_000);
   const errors: string[] = [];

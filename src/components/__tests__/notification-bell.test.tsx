@@ -50,6 +50,14 @@ describe("NotificationBell", () => {
     expect(screen.queryByText("No notifications")).not.toBeInTheDocument();
   });
 
+  it("polls only the count while closed and requests the list on open", async () => {
+    render(<NotificationBell />, { locale: "en" });
+    await vi.waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/notifications?countOnly=1"));
+    expect(csrfFetch).not.toHaveBeenCalledWith("/api/notifications");
+    await userEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(csrfFetch).toHaveBeenCalledWith("/api/notifications");
+  });
+
   it("does not optimistically mark all as read when the API fails", async () => {
     const user = userEvent.setup();
     vi.mocked(csrfFetch).mockImplementation(async (_url, options) => {

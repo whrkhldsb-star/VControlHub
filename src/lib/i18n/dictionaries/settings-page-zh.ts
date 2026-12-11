@@ -16,6 +16,8 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.deploy.approvalPolicy.label": "部署审批",
 	"settingsClient.field.command.selfReview.label": "谁可以审批自己的请求",
 	"settingsClient.field.ai.maxAutomationMode.label": "AI 最高自动化模式",
+	"settingsClient.field.ai.maxFullAutoTtlMinutes.label": "全自动模式最长时限（分钟）",
+	"settingsClient.field.ai.maxFullAutoTtlMinutes.helper": "平台管理员可限制新授予或续期的全自动模式授权的有效时长。",
 	"settingsClient.field.ai.fullAutoAllowCritical.label": "全自动模式允许严重风险操作",
 	"settingsClient.field.ai.inlineWaitSeconds.label": "内联命令等待时间（秒）",
 	"settingsClient.field.ai.inlineWaitSeconds.helper": "助手等待命令结果的时长，超时后转入异步处理。",

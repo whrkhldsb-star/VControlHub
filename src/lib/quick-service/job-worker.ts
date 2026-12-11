@@ -15,6 +15,7 @@ import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-
 import { type QuickServiceCredential } from "@/lib/quick-service/install-notice";
 import { scrubQuickServiceJobPayloadSecrets } from "./payload-scrub";
 import type { ServiceTemplate } from "@/lib/quick-service/types";
+import { ReviewChangedError } from "./template-revision";
 import {
 	installService,
 	resetServiceCredentials,
@@ -42,6 +43,7 @@ type QuickServiceInstallJobPayload = {
 	action: "install";
 	slug: string;
 	template: ServiceTemplate;
+	revision?: string;
 	customPort?: number;
 	/** "hub-host" or Server.id */
 	instanceKey?: string;
@@ -119,6 +121,7 @@ export function parseQuickServiceJobPayload(payload: Prisma.JsonValue): QuickSer
 			action,
 			slug,
 			template: parseTemplate(payload.template),
+			...(typeof payload.revision === "string" && { revision: payload.revision }),
 			customPort,
 			instanceKey,
 			serverId,
@@ -189,9 +192,11 @@ export async function enqueueQuickServiceJob(input: {
 			&& (activePayload.action !== "uninstall"
 				|| input.payload.action !== "uninstall"
 				|| Boolean(activePayload.deleteVolumes) === Boolean(input.payload.deleteVolumes));
-		if (sameOperation && activePayload.action === "install" && input.payload.action === "install" && (activePayload.customPort ?? null) !== (input.payload.customPort ?? null)) {
-			// The queued install keeps its own port; silently reusing it dropped the one just chosen (A6-14).
-			throw new ConflictError(t("backend.quick-service.installQueuedWithOtherPort", { port: activePayload.customPort ?? "auto" }));
+		if (sameOperation && activePayload.action === "install" && input.payload.action === "install") {
+			if (activePayload.revision !== input.payload.revision) throw new ReviewChangedError();
+			if ((activePayload.customPort ?? null) !== (input.payload.customPort ?? null)) {
+				throw new ConflictError(t("backend.quick-service.installQueuedWithOtherPort", { port: activePayload.customPort ?? "auto" }));
+			}
 		}
 		if (sameOperation) return { job: activeJob, taskId: `job:${activeJob.id}`, reused: true };
 		throw new ConflictError(apiCopy("apiCopy.service.already.has.a.different.lifecycle.task.in.progress.8f008320", { v0: String(input.payload.slug) }));

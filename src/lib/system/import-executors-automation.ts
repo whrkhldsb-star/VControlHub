@@ -171,6 +171,7 @@ export async function importPlaybooks(
   counts: Counts,
   exportMode?: ExportFile["exportMode"],
 ): Promise<void> {
+  // Parsing the cron schema keeps the expression and strips internal state such as parkedCronExpression.
   const parsed = importPlaybooksSchema.parse(t.playbooks);
   const { serverIds, recipientIds } = playbookStepReferences(parsed);
   const [servers, users] = await Promise.all([
@@ -235,7 +236,7 @@ export async function importPlaybooks(
         where: { id: r.id, teamId: r.teamId ?? null, updatedAt: before?.updatedAt },
         data: {
           ...data,
-          ...(triggerChanged || before?.enabled !== data.enabled ? { nextRunAt: nextPlaybookRunAt(data) } : {}),
+          ...(data.triggerType === "cron" || triggerChanged || before?.enabled !== data.enabled ? { nextRunAt: nextPlaybookRunAt(data) } : {}),
           ...(triggerChanged ? { metricMatchState: Prisma.DbNull } : {}),
         },
       });

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({
   mocks: {
@@ -65,15 +65,9 @@ vi.mock("@/lib/db", () => ({
     userServerAccess: { findUnique: mocks.userServerAccessFindUnique },
   },
 }));
-vi.mock("@/lib/quick-service/app-source-sync", () => ({
+vi.mock("@/lib/quick-service/app-source-sync", async original => ({
+  ...await original<typeof import("@/lib/quick-service/app-source-sync")>(),
   getRemoteApps: mocks.getRemoteApps,
-  normalizedAppToTemplate: (app: { slug: string; name: string; defaultPort: number }) => ({
-    slug: app.slug,
-    name: app.name,
-    category: "remote",
-    image: "remote:latest",
-    defaultPort: app.defaultPort,
-  }),
 }));
 
 const rootRoute = await import("../route");
@@ -86,8 +80,10 @@ async function body(response: Response) {
 }
 
 describe("/api/quick-services routes", () => {
+  afterEach(() => vi.unstubAllEnvs());
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("AUTH_SESSION_SECRET", "test-only-community-template-review-key");
     mocks.requireApiPermission.mockResolvedValue({
       session: { userId: "u1", username: "alice", roles: ["admin"], mustChangePassword: false, currentTeamId: null },
     });
@@ -144,6 +140,36 @@ describe("/api/quick-services routes", () => {
     expect(json.catalog).toEqual([expect.objectContaining({ slug: "alist", status: "running", id: "svc1", source: "local" })]);
     expect(json.remoteCatalog).toEqual([expect.objectContaining({ slug: "jellyfin", source: "LinuxServer", monthlyPulls: 20 })]);
     expect(json.usedPorts).toEqual([{ port: 3000, usedBy: "vcontrolhub" }]);
+  });
+
+  it("requires the reviewed community definition before enqueue and keeps private defaults out of the catalog", async () => {
+    const url = "http://local/api/quick-services";
+    const app = { slug: "fixture-demo", name: "Demo", image: "fixture/demo:1", defaultPort: 8090, envJson: { SETTING: "private-default" } };
+    mocks.getRemoteApps.mockResolvedValue([app]);
+    const catalog = async () => (await rootRoute.GET(new Request(url))).json();
+    const post = (revision?: string, locale = "en") => rootRoute.POST(new Request(url, { method: "POST", headers: { cookie: `vps-locale=${locale}` }, body: JSON.stringify({ slug: app.slug, revision, customPort: 8081 }) }));
+    const first = await catalog();
+    const reviewed = first.remoteCatalog[0].revision;
+    expect(reviewed).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(first)).not.toContain(app.envJson.SETTING);
+    expect(first.catalog[0]).not.toHaveProperty("revision");
+    mocks.getRemoteApps.mockResolvedValue([{ ...app, envJson: { SETTING: "updated-private-default" } }]);
+    expect((await catalog()).remoteCatalog[0].revision).not.toBe(reviewed);
+    mocks.getRemoteApps.mockResolvedValue([{ ...app, image: "fixture/demo:2" }]);
+    for (const [revision, locale, expected] of [[reviewed, "en", "The app configuration changed."], [undefined, "zh", "应用配置已更新"]] as const) {
+      const denied = await post(revision, locale);
+      expect(denied.status).toBe(409);
+      const state = await denied.json();
+      expect(state).toMatchObject({ reviewChanged: true, error: expect.stringContaining(expected) });
+      expect(state.portConflict).not.toBe(true);
+    }
+    expect(mocks.enqueueQuickServiceJob).not.toHaveBeenCalled();
+    const current = (await catalog()).remoteCatalog[0].revision;
+    expect((await post(current)).status).toBe(202);
+    expect(mocks.enqueueQuickServiceJob).toHaveBeenCalledOnce();
+    expect(mocks.enqueueQuickServiceJob).toHaveBeenCalledWith(expect.objectContaining({ payload: expect.objectContaining({
+      revision: current, customPort: 8081, template: expect.objectContaining({ image: "fixture/demo:2" }),
+    }) }));
   });
 
   describe("hub-host scope requires a platform manager", () => {

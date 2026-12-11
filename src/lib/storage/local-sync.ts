@@ -1,5 +1,6 @@
 import { assertNotRecycled } from "./archive-access";
 import { lockStorageFileOverwrite } from "./file-overwrite-lock";
+import { localObjectVersion } from "./local-identity";
 import { isStorageStagingPath } from "./staging-paths";
 import { readdir, stat } from "node:fs/promises";
 import path from "node:path";
@@ -69,6 +70,10 @@ async function upsertLocalEntry(input: {
     });
     return revived.count;
   }
+  // A linked upload's basename is a storage key, not its display name. An unchanged object needs no
+  // metadata rewrite: updatedAt and the checksum are also the cleanup association with the image row.
+  if (existing.storageVersion?.startsWith("linked-local:") && existing.storageVersion === input.storageVersion &&
+      existing.entryType === "FILE" && data.entryType === "FILE" && existing.size === data.size && existing.checksumSha256) return 0;
   const contentChanged = existing.size !== data.size || Boolean(existing.checksumSha256 && (!input.storageVersion || input.storageVersion !== existing.storageVersion));
   if (!contentChanged && existing.name === data.name && existing.entryType === data.entryType &&
       existing.mimeType === data.mimeType && existing.size === data.size) return 0;
@@ -197,14 +202,16 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
     let size: bigint | null = null;
     let storageVersion: string | null = null;
     let writtenAtMs: number | null = null;
+    const existing = indexed.get(keyOf(relativePath.path));
     if (entry.isFile()) {
       try {
-        const fileStat = await stat(absolutePath.path);
+        const fileStat = existing?.storageVersion?.startsWith("linked-local:")
+          ? await stat(absolutePath.path, { bigint: true }) : await stat(absolutePath.path);
         if (!fileStat.isFile()) continue;
         size = BigInt(fileStat.size);
-        storageVersion = String(fileStat.mtimeMs);
+        storageVersion = "mtimeNs" in fileStat ? `linked-local:${localObjectVersion(fileStat)}` : String(fileStat.mtimeMs);
         // ctime moves when a file is created, renamed into place or restored, even with an old mtime kept.
-        writtenAtMs = Math.max(fileStat.mtimeMs, fileStat.ctimeMs);
+        writtenAtMs = Math.max(Number(fileStat.mtimeMs), Number(fileStat.ctimeMs));
       } catch (error) {
         const message = error instanceof Error ? error.message : "Unknown error";
         result.errors.push(`Reading ${relativePath.path} failed: ${message}`);
@@ -222,7 +229,6 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
         entryType: entry.isDirectory() ? "DIRECTORY" as const : "FILE" as const,
         size, storageVersion,
       };
-      const existing = indexed.get(keyOf(relativePath.path));
       if (existing) {
         // Only a folder held by a recycle-bin row needs its own stat; live folders carry no version.
         if (existing.isDeleted && writtenAtMs === null && entry.isDirectory()) {

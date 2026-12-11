@@ -12,7 +12,7 @@
  */
 import { isIP } from "node:net";
 import { PROTECTED_DELETE_TARGETS } from "./bidirectional";
-import { describeMirrorDirectory } from "./mirror-directories";
+import { describeMirrorDirectory, MIRROR_ROSTER_BYTES, MIRROR_ROSTER_END } from "./mirror-directories";
 
 import { ValidationError } from "@/lib/errors";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
@@ -24,6 +24,8 @@ export { shellQuote };
 /* ── Types ────────────────────────────────────────────────── */
 
 type SyncTransportBase = {
+	sourceRoster?: string;
+	targetRoster?: string;
 	receiverLease?: string;
 	sourceIdentity?: string;
 	targetIdentity?: string;
@@ -276,6 +278,20 @@ function enterPhysicalDirectory(path: string, identity?: string, deletes = false
 		...(deletes ? [checkPhysicalDeleteTarget(".")] : [])].join("\n");
 }
 
+/** Capped before sorting/transfer. The sentinel also detects a failed traversal or truncated output. */
+function sortedMirrorRoster(skipStage?: string) {
+	const omit = skipStage ? `-path ${shellQuote("./" + skipStage)} -prune -o ` : "";
+	return `{ LC_ALL=C find . -mindepth 1 ${omit}-printf '%y:%D:%i:%s:%T@:%C@ %P\\0' && printf '${MIRROR_ROSTER_END}\\0'; } | head -c ${MIRROR_ROSTER_BYTES + 1} | LC_ALL=C sort -z`;
+}
+
+export function buildMirrorRosterCommand(path: string, identity: string) {
+	return `${enterPhysicalDirectory(path, identity)}\n${sortedMirrorRoster()} | base64 -w 0`;
+}
+
+function guardRoster(expected?: string, skipStage?: string) {
+	return expected ? `[ "$(${sortedMirrorRoster(skipStage)} | sha256sum | cut -d ' ' -f 1)" = ${shellQuote(expected)} ] || { echo 'Mirror inventory changed; review the deletion preview again.' >&2; exit 1; }\n` : "";
+}
+
 /** Create missing components from their checked parent cwd, never through a symlink. */
 export function preparePhysicalDirectory(path: string): string {
 	const parts = path.split("/").filter(Boolean).map(shellQuote).join(" ");
@@ -317,6 +333,7 @@ export function buildRsyncCommand(input: RsyncCommandInput): string {
 		const run = [
 			...(input.receiverLease ? [holdSyncReceiverLease(input.receiverLease)] : []),
 			...(input.confined ? [enterPhysicalDirectory(input.targetPath, input.targetIdentity, input.flags.includes("--delete"))] : []),
+			...(input.targetRoster ? [guardRoster(input.targetRoster).trimEnd()] : []),
 			'rsync "$@"', "exit $?",
 		].join("; ");
 		receiver = ` --rsync-path=${shellQuote(`sh -c ${shellQuote(run)} vch-sync-receiver`)}`;
@@ -324,7 +341,7 @@ export function buildRsyncCommand(input: RsyncCommandInput): string {
 	const command = input.auth === "one-time-key"
 		? `unset RSYNC_PROTECT_ARGS; rsync ${input.flags.join(" ")} -e ${shellDoubleQuote(transport)} -- ${sourceArg} ${shellQuote(`${address}:.`)} 2>&1`
 		: `${envSetup ? `${envSetup} && ` : ""}rsync ${input.flags.join(" ")} -s -e ${shellDoubleQuote(transport)}${receiver} -- ${sourceArg} ${shellQuote(`${address}:${input.confined ? "." : input.targetPath.replace(/\/$/, "")}/`)} 2>&1`;
-	return withCredentialCleanup(input.confined ? `${enterPhysicalDirectory(input.sourcePath, input.sourceIdentity)}\n${command}` : command, input);
+	return withCredentialCleanup(input.confined ? `${enterPhysicalDirectory(input.sourcePath, input.sourceIdentity)}\n${guardRoster(input.sourceRoster)}${command}` : command, input);
 }
 
 const TAR_STAGE_PREFIX = ".vch-sync-stage-";
@@ -378,7 +395,7 @@ function buildMirrorCommitScript(target: string, stage: string, prev: string): s
  * inside the gate and the source only names the phase; in credential mode the
  * source sends them as the remote command.
  */
-function buildTarTargetScripts(input: { targetPath: string; deleteOrphans: boolean; jobId?: string; confined?: boolean; targetIdentity?: string }) {
+function buildTarTargetScripts(input: { targetPath: string; deleteOrphans: boolean; jobId?: string; confined?: boolean; targetIdentity?: string; targetRoster?: string }) {
 	const directory = input.confined ? "." : input.targetPath;
 	const target = shellQuote(directory);
 	const pin = input.confined ? enterPhysicalDirectory(input.targetPath, input.targetIdentity, input.deleteOrphans) + "\n" : "";
@@ -398,8 +415,8 @@ function buildTarTargetScripts(input: { targetPath: string; deleteOrphans: boole
 		`LC_ALL=C awk '$0 == "done" {done=1; next} {n++; b+=$1} END {if (!done) exit 1; printf "Number of files: %.0f\\nNumber of regular files transferred: %.0f\\nTotal transferred file size: %.0f\\n", n, n, b}'`,
 	].join(" | ");
 	return {
-		receive: `${pin}umask 077 && mkdir -- ${stage} || exit 1\n${stageCwd}\ntar xf -`,
-		commit: pin + publish + `( ${stageCwd}\n${measure} ) || { rm -rf -- ${stage}; exit 1; }\n` + (input.deleteOrphans
+		receive: `${pin}${guardRoster(input.targetRoster)}umask 077 && mkdir -- ${stage} || exit 1\n${stageCwd}\ntar xf -`,
+		commit: pin + guardRoster(input.targetRoster, stageName) + publish + `( ${stageCwd}\n${measure} ) || { rm -rf -- ${stage}; exit 1; }\n` + (input.deleteOrphans
 			? buildMirrorCommitScript(target, shellQuote(stageName), shellQuote(prevName))
 			: `cp -a ${input.confined ? "--remove-destination " : ""}-- ${stage}/. ${target}/ && rm -rf -- ${stage}`),
 		abort: `${pin}rm -rf -- ${stage}`,
@@ -443,7 +460,7 @@ export function buildTarSyncCommand(input: TarSyncCommandInput): string {
 		`fi`,
 		`${remote(SYNC_GATE_TAR_COMMIT, scripts?.commit)} 2>&1`,
 	].join("\n");
-	return withCredentialCleanup(input.confined ? `${enterPhysicalDirectory(input.sourcePath, input.sourceIdentity)}\n${command}` : command, input);
+	return withCredentialCleanup(input.confined ? `${enterPhysicalDirectory(input.sourcePath, input.sourceIdentity)}\n${guardRoster(input.sourceRoster)}${command}` : command, input);
 }
 
 /**
@@ -469,6 +486,7 @@ export function parseSyncPeerProbe(output: string): string | null | undefined {
 /* ── Gate on the target ───────────────────────────────────── */
 
 export type SyncGateInput = {
+	targetRoster?: string;
 	receiverLease?: string;
 	targetIdentity?: string;
 	confined?: boolean;
@@ -562,6 +580,7 @@ function buildRsyncReceiverGate(input: SyncGateInput): string[] {
 		"done",
 		`[ -n "$vch_dot" ] || vch_refuse 'an rsync command without its "." argument'`,
 		...(input.confined ? [enterPhysicalDirectory(input.targetPath, input.targetIdentity, input.allowDelete)] : []),
+		...(input.targetRoster ? [guardRoster(input.targetRoster)] : []),
 		`${input.receiverLease ? "" : "exec "}rsync --server $vch_opts . ${shellQuote(input.confined ? "./" : `${target}/`)}`,
 		...(input.receiverLease ? ["exit $?"] : []),
 	];
@@ -597,9 +616,9 @@ export function parseSyncSourceProbe(output: string): SyncSourceState | null {
 }
 
 /** Create the target and report whether it already holds entries. */
-export function buildSyncTargetPrepareCommand(targetPath: string, confined = false, mirror = false): string {
+export function buildSyncTargetPrepareCommand(targetPath: string, confined = false, mirror = false, inspectOnly = false): string {
 	if (confined) return [
-		preparePhysicalDirectory(targetPath),
+		...(inspectOnly ? [`if [ ! -e ${shellQuote(targetPath)} ] && [ ! -L ${shellQuote(targetPath)} ]; then echo VCH_SYNC_TARGET=missing; exit 0; fi`, enterPhysicalDirectory(targetPath)] : [preparePhysicalDirectory(targetPath)]),
 		'if [ -z "$(ls -A . | head -n 1)" ]; then echo VCH_SYNC_TARGET=empty; else echo VCH_SYNC_TARGET=nonempty; fi',
 		...(mirror ? [checkPhysicalDeleteTarget("."), describeMirrorDirectory] : []),
 	].join("\n");

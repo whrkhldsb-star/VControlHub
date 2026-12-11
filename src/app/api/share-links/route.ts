@@ -10,6 +10,7 @@ import {
   createShareLinksFromFileEntries,
   deleteShareLink,
   listShareLinkPage,
+  previewInactiveSharePurge,
   purgeInactiveShareLinks,
   revokeShareLink,
   SHARE_LINK_MAX_PAGE_SIZE,
@@ -94,6 +95,12 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   const locale = await getServerLocale();
+  if (new URL(request.url).searchParams.has("previewPurge")) {
+    return withApiRoute(request, { permission: "share:manage", errorMessage: t("api.share.operationFailed", locale) }, async ({ session }) => {
+      const { previewPurge } = parseSearchParams(request, z.object({ previewPurge: z.enum(INACTIVE_SHARE_SCOPES) }));
+      return NextResponse.json(await previewInactiveSharePurge(session, previewPurge));
+    });
+  }
   return withApiRoute(
     request,
     { permission: "share:read", errorMessage: t("api.share.operationFailed", locale) },
@@ -178,8 +185,9 @@ export async function DELETE(request: Request) {
     async ({ session }) => {
       const query = parseSearchParams(request, shareLinkDeleteQuerySchema);
       if (query.purge) {
-        const result = await purgeInactiveShareLinks(session, query.purge);
-        await auditUserAction(session.userId, "share-link.purge", { scope: result.scope, deleted: result.deleted }, undefined, session.currentTeamId);
+        const result = await purgeInactiveShareLinks(session, query.purge, {
+          revision: request.headers.get("x-purge-revision") ?? "", allCustomers: request.headers.get("x-confirm-all-customers") === "1",
+        });
         return NextResponse.json(result);
       }
       const id = query.id!;

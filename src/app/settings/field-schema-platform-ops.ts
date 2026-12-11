@@ -1,5 +1,6 @@
 import { runtimeNumber, type FieldDef, type SectionDef } from "./field-schema-core";
 import { DEFAULT_APPROVAL_POLICIES as defaults } from "@/lib/command/approval-policy";
+import { FULL_AUTO_TTL_MINUTES, fullAutoTtlMinutesSchema } from "@/lib/settings/schema";
 import { IconFolder, IconGauge, IconHistory, IconListChecks, IconLock, IconSiren, IconSparkles } from "@/components/nav-icons";
 
 /**
@@ -197,6 +198,13 @@ export const AI_SETTINGS_SECTIONS: SectionDef[] = [
 					{ value: "auto", labelKey: "settingsClient.option.approval.auto" },
 					{ value: "full_auto", labelKey: "settingsClient.option.approval.full_auto" },
 				],
+			},
+			{
+				...knob("ai.maxFullAutoTtlMinutes", String(FULL_AUTO_TTL_MINUTES.default), FULL_AUTO_TTL_MINUTES.min, FULL_AUTO_TTL_MINUTES.max, "high"),
+				validate: value => fullAutoTtlMinutesSchema.safeParse(value).success ? null : {
+					key: "settingsClient.validate.parseInteger.outOfRange", params: { min: FULL_AUTO_TTL_MINUTES.min, max: FULL_AUTO_TTL_MINUTES.max },
+				},
+				disabled: (settings) => settings[AI_POLICY_EDITABLE] !== "true",
 			},
 			policySelect("ai.fullAutoAllowCritical", String(defaults.aiFullAutoAllowCritical), ["false", "true"], true),
 		],

@@ -1,4 +1,5 @@
 import { fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -44,35 +45,25 @@ function renderComposer(props: Partial<Parameters<typeof AiInputArea>[0]> = {}) 
 	);
 }
 
-/** Shift+Tab in the message box cycles the working mode, as in a terminal assistant; otherwise it moves focus. */
-describe("AiInputArea working mode shortcut", () => {
-	it("cycles the mode on Shift+Tab and keeps the focus in the message box", () => {
-		const onCycleMode = vi.fn(() => true);
-		renderComposer({ onCycleMode });
+describe("AiInputArea keyboard navigation", () => {
+	it("moves reverse focus from a nonempty draft to its preceding control", async () => {
+		const user = userEvent.setup();
+		const handleSend = vi.fn();
+		renderComposer({ input: "A draft", handleSend });
 		const textarea = screen.getByRole("textbox", { name: "消息输入" });
-		expect(textarea).toHaveAttribute("aria-keyshortcuts", "Shift+Tab");
-		const event = fireEvent.keyDown(textarea, { key: "Tab", shiftKey: true });
-		expect(onCycleMode).toHaveBeenCalledOnce();
-		// fireEvent returns false when the default action was prevented.
-		expect(event).toBe(false);
+		await user.click(textarea);
+		await user.tab({ shift: true });
+		expect(screen.getByRole("button", { name: /上传/ })).toHaveFocus();
+		expect(textarea).toHaveValue("A draft");
+		expect(handleSend).not.toHaveBeenCalled();
 	});
 
-	it("lets Shift+Tab move focus as usual when the mode does not change", () => {
-		const onCycleMode = vi.fn(() => false);
-		renderComposer({ onCycleMode });
-		const event = fireEvent.keyDown(screen.getByRole("textbox", { name: "消息输入" }), { key: "Tab", shiftKey: true });
-		expect(onCycleMode).toHaveBeenCalledOnce();
-		expect(event).toBe(true);
-	});
-
-	it("ignores Tab without Shift, Ctrl+Shift+Tab, and keys typed during IME composition", () => {
-		const onCycleMode = vi.fn(() => true);
-		renderComposer({ onCycleMode });
+	it("does not send during IME composition", () => {
+		const handleSend = vi.fn();
+		renderComposer({ handleSend });
 		const textarea = screen.getByRole("textbox", { name: "消息输入" });
-		fireEvent.keyDown(textarea, { key: "Tab" });
-		fireEvent.keyDown(textarea, { key: "Tab", shiftKey: true, ctrlKey: true });
-		fireEvent.keyDown(textarea, { key: "Tab", shiftKey: true, isComposing: true });
-		expect(onCycleMode).not.toHaveBeenCalled();
+		fireEvent.keyDown(textarea, { key: "Enter", isComposing: true });
+		expect(handleSend).not.toHaveBeenCalled();
 	});
 
 	it("draws the toolbar (pins and mode switcher) above the message box", () => {

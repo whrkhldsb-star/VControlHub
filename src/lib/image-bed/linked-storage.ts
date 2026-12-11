@@ -12,6 +12,7 @@ export async function indexLinkedStorageImage(input: {
   mimeType: string;
   size: number;
   checksum: string;
+  storageVersion?: string | null;
 }, db: Pick<Prisma.TransactionClient, "fileEntry"> = prisma) {
   const data = {
     name: input.originalName || path.posix.basename(input.relativePath),
@@ -19,6 +20,7 @@ export async function indexLinkedStorageImage(input: {
     mimeType: input.mimeType,
     size: BigInt(input.size),
     checksumSha256: input.checksum,
+    storageVersion: input.storageVersion ?? null,
     updatedAt: input.createdAt,
     isDeleted: false,
   };

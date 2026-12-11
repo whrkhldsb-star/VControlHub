@@ -73,6 +73,21 @@ describe("/api/settings audit coverage", () => {
     mocks.setManySettings.mockResolvedValue(undefined);
   });
 
+  it("restricts, validates and audits the platform Full Auto duration ceiling", async () => {
+    mocks.isValidSettingKey.mockReturnValue(true);
+    const key = "ai.maxFullAutoTtlMinutes";
+    const patch = (value: string) => route.PATCH(new Request("http://local/api/settings", { method: "PATCH", body: JSON.stringify({ [key]: value }) }));
+    mocks.requireApiPermission.mockResolvedValue({ session: { userId: "cust", roles: [], currentTeamId: "team" } });
+    expect((await patch("60")).status).toBe(403);
+    mocks.requireApiPermission.mockResolvedValue({ session: { userId: "admin", roles: ["admin"], currentTeamId: null } });
+    for (const invalid of ["4", "10081", "5.5", "", "NaN"]) expect((await patch(invalid)).status).toBe(400);
+    expect(mocks.setManySettings).not.toHaveBeenCalled();
+    mocks.getSetting.mockResolvedValue("240");
+    expect((await patch("060")).status).toBe(200);
+    expect(mocks.setManySettings).toHaveBeenCalledWith([{ key, value: "60" }], "admin");
+    expect(mocks.auditUserAction).toHaveBeenCalledWith("admin", "settings.update", { keys: [key], count: 1, changes: { [key]: { before: "240", after: "60" } } }, undefined, null);
+  });
+
   it("rejects malformed explicit offsite settings atomically and stores canonical valid fields only", async () => {
     mocks.isValidSettingKey.mockReturnValue(true);
     const patch = (data: Record<string, string>) => route.PATCH(new Request("http://local/api/settings", {

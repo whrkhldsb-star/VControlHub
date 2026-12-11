@@ -1,4 +1,7 @@
+import { createHash } from "node:crypto";
 import type { AiAutomationMode, CommandRequestStatus, Prisma } from "@prisma/client";
+import { canonicalJson } from "@/lib/playbook/execution-definition";
+import { FULL_AUTO_IDENTICAL_READ_ROUNDS } from "./execution-mode-limits";
 import { getPermissionsFromRoles, sessionHasPermission } from "@/lib/auth/authorization";
 import { verifiedBearerTokenId } from "@/lib/auth/bearer-token";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
@@ -389,6 +392,7 @@ async function waitForInlineCommandTerminal(input: {
 }
 
 async function processHostedTools(input: HostedStreamIdentity & {
+  readDigests?: WeakMap<ToolResult, string>;
   disclosureScopes: DisclosureScope[];
   checkContext: (tx?: Prisma.TransactionClient) => Promise<void>;
   signal: AbortSignal;
@@ -840,13 +844,13 @@ async function processHostedTools(input: HostedStreamIdentity & {
         data: execution.data,
         actionId: action.id,
       });
-      results.push({
-        toolCallId,
-        toolName: tool.name,
-        result: execution,
-        needsApproval: false,
-        actionId: action.id,
-      });
+      const readResult = { toolCallId, toolName: tool.name, result: execution, needsApproval: false, actionId: action.id };
+      // Only successful safe reads, after the final disclosure check. Neither call IDs nor audit timestamps
+      // describe progress; the resolved target, arguments and authorized answer do. Never publish the digest.
+      if (input.readDigests && execution.success) {
+        input.readDigests.set(readResult, createHash("sha256").update(canonicalJson([tool.name, action.teamId, action.serverId, args, execution])).digest("hex"));
+      }
+      results.push(readResult);
     } catch (error) {
       logger.warn("hosted tool call failed", {
         toolCallId,
@@ -1155,9 +1159,10 @@ function createStreamingResponse(input: HostedStreamIdentity & {
         // Partial text is useful history, but an interrupted tool request must
         // never execute or leave an unanswered tool call in the next prompt.
         if (result.readError || cancelled) return;
+        const readDigests = input.automationMode === "FULL_AUTO" ? new WeakMap<ToolResult, string>() : undefined;
         const toolResults = input.hostingEnabled
           ? await processHostedTools({
-              disclosureScopes, checkContext: revalidateResults,
+              readDigests, disclosureScopes, checkContext: revalidateResults,
               signal: abortController.signal, userMessageId: input.userMessageId, leaseToken: input.leaseToken, knowledgeBudget: input.knowledgeBudget,
               toolCalls: result.toolCalls,
               conversationId: input.conversationId,
@@ -1199,13 +1204,22 @@ function createStreamingResponse(input: HostedStreamIdentity & {
         let pendingCalls = result.toolCalls;
         let pendingResults = toolResults;
         let rounds = 0;
+        let previousReadRound: string | undefined;
+        let identicalReadRounds = 0;
         while (
           pendingCalls.length > 0 &&
           pendingResults.length > 0 &&
           pendingResults.every((toolResult) => !toolResult.needsApproval)
         ) {
           rounds += 1;
-          const lastRound = rounds >= maxRounds || remainingCalls === 0;
+          // Any mutation, failure or different batch breaks the streak. Reads are still executed and authorized
+          // afresh each time: a changing result is progress, even when the model asks the same question.
+          const digests = readDigests && pendingResults.map(item => readDigests.get(item));
+          const readRound = digests?.length === pendingCalls.length && digests.every(Boolean) ? digests.join(":") : undefined;
+          identicalReadRounds = readRound && readRound === previousReadRound ? identicalReadRounds + 1 : readRound ? 1 : 0;
+          previousReadRound = readRound;
+          const stalled = identicalReadRounds >= FULL_AUTO_IDENTICAL_READ_ROUNDS;
+          const lastRound = stalled || rounds >= maxRounds || remainingCalls === 0;
           let followUpPersisted = false;
           let interruptedFollowUp = false;
           let nextCalls: typeof result.toolCalls = [];
@@ -1221,7 +1235,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
               {
                 providerId: input.providerId,
                 model: input.model,
-                messages: roundMessages,
+                messages: stalled ? [...roundMessages, { role: "system", content: "The same read-only checks returned unchanged results. Give your final answer using the available results." }] : roundMessages,
                 temperature: input.temperature,
                 max_tokens: input.maxTokens,
                 top_p: input.topP,
@@ -1284,7 +1298,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                 if (calls.length > 0) {
                   nextCalls = calls;
                   nextResults = await processHostedTools({
-                    disclosureScopes, checkContext: revalidateResults,
+                    readDigests, disclosureScopes, checkContext: revalidateResults,
                     signal: abortController.signal, userMessageId: input.userMessageId, leaseToken: input.leaseToken, knowledgeBudget: input.knowledgeBudget,
                     toolCalls: calls,
                     conversationId: input.conversationId,

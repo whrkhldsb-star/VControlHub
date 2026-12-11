@@ -61,7 +61,7 @@ export async function startScriptedSshServer(options: {
 	password: string;
 	/** Further logins, e.g. to test changing a node's credentials. */
 	accounts?: ScriptedSshAccount[];
-	/** Bind address; 127.0.0.2 is loopback the app does not treat as "this host", so it really logs in. */
+	/** A dedicated local interface. Refuse peers from other machines when bound off loopback. */
 	host?: string;
 }) {
 	const accounts: ScriptedSshAccount[] = [{ username: options.username, password: options.password }, ...(options.accounts ?? [])];
@@ -81,11 +81,18 @@ export async function startScriptedSshServer(options: {
 	const shells: ScriptedShell[] = [];
 	const clients = new Set<{ end: () => void }>();
 
-	const server = new Server({ hostKeys: [keys.private] }, (client) => {
+	const authentications: { username: string; method: "password" | "publickey"; accepted: boolean }[] = [];
+	const server = new Server({ hostKeys: [keys.private] }, (client, info) => {
+		if (options.host && info.ip !== options.host) { client.end(); return; }
 		clients.add(client);
 		client.on("close", () => clients.delete(client));
 		client.on("authentication", (ctx) => {
-			if (accepts(ctx)) ctx.accept();
+			const accepted = accepts(ctx);
+			// A public-key offer without a signature is not an authenticated login.
+			if (ctx.method === "password" || (ctx.method === "publickey" && ctx.signature)) {
+				authentications.push({ username: ctx.username, method: ctx.method, accepted });
+			}
+			if (accepted) ctx.accept();
 			else ctx.reject(["password", "publickey"]);
 		}).on("ready", () => {
 			client.on("session", (acceptSession) => {
@@ -155,7 +162,7 @@ export async function startScriptedSshServer(options: {
 		for (const client of clients) client.end();
 		server.close(() => resolve());
 	});
-	return { port, fingerprint, shells, close };
+	return { port, fingerprint, shells, authentications, close };
 }
 
 /** Mouse reports (SGR and legacy X10 encodings) and focus reports in shell input. */

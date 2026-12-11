@@ -1,8 +1,19 @@
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, render as renderComponent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { AiMessageList } from "../ai-message-list";
+import { I18nProvider } from "@/lib/i18n/provider";
+import { copyText } from "@/lib/ui/clipboard";
+import { renderMessageMarkdown } from "../ai-markdown-renderer";
+import type { HostedAction, Message } from "../ai-types";
+import type { TrackedAction } from "../hooks/use-hosted-action-tracker";
+
+vi.mock("../ai-markdown-renderer", { spy: true });
+vi.mock("@/lib/ui/clipboard", () => ({ copyText: vi.fn(async () => true) }));
+
+const historyMessage = (i: number): Message => ({ id: `m${i}`, conversationId: "c", role: "assistant", content: `Reference **${i}**`,
+	reasoningContent: null, imageUrls: "[]", model: null, inputTokens: null, outputTokens: null, latencyMs: null, createdAt: "2026-12-11T00:00:00Z" });
 
 /**
  * A model that thinks before it answers streams reasoning first. With
@@ -19,6 +30,44 @@ describe("AiMessageList while streaming", () => {
 		onDrop: vi.fn(),
 		onDragOver: vi.fn(),
 	};
+
+	it("reparses only the streaming tail across six updates with 500 historical messages", () => {
+		const messages = Array.from({ length: 500 }, (_, i) => historyMessage(i));
+		const list = (tail: string) => <AiMessageList {...base} messages={messages} streaming streamContent={tail} streamReasoning="" />;
+		// Count actual executions of the renderer inside React.memo, not parent updates or elapsed time.
+		const parses = vi.mocked(renderMessageMarkdown);
+		parses.mockClear();
+		const view = render(list(""));
+		expect(parses).toHaveBeenCalledTimes(500);
+		parses.mockClear();
+		for (let i = 1; i <= 6; i++) view.rerender(list(`Tail ${i}`));
+		expect(parses).toHaveBeenCalledTimes(6);
+		expect(screen.getByText("499", { selector: "strong" })).toBeVisible();
+		expect(screen.getByText("Tail 6")).toBeVisible();
+	});
+
+	it("updates localized code copy, card state and disclosure within the same historical message", async () => {
+		const msg = historyMessage(0);
+		const action: HostedAction = { id: "a", conversationId: "c", messageId: msg.id, toolCallId: "t", serverId: null, server: null,
+			actionType: "list_servers", actionName: "Inventory", status: "EXECUTING", riskLevel: "low", params: "{}", autoApproved: true,
+			result: null, errorMessage: null, createdAt: msg.createdAt, approvedAt: null, completedAt: null, executedAt: null };
+		const source = { ...msg, content: "```text\nreference output\n```", hostedActions: [action] };
+		const messages = [source];
+		const tracked: TrackedAction = { actionId: action.id, conversationId: "c", phase: "running", status: "EXECUTING", commandRequestId: null, autoContinue: false, live: null, pollFailed: false, cancel: "idle" };
+		const list = (history: Message[], locale: "zh" | "en", state = tracked) => <I18nProvider initialLocale={locale}><AiMessageList {...base} messages={history} trackedActions={{ [action.id]: state }} streaming={false} streamContent="" streamReasoning="" /></I18nProvider>;
+		const view = renderComponent(list(messages, "zh"));
+		expect(screen.getByRole("button", { name: "复制" })).toBeInTheDocument();
+		view.rerender(list(messages, "en", { ...tracked, pollFailed: true }));
+		expect(screen.getByText("Could not read the status; retrying…")).toBeVisible();
+		view.rerender(list([{ ...source, hostedActions: [{ ...action, status: "COMPLETED" }] }], "en", { ...tracked, phase: "settled", status: "COMPLETED" }));
+		expect(screen.getByText("Completed")).toBeVisible();
+		fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+		expect(await screen.findByText("Copied")).toBeVisible();
+		expect(copyText).toHaveBeenCalledWith("reference output\n");
+		view.rerender(list([{ ...msg, content: "", withheld: true }], "en"));
+		expect(screen.queryByText("reference output")).not.toBeInTheDocument();
+		expect(screen.getByText("This reply is no longer shown")).toBeVisible();
+	});
 
 	it("shows the reasoning before any answer text arrives", () => {
 		render(<AiMessageList {...base} streaming streamContent="" streamReasoning="Checking the disk first." />);

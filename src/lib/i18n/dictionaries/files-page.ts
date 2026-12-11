@@ -2,6 +2,12 @@
  * i18n dictionary: `filesPage.*` — Files & Storage management page (R26).
  */
 export const zh: Record<string, string> = {
+	"filesPage.syncJobs.lossPreview": "目标共 {total} 项，其中 {count} 项将被删除或替换（{percent}%）。",
+	"filesPage.syncJobs.lossThreshold": "若至少删除 100 项且达到目标的一半，计划任务会停止。请核对源目录和目标目录后单独批准本次运行。",
+	"filesPage.syncJobs.reviewLoss": "复核大量删除",
+	"filesPage.syncJobs.approveLoss": "批准此删除计划并运行",
+	"filesPage.syncJobs.lossStopped": "已停止：将删除 {count} 项（{percent}%）。请预览并批准本次运行。",
+	"filesPage.syncJobs.previewChanged": "请重新预览并确认当前镜像删除计划。",
 	"filesPage.syncJobs.unknownServer": "未知服务器",
 	"filesPage.clearSearch": "清除搜索",
 	"filesPage.uploadHere": "上传文件",
@@ -137,7 +143,8 @@ export const zh: Record<string, string> = {
 	"filesPage.indexCoverage.action": "立即索引子文件夹",
 	"filesPage.indexCoverage.running": "正在索引…",
 	"filesPage.indexCoverage.done": "索引完成：已扫描 {directories} 个文件夹，新增 {created} 条索引。",
-	"filesPage.indexCoverage.partialLimit": "索引可能不完整：扫描 {directories} 个文件夹后达到上限，更深的子文件夹尚未索引。再次点击可继续。",
+	"filesPage.indexCoverage.partialLimit": "已扫描 {directories} 个文件夹，达到本次的时间或数量上限。请打开范围较小的文件夹并索引其子文件夹。",
+	"filesPage.indexCoverage.partialDepth": "已扫描 {directories} 个文件夹，达到子文件夹深度上限。请打开更深一层的文件夹并从那里索引。",
 	"filesPage.indexCoverage.partialErrors": "索引可能不完整：已扫描 {directories} 个文件夹，其中 {errors} 个无法读取。",
 	"filesPage.indexCoverage.failed": "索引子文件夹失败",
 	"filesPage.list.viewList": "列表",
@@ -279,6 +286,12 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"filesPage.syncJobs.lossPreview": "{count} of {total} target {total|entry|entries} will be removed or replaced ({percent}%).",
+	"filesPage.syncJobs.lossThreshold": "Scheduled runs stop when at least 100 entries and half the target would be removed. Check both directories before approving this run.",
+	"filesPage.syncJobs.reviewLoss": "Review large deletion",
+	"filesPage.syncJobs.approveLoss": "Approve this deletion plan and run",
+	"filesPage.syncJobs.lossStopped": "Stopped: {count} {count|entry|entries} ({percent}%) would be removed. Preview and approve this run manually.",
+	"filesPage.syncJobs.previewChanged": "Review and confirm the current mirror deletion plan before running.",
 	"filesPage.syncJobs.unknownServer": "Unknown server",
 	"filesPage.clearSearch": "Clear search",
 	"filesPage.uploadHere": "Upload files",
@@ -415,7 +428,8 @@ export const en: Record<string, string> = {
 	"filesPage.indexCoverage.action": "Index subfolders now",
 	"filesPage.indexCoverage.running": "Indexing…",
 	"filesPage.indexCoverage.done": "Index complete: {directories} {directories|folder|folders} scanned, {created} new {created|entry|entries}.",
-	"filesPage.indexCoverage.partialLimit": "The index may be partial: indexing stopped at its limit after {directories} {directories|folder|folders}, so deeper subfolders are not indexed yet. Run it again to continue.",
+	"filesPage.indexCoverage.partialLimit": "Partial index: the time or folder limit was reached after {directories} {directories|folder|folders}. Open a narrower folder and index its subfolders.",
+	"filesPage.indexCoverage.partialDepth": "Partial index: the depth limit was reached after {directories} {directories|folder|folders}. Open a deeper folder and index its subfolders there.",
 	"filesPage.indexCoverage.partialErrors": "The index may be partial: {directories} {directories|folder|folders} scanned, {errors} could not be read.",
 	"filesPage.indexCoverage.failed": "Indexing subfolders failed",
 	"filesPage.list.viewList": "List",

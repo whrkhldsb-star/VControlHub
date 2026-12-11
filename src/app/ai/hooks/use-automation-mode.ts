@@ -3,7 +3,7 @@
 /**
  * `useAutomationMode` — the conversation's AI working mode (Manual / Auto / Full auto): what is requested, what is in effect (platform
  * ceiling, the account's permissions, the Full auto window), and the changes made from the composer switcher,
- * the header, the settings panel and Shift+Tab. A change is saved at once with PATCH /api/ai/conversations/[id];
+ * the header and the settings panel. A change is saved at once with PATCH /api/ai/conversations/[id];
  * Full auto first asks for confirmation and a duration.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,7 +19,6 @@ import {
 	defaultFullAutoTtl,
 	type EffectiveMode,
 	modeLockReason,
-	nextCycleMode,
 	platformCeilingMode,
 	resolveEffectiveMode,
 } from "../ai-automation-mode";
@@ -55,8 +54,6 @@ export type AutomationModeController = {
 	closeFullAutoDialog: () => void;
 	/** Back to Manual (ASSISTED) at once. */
 	dropToConfirm: () => void;
-	/** Shift+Tab in the composer: true when it changed (or is about to change) the mode. */
-	cycleMode: () => boolean;
 	defaultTtlMinutes: number;
 };
 
@@ -78,9 +75,6 @@ export function useAutomationMode({
 	// Read in effects and handlers only: a render that read the clock would differ between server and browser.
 	const [now, setNow] = useState<number | null>(null);
 	const busyRef = useRef(false);
-	// Where Shift+Tab stopped when it reached Full auto and its dialog was dismissed: the next press goes on from
-	// there instead of opening the dialog again.
-	const cycleCursorRef = useRef<AutomationMode | null>(null);
 
 	const activeConvId = activeConv?.id ?? null;
 	const [prevConvId, setPrevConvId] = useState<string | null>(activeConvId);
@@ -88,9 +82,6 @@ export function useAutomationMode({
 		setPrevConvId(activeConvId);
 		if (fullAutoDialogConvId !== null) setFullAutoDialogConvId(null);
 	}
-	useEffect(() => {
-		cycleCursorRef.current = null;
-	}, [activeConvId]);
 
 	const requested: AutomationMode = activeConv?.automationMode ?? "ASSISTED";
 	const expiresAt = activeConv?.automationModeExpiresAt ?? null;
@@ -134,7 +125,6 @@ export function useAutomationMode({
 				body: JSON.stringify(body),
 			});
 			if (data?.conversation) onConversationUpdated(data.conversation);
-			cycleCursorRef.current = null;
 			return true;
 		} catch (error) {
 			addToast("error", getErrorMessage(error, t("aiPage.mode.changeFailed")));
@@ -176,21 +166,6 @@ export function useAutomationMode({
 		void applyMode("ASSISTED");
 	}, [applyMode]);
 
-	const cycleMode = useCallback((): boolean => {
-		if (!activeConv?.hostingEnabled || busyRef.current) return false;
-		const from = cycleCursorRef.current ?? effective.effective;
-		const next = nextCycleMode(from, caps);
-		if (!next) return false;
-		if (next === "FULL_AUTO") {
-			cycleCursorRef.current = "FULL_AUTO";
-			setFullAutoDialogConvId(activeConv.id);
-			return true;
-		}
-		cycleCursorRef.current = null;
-		void applyMode(next);
-		return true;
-	}, [activeConv, applyMode, caps, effective.effective]);
-
 	const fullAutoDialogOpen = Boolean(fullAutoDialogConvId && activeConv?.id === fullAutoDialogConvId);
 
 	return {
@@ -203,7 +178,6 @@ export function useAutomationMode({
 		confirmFullAuto,
 		closeFullAutoDialog,
 		dropToConfirm,
-		cycleMode,
 		defaultTtlMinutes: defaultFullAutoTtl(caps),
 	};
 }

@@ -84,7 +84,7 @@ export function useConvSettingsForm({
     return () => window.clearTimeout(timer);
   }, [serverModel]);
 
-  // The working mode is switched at once (composer, header, Shift+Tab, this panel) and never saved from here:
+  // The working mode is switched at once (composer, header, this panel) and never saved from here:
   // the form only mirrors it, so it can neither look unsaved nor go back out stale with another field.
   const serverMode = activeConv?.automationMode ?? "ASSISTED";
   useEffect(() => {

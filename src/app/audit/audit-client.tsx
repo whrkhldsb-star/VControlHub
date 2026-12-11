@@ -8,6 +8,7 @@ import { Chip, CONTROL_CLASS, Notice } from "@/components/ui-primitives";
 import { SkeletonList } from "@/components/skeleton";
 import { Pagination } from "@/components/pagination";
 import { formatDateTime, formatShortDate, formatShortTime } from "@/lib/datetime/format";
+import { APP_TIME_ZONE, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
 import { formatAuditDetail, formatAuditDetailValue } from "@/lib/audit/detail-format";
 import { AUDIT_EXPORT_MAX_ROWS } from "@/lib/audit/filters";
@@ -61,14 +62,19 @@ function SortArrow({ dir }: { dir: string }) {
 }
 
 /**
- * A `datetime-local` value (the viewer's clock, to the minute) as the instant the API filters by; empty or unreadable
+ * A `datetime-local` value (the row's application clock) as the instant the API filters by; empty or unreadable
  * gives nothing. `endOfMinute`: the end of a window takes in the whole minute it names ("to 08:30" keeps 08:30:45).
  */
 export function localInputToIso(value: string, endOfMinute = false): string | null {
   if (!value) return null;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return null;
-  return new Date(date.getTime() + (endOfMinute && date.getSeconds() === 0 && date.getMilliseconds() === 0 ? 59_999 : 0)).toISOString();
+  try {
+    const date = zonedDateTimeToDate(value);
+    if (endOfMinute && !date.getUTCSeconds() && !date.getUTCMilliseconds()) date.setUTCSeconds(59, 999);
+    return date.toISOString();
+  } catch (error) {
+    if (error instanceof RangeError) return null;
+    throw error;
+  }
 }
 
 /** The filters as the list and the export take them: both read the same names, so an export is what the page shows. */
@@ -156,7 +162,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     q: "",
     sort: "time",
     dir: "desc",
-    // An incident's window (datetime-local values, the viewer's clock) and one account's actions.
+    // An incident's window on the same clock as the rows, and one account's actions.
     from: "",
     to: "",
     actorId: "",
@@ -372,6 +378,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             <input
               type="datetime-local"
               value={fromFilter}
+              aria-describedby="audit-filter-zone"
               max={toFilter || undefined}
               onChange={(e) => patchUrl({ from: e.target.value, page: "1" })}
               className={cn(UI_INPUT, "w-auto")}
@@ -382,11 +389,13 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             <input
               type="datetime-local"
               value={toFilter}
+              aria-describedby="audit-filter-zone"
               min={fromFilter || undefined}
               onChange={(e) => patchUrl({ to: e.target.value, page: "1" })}
               className={cn(UI_INPUT, "w-auto")}
             />
           </label>
+          <span id="audit-filter-zone" className="text-xs text-[var(--text-muted)]">{t("audit.filter.timeZone", { zone: APP_TIME_ZONE })}</span>
           {actorIdFilter ? (
             <Chip
               selected

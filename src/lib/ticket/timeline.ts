@@ -183,26 +183,30 @@ export async function listTicketLinkCandidates(input: {
   if (!sessionHasPermission(input.session, "command:read")) {
     throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "command:read" }));
   }
-  const commands = await prisma.commandRequest.findMany({
-    where: { AND: [commandRequestTeamWhere(input.session), { teamId: ticket.teamId }, ...(contains ? [{ OR: [{ title: contains }, { id: q }] }] : [])] },
-    select: { id: true, title: true, command: true, status: true, createdAt: true, requesterId: true, origin: true, idempotencyKey: true },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    take: TICKET_LINK_CANDIDATE_LIMIT,
-  });
-  // A title made from the command text stays hidden from someone who may not read the command, as on the timeline.
-  const owners = await resolveCommandBodyOwners(commands);
   const canApprove = sessionHasPermission(input.session, "command:approve");
-  return commands.map((command) => {
-    const showBody = canReadCommandBody(input.session.userId, owners.get(command.id) ?? null, canApprove);
-    const titleHidden = !showBody && isCommandDerivedTitle(command.title, command.command);
-    return {
-      id: command.id,
-      label: titleHidden ? "" : command.title,
-      detail: command.status,
-      createdAt: command.createdAt.toISOString(),
-      ...(titleHidden ? { titleHidden: true } : {}),
-    };
-  });
+  const results: TicketLinkCandidate[] = [];
+  let cursor: { id: string } | undefined;
+  do {
+    // SQL narrows the scan. A text match only counts toward the result page after its label is authorized.
+    const commands = await prisma.commandRequest.findMany({
+      where: { AND: [commandRequestTeamWhere(input.session), { teamId: ticket.teamId }, ...(contains ? [{ OR: [{ title: contains }, { id: q }] }] : [])] },
+      select: { id: true, title: true, command: true, status: true, createdAt: true, requesterId: true, origin: true, idempotencyKey: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: TICKET_LINK_CANDIDATE_LIMIT,
+      ...(cursor && { cursor, skip: 1 }),
+    });
+    const owners = await resolveCommandBodyOwners(commands);
+    for (const command of commands) {
+      const showBody = canReadCommandBody(input.session.userId, owners.get(command.id) ?? null, canApprove);
+      const titleHidden = !showBody && isCommandDerivedTitle(command.title, command.command);
+      if (q && command.id !== q && titleHidden) continue;
+      results.push({ id: command.id, label: titleHidden ? "" : command.title, detail: command.status,
+        createdAt: command.createdAt.toISOString(), ...(titleHidden && { titleHidden: true }) });
+      if (results.length === TICKET_LINK_CANDIDATE_LIMIT) return results;
+    }
+    cursor = commands.length === TICKET_LINK_CANDIDATE_LIMIT ? { id: commands[commands.length - 1]!.id } : undefined;
+  } while (cursor);
+  return results;
 }
 
 type TicketTimeline = {

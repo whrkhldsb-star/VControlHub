@@ -39,6 +39,15 @@ import { DELETE, GET, PATCH } from "../route";
 const session = { userId: "u_1", username: "alice", currentTeamId: "team_1" };
 
 describe("/api/notifications", () => {
+  it("counts the authenticated inbox without fetching its list", async () => {
+    vi.clearAllMocks();
+    requireApiSessionMock.mockResolvedValueOnce(session);
+    getUnreadCountMock.mockResolvedValueOnce(61);
+    const response = await GET(new Request("https://example.com/api/notifications?countOnly=1"));
+    expect(await response.text()).toBe('{"unreadCount":61}');
+    expect(getUnreadCountMock).toHaveBeenCalledExactlyOnceWith(session);
+    expect(listUserNotificationsMock).not.toHaveBeenCalled();
+  });
   it("returns notifications for the authenticated user only", async () => {
     vi.clearAllMocks();
     requireApiSessionMock.mockResolvedValueOnce(session);

@@ -58,6 +58,11 @@ function getPrismaClient() {
 	return global.__appPrisma__;
 }
 
+/** Do not construct a client or a pool just to shut the process down. */
+export async function disconnectInitializedPrisma(): Promise<void> {
+	await global.__appPrisma__?.$disconnect();
+}
+
 export const prisma = new Proxy({} as PrismaClient, {
 	get(_target, property, receiver) {
 		const client = getPrismaClient();

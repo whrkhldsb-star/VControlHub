@@ -60,7 +60,7 @@ export default async function SharesPage({ searchParams }: { searchParams?: Prom
 				className="mb-5"
 				title={t("shares.records")}
 				count={total}
-				actions={canManage ? <SharePurgeButton /> : undefined}
+				actions={canManage ? <SharePurgeButton key={session.currentTeamId ?? "all"} teamId={session.currentTeamId} /> : undefined}
 			>
 				{/* Every share stays reachable: filters run in the database, then pages. */}
 				<form method="get" action="/shares" className="flex flex-wrap items-center gap-2 border-b border-[var(--border)] px-4 py-3 sm:px-5">

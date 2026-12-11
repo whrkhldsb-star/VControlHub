@@ -84,6 +84,11 @@ describe("config-schema", () => {
         twoFactorEnabled: false, twoFactorSecret: null, preferences: null, createdAt: "2026-01-01" };
       const legacy = { schemaVersion: 1, exportedAt: "2026-01-01", sourceDomain: "test", tables: { ...empty, users: [user] } };
       expect(exportFileSchema.safeParse(legacy).success).toBe(true);
+      for (const displayName of ["multi\nline", "a\u2028b", "x".repeat(81)]) {
+        const invalid = exportFileSchema.safeParse({ ...legacy, tables: { ...legacy.tables, users: [{ ...user, displayName }] } });
+        expect(invalid.error?.issues[0]?.path).toEqual(["tables", "users", 0, "displayName"]);
+      }
+      expect(exportFileSchema.parse({ ...legacy, tables: { ...legacy.tables, users: [{ ...user, displayName: "赵 Alice" }] } }).tables.users[0]?.displayName).toBe("赵 Alice");
       const missingSeed = { ...legacy, tables: { ...empty, users: [{ ...user, twoFactorEnabled: true }] } };
       expect(exportFileSchema.safeParse({ ...missingSeed, exportMode: "full" }).success).toBe(false);
       expect(exportFileSchema.safeParse(missingSeed).success).toBe(false);

@@ -23,7 +23,15 @@ vi.mock("@/lib/crypto/service", () => ({
 	isEncrypted: (value: string) => value.startsWith("encrypted:"),
 }));
 
-const { getAllSettingsMasked, getSettingUpdateMetadata, setManySettings, setSetting } = await import("./service");
+const { getAiMaxFullAutoTtlMinutes, getAllSettingsMasked, getSettingUpdateMetadata, setManySettings, setSetting } = await import("./service");
+
+it("reads a fresh validated Full Auto ceiling for each grant", async () => {
+	prismaMock.setting.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ value: "60" }).mockResolvedValueOnce({ value: "10081" }).mockRejectedValueOnce(new Error("read failed"));
+	await expect(getAiMaxFullAutoTtlMinutes()).resolves.toBe(240);
+	await expect(getAiMaxFullAutoTtlMinutes()).resolves.toBe(60);
+	await expect(getAiMaxFullAutoTtlMinutes()).rejects.toThrow();
+	await expect(getAiMaxFullAutoTtlMinutes()).rejects.toThrow("read failed");
+});
 
 describe("empty secrets", () => {
 	beforeEach(() => {

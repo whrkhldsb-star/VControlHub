@@ -6,6 +6,7 @@
  */
 
 export const zh: Record<string, string> = {
+	"imageBedPage.moreNodes": "加载更多存储节点",
 	"imageBedPage.readEmpty": "暂无可查看的图片外链。",
 	"imageBedPage.filteredEmpty": "没有符合搜索条件的图片。",
 	"imageBedPage.clearSearch": "清除搜索",
@@ -125,6 +126,7 @@ export const zh: Record<string, string> = {
 };
 
 export const en: Record<string, string> = {
+	"imageBedPage.moreNodes": "Load more storage nodes",
 	"imageBedPage.readEmpty": "No image links are available to view.",
 	"imageBedPage.filteredEmpty": "No images match this search.",
 	"imageBedPage.clearSearch": "Clear search",

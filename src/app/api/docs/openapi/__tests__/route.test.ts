@@ -33,6 +33,10 @@ describe("GET /api/docs/openapi", () => {
     expect(paths["/tickets/{id}"].post["x-vcontrolhub-permission-groups"]).toEqual([["ticket:create", "ticket:manage", "ticket:read"]]);
     expect(paths["/commands/{id}/tickets"].get["x-vcontrolhub-permission-groups"]).toEqual([["command:read"], ["ticket:read"]]);
     expect(paths["/downloads"].delete["x-vcontrolhub-permissions"]).toEqual(["storage:write"]);
+    expect(paths["/backups"].delete["x-vcontrolhub-permissions"]).toEqual(["backup:create"]);
+    expect(paths["/backups"].get["x-vcontrolhub-permissions"]).toEqual(["backup:read"]);
+    expect(paths["/backups"].get.parameters).toContainEqual(expect.objectContaining({ name: "download", in: "query", required: false, "x-vcontrolhub-permissions": ["backup:restore"] }));
+    expect(paths["/share-links"].patch["x-vcontrolhub-permissions"]).toEqual(["share:manage"]);
     expect(paths["/servers/{id}/sftp/upload"].post["x-vcontrolhub-permissions"]).toEqual(["server:ssh"]);
     expect(paths["/servers/{id}/file-proxy"].get.description).toContain("server:ssh ∧ storage:manage-node");
     expect(paths["/storage/nodes"].get.description).toContain("storage:write ∨ storage:read");

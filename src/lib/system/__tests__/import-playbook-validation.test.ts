@@ -9,6 +9,7 @@ import { previewPlaybooks } from "../import-preview-tables";
 
 const playbook = vi.hoisted(() => ({
   findMany: vi.fn().mockResolvedValue([]),
+  findUnique: vi.fn(), update: vi.fn(),
   createMany: vi.fn().mockResolvedValue({ count: 1 }),
 }));
 const user = vi.hoisted(() => ({
@@ -53,6 +54,20 @@ describe("Playbook import validation", () => {
     await expect(importPlaybooks(tx, tables, options, { created: 0, updated: 0, skipped: 0 })).rejects.toThrow(ZodError);
     expect(playbook.findMany).not.toHaveBeenCalled();
     expect(playbook.createMany).not.toHaveBeenCalled();
+  });
+
+  it("ignores a supplied parked revision and schedules the valid imported cron", async () => {
+    const tables = { playbooks: [{ ...row, triggerConfig: { expression: row.triggerConfig.expression, parkedCronExpression: row.triggerConfig.expression } }] } as unknown as ExportFile["tables"];
+    await importPlaybooks(tx, tables, options, { created: 0, updated: 0, skipped: 0 });
+    expect(playbook.createMany).toHaveBeenCalledWith({ data: [expect.objectContaining({ triggerConfig: row.triggerConfig, nextRunAt: expect.any(Date) })], skipDuplicates: true });
+  });
+
+  it("recomputes the next run even when an overwritten cron expression is unchanged", async () => {
+    playbook.findMany.mockResolvedValueOnce([{ id: row.id }]);
+    playbook.findUnique.mockResolvedValueOnce({ ...row, teamId: null, updatedAt: new Date() });
+    const tables = { playbooks: [{ ...row, triggerConfig: { ...row.triggerConfig, parkedCronExpression: row.triggerConfig.expression } }] } as unknown as ExportFile["tables"];
+    await importPlaybooks(tx, tables, options, { created: 0, updated: 0, skipped: 0 });
+    expect(playbook.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ triggerConfig: row.triggerConfig, nextRunAt: expect.any(Date) }) }));
   });
 
   it("imports 32 steps with five retries and writes the parsed defaults", async () => {

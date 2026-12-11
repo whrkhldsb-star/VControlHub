@@ -36,6 +36,7 @@ import { resolveStorageSshPort } from "./lib/storage/ssh-credentials";
 import { getSessionCookieName, sessionTokenExpiresAt, verifySessionToken } from "./lib/auth/session";
 import { AuthError } from "./lib/errors";
 import { createLogger } from "./lib/logging";
+import { wsOriginAllowed } from "./lib/auth/ws-origin";
 import { backgroundCopyLocale } from "./lib/i18n/api-copy";
 import { startBackgroundCopyLocaleSync } from "./lib/i18n/background-locale";
 import { interpolate, type Locale } from "./lib/i18n/core";
@@ -483,7 +484,7 @@ void getSshTerminalRuntimeConfigWithFallback().then((config) => startWsHeartbeat
 
 // ── Origin validation (WebSocket CSRF protection) ──────────────────
 
-const ALLOWED_ORIGINS = config.ssh.wsAllowedOrigins.map((s) => s.trim().toLowerCase()).filter(Boolean);
+const ALLOWED_ORIGINS = config.ssh.wsAllowedOrigins;
 
 function isOriginAllowed(req: import("http").IncomingMessage): boolean {
 	if (ALLOWED_ORIGINS.length === 0) {
@@ -492,9 +493,7 @@ function isOriginAllowed(req: import("http").IncomingMessage): boolean {
 		logger.error("SSH_WS_ALLOWED_ORIGINS is not configured — rejecting WebSocket connection. Set this env var to allow connections.");
 		return false;
 	}
-	const origin = (req.headers.origin || "").trim().toLowerCase();
-	if (!origin) return false; // browser WebSocket always sends Origin
-	return ALLOWED_ORIGINS.includes(origin);
+	return wsOriginAllowed(req.headers.origin, ALLOWED_ORIGINS);
 }
 
 

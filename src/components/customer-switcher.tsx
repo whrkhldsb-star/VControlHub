@@ -204,15 +204,22 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 	const [retrying, setRetrying] = useState(false);
 	const canList = gate.can("team:read");
 	const isAdmin = gate.can("team:manage");
+	const listRequest = useRef<AbortController | null>(null);
 
 	const load = useCallback(async () => {
+		listRequest.current?.abort();
+		const controller = new AbortController();
+		listRequest.current = controller;
 		try {
-			const data = await csrfFetch<{ teams: CustomerItem[]; currentTeamId: string | null }>("/api/teams");
+			const data = await csrfFetch<{ teams: CustomerItem[]; currentTeamId: string | null }>("/api/teams", { signal: controller.signal });
+			if (controller.signal.aborted) return;
 			setCustomers(data.teams ?? []);
 			setCurrentTeamId(data.currentTeamId ?? null);
 			setLoadError(null);
 		} catch (err) {
-			setLoadError(getErrorMessage(err, t("nav.customerLoadFailed")));
+			if (!controller.signal.aborted) setLoadError(getErrorMessage(err, t("nav.customerLoadFailed")));
+		} finally {
+			if (listRequest.current === controller) listRequest.current = null;
 		}
 	}, [t]);
 
@@ -232,7 +239,10 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 		void load();
 		const reload = () => void load();
 		window.addEventListener(CUSTOMERS_CHANGED_EVENT, reload);
-		return () => window.removeEventListener(CUSTOMERS_CHANGED_EVENT, reload);
+		return () => {
+			window.removeEventListener(CUSTOMERS_CHANGED_EVENT, reload);
+			listRequest.current?.abort();
+		};
 	}, [canList, load]);
 
 	async function performSwitch(teamId: string | null, fromDialog: boolean) {
@@ -246,6 +256,7 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({ teamId }),
 			});
+			listRequest.current?.abort();
 			setCurrentTeamId(teamId);
 			setPendingSwitch(null);
 			finishScopeSwitchRelease();

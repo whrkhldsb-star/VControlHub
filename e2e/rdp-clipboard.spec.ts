@@ -1,15 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Client } from "pg";
-import { expect, test } from "@playwright/test";
+import { expect, test as base, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { GuacParser, instruction } from "../src/lib/rdp/protocol";
 
-test.use({ serviceWorkers: "block" });
-
-test("RDP native text paste and Linux/Windows connection control dimensions", async ({ page, context }, testInfo) => {
-  test.setTimeout(90_000);
-  const pageErrors: string[] = [];
-  page.on("pageerror", error => pageErrors.push(error.message));
+const test = base.extend<{ prefix: string }>({ prefix: async ({ context }, runFixture) => {
   // Own the fixture in the existing isolated E2E workspace, never a real VPS.
   const db = new Client({ connectionString: process.env.DATABASE_URL });
   await db.connect();
@@ -24,6 +19,16 @@ test("RDP native text paste and Linux/Windows connection control dimensions", as
     }
     await db.query(`INSERT INTO "StorageNode" (id,name,driver,"basePath","serverId","teamId","createdAt","updatedAt") VALUES ($1,$1,'LOCAL','/tmp/rdp-input-unused',$2,$3,NOW(),NOW())`, [prefix, prefix + "WINDOWS", teamId]);
     await installDirectSession(context);
+    await runFixture(prefix);
+  } finally {
+    await db.query('DELETE FROM "StorageNode" WHERE id=$1', [prefix]);
+    await db.query('DELETE FROM servers WHERE id=ANY($1::text[])', [[prefix + "LINUX", prefix + "WINDOWS"]]);
+    await db.end();
+  }
+} });
+test.use({ serviceWorkers: "block" });
+
+async function recordSshInput(page: Page) {
     // Real xterm + browser event pipeline; the transport records input only.
     // Two mobile keyCode-229 punctuation events in one task used to schedule
     // overlapping textarea diffs and replay old command text.
@@ -39,6 +44,12 @@ test("RDP native text paste and Linux/Windows connection control dimensions", as
         }
       });
     });
+    return terminalInput;
+}
+
+test("Linux/Windows connection control dimensions and SSH keyboard input", async ({ page, prefix }, testInfo) => {
+    test.setTimeout(90_000);
+    const terminalInput = await recordSshInput(page);
     await page.goto(`/servers?query=${prefix}`, { waitUntil: "networkidle" });
     const cards = page.locator("[data-server-card]");
     await expect(cards).toHaveCount(2);
@@ -81,7 +92,14 @@ test("RDP native text paste and Linux/Windows connection control dimensions", as
     });
     await page.keyboard.type("done");
     await expect.poll(() => terminalInput.join("")).toBe("echo （）[]， done");
-    await page.goto(`/servers?query=${prefix}`, { waitUntil: "networkidle" });
+});
+
+test("RDP native text paste and session switching", async ({ page, context, prefix }, testInfo) => {
+    test.setTimeout(90_000);
+    const pageErrors: string[] = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
+    await recordSshInput(page);
+    const cards = page.locator("[data-server-card]");
 
     // Exercise the real browser keyboard, clipboard event and Guacamole client;
     // substitute only the remote transport, so no test types into a real desktop.
@@ -123,7 +141,7 @@ test("RDP native text paste and Linux/Windows connection control dimensions", as
       await page.keyboard.press("ControlOrMeta+C");
       await page.getByRole("application").click({ position: { x: 20, y: 20 } });
       await page.keyboard.press("ControlOrMeta+V");
-      await expect.poll(() => pasted.at(-1)).toBe(text);
+      await expect.poll(() => pasted.at(-1)?.replace(/\r\n/g, "\n")).toBe(text);
     }
     expect(pasted).toHaveLength(2);
     const field = page.getByRole("textbox", { name: /远程桌面键盘输入|Remote desktop keyboard input/ });
@@ -189,9 +207,4 @@ test("RDP native text paste and Linux/Windows connection control dimensions", as
     expect(pageErrors).toEqual([]);
     await desktop.getByRole("button", { name: /关闭远程桌面|Close remote desktop/ }).click();
     await expect(desktop).toHaveCount(0);
-  } finally {
-    await db.query('DELETE FROM "StorageNode" WHERE id=$1', [prefix]);
-    await db.query('DELETE FROM servers WHERE id=ANY($1::text[])', [[prefix + "LINUX", prefix + "WINDOWS"]]);
-    await db.end();
-  }
 });

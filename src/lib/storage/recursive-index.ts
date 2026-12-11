@@ -245,6 +245,8 @@ export function createRecursiveIndexBudget(limits?: Partial<RecursiveIndexLimits
  */
 export async function indexStorageNodes(input: {
   nodes: IndexNode[];
+  /** Keyset pages in ascending id order. The first page is supplied by the caller. */
+  nextNodes?: (after: string) => Promise<IndexNode[]>;
   session?: IndexSession | null;
   readable?: ReadableStorageScope | null;
   limits?: Partial<RecursiveIndexLimits>;
@@ -253,15 +255,21 @@ export async function indexStorageNodes(input: {
   const budget = createRecursiveIndexBudget(input.limits);
   const total = emptyRecursiveIndexResult();
   let nodes = 0;
-  for (const node of input.nodes) {
-    if (budget.directoriesLeft <= 0 || Date.now() >= budget.deadline) {
-      total.partial = true;
-      const reason: RecursiveIndexStopReason = budget.directoriesLeft <= 0 ? "directoryLimit" : "timeLimit";
-      if (!total.reasons.includes(reason)) total.reasons.push(reason);
-      break;
+  let page = input.nodes;
+  for (;;) {
+    for (const node of page) {
+      if (!readableStoragePath(input.readable ?? null, node.id, "", true)) continue;
+      if (input.signal?.aborted || budget.directoriesLeft <= 0 || Date.now() >= budget.deadline) {
+        total.partial = true;
+        const reason: RecursiveIndexStopReason = budget.directoriesLeft <= 0 ? "directoryLimit" : "timeLimit";
+        if (!total.reasons.includes(reason)) total.reasons.push(reason);
+        return { ...total, nodes };
+      }
+      nodes += 1;
+      mergeRecursiveIndexResults(total, await indexStorageTree({ node, session: input.session, readable: input.readable, budget, signal: input.signal }));
     }
-    nodes += 1;
-    mergeRecursiveIndexResults(total, await indexStorageTree({ node, session: input.session, readable: input.readable, budget, signal: input.signal }));
+    if (page.length < 500 || !input.nextNodes) break;
+    page = await input.nextNodes(page[page.length - 1]!.id);
   }
   return { ...total, nodes };
 }

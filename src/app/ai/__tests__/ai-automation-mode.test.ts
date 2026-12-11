@@ -68,7 +68,7 @@ describe("AI working mode rules (client mirror of lib/ai/execution-mode)", () =>
 		expect(resolveEffectiveMode({ requested: undefined, caps: caps(), now })).toMatchObject({ requested: "ASSISTED", effective: "ASSISTED", downgraded: false });
 	});
 
-	it("cycles through the permitted modes and wraps around (Shift+Tab)", () => {
+	it("orders only permitted tiers, wrapping around", () => {
 		const all = caps();
 		// A legacy PLAN_ONLY conversation counts as Manual.
 		expect(nextCycleMode("PLAN_ONLY", all)).toBe("AUTO");

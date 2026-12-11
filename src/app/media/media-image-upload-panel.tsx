@@ -68,6 +68,7 @@ export function MediaImageUploadPanel() {
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const [nodes, setNodes] = useState<StorageNodeOption[]>([]);
 	const [nodesLoaded, setNodesLoaded] = useState(false);
+	const [nextCursor, setNextCursor] = useState<string>();
 	const [loadingNodes, setLoadingNodes] = useState(false);
 	const [storageNodeId, setStorageNodeId] = useState("");
 	const [targetPath, setTargetPath] = useState("image-bed");
@@ -97,18 +98,19 @@ export function MediaImageUploadPanel() {
 		},
 	});
 
-	async function loadNodes() {
+	async function loadNodes(cursor?: string) {
 		setLoadingNodes(true);
 		setError(null);
 		try {
-			const data = await csrfFetch<{ nodes?: StorageNodeOption[] }>("/api/storage/nodes?operation=write");
+			const data = await csrfFetch<{ nodes?: StorageNodeOption[]; nextCursor?: string }>(`/api/storage/nodes?operation=write${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
 			// Image uploads keep their storage copy on LOCAL/SFTP only: a WebDAV or File Agent node (pre-selected
 			// when it was the first one) made every upload fail, a chunked one only after all of its chunks.
 			const next = (data.nodes ?? []).filter((node) => !node.driver || isImageLinkableStorageDriver(node.driver));
-			setNodes(next);
+			setNodes(previous => cursor ? [...previous, ...next.filter(node => !previous.some(item => item.id === node.id))] : next);
+			setNextCursor(data.nextCursor);
 			setNodesLoaded(true);
-			if (!storageNodeId && next.length > 0) setStorageNodeId(next[0]!.id);
-			if (next.length === 0) setMessage(t("mediaUploadPanel.errorNoNodes"));
+			if (!cursor && !next.some(node => node.id === storageNodeId)) setStorageNodeId(next[0]?.id ?? "");
+			if (!cursor && next.length === 0 && !data.nextCursor) setMessage(t("mediaUploadPanel.errorNoNodes"));
 		} catch (loadError) {
 			setError(getErrorMessage(loadError, t("mediaUploadPanel.errorLoadNodes")));
 		} finally {
@@ -250,7 +252,8 @@ export function MediaImageUploadPanel() {
 					<p className="mt-0.5 text-xs text-[var(--text-muted)]">{t("mediaUploadPanel.subheading")}</p>
 				</div>
 				<div className="flex flex-wrap items-center gap-2 text-xs">
-					<ActionButton size="sm" variant="secondary" onClick={loadNodes} disabled={loadingNodes}>
+					{nextCursor && <ActionButton size="sm" variant="secondary" onClick={() => void loadNodes(nextCursor)} disabled={loadingNodes}>{t("mediaUploadPanel.moreNodes")}</ActionButton>}
+					<ActionButton size="sm" variant="secondary" onClick={() => void loadNodes()} disabled={loadingNodes}>
 						{loadingNodes ? t("mediaUploadPanel.loadingNodes") : nodesLoaded ? t("mediaUploadPanel.refreshNodes") : t("mediaUploadPanel.loadNodes")}
 					</ActionButton>
 					<ActionButton variant="success-solid" onClick={() => fileInputRef.current?.click()} disabled={uploading}>

@@ -1,6 +1,7 @@
 import { collectOptionPages } from "@/lib/server/option-pages";
 import { quickServiceCapability, quickServiceEndpointFingerprint, quickServiceRemoteTarget } from "@/lib/quick-service/target-identity";
 import { cachedProbe, dockerStatusCache, usedPortsCache } from "@/lib/quick-service/route-probe-cache";
+import { ReviewChangedError, templateRevision } from "@/lib/quick-service/template-revision";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
@@ -8,6 +9,7 @@ import { z } from "zod";
 
 const installSchema = z.object({
 	slug: z.string().min(1),
+	revision: z.string().max(128).optional(),
 	customPort: z.number().int().min(1).max(65535).optional(),
 	/** empty/undefined = hub-host; otherwise Server.id */
 	serverId: z.string().min(1).optional().nullable(),
@@ -134,6 +136,7 @@ export async function GET(request: Request) {
 		const remoteApps = await getRemoteApps();
 		const remoteCatalog = remoteApps.map((app) => ({
 			slug: app.slug,
+			revision: templateRevision(normalizedAppToTemplate(app)),
 			name: app.name,
 			category: app.category,
 			icon: app.icon,
@@ -189,6 +192,9 @@ export async function POST(request: Request) {
 		rateLimit: GENERAL_WRITE_LIMIT,
 		bodySchema: installSchema,
 		onError(error: unknown) {
+			if (error instanceof ReviewChangedError) {
+				return NextResponse.json({ error: error.message, reviewChanged: true }, { status: 409 });
+			}
 			const message = getErrorMessage(error, "installedFailed");
 			const isPortError =
 				error instanceof ConflictError ||
@@ -216,15 +222,18 @@ export async function POST(request: Request) {
 
 		// First try local catalog
 		let template = SERVICE_CATALOG.find((t) => t.slug === slug);
+		let revision: string | undefined;
 
 		// If not found locally, try remote apps
 		if (!template) {
 			const [remoteApp] = await getRemoteApps(slug);
 			if (remoteApp) {
 				template = normalizedAppToTemplate(remoteApp);
+				revision = templateRevision(template);
 			}
 		}
 
+		if (revision !== body.revision) throw new ReviewChangedError();
 		if (!template) throw new ValidationError(apiCopy("apiCopy.unknown.service.f4ff8c32"));
 
 		// Validate custom port if provided
@@ -263,6 +272,7 @@ export async function POST(request: Request) {
 				action: "install",
 				slug: template.slug,
 				template: prepared.template,
+				...(revision && { revision }),
 				customPort,
 				instanceKey,
 				serverId: serverId || null,

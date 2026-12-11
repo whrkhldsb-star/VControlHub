@@ -237,14 +237,14 @@ export async function indexMediaSourceFolders(
 ): Promise<MediaScanIndexing> {
   const nodeScope = session ? activeCustomerTeamWhere(session) : {};
   const readable = session ? await getReadableStorageScope(session) : null;
-  const nodes = await prisma.storageNode.findMany({
-    where: nodeScope,
+  const page = (after?: string) => prisma.storageNode.findMany({
+    where: { ...nodeScope, ...(after ? { id: { gt: after } } : {}) },
     select: { id: true, driver: true },
-    orderBy: [{ isDefault: "desc" }, { createdAt: "asc" }],
+    orderBy: { id: "asc" },
     take: 500,
   });
   // The node list is already the scan's own scope; what the session may read on each is `readable`.
-  return indexStorageNodes({ nodes, session: null, readable, limits });
+  return indexStorageNodes({ nodes: await page(), nextNodes: page, session, readable, limits });
 }
 
 /** What a scan did, for the summary under the scan button (S3-6). */
@@ -438,10 +438,10 @@ export async function scanMediaFromFileEntries(
     if (inserts.length) created += (await prisma.mediaItem.createMany({ data: inserts, skipDuplicates: true })).count;
     for (let start = 0; start < changes.length; start += MEDIA_UPDATE_BATCH) {
       const batch = changes.slice(start, start + MEDIA_UPDATE_BATCH);
-      await prisma.$transaction(batch.map((change) => prisma.mediaItem.update({ where: { id: change.id }, data: change.fields })));
-      updated += batch.length;
+      const results = await prisma.$transaction(batch.map((change) => prisma.mediaItem.updateMany({ where: { id: change.id }, data: change.fields })));
+      updated += results.reduce((sum, row) => sum + row.count, 0);
     }
-    upserted += media.length;
+    upserted = created + updated + unchanged;
   }
 
 }

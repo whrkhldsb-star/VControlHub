@@ -6,6 +6,8 @@ const { mocks } = vi.hoisted(() => ({
     createDeploymentRunFromTemplate: vi.fn(),
     listDeploymentRuns: vi.fn(),
     listDeploymentTemplates: vi.fn(),
+    templateRows: vi.fn(),
+    templateCursor: vi.fn(),
     auditUserAction: vi.fn(),
   },
 }));
@@ -13,7 +15,10 @@ const { mocks } = vi.hoisted(() => ({
 vi.mock("@/lib/auth/require-api-permission", () => ({
   requireApiPermission: mocks.requireApiPermission,
 }));
-vi.mock("@/lib/deployment/service", () => ({
+vi.mock("@/lib/db", () => ({ prisma: { commandTemplate: { findMany: mocks.templateRows, findFirst: mocks.templateCursor } } }));
+vi.mock("@/lib/command-template/service", async original => ({ ...await original<typeof import("@/lib/command-template/service")>(), seedBuiltinTemplates: vi.fn() }));
+vi.mock("@/lib/deployment/service", async original => ({
+  ...await original<typeof import("@/lib/deployment/service")>(),
   createDeploymentRunFromTemplate: mocks.createDeploymentRunFromTemplate,
   listDeploymentRuns: mocks.listDeploymentRuns,
   listDeploymentTemplates: mocks.listDeploymentTemplates,
@@ -49,6 +54,32 @@ describe("/api/deployments", () => {
     expect(mocks.listDeploymentRuns).toHaveBeenCalledWith(
       expect.objectContaining({ userId: "u1" }),
     );
+  });
+
+  it("continues tied names with the scoped ID tiebreaker and the same body policy on both pages", async () => {
+    const url = "http://local/api/deployments?view=templates";
+    const row = (i: number) => ({ id: `t${i}`, name: "Tied name", description: null, createdById: "u1", command: `body-${i}`, variables: [], isBuiltin: false });
+    const rows = Array.from({ length: 201 }, (_, i) => row(i));
+    rows[0]!.isBuiltin = true;
+    mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", roles: [], permissions: ["deploy:read"], currentTeamId: "team-a" } });
+    mocks.templateRows.mockResolvedValueOnce(rows).mockResolvedValueOnce([rows[200]]);
+    const first = await (await route.GET(new Request(url))).json();
+    expect(first.templates).toHaveLength(200);
+    expect(first.templates[0].command).toBe("body-0");
+    expect(first.templates[1].command).toBe(""); // Even an author's private body still needs command:read.
+    expect(first.nextCursor).toBe("t199");
+    mocks.templateCursor.mockResolvedValueOnce({ id: "t199" });
+    const second = await (await route.GET(new Request(`${url}&after=${first.nextCursor}`))).json();
+    expect(second).toEqual({ templates: [{ id: "t200", name: "Tied name", description: null, command: "", variables: [] }], nextCursor: null });
+    const scoped = { OR: [{ isBuiltin: true }, { teamId: "team-a", team: { deletedAt: null } }] };
+    expect(mocks.templateCursor).toHaveBeenCalledWith({ where: { ...scoped, id: "t199" }, select: { id: true } });
+    expect(mocks.templateRows).toHaveBeenLastCalledWith(expect.objectContaining({ where: scoped, cursor: { id: "t199" }, skip: 1, take: 201, orderBy: [{ isBuiltin: "desc" }, { name: "asc" }, { id: "asc" }] }));
+    expect(mocks.listDeploymentRuns).not.toHaveBeenCalled();
+    expect(mocks.requireApiPermission).toHaveBeenCalledWith("deploy:read");
+    mocks.templateCursor.mockResolvedValueOnce(null);
+    expect((await route.GET(new Request(`${url}&after=foreign`))).status).toBe(400);
+    expect((await route.GET(new Request(`${url}&after=${"a".repeat(129)}`))).status).toBe(400);
+    expect(mocks.templateRows).toHaveBeenCalledTimes(2);
   });
 
   it("rejects deployment creation without target servers", async () => {

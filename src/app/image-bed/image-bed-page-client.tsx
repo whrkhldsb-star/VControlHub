@@ -56,6 +56,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 		setShowLegacyUpload,
 		storageNodes: uploadNodes,
 		publishNodes,
+		morePublishNodes, moreUploadNodes,
 		uploadForm,
 		setUploadForm,
 		publishForm,
@@ -164,6 +165,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 							<option value="">{t("imageBedPage.legacy.defaultNode")}</option>
 							{uploadNodes.map(n => <option key={n.id} value={n.id}>{n.name}</option>)}
 						</select>
+						{moreUploadNodes && <ActionButton type="button" size="sm" variant="secondary" onClick={moreUploadNodes}>{t("imageBedPage.moreNodes")}</ActionButton>}
 					</FormField>
 					<FormField htmlFor="imageBedLegacyPath" label={t("imageBedPage.legacy.pathLabel")}>
 						<input id="imageBedLegacyPath" type="text" value={uploadForm.relativePath} onChange={(e) => setUploadForm(form => ({ ...form, relativePath: e.target.value }))} onClick={(e) => e.stopPropagation()} placeholder={t("imageBedPage.legacy.pathPlaceholder")} className={UI_INPUT} />
@@ -275,6 +277,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 				<PublishFromStorageModal
 					publishForm={publishForm}
 					storageNodes={publishNodes}
+					loadMoreNodes={morePublishNodes}
 					handlePublishFromStorage={handlePublishFromStorage}
 					setPublishForm={setPublishForm}
 					onClose={() => {

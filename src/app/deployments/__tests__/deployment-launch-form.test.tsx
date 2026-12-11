@@ -3,6 +3,9 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { describe, expect, it, vi } from "vitest";
 
 import { DeploymentLaunchForm } from "../deployment-launch-form";
+import { csrfFetch } from "@/lib/auth/csrf-client";
+
+vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
 
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn() }) }));
@@ -49,5 +52,28 @@ describe("DeploymentLaunchForm", () => {
 		expect(await screen.findByText("暂无可用 VPS，不能发起部署。")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "去添加 VPS" })).toHaveAttribute("href", "/servers");
 		expect(screen.queryByRole("button", { name: "提交部署审批" })).not.toBeInTheDocument();
+	});
+
+	it("loads template 201 without resetting the selected template, variables, reason or targets", async () => {
+		loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
+		const first = Array.from({ length: 200 }, (_, i) => ({ ...templates[1]!, id: `t${i + 1}`, name: `Template ${i + 1}` }));
+		vi.mocked(csrfFetch).mockResolvedValueOnce({ templates: [{ ...templates[0], id: "t201", name: "Template 201" }], nextCursor: null });
+		render(<DeploymentLaunchForm templates={first} nextCursor="t200" />);
+		const picker = screen.getByLabelText("部署模板");
+		fireEvent.change(picker, { target: { value: "t2" } });
+		fireEvent.change(screen.getByLabelText("app"), { target: { value: "demo" } });
+		const reason = screen.getByRole("textbox", { name: /原因|说明/ });
+		fireEvent.change(reason, { target: { value: "scheduled update" } });
+		const target = await screen.findByRole("checkbox", { name: /香港 VPS/ });
+		fireEvent.click(target);
+		fireEvent.click(screen.getByRole("button", { name: "加载更多部署模板" }));
+		expect(await screen.findByRole("option", { name: "Template 201" })).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: "加载更多部署模板" })).not.toBeInTheDocument();
+		expect(picker).toHaveValue("t2");
+		expect(screen.getByLabelText("app")).toHaveValue("demo");
+		expect(reason).toHaveValue("scheduled update");
+		fireEvent.change(picker, { target: { value: "t201" } });
+		expect(picker).toHaveValue("t201");
+		expect(target).toBeChecked();
 	});
 });

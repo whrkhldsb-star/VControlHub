@@ -11,7 +11,7 @@ import {
 	setManySettings,
 	isValidSettingKey,
 } from "@/lib/settings/service";
-import { SettingKey, MASKED_VALUE, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey } from "@/lib/settings/schema";
+import { SettingKey, MASKED_VALUE, fullAutoTtlMinutesSchema, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey } from "@/lib/settings/schema";
 import { isRuntimeSettingKey, normalizeRuntimeSettingValue } from "@/lib/runtime-settings/service";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -178,6 +178,11 @@ function normalizeSettingValue(key: string, value: string) {
 			}
 			return { key, value: trimmed };
 		}
+		case "ai.maxFullAutoTtlMinutes": {
+			const parsed = fullAutoTtlMinutesSchema.safeParse(value);
+			if (!parsed.success) throw new ValidationError(t("backend.settings.invalidValue", { key }));
+			return { key, value: String(parsed.data) };
+		}
 		case "ai.fullAutoAllowCritical":
 		case "command.maskOutputAtRest":
 			return normalizeBooleanSetting(key, value);
@@ -258,7 +263,7 @@ export async function PATCH(request: Request) {
 					continue;
 				}
 			}
-			if (key === "ai.maxAutomationMode" || key === "ai.fullAutoAllowCritical") {
+			if (key === "ai.maxAutomationMode" || key === "ai.maxFullAutoTtlMinutes" || key === "ai.fullAutoAllowCritical") {
 				assertAiOpsPlatformReader(session);
 				if (!sessionHasPermission(session, "ai:ops:manage")) {
 					rejectedKeys.push(key);
@@ -353,6 +358,7 @@ export async function PATCH(request: Request) {
 			"deploy.approvalPolicy",
 			"command.selfReview",
 			"ai.maxAutomationMode",
+			"ai.maxFullAutoTtlMinutes",
 			"ai.fullAutoAllowCritical",
 		]);
 		for (const entry of entries) {

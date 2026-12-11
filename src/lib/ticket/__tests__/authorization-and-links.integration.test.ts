@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { addTicketComment, getTicketById, listTickets, updateTicketStatus } from "../service";
-import { getTicketTimeline, linkTicketCommand, linkTicketServer } from "../timeline";
+import { getTicketTimeline, linkTicketCommand, linkTicketServer, listTicketLinkCandidates } from "../timeline";
 import { escalateBreachedTickets } from "../sla";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket row ownership at commit (PostgreSQL)", () => {
@@ -62,6 +62,38 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("ticket row 
     await linkTicketCommand({ ticketId: ticket.id, commandRequestId: null });
     expect(JSON.stringify(await getTicketTimeline(ticket.id, viewer))).not.toContain(cmd.id);
     expect(JSON.stringify(await getTicketTimeline(ticket.id, { ...viewer, permissions: ["ticket:read", "command:read"] }))).toContain(cmd.id);
+  });
+
+  it("selects a full page by visible titles, independent of unreadable command text", async () => {
+    const ticket = await create("-search");
+    const otherTeam = await prisma.team.create({ data: { slug: `${id}-other`, name: "Other" } });
+    const read = (q: string, userId = viewer.userId) => listTicketLinkCandidates({ ticketId: ticket.id, kind: "command", q,
+      session: { ...viewer, userId, permissions: ["ticket:read", "command:read"] } });
+    const shared = { teamId: id, requesterId: id, initiatedByType: "USER" as const };
+    try {
+      const visible = await prisma.commandRequest.create({ data: { ...shared, title: "Monthly report 10%_done", command: "true", createdAt: new Date(0) } });
+      const other = await prisma.commandRequest.create({ data: { ...shared, teamId: otherTeam.id, title: "Monthly report", command: "true" } });
+      const baseline = await read("REPORT");
+      expect(baseline.map(row => row.id)).toEqual([visible.id]);
+      expect(await read("%_")).toEqual(baseline);
+      expect(await read("%o_")).toEqual([]);
+      // More than one page of newer SQL hits, including a rollback requested by the reader, with no readable snapshot.
+      await prisma.commandRequest.createMany({ data: Array.from({ length: 21 }, (_, i) => ({ ...shared, id: `${id}-hidden-${i}`,
+        title: "report", command: "report fixture\ndifferent fixture", ...(i === 0 && { requesterId: viewer.userId, origin: "DEPLOYMENT_ROLLBACK" as const }) })) });
+      expect(await read("REPORT")).toEqual(baseline);
+      expect(await read(`${id}-hidden-0`)).toMatchObject([{ id: `${id}-hidden-0`, label: "", titleHidden: true }]);
+      expect(await read(other.id)).toEqual([]);
+      expect(await read("report", id)).toHaveLength(20);
+      const recent = await read("");
+      expect(recent).toHaveLength(20);
+      expect(recent.every(row => row.titleHidden && row.label === "")).toBe(true);
+      // Change only the private title. Both titles are derived from the same unchanged command.
+      await prisma.commandRequest.updateMany({ where: { teamId: id, title: "report" }, data: { title: "different" } });
+      expect(await read("REPORT")).toEqual(baseline);
+    } finally {
+      await prisma.commandRequest.deleteMany({ where: { teamId: { in: [id, otherTeam.id] }, OR: [{ id: { startsWith: `${id}-hidden-` } }, { title: { startsWith: "Monthly report" } }] } });
+      await prisma.team.delete({ where: { id: otherTeam.id } });
+    }
   });
 
   it("filters current and historical server references by both account permission and object ACL", async () => {

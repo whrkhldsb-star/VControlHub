@@ -225,9 +225,13 @@ describe("Schema declaration order", () => {
 		const policy = SETTINGS_SCHEMA.find(s => s.id === "commandApproval")!;
 		expect(Object.fromEntries(policy.fields.map(f => [f.key, f.defaultValue]))).toEqual({
 			"command.approvalPolicy": "never", "ai.commandApprovalPolicy": "high_risk", "deploy.approvalPolicy": "always",
-			"command.selfReview": "platform_admins", "command.maskOutputAtRest": "true", "ai.maxAutomationMode": "full_auto", "ai.fullAutoAllowCritical": "true",
+			"command.selfReview": "platform_admins", "command.maskOutputAtRest": "true", "ai.maxAutomationMode": "full_auto", "ai.maxFullAutoTtlMinutes": "240", "ai.fullAutoAllowCritical": "true",
 		});
-		expect(policy.fields.filter(f => f.disabled?.({})).map(f => f.key)).toEqual(["ai.maxAutomationMode", "ai.fullAutoAllowCritical"]);
+		expect(policy.fields.filter(f => f.disabled?.({})).map(f => f.key)).toEqual(["ai.maxAutomationMode", "ai.maxFullAutoTtlMinutes", "ai.fullAutoAllowCritical"]);
+		const ttl = policy.fields.find(f => f.key === "ai.maxFullAutoTtlMinutes")!;
+		expect(ttl.riskLevel).toBe("high");
+		for (const valid of ["5", "60", "10080"]) expect(ttl.validate!(valid, {})).toBeNull();
+		for (const invalid of ["4", "10081", "5.5"]) expect(ttl.validate!(invalid, {})).not.toBeNull();
 		const wait = SETTINGS_SCHEMA.find(s => s.id === "ai")!.fields.find(f => f.key === "ai.inlineWaitSeconds")!;
 		expect(wait.defaultValue).toBe("90"); expect(wait.validate?.("601", {})).not.toBeNull();
 	});

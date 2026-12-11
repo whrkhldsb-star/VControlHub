@@ -14,6 +14,7 @@
  */
 
 import { z } from "zod";
+import { userDisplayNameSchema } from "@/lib/user/schema";
 
 import { createPlaybookSchema } from "@/lib/playbook/schema";
 import { createServerSchema } from "@/lib/server/schema";
@@ -64,7 +65,7 @@ const rolePermissionSchema = z.object({
 const userExportSchema = z.object({
   id: z.string(),
   username: z.string(),
-  displayName: z.string().nullable(),
+  displayName: userDisplayNameSchema.nullable(),
   // passwordHash: null in standard mode, actual hash in full mode
   passwordHash: z.string().nullable(),
   status: z.string(),

@@ -237,4 +237,15 @@ describe("lib/http/api-client — ApiError envelope (TR-034 R3)", () => {
 		expect(postHeaders?.get("x-csrf-token")).toBe("abc123");
 		document.cookie = "csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
 	});
+	it.each([
+		["/api/save", "POST", "team_a", "team_a"], ["/api/save", "PATCH", null, "__ALL__"],
+		["/api/save", "POST", undefined, null], ["/api/read", "GET", "team_a", null],
+		["https://other.test/save", "POST", "team_a", null],
+	] as const)("transports draft intent for %s %s %s", async (url, method, expectedTeamId, expected) => {
+		globalThis.fetch = mockFetchOnce(200, {});
+		await apiRequest(url, { method, expectedTeamId, redirect: "follow", headers: { "x-vch-expected-team": "stale" } });
+		const init = vi.mocked(fetch).mock.calls[0]![1]!;
+		expect(new Headers(init.headers).get("x-vch-expected-team")).toBe(expected);
+		if (expected) expect(init.redirect).toBe("error");
+	});
 });

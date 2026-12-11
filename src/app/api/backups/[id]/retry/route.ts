@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   return withApiRoute(request, { permission: "backup:create", rateLimit: GENERAL_WRITE_LIMIT, errorStatus: 500, errorMessage: apiCopy("apiCopy.operation.failed.4e1af7c7") }, async ({ session }) => {
     const { id } = await params;
-    const result = await prisma.$transaction(async (tx) => {
+    const { teamId, ...result } = await prisma.$transaction(async (tx) => {
       const record = await getBackupRecord(id, session, tx);
       if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
       const existing = await tx.job.findFirst({
@@ -26,15 +26,15 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         },
         select: { id: true },
       });
-      if (existing) return { jobId: existing.id, deduped: true };
+      if (existing) return { jobId: existing.id, deduped: true, teamId: record.teamId };
       const backup = await prepareBackupRecordRetry({ id, session }, tx);
       const job = await enqueueJob({
         type: BACKUP_CREATE_JOB_TYPE, title: `Retry ${backup.type} backup`,
         payload: { backupId: id, teamId: backup.teamId }, createdBy: session.userId, teamId: backup.teamId, maxAttempts: 1,
       }, tx);
-      return { backup, jobId: job.id, deduped: false };
+      return { backup, jobId: job.id, deduped: false, teamId: backup.teamId };
     });
-    await auditUserAction(session.userId, "backup.retry", { backupId: id, jobId: result.jobId, deduped: result.deduped }, undefined, null);
+    await auditUserAction(session.userId, "backup.retry", { backupId: id, jobId: result.jobId, deduped: result.deduped }, undefined, teamId ?? null);
     return NextResponse.json({ ...result, taskId: `job:${result.jobId}` }, { status: 202 });
   });
 }

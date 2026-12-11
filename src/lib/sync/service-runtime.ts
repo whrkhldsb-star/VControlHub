@@ -1,6 +1,7 @@
 import { cleanupEndpoint, encodeSyncRun, readSyncRun, type SyncRunReceipt } from "./run-receipt";
 import { t } from "@/lib/i18n/service-translations";
-import { apiCopy } from "@/lib/i18n/api-copy";
+import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
+import { t as pageT } from "@/lib/i18n/translations";
 /**
  * Sync service — execution layer (R28 god-file split).
  *
@@ -25,7 +26,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import type { Prisma } from "@prisma/client";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
-import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { SYNC_CANCELLED_RESULT, SYNC_CANCEL_POLL_MS, SYNC_CANCEL_REQUESTED, SyncCancelledError } from "./cancel";
 import { formatBytes } from "@/lib/format/bytes";
 import { execRemoteCommand, buildSshParamsFromServer, resolvePinnedCustomerSshHost, writeRemoteFile, type SshConnectionParams } from "@/lib/ssh/client";
@@ -38,6 +39,7 @@ import {
 	buildSyncPeerProbeCommand,
 	buildSyncSourceProbeCommand,
 	buildSyncTargetPrepareCommand,
+	buildMirrorRosterCommand,
 	buildTarSyncCommand,
 	createSyncReceiverLease,
 	retireSyncReceiverLease,
@@ -66,7 +68,7 @@ import {
 	type OneWaySyncStats,
 	isProtectedDeleteTarget,
 } from "./bidirectional";
-import { mirrorDirectoryIdentities } from "./mirror-directories";
+import { mirrorDeletionPlan, mirrorDirectoryIdentities, parseMirrorDirectory, readMirrorRoster } from "./mirror-directories";
 import { assertDisjointSyncEndpoints, assertExistingSyncJobReach, assertSyncEndpointsWithinReach, getSyncJob, getSyncJobForExecution } from "./service-crud";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
@@ -285,6 +287,9 @@ function oneTimeKeyRefusedMessage(targetLabel: string, detail: string, targetUse
  * exactly like an empty directory.
  */
 async function assertSyncSourceUsable(input: {
+	mirrorBinding?: string[];
+	mirrorConsent?: MirrorConsent;
+	inspectOnly?: boolean;
 	sourceSsh: SshConnectionParams;
 	targetSsh: SshConnectionParams;
 	sourcePath: string;
@@ -320,16 +325,41 @@ async function assertSyncSourceUsable(input: {
 	if (state === "unreadable") {
 		throw new Error(`Source directory ${input.sourcePath} is not readable by the sync user.`);
 	}
-	const prepared = await execRemoteCommand({
+	const targetProbe = (inspectOnly: boolean) => execRemoteCommand({
 		...input.targetSsh,
-		command: buildSyncTargetPrepareCommand(input.targetPath, input.confined, input.deleteOrphans),
+		command: buildSyncTargetPrepareCommand(input.targetPath, input.confined, input.deleteOrphans, inspectOnly),
 		timeout: 15000,
 	});
-	assertSyncRemoteSucceeded(prepared, "target mkdir");
+	const prepared = await targetProbe(input.deleteOrphans);
+	assertSyncRemoteSucceeded(prepared, "target check");
+	if (!input.deleteOrphans) return;
+	const missing = prepared.stdout.trim() === "VCH_SYNC_TARGET=missing";
 	if (state === "empty" && input.deleteOrphans && prepared.stdout.includes("VCH_SYNC_TARGET=nonempty")) {
 		throw new Error(`Source directory ${input.sourcePath} is empty; refusing to delete everything in ${input.targetPath}. Check that the source is mounted and populated.`);
 	}
-	return input.deleteOrphans ? mirrorDirectoryIdentities(input.sourcePath, probe.stdout, input.targetPath, prepared.stdout) : undefined;
+	const sourceIdentity = parseMirrorDirectory(input.sourcePath, probe.stdout).id;
+	const identities = missing ? { sourceIdentity, targetIdentity: undefined }
+		: mirrorDirectoryIdentities(input.sourcePath, probe.stdout, input.targetPath, prepared.stdout);
+	const roster = async (ssh: SshConnectionParams, path: string, identity: string) => {
+		const result = await execRemoteCommand({ ...ssh, command: buildMirrorRosterCommand(path, identity), timeout: 15_000 });
+		assertSyncRemoteSucceeded(result, "mirror inventory");
+		return readMirrorRoster(result.stdout);
+	};
+	const [source, target] = await Promise.all([roster(input.sourceSsh, input.sourcePath, identities.sourceIdentity),
+		identities.targetIdentity ? roster(input.targetSsh, input.targetPath, identities.targetIdentity) : undefined]);
+	if (!source.entries.size && target?.entries.size) throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
+	const plan = mirrorDeletionPlan([...(input.mirrorBinding ?? []), input.sourcePath, input.targetPath, probe.stdout,
+		missing ? "absent" : prepared.stdout], source, missing ? undefined : target);
+	if (!input.inspectOnly || input.mirrorConsent) checkMirrorConsent(plan, input.mirrorConsent);
+	if (missing && !input.inspectOnly) {
+		const created = await targetProbe(false);
+		assertSyncRemoteSucceeded(created, "target mkdir");
+		const pins = mirrorDirectoryIdentities(input.sourcePath, probe.stdout, input.targetPath, created.stdout);
+		const newTarget = await roster(input.targetSsh, input.targetPath, pins.targetIdentity);
+		if (newTarget.entries.size) throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
+		return { ...pins, sourceRoster: source.digest, targetRoster: newTarget.digest, plan };
+	}
+	return { ...identities, sourceRoster: source.digest, targetRoster: target?.digest, plan };
 }
 
 /* ── one leg ──────────────────────────────────────────────── */
@@ -362,8 +392,55 @@ function endpointIdentity(job: { sourceServer: SyncEndpointServer; targetServer:
 	return createHash("sha256").update(JSON.stringify(endpoints)).digest("hex");
 }
 
+type RunJob = NonNullable<Awaited<ReturnType<typeof getSyncJobForExecution>>>;
+type MirrorConsent = { revision: string; highLoss: boolean };
+const mirrorBinding = (job: RunJob) => [job.id, String(job.updatedAt?.getTime()), job.teamId ?? "", endpointIdentity(job)];
+
+function checkMirrorConsent(plan: ReturnType<typeof mirrorDeletionPlan>, consent?: MirrorConsent) {
+	if (consent && consent.revision !== plan.revision) throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
+	if (plan.highLoss && !consent?.highLoss) throw new ConflictError(pageT("filesPage.syncJobs.lossStopped", currentCopyLocale() ?? "en", { count: plan.deletions, percent: plan.percent }));
+}
+
+/** Both preview and transfer use the same live actor, physical roots and per-operation grants. */
+async function authorizeLeg(current: RunJob, session: SessionPayload | null, reverse: boolean, signal: AbortSignal) {
+	const refusal = await executionRefusal({ actor: session, createdBy: current.createdBy, teamId: current.teamId,
+		permission: "storage:write", serverIds: [current.sourceServerId, current.targetServerId] });
+	if (refusal) throw new ForbiddenError(refusal);
+	assertDisjointSyncEndpoints(current);
+	const deletes = effectiveDeleteOrphans(current.syncType, current.deleteOrphans);
+	const access = syncEndpointAccess(current.syncType, current.deleteOrphans, reverse);
+	const paths = await assertSyncEndpointsWithinReach([
+		{ serverId: current.sourceServerId, server: current.sourceServer, path: current.sourcePath, ...access.source },
+		{ serverId: current.targetServerId, server: current.targetServer, path: current.targetPath, ...access.target },
+	], session);
+	if (deletes && isProtectedDeleteTarget(current.targetPath)) throw new Error("Refusing mirror into a system directory");
+	const [sourcePath, targetPath] = paths ? paths.map(path => path.remotePath) : deletes
+		? await Promise.all([resolveSyncDirectory(current.sourceServer, current.sourcePath, signal), resolveSyncDirectory(current.targetServer, current.targetPath, signal)])
+		: [current.sourcePath, current.targetPath];
+	if (!sourcePath || !targetPath) throw new Error("Missing sync endpoint");
+	const sameHost = current.sourceServer.host.toLowerCase() === current.targetServer.host.toLowerCase() && current.sourceServer.port === current.targetServer.port;
+	assertDisjointSyncEndpoints({ ...current, sourcePath, targetPath, targetServerId: sameHost ? current.sourceServerId : current.targetServerId });
+	if (deletes && isProtectedDeleteTarget(targetPath)) throw new Error(t("backend.sync.deleteTargetIsSystemDirectory"));
+	return { sourcePath, targetPath, sourceConnection: paths?.[0]?.credentials, targetConnection: paths?.[1]?.credentials, confined: !!paths || deletes };
+}
+
+export async function previewMirrorRun(id: string, actor: SessionPayload, expectedUpdatedAt: Date, consent?: MirrorConsent) {
+	const job = await getSyncJobForExecution(id);
+	if (!job || job.updatedAt.getTime() !== expectedUpdatedAt.getTime() || !effectiveDeleteOrphans(job.syncType, job.deleteOrphans)) {
+		throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
+	}
+	const signal = AbortSignal.timeout(45_000);
+	const paths = await authorizeLeg(job, job.teamId && seesAllCustomers(actor) ? { ...actor, currentTeamId: job.teamId } : actor, false, signal);
+	const result = await assertSyncSourceUsable({ ...paths, inspectOnly: true, mirrorBinding: mirrorBinding(job), mirrorConsent: consent, deleteOrphans: true, createMissingSource: false,
+		sourceSsh: { ...(paths.sourceConnection ?? await buildSshParamsFromServer(job.sourceServer, job.sourceServer.sshKey, job.sourceServer.teamId)), signal },
+		targetSsh: { ...(paths.targetConnection ?? await buildSshParamsFromServer(job.targetServer, job.targetServer.sshKey, job.targetServer.teamId)), signal } });
+	return { ...result!.plan, targetPath: paths.targetPath };
+}
+
 /** Push sourcePath → targetPath once (rsync or tar). Returns parsed stats + raw output. */
 async function runOneWayRsync(input: {
+	mirrorBinding?: string[];
+	mirrorConsent?: MirrorConsent;
 	jobId: string;
 	checkOwnership: () => Promise<void>;
 	onCleanupPending: () => void;
@@ -407,12 +484,13 @@ async function runOneWayRsync(input: {
 		throw new Error("Target server has no SSH key or password configured");
 	}
 	// Everything this leg leaves in the source host's /tmp, removed when it ends.
-	const sourceFiles = hostKeySha256?.trim() ? [getSyncTempKeyPath(legJobId, "known_hosts")] : [];
+	const sourceFiles: string[] = [];
 	let access: OneTimeAccess | null = null;
 	let receiverLease: string | undefined;
 	try {
-		await writePinnedKnownHosts(sourceSsh, legJobId, targetHost, targetPort, hostKeySha256);
 		const directories = await assertSyncSourceUsable({
+			mirrorBinding: input.mirrorBinding,
+			mirrorConsent: input.mirrorConsent,
 			sourceSsh,
 			targetSsh,
 			sourcePath: input.sourcePath,
@@ -421,6 +499,8 @@ async function runOneWayRsync(input: {
 			createMissingSource: input.createMissingSource,
 			confined: input.confined,
 		});
+		if (hostKeySha256?.trim()) sourceFiles.push(getSyncTempKeyPath(legJobId, "known_hosts"));
+		await writePinnedKnownHosts(sourceSsh, legJobId, targetHost, targetPort, hostKeySha256);
 		const whichResult = await execRemoteCommand({
 			...sourceSsh,
 			command: "which rsync 2>/dev/null || echo MISSING",
@@ -452,7 +532,7 @@ async function runOneWayRsync(input: {
 				jobId: input.jobId,
 				leg: input.leg,
 				transport,
-				gateScript: buildSyncGateScript({ receiverLease, targetIdentity: directories?.targetIdentity, confined: input.confined, mode: useTar ? "tar" : "rsync", targetPath: input.targetPath, allowDelete: input.deleteOrphans, jobId: legJobId }),
+				gateScript: buildSyncGateScript({ receiverLease, targetIdentity: directories?.targetIdentity, targetRoster: directories?.targetRoster, confined: input.confined, mode: useTar ? "tar" : "rsync", targetPath: input.targetPath, allowDelete: input.deleteOrphans, jobId: legJobId }),
 				targetLabel: `${input.targetServer.name ? `${input.targetServer.name} ` : ""}(${targetUser}@${targetHost}:${targetPort})`,
 				targetUsesPassword: input.targetServer.connectionType === "PASSWORD",
 			});
@@ -525,6 +605,7 @@ export type ExecuteSyncJobResult = {
 export async function claimSyncJob(
 	jobId: string,
 	options?: {
+		mirrorConsent?: MirrorConsent;
 		onClaimed?: () => void | Promise<void>;
 		expectedOccurrence?: { updatedAt: Date; schedule: string | null; lastSyncAt: Date | null };
 		/** Who runs it now (a manual run); a scheduled run acts as the job's creator. */
@@ -579,10 +660,11 @@ export async function claimSyncJob(
 		});
 	};
 	emitSyncInvalidation();
-	return { runId: leaseId, execute: () => executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, emitSyncInvalidation, onClaimed: options?.onClaimed }) };
+	return { runId: leaseId, execute: () => executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, mirrorConsent: options?.mirrorConsent, emitSyncInvalidation, onClaimed: options?.onClaimed }) };
 }
 
-async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, emitSyncInvalidation, onClaimed }: {
+async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manualActor, mirrorConsent, emitSyncInvalidation, onClaimed }: {
+	mirrorConsent?: MirrorConsent;
 	job: NonNullable<Awaited<ReturnType<typeof getSyncJobForExecution>>>; jobId: string; runId: string;
 	owner: { id: string; status: "RUNNING"; activeRunId: string }; receipt: SyncRunReceipt; manualActor?: SessionPayload;
 	emitSyncInvalidation: () => void; onClaimed?: () => void | Promise<void>;
@@ -642,31 +724,7 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 		const actor = manualActor ?? await loadExecutionActor(job.createdBy, job.teamId);
 		const bidirectional = isBidirectionalSyncType(job.syncType);
 		const deleteOrphans = effectiveDeleteOrphans(job.syncType, job.deleteOrphans);
-		const authorize = async (current: typeof job, session: SessionPayload | null, reverse: boolean) => {
-			const refusal = await executionRefusal({
-				actor: session, createdBy: current.createdBy, teamId: current.teamId, permission: "storage:write",
-				serverIds: [current.sourceServerId, current.targetServerId],
-			});
-			if (refusal) throw new ForbiddenError(refusal);
-			assertDisjointSyncEndpoints(current);
-			const access = syncEndpointAccess(current.syncType, current.deleteOrphans, reverse);
-			const paths = await assertSyncEndpointsWithinReach([
-				{ serverId: current.sourceServerId, server: current.sourceServer, path: current.sourcePath, ...access.source },
-				{ serverId: current.targetServerId, server: current.targetServer, path: current.targetPath, ...access.target },
-			], session);
-			if (deleteOrphans && isProtectedDeleteTarget(current.targetPath)) throw new Error("Refusing mirror into a system directory");
-			const [sourcePath, targetPath] = paths ? paths.map(path => path.remotePath) : deleteOrphans
-				? await Promise.all([resolveSyncDirectory(current.sourceServer, current.sourcePath, controller.signal), resolveSyncDirectory(current.targetServer, current.targetPath, controller.signal)])
-				: [current.sourcePath, current.targetPath];
-			if (!sourcePath || !targetPath) throw new Error("Missing sync endpoint");
-			const sameHost = current.sourceServer.host.toLowerCase() === current.targetServer.host.toLowerCase()
-				&& current.sourceServer.port === current.targetServer.port;
-			assertDisjointSyncEndpoints({ ...current, sourcePath, targetPath,
-				targetServerId: sameHost ? current.sourceServerId : current.targetServerId });
-			if (deleteOrphans && isProtectedDeleteTarget(targetPath)) throw new Error(t("backend.sync.deleteTargetIsSystemDirectory"));
-			return { sourcePath, targetPath, sourceConnection: paths?.[0]?.credentials, targetConnection: paths?.[1]?.credentials, confined: !!paths || deleteOrphans };
-		};
-		const forwardPaths = await authorize(job, actor, false);
+		const forwardPaths = await authorizeLeg(job, actor, false, controller.signal);
 		const flags = rsyncFlagsForJob({
 			syncType: job.syncType,
 			deleteOrphans: job.deleteOrphans,
@@ -681,6 +739,7 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 
 		// Forward: source → target
 		const forward = await runOneWayRsync({
+			mirrorBinding: mirrorBinding(job), mirrorConsent,
 			jobId: runId,
 			checkOwnership: refresh,
 			onCleanupPending,
@@ -720,7 +779,7 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 					live = { ...account, permissions: PERMISSIONS.filter(p => sessionHasPermission(account, p) && sessionHasPermission(manual, p)),
 						roles: account.roles.filter(role => manual.roles.includes(role)) };
 				}
-				const paths = await authorize(current, live, true);
+				const paths = await authorizeLeg(current, live, true, controller.signal);
 				if (paths.sourcePath !== forwardPaths.sourcePath || paths.targetPath !== forwardPaths.targetPath) {
 					throw new ForbiddenError(t("backend.command.connectionChanged"));
 				}

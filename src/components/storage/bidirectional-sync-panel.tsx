@@ -21,6 +21,8 @@ import { RefreshCw } from "@/components/icons";
 import { syncResultLabel } from "./sync-result-label";
 import { SYNC_CANCEL_REQUESTED } from "@/lib/sync/cancel";
 
+type MirrorPreview = { revision: string; targetCount: number; deletions: number; percent: number; highLoss: boolean; targetPath: string };
+
 type ServerOption = { id: string; name: string; host: string | null };
 
 type SyncJobRow = {
@@ -95,7 +97,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
   // A run that deletes on its target is confirmed against the target it names (S3-P0-1).
-  const [pendingDestructive, setPendingDestructive] = useState<{ kind: "create" | "run" | "edit"; id?: string; target: string } | null>(null);
+  const [pendingDestructive, setPendingDestructive] = useState<{ kind: "create" | "run" | "edit"; id?: string; target: string; preview?: MirrorPreview; renew?: boolean } | null>(null);
   const [pendingCancel, setPendingCancel] = useState<{ id: string; label: string } | null>(null);
   const [editing, setEditing] = useState<SyncJobDraft | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
@@ -186,11 +188,14 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     }
   };
 
-  const runJob = async (id: string) => {
+  const runJob = async (id: string, preview?: MirrorPreview) => {
     setBusyId(id);
     setActionError(null);
     try {
-      await api.post(`/api/sync-jobs/${id}/run`);
+      if (preview) await api.post(`/api/sync-jobs/${id}/run`, undefined, { headers: {
+        "x-mirror-revision": preview.revision, "x-mirror-high-loss": preview.highLoss ? "1" : "0",
+      } });
+      else await api.post(`/api/sync-jobs/${id}/run`);
       await load();
     } catch (e) {
       setActionError(getErrorMessage(e, t("filesPage.syncJobs.runFailed")));
@@ -200,10 +205,15 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
     }
   };
 
-  const requestRun = (job: SyncJobRow) => {
+  const requestRun = async (job: SyncJobRow) => {
     // Two-way jobs never delete, whatever an older row has stored.
-    if (job.deleteOrphans && job.syncType !== "BIDIRECTIONAL") {
-      setPendingDestructive({ kind: "run", id: job.id, target: endpoint(job.targetServer, job.targetPath) });
+    if (job.deleteOrphans && job.syncType.toUpperCase() !== "BIDIRECTIONAL") {
+      setBusyId(job.id); setActionError(null);
+      try {
+        const preview = await api.post<MirrorPreview>(`/api/sync-jobs/${job.id}/run?preview=1`);
+        setPendingDestructive({ kind: "run", id: job.id, target: endpoint(job.targetServer, preview.targetPath), preview });
+      } catch (cause) { setActionError(getErrorMessage(cause, t("filesPage.syncJobs.runFailed"))); }
+      finally { setBusyId(null); }
       return;
     }
     void runJob(job.id);
@@ -663,16 +673,21 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
           <>
             <span className="block">{t(pendingDestructive?.kind === "run" ? "filesPage.syncJobs.deleteOrphansConfirmRun" : "filesPage.syncJobs.deleteOrphansConfirmCreate")}</span>
             <span className="mt-2 block break-all font-mono text-[var(--danger)]" data-testid="sync-delete-target">{pendingDestructive?.target ?? ""}</span>
+            {pendingDestructive?.preview && <span className="mt-2 block">{t("filesPage.syncJobs.lossPreview", {
+              count: pendingDestructive.preview.deletions, total: pendingDestructive.preview.targetCount, percent: pendingDestructive.preview.percent,
+            })}</span>}
+            {pendingDestructive?.preview?.highLoss && <span className="block">{t("filesPage.syncJobs.lossThreshold")}</span>}
             <span className="mt-2 block">{t("filesPage.syncJobs.deleteOrphansConfirmNote")}</span>
           </>
         }
         cancelLabel={t("common.cancel")}
-        confirmLabel={t(pendingDestructive?.kind === "run" ? "filesPage.syncJobs.deleteOrphansConfirmRunAction" : pendingDestructive?.kind === "edit" ? "filesPage.syncJobs.deleteOrphansConfirmEditAction" : "filesPage.syncJobs.deleteOrphansConfirmCreateAction")}
+        confirmLabel={t(pendingDestructive?.preview?.highLoss ? (pendingDestructive.renew ? "filesPage.syncJobs.approveLoss" : "filesPage.syncJobs.reviewLoss") : pendingDestructive?.kind === "run" ? "filesPage.syncJobs.deleteOrphansConfirmRunAction" : pendingDestructive?.kind === "edit" ? "filesPage.syncJobs.deleteOrphansConfirmEditAction" : "filesPage.syncJobs.deleteOrphansConfirmCreateAction")}
         busy={Boolean(pendingDestructive && busyId === (pendingDestructive.kind === "run" ? pendingDestructive.id : pendingDestructive.kind === "edit" ? `edit-${pendingDestructive.id}` : "create"))}
         onCancel={() => setPendingDestructive(null)}
         onConfirm={() => {
           if (!pendingDestructive) return;
-          if (pendingDestructive.kind === "run" && pendingDestructive.id) void runJob(pendingDestructive.id);
+          if (pendingDestructive.preview?.highLoss && !pendingDestructive.renew) setPendingDestructive({ ...pendingDestructive, renew: true });
+          else if (pendingDestructive.kind === "run" && pendingDestructive.id && pendingDestructive.preview) void runJob(pendingDestructive.id, pendingDestructive.preview);
           else if (pendingDestructive.kind === "edit") void saveEdit(true);
           else void createJob(true);
         }}

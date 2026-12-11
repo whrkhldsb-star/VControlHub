@@ -45,11 +45,6 @@ export interface AiInputAreaProps {
    * and a full-width notice when the mode is held back.
    */
   toolbar?: ReactNode;
-  /**
-   * Shift+Tab in the message box moves to the next permitted working mode. Returns false when it did not (server
-   * tools off, a single permitted mode): the key then moves focus back as usual.
-   */
-  onCycleMode?: () => boolean;
 }
 
 export function AiInputArea({
@@ -65,7 +60,6 @@ export function AiInputArea({
   handleSend,
   handleStopGeneration,
   toolbar,
-  onCycleMode,
 }: AiInputAreaProps) {
   const { t } = useI18n();
   const [slashOpen, setSlashOpen] = useState(false);
@@ -143,10 +137,11 @@ export function AiInputArea({
         </ActionButton>
         <input
           ref={fileInputRef}
+          aria-label={t("aiPage.uploadFileTitle", { types: allowedTypes })}
           type="file"
           multiple
           accept={buildAcceptString(attachments)}
-          className="hidden"
+          hidden
           onChange={(e) => {
             if (e.target.files) handleFileSelect(e.target.files);
             e.target.value = "";
@@ -161,13 +156,8 @@ export function AiInputArea({
             setSlashOpen(e.target.value.startsWith("/"));
           }}
           aria-label={t("aiPage.inputAria")}
-          aria-keyshortcuts={onCycleMode ? "Shift+Tab" : undefined}
           onKeyDown={(e) => {
             if (isImeComposition(e)) return;
-            if (e.key === "Tab" && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && onCycleMode) {
-              if (onCycleMode()) e.preventDefault();
-              return;
-            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               if (slashOpen) {

@@ -21,6 +21,9 @@ export const MAX_FULL_AUTO_TTL_MINUTES = 10_080;
 /** The window when none is chosen (an API client): half a working day. */
 export const DEFAULT_FULL_AUTO_TTL_MINUTES = 240;
 
+/** A second identical successful read round asks Full auto to finish in text. */
+export const FULL_AUTO_IDENTICAL_READ_ROUNDS = 2;
+
 /** How many changes one user turn may run automatically in `mode` (none outside AUTO / FULL_AUTO). */
 export function maxMutatingStepsForMode(mode: AiAutomationMode): number {
   if (mode === "FULL_AUTO") return MAX_MUTATING_STEPS_FULL_AUTO;

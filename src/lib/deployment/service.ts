@@ -17,6 +17,7 @@ import { classifyCommandRiskForTargets } from "@/lib/command/risk-classifier";
 import { auditUserAction } from "@/lib/audit/service";
 import { commandTemplateScopeWhere, seedBuiltinTemplates } from "@/lib/command-template/service";
 import { canReadTemplateBody } from "@/lib/command-template/visibility";
+import { localizeBuiltinTemplate } from "@/lib/command-template/builtin-labels";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { deploymentRunTeamWhere, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
@@ -280,10 +281,32 @@ function assertTemplateVariables(
     throw new ValidationError(apiCopy("apiCopy.deployment.template.variables.not.fully.filled.in.a18cdd6c", { v0: String(missing.join(", ")) }));
 }
 
+const templateOrder = [{ isBuiltin: "desc" }, { name: "asc" }, { id: "asc" }] satisfies Prisma.CommandTemplateOrderByWithRelationInput[];
+const templatePageSize = 200;
+
 export async function listDeploymentTemplates(session: SessionScope) {
   await seedBuiltinTemplates();
   const where = commandTemplateScopeWhere(session);
-  return prisma.commandTemplate.findMany({ ...(Object.keys(where).length > 0 ? { where } : {}), orderBy: [{ isBuiltin: "desc" }, { name: "asc" }], take: 200 });
+  return prisma.commandTemplate.findMany({ where, orderBy: templateOrder, take: templatePageSize });
+}
+
+/** The first and subsequent launch-picker pages use the same scope, body policy and localized labels. */
+export async function listDeploymentTemplatePage(session: SessionScope, translate: (key: string) => string, after?: string) {
+  await seedBuiltinTemplates();
+  const where = commandTemplateScopeWhere(session);
+  if (after && !await prisma.commandTemplate.findFirst({ where: { ...where, id: after }, select: { id: true } })) {
+    throw new ValidationError(apiCopy("apiCopy.alertIncident.invalidCursor"));
+  }
+  const rows = await prisma.commandTemplate.findMany({ where, orderBy: templateOrder, take: templatePageSize + 1,
+    ...(after && { cursor: { id: after }, skip: 1 }),
+    select: { id: true, name: true, description: true, isBuiltin: true, createdById: true, command: true, variables: true },
+  });
+  const canRead = sessionHasPermission(session, "command:read");
+  const templates = rows.slice(0, templatePageSize).map(row => {
+    const { id, name, description, variables } = localizeBuiltinTemplate(row, translate);
+    return { id, name, description, variables, command: row.isBuiltin || (canRead && canReadTemplateBody(row, session)) ? row.command : "" };
+  });
+  return { templates, nextCursor: rows.length > templatePageSize ? templates[templatePageSize - 1]!.id : null };
 }
 
 export async function createDeploymentRunFromTemplate(

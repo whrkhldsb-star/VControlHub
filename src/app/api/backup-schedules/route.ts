@@ -70,7 +70,7 @@ export async function PATCH(request: Request) {
             status: result.status,
           },
           undefined,
-          null,
+          result.teamId ?? null,
         );
         return NextResponse.json({ schedule: result });
       }
@@ -85,7 +85,7 @@ export async function PATCH(request: Request) {
           fields: Object.keys(updates),
         },
         undefined,
-        null,
+        result.teamId ?? null,
       );
       return NextResponse.json({ schedule: result });
     },

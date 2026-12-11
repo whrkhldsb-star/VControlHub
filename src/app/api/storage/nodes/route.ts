@@ -10,17 +10,18 @@ import { listStorageNodes } from "@/lib/storage/service";
 
 export const dynamic = "force-dynamic";
 
-const SUPPORTED_DRIVER_FILTERS = new Set(["LOCAL", "SFTP"]);
 const driverFilterSchema = z
   .object({
     driver: z
       .string()
       .trim()
       .transform((value) => value.toUpperCase())
-      .refine((value) => value === "" || SUPPORTED_DRIVER_FILTERS.has(value), "Unsupported storage node type")
+      .pipe(z.enum(["", "LOCAL", "SFTP"]))
       .optional(),
-  })
-  .transform((value) => value.driver ?? "");
+    cursor: z.string().min(1).max(128).optional(),
+    id: z.string().min(1).max(128).optional(),
+    limit: z.coerce.number().int().min(1).max(500).default(500),
+  });
 
 export async function GET(request: Request) {
   const operation = new URL(request.url).searchParams.get("operation") === "write" ? "write" : "read";
@@ -29,9 +30,10 @@ export async function GET(request: Request) {
     request,
     { ...guard, optionalTokenPermissions: ["storage:manage-node"], errorMessage: apiCopy("apiCopy.failed.to.read.storage.node.c8b339ff") },
     async ({ session }) => {
-      const driverFilter = parseSearchParams(request, driverFilterSchema);
+      const { driver: driverFilter, cursor, id, limit } = parseSearchParams(request, driverFilterSchema);
 
-      const storageNodes = await listStorageNodes(session, operation);
+      const page = await listStorageNodes(session, operation, { compact: true, id, after: cursor, driver: driverFilter || undefined, take: limit + 1, picker: true });
+      const storageNodes = page.slice(0, limit);
       const manage = sessionHasPermission(session, "storage:manage-node");
       const nodes = storageNodes
         .filter((node) => !driverFilter || node.driver === driverFilter)
@@ -51,7 +53,7 @@ export async function GET(request: Request) {
             : {}),
         }));
 
-      return NextResponse.json({ nodes });
+      return NextResponse.json({ nodes, ...(page.length > limit ? { nextCursor: storageNodes.at(-1)!.id } : {}) });
     },
   );
 }
