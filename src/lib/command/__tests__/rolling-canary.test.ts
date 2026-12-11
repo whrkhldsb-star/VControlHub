@@ -2,9 +2,11 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { executeTargets } from "../service-execution";
 import { recoverStaleRunningCommandRequests } from "../service-recovery";
+import { commandContentSha256, CommandContentChangedError } from "../reviewed-content";
 
 const mocks = vi.hoisted(() => ({
 	db: {
+		$executeRaw: vi.fn(), $queryRaw: vi.fn(),
 		$transaction: vi.fn(), commandRequest: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
 		commandTarget: { findUnique: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn() },
 		job: { findMany: vi.fn() }, serverAgentJob: { findMany: vi.fn() }, executionLog: { create: vi.fn() },
@@ -37,6 +39,7 @@ function fixture(count: number, rollout: { canaryFirst?: boolean; maxConcurrency
 		workerId: "old", workerHeartbeatAt: new Date(0), requesterId: "owner", approvals: [], executionLogs: [],
 		canaryFirst: false, maxConcurrency: 2, stopOnFailure: false, ...rollout };
 	const db = mocks.db;
+	db.$queryRaw.mockResolvedValue([]);
 	db.$transaction.mockImplementation(fn => fn(db));
 	db.commandRequest.findUnique.mockImplementation(() => structuredClone(req));
 	db.commandRequest.findMany.mockImplementation(() => [structuredClone(req)]);
@@ -66,6 +69,46 @@ function fixture(count: number, rollout: { canaryFirst?: boolean; maxConcurrency
 	};
 	return { req, targets, dispatched, finish, peak: () => peak, run: () => executeTargets(req.id, undefined, 0) };
 }
+
+it.each(["text", "target rows", "ordinal"])("uses the reviewed Agent timeout and refuses changed %s before filling another slot", async drift => {
+	const f = fixture(3);
+	const content = { ...f.req, command: "hostname", serverIds: f.targets.map(target => target.server.id) };
+	const lockedTargets = content.serverIds.map((serverId, dispatchOrder) => ({ id: `t${dispatchOrder}`, serverId, dispatchOrder }));
+	const review = { sha256: commandContentSha256(content, 46_000), executionTimeoutMs: 46_000 };
+	Object.assign(f.req, { idempotencyKey: "ai-hosted-action:card", policyEvidence: { reviewedCommand: review } });
+	mocks.db.$queryRaw.mockImplementation(async (query: TemplateStringsArray) => {
+		const sql = query.join("?");
+		if (sql.includes("FROM command_targets")) return lockedTargets;
+		if (sql.includes("FROM settings")) return [{ value: "46000" }];
+		return [{ ...content, review }];
+	});
+	const done = f.run();
+	await vi.waitFor(() => expect(f.dispatched).toEqual(["t0", "t1"]));
+	expect(mocks.agent).toHaveBeenCalledWith(expect.objectContaining({ command: "hostname", timeoutMs: 46_000 }));
+	if (drift === "text") content.command = "date";
+	if (drift === "target rows") lockedTargets[2]!.id = "replacement";
+	if (drift === "ordinal") lockedTargets[2]!.dispatchOrder = 1;
+	f.finish(0);
+	await vi.waitFor(() => expect(mocks.db.$queryRaw.mock.calls.filter(([query]) => query.join("?").includes("FROM command_targets"))).toHaveLength(2));
+	f.finish(1);
+	await expect(done).rejects.toBeInstanceOf(CommandContentChangedError);
+	expect(f.dispatched).toEqual(["t0", "t1"]);
+	expect(f.targets.map(target => target.status)).toEqual(["COMPLETED", "COMPLETED", "APPROVED"]);
+});
+
+it("retains the Agent result and fails only unstarted work when recovery cannot verify its review", async () => {
+	const f = fixture(2);
+	Object.assign(f.targets[0]!, { status: "RUNNING", executionChannel: "AGENT", outcomeUnknown: true });
+	mocks.db.serverAgentJob.findMany.mockResolvedValue([{
+		id: "job-0", commandTargetId: "t0", status: "COMPLETED", exitCode: 0, stdout: "saved", stderr: "", completedAt: new Date(),
+	}]);
+	mocks.enqueue.mockRejectedValueOnce(new CommandContentChangedError());
+	expect(await recoverStaleRunningCommandRequests()).toEqual({ recovered: 1 });
+	expect(f.req).toMatchObject({ status: "FAILED", executionEpoch: 1, workerId: null });
+	expect(f.targets[0]).toMatchObject({ status: "COMPLETED", stdout: "saved", outcomeUnknown: false });
+	expect(f.targets[1]).toMatchObject({ status: "FAILED", exitCode: 255, startedAt: null });
+	expect(mocks.db.executionLog.create.mock.calls.some(([{ data }]) => data.summary.includes("resuming"))).toBe(false);
+});
 
 it("reserves only ordinal zero until its successful exit", async () => {
 	const f = fixture(3, { canaryFirst: true }); const done = f.run();

@@ -42,6 +42,7 @@ import { maskOutputAtRestFor } from "./output-masker-settings";
 import { COMMAND_DETAIL_OUTPUT_TAIL_CHARS, fetchTargetOutputTails } from "./target-output";
 
 import { approvalEndpointSelect, approvalReceiptId, matchingApprovalReceiptIds, manualRunInitiator, manualRunKeyPrefix, manualRunPrefix } from "./approval-identity";
+import { hostedActionIdFromKey, matchesCommandReview, verifyLockedCommandContent, type CommandReview } from "./reviewed-content";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/ai/config-write-policy";
 import { expireSupersededScheduledRequest, scheduledRequestStanding } from "@/lib/scheduled-task/supersede";
@@ -95,10 +96,6 @@ function parseHostedActionParams(raw: string | null | undefined): Record<string,
   } catch {
     return {};
   }
-}
-
-function hostedActionIdFromKey(key: string | null | undefined): string | null {
-  return key?.startsWith("ai-hosted-action:") ? key.slice("ai-hosted-action:".length) : null;
 }
 
 function buildConfigReviewPreview(
@@ -264,10 +261,6 @@ async function assertCommandTargetServersInScope(
       operatingSystem: typeof server.operatingSystem === "string" && server.operatingSystem ? server.operatingSystem : "LINUX",
     };
   });
-}
-
-function toInitiatedByType(submissionMode: "user" | "assistant") {
-  return submissionMode === "assistant" ? "ASSISTANT" : "USER";
 }
 
 function deriveCommandOrigin(input: {
@@ -613,6 +606,7 @@ export type CreateCommandInternalOptions = {
   };
   /** Record endpoint receipt rows atomically on creation so dispatch verifies the reviewed endpoints even without human approval rows. */
   recordEndpointReceipts?: boolean;
+  reviewedCommand?: CommandReview;
   viaToken?: boolean;
   /** Explicit caller `command:execute` status for session-less internal callers (e.g. deployments/rollbacks). */
   submitterMayExecute?: boolean;
@@ -735,6 +729,7 @@ export async function createCommandRequest(
   const maxConcurrency = clampRolloutConcurrency(payload.maxConcurrency);
   const stopOnFailure = Boolean(payload.stopOnFailure);
   const rawKey = payload.idempotencyKey;
+  const reviewedCommand = internalOptions?.reviewedCommand;
   // Internal producers recover by their stable keys. A public submission must
   // never occupy those keys, even when it runs under the same service account.
   const storedKey = rawKey && source === "api"
@@ -785,6 +780,7 @@ export async function createCommandRequest(
       existingStopOnFailure === stopOnFailure;
     if (
       existing.command !== payload.command ||
+      (reviewedCommand && (!sameOrder || !sameRollout || !matchesCommandReview(existing.policyEvidence, reviewedCommand))) ||
       !sameSet ||
       (hasRolloutOrderSemantics && (!sameOrder || !sameRollout))
     ) {
@@ -838,7 +834,7 @@ export async function createCommandRequest(
     fresh: true,
   });
   const policies = policyResolution.policies;
-  const policyEvidence = buildPolicyEvidenceV1(policyResolution, origin);
+  const policyEvidence = { ...buildPolicyEvidenceV1(policyResolution, origin), ...(reviewedCommand && { reviewedCommand }) };
 
   let requiresApproval: boolean;
   let decisionSource: CommandDecisionSource | null = null;
@@ -964,9 +960,7 @@ export async function createCommandRequest(
         command: payload.command,
         reason: payload.reason,
         requesterId: payload.requesterId,
-        initiatedByType: toInitiatedByType(payload.submissionMode) as
-          | "USER"
-          | "ASSISTANT",
+        initiatedByType: payload.submissionMode === "assistant" ? "ASSISTANT" : "USER",
         origin,
         riskLevel: assessment.level,
         riskReasons: assessment.reasons,
@@ -990,7 +984,7 @@ export async function createCommandRequest(
       include: { targets: visibleTargets },
     });
     const playbookGuard = internalOptions?.reviewedPlaybookGuard;
-    const needsTransaction = Boolean(recordCreation || approveOnCreate || scheduledTaskGuard || playbookGuard || internalOptions?.recordEndpointReceipts);
+    const needsTransaction = Boolean(recordCreation || approveOnCreate || scheduledTaskGuard || playbookGuard || reviewedCommand || internalOptions?.recordEndpointReceipts);
     commandRequest = needsTransaction ? await prisma.$transaction(async tx => {
       let recordReceipts = Boolean(approveOnCreate || internalOptions?.recordEndpointReceipts);
       if (playbookGuard) {
@@ -1012,6 +1006,7 @@ export async function createCommandRequest(
         }
       }
       const created = await insert(tx);
+      if (reviewedCommand) await verifyLockedCommandContent(tx, created.id, created, { expected: reviewedCommand });
       if (recordReceipts) {
         const targets = await tx.commandTarget.findMany({
           where: { commandRequestId: created.id },
@@ -1039,9 +1034,7 @@ export async function createCommandRequest(
           },
         });
       }
-      if (recordCreation) {
-        await recordCreation(tx, created.id);
-      }
+      await recordCreation?.(tx, created.id);
       return created;
     }) : await insert(prisma);
   } catch (error) {
@@ -1064,7 +1057,7 @@ export async function createCommandRequest(
     // maintenance worker enqueues it on its next sweep. Throwing would tell
     // callers nothing was created while the command still runs (a deployment
     // or AI action marked failed, or a retry creating a second command).
-    await enqueueApprovedCommandExecution(
+    const enqueued = await enqueueApprovedCommandExecution(
       commandRequest.id,
       t("backend.command.enqueuedFromCreate"),
     ).catch((error) => {
@@ -1074,8 +1067,8 @@ export async function createCommandRequest(
       });
     });
 
-    // Notify requester that command execution has started; final status will be visible on the task row/logs.
-    notifyCommandResult(payload.requesterId, payload.title, "approved", commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
+    // A failed review can already have settled the request and notified the requester.
+    if (enqueued !== false) notifyCommandResult(payload.requesterId, payload.title, "approved", commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
   } else if (!internalOptions?.skipPendingNotification?.()) {
     // Notify admins about pending command approval
     notifyCommandPending(payload.requesterId, payload.title, commandRequest.teamId, commandRequest.id).catch((err) => { commandLogger.warn("notifyCommandPending failed", { error: err instanceof Error ? err.message : String(err) }); });
@@ -1210,6 +1203,7 @@ export async function reviewCommandRequest(
       throw new BusinessError(t("backend.command.alreadyReviewed"));
     }
     if (payload.approved) {
+      await verifyLockedCommandContent(tx, request.id, request);
       await tx.commandTarget.updateMany({
         where: { commandRequestId: payload.commandRequestId, status: "PENDING_APPROVAL" },
         data: { status: "APPROVED" },

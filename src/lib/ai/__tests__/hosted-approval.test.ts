@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
+import { commandContentSha256 } from "@/lib/command/reviewed-content";
 
 const prismaMock = vi.hoisted(() => ({
-	$transaction: vi.fn(),
+	$transaction: vi.fn(), setting: { findUnique: vi.fn(async () => ({ value: "300000" })) },
 	$queryRaw: vi.fn(),
 	aiHostedAction: {
 		create: vi.fn(),
@@ -50,12 +51,17 @@ const sshClientMock = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/command/service", () => commandServiceMock);
+vi.mock("@/lib/command/service", async () => ({ ...commandServiceMock, ...await import("@/lib/command/reviewed-content") }));
 vi.mock("@/lib/scheduled-task/service", () => scheduledTaskServiceMock);
 vi.mock("@/lib/playbook/service", () => playbookServiceMock);
 vi.mock("@/lib/server/agent-service", () => agentServiceMock);
 vi.mock("@/lib/ssh/client", () => sshClientMock);
 vi.mock("ssh2", () => ({ Client: vi.fn() }));
+
+function reviewed(requesterId: string, serverId: string, command: string) {
+	const sha256 = commandContentSha256({ requesterId, teamId: "team_a", serverIds: [serverId], command }, 300_000);
+	return { serverId, command, reviewedCommand: { sha256, executionTimeoutMs: 300_000 } };
+}
 
 describe("AI hosted action approvals", () => {
 	beforeEach(() => {
@@ -80,11 +86,7 @@ describe("AI hosted action approvals", () => {
 
 	it("routes administrator approval through a scoped CommandRequest instead of direct SSH", async () => {
 		const { approveHostedAction } = await import("../hosted-service");
-		const approver: { userId: string; roles: RoleKey[]; currentTeamId: string } = {
-			userId: "admin_1",
-			roles: ["admin"],
-			currentTeamId: "team_a",
-		};
+		const approver = { userId: "admin_1", roles: ["admin"] as RoleKey[], currentTeamId: "team_a" };
 		const action = {
 			id: "action_1",
 			status: "PENDING_APPROVAL",
@@ -95,7 +97,7 @@ describe("AI hosted action approvals", () => {
 			requesterId: "user_a",
 			teamId: "team_a",
 			serverId: "srv_1",
-			params: JSON.stringify({ serverId: "srv_1", command: "systemctl restart nginx" }),
+			params: JSON.stringify(reviewed("user_a", "srv_1", "systemctl restart nginx")),
 		};
 		prismaMock.aiHostedAction.findFirst.mockResolvedValue(action);
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
@@ -107,7 +109,7 @@ describe("AI hosted action approvals", () => {
 			where: { id: "action_1", teamId: "team_a" },
 		});
 		expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
-			where: { id: "action_1", status: "PENDING_APPROVAL", teamId: "team_a" },
+			where: expect.objectContaining({ id: "action_1", status: "PENDING_APPROVAL", teamId: "team_a", params: action.params }),
 			data: expect.objectContaining({ status: "EXECUTING", approverId: "admin_1", decisionSource: "REVIEWER" }),
 		});
 		expect(commandServiceMock.createCommandRequest).toHaveBeenCalledWith(
@@ -145,7 +147,7 @@ describe("AI hosted action approvals", () => {
 		prismaMock.aiHostedAction.findFirst.mockResolvedValue({
 			id: "action_1", status: "PENDING_APPROVAL", actionType: "execute_command", actionName: "Execute command",
 			riskLevel: "high", autoApproved: false, requesterId: "user_a", teamId: "team_a", serverId: "srv_1",
-			params: JSON.stringify({ serverId: "srv_1", command: "systemctl restart nginx" }),
+			params: JSON.stringify(reviewed("user_a", "srv_1", "systemctl restart nginx")),
 		});
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
 		prismaMock.aiHostedAction.updateMany.mockResolvedValue({ count: 0 });
@@ -552,7 +554,7 @@ describe("AI hosted action approvals", () => {
 		expect(stored).toEqual({
 			serverQuery: "prod", command: "systemctl restart nginx", reason: "AI requested restart", serverId: "srv_prod",
 			serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" },
-			// The reviewed endpoint of the bound server, re-checked under lock when the card is confirmed (P1-2).
+			reviewedCommand: reviewed("user_1", "srv_prod", "systemctl restart nginx").reviewedCommand,
 			targetEndpointFingerprints: [expect.stringMatching(/^[0-9a-f]{64}$/)],
 		});
 		expect(action).toMatchObject({ id: "action_1", serverId: "srv_prod", status: "PENDING_APPROVAL" });
@@ -591,11 +593,7 @@ describe("AI hosted action approvals", () => {
 
 	it("creates an assistant command request only after the requester confirms the AI action", async () => {
 		const { confirmHostedAction } = await import("../hosted-service");
-		const requester: { userId: string; roles: RoleKey[]; currentTeamId?: string | null } = {
-			userId: "user_1",
-			roles: ["admin"],
-			currentTeamId: null,
-		};
+		const requester = { userId: "user_1", roles: ["admin"] as RoleKey[], currentTeamId: null };
 		const action = {
 			id: "action_1",
 			status: "PENDING_APPROVAL",
@@ -606,7 +604,7 @@ describe("AI hosted action approvals", () => {
 			requesterId: "user_1",
 			teamId: "team_a",
 			serverId: "srv_prod",
-			params: JSON.stringify({ command: "systemctl restart nginx", reason: "AI requested restart", serverId: "srv_prod", serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" } }),
+			params: JSON.stringify({ ...reviewed("user_1", "srv_prod", "systemctl restart nginx"), reason: "AI requested restart", serverSnapshot: { id: "srv_prod", name: "prod-web", host: "10.0.0.8" } }),
 		};
 		prismaMock.aiHostedAction.findFirst.mockResolvedValue(action);
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
@@ -637,7 +635,7 @@ describe("AI hosted action approvals", () => {
 			}),
 		);
 		expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
-			where: { id: "action_1", status: "PENDING_APPROVAL" },
+			where: expect.objectContaining({ id: "action_1", status: "PENDING_APPROVAL", params: action.params }),
 			data: expect.objectContaining({ status: "EXECUTING", approverId: "user_1", decisionSource: "SELF_REVIEW" }),
 		});
 		expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith({
@@ -666,7 +664,7 @@ describe("AI hosted action approvals", () => {
 			serverId: "srv_prod",
 			conversationId: "conv_1",
 			toolCallId: null,
-			params: JSON.stringify({ command: "uptime", reason: "check", serverId: "srv_prod" }),
+			params: JSON.stringify({ ...reviewed("user_1", "srv_prod", "uptime"), reason: "check" }),
 		});
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
 		commandServiceMock.createCommandRequest.mockRejectedValueOnce(new Error("connection reset"));
@@ -934,7 +932,7 @@ describe("AI hosted action approvals", () => {
 			id: "action_custom", status: "PENDING_APPROVAL", actionType: "execute_command",
 			actionName: "Read status", riskLevel: "low", autoApproved: false,
 			requesterId: requester.userId, serverId: "srv_1", teamId: "team_a",
-			params: JSON.stringify({ command: "uptime", reason: "Check status" }),
+			params: JSON.stringify({ ...reviewed(requester.userId, "srv_1", "uptime"), reason: "Check status" }),
 		});
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
 		commandServiceMock.createCommandRequest.mockResolvedValue({ id: "request_1", requiresApproval: false });
@@ -947,7 +945,7 @@ describe("AI hosted action approvals", () => {
 			expect.objectContaining({ origin: "AI_CHAT" }),
 		);
 		expect(prismaMock.aiHostedAction.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-			where: { id: "action_custom", status: "PENDING_APPROVAL", teamId: "team_a" },
+			where: expect.objectContaining({ id: "action_custom", status: "PENDING_APPROVAL", teamId: "team_a" }),
 		}));
 	});
 
@@ -965,7 +963,7 @@ describe("AI hosted action approvals", () => {
 					definitionSha256: playbookDefinitionSha256({ steps: [], chainRetry: 0, teamId: "team_a" }),
 					riskInputsSha256: playbookRiskInputsSha256([], new Map()),
 				}
-				: { command: "uptime", playbookId: "pb_1" }),
+				: reviewed("user_1", "srv_1", "uptime")),
 		});
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: null, teamId: "team_a" });
 		prismaMock.playbook.findFirst.mockResolvedValue(playbook);
@@ -1207,7 +1205,7 @@ describe("AI hosted action approvals", () => {
 			requesterId: "ops_1",
 			teamId: "team_a",
 			serverId: "srv_1",
-			params: JSON.stringify({ serverId: "srv_1", command: "uptime" }),
+			params: JSON.stringify(reviewed("ops_1", "srv_1", "uptime")),
 		};
 		prismaMock.server.findFirst.mockResolvedValue({ osDialect: "debian", teamId: "team_a" });
 		// Live DB row narrowed pins to only srv_2 while stream started with srv_1

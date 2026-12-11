@@ -8,10 +8,10 @@ import { scanPinnedKnownHost } from "@/lib/ssh/known-hosts";
 import { runSshCommandProcess, type SshExecutionResult } from "./ssh-executor";
 import { runSsh2Command } from "./ssh2-executor";
 
-export async function getCommandRuntimeConfigValues() {
+export async function getCommandRuntimeConfigValues(reviewedTimeoutMs?: number) {
   const config = await getCommandRuntimeConfig();
   return {
-    executionTimeoutMs: config.executionTimeoutMs,
+    executionTimeoutMs: reviewedTimeoutMs ?? config.executionTimeoutMs,
     outputLimitBytes: config.outputLimitBytes,
     // Already running commands retain the heartbeat interval they started with.
     staleRunningAfterMs: Math.max(config.staleRunningAfterMs, config.executionTimeoutMs, 2 * MAX_COMMAND_HEARTBEAT_MS),
@@ -108,6 +108,7 @@ async function withSshTempDir<T>(prefix: string, run: (tempDir: string) => Promi
 }
 
 async function executeCommandOverSshWithKey(input: {
+  reviewedTimeoutMs?: number;
   beforeDispatch?: () => Promise<void>;
   host: string;
   port: number;
@@ -132,7 +133,7 @@ async function executeCommandOverSshWithKey(input: {
       ...buildSshCommonArgs(input, pinned),
       input.command,
     ];
-    const runtimeConfig = await getCommandRuntimeConfigValues();
+    const runtimeConfig = await getCommandRuntimeConfigValues(input.reviewedTimeoutMs);
     await input.beforeDispatch?.();
     return await runSshCommandProcess({
       command: "ssh",
@@ -146,6 +147,7 @@ async function executeCommandOverSshWithKey(input: {
 }
 
 async function executeCommandOverSshWithPassword(input: {
+  reviewedTimeoutMs?: number;
   beforeDispatch?: () => Promise<void>;
   host: string;
   port: number;
@@ -167,7 +169,7 @@ async function executeCommandOverSshWithPassword(input: {
       targetId: input.targetId,
       signal: input.signal,
       hostKeySha256: input.hostKeySha256 ?? null,
-      runtimeConfig: await getCommandRuntimeConfigValues(),
+      runtimeConfig: await getCommandRuntimeConfigValues(input.reviewedTimeoutMs),
     });
   }
   return withSshTempDir("app-ssh-known-hosts-", async (tempDir) => {
@@ -186,7 +188,7 @@ async function executeCommandOverSshWithPassword(input: {
       ...buildSshCommonArgs(input, pinned),
       input.command,
     ];
-    const runtimeConfig = await getCommandRuntimeConfigValues();
+    const runtimeConfig = await getCommandRuntimeConfigValues(input.reviewedTimeoutMs);
     await input.beforeDispatch?.();
     return await runSshCommandProcess({
       command: "sshpass",
@@ -200,6 +202,7 @@ async function executeCommandOverSshWithPassword(input: {
 }
 
 export async function executeCommandOverSsh(input: {
+  reviewedTimeoutMs?: number;
   beforeDispatch?: () => Promise<void>;
   host: string;
   port: number;

@@ -14,6 +14,8 @@
  *   service.ts             barrel re-export (this file, ~30 lines)
  */
 
+export { commandContentSha256, type CommandReview } from "./reviewed-content";
+
 export {
   recoverStaleRunningCommandRequests,
   recoverQueuedApprovedCommandRequests,

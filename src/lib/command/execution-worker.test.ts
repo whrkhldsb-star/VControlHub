@@ -40,6 +40,7 @@ vi.mock("@/lib/job/service", () => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    $transaction: (work: (tx: unknown) => Promise<unknown>) => work({ commandRequest: { findUnique: findUniqueCommandRequestMock } }),
     commandRequest: {
       findUnique: findUniqueCommandRequestMock,
     },
@@ -134,7 +135,7 @@ describe("command execution durable job worker", () => {
       );
     expect(findUniqueCommandRequestMock).toHaveBeenCalledWith({
       where: { id: "req-42" },
-      select: { teamId: true, requesterId: true, idempotencyKey: true, executionEpoch: true },
+      select: { teamId: true, requesterId: true, idempotencyKey: true, executionEpoch: true, policyEvidence: true },
     });
     });
 

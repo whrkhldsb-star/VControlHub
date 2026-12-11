@@ -80,7 +80,16 @@ describe("R10 behavioral integration checks", () => {
 		const executionLogFindMany = vi.fn().mockResolvedValue([{ id: existingId }]);
 		const executionLogCreateMany = vi.fn();
 		const commandTargetFindMany = vi.fn();
+		const { commandContentSha256 } = await import("../reviewed-content");
+		const content = { command: "uptime", teamId: "team_1", requesterId: "u_requester", serverIds: ["srv_1"] };
+		const review = { sha256: commandContentSha256(content, 60_000), executionTimeoutMs: 60_000 };
 		const tx = {
+			$queryRaw: vi.fn(async (query: TemplateStringsArray) => {
+				const sql = query.join("?");
+				if (sql.includes("FROM command_requests")) return [{ ...content, review }];
+				if (sql.includes("FROM command_targets")) return [{ id: "tgt_1", serverId: "srv_1", dispatchOrder: 0 }];
+				return [{ value: "60000" }];
+			}),
 			commandRequest: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
 			commandTarget: {
 				updateMany: vi.fn().mockResolvedValue({ count: 1 }),
@@ -105,6 +114,7 @@ describe("R10 behavioral integration checks", () => {
 						requesterId: "u_requester",
 						teamId: "team_1",
 						idempotencyKey: "ai-hosted-action:act_1",
+						policyEvidence: { reviewedCommand: review },
 						scheduledTaskRuns: [],
 					}),
 					findUniqueOrThrow: vi.fn().mockResolvedValue({

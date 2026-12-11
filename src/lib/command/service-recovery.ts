@@ -2,6 +2,7 @@ import { prisma } from "@/lib/db";
 import type { CommandHaltReason, CommandRequestStatus } from "@prisma/client";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import { COMMAND_EXECUTION_JOB_TYPE, enqueueCommandExecutionJob } from "./execution-queue";
+import { CommandContentChangedError } from "./reviewed-content";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import { t } from "@/lib/i18n/service-translations";
 import {
@@ -648,34 +649,29 @@ async function recoverOne(
 
     // Safe continuation: enqueue one fresh-epoch job in the SAME recovery transaction.
     if (remainingApprovedIds.length > 0 && !isCancelling && !haltReason) {
-      const resumeSummary = `Stale executor ${request.workerId ?? "unknown"} fenced at epoch ${nextEpoch}; resuming ${remainingApprovedIds.length} queued target(s).`;
-      await tx.executionLog.create({
-        data: {
-          commandRequestId: request.id,
-          serverId: null,
-          summary: resumeSummary,
-        },
-      });
-      await enqueueCommandExecutionJob(
-        { commandRequestId: request.id, executionEpoch: nextEpoch, summary: resumeSummary },
-        tx,
-      );
-      return { recovered: true, terminalized: false };
+      const summary = `Stale executor ${request.workerId ?? "unknown"} fenced at epoch ${nextEpoch}; resuming ${remainingApprovedIds.length} queued target(s).`;
+      try {
+        await enqueueCommandExecutionJob({ commandRequestId: request.id, executionEpoch: nextEpoch, summary }, tx);
+        await tx.executionLog.create({ data: { commandRequestId: request.id, serverId: null, summary } });
+        return { recovered: true, terminalized: false };
+      } catch (error) {
+        if (!(error instanceof CommandContentChangedError)) throw error;
+        // Preserve reconciled outcomes. Only the never-dispatched remainder lost its authorization to run.
+        await tx.commandTarget.updateMany({
+          where: { commandRequestId: request.id, status: { in: ["APPROVED", "PENDING_APPROVAL"] } },
+          data: { status: "FAILED", stderr: error.message, exitCode: 255, finishedAt: now },
+        });
+        for (const id of remainingApprovedIds) resolvedState.set(id, { status: "FAILED", exitCode: 255 });
+      }
     }
 
     // Otherwise every target is now terminal: settle parent atomically.
     const allStates = [...resolvedState.values()];
-    const allCompleted =
-      allStates.length > 0 && allStates.every((state) => state.status === "COMPLETED");
+    const allCompleted = allStates.length > 0 && allStates.every((state) => state.status === "COMPLETED");
     const hasFailureOrSkip =
       allStates.some((state) => state.status === "FAILED" || Boolean(state.skipReason)) ||
       Boolean(haltReason);
-    const finalStatus: CommandRequestStatus =
-      !hasFailureOrSkip && isCancelling
-        ? "CANCELLED"
-        : allCompleted
-          ? "COMPLETED"
-          : "FAILED";
+    const finalStatus: CommandRequestStatus = !hasFailureOrSkip && isCancelling ? "CANCELLED" : allCompleted ? "COMPLETED" : "FAILED";
 
     await tx.commandRequest.update({
       where: { id: request.id },

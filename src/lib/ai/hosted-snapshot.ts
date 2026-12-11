@@ -16,7 +16,7 @@ function strings(value: unknown): string[] {
 
 /** These bind the internal review; none is a user-facing approval detail. */
 export function publicHostedParams(params: Fields): Fields {
-  const { templateBodySource: _template, targetEndpointFingerprints: _endpoints,
+  const { templateBodySource: _template, targetEndpointFingerprints: _endpoints, reviewedCommand: _command,
     definitionSha256: _definition, riskInputsSha256: _risk, ...visible } = params;
   return visible;
 }

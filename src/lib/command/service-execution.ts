@@ -1,4 +1,5 @@
 import { matchingApprovalReceiptIds } from "./approval-identity";
+import { CommandContentChangedError, verifyLockedCommandContent } from "./reviewed-content";
 import { randomUUID } from "node:crypto";
 import type { CommandHaltReason, Prisma } from "@prisma/client";
 
@@ -117,6 +118,7 @@ const TARGET_EXECUTION_INCLUDE = {
 } as const;
 
 type TargetExecutionRow = Awaited<ReturnType<typeof prisma.commandTarget.findMany>>[number] & {
+  reviewedTimeoutMs?: number;
   server: {
     id: string;
     name: string;
@@ -260,7 +262,7 @@ export async function executeTarget(
     let result: SshExecutionResult | null = null;
     let fallbackReason: "AGENT_OFFLINE" | "AGENT_UNCLAIMED" | null = null;
     if (target.server.managementMode === "AGENT") {
-      const runtime = await getCommandRuntimeConfigValues();
+      const timeoutMs = target.reviewedTimeoutMs ?? (await getCommandRuntimeConfigValues()).executionTimeoutMs;
       lease?.throwIfAborted();
       const agentResult = await executeCommandWithAgent({
         serverId: target.server.id,
@@ -269,7 +271,7 @@ export async function executeTarget(
         expectedIdentity: { tokenHash: target.server.agentTokenHash, teamId: target.server.teamId, endpoint: target.server },
         onUnavailable: (reason) => { fallbackReason = reason; },
         command: target.commandRequest.command,
-        timeoutMs: runtime.executionTimeoutMs,
+        timeoutMs,
         signal,
       }).catch((error): SshExecutionResult & { authzRevoked?: boolean } => {
         if (error instanceof LeaseLostError) throw error;
@@ -382,6 +384,7 @@ export async function executeTarget(
       ...(connectionType === "SSH_KEY" && privateKey ? { privateKey } : {}),
       ...(connectionType === "PASSWORD" && password ? { password } : {}),
       command: target.commandRequest.command,
+      reviewedTimeoutMs: target.reviewedTimeoutMs,
       targetId: target.id,
       hostKeySha256: (target.server as { hostKeySha256?: string | null }).hostKeySha256,
       signal,
@@ -486,7 +489,6 @@ async function reconcileRejectedTarget(
 
 type ReservedBatch = {
   done: boolean;
-  waitingForInFlight: boolean;
   targets: TargetExecutionRow[];
   totalTargets: number;
 };
@@ -505,12 +507,14 @@ async function reserveNextEligibleTargets(
   expectedEpoch: number | undefined,
   activeTargetIds: ReadonlySet<string>,
 ): Promise<ReservedBatch> {
-  const reservedIds = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     await lockDispatchParent(tx, commandRequestId);
     const req = await tx.commandRequest.findUnique({
       where: { id: commandRequestId },
       select: {
         id: true,
+        idempotencyKey: true,
+        policyEvidence: true,
         status: true,
         executionEpoch: true,
         canaryFirst: true,
@@ -532,17 +536,26 @@ async function reserveNextEligibleTargets(
       },
     });
     if (!req) {
-      return { done: true, waitingForInFlight: false, ids: [] as string[], totalTargets: 0 };
+      return { done: true, targets: [], totalTargets: 0 };
     }
     if (expectedEpoch !== undefined && req.executionEpoch !== expectedEpoch) {
       throw new LeaseLostError(commandRequestId);
     }
     if (req.status !== "RUNNING") {
-      return { done: true, waitingForInFlight: false, ids: [] as string[], totalTargets: req.targets.length };
+      return { done: true, targets: [], totalTargets: req.targets.length };
     }
 
+    const reviewedTimeoutMs = await verifyLockedCommandContent(tx, commandRequestId, req, { reservationTargets: req.targets });
     const limit = clampRolloutConcurrency(req.maxConcurrency);
     const totalTargets = req.targets.length;
+    // Snapshot the actual transport input before releasing the locks that verified it.
+    const reserved = async (ids: string[]): Promise<ReservedBatch> => {
+      const targets = await tx.commandTarget.findMany({
+        where: { commandRequestId, id: { in: ids } }, include: TARGET_EXECUTION_INCLUDE,
+        orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
+      });
+      return { done: false, targets: targets.map(target => ({ ...target, reviewedTimeoutMs })), totalTargets };
+    };
     const queued = req.targets.filter((target) => target.status === "APPROVED" || target.status === "PENDING_APPROVAL");
     const foreignRunning = req.targets.filter(
       (target) => target.status === "RUNNING" && !activeTargetIds.has(target.id),
@@ -593,14 +606,14 @@ async function reserveNextEligibleTargets(
           },
         });
       }
-      return { done: true, waitingForInFlight: false, ids: [] as string[], totalTargets };
+      return { done: true, targets: [], totalTargets };
     };
 
     if (req.haltReason) {
       if (queued.length > 0) {
         return doLatchHalt(req.haltReason);
       }
-      return { done: true, waitingForInFlight: false, ids: [] as string[], totalTargets };
+      return { done: true, targets: [], totalTargets };
     }
 
     // Any settled target with an uncertain remote outcome (FAILED or CANCELLED
@@ -621,29 +634,19 @@ async function reserveNextEligibleTargets(
       }
       if (canary.status === "APPROVED" || canary.status === "PENDING_APPROVAL") {
         if (inFlightCount > 0) {
-          return { done: false, waitingForInFlight: true, ids: [] as string[], totalTargets };
+          return { done: false, targets: [], totalTargets };
         }
         const claimed = await tx.commandTarget.updateMany({
           where: { id: canary.id, status: { in: ["APPROVED", "PENDING_APPROVAL"] } },
           data: { status: "RUNNING", startedAt: new Date() },
         });
-        return {
-          done: false,
-          waitingForInFlight: claimed.count === 0,
-          ids: claimed.count > 0 ? [canary.id] : [],
-          totalTargets,
-        };
+        return claimed.count ? reserved([canary.id]) : { done: false, targets: [], totalTargets };
       }
       if (canary.status === "RUNNING" || canary.status === "CANCELLING") {
         if (!activeTargetIds.has(canary.id) && canary.status === "RUNNING" && !alreadyDispatchedRunning(canary)) {
-          return { done: false, waitingForInFlight: false, ids: [canary.id], totalTargets };
+          return reserved([canary.id]);
         }
-        return {
-          done: inFlightCount === 0,
-          waitingForInFlight: inFlightCount > 0,
-          ids: [] as string[],
-          totalTargets,
-        };
+        return { done: inFlightCount === 0, targets: [], totalTargets };
       }
       const canaryPassed =
         canary.status === "COMPLETED" && canary.exitCode === 0 && !canary.outcomeUnknown;
@@ -667,7 +670,7 @@ async function reserveNextEligibleTargets(
 
     const capacity = Math.max(0, limit - inFlightCount);
     if (capacity === 0) {
-      return { done: false, waitingForInFlight: true, ids: [] as string[], totalTargets };
+      return { done: false, targets: [], totalTargets };
     }
 
     const candidatesToStart: string[] = [];
@@ -688,38 +691,9 @@ async function reserveNextEligibleTargets(
       }
     }
 
-    if (candidatesToStart.length === 0) {
-      return {
-        done: inFlightCount === 0,
-        waitingForInFlight: inFlightCount > 0,
-        ids: [],
-        totalTargets,
-      };
-    }
-    return { done: false, waitingForInFlight: false, ids: candidatesToStart, totalTargets };
+    if (!candidatesToStart.length) return { done: inFlightCount === 0, targets: [], totalTargets };
+    return reserved(candidatesToStart);
   });
-
-  if (reservedIds.ids.length === 0) {
-    return {
-      done: reservedIds.done,
-      waitingForInFlight: reservedIds.waitingForInFlight,
-      targets: [],
-      totalTargets: reservedIds.totalTargets,
-    };
-  }
-
-  const rows = (await prisma.commandTarget.findMany({
-    where: { id: { in: reservedIds.ids } },
-    include: TARGET_EXECUTION_INCLUDE,
-    orderBy: [{ dispatchOrder: "asc" }, { id: "asc" }],
-  })) as TargetExecutionRow[];
-
-  return {
-    done: false,
-    waitingForInFlight: false,
-    targets: rows,
-    totalTargets: reservedIds.totalTargets,
-  };
 }
 
 export async function executeTargets(
@@ -775,7 +749,11 @@ export async function executeTargets(
       commandRequestId,
       expectedEpoch,
       new Set(active.keys()),
-    );
+    ).catch(async error => {
+      // A changed review blocks the next admission; peers already dispatched must save their outcomes first.
+      await Promise.allSettled(active.values());
+      throw error;
+    });
     totalCount = Math.max(totalCount, batch.totalTargets);
 
     for (const target of batch.targets) {
@@ -947,6 +925,7 @@ async function settleCommandRequest(
   commandRequestId: string,
   executorError?: string,
   expectedEpoch?: number,
+  onlyApproved = false,
 ) {
   const maskedExecutorError =
     executorError !== undefined
@@ -958,7 +937,7 @@ async function settleCommandRequest(
     if (maskedExecutorError !== undefined) {
       // Lock the parent first, in the same order as withdrawal and recovery.
       const active = await tx.commandRequest.updateMany({
-        where: { id: commandRequestId, status: { in: ["RUNNING", "CANCELLING", "APPROVED"] }, ...epochClause },
+        where: { id: commandRequestId, status: onlyApproved ? "APPROVED" : { in: ["RUNNING", "CANCELLING", "APPROVED"] }, ...epochClause },
         data: { workerHeartbeatAt: new Date() },
       });
       if (active.count) {
@@ -1090,17 +1069,15 @@ export async function enqueueApprovedCommandExecution(
       where: { commandRequestId, status: "PENDING_APPROVAL" },
       data: { status: "APPROVED" },
     });
-    const req = await tx.commandRequest.findUnique({
-      where: { id: commandRequestId },
-      select: { teamId: true, requesterId: true, executionEpoch: true },
-    });
+    // The queue reads the epoch and owner along with the review in this transaction.
+    const job = await enqueueCommandExecutionJob({ commandRequestId, summary }, tx);
     await tx.executionLog.create({ data: { commandRequestId, serverId: null, summary } });
-    const epoch = typeof req?.executionEpoch === "number" && req.executionEpoch > 0 ? req.executionEpoch : undefined;
-    await enqueueCommandExecutionJob(
-      { commandRequestId, summary, ...(epoch !== undefined ? { executionEpoch: epoch } : {}) },
-      tx,
-    );
-    return { teamId: req?.teamId ?? null, requesterId: req?.requesterId ?? null };
+    return { teamId: job.teamId, requesterId: job.createdBy };
+  }).catch(async error => {
+    if (!(error instanceof CommandContentChangedError)) throw error;
+    // The claim rolled back. Settle only if another claimant or withdrawal hasn't won since then.
+    await settleCommandRequest(commandRequestId, error.message, undefined, true);
+    return null;
   });
   if (outcome) {
     publishOperationTasksUpdated({

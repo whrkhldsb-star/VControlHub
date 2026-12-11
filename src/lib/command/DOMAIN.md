@@ -11,6 +11,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 | `service-requests.ts` | Create, preview, review, cancel, list: customer scoping, idempotency, the approval decision, endpoint receipts |
 | `service-execution.ts` | Enqueue, rollout reservation, per-target dispatch, request heartbeat, settlement, audit |
 | `service-recovery.ts` | Epoch-fenced recovery of stale `RUNNING` requests; re-queues stuck `APPROVED` ones |
+| `reviewed-content.ts` | Canonical `execute_command` digest and verification against locked request, targets and timeout |
 | `execution-queue.ts`, `execution-worker.ts`, `worker.ts` | Job payload and enqueue; job claim loop and lease heartbeat; maintenance sweep |
 | `risk-classifier.ts`, `sensitive-paths.ts` | Pure risk classifier and sensitive-path matcher |
 | `approval-policy.ts`, `approval-policy-settings.ts`, `risk-ack.ts`, `review-scope.ts`, `approval-identity.ts` | Approval decision and layered overrides; the acknowledgement rule; separation of duties; endpoint receipts |
@@ -37,10 +38,11 @@ Running shell commands on managed servers under change control. A `CommandReques
 3. **Approving a critical, denylisted or protected-config request needs an explicit acknowledgement** (`acknowledgeRisk` / `acknowledgeCritical`). Batch approval leaves such requests out.
 4. **Separation of duties.** Neither the requester nor the run's initiator may review the request. The exceptions are a reviewer with `team:manage`, or one with `command:approve` while the platform's self-review setting is `"approvers"` (`maySelfReviewCommands`). The caller (`src/app/requests/actions.ts`) checks `command:approve`; the service trusts it.
 5. **Review is scoped to the customer and to every target.** The approval compare-and-swap requires `PENDING_APPROVAL`, the reviewer's customer, and `targets: { every: <reviewer's target scope> }`.
-6. **Approval binds endpoints, not command text.**
+6. **Approval binds endpoints. AI `execute_command` also binds reviewed content.**
    - Approving writes one receipt per target into `ExecutionLog`, with id `approval-v2-<sha256>`. The hash covers the target, host, port, login, pinned host key, management mode, Agent token, customer, OS, connection type and key.
    - Dispatch recomputes the receipt, compares the live server row, and refuses on any change. Both checks run outside a lock.
-   - The command text has no digest. It is safe only because nothing updates `command` after creation. Keep it that way.
+   - `policyEvidence.reviewedCommand` carries the AI card's SHA-256 and timeout, independent of the conversation's lifetime. Check the request `FOR UPDATE`, every target in dispatch order `FOR SHARE` and the effective timeout (existing setting `FOR SHARE`) on creation, later approval, enqueue including recovery, and rollout reservation. Verify exact text, requester, customer, ordered server ids, rollout flags, concurrency and timeout. An older `execute_command` without evidence cannot run. Keep command text immutable for all origins.
+   - Read transport input before releasing the reservation locks. Both Agent and SSH use the verified timeout. Changed content stops new work, including recovery of queued peers; preserve already-dispatched outcomes. A transient database error can roll back enqueue for maintenance retry.
 7. **Authorization is re-checked live at dispatch.** `assertRequesterMayExecuteCommand` re-derives the user, their membership in the command's customer and their server scope, and requires `command:execute` when nobody approved. A denial latches `haltReason: "AUTHORIZATION_REVOKED"` and cancels the queued targets.
 8. **Dispatch is fenced.**
    - `lockDispatchParent` holds the `command-dispatch` advisory lock and the request row `FOR UPDATE`.
@@ -69,7 +71,7 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 - `src/lib/command/__tests__/`:
   - integration: `dispatch-transactions`, `execution-authorization`, `recovery-heartbeat`, `cross-process-cancellation`;
-  - unit: `rolling-canary`, `service-execution`, `service` (customer IDOR, idempotency, approval target scope, self-review), `cancellation`, `approval-policy*`, `risk-classifier`.
+  - unit: `reviewed-content`, `rolling-canary`, `service-execution`, `service` (customer IDOR, idempotency, approval target scope, self-review), `cancellation`, `approval-policy*`, `risk-classifier`.
 - `src/lib/command/execution-worker.test.ts`, `src/app/requests/__tests__/batch-review-action.test.ts`, `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`.
 - The acknowledgement rule: `src/lib/command/__tests__/critical-approval-acknowledgement.test.ts`; receipt versions: `legacy-password-receipt.test.ts`.
 

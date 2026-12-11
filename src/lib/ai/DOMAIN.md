@@ -12,7 +12,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 | `hosted-service.ts` | Hosted-action lifecycle: create, confirm, approve, reject, auto-execute, recovery, playbook queueing |
 | `hosted-command-builder.ts` | Tool call → shell command, including the embedded config probe and write programs |
 | `hosted-config-change.ts`, `config-write-policy.ts` | `modify_config` / `patch_config` preview, masked diff, secret-line change detection, explicit-ack rule |
-| `hosted-endpoint.ts` | Frozen endpoint fingerprints of a card's target servers |
+| `hosted-endpoint.ts`, `hosted-command-review.ts` | Frozen endpoint fingerprints, command content, edits and transactional hand-off |
 | `hosted-outcome.ts` | Copies a `CommandRequest` result onto the card and its tool message |
 | `hosted-disclosure.ts` | Who may see an action's output; the source record of each reply |
 | `execution-mode.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings, the auto-run decision, per-turn budgets, per-customer/tag policy |
@@ -33,7 +33,8 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
    - *Endpoints:* the proposal freezes one fingerprint per ordered target (host, port, login, connection type, key, management mode, Agent token, OS, customer, pinned host key). Every path that turns a card into a command request calls `assertFrozenHostedEndpoints(tx, …)` inside `createCommandRequest`'s transaction. It re-reads the `servers` rows `FOR SHARE` and refuses on any change. Cards without fingerprints are refused (fail closed).
    - *Playbooks:* a `run_playbook` card carries `definitionSha256` and `riskInputsSha256`. Execution takes the `playbook-lifecycle` advisory lock and the playbook row `FOR SHARE`. `queuePlaybookRunWithClient` (`src/lib/playbook/run-queue.ts`) then recomputes the digest and throws `ConflictError` on a mismatch, and `lockReviewedPlaybookRisk` re-checks the risk inputs.
    - *Schedules:* a `manage_cron` resume compares `taskRevisionSha256` under the task row's `FOR UPDATE` (`hosted-cron.ts`).
-   - `execute_command` cards have **no** content digest: their command is rebuilt and re-classified (invariant 3). `commandDigest` exists only for audit logs.
+   - *Commands:* `execute_command` stores `params.reviewedCommand` at proposal. The versioned SHA-256 covers exact shell text, ordered target ids, customer, requester, effective canary/concurrency/stop settings and execution timeout. Confirmation, approval and automatic execution verify the original and claim its exact params and target list. A missing digest (including an older pending card) or mismatch requires a new proposal; never generate evidence from an unverified card.
+   - Only the requester can explicitly submit `editedCommand` with confirmation. Verify the original first, then store `originalCommand`, the edited text, new digest and reclassified risk in the same claim. In the command transaction link only that unchanged claim and verify the persisted request. The receipt in `CommandRequest.policyEvidence` survives clearing the conversation. The queue and rollout reservations recompute it under lock (`../command/reviewed-content.ts`). The text-only `commandDigest` used for audit cannot authorize dispatch.
 2. **Decisions are compare-and-swap.** A card moves only through `updateMany({ where: { id, status: "PENDING_APPROVAL", ...scope } })` inside `withHostedActionMode`, which holds the conversation row `FOR SHARE` and re-reads the live mode. If no row was updated, someone else decided: stop.
 3. **Risk is re-classified from the final command** at proposal, confirmation and approval, and again by the command domain in `createCommandRequest`. Critical or protected changes need `acknowledgeCritical`.
 4. **Auto-run is decided twice, on fresh policy.** Every committing path reads policy with `fresh: true`. Inside the command transaction the mode, `decideAiAutoExecution` and the frozen endpoints are checked again, and the command domain skips approval only when the AI ceiling and the risk allow it. The per-turn budget (6 steps in Auto, 20 in Full auto) is counted in the database, and an unknown count counts as the maximum (`turn-budget.ts`).
@@ -52,6 +53,7 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 ## Tests
 
 - Behaviour tests: `src/lib/ai/__tests__/` (`execution-mode`, `chat-message-payload`, `openai-request-body`, `anthropic-sampling`, …).
+- `hosted-command-review.test.ts` and `../command/__tests__/reviewed-content.test.ts` exercise the proposal through the hand-off, including edits, legacy cards and changed queue inputs.
 - Integration tests: `hosted-history.integration.test.ts`, `conversation-team.integration.test.ts`, `ops/__tests__/action-receipts.integration.test.ts`.
 - Invariants 1–6: `playbook-and-schedule-proposal-integrity`, `frozen-endpoints-approval-and-budget` and `disclosure-reauthorization` cover digests, fingerprints, replay, budgets and pins; `config-patch-and-read-file-pages` covers the placeholder refusal; `full-auto-limits-and-provider-errors` covers modes (all in `src/lib/ai/__tests__/`).
 

@@ -27,6 +27,16 @@ describe("command OpenSSH host-key pin execution", () => {
     }
   });
 
+  it.each(["ssh", "sshpass", "ssh2"] as const)("keeps the reviewed timeout when %s loads later runtime settings", async transport => {
+    if (transport !== "ssh") setPasswordExecutorMode(transport);
+    mocks.runtime.mockResolvedValue({ executionTimeoutMs: 5000, outputLimitBytes: 4096, staleRunningAfterMs: 30_000, executionHeartbeatMs: 1000 });
+    await executeCommandOverSsh({ host: "example.com", port: 22, username: "ops", command: "hostname", reviewedTimeoutMs: 70_000,
+      ...(transport === "ssh" ? { privateKey: "key" } : { password: "secret" }) });
+    expect(transport === "ssh2" ? mocks.runSsh2Command : mocks.runSshCommandProcess).toHaveBeenCalledWith(expect.objectContaining({
+      runtimeConfig: expect.objectContaining({ executionTimeoutMs: 70_000, outputLimitBytes: 4096 }),
+    }));
+  });
+
   it("writes a matched known_hosts line and uses it for the actual key-based SSH process", async () => {
     mocks.scanPinnedKnownHost.mockResolvedValue("example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEexample");
     mocks.runtime.mockResolvedValue({ executionTimeoutMs: 1000, outputLimitBytes: 1000, staleRunningAfterMs: 1000, executionHeartbeatMs: 100 });

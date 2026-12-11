@@ -15,7 +15,7 @@ const prismaMock = vi.hoisted(() => ({
     updateMany: vi.fn(),
   },
   server: { findFirst: vi.fn(), findMany: vi.fn() },
-  setting: { findMany: vi.fn() },
+  setting: { findMany: vi.fn(), findUnique: vi.fn(async () => ({ value: "300000" })) },
   approvalPolicyOverride: { findMany: vi.fn() },
   aiMessage: { create: vi.fn(), upsert: vi.fn(), updateMany: vi.fn(), findMany: vi.fn(), deleteMany: vi.fn() },
   commandRequest: { findUnique: vi.fn(), findFirst: vi.fn() },
@@ -27,7 +27,7 @@ const sshClientMock = vi.hoisted(() => ({ buildSshParamsFromServer: vi.fn(), exe
 const auditMock = vi.hoisted(() => ({ auditUserAction: vi.fn() }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/command/service", () => commandServiceMock);
+vi.mock("@/lib/command/service", async () => ({ ...commandServiceMock, ...await import("@/lib/command/reviewed-content") }));
 vi.mock("@/lib/server/agent-service", () => agentServiceMock);
 vi.mock("@/lib/ssh/client", () => sshClientMock);
 vi.mock("@/lib/audit/service", () => auditMock);
@@ -152,13 +152,14 @@ describe("R20 hosted service", () => {
       await expect(propose("execute_command", { serverIds: ["srv_w1", "srv_w2"], command: "dir", reason: "r" })).rejects.toThrow(/Agent/);
     });
 
-    it("stores a single-target card exactly as before (no rollout, no target list)", async () => {
+    it("binds a single-target card without rollout or target list fields", async () => {
       await propose("execute_command", { serverId: "srv_a", canaryFirst: true, maxConcurrency: 3, command: "uptime", reason: "r" });
       const data = createdData();
       expect(data).not.toHaveProperty("targetServerIds");
       expect(data.params).toEqual({
         serverId: "srv_a", command: "uptime", reason: "r", serverSnapshot: { id: "srv_a", name: "name-srv_a", host: "10.0.0.5" },
         targetEndpointFingerprints: [expect.stringMatching(/^[0-9a-f]{64}$/)],
+        reviewedCommand: { sha256: expect.stringMatching(/^[0-9a-f]{64}$/), executionTimeoutMs: 300_000 },
       });
       const { buildAssistantCommandRequestPayload } = await import("../hosted-helpers");
       const payload = await buildAssistantCommandRequestPayload({ tool: await tool("execute_command"), args: data.params, userId: "u", serverId: "srv_a", teamId: "team_a" });
@@ -170,7 +171,7 @@ describe("R20 hosted service", () => {
 
     it("auto-executes a canaried multi-target run in FULL_AUTO and forwards its rollout", async () => {
       const { executeAutoHostedCommandAction } = await import("../hosted-service");
-      const { hostedEndpointFingerprint } = await import("../hosted-endpoint");
+      const action = await propose("execute_command", { serverIds: ["srv_a", "srv_b"], command: "uptime", reason: "r" });
       // The creation transaction re-reads the frozen targets FOR SHARE (P1-2): answer that read with the inventory.
       prismaMock.$queryRaw.mockImplementation(async (sql: TemplateStringsArray) => sql.join("?").includes("FROM servers")
         ? [inventory.srv_a, inventory.srv_b]
@@ -179,12 +180,8 @@ describe("R20 hosted service", () => {
         await record?.(prismaMock, "cmd_1");
         return { id: "cmd_1", requiresApproval: false, status: "APPROVED" };
       });
-      const params = {
-        serverId: "srv_a", serverIds: ["srv_a", "srv_b"], canaryFirst: true, stopOnFailure: true, maxConcurrency: 2, command: "uptime", reason: "r",
-        targetEndpointFingerprints: [hostedEndpointFingerprint(inventory.srv_a!), hostedEndpointFingerprint(inventory.srv_b!)],
-      };
       await executeAutoHostedCommandAction({
-        action: { id: "act_1", conversationId: "conv", toolCallId: "call", actionType: "execute_command", actionName: "Execute command", riskLevel: "medium", autoApproved: false, serverId: "srv_a", targetServerIds: ["srv_a", "srv_b"], teamId: "team_a", params: JSON.stringify(params) },
+        action,
         session: admin, streamStartMode: "FULL_AUTO", decisionSource: "AI_MODE_FULL_AUTO", effectiveRisk: "low", riskReasons: [],
       });
       expect(commandServiceMock.createCommandRequest).toHaveBeenCalledWith(
@@ -195,6 +192,7 @@ describe("R20 hosted service", () => {
 
     it("refuses at commit time when a target's layered ceiling forbids auto-execution", async () => {
       const { executeAutoHostedCommandAction } = await import("../hosted-service");
+      const action = await propose("execute_command", { serverIds: ["srv_a", "srv_b"], command: "uptime", reason: "r" });
       useInventory([server("srv_a"), server("srv_b", { policyTags: ["frozen"] })]);
       prismaMock.approvalPolicyOverride.findMany.mockResolvedValue([
         { id: "rule_1", version: 1, teamId: null, serverTag: "frozen", commandApprovalPolicy: null, aiCommandApprovalPolicy: null, deployApprovalPolicy: null, aiMaxAutomationMode: "confirm", aiFullAutoAllowCritical: null, description: null },
@@ -204,9 +202,8 @@ describe("R20 hosted service", () => {
         await record?.(prismaMock, "cmd_1");
         return { id: "cmd_1", requiresApproval: false, status: "APPROVED" };
       });
-      const params = { serverId: "srv_a", serverIds: ["srv_a", "srv_b"], canaryFirst: true, stopOnFailure: true, maxConcurrency: 2, command: "uptime", reason: "r" };
       await expect(executeAutoHostedCommandAction({
-        action: { id: "act_1", conversationId: "conv", toolCallId: "call", actionType: "execute_command", actionName: "Execute command", riskLevel: "medium", autoApproved: false, serverId: "srv_a", targetServerIds: ["srv_a", "srv_b"], teamId: "team_a", params: JSON.stringify(params) },
+        action,
         session: admin, streamStartMode: "FULL_AUTO", decisionSource: "AI_MODE_FULL_AUTO", effectiveRisk: "low", riskReasons: [],
       })).rejects.toThrow();
     });
@@ -227,11 +224,7 @@ describe("R20 hosted service", () => {
 
     it("decides inline confirmation with the targets' layered policy, not the platform's", async () => {
       const { confirmHostedAction } = await import("../hosted-service");
-      const action = {
-        id: "act_9", conversationId: "conv", toolCallId: "call", status: "PENDING_APPROVAL", actionType: "execute_command", actionName: "Execute command",
-        riskLevel: "medium", autoApproved: false, requesterId: "admin_1", teamId: "team_a", serverId: "srv_a", targetServerIds: [],
-        params: JSON.stringify({ serverId: "srv_a", command: "uptime", reason: "r" }),
-      };
+      const action = { ...await propose("execute_command", { serverId: "srv_a", command: "uptime", reason: "r" }), id: "act_9" };
       commandServiceMock.createCommandRequest.mockResolvedValue({ id: "cmd_9", requiresApproval: false, status: "APPROVED" });
 
       prismaMock.aiHostedAction.findFirst.mockResolvedValue(action);

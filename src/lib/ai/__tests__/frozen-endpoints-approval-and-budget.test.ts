@@ -55,7 +55,7 @@ vi.mock("@/lib/playbook/service", () => ({
   runPlaybook: vi.fn(),
   reconcileTerminalPlaybookJobs: vi.fn(),
 }));
-vi.mock("@/lib/command/service", () => ({ createCommandRequest: mocks.createCommandRequest, cancelCommandRequest: vi.fn() }));
+vi.mock("@/lib/command/service", async () => ({ ...await import("@/lib/command/reviewed-content"), createCommandRequest: mocks.createCommandRequest, cancelCommandRequest: vi.fn() }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction, auditSystemAction: vi.fn() }));
 vi.mock("@/lib/scheduled-task/service", () => ({
   listScheduledTasks: mocks.listScheduledTasks,
@@ -75,6 +75,7 @@ vi.mock("@/lib/api-token/authorization", async (importOriginal) => ({
   loadJobOwnerSession: mocks.loadJobOwnerSession,
 }));
 import { assertFrozenHostedEndpoints, hostedEndpointFingerprint, type HostedEndpointRow } from "@/lib/ai/hosted-endpoint";
+import { commandContentSha256 } from "@/lib/command/service";
 import { approveHostedAction, confirmHostedAction, createHostedAction, executeAutoHostedCommandAction } from "@/lib/ai/hosted-service";
 import { getToolByName } from "@/lib/ai/hosted-tools";
 import { countTurnAutomaticMutations } from "@/lib/ai/turn-budget";
@@ -109,6 +110,12 @@ function endpoint(id: string, overrides: Partial<HostedEndpointRow> = {}): Hoste
 
 const conversationRow = { hostingEnabled: true, automationMode: "ASSISTED", automationModeExpiresAt: null, pinnedServerIds: [] };
 
+function reviewedParams(command: string) {
+  const sha256 = commandContentSha256({ requesterId: session.userId, teamId: "team-1", serverIds: ["srv-1"], command }, 300_000);
+  return JSON.stringify({ serverId: "srv-1", command, reason: "r", targetEndpointFingerprints: [hostedEndpointFingerprint(endpoint("srv-1"))],
+    reviewedCommand: { sha256, executionTimeoutMs: 300_000 } });
+}
+
 function action(id: string, overrides: Row = {}): Row {
   return {
     id, conversationId: "conv-1", messageId: "a1", toolCallId: "call-1", serverId: "srv-1", targetServerIds: [], teamId: "team-1",
@@ -125,6 +132,7 @@ beforeEach(() => {
   mocks.prisma.$queryRaw.mockResolvedValue([conversationRow]);
   mocks.prisma.$executeRaw.mockResolvedValue(1);
   mocks.prisma.setting.findMany.mockResolvedValue([]);
+  mocks.prisma.setting.findUnique.mockResolvedValue({ value: "300000" });
   mocks.prisma.approvalPolicyOverride.findMany.mockResolvedValue([]);
   mocks.prisma.aiHostedAction.findMany.mockResolvedValue([]);
   mocks.prisma.aiHostedAction.updateMany.mockResolvedValue({ count: 1 });
@@ -189,7 +197,7 @@ describe("P1-2 a reviewed command never runs on a repointed server", () => {
     const server = endpoint("srv-1");
     const card = action("act-1", {
       status: "PENDING_APPROVAL", completedAt: null, toolCallId: null,
-      params: JSON.stringify({ serverId: "srv-1", command: "uptime", reason: "r", targetEndpointFingerprints: [hostedEndpointFingerprint(server)] }),
+      params: reviewedParams("uptime"),
     });
     mocks.prisma.aiHostedAction.findFirst.mockResolvedValue(card);
     mocks.prisma.server.findFirst.mockResolvedValue(server);
@@ -228,7 +236,7 @@ describe("P2-5 approval needs the critical acknowledgement on every branch", () 
 
   it("re-classifies the command being approved (a denylisted command recorded as medium)", async () => {
     mocks.prisma.aiHostedAction.findFirst.mockResolvedValue(action("act-1", {
-      status: "PENDING_APPROVAL", requesterId: "u1", effectiveRisk: "medium", params: JSON.stringify({ serverId: "srv-1", command: "rm -rf /" }),
+      status: "PENDING_APPROVAL", requesterId: "u1", effectiveRisk: "medium", params: reviewedParams("rm -rf /"),
     }));
     mocks.prisma.server.findFirst.mockResolvedValue(endpoint("srv-1"));
     await expect(approveHostedAction("act-1", approver)).rejects.toThrow(/确认风险|acknowledg/i);
@@ -266,7 +274,7 @@ describe("P2-6 the automatic-mutation budget belongs to the user turn", () => {
     const admin = { ...session, roles: ["admin" as const] };
     const run = () => executeAutoHostedCommandAction({
       action: { id: "act-1", conversationId: "conv-1", toolCallId: "call", actionType: "execute_command", actionName: "Execute command", riskLevel: "medium", autoApproved: false,
-        serverId: "srv-1", teamId: "team-1", params: JSON.stringify({ serverId: "srv-1", command: "uptime", reason: "r", targetEndpointFingerprints: [hostedEndpointFingerprint(server)] }) },
+        serverId: "srv-1", teamId: "team-1", params: reviewedParams("uptime") },
       // The in-memory counter of this (continuation) stream starts at 0: only the durable count knows the turn.
       session: admin, streamStartMode: "FULL_AUTO", decisionSource: "AI_MODE_FULL_AUTO", effectiveRisk: "low", riskReasons: [],
       mutatingStepsThisTurn: 0, userMessageId: "u-turn",

@@ -42,8 +42,8 @@ import {
 } from "@/lib/playbook/execution-definition";
 import { scheduledTaskRevisionSha256 } from "./hosted-cron";
 import { actionDisclosure, ASSISTANT_ORIGIN_SELECT, cardSourceDependencies, evaluateDisclosureDependencies, loadServerDisclosureGrants } from "./hosted-disclosure";
+import { freezeCommandReview, linkHostedCommand, prepareHostedCommand } from "./hosted-command-review";
 import {
-  assertFrozenHostedEndpoints,
   HOSTED_ENDPOINT_SELECT,
   hostedEndpointFingerprint,
   type HostedEndpointRow,
@@ -492,6 +492,7 @@ export async function createHostedAction(input: {
       ? multiTargets.map((target) => target.endpointFingerprint)
       : resolvedServer ? [hostedEndpointFingerprint(resolvedServer as Partial<HostedEndpointRow> & { id: string })] : [];
     params = { ...params, [TARGET_ENDPOINTS_PARAM]: fingerprints };
+    if (tool.actionType === "execute_command") params.reviewedCommand = await freezeCommandReview(parsed.data);
   }
   // Server-bound actions are gated by their targets' layered ceiling now. A playbook is gated by the ceiling of
   // every one of its command targets, and resuming a schedule by the ceiling of every target of the task (read
@@ -777,30 +778,6 @@ export async function executeSafeAction(
 
 
 // ── 审批操作 ──────────────────────────────────────────────
-
-/**
- * The tool wrapper approveHostedAction / confirmHostedAction both hand to
- * buildAssistantCommandRequestPayload (TR: duplicated verbatim in both tails).
- * Every field except name/description/parameters comes straight off the action
- * row so the assistant-issued metadata survives the approval hop.
- */
-function hostedActionTool(action: {
-  actionType: string;
-  actionName: string;
-  riskLevel: string;
-  autoApproved: boolean;
-}): HostedTool {
-  return {
-    name: action.actionType,
-    description: "",
-    parameters: {},
-    riskLevel: action.riskLevel as HostedTool["riskLevel"],
-    autoApproved: action.autoApproved,
-    // Both call sites have passed isHostedActionType() before reaching here.
-    actionType: action.actionType as HostedTool["actionType"],
-    actionName: action.actionName,
-  };
-}
 
 type HostedActionRef = { id: string; conversationId: string; toolCallId: string | null };
 type HostedArtifact = {
@@ -1236,18 +1213,13 @@ export async function executeAutoHostedCommandAction(input: {
   if (!action.serverId) throw new BusinessError(t("backend.ai.noTargetVpsBoundCannotCreateCommandRequest"));
   const params = storedRecord(action.params);
   const targetIds = hostedActionTargetIds({ serverId: action.serverId, targetServerIds: action.targetServerIds, params });
-  const commandRequestPayload = await buildAssistantCommandRequestPayload({
-    tool: hostedActionTool(action),
-    args: params,
-    userId: session.userId,
-    serverId: action.serverId,
-    teamId: action.teamId ?? session.currentTeamId ?? null,
-  });
+  const prepared = await prepareHostedCommand(action, params, session.userId, session.currentTeamId);
+  const { payload: commandRequestPayload, reviewedCommand } = prepared;
 
   const actionScope = session.currentTeamId
     ? { teamId: session.currentTeamId }
     : teamWhere(sessionForTeamScope(session)!);
-  const claimed = await claimPendingHostedAction(action, session, actionScope, "EXECUTING", {
+  const claimed = await claimPendingHostedAction(action, session, { ...prepared.where, ...actionScope }, "EXECUTING", {
     effectiveRisk: input.effectiveRisk,
     riskReasons: input.riskReasons,
     decisionSource: input.decisionSource,
@@ -1338,14 +1310,9 @@ export async function executeAutoHostedCommandAction(input: {
         if (!recheck.autoRun) {
           throw new BusinessError(t("backend.ai.hostedAuthorizationChanged"));
         }
-        // The targets must still be the endpoints that were reviewed (locked until this request commits).
-        await assertFrozenHostedEndpoints(tx, action.serverId, params);
-        await tx.aiHostedAction.updateMany({
-          where: { id: action.id },
-          data: { commandRequestId, modeAtDecision: resolved.effectiveMode },
-        });
+        await linkHostedCommand(tx, action, prepared, commandRequestId, resolved.effectiveMode);
       },
-      { origin: "AI_CHAT", decisionSource: input.decisionSource, recordEndpointReceipts: true },
+      { origin: "AI_CHAT", decisionSource: input.decisionSource, recordEndpointReceipts: true, reviewedCommand },
     );
   } catch (error) {
     await recordArtifactCreationError(action, error);
@@ -1490,14 +1457,8 @@ export async function approveHostedAction(
   if (!action.serverId) throw new BusinessError(t("backend.ai.noTargetVpsBoundCannotCreateCommandRequest"));
   requireCriticalAck();
 
-  const params = JSON.parse(action.params) as Record<string, unknown>;
-  const commandRequestPayload = await buildAssistantCommandRequestPayload({
-    tool: hostedActionTool(action),
-    args: params,
-    userId: action.requesterId,
-    serverId: action.serverId,
-    teamId: action.teamId ?? approver.currentTeamId ?? null,
-  });
+  const prepared = await prepareHostedCommand(action, storedRecord(action.params), action.requesterId, approver.currentTeamId);
+  const { payload: commandRequestPayload, reviewedCommand } = prepared;
   // The command as it would run now: a denylisted or critical command needs the acknowledgement too, whatever
   // the card recorded when it was proposed (unknown target systems are classified as Linux).
   let approvalTargets: Array<{ operatingSystem: string | null }> = [];
@@ -1524,7 +1485,7 @@ export async function approveHostedAction(
   // Atomic compare-and-swap first, as confirmHostedAction does: creating the
   // command before it let a rejection that won the swap leave a command
   // request behind that still ran.
-  const claimed = await claimPendingHostedAction(action, approver, actionScope, "EXECUTING", {
+  const claimed = await claimPendingHostedAction(action, approver, { ...prepared.where, ...actionScope }, "EXECUTING", {
     decisionSource: reviewDecisionSource,
   });
   if (claimed.count === 0) {
@@ -1543,13 +1504,10 @@ export async function approveHostedAction(
         currentTeamId: approver.currentTeamId ?? null,
       },
       undefined,
-      async (tx, commandRequestId) => {
-        // The endpoint receipts of this approval were read in this transaction: they must be the reviewed ones.
-        await assertFrozenHostedEndpoints(tx, action.serverId, params);
-        await tx.aiHostedAction.updateMany({ where: { id: actionId }, data: { commandRequestId } });
-      },
+      (tx, commandRequestId) => linkHostedCommand(tx, action, prepared, commandRequestId),
       {
         origin: "AI_CHAT",
+        reviewedCommand,
         recordEndpointReceipts: true,
         approveOnCreate: {
           approverId: approver.userId,
@@ -1605,7 +1563,7 @@ export async function confirmHostedAction(
     throw new BusinessError(t("backend.ai.listQueryToolsDoNotRequireCreatingA"));
   }
 
-  const rawParams = JSON.parse(action.params) as Record<string, unknown>;
+  const rawParams = storedRecord(action.params);
 
   if (isProtectedConfigAction(action.actionType, rawParams) && options?.acknowledgeCritical !== true) {
     throw new BusinessError(t("backend.ai.criticalAckRequired"));
@@ -1641,30 +1599,8 @@ export async function confirmHostedAction(
   if (missing) throw new ForbiddenError(t("backend.ai.permissionDenied.required", { permission: missing }));
   if (!action.serverId) throw new BusinessError(t("backend.ai.noTargetVpsBoundCannotCreateCommandRequest"));
 
-  // Strict editedCommand handling: execute_command ONLY, immutable serverId/serverQuery/serverSnapshot.
-  let effectiveParams = rawParams;
-  let edited = false;
-  if (options?.editedCommand !== undefined) {
-    const nextCmd = options.editedCommand;
-    if (!nextCmd.trim() || nextCmd.length > 10_000 || nextCmd.includes("\0")) {
-      throw new ValidationError(t("backend.ai.invalidActionParameters"));
-    }
-    const originalCommand = typeof rawParams.originalCommand === "string"
-      ? rawParams.originalCommand
-      : typeof rawParams.command === "string"
-        ? rawParams.command
-        : "";
-    effectiveParams = { ...rawParams, originalCommand, command: nextCmd };
-    edited = nextCmd !== originalCommand;
-  }
-
-  const commandRequestPayload = await buildAssistantCommandRequestPayload({
-    tool: hostedActionTool(action),
-    args: effectiveParams,
-    userId: requester.userId,
-    serverId: action.serverId,
-    teamId: action.teamId ?? requester.currentTeamId ?? null,
-  });
+  const prepared = await prepareHostedCommand(action, rawParams, requester.userId, requester.currentTeamId, options?.editedCommand);
+  const { payload: commandRequestPayload, params: effectiveParams, edited, reviewedCommand } = prepared;
 
   const serverRow = await prisma.server.findFirst({
     where: { id: action.serverId, teamId: action.teamId ?? requester.currentTeamId ?? null },
@@ -1709,7 +1645,7 @@ export async function confirmHostedAction(
   const claimed = await claimPendingHostedAction(
     action,
     requester,
-    actionScope,
+    { ...prepared.where, ...actionScope },
     willExecuteInline ? "EXECUTING" : "APPROVED",
     {
       ...(edited ? { params: JSON.stringify(effectiveParams) } : {}),
@@ -1732,13 +1668,10 @@ export async function confirmHostedAction(
       },
       { ...requester, currentTeamId: requester.currentTeamId ?? null },
       undefined,
-      async (tx, commandRequestId) => {
-        // Refuse a target repointed since the card was proposed (rows locked until this request commits).
-        await assertFrozenHostedEndpoints(tx, action.serverId, effectiveParams);
-        await tx.aiHostedAction.updateMany({ where: { id: actionId }, data: { commandRequestId } });
-      },
+      (tx, commandRequestId) => linkHostedCommand(tx, action, prepared, commandRequestId),
       {
         origin: "AI_CHAT",
+        reviewedCommand,
         recordEndpointReceipts: true,
         ...(runInlineSelfReview
           ? {

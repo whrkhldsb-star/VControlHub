@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { enqueueJob } from "@/lib/job/service";
 import { manualRunInitiator } from "./approval-identity";
+import { verifyLockedCommandContent } from "./reviewed-content";
 import { isRecord } from "@/lib/type-guards";
 
 export const COMMAND_EXECUTION_JOB_TYPE = "command.execution";
@@ -40,15 +41,18 @@ export async function enqueueCommandExecutionJob(input: {
 	commandRequestId: string;
 	executionEpoch?: number;
 	summary?: string;
-}, client: Prisma.TransactionClient = prisma) {
+}, client?: Prisma.TransactionClient): Promise<Awaited<ReturnType<typeof enqueueJob>>> {
 	const commandRequestId = input.commandRequestId?.trim();
 	if (!commandRequestId) throw new Error("Command execution task missing commandRequestId");
+	if (!client) return prisma.$transaction(tx => enqueueCommandExecutionJob(input, tx));
 	const request = await client.commandRequest.findUnique({
 		where: { id: commandRequestId },
-		select: { teamId: true, requesterId: true, idempotencyKey: true, executionEpoch: true },
+		select: { teamId: true, requesterId: true, idempotencyKey: true, executionEpoch: true, policyEvidence: true },
 	});
-	const executionEpoch = input.executionEpoch ?? request?.executionEpoch ?? 0;
-	const runInitiatorId = manualRunInitiator(request?.idempotencyKey ?? null);
+	if (!request) throw new Error("Command request not found");
+	const executionEpoch = input.executionEpoch ?? request.executionEpoch ?? 0;
+	await verifyLockedCommandContent(client, commandRequestId, request);
+	const runInitiatorId = manualRunInitiator(request.idempotencyKey);
 	return enqueueJob({
 		type: COMMAND_EXECUTION_JOB_TYPE,
 		title: `Execute command ${commandRequestId}`,
@@ -56,12 +60,12 @@ export async function enqueueCommandExecutionJob(input: {
 			commandRequestId,
 			executionEpoch,
 			summary: input.summary,
-			...(runInitiatorId && request ? { runInitiatorId, planAuthorId: request.requesterId } : {}),
+			...(runInitiatorId && { runInitiatorId, planAuthorId: request.requesterId }),
 			requestedAt: new Date().toISOString(),
 		},
 		priority: 0,
 		maxAttempts: 1,
-		teamId: request?.teamId ?? null,
-		createdBy: request?.requesterId ?? null,
+		teamId: request.teamId,
+		createdBy: request.requesterId,
 	}, client);
 }
