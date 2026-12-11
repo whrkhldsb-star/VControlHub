@@ -3,6 +3,7 @@ import { requirePagePermission } from "@/lib/auth/page-guard";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, isBackupType, listBackupRecords, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
 import { getLocalStorageBackupCoverage, type LocalStorageBackupCoverage } from "@/lib/backup/coverage";
+import { DELETABLE_BACKUP_STATUSES } from "@/lib/backup/record-actions";
 import { config } from "@/lib/config/env";
 import { getServerLocale, t as translate, type TFn } from "@/lib/i18n/translations";
 import { localizeStoredSentence } from "@/lib/i18n/stored-sentences";
@@ -17,7 +18,7 @@ import { RestoreBackupButton } from "./restore-backup-button";
 import { RetentionButton } from "./retention-button";
 import { RetryBackupRecordButton } from "./retry-backup-record-button";
 import { VoidBackupRecordButton } from "./void-backup-record-button";
-import { DeleteBackupRecordButton, DELETABLE_BACKUP_STATUSES } from "./delete-backup-record-button";
+import { DeleteBackupRecordButton } from "./delete-backup-record-button";
 import { Download } from "@/components/icons";
 import { OffsiteDryRunButton } from "./offsite-dry-run-button";
 import { BackupDrillButton } from "./backup-drill-button";
@@ -265,7 +266,7 @@ export default async function BackupsPage() {
 											<span>{t("backupsPage.records.download")}</span>
 										</a>
 									) : null}
-									{canCreate && DELETABLE_BACKUP_STATUSES.has(b.status) ? <DeleteBackupRecordButton backupId={b.id} filePath={b.filePath} /> : null}
+									{canCreate && DELETABLE_BACKUP_STATUSES.some((status) => status === b.status) ? <DeleteBackupRecordButton backupId={b.id} filePath={b.filePath} /> : null}
 								</div>
 							) : null}
 							{b.status !== "COMPLETED" && (canRestore || canCreate) ? (

@@ -319,24 +319,28 @@ describe("Round 15 Track C remediations", () => {
 	});
 
 	describe("C-03: AI chat orchestrator revalidates session inside lock and before SSE send", () => {
-		it("rechecks currentHostedSession inside withChatGeneration before persisting aiMessage and again post-commit before SSE send", () => {
+		it("rechecks context inside withChatGeneration before persisting aiMessage and again post-commit before SSE send", () => {
 			const content = readFileSync(
 				path.resolve(process.cwd(), "src/lib/ai/chat-orchestrator.ts"),
 				"utf8",
 			);
-			const execIdx = content.indexOf("await executeSafeAction(");
-			const lockIdx = content.indexOf("await withChatGeneration(input.conversationId, input.userMessageId", execIdx);
-			const inLockRecheckIdx = content.indexOf("await currentHostedSession(input);", lockIdx);
-			const persistIdx = content.indexOf("content: JSON.stringify(execution)", inLockRecheckIdx);
-			const postCommitRecheckIdx = content.indexOf("await currentHostedSession(input);", persistIdx);
-			const sendIdx = content.indexOf('type: "tool_result"', postCommitRecheckIdx);
+			const execIdx = content.indexOf("const execution = await executeSafeAction(");
+			const endIdx = content.indexOf("results.push(readResult);", execIdx);
 			expect(execIdx).toBeGreaterThan(-1);
-			expect(lockIdx).toBeGreaterThan(execIdx);
+			expect(endIdx).toBeGreaterThan(execIdx);
+			const action = content.slice(execIdx, endIdx);
+			const lockIdx = action.indexOf("await withChatGeneration(input.conversationId, input.userMessageId, async (tx) => {");
+			const inLockRecheckIdx = action.indexOf("await input.checkContext(tx);");
+			const firstWriteIdx = action.indexOf("await tx.aiMessage.create(");
+			const persistIdx = action.indexOf("content: JSON.stringify(execution)");
+			const commitIdx = action.indexOf("}, input.leaseToken);", lockIdx);
+			expect(lockIdx).toBeGreaterThan(-1);
 			expect(inLockRecheckIdx).toBeGreaterThan(lockIdx);
-			expect(persistIdx).toBeGreaterThan(inLockRecheckIdx);
-			expect(postCommitRecheckIdx).toBeGreaterThan(persistIdx);
-			expect(sendIdx).toBeGreaterThan(postCommitRecheckIdx);
-			expect(content).toContain("redacted: true");
+			expect(firstWriteIdx).toBeGreaterThan(inLockRecheckIdx);
+			expect(action.slice(firstWriteIdx, persistIdx)).toContain("content: JSON.stringify({ success: false, data: null, error: withheldMessage, redacted: true })");
+			expect(persistIdx).toBeGreaterThan(firstWriteIdx);
+			expect(commitIdx).toBeGreaterThan(persistIdx);
+			expect(action.slice(commitIdx)).toMatch(/await input\.checkContext\(\);\s*input\.send\(\{\s*type: "tool_result"/);
 		});
 	});
 });

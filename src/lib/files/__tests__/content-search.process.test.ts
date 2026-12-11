@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -31,7 +31,10 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/ssh/client", () => ({
   execRemoteCommand: vi.fn(async ({ command }: { command: string }) => {
-    const result = spawnSync("sh", ["-c", command], { encoding: "utf8", timeout: 20_000 });
+    // Git for Windows can truncate a long -c argument. The full 100-file
+    // batch also starts several GNU utilities per file on this host.
+    const result = spawnSync("sh", ["-s"], { input: command, encoding: "utf8", timeout: process.platform === "win32" ? 60_000 : 20_000 });
+    if (result.error) throw result.error;
     return { stdout: result.stdout, stderr: result.stderr, exitCode: result.status };
   }),
 }));
@@ -39,8 +42,13 @@ vi.mock("@/lib/ssh/client", () => ({
 import { searchFileContents } from "../content-search";
 
 const hasGrep = spawnSync("sh", ["-c", "command -v grep >/dev/null && test -d /proc/self/fd"]).status === 0;
-const remoteRoot = (name: string) => process.platform === "win32"
-  ? spawnSync("cygpath", ["-au", name], { encoding: "utf8" }).stdout.trim() : name;
+function remoteRoot(name: string) {
+  if (process.platform !== "win32") return name;
+  const result = spawnSync("sh", ["-c", 'cygpath -au -- "$1"', "sh", name], { encoding: "utf8" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`cygpath failed for ${name}: ${result.stderr}`);
+  return result.stdout.trim();
+}
 
 describe.skipIf(!hasGrep)("content search roots and symlinks (real files)", () => {
   let base: string;
@@ -48,7 +56,9 @@ describe.skipIf(!hasGrep)("content search roots and symlinks (real files)", () =
   let outside: string;
 
   beforeAll(() => {
-    base = mkdtempSync(join(tmpdir(), "vch-content-search-"));
+    // Expand Windows' short TEMP spelling before adding the test symlinks. MSYS may
+    // otherwise map it to /tmp in one child and to the drive path in the next.
+    base = mkdtempSync(join(realpathSync.native(tmpdir()), "vch-content-search-"));
     root = join(base, "root");
     outside = join(base, "outside");
     mkdirSync(join(root, "docs"), { recursive: true });
@@ -122,7 +132,7 @@ describe.skipIf(!hasGrep)("content search roots and symlinks (real files)", () =
       expect(response.results).toHaveLength(100);
       expect(response.truncated).toBe(false);
     }
-  }, 60_000); // Executes two full remote batches; spawning GNU utilities is slower under Git for Windows.
+  }, process.platform === "win32" ? 150_000 : 60_000); // Runs two full remote snippet batches.
 
   it("returns every listed SFTP match with its snippets, not only the first 20", async () => {
     const some = join(base, "some");

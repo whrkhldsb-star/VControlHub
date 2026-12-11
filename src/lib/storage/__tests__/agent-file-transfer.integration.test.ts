@@ -44,7 +44,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
       userId: id,
       username: id,
       roles: ["admin"],
-      permissions: ["storage:manage-node", "storage:write", "storage:read"],
+      permissions: ["storage:manage-node", "storage:write", "storage:read", "share:create"],
       currentTeamId: id,
       mustChangePassword: false,
     };
@@ -52,6 +52,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
     let dir: string, nodeId: string, hub: string, token: string, sessionId: string;
     let http: Server, agent: ChildProcess | undefined;
     let disconnectAfterChunk = false;
+    let successfulPolls = 0;
     const operations = new Map<string, string>();
     const resumeOffsets: number[] = [];
     async function start(writable: boolean) {
@@ -60,21 +61,28 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
         JSON.stringify({ hub, token, root: join(dir, "shared"), writable }),
         { mode: 0o600 },
       );
-      agent = spawn(binary!, ["-config", join(dir, "config.json")], {
-        env: { ...process.env, SSL_CERT_FILE: join(dir, "cert.pem") },
-        stdio: "ignore",
+      // seenAt is throttled and may still belong to the previous process on restart.
+      const previousPolls = successfulPolls;
+      const child = spawn(binary!, ["-config", join(dir, "config.json")], {
+        env: {
+          ...process.env, SSL_CERT_FILE: join(dir, "cert.pem"),
+          ...(process.platform === "win32" && { GODEBUG: [process.env.GODEBUG, "x509sslcertoverrideplatform=1"].filter(Boolean).join(",") }),
+        },
+        stdio: ["ignore", "ignore", "pipe"],
       });
-      let connected = false;
+      agent = child;
+      let stderr = "", startupError = "";
+      child.stderr.setEncoding("utf8").on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-8192); });
+      child.once("error", error => { startupError = error.message; });
       for (let i = 0; i < 100; i++) {
         const share = await prisma.agentFileShare.findUniqueOrThrow({ where: { storageNodeId: nodeId } });
-        if (share.seenAt && share.writable === writable) {
-          connected = true;
-          break;
+        if (startupError || child.exitCode !== null || child.signalCode !== null) {
+          throw new Error(`file Agent failed before pairing (${startupError || child.signalCode || child.exitCode}): ${stderr}`);
         }
-        if (agent.exitCode !== null) throw new Error("file Agent exited before pairing");
+        if (successfulPolls > previousPolls && share.seenAt && share.writable === writable) return;
         await delay(100);
       }
-      expect(connected).toBe(true);
+      throw new Error(`file Agent timed out before pairing: ${stderr}`);
     }
     beforeAll(async () => {
       const database = new URL(process.env.DATABASE_URL!);
@@ -104,7 +112,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
         { stdio: "ignore" },
       );
       await prisma.team.create({ data: { id, slug: id, name: id } });
-      await prisma.identityTemplate.create({ data: { id, name: id, permissions: ["storage:read", "storage:write", "api-token:manage"] } });
+      await prisma.identityTemplate.create({ data: { id, name: id, permissions: ["storage:read", "storage:write", "api-token:manage", "share:create"] } });
       await prisma.user.create({
         data: {
           id,
@@ -166,6 +174,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1" || !binary)(
             const previousOp = previous && operations.get(previous.id);
             if (previousOp === "begin") resumeOffsets.push(previous.result.offset);
             if (response.ok) {
+              successfulPolls++;
               const { job } = JSON.parse(raw);
               if (job) operations.set(job.id, job.operation.op);
             }

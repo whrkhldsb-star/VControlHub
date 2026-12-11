@@ -1,7 +1,6 @@
 import { cleanupEndpoint, encodeSyncRun, readSyncRun, type SyncRunReceipt } from "./run-receipt";
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
-import { t as pageT } from "@/lib/i18n/translations";
 /**
  * Sync service — execution layer (R28 god-file split).
  *
@@ -347,7 +346,7 @@ async function assertSyncSourceUsable(input: {
 	};
 	const [source, target] = await Promise.all([roster(input.sourceSsh, input.sourcePath, identities.sourceIdentity),
 		identities.targetIdentity ? roster(input.targetSsh, input.targetPath, identities.targetIdentity) : undefined]);
-	if (!source.entries.size && target?.entries.size) throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
+	if (!source.entries.size && target?.entries.size) throw new ConflictError(t("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
 	const plan = mirrorDeletionPlan([...(input.mirrorBinding ?? []), input.sourcePath, input.targetPath, probe.stdout,
 		missing ? "absent" : prepared.stdout], source, missing ? undefined : target);
 	if (!input.inspectOnly || input.mirrorConsent) checkMirrorConsent(plan, input.mirrorConsent);
@@ -356,7 +355,7 @@ async function assertSyncSourceUsable(input: {
 		assertSyncRemoteSucceeded(created, "target mkdir");
 		const pins = mirrorDirectoryIdentities(input.sourcePath, probe.stdout, input.targetPath, created.stdout);
 		const newTarget = await roster(input.targetSsh, input.targetPath, pins.targetIdentity);
-		if (newTarget.entries.size) throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
+		if (newTarget.entries.size) throw new ConflictError(t("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
 		return { ...pins, sourceRoster: source.digest, sourceManifest: source.manifest, targetRoster: newTarget.digest, displacedRoster: newTarget.displaced, plan };
 	}
 	return { ...identities, sourceRoster: source.digest, sourceManifest: source.manifest, targetRoster: target?.digest, displacedRoster: target?.displaced, plan };
@@ -397,8 +396,8 @@ type MirrorConsent = { revision: string; highLoss: boolean };
 const mirrorBinding = (job: RunJob) => [job.id, String(job.updatedAt?.getTime()), job.teamId ?? "", endpointIdentity(job)];
 
 function checkMirrorConsent(plan: ReturnType<typeof mirrorDeletionPlan>, consent?: MirrorConsent) {
-	if (consent && consent.revision !== plan.revision) throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
-	if (plan.highLoss && !consent?.highLoss) throw new ConflictError(pageT("filesPage.syncJobs.lossStopped", currentCopyLocale() ?? "en", { count: plan.deletions, percent: plan.percent }));
+	if (consent && consent.revision !== plan.revision) throw new ConflictError(t("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
+	if (plan.highLoss && !consent?.highLoss) throw new ConflictError(t("filesPage.syncJobs.lossStopped", currentCopyLocale() ?? "en", { count: plan.deletions, percent: plan.percent }));
 }
 
 /** Both preview and transfer use the same live actor, physical roots and per-operation grants. */
@@ -427,7 +426,7 @@ async function authorizeLeg(current: RunJob, session: SessionPayload | null, rev
 export async function previewMirrorRun(id: string, actor: SessionPayload, expectedUpdatedAt: Date, consent?: MirrorConsent) {
 	const job = await getSyncJobForExecution(id);
 	if (!job || job.updatedAt.getTime() !== expectedUpdatedAt.getTime() || !effectiveDeleteOrphans(job.syncType, job.deleteOrphans)) {
-		throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
+		throw new ConflictError(t("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
 	}
 	const signal = AbortSignal.timeout(45_000);
 	const paths = await authorizeLeg(job, job.teamId && seesAllCustomers(actor) ? { ...actor, currentTeamId: job.teamId } : actor, false, signal);

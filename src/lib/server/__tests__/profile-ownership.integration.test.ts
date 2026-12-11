@@ -33,11 +33,12 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("server prof
   });
 
   it("selects exactly one default drive per customer across concurrent onboarding", async () => {
-    const create = (teamId: string, index: number) => createServerProfile({
-      name: teamId + index, host: teamId + index + ".test", username: "ops", password: "fixture", connectionType: "PASSWORD",
+    // Public literals pass the real customer host check without depending on DNS; SSH is doubled above.
+    const create = (teamId: string, host: string) => createServerProfile({
+      name: `${teamId}-${host}`, host, username: "ops", password: "fixture", connectionType: "PASSWORD",
     }, { currentTeamId: teamId });
-    await create(teams[0]!, 0);
-    await Promise.all([create(teams[1]!, 0), create(teams[1]!, 1)]);
+    await create(teams[0]!, "93.184.216.31");
+    await Promise.all([create(teams[1]!, "93.184.216.32"), create(teams[1]!, "93.184.216.33")]);
     for (const teamId of teams) expect(await prisma.storageNode.count({ where: { teamId, isDefault: true } })).toBe(1);
   });
 

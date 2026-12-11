@@ -744,29 +744,32 @@ func (s share) handle(op operation) (result, error) {
 			return out, err
 		}
 		defer parent.Close()
-		f, err := (share{root: parent}).openRegular(path.Base(tmp), os.O_RDWR)
+		pinned := share{root: parent}
+		published, err := s.publishVerifiedUpload(op, parent, path.Base(tmp))
+		if err != nil {
+			return out, err
+		}
+		// NTFS settles ChangeTime when the last writer closes. Take the receipt
+		// from the public name now, but only if it still names the file we hashed.
+		name := path.Base(op.Path)
+		f, err := pinned.openRegular(name, os.O_RDONLY)
 		if err != nil {
 			return out, err
 		}
 		defer f.Close()
-		hash := sha256.New()
-		n, err := io.Copy(hash, operationReader{op, f})
+		info, err = f.Stat()
 		if err != nil {
 			return out, err
 		}
-		if n != op.Size || hex.EncodeToString(hash.Sum(nil)) != op.Digest {
+		if !os.SameFile(published, info) {
 			return out, changed
 		}
-		if err := s.publishChecked(op, parent, f, path.Base(tmp)); err != nil {
-			return out, err
-		}
-		info, err = parent.Lstat(path.Base(op.Path))
+		e, err := pinned.metadata(name, info, f)
 		if err != nil {
 			return out, err
 		}
-		e, err := (share{root: parent}).metadata(path.Base(op.Path), info, f)
 		out.Entry = &e
-		return out, err
+		return out, nil
 	default:
 		return out, invalid
 	}
@@ -813,6 +816,27 @@ func (s share) cleanup(now time.Time) {
 			return
 		}
 	}
+}
+
+// Return the staged handle's identity only after publishing and closing it.
+func (s share) publishVerifiedUpload(op operation, parent *os.Root, tmp string) (_ fs.FileInfo, err error) {
+	f, err := (share{root: parent}).openRegular(tmp, os.O_RDWR)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { err = errors.Join(err, f.Close()) }()
+	hash := sha256.New()
+	n, err := io.Copy(hash, operationReader{op, f})
+	if err != nil {
+		return nil, err
+	}
+	if n != op.Size || hex.EncodeToString(hash.Sum(nil)) != op.Digest {
+		return nil, changed
+	}
+	if err := s.publishChecked(op, parent, f, tmp); err != nil {
+		return nil, err
+	}
+	return f.Stat()
 }
 
 // Capture the checked regular file under a private name and recheck it. A writer

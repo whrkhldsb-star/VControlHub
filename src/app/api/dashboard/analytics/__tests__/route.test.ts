@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mocks } = vi.hoisted(() => ({
@@ -6,10 +7,10 @@ const { mocks } = vi.hoisted(() => ({
     sessionHasPermission: vi.fn(),
     hourlyServerUsage: vi.fn(),
     dailyAuditActivity: vi.fn(),
-    storageAccess: vi.fn(),
+    getStorageAccessCapabilities: vi.fn<typeof import("@/lib/storage/access-control").getStorageAccessCapabilities>(),
     prisma: {
       server: { findMany: vi.fn() },
-      downloadTask: { findMany: vi.fn() },
+      $queryRaw: vi.fn<(...args: Parameters<typeof Prisma.sql>) => Promise<unknown[]>>(),
       imageUpload: { findMany: vi.fn() },
     },
   },
@@ -19,7 +20,10 @@ vi.mock("@/lib/auth/api-session", () => ({ requireApiSession: mocks.requireApiSe
   isSessionPayload: (value: unknown) => Boolean(value),
 }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: mocks.sessionHasPermission }));
-vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: mocks.storageAccess }));
+vi.mock(import("@/lib/storage/access-control"), async (importOriginal) => ({
+  ...await importOriginal(), // Use the real getStorageAccessCapabilityKey for batched decisions.
+  getStorageAccessCapabilities: mocks.getStorageAccessCapabilities,
+}));
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ error: vi.fn(), warn: vi.fn(), info: vi.fn() }) }));
 // The grouped statements themselves run against PostgreSQL in
@@ -32,6 +36,13 @@ vi.mock("@/lib/dashboard/analytics-queries", () => ({
 const route = await import("../route");
 
 const session = { userId: "u1", username: "viewer", roles: ["viewer"], currentTeamId: "team_a" };
+const readable = { canRead: true, canWrite: false, canDelete: false };
+const denied = { ...readable, canRead: false };
+
+function downloadQuery() {
+  expect(mocks.prisma.$queryRaw).toHaveBeenCalledTimes(1);
+  return Prisma.sql(...mocks.prisma.$queryRaw.mock.calls[0]!);
+}
 
 describe("/api/dashboard/analytics", () => {
   beforeEach(() => {
@@ -41,7 +52,8 @@ describe("/api/dashboard/analytics", () => {
     mocks.hourlyServerUsage.mockResolvedValue([]);
     mocks.dailyAuditActivity.mockResolvedValue([]);
     mocks.prisma.server.findMany.mockResolvedValue([]);
-    mocks.prisma.downloadTask.findMany.mockResolvedValue([]);
+    mocks.prisma.$queryRaw.mockResolvedValue([]);
+    mocks.getStorageAccessCapabilities.mockResolvedValue(new Map());
     mocks.prisma.imageUpload.findMany.mockResolvedValue([]);
   });
 
@@ -84,6 +96,8 @@ describe("/api/dashboard/analytics", () => {
     expect(body).not.toHaveProperty("imageBed");
     expect(mocks.hourlyServerUsage).toHaveBeenCalled();
     expect(mocks.dailyAuditActivity).not.toHaveBeenCalled();
+    expect(mocks.prisma.$queryRaw).not.toHaveBeenCalled();
+    expect(mocks.getStorageAccessCapabilities).not.toHaveBeenCalled();
   });
 
   it("reads the usage of the servers the strict server filter allows, and downloads/audit/image-bed by teamId", async () => {
@@ -110,21 +124,24 @@ describe("/api/dashboard/analytics", () => {
       where: {
         AND: [
           { teamId: "team_a" },
-          expect.objectContaining({ OR: expect.any(Array) }),
+          expect.objectContaining({ team: { deletedAt: null }, OR: expect.arrayContaining([
+            { userAccess: { none: { userId: "u1" } } },
+            { userAccess: { some: { userId: "u1", canRead: true } } },
+          ]) }),
         ],
       },
       select: { id: true },
     });
     expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), ["srv_1", "srv_2"]);
     expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), "team_a");
-    expect(mocks.prisma.downloadTask.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ teamId: "team_a", server: expect.objectContaining({ AND: expect.any(Array) }) }),
-      }),
-    );
+    const downloads = downloadQuery();
+    expect(downloads.sql).toContain('d."teamId" = ?');
+    expect(downloads.sql).toContain('s."teamId" = ?');
+    expect(downloads.sql).toContain('a."canRead" = true');
+    expect(downloads.values).toEqual(expect.arrayContaining([session.currentTeamId, session.userId]));
     expect(mocks.prisma.imageUpload.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ teamId: "team_a", userId: "u1" }),
+        where: expect.objectContaining({ teamId: "team_a", team: { deletedAt: null }, userId: "u1" }),
       }),
     );
   });
@@ -133,11 +150,20 @@ describe("/api/dashboard/analytics", () => {
     mocks.sessionHasPermission.mockReturnValue(true);
     mocks.requireApiSession.mockResolvedValue({ ...session, roles: ["admin"], currentTeamId: null });
 
-    await route.GET(new Request("http://local/api/dashboard/analytics?type=all"));
+    const response = await route.GET(new Request("http://local/api/dashboard/analytics?type=all"));
 
+    expect(response.status).toBe(200);
     expect(mocks.prisma.server.findMany).not.toHaveBeenCalled();
     expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), null);
     expect(mocks.dailyAuditActivity).toHaveBeenCalledWith(expect.any(Date), null);
+    const downloads = downloadQuery();
+    expect(downloads.sql).toContain('owner.id = d."teamId" AND owner."deletedAt" IS NOT NULL');
+    expect(downloads.sql).toContain('t.id = s."teamId" AND t."deletedAt" IS NOT NULL');
+    expect(downloads.sql).not.toMatch(/(?:d|s)\."teamId" = \?|user_server_access/);
+    const { where } = mocks.prisma.imageUpload.findMany.mock.calls[0]![0];
+    expect(where).toMatchObject({ team: { isNot: { deletedAt: { not: null } } } });
+    expect(where).not.toHaveProperty("teamId");
+    expect(where).not.toHaveProperty("userId");
   });
 
   it.each([
@@ -167,45 +193,55 @@ describe("/api/dashboard/analytics", () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ servers: [], audit: [], downloads: [], imageBed: [] });
-    expect(mocks.prisma.server.findMany).toHaveBeenCalledWith({ where: { AND: { id: { in: [] } } }, select: { id: true } });
+    expect(mocks.prisma.server.findMany.mock.calls[0]![0].where).toMatchObject({ AND: { id: { in: [] } } });
     expect(mocks.hourlyServerUsage).toHaveBeenCalledWith(expect.any(Date), []);
     expect(mocks.dailyAuditActivity).not.toHaveBeenCalled();
+    expect(downloadQuery().sql).toMatch(/\bFALSE\b[\s\S]*\bAND\s*\(FALSE\)/);
+    expect(mocks.prisma.imageUpload.findMany.mock.calls[0]![0].where).toMatchObject({ id: { in: [] } });
   });
 
-  it("files download tasks under their application-time (Asia/Shanghai) day", async () => {
+  it("adds readable download group counts by application-time day, oldest first", async () => {
     mocks.sessionHasPermission.mockImplementation((_session, permission: string) => permission === "storage:read");
-    // 01:00 on 2026-08-02 in Beijing is still 2026-08-01 in UTC.
-    const server = () => ({ storageNode: { id: "node", basePath: "/data" } });
-    mocks.storageAccess.mockImplementation(async ({ relativePath }) => ({ allowed: relativePath !== "private" }));
-    mocks.prisma.downloadTask.findMany.mockResolvedValueOnce([
-      { id: "d1", targetPath: "/data/public", server: server(), status: "COMPLETED", createdAt: new Date("2026-08-01T17:00:00.000Z") },
-      { id: "d2", targetPath: "/data/public", server: server(), status: "FAILED", createdAt: new Date("2026-08-01T15:00:00.000Z") },
-      { id: "d3", targetPath: "/data/private", server: server(), status: "FAILED", createdAt: new Date("2026-08-01T15:00:00.000Z") },
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-08-03T00:00:00Z"));
+    const drive = { id: "direct", basePath: "/data" };
+    mocks.prisma.$queryRaw.mockResolvedValueOnce([
+      { ...drive, targetPath: "/data/public", day: "2026-08-02", status: "COMPLETED", count: 5 },
+      { ...drive, targetPath: "/data/public", day: "2026-08-01", status: "FAILED", count: 2 },
+      { ...drive, targetPath: "/data/shared", day: "2026-08-02", status: "COMPLETED", count: 3 },
+      { ...drive, targetPath: "/data/private", day: "2026-08-01", status: "FAILED", count: 70 },
     ]);
+    mocks.getStorageAccessCapabilities.mockResolvedValueOnce(new Map([
+      ["direct:public", readable], ["direct:shared", readable], ["direct:private", denied],
+    ]));
 
     const body = await (await route.GET(new Request("http://local/api/dashboard/analytics?type=downloads"))).json();
 
+    expect(downloadQuery().values).toEqual(expect.arrayContaining(["Asia/Shanghai", new Date("2026-07-27T00:00:00Z")]));
     expect(body.downloads).toEqual([
-      { date: "2026-08-01", completed: 0, failed: 1, running: 0, pending: 0 },
-      { date: "2026-08-02", completed: 1, failed: 0, running: 0, pending: 0 },
+      { date: "2026-08-01", completed: 0, failed: 2, running: 0, pending: 0 },
+      { date: "2026-08-02", completed: 8, failed: 0, running: 0, pending: 0 },
     ]);
   });
 
-  it("continues beyond a page of denied tasks and checks the selected agent drive", async () => {
+  it("checks direct and agent drive targets in one batch before counting downloads", async () => {
     mocks.sessionHasPermission.mockImplementation((_session, permission: string) => permission === "storage:read");
-    const row = (id: string, agentStorageNodeId: string | null) => ({
-      id, status: "PENDING", createdAt: new Date("2026-08-01T00:00:00Z"), targetPath: "/data/project",
-      agentStorageNodeId, server: {
-        storageNode: { id: "direct", basePath: "/data" }, agentFileShares: [{ node: { id: "agent", basePath: "/data" } }],
-      },
-    });
-    mocks.storageAccess.mockImplementation(async ({ storageNodeId }) => ({ allowed: storageNodeId === "agent" }));
-    mocks.prisma.downloadTask.findMany
-      .mockResolvedValueOnce(Array.from({ length: 100 }, (_, i) => row(String(i).padStart(3, "0"), null)))
-      .mockResolvedValueOnce([row("100", "agent"), row("101", "removed")]);
+    const day = "2026-08-01";
+    mocks.prisma.$queryRaw.mockResolvedValueOnce([
+      { id: "direct", basePath: "/data", targetPath: "/data/project", day, status: "PENDING", count: 100 },
+      { id: "agent", basePath: "/mnt/drive", targetPath: "/mnt/drive/project", day, status: "PENDING", count: 4 },
+      { id: "agent", basePath: "/mnt/drive", targetPath: "/mnt/drive/ungranted", day, status: "RUNNING", count: 2 },
+    ]);
+    mocks.getStorageAccessCapabilities.mockResolvedValueOnce(new Map([["direct:project", denied], ["agent:project", readable]]));
+
     const body = await (await route.GET(new Request("http://local/api/dashboard/analytics?type=downloads"))).json();
-    expect(body.downloads).toEqual([{ date: "2026-08-01", pending: 1, running: 0, completed: 0, failed: 0 }]);
-    expect(mocks.prisma.downloadTask.findMany.mock.calls[1]![0].where.id).toEqual({ gt: "099" });
-    expect(mocks.storageAccess).toHaveBeenCalledWith(expect.objectContaining({ storageNodeId: "agent", relativePath: "project" }));
+
+    expect(mocks.getStorageAccessCapabilities).toHaveBeenCalledTimes(1);
+    expect(mocks.getStorageAccessCapabilities).toHaveBeenCalledWith({ session, targets: [
+      { storageNodeId: "direct", relativePath: "project" },
+      { storageNodeId: "agent", relativePath: "project" },
+      { storageNodeId: "agent", relativePath: "ungranted" },
+    ] });
+    expect(body.downloads).toEqual([{ date: day, pending: 4, running: 0, completed: 0, failed: 0 }]);
   });
 });

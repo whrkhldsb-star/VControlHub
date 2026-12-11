@@ -12,6 +12,7 @@ import { zh as shareTokenApiZh, en as shareTokenApiEn } from "./dictionaries/sha
 import { zh as vpsBackupApiZh, en as vpsBackupApiEn } from "./dictionaries/vps-backup-api";
 import { zh as apiCopyZh, en as apiCopyEn } from "./dictionaries/api-copy";
 import { zh as filesZh, en as filesEn } from "./dictionaries/files-page";
+import { zh as sharesZh, en as sharesEn } from "./dictionaries/shares";
 import { zh as storageZh, en as storageEn } from "./dictionaries/storage-page";
 import { zh as auditZh, en as auditEn } from "./dictionaries/audit";
 import { zh as operationTasksZh, en as operationTasksEn } from "./dictionaries/operation-tasks";
@@ -26,9 +27,11 @@ import { type Locale } from "./core";
 import { currentCopyLocale } from "./api-copy";
 import { makeT } from "./make-t";
 
-const fileActionCopy = (files: Record<string, string>, storage: Record<string, string>) => Object.fromEntries([
-	...Object.entries(files).filter(([key]) => key.startsWith("filesPage.move.")),
+const fileActionCopy = (files: Record<string, string>, storage: Record<string, string>, shares: Record<string, string>) => Object.fromEntries([
+	...Object.entries(files).filter(([key]) => key.startsWith("filesPage.move.") ||
+		key === "filesPage.syncJobs.previewChanged" || key === "filesPage.syncJobs.lossStopped"),
 	...Object.entries(storage).filter(([key]) => key.startsWith("storagePage.action.")),
+	...Object.entries(shares).filter(([key]) => key === "sharesPage.purge.changed"),
 ]);
 // The task centre's failure summary names a job by its type, as the page's badges do.
 const jobTypeCopy = (operationTasks: Record<string, string>) => Object.fromEntries(
@@ -39,7 +42,7 @@ const auditChainTargetCopy = (audit: Record<string, string>) => Object.fromEntri
 );
 
 const zh: Record<string, string> = {
-	...fileActionCopy(filesZh, storageZh),
+	...fileActionCopy(filesZh, storageZh, sharesZh),
 	...jobTypeCopy(operationTasksZh),
 	...auditChainTargetCopy(auditZh),
 	...aiChatApiZh, ...apiCommonZh, ...backendServicesZh, ...downloadsApiZh,
@@ -51,7 +54,7 @@ const zh: Record<string, string> = {
 };
 
 const en: Record<string, string> = {
-	...fileActionCopy(filesEn, storageEn),
+	...fileActionCopy(filesEn, storageEn, sharesEn),
 	...jobTypeCopy(operationTasksEn),
 	...auditChainTargetCopy(auditEn),
 	...aiChatApiEn, ...apiCommonEn, ...backendServicesEn, ...downloadsApiEn,

@@ -399,7 +399,7 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("requires an empty
 	const db = new URL(process.env.DATABASE_URL!);
 	if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/test|audit|_ci/.test(db.pathname)) throw new Error("Requires a loopback test database");
 	db.searchParams.delete("schema");
-	const name = "r408_test_" + randomUUID().replaceAll("-", "");
+	const name = "r408_" + randomUUID().replaceAll("-", "") + "_test";
 	const sql = (database: URL, query: string) => execFileSync("psql", [database.href, "-Xq", "-v", "ON_ERROR_STOP=1", "-c", query], { stdio: "pipe" });
 	const root = await mkdtemp(path.join(tmpdir(), "vch-target-schema-"));
 	roots.push(root);
@@ -417,12 +417,16 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("requires an empty
 		await mkdir(migration, { recursive: true });
 		await writeFile(path.join(migration, "migration.sql"), "CREATE UNIQUE INDEX u ON entries(id);");
 		expect(check().status).toBe(0);
-		// An empty selected schema in a populated database is not a fresh installation.
 		sql(scratch, "CREATE TABLE public.entries(id int)");
-		expect(check().stderr).toContain("not empty");
+		const unrelated = check();
+		expect(unrelated.status, unrelated.stderr).toBe(0);
+		sql(scratch, "CREATE TABLE billing.entries(id int)");
+		const untracked = check();
+		expect(untracked.status).toBe(1);
+		expect(untracked.stderr).toContain("not empty");
 		sql(scratch, "CREATE TABLE billing._prisma_migrations(migration_name text, checksum text, finished_at timestamp, rolled_back_at timestamp)");
 		const pending = check();
 		expect(pending.status).not.toBe(0);
-		expect(pending.stderr).toContain("001_existing");
+		expect(pending.stderr).toContain("Pending migration 001_existing contains destructive or unrecognised SQL");
 	} finally { sql(db, "DROP DATABASE " + name); }
 });

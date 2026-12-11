@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { SessionPayload } from "@/lib/auth/session";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { assertSessionStillLive, type SessionPayload } from "@/lib/auth/session";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 
 const { prismaMock, auditUserActionMock, writeAuditLog } = vi.hoisted(() => ({
@@ -19,7 +19,11 @@ const { prismaMock, auditUserActionMock, writeAuditLog } = vi.hoisted(() => ({
 	writeAuditLog: vi.fn(),
 }));
 
-vi.mock("@/lib/auth/session", async original => ({ ...await original<typeof import("@/lib/auth/session")>(), assertSessionCredentialBinding: vi.fn() }));
+vi.mock("@/lib/auth/session", async original => ({
+	...await original<typeof import("@/lib/auth/session")>(),
+	assertSessionCredentialBinding: vi.fn(),
+	assertSessionStillLive: vi.fn(async () => undefined),
+}));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock, isUniqueViolation: (e: unknown) => (e as { code?: string })?.code === "P2002" }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: auditUserActionMock, writeAuditLog }));
 
@@ -39,6 +43,13 @@ const {
 const admin: SessionPayload = { userId: "u_admin", username: "admin", roles: ["admin"], mustChangePassword: false, currentTeamId: null };
 const customerAccount: SessionPayload = { userId: "u_c", username: "carol", roles: [], permissions: ["team:read"], mustChangePassword: false, currentTeamId: "team_a" };
 const live = (id = "team_a") => ({ id, slug: id, name: id.toUpperCase(), deletedAt: null });
+
+function expectLiveAdminInTransaction() {
+	expect(assertSessionStillLive).toHaveBeenCalledTimes(1);
+	const [tx, session] = vi.mocked(assertSessionStillLive).mock.calls[0]!;
+	expect(tx).toBe(prismaMock);
+	expect(session).toBe(admin);
+}
 
 describe("customer service", () => {
 	beforeEach(() => {
@@ -160,6 +171,7 @@ describe("customer service", () => {
 	});
 
 	describe("setCustomerMembership", () => {
+		afterEach(expectLiveAdminInTransaction);
 		beforeEach(() => {
 			prismaMock.user.findUnique.mockResolvedValue({ id: "u_x", username: "x", roles: [] });
 			prismaMock.identityTemplate.findUnique.mockResolvedValue({ id: "identity:operator" });
@@ -217,6 +229,7 @@ describe("customer service", () => {
 	});
 
 	describe("updateTeamMemberTemplate", () => {
+		afterEach(expectLiveAdminInTransaction);
 		beforeEach(() => {
 			prismaMock.identityTemplate.findUnique.mockResolvedValue({ id: "tpl" });
 		});
@@ -243,6 +256,8 @@ describe("customer service", () => {
 	});
 
 	describe("removeTeamMember", () => {
+		afterEach(expectLiveAdminInTransaction);
+
 		it("removes the membership, its narrowing and the current customer", async () => {
 			prismaMock.teamMember.deleteMany.mockResolvedValue({ count: 1 });
 			await removeTeamMember("team_a", "u_x", admin);
