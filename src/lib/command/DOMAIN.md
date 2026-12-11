@@ -1,0 +1,83 @@
+# Command domain (`src/lib/command`)
+
+Read this before changing `src/lib/command`, `src/app/api/commands`, `src/app/requests`, or code that creates command requests (AI hosted actions, playbooks, schedules, deployments). When you change an invariant, update this file in the same commit.
+
+## What it owns
+
+Running shell commands on managed servers under change control. A `CommandRequest` holds one command and many `CommandTarget`s. It is classified, approved or rejected (`CommandApproval`), queued as a `command.execution` job, dispatched per target over SSH or the Agent, and settled. `ExecutionLog` is the journal and also stores approval receipts.
+
+| File | Owns |
+|---|---|
+| `service-requests.ts` | Create, preview, review, cancel, list: customer scoping, idempotency, the approval decision, endpoint receipts |
+| `service-execution.ts` | Enqueue, rollout reservation, per-target dispatch, request heartbeat, settlement, audit |
+| `service-recovery.ts` | Epoch-fenced recovery of stale `RUNNING` requests; re-queues stuck `APPROVED` ones |
+| `execution-queue.ts`, `execution-worker.ts`, `worker.ts` | Job payload and enqueue; job claim loop and lease heartbeat; maintenance sweep |
+| `risk-classifier.ts`, `sensitive-paths.ts` | Pure risk classifier and sensitive-path matcher |
+| `approval-policy.ts`, `approval-policy-settings.ts`, `risk-ack.ts`, `review-scope.ts`, `approval-identity.ts` | Approval decision and layered overrides; the acknowledgement rule; separation of duties; endpoint receipts |
+| `cancellation.ts`, `dispatch-evidence.ts`, `policy-evidence.ts`, `visibility.ts` | Cross-process cancel monitor; `targetMayHaveRun`; policy evidence; who may read the command text |
+| `service.ts` | Barrel of the request and recovery functions |
+
+## Lifecycle
+
+`PENDING_APPROVAL → APPROVED → RUNNING → COMPLETED | FAILED`, plus `REJECTED`, `CANCELLING` and `CANCELLED`. Every transition is an `updateMany` compare-and-swap on the current status.
+
+- **Create** sets `PENDING_APPROVAL` or `APPROVED`, depending on the approval decision.
+- **Review** (`reviewCommandRequest`) sets `APPROVED` or `REJECTED`.
+- **Cancel** moves `PENDING_APPROVAL` / `APPROVED` to `CANCELLED`, and `RUNNING` to `CANCELLING`.
+- **`APPROVED → RUNNING`** inserts the `command.execution` job in the same transaction. Jobs have `maxAttempts: 1`, so an expired job is never re-claimed; recovery decides what happens instead.
+- **Settlement** happens once: by the caller that wins the settle compare-and-swap (`settleCommandRequest`), or by recovery.
+
+## Invariants
+
+1. **Risk is classified at submission, stored, and can only go up.**
+   - The level is the maximum across the targets' operating systems. Unparseable input is at least `high`, and a sensitive path makes it `high`.
+   - The classifier is a change-control guardrail, not a security boundary. RBAC, customer scope and the live authorization check (invariant 7) are the boundary.
+   - At approval the classifier runs again only to decide whether an acknowledgement is required. Dispatch does not re-classify.
+2. **Denylisted does not mean blocked.** `denylisted` forces approval only when the effective policy is not `"never"`, and the default `commandApprovalPolicy` is `"never"`. So a submitter holding `command:execute` runs a denylisted command directly. AI `AUTO` / `FULL_AUTO` never auto-run one, and the default AI policy is `high_risk`. Do not build on "denylisted commands cannot run" (`decideCommandApproval`).
+3. **Approving a critical, denylisted or protected-config request needs an explicit acknowledgement** (`acknowledgeRisk` / `acknowledgeCritical`). Batch approval leaves such requests out.
+4. **Separation of duties.** Neither the requester nor the run's initiator may review the request. The exceptions are a reviewer with `team:manage`, or one with `command:approve` while the platform's self-review setting is `"approvers"` (`maySelfReviewCommands`). The caller (`src/app/requests/actions.ts`) checks `command:approve`; the service trusts it.
+5. **Review is scoped to the customer and to every target.** The approval compare-and-swap requires `PENDING_APPROVAL`, the reviewer's customer, and `targets: { every: <reviewer's target scope> }`.
+6. **Approval binds endpoints, not command text.**
+   - Approving writes one receipt per target into `ExecutionLog`, with id `approval-v2-<sha256>`. The hash covers the target, host, port, login, pinned host key, management mode, Agent token, customer, OS, connection type and key.
+   - Dispatch recomputes the receipt, compares the live server row, and refuses on any change. Both checks run outside a lock.
+   - The command text has no digest. It is safe only because nothing updates `command` after creation. Keep it that way.
+7. **Authorization is re-checked live at dispatch.** `assertRequesterMayExecuteCommand` re-derives the user, their membership in the command's customer and their server scope, and requires `command:execute` when nobody approved. A denial latches `haltReason: "AUTHORIZATION_REVOKED"` and cancels the queued targets.
+8. **Dispatch is fenced.**
+   - `lockDispatchParent` holds the `command-dispatch` advisory lock and the request row `FOR UPDATE`.
+   - Reservations carry the request's `executionEpoch` and worker id; an epoch mismatch throws `LeaseLostError`.
+   - A worker that loses its lease touches neither the job nor the request.
+9. **An unknown outcome is sticky.**
+   - Before SSH opens, the target gets `outcomeUnknown: true` and `sshDispatchedAt`. Only a saved result clears them.
+   - A terminal target with an unknown outcome latches `OUTCOME_UNKNOWN` on the request.
+   - Never treat it as a clean failure and never retry it automatically. Playbooks map it to the non-retryable `CommandOutcomeUnknownError` / `SideEffectAlreadyDispatchedError`.
+10. **Recovery never re-dispatches uncertain work.**
+    - It skips requests whose current-epoch job is live, and it loses to a renewed heartbeat. Then it locks the request `FOR UPDATE` and bumps `executionEpoch`.
+    - Targets with SSH evidence become `FAILED` with `outcomeUnknown`.
+    - Only targets provably never dispatched go back to `APPROVED`, with a fresh-epoch job queued in the same transaction.
+11. **Customer scope.**
+    - Requests are scoped strictly to the current customer (`commandRequestTeamWhere`), and targets must be in `serverTeamWhere(session, "connect")`.
+    - Calling without a `session` means a trusted system caller (worker, playbook, schedule). That uses the stamped `teamId`, or reaches only quarantined null-customer servers.
+    - Never call the service without a session from a request handler.
+12. **Idempotency and origin.** `idempotencyKey` is unique. Public keys are rewritten to `api:sha256([teamId, requesterId, rawKey])`. Public callers get only the `API` or `USER_UI` origin, so they cannot claim the playbook exemption. Replaying a key with a different command or target set raises a `ConflictError`.
+13. **Policy reads fail closed.** A database error yields `FAIL_CLOSED_APPROVAL_POLICIES`. Create and review read policy with `fresh: true`.
+14. **Audit.**
+    - The domain writes `command.execute.completed|cancelled|failed`, from the call that won the settle compare-and-swap.
+    - `command.submit` and `command.cancel` come from `src/app/api/commands/route.ts`; `command.approve` and `command.reject` come from `src/app/requests/actions.ts`.
+    - Audit writes swallow errors. `AuditLog` is a plain table with no hash chain; `audit/chain-service.ts` correlates evidence at read time.
+
+## Tests
+
+- `src/lib/command/__tests__/`:
+  - integration: `dispatch-transactions`, `execution-authorization`, `recovery-heartbeat`, `cross-process-cancellation`;
+  - unit: `rolling-canary`, `service-execution`, `service` (customer IDOR, idempotency, approval target scope, self-review), `cancellation`, `approval-policy*`, `risk-classifier`.
+- `src/lib/command/execution-worker.test.ts`, `src/app/requests/__tests__/batch-review-action.test.ts`, `src/lib/playbook/__tests__/executor-cancel-barrier.test.ts`.
+- Audit-round files that still guard rules here: `src/lib/__tests__/fable-w2b-fixes.test.ts` (acknowledgement rule) and `astra-cf1-fixes.test.ts` (receipt versions). Move these cases into `src/lib/command/__tests__/` when you touch them.
+
+## Known debt (do not copy)
+
+- **Files over 500 lines**, capped by `size.oversizedFiles`: `service-requests.ts` (1,623), `risk-classifier.ts` (1,381), `service-execution.ts` (1,198), `service-recovery.ts` (727), `sensitive-paths.ts` (702), `approval-policy.ts` (629), `approval-policy-overrides-service.ts` (612). `service.test.ts` is 2,035 lines.
+- **Mutual imports** with `ai`, `audit`, `notification`, `scheduled-task`, `server` and `workers`. Command imports `ai/config-write-policy` statically, and `ai/hosted-outcome` / `ai/hosted-service` dynamically, to project results onto AI cards. The target is a registered outcome callback.
+- **Duplicates.** `isRecord` is defined in `execution-queue.ts` and `policy-evidence.ts`, and `getWorkerState` in `execution-worker.ts` (`dup.helperDefinitions`). Halt latching is written twice (`latchCommandHalt`, `doLatchHalt`), and so is the mapping from key prefix to origin (`service-requests.ts`, `approval-policy.ts`).
+- **Dead exports:** `markTargetsRunning`, `latchCommandHalt`, `scheduleCommandExecution`.
+- **Locks skipped for mocks.** `lockDispatchParent` and the recovery lock skip silently when `tx.$queryRaw` is missing, to suit test mocks.
+- **Stale comments.** The header of `service.ts` quotes outdated line counts, and the precedence list above `decideCommandApproval` puts the denylist rule before `always` while the code checks `always` first.

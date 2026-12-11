@@ -1,0 +1,66 @@
+# AI assistant domain (`src/lib/ai`)
+
+Read this before changing `src/lib/ai`, `src/app/api/ai` or `src/app/ai`. When you change an invariant, update this file in the same commit.
+
+## What it owns
+
+The chat assistant: provider configuration and requests, the streamed chat turn with its tool rounds, and **hosted actions**. A hosted action (Prisma `AiHostedAction`, shown as a card) is an operation the model proposes. It runs through the command or playbook domain after a person confirms it, or automatically when the automation mode allows. `ops/` holds the AI-Ops scan job.
+
+| File | Owns |
+|---|---|
+| `chat-orchestrator.ts` | The SSE chat turn, tool rounds, permission re-checks, the mode system prompt |
+| `hosted-service.ts` | Hosted-action lifecycle: create, confirm, approve, reject, auto-execute, recovery, playbook queueing |
+| `hosted-command-builder.ts` | Tool call → shell command, including the embedded config probe and write programs |
+| `hosted-config-change.ts`, `config-write-policy.ts` | `modify_config` / `patch_config` preview, masked diff, secret-line change detection, explicit-ack rule |
+| `hosted-endpoint.ts` | Frozen endpoint fingerprints of a card's target servers |
+| `hosted-outcome.ts` | Copies a `CommandRequest` result onto the card and its tool message |
+| `hosted-disclosure.ts` | Who may see an action's output; the source record of each reply |
+| `execution-mode.ts`, `execution-mode-limits.ts`, `turn-budget.ts`, `hosted-policy.ts` | Automation modes and ceilings, the auto-run decision, per-turn budgets, per-customer/tag policy |
+| `service-runtime.ts`, `provider-http.ts`, `chat-stream.ts`, `chat-generation.ts` | Provider requests, SSE parsing, the generation lease |
+| `chat-message-payload.ts` | History replayed to the provider and tool-call redaction |
+| `service-crud.ts`, `schema.ts` | Provider and conversation CRUD; zod request schemas. `service.ts` is an `export *` barrel |
+
+## Hosted-action lifecycle
+
+- **Statuses:** `PENDING_APPROVAL → APPROVED → EXECUTING → COMPLETED | FAILED`, or `REJECTED` / `CANCELLED`. Read-only tools are created `APPROVED` and run at once.
+- **Modes:** `PLAN_ONLY < ASSISTED < AUTO < FULL_AUTO` (`MODE_RANK`). The effective mode is the lowest of the conversation's mode, the `aiMaxAutomationMode` ceiling, the user's permissions, the API-token cap (`ASSISTED`), Full-auto expiry, and the strictest customer/tag override across the targets.
+- **Always confirmed:** `create_automation_task`, `manage_cron` and `run_playbook` (`ALWAYS_CONFIRM_ACTION_TYPES`), whatever the mode.
+- **Hand-off:** `createCommandRequest(..., { origin: "AI_CHAT", recordEndpointReceipts: true })` with idempotency key `ai-hosted-action:<actionId>`. The result comes back through `projectCommandOutcomeToHostedAction`.
+
+## Invariants
+
+1. **What runs is what was reviewed.**
+   - *Endpoints:* the proposal freezes one fingerprint per ordered target (host, port, login, connection type, key, management mode, Agent token, OS, customer, pinned host key). Every path that turns a card into a command request calls `assertFrozenHostedEndpoints(tx, …)` inside `createCommandRequest`'s transaction. It re-reads the `servers` rows `FOR SHARE` and refuses on any change. Cards without fingerprints are refused (fail closed).
+   - *Playbooks:* a `run_playbook` card carries `definitionSha256` and `riskInputsSha256`. Execution takes the `playbook-lifecycle` advisory lock and the playbook row `FOR SHARE`. `queuePlaybookRunWithClient` (`src/lib/playbook/run-queue.ts`) then recomputes the digest and throws `ConflictError` on a mismatch, and `lockReviewedPlaybookRisk` re-checks the risk inputs.
+   - *Schedules:* a `manage_cron` resume compares `taskRevisionSha256` under the task row's `FOR UPDATE` (`hosted-cron.ts`).
+   - `execute_command` cards have **no** content digest: their command is rebuilt and re-classified (invariant 3). `commandDigest` exists only for audit logs.
+2. **Decisions are compare-and-swap.** A card moves only through `updateMany({ where: { id, status: "PENDING_APPROVAL", ...scope } })` inside `withHostedActionMode`, which holds the conversation row `FOR SHARE` and re-reads the live mode. If no row was updated, someone else decided: stop.
+3. **Risk is re-classified from the final command** at proposal, confirmation and approval, and again by the command domain in `createCommandRequest`. Critical or protected changes need `acknowledgeCritical`.
+4. **Auto-run is decided twice, on fresh policy.** Every committing path reads policy with `fresh: true`. Inside the command transaction the mode, `decideAiAutoExecution` and the frozen endpoints are checked again, and the command domain skips approval only when the AI ceiling and the risk allow it. The per-turn budget (6 steps in Auto, 20 in Full auto) is counted in the database, and an unknown count counts as the maximum (`turn-budget.ts`).
+5. **Secrets never round-trip through the model.**
+   - Config previews (file content and diff) live in `AiHostedAction.params.configPreview`. They go to the page only, never to the provider. Replayed tool-call bodies become `[REDACTED_CONFIG_CONTENT]` (`chat-message-payload.ts`).
+   - The probe masks secrets on the host. Content that still holds a redaction placeholder (`[REDACTED]`, `***REDACTED***`, …) is never written: `containsRedactionPlaceholder` refuses it at proposal, when the write command is built, and on both sides of a patch.
+   - A change to a secret-bearing line is found from nonce-keyed line digests computed on the host (`detectSecretLineChange`; the hub never holds the secret). Such a change needs explicit acknowledgement and never runs unattended (`config-write-policy.ts`).
+   - Writes are compare-and-swap against the reviewed digest (`expectedBeforeSha256`, `patchAfterSha256`).
+6. **Disclosure is re-authorized, never remembered.** History replayed to the provider is re-authorized before it is sent, every 5 s while streaming (and retracted on loss), and inside the transaction that persists the reply. An action's output is shown only to viewers with `connect` on every target (`read` for `list_servers` and `query_traffic`; `disclosureCapabilityForAction`). A stream's session can only lose permissions, and plan-only mode is enforced when tools run, not just when they are offered.
+7. **Tenant scope.** Conversations are scoped to `{ createdBy, teamId: currentTeamId }`, providers to their creator, and decisions to the current customer. Confirming is requester-only.
+8. **Unknown outcomes are never retried.** A replayed idempotency key returns the first request. Projection never overwrites a finished card. Recovery retries only the projection, never the external operation. An inline wait that times out reports `RUNNING`, not success.
+9. **Audit logs record `commandSha256` and the command's length, never the raw command.**
+
+Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_completion_tokens`; Anthropic sampling parameters depend on the model version) and `provider-http.ts` (plain HTTP only for listed private hosts).
+
+## Tests
+
+- Behaviour tests: `src/lib/ai/__tests__/` (`execution-mode`, `chat-message-payload`, `openai-request-body`, `anthropic-sampling`, …).
+- Integration tests: `hosted-history.integration.test.ts`, `conversation-team.integration.test.ts`, `ops/__tests__/action-receipts.integration.test.ts`.
+- Invariants 1–6 are still guarded mostly by audit-round files in `src/lib/__tests__/`. `xhigh-w4-shard2-fixes.test.ts` covers digests, fingerprints, replay, budgets and pins; `fable-w2a-fixes.test.ts` covers the placeholder refusal; `opus-op1-ai-overhaul.test.ts` covers modes. When you touch one of them, move the cases to `src/lib/ai/__tests__/<behaviour>.test.ts`.
+
+## Known debt (do not copy)
+
+- God files, capped by `size.oversizedFiles`: `hosted-service.ts` (1,977 lines), `chat-orchestrator.ts` (1,941), `hosted-command-builder.ts` (1,158), `service-crud.ts` (972), `ops/scan-worker.ts` (965).
+- `ai` and `command` import each other: command imports `hosted-outcome` and `hosted-service`, statically and dynamically. `ai` also has mutual imports with `playbook`, `scheduled-task`, `audit` and `workers`. Do not add more. The way out is a registered callback.
+- `service.ts` is an `export *` barrel whose comment points to `@/lib/ai/dto`, which does not exist.
+- One function in `service-runtime.ts` branches on provider type and model-name regexes.
+- Columns carry data they were not named for: a user message's `toolCallId` holds the generation lease and its `toolCalls` the attachment metadata; an assistant message's `imageUrls` holds its disclosure envelope.
+- `src/app/ai/ai-automation-mode.ts` mirrors the mode rules for the browser. Change both together.
+- The doc comment on `runPlaybookHostedAction` says an approver may approve. The code allows only the requester.
