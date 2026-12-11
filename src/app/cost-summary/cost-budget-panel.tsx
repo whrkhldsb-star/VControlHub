@@ -10,7 +10,7 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import type { CostBudgetRecord, CostCategory, CostCurrency } from "@/lib/cost/types";
 import { CATEGORIES, inputClass } from "./cost-page-shared";
 import { getErrorMessage } from "@/lib/http/error-message";

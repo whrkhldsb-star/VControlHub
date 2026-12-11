@@ -11,7 +11,7 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { UI_INPUT } from "@/lib/ui/classes";
 
 import { SHARE_EXPIRY_CHOICES, SHARE_MAX_EXPIRY_HOURS, type ShareExpiryChoice } from "./share-policy-fields";

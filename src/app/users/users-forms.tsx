@@ -12,7 +12,7 @@ import { Dialog } from "@/components/ui/dialog";
 
 import { FormField, Notice, SegmentedControl } from "@/components/ui-primitives";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { generateStrongPassword } from "@/lib/user/generate-password";
 import { USER_DISPLAY_NAME_MAX } from "@/lib/user/limits";
 

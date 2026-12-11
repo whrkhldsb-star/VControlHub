@@ -20,10 +20,21 @@ import { prisma } from "@/lib/db";
 import { serviceT } from "@/lib/i18n/service-locale";
 import type { Locale } from "@/lib/i18n/core";
 import { getErrorMessage } from "@/lib/http/error-message";
-import type { StorageDeleteActionState } from "@/app/storage/actions-helpers";
 import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+
+/** What deleting one file entry did: the storage page's delete action returns it as its state. */
+export type DeleteFileResult = {
+  error?: string;
+  success?: string;
+  /** Soft-delete: whether the physical object was removed. */
+  physicalDeleted?: boolean;
+  /** Soft-delete: index updated but physical object still present / failed. */
+  needsReconcile?: boolean;
+  /** Nothing was changed: another operation holds this path. Worth trying again. */
+  busy?: boolean;
+};
 
 export async function findAffectedShareIds(input: {
   storageNodeId: string;
@@ -65,7 +76,7 @@ export async function executeDeleteFile(
   formData: FormData,
   locale?: Locale,
   options: { lockWaitMs?: number } = {},
-): Promise<StorageDeleteActionState> {
+): Promise<DeleteFileResult> {
 
   const t = await serviceT(locale);
   let release: (() => Promise<void>) | null = null;
@@ -74,7 +85,7 @@ export async function executeDeleteFile(
     const fileEntryId = String(formData.get("fileEntryId") ?? "").trim();
 
     if (!fileEntryId) {
-      return { error: t("storagePage.action.missingFileEntryParam") } satisfies StorageDeleteActionState;
+      return { error: t("storagePage.action.missingFileEntryParam") } satisfies DeleteFileResult;
     }
 
     const entry = await prisma.fileEntry.findFirst({
@@ -120,12 +131,12 @@ export async function executeDeleteFile(
     });
 
     if (!entry) {
-      return { error: t("storagePage.action.fileEntryNotFound") } satisfies StorageDeleteActionState;
+      return { error: t("storagePage.action.fileEntryNotFound") } satisfies DeleteFileResult;
     }
     // Only this entry's subtree is locked: a delete no longer fails as busy
     // because a copy is running somewhere else on the node (S3-P2-2).
     release = await lockStorageOperation(entry.storageNodeId, entry.relativePath, { waitMs: options.lockWaitMs });
-    if (!release) return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies StorageDeleteActionState;
+    if (!release) return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies DeleteFileResult;
     unlockPath = await lockStorageFileOverwrite(entry.storageNodeId, entry.relativePath);
     const current = await prisma.fileEntry.findFirst({
       where: { id: fileEntryId, isDeleted: false, storageNode: teamWhere(session) },
@@ -143,7 +154,7 @@ export async function executeDeleteFile(
       operation: "delete",
     });
     if (!deleteAccess.allowed) {
-      return { error: storageAccessDeniedCopy(deleteAccess.reason, locale) } satisfies StorageDeleteActionState;
+      return { error: storageAccessDeniedCopy(deleteAccess.reason, locale) } satisfies DeleteFileResult;
     }
 
     const caseInsensitive = isCaseInsensitiveStorageNode(entry.storageNode);
@@ -253,11 +264,11 @@ export async function executeDeleteFile(
       success: t("storagePage.action.fileMovedToRecycle", { name: entry.name }),
       physicalDeleted: false,
       needsReconcile: false,
-    } satisfies StorageDeleteActionState;
+    } satisfies DeleteFileResult;
   } catch (error) {
     return {
       error: getErrorMessage(error, t("storagePage.action.fileDeleteFailed")),
-    } satisfies StorageDeleteActionState;
+    } satisfies DeleteFileResult;
   } finally {
     try { await unlockPath?.(); } finally { await release?.(); }
   }

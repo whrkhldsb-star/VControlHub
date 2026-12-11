@@ -76,7 +76,7 @@ import { useModelCapabilities } from "./hooks/use-model-capabilities";
 import { useProviderForm } from "./hooks/use-provider-form";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { replaceBrowserUrl } from "@/lib/browser-history";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 
 const NO_SERVERS: AiServerOption[] = [];
 

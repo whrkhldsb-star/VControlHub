@@ -14,7 +14,7 @@ import {
 	formatActiveWorkSummary,
 	getActiveWorkSnapshot,
 } from "@/lib/forms/active-work-guard";
-import { getSafeNotificationActionUrl } from "./action-url";
+import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
 
 type LinkedNotification = {
 	teamId?: string | null;

@@ -16,7 +16,7 @@ import { Badge, CheckboxField, FormField, FormGrid, InlineLoading, Notice } from
 import { Plus } from "@/components/icons";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 
 export type SafeApiToken = {
   id: string;

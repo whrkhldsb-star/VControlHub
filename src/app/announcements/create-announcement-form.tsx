@@ -10,7 +10,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { useToast } from "@/components/toast-provider";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 
 /** The fields of a new announcement; its panel (title, card) is the page's. */
 export function CreateAnnouncementForm({ onClose }: {

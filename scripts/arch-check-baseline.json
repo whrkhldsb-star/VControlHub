@@ -4,7 +4,7 @@
     "cycles.largestScc": {
       "title": "domains in the largest src/lib import cycle",
       "gate": "total",
-      "value": 55,
+      "value": 54,
       "items": {
         "ai": 1,
         "alert": 1,
@@ -25,7 +25,6 @@
         "downloads": 1,
         "errors": 1,
         "files": 1,
-        "forms": 1,
         "health": 1,
         "hooks": 1,
         "http": 1,
@@ -66,7 +65,7 @@
     "cycles.cyclicDomains": {
       "title": "src/lib domains inside any import cycle",
       "gate": "total",
-      "value": 57,
+      "value": 56,
       "items": {
         "ai": 1,
         "alert": 1,
@@ -89,7 +88,6 @@
         "downloads": 1,
         "errors": 1,
         "files": 1,
-        "forms": 1,
         "health": 1,
         "hooks": 1,
         "http": 1,
@@ -304,13 +302,8 @@
     "layers.libImportsUi": {
       "title": "src/lib files importing src/app or src/components",
       "gate": "set",
-      "value": 4,
-      "items": {
-        "src/lib/announcement/level.ts": 1,
-        "src/lib/files/delete-operation.ts": 1,
-        "src/lib/forms/use-unsaved-changes-guard.tsx": 1,
-        "src/lib/notification/use-notification-link.ts": 1
-      }
+      "value": 0,
+      "items": {}
     },
     "hygiene.auditNamedTests": {
       "title": "test files named after an audit model/round/wave/shard",
@@ -1199,7 +1192,7 @@
         "src/components/storage/storage-chunked-upload.ts": 5,
         "src/components/storage/storage-upload-queue.ts": 1,
         "src/components/two-factor-settings.tsx": 4,
-        "src/lib/notification/use-notification-link.ts": 1
+        "src/components/use-notification-link.ts": 1
       }
     },
     "legacy.errorMessageMatching": {

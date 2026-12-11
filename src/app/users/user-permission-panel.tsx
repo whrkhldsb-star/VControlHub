@@ -16,7 +16,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { ApiError } from "@/lib/http/api-client-error";
 
 import { permissionChanges } from "@/lib/user/permission-editor-client";

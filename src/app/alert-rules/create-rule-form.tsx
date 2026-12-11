@@ -12,7 +12,7 @@ import { cn } from "@/lib/ui/cn";
 
 import { isCapacityMetric, type PlaybookOption, type ServerOption, type AlertRule } from "./alert-rule-types";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 
 const selectClass = UI_INPUT;

@@ -18,16 +18,16 @@ import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { lockStorageOperation } from "@/lib/storage/operation-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 
-import type { EmptyRecycleBinState, StorageActionState, StorageDeleteActionState } from "./actions-helpers";
+import type { EmptyRecycleBinState, StorageActionState } from "./actions-helpers";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { executeDeleteFile, findAffectedShareIds } from "@/lib/files/delete-operation";
+import { executeDeleteFile, findAffectedShareIds, type DeleteFileResult } from "@/lib/files/delete-operation";
 import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
 
-export async function deleteFileEntryAction(_prev: StorageDeleteActionState | null, formData: FormData): Promise<StorageDeleteActionState> {
+export async function deleteFileEntryAction(_prev: DeleteFileResult | null, formData: FormData): Promise<DeleteFileResult> {
   return withServerActionLocale(() => deleteFileEntryActionImpl(_prev, formData));
 }
 
-async function deleteFileEntryActionImpl(_prev: StorageDeleteActionState | null, formData: FormData): Promise<StorageDeleteActionState> {
+async function deleteFileEntryActionImpl(_prev: DeleteFileResult | null, formData: FormData): Promise<DeleteFileResult> {
   const session = await requirePermission("storage:delete").catch(storagePermissionDenied);
   return "error" in session ? session : executeDeleteFile(session, formData);
 }

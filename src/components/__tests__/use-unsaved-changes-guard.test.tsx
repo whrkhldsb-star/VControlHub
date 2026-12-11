@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { useUnsavedChangesGuard } from "../use-unsaved-changes-guard";
-import { requestNavigation } from "../navigation-request";
+import { requestNavigation } from "@/lib/forms/navigation-request";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));

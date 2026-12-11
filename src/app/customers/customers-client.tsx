@@ -22,7 +22,7 @@ import {
 	getActiveWorkSnapshot,
 	subscribeActiveWork,
 } from "@/lib/forms/active-work-guard";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { notifyCustomersChanged } from "@/lib/team/customers-changed";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { formatDate } from "@/lib/datetime/format";

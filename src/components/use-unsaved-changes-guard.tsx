@@ -10,8 +10,8 @@ import {
   isScopeSwitchReleasing,
   registerActiveWork,
   releaseDirtyHistoryGuard,
-} from "./active-work-guard";
-import { NAVIGATION_REQUEST_EVENT, type NavigationRequestDetail } from "./navigation-request";
+} from "@/lib/forms/active-work-guard";
+import { NAVIGATION_REQUEST_EVENT, type NavigationRequestDetail } from "@/lib/forms/navigation-request";
 
 /** Marks the history entry pushed so that Back can be answered with a question. */
 const GUARD_ENTRY = "__vchUnsavedGuard";

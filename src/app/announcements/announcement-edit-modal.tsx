@@ -8,7 +8,7 @@ import { ActionButton } from "@/components/action-button";
 import { Dialog } from "@/components/ui/dialog";
 import { CheckboxField, FormField, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 
 interface Announcement {
   id: string;

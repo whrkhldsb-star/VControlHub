@@ -7,7 +7,7 @@ import { TextPreviewBody, TextPreviewToolbar } from "./text-preview-renderers";
 import { TextPreviewError, TextPreviewLoading } from "./text-preview-states";
 import { useTextPreviewController } from "./use-text-preview-controller";
 import { useI18n } from "@/lib/i18n/use-locale";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { Notice } from "@/components/ui-primitives";
 import { TEXT_PREVIEW_MAX_BYTES } from "@/lib/http/read-text-prefix";
 

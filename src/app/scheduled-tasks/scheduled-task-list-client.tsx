@@ -19,7 +19,7 @@ import { PaginatedList } from "@/components/paginated-list";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { formatDateTime } from "@/lib/datetime/format";
 import { APP_TIME_ZONE, appTimeZoneDateTimeLocal, zonedDateTimeToIso } from "@/lib/datetime/time-zone";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { changedTaskFields, type TaskFormValues } from "./task-changes";
 import { IconCalendarClock } from "@/components/nav-icons";
 import { Plus } from "@/components/icons";

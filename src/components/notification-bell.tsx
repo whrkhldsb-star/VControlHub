@@ -12,7 +12,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { localizeNotification } from "@/lib/notification/message";
-import { useNotificationLink } from "@/lib/notification/use-notification-link";
+import { useNotificationLink } from "@/components/use-notification-link";
 import { formatNotificationTimeAgo } from "@/app/notifications/time-ago";
 import { IconBell } from "./nav-icons";
 import { useDismiss } from "./ui/menu";

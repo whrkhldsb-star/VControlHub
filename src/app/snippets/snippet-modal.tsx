@@ -11,7 +11,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 
 import { ActionButton } from "@/components/action-button";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { getErrorMessage } from "@/lib/http/error-message";
 import type { SnippetOsDialectValue } from "@/lib/snippet/schema";
 export interface SnippetFormValue {

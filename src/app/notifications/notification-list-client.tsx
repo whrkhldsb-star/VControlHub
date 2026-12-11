@@ -15,7 +15,7 @@ import { Notice } from "@/components/ui-primitives";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { cn } from "@/lib/ui/cn";
 import { localizeNotification } from "@/lib/notification/message";
-import { useNotificationLink } from "@/lib/notification/use-notification-link";
+import { useNotificationLink } from "@/components/use-notification-link";
 import { formatNotificationTimeAgo } from "./time-ago";
 
 type NotificationItem = {

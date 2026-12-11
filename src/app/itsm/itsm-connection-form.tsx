@@ -6,7 +6,7 @@ import { ActionButton } from "@/components/action-button";
 import { useToast } from "@/components/toast-provider";
 import { CheckboxField, Notice } from "@/components/ui-primitives";
 import { csrfFetch } from "@/lib/auth/csrf-client";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ItsmConnectionRecord, ItsmDirection, ItsmProvider } from "@/lib/itsm/types";

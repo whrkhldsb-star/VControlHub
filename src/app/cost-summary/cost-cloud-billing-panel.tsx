@@ -15,7 +15,7 @@ import type {
 import type { CostCurrency } from "@/lib/cost/types";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 
 import { inputClass } from "./cost-page-shared";
 import { formatDateTime } from "@/lib/datetime/format";

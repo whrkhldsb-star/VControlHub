@@ -24,7 +24,7 @@ import { SortableStepCard } from "./sortable-step-card";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Chip, Notice } from "@/components/ui-primitives";
-import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
+import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { Plus } from "@/components/icons";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { cronExpressionProblem, describeCron } from "@/lib/scheduled-task/describe-cron";

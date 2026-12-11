@@ -15,16 +15,6 @@ export type StorageActionState = {
   success?: string;
 };
 
-/** Soft-delete result fields used by deleteFileEntryAction only. */
-export type StorageDeleteActionState = StorageActionState & {
-  /** Soft-delete: whether the physical object was removed. */
-  physicalDeleted?: boolean;
-  /** Soft-delete: index updated but physical object still present / failed. */
-  needsReconcile?: boolean;
-  /** Nothing was changed: another operation holds this path. Worth trying again. */
-  busy?: boolean;
-};
-
 /** One round of emptying the recycle bin. */
 export type EmptyRecycleBinState = {
   error?: string;

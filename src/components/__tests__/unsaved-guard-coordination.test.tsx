@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { useUnsavedChangesGuard } from "../use-unsaved-changes-guard";
-import { resetActiveWorkRegistryForTests } from "../active-work-guard";
-import { useNotificationLink } from "@/lib/notification/use-notification-link";
+import { resetActiveWorkRegistryForTests } from "@/lib/forms/active-work-guard";
+import { useNotificationLink } from "../use-notification-link";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 
 const pushMock = vi.fn();
