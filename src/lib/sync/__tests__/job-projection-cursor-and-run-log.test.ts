@@ -21,7 +21,7 @@ const m = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
 vi.mock("@/lib/auth/authorization", async original => ({ ...await original<typeof import("@/lib/auth/authorization")>(), requirePermission: async () => m.actor }));
-vi.mock("@/lib/http/api-guard", () => ({ withApiRoute: async (req: Request, options: { bodySchema?: { parse: (body: unknown) => unknown } }, handle: (ctx: unknown) => Promise<Response>) =>
+vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: async (req: Request, options: { bodySchema?: { parse: (body: unknown) => unknown } }, handle: (ctx: unknown) => Promise<Response>) =>
   handle({ session: m.actor, body: options.bodySchema?.parse(await req.json()) }) }));
 vi.mock("@/lib/api-token/service", () => ({ verifyApiToken: m.token }));
 vi.mock("@/lib/api-token/authorization", async original => ({ ...await original<typeof import("@/lib/api-token/authorization")>(), loadApiTokenOwnerSession: m.tokenOwner }));

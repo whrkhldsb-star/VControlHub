@@ -38,7 +38,7 @@ import { AuthError } from "./lib/errors";
 import { createLogger } from "./lib/logging";
 import { wsOriginAllowed } from "./lib/auth/ws-origin";
 import { backgroundCopyLocale } from "./lib/i18n/api-copy";
-import { startBackgroundCopyLocaleSync } from "./lib/i18n/background-locale";
+import { startBackgroundCopyLocaleSync } from "./lib/settings/background-locale";
 import { interpolate, type Locale } from "./lib/i18n/core";
 import { en as shellCopyEn, zh as shellCopyZh } from "./lib/i18n/dictionaries/shell";
 import { t } from "./lib/i18n/service-translations";
@@ -49,7 +49,7 @@ import {
 	getWsSnapshot,
 	recordWsEvent,
 	setWsActive,
-} from "./lib/monitoring/runtime-metrics";
+} from "./lib/logging/runtime-metrics";
 import { readCookieFromHeader } from "@/lib/http/request-cookie";
 
 const logger = createLogger("ssh-ws-proxy");

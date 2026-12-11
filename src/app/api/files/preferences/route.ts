@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { filePreferencesQuerySchema } from "@/lib/files/schema";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { FILE_PREFERENCE_LIMIT } from "@/lib/http/rate-limit-presets";
 import {
   filePreferenceSchema,

@@ -1,4 +1,4 @@
-/** Reads the JS-visible token used by the double-submit CSRF flow. */
+/** Reads the JS-visible token sent by the HTTP client for double-submit CSRF. */
 export function getCsrfTokenFromCookie(): string | null {
 	if (typeof document === "undefined") return null;
 	const parts = document.cookie.split(";").map((value) => value.trim());

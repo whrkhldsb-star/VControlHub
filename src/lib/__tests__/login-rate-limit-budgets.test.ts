@@ -15,7 +15,8 @@ vi.mock("@/lib/runtime-settings/service", async original => ({ ...await original
   getRuntimeSettingNumbers: () => ({ "security.loginLockoutClientFailures": 5, "security.loginLockoutAccountFailures": 25, "security.loginLockoutMinutes": 15 }),
   getRuntimeSettingNumber: async () => 2592000,
 }));
-import { clearLoginFailureAsync, isAccountLockedAsync, recordLoginFailureAsync, reserveLoginAttemptAsync, settleLoginAttemptAsync } from "@/lib/rate-limit";
+import { clearLoginFailureAsync, isAccountLockedAsync, settleLoginAttemptAsync } from "@/lib/rate-limit";
+import { recordLoginFailureAsync, reserveLoginAttemptAsync } from "@/lib/auth/login-lockout";
 import { getRateLimitStore } from "@/lib/rate-limit-store";
 beforeEach(() => {
   vi.resetAllMocks();

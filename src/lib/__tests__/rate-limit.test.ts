@@ -6,13 +6,13 @@ vi.mock("@/lib/runtime-settings/service", () => ({
 }));
 
 let store: RateLimitStore;
-let rate: typeof import("../rate-limit");
+let rate: typeof import("../rate-limit") & typeof import("../auth/login-lockout");
 
 beforeEach(async () => {
   vi.stubEnv("REDIS_URL", "");
   vi.resetModules();
   store = (await import("../rate-limit-store")).getRateLimitStore();
-  rate = await import("../rate-limit");
+  rate = { ...await import("../rate-limit"), ...await import("../auth/login-lockout") };
 });
 
 afterEach(() => {

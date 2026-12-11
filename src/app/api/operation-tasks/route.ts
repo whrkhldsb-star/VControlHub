@@ -1,7 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { csvCell } from "@/lib/http/csv";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listOperationTaskResult } from "@/lib/operation-task/service";

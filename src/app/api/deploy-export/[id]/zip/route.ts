@@ -5,7 +5,7 @@ import { z } from "zod";
 import { auditUserAction } from "@/lib/audit/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { prisma } from "@/lib/db";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { buildContentDisposition } from "@/lib/http/content-disposition";
 import { buildZip } from "@/lib/deploy-export/zip";
 import { NotFoundError, ValidationError } from "@/lib/errors";

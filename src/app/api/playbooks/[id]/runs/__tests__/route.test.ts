@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/playbook/service", () => ({ listPlaybookRuns: mocks.listPlaybookRuns }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (_request: Request, options: any, handler: any) => {
 		mocks.guardCalls.push(options);
 		try {

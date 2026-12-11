@@ -16,7 +16,7 @@ vi.mock("@/lib/db", () => ({
     $transaction: mocks.transaction,
   },
 }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: (
     _request: Request,
     options: unknown,

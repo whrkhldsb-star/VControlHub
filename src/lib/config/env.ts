@@ -22,7 +22,7 @@
  *   3. Replace `process.env.X` call sites with `config.<ns>.<name>`.
  */
 
-import { resolveDatabaseConnectionString } from "@/lib/db/connection-string";
+import { resolveDatabaseConnectionString } from "./connection-string";
 
 // ── Helpers ──────────────────────────────────────────────────────
 

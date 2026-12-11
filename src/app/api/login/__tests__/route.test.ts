@@ -29,13 +29,15 @@ vi.mock("@/lib/rate-limit", () => ({
   LOGIN_RATE_LIMIT: { windowMs: 1, max: 10 },
   LOGIN_SLOW_RATE_LIMIT: { windowMs: 1, max: 100 },
   isAccountLockedAsync: vi.fn(async () => ({ locked: false })),
+  settleLoginAttemptAsync: vi.fn(async () => undefined),
+  clearLoginFailureAsync: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/auth/login-lockout", () => ({
   reserveLoginAttemptAsync: vi.fn(async () => ({
     reserved: true,
     reservation: { ticket: "t1", clientKey: "k1", accountKey: "k2", clientFailures: 5, accountFailures: 25, lockoutMs: 900_000 },
   })),
-  settleLoginAttemptAsync: vi.fn(async () => undefined),
   recordLoginFailureAsync: vi.fn(async () => ({ locked: false, failCount: 1 })),
-  clearLoginFailureAsync: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/auth/turnstile", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/auth/turnstile")>()),
@@ -130,7 +132,7 @@ describe("POST /api/login", () => {
       }
       expect(authenticateUserMock).not.toHaveBeenCalled();
       expect(rate.isAccountLockedAsync).not.toHaveBeenCalled();
-      expect(rate.recordLoginFailureAsync).not.toHaveBeenCalled();
+      expect((await import("@/lib/auth/login-lockout")).recordLoginFailureAsync).not.toHaveBeenCalled();
       expect(audit.auditSystemAction).not.toHaveBeenCalled();
     });
 
@@ -155,7 +157,7 @@ describe("POST /api/login", () => {
       authenticateUserMock.mockResolvedValueOnce(null);
       await POST(makeLoginRequest({ username: "  admin ", password: "wrong-pass" }));
       expect(rate.isAccountLockedAsync).toHaveBeenCalledWith("admin", "127.0.0.1");
-      expect(rate.recordLoginFailureAsync).toHaveBeenCalledWith("admin", "127.0.0.1");
+      expect((await import("@/lib/auth/login-lockout")).recordLoginFailureAsync).toHaveBeenCalledWith("admin", "127.0.0.1");
       expect(vi.mocked(audit.auditSystemAction).mock.calls.at(-1)?.[1]).toMatchObject({ username: "admin" });
     });
   });

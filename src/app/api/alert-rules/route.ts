@@ -17,7 +17,7 @@ import { auditUserAction } from "@/lib/audit/service";
 import { PLAYBOOK_COMMAND_PERMISSION, PLAYBOOK_RUN_PERMISSION } from "@/lib/playbook/permissions";
 import { toAlertRuleDto } from "@/lib/alert/rule-dto";
 import { evaluateAlerts } from "@/lib/health/service";
-import { requestLocale, withApiRoute, type ApiRouteOptions } from "@/lib/http/api-guard";
+import { requestLocale, withApiRoute, type ApiRouteOptions } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
@@ -26,7 +26,7 @@ import { ValidationError } from "@/lib/errors";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { rejectOversizedFormBody } from "@/lib/http/form-body-limit";
 import { MAX_NON_FILE_FORM_BYTES } from "@/lib/http/request-body";
-import { withPlatformCopyLocale } from "@/lib/i18n/background-locale";
+import { withPlatformCopyLocale } from "@/lib/settings/background-locale";
 import { t } from "@/lib/i18n/service-translations";
 export const dynamic = "force-dynamic";
 

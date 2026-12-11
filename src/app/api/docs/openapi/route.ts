@@ -6,7 +6,7 @@ import { getSessionCookieName } from "@/lib/auth/session";
 import { backupDownloadParameter, backupGetContent, machineContracts } from "@/lib/openapi/contracts";
 import { NextResponse } from "next/server";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { t } from "@/lib/i18n/translations";
 import { getServerLocale } from "@/lib/i18n/server-locale";
 import { davPermissions } from "@/lib/openapi/webdav";

@@ -4,7 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { getAllUptimeDataInternal } from "@/lib/uptime/internal";
 
 export async function GET(request: NextRequest) {

@@ -32,7 +32,7 @@ vi.mock("@/lib/system/export-service", async (importOriginal) => {
 
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	requestLocale: async () => "en",
 	withApiRoute: vi.fn(async (request: Request, options: any, handler: any) => {
 		mocks.guardCalls.push(options);

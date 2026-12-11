@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cancelFileOperationSchema } from "@/lib/files/schema";
 import { prisma } from "@/lib/db";
-import { withApiRoute, requestLocale } from "@/lib/http/api-guard";
+import { withApiRoute, requestLocale } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { teamWhere } from "@/lib/auth/team-scope";

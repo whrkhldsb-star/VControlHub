@@ -1,6 +1,16 @@
 import { currentCopyLocale } from "./api-copy";
 import type { Locale } from "./core";
 
+// Next can bundle instrumentation and page handlers separately. Share only
+// the reader across bundles; a request's own language stays request-local.
+const server = globalThis as typeof globalThis & {
+	__vcontrolhubDefaultLocale?: () => Promise<Locale>;
+};
+
+export function registerDefaultLocaleReader(read: () => Promise<Locale>): void {
+	server.__vcontrolhubDefaultLocale = read;
+}
+
 /**
  * The viewer's language, for a page, a server action, a route or a service.
  *
@@ -23,8 +33,7 @@ export async function getServerLocale(): Promise<Locale> {
 		const store = await cookies();
 		const cookie = store.get("vps-locale")?.value;
 		if (cookie === "en" || cookie === "zh") return cookie;
-		const { getPlatformDefaults } = await import("@/lib/settings/platform-defaults");
-		return (await getPlatformDefaults()).locale;
+		return await server.__vcontrolhubDefaultLocale?.() ?? "zh";
 	} catch {
 		return "zh";
 	}

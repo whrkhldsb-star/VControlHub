@@ -1,6 +1,6 @@
 /** Unified browser API client with CSRF protection and typed JSON responses. */
 
-import { getCsrfTokenFromCookie } from "@/lib/auth/csrf-token";
+import { getCsrfTokenFromCookie } from "@/lib/http/csrf-token";
 import { ApiError, NetworkError } from "@/lib/http/api-client-error";
 import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 import { browserT, pageLocale } from "@/lib/i18n/browser-translations";

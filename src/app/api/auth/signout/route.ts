@@ -7,7 +7,7 @@ import { getCsrfCookieName } from "@/lib/auth/csrf";
 import { getPending2faCookieName, getSessionCookieName, revokePending2faToken, revokeSessionToken } from "@/lib/auth/session";
 import { config } from "@/lib/config/env";
 import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { clearPendingLogin } from "@/lib/auth/login-cookies";

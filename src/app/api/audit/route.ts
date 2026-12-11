@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { listAuditLogs } from "@/lib/audit/service";
 import { auditFilterQuerySchema } from "@/lib/audit/filters";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import {
   paginationQuerySchema,
   parseSearchParams,

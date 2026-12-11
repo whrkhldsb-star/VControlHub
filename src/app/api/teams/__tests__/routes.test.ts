@@ -24,7 +24,7 @@ const { serviceMock, guardCalls, teamSessionResponseMock } = vi.hoisted(() => ({
 
 vi.mock("@/lib/team/service", () => serviceMock);
 vi.mock("@/lib/auth/team-session-response", () => ({ teamSessionResponse: teamSessionResponseMock }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (request: Request, options: Record<string, any>, handler: (ctx: unknown) => Promise<Response>) => {
 		guardCalls.push(options);
 		let body: unknown = undefined;

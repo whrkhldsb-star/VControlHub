@@ -5,7 +5,7 @@ import { auditUserAction } from "@/lib/audit/service";
 import { BACKUP_RETENTION_JOB_TYPE } from "@/lib/backup/job-worker";
 import { getBackupPolicySummary } from "@/lib/backup/service";
 import { backupRetentionInputSchema } from "@/lib/backup/schema";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { enqueueJob } from "@/lib/job/service";
 export const dynamic = "force-dynamic";

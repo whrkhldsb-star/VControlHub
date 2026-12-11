@@ -5,7 +5,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { requestLocale, withApiRoute } from "@/lib/http/api-guard";
+import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere, seesAllCustomers, imageTeamWhere, liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { dailyAuditActivity, hourlyServerUsage } from "@/lib/dashboard/analytics-queries";

@@ -36,7 +36,7 @@ vi.mock("@/lib/cost/cloud-billing/service", () => mocks.billing);
 vi.mock("@/lib/cost/service", () => mocks.cost);
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (request: Request, options: any, handler: any) => {
 		mocks.guardCalls.push(options);
 		let body: unknown = undefined;

@@ -22,13 +22,12 @@ import {
 	rateLimitIpKey,
 	LOGIN_RATE_LIMIT,
 	isAccountLockedAsync,
-	reserveLoginAttemptAsync,
 	settleLoginAttemptAsync,
-	recordLoginFailureAsync,
 	clearLoginFailureAsync,
 } from "@/lib/rate-limit";
+import { recordLoginFailureAsync, reserveLoginAttemptAsync } from "@/lib/auth/login-lockout";
 import { apiCatch, apiError } from "@/lib/http/api-error";
-import { requestLocale } from "@/lib/http/api-guard";
+import { requestLocale } from "@/lib/auth/api-guard";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { isCrossSiteFormPost } from "@/lib/http/request-origin";
 import { readRequestBodyBuffer } from "@/lib/http/request-body";

@@ -6,7 +6,7 @@ import { NextResponse } from "next/server";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { ForbiddenError } from "@/lib/errors";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { listTicketsForCommand } from "@/lib/ticket/timeline";
 

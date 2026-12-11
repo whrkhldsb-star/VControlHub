@@ -9,7 +9,7 @@ const { guardMock, importMock, auditMock } = vi.hoisted(() => ({
 // The real guard's bodySchema check is not what these tests are about — the
 // handler receives the raw JSON so the authorization gate can be exercised
 // against both an admin and a plain `user:manage` holder.
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (
     request: Request,
     options: unknown,

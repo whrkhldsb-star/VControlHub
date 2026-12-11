@@ -33,7 +33,7 @@ vi.mock("@/lib/itsm/service", () => ({
 }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (request: Request, options: any, handler: any) => {
 		mocks.guardCalls.push(options);
 		let body: unknown = undefined;

@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { deriveDownloadFileNameFromUrl } from "@/lib/downloads/helpers";
 import { canAccessDownloadTask } from "@/lib/downloads/route-helpers";
 import { getDownloadTargetRelativePath } from "@/lib/downloads/target-path";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 
 export const dynamic = "force-dynamic";

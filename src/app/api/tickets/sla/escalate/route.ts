@@ -6,7 +6,7 @@ import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { NextResponse } from "next/server";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { escalateBreachedTickets } from "@/lib/ticket/sla";
 import { auditUserAction } from "@/lib/audit/service";

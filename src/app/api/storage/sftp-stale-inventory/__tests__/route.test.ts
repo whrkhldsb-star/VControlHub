@@ -17,7 +17,7 @@ const {
   apiCatchMock: vi.fn(),
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: withApiRouteMock,
 }));
 

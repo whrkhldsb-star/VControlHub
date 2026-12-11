@@ -1,6 +1,8 @@
 import { createLogger } from "@/lib/logging";
+import { registerDefaultLocaleReader } from "@/lib/i18n/server-locale-cookie";
 import { primeRuntimeSettingCache } from "@/lib/runtime-settings/cached";
 import { primeCachedFlags } from "./cached-flags";
+import { getPlatformDefaults } from "./platform-defaults";
 
 const logger = createLogger("settings-prime");
 
@@ -12,6 +14,7 @@ const logger = createLogger("settings-prime");
  * database the fallbacks apply, as before.
  */
 export async function primeSettingCaches(): Promise<void> {
+  registerDefaultLocaleReader(async () => (await getPlatformDefaults()).locale);
   try {
     await Promise.all([primeCachedFlags(), primeRuntimeSettingCache()]);
   } catch (error) {

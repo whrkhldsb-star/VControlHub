@@ -24,12 +24,33 @@ beforeEach(() => {
 
 /* ── S5-P2-8 ─────────────────────────────────────────────────────────────────────────────────────────── */
 
-import { accountWideLockedUntilAsync, clearAccountLoginLockoutsAsync, isAccountLockedAsync, recordLoginFailureAsync } from "@/lib/rate-limit";
+import { accountWideLockedUntilAsync, isAccountLockedAsync } from "@/lib/rate-limit";
+import { clearAccountLoginLockoutsAsync, recordLoginFailureAsync, reserveLoginAttemptAsync } from "@/lib/auth/login-lockout";
 
 describe("S5-P2-8: an administrator can lift a sign-in lockout", () => {
 	beforeEach(() => {
 		mocks.prisma.setting.findMany.mockResolvedValue([]);
 		mocks.prisma.setting.findUnique.mockResolvedValue(null);
+	});
+
+	it("uses current thresholds for reservations and re-reads them before recording a failure", async () => {
+		const name = "live-lockout-policy";
+		const ip = "192.0.2.20";
+		const threshold = { key: "security.loginLockoutClientFailures", value: "4" };
+		mocks.prisma.setting.findMany.mockResolvedValue([
+			threshold, { key: "security.loginLockoutAccountFailures", value: "10" },
+			{ key: "security.loginLockoutMinutes", value: "2" },
+		]);
+		await recordLoginFailureAsync(name, ip);
+		await recordLoginFailureAsync(name, ip);
+		const attempt = await reserveLoginAttemptAsync(name, ip);
+		expect(attempt).toMatchObject({ reserved: true, reservation: { clientFailures: 4, accountFailures: 10, lockoutMs: 120_000 } });
+		threshold.value = "3";
+		const start = Date.now();
+		const result = await recordLoginFailureAsync(name, ip);
+		expect(result).toMatchObject({ locked: true, scope: "client", failCount: 3 });
+		expect(result.lockedUntil).toBeGreaterThanOrEqual(start + 120_000);
+		expect(result.lockedUntil).toBeLessThanOrEqual(Date.now() + 120_000);
 	});
 
 	it("lifts the account-wide lockout at once, and an address's own when it is next read", async () => {

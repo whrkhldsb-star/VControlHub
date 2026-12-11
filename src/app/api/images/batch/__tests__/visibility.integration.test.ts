@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { POST } from "../route";
 
 const actor = vi.hoisted(() => ({ userId: "", currentTeamId: "", roles: [], permissions: ["image:write"] }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (req: Request, _options: unknown, run: (ctx: unknown) => Promise<Response>) => run({ session: actor, body: await req.json() }),
 }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));

@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const guard = vi.hoisted(() => ({ options: [] as Array<Record<string, unknown>> }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (_request: Request, options: Record<string, unknown>) => {
 		guard.options.push(options);
 		return Response.json({ ok: true });

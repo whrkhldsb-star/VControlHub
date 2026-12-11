@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
 import { collectSystemHealthChecks } from "@/lib/system-health/service";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 
 export const dynamic = "force-dynamic";
 

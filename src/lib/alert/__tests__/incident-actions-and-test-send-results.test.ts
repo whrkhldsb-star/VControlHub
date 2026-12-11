@@ -55,7 +55,7 @@ vi.mock("@/lib/notification/telegram", () => ({ sendAlertTelegram: vi.fn() }));
 vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: audit, writeAuditLog: audit }));
 // The real guard authenticates; here it only hands the handler the session under test.
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	requestLocale: vi.fn(async () => "zh"),
 	withApiRoute: vi.fn(async (request: Request, options: { bodySchema?: { safeParse: (raw: unknown) => { success: boolean; data?: unknown } } }, handler: (context: unknown) => Promise<Response>) => {
 		let body: unknown;

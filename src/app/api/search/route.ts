@@ -6,7 +6,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager, playbookTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { prisma } from "@/lib/db";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { SERVICE_CATALOG } from "@/lib/quick-service/catalog";
 import { getRemoteApps } from "@/lib/quick-service/app-source-sync";

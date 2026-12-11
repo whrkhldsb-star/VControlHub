@@ -33,7 +33,7 @@ vi.mock("@/lib/db", () => {
   };
   return { prisma: { ...db, $transaction: (work: (tx: typeof db) => unknown) => work(db) } };
 });
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (
     _r: unknown,
     _o: unknown,

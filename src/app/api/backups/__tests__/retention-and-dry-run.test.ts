@@ -27,7 +27,7 @@ vi.mock("@/lib/storage/offsite/dry-run", () => ({ runOffsiteDryRun: mocks.runOff
 
 let currentSession: Record<string, unknown> | null = null;
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (request: Request, options: any, handler: any) => {
 		mocks.guardCalls.push(options);
 		let body: unknown = undefined;

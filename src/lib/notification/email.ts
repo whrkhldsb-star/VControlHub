@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 
 import { ValidationError } from "@/lib/errors";
-import { timeDelivery } from "@/lib/monitoring/runtime-metrics";
+import { timeDelivery } from "@/lib/logging/runtime-metrics";
 import { getAllSettings } from "@/lib/settings/service";
 import { t } from "@/lib/i18n/service-translations";
 

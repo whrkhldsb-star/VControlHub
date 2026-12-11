@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { WS_TOKEN_LIMIT } from "@/lib/http/rate-limit-presets";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { sessionHasPermission } from "@/lib/auth/authorization";

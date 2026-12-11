@@ -18,7 +18,7 @@ const apiSession = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: vi.fn(async (_request, _options, handler) => {
     // Extract body from the request to simulate bodySchema validation
     let body: unknown = undefined;

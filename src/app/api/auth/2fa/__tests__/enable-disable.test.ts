@@ -20,7 +20,7 @@ const { requireSessionMock, verifyTotpMock, prismaMock } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (
     request: Request,
     opts: { requireAuth?: boolean; errorMessage?: string; bodySchema?: { safeParse: (v: unknown) => { success: true; data: unknown } | { success: false; error: { issues: Array<{ message: string }> } } } },

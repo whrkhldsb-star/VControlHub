@@ -6,7 +6,7 @@ import { getServerLocale, t } from "@/lib/i18n/translations";
 import { NextResponse } from "next/server";
 
 import { NotFoundError } from "@/lib/errors";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { buildSyncReportView } from "@/lib/sync/report";
 import { getSyncJob } from "@/lib/sync/service-crud";

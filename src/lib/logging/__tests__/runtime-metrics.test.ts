@@ -52,7 +52,7 @@ describe("web vitals", () => {
 	});
 });
 
-describe("delivery metrics", () => {
+describe("delivery metrics across channels", () => {
 	it("tracks success/failure and latency percentiles", async () => {
 		recordDelivery("email", { ok: true, durationMs: 40 });
 		recordDelivery("email", { ok: false, durationMs: 120 });

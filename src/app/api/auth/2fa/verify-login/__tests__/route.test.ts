@@ -54,13 +54,15 @@ vi.mock("@/lib/rate-limit", () => ({
 	getClientIp: getClientIpMock,
 	rateLimitIpKey: (ip: string | null | undefined) => (ip?.trim() || "unknown").toLowerCase(),
 	isAccountLockedAsync: isAccountLockedMock,
+	settleLoginAttemptAsync: vi.fn(async () => undefined),
+	clearLoginFailureAsync: clearLoginFailureMock,
+}));
+vi.mock("@/lib/auth/login-lockout", () => ({
 	reserveLoginAttemptAsync: vi.fn(async () => ({
 		reserved: true,
 		reservation: { ticket: "t1", clientKey: "k1", accountKey: "k2", clientFailures: 5, accountFailures: 25, lockoutMs: 900_000 },
 	})),
-	settleLoginAttemptAsync: vi.fn(async () => undefined),
 	recordLoginFailureAsync: recordLoginFailureMock,
-	clearLoginFailureAsync: clearLoginFailureMock,
 }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ error: vi.fn() }) }));
 

@@ -6,7 +6,7 @@ import { guessContentType } from "@/lib/http/mime-types";
 import { Client } from "ssh2";
 import { NextResponse } from "next/server";
 import { connectSsh, readRemoteFile } from "@/lib/ssh/client";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 
 import { createLogger } from "@/lib/logging";

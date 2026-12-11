@@ -5,6 +5,7 @@ vi.mock("node:dns/promises", () => ({ default: { lookup: lookupMock }, lookup: l
 vi.mock("undici", async (original) => ({ ...await original<typeof import("undici")>(), fetch: fetchMock }));
 
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
+import { getDeliverySnapshot } from "@/lib/logging/runtime-metrics";
 import { assertWebhookUrlSafeForServerFetch, fetchWebhookSafely, validateWebhookUrlSyntax } from "../webhook-url";
 
 describe("a webhook host that resolves where it must not", () => {
@@ -41,6 +42,21 @@ describe("a webhook host that resolves where it must not", () => {
 		await expect(fetchWebhookSafely(privateUrl, { method: "POST" })).resolves.toMatchObject({ ok: false, dispatched: false });
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 		expect(lookupMock).not.toHaveBeenCalled();
+	});
+
+	it("records one delivery per attempt, including refusals, HTTP errors and failed dispatches", async () => {
+		const before = getDeliverySnapshot().webhook;
+		const url = "https://hooks.example.com/notify";
+		lookupMock.mockResolvedValue([{ address: "203.0.113.30", family: 4 }]);
+		fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+			.mockResolvedValueOnce(new Response(null, { status: 503 }))
+			.mockRejectedValueOnce(new Error("network unavailable"));
+		for (const target of [url, url, url, "https://localhost/notify"]) {
+			await fetchWebhookSafely(target, { method: "POST" });
+		}
+		expect(getDeliverySnapshot().webhook).toMatchObject({
+			success: before.success + 1, failure: before.failure + 3, latency: { count: before.latency.count + 4 },
+		});
 	});
 
 	it.each(["request", "body"])("classifies a broken %s after dispatch as an unknown delivery", async (stage) => {

@@ -5,6 +5,9 @@ const { rows, findMany } = vi.hoisted(() => {
   return { rows, findMany: vi.fn(async () => rows) };
 });
 vi.mock("@/lib/db", () => ({ prisma: { setting: { findMany } } }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
+vi.mock("./cached-flags", () => ({ primeCachedFlags: vi.fn() }));
+vi.mock("@/lib/runtime-settings/cached", () => ({ primeRuntimeSettingCache: vi.fn() }));
 
 import { getPlatformDefaults, invalidatePlatformDefaults } from "./platform-defaults";
 
@@ -28,6 +31,20 @@ describe("getPlatformDefaults", () => {
     invalidatePlatformDefaults();
     await getPlatformDefaults();
     expect(findMany).toHaveBeenCalledTimes(2);
+  });
+
+  it("shares the startup locale reader and save invalidation across server bundles", async () => {
+    const { primeSettingCaches } = await import("./prime");
+    await primeSettingCaches();
+    rows.push({ key: "platform.defaultLocale", value: "en" });
+    vi.resetModules();
+    const { getServerLocale } = await import("@/lib/i18n/server-locale-cookie");
+    const route = await import("./platform-defaults");
+    expect(await getServerLocale()).toBe("en");
+    rows.length = 0;
+    expect((await route.getPlatformDefaults()).locale).toBe("en");
+    route.invalidatePlatformDefaults();
+    expect(await getServerLocale()).toBe("zh");
   });
 
   it("does not cache what a read started before a save found", async () => {

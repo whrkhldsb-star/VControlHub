@@ -6,7 +6,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { cancelCommandRequest, createCommandRequest, listCommandRequestPage, type CommandRequestListFilter } from "@/lib/command/service";
 import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/schema";
 import { ForbiddenError } from "@/lib/errors";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { COMMAND_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/audit/service";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";

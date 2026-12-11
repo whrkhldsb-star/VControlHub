@@ -1,4 +1,4 @@
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { PUBLIC_STATUS_RATE_LIMIT, previewAllowed, publicJson, publicNotFound } from "@/lib/public-status/http";
 import { readPublicNode } from "@/lib/public-status/read";

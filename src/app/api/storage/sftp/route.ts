@@ -16,7 +16,7 @@ import {
   toClientStorageError,
 } from "@/lib/storage/remote-path";
 import { createLogger } from "@/lib/logging";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { sftpListQuerySchema } from "@/lib/storage/schema";
 

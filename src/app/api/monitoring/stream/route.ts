@@ -22,7 +22,7 @@ import { readCookie } from "@/lib/http/request-cookie";
 import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { collectMonitoringStats } from "@/lib/monitoring/collector";
 import { onWebDrain } from "@/lib/runtime/web-drain";
 

@@ -50,7 +50,7 @@ vi.mock("@/lib/db", () => ({
   prisma: prismaMock,
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: vi.fn(async (_request, _options, handler) => {
     try {
       return await handler({ session: { userId: "u_1", username: "admin", roles: ["admin"] } });

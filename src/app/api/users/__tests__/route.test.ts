@@ -76,9 +76,9 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/rate-limit", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/rate-limit")>()),
-  clearAccountLoginLockoutsAsync: mocks.clearLockouts,
   accountWideLockedUntilAsync: mocks.lockedUntil,
 }));
+vi.mock("@/lib/auth/login-lockout", () => ({ clearAccountLoginLockoutsAsync: mocks.clearLockouts }));
 
 const route = await import("../route");
 

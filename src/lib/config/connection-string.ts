@@ -3,7 +3,7 @@ export const COMPOSE_DATABASE_URL_PLACEHOLDER = "postgresql://vcontrolhub@postgr
 /**
  * Pure, dependency-free resolver for Compose's placeholder DATABASE_URL.
  *
- * Kept separate from `pg-adapter.ts` so browser-reachable modules such as
+ * Kept separate from `db/pg-adapter.ts` so browser-reachable modules such as
  * `src/lib/config/env.ts` (imported by `logging.ts` and client error/PWA
  * components) never pull `@prisma/adapter-pg` or `pg` into client bundles.
  */

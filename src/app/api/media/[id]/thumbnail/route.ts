@@ -9,7 +9,7 @@ import { toClientStorageError } from "@/lib/storage/remote-path";
 import { respondWithStorageThumbnail } from "@/lib/storage/thumbnail-response";
 import { getServerLocale } from "@/lib/i18n/translations";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 
 import { apiError } from "@/lib/http/api-error";

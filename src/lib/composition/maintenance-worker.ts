@@ -7,12 +7,11 @@
  * can leave forever-PENDING rows that no worker claims. This keeps the
  * queue honest without reintroducing those dead types.
  */
-import { JobStatus } from "@prisma/client";
 import { getRuntimeSettingNumberStrict } from "@/lib/runtime-settings/service";
 
 import { config } from "@/lib/config/env";
-import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
+import { cancelOrphanPendingJobs, type OrphanJobOptions } from "@/lib/job/orphan-pending";
 import { pruneJobEvents } from "@/lib/job/events";
 import { recoverStaleRunningJobs } from "@/lib/job/service";
 import {
@@ -37,98 +36,13 @@ import { sweepExpiredMediaUploadSessions } from "@/lib/upload/service";
 import { sweepExpiredFileAgentCalls } from "@/lib/storage/agent-file-queue";
 import { sweepOrphanedUploadStaging } from "@/lib/upload/staging";
 import { pruneThumbnailCache } from "@/lib/media/thumbnail-cache";
-import { MEDIA_SCAN_JOB_TYPE } from "@/lib/media/job-type";
+import { KNOWN_JOB_TYPES, MAINTENANCE_PRUNE_COMPLETED_TYPES } from "./maintenance-job-types";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
 const logger = createLogger("job-maintenance-worker");
 
-/**
- * Known durable job types with a consumer. Keep this list explicit — do NOT
- * import WORKER_REGISTRY here (registry imports this module; a cycle causes
- * TDZ failures when Next collects `/api/admin/workers` page data).
- */
-const KNOWN_JOB_TYPES = new Set([
-  MEDIA_SCAN_JOB_TYPE,
-  "backup.create",
-  "backup.restore",
-  "backup.retention",
-  "backup.drill",
-  "backup.offsite-sync",
-  "backup-schedule.tick",
-  "vps-backup.create",
-  "vps-backup-schedule.tick",
-  "command.execution",
-  "command.maintenance",
-  "download.execute",
-  "playbook.trigger.tick",
-  "playbook.run",
-  "scheduled-task.tick",
-  "health.sample",
-  "alert.evaluate",
-  "traffic.sample",
-  "cost.snapshot",
-  "ticket.sla-escalate",
-  "itsm.outbound",
-  "ai-ops.scan",
-  "ai.ops.scan",
-  // NOTE: the real type emitted by QUICK_SERVICE_JOB_TYPE uses an underscore.
-  // The hyphenated spelling was never enqueued by anything; keeping only it
-  // made every real quick-service job look like an "orphan type" and get
-  // CANCELLED after 24h instead of the 7d hard-orphan window. Keep both so a
-  // historical row of either spelling is still recognised.
-  "quick_service.lifecycle",
-  "quick-service.lifecycle",
-  "storage.sftp-sync",
-  "storage.file-operation",
-  "sftp.sync",
-  "storage.sftp-stale-inventory",
-  "sftp.stale-inventory",
-  "sync.schedule.tick",
-  "sync.schedule",
-  "operation-task.retention",
-  "job.maintenance",
-  "archive-extraction-intent",
-]);
-
 const DEFAULT_INTERVAL_MS = 15 * 60_000;
-const STALE_PENDING_MS = 24 * 60 * 60 * 1000;
 const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:job-maintenance:${process.pid}`;
-
-/**
- * High-frequency job types whose OWN worker does not (or, for forbidden
- * shared-infra modules, cannot) call pruneCompletedJobsByType after handling
- * a job. The maintenance tick prunes their COMPLETED history so the rows
- * stay bounded even when that worker is idle or disabled.
- *
- * Types covered by an in-worker prune call are intentionally absent:
- *   - download.execute, playbook.run (their workers prune after every job)
- *   - alert.evaluate, health.sample, traffic.sample, scheduled-task.tick,
- *     playbook.trigger.tick, ticket.sla-escalate, backup-schedule.tick,
- *     vps-backup-schedule.tick, ai.ops.scan (each worker already prunes)
- */
-const MAINTENANCE_PRUNE_COMPLETED_TYPES = [
-  MEDIA_SCAN_JOB_TYPE,
-  "command.execution",
-  "quick_service.lifecycle",
-  // Historical hyphenated spelling — see KNOWN_JOB_TYPES note.
-  "quick-service.lifecycle",
-  "storage.sftp-sync",
-  "sftp.sync",
-  "storage.file-operation",
-  "storage.sftp-stale-inventory",
-  "sftp.stale-inventory",
-  "backup.create",
-  "backup.restore",
-  "backup.retention",
-  "backup.drill",
-  "backup.offsite-sync",
-  "vps-backup.create",
-  "cost.snapshot",
-  "itsm.outbound",
-  "sync.schedule.tick",
-  "sync.schedule",
-] as const;
-
 const MAINTENANCE_PRUNE_COMPLETED_KEEP_LATEST = 25;
 
 type State = { started: boolean; running: boolean; timer: NodeJS.Timeout | null };
@@ -148,68 +62,16 @@ function getState(): State {
   return jobMaintenanceWorker.getState();
 }
 
-/**
- * Cancel PENDING jobs that are:
- *  - older than 24h, AND
- *  - of an unknown type (no registered consumer), OR
- *  - of a known type but never claimed and older than 7d (hard orphan).
- */
-export async function abandonOrphanPendingJobs(options?: {
-  olderThanMs?: number;
-  hardOrphanMs?: number;
-  limit?: number;
-}) {
-  const olderThanMs = options?.olderThanMs ?? STALE_PENDING_MS;
-  const hardOrphanMs = options?.hardOrphanMs ?? 7 * 24 * 60 * 60 * 1000;
-  const limit = Math.min(Math.max(options?.limit ?? 100, 1), 500);
-  const softCutoff = new Date(Date.now() - olderThanMs);
-  const hardCutoff = new Date(Date.now() - hardOrphanMs);
-
-  const eligible = {
-    status: JobStatus.PENDING,
-    OR: [
-      { type: { notIn: [...KNOWN_JOB_TYPES] }, updatedAt: { lt: softCutoff }, availableAt: { lt: softCutoff } },
-      // Exempt itsm.outbound outbox heads: cancelling a head permanently strands its FIFO successors.
-      { type: { not: "itsm.outbound" }, attempts: 0, startedAt: null, updatedAt: { lt: hardCutoff }, availableAt: { lt: hardCutoff } },
-    ],
-  };
-  const toCancel = await prisma.job.findMany({
-    where: eligible, select: { id: true, type: true, updatedAt: true, attempts: true },
-    orderBy: [{ updatedAt: "asc" }, { id: "asc" }], take: limit,
-  });
-  if (toCancel.length === 0) return { cancelled: 0, ids: [] as string[] };
-
-  const ids: string[] = [];
-  for (const job of toCancel) {
-    const updated = await prisma.$transaction(async tx => {
-      const result = await tx.job.updateMany({
-        where: { ...eligible, id: job.id, updatedAt: job.updatedAt, attempts: job.attempts },
-        data: {
-          status: JobStatus.CANCELLED,
-          cancelledAt: new Date(), completedAt: new Date(),
-          errorMessage: KNOWN_JOB_TYPES.has(job.type)
-            ? "Stale PENDING job abandoned after 7d without claim"
-            : `Orphan job type cancelled (no consumer): ${job.type}`,
-          workerId: null,
-          workerHeartbeatAt: null,
-          leaseExpiresAt: null,
-        },
-      });
-      if (result.count && job.type === "quick_service.lifecycle") await scrubQuickServiceJobPayloadSecrets(job.id, tx);
-      return result;
-    });
-    if (updated.count > 0) ids.push(job.id);
-  }
-
-  if (ids.length > 0) {
-    logger.warn("abandoned orphan PENDING jobs", {
-      workerId: WORKER_ID,
-      cancelled: ids.length,
-      ids,
-      types: [...new Set(toCancel.map((j) => j.type))],
-    });
-  }
-  return { cancelled: ids.length, ids };
+export function abandonOrphanPendingJobs(options?: OrphanJobOptions) {
+  return cancelOrphanPendingJobs({
+    workerId: WORKER_ID,
+    knownTypes: KNOWN_JOB_TYPES,
+    // Cancelling an outbox head permanently strands its FIFO successors.
+    hardOrphanExemptType: "itsm.outbound",
+    async onCancelled(job, tx) {
+      if (job.type === "quick_service.lifecycle") await scrubQuickServiceJobPayloadSecrets(job.id, tx);
+    },
+  }, options);
 }
 
 /**
@@ -498,9 +360,4 @@ export async function startJobMaintenanceWorker(options?: { intervalMs?: number 
 
 export function stopJobMaintenanceWorkerForTests() {
   jobMaintenanceWorker.stopForTests();
-}
-
-/** Test helper */
-export function _knownJobTypesForTests() {
-  return new Set(KNOWN_JOB_TYPES);
 }

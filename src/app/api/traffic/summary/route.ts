@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { prisma } from "@/lib/db";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { createSingleFlight } from "@/lib/concurrency/single-flight";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isGlobalTeamManager, serverTeamWhere, storageNodeTeamWhere } from "@/lib/auth/team-scope";

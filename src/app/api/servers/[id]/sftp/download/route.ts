@@ -6,7 +6,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * Streams the file from SFTP directly to the HTTP response.
  */
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { loadEnabledServerForSftp } from "@/lib/ssh/server-target";
 import { downloadFile } from "@/lib/ssh/sftp-service";

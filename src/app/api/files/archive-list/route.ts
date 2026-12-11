@@ -6,7 +6,7 @@ import {
   resolveStoragePathWithinBase,
   sanitizeArchiveEntries,
 } from "@/lib/storage/path-utils";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { assertStorageAccess } from "@/lib/storage/access-control";

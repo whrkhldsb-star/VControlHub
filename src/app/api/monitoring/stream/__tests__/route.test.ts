@@ -23,7 +23,7 @@ vi.mock("@/lib/auth/session", () => ({
   verifySessionToken: vi.fn(async () => ({ ...sessionMock, permissions: ["health:read"] })),
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: vi.fn((_req, _opts, handler) => handler({ session: sessionMock })),
 }));
 

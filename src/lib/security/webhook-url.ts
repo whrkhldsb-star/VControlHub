@@ -3,7 +3,7 @@ import { normalizedHostname, resolveOutboundAddresses } from "./outbound-dns";
 import { isIP } from "node:net";
 
 import { t } from "@/lib/i18n/service-translations";
-import { recordDelivery } from "@/lib/monitoring/runtime-metrics";
+import { recordDelivery } from "@/lib/logging/runtime-metrics";
 import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
 
 const BLOCKED_HOSTS = new Set(["localhost", "localhost.localdomain"]);

@@ -1,7 +1,7 @@
 import { AUDIT_EXPORT_MAX_ROWS, prepareAuditExport, type AuditLogEntry } from "@/lib/audit/service";
 import { formatAuditDetail } from "@/lib/audit/detail-format";
 import { auditFilterQuerySchema } from "@/lib/audit/filters";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { csvCell } from "@/lib/http/csv";
 import { GENERAL_READ_LIMIT, rateLimitResponse } from "@/lib/http/rate-limit-presets";
 import { z } from "zod";

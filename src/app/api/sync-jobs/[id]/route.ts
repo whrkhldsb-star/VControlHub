@@ -11,7 +11,7 @@ import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
 import { ValidationError } from "@/lib/errors";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isValidSyncSchedule, normalizeSyncSchedule } from "@/lib/sync/schedule";
 import { deleteSyncJob, updateSyncJob } from "@/lib/sync/service-crud";

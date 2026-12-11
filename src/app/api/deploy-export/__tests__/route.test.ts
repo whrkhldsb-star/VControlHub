@@ -8,7 +8,7 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: vi.fn(async (request, options, handler) => {
     let body;
     if (options.bodySchema) {

@@ -15,7 +15,7 @@ const fixture = vi.hoisted(() => ({
   directory: "",
 }));
 vi.mock("@/lib/image-bed/constants", () => ({ get UPLOAD_DIR() { return fixture.directory; } }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (_request: Request, _options: unknown, callback: (context: unknown) => Promise<Response>) => {
     try {
       return await callback({ session: { userId: fixture.userId, roles: ["admin"], currentTeamId: null } });

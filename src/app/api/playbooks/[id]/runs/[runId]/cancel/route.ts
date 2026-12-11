@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { ValidationError } from "@/lib/errors";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { t } from "@/lib/i18n/service-translations";
 import { requirePlaybookId } from "@/lib/playbook/route-params";

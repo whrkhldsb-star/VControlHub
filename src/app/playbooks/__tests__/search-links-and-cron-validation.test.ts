@@ -61,9 +61,9 @@ vi.mock("@/lib/auth/team-scope", async (importOriginal) => ({
 }));
 vi.mock("@/lib/rate-limit", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/rate-limit")>()),
-	clearAccountLoginLockoutsAsync: vi.fn(),
 	accountWideLockedUntilAsync: vi.fn(async () => null),
 }));
+vi.mock("@/lib/auth/login-lockout", () => ({ clearAccountLoginLockoutsAsync: vi.fn() }));
 vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),

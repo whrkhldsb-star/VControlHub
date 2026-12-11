@@ -13,7 +13,7 @@ import { CONFIG_MAX_FILE_BYTES } from "@/lib/system/config-format";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { requestLocale, withApiRoute } from "@/lib/http/api-guard";
+import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
 import { auditUserAction } from "@/lib/audit/service";
 import type { SessionPayload } from "@/lib/auth/session";
 import { formatBytes } from "@/lib/format/bytes";

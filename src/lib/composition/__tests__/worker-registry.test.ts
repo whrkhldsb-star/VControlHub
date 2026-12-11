@@ -1,13 +1,13 @@
 /** @vitest-environment node */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeLeaseMs } from "@/lib/job/lease";
+import type { WorkerId } from "@/lib/workers/definitions";
 import { startMediaScanWorker, stopMediaScanWorker } from "@/lib/media/scan-job";
 vi.mock("@/lib/media/scan-job", () => ({ startMediaScanWorker: vi.fn(), stopMediaScanWorker: vi.fn() }));
 vi.mock("@/lib/files/operation-job", () => ({ startFileOperationWorker: vi.fn(async () => undefined), stopFileOperationWorker: vi.fn() }));
 
 /**
- * TR-001 T13c: registry is the single source of truth for which workers
- * exist. These tests verify the surface contract (start/stop/status)
+ * These tests verify the surface contract (start/stop/status)
  * without spinning up real prisma / next — the per-worker
  * `startXxxWorker()` functions are mocked in beforeEach so we can
  * assert registry bookkeeping in isolation.
@@ -172,7 +172,7 @@ vi.mock("@/lib/monitoring/traffic-sampling-worker", () => ({
   startTrafficSamplingWorker: startTrafficSamplingWorkerMock,
   stopTrafficSamplingWorkerForTests: stopTrafficSamplingWorkerForTestsMock,
 }));
-vi.mock("@/lib/job/maintenance-worker", () => ({
+vi.mock("../maintenance-worker", () => ({
   startJobMaintenanceWorker: startJobMaintenanceWorkerMock,
   stopJobMaintenanceWorkerForTests: stopJobMaintenanceWorkerForTestsMock,
 }));
@@ -189,8 +189,7 @@ import {
   startWorker,
   stopAllWorkers,
   stopWorker,
-  type WorkerId,
-} from "@/lib/workers/registry";
+} from "../worker-registry";
 
 function resetAllMocks() {
   for (const m of [
@@ -332,25 +331,7 @@ describe("worker registry", () => {
 
     const result = await startAllWorkers({ logger: () => {} });
     expect(result.failed.map((f) => f.id)).toEqual(["backup"]);
-    expect(result.started).toEqual(
-      expect.arrayContaining([
-        "ai-ops-scan",
-        "alert-evaluation",
-        "command-execution",
-        "command-maintenance",
-        "download-execution",
-        "quick-service",
-        "scheduled-task",
-        "sftp-sync",
-  "file-operations",
-        "sftp-stale-inventory",
-  "sync-schedule",
-        "operation-task-retention",
-        "vps-backup",
-        "vps-backup-schedule",
-      ]),
-    );
-    expect(result.started).not.toContain("backup");
+    expect(result.started).toEqual(EXPECTED_WORKER_IDS.filter(id => id !== "backup"));
     // Every worker except the injected failure should be reported started.
     const startedCount = getWorkerStatuses().filter((s) => s.started).length;
     expect(startedCount).toBe(EXPECTED_WORKER_IDS.length - 1);

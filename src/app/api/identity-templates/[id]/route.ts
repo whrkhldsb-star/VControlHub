@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { auditUserAction } from "@/lib/audit/service";
 import { deleteIdentityTemplate, identityTemplateInputSchema, updateIdentityTemplate } from "@/lib/auth/identity-template-service";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
 export const dynamic = "force-dynamic";

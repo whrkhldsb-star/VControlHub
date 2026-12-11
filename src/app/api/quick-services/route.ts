@@ -26,7 +26,7 @@ import {
 	getUsedPorts,
 } from "@/lib/quick-service/service";
 import { AppError, ConflictError, ValidationError } from "@/lib/errors";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getRemoteApps, normalizedAppToTemplate } from "@/lib/quick-service/app-source-sync";
 import { HUB_HOST_INSTANCE_KEY, getDockerEnvironmentStatusFor, getRemoteUsedPorts } from "@/lib/quick-service/docker-cli";

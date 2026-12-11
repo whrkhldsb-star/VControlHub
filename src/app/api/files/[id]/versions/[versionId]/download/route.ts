@@ -5,7 +5,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { Readable } from "node:stream";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { getFileVersionForDownload } from "@/lib/storage/file-versions";
 import { guessContentType } from "@/lib/http/mime-types";
 import { buildContentDisposition } from "@/lib/http/content-disposition";

@@ -12,7 +12,7 @@ import { apiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
 
 import { NextResponse } from "next/server";
 import { Readable } from "node:stream";
-import { enforceApiGuard, requestLocale } from "@/lib/http/api-guard";
+import { enforceApiGuard, requestLocale } from "@/lib/auth/api-guard";
 import { CSRF_FAILURE_MESSAGE, requestPassesCsrfCheck } from "@/lib/auth/csrf-request";
 import type { SessionPayload } from "@/lib/auth/session";
 import { GENERAL_WRITE_LIMIT, withRateLimit, rateLimitResponse } from "@/lib/http/rate-limit-presets";

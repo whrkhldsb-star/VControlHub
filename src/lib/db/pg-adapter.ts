@@ -4,7 +4,7 @@ import type pg from "pg";
 import {
   COMPOSE_DATABASE_URL_PLACEHOLDER,
   resolveDatabaseConnectionString,
-} from "./connection-string";
+} from "../config/connection-string";
 
 export { COMPOSE_DATABASE_URL_PLACEHOLDER, resolveDatabaseConnectionString };
 

@@ -407,7 +407,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AW5 · Post
 	});
 
 	it("S5B-P2-3 · hard-orphan cancellation scrubs credentials and keeps runnable retries intact", async () => {
-		const { abandonOrphanPendingJobs } = await import("@/lib/job/maintenance-worker");
+		const { abandonOrphanPendingJobs } = await import("@/lib/composition/maintenance-worker");
 		const payload = { installNoticeCredentials: [{ value: "sensitive" }], template: { envJson: { ADMIN_PWD: "sensitive", TZ: "UTC" }, initialPassword: "sensitive" } };
 		const base = { ...job("quick_service.lifecycle"), payload };
 		const old = await prisma.job.create({ data: { ...base, updatedAt: new Date(0), availableAt: new Date(0) } });

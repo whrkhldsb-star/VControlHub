@@ -1,7 +1,7 @@
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { getWorkerDefinitions, type WorkerId } from "./registry";
+import { getWorkerDefinitions, type WorkerId } from "./definitions";
 
 const logger = createLogger("worker-runtime-heartbeat");
 const HEARTBEAT_INTERVAL_MS = 15_000;

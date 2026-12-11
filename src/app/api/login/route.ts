@@ -15,11 +15,10 @@ import {
 	LOGIN_RATE_LIMIT,
 	LOGIN_SLOW_RATE_LIMIT,
 	isAccountLockedAsync,
-	reserveLoginAttemptAsync,
 	settleLoginAttemptAsync,
-	recordLoginFailureAsync,
 	clearLoginFailureAsync,
 } from "@/lib/rate-limit";
+import { recordLoginFailureAsync, reserveLoginAttemptAsync } from "@/lib/auth/login-lockout";
 import { generateCsrfToken, getCsrfCookieName } from "@/lib/auth/csrf";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { isCrossSiteFormPost } from "@/lib/http/request-origin";
@@ -29,7 +28,7 @@ import {
 	readRequestBodyBuffer,
 	RequestBodyTooLargeError,
 } from "@/lib/http/request-body";
-import { requestLocale } from "@/lib/http/request-locale";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { t } from "@/lib/i18n/service-translations";
 import { normalizeUserPreferencesForSession } from "@/lib/preferences/user-preferences";
 import { getTurnstileConfig, TURNSTILE_RESPONSE_FIELD, verifyTurnstileToken } from "@/lib/auth/turnstile";

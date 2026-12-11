@@ -18,7 +18,7 @@ import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { AuthError } from "@/lib/errors";
 import { createLogger } from "@/lib/logging";
-import { recordWsEvent, setWsActive } from "@/lib/monitoring/runtime-metrics";
+import { recordWsEvent, setWsActive } from "@/lib/logging/runtime-metrics";
 import { getVisibleNotificationForPush, readUnreadCount } from "@/lib/notification/inbox";
 import { rateLimitIpKey } from "@/lib/rate-limit";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";

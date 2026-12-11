@@ -21,7 +21,7 @@ const { prismaMock, syncMock, listMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock, isUniqueViolation: (error: unknown) => (error as { code?: string } | null)?.code === "P2002" }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: vi.fn(async (request, options, handler) => {
     let body: unknown = undefined;
     if (options.bodySchema) {

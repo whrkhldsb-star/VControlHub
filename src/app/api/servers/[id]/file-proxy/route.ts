@@ -12,7 +12,7 @@ import type { ServerFileProxy } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isServerStorageEndpoint } from "@/lib/server/storage-endpoint";
 import { prisma } from "@/lib/db";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { randomUUID } from "crypto";
 import { AppError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import {

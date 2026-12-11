@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * TR-001 T13c: the startup orchestrator decides whether to start
+ * The startup orchestrator decides whether to start
  * workers in the current process and registers a SIGTERM/SIGINT
  * handler for graceful shutdown. These tests cover:
  *   - skip when VITEST=true / NODE_ENV=test / VCONTROLHUB_WORKERS_DISABLED=true
@@ -13,12 +13,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const {
   startAllWorkersMock,
   stopAllWorkersMock,
+  drainCommands,
   startRuntimeHeartbeatMock,
   stopRuntimeHeartbeatMock,
   mockCreateLogger,
 } = vi.hoisted(() => ({
   startAllWorkersMock: vi.fn(),
   stopAllWorkersMock: vi.fn(),
+  drainCommands: vi.fn(async () => {}),
   startRuntimeHeartbeatMock: vi.fn(),
   stopRuntimeHeartbeatMock: vi.fn(),
   mockCreateLogger: vi.fn(() => ({
@@ -29,14 +31,11 @@ const {
   })),
 }));
 
-vi.mock("@/lib/workers/registry", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/lib/workers/registry")>();
-  return {
-    ...actual,
-    startAllWorkers: startAllWorkersMock,
-    stopAllWorkers: stopAllWorkersMock,
-  };
-});
+vi.mock("../worker-registry", () => ({
+  startAllWorkers: startAllWorkersMock,
+  stopAllWorkers: stopAllWorkersMock,
+}));
+vi.mock("@/lib/command/execution-worker", () => ({ drainCommandExecutionWorker: drainCommands }));
 
 vi.mock("@/lib/logging", () => ({
   createLogger: mockCreateLogger,
@@ -51,7 +50,7 @@ import {
   _resetWorkerLifecycleForTests,
   startWorkerLifecycle,
   stopWorkerLifecycle,
-} from "@/lib/workers/startup";
+} from "../worker-startup";
 
 // `process.env.NODE_ENV` is typed readonly; runtime mutation is fine
 // for tests. Helper casts avoid `ts-expect-error` noise without
@@ -77,6 +76,7 @@ beforeEach(() => {
   _resetWorkerLifecycleForTests();
   startAllWorkersMock.mockReset();
   stopAllWorkersMock.mockReset();
+  drainCommands.mockClear();
   startRuntimeHeartbeatMock.mockReset().mockResolvedValue(undefined);
   stopRuntimeHeartbeatMock.mockReset().mockResolvedValue(undefined);
   startAllWorkersMock.mockResolvedValue({
@@ -166,6 +166,9 @@ describe("stopWorkerLifecycle", () => {
     await startWorkerLifecycle();
     await stopWorkerLifecycle();
     expect(stopAllWorkersMock).toHaveBeenCalledTimes(1);
+    expect(drainCommands).toHaveBeenCalledOnce();
+    expect(drainCommands).toHaveBeenCalledAfter(stopAllWorkersMock);
+    expect(drainCommands).toHaveBeenCalledBefore(stopRuntimeHeartbeatMock);
     expect(stopRuntimeHeartbeatMock).toHaveBeenCalledTimes(1);
   });
 

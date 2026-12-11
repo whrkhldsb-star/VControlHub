@@ -44,7 +44,7 @@ export async function register() {
 
   // 3) Start all durable-job workers unless this process has the kill switch.
   try {
-    const { startWorkerLifecycle } = await import("./lib/workers/startup");
+    const { startWorkerLifecycle } = await import("./lib/composition/worker-startup");
     await startWorkerLifecycle();
   } catch (err) {
     logger.error("Worker lifecycle startup failed", err);

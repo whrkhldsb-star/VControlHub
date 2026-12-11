@@ -28,7 +28,7 @@ vi.mock("@/lib/db", async (original) => {
 // The route guard and clock-dependent TOTP verification are covered separately.
 // Exercise the actual route mutations, cookie minting and PostgreSQL locks here.
 vi.mock("otplib", () => ({ verify: async () => ({ valid: true, timeStep: 12345678 }) }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   requestLocale: async () => "en",
   withApiRoute: async (
     request: Request,

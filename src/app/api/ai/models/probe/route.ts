@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { fetchModelsFromCredentials } from "@/lib/ai/service";
 import { probeModelsSchema } from "@/lib/ai/schema";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
 export const dynamic = "force-dynamic";

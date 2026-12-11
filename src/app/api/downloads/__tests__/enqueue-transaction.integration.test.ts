@@ -14,7 +14,7 @@ vi.mock("@/lib/db", async original => {
     },
   } } }) };
 });
-vi.mock("@/lib/http/api-guard", () => ({ withApiRoute: async (request: Request, _options: unknown, handler: (ctx: unknown) => unknown) =>
+vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: async (request: Request, _options: unknown, handler: (ctx: unknown) => unknown) =>
   handler({ body: await request.json(), session: { userId: state.userId, currentTeamId: state.userId, roles: ["admin"] } }) }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: async () => ({ ok: true }) }));

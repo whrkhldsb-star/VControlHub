@@ -11,10 +11,11 @@ import { assertUserInActorScope, isGlobalTeamManager, userDirectoryWhere } from 
 import { auditUserAction, writeAuditLog } from "@/lib/audit/service";
 import { isUniqueViolation, prisma } from "@/lib/db";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { booleanFlagSchema, paginationOffset, paginationQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { accountWideLockedUntilAsync, clearAccountLoginLockoutsAsync } from "@/lib/rate-limit";
+import { accountWideLockedUntilAsync } from "@/lib/rate-limit";
+import { clearAccountLoginLockoutsAsync } from "@/lib/auth/login-lockout";
 import { createUserSchema, updateUserSchema } from "@/lib/user/schema";
 import { DEFAULT_IDENTITY_TEMPLATE_ID } from "@/lib/auth/identity-templates";
 

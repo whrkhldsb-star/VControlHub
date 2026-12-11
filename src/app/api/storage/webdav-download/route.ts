@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import path from "node:path";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { guessContentType } from "@/lib/http/mime-types";
 import { ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";

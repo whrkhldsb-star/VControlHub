@@ -9,7 +9,7 @@ import { parseTicketFilters } from "@/lib/ticket/filters";
 import { listTicketBoard, listTicketPage } from "@/lib/ticket/query";
 import { toWorkspaceBoard, toWorkspaceTicket } from "@/lib/ticket/workspace-dto";
 import { normalizeTicketPriority, ticketPriorityInputSchema } from "@/lib/ticket/priority";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
 const ticketCreateSchema = z.object({

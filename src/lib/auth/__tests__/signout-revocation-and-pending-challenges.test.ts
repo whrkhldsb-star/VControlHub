@@ -49,7 +49,7 @@ const h = vi.hoisted(() => {
 vi.mock("@/lib/db", () => ({ prisma: h.db, isUniqueViolation: () => false }));
 vi.mock("@/lib/ws/notification-bus", () => ({ getNotificationBus: () => ({ publish: h.publish }) }));
 vi.mock("@/lib/auth/api-session", () => ({ getApiSession: h.getApiSession }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: async (request: Request, _options: unknown, handler: (ctx: { session: unknown; body: unknown }) => Promise<Response>) => {
 		try {
 			const body = await request.clone().json().catch(() => undefined);

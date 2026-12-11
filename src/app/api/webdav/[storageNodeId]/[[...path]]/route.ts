@@ -29,7 +29,7 @@ import {
   type WebDavContext,
 } from "@/lib/webdav/handler";
 import { createLogger } from "@/lib/logging";
-import { requestLocale } from "@/lib/http/api-guard";
+import { requestLocale } from "@/lib/auth/api-guard";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 import { isRequestHttps } from "@/lib/http/request-https";

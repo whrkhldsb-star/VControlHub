@@ -103,8 +103,8 @@ describe("W5 — Shard 5 remaining findings (Backups, Alerts, ITSM, Jobs, Cost)"
 	});
 
 	it("S5 P2-13 & P2-14: maintenance exempts itsm.outbound from 7d abandonment, repairs stranded heads, and preserves unresolved review jobs", () => {
-		const mw = readText("src/lib/job/maintenance-worker.ts");
-		expect(mw).toContain('type: { not: "itsm.outbound" }');
+		const mw = readText("src/lib/composition/maintenance-worker.ts");
+		expect(mw).toContain('hardOrphanExemptType: "itsm.outbound"');
 		expect(mw).toContain("repairStrandedItsmOutboxHeads");
 		expect(readText("src/lib/itsm/outbox.ts")).toContain("export async function repairStrandedItsmOutboxHeads");
 		expect(readText("src/lib/job/service-maintenance.ts")).toContain("reviewEventIds");

@@ -2,7 +2,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 
 import { auditUserAction } from "@/lib/audit/service";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { restoreBackupSchema } from "@/lib/backup/schema";
 import { prepareOfflineRestore } from "@/lib/backup/service";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";

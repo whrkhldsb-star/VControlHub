@@ -30,7 +30,7 @@ vi.mock("@/lib/auth/require-api-permission", () => ({
 	requireApiPermission: requireApiPermissionMock,
 }));
 
-vi.mock("@/lib/monitoring/runtime-metrics", () => ({
+vi.mock("@/lib/logging/runtime-metrics", () => ({
 	getObservabilitySnapshot: getObservabilitySnapshotMock,
 	setWsActive: vi.fn(),
 }));

@@ -10,7 +10,7 @@ const { prismaMock, withApiRouteMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/http/api-guard", () => ({ withApiRoute: withApiRouteMock }));
+vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: withApiRouteMock }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: () => false }));
 vi.mock("@/lib/downloads/route-helpers", () => ({
   // Tasks under a path the account has no grant on are hidden from it.

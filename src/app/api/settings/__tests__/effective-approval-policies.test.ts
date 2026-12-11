@@ -12,7 +12,7 @@ const { db, ownerSession, executeAuth } = vi.hoisted(() => ({
   }, ownerSession: vi.fn(), executeAuth: vi.fn(), enqueue: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
-vi.mock("@/lib/http/api-guard", () => ({ withApiRoute: (_req: Request, _options: unknown, handle: () => unknown) => handle() }));
+vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: (_req: Request, _options: unknown, handle: () => unknown) => handle() }));
 vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: ownerSession }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: executeAuth }));
 beforeEach(() => { vi.resetAllMocks(); db.setting.findMany.mockResolvedValue([]); });

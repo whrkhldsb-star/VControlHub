@@ -17,7 +17,7 @@ import {
 import { deriveDownloadFileNameFromUrl } from "@/lib/downloads/helpers";
 import { cleanupTemp } from "@/lib/downloads/execution";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import { serverTeamWhere, teamAccessFilter } from "@/lib/auth/team-scope";

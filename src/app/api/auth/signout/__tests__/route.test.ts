@@ -29,7 +29,7 @@ vi.mock("@/lib/audit/service", async (original) => ({
 	auditUserAction: mocks.auditUserAction,
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: async (
 		_request: Request,
 		_opts: unknown,

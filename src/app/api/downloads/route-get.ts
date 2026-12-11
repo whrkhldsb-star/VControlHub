@@ -7,7 +7,7 @@ import { logError } from "@/lib/logging";
 import { ensureAria2Daemon, getGlobalStat } from "@/lib/aria2/service";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { buildProgressText } from "@/lib/downloads/helpers";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { isGlobalTeamManager, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";

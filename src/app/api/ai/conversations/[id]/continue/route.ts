@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAiContinueResponse } from "@/lib/ai/chat-orchestrator";
-import { enforceApiGuard, withApiRoute } from "@/lib/http/api-guard";
+import { enforceApiGuard, withApiRoute } from "@/lib/auth/api-guard";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-limit";
 

@@ -2,9 +2,9 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { WEB_VITALS_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
-import { recordWebVital, type WebVitalName } from "@/lib/monitoring/runtime-metrics";
+import { recordWebVital, type WebVitalName } from "@/lib/logging/runtime-metrics";
 
 export const dynamic = "force-dynamic";
 

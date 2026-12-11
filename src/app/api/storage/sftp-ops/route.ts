@@ -40,7 +40,7 @@ import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
 import { createLogger } from "@/lib/logging";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { guessContentType } from "@/lib/http/mime-types";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { MAX_EDITABLE_FILE_SIZE_BYTES, MAX_INLINE_REMOTE_READ_BYTES } from "@/lib/storage/mime-constants";
 import {
   sftpOpsBodySchema,

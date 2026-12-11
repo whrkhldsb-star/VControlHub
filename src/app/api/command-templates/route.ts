@@ -7,7 +7,7 @@ import { auditUserAction } from "@/lib/audit/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager, teamCreateData } from "@/lib/auth/team-scope";
-import { requestLocale, withApiRoute } from "@/lib/http/api-guard";
+import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { idQuerySchema, parseSearchParams } from "@/lib/http/parse-search-params";
 import { createCommandTemplateSchema, updateCommandTemplateSchema } from "@/lib/command/schema";

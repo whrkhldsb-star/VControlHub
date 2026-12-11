@@ -10,7 +10,7 @@ vi.mock("@/lib/auth/team-scope", () => ({ assertUserInActorScope: async () => {}
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: async () => {}, writeAuditLog: s.writeAudit }));
 vi.mock("@/lib/user/row-lock", () => ({ lockManagedAccount: vi.fn() }));
 vi.mock("@/lib/user/admin-invariant", async original => ({ ...await original<typeof import("@/lib/user/admin-invariant")>(), assertAdminAccessMayBeRemoved: async () => {}, withAdminInvariantLock: async (run: (db: unknown) => Promise<unknown>) => run((await import("@/lib/db")).prisma) }));
-vi.mock("@/lib/http/api-guard", () => ({ withApiRoute: async (r: Request, _o: unknown, f: (ctx: unknown) => Promise<Response>) => f({ session: { userId: "admin", roles: ["admin"] }, body: await r.json() }) }));
+vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: async (r: Request, _o: unknown, f: (ctx: unknown) => Promise<Response>) => f({ session: { userId: "admin", roles: ["admin"] }, body: await r.json() }) }));
 vi.mock("@/lib/db", () => ({ prisma: { $queryRaw: async () => [{ id: "live" }],
   $transaction: async (run: (db: unknown) => unknown) => run((await import("@/lib/db")).prisma), user: {
   findUnique: async () => ({ ...s.row }),

@@ -12,7 +12,7 @@ import { NextResponse } from "next/server";
 import { requestConfigRollback } from "@/lib/ai/hosted-config-rollback";
 import { hostedConfigRollbackSchema } from "@/lib/ai/schema";
 import { apiCopy } from "@/lib/i18n/api-copy";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 
 export const dynamic = "force-dynamic";

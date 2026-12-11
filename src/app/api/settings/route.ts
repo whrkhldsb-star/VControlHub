@@ -13,7 +13,7 @@ import {
 } from "@/lib/settings/service";
 import { SettingKey, MASKED_VALUE, fullAutoTtlMinutesSchema, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey } from "@/lib/settings/schema";
 import { isRuntimeSettingKey, normalizeRuntimeSettingValue } from "@/lib/runtime-settings/service";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { auditUserAction } from "@/lib/audit/service";
 // The request-aware translator: translations#t answers in Chinese whenever it

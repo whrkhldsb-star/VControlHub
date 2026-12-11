@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { getWorkerDefinitions, type WorkerId } from "./registry";
+import { getWorkerDefinitions, type WorkerId } from "./definitions";
 
 export const WORKER_HEARTBEAT_STALE_MS = 60_000;
 

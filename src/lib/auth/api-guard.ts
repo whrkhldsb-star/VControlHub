@@ -20,7 +20,7 @@ import { createLogger } from "@/lib/logging";
 import { containsNul } from "@/lib/text/strip-nul";
 import { t } from "@/lib/i18n/service-translations";
 import { localizeApiCopy, withApiCopyLocale } from "@/lib/i18n/api-copy";
-import { requestLocale } from "@/lib/http/request-locale";
+import { requestLocale } from "@/lib/settings/request-locale";
 import { requestParseParams } from "@/lib/http/zod-locale";
 import {
   readRequestBodyBuffer,

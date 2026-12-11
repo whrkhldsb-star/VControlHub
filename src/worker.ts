@@ -3,11 +3,11 @@
 import "@/lib/bigint-patch";
 
 import { prisma } from "@/lib/db";
-import { startBackgroundCopyLocaleSync } from "@/lib/i18n/background-locale";
+import { startBackgroundCopyLocaleSync } from "@/lib/settings/background-locale";
 import { createLogger } from "@/lib/logging";
 import { primeSettingCaches } from "@/lib/settings/prime";
 import { closeSshPool } from "@/lib/ssh/client";
-import { startWorkerLifecycle, stopWorkerLifecycle } from "@/lib/workers/startup";
+import { startWorkerLifecycle, stopWorkerLifecycle } from "@/lib/composition/worker-startup";
 
 const logger = createLogger("worker-process");
 

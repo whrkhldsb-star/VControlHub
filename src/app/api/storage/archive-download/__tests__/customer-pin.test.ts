@@ -15,7 +15,7 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
   decryptSshPrivateKey: (value: string) => value,
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: vi.fn(async (_request: Request, _options: unknown, handler: (ctx: unknown) => Promise<Response>) => {
     try {
       return await handler({ session: { userId: "u_1", username: "admin", roles: ["admin"], currentTeamId: "team_1" } });

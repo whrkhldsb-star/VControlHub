@@ -202,7 +202,7 @@ const SESSION_ENDED_FALLBACK = "Not authenticated or session expired";
  * session expired". Imported lazily, only for this answer; without the lookup the answer is still a 401.
  */
 function sessionEndedMessage(request: NextRequest): Promise<string> {
-  return Promise.all([import("@/lib/http/request-locale"), import("@/lib/i18n/dictionaries/api-copy")])
+  return Promise.all([import("@/lib/settings/request-locale"), import("@/lib/i18n/dictionaries/api-copy")])
     .then(async ([{ requestLocale }, copy]) => copy[await requestLocale(request)][SESSION_ENDED_COPY] ?? SESSION_ENDED_FALLBACK)
     .catch(() => SESSION_ENDED_FALLBACK);
 }

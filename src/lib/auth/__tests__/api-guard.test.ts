@@ -26,7 +26,7 @@ vi.mock("@/lib/http/rate-limit-presets", async () => {
   return { ...actual, withRateLimit: withRateLimitMock };
 });
 
-const { withApiRoute } = await import("@/lib/http/api-guard");
+const { withApiRoute } = await import("../api-guard");
 
 const session = { userId: "u1", username: "admin", roles: ["admin"] };
 

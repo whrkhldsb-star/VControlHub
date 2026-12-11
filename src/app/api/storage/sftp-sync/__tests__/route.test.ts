@@ -15,7 +15,7 @@ const {
 }));
 
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: withApiRouteMock,
 }));
 

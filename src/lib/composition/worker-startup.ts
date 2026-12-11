@@ -12,7 +12,7 @@
  *
  * This orchestrator centralizes startup behind one function call:
  *
- *     import { startWorkerLifecycle } from "@/lib/workers/startup";
+ *     import { startWorkerLifecycle } from "@/lib/composition/worker-startup";
  *     await startWorkerLifecycle();
  *
  * Behavior:
@@ -27,7 +27,8 @@
  * level — calling it twice will short-circuit and not double-start
  * any worker.
  */
-import { startAllWorkers, stopAllWorkers, type WorkerId } from "@/lib/workers/registry";
+import { startAllWorkers, stopAllWorkers } from "./worker-registry";
+import type { WorkerId } from "@/lib/workers/definitions";
 import { createLogger } from "@/lib/logging";
 import { config } from "@/lib/config/env";
 
@@ -157,7 +158,7 @@ export async function startWorkerLifecycle(signal?: AbortSignal): Promise<{
   }
 
   const { startWorkerRuntimeHeartbeat, stopWorkerRuntimeHeartbeat } = await import(
-    "./runtime-heartbeat"
+    "@/lib/workers/runtime-heartbeat"
   );
   try {
     if (active.aborted) return { ...result, skipped: false };
@@ -207,7 +208,7 @@ export function stopWorkerLifecycle(): Promise<void> {
     stopAllWorkers();
     const { drainCommandExecutionWorker } = await import("@/lib/command/execution-worker");
     await drainCommandExecutionWorker();
-    const { stopWorkerRuntimeHeartbeat } = await import("./runtime-heartbeat");
+    const { stopWorkerRuntimeHeartbeat } = await import("@/lib/workers/runtime-heartbeat");
     await stopWorkerRuntimeHeartbeat();
     state.installed = false;
     state.started = false;

@@ -16,7 +16,7 @@ vi.mock("@/lib/auth/api-session", () => ({
 	isSessionPayload: (value: unknown) => Boolean(value),
 }));
 
-vi.mock("@/lib/monitoring/runtime-metrics", () => ({
+vi.mock("@/lib/logging/runtime-metrics", () => ({
 	recordWebVital: recordWebVitalMock,
 }));
 

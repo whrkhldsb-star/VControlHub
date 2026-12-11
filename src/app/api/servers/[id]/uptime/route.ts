@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
 import { formatUptimeDay } from "@/lib/uptime/internal";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 

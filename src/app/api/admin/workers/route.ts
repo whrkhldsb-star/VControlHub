@@ -5,7 +5,7 @@
  * persisted so the web process can report the state of another process.
  *
  * This endpoint is the read-only companion to
- * `@/lib/workers/registry`. It does not start or stop anything.
+ * `@/lib/composition/worker-registry`. It does not start or stop anything.
  *
  * Auth: `task:read`, and the platform role, like the system self-check
  * (/api/system-health): the fleet, its instances and their last errors are
@@ -15,7 +15,7 @@
 import { NextResponse } from "next/server";
 
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { getWorkerRuntimeHealth } from "@/lib/workers/runtime-health";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 

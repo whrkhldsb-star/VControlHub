@@ -7,7 +7,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 import { NextResponse } from "next/server";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getAiOpsLog } from "@/lib/ai/ops/service";
 import { assertAiOpsPlatformReader } from "@/lib/ai/ops/authorization";

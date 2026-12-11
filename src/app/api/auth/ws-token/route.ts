@@ -7,7 +7,7 @@ import { getSessionCookieName } from "@/lib/auth/session";
 import { WS_ORIGIN_REFUSAL, wsOriginAllowed } from "@/lib/auth/ws-origin";
 import { t } from "@/lib/i18n/service-translations";
 import { config } from "@/lib/config/env";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { WS_TOKEN_LIMIT } from "@/lib/http/rate-limit-presets";
 
 import { assertServerTeamAccess } from "@/lib/server/team-access";

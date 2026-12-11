@@ -52,9 +52,9 @@ vi.mock("@/lib/auth/team-scope", async (importOriginal) => ({
 }));
 vi.mock("@/lib/rate-limit", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/rate-limit")>()),
-	clearAccountLoginLockoutsAsync: vi.fn(),
 	accountWideLockedUntilAsync: vi.fn(async () => null),
 }));
+vi.mock("@/lib/auth/login-lockout", () => ({ clearAccountLoginLockoutsAsync: vi.fn() }));
 vi.mock("@/lib/server/team-access", () => ({ assertServerTeamAccess: mocks.assertServerTeamAccess }));
 vi.mock("@/lib/docker/engine-client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/docker/engine-client")>()),

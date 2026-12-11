@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { auditUserAction } from "@/lib/audit/service";
 import { dockerReadStatus, dockerRequest } from "@/lib/docker/engine-client";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { COMMAND_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";

@@ -6,8 +6,8 @@ const io = vi.hoisted(() => ({
   close: vi.fn(async () => {}), disconnect: vi.fn(async () => {}),
 }));
 vi.mock("@/lib/settings/prime", () => ({ primeSettingCaches: io.prime }));
-vi.mock("@/lib/i18n/background-locale", () => ({ startBackgroundCopyLocaleSync: io.startLocale }));
-vi.mock("@/lib/workers/startup", () => ({ startWorkerLifecycle: io.start, stopWorkerLifecycle: io.stop }));
+vi.mock("@/lib/settings/background-locale", () => ({ startBackgroundCopyLocaleSync: io.startLocale }));
+vi.mock("@/lib/composition/worker-startup", () => ({ startWorkerLifecycle: io.start, stopWorkerLifecycle: io.stop }));
 vi.mock("@/lib/ssh/client", () => ({ closeSshPool: io.close }));
 vi.mock("@/lib/db", () => ({ prisma: { $disconnect: io.disconnect } }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ info: vi.fn(), error: vi.fn() }) }));

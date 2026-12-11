@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { KNOWN_JOB_TYPES } from "../maintenance-job-types";
 
 const mocks = vi.hoisted(() => ({
   findMany: vi.fn(),
+  scrubPayload: vi.fn(),
   settingFindUnique: vi.fn(),
   auditLogFindMany: vi.fn(),
   updateMany: vi.fn(),
@@ -51,6 +53,7 @@ vi.mock("@/lib/job/service-maintenance", () => ({
 vi.mock("@/lib/job/events", () => ({
   pruneJobEvents: vi.fn(async () => ({ count: 0 })),
 }));
+vi.mock("@/lib/quick-service/payload-scrub", () => ({ scrubQuickServiceJobPayloadSecrets: mocks.scrubPayload }));
 
 vi.mock("@/lib/files/extraction-journal", () => ({
   pruneExpiredExtractionIntents: vi.fn(async () => ({ count: 0 })),
@@ -87,7 +90,6 @@ vi.mock("@/lib/downloads/reconcile", () => ({
 
 const {
   abandonOrphanPendingJobs,
-  _knownJobTypesForTests,
   startJobMaintenanceWorker,
   stopJobMaintenanceWorkerForTests,
 } = await import("../maintenance-worker");
@@ -129,9 +131,21 @@ describe("abandonOrphanPendingJobs", () => {
     expect(result.ids).toEqual(["j3"]);
   });
 
-  it("exposes known job types helper", () => {
-    expect(_knownJobTypesForTests().has("playbook.run")).toBe(true);
-    expect(_knownJobTypesForTests().has("playbook.trigger.tick")).toBe(true);
+  it("exempts ITSM outbox heads from both abandonment windows", async () => {
+    mocks.findMany.mockResolvedValueOnce([]);
+    await abandonOrphanPendingJobs();
+    expect(mocks.findMany.mock.calls[0]?.[0].where.OR).toMatchObject([
+      { type: { notIn: expect.arrayContaining(["itsm.outbound", "playbook.run", "playbook.trigger.tick"]) } },
+      { type: { not: "itsm.outbound" } },
+    ]);
+  });
+
+  it("scrubs only winning cancellations in the same transaction", async () => {
+    const quickService = { type: "quick_service.lifecycle", attempts: 0, updatedAt: new Date(0) };
+    mocks.findMany.mockResolvedValueOnce([{ ...quickService, id: "claimed" }, { ...quickService, id: "orphan" }]);
+    mocks.updateMany.mockResolvedValueOnce({ count: 0 });
+    expect(await abandonOrphanPendingJobs()).toEqual({ cancelled: 1, ids: ["orphan"] });
+    expect(mocks.scrubPayload).toHaveBeenCalledExactlyOnceWith("orphan", expect.objectContaining({ job: expect.objectContaining({ updateMany: mocks.updateMany }) }));
   });
 
   // Drift guard: KNOWN_JOB_TYPES is maintained by hand (importing
@@ -165,8 +179,7 @@ describe("abandonOrphanPendingJobs", () => {
 
     expect(declared.size).toBeGreaterThan(10);
     expect(declared.has("media.scan")).toBe(true);
-    const known = _knownJobTypesForTests();
-    const missing = [...declared].filter((type) => !known.has(type)).sort();
+    const missing = [...declared].filter((type) => !KNOWN_JOB_TYPES.has(type)).sort();
     expect(missing).toEqual([]);
   });
 

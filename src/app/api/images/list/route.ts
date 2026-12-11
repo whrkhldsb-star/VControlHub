@@ -7,7 +7,7 @@ import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
 import { imageTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { withCacheHeaders, CachePresets } from "@/lib/cache";
 import { prisma } from "@/lib/db";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 

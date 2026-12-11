@@ -39,7 +39,7 @@ vi.mock("@/lib/uptime/internal", () => ({ getAllUptimeDataInternal: mocks.getAll
 /** Swapped to null by the one test covering the uptime route's own 401 guard. */
 let currentSession: typeof session | null = null;
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
 	withApiRoute: vi.fn(async (_request: Request, options: any, handler: any) => {
 		mocks.guardCalls.push(options);
 		// Mirrors the real guard's contract: routes declaring an auth option

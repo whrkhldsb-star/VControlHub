@@ -28,7 +28,7 @@ import { verifyPassword } from "@/lib/auth/password";
 import { createTwoFactorEnrollmentToken } from "@/lib/auth/two-factor-enrollment";
 import { prisma } from "@/lib/db";
 import { AuthError } from "@/lib/errors";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
 function buildOtpauthUrl(secret: string, username: string): string {

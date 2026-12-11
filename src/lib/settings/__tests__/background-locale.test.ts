@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ findUnique: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { setting: { findUnique: mocks.findUnique } } }));
 
-import { apiCopy, backgroundCopyLocale, setBackgroundCopyLocale } from "../api-copy";
+import { apiCopy, backgroundCopyLocale, setBackgroundCopyLocale } from "@/lib/i18n/api-copy";
 import { startBackgroundCopyLocaleSync, syncBackgroundCopyLocale } from "../background-locale";
-import { serviceTranslations, t } from "../service-translations";
+import { serviceTranslations, t } from "@/lib/i18n/service-translations";
 
 const KEY = "backend.webdav.destinationExistsAndOverwriteIsF";
 

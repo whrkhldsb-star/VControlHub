@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getJobBacklogMetrics } from "@/lib/job/metrics";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 
 export const dynamic = "force-dynamic";
 

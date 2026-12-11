@@ -5,7 +5,7 @@ import {
   buildPortableDeploymentPackage,
   createDeploymentExport,
 } from "@/lib/deploy-export/service";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT, GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 
 const deployExportPostSchema = z.object({

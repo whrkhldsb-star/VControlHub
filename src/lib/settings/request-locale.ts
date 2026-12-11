@@ -13,7 +13,7 @@
  * English installation.
  */
 import type { Locale } from "@/lib/i18n/core";
-import { getPlatformDefaults } from "@/lib/settings/platform-defaults";
+import { getPlatformDefaults } from "./platform-defaults";
 
 function chosenLocale(cookie: string): Locale | null {
 	const match = /(?:^|;\s*)vps-locale=(en|zh)(?:;|$)/.exec(cookie);

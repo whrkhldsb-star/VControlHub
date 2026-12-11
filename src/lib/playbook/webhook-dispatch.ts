@@ -4,7 +4,7 @@ import { Agent, fetch } from "undici";
 
 import { ForbiddenError } from "@/lib/errors";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
-import { recordDelivery } from "@/lib/monitoring/runtime-metrics";
+import { recordDelivery } from "@/lib/logging/runtime-metrics";
 import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
 import { detachWebhookResponse, validateWebhookUrlSyntax } from "@/lib/security/webhook-url";
 

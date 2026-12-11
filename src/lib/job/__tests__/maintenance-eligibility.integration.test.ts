@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/lib/db";
-import { abandonOrphanPendingJobs } from "../maintenance-worker";
+import { abandonOrphanPendingJobs } from "@/lib/composition/maintenance-worker";
 import { completeJob, failJob, failJobTerminal } from "../service-lifecycle";
 import { updateClaimedDownload } from "@/lib/downloads/claim";
 import { listJobEvents } from "../events";

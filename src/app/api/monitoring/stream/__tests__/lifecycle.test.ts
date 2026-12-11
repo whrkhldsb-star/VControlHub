@@ -8,7 +8,7 @@ vi.mock("@/lib/auth/session", () => ({
 }));
 
 vi.mock("@/lib/monitoring/collector", () => ({ collectMonitoringStats: mocks.collect }));
-vi.mock("@/lib/http/api-guard", () => ({ withApiRoute: mocks.guard }));
+vi.mock("@/lib/auth/api-guard", () => ({ withApiRoute: mocks.guard }));
 
 beforeEach(() => {
   Reflect.deleteProperty(process, Symbol.for("vcontrolhub.web-drain"));

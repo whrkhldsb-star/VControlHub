@@ -10,7 +10,7 @@ import {
 } from "@/lib/api-token/service";
 import { apiTokenScopeAllowedForSession } from "@/lib/api-token/authorization";
 import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
-import { requestLocale, withApiRoute } from "@/lib/http/api-guard";
+import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { withCacheHeaders, CachePresets } from "@/lib/cache";
 

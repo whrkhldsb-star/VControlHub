@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 
 import { z } from "zod";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listStorageNodes } from "@/lib/storage/service";
 

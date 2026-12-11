@@ -27,7 +27,7 @@ vi.mock("@/lib/auth/require-session", () => ({ requireSession: requireSessionMoc
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: sessionHasPermissionMock }));
 vi.mock("@/lib/media/service", () => ({ getMediaItem: getMediaItemMock }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: assertStorageAccessMock , releaseStorageQuotaGuard: vi.fn(async () => undefined) }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (
     _request: Request,
     _options: unknown,

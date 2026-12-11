@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { checkPort, allocatePort, getUsedPorts } from "@/lib/quick-service/service";
 import { releasePortReservation } from "@/lib/quick-service/service-internals";

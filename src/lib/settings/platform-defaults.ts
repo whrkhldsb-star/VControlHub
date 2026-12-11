@@ -7,10 +7,11 @@ export type PlatformDefaults = { locale: PlatformLocaleDefault; theme: PlatformT
 
 const FALLBACK: PlatformDefaults = { locale: "zh", theme: "dark" };
 const TTL_MS = 15_000;
-let cached: { value: PlatformDefaults; loadedAt: number } | null = null;
-// Bumped when a save invalidates the cache: a read started before the save
-// must not cache the old defaults again for another 15 s.
-let generation = 0;
+// The locale reader installed at startup and the route saving settings can
+// live in different Next bundles. Both need the same cache and generation.
+type DefaultsCache = { generation: number; cached?: { value: PlatformDefaults; loadedAt: number } };
+const server = globalThis as typeof globalThis & { __vcontrolhubPlatformDefaults?: DefaultsCache };
+const cache: DefaultsCache = server.__vcontrolhubPlatformDefaults ??= { generation: 0 };
 
 /**
  * Locale and theme for a visitor who has not chosen one yet (login page, first
@@ -18,8 +19,8 @@ let generation = 0;
  * request. Never throws: without a database the built-in defaults apply.
  */
 export async function getPlatformDefaults(): Promise<PlatformDefaults> {
-  if (cached && Date.now() - cached.loadedAt < TTL_MS) return cached.value;
-  const started = generation;
+  if (cache.cached && Date.now() - cache.cached.loadedAt < TTL_MS) return cache.cached.value;
+  const started = cache.generation;
   let value = FALLBACK;
   try {
     const rows = await prisma.setting.findMany({
@@ -40,11 +41,12 @@ export async function getPlatformDefaults(): Promise<PlatformDefaults> {
   } catch {
     value = FALLBACK;
   }
-  if (started === generation) cached = { value, loadedAt: Date.now() };
+  // Never let a read that began before a save repopulate the invalidated cache.
+  if (started === cache.generation) cache.cached = { value, loadedAt: Date.now() };
   return value;
 }
 
 export function invalidatePlatformDefaults() {
-  generation += 1;
-  cached = null;
+  cache.generation += 1;
+  cache.cached = undefined;
 }

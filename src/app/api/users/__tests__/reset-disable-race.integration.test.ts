@@ -9,7 +9,7 @@ import { deleteTeam, restoreTeam, setCustomerMembership, updateTeamMemberTemplat
 const state = vi.hoisted(() => ({ hash: vi.fn(), session: null as SessionPayload | null }));
 vi.mock("@/lib/auth/password", () => ({ hashPassword: state.hash }));
 vi.mock("@/lib/auth/password-policy", () => ({ validatePasswordPolicy: async () => null }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (request: Request, _options: unknown, handler: (ctx: unknown) => Promise<Response>) =>
     handler({ session: state.session, body: await request.json() }),
 }));

@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
-import { clearLoginFailureAsync, isAccountLockedAsync, recordLoginFailureAsync } from "./rate-limit";
+import { clearLoginFailureAsync, isAccountLockedAsync } from "./rate-limit";
+import { recordLoginFailureAsync } from "./auth/login-lockout";
 
 vi.mock("@/lib/runtime-settings/service", () => ({
   getRuntimeSettingNumbers: () => ({ "security.loginLockoutClientFailures": 5, "security.loginLockoutAccountFailures": 25, "security.loginLockoutMinutes": 15 }),

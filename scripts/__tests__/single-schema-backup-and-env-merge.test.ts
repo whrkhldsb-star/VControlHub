@@ -136,7 +136,7 @@ describe("R10 Part A & Part B regression tests", () => {
 		it("keeps env.ts and logging.ts free of pg/@prisma imports and resolves Compose placeholder in prisma.config.ts", () => {
 			const envSrc = readText("src/lib/config/env.ts");
 			const logSrc = readText("src/lib/logging.ts");
-			const connSrc = readText("src/lib/db/connection-string.ts");
+			const connSrc = readText("src/lib/config/connection-string.ts");
 			for (const src of [envSrc, logSrc, connSrc]) {
 				expect(src).not.toMatch(/from\s+["'](?:@prisma\/|pg\b|@\/lib\/db\/pg-adapter)/);
 			}

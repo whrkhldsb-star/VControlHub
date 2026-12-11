@@ -1,6 +1,6 @@
 /**
- * Lightweight in-process runtime metrics for observability surfaces that do
- * not warrant a full Prometheus stack yet:
+ * Dependency-free, in-process counters shared by infrastructure, workers and
+ * the monitoring endpoints:
  * - Web Vitals (CLS/LCP/INP)
  * - WebSocket connection counters
  * - Notification delivery latency / failure rates

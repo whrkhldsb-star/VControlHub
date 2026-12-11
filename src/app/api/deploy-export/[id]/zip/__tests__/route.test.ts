@@ -22,7 +22,7 @@ vi.mock("@/lib/auth/authorization", () => ({
   sessionHasPermission: vi.fn(() => false),
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: vi.fn(async (_request, _options, handler) => {
     try {
       return await handler({ session: { userId: "u1" }, body: undefined, query: undefined });

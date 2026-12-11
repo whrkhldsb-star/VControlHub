@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { runPlaybook } from "@/lib/playbook/service";
 import { PLAYBOOK_COMMAND_PERMISSION } from "@/lib/playbook/permissions";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { requirePlaybookId } from "@/lib/playbook/route-params";
 

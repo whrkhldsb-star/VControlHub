@@ -23,7 +23,7 @@ export function currentApiRequestLocale(): Locale | undefined {
  * The language of copy written outside any request, for a process that
  * serves none: the worker words alert mail, stored job errors and notices
  * for people who are not looking at a page, in the platform's default
- * language (see background-locale.ts). Unset — the web process, tests — each
+ * language (see settings/background-locale.ts). Unset — the web process, tests — each
  * helper keeps its own default: Chinese for service copy, English for API
  * copy. The web process must stay unset: `localizeApiCopy` maps the English
  * text of a route's `errorMessage` option back to its key for the viewer.

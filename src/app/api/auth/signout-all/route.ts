@@ -7,7 +7,7 @@ import { bumpUserSessionEpoch, getPending2faCookieName, getSessionCookieName } f
 import { getCsrfCookieName } from "@/lib/auth/csrf";
 import { config } from "@/lib/config/env";
 import { auditUserAction } from "@/lib/audit/service";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isRequestHttps } from "@/lib/http/request-https";
 import { createLogger } from "@/lib/logging";

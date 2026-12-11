@@ -12,7 +12,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 
 import { prisma } from "@/lib/db";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { buildContentDisposition } from "@/lib/http/content-disposition";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";

@@ -6,7 +6,7 @@ vi.mock("@/lib/db", () => ({
   prisma: { workerRuntime: { findMany: findManyMock } },
 }));
 
-vi.mock("@/lib/workers/registry", () => ({
+vi.mock("@/lib/workers/definitions", () => ({
   getWorkerDefinitions: () => [
     { id: "backup", label: "Backup", jobType: "backup.create" },
     { id: "scheduled-task", label: "Scheduled task", jobType: "scheduled-task.tick" },

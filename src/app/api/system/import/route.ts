@@ -8,7 +8,7 @@
 
 import { NextResponse } from "next/server";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { prisma } from "@/lib/db";

@@ -26,7 +26,7 @@ import {
 import { createRemoteStorageClient } from "@/lib/storage/agent-file-client";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { isAppError, ValidationError } from "@/lib/errors";
 

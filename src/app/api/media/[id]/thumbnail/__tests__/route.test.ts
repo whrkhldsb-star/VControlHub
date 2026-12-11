@@ -32,7 +32,7 @@ vi.mock("@/lib/storage/ssh-credentials", () => ({
     hostKeySha256: null,
   }),
 }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (
     _request: Request,
     _options: unknown,

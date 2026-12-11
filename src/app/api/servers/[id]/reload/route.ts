@@ -28,7 +28,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ForbiddenError } from "@/lib/errors";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { createLogger } from "@/lib/logging";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";

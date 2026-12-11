@@ -6,7 +6,7 @@ const { listMock, validateMock, exportMock } = vi.hoisted(() => ({
   exportMock: vi.fn(),
 }));
 
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: vi.fn(async (request, _options, handler) => handler({
     session: { userId: "u1", roles: ["operator"], currentTeamId: "team-1" },
     body: request.method === "POST" ? await request.json() : undefined,

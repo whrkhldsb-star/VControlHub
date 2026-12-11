@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { NOTIFICATION_TEST_KEYS, testNotificationChannel } from "@/lib/settings/service";
 
 export const dynamic = "force-dynamic";

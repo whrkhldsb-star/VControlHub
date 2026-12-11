@@ -17,7 +17,7 @@ vi.mock("@/lib/http/rate-limit-presets", async () => {
 });
 
 const { requestLocale } = await import("../request-locale");
-const { withApiRoute } = await import("../api-guard");
+const { withApiRoute } = await import("@/lib/auth/api-guard");
 const { apiCopy, withApiCopyLocale } = await import("@/lib/i18n/api-copy");
 const { getServerLocale } = await import("@/lib/i18n/server-locale-cookie");
 const { serviceTranslations, t } = await import("@/lib/i18n/service-translations");

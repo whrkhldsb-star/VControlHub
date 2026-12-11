@@ -4,7 +4,7 @@ import { prisma } from "@/lib/db";
 import { pushNotification, pushUnreadCount } from "@/lib/ws/notification-ws";
 import { createLogger } from "@/lib/logging";
 import { NotFoundError } from "@/lib/errors";
-import { timeDelivery } from "@/lib/monitoring/runtime-metrics";
+import { timeDelivery } from "@/lib/logging/runtime-metrics";
 import { backgroundCopyLocale } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { renderNotificationFallback, type NotificationMessage } from "./message";

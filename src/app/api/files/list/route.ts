@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextRequest, NextResponse } from "next/server";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 import { listFilesQuerySchema } from "@/lib/files/schema";
 import { getFilesListing } from "@/lib/files/listing-service";

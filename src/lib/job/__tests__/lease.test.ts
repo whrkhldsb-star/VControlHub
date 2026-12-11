@@ -10,7 +10,7 @@ import {
 
 describe("TR-002 R2: job lease 公式统一", () => {
 	it("job workers with leases are all in LEASE_PRESETS_MS (aligned with registry WorkerId)", () => {
-		// 这些 worker id 必须跟 src/lib/workers/registry.ts WorkerId union 一致
+		// 这些 worker id 必须跟 src/lib/workers/definitions.ts WorkerId union 一致
 		// (command-maintenance / ticket-sla / ai-ops-scan / cost-snapshot / sync-schedule
 		//  不是 claimNextJob lease worker，或不使用 LEASE_PRESETS_MS)
 		expect(listLeasePresetWorkerIds()).toEqual([

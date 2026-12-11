@@ -13,10 +13,8 @@ vi.mock("next/headers", () => ({
 		return { get: (name: string) => (name === "vps-locale" && mocks.cookie ? { value: mocks.cookie } : undefined) };
 	},
 }));
-vi.mock("@/lib/settings/platform-defaults", () => ({ getPlatformDefaults: mocks.getPlatformDefaults }));
-
 import { setBackgroundCopyLocale, withApiCopyLocale } from "../api-copy";
-import { getServerLocale } from "../server-locale-cookie";
+import { getServerLocale, registerDefaultLocaleReader } from "../server-locale-cookie";
 import { serviceT } from "../service-locale";
 import { serviceTranslations } from "../service-translations";
 
@@ -26,7 +24,8 @@ describe("getServerLocale", () => {
 	beforeEach(() => {
 		mocks.cookie = undefined;
 		mocks.outsideRequest = false;
-		mocks.getPlatformDefaults.mockResolvedValue({ locale: "en", theme: "dark" });
+		mocks.getPlatformDefaults.mockReset().mockResolvedValue("en");
+		registerDefaultLocaleReader(mocks.getPlatformDefaults);
 		setBackgroundCopyLocale(undefined);
 	});
 	afterEach(() => {
@@ -48,6 +47,11 @@ describe("getServerLocale", () => {
 
 		expect(await withApiCopyLocale("en", () => getServerLocale())).toBe("en");
 		expect(mocks.getPlatformDefaults).not.toHaveBeenCalled();
+	});
+
+	it("keeps the built-in language when the default reader fails", async () => {
+		mocks.getPlatformDefaults.mockRejectedValueOnce(new Error("unavailable"));
+		expect(await getServerLocale()).toBe("zh");
 	});
 
 	// The worker has no request to read a cookie from, so this was Chinese on every platform: what

@@ -21,7 +21,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: async (_request: Request, _options: unknown, handler: (ctx: { session: { userId: string; currentTeamId?: string | null } }) => Promise<Response>) =>
     handler({ session: { userId: "u1", currentTeamId: null } }),
 }));

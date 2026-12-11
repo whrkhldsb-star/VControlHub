@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 
 const actor = { userId: randomUUID(), roles: ["admin"], currentTeamId: null };
-vi.mock("@/lib/http/api-guard", () => ({
+vi.mock("@/lib/auth/api-guard", () => ({
   withApiRoute: (_request: Request, _options: unknown, run: (context: { session: typeof actor }) => unknown) => run({ session: actor }),
 }));
 

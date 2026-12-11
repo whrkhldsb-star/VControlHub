@@ -128,9 +128,7 @@ export const LOGIN_SLOW_RATE_LIMIT: RateLimitConfig = {
  * exists to bound distributed guessing across many addresses; when it trips
  * the account is locked for everyone and the audit log says so.
  */
-const ACCOUNT_LOCKOUT_MAX_FAILURES = 5; // per client address
-const ACCOUNT_WIDE_LOCKOUT_MAX_FAILURES = 25; // across every address
-const ACCOUNT_LOCKOUT_DURATION_MS = 15 * 60 * 1000; // 15 minutes
+export type LoginLockoutPolicy = { clientFailures: number; accountFailures: number; lockoutMs: number };
 const ACCOUNT_FAILURE_RETENTION_MS = 15 * 60 * 1000;
 
 export type LockoutScope = "client" | "account";
@@ -172,7 +170,7 @@ async function readLock(key: string) {
 	return { locked: lockedUntil !== null, lockedUntil };
 }
 
-/** When an administrator last lifted the account's sign-in lockouts (see clearAccountLoginLockoutsAsync). */
+/** When an administrator last lifted the account's sign-in lockouts. */
 function unlockMarkerKey(username: string) {
 	return `login:unlocked:${username.trim().slice(0, 64)}`;
 }
@@ -198,9 +196,8 @@ async function liftLockoutsBeforeUnlock(username: string, clientIp: string | nul
  * only be waited out; it goes at once, with the shared "unknown address" bucket. Lockouts of single addresses
  * are lifted as they are next read (liftLockoutsBeforeUnlock), including the owner's own after a reset.
  */
-export async function clearAccountLoginLockoutsAsync(username: string): Promise<void> {
+export async function clearAccountLoginLockouts(username: string, policy: LoginLockoutPolicy): Promise<void> {
 	const store = getRateLimitStore();
-	const policy = await loginLockoutPolicy();
 	const accountKey = lockoutKey(username);
 	const unknownClientKey = clientLockoutKey(username, null);
 	await store.deleteLockouts([accountKey, attemptLockoutKey(accountKey), unknownClientKey, attemptLockoutKey(unknownClientKey)]);
@@ -233,33 +230,6 @@ export async function isAccountLockedAsync(
 	if (account.locked) return { ...account, scope: "account" };
 	if (client.locked) return { ...client, scope: "client" };
 	return { locked: false, lockedUntil: null, scope: null };
-}
-
-/**
- * Lockout thresholds from the settings (database, then env, then the
- * constants above). Imported lazily so this module stays free of database
- * imports for the request paths that only need `getClientIp`.
- */
-async function loginLockoutPolicy(): Promise<{ clientFailures: number; accountFailures: number; lockoutMs: number }> {
-	try {
-		const { getRuntimeSettingNumbers } = await import("@/lib/runtime-settings/service");
-		const values = await getRuntimeSettingNumbers([
-			"security.loginLockoutClientFailures",
-			"security.loginLockoutAccountFailures",
-			"security.loginLockoutMinutes",
-		]);
-		return {
-			clientFailures: values["security.loginLockoutClientFailures"],
-			accountFailures: values["security.loginLockoutAccountFailures"],
-			lockoutMs: values["security.loginLockoutMinutes"] * 60 * 1000,
-		};
-	} catch {
-		return {
-			clientFailures: ACCOUNT_LOCKOUT_MAX_FAILURES,
-			accountFailures: ACCOUNT_WIDE_LOCKOUT_MAX_FAILURES,
-			lockoutMs: ACCOUNT_LOCKOUT_DURATION_MS,
-		};
-	}
 }
 
 /**
@@ -299,11 +269,11 @@ export async function recordUnknownCredentialAsync(scope: string, clientIp: stri
  * account-wide counter both advance. `failCount` is the client's count (what
  * the user sees), `accountFailCount` the total across addresses.
  */
-export async function recordLoginFailureAsync(
+export async function recordLoginFailure(
 	username: string,
-	clientIp?: string | null,
+	clientIp: string | null | undefined,
+	policy: LoginLockoutPolicy,
 ): Promise<{ locked: boolean; lockedUntil: number | null; scope: LockoutScope | null; failCount: number; accountFailCount: number }> {
-	const policy = await loginLockoutPolicy();
 	const states = await getRateLimitStore().recordFailures([
 		{ key: clientLockoutKey(username, clientIp), maxFailures: policy.clientFailures },
 		{ key: lockoutKey(username), maxFailures: policy.accountFailures },
@@ -322,7 +292,7 @@ export async function recordLoginFailureAsync(
 
 function attemptLockoutKey(key: string) {
 	// Separate from `recordFailures` lockout keys so settling a reserved
-	// challenge never double-increments `recordLoginFailureAsync`'s failCount.
+	// challenge never double-increments `recordLoginFailure`'s failCount.
 	return `login:reservation:${key}`;
 }
 
@@ -340,14 +310,14 @@ export type LoginAttemptReservation = {
  * account-wide login lockout budgets before running slow credential checks.
  * Prevents concurrent bursts from slipping past check-then-record lockouts.
  */
-export async function reserveLoginAttemptAsync(
+export async function reserveLoginAttempt(
 	username: string,
-	clientIp?: string | null,
+	clientIp: string | null | undefined,
+	policy: LoginLockoutPolicy,
 ): Promise<
 	| { reserved: true; reservation: LoginAttemptReservation }
 	| { reserved: false; locked: true; lockedUntil: number; scope: LockoutScope }
 > {
-	const policy = await loginLockoutPolicy();
 	const store = getRateLimitStore();
 	const ticket = globalThis.crypto.randomUUID();
 	const rawClientKey = clientLockoutKey(username, clientIp);

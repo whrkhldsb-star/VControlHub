@@ -24,7 +24,8 @@ describe.skipIf(!process.env.TEST_REDIS_URL)("login lockout across Redis clients
   const account = "login-test-" + randomUUID();
   const ip = "192.0.2.5";
   const keys = ["rl:lockout:login:account:" + account, "rl:lockout:login:client:" + JSON.stringify([account, ip])];
-  let first: typeof import("../rate-limit");
+  const loadInstance = async () => ({ ...await import("../rate-limit"), ...await import("../auth/login-lockout") });
+  let first: Awaited<ReturnType<typeof loadInstance>>;
   let second: typeof first;
 
   beforeAll(async () => {
@@ -32,9 +33,9 @@ describe.skipIf(!process.env.TEST_REDIS_URL)("login lockout across Redis clients
     if (!["127.0.0.1", "localhost", "[::1]"].includes(endpoint.hostname)) throw new Error("Use a loopback test Redis");
     vi.stubEnv("REDIS_URL", endpoint.href);
     vi.resetModules();
-    first = await import("../rate-limit");
+    first = await loadInstance();
     vi.resetModules();
-    second = await import("../rate-limit");
+    second = await loadInstance();
     await Promise.all([first, second].map(instance => instance.isAccountLockedAsync(account, ip)));
     expect(clients.size).toBe(2);
   });

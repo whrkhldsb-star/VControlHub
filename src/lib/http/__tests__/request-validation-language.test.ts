@@ -11,7 +11,7 @@ vi.mock("@/lib/auth/bearer-token", () => ({ hasBearerAuthorization: () => false,
 import { ValidationError } from "@/lib/errors";
 import { withApiCopyLocale } from "@/lib/i18n/api-copy";
 
-import { withApiRoute } from "../api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "../parse-search-params";
 
 const bodySchema = z.object({

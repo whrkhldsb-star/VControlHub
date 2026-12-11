@@ -8,7 +8,7 @@ import { enqueueQuickServiceJob } from "@/lib/quick-service/job-worker";
 import { HUB_HOST_INSTANCE_KEY } from "@/lib/quick-service/docker-cli";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { assertHubHostDockerAccess } from "@/lib/docker/hub-host-access";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { acknowledgeInstallReveal, readInstallReveal } from "@/lib/quick-service/install-reveal";
 import { supportsCredentialReset } from "@/lib/quick-service/credential-reset";

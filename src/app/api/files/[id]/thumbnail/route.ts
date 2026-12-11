@@ -15,7 +15,7 @@ import { toClientStorageError } from "@/lib/storage/remote-path";
 import { respondWithStorageThumbnail } from "@/lib/storage/thumbnail-response";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { getServerLocale } from "@/lib/i18n/translations";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { apiError } from "@/lib/http/api-error";
 

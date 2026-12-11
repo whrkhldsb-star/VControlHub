@@ -2,7 +2,7 @@ import { after, NextResponse } from "next/server";
 import { auditUserAction } from "@/lib/audit/service";
 import { ConflictError, NotFoundError } from "@/lib/errors";
 import { getServerLocale, t } from "@/lib/i18n/translations";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { getSyncJob, assertExistingSyncJobReach } from "@/lib/sync/service-crud";
 import { claimSyncJob, previewMirrorRun } from "@/lib/sync/service-runtime";

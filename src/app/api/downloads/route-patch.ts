@@ -24,7 +24,7 @@ import {
   mapAria2RelayStatus,
   buildProgressText,
 } from "@/lib/downloads/helpers";
-import { withApiRoute } from "@/lib/http/api-guard";
+import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { AppError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { isGlobalTeamManager, serverTeamWhere, teamAccessFilter } from "@/lib/auth/team-scope";

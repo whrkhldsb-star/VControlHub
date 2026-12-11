@@ -10,9 +10,8 @@
  */
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
-import { getPlatformDefaults } from "@/lib/settings/platform-defaults";
-
-import { setBackgroundCopyLocale, withApiCopyLocale } from "./api-copy";
+import { getPlatformDefaults } from "./platform-defaults";
+import { setBackgroundCopyLocale, withApiCopyLocale } from "@/lib/i18n/api-copy";
 
 const logger = createLogger("background-locale");
 
