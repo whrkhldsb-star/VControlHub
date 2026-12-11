@@ -156,6 +156,7 @@ export async function removeEmptyTombstones(input: {
  * touched here.
  */
 export async function removeMissingIndexRows(input: {
+  checkDeadline?: () => void;
   storageNodeId: string;
   stale: ReconcileRow[];
   /** Rows written at or after this moment were indexed while the listing ran and are not stale. */
@@ -168,6 +169,7 @@ export async function removeMissingIndexRows(input: {
   if (stale.length === 0) return { deleted: 0, retained: 0 };
 
   for (const directory of stale.filter((row) => row.entryType === "DIRECTORY")) {
+    input.checkDeadline?.();
     await db.fileEntry.deleteMany({
       where: {
         storageNodeId,
@@ -184,6 +186,7 @@ export async function removeMissingIndexRows(input: {
 
   let deleted = 0;
   for (let offset = 0; offset < stale.length; offset += RECONCILE_BATCH_SIZE) {
+    input.checkDeadline?.();
     const batch = stale.slice(offset, offset + RECONCILE_BATCH_SIZE);
     const result = await db.fileEntry.deleteMany({
       where: {

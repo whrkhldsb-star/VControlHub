@@ -19,8 +19,9 @@ import { getReadableStorageScope, readableStoragePath } from "@/lib/storage/read
 import { createRecursiveIndexBudget, emptyRecursiveIndexResult, indexStorageTree, mergeRecursiveIndexResults } from "@/lib/storage/recursive-index";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 import { emptyMediaScanResult, MEDIA_SCAN_INDEX_LIMITS, scanMediaPage, type MediaScanCursor, type MediaScanIndexing, type MediaScanResult } from "./service";
+import { MEDIA_SCAN_JOB_TYPE as TYPE } from "./job-type";
 
-const TYPE = "media.scan";
+export { MEDIA_SCAN_JOB_TYPE } from "./job-type";
 const ACTIVE = ["PENDING", "RUNNING"] satisfies Job["status"][];
 const LEGACY_FENCE = "legacy-request";
 const LEASE_MS = computeLeaseMs("media-scan");
@@ -89,12 +90,13 @@ export async function enqueueMediaScan(session: TeamSession, nodeId: string | nu
     const active = { type: TYPE, status: { in: ACTIVE } };
     const existing = await tx.job.findFirst({ where: { ...active, ...same } });
     if (!existing) {
-      // Null target covers every node of that scope; null team covers every customer. A node id
-      // remains the same physical inventory even if it was transferred after admission.
-      const overlap: Prisma.JobWhereInput = { AND: [
-        teamId ? { OR: [{ teamId }, { teamId: null }, ...(nodeId ? [{ targetStorageNodeId: nodeId }] : [])] } : {},
-        nodeId ? { OR: [{ targetStorageNodeId: nodeId }, { targetStorageNodeId: null }] } : {},
-      ] };
+      // The selected team is the scope of a FULL scan only. A node scan has its own
+      // immutable customer binding, including when submitted from the all-customers view.
+      const fullInScope = (team: string | null): Prisma.JobWhereInput => ({ targetStorageNodeId: null, OR: [
+        { payload: { path: ["teamId"], equals: Prisma.JsonNull } }, ...(team ? [{ payload: { path: ["teamId"], equals: team } }] : []),
+      ] });
+      const overlap: Prisma.JobWhereInput = target ? { OR: [{ targetStorageNodeId: target.id }, fullInScope(target.teamId)] }
+        : teamId ? { OR: [fullInScope(teamId), { targetStorageNodeId: { not: null }, payload: { path: ["nodeTeamId"], equals: teamId } }] } : {};
       if (await tx.job.findFirst({ where: { ...active, ...overlap }, select: { id: true } })) throw conflict();
     }
     const job = existing ?? await enqueueJob({ type: TYPE, title: TYPE, createdBy: session.userId, teamId, targetStorageNodeId: nodeId,

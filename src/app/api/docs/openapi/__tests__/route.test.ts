@@ -53,6 +53,20 @@ describe("GET /api/docs/openapi", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  it.each([["en", "backup list"], ["zh", "备份列表"]])("describes both backup response branches in %s", async (locale, list) => {
+    const { paths } = await (await GET(new Request("http://local/api/docs/openapi", { headers: { cookie: `vps-locale=${locale}` } }))).json();
+    const { description, responses } = paths["/backups"].get;
+    expect(description).toContain(list);
+    expect(description).toContain("?download=<id>");
+    expect(description).toContain("backup:restore");
+    expect(description.match(/backup:read/g)).toHaveLength(1);
+    const binary = { schema: { type: "string", format: "binary" } };
+    expect(responses["200"].content).toEqual({
+      "application/json": { schema: expect.objectContaining({ required: ["backups", "summary"] }) },
+      "application/gzip": binary, "application/octet-stream": binary,
+    });
+  });
+
   it("serves the authenticated OpenAPI spec at the route used by the API docs page", async () => {
     const response = await GET(new Request("http://local/api/docs/openapi"));
     expect(response.status).toBe(200);

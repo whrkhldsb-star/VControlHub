@@ -66,6 +66,8 @@ export function NotificationBell() {
 	const countEpoch = useMemo(() => ({ wsConnected, wsReady }), [wsConnected, wsReady]);
 	const [fallback, setFallback] = useState<{ epoch: typeof countEpoch; count: number } | null>(null);
 	const countRequest = useRef(0);
+	const listRequest = useRef(0);
+	const pendingSingleReads = useRef(new Set<string>());
 	const refreshIntervalSeconds = useRefreshInterval(30);
 	const effectiveUnread = !wsReady && fallback?.epoch === countEpoch ? fallback.count : unreadCount;
 
@@ -81,20 +83,33 @@ export function NotificationBell() {
 	}, [t, countEpoch, wsReady]);
 
 	const fetchList = useCallback(async () => {
-		const request = ++countRequest.current;
+		const count = ++countRequest.current, list = ++listRequest.current;
 		setFeedback(null);
 		try {
 			const data = await csrfFetch("/api/notifications");
+			if (list !== listRequest.current) return;
 			setNotifications(data.notifications ?? []);
-			if (!wsReady && request === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
+			if (!wsReady && count === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
 		} catch (err) {
+			if (list !== listRequest.current) return;
 			setNotifications([]);
 			setFeedback({ type: "error", message: getErrorMessage(err, t("notificationBell.error.load")) });
 		}
 	}, [t, countEpoch, wsReady]);
 
 	useEffect(() => {
-		if (isOpen || wsReady || (!wsConnected && refreshIntervalSeconds <= 0) || document.hidden) return;
+		if (isOpen || wsReady || (!wsConnected && refreshIntervalSeconds <= 0)) return;
+		if (document.hidden) {
+			// Polling already catches visibility changes. Manual mode needs one chance to recover a missing frame.
+			if (refreshIntervalSeconds > 0) return;
+			const onVisible = () => {
+				if (document.hidden) return;
+				document.removeEventListener("visibilitychange", onVisible);
+				void fetchUnread();
+			};
+			document.addEventListener("visibilitychange", onVisible);
+			return () => document.removeEventListener("visibilitychange", onVisible);
+		}
 		const timer = window.setTimeout(() => { void fetchUnread(); }, 0);
 		return () => window.clearTimeout(timer);
 	}, [fetchUnread, isOpen, wsReady, wsConnected, refreshIntervalSeconds]);
@@ -168,14 +183,21 @@ export function NotificationBell() {
 		}
 	};
 
-	const markAllRead = async () => {
+	const markRead = async (id?: string) => {
+		if (id && pendingSingleReads.current.has(id)) return;
+		if (id) pendingSingleReads.current.add(id);
 		setFeedback(null);
 		try {
-			await csrfFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markAllAsRead: true }) });
-			if (!wsReady) { ++countRequest.current; setFallback({ epoch: countEpoch, count: 0 }); }
-			setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+			await csrfFetch("/api/notifications", { method: "PATCH", keepalive: Boolean(id), headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true }) });
+			++listRequest.current;
+			++countRequest.current;
+			if (!wsReady) setFallback(prev => ({ epoch: countEpoch, count: id ? Math.max(0, (prev?.epoch === countEpoch ? prev.count : unreadCount) - 1) : 0 }));
+			setNotifications(prev => prev.map(n => !id || n.id === id ? { ...n, isRead: true } : n));
 		} catch (err) {
-			setFeedback({ type: "error", message: getErrorMessage(err, t("notificationBell.error.markAll")) });
+			setFeedback({ type: "error", message: getErrorMessage(err, t(id ? "notificationsPage.error.markOneFailed" : "notificationBell.error.markAll")) });
+		} finally {
+			if (id) pendingSingleReads.current.delete(id);
 		}
 	};
 
@@ -241,7 +263,7 @@ export function NotificationBell() {
 								<span className="text-xs text-[var(--text-muted)]">{pollingPrefix} {getRefreshIntervalLabel(refreshIntervalSeconds, t)}</span>
 							)}
 							{effectiveUnread > 0 && (
-								<button type="button" onClick={markAllRead} className="text-xs font-medium text-[var(--accent)] transition hover:text-[var(--accent-hover)]">
+								<button type="button" onClick={() => void markRead()} className="text-xs font-medium text-[var(--accent)] transition hover:text-[var(--accent-hover)]">
 									{markAllReadLabel}
 								</button>
 							)}
@@ -263,7 +285,10 @@ export function NotificationBell() {
 									<Link
 										href={getSafeNotificationActionUrl(n.actionUrl)}
 										data-scope-switch-link={wouldSwitch(n) ? "true" : undefined}
-										onClick={onOpen(n)}
+										onClick={event => {
+											if (!n.isRead) void markRead(n.id);
+											onOpen(n)(event);
+										}}
 										className={`block px-4 py-3 transition hover:bg-[var(--surface-hover)] ${n.isRead ? "opacity-70" : "bg-[color-mix(in_srgb,var(--accent-bg)_35%,transparent)]"}`}
 									>
 										<div className="flex items-center gap-2">

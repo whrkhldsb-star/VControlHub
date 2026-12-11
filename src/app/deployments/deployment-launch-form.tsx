@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { csrfFetch } from "@/lib/auth/csrf-client";
@@ -68,10 +68,13 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 	const router = useRouter();
 	const { addToast } = useToast();
 	const [more, setMore] = useState<{ initial: DeploymentTemplateOption[]; templates: DeploymentTemplateOption[]; nextCursor: string | null } | null>(null);
+	const [verified, setVerified] = useState<{ initial: DeploymentTemplateOption[]; template: DeploymentTemplateOption } | null>(null);
 	const [loadingTemplates, setLoadingTemplates] = useState(false);
 	// A fresh server page (including a scope or permission change) supersedes all its old continuations.
 	const current = more?.initial === initialTemplates ? more : null;
-	const templates = current?.templates ?? initialTemplates;
+	const pageTemplates = current?.templates ?? initialTemplates;
+	const pinned = verified?.initial === initialTemplates ? verified.template : null;
+	const templates = pinned && !pageTemplates.some(row => row.id === pinned.id) ? [...pageTemplates, pinned] : pageTemplates;
 	const nextCursor = current ? current.nextCursor : initialCursor;
 	async function loadMoreTemplates() {
 		if (!nextCursor || loadingTemplates) return;
@@ -101,7 +104,8 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 	const [maxConcurrency, setMaxConcurrency] = useState(5);
 	const [stopOnFailure, setStopOnFailure] = useState(false);
 	// The review step: what the server says this launch will do, shown before it is sent.
-	const [review, setReview] = useState<{ draft: DeploymentDraft; preview: DeploymentPreview } | null>(null);
+	const [reviewed, setReview] = useState<{ draft: DeploymentDraft; templateName: string; templateCommand: string; preview: DeploymentPreview } | null>(null);
+	const review = reviewed?.draft.templateId === templateId ? reviewed : null;
 	const [autoApprove, setAutoApprove] = useState(false);
 	const [riskAcknowledged, setRiskAcknowledged] = useState(false);
 	const multiTarget = selected.length > 1;
@@ -111,8 +115,32 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 		const text = t(key);
 		return text === key ? value : text;
 	};
-	const selectedTemplate = templates.find((template) => template.id === templateId) ?? templates[0];
+	const selectedTemplate = templates.find((template) => template.id === templateId);
+	// A rename does not change what was reviewed. An edit or newly redacted body requires a fresh preview.
+	if (review && selectedTemplate && review.templateCommand !== selectedTemplate.command) setReview(null);
 	const variables = useMemo(() => uniqueVariables(selectedTemplate), [selectedTemplate]);
+	useEffect(() => {
+		if (!templateId || selectedTemplate) return;
+		const controller = new AbortController();
+		const clearSelection = (message: string) => {
+			setTemplateId("");
+			setValues({});
+			setReview(null);
+			setError(message);
+		};
+		// A complete first page already answers the lookup. Otherwise verify just this ID in the current scope.
+		const lookup = initialCursor ? csrfFetch<{ template: DeploymentTemplateOption | null }>(
+			`/api/deployments?view=template&id=${encodeURIComponent(templateId)}`, { signal: controller.signal },
+		) : Promise.resolve({ template: null });
+		void lookup.then(({ template }) => {
+			if (controller.signal.aborted) return;
+			if (template?.id === templateId) setVerified({ initial: initialTemplates, template });
+			else clearSelection(t("deploymentsPage.launch.noTemplate"));
+		}, err => {
+			if (!controller.signal.aborted) clearSelection(getErrorMessage(err, t("deploymentsPage.launch.loadTemplatesFailed")));
+		});
+		return () => controller.abort();
+	}, [initialTemplates, initialCursor, templateId, selectedTemplate, t]);
 
 	if (templates.length === 0) {
 		return (
@@ -134,6 +162,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 	/** Step one: ask the server what this launch would do, and show it. Nothing is deployed yet. */
 	async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
 		e.preventDefault();
+		if (!selectedTemplate || pending || review) return;
 		setError(null);
 		setPending(true);
 		try {
@@ -155,7 +184,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 			const serverIds = staged && canaryFirst && canary ? [canary.id, ...ids.filter((id) => id !== canary.id)] : ids;
 			const reason = String(fd.get("reason") ||"").trim();
 			const draft: DeploymentDraft = {
-				templateId: String(fd.get("templateId") ?? ""),
+				templateId: selectedTemplate.id,
 				serverIds,
 				variables: vars,
 				reason: reason || undefined,
@@ -168,7 +197,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 			});
 			setAutoApprove(false);
 			setRiskAcknowledged(false);
-			setReview({ draft, preview });
+			setReview({ draft, templateName: selectedTemplate.name, templateCommand: selectedTemplate.command, preview });
 		} catch (err) {
 			const msg = getErrorMessage(err, t("deploymentsPage.launch.errorFallback"));
 			setError(msg);
@@ -180,7 +209,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 
 	/** Step two: the reviewed launch is sent, with the launcher's own approval when they chose (and may give) it. */
 	async function launch() {
-		if (!review || pending) return;
+		if (!review || pending || selectedTemplate?.id !== review.draft.templateId) return;
 		const selfApprove = review.preview.requiresApproval && review.preview.canSelfApprove && autoApprove;
 		setError(null);
 		setPending(true);
@@ -227,10 +256,12 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 					{t("deploymentsPage.launch.templateLabel")}
 					<select
 						name="templateId"
-						value={templateId}
-						onChange={(event) => { setTemplateId(event.target.value); setValues({}); }}
+						required
+						value={selectedTemplate?.id ?? ""}
+						onChange={(event) => { setTemplateId(event.target.value); setValues({}); setReview(null); setError(null); }}
 						className={UI_INPUT}
 					>
+						{!selectedTemplate && <option disabled value="">{t(templateId ? "common.loading" : "deploymentsPage.launch.noTemplate")}</option>}
 						{templates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
 					</select>
 				</label>
@@ -258,9 +289,9 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 						))}
 					</div>
 				</div>
-			) : (
+			) : selectedTemplate ? (
 				<p data-inset="" className="px-4 py-3 text-xs text-[var(--text-muted)]">{t("deploymentsPage.launch.noVariables")}</p>
-			)}
+			) : null}
 
 			<div>
 				<div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
@@ -306,12 +337,12 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 
 			{receipt && <Notice tone="success" compact><ButtonLink href={`/deployments?deploymentId=${encodeURIComponent(receipt)}`} size="sm">{t("deploymentsPage.launch.viewRun")}</ButtonLink></Notice>}
 			{error && !review && <Notice tone="danger" compact>{error}</Notice>}
-			<ActionButton type="submit" variant="primary" disabled={pending} className="w-fit">{pending && !review ? t("deploymentsPage.launch.previewing") : t("deploymentsPage.launch.review")}</ActionButton>
+			<ActionButton type="submit" variant="primary" disabled={pending || !selectedTemplate} className="w-fit">{pending && !review ? t("deploymentsPage.launch.previewing") : t("deploymentsPage.launch.review")}</ActionButton>
 
 			<ConfirmDialog
 				open={review !== null}
-				title={t("deploymentsPage.launch.reviewTitle", { name: selectedTemplate?.name ?? "" })}
-				busy={pending}
+				title={t("deploymentsPage.launch.reviewTitle", { name: review?.templateName ?? "" })}
+				busy={pending || !selectedTemplate}
 				closeOnBackdrop={false}
 				error={review ? error : null}
 				cancelLabel={t("common.cancel")}
@@ -326,7 +357,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 					}
 					void launch();
 				}}
-				description={preview && review ? (
+				description={preview && review && selectedTemplate ? (
 					<div className="space-y-3 text-sm" data-deployment-review>
 						<p className="flex flex-wrap items-center gap-2">
 							<Badge tone={elevated ? "danger" : "accent"} data-risk={preview.riskLevel}>{label("aiPage.risk", preview.riskLevel)}</Badge>

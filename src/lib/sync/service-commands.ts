@@ -23,9 +23,14 @@ export { shellQuote };
 
 /* ── Types ────────────────────────────────────────────────── */
 
-type SyncTransportBase = {
-	sourceRoster?: string;
+type MirrorProof = {
+	sourceManifest?: string;
 	targetRoster?: string;
+	displacedRoster?: string;
+};
+
+type SyncTransportBase = MirrorProof & {
+	sourceRoster?: string;
 	receiverLease?: string;
 	sourceIdentity?: string;
 	targetIdentity?: string;
@@ -243,7 +248,7 @@ else rmdir -- ${dir}; echo "Cannot lock sync receiver directory" >&2; exit 1; fi
 /** A quiet receiver can survive SSH channel closure. Keep a shell holding fd 8 until its child exits. */
 function holdSyncReceiverLease(path: string) {
 	const dir = shellQuote(path);
-	return `[ ! -L ${dir} ] && [ -d ${dir} ] || exit 1; exec 8<${dir} || exit 1; flock -s -n 8 && [ -f /proc/self/fd/8/active ] || exit 1`;
+	return `[ ! -L ${dir} ] && [ -d ${dir} ] || exit 1; exec 8<${dir} || exit 1; flock -x -n 8 && [ -f /proc/self/fd/8/active ] || exit 1`;
 }
 
 /** Revocation blocks future phases. Only an exclusive lock proves prior writers have finished. */
@@ -252,7 +257,7 @@ export function retireSyncReceiverLease(path: string) {
 	return `if [ -e ${dir} ] || [ -L ${dir} ]; then
   [ ! -L ${dir} ] && [ -d ${dir} ] || exit 1
   exec 8<${dir} || exit 1
-  [ "$(stat -Lc %u /proc/self/fd/8)" = "$(id -u)" ] && rm -f -- /proc/self/fd/8/active && flock -x -n 8 && rmdir -- ${dir} || exit 1
+  [ "$(stat -Lc %u /proc/self/fd/8)" = "$(id -u)" ] && rm -f -- /proc/self/fd/8/active && flock -x -n 8 && rm -f -- /proc/self/fd/8/stage-id && rmdir -- ${dir} || exit 1
   exec 8<&-
 fi`;
 }
@@ -279,17 +284,17 @@ function enterPhysicalDirectory(path: string, identity?: string, deletes = false
 }
 
 /** Capped before sorting/transfer. The sentinel also detects a failed traversal or truncated output. */
-function sortedMirrorRoster(skipStage?: string) {
+function sortedMirrorRoster(skipStage?: string, fields = "%y:%D:%i:%s:%T@:%C@") {
 	const omit = skipStage ? `-path ${shellQuote("./" + skipStage)} -prune -o ` : "";
-	return `{ LC_ALL=C find . -mindepth 1 ${omit}-printf '%y:%D:%i:%s:%T@:%C@ %P\\0' && printf '${MIRROR_ROSTER_END}\\0'; } | head -c ${MIRROR_ROSTER_BYTES + 1} | LC_ALL=C sort -z`;
+	return `{ LC_ALL=C find . -mindepth 1 ${omit}-printf '${fields} %P\\0' && printf '${MIRROR_ROSTER_END}\\0'; } | head -c ${MIRROR_ROSTER_BYTES + 1} | LC_ALL=C sort -z`;
 }
 
 export function buildMirrorRosterCommand(path: string, identity: string) {
 	return `${enterPhysicalDirectory(path, identity)}\n${sortedMirrorRoster()} | base64 -w 0`;
 }
 
-function guardRoster(expected?: string, skipStage?: string) {
-	return expected ? `[ "$(${sortedMirrorRoster(skipStage)} | sha256sum | cut -d ' ' -f 1)" = ${shellQuote(expected)} ] || { echo 'Mirror inventory changed; review the deletion preview again.' >&2; exit 1; }\n` : "";
+function guardRoster(expected?: string, skipStage?: string, fields?: string) {
+	return expected ? `[ "$(${sortedMirrorRoster(skipStage, fields)} | sha256sum | cut -d ' ' -f 1)" = ${shellQuote(expected)} ] || { echo 'Mirror inventory changed; review the deletion preview again.' >&2; exit 1; }\n` : "";
 }
 
 /** Create missing components from their checked parent cwd, never through a symlink. */
@@ -328,19 +333,25 @@ export function buildRsyncCommand(input: RsyncCommandInput): string {
 	// holding "host:" is another machine (jobs stored before the path check existed could still carry such a value).
 	const source = syncSourceDirectory(input.sourcePath);
 	const sourceArg = input.confined ? "./" : shellQuote(source === "/" ? "/" : `${source.startsWith("/") ? source : `./${source}`}/`);
+	// Only the guarded publication removes or replaces live entries. rsync always receives
+	// a deleting mirror into an empty, private directory, even with the target's own credential.
+	const mirror = input.flags.includes("--delete");
+	const flags = input.flags.filter(flag => flag !== "--delete").join(" ");
+	const scripts = mirror && input.auth === "credential" ? buildStagingScripts({ ...input, deleteOrphans: true }, "rsync") : null;
 	let receiver = "";
-	if (input.auth === "credential" && (input.confined || input.receiverLease)) {
+	if (input.auth === "credential" && (mirror || input.confined || input.receiverLease)) {
 		const run = [
 			...(input.receiverLease ? [holdSyncReceiverLease(input.receiverLease)] : []),
-			...(input.confined ? [enterPhysicalDirectory(input.targetPath, input.targetIdentity, input.flags.includes("--delete"))] : []),
-			...(input.targetRoster ? [guardRoster(input.targetRoster).trimEnd()] : []),
+			...(scripts ? [scripts.prepare] : input.confined ? [enterPhysicalDirectory(input.targetPath, input.targetIdentity)] : []),
 			'rsync "$@"', "exit $?",
-		].join("; ");
+		].join("\n");
 		receiver = ` --rsync-path=${shellQuote(`sh -c ${shellQuote(run)} vch-sync-receiver`)}`;
 	}
-	const command = input.auth === "one-time-key"
-		? `unset RSYNC_PROTECT_ARGS; rsync ${input.flags.join(" ")} -e ${shellDoubleQuote(transport)} -- ${sourceArg} ${shellQuote(`${address}:.`)} 2>&1`
-		: `${envSetup ? `${envSetup} && ` : ""}rsync ${input.flags.join(" ")} -s -e ${shellDoubleQuote(transport)}${receiver} -- ${sourceArg} ${shellQuote(`${address}:${input.confined ? "." : input.targetPath.replace(/\/$/, "")}/`)} 2>&1`;
+	const transfer = input.auth === "one-time-key"
+		? `unset RSYNC_PROTECT_ARGS; rsync ${flags} -e ${shellDoubleQuote(transport)} -- ${sourceArg} ${shellQuote(`${address}:.`)} 2>&1`
+		: `${envSetup ? `${envSetup} && ` : ""}rsync ${flags} -s -e ${shellDoubleQuote(transport)}${receiver} -- ${sourceArg} ${shellQuote(`${address}:${mirror || input.confined ? "." : input.targetPath.replace(/\/$/, "")}/`)} 2>&1`;
+	const remote = remotePhase(input);
+	const command = mirror ? `${transfer} || { vch_status=$?; ${remote(SYNC_GATE_RSYNC_ABORT, scripts?.abort)}; exit "$vch_status"; }\n${remote(SYNC_GATE_RSYNC_COMMIT, scripts?.commit)} 2>&1` : transfer;
 	return withCredentialCleanup(input.confined ? `${enterPhysicalDirectory(input.sourcePath, input.sourceIdentity)}\n${guardRoster(input.sourceRoster)}${command}` : command, input);
 }
 
@@ -356,24 +367,28 @@ const TAR_PREV_PREFIX = ".vch-sync-prev-";
  * it. Other jobs' stage/prev directories are never touched. `find -exec … {} +`
  * through `sh -c` is used because `-exec … \;` swallows a failed mv.
  */
-function buildMirrorCommitScript(target: string, stage: string, prev: string): string {
+function buildMirrorCommitScript(stage: string, prev: string, displacedRoster?: string): string {
 	const moveInto = (destination: string) => `-exec sh -c 'mv -f -- "$@" "$0"' ${destination} {} +`;
 	const ledger = stage + ".ledger";
+	const tree = stage + "/tree";
 	const basename = '${f##*/}';
 	// Record each staged inode. Rollback leaves a conflicting name and the
 	// displaced originals for recovery if another writer now owns the name.
-	const remember = `find ${stage} -mindepth 1 -maxdepth 1 -exec sh -c 'for f do n="${basename}"; stat -c "%d:%i:%s:%y" -- "$f" > "$0/$n" || exit 1; done' ${ledger} {} +`;
+	const remember = `find ${tree} -mindepth 1 -maxdepth 1 -exec sh -c 'for f do n="${basename}"; stat -c "%d:%i:%s:%y" -- "$f" > "$0/$n" || exit 1; done' ${ledger} {} +`;
 	const rollback = `find ${ledger} -mindepth 1 -maxdepth 1 -exec sh -c 'for f do n="./${basename}"; [ -e "$n" ] || [ -L "$n" ] || continue; [ "$(stat -c "%d:%i:%s:%y" -- "$n")" = "$(cat -- "$f")" ] || exit 1; rm -rf -- "$n" || exit 1; done' sh {} +`;
 	const ownEntries = `find . -mindepth 1 -maxdepth 1 ! -name '${TAR_STAGE_PREFIX}*' ! -name '${TAR_PREV_PREFIX}*'`;
+	const moveWithoutClobber = `-exec sh -c 'for f do mv -nT -- "$f" "./${basename}" && [ ! -e "$f" ] && [ ! -L "$f" ] || exit 1; done' sh {} +`;
 	return [
-		`cd -- ${target} || exit 1`,
 		`if [ -n "$(find . -mindepth 1 -maxdepth 1 -name '${TAR_PREV_PREFIX}*' -print -quit)" ]; then echo "an earlier tar sync commit into this target was interrupted; the entries it replaced are kept in "${prev}". Restore or remove that directory, then retry." >&2; exit 1; fi`,
-		`if [ -n "$(find ${stage} -mindepth 1 -maxdepth 1 -name '.vch-sync-*' -print -quit)" ]; then exit 1; fi`,
+		`if [ -n "$(find ${tree} -mindepth 1 -maxdepth 1 -name '.vch-sync-*' -print -quit)" ]; then exit 1; fi`,
 		`mkdir -- ${prev} ${ledger} && ${remember} || exit 1`,
-		`vch_restore_prev() { find ${prev} -mindepth 1 -maxdepth 1 -exec sh -c 'for f do mv -nT -- "$f" "./${basename}" && [ ! -e "$f" ] && [ ! -L "$f" ] || exit 1; done' sh {} + && rmdir -- ${prev}; }`,
+		`vch_restore_prev() { find ${prev} -mindepth 1 -maxdepth 1 ${moveWithoutClobber} && rmdir -- ${prev}; }`,
 		`if ! ${ownEntries} ${moveInto(prev)}; then vch_restore_prev; echo "tar sync commit failed while setting the current entries aside; target restored" >&2; exit 1; fi`,
-		`if ! find ${stage} -mindepth 1 -maxdepth 1 ${moveInto(".")}; then ${rollback} && vch_restore_prev && rm -rf -- ${ledger} ${stage} || exit 1; echo "tar sync commit failed while moving the new entries in; target restored" >&2; exit 1; fi`,
-		`rmdir -- ${stage} && rm -rf -- ${prev} ${ledger}`,
+		// A writer between the last roster check and mv must not lose its file. Check what
+		// was actually displaced, and never overwrite a name that appeared after that move.
+		`( cd -- ${prev} || exit 1\n${guardRoster(displacedRoster, undefined, "%y:%D:%i:%s:%T@")} ) || { vch_restore_prev && rm -rf -- ${ledger} ${stage}; exit 1; }`,
+		`if ! find ${tree} -mindepth 1 -maxdepth 1 ${moveWithoutClobber}; then ${rollback} && vch_restore_prev && rm -rf -- ${ledger} ${stage} || exit 1; echo "mirror commit failed while moving the new entries in; target restored" >&2; exit 1; fi`,
+		`rmdir -- ${tree} ${stage} && rm -rf -- ${prev} ${ledger}`,
 	].join("\n");
 }
 
@@ -381,10 +396,10 @@ function buildMirrorCommitScript(target: string, stage: string, prev: string): s
  * The target half of the tar fallback, in three checked phases so a failure
  * can never be reported as success or leave the target half-replaced:
  *
- *   1. `receive`: extract the source's `tar cf` stream into a staging
- *      directory inside the target;
- *   2. `commit`, only when BOTH the source tar and the receiving tar exited 0:
- *      mirror mode replaces the target's entries, merge mode overlays them;
+ *   1. `prepare`: enter this run's empty tree. A mirror uses it for rsync too;
+ *      `receive` extracts a tar stream there;
+ *   2. `commit`, only when the transfer succeeded: verify what actually arrived
+ *      and the live target roster. Mirror replaces; a non-deleting tar overlays;
  *   3. `abort` otherwise: drop the stage, target untouched.
  *
  * The stage lives inside the target so the commit is a same-filesystem move.
@@ -395,32 +410,36 @@ function buildMirrorCommitScript(target: string, stage: string, prev: string): s
  * inside the gate and the source only names the phase; in credential mode the
  * source sends them as the remote command.
  */
-function buildTarTargetScripts(input: { targetPath: string; deleteOrphans: boolean; jobId?: string; confined?: boolean; targetIdentity?: string; targetRoster?: string }) {
-	const directory = input.confined ? "." : input.targetPath;
-	const target = shellQuote(directory);
-	const pin = input.confined ? enterPhysicalDirectory(input.targetPath, input.targetIdentity, input.deleteOrphans) + "\n" : "";
+function buildStagingScripts(input: MirrorProof & { targetPath: string; deleteOrphans: boolean; jobId?: string; confined?: boolean; targetIdentity?: string; receiverLease?: string }, mode: "tar" | "rsync") {
+	const pin = (input.confined ? enterPhysicalDirectory(input.targetPath, input.targetIdentity, input.deleteOrphans)
+		: `cd -P -- ${shellQuote(input.targetPath)} || exit 1`) + "\n";
 	const stem = safeFileStem(input.jobId ?? "sync");
 	const stageName = `${TAR_STAGE_PREFIX}${stem}`;
 	const prevName = `${TAR_PREV_PREFIX}${stem}`;
-	const stage = shellQuote(`${directory.replace(/\/+$/, "")}/${stageName}`);
+	const stage = shellQuote(`./${stageName}`);
 	// A merge overlays existing directories. Refuse links anywhere in that tree, including the
 	// stage, before cp opens its destination. Replacing a hard-linked file must unlink it first.
-	const stageCwd = input.confined ? enterPhysicalDirectory(`${input.targetPath.replace(/\/+$/, "")}/${stageName}`) : `cd -P -- ${stage} || exit 1`;
-	const publish = input.confined
-		? `[ -d ${stage} ] && [ ! -L ${stage} ] || exit 1\nvch_link=$(find . -type l -print -quit) && [ -z "$vch_link" ] || exit 1\n`
+	const stageCwd = `cd -P -- ${stage}/tree` + (input.confined ? ` && [ "$(pwd -P)" = ${shellQuote(`${input.targetPath.replace(/\/+$/, "")}/${stageName}/tree`)} ]` : "") + " || exit 1";
+	const publish = input.confined && mode === "tar"
+		? 'vch_link=$(find . -type l -print -quit) && [ -z "$vch_link" ] || exit 1\n'
 		: "";
 	// Measure the extracted regular files before publication. Only numbers cross SSH.
 	const measure = [
 		"{ find . -type f -exec stat -c %s -- {} + && echo done; }",
 		`LC_ALL=C awk '$0 == "done" {done=1; next} {n++; b+=$1} END {if (!done) exit 1; printf "Number of files: %.0f\\nNumber of regular files transferred: %.0f\\nTotal transferred file size: %.0f\\n", n, n, b}'`,
 	].join(" | ");
-	return {
-		receive: `${pin}${guardRoster(input.targetRoster)}umask 077 && mkdir -- ${stage} || exit 1\n${stageCwd}\ntar xf -`,
-		commit: pin + guardRoster(input.targetRoster, stageName) + publish + `( ${stageCwd}\n${measure} ) || { rm -rf -- ${stage}; exit 1; }\n` + (input.deleteOrphans
-			? buildMirrorCommitScript(target, shellQuote(stageName), shellQuote(prevName))
-			: `cp -a ${input.confined ? "--remove-destination " : ""}-- ${stage}/. ${target}/ && rm -rf -- ${stage}`),
-		abort: `${pin}rm -rf -- ${stage}`,
-	};
+	const stageId = `stat -Lc '%d:%i' -- ${stage}`;
+	const ownStage = `[ -d ${stage} ] && [ ! -L ${stage} ]` + (input.receiverLease ? ` && vch_id=$(cat /proc/self/fd/8/stage-id) && [ -n "$vch_id" ] && [ "$(${stageId})" = "$vch_id" ]` : "");
+	const prev = shellQuote(`./${prevName}`);
+	const discard = `if ${ownStage} && [ ! -e ${prev} ] && [ ! -e ${stage}.ledger ]; then rm -rf -- ${stage}; fi`;
+	const prepare = `${pin}${guardRoster(input.targetRoster)}umask 077 && mkdir -- ${stage} || exit 1\n` +
+		(input.receiverLease ? `${stageId} > /proc/self/fd/8/stage-id || exit 1\n` : "") + `mkdir -- ${stage}/tree || exit 1\n${stageCwd}`;
+	const proof = input.deleteOrphans && (!input.sourceManifest || !input.targetRoster || !input.displacedRoster) ? "exit 1\n" : guardRoster(input.sourceManifest, undefined, "%y");
+	const check = `( ${stageCwd}\n${mode === "tar" ? `${measure} || exit 1\n` : ""}${proof}: ) || exit 1\n`;
+	const apply = input.deleteOrphans ? buildMirrorCommitScript(stage, prev, input.displacedRoster)
+		: `cp -a ${input.confined ? "--remove-destination " : ""}-- ${stage}/tree/. ./ && rm -rf -- ${stage}`;
+	return { prepare, receive: `${prepare}\ntar xf -`, abort: pin + discard,
+		commit: `${pin}${ownStage} || exit 1\n(\n${publish}${check}${guardRoster(input.targetRoster, stageName)}${apply}\n) || { ${discard}; exit 1; }` };
 }
 
 /** What the source sends; the gate maps each to a fixed script or check. */
@@ -428,23 +447,30 @@ export const SYNC_GATE_HELLO = "vch-sync hello";
 const SYNC_GATE_TAR_RECEIVE = "vch-sync tar-receive";
 const SYNC_GATE_TAR_COMMIT = "vch-sync tar-commit";
 const SYNC_GATE_TAR_ABORT = "vch-sync tar-abort";
+const SYNC_GATE_RSYNC_COMMIT = "vch-sync rsync-commit";
+const SYNC_GATE_RSYNC_ABORT = "vch-sync rsync-abort";
+
+function remotePhase(input: SyncTransportInput) {
+	const { transport } = buildSshTransport(input, shellQuote);
+	const address = shellQuote(buildSshTargetAddress(input.targetUser, input.targetHost));
+	return (phase: string, script?: string) => {
+		const guarded = script && input.receiverLease ? `${holdSyncReceiverLease(input.receiverLease)}\n${script}\nexit $?` : script;
+		return `${transport} ${address} ${shellQuote(guarded ?? phase)}`;
+	};
+}
 
 /**
  * tar fallback, source side. The source tar's status is carried out of the
  * pipeline through a temp file (a pipeline reports only its last command);
- * see {@link buildTarTargetScripts} for what each phase does on the target.
+ * see {@link buildStagingScripts} for what each phase does on the target.
  */
 export function buildTarSyncCommand(input: TarSyncCommandInput): string {
-	const { transport, envSetup } = buildSshTransport(input, shellQuote);
-	const address = shellQuote(buildSshTargetAddress(input.targetUser, input.targetHost));
+	const { envSetup } = buildSshTransport(input, shellQuote);
 	const scripts = input.auth === "credential"
-		? buildTarTargetScripts(input)
+		? buildStagingScripts(input, "tar")
 		: null;
 	// One-time key: name the phase, the gate runs its own copy. Credential: send the script.
-	const remote = (phase: string, script: string | undefined) => {
-		const guarded = script && input.receiverLease ? `${holdSyncReceiverLease(input.receiverLease)}\n${script}\nexit $?` : script;
-		return `${transport} ${address} ${shellQuote(guarded ?? phase)}`;
-	};
+	const remote = remotePhase(input);
 	const command = [
 		// The password must reach every ssh below, so export it once instead of
 		// prefixing one command.
@@ -485,8 +511,7 @@ export function parseSyncPeerProbe(output: string): string | null | undefined {
 
 /* ── Gate on the target ───────────────────────────────────── */
 
-export type SyncGateInput = {
-	targetRoster?: string;
+export type SyncGateInput = MirrorProof & {
 	receiverLease?: string;
 	targetIdentity?: string;
 	confined?: boolean;
@@ -494,7 +519,7 @@ export type SyncGateInput = {
 	mode: "rsync" | "tar";
 	/** The only directory the key may write into. */
 	targetPath: string;
-	/** MIRROR / delete-orphans: whether rsync may be asked to delete on the target. */
+	/** MIRROR / delete-orphans: enable guarded replacement of the receiver's entries. */
 	allowDelete: boolean;
 	/** Names the tar fallback's stage/prev directories. */
 	jobId?: string;
@@ -516,10 +541,9 @@ const GATE_RSYNC_SHORT_FLAGS = "vrlptgoDuz";
  *
  *   - `vch-sync hello`: prints the address the connection came from;
  *   - rsync mode: `rsync --server` as a receiver only (no `--sender`), with
- *     each option checked against the set the job's flags produce, `--delete*`
- *     only for a deleting job, and the destination replaced by the job's target
- *     directory whatever the source sent;
- *   - tar mode: the three fixed phases of {@link buildTarTargetScripts}.
+ *     each option checked. Mirror receives into a private stage; only the fixed
+ *     commit phase may replace the target. The key never accepts `--delete*`;
+ *   - tar mode: the three fixed phases of {@link buildStagingScripts}.
  *
  * Anything else, an interactive login included, exits 126. The command line
  * the source sent is split into words but never evaluated.
@@ -532,30 +556,29 @@ export function buildSyncGateScript(input: SyncGateInput): string {
 	];
 	if (input.receiverLease) lines.push(holdSyncReceiverLease(input.receiverLease));
 	const cases = [`  ${shellQuote(SYNC_GATE_HELLO)}) printf 'VCH_SYNC_PEER=%s\\n' "\${SSH_CLIENT%% *}"; exit 0 ;;`];
-	if (input.mode === "tar") {
-		const scripts = buildTarTargetScripts({ ...input, deleteOrphans: input.allowDelete });
-		for (const [name, phase, body] of [
-			["vch_tar_receive", SYNC_GATE_TAR_RECEIVE, scripts.receive],
-			["vch_tar_commit", SYNC_GATE_TAR_COMMIT, scripts.commit],
-			["vch_tar_abort", SYNC_GATE_TAR_ABORT, scripts.abort],
-		] as const) {
+	const tar = input.mode === "tar";
+	const scripts = tar || input.allowDelete ? buildStagingScripts({ ...input, deleteOrphans: input.allowDelete }, input.mode) : null;
+	if (scripts) {
+		const phases: [string, string, string][] = [["vch_commit", tar ? SYNC_GATE_TAR_COMMIT : SYNC_GATE_RSYNC_COMMIT, scripts.commit],
+			["vch_abort", tar ? SYNC_GATE_TAR_ABORT : SYNC_GATE_RSYNC_ABORT, scripts.abort]];
+		if (tar) phases.push(["vch_receive", SYNC_GATE_TAR_RECEIVE, scripts.receive]);
+		for (const [name, phase, body] of phases) {
 			lines.push(`${name}() {`, body, "}");
 			cases.push(`  ${shellQuote(phase)}) ${name}; exit ;;`);
 		}
-	} else {
-		cases.push("  'rsync --server '*) ;;");
 	}
+	if (!tar) cases.push("  'rsync --server '*) ;;");
 	lines.push(
 		"case ${SSH_ORIGINAL_COMMAND-} in",
 		...cases,
 		`  *) vch_refuse "\${SSH_ORIGINAL_COMMAND:-an interactive login}" ;;`,
 		"esac",
 	);
-	if (input.mode === "rsync") lines.push(...buildRsyncReceiverGate(input));
+	if (!tar) lines.push(...buildRsyncReceiverGate(input, scripts?.prepare));
 	return `${lines.join("\n")}\n`;
 }
 
-function buildRsyncReceiverGate(input: SyncGateInput): string[] {
+function buildRsyncReceiverGate(input: SyncGateInput, prepare?: string): string[] {
 	const target = input.targetPath.replace(/\/+$/, "");
 	return [
 		"set -- $SSH_ORIGINAL_COMMAND",
@@ -567,7 +590,6 @@ function buildRsyncReceiverGate(input: SyncGateInput): string[] {
 		"    .) vch_dot=1; break ;;",
 		`    --timeout=*) case \${vch_arg#--timeout=} in ''|*[!0-9]*) vch_refuse "$vch_arg" ;; esac ;;`,
 		"    --stats|--partial) ;;",
-		`    --delete|--delete-before|--delete-during|--delete-delay|--delete-after) ${input.allowDelete ? ";;" : `vch_refuse "$vch_arg" ;;`}`,
 		`    --*) vch_refuse "$vch_arg" ;;`,
 		"    -*)",
 		"      vch_flags=${vch_arg%%e*}",
@@ -579,9 +601,8 @@ function buildRsyncReceiverGate(input: SyncGateInput): string[] {
 		`  vch_opts="$vch_opts $vch_arg"`,
 		"done",
 		`[ -n "$vch_dot" ] || vch_refuse 'an rsync command without its "." argument'`,
-		...(input.confined ? [enterPhysicalDirectory(input.targetPath, input.targetIdentity, input.allowDelete)] : []),
-		...(input.targetRoster ? [guardRoster(input.targetRoster)] : []),
-		`${input.receiverLease ? "" : "exec "}rsync --server $vch_opts . ${shellQuote(input.confined ? "./" : `${target}/`)}`,
+		...(prepare ? [prepare] : input.confined ? [enterPhysicalDirectory(input.targetPath, input.targetIdentity)] : []),
+		`${input.receiverLease ? "" : "exec "}rsync --server $vch_opts . ${shellQuote(prepare || input.confined ? "./" : `${target}/`)}`,
 		...(input.receiverLease ? ["exit $?"] : []),
 	];
 }

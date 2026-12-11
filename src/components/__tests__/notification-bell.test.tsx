@@ -83,6 +83,57 @@ describe("NotificationBell", () => {
     expect(screen.queryByText("1")).not.toBeInTheDocument();
   });
 
+  it.each(["visible", "frame", "disconnect", "unmount"])("defers a hidden manual-mode reconnect read until visible, unless superseded: %s", async event => {
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      const view = render(<NotificationBell />, { locale: "en" });
+      ws.state = { ...ws.state, connected: true };
+      view.rerender(<NotificationBell />);
+      expect(csrfFetch).not.toHaveBeenCalled();
+      if (event === "unmount") view.unmount();
+      else if (event !== "visible") {
+        ws.state = { ...ws.state, connected: event === "frame", hasInitialCount: event === "frame", unreadCount: 7 };
+        view.rerender(<NotificationBell />);
+      }
+      hidden.mockReturnValue(false);
+      await act(async () => { document.dispatchEvent(new Event("visibilitychange")); document.dispatchEvent(new Event("visibilitychange")); });
+      if (event === "visible") {
+        expect(csrfFetch).toHaveBeenCalledExactlyOnceWith("/api/notifications?countOnly=1");
+        expect(screen.getByRole("button", { name: "Notifications" })).toHaveTextContent("1");
+      } else expect(csrfFetch).not.toHaveBeenCalled();
+    } finally { hidden.mockRestore(); }
+  });
+
+  it.each(["all", "single"].flatMap(action => ["result", "error"].map(answer => ({ action, answer }))))(
+    "ignores an older list $answer after a successful mark-$action read", async ({ action, answer }) => {
+      window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
+      const row = { id: "unread", title: "Scope changed", message: "m", type: "system", isRead: false, actionUrl: "/notifications", createdAt: new Date().toISOString() };
+      const list = { unreadCount: 1, notifications: [row] };
+      let finish!: () => void;
+      vi.mocked(csrfFetch).mockResolvedValueOnce(list).mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = () => answer === "result" ? resolve(list) : reject(new Error("Old list failed"));
+      })).mockResolvedValueOnce({ success: true });
+      render(<NotificationBell />, { locale: "en" });
+      const bell = screen.getByRole("button", { name: "Notifications" });
+      await userEvent.click(bell);
+      const link = () => screen.getByRole("link", { name: /Scope changed/ });
+      expect(link()).not.toHaveClass("opacity-70");
+      await userEvent.click(bell); await userEvent.click(bell);
+      if (action === "all") await userEvent.click(screen.getByRole("button", { name: "Mark all read" }));
+      else {
+        link().addEventListener("click", event => event.preventDefault(), { once: true });
+        await userEvent.click(link());
+      }
+      expect(csrfFetch).toHaveBeenLastCalledWith("/api/notifications", expect.objectContaining({ method: "PATCH",
+        body: JSON.stringify(action === "all" ? { markAllAsRead: true } : { action: "markAsRead", notificationId: "unread" }) }));
+      await act(async () => finish());
+      expect(link()).toHaveClass("opacity-70");
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(bell).toHaveTextContent("");
+      expect(screen.queryByRole("button", { name: "Mark all read" })).not.toBeInTheDocument();
+    });
+
   it("keeps the inbox count through an ordinary notification until the first socket count", async () => {
     ws.state = { ...ws.state, connected: true };
     window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));

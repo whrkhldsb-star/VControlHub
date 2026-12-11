@@ -25,7 +25,7 @@ const m = vi.hoisted(() => ({
   readable: vi.fn(), after: vi.fn(), release: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
-vi.mock("@/lib/auth/authorization", async original => ({ ...await original<typeof import("@/lib/auth/authorization")>(), requirePermission: () => m.actor }));
+vi.mock("@/lib/auth/authorization", async original => ({ ...await original<typeof import("@/lib/auth/authorization")>(), requirePermission: async () => m.actor }));
 vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: () => m.actor }));
 vi.mock("@/lib/http/api-guard", () => ({ withApiRoute: async (req: Request, options: { bodySchema?: { parse: (body: unknown) => unknown } }, handle: (ctx: unknown) => Promise<Response>) =>
   handle({ session: m.actor, body: options.bodySchema?.parse(await req.json()) }) }));
@@ -331,10 +331,10 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
   it("S4B-P2-8: a page of media is indexed and stale rows removed before either next page is fetched", async () => {
     const rows = Array.from({ length: 1000 }, (_, i) => ({ id: `f${i}`, name: "img.png", relativePath: `docs/${i}.png`, storageNodeId: node.id, mimeType: "image/png" }));
     // The page is written (in one statement since S3-6) before the next one is read.
-    db.fileEntry.findMany.mockResolvedValueOnce(rows).mockImplementationOnce(async () => { expect(db.mediaItem.createMany.mock.calls[0]![0].data).toHaveLength(1000); return []; })
+    db.fileEntry.findMany.mockResolvedValueOnce(rows).mockImplementationOnce(async () => { expect(db.$queryRaw.mock.calls[0]![0].values).toEqual(expect.arrayContaining(rows.map(row => row.id))); return []; })
       .mockResolvedValueOnce(rows).mockImplementationOnce(async () => { expect(db.mediaItem.deleteMany).toHaveBeenCalledOnce(); return []; });
     db.mediaItem.findMany.mockResolvedValue([]); db.mediaItem.deleteMany.mockResolvedValue({ count: 1000 });
-    db.mediaItem.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
+    db.$queryRaw.mockResolvedValueOnce(rows.map(() => ({ mediaType: "image" })));
     expect(await scanMediaFromFileEntries()).toMatchObject({ scanned: 1000, upserted: 1000, removed: 1000 });
   });
 

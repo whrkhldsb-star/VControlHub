@@ -13,6 +13,7 @@ import {
 } from "@/lib/auth/bearer-token";
 import { ValidationError } from "@/lib/errors";
 import { apiCatch, apiError } from "@/lib/http/api-error";
+import { decodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 import { parseSearchParams, zodIssueDetails } from "@/lib/http/parse-search-params";
 import { type RateLimitConfig, rateLimitResponse, withRateLimit } from "@/lib/http/rate-limit-presets";
 import { createLogger } from "@/lib/logging";
@@ -250,8 +251,8 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
     }
 
     if (options.enforceExpectedTeam && session) {
-      const expected = request.headers.get("x-vch-expected-team");
-      if (expected !== null && expected !== (session.currentTeamId ?? "__ALL__")) {
+      const expected = request.headers.get(EXPECTED_TEAM_HEADER);
+      if (expected !== null && decodeExpectedTeam(expected) !== (session.currentTeamId ?? null)) {
         return attachRequestId(apiError({ code: "CONFLICT", message: t("api.auth.customerContextChanged"), status: 409 }), requestId, performance.now() - startTime);
       }
     }

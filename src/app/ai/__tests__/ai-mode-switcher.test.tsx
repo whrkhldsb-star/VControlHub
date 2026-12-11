@@ -62,6 +62,17 @@ describe("AiModeSwitcher", () => {
 		expect(screen.getByRole("button", { name: "自动" })).not.toHaveAttribute("aria-disabled");
 	});
 
+	it("locks new Full auto grants without downgrading a running grant or locking Manual and Auto", () => {
+		renderSwitcher({ ...allModes, maxFullAutoTtlMinutes: null }, "FULL_AUTO", { expiresAt: "2026-11-28T11:00:00Z" });
+		const full = screen.getByRole("button", { name: "全自动（不可用）" });
+		expect(full).toHaveAttribute("aria-pressed", "true");
+		expect(full).toHaveAttribute("aria-disabled", "true");
+		expect(full).toHaveAttribute("title", "策略读取失败：按最严格处理");
+		expect(screen.getByRole("button", { name: "手动" })).not.toHaveAttribute("aria-disabled");
+		expect(screen.getByRole("button", { name: "自动" })).not.toHaveAttribute("aria-disabled");
+		expect(document.querySelector("[data-effective-mode]")).toBeNull();
+	});
+
 	it("shows the mode in effect when the chosen one is downgraded", () => {
 		renderSwitcher({ ...allModes, aiMaxAutomationMode: "confirm" }, "AUTO");
 		expect(screen.getByText("实际生效：手动（受平台上限限制）")).toBeInTheDocument();
@@ -140,7 +151,7 @@ describe("AiChatHeader working mode status", () => {
 		confirmFullAuto: vi.fn(),
 		closeFullAutoDialog: vi.fn(),
 		dropToConfirm: vi.fn(),
-		defaultTtlMinutes: 30,
+		fullAutoLockMessage: null,
 		...overrides,
 	});
 	const renderHeader = (automation: AutomationModeController) => render(
@@ -163,6 +174,19 @@ describe("AiChatHeader working mode status", () => {
 		expect(screen.getByRole("timer", { name: "全自动模式还剩 12:34" })).toHaveTextContent("全自动 · 剩余 12:34");
 		fireEvent.click(screen.getByRole("button", { name: "退回手动" }));
 		expect(automation.dropToConfirm).toHaveBeenCalledOnce();
+	});
+
+	it.each(["2026-11-28T10:12:34Z", "2026-11-28T09:59:00Z"])("disables renewal of an existing window ending at %s when the limit is unavailable", expiresAt => {
+		const automation = controller(expiresAt, { fullAutoLockMessage: "策略读取失败：按最严格处理" });
+		renderHeader(automation);
+		const renew = screen.getByTitle("策略读取失败：按最严格处理");
+		expect(renew).toBeDisabled();
+		fireEvent.click(renew);
+		expect(automation.requestMode).not.toHaveBeenCalled();
+		if (automation.effective.remainingMs !== null) {
+			expect(screen.getByRole("timer")).toHaveTextContent("12:34");
+			expect(screen.getByRole("button", { name: "退回手动" })).toBeEnabled();
+		} else expect(screen.getByText("全自动已到期，AI 会重新在每项变更前询问你。")).toBeInTheDocument();
 	});
 
 	it("says the window ended and offers to turn it on again", () => {

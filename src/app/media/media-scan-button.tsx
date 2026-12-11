@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { encodeExpectedTeam } from "@/lib/http/expected-team";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { randomId } from "@/lib/ui/random-id";
@@ -41,7 +42,7 @@ function ScopedScanButton({ teamId }: { teamId: string | null }) {
   // cannot replace a scan the user has since started. No browser storage holds another scope's result.
   useEffect(() => {
     const current = generation.current, controller = new AbortController();
-    void csrfFetch<{ job: MediaScanStatus | null }>(JOB_URL, { signal: controller.signal, params: { scope: teamId ?? "__ALL__" } }).then(({ job }) => {
+    void csrfFetch<{ job: MediaScanStatus | null }>(JOB_URL, { signal: controller.signal, params: { scope: encodeExpectedTeam(teamId) } }).then(({ job }) => {
       if (!controller.signal.aborted && generation.current === current) apply(job);
     }).catch(err => {
       if (!controller.signal.aborted && generation.current === current) setError(err instanceof Error ? err.message : t("mediaScanButton.error"));
@@ -56,7 +57,7 @@ function ScopedScanButton({ teamId }: { teamId: string | null }) {
     let timer: number;
     async function poll() {
       try {
-        const { job: next } = await csrfFetch<{ job: MediaScanStatus }>(`${JOB_URL}&id=${encodeURIComponent(activeId!)}`, { signal: controller.signal, params: { scope: teamId ?? "__ALL__" } });
+        const { job: next } = await csrfFetch<{ job: MediaScanStatus }>(`${JOB_URL}&id=${encodeURIComponent(activeId!)}`, { signal: controller.signal, params: { scope: encodeExpectedTeam(teamId) } });
         if (controller.signal.aborted) return;
         apply(next);
         if (!active(next)) return;

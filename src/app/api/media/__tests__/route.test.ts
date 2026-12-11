@@ -108,8 +108,14 @@ describe("/api/media", () => {
   it("does not restore another customer's latest job into a stale tab", async () => {
     vi.clearAllMocks();
     requireApiPermissionMock.mockResolvedValue({ session: { ...session, currentTeamId: "new-customer" } });
-    const response = await GET(new Request("https://example.com/api/media?job=1&scope=__ALL__"));
+    const response = await GET(new Request("https://example.com/api/media?job=1&scope=all"));
     expect(response.status).toBe(409);
+    expect(status).not.toHaveBeenCalled();
+
+    // Concrete team "__ALL__" is distinct from explicit All ("all"), and malformed wire values conflict too.
+    requireApiPermissionMock.mockResolvedValue({ session: { ...session, currentTeamId: null } });
+    expect((await GET(new Request("https://example.com/api/media?job=1&scope=team:__ALL__"))).status).toBe(409);
+    expect((await GET(new Request("https://example.com/api/media?job=1&scope=__ALL__"))).status).toBe(409);
     expect(status).not.toHaveBeenCalled();
   });
 });

@@ -137,6 +137,8 @@ async function main() {
 			process.exit(0);
 		}, 15_000);
 		forceTimer.unref();
+		// Refuse new forwards and release long-lived streams and gateway tunnels before waiting for HTTP close.
+		beginWebDrain();
 		server.close(async (error) => {
 			if (timedOut) return;
 			let exitCode = 0;
@@ -155,7 +157,6 @@ async function main() {
 			clearTimeout(forceTimer);
 			if (!timedOut) process.exit(exitCode);
 		});
-		beginWebDrain();
 		closeWebSocketServer();
 	};
 	process.once("SIGTERM", shutdown);

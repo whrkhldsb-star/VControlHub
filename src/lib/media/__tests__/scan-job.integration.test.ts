@@ -10,6 +10,7 @@ import type { TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { claimNextJob } from "@/lib/job/service";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 import { admitLegacyMediaScan, enqueueMediaScan, executeMediaScan, mediaScanStatus, runMediaScanWorkerOnce } from "../scan-job";
 import * as media from "../service";
 
@@ -70,6 +71,17 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable med
     await expect(enqueueMediaScan(inB, null, null)).rejects.toMatchObject({ status: 409 });
   });
 
+  it.each([true, false])("compares the bound node customer to a full scan in either admission order (node first: %s)", async nodeFirst => {
+    if (nodeFirst) await enqueueMediaScan(all, n1, null);
+    const full = await enqueueMediaScan(inB, null, null);
+    const node = await enqueueMediaScan(all, n1, null);
+    expect(full.id).not.toBe(node.id);
+    await expect(enqueueMediaScan(inA, null, null)).rejects.toMatchObject({ status: 409 });
+    await expect(enqueueMediaScan(all, other, null)).rejects.toMatchObject({ status: 409 });
+    await expect(enqueueMediaScan(customer, n1, null)).rejects.toMatchObject({ status: 409 });
+    await expect(enqueueMediaScan(all, null, null)).rejects.toMatchObject({ status: 409 });
+  });
+
   it("admits ten warmed full-scan requests in under two seconds at p95 with a 50,000-file inventory", async () => {
     const node = await prisma.storageNode.create({ data: { teamId: a, driver: "LOCAL", name: "50k fixture", basePath: process.env.MEDIA_SCAN_BENCHMARK_ROOT ?? join(root, n1) } });
     try {
@@ -78,7 +90,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable med
         LATERAL (SELECT 'img-' || lpad(i::text,5,'0') || '.png' AS p) f`;
       auth.session = inA;
       const admit = async () => {
-        const response = await POST(new Request(`http://local/api/media?job=1&requestKey=${randomUUID()}`, { method: "POST", headers: { "x-vch-expected-team": a } }));
+        const response = await POST(new Request(`http://local/api/media?job=1&requestKey=${randomUUID()}`, { method: "POST", headers: { [EXPECTED_TEAM_HEADER]: encodeExpectedTeam(a) } }));
         expect(response.status).toBe(202);
         const { job } = await response.json();
         expect(job).toMatchObject({ status: "PENDING", result: null });

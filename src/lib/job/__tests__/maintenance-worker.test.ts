@@ -164,6 +164,7 @@ describe("abandonOrphanPendingJobs", () => {
     }
 
     expect(declared.size).toBeGreaterThan(10);
+    expect(declared.has("media.scan")).toBe(true);
     const known = _knownJobTypesForTests();
     const missing = [...declared].filter((type) => !known.has(type)).sort();
     expect(missing).toEqual([]);
@@ -257,6 +258,7 @@ describe("abandonOrphanPendingJobs", () => {
     // Types whose own workers already prune (download.execute, playbook.run,
     // alert.evaluate, health.sample, …) must NOT be doubled up here.
     expect(prunedTypes).toContain("command.execution");
+    expect(prunedTypes).toContain("media.scan");
     expect(prunedTypes).toContain("storage.sftp-sync");
     expect(prunedTypes).toContain("storage.file-operation");
     expect(prunedTypes).toContain("backup.create");

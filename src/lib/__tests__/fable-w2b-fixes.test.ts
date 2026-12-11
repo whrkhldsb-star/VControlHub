@@ -355,7 +355,7 @@ describe("Ops polish: a cron playbook missed by hours is not fired late", () => 
     expect(db.playbookRun.create).not.toHaveBeenCalled();
     // The schedule still moves to its next time; it is only the missed run that does not happen.
     expect(db.playbook.updateMany).toHaveBeenLastCalledWith({
-      where: { id: "pb", enabled: true, triggerType: "cron", nextRunAt: due },
+      where: { id: "pb", enabled: true, triggerType: "cron", nextRunAt: due, updatedAt: now },
       data: { nextRunAt: expect.any(Date) },
     });
     expect(audit.system).toHaveBeenCalledWith("playbook.trigger.cron", expect.objectContaining({ skipped: true, reason: "missed_beyond_grace", missedByMinutes: 540 }), "INFO", null);

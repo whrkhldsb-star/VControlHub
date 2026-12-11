@@ -17,7 +17,6 @@ import type { ToastFn } from "@/components/toast-provider";
 import {
 	type AiCapabilities,
 	type AutomationMode,
-	defaultFullAutoTtl,
 	type EffectiveMode,
 	modeLockReason,
 	platformCeilingMode,
@@ -39,6 +38,7 @@ export function modeLockMessage(
 		const needed = [mode === "FULL_AUTO" ? "ai:action:full-auto" : "ai:action:auto", "command:execute"];
 		return t("aiPage.mode.lock.missing_permission", { permission: needed.join(" + ") });
 	}
+	if (reason === "grant_unavailable") return t("settingsPage.approvalOverrides.preview.degraded");
 	return null;
 }
 
@@ -55,7 +55,8 @@ export type AutomationModeController = {
 	closeFullAutoDialog: () => void;
 	/** Back to Manual (ASSISTED) at once. */
 	dropToConfirm: () => void;
-	defaultTtlMinutes: number;
+	/** The header keeps the current countdown but cannot offer a renewal when grants are locked. */
+	fullAutoLockMessage: string | null;
 };
 
 export function useAutomationMode({
@@ -78,11 +79,8 @@ export function useAutomationMode({
 	const busyRef = useRef(false);
 
 	const activeConvId = activeConv?.id ?? null;
-	const [prevConvId, setPrevConvId] = useState<string | null>(activeConvId);
-	if (prevConvId !== activeConvId) {
-		setPrevConvId(activeConvId);
-		if (fullAutoDialogConvId !== null) setFullAutoDialogConvId(null);
-	}
+	const fullAutoLockMessage = modeLockMessage(t, "FULL_AUTO", caps);
+	if (fullAutoDialogConvId !== null && (fullAutoDialogConvId !== activeConvId || fullAutoLockMessage !== null)) setFullAutoDialogConvId(null);
 
 	const requested: AutomationMode = activeConv?.automationMode ?? "ASSISTED";
 	const expiresAt = activeConv?.automationModeExpiresAt ?? null;
@@ -117,7 +115,11 @@ export function useAutomationMode({
 		setBusy(true);
 		try {
 			const body: Record<string, unknown> = { automationMode: mode };
-			if (mode === "FULL_AUTO") body.automationModeTtlMinutes = clampFullAutoTtlMinutes(ttlMinutes ?? defaultFullAutoTtl(caps), caps.maxFullAutoTtlMinutes);
+			if (mode === "FULL_AUTO") {
+				const max = caps.maxFullAutoTtlMinutes;
+				if (max === null) return false;
+				body.automationModeTtlMinutes = clampFullAutoTtlMinutes(ttlMinutes, max);
+			}
 			// A mode means nothing with the server tools off: choosing one turns them on.
 			if (!activeConv.hostingEnabled) body.hostingEnabled = true;
 			const data = await csrfFetch<{ conversation?: ConvItem }>(`/api/ai/conversations/${activeConv.id}`, {
@@ -179,6 +181,6 @@ export function useAutomationMode({
 		confirmFullAuto,
 		closeFullAutoDialog,
 		dropToConfirm,
-		defaultTtlMinutes: defaultFullAutoTtl(caps),
+		fullAutoLockMessage,
 	};
 }

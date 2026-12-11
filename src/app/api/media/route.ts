@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { withApiRoute } from "@/lib/http/api-guard";
 import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
+import { decodeExpectedTeam } from "@/lib/http/expected-team";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { indexMediaSourceFolders, listMediaPage, MEDIA_MAX_PAGE_SIZE, scanMediaFromFileEntries } from "@/lib/media/service";
@@ -17,9 +18,12 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   if (new URL(request.url).searchParams.get("job") === "1") {
     return withApiRoute(request, { permission: "media:manage", rateLimit: GENERAL_READ_LIMIT }, async ({ session }) => {
-      const { id, scope } = parseSearchParams(request, z.object({ id: z.string().min(1).max(128).optional(), scope: z.string().min(1).max(128).optional() }));
+      const { id, scope } = parseSearchParams(request, z.object({ id: z.string().min(1).max(128).optional(), scope: z.string().min(1).max(256).optional() }));
       // The expected-team header is write-only. A stale tab must not restore the new customer's latest scan.
-      if (scope !== undefined && scope !== (session.currentTeamId ?? "__ALL__")) throw new ConflictError(t("api.auth.customerContextChanged"));
+      if (scope !== undefined) {
+        const expected = decodeExpectedTeam(scope);
+        if (expected === undefined || expected !== (session.currentTeamId ?? null)) throw new ConflictError(t("api.auth.customerContextChanged"));
+      }
       return NextResponse.json({ job: await mediaScanStatus(session, id) }, { headers: { "Cache-Control": "private, no-store" } });
     });
   }

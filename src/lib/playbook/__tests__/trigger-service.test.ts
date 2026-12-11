@@ -312,6 +312,27 @@ describe("Playbook automatic trigger dispatch", () => {
     expect(mocks.queuePlaybookRunWithClient).not.toHaveBeenCalled();
   });
 
+  it("leaves a concurrent import with the same due time for the next sweep", async () => {
+    const before = cronPlaybook({ triggerConfig: { expression: "* * * * *" } });
+    const imported = { ...before, updatedAt: now, triggerConfig: { expression: "0 * * * *" }, steps: [{ name: "Imported step" }] };
+    mocks.playbookFindUnique.mockResolvedValueOnce(before).mockResolvedValueOnce(imported);
+    mocks.playbookUpdateMany.mockImplementation(({ where }) => ({
+      count: where.nextRunAt === imported.nextRunAt && (!where.updatedAt || where.updatedAt === imported.updatedAt) ? 1 : 0,
+    }));
+
+    const dispatch = () => dispatchDueCronPlaybook({ playbookId: before.id, dueAt, now });
+    await expect(dispatch()).resolves.toEqual({ dispatched: false, advanced: false });
+    expect(mocks.queuePlaybookRunWithClient).not.toHaveBeenCalled();
+    expect(mocks.auditSystemAction).not.toHaveBeenCalled();
+
+    await expect(dispatch()).resolves.toEqual({ dispatched: true, advanced: true });
+    expect(mocks.playbookUpdateMany).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({ updatedAt: imported.updatedAt, nextRunAt: dueAt }),
+      data: { nextRunAt: new Date(dueAt.getTime() + 3_600_000), lastTriggeredAt: now },
+    });
+    expect(mocks.queuePlaybookRunWithClient).toHaveBeenCalledWith(expect.objectContaining({ playbook: expect.objectContaining({ steps: imported.steps }) }));
+  });
+
   it("fires a metric Playbook only on the threshold edge and resets after recovery", async () => {
     let persistedState: unknown = null;
     mocks.playbookFindMany.mockResolvedValue([{ id: "pb-metric", teamId: "team-1" }]);

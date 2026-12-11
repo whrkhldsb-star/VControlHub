@@ -684,12 +684,12 @@ export function AiClient({
           }}
         />
       ) : null}
-      {automation.fullAutoDialogOpen && activeConv ? (
+      {automation.fullAutoDialogOpen && activeConv && capabilities.maxFullAutoTtlMinutes !== null ? (
         <AiFullAutoDialog
           open
           busy={automation.busy}
           maxTtlMinutes={capabilities.maxFullAutoTtlMinutes}
-          defaultTtlMinutes={automation.defaultTtlMinutes}
+          defaultTtlMinutes={capabilities.defaultFullAutoTtlMinutes}
           allowCritical={capabilities.fullAutoAllowCritical}
           pinnedServerCount={pins.pinnedIds.length}
           renewing={automation.effective.effective === "FULL_AUTO" && automation.effective.remainingMs !== null}

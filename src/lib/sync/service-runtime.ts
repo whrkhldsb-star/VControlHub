@@ -357,9 +357,9 @@ async function assertSyncSourceUsable(input: {
 		const pins = mirrorDirectoryIdentities(input.sourcePath, probe.stdout, input.targetPath, created.stdout);
 		const newTarget = await roster(input.targetSsh, input.targetPath, pins.targetIdentity);
 		if (newTarget.entries.size) throw new ConflictError(pageT("filesPage.syncJobs.previewChanged", currentCopyLocale() ?? "en"));
-		return { ...pins, sourceRoster: source.digest, targetRoster: newTarget.digest, plan };
+		return { ...pins, sourceRoster: source.digest, sourceManifest: source.manifest, targetRoster: newTarget.digest, displacedRoster: newTarget.displaced, plan };
 	}
-	return { ...identities, sourceRoster: source.digest, targetRoster: target?.digest, plan };
+	return { ...identities, sourceRoster: source.digest, sourceManifest: source.manifest, targetRoster: target?.digest, displacedRoster: target?.displaced, plan };
 }
 
 /* ── one leg ──────────────────────────────────────────────── */
@@ -532,7 +532,7 @@ async function runOneWayRsync(input: {
 				jobId: input.jobId,
 				leg: input.leg,
 				transport,
-				gateScript: buildSyncGateScript({ receiverLease, targetIdentity: directories?.targetIdentity, targetRoster: directories?.targetRoster, confined: input.confined, mode: useTar ? "tar" : "rsync", targetPath: input.targetPath, allowDelete: input.deleteOrphans, jobId: legJobId }),
+				gateScript: buildSyncGateScript({ ...directories, receiverLease, confined: input.confined, mode: useTar ? "tar" : "rsync", targetPath: input.targetPath, allowDelete: input.deleteOrphans, jobId: legJobId }),
 				targetLabel: `${input.targetServer.name ? `${input.targetServer.name} ` : ""}(${targetUser}@${targetHost}:${targetPort})`,
 				targetUsesPassword: input.targetServer.connectionType === "PASSWORD",
 			});

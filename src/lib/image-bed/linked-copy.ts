@@ -22,12 +22,12 @@ import { deleteBackingObject, moveBackingObject, renameBackingObject, resolveMan
 type LinkedImage = { id: string; teamId: string | null; createdAt: Date; sizeBytes: number; checksum: string | null; storageKey: string; storageNodeId: string | null; relativePath: string | null };
 
 /** SFTP attributes alone cannot distinguish two same-byte files created within one second. */
-async function linkedVersion(node: StorageFileNode, relativePath: string) {
+async function linkedVersion(node: StorageFileNode, relativePath: string, expected?: string | null) {
   if (node.driver === "LOCAL") {
     const version = await localPathVersion(node.basePath, relativePath);
     return version ? `linked-local:${version}` : null;
   }
-  return linkedSftpVersion(node, relativePath);
+  return linkedSftpVersion(node, relativePath, expected);
 }
 
 /** Measure the private upload, never a later occupant of its public name. */
@@ -59,10 +59,10 @@ export async function publishLinkedCopy(node: StorageFileNode, relativePath: str
 export async function rollbackLinkedCopy(node: StorageFileNode, relativePath: string, version: string | null) {
   if (node.driver === "LOCAL" && version?.startsWith("linked-local:")) {
     await removeLocalVersion(node.basePath, relativePath, version.slice("linked-local:".length));
-  } else if (node.driver === "SFTP" && version && await linkedVersion(node, relativePath) === version) {
+  } else if (node.driver === "SFTP" && version && await linkedVersion(node, relativePath, version) === version) {
     const held = path.posix.join(path.posix.dirname(relativePath), `.vch-backup-${randomUUID()}`);
     await moveBackingObject({ storageNode: node, oldRelativePath: relativePath, newRelativePath: held });
-    if (await linkedVersion(node, held) === version) {
+    if (await linkedVersion(node, held, version) === version) {
       await deleteBackingObject({ storageNode: node, relativePath: held, isDirectory: false, tolerateMissing: false });
     } else {
       await moveBackingObject({ storageNode: node, oldRelativePath: held, newRelativePath: relativePath });
@@ -137,7 +137,7 @@ async function removeLockedCopy(
   if (original && (original.isDirectory || original.size !== image.sizeBytes)) return false;
   const version = entry.storageVersion;
   if (original && (!version?.startsWith(storageNode.driver === "LOCAL" ? "linked-local:" : "linked-sftp:") ||
-      await linkedVersion(storageNode, image.relativePath) !== version)) return false;
+      await linkedVersion(storageNode, image.relativePath, version) !== version)) return false;
   let stagedPath: string | undefined;
   if (original) {
     const candidate = path.posix.join(path.posix.dirname(image.relativePath), `.vch-backup-${randomUUID()}`);
@@ -149,7 +149,7 @@ async function removeLockedCopy(
   try {
     // An external writer can replace the public name even under our advisory lock.
     // Verify the object we actually moved and only ever unlink that private name.
-    if (stagedPath && (await linkedVersion(storageNode, stagedPath) !== version ||
+    if (stagedPath && (await linkedVersion(storageNode, stagedPath, version) !== version ||
         !await isImageCopy(storageNode, stagedPath, image))) return false;
     if (await statBackingObject({ storageNode, relativePath: image.relativePath })) {
       discardStage = true;

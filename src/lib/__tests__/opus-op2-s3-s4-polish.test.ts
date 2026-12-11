@@ -296,14 +296,14 @@ describe("S3-6: the media scan writes a page at once", () => {
 				{ id: "m_same", fileEntryId: "same", name: "c.mp3", relativePath: "c.mp3", mimeType: "audio/mpeg", mediaType: "audio", size: BigInt(3), storageNodeId: "n1" },
 			])
 			.mockResolvedValue([]);
-		db.mediaItem.createMany.mockImplementation(async ({ data }: { data: unknown[] }) => ({ count: data.length }));
+		db.$queryRaw.mockResolvedValueOnce([{ mediaType: "image" }]);
 		db.mediaItem.updateMany.mockResolvedValue({ count: 1 });
 		db.mediaItem.deleteMany.mockResolvedValue({ count: 0 });
 
 		const result = await scanMediaFromFileEntries("u1");
 
 		expect(result).toMatchObject({ scanned: 3, upserted: 3, created: 1, updated: 1, unchanged: 1, byType: { image: 1, video: 1, audio: 1 } });
-		expect(db.mediaItem.createMany).toHaveBeenCalledOnce();
+		expect(db.$queryRaw).toHaveBeenCalledOnce();
 		expect(db.mediaItem.updateMany).toHaveBeenCalledOnce();
 		expect(db.mediaItem.updateMany.mock.calls[0]![0]).toMatchObject({ where: { id: "m_moved" }, data: { relativePath: "videos/b.mp4" } });
 	});
@@ -446,8 +446,8 @@ describe("S4-8: a ticket is linked by picking, not by typing internal ids", () =
 
 	it("hides a command title made from the command text from someone who may not read the command", async () => {
 		db.ticket.findFirst.mockResolvedValueOnce({ id: "t1", teamId: "team_a" });
-		db.commandRequest.findMany.mockResolvedValueOnce([
-			{ id: "c1", title: "rm -rf /tmp/cache", command: "rm -rf /tmp/cache", status: "COMPLETED", createdAt: new Date("2026-12-01T00:00:00Z"), requesterId: "someone_else", origin: null, idempotencyKey: null },
+		db.$queryRaw.mockResolvedValueOnce([
+			{ id: "c1", label: "", detail: "COMPLETED", createdAt: new Date("2026-12-01T00:00:00Z"), titleHidden: true },
 		]);
 		const [candidate] = await listTicketLinkCandidates({ ticketId: "t1", kind: "command", session: { userId: "u_reader", roles: ["viewer"], currentTeamId: "team_a", permissions: ["command:read", "ticket:manage"] } });
 		expect(candidate).toMatchObject({ id: "c1", label: "", titleHidden: true, detail: "COMPLETED" });

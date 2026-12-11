@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -10,6 +10,8 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 vi.mock("@/lib/auth/csrf-client", () => ({
   csrfFetch: vi.fn(),
 }));
+
+vi.mock("@/lib/datetime/time-zone", async original => ({ ...await original<typeof import("@/lib/datetime/time-zone")>(), APP_TIME_ZONE: "America/New_York" }));
 
 const auditResponse = {
   logs: [
@@ -81,7 +83,7 @@ describe("AuditLogClient", () => {
       vi.stubEnv("TZ", zone);
       const instant = new Date(`${day}T12:30:14Z`);
       const clock = new Intl.DateTimeFormat("en-GB", { timeZone: APP_TIME_ZONE, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(instant);
-      const wall = `${appTimeZoneDateKey(instant)}T${clock}`;
+      const wall = `${appTimeZoneDateKey(instant, APP_TIME_ZONE)}T${clock}`;
       const params = new URLSearchParams({ from: wall, to: wall });
       window.history.replaceState({}, "", `/audit?${params}`);
       vi.mocked(csrfFetch).mockImplementation(async url => String(url).startsWith("/api/audit/export") ? Response.json({}, { status: 403 }) : auditResponse);
@@ -97,6 +99,41 @@ describe("AuditLogClient", () => {
         }
       } finally { window.history.replaceState({}, "", "/"); vi.unstubAllEnvs(); }
     });
+
+  it.each([["from", "From"], ["to", "To"]])("blocks the list and CSV until a nonexistent spring-forward %s is corrected", async (field, label) => {
+    window.history.replaceState({}, "", `/audit?${field}=2026-03-08T02:30`);
+    vi.mocked(csrfFetch).mockResolvedValue(auditResponse);
+    try {
+      render(<AuditLogClient />, { locale: "en" });
+      const input = screen.getByLabelText(label);
+      expect(input).toHaveValue("2026-03-08T02:30");
+      expect(input).toHaveAccessibleDescription(expect.stringContaining("this time does not exist in America/New_York"));
+      expect(screen.getByRole("alert")).toHaveTextContent(label);
+      const csv = screen.getByRole("button", { name: /export csv/i });
+      expect(csv).toBeDisabled();
+      await userEvent.click(csv);
+      expect(csrfFetch).not.toHaveBeenCalled();
+      fireEvent.change(input, { target: { value: "2026-03-08T03:30" } });
+      await waitFor(() => expect(csrfFetch).toHaveBeenCalledOnce());
+      expect(csv).toBeEnabled();
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    } finally { window.history.replaceState({}, "", "/"); }
+  });
+
+  it("includes both occurrences of the fall-back minute in the list and CSV", async () => {
+    window.history.replaceState({}, "", "/audit?from=2026-11-01T01:30&to=2026-11-01T01:30");
+    vi.mocked(csrfFetch).mockImplementation(async url => String(url).startsWith("/api/audit/export") ? Response.json({}, { status: 403 }) : auditResponse);
+    try {
+      render(<AuditLogClient />, { locale: "en" });
+      await userEvent.click(screen.getByRole("button", { name: /export csv/i }));
+      for (const path of ["/api/audit?", "/api/audit/export?"]) {
+        const call = vi.mocked(csrfFetch).mock.calls.find(([url]) => String(url).startsWith(path));
+        const wire = new URL(String(call?.[0]), "http://test").searchParams;
+        expect(wire.get("from")).toBe("2026-11-01T05:30:00.000Z");
+        expect(wire.get("to")).toBe("2026-11-01T06:30:59.999Z");
+      }
+    } finally { window.history.replaceState({}, "", "/"); }
+  });
 
   it("opens the whole record from its row", async () => {
     // The detail column is one truncated line; a long record could not be read on the page at all.

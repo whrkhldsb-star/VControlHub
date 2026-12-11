@@ -101,10 +101,15 @@ if [ "${SKIP_LIVE_CHECKS}" != "1" ]; then
     if [ -z "${CHECK_APP_USER}" ] && have_cmd systemctl; then
       CHECK_APP_USER="$(systemctl show "${SERVICE_PREFIX}-next.service" -p User --value 2>/dev/null || true)"
     fi
+    probe_env=()
+    if [ -n "${CHECK_PUBLIC_URL}" ]; then
+      public_origin="$(node -e 'try { const u = new URL(process.argv[1]); if (!["http:", "https:"].includes(u.protocol) || u.username || u.password) process.exit(1); process.stdout.write(u.origin) } catch { process.exit(1) }' -- "${CHECK_PUBLIC_URL}")" || fail "CHECK_PUBLIC_URL must be an HTTP(S) URL without credentials"
+      probe_env+=("SSH_GATEWAY_CHECK_ORIGIN=${public_origin}")
+    fi
     if [ "${EUID}" -eq 0 ] && [ -n "${CHECK_APP_USER}" ] && [ "${CHECK_APP_USER}" != "root" ] && have_cmd runuser; then
-      ( set -a; load_install_settings "${ENV_FILE}"; set +a; runuser -u "${CHECK_APP_USER}" -- env SSH_WS_HOST="${SSH_WS_HOST:-127.0.0.1}" SSH_WS_PORT="${SSH_WS_PORT:-3001}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
+      ( set -a; load_install_settings "${ENV_FILE}"; set +a; runuser -u "${CHECK_APP_USER}" -- env SSH_WS_HOST="${SSH_WS_HOST:-127.0.0.1}" SSH_WS_PORT="${SSH_WS_PORT:-3001}" SSH_WS_ALLOWED_ORIGINS="${SSH_WS_ALLOWED_ORIGINS:-}" "${probe_env[@]}" node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
     else
-      ( set -a; load_install_settings "${ENV_FILE}"; set +a; node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
+      ( set -a; load_install_settings "${ENV_FILE}"; set +a; env "${probe_env[@]}" node "${APP_DIR}/scripts/check-ssh-gateway.mjs" ) || fail "SSH gateway functional check failed"
     fi
 
     if [ -n "${CHECK_PUBLIC_URL}" ]; then

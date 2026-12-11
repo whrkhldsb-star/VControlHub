@@ -65,7 +65,7 @@ const rolePermissionSchema = z.object({
 const userExportSchema = z.object({
   id: z.string(),
   username: z.string(),
-  displayName: userDisplayNameSchema.nullable(),
+  displayName: z.string().nullable(),
   // passwordHash: null in standard mode, actual hash in full mode
   passwordHash: z.string().nullable(),
   status: z.string(),
@@ -476,7 +476,12 @@ export const importAlertConditions = {
 export const exportFileSchema = snapshotSchema.extend({
   tables: snapshotSchema.shape.tables.extend({
     playbooks: importPlaybooksSchema,
-    users: z.array(userExportSchema.extend({ status: z.enum(["ACTIVE", "DISABLED", "PENDING_PASSWORD_RESET"]) })),
+    users: z.array(userExportSchema.extend({
+      status: z.enum(["ACTIVE", "DISABLED", "PENDING_PASSWORD_RESET"]),
+      // v1 snapshots can contain names saved before the single-line account rule.
+      displayName: z.string().transform(name => /[\p{Cc}\u2028\u2029]/u.test(name)
+        ? name.replace(/[\s\p{Cc}]+/gu, " ").trim() : name).pipe(userDisplayNameSchema).nullable(),
+    })),
     servers: z.array(importedServer),
     alertRules: z.array(alertRuleSchema.extend(importAlertConditions)),
     aiProviders: z.array(aiProviderExportSchema.extend({ type: z.enum(["OPENAI", "OPENAI_COMPATIBLE", "ANTHROPIC", "GOOGLE", "CUSTOM"]) })),

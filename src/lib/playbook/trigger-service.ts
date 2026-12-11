@@ -232,7 +232,7 @@ export async function dispatchDueCronPlaybook(input: {
       }
 
       const expression = playbook.triggerConfig.expression;
-      const due = { id: playbook.id, enabled: true, triggerType: "cron", nextRunAt: input.dueAt };
+      const due = { id: playbook.id, updatedAt: playbook.updatedAt, enabled: true, triggerType: "cron", nextRunAt: input.dueAt };
       const nextRunAt = await nextCronRunOrPark(tx, playbook, playbook.triggerConfig, now);
       if (!nextRunAt) {
         return {

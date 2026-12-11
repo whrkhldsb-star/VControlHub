@@ -1,11 +1,12 @@
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseRsyncOutput } from "../service-runtime";
-import { buildRsyncCommand, buildSyncGateScript, buildTarSyncCommand, createSyncReceiverLease, retireSyncReceiverLease } from "@/lib/sync/service-commands";
+import { buildMirrorRosterCommand, buildRsyncCommand, buildSyncGateScript, buildTarSyncCommand, createSyncReceiverLease, retireSyncReceiverLease } from "@/lib/sync/service-commands";
+import { readMirrorRoster } from "../mirror-directories";
 
 /**
  * Executes the real tar fallback command in a scratch directory, in both login
@@ -15,9 +16,10 @@ import { buildRsyncCommand, buildSyncGateScript, buildTarSyncCommand, createSync
  * archiving side (after emitting a valid partial archive) or on the receiving
  * side (disk full). The assertions are about files on disk, not command text.
  */
-const posix = process.platform !== "win32";
-const realTar = posix ? (spawnSync("sh", ["-c", "command -v tar"], { encoding: "utf8" }).stdout ?? "").trim() : "";
-const realMv = posix ? (spawnSync("sh", ["-c", "command -v mv"], { encoding: "utf8" }).stdout ?? "").trim() : "";
+const windows = process.platform === "win32";
+const sh = windows ? join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe") : "/bin/sh";
+const realTar = (spawnSync(sh, ["-c", "command -v tar"], { encoding: "utf8" }).stdout ?? "").trim();
+const realMv = (spawnSync(sh, ["-c", "command -v mv"], { encoding: "utf8" }).stdout ?? "").trim();
 
 let auth: "credential" | "one-time-key";
 let root: string;
@@ -32,21 +34,27 @@ function writeExecutable(path: string, body: string) {
 
 function runTarSync(options: { deleteOrphans: boolean; confined?: boolean; failArchive?: boolean; failExtract?: boolean; failCommit?: boolean }) {
   const jobId = "fault-injection";
-  const transport = { targetUser: "audit", targetHost: "fixture.invalid", targetPort: 22, jobId, confined: options.confined };
+  const physical = execFileSync(sh, ["-c", "pwd -P"], { cwd: root, encoding: "utf8" }).trim();
+  const sourcePath = `${physical}/source`, targetPath = `${physical}/target`;
+  const roster = (directory: string) => readMirrorRoster(execFileSync(sh, ["-c", buildMirrorRosterCommand(directory, "")], { encoding: "utf8" }));
+  const src = options.deleteOrphans ? roster(sourcePath) : null, dst = src ? roster(targetPath) : null;
+  const proof = src && dst ? { sourceManifest: src.manifest, targetRoster: dst.digest, displacedRoster: dst.displaced } : {};
+  const transport = { ...proof, targetUser: "audit", targetHost: "fixture.invalid", targetPort: 22, jobId, confined: options.confined };
   let gate = "";
   let command: string;
   if (auth === "one-time-key") {
-    gate = join(root, "gate.sh");
-    writeFileSync(gate, buildSyncGateScript({ mode: "tar", confined: options.confined, targetPath: target, allowDelete: options.deleteOrphans, jobId }));
-    command = buildTarSyncCommand({ ...transport, auth, sourcePath: source });
+    gate = `${physical}/gate.sh`;
+    writeFileSync(join(root, "gate.sh"), buildSyncGateScript({ ...proof, mode: "tar", confined: options.confined, targetPath, allowDelete: options.deleteOrphans, jobId }));
+    command = buildTarSyncCommand({ ...transport, auth, sourcePath });
   } else {
-    command = buildTarSyncCommand({ ...transport, auth, sourcePath: source, targetPath: target, deleteOrphans: options.deleteOrphans });
+    command = buildTarSyncCommand({ ...transport, auth, sourcePath, targetPath, deleteOrphans: options.deleteOrphans });
   }
-  return spawnSync("/bin/sh", ["-c", command], {
-    encoding: "utf8",
+  writeFileSync(join(root, "transfer.sh"), `export PATH="$VCH_TEST_BIN:$PATH"\n${command}\n`);
+  return spawnSync(sh, ["transfer.sh"], {
+    cwd: root, encoding: "utf8",
     env: {
       ...process.env,
-      PATH: `${bin}:${process.env.PATH}`,
+      VCH_TEST_BIN: `${physical}/bin`,
       VCH_TEST_GATE: gate,
       VCH_TEST_REAL_TAR: realTar,
       VCH_TEST_FAIL_ARCHIVE: options.failArchive ? "1" : "",
@@ -61,7 +69,7 @@ function listTree(dir: string): string[] {
   return readdirSync(dir, { recursive: true, encoding: "utf8" }).map((entry) => entry.replace(/\\/g, "/")).sort();
 }
 
-for (const mode of ["credential", "one-time-key"] as const) describe.skipIf(!posix || !realTar)(`tar fallback sync (${mode}) — fault injection on real files`, () => {
+for (const mode of ["credential", "one-time-key"] as const) describe.skipIf(!realTar)(`tar fallback sync (${mode}) — fault injection on real files`, () => {
   beforeEach(() => {
     auth = mode;
     root = mkdtempSync(join(tmpdir(), "vch-tar-sync-"));
@@ -91,7 +99,7 @@ for (const mode of ["credential", "one-time-key"] as const) describe.skipIf(!pos
       [
         "#!/bin/sh",
         'if [ -n "$VCH_TEST_FAIL_COMMIT" ]; then',
-        '  case "$*" in *.vch-sync-stage-*) shift; [ "$1" = "--" ] && shift; "$VCH_TEST_REAL_MV" -f -- "$1" .; exit 1 ;; esac',
+        '  case "$*" in *.vch-sync-stage-*/tree/*) "$VCH_TEST_REAL_MV" "$@"; exit 1 ;; esac',
         "fi",
         'exec "$VCH_TEST_REAL_MV" "$@"',
         "",
@@ -126,7 +134,7 @@ for (const mode of ["credential", "one-time-key"] as const) describe.skipIf(!pos
     const sibling = join(root, "sibling");
     mkdirSync(sibling);
     mkdirSync(join(source, "docs"));
-    symlinkSync(sibling, join(target, "docs"));
+    symlinkSync(sibling, join(target, "docs"), windows ? "junction" : "dir");
     writeFileSync(join(source, "docs", "fresh.txt"), "new data");
     const result = runTarSync({ deleteOrphans: false, confined: true });
     expect(result.status).not.toBe(0);
@@ -201,6 +209,13 @@ for (const mode of ["credential", "one-time-key"] as const) describe.skipIf(!pos
     const result = runTarSync({ deleteOrphans: true });
     expect(result.status, result.stderr).toBe(0);
     expect(listTree(target)).toEqual([".vch-sync-stage-other-job", ".vch-sync-stage-other-job/inflight.txt", "fresh.txt"]);
+  });
+
+  it("discards its own stage when the incoming tree uses a reserved recovery name", () => {
+    writeFileSync(join(source, ".vch-sync-prev-reserved"), "incoming");
+    const before = listTree(target);
+    expect(runTarSync({ deleteOrphans: true }).status).not.toBe(0);
+    expect(listTree(target)).toEqual(before);
   });
 });
 

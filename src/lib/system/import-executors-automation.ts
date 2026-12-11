@@ -14,7 +14,7 @@ import { creatorResolver, upsertById, type Tx, type Counts } from "./import-exec
 import { byId, loadGrantUserScopes, loadImportReferences, planAlertRuleImport, quickServiceTarget } from "./import-reference-scope";
 import { resolvePlaybookWebhooks } from "./playbook-webhooks";
 import { planQuickServiceImport } from "./import-quick-services";
-import { computeNextPlaybookCronRun, isCronTriggerConfig } from "@/lib/playbook/trigger-utils";
+import { computeNextPlaybookCronRun, cronExpressionKey, isCronTriggerConfig, isParkedCronRevision } from "@/lib/playbook/trigger-utils";
 
 /** The application seeds the catalog by name. Bundle-local ids and definitions never own catalog rows. */
 export async function writableCommandTemplates(db: Pick<Tx, "commandTemplate">, rows: ExportFile["tables"]["commandTemplates"]) {
@@ -222,21 +222,22 @@ export async function importPlaybooks(
     updateById: async (r) => {
       const before = await tx.playbook.findUnique({
         where: { id: r.id },
-        select: { triggerType: true, triggerConfig: true, enabled: true, steps: true, teamId: true, createdById: true, updatedAt: true },
+        select: { triggerType: true, triggerConfig: true, enabled: true, nextRunAt: true, steps: true, teamId: true, createdById: true, updatedAt: true },
       });
       const triggerChanged = !before
         || before.triggerType !== r.triggerType
         || JSON.stringify(before.triggerConfig) !== JSON.stringify(r.triggerConfig);
       const sameOwner = before && before.teamId === (r.teamId ?? null) && before.createdById === r.createdById;
       const data = toData(r, sameOwner ? before.steps : undefined);
-      // The schedule state derives from the trigger, as an edit recomputes it:
-      // an overwritten cron kept its old nextRunAt (months away) and the
-      // startup sweep only fills a missing one.
+      // An unchanged live schedule can be due but not claimed yet. Leave its cursor to the worker.
+      const keepCronCursor = before?.enabled && before.nextRunAt && before.triggerType === "cron" && data.enabled && data.triggerType === "cron"
+        && isCronTriggerConfig(before.triggerConfig) && !isParkedCronRevision(before.triggerConfig) && isCronTriggerConfig(data.triggerConfig)
+        && cronExpressionKey(before.triggerConfig.expression) === cronExpressionKey(data.triggerConfig.expression);
       await tx.playbook.update({
         where: { id: r.id, teamId: r.teamId ?? null, updatedAt: before?.updatedAt },
         data: {
           ...data,
-          ...(data.triggerType === "cron" || triggerChanged || before?.enabled !== data.enabled ? { nextRunAt: nextPlaybookRunAt(data) } : {}),
+          ...(!keepCronCursor && (data.triggerType === "cron" || triggerChanged || before?.enabled !== data.enabled) ? { nextRunAt: nextPlaybookRunAt(data) } : {}),
           ...(triggerChanged ? { metricMatchState: Prisma.DbNull } : {}),
         },
       });

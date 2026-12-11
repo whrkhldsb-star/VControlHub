@@ -48,13 +48,18 @@ export function cronExpressionKey(raw: string): string {
  * cron-parser also accepts six-field expressions, so field count is checked
  * explicitly before parsing.
  */
-export function normalizePlaybookCronExpression(raw: string): string {
+function parsePlaybookCron(raw: string, currentDate?: Date) {
   const expression = cronExpressionKey(raw);
   if (expression.split(" ").length !== 5) {
     throw new Error("Cron expression must have 5 fields (minute hour day month weekday)");
   }
-  CronExpressionParser.parse(expression, { tz: APP_TIME_ZONE });
-  return expression;
+  // cron-parser hashes this seed itself. An H field must pick the same value at validation and on every tick.
+  const schedule = CronExpressionParser.parse(expression, { tz: APP_TIME_ZONE, hashSeed: expression, currentDate });
+  return { expression, schedule };
+}
+
+export function normalizePlaybookCronExpression(raw: string): string {
+  return parsePlaybookCron(raw).expression;
 }
 
 export function isValidPlaybookCronExpression(raw: string): boolean {
@@ -70,11 +75,7 @@ export function computeNextPlaybookCronRun(
   expression: string,
   from: Date = new Date(),
 ): Date {
-  const normalized = normalizePlaybookCronExpression(expression);
-  return CronExpressionParser.parse(normalized, {
-    currentDate: from,
-    tz: APP_TIME_ZONE,
-  }).next().toDate();
+  return parsePlaybookCron(expression, from).schedule.next().toDate();
 }
 
 /** The marker is not part of the editable trigger schema. Legacy JSON can hold arbitrary values here. */

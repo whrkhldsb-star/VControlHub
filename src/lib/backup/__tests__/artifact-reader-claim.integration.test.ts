@@ -1,5 +1,6 @@
 // @vitest-environment node
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,9 +8,12 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { POST } from "@/app/api/backups/[id]/drill/route";
 import { deleteBackupRecord } from "../record-actions";
-import { pruneOldBackupRecordsNow } from "../service-runtime";
+import { drillBackupRecord, pruneOldBackupRecordsNow } from "../service-runtime";
 import { lockBackupReaderAdmission } from "../artifact-reader-claim";
 import type { SessionPayload } from "@/lib/auth/session";
+import * as payload from "../../../../scripts/lib/backup-common.mjs";
+import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
+import { backupArtifactKey } from "../service-crud";
 
 const teamId = randomUUID(), userId = randomUUID();
 const session: SessionPayload = { userId, currentTeamId: teamId, roles: ["admin"], username: userId, mustChangePassword: false };
@@ -55,5 +59,49 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("backup read
     expect(await readFile(join(dir, record.filePath), "utf8")).toBe("reserved archive");
     await prisma.job.updateMany({ where: { createdBy: userId }, data: { status: "FAILED" } });
     expect((await prune()).deletedRecords).toBe(1);
+  });
+
+  it("a physical reader outliving its failed job pins the artifact through the second read", async () => {
+    const record = await archive(), bytes = gzipSync("-- PostgreSQL database dump\n-- PostgreSQL database dump complete\n");
+    await writeFile(join(dir, record.filePath), bytes);
+    await prisma.backupRecord.update({ where: { id: record.id }, data: { checksumSha256: createHash("sha256").update(bytes).digest("hex") } });
+    expect((await drill(record.id)).status).toBe(202);
+    const lease = new AbortController();
+    let proceed!: () => void, reading!: () => void;
+    const stopped = new Promise<void>(resolve => { proceed = resolve; });
+    const started = new Promise<void>(resolve => { reading = resolve; });
+    const verify = payload.verifyBackupPayload;
+    const seam = vi.spyOn(payload, "verifyBackupPayload").mockImplementationOnce(async (...args) => {
+      reading(); await stopped;
+      expect(args[2]).toBe(lease.signal);
+      return verify(...args);
+    });
+    const run = drillBackupRecord({ id: record.id, session, signal: lease.signal });
+    const outcome = run.then(() => null, error => error as Error);
+    try {
+      await Promise.race([started, run.then(() => { throw new Error("payload read did not start"); })]);
+      await prisma.job.updateMany({ where: { createdBy: userId, payload: { path: ["backupId"], equals: record.id } }, data: { status: "FAILED" } });
+      const prune = () => pruneOldBackupRecordsNow({ teamId, keepLatestPerType: 0, olderThanDays: 1 });
+      await expect(deleteBackupRecord({ id: record.id, session })).rejects.toMatchObject({ status: 409 });
+      expect((await prune()).deletedRecords).toBe(0);
+      expect(await readFile(join(dir, record.filePath))).toEqual(bytes);
+      lease.abort(new Error("expired drill")); proceed();
+      expect(await outcome).toMatchObject({ message: "expired drill" });
+      expect((await prune()).deletedRecords).toBe(1);
+    } finally { proceed(); await outcome; seam.mockRestore(); }
+  });
+
+  it("rolls back the row deletion and leaves the artifact when retention loses its lease waiting for the path lock", async () => {
+    const record = await archive();
+    const release = await acquireAdvisoryLock("backup-retention-path", backupArtifactKey(record.filePath));
+    const lease = new AbortController();
+    const outcome = pruneOldBackupRecordsNow({ teamId, keepLatestPerType: 0, olderThanDays: 1, signal: lease.signal }).then(() => null, error => error as Error);
+    try {
+      await vi.waitFor(async () => expect(await prisma.backupRecord.findUnique({ where: { id: record.id } })).toMatchObject({ status: "PRUNING" }));
+      lease.abort(new Error("expired retention"));
+    } finally { await release(); }
+    expect(await outcome).toMatchObject({ message: "expired retention" });
+    expect(await readFile(join(dir, record.filePath), "utf8")).toBe("reserved archive");
+    expect(await prisma.backupRecord.findUnique({ where: { id: record.id } })).toMatchObject({ status: "PRUNING" });
   });
 });

@@ -2,12 +2,12 @@
 
 import { getCsrfTokenFromCookie } from "@/lib/auth/csrf-token";
 import { ApiError, NetworkError } from "@/lib/http/api-client-error";
+import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
 import { browserT, pageLocale } from "@/lib/i18n/browser-translations";
 
 export { ApiError, NetworkError } from "@/lib/http/api-client-error";
 
 const CSRF_HEADER_NAME = "x-csrf-token";
-const EXPECTED_TEAM_HEADER = "x-vch-expected-team";
 
 export type ApiRequestInit = RequestInit & {
 	/** Return the original Response without status or JSON handling. */
@@ -71,7 +71,7 @@ export async function apiRequest<T>(input: RequestInfo | URL, init: ApiRequestIn
 	const sameOrigin = isSameOrigin(target);
 	const write = isStateChanging(method);
 	if (sameOrigin && write && expectedTeamId !== undefined) {
-		headers.set(EXPECTED_TEAM_HEADER, expectedTeamId ?? "__ALL__");
+		headers.set(EXPECTED_TEAM_HEADER, encodeExpectedTeam(expectedTeamId));
 	} else {
 		headers.delete(EXPECTED_TEAM_HEADER);
 	}

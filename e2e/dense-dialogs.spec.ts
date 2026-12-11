@@ -1,4 +1,5 @@
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
 import axe from "axe-core";
 import { installDirectSession } from "./helpers/direct-session";
 
@@ -35,7 +36,7 @@ test("Shift+Tab moves back from a draft without changing Manual mode", async ({ 
   const csrf = (await context.cookies()).find(cookie => cookie.name === "csrf_token")!.value;
   const headers = { "X-CSRF-Token": csrf };
   const provider = await page.request.post("/api/ai/providers", { headers, data: {
-    name: "Draft navigation fixture", type: "OPENAI_COMPATIBLE", apiKey: "fixture-key-unused", baseUrl: "https://example.com/v1", defaultModel: "fixture-model",
+    name: `Draft navigation fixture ${randomUUID()}`, type: "OPENAI_COMPATIBLE", apiKey: "fixture-key-unused", baseUrl: "https://example.com/v1", defaultModel: "fixture-model",
   } });
   await expect(provider).toBeOK();
   const providerId = (await provider.json()).provider.id;

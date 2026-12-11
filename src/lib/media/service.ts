@@ -1,14 +1,14 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { visibleMediaQuery, type MediaListFilters } from "./library-query";
-import { activeCustomerTeamWhere, seesAllCustomers, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { getReadableStorageScope, readableStoragePath, type ReadableStorageScope } from "@/lib/storage/readable-scope";
+import { activeCustomerTeamWhere, rawActiveCustomerScope, seesAllCustomers, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { getReadableStorageScope, readableStoragePath, readableStorageScopeSql, type ReadableStorageScope } from "@/lib/storage/readable-scope";
 import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { NotFoundError } from "@/lib/errors";
 import { classifyMediaKind } from "@/lib/storage/mime-constants";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
-import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { assertNotRecycled, noRecycledAncestorSql } from "@/lib/storage/archive-access";
 import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
 import { indexStorageNodes, type RecursiveIndexLimits, type RecursiveIndexResult } from "@/lib/storage/recursive-index";
 
@@ -383,7 +383,7 @@ export async function scanMediaPage(input: {
         size: entry.size ?? null,
         storageNodeId: entry.storageNodeId,
       };
-      return [{ fileEntryId: entry.id, fields }];
+      return [{ fileEntryId: entry.id, revision: entry.updatedAt, fields }];
     });
     if (media.length === 0) return;
     const existing = await db.mediaItem.findMany({
@@ -391,13 +391,12 @@ export async function scanMediaPage(input: {
       select: { id: true, fileEntryId: true, name: true, relativePath: true, mimeType: true, mediaType: true, size: true, storageNodeId: true },
     });
     const byEntry = new Map(existing.map((row) => [row.fileEntryId, row]));
-    const inserts: Prisma.MediaItemCreateManyInput[] = [];
+    const inserts: typeof media = [];
     const changes: Array<{ id: string; fields: (typeof media)[number]["fields"] }> = [];
     for (const item of media) {
-      result.byType[item.fields.mediaType] += 1;
       const row = byEntry.get(item.fileEntryId);
       if (!row) {
-        inserts.push({ fileEntryId: item.fileEntryId, ...item.fields, tags: [], createdBy: userId ?? null });
+        inserts.push(item);
       } else if (
         row.name !== item.fields.name || row.relativePath !== item.fields.relativePath || row.mimeType !== item.fields.mimeType
         || row.mediaType !== item.fields.mediaType || row.storageNodeId !== item.fields.storageNodeId
@@ -406,15 +405,34 @@ export async function scanMediaPage(input: {
         changes.push({ id: row.id, fields: item.fields });
       } else {
         result.unchanged += 1;
+        result.byType[item.fields.mediaType] += 1;
       }
     }
-    // skipDuplicates: a row an upload added since the read above is left to that upload.
-    if (inserts.length) result.created += (await db.mediaItem.createMany({ data: inserts, skipDuplicates: true })).count;
+    // fileEntryId has no FK. Re-read and lock the live, readable file in the insert itself;
+    // an inventory delete or move that won since the page read contributes no media or count.
+    if (inserts.length) {
+      const candidates = inserts.map(({ fileEntryId, revision, fields: f }) => Prisma.sql`(${fileEntryId}, ${f.storageNodeId}, ${f.relativePath}, ${revision}::timestamp, ${f.mediaType}, ${f.mimeType})`);
+      const created = await db.$queryRaw<{ mediaType: keyof MediaScanResult["byType"] }[]>(Prisma.sql`INSERT INTO media_items
+        (id, "fileEntryId", "storageNodeId", name, "relativePath", "mimeType", "mediaType", size, tags, "createdBy", "updatedAt")
+        SELECT gen_random_uuid()::text, e.id, e."storageNodeId", e.name, e."relativePath", c.mime, c.kind, e.size, ARRAY[]::text[], ${userId ?? null}, CURRENT_TIMESTAMP
+        FROM file_entries e JOIN (VALUES ${Prisma.join(candidates)}) c(id, node, path, revision, kind, mime)
+          ON (e.id, e."storageNodeId", e."relativePath", e."updatedAt") = (c.id, c.node, c.path, c.revision)
+        JOIN "StorageNode" n ON n.id = e."storageNodeId"
+        WHERE e."entryType" = 'FILE' AND NOT e."isDeleted" AND ${readableStorageScopeSql(readable)} AND ${noRecycledAncestorSql}
+          ${session ? Prisma.sql`AND ${rawActiveCustomerScope(session, Prisma.sql`n."teamId"`)}` : Prisma.empty}
+          ${input.target ? Prisma.sql`AND n.id = ${input.target.id} AND n."teamId" IS NOT DISTINCT FROM ${input.target.teamId}` : Prisma.empty}
+        FOR SHARE OF e, n ON CONFLICT ("fileEntryId") DO NOTHING RETURNING "mediaType"`);
+      result.created += created.length;
+      for (const row of created) result.byType[row.mediaType] += 1;
+    }
     for (let start = 0; start < changes.length; start += MEDIA_UPDATE_BATCH) {
       const batch = changes.slice(start, start + MEDIA_UPDATE_BATCH);
       const writes = batch.map(change => db.mediaItem.updateMany({ where: { id: change.id }, data: change.fields }));
       const results = tx ? await Promise.all(writes) : await prisma.$transaction(writes);
-      result.updated += results.reduce((sum, row) => sum + row.count, 0);
+      results.forEach(({ count }, i) => {
+        result.updated += count;
+        result.byType[batch[i]!.fields.mediaType] += count;
+      });
     }
     result.upserted = result.created + result.updated + result.unchanged;
   }

@@ -45,7 +45,8 @@ export default async function AiPage({
       : listChatProviders(session.userId),
     listConversations(session),
     getApprovalPolicySettings(),
-    getAiMaxFullAutoTtlMinutes(),
+    // Only new Full auto grants need this setting. Chat and existing grants remain available.
+    getAiMaxFullAutoTtlMinutes().catch(() => null),
     // The servers a pin may name: those PATCH /api/ai/conversations/[id] accepts (enabled, reachable for this
     // account). Only with server:read — without it the page lists no inventory.
     canReadServers
@@ -108,7 +109,7 @@ export default async function AiPage({
     aiCommandPolicy: resolveEffectivePolicyForOrigin(policies, "AI_CHAT"),
     fullAutoAllowCritical: policies.aiFullAutoAllowCritical,
     maxFullAutoTtlMinutes,
-    defaultFullAutoTtlMinutes: Math.min(DEFAULT_FULL_AUTO_TTL_MINUTES, maxFullAutoTtlMinutes),
+    defaultFullAutoTtlMinutes: Math.min(DEFAULT_FULL_AUTO_TTL_MINUTES, maxFullAutoTtlMinutes ?? DEFAULT_FULL_AUTO_TTL_MINUTES),
   };
 
   return (

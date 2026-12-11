@@ -48,14 +48,20 @@ export function readMirrorRoster(encoded: string) {
 		throw new Error("Mirror inventory incomplete or larger than 1 MiB; narrow the sync directories before running.");
 	}
 	const entries = new Map<string, string>();
+	const manifest: string[] = [], displaced: string[] = [];
 	for (const record of records) {
 		const space = record.indexOf(" ");
 		if (space < 1 || space + 1 >= record.length) throw new Error("Incomplete mirror inventory record");
 		const key = record.slice(space + 1);
 		if (entries.has(key)) throw new Error("Mirror directory changed during inventory");
 		entries.set(key, record[0]!);
+		manifest.push(`${record[0]} ${key}`);
+		// Moving a top-level entry aside changes its ctime. Its inode, size and mtime
+		// still identify it there. Other runs' private directories are never moved.
+		if (!/^\.vch-sync-(stage|prev)-/.test(key)) displaced.push(`${record.slice(0, space).replace(/:[^:]*$/, "")} ${key}`);
 	}
-	return { entries, digest: digest(data) };
+	const sortedDigest = (items: string[]) => digest(Buffer.from([...items, MIRROR_ROSTER_END].sort().join("\0") + "\0", "latin1"));
+	return { entries, digest: digest(data), manifest: sortedDigest(manifest), displaced: sortedDigest(displaced) };
 }
 
 export function mirrorDeletionPlan(binding: string[], source: ReturnType<typeof readMirrorRoster>, target?: ReturnType<typeof readMirrorRoster>) {

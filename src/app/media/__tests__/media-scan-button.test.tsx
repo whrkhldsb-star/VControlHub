@@ -25,18 +25,21 @@ describe("MediaScanButton", () => {
     vi.mocked(csrfFetch).mockResolvedValueOnce({ job: null }).mockResolvedValueOnce(running("indexing"))
       .mockImplementationOnce(() => new Promise(() => {}));
     const view = render(<MediaScanButton />);
-    expect(csrfFetch).toHaveBeenCalledWith(url, expect.objectContaining({ params: { scope: "__ALL__" } }));
+    expect(csrfFetch).toHaveBeenCalledWith(url, expect.objectContaining({ params: { scope: "all" } }));
     await user.click(screen.getByRole("button", { name: "扫描媒体索引" }));
     expect(await screen.findByText(/第 1 步，共 2 步：正在索引存储文件夹/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "正在扫描…" })).toBeDisabled();
     expect(csrfFetch).toHaveBeenCalledWith(expect.stringMatching(/\/api\/media\?job=1&requestKey=.+/), { method: "POST", expectedTeamId: null });
+    const expectPoll = () => expect(csrfFetch).toHaveBeenLastCalledWith(url + "&id=job1", expect.objectContaining({ signal: expect.any(AbortSignal), params: { scope: "all" } }));
+    // Rendering the stage precedes the polling effect. Check the actual request before unmounting.
+    await waitFor(expectPoll);
     const signal = vi.mocked(csrfFetch).mock.calls.at(-1)?.[1]?.signal;
     view.unmount(); expect(signal?.aborted).toBe(true);
 
     vi.mocked(csrfFetch).mockResolvedValueOnce(running("scanning")).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
     render(<MediaScanButton />);
     expect(await screen.findByText(/第 2 步，共 2 步：正在扫描媒体文件/)).toBeInTheDocument();
-    expect(csrfFetch).toHaveBeenLastCalledWith(url + "&id=job1", expect.objectContaining({ signal: expect.any(AbortSignal), params: { scope: "__ALL__" } }));
+    await waitFor(expectPoll);
     await act(async () => finish(complete()));
     expect(screen.getByRole("status")).toHaveTextContent("扫描完成：发现 4 个媒体文件，更新 3 条索引，清理 2 条失效索引");
     expect(screen.getByText(/新增 1 条，更新 1 条，未变 1 条；图片 2、视频 1、音频 0；索引了 5 个文件夹，用时 13 秒/)).toBeInTheDocument();

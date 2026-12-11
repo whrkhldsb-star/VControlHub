@@ -58,7 +58,8 @@ export type AiCapabilities = {
 	aiCommandPolicy: AiCommandPolicy;
 	/** Whether Full auto may run commands classified as critical. */
 	fullAutoAllowCritical: boolean;
-	maxFullAutoTtlMinutes: number;
+	/** Null when the grant limit could not be read; this does not revoke an existing window. */
+	maxFullAutoTtlMinutes: number | null;
 	defaultFullAutoTtlMinutes: number;
 };
 
@@ -115,11 +116,12 @@ export type ModeLockReason = "platform_ceiling" | "missing_permission";
  * Manual is never locked: it is the floor of the three tiers, and under a legacy `plan` ceiling choosing it keeps
  * the conversation read-only (the badge says so).
  */
-export function modeLockReason(mode: AutomationMode, caps: AiCapabilities): ModeLockReason | null {
+export function modeLockReason(mode: AutomationMode, caps: AiCapabilities): ModeLockReason | "grant_unavailable" | null {
 	const rank = modeRank(mode);
 	if (rank <= MODE_RANK.ASSISTED) return null;
 	if (rank > modeRank(platformCeilingMode(caps.aiMaxAutomationMode))) return "platform_ceiling";
 	if (rank > modeRank(userCeilingMode(caps))) return "missing_permission";
+	if (mode === "FULL_AUTO" && caps.maxFullAutoTtlMinutes === null) return "grant_unavailable";
 	return null;
 }
 
@@ -254,7 +256,7 @@ export function fullAutoTtlOptions(maxMinutes: number): number[] {
  * The option preselected in the Full auto dialog: the default when offered, else the longest offered window that
  * does not exceed it, else the shortest offered.
  */
-export function defaultFullAutoTtl(caps: Pick<AiCapabilities, "defaultFullAutoTtlMinutes" | "maxFullAutoTtlMinutes">): number {
+export function defaultFullAutoTtl(caps: { defaultFullAutoTtlMinutes: number; maxFullAutoTtlMinutes: number }): number {
 	const options = fullAutoTtlOptions(caps.maxFullAutoTtlMinutes);
 	if (options.includes(caps.defaultFullAutoTtlMinutes)) return caps.defaultFullAutoTtlMinutes;
 	const shorter = options.filter((minutes) => minutes <= caps.defaultFullAutoTtlMinutes);

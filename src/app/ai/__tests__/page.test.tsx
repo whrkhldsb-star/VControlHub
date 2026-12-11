@@ -141,6 +141,17 @@ describe("/ai page", () => {
 		});
 	});
 
+	it.each([false, true])("renders chat when the Full auto setting read fails (grant permission: %s)", async canGrant => {
+		mocks.requirePagePermission.mockResolvedValue(canGrant ? { userId: "u1", roles: ["admin"] } : { userId: "u1", roles: [], permissions: ["ai:chat"] });
+		mocks.getApprovalPolicySettings.mockResolvedValue({ ...policies, aiMaxAutomationMode: "full_auto" });
+		mocks.getAiMaxFullAutoTtlMinutes.mockRejectedValue(new Error("Unreadable grant setting"));
+		mocks.listChatProviders.mockResolvedValue([{ id: "p1", name: "Model", enabled: true }]);
+		const page = await AiPage({ searchParams: Promise.resolve({ q: "hello" }) });
+		expect(page.props.initialDraft).toBe("hello");
+		expect(page.props.initialProviders).toHaveLength(1);
+		expect(page.props.capabilities).toMatchObject({ canFullAuto: canGrant, canAuto: canGrant, aiMaxAutomationMode: "full_auto", maxFullAutoTtlMinutes: null });
+	});
+
 	it("pre-pins a ?server= deep link only when the account may reach that server", async () => {
 		const pinned = await AiPage({ searchParams: Promise.resolve({ server: "srv-1" }) });
 		expect(pinned.props.initialPinnedServerId).toBe("srv-1");

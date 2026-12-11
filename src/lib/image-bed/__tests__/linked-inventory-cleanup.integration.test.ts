@@ -12,6 +12,9 @@ import { generateEd25519KeyPair } from "@/test/helpers/ssh-keygen";
 import { closeSshPool, resolveRemoteRealPath } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
 import { syncLocalDirectoryEntries } from "@/lib/storage/local-sync";
+import { getSftpSyncNode, syncSftpDirectoryEntries } from "@/lib/storage/sftp-sync";
+import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { probeLinkedSftpVersions } from "@/lib/storage/linked-sftp-version";
 import { scanMediaFromFileEntries } from "@/lib/media/service";
 import { countMediaItems } from "@/lib/media/library-query";
 import { publishLinkedCopy, rollbackLinkedCopy } from "../linked-copy";
@@ -31,8 +34,8 @@ vi.mock(import("@/lib/image-bed/constants"), async (original) => ({
   ...await original(), get UPLOAD_DIR() { return fixture.variants; },
 }));
 
-// Use an installed OpenSSH SFTP subsystem and real stat data. MSYS lacks Linux's boot_id;
-// its one fixture boot identifier is the only substituted generation field on Windows.
+// The subsystem, files, stat fields and proof command are real. A fixture boot ID permits a
+// simulated reboot without changing the underlying filesystem (MSYS also lacks Linux's boot_id).
 const windows = process.platform === "win32";
 const gitUsr = join(process.env.ProgramFiles ?? "C:/Program Files", "Git", "usr");
 const subsystem = (windows ? [join(gitUsr, "lib/ssh/sftp-server.exe")] :
@@ -41,9 +44,8 @@ const subsystem = (windows ? [join(gitUsr, "lib/ssh/sftp-server.exe")] :
 async function sftpFixture(sandbox: string) {
   const basePath = windows ? execFileSync(join(gitUsr, "bin/cygpath.exe"), ["-au", sandbox], { encoding: "utf8" }).trim() : sandbox;
   const keys = generateEd25519KeyPair(), password = randomUUID(), username = "fixture";
-  const boot = windows ? randomUUID() : (await readFile("/proc/sys/kernel/random/boot_id", "utf8")).trim();
   const clients = new Set<Connection>(), diagnostics: string[] = [];
-  const capabilities = { shell: true };
+  const capabilities = { shell: true, boot: randomUUID() };
   const ssh = new Server({ hostKeys: [keys.private] }, client => {
     clients.add(client); client.on("close", () => clients.delete(client)); client.on("error", e => diagnostics.push(e.message));
     client.on("authentication", ctx => ctx.method === "password" && ctx.username === username && ctx.password === password ? ctx.accept() : ctx.reject());
@@ -59,13 +61,13 @@ async function sftpFixture(sandbox: string) {
         child.on("close", code => { if (!channel.destroyed) { channel.exit(code ?? 1); channel.end(); } });
       });
       session.on("exec", (open, reject, { command }) => {
-        // This fixture accepts only the read-only generation request for a single file in its temp folder.
-        const match = /^export LC_ALL=C TZ=UTC; cat \/proc\/sys\/kernel\/random\/boot_id && stat --printf='([^']+)' -- '([^']+)'$/.exec(command);
-        if (!capabilities.shell || !match || !match[2]!.startsWith(basePath + "/") || !/^[\w.-]+$/.test(match[2]!.slice(basePath.length + 1))) return reject();
+        const files = /^set -- ((?:'\.\/[\w.-]+' ?)+)$/m.exec(command);
+        if (!capabilities.shell || !command.includes(`cd -P -- '${basePath}'`) || !files) return reject();
         const channel = open();
         try {
-          const fields = execFileSync(windows ? join(gitUsr, "bin/stat.exe") : "stat", ["--printf=" + match[1], "--", match[2]!], { env: { ...process.env, LC_ALL: "C", TZ: "UTC" } });
-          channel.write(boot + "\n"); channel.write(fields); channel.exit(0);
+          const script = command.replace("cat /proc/sys/kernel/random/boot_id 2>/dev/null || echo -", `echo ${capabilities.boot}`);
+          channel.write(execFileSync(windows ? join(gitUsr, "bin/sh.exe") : "/bin/sh", ["-c", script], { cwd: sandbox,
+            env: { ...process.env, ...(windows && { PATH: `${join(gitUsr, "bin")};${process.env.PATH}` }) } })); channel.exit(0);
         } catch { channel.exit(1); }
         channel.end();
       });
@@ -187,16 +189,34 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("linked imag
       await prisma.server.create({ data: { id: serverId, name: "SFTP fixture", teamId, ...peer.login } });
       await prisma.storageNode.create({ data: { id: storageNodeId, serverId, teamId, name: "SFTP images", driver: "SFTP", basePath: peer.basePath } });
       const png = await sharp({ create: { width: 2, height: 2, channels: 3, background: "#228844" } }).png().toBuffer();
-      for (const mode of ["unchanged", "replacement", "subsystem-only"]) {
+      const syncNode = (await getSftpSyncNode(storageNodeId))!;
+      for (const mode of ["unchanged", "legacy", "legacy-upgrade", "legacy-after-reboot", "replacement", "subsystem-only"]) {
         peer.capabilities.shell = mode !== "subsystem-only";
         const id = await direct(storageNodeId, mode + ".png", png);
         const entry = await prisma.fileEntry.findUniqueOrThrow({ where: { id } });
-        expect(entry.storageVersion).toEqual(peer.capabilities.shell ? expect.stringMatching(/^linked-sftp:/) : null);
+        expect(entry.storageVersion).toEqual(peer.capabilities.shell ? expect.stringMatching(/^linked-sftp:v2:/) : null);
         const dest = join(sandbox, entry.relativePath);
+        if (mode.startsWith("legacy")) {
+          const proofs = await probeLinkedSftpVersions(resolveStorageSshCredentials(syncNode), peer.basePath, [entry.relativePath], true);
+          const legacy = proofs.get(entry.relativePath)?.legacy;
+          expect(legacy).toMatch(/^linked-sftp:[a-f0-9]{64}$/);
+          await prisma.fileEntry.update({ where: { id }, data: { storageVersion: legacy!, updatedAt: entry.updatedAt } });
+        }
+        if (mode === "legacy-upgrade") expect((await syncSftpDirectoryEntries({ node: syncNode })).errors).toEqual([]);
+        if (mode !== "legacy") peer.capabilities.boot = randomUUID();
+        if (mode === "legacy-after-reboot") {
+          expect((await syncSftpDirectoryEntries({ node: syncNode })).partial).toBe(true);
+          expect(await prisma.fileEntry.findUnique({ where: { id } })).toMatchObject({ name: mode + ".png", updatedAt: entry.updatedAt, checksumSha256: entry.checksumSha256 });
+        }
+        if (mode === "unchanged" || mode === "legacy-upgrade") {
+          expect((await syncSftpDirectoryEntries({ node: syncNode })).errors).toEqual([]);
+          expect(await prisma.fileEntry.findUnique({ where: { id } })).toMatchObject({ name: mode + ".png", storageVersion: entry.storageVersion, updatedAt: entry.updatedAt, checksumSha256: entry.checksumSha256 });
+        }
         if (mode === "replacement") { await rename(dest, dest + ".held"); await writeFile(dest, png); }
         const result = await single(id);
-        expect(result.status, await result.clone().text()).toBe(mode === "unchanged" ? 200 : 207);
-        if (mode === "unchanged") await expect(stat(dest)).rejects.toMatchObject({ code: "ENOENT" });
+        const removed = ["unchanged", "legacy", "legacy-upgrade"].includes(mode);
+        expect(result.status, await result.clone().text()).toBe(removed ? 200 : 207);
+        if (removed) await expect(stat(dest)).rejects.toMatchObject({ code: "ENOENT" });
         else { expect(await readFile(dest)).toEqual(png); expect(await result.json()).toMatchObject({ cleanupPending: true }); }
       }
     } catch (cause) {

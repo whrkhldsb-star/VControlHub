@@ -269,14 +269,18 @@ describe("migration packages", () => {
       .rejects.toThrow(/普通文件名/);
   });
 
-  it("rejects symlink payloads even when their target is a regular file", async () => {
+  it("rejects symlink payloads even when their target is a regular file", async (ctx) => {
     const { createHash } = await import("node:crypto");
     const packageDir = path.join(storage, "migration-packages", "mig-symlink1");
     const outside = path.join(storage, "outside.sql.gz");
     const payload = Buffer.from("known outside payload");
     await fs.mkdir(packageDir, { recursive: true });
     await fs.writeFile(outside, payload);
-    await fs.symlink(outside, path.join(packageDir, "payload.sql.gz"));
+    try { await fs.symlink(outside, path.join(packageDir, "payload.sql.gz")); }
+    catch (error) {
+      if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") return ctx.skip("Creating file symlinks requires Windows Developer Mode or the symlink privilege");
+      throw error;
+    }
     await fs.writeFile(path.join(packageDir, "manifest.json"), JSON.stringify({
       version: 1,
       packageId: "mig-symlink1",

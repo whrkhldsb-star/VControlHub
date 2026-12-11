@@ -238,7 +238,8 @@ describe("lib/http/api-client — ApiError envelope (TR-034 R3)", () => {
 		document.cookie = "csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 GMT";
 	});
 	it.each([
-		["/api/save", "POST", "team_a", "team_a"], ["/api/save", "PATCH", null, "__ALL__"],
+		["/api/save", "POST", "team_a", "team:team_a"], ["/api/save", "PATCH", null, "all"],
+		["/api/save", "POST", "__ALL__", "team:__ALL__"], ["/api/save", "POST", "a/b %赵", "team:a%2Fb%20%25%E8%B5%B5"],
 		["/api/save", "POST", undefined, null], ["/api/read", "GET", "team_a", null],
 		["https://other.test/save", "POST", "team_a", null],
 	] as const)("transports draft intent for %s %s %s", async (url, method, expectedTeamId, expected) => {

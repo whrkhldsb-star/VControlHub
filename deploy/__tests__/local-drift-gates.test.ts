@@ -9,6 +9,13 @@ import { expect, it } from "vitest";
 const gitBash = join(process.env.ProgramFiles ?? "C:/Program Files", "Git/bin/bash.exe");
 const bash = process.platform === "win32" && existsSync(gitBash) ? gitBash : "bash";
 
+it("checks out every byte-compared snapshot with LF even when core.autocrlf is enabled", async () => {
+  const attributes = (await readFile(".gitattributes", "utf8")).split(/\r?\n/);
+  for (const path of ["docs/route-catalog.json", "docs/accessibility-audit.json", "README.md"]) {
+    expect(attributes).toContain(`/${path} text eol=lf`);
+  }
+});
+
 it("each stale snapshot stops the fast gate before regeneration and leaves the stale bytes intact", async () => {
   const root = await mkdtemp(join(tmpdir(), "local-drift-"));
   const run = (bin: string, args: string[]) => {

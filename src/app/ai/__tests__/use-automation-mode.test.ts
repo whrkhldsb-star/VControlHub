@@ -99,6 +99,22 @@ describe("useAutomationMode", () => {
 		expect(addToast).toHaveBeenCalledWith("error", "forbidden");
 	});
 
+	it("withdraws an open confirmation when the grant setting becomes unreadable", async () => {
+		const activeConv = conv();
+		const addToast = vi.fn();
+		const updated = vi.fn();
+		const { result, rerender } = renderHook(({ caps }) => useAutomationMode({ activeConv, caps, onConversationUpdated: updated, addToast }), { initialProps: { caps: allModes } });
+		act(() => result.current.requestMode("FULL_AUTO"));
+		expect(result.current.fullAutoDialogOpen).toBe(true);
+		rerender({ caps: { ...allModes, maxFullAutoTtlMinutes: null } });
+		expect(result.current.fullAutoDialogOpen).toBe(false);
+		await act(async () => { result.current.requestMode("FULL_AUTO"); await result.current.confirmFullAuto(30); });
+		expect(fetchMock).not.toHaveBeenCalled();
+		expect(addToast).toHaveBeenCalledWith("error", result.current.fullAutoLockMessage);
+		await act(async () => result.current.requestMode("AUTO"));
+		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "AUTO" }]]);
+	});
+
 	it("drops back to Confirm in one call", async () => {
 		const { result } = setup(conv({ automationMode: "FULL_AUTO", automationModeExpiresAt: new Date(Date.now() + 60_000).toISOString() }));
 		await act(async () => { result.current.dropToConfirm(); });

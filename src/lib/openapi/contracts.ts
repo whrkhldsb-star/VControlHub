@@ -76,3 +76,12 @@ export const backupDownloadParameter = {
   schema: { type: "string", minLength: 1, maxLength: 128 },
   "x-vcontrolhub-permissions": ["backup:restore"],
 } as const;
+
+const archive = { schema: { type: "string", format: "binary" } };
+export const backupGetContent = {
+  ...json({ type: "object", required: ["backups", "summary"], properties: {
+    backups: { type: "array", items: { type: "object" } }, summary: { type: "object" },
+  } }),
+  "application/gzip": archive,
+  "application/octet-stream": archive,
+};

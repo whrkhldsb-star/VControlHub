@@ -153,11 +153,13 @@ describe("api guard", () => {
     expect(await json(any)).toEqual(body);
   });
 
-  it.each([["a", "b", 409], ["a", null, 409], ["__ALL__", "b", 409], ["__ALL__", null, 200], [null, "b", 200], ["a", "a", 200]] as const)(
+  it.each([["team:a", "b", 409], ["team:a", null, 409], ["all", "b", 409], ["all", null, 200], [null, "b", 200],
+    ["team:a", "a", 200], ["team:__ALL__", null, 409], ["team:__ALL__", "__ALL__", 200], ["all", "__ALL__", 409],
+    ["team:a%2Fb%20%25%E8%B5%B5", "a/b %赵", 200], ["team:%zz", null, 409], ["__ALL__", null, 409], ["", null, 409]] as const)(
     "compares draft %s to verified %s before parsing the body", async (expected, verified, status) => {
       requireApiSessionMock.mockResolvedValueOnce({ ...session, currentTeamId: verified });
       const handler = vi.fn(async () => Response.json({}));
-      const req = new Request(request(), { method: "POST", headers: expected ? { "x-vch-expected-team": expected } : {}, body: status === 409 ? "bad json" : "{}" });
+      const req = new Request(request(), { method: "POST", headers: expected !== null ? { "x-vch-expected-team": expected } : {}, body: status === 409 ? "bad json" : "{}" });
       const res = await withApiRoute(req, { requireAuth: true, enforceExpectedTeam: true, bodySchema: z.object({}) }, handler);
       expect(res.status).toBe(status);
       if (status === 409) { expect(await json(res)).toMatchObject({ code: "CONFLICT" }); expect(handler).not.toHaveBeenCalled(); }

@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
-import { scanMediaFromFileEntries } from "../service";
+import { emptyMediaScanResult, scanMediaFromFileEntries, scanMediaPage } from "../service";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media scan versus a committed deletion", () => {
   const node = randomUUID(), team = randomUUID();
@@ -32,6 +32,22 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("media scan 
       expect(await prisma.mediaItem.count({ where: { storageNodeId: node, size: BigInt(8) } })).toBe(99);
       expect(await prisma.mediaItem.findUnique({ where: { id: fixture[0]!.id } })).toBeNull();
       expect(await prisma.mediaItem.findUnique({ where: { id: fixture[1]!.id } })).toMatchObject({ favorite: true, tags: ["keep"] });
+    } finally { seam.mockRestore(); }
+  });
+  it("does not insert or count a first media row after its source was hard-deleted (no orphan sweep)", async () => {
+    const entry = await prisma.fileEntry.create({ data: { ...fixture[0]!, id: randomUUID(), relativePath: "grant/new.png" } });
+    const query = prisma.mediaItem.findMany.bind(prisma.mediaItem);
+    const seam = vi.spyOn(prisma.mediaItem, "findMany").mockImplementationOnce(args => query(args).then(async rows => {
+      expect(rows).toEqual([]);
+      await prisma.fileEntry.delete({ where: { id: entry.id } });
+      return rows;
+    }) as ReturnType<typeof query>);
+    try {
+      const result = emptyMediaScanResult();
+      expect(await scanMediaPage({ cursor: { phase: "entries" }, result, target: { id: node, teamId: team },
+        readable: { nodesWithoutGrants: [], grantRules: [{ storageNodeId: node, pathPrefix: "grant" }] } })).toEqual({ phase: "done" });
+      expect(result).toMatchObject({ scanned: 1, created: 0, upserted: 0, removed: 0, byType: { image: 0, video: 0, audio: 0 } });
+      expect(await prisma.mediaItem.count({ where: { fileEntryId: entry.id } })).toBe(0);
     } finally { seam.mockRestore(); }
   });
 });

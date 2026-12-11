@@ -265,7 +265,7 @@ export function QuickServicesClient({
 			<div className="grid gap-3">
 				{targetSelect}
 				{requestedServer && <ButtonLink href="/quick-services">{t("qsPage.chooseTarget")}</ButtonLink>}
-				<Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void fetchCatalog() }}>{error}</Notice>
+				<Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void fetchCatalog({ retry: true }) }}>{error}</Notice>
 			</div>
 		);
 	}

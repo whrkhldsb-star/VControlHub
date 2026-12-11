@@ -101,7 +101,7 @@ describe("backup schedule service", () => {
       runCount: 0,
     });
     backupScheduleUpdateMock.mockResolvedValue({ id: "s1" });
-    backupScheduleDeleteMock.mockResolvedValue({});
+    backupScheduleDeleteMock.mockResolvedValue({ id: "s1", teamId: null });
     createBackupRecordMock.mockResolvedValue({ id: "b1" });
     enqueueJobMock.mockResolvedValue({ id: "j1" });
   });
@@ -231,9 +231,10 @@ describe("backup schedule service", () => {
   describe("deleteBackupSchedule", () => {
     it("deletes an existing schedule", async () => {
       const result = await deleteBackupSchedule("s1");
-      expect(result).toEqual({ id: "s1" });
+      expect(result).toEqual({ id: "s1", teamId: null });
       expect(backupScheduleDeleteMock).toHaveBeenCalledWith({
         where: { id: "s1", teamId: null },
+        select: { id: true, teamId: true },
       });
     });
     it("throws NotFoundError when schedule does not exist", async () => {

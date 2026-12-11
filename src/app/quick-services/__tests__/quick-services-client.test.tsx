@@ -1,5 +1,5 @@
 import { type ReactElement } from "react";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QuickServicesClient } from "../quick-services-client";
@@ -197,6 +197,39 @@ describe("QuickServicesClient", () => {
 		expect(posts).toEqual([{ ...selected, revision: "v1" }]);
 		await user.click(within(preview()).getByRole("button", { name: "确认安装" }));
 		expect(posts).toEqual([{ ...selected, revision: "v1" }, { ...selected, revision: "v2" }]);
+	});
+
+	it.each([
+		{ status: 401, changeTarget: false }, { status: 403, changeTarget: true },
+	])("stops polling an installing catalog after HTTP $status and recovers on explicit retry or target change", async ({ status, changeTarget }) => {
+		const target = { id: "node-b", name: "Second node", host: "node-b.invalid" };
+		const installing = { ...catalogResponse, servers: [target], catalog: catalogResponse.catalog.map(row => ({ ...row, status: "installing" })), remoteCatalog: [] };
+		let resolveOld!: (data: typeof installing) => void;
+		const reads = vi.fn().mockResolvedValueOnce(installing)
+			.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
+			.mockRejectedValueOnce(new ApiError(status, { message: "Catalog access changed" }))
+			.mockResolvedValueOnce(installing).mockResolvedValue({ ...availableCatalogResponse, servers: [target] });
+		vi.mocked(csrfFetch).mockImplementation(async url => String(url).includes("app-sources") ? sourcesResponse : reads(String(url)));
+		vi.useFakeTimers();
+		await act(async () => { render(<QuickServicesClient canManage canManageHubHost />); });
+		const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+		await tick(3_000); // One request is still in flight when the next one is denied.
+		await tick(3_000);
+		expect(screen.getByText("Catalog access changed")).toBeInTheDocument();
+		await act(async () => { resolveOld(installing); });
+		fireEvent(document, new Event("visibilitychange"));
+		await tick(12_000);
+		expect(reads).toHaveBeenCalledTimes(3);
+		await act(async () => {
+			if (changeTarget) fireEvent.change(screen.getByLabelText("部署节点"), { target: { value: target.id } });
+			else fireEvent.click(screen.getByRole("button", { name: "重试" }));
+		});
+		expect(reads).toHaveBeenCalledTimes(4);
+		expect(reads).toHaveBeenLastCalledWith(changeTarget ? `/api/quick-services?serverId=${target.id}` : "/api/quick-services");
+		await tick(3_000);
+		expect(reads).toHaveBeenCalledTimes(5);
+		await tick(9_000);
+		expect(reads).toHaveBeenCalledTimes(5);
 	});
 
 	it("opens on local picks so the built-in catalog is immediately useful", async () => {

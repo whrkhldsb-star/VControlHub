@@ -49,7 +49,7 @@ export async function checkSshGateway(baseUrl, origin, timeoutMs = 5_000) {
 async function main() {
   const allowed = (process.env.SSH_WS_ALLOWED_ORIGINS || '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
   if (!allowed.length) throw new Error("SSH_WS_ALLOWED_ORIGINS is missing; the gateway cannot accept browser terminals");
-  const origin = process.env.SSH_GATEWAY_CHECK_ORIGIN?.trim().toLowerCase() || allowed[0];
+  const origin = process.env.SSH_GATEWAY_CHECK_ORIGIN?.trim().toLowerCase() ?? allowed[0];
   if (!allowed.includes(origin)) throw new Error("The public SSH_GATEWAY_CHECK_ORIGIN is not listed in SSH_WS_ALLOWED_ORIGINS");
   const host = process.env.SSH_WS_HOST?.trim() || '127.0.0.1';
   const bracketedHost = host.includes(':') && !host.startsWith('[') ? `[${host}]` : host;

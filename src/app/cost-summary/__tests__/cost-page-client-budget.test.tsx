@@ -20,6 +20,7 @@ import { SessionGateProvider, gateFromRoles } from "@/lib/auth/session-context";
 describe("CostPageClient budgets", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		window.sessionStorage.clear();
 		csrfFetchMock.mockResolvedValue(new Response(JSON.stringify({ checked: 1, triggered: 0 }), { status: 200 }));
 	});
 
@@ -45,7 +46,7 @@ describe("CostPageClient budgets", () => {
 		expect(csrfFetchMock).toHaveBeenCalledWith("/api/cost/budgets/check", expect.objectContaining({ method: "POST", expectedTeamId: null }));
 	});
 
-	it("keeps a next budget typed while the previous one was saving", async () => {
+	it.each([false, true])("keeps a newer budget draft while the previous one is saving (remount: %s)", async remount => {
 		// The fields stay editable while saving; clearing them on success threw
 		// away a draft that had not been submitted.
 		const user = userEvent.setup();
@@ -54,21 +55,24 @@ describe("CostPageClient budgets", () => {
 			if (url === "/api/cost/budgets" && init?.method === "POST") return new Promise((resolve) => { finish = () => resolve({}); });
 			return Promise.resolve({ budgets: [] });
 		});
-		render(<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+		const mount = () => render(<CostPageClient userId="pending-save-user" initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
 			initialBudgets={[]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} />);
+		let view = mount();
 		const name = screen.getByRole("textbox", { name: "costPage.budget.name" });
 		const limit = screen.getByRole("textbox", { name: "costPage.budget.limit" });
 		await user.type(name, "First budget");
 		await user.type(limit, "100");
 		await user.click(within(name.closest("form")!).getByRole("button", { name: "costPage.budget.create" }));
-		await user.clear(name);
-		await user.type(name, "Next draft");
-		await user.clear(limit);
-		await user.type(limit, "200");
+		if (remount) { view.unmount(); view = mount(); }
+		const nextName = screen.getByLabelText("costPage.budget.name"), nextLimit = screen.getByLabelText("costPage.budget.limit");
+		await user.clear(nextName); await user.type(nextName, "Next draft");
+		await user.clear(nextLimit); await user.type(nextLimit, "200");
 		await act(async () => finish());
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "costPage.budget.created"));
-		expect(name).toHaveValue("Next draft");
-		expect(limit).toHaveValue("200");
+		expect(nextName).toHaveValue("Next draft"); expect(nextLimit).toHaveValue("200");
+		view.unmount(); mount();
+		expect(screen.getByLabelText("costPage.budget.name")).toHaveValue("Next draft");
+		expect(screen.getByLabelText("costPage.budget.limit")).toHaveValue("200");
 	});
 
 	it("labels every budget field, and says in the form what is missing or refused", async () => {
@@ -138,6 +142,7 @@ describe("CostPageClient budget changes", () => {
 
 	beforeEach(() => {
 		vi.clearAllMocks();
+		window.sessionStorage.clear();
 		csrfFetchMock.mockResolvedValue({ budgets: [budget] });
 	});
 
@@ -147,6 +152,63 @@ describe("CostPageClient budget changes", () => {
 		expect(changedBudgetFields(budget, form)).toEqual({});
 		expect(changedBudgetFields(budget, { ...form, limitAmount: " 150 ", alertThresholdPercent: 90 })).toEqual({ limitAmount: "150", alertThresholdPercent: 90 });
 		expect(changedBudgetFields(budget, { ...form, name: "Prod", period: "yearly" })).toEqual({ name: "Prod", period: "yearly" });
+	});
+
+	it.each(["create", "edit"])("restores a %s draft after a scope mismatch only for its original customer and user", async action => {
+		const user = userEvent.setup();
+		const mount = (team: string | null, userId = "admin-a") => render(<SessionGateProvider value={gateFromRoles(["admin"], undefined, team)}>
+			<CostPageClient userId={userId} initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+				initialBudgets={[budget]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY", "USD"]} />
+		</SessionGateProvider>);
+		const name = () => screen.getByLabelText("costPage.budget.name");
+		const limit = () => screen.getByLabelText("costPage.budget.limit");
+		const save = () => screen.getByRole("button", { name: action === "edit" ? "costPage.saveChanges" : "costPage.budget.create" });
+		let view = mount("__ALL__");
+		if (action === "edit") await user.click(screen.getByRole("button", { name: "costPage.edit" }));
+		else await user.type(name(), "Customer budget");
+		await user.clear(limit()); await user.type(limit(), "175");
+		await user.selectOptions(screen.getByLabelText("costPage.budget.currency"), "USD");
+		csrfFetchMock.mockRejectedValueOnce(new ApiError(409, { code: "CONFLICT", message: "The selected customer changed." }));
+		await user.click(save());
+		expect(await screen.findByRole("alert")).toHaveTextContent("The selected customer changed.");
+		view.unmount();
+		for (const [team, account] of [[null, "admin-a"], ["__ALL__", "admin-b"]] as const) {
+			view = mount(team, account);
+			expect(name()).toHaveValue(""); expect(limit()).toHaveValue("");
+			expect(screen.queryByRole("heading", { name: "costPage.budget.editTitle" })).not.toBeInTheDocument();
+			view.unmount();
+		}
+		view = mount("__ALL__");
+		expect(name()).toHaveValue(action === "edit" ? budget.name : "Customer budget");
+		expect(limit()).toHaveValue("175");
+		expect(screen.getByLabelText("costPage.budget.currency")).toHaveValue("USD");
+		if (action === "edit") {
+			await user.click(save());
+			expect(csrfFetchMock).toHaveBeenCalledWith(`/api/cost/budgets/${budget.id}`, expect.objectContaining({ method: "PATCH", expectedTeamId: "__ALL__",
+				body: JSON.stringify({ limitAmount: "175", currency: "USD" }) }));
+		} else {
+			await user.click(within(name().closest("form")!).getByRole("button", { name: "common.cancel" }));
+			await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "common.unsaved.discard" }));
+		}
+		view.unmount(); mount("__ALL__");
+		expect(limit()).toHaveValue(""); expect(name()).toHaveValue("");
+	});
+
+	it("clears a persisted draft only after confirming Discard to follow a link", async () => {
+		const user = userEvent.setup();
+		const mount = () => render(<><a href="/audit">Audit log</a>
+			<CostPageClient userId="admin-a" initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+				initialBudgets={[budget]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} /></>);
+		let view = mount();
+		await user.type(screen.getByLabelText("costPage.budget.name"), "Temporary");
+		await user.click(screen.getByRole("link", { name: "Audit log" }));
+		await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "common.unsaved.stay" }));
+		view.unmount(); view = mount();
+		expect(screen.getByLabelText("costPage.budget.name")).toHaveValue("Temporary");
+		await user.click(screen.getByRole("link", { name: "Audit log" }));
+		await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "common.unsaved.discard" }));
+		view.unmount(); mount();
+		expect(screen.getByLabelText("costPage.budget.name")).toHaveValue("");
 	});
 
 	it.each(["create", "edit", "delete"])("keeps the %s intent and draft when another tab changes customer", async action => {

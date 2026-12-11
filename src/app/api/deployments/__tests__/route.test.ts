@@ -96,6 +96,17 @@ describe("/api/deployments", () => {
     expect(mocks.createDeploymentRunFromTemplate).not.toHaveBeenCalled();
   });
 
+  it("revalidates just the chosen template under the same customer and body rules as the picker", async () => {
+    const get = () => route.GET(new Request("http://local/api/deployments?view=template&id=t201"));
+    mocks.requireApiPermission.mockResolvedValue({ session: { userId: "u1", roles: [], permissions: ["deploy:read"], currentTeamId: "team-a" } });
+    const row = { id: "t201", name: "Selected", description: null, variables: ["arg"], isBuiltin: false, createdById: "u1", command: "private command" };
+    mocks.templateCursor.mockResolvedValueOnce(row).mockResolvedValueOnce(null);
+    expect(await (await get()).json()).toEqual({ template: { id: row.id, name: row.name, description: null, variables: ["arg"], command: "" } });
+    expect(mocks.templateCursor).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "t201", OR: [{ isBuiltin: true }, { teamId: "team-a", team: { deletedAt: null } }] } }));
+    expect(await (await get()).json()).toEqual({ template: null });
+    expect(mocks.templateRows).not.toHaveBeenCalled();
+  });
+
   it("rejects malformed deployment JSON with the shared bodySchema error envelope", async () => {
     const req = new Request("http://local/api/deployments", {
       method: "POST",
