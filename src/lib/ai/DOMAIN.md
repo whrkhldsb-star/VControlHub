@@ -47,6 +47,7 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 7. **Tenant scope.** Conversations are scoped to `{ createdBy, teamId: currentTeamId }`, providers to their creator, and decisions to the current customer. Confirming is requester-only.
 8. **Unknown outcomes are never retried.** A replayed idempotency key returns the first request. Projection never overwrites a finished card. Recovery retries only the projection, never the external operation. An inline wait that times out reports `RUNNING`, not success.
 9. **Audit logs record `commandSha256` and the command's length, never the raw command.**
+10. **AI Ops retains completed jobs per type and tenant.** Each `(type, teamId)` has its own history, including a separate `NULL` team bucket for each type. Planning and deletion rank all completions by newest `updatedAt`, then highest ID, keeping 50 for `health.sample` and `traffic.sample` and 200 for other types. Deletion rechecks the ranking and removes only reviewed IDs that are still completed and strictly older than the reviewed cutoff.
 
 Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_completion_tokens`; Anthropic sampling parameters depend on the model version) and `provider-http.ts` (plain HTTP only for listed private hosts).
 

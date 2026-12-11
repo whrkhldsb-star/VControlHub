@@ -3,11 +3,12 @@ import { prisma } from "@/lib/db";
 import { AI_OPS_LOG_RETENTION_KEEP, AI_OPS_SCAN_JOB_TYPE, type AiOpsRecommendedAction } from "./types";
 
 // Sample workers retain 50 runs. For other types retain the largest worker history (200).
-// Both planning and execution exclude these rows, even if other maintenance ran after review.
-function excessCompletedJobs(cutoff: Date, types = Prisma.empty) {
+// Rank all completions before applying the cutoff. NULL team IDs share their own history per type.
+function excessCompletedJobs(cutoff: Date, partitions = Prisma.empty) {
 	return Prisma.sql`SELECT id, "updatedAt" FROM (
-		SELECT id, type, "updatedAt", row_number() OVER (PARTITION BY type ORDER BY "updatedAt" DESC, id DESC) AS position
-		FROM jobs WHERE status = 'COMPLETED' ${types}
+		SELECT id, type, "updatedAt",
+			row_number() OVER (PARTITION BY type, "teamId" ORDER BY "updatedAt" DESC, id DESC) AS position
+		FROM jobs WHERE status = 'COMPLETED' ${partitions}
 	) ranked WHERE "updatedAt" < ${cutoff} AND position > CASE WHEN type IN ('health.sample', 'traffic.sample') THEN 50 ELSE 200 END`;
 }
 
@@ -22,9 +23,13 @@ export async function pruneReviewedJobs(tx: Prisma.TransactionClient, scope: Non
 	if (!scope.ids.length) return 0;
 	const ids = Prisma.join(scope.ids);
 	const cutoff = new Date(scope.cutoff);
-	const types = Prisma.sql`AND type IN (SELECT type FROM jobs WHERE id IN (${ids}))`;
-	return tx.$executeRaw`DELETE FROM jobs WHERE id IN (${ids}) AND status = 'COMPLETED' AND "updatedAt" < ${cutoff}
-		AND id IN (SELECT id FROM (${excessCompletedJobs(cutoff, types)}) still_excess)`;
+	const reviewedPartitions = Prisma.sql`AND EXISTS (
+		SELECT 1 FROM jobs reviewed WHERE reviewed.id IN (${ids})
+			AND reviewed.type = jobs.type AND reviewed."teamId" IS NOT DISTINCT FROM jobs."teamId"
+	)`;
+	return tx.$executeRaw`DELETE FROM jobs j USING (${excessCompletedJobs(cutoff, reviewedPartitions)}) still_excess
+		WHERE j.id = still_excess.id AND j.id IN (${ids})
+			AND j.status = 'COMPLETED' AND j."updatedAt" < ${cutoff}`;
 }
 
 /** Keep the newest logs, including any inserted between finding the boundary and deleting. */

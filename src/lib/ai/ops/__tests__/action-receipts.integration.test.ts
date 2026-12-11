@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { executeScanAction } from "../action-executor";
-import { planJobCleanup, pruneAiOpsLogs } from "../retention";
+import { planJobCleanup, pruneAiOpsLogs, pruneReviewedJobs } from "../retention";
 import { approveRecommendation, executeRecommendation, findCompletedScanForJob, getAiOpsLog, listAiOpsLogs, SCAN_LEASE_LOST } from "../service";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops durable actions (PostgreSQL)", () => {
@@ -123,6 +123,46 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("AI Ops dura
       expect(plan.ids.filter((id) => id.startsWith(type))).toEqual(jobs.slice(0, 150).map((job) => job.id));
     } finally {
       await prisma.job.deleteMany({ where: { type } });
+    }
+  });
+
+  it("keeps separate histories for a busy team, a quiet team and unowned jobs at review and deletion", async () => {
+    const type = prefix + "-tenant-history";
+    const teamA = type + "-a";
+    const teamB = type + "-b";
+    const cutoff = new Date(Date.now() - 7 * 86400_000);
+    const history = (teamId: string | null, count: number, firstOffset: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: (teamId ?? type + "-unowned") + "-" + i, teamId, type, title: prefix, payload: {},
+        status: "COMPLETED" as const, updatedAt: new Date(cutoff.getTime() + firstOffset + i),
+      }));
+    // A has three old jobs, one exactly at the cutoff and 200 newer ones.
+    const busy = history(teamA, 204, -3);
+    const quiet = history(teamB, 201, -500);
+    const unowned = history(null, 202, -800);
+    await prisma.team.createMany({ data: [teamA, teamB].map(id => ({ id, name: id, slug: id })) });
+    try {
+      await prisma.job.createMany({ data: [...busy, ...quiet, ...unowned] });
+      const plan = await planJobCleanup(cutoff);
+      const ids = plan.ids.filter(id => id.startsWith(type));
+      expect(ids).toEqual([unowned[0]!.id, unowned[1]!.id, quiet[0]!.id, busy[0]!.id, busy[1]!.id, busy[2]!.id]);
+
+      // Other maintenance moved both older boundaries. Only one unowned job is still excess.
+      await prisma.job.deleteMany({ where: { id: { in: [quiet.at(-1)!.id, unowned.at(-1)!.id] } } });
+      await prisma.job.update({ where: { id: busy[1]!.id }, data: { updatedAt: cutoff } });
+      await prisma.job.update({ where: { id: busy[2]!.id }, data: { status: "FAILED", updatedAt: busy[2]!.updatedAt } });
+      const unreviewed = { ...busy[0]!, id: type + "-unreviewed" };
+      await prisma.job.create({ data: unreviewed });
+
+      const removed = await prisma.$transaction(tx => pruneReviewedJobs(tx, { ids, cutoff: plan.cutoff }));
+      expect(removed).toBe(2);
+      const remaining = await prisma.job.findMany({ where: { type }, select: { id: true } });
+      const kept = new Set(remaining.map(job => job.id));
+      expect(ids.filter(id => !kept.has(id))).toEqual([unowned[0]!.id, busy[0]!.id]);
+      expect(kept.has(unreviewed.id)).toBe(true);
+    } finally {
+      await prisma.job.deleteMany({ where: { type } });
+      await prisma.team.deleteMany({ where: { id: { in: [teamA, teamB] } } });
     }
   });
 
