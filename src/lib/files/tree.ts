@@ -6,15 +6,6 @@ import type { SerializedTreeNodeDto, StorageDirectoryForTreeDto, StorageEntryFor
 
 export type { SerializedTreeNodeDto, StorageDirectoryForTreeDto, StorageEntryForTreeDto };
 
-// Backwards-compatible aliases — existing call sites that imported
-// `StorageEntryForTree` / `StorageDirectoryForTree` /
-// `SerializedTreeNode` / `SerializedTreeFolder` from this module keep
-// working. The DTO form is the canonical name; these aliases stay for
-// the transition window only.
-export type StorageEntryForTree = StorageEntryForTreeDto;
-export type StorageDirectoryForTree = StorageDirectoryForTreeDto;
-export type SerializedTreeNode = SerializedTreeNodeDto;
-
 export function isDirectoryEntry(entry: { entryType?: string | null; mimeType?: string | null }) {
 	return entry.entryType === "DIRECTORY" || entry.mimeType === "inode/directory";
 }
@@ -26,7 +17,7 @@ export type FileTreeNode = {
 	storageNodeId?: string;
 	relativePath?: string;
 	folders: Map<string, FileTreeNode>;
-	files: StorageEntryForTree[];
+	files: StorageEntryForTreeDto[];
 	sources: Map<string, string>;
 };
 
@@ -70,8 +61,8 @@ function createNode(name: string, path: string): FileTreeNode {
 }
 
 export function buildFileTree(
-	entries: StorageEntryForTree[],
-	directories: StorageDirectoryForTree[],
+	entries: StorageEntryForTreeDto[],
+	directories: StorageDirectoryForTreeDto[],
 	groupByNode = false,
 	nodes: Array<{ id: string; name: string; driver: string }> = [],
 ) {
@@ -240,7 +231,7 @@ function getDeepFileCount(node: FileTreeNode): number {
 	return total;
 }
 
-export function serializeFileTreeNode(node: FileTreeNode, depth = 0): SerializedTreeNode[] {
+export function serializeFileTreeNode(node: FileTreeNode, depth = 0): SerializedTreeNodeDto[] {
 	if (depth > 10) return [];
 
 	return [...node.folders.values()]
@@ -260,10 +251,10 @@ export function serializeFileTreeNode(node: FileTreeNode, depth = 0): Serialized
 		}));
 }
 
-export function searchFileTree(root: FileTreeNode, query: string): { folders: FileTreeNode[]; files: StorageEntryForTree[] } {
+export function searchFileTree(root: FileTreeNode, query: string): { folders: FileTreeNode[]; files: StorageEntryForTreeDto[] } {
 	const normalizedQuery = query.toLowerCase();
 	const matchedFolders: FileTreeNode[] = [];
-	const matchedFiles: StorageEntryForTree[] = [];
+	const matchedFiles: StorageEntryForTreeDto[] = [];
 
 	for (const folder of root.folders.values()) {
 		if (folder.name!.toLowerCase().includes(normalizedQuery) || getFileTreeDisplayName(folder)!.toLowerCase().includes(normalizedQuery)) {

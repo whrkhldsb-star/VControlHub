@@ -15,9 +15,6 @@
  * This file is now the glue: persistent settings state, schema-driven
  * <SchemaDrivenSection> mapping, save flow with high-risk confirmation,
  * URL-hash deep linking, and the high-risk blur warning Set.
- *
- * Backwards-compat re-exports below keep existing test imports green:
- *   - import { FieldRiskBadge, FieldRollbackButton } from "@/app/settings/settings-client"
  */
 import {
   useState,
@@ -60,10 +57,6 @@ import { IconChevronRight, IconShield } from "@/components/nav-icons";
 import { ChannelTestPanel, TurnstileProbe, turnstileProbeRequired } from "./settings-section-extras";
 
 const TURNSTILE_KEYS = new Set(["security.turnstileSiteKey", "security.turnstileSecretKey"]);
-
-// Re-export so test files importing from `settings-client` keep working.
-export { FieldRiskBadge, FieldRollbackButton } from "./settings-field-risk";
-export type { PendingChange } from "./settings-save-confirm";
 
 type Props = {
   settings: Record<string, string>;

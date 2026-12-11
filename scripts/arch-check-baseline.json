@@ -348,7 +348,7 @@
         "src/app/servers/actions.ts": 853,
         "src/app/servers/vps-backup-section.tsx": 707,
         "src/app/settings/approval-overrides-section.tsx": 866,
-        "src/app/settings/settings-client.tsx": 582,
+        "src/app/settings/settings-client.tsx": 575,
         "src/app/settings/system-config-section.tsx": 651,
         "src/app/status/board-nodes.tsx": 634,
         "src/app/tickets/[id]/ticket-detail-client.tsx": 687,

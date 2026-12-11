@@ -9,7 +9,7 @@
  * pulled into a client component.
  *
  * The wire shapes produced by the file-tree serializers — the
- * `SerializedTreeNode` (recursive) and `SerializedTreeFolder` (leaf) — are
+ * `SerializedTreeNodeDto` (recursive) and `SerializedTreeFolderDto` (leaf) — are
  * what the files browser and the file-listing API actually emit. They are
  * the contract that should be importable from a client bundle without
  * pulling in the storage service or the tree builder.

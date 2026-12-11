@@ -9,11 +9,11 @@ import {
   searchFileTree,
   serializeFileTreeFolder,
   serializeFileTreeNode,
-  type StorageDirectoryForTree,
-  type StorageEntryForTree,
+  type StorageDirectoryForTreeDto,
+  type StorageEntryForTreeDto,
 } from "../tree";
 
-function entry(overrides: Partial<StorageEntryForTree> & { id: string; relativePath: string; nodeId?: string; nodeName?: string; driver?: string }): StorageEntryForTree {
+function entry(overrides: Partial<StorageEntryForTreeDto> & { id: string; relativePath: string; nodeId?: string; nodeName?: string; driver?: string }): StorageEntryForTreeDto {
   const nodeId = overrides.nodeId ?? "node_1";
   const nodeName = overrides.nodeName ?? "主节点";
   const driver = overrides.driver ?? "LOCAL";
@@ -29,17 +29,17 @@ function entry(overrides: Partial<StorageEntryForTree> & { id: string; relativeP
     directAccess: overrides.directAccess ?? { mode: "download", href: null, description: "下载" },
     storageNode: overrides.storageNode ?? { id: nodeId, name: nodeName, driver, serverId: null, server: null },
     updatedAt: overrides.updatedAt ?? null,
-  } as StorageEntryForTree;
+  } as StorageEntryForTreeDto;
 }
 
-function directory(overrides: Partial<StorageDirectoryForTree> & { path: string; nodeId?: string; nodeName?: string; driver?: string }): StorageDirectoryForTree {
+function directory(overrides: Partial<StorageDirectoryForTreeDto> & { path: string; nodeId?: string; nodeName?: string; driver?: string }): StorageDirectoryForTreeDto {
   const nodeId = overrides.nodeId ?? "node_1";
   return {
     path: overrides.path,
     storageNodeId: nodeId,
     storageNodeName: overrides.nodeName ?? "主节点",
     storageNodeDriver: overrides.driver ?? "LOCAL",
-  } as StorageDirectoryForTree;
+  } as StorageDirectoryForTreeDto;
 }
 
 describe("file tree helpers", () => {

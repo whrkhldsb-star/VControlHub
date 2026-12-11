@@ -13,7 +13,7 @@ import userEvent from "@testing-library/user-event";
 import React from "react";
 
 import { I18nProvider } from "@/lib/i18n/provider";
-import { FieldRiskBadge, FieldRollbackButton } from "@/app/settings/settings-client";
+import { FieldRiskBadge, FieldRollbackButton } from "@/app/settings/settings-field-risk";
 import { SETTINGS_SCHEMA, type FieldDef } from "@/app/settings/field-schema";
 
 const wrap = (ui: React.ReactNode) => render(<I18nProvider initialLocale="zh">{ui}</I18nProvider>);
