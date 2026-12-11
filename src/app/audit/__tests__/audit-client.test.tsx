@@ -185,5 +185,24 @@ describe("AuditLogClient", () => {
       window.history.replaceState({}, "", "/");
     }
   });
+
+  it("exposes labelled mobile sort field and direction controls backed by URL state", async () => {
+    const actor = userEvent.setup();
+    window.history.replaceState({}, "", "/audit?page=3");
+    vi.mocked(csrfFetch).mockResolvedValue(auditResponse);
+    try {
+      render(<AuditLogClient />);
+      await screen.findAllByText("删除节点");
+      await actor.selectOptions(screen.getByLabelText("排序字段"), "actor");
+      await waitFor(() => expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)?.[0])).toContain("sort=actor"));
+      expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)?.[0])).toContain("page=1");
+
+      await actor.selectOptions(screen.getByLabelText("排序方向"), "asc");
+      await waitFor(() => expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)?.[0])).toContain("direction=asc"));
+      expect(window.location.search).toContain("dir=asc");
+    } finally {
+      window.history.replaceState({}, "", "/");
+    }
+  });
 });
 

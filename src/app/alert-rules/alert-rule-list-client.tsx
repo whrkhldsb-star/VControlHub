@@ -15,6 +15,9 @@ import { CreateRuleForm } from "./create-rule-form";
 import { DeleteRuleDialog } from "./delete-rule-dialog";
 import { useAlertRuleActions } from "./use-alert-rule-actions";
 import { IconSiren } from "@/components/nav-icons";
+import { Pagination } from "@/components/pagination";
+import { UI_INPUT } from "@/lib/ui/classes";
+import { metricLabel } from "./alert-rule-types";
 
 type Props = {
 	/** Page header; rendered here so the page's commands sit in its actions. */
@@ -76,6 +79,11 @@ export function AlertRuleListClient({
 		testRule,
 	} = useAlertRuleActions({ initialRules, canManage, canViewIncidents: canManage || onCallOnly });
 	const formOpen = showCreate || editingRule !== null;
+	const [search, setSearch] = useState("");
+	const [page, setPage] = useState(1);
+	const needle = search.trim().toLowerCase();
+	const matching = rules.filter(rule => [rule.name, rule.metric, metricLabel(t, rule.metric), t(rule.enabled ? "alertRulesPage.state.enabled" : "alertRulesPage.state.paused")].some(s => s.toLowerCase().includes(needle)));
+	const pageSize = 16, current = Math.min(page, Math.max(1, Math.ceil(matching.length / pageSize)));
 
 	useEffect(() => {
 		if (formOpen) formPanelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -191,7 +199,9 @@ export function AlertRuleListClient({
 				)
 			) : (
 				<Section title={<span className="inline-flex items-center gap-2">{t("alertRulesPage.rules.title")}<CountBadge>{rules.length}</CountBadge></span>}>
-					{rules.map((rule) => (
+					<label className="ui-label grid gap-1">{t("ux.findRules")}<input type="search" className={UI_INPUT} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></label>
+					{!matching.length && <EmptyState title={t("ux.noMatches")} action={<ActionButton onClick={() => setSearch("")}>{t("common.clear")}</ActionButton>} />}
+					{matching.slice((current - 1) * pageSize, current * pageSize).map((rule) => (
 						<AlertRuleCard
 							key={rule.id}
 							rule={rule}
@@ -204,6 +214,7 @@ export function AlertRuleListClient({
 							editDisabled={formOpen}
 						/>
 					))}
+					{matching.length > pageSize && <Pagination page={current} pageSize={pageSize} totalItems={matching.length} onPageChange={setPage} />}
 				</Section>
 			)}
 		</div>

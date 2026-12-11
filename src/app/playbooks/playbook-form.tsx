@@ -42,11 +42,13 @@ function triggerValue(playbook: SerializedPlaybook | undefined, key: string, fal
 export function PlaybookForm({
 	playbook,
 	onClose,
+	onSaved,
 	servers,
 	canRun = true,
 }: {
 	playbook?: SerializedPlaybook;
 	onClose: () => void;
+	onSaved?: () => void | Promise<void>;
 	servers: ServerOption[];
 	/** playbook:run, which changing when a saved playbook runs takes. */
 	canRun?: boolean;
@@ -171,6 +173,7 @@ export function PlaybookForm({
 			});
 			addToast("success", editing ? t("playbooksPage.toast.updated", { name }) : t("playbooksPage.toast.created"));
 			setDirty(false);
+			await onSaved?.();
 			onClose();
 		} catch (err) {
 			setError(getErrorMessage(err, t(editing ? "playbooksPage.editForm.error" : "playbooksPage.createForm.error")));
@@ -189,6 +192,7 @@ export function PlaybookForm({
 					</label>
 					<input
 						id="playbook-name"
+						autoFocus
 						value={name}
 						onChange={(e) => setName(e.target.value)}
 						required

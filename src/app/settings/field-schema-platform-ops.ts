@@ -1,6 +1,6 @@
 import { runtimeNumber, type FieldDef, type SectionDef } from "./field-schema-core";
 import { DEFAULT_APPROVAL_POLICIES as defaults } from "@/lib/command/approval-policy";
-import { FULL_AUTO_TTL_MINUTES, fullAutoTtlMinutesSchema } from "@/lib/settings/schema";
+import { FULL_AUTO_TTL_MINUTES, validFullAutoTtl } from "@/lib/settings/field-predicates";
 import { IconFolder, IconGauge, IconHistory, IconListChecks, IconLock, IconSiren, IconSparkles } from "@/components/nav-icons";
 
 /**
@@ -155,7 +155,8 @@ export const MONITORING_SETTINGS_SECTIONS: SectionDef[] = [
 ];
 
 // View metadata supplied by the settings shell. It is never a schema/save key.
-export const AI_POLICY_EDITABLE = "$ui.aiPolicyEditable";
+export { AI_POLICY_EDITABLE } from "./settings-toc";
+import { AI_POLICY_EDITABLE } from "./settings-toc";
 function policySelect(key: string, defaultValue: string, options: string[], platformOnly = false): FieldDef {
 	return { key, labelKey: `settingsClient.field.${key}.label`, type: "select", defaultValue, riskLevel: "high",
 		options: options.map(value => ({ value, labelKey: `settingsClient.option.approval.${value}` })),
@@ -201,7 +202,7 @@ export const AI_SETTINGS_SECTIONS: SectionDef[] = [
 			},
 			{
 				...knob("ai.maxFullAutoTtlMinutes", String(FULL_AUTO_TTL_MINUTES.default), FULL_AUTO_TTL_MINUTES.min, FULL_AUTO_TTL_MINUTES.max, "high"),
-				validate: value => fullAutoTtlMinutesSchema.safeParse(value).success ? null : {
+				validate: value => validFullAutoTtl(value) ? null : {
 					key: "settingsClient.validate.parseInteger.outOfRange", params: { min: FULL_AUTO_TTL_MINUTES.min, max: FULL_AUTO_TTL_MINUTES.max },
 				},
 				disabled: (settings) => settings[AI_POLICY_EDITABLE] !== "true",

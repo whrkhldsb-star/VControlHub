@@ -3,7 +3,8 @@
  */
 "use client";
 
-import { useEffect, useState, useCallback, createContext, useContext } from "react";
+import { useEffect, useState, useCallback, createContext, useContext, useRef } from "react";
+import { loadBrowserCatalog, loadedBrowserCatalog } from "./browser-translations";
 import { toHtmlLang } from "./locale-format";
 import { interpolate, type Locale } from "./core";
 
@@ -12,7 +13,7 @@ const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 interface I18nContextValue {
 	locale: Locale;
-	setLocale: (locale: Locale) => void;
+	setLocale: (locale: Locale) => Promise<boolean> | void;
 	t: (key: string, vars?: Record<string, string | number>) => string;
 }
 
@@ -54,6 +55,18 @@ function persistLocale(locale: Locale) {
  */
 export function useLocale(initialLocale: Locale = "zh") {
 	const [locale, setLocaleState] = useState<Locale>(initialLocale);
+	const generation = useRef(0);
+	const cancelSwitch = useCallback(() => { ++generation.current; }, []);
+	const setLocale = useCallback(async (nextLocale: Locale) => {
+		const intent = ++generation.current;
+		try { if (!loadedBrowserCatalog(nextLocale)) await loadBrowserCatalog(nextLocale); }
+		catch { return false; } // Keep the current language/cookie on an offline or failed switch.
+		if (intent !== generation.current) return false;
+		setLocaleState(nextLocale);
+		applyLocale(nextLocale);
+		persistLocale(nextLocale);
+		return true;
+	}, []);
 
 	useEffect(() => {
 		let nextLocale: Locale = initialLocale;
@@ -65,24 +78,18 @@ export function useLocale(initialLocale: Locale = "zh") {
 		} catch {
 			// Keep initial locale from the server/cookie.
 		}
-		setLocaleState(nextLocale);
-		applyLocale(nextLocale);
 		// The server rendered `initialLocale` from the cookie (or from its default when the cookie is gone: it
 		// lasts a year, and cookies get cleared while localStorage stays). The page then followed the stored
 		// language while the server went on rendering, and wording its API answers, in the other one. Writing
 		// the cookie again brings the server back to the language the person chose from the next request on.
-		if (nextLocale !== initialLocale) persistLocale(nextLocale);
-	}, [initialLocale]);
+		if (nextLocale !== initialLocale) void setLocale(nextLocale).catch(() => {});
+		else { setLocaleState(initialLocale); applyLocale(initialLocale); }
+		return cancelSwitch;
+	}, [initialLocale, setLocale, cancelSwitch]);
 
 	useEffect(() => {
 		applyLocale(locale);
 	}, [locale]);
-
-	const setLocale = useCallback((nextLocale: Locale) => {
-		setLocaleState(nextLocale);
-		applyLocale(nextLocale);
-		persistLocale(nextLocale);
-	}, []);
 
 	return { locale, setLocale };
 }

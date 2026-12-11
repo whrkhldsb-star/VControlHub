@@ -67,4 +67,16 @@ describe("DashboardSetupChecklist", () => {
 		);
 		expect(container).toBeEmptyDOMElement();
 	});
+
+	it("distinguishes pending and completed setup items in accessible link names and tucks completed ones into a disclosure", async () => {
+		render(
+			<I18nProvider initialLocale="en">
+				<DashboardSetupChecklist items={items} />
+			</I18nProvider>,
+		);
+		expect(await screen.findByRole("link", { name: /Enable alert rules.*\(Pending\)/ })).toBeInTheDocument();
+		const completedLink = screen.getByRole("link", { name: /VPS.*\(Completed\)/, hidden: true });
+		expect(completedLink.closest("details")).not.toHaveAttribute("open");
+		expect(completedLink.closest("details")?.querySelector("summary")).toHaveTextContent("Completed steps 1");
+	});
 });

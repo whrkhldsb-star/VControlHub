@@ -287,4 +287,38 @@ describe("CostPageClient budget changes", () => {
 		expect(screen.getByText("costPage.budget.alertsOffBadge")).toBeInTheDocument();
 		expect(screen.getByRole("button", { name: "costPage.budget.turnAlertsOn" })).toBeInTheDocument();
 	});
+
+	it("exposes mobile ledger row actions and expandable notes without horizontal scroll", async () => {
+		const user = userEvent.setup();
+		render(
+			<CostPageClient
+				initialMonth="2026-06"
+				initialCurrency="CNY"
+				initialSummary={null}
+				initialEntries={[{
+					id: "entry-1",
+					effectiveDate: "2026-06-15",
+					category: "vps",
+					provider: "CloudVendor",
+					amount: "128.00",
+					currency: "CNY",
+					notes: "Long billing note for June instance renewal",
+					sourceType: "server_monthly",
+					createdAt: "2026-06-15T00:00:00.000Z",
+				} as never]}
+				initialSnapshots={[]}
+				initialBudgets={[]}
+				initialBillingAccounts={[]}
+				canRead
+				canManage
+				availableCurrencies={["CNY"]}
+			/>,
+		);
+
+		expect(screen.getAllByText("Long billing note for June instance renewal").some((el) => el.closest("details") !== null)).toBe(true);
+		await user.click(screen.getByRole("button", { name: "ux.moreActions" }));
+		expect(screen.getByRole("menuitem", { name: /adjustment/i })).toBeInTheDocument();
+		expect(screen.getByRole("menuitem", { name: "costPage.actions.edit" })).toBeInTheDocument();
+		expect(screen.getByRole("menuitem", { name: "costPage.actions.delete" })).toBeInTheDocument();
+	});
 });

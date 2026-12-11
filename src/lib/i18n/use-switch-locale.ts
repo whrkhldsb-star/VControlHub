@@ -16,8 +16,7 @@ import { useI18n } from "./use-locale";
 export function useSwitchLocale() {
 	const { setLocale } = useI18n();
 	const router = useRouter();
-	return useCallback((next: Locale) => {
-		setLocale(next);
-		router.refresh();
+	return useCallback(async (next: Locale) => {
+		if (await setLocale(next) !== false) router.refresh();
 	}, [setLocale, router]);
 }

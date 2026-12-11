@@ -80,12 +80,12 @@ describe("MediaPage", () => {
     countMediaItemsMock.mockImplementation(async (filters: { favorite?: boolean }) => (filters.favorite ? 37 : 5000));
     render(await MediaPage({ searchParams: Promise.resolve({ type: "image", q: "cat", page: "3" }) }));
 
-    expect(listMediaItemsMock).toHaveBeenCalledWith(expect.objectContaining({ mediaType: "image", q: "cat", page: 3, pageSize: 100 }));
+    expect(listMediaItemsMock).toHaveBeenCalledWith(expect.objectContaining({ mediaType: "image", q: "cat", page: 3, pageSize: 24 }));
     expect(screen.getByText("当前视图 5000 项")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /收藏 37/ })).toBeInTheDocument();
-    expect(screen.getByText("显示 201–300，共 5000 条")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "上一页" })).toHaveAttribute("href", "/media?type=image&q=cat&page=2");
-    expect(screen.getByRole("link", { name: "下一页" })).toHaveAttribute("href", "/media?type=image&q=cat&page=4");
+    expect(screen.getAllByText("显示 49–72，共 5000 条")).toHaveLength(2);
+    for (const link of screen.getAllByRole("link", { name: "上一页" })) expect(link).toHaveAttribute("href", "/media?type=image&q=cat&page=2");
+    for (const link of screen.getAllByRole("link", { name: "下一页" })) expect(link).toHaveAttribute("href", "/media?type=image&q=cat&page=4");
   });
 
   it("opens with a parameter given twice instead of the error screen", async () => {

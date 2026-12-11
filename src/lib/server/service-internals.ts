@@ -425,7 +425,10 @@ export async function enrichServerForSession(server: ServerWithRelations, sessio
 }
 
 export function enrichServer(
-  server: ServerWithRelations,
+  server: Omit<ServerWithRelations, "password" | "sshKey"> & {
+    password?: string | null; hasPassword?: boolean;
+    sshKey?: (NonNullable<ServerWithRelations["sshKey"]> & { hasPrivateKey?: boolean }) | null;
+  },
   commandCounts: { total: number; pending: number; hiddenTitles?: Set<string> } | undefined,
   options?: { includePolicyTags?: boolean },
 ) {
@@ -437,8 +440,9 @@ export function enrichServer(
     at && (!newest || new Date(at) > newest) ? new Date(at) : newest, null);
   const fileProbe = latest(shares.map((share) => share.node.lastHealthyAt));
   const storageProbe = server.storageNode?.lastHealthyAt;
+  const hasPassword = server.hasPassword ?? Boolean(server.password);
   const hasSshCredential = Boolean(
-    server.connectionType === "SSH_KEY" ? server.sshKeyId && server.sshKey : server.password,
+    server.connectionType === "SSH_KEY" ? server.sshKeyId && server.sshKey : hasPassword,
   );
   return {
     id: server.id,
@@ -452,7 +456,7 @@ export function enrichServer(
     username: server.username,
     hostKeySha256: server.hostKeySha256 ?? null,
     sshKeyId: server.sshKeyId,
-    password: server.password ? "••••••••" : null,
+    password: hasPassword ? "••••••••" : null,
     description: server.description,
     tags: server.tags,
     policyTags: options?.includePolicyTags === false ? [] : (server.policyTags ?? []),
@@ -485,7 +489,7 @@ export function enrichServer(
           name: server.sshKey.name,
           fingerprint: server.sshKey.fingerprint,
           publicKey: server.sshKey.publicKey,
-          hasPrivateKey: !!server.sshKey.privateKey,
+          hasPrivateKey: server.sshKey.hasPrivateKey ?? !!server.sshKey.privateKey,
           createdAt: server.sshKey.createdAt,
         }
       : null,

@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { isPlatformLogoUrl, isSettingsEmail, validFullAutoTtl } from "./field-predicates";
+export { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey, MASKED_VALUE } from "./field-predicates";
 
 /* ── Allowed setting keys (whitelist) ─────────────────────── */
 
@@ -196,35 +198,14 @@ export const VALID_SETTING_KEYS: string[] = [
 // packages. Runtime numeric settings use RUNTIME_SETTING_DEFINITIONS instead.
 const bool = z.enum(["true", "false"]);
 const optionalBool = z.union([z.literal(""), bool]);
-export const FULL_AUTO_TTL_MINUTES = { min: 5, max: 10_080, default: 240 } as const;
-export const fullAutoTtlMinutesSchema = z.string().trim().regex(/^\d+$/).transform(Number)
-	.pipe(z.number().int().min(FULL_AUTO_TTL_MINUTES.min).max(FULL_AUTO_TTL_MINUTES.max));
+export const fullAutoTtlMinutesSchema = z.string().refine(validFullAutoTtl).transform(Number);
 function integer(min: number, max: number, empty?: string) {
 	return z.string().transform((value) => Math.trunc(Number(value || empty)))
 		.pipe(z.number().int().min(min).max(max)).transform(String);
 }
-// Preserve the simple address shape accepted by the settings form. Searching
-// for its delimiters directly keeps work linear even for malformed imports.
-export function isSettingsEmail(value: string): boolean {
-	if (/[\r\n\u2028\u2029]/.test(value)) return false;
-	const at = value.indexOf("@", 1);
-	return at !== -1 && value.lastIndexOf(".", value.length - 2) > at + 1;
-}
 const separated = z.string().transform((value) => value.split(/[\n,;，；]+/).map((s) => s.trim()).filter(Boolean));
 const turnstile = z.string().trim().max(200).regex(/^\S*$/);
 
-/** Accepted by the settings form and safe to render as a site path or an HTTP image. */
-export function isPlatformLogoUrl(value: string) {
-	if (!value) return true;
-	if (value.includes("\\") || /[\r\n\t]/.test(value)) return false;
-	if (value.startsWith("/")) return !value.startsWith("//");
-	try {
-		const url = new URL(value);
-		return /^https?:\/\//i.test(value) && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
-	} catch {
-		return false;
-	}
-}
 
 export const SETTING_VALUE_SCHEMAS: Partial<Record<SettingKey, z.ZodType<string>>> = {
 	"platform.name": z.string().trim().min(1).max(80),
@@ -270,37 +251,3 @@ export const SETTING_VALUE_SCHEMAS: Partial<Record<SettingKey, z.ZodType<string>
 	"ai.fullAutoAllowCritical": bool,
 };
 
-/* ── Sensitive key detection ──────────────────────────────── */
-
-/**
- * Explicit sensitive keys (secrets / credentials). Avoid broad regex:
- * password.minLength / password.require* are policy knobs, not secrets.
- */
-const SENSITIVE_KEYS = new Set([
-	"smtp.pass",
-	"telegram.botToken",
-	"offsite.accessKeyId",
-	"offsite.secretAccessKey",
-	"security.turnstileSecretKey",
-	"offsite.access-key-id",
-]);
-
-/**
- * Returns true if the key holds a sensitive value that should be masked
- * in API responses and encrypted at rest.
- */
-export function isSensitiveKey(key: string): boolean {
-	if (SENSITIVE_KEYS.has(key)) return true;
-	// Community / future keys: match only dotted leaf secrets, not "password.*" policy.
-	const leaf = key.includes(".") ? key.slice(key.lastIndexOf(".") + 1) : key;
-	if (/^(pass|password|secret|token|apiKey|apikey|privateKey|accessKey|secretKey)$/i.test(leaf)) {
-		return true;
-	}
-	// Older offsite versions wrote kebab-case leaves such as secret-access-key.
-	return /-(?:secret|key|token|password)$/i.test(leaf);
-}
-
-/* ── Sentinel value ───────────────────────────────────────── */
-
-/** Placeholder returned for sensitive values in GET responses */
-export const MASKED_VALUE = "***";

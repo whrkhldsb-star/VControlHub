@@ -58,7 +58,9 @@ export async function GET(request: Request) {
       session,
     };
     if (view === "board") {
-      return NextResponse.json({ columns: toWorkspaceBoard(await listTicketBoard({ ...listScope, query: workspaceQuery })) });
+      const size = Number(url.searchParams.get("perColumn"));
+      return NextResponse.json({ columns: toWorkspaceBoard(await listTicketBoard({ ...listScope, query: workspaceQuery,
+        perColumn: Number.isSafeInteger(size) && size > 0 ? size : undefined })) });
     }
     if (url.searchParams.has("page")) {
       const page = Number.parseInt(url.searchParams.get("page") ?? "1", 10);

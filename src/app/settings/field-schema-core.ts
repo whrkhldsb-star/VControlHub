@@ -1,4 +1,4 @@
-import { isPlatformLogoUrl } from "@/lib/settings/schema";
+import { isPlatformLogoUrl } from "@/lib/settings/field-predicates";
 import type { NavGlyph } from "@/components/nav-icons";
 
 /**
@@ -87,7 +87,7 @@ export function parseInteger(value: string, min: number, max: number): FieldVali
 	return null;
 }
 
-export { isSettingsEmail as isValidEmail } from "@/lib/settings/schema";
+export { isSettingsEmail as isValidEmail } from "@/lib/settings/field-predicates";
 
 export const validateLogoUrl = (value: string): FieldValidationError | null =>
 	isPlatformLogoUrl(value.trim()) ? null : { key: "settingsClient.validate.logoUrl.invalid" };

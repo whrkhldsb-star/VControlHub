@@ -1,4 +1,4 @@
-import { noRecycledAncestorSql } from "@/lib/storage/archive-access";
+import { noRecycledAncestorForNodes } from "@/lib/storage/archive-access";
 import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { Prisma } from "@prisma/client";
@@ -57,7 +57,7 @@ export async function queryFileListing(input: {
         substring("relativePath" from length(${prefix}::text) + 1) AS remainder
       FROM file_entries e
       WHERE "storageNodeId" IN (${Prisma.join(input.nodeIds)}) AND "isDeleted" = false AND ${readableStorageScopeSql(input.readable)}
-        AND ${noRecycledAncestorSql} AND "relativePath" !~ ${storageStagingPathRegex}
+        AND ${noRecycledAncestorForNodes(input.nodeIds)} AND "relativePath" !~ ${storageStagingPathRegex}
         AND starts_with("relativePath", ${prefix}) AND "relativePath" <> ${input.path}
     ), directory_paths AS (${directoryPaths}), indexed_directories AS MATERIALIZED (
       SELECT * FROM entries WHERE directory
@@ -130,7 +130,7 @@ export async function queryFolderCounts(
         FROM file_entries e
         WHERE "storageNodeId" IN (${Prisma.join([...rootNodes])}) AND NOT "isDeleted" AND "relativePath" <> ''
           AND ${readableStorageScopeSql(readable)}
-          AND ${noRecycledAncestorSql} AND "relativePath" !~ ${storageStagingPathRegex}
+          AND ${noRecycledAncestorForNodes([...rootNodes])} AND "relativePath" !~ ${storageStagingPathRegex}
       ) e GROUP BY e."storageNodeId"
     `);
     for (const row of rows) counts.set(`${row.storageNodeId}:`, { fileCount: Number(row.fileCount), folderCount: Number(row.folderCount) });
@@ -151,7 +151,7 @@ export async function queryFolderCounts(
           AND ${group.parent ? Prisma.sql`"relativePath" LIKE ${`${escapeLikeLiteral(group.parent)}/%`} ESCAPE '\\'` : Prisma.sql`TRUE`}
           AND cardinality(string_to_array("relativePath", '/')) > ${depth + 1}
           AND ${readableStorageScopeSql(readable)}
-          AND ${noRecycledAncestorSql} AND "relativePath" !~ ${storageStagingPathRegex}
+          AND ${noRecycledAncestorForNodes([group.storageNodeId])} AND "relativePath" !~ ${storageStagingPathRegex}
       ) e
       WHERE e.child IN (${Prisma.join([...group.children])})
       GROUP BY e.child

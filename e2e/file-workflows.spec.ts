@@ -1,4 +1,5 @@
 import path from "node:path";
+import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
@@ -26,7 +27,7 @@ async function openMore(page: Page, name: string) {
 	return menu;
 }
 
-test("local file lifecycle: folder, upload, search, preview, share and delete", async ({ page, context }, testInfo) => {
+test("local file lifecycle: folder, upload, search, preview, share and delete", async ({ browser, page, context, baseURL }, testInfo) => {
 	test.setTimeout(240_000);
 	await login(page);
 	await page.goto("/files?nodeId=node_local_default");
@@ -141,12 +142,15 @@ test("local file lifecycle: folder, upload, search, preview, share and delete", 
 	await shareDialog.getByRole("button", { name: /创建临时链接|Create temporary link/i }).click();
 	const shareResponse = await shareResponsePromise;
 	expect(shareResponse.status()).toBe(201);
-	const { token } = await shareResponse.json() as { token: string };
+	const { token, share } = await shareResponse.json() as { token: string; share: { id: string } };
 	const shareUrl = new URL(`/share/${token}`, page.url()).toString();
 	// The same dialog, now showing the link: its title names what is shown instead of asking.
 	const shareResult = page.getByRole("dialog", { name: /^(?:分享链接|Share link)$/i });
 	await expect(shareResult.locator("code")).toContainText(shareUrl);
-	const publicPage = await context.newPage();
+	const visitor = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] }, viewport: page.viewportSize() });
+	try {
+	expect(await visitor.cookies()).toEqual([]);
+	const publicPage = await visitor.newPage();
 	await publicPage.goto(shareUrl);
 	await expect(publicPage.locator("body")).toContainText(fileName);
 	await inspectDetailLayouts(publicPage, testInfo, "public-share");
@@ -156,8 +160,12 @@ test("local file lifecycle: folder, upload, search, preview, share and delete", 
 	await publicPage.getByRole("link", { name: /下载文件|Download file/i }).click();
 	const download = await downloadPromise;
 	expect(download.suggestedFilename()).toBe(fileName);
+	expect(await readFile((await download.path())!)).toEqual(await readFile(path.join(process.cwd(), "e2e/fixtures", fileName)));
 	expect(await publicPage.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-	await publicPage.close();
+	const csrf = (await context.cookies()).find(c => c.name === "csrf_token")!.value;
+	expect((await context.request.delete(`/api/share-links?id=${share.id}`, { headers: { "x-csrf-token": csrf } })).status()).toBe(200);
+	expect((await visitor.request.get(`/api/share/${token}`)).status()).toBe(404);
+	} finally { await visitor.close(); }
 	await shareResult.getByRole("button", { name: /^完成$|^Done$/i }).click();
 	await expect(shareResult).toBeHidden();
 

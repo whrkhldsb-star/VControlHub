@@ -8,6 +8,7 @@ import { timeDelivery } from "@/lib/monitoring/runtime-metrics";
 import { backgroundCopyLocale } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 import { renderNotificationFallback, type NotificationMessage } from "./message";
+import { serverUiT } from "@/lib/i18n/ui-catalogs.server";
 import { permissionHoldersWhere } from "@/lib/auth/permission-holders";
 
 import { currentRecipient, customerInbox, getVisibleNotificationForPush, inboxWhere, PLATFORM_ANNOUNCEMENT, protectedNotice, pushPayload, readUnreadCount, type StoredNotification } from "./inbox";
@@ -68,7 +69,7 @@ export type CreateNotificationInput = NotificationContent & {
  * trigger the notice.
  */
 export function notificationContentData(content: NotificationContent) {
-	const fallback = content.notice ? renderNotificationFallback(content.notice, backgroundCopyLocale() ?? "zh") : null;
+	const fallback = content.notice ? renderNotificationFallback(content.notice, backgroundCopyLocale() ?? "zh", serverUiT) : null;
 	return {
 		title: content.title ?? fallback?.title ?? "",
 		message: content.message ?? fallback?.message ?? "",

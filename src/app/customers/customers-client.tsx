@@ -1,5 +1,7 @@
 "use client";
 
+import { Pagination } from "@/components/pagination";
+
 import { useCallback, useEffect, useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
@@ -76,6 +78,14 @@ export function CustomersClient() {
 	const canManageUsers = can("user:manage");
 	const [customers, setCustomers] = useState<Customer[] | null>(null);
 	const [deletedCustomers, setDeletedCustomers] = useState<Customer[]>([]);
+	const [search, setSearch] = useState("");
+	const [page, setPage] = useState(1);
+	const [deletedPage, setDeletedPage] = useState(1);
+	const matches = (customer: Customer) => [customer.name, customer.slug].some(text => text.toLowerCase().includes(search.trim().toLowerCase()));
+	const matching = (customers ?? []).filter(matches), matchingDeleted = deletedCustomers.filter(matches);
+	const size = 16;
+	const clamp = (n: number, length: number) => Math.min(n, Math.max(1, Math.ceil(length / size)));
+	const current = clamp(page, matching.length), currentDeleted = clamp(deletedPage, matchingDeleted.length);
 	const [loadError, setLoadError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [form, setForm] = useState<FormState | null>(null);
@@ -251,6 +261,9 @@ export function CustomersClient() {
 					</ActionButton>
 				) : null}
 			</PageHeader>
+			<nav aria-label={t("customersPage.title")} className="flex flex-wrap gap-4 text-sm underline">
+				<a href="#customer-directory">{t("customersPage.listTitle")}</a><a href="#customer-identity-templates">{t("identityTemplatesPage.title")}</a>
+			</nav>
 
 			{form !== null && (
 				<SurfacePanel
@@ -301,6 +314,8 @@ export function CustomersClient() {
 			) : null}
 
 			{loadError && <Notice tone="danger" action={{ label: t("common.retry"), onClick: () => void load() }}>{loadError}</Notice>}
+			<label id="customer-directory" className="ui-label grid scroll-mt-24 gap-1">{t("ux.findCustomers")}
+				<input type="search" className={UI_INPUT} value={search} onChange={e => { setSearch(e.target.value); setPage(1); setDeletedPage(1); }} /></label>
 
 			<ListPanel
 				title={t("customersPage.listTitle")}
@@ -317,7 +332,8 @@ export function CustomersClient() {
 					/>
 				) : undefined}
 			>
-				{(customers ?? []).map((customer) => (
+				{customers && customers.length > 0 && !matching.length && <EmptyState title={t("ux.noMatches")} action={<ActionButton onClick={() => setSearch("")}>{t("common.clear")}</ActionButton>} />}
+				{matching.slice((current - 1) * size, current * size).map((customer) => (
 					<ListRow key={customer.id} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
 						<div className="min-w-0">
 							<div className="flex flex-wrap items-center gap-2">
@@ -340,12 +356,13 @@ export function CustomersClient() {
 						</div>
 					</ListRow>
 				))}
+				{matching.length > size && <Pagination page={current} pageSize={size} totalItems={matching.length} onPageChange={setPage} />}
 			</ListPanel>
 
 			{deletedCustomers.length > 0 && (
 				<Disclosure title={t("customersPage.deletedTitle")} count={deletedCustomers.length} description={t("customersPage.deletedHint")}>
 					<ul className="divide-y divide-[var(--border-subtle)]">
-						{deletedCustomers.map((customer) => (
+						{matchingDeleted.slice((currentDeleted - 1) * size, currentDeleted * size).map((customer) => (
 							<li key={customer.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
 								<div className="min-w-0 text-sm">
 									<span className="whitespace-pre-wrap break-words font-medium text-[var(--text-primary)]">{customer.name}</span>
@@ -357,10 +374,12 @@ export function CustomersClient() {
 							</li>
 						))}
 					</ul>
+					{!matchingDeleted.length && <p>{t("ux.noMatches")}</p>}
+					{matchingDeleted.length > size && <Pagination page={currentDeleted} pageSize={size} totalItems={matchingDeleted.length} onPageChange={setDeletedPage} />}
 				</Disclosure>
 			)}
 
-			<IdentityTemplatesSection />
+			<div id="customer-identity-templates" tabIndex={-1} className="scroll-mt-24"><IdentityTemplatesSection /></div>
 
 			{membersOf && <CustomerMembersDialog customer={membersOf} onClose={() => setMembersOf(null)} onChanged={load} />}
 

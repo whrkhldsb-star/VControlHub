@@ -207,7 +207,7 @@ export const PlaybookCard = memo(function PlaybookCard({
             </>
           )}
           {canManage && (
-            <ActionButton variant="outline" onClick={() => onEdit(playbook)} disabled={editDisabled}
+            <ActionButton id={`edit-playbook-${playbook.id}`} variant="outline" onClick={() => onEdit(playbook)} disabled={editDisabled}
               title={editDisabled ? t("playbooksPage.action.editBusy") : undefined}>
               {t("playbooksPage.action.edit")}
             </ActionButton>

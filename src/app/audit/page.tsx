@@ -68,6 +68,7 @@ export default async function AuditPage({ searchParams }: AuditPageProps) {
 	return (
 		<PageShell>
 			<PageHeader eyebrow={t("auditPage.eyebrow", locale)} title={copy.title} description={copy.description} />
+			<a href="#audit-results" className="mb-3 inline-block text-sm underline xl:hidden">{t("ux.jumpResults", locale)}</a>
 
 						{statsFailed && (
 						<Notice tone="warning" className="mb-6">{t("audit.page.statsUnavailable", locale)}</Notice>

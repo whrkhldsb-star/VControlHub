@@ -28,6 +28,12 @@ const item: MediaItem = {
   },
 };
 
+const openActions = () => userEvent.click(screen.getByRole("button", { name: /更多操作/ }));
+async function editTags() {
+  await openActions();
+  await userEvent.click(screen.getByRole("menuitem", { name: "编辑标签" }));
+}
+
 describe("MediaItemCard", () => {
   it("renders a video cover from the media stream endpoint", () => {
     render(<MediaItemCard item={item} canManage />);
@@ -53,19 +59,20 @@ describe("MediaItemCard", () => {
     expect(screen.getByRole("link", { name: /song\.mp3 音频预览/ })).toHaveTextContent("音频预览");
   });
 
-  it("opens media-owned player while keeping download and source-file actions", () => {
+  it("opens media-owned player while keeping download and source-file actions", async () => {
     render(<MediaItemCard item={item} canManage />);
 
-    const preview = screen.getByRole("link", { name: /预览\/播放/ });
+    await openActions();
+    const preview = screen.getByRole("menuitem", { name: /预览\/播放/ });
     expect(preview).toHaveAttribute("href", "/media/m_1?from=%2Fmedia");
 
-    const download = screen.getByRole("link", { name: /下载/ });
+    const download = screen.getByRole("menuitem", { name: /下载/ });
     expect(download).toHaveAttribute(
       "href",
       "/api/storage/sftp-download?nodeId=node_sftp&path=movies%2F2026%2Fmovie.mp4&download=1",
     );
 
-    const source = screen.getByRole("link", { name: /源文件/ });
+    const source = screen.getByRole("menuitem", { name: /源文件/ });
     expect(source).toHaveAttribute(
       "href",
       "/files?path=movies%2F2026&nodeId=node_sftp&q=movie.mp4",
@@ -79,15 +86,18 @@ describe("MediaItemCard", () => {
     expect(screen.getByRole("img", { name: "已收藏" })).toBeInTheDocument();
   });
 
-  it("returns to and navigates within the list it was opened from", () => {
+  it("returns to and navigates within the list it was opened from", async () => {
     render(<MediaItemCard item={item} canManage listHref="/media?type=video&q=demo&page=3" />);
-    expect(screen.getByRole("link", { name: /预览\/播放/ })).toHaveAttribute("href", "/media/m_1?from=%2Fmedia%3Ftype%3Dvideo%26q%3Ddemo%26page%3D3");
+    await openActions();
+    expect(screen.getByRole("menuitem", { name: /预览\/播放/ })).toHaveAttribute("href", "/media/m_1?from=%2Fmedia%3Ftype%3Dvideo%26q%3Ddemo%26page%3D3");
   });
 
-  it("offers image-bed publishing only for stored images", () => {
+  it("offers publishing to a read-only user with the publish grant, without tag management", async () => {
     render(<MediaItemCard item={{ ...item, mediaType: "image", mimeType: "image/png", name: "photo.png", relativePath: "images/photo.png" }} canManage={false} canPublish />);
 
-    expect(screen.getByRole("button", { name: /图床外链/ })).toBeInTheDocument();
+    await openActions();
+    expect(screen.getByRole("menuitem", { name: /图床外链/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "编辑标签" })).toBeNull();
   });
 
   it("says the published link is copied only when it was", async () => {
@@ -101,14 +111,16 @@ describe("MediaItemCard", () => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
       (document as { execCommand?: unknown }).execCommand = () => false;
       const first = render(<MediaItemCard item={image} canManage={false} canPublish />);
-      await userEvent.click(screen.getByRole("button", { name: /图床外链/ }));
+      await openActions();
+      await userEvent.click(screen.getByRole("menuitem", { name: /图床外链/ }));
       expect(await screen.findByText(/外链已生成/)).toHaveTextContent(`外链已生成:${window.location.origin}/i/abc.png`);
       first.unmount();
 
       const writeText = vi.fn(async () => undefined);
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
       render(<MediaItemCard item={image} canManage={false} canPublish />);
-      await userEvent.click(screen.getByRole("button", { name: /图床外链/ }));
+      await openActions();
+      await userEvent.click(screen.getByRole("menuitem", { name: /图床外链/ }));
       expect(await screen.findByText(/外链已生成并复制/)).toBeInTheDocument();
       expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/i/abc.png`);
     } finally {
@@ -134,6 +146,7 @@ describe("MediaItemCard", () => {
     vi.mocked(csrfFetch).mockReset();
     vi.mocked(csrfFetch).mockResolvedValue({} as never);
     render(<MediaItemCard item={{ ...item, tags: [] }} canManage />);
+    await editTags();
     await userEvent.click(screen.getByText("添加标签"));
     const input = screen.getByRole("textbox", { name: "新标签名" });
     await userEvent.type(input, "gong");
@@ -156,6 +169,7 @@ describe("MediaItemCard", () => {
       pending.push({ body: JSON.parse(String(init?.body)), settle: (ok) => (ok ? resolve({} as never) : reject(new Error("HTTP 500"))) });
     }) as never);
     render(<MediaItemCard item={{ ...item, tags: ["alpha"] }} canManage />);
+    await editTags();
 
     // The control names the tag it removes (it was "删除" for every tag).
     await userEvent.click(screen.getByRole("button", { name: "移除标签 #alpha" }));

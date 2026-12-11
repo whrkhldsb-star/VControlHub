@@ -131,9 +131,10 @@ test("populated provider forms stay usable at narrow widths and short heights", 
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const csrf = (await context.cookies()).find((cookie) => cookie.name === "csrf_token")!.value;
+  const name = `Dense dialog fixture ${randomUUID()}`;
   const created = await page.request.post("/api/ai/providers", {
     headers: { "X-CSRF-Token": csrf }, data: {
-      name: "Dense dialog fixture", type: "OPENAI_COMPATIBLE", apiKey: "fixture-key-unused",
+      name, type: "OPENAI_COMPATIBLE", apiKey: "fixture-key-unused",
       baseUrl: "https://example.com/v1", defaultModel: "fixture-model", availableModels: ["fixture-model"], isDefault: false,
     },
   });
@@ -149,7 +150,7 @@ test("populated provider forms stay usable at narrow widths and short heights", 
       await page.goto("/ai");
       await page.getByRole("button", { name: /^(提供商管理|Provider management)$/ }).click();
       const dialog = page.getByRole("dialog", { name: /AI.*(提供商管理|provider management)/ });
-      await dialog.getByRole("button", { name: /(?:编辑|Edit) Dense dialog fixture/ }).click();
+      await dialog.getByRole("button", { name: new RegExp(`(?:编辑|Edit) ${name}$`) }).click();
       await dialog.getByLabel(/^(名称|Name)$/).fill("Dense dialog fixture with a long provider name for repeated operations");
       for (const viewport of viewports) {
         await page.setViewportSize(viewport);

@@ -112,7 +112,11 @@ export async function claimNextJob(options: ClaimJobOptions) {
       // written — the tick workers' own fresh job, claimed one tick late. Two
       // claimers still exclude each other; the claim changes no key column.
       const rows = await tx.$queryRaw<Array<{ id: string }>>`
-        SELECT j.id FROM jobs j
+        WITH running AS MATERIALIZED (
+          SELECT r."teamId", CASE WHEN r."teamId" IS NULL THEN r."createdBy" END AS owner, count(*) AS n
+          FROM jobs r WHERE ${active} GROUP BY 1, 2
+        ) SELECT j.id FROM jobs j LEFT JOIN running ON running."teamId" IS NOT DISTINCT FROM j."teamId"
+          AND running.owner IS NOT DISTINCT FROM (CASE WHEN j."teamId" IS NULL THEN j."createdBy" END)
         WHERE j.attempts < j."maxAttempts"
           AND (
             (j.status = 'PENDING' AND j."availableAt" <= ${now})
@@ -120,9 +124,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
           )
           ${typeClause} ${userBudget} ${nodeBudget}
         ORDER BY (j.priority::numeric + floor(greatest(extract(epoch FROM (${now}::timestamp - j."availableAt")), 0) / ${agingSeconds})) DESC,
-          (SELECT count(*) FROM jobs r WHERE ${active}
-            AND ((j."teamId" IS NOT NULL AND r."teamId" = j."teamId")
-              OR (j."teamId" IS NULL AND r."teamId" IS NULL AND r."createdBy" IS NOT DISTINCT FROM j."createdBy"))) ASC,
+          coalesce(running.n, 0) ASC,
           j."availableAt" ASC, j."createdAt" ASC, j.id ASC
         FOR NO KEY UPDATE OF j SKIP LOCKED
         LIMIT 1

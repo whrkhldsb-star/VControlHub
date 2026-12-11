@@ -79,8 +79,8 @@ function renderParts(code: string, params: NotificationParams, translate: Transl
 }
 
 /** Stored text for a new row, in the default locale. */
-export function renderNotificationFallback(notice: NotificationMessage, locale: Locale = "zh") {
-	const parts = renderParts(notice.code, notice.params ?? {}, (key, vars) => browserT(key, locale, vars));
+export function renderNotificationFallback(notice: NotificationMessage, locale: Locale = "zh", translate = browserT) {
+	const parts = renderParts(notice.code, notice.params ?? {}, (key, vars) => translate(key, locale, vars));
 	return { title: parts.title ?? notice.code, message: parts.message ?? "" };
 }
 

@@ -1,10 +1,11 @@
 import { expect, test, type Request } from "@playwright/test";
 import { Client } from "pg";
 import { createRequire } from "node:module";
+import { randomUUID } from "node:crypto";
 import { installDirectSession } from "./helpers/direct-session";
 
 const nodeRequire = createRequire(`${process.cwd()}/package.json`);
-const fixturePrefix = "e2e-ui-upgrade-";
+const fixturePrefix = `e2e-ui-upgrade-${randomUUID()}-`;
 
 // These visual fixtures intercept diagnostics. Keep service workers out of the
 // interception path; server-inventory/authenticated-flow cover normal PWA use.
@@ -19,10 +20,10 @@ async function fixtures(create: boolean) {
   const client = new Client({ connectionString: url.toString() });
   await client.connect();
   try {
-    await client.query('DELETE FROM servers WHERE id LIKE $1', [`${fixturePrefix}%`]);
+    if (!create) await client.query('DELETE FROM servers WHERE id = ANY($1::text[])', [Array.from({ length: 25 }, (_, i) => fixturePrefix + (i + 1))]);
     // In the customer the signed-in account works in: a selected customer shows only its own servers.
     if (create) await client.query(`INSERT INTO servers (id, name, host, port, username, password, tags, enabled, "connectionType", "managementMode", "teamId", "createdAt", "updatedAt")
-      SELECT $1 || n, 'UI sample ' || lpad(n::text, 2, '0'), '192.0.2.' || n, 22, 'root', 'e2e-unused', ARRAY['ui-sample', CASE WHEN n = 25 THEN 'unique-tag' ELSE 'standard' END],
+      SELECT $1 || n, 'UI sample ' || lpad(n::text, 2, '0'), '192.0.2.' || n, 22, 'root', 'e2e-unused', ARRAY[$1, CASE WHEN n = 25 THEN $1 || 'unique' ELSE 'standard' END],
       n % 2 = 0, 'PASSWORD', 'DIRECT', (SELECT "currentTeamId" FROM "User" WHERE username = $2), NOW(), NOW() FROM generate_series(1,25) n`,
       [fixturePrefix, process.env.E2E_DIRECT_USER ?? process.env.E2E_USER ?? "vcontrolhub_e2e"]);
   } finally { await client.end(); }
@@ -43,15 +44,15 @@ test.beforeEach(async ({ context, page }) => {
 test("inventory filters span all pages and keyboard tabs have named panels", async ({ page }) => {
   await page.goto("/servers");
   const search = page.getByRole("searchbox", { name: /搜索名称|Search name/ });
-  await search.fill("ui-sample");
+  await search.fill(fixturePrefix);
   await search.press("Enter");
-  await expect(page).toHaveURL(/query=ui-sample/);
+  await expect(page).toHaveURL(new RegExp(`query=${fixturePrefix}`));
   await expect(page.locator("[data-server-card]")).toHaveCount(12);
   await page.getByRole("button", { name: /下一页|^Next$/ }).click();
   await expect(page.getByRole("spinbutton", { name: /页码|Page number/ })).toHaveValue("2");
-  await search.fill("unique-tag");
+  await search.fill(`${fixturePrefix}unique`);
   await search.press("Enter");
-  await expect(page).toHaveURL(/query=unique-tag/);
+  await expect(page).toHaveURL(new RegExp(`query=${fixturePrefix}unique`));
   await expect(page.locator("[data-server-card]")).toHaveCount(1);
   await expect(page.getByRole("heading", { name: "UI sample 25" })).toBeVisible();
   await page.getByRole("combobox", { name: /节点状态|Node status/ }).selectOption("enabled");
@@ -111,9 +112,9 @@ for (const locale of ["zh", "en"]) for (const theme of ["dark", "light"]) for (c
       await page.evaluate(() => document.fonts.ready);
       if (route === "servers") {
         const search = page.getByRole("searchbox", { name: /搜索名称|Search name/ });
-        await search.fill("ui-sample");
+        await search.fill(fixturePrefix);
         await search.press("Enter");
-        await expect(page).toHaveURL(/query=ui-sample/);
+        await expect(page).toHaveURL(new RegExp(`query=${fixturePrefix}`));
         await expect(page.locator("[data-server-card]")).toHaveCount(12);
       } else if (route === "settings") {
         // The densest of the system tabs: runtime parameters with their risk marks.

@@ -106,6 +106,7 @@ export default async function RootLayout({
 	return (
 		<html
 			lang={initialLocale === "zh" ? "zh-CN" : "en"}
+			data-locale={initialLocale}
 			className={`${geistSans.variable} ${geistMono.variable} h-full antialiased ${initialTheme === "light" ? "light" : ""}`}
 			data-preferences-user={session?.userId ?? ""}
 			data-preferences-team={session?.currentTeamId ?? ""}

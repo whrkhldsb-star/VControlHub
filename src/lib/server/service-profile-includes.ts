@@ -105,9 +105,10 @@ export async function serverCommandCounts(servers: { id: string; teamId?: string
   const owners = await resolveCommandBodyOwners(derived);
   const hiddenTitles = new Set(derived.filter(r => !canReadCommandBody(session?.userId ?? "", owners.get(r.id) ?? null, false)).map(r => r.id));
   for (const server of servers) counts.set(server.id, { total: 0, pending: 0, hiddenTitles });
+  const teams = Map.groupBy(servers, server => server.teamId ?? null);
   const groups = await prisma.commandTarget.groupBy({
-    by: ["serverId", "status"], where: { OR: servers.map(server => ({
-      serverId: server.id, commandRequest: { teamId: server.teamId ?? null },
+    by: ["serverId", "status"], where: { OR: [...teams].map(([teamId, members]) => ({
+      serverId: { in: members.map(server => server.id) }, commandRequest: { teamId },
     })) }, _count: { _all: true },
   });
   for (const group of groups) {

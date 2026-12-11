@@ -56,6 +56,11 @@ import { I18nProvider } from "@/lib/i18n/provider";
 
 const header = { title: "告警规则" };
 
+async function ruleAction(user: ReturnType<typeof userEvent.setup>, rule: string, name: string) {
+	await user.click(screen.getByRole("button", { name: `${rule} 的更多操作` }));
+	return screen.getByRole("menuitem", { name });
+}
+
 function wrap(ui: React.ReactElement) {
 	return (
 		<I18nProvider initialLocale="zh">
@@ -227,11 +232,11 @@ describe("alert rules client", () => {
 			throw new Error("告警规则更新失败");
 		});
 
-		await user.click(screen.getByRole("button", { name: "暂停" }));
+		await user.click(await ruleAction(user, "CPU overload", "暂停"));
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("告警规则更新失败");
 		expect(screen.getByText("CPU overload")).toBeInTheDocument();
-		expect(screen.getByRole("button", { name: "暂停" })).toBeEnabled();
+		expect(await ruleAction(user, "CPU overload", "暂停")).toBeEnabled();
 	});
 
 	it("uses an in-app confirmation before deleting an alert rule", async () => {
@@ -255,7 +260,7 @@ describe("alert rules client", () => {
 			createdAt: "2026-01-01T00:00:00.000Z",
 		}]} servers={[]} canManage={true} />));
 
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await ruleAction(user, "Disk full", "删除"));
 
 		expect(nativeConfirm).not.toHaveBeenCalled();
 		expect(screen.getByRole("dialog", { name: "删除告警规则" })).toHaveTextContent("Disk full");
@@ -265,7 +270,7 @@ describe("alert rules client", () => {
 		expect(screen.queryByRole("dialog", { name: "删除告警规则" })).not.toBeInTheDocument();
 		expect(vi.mocked(csrfFetch).mock.calls.some((call) => String(call[0]).includes("?id=rule1"))).toBe(false);
 
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await ruleAction(user, "Disk full", "删除"));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
 		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/alert-rules?id=rule1", { method: "DELETE" }));
@@ -295,7 +300,7 @@ describe("alert rules client", () => {
 			throw new Error("告警规则删除失败");
 		});
 
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await ruleAction(user, "Disk full", "删除"));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
 		// Said in the dialog that asked, once: on the page it sat behind that dialog.
@@ -308,7 +313,7 @@ describe("alert rules client", () => {
 		// Cancelled: the failure of a deletion that was given up does not stay on the page or reappear in the next dialog.
 		await user.click(within(dialog).getByRole("button", { name: "取消" }));
 		expect(screen.queryByText("告警规则删除失败")).toBeNull();
-		await user.click(screen.getByRole("button", { name: "删除" }));
+		await user.click(await ruleAction(user, "Disk full", "删除"));
 		expect(within(screen.getByRole("dialog", { name: "删除告警规则" })).queryByText("告警规则删除失败")).toBeNull();
 	});
 
@@ -355,7 +360,7 @@ describe("alert rules client", () => {
 			],
 		}));
 
-		await user.click(screen.getByRole("button", { name: "测试发送" }));
+		await user.click(await ruleAction(user, "Webhook rule", "测试发送"));
 
 		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(
 			"/api/alert-rules",
@@ -394,9 +399,48 @@ describe("alert rules client", () => {
 			throw new Error("Webhook 不可达");
 		});
 
-		await user.click(screen.getByRole("button", { name: "测试发送" }));
+		await user.click(await ruleAction(user, "Webhook rule", "测试发送"));
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("Webhook 不可达");
-		expect(screen.getByRole("button", { name: "测试发送" })).toBeEnabled();
+		expect(await ruleAction(user, "Webhook rule", "测试发送")).toBeEnabled();
+	});
+
+	it("filters and paginates large rule sets without offering starter-rule creation on an empty search", async () => {
+		const user = userEvent.setup();
+		const manyRules = Array.from({ length: 20 }, (_, i) => ({
+			id: `rule_${i}`,
+			name: `Rule #${i}`,
+			metric: i === 19 ? "disk_usage" : "cpu_usage",
+			operator: "gte" as const,
+			threshold: 90,
+			durationSeconds: 0,
+			serverIds: [],
+			notifyChannels: ["in_app"],
+			webhookConfigured: false,
+			cooldownMinutes: 10,
+			playbookIds: [],
+			escalationMinutes: 30,
+			onCallUserIds: [],
+			silenceWindows: [],
+			enabled: i % 2 === 0,
+			lastTriggeredAt: null,
+			createdAt: "2026-01-01T00:00:00.000Z",
+		}));
+
+		render(wrap(<AlertRuleListClient header={header} rules={manyRules} servers={[]} canManage />));
+		expect(screen.getByText("Rule #0")).toBeInTheDocument();
+		expect(screen.queryByText("Rule #19")).not.toBeInTheDocument();
+
+		const finder = screen.getByLabelText("按名称、指标或状态查找规则");
+		await user.type(finder, "Rule #19");
+		expect(screen.getByText("Rule #19")).toBeInTheDocument();
+		expect(screen.queryByText("Rule #0")).not.toBeInTheDocument();
+
+		await user.clear(finder);
+		await user.type(finder, "nonexistent-rule-xyz");
+		expect(screen.getByText("没有匹配结果")).toBeInTheDocument();
+		expect(screen.queryByRole("button", { name: /默认|starter/i })).not.toBeInTheDocument();
+		await user.click(screen.getByRole("button", { name: "清除" }));
+		expect(screen.getByText("Rule #0")).toBeInTheDocument();
 	});
 });

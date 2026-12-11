@@ -1,6 +1,10 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? "http://127.0.0.1:3000";
+const devURL = "http://127.0.0.1:3000";
+const baseURL = process.env.PLAYWRIGHT_BASE_URL ?? devURL;
+const startDevServer = !/^(?:1|true|yes|on)$/i.test(process.env.PLAYWRIGHT_SKIP_WEB_SERVER?.trim() ?? "")
+	&& [devURL, "http://localhost:3000"].includes(new URL(baseURL).origin);
+const view = process.env.T4_VIEW;
 const enableCrossBrowser = process.env.PLAYWRIGHT_CROSS_BROWSER === "1" || process.env.CI === "true";
 
 export default defineConfig({
@@ -20,7 +24,12 @@ export default defineConfig({
 	projects: [
 		{
 			name: "chromium",
-			use: { ...devices["Desktop Chrome"] },
+			use: {
+				...devices["Desktop Chrome"],
+				...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
+				...(view === "phone" ? { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }
+					: view === "desktop" ? { viewport: { width: 1440, height: 900 } } : {}),
+			},
 		},
 		...(enableCrossBrowser
 			? [
@@ -35,7 +44,7 @@ export default defineConfig({
 				]
 			: []),
 	],
-	webServer: process.env.PLAYWRIGHT_SKIP_WEB_SERVER
+	webServer: !startDevServer
 		? undefined
 		: {
 				command: "npm run dev -- --hostname 127.0.0.1 --port 3000",

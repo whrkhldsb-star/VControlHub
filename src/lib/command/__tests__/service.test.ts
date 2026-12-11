@@ -1935,7 +1935,7 @@ describe("command service execution flow", () => {
     });
     const oldPending = row("old-pending", "PENDING_APPROVAL", "2026-10-01T00:00:00Z");
     const newestDone = {
-      ...row("newest-done", "COMPLETED", "2026-10-28T00:00:00Z"), teamId: "prior", _count: { targets: 73 },
+      ...row("newest-done", "COMPLETED", "2026-10-28T00:00:00Z"), teamId: "prior",
       targets: [{ id: "moved-target", status: "COMPLETED", executionChannel: "SSH", server: { id: "srv-moved", teamId: "next", name: "new owner", host: "example.invalid", port: 22 } }],
       executionLogs: [{ serverId: "srv-moved", summary: "moved server details" }, { serverId: null, summary: "Request completed" }],
     };
@@ -1948,8 +1948,8 @@ describe("command service execution flow", () => {
     const listed = await listCommandRequests();
 
     expect(listed.map((request) => request.id)).toEqual(["newest-done", "also-open", "old-pending"]);
-    expect(listed[0]?.targetCount).toBe(73);
-    expect(mockPrisma.commandRequest.findMany.mock.calls[0]![0].include._count).toEqual({ select: { targets: true } });
+    expect(listed[0]?.targetCount).toBe(1);
+    expect(mockPrisma.commandRequest.findMany.mock.calls[0]![0].include).not.toHaveProperty("_count");
     expect(listed[0]?.targets[0]).toMatchObject({ id: "moved-target", server: null, executionChannel: "SSH" });
     expect(listed[0]?.targetSummary).toEqual(["moved-target · COMPLETED"]);
     expect(listed[0]?.executionLogs.map(log => log.summary)).toEqual(["Request completed"]);

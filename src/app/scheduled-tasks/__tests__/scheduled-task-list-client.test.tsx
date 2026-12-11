@@ -419,4 +419,13 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable
     await actor.click(screen.getByRole("checkbox", { name: "每次运行前需要审批" }));
     expect(screen.queryByText(/每 15 分钟或更短/)).not.toBeInTheDocument();
   });
+
+  it("wraps long command arguments in a bounded expandable block while keeping the verbatim command intact", () => {
+    const longToken = `--token=${"a1b2c3d4".repeat(20)}`;
+    const fullCommand = `curl -fsSL https://deploy.internal/hook ${longToken}`;
+    render(<ScheduledTaskListClient tasks={[{ ...task, command: fullCommand }]} servers={servers} canCreate canManage />);
+    const pre = screen.getByText(fullCommand);
+    expect(pre.tagName).toBe("PRE");
+    expect(pre.closest("details")?.querySelector("summary")).toHaveTextContent("查看完整命令");
+  });
 });

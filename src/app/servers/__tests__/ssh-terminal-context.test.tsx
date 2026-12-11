@@ -82,10 +82,10 @@ describe("terminalReducer", () => {
 });
 
 describe("SshTerminalProvider", () => {
-	it("brings a folded workbench back when a terminal or a remote desktop is opened", () => {
+	it("brings a folded workbench back when a terminal or a remote desktop is opened", async () => {
 		render(<SshTerminalProvider><Opener /></SshTerminalProvider>);
 		click("open-alpha");
-		expect(workbench()).toHaveAttribute("data-minimized", "false");
+		expect(await screen.findByTestId("workbench")).toHaveAttribute("data-minimized", "false");
 		expect(workbench()).toHaveAttribute("data-open-seq", "1");
 
 		click("minimize");

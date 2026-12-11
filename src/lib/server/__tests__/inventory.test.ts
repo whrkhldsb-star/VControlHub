@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 
-const mocks = vi.hoisted(() => ({ raw: vi.fn(), findMany: vi.fn(), commandGroups: vi.fn().mockResolvedValue([]), transaction: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction, server: { findMany: mocks.findMany }, commandTarget: { groupBy: mocks.commandGroups } } }));
+const mocks = vi.hoisted(() => ({ raw: vi.fn(), projection: vi.fn(), targets: vi.fn(), findMany: vi.fn(), commandGroups: vi.fn().mockResolvedValue([]), transaction: vi.fn() }));
+vi.mock("@/lib/db", () => ({ prisma: { $transaction: mocks.transaction, $queryRaw: mocks.projection, server: { findMany: mocks.findMany }, commandTarget: { groupBy: mocks.commandGroups, findMany: mocks.targets } } }));
 vi.mock("@/lib/storage/readable-scope", () => ({ getReadableStorageScope: vi.fn(async () => ({ nodesWithoutGrants: ["visible"], grantRules: [] })) }));
 import { getServerInventory, normalizeInventoryQuery } from "../inventory";
 
@@ -17,6 +17,7 @@ describe("inventory operating-system filtering before pagination", () => {
     // connection otherwise, which pg warns about).
     mocks.transaction.mockImplementation(async (callback) => callback({ $queryRaw: mocks.raw }));
     mocks.findMany.mockResolvedValue([]);
+    mocks.projection.mockResolvedValue([]);
   });
   it("normalizes only supported operating systems", () => {
     for (const operatingSystem of ["WINDOWS", "LINUX", "all"]) expect(normalizeInventoryQuery({ operatingSystem }).operatingSystem).toBe(operatingSystem);
@@ -44,6 +45,7 @@ describe("inventory operating-system filtering before pagination", () => {
       { id: "p", origin: "PLATFORM", teamName: "Acme" },
       { id: "c", origin: "CUSTOMER", teamName: "Acme" },
     ]);
+    mocks.projection.mockResolvedValueOnce([{ id: "p" }, { id: "c" }]);
     const result = await getServerInventory(session);
     expect(result.servers).toEqual([
       expect.objectContaining({ id: "p", profileLocked: true, canTransfer: false, teamName: null }),
@@ -52,10 +54,14 @@ describe("inventory operating-system filtering before pagination", () => {
   });
 
   it("counts the full command history for a reader and hides all command fields for other viewers", async () => {
-    const row = { id: "s", teamId: "team-a", lastCommandSuccessAt: new Date(), lastCommandChannel: "SSH",
-      commandTargets: [{ status: "COMPLETED", commandRequest: { id: "command", title: "maintenance", teamId: "team-a" } }] };
+    const row = { id: "s", teamId: "team-a", lastCommandSuccessAt: new Date(), lastCommandChannel: "SSH" };
     mocks.findMany.mockResolvedValue([row]);
     for (const allowed of [true, false]) {
+      mocks.projection.mockResolvedValueOnce([{ id: "s", teamId: "team-a" }]);
+      if (allowed) {
+        mocks.projection.mockResolvedValueOnce([{ id: "t" }]);
+        mocks.targets.mockResolvedValueOnce([{ id: "t", serverId: "s", status: "COMPLETED", commandRequest: { id: "command", title: "maintenance", teamId: "team-a" } }]);
+      }
       mocks.raw.mockResolvedValueOnce([{ total: 1, matching: 1, enabled: 1, storage: 0 }]).mockResolvedValueOnce([{ id: "s" }]);
       if (allowed) mocks.commandGroups.mockResolvedValueOnce([
         { serverId: "s", status: "COMPLETED", _count: { _all: 9 } }, { serverId: "s", status: "PENDING_APPROVAL", _count: { _all: 4 } },
@@ -66,10 +72,12 @@ describe("inventory operating-system filtering before pagination", () => {
       expect(Boolean(profile!.capabilities.command)).toBe(allowed);
     }
     expect(mocks.commandGroups).toHaveBeenCalledTimes(1);
+    expect(mocks.targets).toHaveBeenCalledTimes(1);
   });
   it("removes denied bindings and redacts remote connection fields on readable drives", async () => {
     mocks.raw.mockResolvedValueOnce([{ total: 2, matching: 2, enabled: 2, storage: 1 }]).mockResolvedValueOnce([{ id: "p" }, { id: "q" }]);
     const node = { id: "visible", teamId: "team-a", host: "storage.example", port: 2022, username: "files", basePath: "/private", publicBaseUrl: "https://private.example" };
+    mocks.projection.mockResolvedValueOnce([{ id: "p", teamId: "team-a" }, { id: "q", teamId: "team-a" }]);
     mocks.findMany.mockResolvedValue([
       { id: "p", teamId: "team-a", publicUrl: node.publicBaseUrl, fileProxyPort: 48163, storageNode: node, agentFileShares: [] },
       { id: "q", teamId: "team-a", publicUrl: node.publicBaseUrl, fileProxyPort: 48163, storageNode: { ...node, id: "denied" }, agentFileShares: [{ teamId: "team-a", node: { id: "denied", teamId: "team-a" } }] },

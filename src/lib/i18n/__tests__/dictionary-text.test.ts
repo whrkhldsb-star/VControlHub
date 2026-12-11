@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { en as apiCopyEn, zh as apiCopyZh } from "@/lib/i18n/dictionaries/api-copy";
-import { browserTranslations } from "@/lib/i18n/browser-translations";
+import { browserTranslations } from "@/lib/i18n/ui-catalogs.server";
 import { serviceTranslations } from "@/lib/i18n/service-translations";
 import { interpolate } from "@/lib/i18n/core";
 

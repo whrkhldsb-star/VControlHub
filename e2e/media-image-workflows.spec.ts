@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import sharp from "sharp";
 import { expect, test, type Page } from "@playwright/test";
@@ -6,10 +7,10 @@ import { installDirectSession } from "./helpers/direct-session";
 import { loginWithCredentials } from "./helpers/login";
 import type { ImageItem } from "../src/app/image-bed/image-bed-types";
 import { inspectDetailLayouts } from "./helpers/detail-layouts";
+import { startMediaScan, waitForMediaScan } from "./helpers/media-scan";
 
 const USER = process.env.E2E_USER ?? "admin";
 const PASS = process.env.E2E_PASS ?? "admin123";
-const filename = `qa-image-${Date.now()}.png`;
 // Network fixtures must bypass Service Worker interception, including WebKit.
 const previewTest = test.extend({ serviceWorkers: "block" });
 
@@ -24,6 +25,7 @@ async function login(page: Page) {
 
 test("media image upload, search, favorite, tag, detail and image-bed publish", async ({ page }, testInfo) => {
 	test.setTimeout(180_000);
+	const filename = `qa-image-${randomUUID()}.png`;
 	await login(page);
 	await page.goto("/media?type=image");
 	const panel = page.getByRole("heading", { name: /图片图床工作区|Image.*workspace/i }).locator("xpath=ancestor::section[1]");
@@ -33,8 +35,7 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 	const buffer = await readFile(path.join(process.cwd(), "public/icon-192x192.png"));
 	await panel.locator('input[type="file"]').setInputFiles({ name: filename, mimeType: "image/png", buffer });
 	await expect(panel.getByRole("status").last()).toContainText(/上传完成|Upload completed/i, { timeout: 30_000 });
-	await page.getByRole("button", { name: /扫描媒体索引|Scan media index/i }).click();
-	await expect(page.getByRole("status").last()).toBeVisible({ timeout: 30_000 });
+	await waitForMediaScan(page.request, (await startMediaScan(page)).id);
 
 	await page.getByRole("searchbox", { name: /搜索媒体|Search media/i }).fill(filename);
 	await page.getByRole("button", { name: /^搜索$|^Search$/i }).click();
@@ -60,6 +61,13 @@ test("media image upload, search, favorite, tag, detail and image-bed publish", 
 
 test("image-bed search, preview, copy controls and delete isolated image", async ({ page }) => {
 	await login(page);
+	const filename = `qa-image-${randomUUID()}.png`;
+	const csrf = (await page.context().cookies()).find(c => c.name === "csrf_token")!.value;
+	const headers = { "x-csrf-token": csrf };
+	const upload = await page.request.post("/api/images/upload", { headers, multipart: { file: { name: filename, mimeType: "image/png", buffer: await readFile("public/icon-192x192.png") } } });
+	expect(upload.status()).toBe(201);
+	const { id } = await upload.json();
+	try {
 	await page.goto("/image-bed");
 	await page.getByRole("searchbox", { name: /图片搜索|Image search/i }).fill(filename);
 	await page.getByRole("button", { name: /^搜索$|^Search$/i }).click();
@@ -72,6 +80,7 @@ test("image-bed search, preview, copy controls and delete isolated image", async
 	await page.getByRole("button", { name: /删除(?:图片)?|Delete image/i }).click();
 	await page.getByRole("dialog", { name: /确认删除图片|Delete image/i }).getByRole("button", { name: /^(确认删除|Delete)$/i }).click();
 	await expect(page.getByText(filename, { exact: true })).toBeHidden();
+	} finally { await page.request.delete(`/api/images/${id}`, { headers }); }
 });
 
 previewTest("image previews preserve decoded aspect ratios and accessible controls across viewport sizes", async ({ page, context, baseURL }, testInfo) => {

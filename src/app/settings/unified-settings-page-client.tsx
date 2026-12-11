@@ -11,17 +11,18 @@ import type { SettingUpdateMetadata } from "@/lib/settings/service";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { replaceBrowserUrl } from "@/lib/browser-history";
 import { PreferencesSettingsContent, PREFERENCES_CATEGORY_SUMMARIES } from "../preferences/preferences-page-client";
-import { SettingsClient } from "./settings-client";
-import { SystemConfigSection } from "./system-config-section";
-import { ApprovalOverridesSection } from "./approval-overrides-section";
+import dynamic from "next/dynamic";
+import { PanelLoading } from "@/components/lazy-panel";
 import { PublicStatusSettingsLink } from "./public-status-settings-link";
-import { SETTINGS_SCHEMA } from "./field-schema";
-import { AI_POLICY_EDITABLE } from "./field-schema-platform-ops";
 import { useSessionGate } from "@/lib/auth/session-context";
-import { EXTRA_SECTION_TITLE_KEYS, TOC_SUBTITLE_KEYS } from "./settings-toc";
+import { AI_POLICY_EDITABLE, DYNAMIC_SECTION_DESCRIPTIONS, EXTRA_SECTION_TITLE_KEYS, TOC_SUBTITLE_KEYS } from "./settings-toc";
 import { DEFAULT_PAGE_OPTIONS, type DefaultPageOption } from "@/lib/preferences/user-preferences";
 import type { ServerPickerOption } from "@/lib/server/option-pages";
 import { UI_INPUT } from "@/lib/ui/classes";
+
+const SettingsClient = dynamic(() => import("./settings-client").then(m => m.SettingsClient), { loading: PanelLoading });
+const SystemConfigSection = dynamic(() => import("./system-config-section").then(m => m.SystemConfigSection), { loading: PanelLoading });
+const ApprovalOverridesSection = dynamic(() => import("./approval-overrides-section").then(m => m.ApprovalOverridesSection), { loading: PanelLoading });
 
 type Props = {
   settings: Record<string, string>;
@@ -131,6 +132,8 @@ export function UnifiedSettingsPageClient({
   const editableAiPolicy = permissions.includes("team:manage") && permissions.includes("ai:ops:manage");
   const [selectedTab, setActiveTab] = useState<SettingsTab>("personal");
   const activeTab = canManage || SELF_SERVICE_TABS.includes(selectedTab) ? selectedTab : "personal";
+  const [visited, setVisited] = useState<ReadonlySet<PlatformTab>>(() => new Set());
+  if (isPlatformTab(activeTab) && !visited.has(activeTab)) setVisited(new Set([...visited, activeTab]));
   const panelId = useId();
   const router = useRouter();
   const [settingsRevision, setSettingsRevision] = useState(0);
@@ -143,32 +146,34 @@ export function UnifiedSettingsPageClient({
   // Set when an address named a section only administrators can open: the page says why it opened the
   // personal tab instead of silently showing something else.
   const [reroutedFrom, setReroutedFrom] = useState<string | null>(null);
-  const navigationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [reveal, setReveal] = useState<{ id: string } | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const cancelNavigation = useCallback(() => {
-    if (navigationTimer.current !== null) clearTimeout(navigationTimer.current);
-    navigationTimer.current = null;
+    setReveal(null);
   }, []);
-  const revealSection = useCallback((sectionId: string, tab: SettingsTab) => {
-    cancelNavigation();
-    navigationTimer.current = setTimeout(() => {
-      navigationTimer.current = null;
-      if (tab !== "personal") window.dispatchEvent(new CustomEvent("vcontrolhub:settings-open-section", { detail: { id: sectionId } }));
-      navigationTimer.current = setTimeout(() => {
-        navigationTimer.current = null;
-        document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 50);
-    }, 80);
-  }, [cancelNavigation]);
+  const revealSection = useCallback((id: string) => setReveal({ id }), []);
+  useEffect(() => {
+    if (!reveal || !contentRef.current) return;
+    const scroll = () => {
+      const element = document.getElementById(reveal.id);
+      if (element) element.scrollIntoView?.({ block: "start", behavior: "instant" });
+      return !!element;
+    };
+    if (scroll()) return;
+    const observer = new MutationObserver(() => { if (scroll()) observer.disconnect(); });
+    observer.observe(contentRef.current, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [reveal]);
 
   const resolveHash = useCallback((hash: string): { tab: SettingsTab; sectionId: string; rerouted?: boolean } | null => {
     const id = hash.replace(/^#/, "");
     if (!id) return null;
     const tab = SECTION_TO_TAB[id];
     if (!tab) return null;
-    if (!canManage && !SELF_SERVICE_TABS.includes(tab)) return { tab: "personal", sectionId: "preferences-default-page", rerouted: true };
+    if ((!canManage && !SELF_SERVICE_TABS.includes(tab)) || (id === APPROVAL_OVERRIDES_SECTION_ID && !canManagePolicyOverrides)) return { tab: "personal", sectionId: "preferences-default-page", rerouted: true };
     const sectionId = EXACT_SECTION_IDS.has(id) ? id : (TAB_HASH_FIRST_SECTION[id] ?? id);
     return { tab, sectionId };
-  }, [canManage]);
+  }, [canManage, canManagePolicyOverrides]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -187,7 +192,7 @@ export function UnifiedSettingsPageClient({
         setReroutedFrom(resolved.rerouted ? window.location.hash.replace(/^#/, "") : null);
         setActiveTab(resolved.tab);
         setActiveSection(resolved.sectionId);
-        revealSection(resolved.sectionId, resolved.tab);
+        revealSection(resolved.sectionId);
       }
     };
 
@@ -219,9 +224,9 @@ export function UnifiedSettingsPageClient({
       if (typeof window !== "undefined") {
         replaceBrowserUrl(`#${sectionId}`);
       }
-      revealSection(sectionId, activeTab);
+      revealSection(sectionId);
     },
-    [activeTab, revealSection],
+    [revealSection],
   );
 
   const tabs = canManage ? TAB_META : TAB_META.filter((tab) => SELF_SERVICE_TABS.includes(tab.id));
@@ -254,23 +259,9 @@ export function UnifiedSettingsPageClient({
         const tocKey = TOC_SUBTITLE_KEYS[id];
         return { id, label: t(extraTitleKey), description: tocKey ? t(tocKey) : undefined };
       }
-      const section = SETTINGS_SCHEMA.find((s) => s.id === id);
-      let description: string | undefined;
-      if (section) {
-        const raw = section.descriptionKey;
-        // descriptionKey may be a dynamic function of settings — use TOC map (e.g. 2fa → twoFactor)
-        if (typeof raw === "string") {
-          description = t(raw);
-        } else {
-          const tocKey = TOC_SUBTITLE_KEYS[id];
-          description =
-            tocKey && t(tocKey) !== tocKey ? t(tocKey) : undefined;
-        }
-      }
       return {
-        id,
-        label: section ? t(section.titleKey) : t("systemConfig.title"),
-        description,
+        id, label: t(`settingsClient.schema.section.${id}.title`),
+        description: DYNAMIC_SECTION_DESCRIPTIONS.has(id) ? t(TOC_SUBTITLE_KEYS[id]!) : t(`settingsClient.schema.section.${id}.description`),
       };
     });
   }, [activeTab, canManage, canManagePolicyOverrides, t]);
@@ -316,6 +307,7 @@ export function UnifiedSettingsPageClient({
       {/* A tab panel only when there are tabs to name it; otherwise the page's own content. */}
       <div
         id={`${panelId}-panel`}
+        ref={contentRef}
         role={showTabs ? "tabpanel" : undefined}
         aria-labelledby={showTabs ? `${panelId}-${activeTab}-tab` : undefined}
         tabIndex={showTabs ? 0 : undefined}
@@ -347,26 +339,26 @@ export function UnifiedSettingsPageClient({
           </div>
 
 
-        <div className={systemTab ? "space-y-5" : "hidden"}>
+        {canManage && visited.size > 0 && <div className={systemTab ? "space-y-5" : "hidden"}>
           <fieldset disabled={refreshingSettings} inert={refreshingSettings} className="min-w-0">
           <SettingsClient
             key={settingsRevision}
             settings={{ ...settings, [AI_POLICY_EDITABLE]: String(editableAiPolicy) }}
             runtimeSettings={runtimeSettings}
-      settingUpdateMetadata={settingUpdateMetadata}
-      canManage={canManage}
-      showCategoryNav={false}
+            settingUpdateMetadata={settingUpdateMetadata}
+            canManage={canManage}
+            showCategoryNav={false}
+            reveal={reveal}
             visibleSectionIds={visibleSectionIds}
           />
           </fieldset>
           {/* The status board has its own page; monitoring settings link to it. */}
           {isPlatformAdmin && activeTab === "data" ? <PublicStatusSettingsLink /> : null}
-          {canManage && <div id="system-config" className={activeTab === SYSTEM_CONFIG_TAB ? "scroll-mt-24" : "hidden"}>
+          {visited.has(SYSTEM_CONFIG_TAB) && <div id="system-config" className={activeTab === SYSTEM_CONFIG_TAB ? "scroll-mt-24" : "hidden"}>
             <SystemConfigSection isPlatformAdmin={isPlatformAdmin} onSettingsImported={refreshImportedSettings} />
           </div>}
-          {/* Mounted only while its tab is open: it loads the rules from the API (admin-only). */}
-          {canManage && canManagePolicyOverrides && activeTab === APPROVAL_OVERRIDES_TAB ? <ApprovalOverridesSection serverOptions={policyPreviewServers} /> : null}
-        </div>
+          {canManagePolicyOverrides && visited.has(APPROVAL_OVERRIDES_TAB) && <div hidden={activeTab !== APPROVAL_OVERRIDES_TAB}><ApprovalOverridesSection serverOptions={policyPreviewServers} /></div>}
+        </div>}
       </SplitPane>
       </div>
     </div>

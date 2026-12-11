@@ -21,5 +21,10 @@ export const TOC_SUBTITLE_KEYS: Record<string, string> = {
 
 /** Settings sections rendered by their own component (not SETTINGS_SCHEMA), with their nav label. */
 export const EXTRA_SECTION_TITLE_KEYS: Record<string, string> = {
+	"system-config": "systemConfig.title",
 	"approval-overrides": "settingsPage.approvalOverrides.title",
 };
+
+export const AI_POLICY_EDITABLE = "$ui.aiPolicyEditable";
+// These descriptions depend on field values in the editor; navigation uses their stable TOC summary.
+export const DYNAMIC_SECTION_DESCRIPTIONS = new Set(["smtp", "telegram", "offsite", "aiOps"]);

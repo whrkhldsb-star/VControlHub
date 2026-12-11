@@ -32,7 +32,7 @@ import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/runtime-settings/dto";
 import type { SettingUpdateMetadata } from "@/lib/settings/service";
-import { isSensitiveKey, MASKED_VALUE } from "@/lib/settings/schema";
+import { isSensitiveKey, MASKED_VALUE } from "@/lib/settings/field-predicates";
 
 import {
   SETTINGS_SCHEMA,
@@ -74,6 +74,7 @@ type Props = {
   showCategoryNav?: boolean;
   /** When set, only sections whose id is in this array are rendered. */
   visibleSectionIds?: string[];
+  reveal?: { id: string } | null;
 };
 
 export function SettingsClient({
@@ -84,6 +85,7 @@ export function SettingsClient({
   twoFactorEnabled = false,
   showCategoryNav = true,
   visibleSectionIds,
+  reveal,
 }: Props) {
   const { t } = useI18n();
   const router = useRouter();
@@ -188,6 +190,13 @@ export function SettingsClient({
   const [openSections, setOpenSections] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(SETTINGS_SCHEMA.map((s) => [s.id, s.defaultOpen])),
   );
+  const [lastReveal, setLastReveal] = useState<typeof reveal>();
+  if (reveal !== lastReveal) {
+    setLastReveal(reveal);
+    if (reveal && SETTINGS_SCHEMA.some(s => s.id === reveal.id)) {
+      setOpenSections(prev => ({ ...prev, [reveal.id]: true }));
+    }
+  }
   // The Turnstile widget's token for the site key being saved: a new or changed pair of keys is saved only with
   // one (the server verifies it with the secret). A token is used up by a save attempt; the widget then renews.
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);

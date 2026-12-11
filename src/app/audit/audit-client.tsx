@@ -394,6 +394,14 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
           </ActionButton>
         </div>
         <div className="flex flex-wrap items-end gap-3">
+          <label className="ui-label grid gap-1 xl:hidden">{t("ux.sortField")}
+            <select className={UI_INPUT} value={sortColumn} onChange={e => patchUrl({ sort: e.target.value, dir: sortDir, page: "1" })}>
+              <option value="time">{t("audit.header.time")}</option><option value="action">{t("audit.header.type")}</option><option value="actor">{t("audit.header.actor")}</option>
+            </select></label>
+          <label className="ui-label grid gap-1 xl:hidden">{t("ux.sortDirection")}
+            <select className={UI_INPUT} value={sortDir} onChange={e => patchUrl({ dir: e.target.value, page: "1" })}>
+              <option value="asc">{t("ux.ascending")}</option><option value="desc">{t("ux.descending")}</option>
+            </select></label>
           <label className="ui-label grid gap-1">
             {t("audit.filter.from")}
             <input
@@ -457,6 +465,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
         <Notice tone="danger" className="mb-4" action={{ label: t("common.retry"), onClick: fetchLogs }}>{error}</Notice>
       ) : null}
 
+      <div id="audit-results" tabIndex={-1} aria-label={t("audit.details")} className="scroll-mt-24">
       {!invalidWindow && <ListPanel title={t("audit.details")} count={data?.total ?? (loading ?"…" : 0)}>
         {/* Said once for both layouts below. */}
         {!loading && error && !data ? loadFailure : null}
@@ -585,7 +594,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
             ))
           )}
         </div>
-      </ListPanel>}
+      </ListPanel>}</div>
 
       <Dialog
         size="lg"

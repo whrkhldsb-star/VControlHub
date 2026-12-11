@@ -648,7 +648,7 @@ describe("alert incidents", () => {
     expect(prismaMock.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead" });
     expect(prismaMock.server.findMany).not.toHaveBeenCalled();
     const [parts, ...values] = prismaMock.$queryRaw.mock.lastCall!;
-    expect(parts.join("?")).toContain("EXISTS");
+    expect(parts.join("?")).toMatch(/i\."serverId" IN \(\s*SELECT s\.id FROM servers s WHERE/);
     expect(values).toContain("team-b");
     expect(prismaMock.alertIncident.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["eligible"] } } }));
   });

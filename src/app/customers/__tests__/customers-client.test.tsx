@@ -199,4 +199,25 @@ describe("CustomersClient", () => {
 		expect(await screen.findByRole("button", { name: "重试" })).toBeInTheDocument();
 		expect(screen.queryByText("还没有客户")).not.toBeInTheDocument();
 	});
+
+	it("filters and paginates large customer directories and exposes section jump links", async () => {
+		const user = userEvent.setup();
+		const many = Array.from({ length: 20 }, (_, i) => ({
+			...acme,
+			id: `team_${i}`,
+			slug: `cust-${i}`,
+			name: `Customer ${i}`,
+		}));
+		vi.mocked(csrfFetch).mockResolvedValue({ teams: many, deletedTeams: [gone] });
+		render();
+
+		expect(await screen.findByText("Customer 0")).toBeInTheDocument();
+		expect(screen.queryByText("Customer 19")).not.toBeInTheDocument();
+		expect(screen.getByRole("link", { name: "身份模板" })).toHaveAttribute("href", "#customer-identity-templates");
+
+		const finder = screen.getByLabelText("按名称或标识查找客户");
+		await user.type(finder, "cust-19");
+		expect(screen.getByText("Customer 19")).toBeInTheDocument();
+		expect(screen.queryByText("Customer 0")).not.toBeInTheDocument();
+	});
 });

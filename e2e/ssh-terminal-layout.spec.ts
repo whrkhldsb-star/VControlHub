@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { Client } from "pg";
+import { randomUUID } from "node:crypto";
 
 import { installDirectSession } from "./helpers/direct-session";
 import { startFakeSshServer } from "./helpers/fake-ssh-server";
@@ -17,8 +18,6 @@ import { encryptServerPassword } from "../src/lib/ssh/ssh-key-crypto";
  * because the browser's first resize arrived before the shell existed.
  */
 test.skip(process.env.E2E_SSH_LAYOUT_LAB !== "1", "set E2E_SSH_LAYOUT_LAB=1 with the app and ssh-ws-proxy running");
-
-const SERVER_ID = "e2e-ssh-layout";
 
 async function layout(page: Page) {
 	return page.evaluate(() => {
@@ -54,18 +53,19 @@ async function expectGridMatchesPty(page: Page, windows: Array<{ cols: number; r
 
 test("terminal grid fits the visible dialog and matches the PTY in every window state", async ({ browser, baseURL }) => {
 	test.setTimeout(300_000);
+	const serverId = `ssh-layout-${randomUUID()}`;
 	const fake = await startFakeSshServer({ username: "layout", password: "layout-pass" });
 	const db = new Client({ connectionString: process.env.DATABASE_URL });
 	await db.connect();
 	try {
 		const team = await db.query<{ currentTeamId: string | null }>(`SELECT "currentTeamId" FROM "User" WHERE username = $1`, [process.env.E2E_DIRECT_USER ?? "admin"]);
-		await db.query(`DELETE FROM servers WHERE id = $1`, [SERVER_ID]);
 		await db.query(
 			`INSERT INTO servers (id, name, host, port, username, "connectionType", password, "hostKeySha256", tags, "teamId", "updatedAt")
-			 VALUES ($1, 'ssh-layout', '127.0.0.1', $2, 'layout', 'PASSWORD', $3, $4, '{}', $5, now())`,
-			[SERVER_ID, fake.port, encryptServerPassword("layout-pass"), fake.fingerprint, team.rows[0]?.currentTeamId ?? null],
+			 VALUES ($1, $1, '127.0.0.1', $2, 'layout', 'PASSWORD', $3, $4, '{}', $5, now())`,
+			[serverId, fake.port, encryptServerPassword("layout-pass"), fake.fingerprint, team.rows[0]?.currentTeamId ?? null],
 		);
 		for (const viewport of [
+			{ width: 1440, height: 900 },
 			{ width: 1366, height: 768 },
 			{ width: 1920, height: 1080 },
 			// sm..lg: the dialog is already 72vh while the frame is not yet lg:min-h-0.
@@ -77,10 +77,10 @@ test("terminal grid fits the visible dialog and matches the PTY in every window 
 			const context = await browser.newContext({ viewport, baseURL, locale: "zh-CN" });
 			await installDirectSession(context);
 			const page = await context.newPage();
-			await page.goto("/servers", { waitUntil: "networkidle" });
+			await page.goto(`/servers?query=${serverId}`);
 			await page.getByRole("tab", { name: /VPS 总览/ }).or(page.getByRole("button", { name: /VPS 总览/ })).first().click();
-			await page.getByText("ssh-layout").first().waitFor();
-			await page.getByRole("button", { name: /SSH 终端|SSH terminal|终端/i }).first().click();
+			const card = page.locator("[data-server-card]").filter({ has: page.getByRole("heading", { name: serverId, exact: true }) });
+			await card.getByRole("button", { name: /SSH 终端|SSH terminal|终端/i }).click();
 			const dialog = page.locator('[data-ssh-terminal-dialog="true"]');
 			await page.locator(".xterm-rows").filter({ hasText: "BOTTOM-ROW" }).waitFor({ timeout: 60_000 });
 			const label = `${viewport.width}x${viewport.height}`;
@@ -102,7 +102,7 @@ test("terminal grid fits the visible dialog and matches the PTY in every window 
 			await context.close();
 		}
 	} finally {
-		await db.query(`DELETE FROM servers WHERE id = $1`, [SERVER_ID]).catch(() => undefined);
+		await db.query(`DELETE FROM servers WHERE id = $1`, [serverId]);
 		await db.end();
 		await fake.close();
 	}

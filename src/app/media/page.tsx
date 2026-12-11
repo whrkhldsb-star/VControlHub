@@ -6,7 +6,6 @@ import {
   listMediaPage,
   listMediaTags,
   listMediaTypeCounts,
-  MEDIA_PAGE_SIZE,
 } from "@/lib/media/service";
 import { LinkPagination } from "@/components/link-pagination";
 import {
@@ -32,6 +31,7 @@ import { ActionButton } from "@/components/action-button";
 import { Badge } from "@/components/ui-primitives";
 import { ButtonLink } from "@/components/action-button";
 export const dynamic ="force-dynamic";
+const MEDIA_PAGE_SIZE = 24;
 type MediaSearchParams = {
   type?: string;
   q?: string;
@@ -108,6 +108,12 @@ export default async function Page({
   const totalCount = imageCount + videoCount + audioCount;
   const modeTitleText = modeTitle(locale, mediaType);
   const modeDescriptionText = modeDescription(locale, mediaType);
+  const pagination = <LinkPagination page={page} pageSize={MEDIA_PAGE_SIZE} total={matchingCount}
+    hrefFor={target => mediaHref({ ...filters, page: target })} labels={{
+      label: t("common.pagination.label", locale), previous: t("common.pagination.previous", locale), next: t("common.pagination.next", locale),
+      range: t("common.pagination.range", locale, { start: matchingCount ? (page - 1) * MEDIA_PAGE_SIZE + 1 : 0,
+        end: Math.min(page * MEDIA_PAGE_SIZE, matchingCount), total: matchingCount }),
+    }} />;
   return (
     <PageShell>
       <PageHeader eyebrow={t("mediaPage.eyebrow", locale)} title={t("mediaPage.title", locale)} description={t("mediaPage.description", locale)}>
@@ -317,6 +323,7 @@ export default async function Page({
           {t(filtered ? "mediaPage.filteredEmpty" : canManageMedia ? "mediaPage.empty" : "mediaPage.readEmpty", locale)}
         </EmptyState>
       )}
+      {matchingCount > MEDIA_PAGE_SIZE && pagination}
       {Array.from(grouped.entries()).map(([serverName, items]) => (
         <section key={serverName} className="mb-6">
 
@@ -343,22 +350,7 @@ export default async function Page({
           </div>
         </section>
       ))}
-      <LinkPagination
-        page={page}
-        pageSize={MEDIA_PAGE_SIZE}
-        total={matchingCount}
-        hrefFor={(target) => mediaHref({ ...filters, page: target })}
-        labels={{
-          label: t("common.pagination.label", locale),
-          range: t("common.pagination.range", locale, {
-            start: matchingCount ? (page - 1) * MEDIA_PAGE_SIZE + 1 : 0,
-            end: Math.min(page * MEDIA_PAGE_SIZE, matchingCount),
-            total: matchingCount,
-          }),
-          previous: t("common.pagination.previous", locale),
-          next: t("common.pagination.next", locale),
-        }}
-      />
+      {pagination}
     </PageShell>
   );
 }

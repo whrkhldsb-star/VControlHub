@@ -4,6 +4,10 @@ import { join } from "node:path";
 import { afterEach, vi } from "vitest";
 
 import { clearDeploymentEnv } from "./deployment-env";
+import { loadBrowserCatalog } from "@/lib/i18n/browser-translations";
+
+// Standalone component and formatter tests have no root layout to await these resources.
+await Promise.all([loadBrowserCatalog("en"), loadBrowserCatalog("zh")]);
 
 // The shell's deployment variables (a secret, the proxy hops, a time zone) changed what the code under test
 // did, so a run from a shell with them exported failed where CI passed. Cleared before the test file loads.

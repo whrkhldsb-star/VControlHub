@@ -1303,7 +1303,6 @@ export async function reviewCommandRequest(
 }
 
 const COMMAND_LIST_INCLUDE = {
-  _count: { select: { targets: true } },
   scheduledTaskRuns: { where: { manual: true }, select: { manual: true }, take: 1 },
   requester: { select: { id: true, username: true, displayName: true } },
   approvals: {
@@ -1449,7 +1448,7 @@ export async function listCommandRequestPage(
     requests: visibleRows.map(row => {
       const linkedConfigAction = configActionsByReqId.get(row.id);
       if (!session) {
-        return mapCommandRequest(row, {
+        return mapCommandRequest({ ...row, _count: { targets: row.targets.length } }, {
           isGlobalAdmin: true,
           configChangePreview: linkedConfigAction ? buildConfigReviewPreview(linkedConfigAction, true) : null,
         });

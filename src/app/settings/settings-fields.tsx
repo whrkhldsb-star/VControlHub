@@ -12,7 +12,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { isSensitiveKey, MASKED_VALUE } from "@/lib/settings/schema";
+import { isSensitiveKey, MASKED_VALUE } from "@/lib/settings/field-predicates";
 import { ActionButton } from "@/components/action-button";
 import { CONTROL_CLASS, Notice, Switch } from "@/components/ui-primitives";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/runtime-settings/dto";

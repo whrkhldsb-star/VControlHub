@@ -523,4 +523,47 @@ describe("ImageBedPage", () => {
       "/api/images/img_private/file",
     );
   });
+
+  it("turns each thumbnail into a single checkbox toggle in batch mode without opening preview, and restores preview on exit", async () => {
+    const user = userEvent.setup();
+    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.startsWith("/api/images/list")) {
+        return {
+          images: [{
+            id: "img_1",
+            filename: "cat.png",
+            mimeType: "image/png",
+            sizeBytes: 1024,
+            album: null,
+            isPublic: true,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            publicUrl: "/api/images/img_1/file",
+          }],
+          total: 1,
+          totalPages: 1,
+        };
+      }
+      throw new Error(`unexpected request: ${url}`);
+    });
+
+    render(<ImageBedPageClient canWrite canDelete />);
+    await screen.findByText("cat.png");
+
+    const batchBtn = screen.getByRole("button", { name: "切换批量模式" });
+    await user.click(batchBtn);
+
+    const toggle = screen.getByRole("checkbox", { name: /cat\.png/ });
+    expectTouchTarget(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    expect(document.querySelector('[data-testid="image-card-overlay"]')).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByText("1.0 KB · image/png")).not.toBeInTheDocument();
+
+    await user.click(batchBtn);
+    expect(screen.queryByRole("checkbox", { name: /cat\.png/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "cat.png" })).toBeInTheDocument();
+  });
 });
