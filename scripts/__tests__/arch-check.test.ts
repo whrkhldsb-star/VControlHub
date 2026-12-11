@@ -158,15 +158,14 @@ describe("arch measure", () => {
   const file = (path: string, overrides: Partial<ScannedFile> = {}): ScannedFile => ({
     path,
     loc: 10,
-    imports: [],
-    auditCommentLines: [],
-    helperDefinitions: [],
-    driverBranches: 0,
-    csrfFetchUses: 0,
-    errorMessageMatches: 0,
-    usesServerDirective: false,
+    ...scanSourceFile(path, ""),
     ...overrides,
   });
+
+  const measured = (sources: Record<string, string>) => {
+    const files = Object.entries(sources).map(([path, text]) => ({ path, loc: countLines(text), ...scanSourceFile(path, text) }));
+    return toBaseline(measure(files, Object.keys(sources))).metrics;
+  };
 
   it("classifies test and production files", () => {
     expect(["src/lib/__tests__/a.ts", "src/app/b.test.tsx", "e2e/c.spec.ts"].every(isTestFile)).toBe(true);
@@ -201,6 +200,96 @@ describe("arch measure", () => {
     expect(metrics["dup.helperDefinitions"]?.items.isRecord).toBe(2);
     expect(metrics["hygiene.auditNamedTests"]?.value).toBe(1);
   });
+
+  it("exempts exactly the four canonical helpers, not other names in their files", () => {
+    const canonical = {
+      "src/lib/type-guards.ts": "export function isRecord() {}",
+      "src/lib/format/bytes.ts": "export function formatBytes() {}",
+      "src/lib/datetime/format.ts": "export const formatTime = () => '';",
+      "src/lib/http/request-cookie.ts": "export function readCookie() {}",
+    };
+    expect(measured(canonical)["dup.helperDefinitions"]?.value).toBe(0);
+    const metrics = measured({
+      ...canonical,
+      "src/lib/type-guards.ts": "export function isRecord() {} function formatTime() {}",
+      "src/lib/http/request-cookie.ts": "export function readCookie() {} function extractCookie() {}",
+      "src/app/page.tsx": "function isRecord() {} const formatBytes = () => '';",
+    });
+    expect(metrics["dup.helperDefinitions"]).toMatchObject({ value: 4, items: { isRecord: 1, formatBytes: 1, formatTime: 1, readCookie: 1 } });
+  });
+
+  it("counts importing files per platform back-edge and keeps composition above both lower layers", () => {
+    const metrics = measured({
+      "src/lib/composition/worker-registry.ts": 'import "../storage/worker"; import "../workers/base";',
+      "src/lib/composition/maintenance-worker.ts": 'import "../backup/service";',
+      "src/lib/workers/start.ts": 'import "../composition/worker-registry"; import "../job/queue";',
+      "src/lib/job/queue.ts": 'import "../db"; import "../storage/service"; import type { T } from "../storage/types";',
+      "src/lib/job/other.ts": 'void import("@/lib/storage/service");',
+      "src/lib/http/util.ts": 'import "@/lib/composition/maintenance-worker";',
+      "src/lib/settings/policy.ts": 'import "../type-guards"; import "../auth/session"; import "../settings/values";',
+      "src/lib/backup/worker.ts": 'import "../job/queue";',
+    });
+    expect(metrics["layers.foundationBackEdges"]?.items).toEqual({ "http -> composition": 1 });
+    expect(metrics["layers.platformBackEdges"]).toMatchObject({ gate: "capped", value: 2 });
+    expect(metrics["layers.platformBackEdges"]?.items).toEqual({ "job -> storage": 2, "workers -> composition": 1 });
+  });
+
+  it("counts wildcard barrels and active-job helper definitions only in src/lib", () => {
+    const metrics = measured({
+      "src/lib/jobs/index.ts": 'export * from "./queues"; export type * from "./types"; export { run } from "./service";',
+      "src/lib/jobs/queues.ts": `
+        async function hasActiveJob() {}
+        const hasActiveCopyJob = async () => true;
+        class Queue { hasActiveScanJob() {} }
+        const hasActiveSyncJob = hasActiveCopyJob;
+        hasActiveJob(); function hasActiveJobs() {}
+      `,
+      "src/components/view.tsx": 'export * from "./views"; function hasActiveJob() {}',
+    });
+    expect(metrics["hygiene.exportStarBarrels"]).toMatchObject({ value: 2, items: { "src/lib/jobs/index.ts": 2 } });
+    expect(metrics["dup.hasActiveJobHelpers"]).toMatchObject({ value: 3, items: { "src/lib/jobs/queues.ts": 3 } });
+  });
+
+  it("distinguishes real error construction and literal comparisons from type guards and other fields", () => {
+    const metrics = measured({
+      "src/app/page.tsx": `
+        throw Object.assign(new Error("boom"), { code: "STOP" });
+        Object.assign(new Error(), details);
+        Object.assign(new TypeError(), details); Object.assign({}, new Error()); other.assign(new Error(), {});
+        if (err?.name === "AbortError" || "LeaseLostError" !== (err as Error).name) stop();
+        if (err.message === "retry" || "stop" === String(err.message)) stop();
+        if (typeof err.message === "string" && err.name === "Alice" && err.message === other.message) more();
+        if (message === "retry" || name === "AbortError" || err.message.includes("err")) more();
+        // err.name === "FakeError"; err.message === "comment";
+      `,
+      "src/lib/service.ts": 'if (err.message === "bad") fail();',
+    });
+    expect(metrics["errors.objectAssignCode"]?.value).toBe(2);
+    expect(metrics["errors.errorNameChecks"]?.value).toBe(2);
+    expect(metrics["errors.errorMessageExact"]?.value).toBe(3);
+    expect(metrics["legacy.errorMessageMatching"]?.value).toBe(1);
+  });
+
+  it("counts Prisma client imports and re-exports per file, including aliases, but permits db's own exports", () => {
+    const metrics = measured({
+      "src/app/page.tsx": 'import type { Prisma } from "@prisma/client"; void import("@prisma/client");',
+      "src/components/card.tsx": 'const client = require("@prisma/client/runtime");',
+      "src/components/list.tsx": 'import "@prisma/client-extra";',
+      "src/lib/db.ts": 'export { prisma } from "./db/client";',
+      "src/lib/db/client.ts": 'import { PrismaClient } from "@prisma/client"; export const prisma = new PrismaClient();',
+      "src/lib/db/index.ts": 'export { prisma } from "./client";',
+      "src/lib/jobs/public.ts": 'export { prisma as client } from "../db"; export { prisma } from "../db";',
+      "src/lib/jobs/index.ts": 'export * from "@/lib/db";',
+      "src/lib/jobs/alias.ts": 'import { prisma as db } from "../db"; export { db };',
+      "src/lib/jobs/client.ts": 'import { prisma } from "../db"; export default prisma;',
+      "src/lib/jobs/dto.ts": 'export type * from "../db"; export { isUniqueViolation } from "../db";',
+      "src/lib/jobs/service.ts": 'import { prisma } from "../db"; export const list = () => prisma.job.findMany();',
+    });
+    expect(metrics["layers.appImportsPrismaClient"]?.items).toEqual({ "src/app/page.tsx": 1, "src/components/card.tsx": 1 });
+    expect(metrics["layers.libReexportsPrisma"]?.items).toEqual({
+      "src/lib/jobs/public.ts": 1, "src/lib/jobs/index.ts": 1, "src/lib/jobs/alias.ts": 1, "src/lib/jobs/client.ts": 1,
+    });
+  });
 });
 
 describe("arch ratchet", () => {
@@ -218,6 +307,32 @@ describe("arch ratchet", () => {
   it("fails on growth, on a new item even when the count is unchanged, and on a grown capped item", () => {
     const result = compareToBaseline([metric("set", "set", { "a.ts": 1, "c.ts": 1 }), metric("capped", "capped", { "big.ts": 901 }), metric("total", "total", { "y.ts": 4 }, 4)], baseline);
     expect(result.regressions.map((delta) => delta.message)).toEqual(["new: c.ts", "big.ts: 900 -> 901", "total: 3 -> 4 (grew: y.ts (+4))"]);
+  });
+
+  const oversized = (items: Record<string, number>) => metric("size.oversizedFiles", "capped", items);
+  const beforeSplit = toBaseline([oversized({ "service.ts": 1500, "other.ts": 650 })]);
+
+  it("accepts renamed or retained split sources even when the number of oversized files increases", () => {
+    const splits: Record<string, number>[] = [
+      { "queries.ts": 600 },
+      { "queries.ts": 600, "commands.ts": 550 },
+      { "service.ts": 800, "queries.ts": 600 },
+    ];
+    for (const items of splits) {
+      const current = [oversized({ ...items, "other.ts": 650 })];
+      const result = compareToBaseline(current, beforeSplit);
+      expect(result.regressions).toEqual([]);
+      expect(result.improvements).toContainEqual(expect.objectContaining({ message: expect.stringContaining("total oversized LOC") }));
+      expect(compareToBaseline(current, toBaseline(current)).improvements).toEqual([]);
+    }
+  });
+
+  it("requires a strict decrease across the whole split and keeps individual caps on surviving files", () => {
+    const check = (items: Record<string, number>) => compareToBaseline([oversized({ "other.ts": 650, ...items })], beforeSplit);
+    expect(check({ "service.ts": 1500, "new.ts": 501 }).regressions).toContainEqual(expect.objectContaining({ message: "new: new.ts (501)" }));
+    expect(check({ "queries.ts": 900, "commands.ts": 600 }).regressions).not.toHaveLength(0);
+    expect(check({ "queries.ts": 901, "commands.ts": 600 }).regressions).not.toHaveLength(0);
+    expect(check({ "queries.ts": 600, "other.ts": 651 }).regressions).toEqual([{ metric: "size.oversizedFiles", message: "other.ts: 650 -> 651" }]);
   });
 
   it("reports unrecorded improvements and lets 'total' items move between files", () => {

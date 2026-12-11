@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { ESLint } from "eslint";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 /**
@@ -13,6 +14,21 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 const repo = path.resolve(".");
 // tsx through node itself: the node_modules/.bin shim is a .cmd on Windows.
 const tsxCli = path.join(repo, "node_modules", "tsx", "dist", "cli.mjs");
+
+it("locks zero-debt rules in the production ESLint config without blocking canonical helpers or test imports", async () => {
+  const eslint = new ESLint({ cwd: repo });
+  const errors = async (filePath: string, code: string) => {
+    const [result] = await eslint.lintText(code, { filePath });
+    return result?.messages.filter((message) => message.severity === 2).map((message) => message.ruleId);
+  };
+  const ui = 'import "@/app/page"; export * from "@/components/ui";';
+  const helper = "export function isRecord() { return true; }";
+  expect(await errors("src/lib/jobs/service.ts", `${ui} ${helper}`)).toEqual(["no-restricted-imports", "no-restricted-imports", "no-restricted-syntax"]);
+  expect(await errors("src/lib/jobs/__tests__/service.test.ts", ui)).toEqual([]);
+  expect(await errors("src/lib/type-guards.ts", helper)).toEqual([]);
+  expect(await errors("src/lib/type-guards.ts", "export const formatTime = () => ''; ")).toEqual(["no-restricted-syntax"]);
+  expect(await errors("src/app/view.tsx", "export const formatSize = formatImageSize;")).toEqual([]);
+});
 
 describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
   let root: string;
@@ -57,5 +73,21 @@ describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {
     const check = run();
     expect(check.status).toBe(1);
     expect(check.stderr).toMatch(/baseline is stale[\s\S]*gone: src\/app\/users\/page\.tsx/);
+  });
+
+  it("records a responsibility split and caps its oversized remainder at the new length", () => {
+    const lines = (count: number) => "doWork();\n".repeat(count);
+    write("src/lib/servers/service.ts", lines(1500));
+    expect(run("--write-baseline").status).toBe(0);
+    write("src/lib/servers/service.ts", lines(450));
+    write("src/lib/servers/queries.ts", lines(600));
+    write("src/lib/servers/commands.ts", lines(400));
+    expect(run().stderr).toMatch(/baseline is stale[\s\S]*total oversized LOC: 1500 -> 600/);
+    expect(run("--write-baseline").status).toBe(0);
+    expect(run().status).toBe(0);
+    write("src/lib/servers/queries.ts", lines(601));
+    const growth = run("--write-baseline");
+    expect(growth.status).toBe(1);
+    expect(growth.stderr).toContain("src/lib/servers/queries.ts: 600 -> 601");
   });
 });

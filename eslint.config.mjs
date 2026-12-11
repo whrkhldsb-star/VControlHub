@@ -2,10 +2,49 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import reactHooks from "eslint-plugin-react-hooks";
+import { CANONICAL_HELPERS, TRACKED_HELPERS } from "./scripts/arch/helpers.mjs";
+
+// Match the production scope of arch:check. Integration tests can import app routes.
+const nonProduction = ["src/test/**", "**/__tests__/**", "**/*.{test,spec}.*", "**/*.d.ts"];
+const extensions = "{js,jsx,mjs,cjs,ts,tsx,mts,cts}";
+
+// A canonical file may define its own helper, but none of the others. Allow imports and aliases.
+function helperRules(allowed) {
+  const names = Object.values(TRACKED_HELPERS).flat().filter((name) => name !== allowed);
+  const helper = `/^(${names.join("|")})$/`;
+  const fn = "/^(ArrowFunctionExpression|FunctionExpression)$/";
+  return {
+    "no-restricted-syntax": ["error", {
+      selector: [
+        `FunctionDeclaration[id.name=${helper}]`,
+        `VariableDeclarator[id.name=${helper}][init.type=${fn}]`,
+        `VariableDeclarator[id.name=${helper}][init.type='CallExpression'][init.arguments.0.type=${fn}]`,
+        `:matches(Property, PropertyDefinition, MethodDefinition):matches([key.name=${helper}], [key.value=${helper}])[value.type=${fn}]`,
+      ].join(", "),
+      message: "Use the shared helper from AGENTS.md §2 instead of defining a local copy.",
+    }],
+  };
+}
 
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    files: [`src/**/*.${extensions}`],
+    ignores: nonProduction,
+    rules: helperRules(),
+  },
+  ...Object.entries(CANONICAL_HELPERS).map(([name, path]) => ({ files: [path], rules: helperRules(name) })),
+  {
+    files: [`src/lib/**/*.${extensions}`],
+    ignores: nonProduction,
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{
+        regex: "^@/(?:app|components)(?:/|$)",
+        message: "src/lib cannot import the UI. Move shared code into src/lib (AGENTS.md §1).",
+      }] }],
+    },
+  },
   {
     plugins: {
       "react-hooks": reactHooks,

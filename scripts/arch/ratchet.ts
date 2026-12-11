@@ -8,7 +8,8 @@
  *               (code may move between files freely).
  *   - "set":    the value is gated and every item must already be in the baseline.
  *   - "capped": like "set", and each item's number (LOC, comment lines, edges)
- *               may not exceed its baseline number.
+ *               may not exceed its baseline number. For size.oversizedFiles the
+ *               budget is oversized LOC, not file count: one file can become two.
  */
 export type Gate = "total" | "set" | "capped";
 
@@ -33,6 +34,11 @@ export const BASELINE_COMMENT =
   "and commit this file with the change. Never raise a number without owner sign-off (see AGENTS.md).";
 
 const MAX_DIAGNOSTICS = 10;
+const OVERSIZED = "size.oversizedFiles";
+
+function budget(metric: BaselineMetric, id: string): number {
+  return id === OVERSIZED ? Object.values(metric.items).reduce((total, loc) => total + loc, 0) : metric.value;
+}
 
 function sortedItems(items: Record<string, number>): Record<string, number> {
   return Object.fromEntries(Object.entries(items).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
@@ -67,17 +73,24 @@ export function compareToBaseline(metrics: readonly Metric[], baseline: Baseline
       comparison.unbaselined.push(metric.id);
       continue;
     }
-    if (metric.value > base.value) {
+    const current = budget(metric, metric.id);
+    const previous = budget(base, metric.id);
+    const label = metric.id === OVERSIZED ? "total oversized LOC" : metric.title;
+    if (current > previous) {
       const where = metric.gate === "total" ? growth(metric.items, base.items) : [];
-      regress(metric.id, `${metric.title}: ${base.value} -> ${metric.value}${where.length ? ` (grew: ${where.join(", ")})` : ""}`);
-    } else if (metric.value < base.value) {
-      improve(metric.id, `${metric.title}: ${base.value} -> ${metric.value}`);
+      regress(metric.id, `${label}: ${previous} -> ${current}${where.length ? ` (grew: ${where.join(", ")})` : ""}`);
+    } else if (current < previous) {
+      improve(metric.id, `${label}: ${previous} -> ${current}`);
     }
     if (metric.gate === "total") continue;
     for (const [item, value] of Object.entries(metric.items)) {
       const cap = base.items[item];
-      if (cap === undefined) regress(metric.id, `new: ${item}${metric.gate === "capped" ? ` (${value})` : ""}`);
-      else if (metric.gate === "capped" && value > cap) regress(metric.id, `${item}: ${cap} -> ${value}`);
+      if (cap === undefined) {
+        // Spend released LOC only once, across the entire split. Existing paths
+        // still have individual caps, even if another file disappeared entirely.
+        if (metric.id === OVERSIZED && current < previous) continue;
+        regress(metric.id, `new: ${item}${metric.gate === "capped" ? ` (${value})` : ""}`);
+      } else if (metric.gate === "capped" && value > cap) regress(metric.id, `${item}: ${cap} -> ${value}`);
       else if (metric.gate === "capped" && value < cap) improve(metric.id, `${item}: ${cap} -> ${value}`);
     }
     for (const item of Object.keys(base.items)) {
@@ -91,10 +104,13 @@ export function formatTable(metrics: readonly Metric[], baseline: Baseline | nul
   const width = Math.max(...metrics.map((metric) => metric.id.length));
   const lines = [`  ${"metric".padEnd(width)}  baseline  current  description`];
   for (const metric of metrics) {
-    const base = baseline?.metrics[metric.id]?.value;
-    const marker = base === undefined ? "?" : metric.value > base ? "+" : metric.value < base ? "-" : " ";
+    const base = baseline?.metrics[metric.id];
+    const current = budget(metric, metric.id);
+    const previous = base && budget(base, metric.id);
+    const marker = previous === undefined ? "?" : current > previous ? "+" : current < previous ? "-" : " ";
+    const loc = metric.id === OVERSIZED ? `; oversized LOC: ${previous ?? "-"} -> ${current}` : "";
     lines.push(
-      `${marker} ${metric.id.padEnd(width)}  ${String(base ?? "-").padStart(8)}  ${String(metric.value).padStart(7)}  ${metric.title}`,
+      `${marker} ${metric.id.padEnd(width)}  ${String(base?.value ?? "-").padStart(8)}  ${String(metric.value).padStart(7)}  ${metric.title}${loc}`,
     );
   }
   return lines;

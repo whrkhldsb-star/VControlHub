@@ -7,17 +7,7 @@
  * stable counts, not type information.
  */
 import ts from "typescript";
-
-/** Helpers that were copy-pasted across domains. Each group should end with one canonical definition. */
-export const TRACKED_HELPERS: Readonly<Record<string, readonly string[]>> = {
-  isRecord: ["isRecord"],
-  isLeaseLostError: ["isLeaseLostError"],
-  getWorkerState: ["getWorkerState"],
-  formatBytes: ["formatBytes"],
-  formatTime: ["formatTime"],
-  formatSize: ["formatSize"],
-  readCookie: ["readCookie", "extractCookie"],
-};
+import { CANONICAL_HELPERS, TRACKED_HELPERS } from "./helpers.mjs";
 
 const HELPER_GROUP = new Map(
   Object.entries(TRACKED_HELPERS).flatMap(([group, names]) => names.map((name) => [name, group] as const)),
@@ -51,16 +41,22 @@ export const AUDIT_COMMENT_PATTERNS: readonly RegExp[] = [
 export type FileFacts = {
   /** Module specifiers: static and dynamic imports, re-exports, `require`, `import("x")` types. */
   imports: string[];
+  exportStars: { from: string; typeOnly: boolean }[];
+  reexportsPrisma: boolean;
   /** Trimmed comment lines that cite an audit finding, round or model. */
   auditCommentLines: string[];
-  /** One entry (the TRACKED_HELPERS group) per local definition of a tracked helper. */
+  /** One entry (the TRACKED_HELPERS group) per non-canonical definition. */
   helperDefinitions: string[];
+  hasActiveJobHelpers: number;
   /** Comparisons of a `*driver` value against a driver string or `StorageDriver.X`. */
   driverBranches: number;
   /** References to `csrfFetch` other than imports, exports and its own declaration. */
   csrfFetchUses: number;
   /** `err.message.includes("...")`-style string matching on error messages. */
   errorMessageMatches: number;
+  objectAssignCode: number;
+  errorNameChecks: number;
+  errorMessageExact: number;
   /** A `'use server'` directive at module or function level. */
   usesServerDirective: boolean;
 };
@@ -121,6 +117,43 @@ function isMessageValue(expression: ts.Expression): boolean {
     return argument !== undefined && isMessageValue(argument);
   }
   return false;
+}
+
+/** Like driver comparisons, reversed operands and negated tests express the same dependency. */
+function countErrorCheck(facts: FileFacts, expression: ts.Expression, literal: ts.Expression): void {
+  const value = unwrap(literal);
+  if (!ts.isStringLiteralLike(value)) return;
+  const property = unwrap(expression);
+  if (ts.isPropertyAccessExpression(property) && property.name.text === "name" && value.text.endsWith("Error")) facts.errorNameChecks++;
+  if (isMessageValue(property)) facts.errorMessageExact++;
+}
+
+/** Catch both direct re-exports and `import { prisma as db }; export { db }`. */
+function reexportsPrisma(source: ts.SourceFile): boolean {
+  const bindings = new Set(["prisma"]);
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly) continue;
+    const names = statement.importClause?.namedBindings;
+    if (!names || !ts.isNamedImports(names)) continue;
+    for (const specifier of names.elements) {
+      if (!specifier.isTypeOnly && specifier.propertyName?.text === "prisma") bindings.add(specifier.name.text);
+    }
+  }
+  const isBinding = (expression: ts.Expression) => {
+    const value = unwrap(expression);
+    return ts.isIdentifier(value) && bindings.has(value.text);
+  };
+  return source.statements.some((statement) => {
+    if (ts.isExportAssignment(statement)) return isBinding(statement.expression);
+    if (ts.isVariableStatement(statement) && statement.modifiers?.some((mod) => mod.kind === ts.SyntaxKind.ExportKeyword)) {
+      return statement.declarationList.declarations.some((decl) => decl.initializer && isBinding(decl.initializer));
+    }
+    if (!ts.isExportDeclaration(statement) || statement.isTypeOnly || !statement.exportClause || !ts.isNamedExports(statement.exportClause)) return false;
+    return statement.exportClause.elements.some((specifier) => {
+      const name = (specifier.propertyName ?? specifier.name).text;
+      return !specifier.isTypeOnly && (specifier.name.text === "prisma" || name === "prisma" || (!statement.moduleSpecifier && bindings.has(name)));
+    });
+  });
 }
 
 const STRING_MATCHERS = new Set(["includes", "startsWith", "endsWith", "match", "matchAll", "search", "indexOf", "lastIndexOf"]);
@@ -207,21 +240,31 @@ export function scanSourceFile(path: string, text: string): FileFacts {
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKindFor(path));
   const facts: FileFacts = {
     imports: [],
+    exportStars: [],
+    reexportsPrisma: reexportsPrisma(source),
     auditCommentLines: auditCommentLines(extractComments(text, source)),
     helperDefinitions: [],
+    hasActiveJobHelpers: 0,
     driverBranches: 0,
     csrfFetchUses: 0,
     errorMessageMatches: 0,
+    objectAssignCode: 0,
+    errorNameChecks: 0,
+    errorMessageExact: 0,
     usesServerDirective: hasUseServerDirective(source.statements),
   };
   const defineHelper = (name: ts.Node | undefined, isFunction: boolean) => {
     if (!isFunction || !name || !(ts.isIdentifier(name) || ts.isStringLiteral(name))) return;
     const group = HELPER_GROUP.get(name.text);
-    if (group) facts.helperDefinitions.push(group);
+    if (group && CANONICAL_HELPERS[name.text] !== path) facts.helperDefinitions.push(group);
+    if (/^hasActive\w*Job$/.test(name.text)) facts.hasActiveJobHelpers++;
   };
   const visit = (node: ts.Node): void => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
       facts.imports.push(node.moduleSpecifier.text);
+      if (ts.isExportDeclaration(node) && (!node.exportClause || ts.isNamespaceExport(node.exportClause))) {
+        facts.exportStars.push({ from: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
+      }
     } else if (ts.isImportEqualsDeclaration(node) && ts.isExternalModuleReference(node.moduleReference) && ts.isStringLiteral(node.moduleReference.expression)) {
       facts.imports.push(node.moduleReference.expression.text);
     } else if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal)) {
@@ -234,6 +277,10 @@ export function scanSourceFile(path: string, text: string): FileFacts {
       if (ts.isPropertyAccessExpression(node.expression)) {
         const method = node.expression.name.text;
         const target = node.expression.expression;
+        if (method === "assign" && ts.isIdentifier(target) && target.text === "Object" && first && node.arguments.length > 1) {
+          const value = unwrap(first);
+          if (ts.isNewExpression(value) && ts.isIdentifier(value.expression) && value.expression.text === "Error") facts.objectAssignCode++;
+        }
         if (STRING_MATCHERS.has(method) && isMessageValue(target)) facts.errorMessageMatches++;
         if ((method === "test" || method === "exec") && first && isMessageValue(first)) facts.errorMessageMatches++;
         if (method === "includes" && first && isDriverValue(first)) {
@@ -242,6 +289,8 @@ export function scanSourceFile(path: string, text: string): FileFacts {
         }
       }
     } else if (ts.isBinaryExpression(node) && EQUALITY.has(node.operatorToken.kind)) {
+      countErrorCheck(facts, node.left, node.right);
+      countErrorCheck(facts, node.right, node.left);
       if ((isDriverValue(node.left) && isDriverConstant(node.right)) || (isDriverValue(node.right) && isDriverConstant(node.left))) {
         facts.driverBranches++;
       }
@@ -253,7 +302,7 @@ export function scanSourceFile(path: string, text: string): FileFacts {
       facts.csrfFetchUses++;
     }
 
-    if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) defineHelper(node.name, true);
+    if (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node)) defineHelper(node.name, !!node.body);
     else if (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isPropertyDeclaration(node)) {
       defineHelper(node.name, isFunctionLike(node.initializer));
     }

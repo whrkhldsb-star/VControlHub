@@ -7,13 +7,16 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { buildDomainGraph, layerBackEdges, libDomainOf, mutualPairs, resolveImport, stronglyConnectedComponents } from "./graph";
+import { TRACKED_HELPERS } from "./helpers.mjs";
 import type { Metric } from "./ratchet";
-import { countLines, scanSourceFile, TRACKED_HELPERS, type FileFacts } from "./scan";
+import { countLines, scanSourceFile, type FileFacts } from "./scan";
 
 /** Lowest layer: these domains may import only each other and the utilities below. */
 export const FOUNDATION_DOMAINS = ["db", "errors", "http", "i18n", "crypto", "concurrency", "rate-limit", "security"];
 /** Dependency-free utilities that sit in the foundation layer; they are held to the same rule. */
 export const FOUNDATION_UTILITIES = ["config", "logging", "text", "format", "datetime", "shell-quote", "bigint-patch", "cache", "sanitize", "type-guards"];
+/** Process wiring (`composition`) sits above domains, never in the platform allowlist. */
+export const PLATFORM_DOMAINS = ["auth", "audit", "job", "workers", "notification", "settings", "runtime-settings"];
 
 export const OVERSIZED_LOC = 500;
 /** Data files where length is not a design smell: translation dictionaries only grow with features. */
@@ -111,24 +114,35 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
 
   const graph = buildDomainGraph(files, exists);
   const cycles = stronglyConnectedComponents(graph);
-  const layer = [...FOUNDATION_DOMAINS, ...FOUNDATION_UTILITIES];
+  const foundation = [...FOUNDATION_DOMAINS, ...FOUNDATION_UTILITIES];
+  const lib = files.filter((file) => file.path.startsWith("src/lib/"));
+  const ui = files.filter((file) => /^src\/(?:app|components)\//.test(file.path));
   const helpers: Record<string, number> = Object.fromEntries(Object.keys(TRACKED_HELPERS).map((group) => [group, 0]));
   for (const file of files) for (const group of file.helperDefinitions) helpers[group] = (helpers[group] ?? 0) + 1;
 
   const largestCycle = asSet(cycles[0] ?? []);
   const cyclicDomains = asSet(cycles.flat());
   const pairs = asSet(mutualPairs(graph));
-  const backEdges = layerBackEdges(graph, layer, layer);
-  const uiImportsDb = importers(
-    files.filter((file) => file.path.startsWith("src/app/") || file.path.startsWith("src/components/")),
-    (target) => libDomainOf(target) === "db",
-  );
-  const libImportsUi = importers(
-    files.filter((file) => file.path.startsWith("src/lib/")),
-    (target) => /^src\/(?:app|components)\//.test(target),
-  );
+  const backEdges = layerBackEdges(graph, foundation, []);
+  const platformBackEdges = layerBackEdges(graph, PLATFORM_DOMAINS, foundation);
+  const uiImportsDb = importers(ui, (target) => libDomainOf(target) === "db");
+  const uiImportsPrisma = perFile(ui, (file) => Number(file.imports.some((specifier) => /^@prisma\/client(?:\/|$)/.test(specifier))));
+  const libImportsUi = importers(lib, (target) => /^src\/(?:app|components)(?:\/|$)/.test(target));
+  const libReexportsPrisma = perFile(lib, (file) => {
+    if (libDomainOf(file.path) === "db") return 0;
+    const exportsDb = file.exportStars.some(({ from, typeOnly }) => {
+      const target = resolveImport(file.path, from, exists);
+      return !typeOnly && target !== null && libDomainOf(target) === "db";
+    });
+    return Number(file.reexportsPrisma || exportsDb);
+  });
   const auditTests = asSet(allPaths.filter((path) => isTestFile(path) && AUDIT_TEST_NAME.test(path)));
   const auditComments = perFile(files, (file) => file.auditCommentLines.length);
+  const exportStars = perFile(lib, (file) => file.exportStars.length);
+  const objectAssign = perFile(files, (file) => file.objectAssignCode);
+  const nameChecks = perFile(files, (file) => file.errorNameChecks);
+  const exactMessages = perFile(files, (file) => file.errorMessageExact);
+  const activeJobHelpers = perFile(lib, (file) => file.hasActiveJobHelpers);
   const oversized = perFile(files, (file) => (file.loc > OVERSIZED_LOC && !OVERSIZED_EXEMPT.test(file.path) ? file.loc : 0));
   const driverBranches = perFile(files, (file) => (file.path.startsWith(STORAGE_DRIVER_HOME) ? 0 : file.driverBranches));
   const csrfFetch = perFile(files, (file) => (file.path === CSRF_FETCH_HOME ? 0 : file.csrfFetchUses));
@@ -140,12 +154,20 @@ export function measure(files: readonly ScannedFile[], allPaths: readonly string
     { id: "cycles.cyclicDomains", title: "src/lib domains inside any import cycle", gate: "total", value: size(cyclicDomains), items: cyclicDomains },
     { id: "cycles.mutualPairs", title: "src/lib domain pairs that import each other", gate: "set", value: size(pairs), items: pairs },
     { id: "layers.foundationBackEdges", title: "foundation -> higher-layer domain edges (files per edge)", gate: "capped", value: size(backEdges), items: backEdges },
+    { id: "layers.platformBackEdges", title: "platform -> domain or composition edges (files per edge)", gate: "capped", value: size(platformBackEdges), items: platformBackEdges },
     { id: "layers.appImportsDb", title: "src/app + src/components files importing @/lib/db or @/lib/db/*", gate: "set", value: size(uiImportsDb), items: uiImportsDb },
+    { id: "layers.appImportsPrismaClient", title: "src/app + src/components files importing @prisma/client", gate: "set", value: size(uiImportsPrisma), items: uiImportsPrisma },
+    { id: "layers.libReexportsPrisma", title: "src/lib files re-exporting prisma outside db", gate: "set", value: size(libReexportsPrisma), items: libReexportsPrisma },
     { id: "layers.libImportsUi", title: "src/lib files importing src/app or src/components", gate: "set", value: size(libImportsUi), items: libImportsUi },
     { id: "hygiene.auditNamedTests", title: "test files named after an audit model/round/wave/shard", gate: "set", value: size(auditTests), items: auditTests },
     { id: "hygiene.auditComments", title: "comment lines citing audit IDs, rounds or models in production src/", gate: "capped", value: sum(auditComments), items: auditComments },
-    { id: "size.oversizedFiles", title: `production src/ files over ${OVERSIZED_LOC} lines (each may only shrink)`, gate: "capped", value: size(oversized), items: oversized },
-    { id: "dup.helperDefinitions", title: "definitions of copy-pasted helpers (target: 1 canonical each)", gate: "capped", value: sum(helpers), items: helpers },
+    { id: "hygiene.exportStarBarrels", title: "export * re-exports in src/lib/", gate: "capped", value: sum(exportStars), items: exportStars },
+    { id: "errors.objectAssignCode", title: "Object.assign(new Error(...), ...) calls", gate: "total", value: sum(objectAssign), items: objectAssign },
+    { id: "errors.errorNameChecks", title: "name comparisons with literal error names", gate: "total", value: sum(nameChecks), items: nameChecks },
+    { id: "errors.errorMessageExact", title: "exact message comparisons with string literals", gate: "total", value: sum(exactMessages), items: exactMessages },
+    { id: "size.oversizedFiles", title: `production src/ files over ${OVERSIZED_LOC} lines (splits must reduce oversized LOC)`, gate: "capped", value: size(oversized), items: oversized },
+    { id: "dup.helperDefinitions", title: "non-canonical definitions of shared helpers", gate: "capped", value: sum(helpers), items: helpers },
+    { id: "dup.hasActiveJobHelpers", title: "hasActive*Job helper definitions in src/lib/", gate: "total", value: sum(activeJobHelpers), items: activeJobHelpers },
     { id: "legacy.storageDriverBranches", title: `storage driver comparisons outside ${STORAGE_DRIVER_HOME}`, gate: "total", value: sum(driverBranches), items: driverBranches },
     { id: "legacy.csrfFetchUses", title: "csrfFetch references in production src/ (migrate to api.*)", gate: "total", value: sum(csrfFetch), items: csrfFetch },
     { id: "legacy.errorMessageMatching", title: "error.message string matching (use error classes/codes)", gate: "total", value: sum(messageMatching), items: messageMatching },

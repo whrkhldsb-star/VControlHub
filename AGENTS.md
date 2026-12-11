@@ -14,20 +14,22 @@ Many different models and sessions change this repository. These rules keep thei
 
 ## 1. Layers
 
-Dependencies point one way: **foundation → platform → domains → features → `src/app`**. A layer may import only from layers to its left.
+Dependencies point one way: **foundation → platform → domains → composition → features → `src/app`**. A layer may import only from layers to its left.
 
 | Layer | Contents |
 |---|---|
 | foundation | `src/lib/` `db`, `errors`, `http`, `i18n`, `crypto`, `concurrency`, `rate-limit`, `security`, plus utilities `config`, `logging`, `format`, `datetime`, `text`, `cache`, `sanitize`, `shell-quote`, `type-guards` |
 | platform | `auth` (`rbac`, `team-scope`, sessions), `audit`, `job`, `workers`, `notification`, `settings`, `runtime-settings` |
 | domains | business capabilities: `server`, `ssh`, `storage`, `files`, `command`, `ai`, `backup`, `sync`, `playbook`, `deployment`, … |
+| composition | `src/lib/composition/`: process wiring above domains. `worker-registry.ts` registers domain workers; `maintenance-worker.ts` coordinates cross-domain cleanup. |
 | features | shared UI and client hooks: `src/components`, `src/lib/hooks`, `src/lib/ui` |
 | app | `src/app`: pages, route handlers, server actions |
 
-- Foundation never imports platform or domain code. When a lower layer needs behaviour from a higher one, the higher layer passes a callback or registers a hook.
-- `src/app` and `src/components` never import `@/lib/db`. They call a function in `src/lib/<domain>`, and persistence stays there.
+- Foundation imports only foundation; platform imports only foundation and platform. Neither imports composition. Keep worker primitives in `src/lib/workers` and job mechanics in `src/lib/job`. Wire domain implementations into them from composition via callbacks or registration.
+- `src/app` and `src/components` never import `@/lib/db` or `@prisma/client` (including types). Call a domain function and expose a DTO. Keep the `prisma` client private to persistence code.
 - `src/lib` never imports `src/app` or `src/components`.
 - Import another domain through its public module (`index.ts`, or `service.ts` until it has one), never its internals (`*-internals.ts`, workers, query helpers). Never add a mutual import between two domains; if you need one, move the shared part down a layer or invert it with a callback.
+- Explicitly name exports on domain public `index.ts` modules and put browser-safe types and utilities in separate modules so client imports cannot pull in server code. Restrict `import "server-only";` to Next-facing modules only (never add it to modules loaded by standalone esbuild runtimes `dist/worker.js` or `dist/ssh-ws-proxy.js`, where `--packages=external` cannot resolve `server-only`).
 
 ## 2. One way to do X
 
@@ -35,14 +37,14 @@ Search before you write a helper (`git grep -n "function <name>"`). If you find 
 
 | Need | Use | Not |
 |---|---|---|
-| API route handler | `withApiRoute(request, { permission, rateLimit, bodySchema, errorMessage }, handler)` from `@/lib/http/api-guard` | hand-rolled session, permission or try/catch code |
+| API route handler | `withApiRoute(request, { permission, rateLimit, bodySchema, errorMessage }, handler)` from `@/lib/auth/api-guard` | hand-rolled session, permission or try/catch code |
 | Browser → JSON API | `api.get/post/put/patch/delete<T>()` from `@/lib/http/api-client` | `csrfFetch`; bare `fetch` for JSON APIs |
 | Tenant scoping | `teamWhere(session)` / `rawTeamScope(session, column)` from `@/lib/auth/team-scope` and the domain's access helpers (e.g. `assertServerTeamAccess`) | hand-written `teamId` filters |
 | Errors | `AppError` subclasses from `@/lib/errors` (`ValidationError`, `NotFoundError`, `ConflictError`, `ForbiddenError`, `BusinessError`, …), codes from `@/lib/http/api-error-codes`; branch on `instanceof` or `code` | `new Error("…")` checked with `error.message.includes("…")` |
 | User-facing API text | `apiCopy("apiCopy.…")` from `@/lib/i18n/api-copy` | hard-coded English (`npm run api-copy:audit`) |
 | Locks | `acquireAdvisoryLock` / `lockForTransaction` from `@/lib/concurrency/advisory-lock`; `FOR UPDATE` / `FOR SHARE` in the transaction that decides | in-process flags guarding cross-process work |
 | Work under a job lease | `runWithLeaseHeartbeat` and `LeaseLostError` from `@/lib/job/heartbeat-runner` | local `isLeaseLostError` copies |
-| Interval worker | `createSingletonIntervalWorker` from `@/lib/workers/singleton-interval-worker`, registered in `@/lib/workers/registry` | per-file `globalThis` state and `getWorkerState` copies |
+| Interval worker | `createSingletonIntervalWorker` from `@/lib/workers/singleton-interval-worker`, registered in `@/lib/composition/worker-registry` | per-file `globalThis` state and `getWorkerState` copies |
 | Bytes, dates, cookies | `formatBytes` (`@/lib/format/bytes`); `formatDateTime` / `formatTime` (`@/lib/datetime/format`); `readCookie`, or `readCookieFromHeader` for a raw `Cookie` header (`@/lib/http/request-cookie`) | local `formatBytes` / `formatSize` / `formatTime` / `readCookie` / `extractCookie` |
 | Plain-object check | `isRecord` from `@/lib/type-guards` | local `isRecord` copies |
 | UI mutation | a route handler called through `api.*` | new `'use server'` modules |
@@ -52,7 +54,7 @@ Targets that do not exist yet. Build toward these and do not invent alternatives
 
 - **`defineJob` / `defineSweep`** in `src/lib/job`. The runner owns claiming, heartbeats, completion, pruning and lease loss. A worker supplies only its unit of work.
 - **`StorageDriver`** interface with capability flags in `src/lib/storage/drivers/`. It is the only place allowed to compare driver names.
-- **`ActionResult<T>`** with `ApiErrorCode` codes as the single result shape for mutations, replacing the `{ ok }`, `{ success }`, `{ error }` and `status: "error"` envelopes.
+- **`ActionResult<T>`** with `ApiErrorCode` codes is an **in-process** mutation result. Route handlers translate it to the existing HTTP status and response body. Keep HTTP wire envelopes unchanged, including the `error` mirror in `ApiErrorBody`.
 - **One settings registry** (`src/lib/settings`), with `runtime-settings` folded into it.
 
 ## 3. Never
@@ -68,9 +70,9 @@ Targets that do not exist yet. Build toward these and do not invent alternatives
 
 ## 4. Size and change budgets
 
-- New files: **at most 400 lines**. Files already over 500 lines may only shrink.
+- New code goes in files of **at most 400 lines**. Existing files over 500 lines may only shrink. A responsibility split can leave an oversized module at a new path only if the **sum of LOC in files over 500 lines strictly decreases** and no surviving oversized file grows. For example, splitting 1,500 lines into 600, 450 and 400 leaves a 600-line budget. Review verifies the move; the ratchet checks the numbers.
 - **One domain or one mechanism per commit.** A commit that touches three or more domains says why in its message.
-- **Bug fixes are production-LOC neutral or negative.** Fix by deleting the duplicate or the special case, not by adding another branch.
+- **Prefer LOC-neutral or negative bug fixes.** Fix inconsistencies by deleting the duplicate or special case rather than adding branches; narrowly justified correctness, concurrency, or recovery fixes may add code when backed by behavioral tests and explicit review.
 - **No "wave" or "round" commits** that bundle unrelated findings across dozens of files. Commit one finding or one module at a time and list finding IDs in a `Refs:` trailer.
 - **Split a file as a pure move first** (same behaviour, same tests), and change behaviour in a later commit. Split by responsibility, not by line count. Do not add `export *` barrels that exist only to shorten a file.
 
@@ -78,27 +80,36 @@ Targets that do not exist yet. Build toward these and do not invent alternatives
 
 - **Thin route handler:** `src/app/api/servers/[id]/sftp/list/route.ts`. It calls `withApiRoute` (permission, rate limit, schema, localized error), checks team access, takes a lock and makes one call into `src/lib`.
 - **Documented contract that a test enforces:** `src/components/README.md` says what to use and `src/components/__tests__/ui-conventions.test.ts` rejects the alternatives. Backend rules follow the same model: this file says what to do and `npm run arch:check` enforces it.
-- **Domain invariants:** `src/lib/storage/DOMAIN.md`, `src/lib/command/DOMAIN.md`, `src/lib/ai/DOMAIN.md`. Read the domain's file before changing the domain, and update it in the same commit when an invariant changes.
+- **Domain invariants:** `src/lib/storage/DOMAIN.md`, `src/lib/command/DOMAIN.md`, `src/lib/ai/DOMAIN.md`, `src/lib/job/DOMAIN.md`, `src/lib/settings/DOMAIN.md`, `src/lib/auth/DOMAIN.md`, `src/lib/backup/DOMAIN.md`, `src/lib/server/DOMAIN.md`. Read the domain's file before changing the domain, and update it in the same commit when an invariant changes.
 - **Ratcheted debt:** `scripts/audit-api-copy.ts` with `docs/api-copy-audit-baseline.json`, and `scripts/arch-check.ts` with `scripts/arch-check-baseline.json`.
 
 ## 6. Architecture ratchet (`npm run arch:check`)
 
-Each metric may only go down. When `arch:check` fails, find its metric here.
+Each budget may only go down. For `size.oversizedFiles`, the table reports file count but gates total oversized LOC and each existing file's cap (§4). When `arch:check` fails, find its metric here.
 
 | Metric | Rule | How to fix a failure |
 |---|---|---|
 | `cycles.largestScc`, `cycles.cyclicDomains`, `cycles.mutualPairs` | `src/lib` domains form no new cycles | Remove the new import. Move the shared code down a layer or invert the dependency with a callback. |
 | `layers.foundationBackEdges` | Foundation imports nothing above it (§1) | Pass the dependency in from the caller. |
+| `layers.platformBackEdges` | Platform imports only foundation and platform modules; both back-edge metrics cap the importing files per edge | Move domain wiring into `src/lib/composition/` or inject a callback. |
 | `layers.appImportsDb` | `src/app` and `src/components` never touch `@/lib/db` | Move the query into a `src/lib/<domain>` function. |
+| `layers.appImportsPrismaClient` | App and component files never import `@prisma/client` | Expose domain types and operations instead. |
+| `layers.libReexportsPrisma` | No `src/lib` module outside `db` re-exports `prisma` | Export the operation, keeping the client private. |
 | `layers.libImportsUi` | `src/lib` never imports `src/app` or `src/components` | Move the shared code into `src/lib`. |
 | `hygiene.auditNamedTests` | Tests are named after behaviour | Rename the file (§3). |
 | `hygiene.auditComments` | No audit IDs or model names in comments | Delete the ID and keep the reason; put the ID in the commit trailer. |
-| `size.oversizedFiles` | Files over 500 lines only shrink | Split by responsibility, as a pure move first (§4). |
-| `dup.helperDefinitions` | One definition per helper | Import the canonical helper (§2). |
+| `hygiene.exportStarBarrels` | No new `export *` re-exports in `src/lib` | Name the public exports explicitly. |
+| `errors.objectAssignCode` | No `Object.assign(new Error(...), ...)` | Use a typed error with a code. |
+| `errors.errorNameChecks`, `errors.errorMessageExact` | No literal comparisons on `.name` for error names or `.message` for exact messages | Check `instanceof` or a stable code. |
+| `size.oversizedFiles` | Existing files over 500 lines may only shrink | Split by responsibility, as a pure move first (§4). |
+| `dup.helperDefinitions` | Zero duplicate definitions; only the canonical `isRecord`, `formatBytes`, `formatTime` and `readCookie` are exempt | Import the canonical helper (§2). |
+| `dup.hasActiveJobHelpers` | No new `hasActive*Job` helper copies in `src/lib` | Share the active-job query in `src/lib/job`. |
 | `legacy.storageDriverBranches` | Driver names are compared only in `storage/drivers/` | Use a driver capability. |
 | `legacy.csrfFetchUses` | Browser HTTP goes through `api.*` | Call `api.*`. |
 | `legacy.errorMessageMatching` | Errors are matched by type or code | Throw and check a typed error. |
 | `legacy.useServerModules` | Mutations are route handlers | Add a route handler and call it with `api.*`. |
+
+ESLint also enforces the two zero baselines `layers.libImportsUi` and `dup.helperDefinitions` in production code. `no-restricted-imports` rejects `@/app` and `@/components` imports from `src/lib`; `no-restricted-syntax` rejects local helper copies. ESLint and the ratchet share helper names and canonical paths in `scripts/arch/helpers.mjs`.
 
 An improvement also fails `arch:check` until it is recorded. Run `npm run arch:check:baseline` and commit the updated baseline in the same commit. `npm run arch:check -- --verbose` lists the files behind every number.
 
