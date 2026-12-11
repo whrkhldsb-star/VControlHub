@@ -116,7 +116,7 @@ export type FileSelectionSummary = {
 	selectedEntriesCanCompress: boolean;
 	/**
 	 * The selection could be archived but sits (partly) on a node that is not LOCAL: the toolbar shows
-	 * the action disabled with the reason instead of leaving it out without a word (S3-3).
+	 * the action disabled with the reason instead of leaving it out without a word.
 	 */
 	selectedEntriesCompressLocalOnly: boolean;
 	allSelected: boolean;
@@ -191,7 +191,7 @@ export const ARCHIVE_NAME_MAX_LENGTH = 120;
 
 /**
  * The name the archive dialog proposes: one entry gives its own name ("logs" → "logs.tar.gz"), several a
- * dated one. The old fixed `selected-<timestamp>.tar.gz` could not be changed at all (S3-3).
+ * dated one. The old fixed `selected-<timestamp>.tar.gz` could not be changed at all.
  */
 export function defaultArchiveName(names: readonly string[], now = new Date()) {
 	if (names.length === 1 && names[0]) return `${names[0]}.tar.gz`;

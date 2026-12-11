@@ -1,5 +1,5 @@
 /**
- * Health service — types, constants, and pure helpers (R28 god-file split).
+ * Health service — types, constants, and pure helpers.
  *
  * No prisma, no I/O. Imports nothing but `ServerMetrics` (a server-side
  * type) so the classification thresholds can be re-evaluated by the

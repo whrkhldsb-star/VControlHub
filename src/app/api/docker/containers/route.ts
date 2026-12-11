@@ -200,8 +200,8 @@ export async function GET(req: NextRequest) {
           `/containers/${id}/json`,
           { serverId, expectedTeamId, expectedEndpoint, unavailableData: {}, loggerScope: "api:docker:containers" },
         );
-        // Config.Env carries database passwords and generated admin credentials
-        // (A6-04): only a caller who may manage the target sees it, as the quick
+        // Config.Env carries database passwords and generated admin credentials:
+        // only a caller who may manage the target sees it, as the quick
         // service list already hides env values from everyone else.
         const manageAccess = serverId ? await assertServerTeamAccess(session, serverId, "manage") : null;
         const canManage = manageAccess

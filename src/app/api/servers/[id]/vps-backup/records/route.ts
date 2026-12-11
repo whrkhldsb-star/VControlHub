@@ -4,7 +4,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * GET  /api/servers/[id]/vps-backup/records — list VPS backup records
  * POST /api/servers/[id]/vps-backup/records — trigger a manual backup
  *
- * TR-043: VPS remote backup records + manual trigger.
+ * VPS remote backup records + manual trigger.
  */
 
 import { z } from "zod";

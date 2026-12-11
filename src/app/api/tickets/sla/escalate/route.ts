@@ -1,5 +1,5 @@
 /**
- * FEAT-P1-1: Manual SLA escalation trigger.
+ * Manual SLA escalation trigger.
  * POST /api/tickets/sla/escalate
  */
 import { seesAllCustomers } from "@/lib/auth/team-scope";
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     { permission: "ticket:manage", rateLimit: GENERAL_WRITE_LIMIT },
     async ({ session }) => {
       // Fleet-wide for accounts that see every customer; otherwise the active
-      // customer, and never the platform's team-less tickets (A8-06).
+      // customer, and never the platform's team-less tickets.
       if (!seesAllCustomers(session) && !session.currentTeamId) {
         throw new BusinessError(t("backend.ticket.escalateNeedsActiveCustomer"));
       }

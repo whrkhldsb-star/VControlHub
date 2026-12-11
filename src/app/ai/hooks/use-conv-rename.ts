@@ -3,7 +3,7 @@
 /**
  * `useConvRename` — rename-modal state + PATCH handler for the AI page.
  *
- * Extracted from ai-client.tsx in R31. The dialog itself lives in
+ * Extracted from ai-client.tsx. The dialog itself lives in
  * `AiRenameDialog`; this hook owns busy/error/open + submit logic.
  */
 import { useCallback, useState } from "react";

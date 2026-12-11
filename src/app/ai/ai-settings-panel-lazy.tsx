@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `AiSettingsPanel`.
  *
- * TR-036: The AI settings panel (provider config, API key form,
+ * The AI settings panel (provider config, API key form,
  * model selection, save handlers) only renders when the user opens
  * the settings accordion section. Routing it through
  * `next/dynamic` defers that chunk's import graph (config types,

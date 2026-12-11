@@ -2,7 +2,7 @@
 
 /**
  * Sync a small set of filter/sort keys into the URL query string so that
- * browser back/forward and shared links restore list state (FE-6).
+ * browser back/forward and shared links restore list state.
  *
  * Replaces the URL to avoid stacking a history entry on every keystroke;
  * does not re-render Next.js server components.

@@ -73,7 +73,7 @@ export default async function SharePage({
   } else {
     try {
       const ticket = (await cookies()).get(getShareDownloadTicketCookieName())?.value;
-      // A ticket opens a protected share only for the password it was issued for (S3-5).
+      // A ticket opens a protected share only for the password it was issued for.
       const grant = ticket ? readShareDownloadTicket(ticket, hashShareToken(token)) : null;
       share = await peekShareToken(token, {
         ip: ip ?? undefined,
@@ -98,7 +98,7 @@ export default async function SharePage({
   }
 
   const isPreviewOnly = share?.permissionLevel === "preview";
-  // What a preview-only file link can show (S3-4): it used to show nothing but "downloads are disabled".
+  // What a preview-only file link can show: it used to show nothing but "downloads are disabled".
   const sharedFileName = isPreviewOnly && share ? (share.path ?? "").split("/").filter(Boolean).pop() || share.name || "" : "";
   const filePreviewKind = isPreviewOnly && share?.entryType !== "DIRECTORY" ? sharePreviewKind(sharedFileName) : null;
   // `locked` is true until this visitor holds a valid ticket; `hasPassword`

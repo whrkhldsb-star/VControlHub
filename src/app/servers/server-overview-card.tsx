@@ -16,7 +16,7 @@ import type {
   ServerOverviewDetailsServer,
 } from "./server-overview-details";
 
-// TR-036: defer ServerCardActions/form wiring until the details portal expands.
+// Defer ServerCardActions/form wiring until the details portal expands.
 const ServerOverviewDetails = dynamic(
   () => import("./server-overview-details").then((m) => m.ServerOverviewDetails),
   {

@@ -3,7 +3,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * DELETE /api/servers/[id]/vps-backup/records/[recordId] — delete a VPS backup record + local file
  *
- * TR-043: VPS remote backup record management.
+ * VPS remote backup record management.
  */
 
 import { auditUserAction } from "@/lib/audit/service";

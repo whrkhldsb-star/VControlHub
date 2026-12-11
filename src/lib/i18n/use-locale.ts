@@ -45,7 +45,7 @@ function persistLocale(locale: Locale) {
 	} catch {
 		// Ignore storage failures.
 	}
-	// `secure` on https like the theme and sidebar cookies (A11-04).
+	// `secure` on https like the theme and sidebar cookies.
 	document.cookie = `${STORAGE_KEY}=${locale}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
 }
 

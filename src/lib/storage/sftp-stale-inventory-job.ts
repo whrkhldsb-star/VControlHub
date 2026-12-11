@@ -1,5 +1,5 @@
 /**
- * TR-005 T34a: SFTP stale inventory durable job worker.
+ * SFTP stale inventory durable job worker.
  *
  * 每 30 分钟扫一轮 SFTP 节点, 给每个健康节点排一个
  * `storage.sftp-stale-inventory` job, worker 调
@@ -11,7 +11,7 @@
  *
  * 范式跟 `sftp-sync-job.ts` 一致: durable job pattern, 通过
  * `claimNextJob` + `completeJob` / `failJob` + `heartbeatJob` 走
- * jobs 表, 沿用 TR-001 T10/T12 已建好的基础设施。
+ * jobs 表, 沿用已建好的 durable job 基础设施。
  */
 import { JobStatus, Prisma } from "@prisma/client";
 
@@ -51,7 +51,7 @@ export const SFTP_STALE_INVENTORY_JOB_TYPES = [
 ] as const;
 
 const SFTP_STALE_INVENTORY_INTERVAL_MS = 30 * 60_000; // 30 min
-// TR-002 R2: 跨 worker lease 公式统一。full-tree 扫描大目录可能要 1-2 min。
+// 跨 worker lease 公式统一。full-tree 扫描大目录可能要 1-2 min。
 const SFTP_STALE_INVENTORY_LEASE_MS = computeLeaseMs("sftp-stale-inventory");
 const SFTP_STALE_INVENTORY_WORKER_ID = `${
   config.app.hostname || "vcontrolhub"
@@ -59,7 +59,7 @@ const SFTP_STALE_INVENTORY_WORKER_ID = `${
 
 const DEFAULT_MAX_DEPTH = 5;
 const PERIODIC_SWEEP_TITLE = "SFTP stale inventory sweep (all nodes)";
-/** Nodes one periodic sweep scans; the rest wait for the next run (A4-18). */
+/** Nodes one periodic sweep scans; the rest wait for the next run. */
 const PERIODIC_SWEEP_NODES_PER_RUN = 4;
 const lastSweepAt = new Map<string, number>();
 
@@ -114,7 +114,7 @@ async function scanOneNode(input: {
   maxDepth?: number;
   dryRun?: boolean;
 }): Promise<SftpStaleInventoryResult> {
-  // Skip unhealthy nodes (P-001-A pattern: 失败节点不重复扫描)
+  // Skip unhealthy nodes (失败节点不重复扫描)
   if (input.node.healthStatus === "UNHEALTHY") {
     logger.warn("Skipping stale inventory for unhealthy SFTP node", {
       nodeId: input.node.id,
@@ -240,7 +240,7 @@ function summarize(results: SftpStaleInventoryResult[]) {
 
 /**
  * A node result carrying only an "…skipped" error (UNHEALTHY node, non-SFTP
- * type) is a BENIGN, by-design skip (P-001-A: don't repeatedly scan failed
+ * type) is a BENIGN, by-design skip (don't repeatedly scan failed
  * nodes — health is tracked separately). A node with any other error string
  * had a *real* scan failure (credentials unavailable, DB diff failed, a
  * directory listing threw).

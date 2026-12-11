@@ -1,7 +1,7 @@
 import { readSyncRun } from "./run-receipt";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * Sync service — DB CRUD (R28 god-file split).
+ * Sync service — DB CRUD.
  *
  * Pure prisma operations for `SyncJob`. The execution / orchestration
  * lives in `./service-runtime`; the command strings it produces live in

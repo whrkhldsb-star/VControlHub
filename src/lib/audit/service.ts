@@ -30,7 +30,7 @@ type WriteAuditLogInput = {
 	action: string;
 	severity?: AuditSeverity;
 	detail: Record<string, PrismaJsonValue>;
-	/** Optional team stamp for multi-tenant isolation (TR-030). */
+	/** Optional team stamp for multi-tenant isolation. */
 	teamId?: string | null;
 };
 
@@ -296,8 +296,8 @@ export async function getAuditStats(
 	total: number;
 }> {
 	const baseWhere = buildAuditWhere({ session });
-	// Three groupBys and two counts over the whole retention window per page view
-	// (A8-05): one answer serves a scope for a minute.
+	// Three groupBys and two counts over the whole retention window per page view:
+	// one answer serves a scope for a minute.
 	const cacheKey = JSON.stringify(baseWhere);
 	const cached = auditStatsCache.get(cacheKey);
 	if (cached && Date.now() - cached.at < AUDIT_STATS_CACHE_MS) return cached.value;

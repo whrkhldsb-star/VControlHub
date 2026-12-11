@@ -10,7 +10,7 @@
  *    `ai:action:full-auto` + `command:execute`)
  * 4. API bearer token cap (`ASSISTED` max)
  * 5. Expiry (`automationModeExpiresAt` elapsed -> falls back to `ASSISTED`)
- * 6. Target policy ceiling (R20): the strictest `aiMaxAutomationMode` of the layered (customer / tag /
+ * 6. Target policy ceiling: the strictest `aiMaxAutomationMode` of the layered (customer / tag /
  *    customer+tag) overrides of every target an action names, and `aiFullAutoAllowCritical` ANDed across them.
  */
 import type { AiAutomationMode } from "@prisma/client";

@@ -295,7 +295,7 @@ export function createSshTerminalConnection(options: SshTerminalConnectionOption
 		socket = ws;
 		const wsSender = createSshTerminalInputSender(ws, options.onInputOverflow);
 		sender = wsSender;
-		// Output flow control (A3-06): tell the gateway what xterm has actually
+		// Output flow control: tell the gateway what xterm has actually
 		// rendered, coalesced, so it pauses the shell instead of letting the
 		// write buffer grow when a command floods the terminal.
 		let pendingOutputAck = 0;

@@ -1,5 +1,5 @@
 /**
- * TR-043: VPS remote backup presets.
+ * VPS remote backup presets.
  *
  * Each preset defines how to create a backup archive on a remote VPS.
  * The generated command writes a .tar.gz to a temporary path (using

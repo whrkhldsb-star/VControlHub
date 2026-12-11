@@ -66,7 +66,7 @@ function normalizeDockerImage(value: unknown): string | null {
 }
 
 /**
- * Canonical absolute path (A7-01): `//etc/shadow`, `/./etc/shadow` and
+ * Canonical absolute path: `//etc/shadow`, `/./etc/shadow` and
  * `/etc//shadow` all become `/etc/shadow` so the sensitive-path rules below
  * see the same string the kernel resolves. `..` stays refused outright.
  */
@@ -86,8 +86,8 @@ function normalizeReadablePath(value: unknown): string | null {
 
 /**
  * Directory base names a recursive search never descends into (and never starts in). Besides the
- * per-user credential stores this covers the system secret stores behind SENSITIVE_SYSTEM_PATHS
- * (D6-01): `/run/secrets`, `/etc/wireguard`, `/etc/kubernetes`, `/etc/rancher/k3s`, kubelet/rancher state.
+ * per-user credential stores this covers the system secret stores behind SENSITIVE_SYSTEM_PATHS:
+ * `/run/secrets`, `/etc/wireguard`, `/etc/kubernetes`, `/etc/rancher/k3s`, kubelet/rancher state.
  */
 const SEARCH_EXCLUDED_DIRS = [
   ".ssh", ".gnupg", ".aws", ".kube", ".docker", ".azure", "gcloud", "sudoers.d", "proc", "sys", "dev",
@@ -96,7 +96,7 @@ const SEARCH_EXCLUDED_DIRS = [
 /** File names a recursive search skips because they hold cluster credentials or container env secrets. */
 const SEARCH_EXCLUDED_FILES = ["admin.conf", "k3s.yaml", "config.v2.json", "kubeconfig", "*.kubeconfig"];
 /**
- * Trees a recursive search may not start in at all (D6-01): runtime secret mounts, container
+ * Trees a recursive search may not start in at all: runtime secret mounts, container
  * state (plaintext container env), and cluster/VPN configuration. Listing them stays allowed.
  */
 const SEARCH_PROTECTED_ROOTS = /^\/(?:run|var\/run|var\/lib\/(?:docker|containerd|kubelet|rancher)|etc\/(?:kubernetes|rancher|wireguard))(?:\/|$)/;
@@ -146,7 +146,7 @@ const SEARCH_EXCLUDED_FILE_GLOBS = [
 ].map((glob) => glob.toLowerCase());
 
 /**
- * The recursive literal search (P1-9). It runs in the directory OPEN_READABLE_TARGET checked and opened, and
+ * The recursive literal search. It runs in the directory OPEN_READABLE_TARGET checked and opened, and
  * applies the shared path policy at every level, by full path, not just by base name:
  * - every directory is pruned before descent when it is protected: a pseudo filesystem, a SENSITIVE_SYSTEM_PATHS
  *   tree (the Agent installation, the platform's config-backup tree, sudoers.d, runtime secrets, ...), a
@@ -1066,7 +1066,7 @@ export function buildCommand(actionType: HostedActionType, params: Record<string
       return "echo '=== UPTIME ===' && uptime && echo '=== MEMORY ===' && free -h && echo '=== DISK ===' && df -h / && echo '=== CPU ===' && top -bn1 | head -5";
 
     case "read_logs": {
-      // The same rules as the other read tools (A7-01): `tail /etc/shadow` used to pass as a "log".
+      // The same rules as the other read tools: `tail /etc/shadow` used to pass as a "log".
       const logPath = normalizeReadablePath(normalizeLogPath(params.logPath));
       const tail = normalizeTail(params.tail);
       const filter = normalizeFilter(params.filter);
@@ -1100,10 +1100,10 @@ with os.scandir(".") as entries:
       const query = normalizeLiteralQuery(params.query);
       const pattern = normalizeFilePattern(params.filePattern);
       if (!path || !query || !pattern) return null;
-      // Never start a recursive walk inside a secret store or container/cluster state tree (D6-01).
+      // Never start a recursive walk inside a secret store or container/cluster state tree.
       if (isProtectedSearchRoot(path)) return null;
       // Start in a checked directory; the walker prunes every protected tree on the way down and checks each
-      // file (by name, full path and opened descriptor) before reading it (A7-01, D6-01, P1-9). Results keep the
+      // file (by name, full path and opened descriptor) before reading it. Results keep the
       // caller's absolute paths.
       const displayPrefix = path === "/" ? "" : path;
       return `${openReadableTarget(path, "tree")} python3 -I -c ${shellQuote(SEARCH_TREE_PROGRAM)} ${shellQuote(query)} ${shellQuote(pattern)} ${shellQuote(displayPrefix)}`;

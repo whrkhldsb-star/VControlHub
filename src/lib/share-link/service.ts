@@ -336,7 +336,7 @@ async function createShareForNode(input: CreateShareInput, node: ShareNode | nul
   if (data.entryType !== "DIRECTORY") return { share: withoutShareSecrets(share!), token };
   // A shared folder lists the files the index has below it, and a visit only refreshes the folder itself:
   // subfolders nobody had opened were missing from the share. They are indexed now, while the person who
-  // can read the folder is creating the link (S3-P1-6) — bounded, and never a reason for the link to fail.
+  // can read the folder is creating the link — bounded, and never a reason for the link to fail.
   const indexing = await indexShareDirectoryTree({ id: input.storageNodeId, driver: node.driver }, normalizedPath);
   return { share: withoutShareSecrets(share!), token, indexing };
 }
@@ -599,7 +599,7 @@ export async function listShareLinkPage(session: ShareListSession, options: Shar
       select: SHARE_LINK_LIST_SELECT,
     }),
   ], { isolationLevel: "RepeatableRead" });
-  // Whether each link has a password, for the edit dialog (S3-5): asked apart, so the page's select never
+  // Whether each link has a password, for the edit dialog: asked apart, so the page's select never
   // carries the hash itself.
   const protectedIds = shares.length
     ? new Set(((await prisma.shareLink.findMany({ where: { id: { in: shares.map((share) => share.id) }, passwordHash: { not: null } }, select: { id: true } })) ?? []).map((row) => row.id))
@@ -650,7 +650,7 @@ function liveShareWhere(now: Date): Prisma.ShareLinkWhereInput {
   return { revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] };
 }
 
-/** Revoked, or past its expiry: a record that only remains for the list (S3-5). */
+/** Revoked, or past its expiry: a record that only remains for the list. */
 function inactiveShareWhere(now: Date, scope: InactiveShareScope = "inactive"): Prisma.ShareLinkWhereInput {
   if (scope === "revoked") return { revokedAt: { not: null } };
   if (scope === "expired") return { revokedAt: null, expiresAt: { lte: now } };
@@ -669,7 +669,7 @@ export type ShareLinkUpdate = {
 };
 
 /**
- * Change an active link's expiry, download limit, password or name (S3-5): the only way to change one used to
+ * Change an active link's expiry, download limit, password or name: the only way to change one used to
  * be to revoke it and send a new link. A preview-only link keeps having no password and no download limit,
  * and a revoked or expired one is not brought back to life here.
  */
@@ -703,7 +703,7 @@ export async function updateShareLink(id: string, session: ShareManageSession, p
 }
 
 /**
- * Remove the record of a revoked or expired link, with its access log (S3-5). Revoked and expired links
+ * Remove the record of a revoked or expired link, with its access log. Revoked and expired links
  * could only pile up in the list. An active link is revoked first: its token may still be in use.
  */
 export async function deleteShareLink(id: string, session: ShareManageSession) {
@@ -788,7 +788,7 @@ type TicketGrant = {
   authorizedShareId?: string | null;
   /**
    * The fingerprint of the password the ticket was issued for. Given (null for an older ticket), a protected
-   * share accepts the ticket only for its current password: changing the password (S3-5) ends every unlock.
+   * share accepts the ticket only for its current password: changing the password ends every unlock.
    */
   authorizedPasswordFingerprint?: string | null;
 };
@@ -815,7 +815,7 @@ export async function resolveShareToken(
     claimDownload?: boolean;
     ignoreDownloadLimit?: boolean;
     /**
-     * The caller serves the file inline only, as a preview-only link allows (S3-4): such a link is
+     * The caller serves the file inline only, as a preview-only link allows: such a link is
      * resolved instead of refused. The caller must not count or offer it as a download.
      */
     allowPreview?: boolean;

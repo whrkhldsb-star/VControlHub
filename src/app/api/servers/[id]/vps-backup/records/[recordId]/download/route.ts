@@ -6,7 +6,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET /api/servers/[id]/vps-backup/records/[recordId]/download — download a VPS backup archive
  *
- * TR-043: VPS remote backup file download.
+ * VPS remote backup file download.
  * Streams the local artifact to the client: a .tar.gz, or an .sql.gz for the
  * database presets.
  */

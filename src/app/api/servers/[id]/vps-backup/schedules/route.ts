@@ -4,7 +4,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * GET  /api/servers/[id]/vps-backup/schedules — list VPS backup schedules
  * POST /api/servers/[id]/vps-backup/schedules — create a VPS backup schedule
  *
- * TR-043: VPS remote backup schedule management.
+ * VPS remote backup schedule management.
  */
 
 import { z } from "zod";

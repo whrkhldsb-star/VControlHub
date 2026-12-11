@@ -2,7 +2,7 @@
  * Storage service barrel.
  *
  * The 1099-line god-file that lived here was decomposed into five cohesive
- * sub-modules in TR-038-foundation / R18. The public API surface
+ * sub-modules. The public API surface
  * (functions + types) is preserved verbatim through re-exports so the eight
  * call-sites in src/app/** and src/lib/files/tree.ts keep working.
  *

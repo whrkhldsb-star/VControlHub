@@ -143,7 +143,7 @@ export const zh: Record<string, string> = {
   "fileListClient.selectFileAria": "选择 {name}",
   "fileListClient.sortByAria": "按 {label} 排序",
 
-  // files-browser-spa R26
+  // files-browser-spa
   "filesBrowserSpa.searchStorageNode": "搜索存储节点",
   "filesBrowserSpa.noMatchingNode": "没有匹配的节点",
   "filesBrowserSpa.openChild": "打开 {name}",
@@ -318,7 +318,7 @@ export const en: Record<string, string> = {
   "fileListClient.selectFileAria": "Select {name}",
   "fileListClient.sortByAria": "Sort by {label}",
 
-  // files-browser-spa R26
+  // files-browser-spa
   "filesBrowserSpa.searchStorageNode": "Search storage nodes",
   "filesBrowserSpa.noMatchingNode": "No matching nodes",
   "filesBrowserSpa.openChild": "Open {name}",

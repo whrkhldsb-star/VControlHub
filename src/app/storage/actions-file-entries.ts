@@ -267,7 +267,7 @@ const EMPTY_RECYCLE_BIN_ROUND = 40;
 const EMPTY_RECYCLE_BIN_ROUND_MS = 20_000;
 
 /**
- * Empty the recycle bin, optionally of one storage node (S3-P2-1). One call
+ * Empty the recycle bin, optionally of one storage node. One call
  * purges a bounded round, deepest entries first, and returns where the next
  * call continues: what could not be deleted is passed over and reported, not
  * retried forever.

@@ -1,7 +1,7 @@
 /**
  * Shared permission gate for href-keyed navigation / search catalogs.
  *
- * Contract (TR-030 / task 56):
+ * Contract:
  * - href not present in the map → visible to any authenticated user
  * - href declares `[]` → same (explicit empty)
  * - href declares one or more permissions → user must hold at least one (`canAny`)

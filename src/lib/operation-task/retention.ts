@@ -1,6 +1,6 @@
 import type { CommandRequestStatus, DownloadTaskStatus, Prisma } from "@prisma/client";
 /**
- * TR-006: 跨来源统一长期保留策略。
+ * 跨来源统一长期保留策略。
  *
  * 背景：任务中心视图是 7 个来源 (job / command / scheduled / download /
  * sync / backup / deployment) 的并集。alert.evaluate 已经有自己的

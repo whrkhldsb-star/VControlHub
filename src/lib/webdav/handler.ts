@@ -281,7 +281,7 @@ export async function handleWebDavPut(
   if (!ctx.relativePath) {
     throw new ValidationError(t("backend.webdav.cannotPutToCollectionRoot"));
   }
-  // The body streams to a temp file (A4-16): buffering it capped PUT at 100 MiB
+  // The body streams to a temp file: buffering it capped PUT at 100 MiB
   // and cost that much memory per concurrent upload. The limit is the storage
   // upload setting, the same as every other upload path.
   const maxBytes = await readStorageUploadMaxBytes();

@@ -155,7 +155,7 @@ export async function POST(request: Request) {
       }, undefined, accountSecurityAuditTeam(session));
 
       // The plaintext token exists only in this response: a form post that
-      // redirected to the page could never show it (A1-03), so every caller
+      // redirected to the page could never show it, so every caller
       // gets the JSON body.
       return NextResponse.json(
         { token: result.token, apiToken: result.apiToken },

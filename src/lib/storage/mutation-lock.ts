@@ -66,7 +66,7 @@ async function lockStorageMutation(
     if (withOperationLock) {
       // The same subtree locks as lockStorageOperation: the paths this change
       // rewrites exclusively, the folders above them shared. A change in
-      // another folder is not held up by a long copy (S3-P2-2), and one that
+      // another folder is not held up by a long copy, and one that
       // does overlap waits a moment for it before it answers "busy".
       const ids = storageOperationLockIds(nodeId, destination, effectiveSource);
       const operationKey = (id: string) => getLockKeys("storage-file-operation", id).k2;

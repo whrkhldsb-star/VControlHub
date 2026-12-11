@@ -27,7 +27,7 @@ type Preference = {
 };
 type Page = { items: Preference[]; nextCursor: string | null };
 
-/** Opens reported per entry within this window are the same visit (A4-39). */
+/** Opens reported per entry within this window are the same visit. */
 const OPEN_REPORT_WINDOW_MS = 5 * 60_000;
 const recentOpens = new Map<string, number>();
 

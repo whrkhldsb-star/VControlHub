@@ -32,7 +32,7 @@ const backupIdQuerySchema = z.object({ id: z.string().trim().min(1).max(128) });
 const backupDownloadQuerySchema = z.object({ download: z.string().trim().min(1).max(128) });
 
 export async function GET(request: Request) {
-  // `?download=<id>`: the artifact of one completed backup (S4-10). A backup holds the database and the
+  // `?download=<id>`: the artifact of one completed backup. A backup holds the database and the
   // files it was made of, so it is for those who may restore one, not for every reader of the list.
   if (new URL(request.url).searchParams.has("download")) return downloadBackup(request);
   return withApiRoute(request, { permission: "backup:read" }, async ({ session }) => {
@@ -65,7 +65,7 @@ function downloadBackup(request: Request) {
 }
 
 /**
- * DELETE ?id=<id>: a finished backup and its file (S4-10). Only the retention clean-up could remove one; a
+ * DELETE ?id=<id>: a finished backup and its file. Only the retention clean-up could remove one; a
  * failed or voided record, or a completed backup nobody wants, stayed in the list until it aged out.
  */
 export async function DELETE(request: Request) {

@@ -191,13 +191,13 @@ export function UnifiedFileSearch({
 			</div>
 
 			{mode === "content" && <p className="text-xs text-[var(--text-muted)]">{t("filesPage.textEligible")}</p>}
-			{/* A filename search reads the file index: say so, and offer to index the subfolders it has not seen (S3-P1-6). */}
+			{/* A filename search reads the file index: say so, and offer to index the subfolders it has not seen. */}
 			{mode === "filename" && <IndexCoverageNotice nodeId={nodeId} path={nodeId ? searchPath : undefined} />}
 			<form
 				onSubmit={(event) => {
 					event.preventDefault();
 					const query = searchInput.trim();
-					// Enter on an emptied box leaves the search, as in the drive: the last content results stayed (S3-8).
+					// Enter on an emptied box leaves the search, as in the drive: the last content results stayed.
 					if (!query) {
 						content.reset();
 						return;
@@ -231,7 +231,7 @@ export function UnifiedFileSearch({
 			{mode === "content" ? (
 				<ContentSearchResults
 					state={content.state}
-					// A hit opens its folder in the drive, filtered to the file (A4-32); it used to be plain text here.
+					// A hit opens its folder in the drive, filtered to the file; it used to be plain text here.
 					onOpen={(hit) => router.push(buildSearchHref(hit.relativePath.split("/").slice(0, -1).join("/"), { nodeId: hit.nodeId, q: hit.relativePath.split("/").pop() ?? "" }))}
 				/>
 			) : null}

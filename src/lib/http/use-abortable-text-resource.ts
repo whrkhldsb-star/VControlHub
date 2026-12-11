@@ -61,7 +61,7 @@ export function useAbortableTextResource({
     const requestId = ++requestRef.current;
     setLoading(true);
     setError(null);
-    // A different file: the previous content stayed on screen while this one loaded (A11-03).
+    // A different file: the previous content stayed on screen while this one loaded.
     if (loadedHrefRef.current !== null && loadedHrefRef.current !== href) {
       setContent(null);
       setTruncated(false);

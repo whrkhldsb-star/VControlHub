@@ -1,4 +1,4 @@
-/** FEAT-P1-1: ticket SLA calculation, filtering and escalation. */
+/** Ticket SLA calculation, filtering and escalation. */
 import { enqueueTicketEvent } from "@/lib/itsm/outbox";
 import { projectTicketLinks } from "./visible-links";
 import { prisma } from "@/lib/db";

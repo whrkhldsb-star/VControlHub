@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-032 E02: /api/ai/ops/logs/[id]/execute — execute a recommended action.
+ * /api/ai/ops/logs/[id]/execute — execute a recommended action.
  *
  * POST { actionId: string, forceAutonomous?: boolean }
  *   → { result: ExecuteRecommendationResult }

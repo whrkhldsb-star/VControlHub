@@ -215,7 +215,7 @@ export function validateDockerApiPath(apiPath: string): boolean {
 }
 
 /**
- * FEAT-P0-2: Request Docker Engine API on a remote VPS via SSH.
+ * Request Docker Engine API on a remote VPS via SSH.
  *
  * Executes `curl --unix-socket /var/run/docker.sock http://localhost{apiPath}`
  * on the remote server. This avoids opening a TCP port and reuses existing

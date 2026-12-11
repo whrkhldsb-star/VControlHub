@@ -333,7 +333,7 @@ function freshTimestamp(value: string | null, unit: "s" | "ms"): boolean {
 }
 
 /**
- * Each provider signs its callbacks its own way (A8-02); the page shows an
+ * Each provider signs its callbacks its own way; the page shows an
  * inbound address for all of them, and only the generic `sha256=HMAC(body)`
  * form was ever accepted, so none of the native callbacks could verify:
  * Telegram sends a secret token header, Slack `v0=HMAC("v0:ts:body")`,

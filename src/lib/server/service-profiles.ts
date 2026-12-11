@@ -53,7 +53,7 @@ import {
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
 
 /**
- * Resolve admin-only `Server.policyTags` writes (R20 Item 1).
+ * Resolve admin-only `Server.policyTags` writes.
  * Only platform administrators (`isGlobalTeamManager`) may set or modify policyTags.
  * Omitting `inputPolicyTags` preserves existing tags unchanged.
  */
@@ -266,7 +266,7 @@ async function provisionNewServer(ctx: {
     }
   }
 
-  // TR-041: best-effort OS dialect probe during onboarding so reload/AI commands
+  // Best-effort OS dialect probe during onboarding so reload/AI commands
   // can use the right service manager without a manual "Detect OS" click first.
   if (!isLocalHost && connectivityVerified) {
     try {

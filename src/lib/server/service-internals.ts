@@ -100,13 +100,13 @@ export type ServerWithRelations = {
   metricSnapshots?: Array<{ isOnline: boolean; createdAt: Date | string }>;
   publicUrl?: string | null;
   fileProxyPort?: number | null;
-  // TR-041: OS dialect adaptation layer
+  // OS dialect adaptation layer
   osDialect?: string | null;
   osInfo?: string | null;
   hostKeySha256?: string | null;
   /** How sync logs in to this server as a target (see sync/target-auth). */
   syncTargetAuth?: string | null;
-  // TR-031: monthly VPS cost auto-sync settings
+  // Monthly VPS cost auto-sync settings
   costAutoSync?: boolean;
   costMonthlyAmount?: Prisma.Decimal | null;
   costCurrency?: string;
@@ -117,7 +117,7 @@ export type ServerWithRelations = {
   trafficQuotaMode?: string | null;
   origin?: "PLATFORM" | "CUSTOMER";
   team?: { name: string } | null;
-  // TR-030: multi-tenancy resource scoping
+  // Multi-tenancy resource scoping
   teamId?: string | null;
   onboardingStatus?: "READY" | "DRAFT" | "NEEDS_ATTENTION";
   onboardingLastError?: string | null;
@@ -510,7 +510,7 @@ export function enrichServer(
         return proto === "http" || proto === "https" ? (server.publicUrl ?? null) : null;
       })(),
       port: server.fileProxyPort ?? 0,
-      // TR-002 R3: bind + protocol come from the runtime env (single source
+      // Bind + protocol come from the runtime env (single source
       // of truth shared with the on-node systemd unit) and the publicUrl
       // scheme. They're added to the projection so the UI risk banner has
       // the two inputs it needs to call `getDirectGatewayRiskAssessment`.
@@ -522,7 +522,7 @@ export function enrichServer(
     targetCount: commandCounts?.total ?? 0,
     pendingCommandCount: commandCounts?.pending ?? 0,
     // Commands issued while the server belonged to another customer stay with
-    // that customer's history; the card must not carry their titles across (A2-03).
+    // that customer's history; the card must not carry their titles across.
     latestCommands: (commandCounts ? server.commandTargets ?? [] : []).filter((target) => (target.commandRequest.teamId ?? null) === (server.teamId ?? null)).map((target) => ({
       id: target.commandRequest.id,
       title: commandCounts?.hiddenTitles?.has(target.commandRequest.id) ? "" : target.commandRequest.title,
@@ -540,7 +540,7 @@ export function enrichServer(
           createdAt: serializeDate(server.metricSnapshots[0].createdAt),
         }
       : null,
-    // TR-041: OS dialect info for UI display + dialect-aware command generation
+    // OS dialect info for UI display + dialect-aware command generation
     osDialect: server.osDialect ?? null,
     osInfo: server.osInfo ?? null,
     onboardingStatus: server.onboardingStatus ?? "READY",
@@ -552,7 +552,7 @@ export function enrichServer(
     costProvider: server.costProvider ?? null,
     costLastSyncedAt: server.costLastSyncedAt ? serializeDate(server.costLastSyncedAt) : null,
     billing: toServerBillingDto(server),
-    // TR-030: multi-tenancy resource scoping
+    // Multi-tenancy resource scoping
     teamId: server.teamId ?? null,
     teamName: server.team?.name ?? null,
     origin: server.origin ?? "PLATFORM",

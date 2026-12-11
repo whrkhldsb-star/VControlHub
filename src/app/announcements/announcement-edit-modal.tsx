@@ -44,7 +44,7 @@ export function AnnouncementEditModal({
   const [content, setContent] = useState(announcement.body);
   const [level, setLevel] = useState(announcement.level);
   const [pinned, setPinned] = useState(announcement.pinned);
-  // Publication state and validity window are editable too (A8-03): taking an
+  // Publication state and validity window are editable too: taking an
   // announcement offline or extending it used to mean delete and re-create.
   const [published, setPublished] = useState(announcement.published !== false);
   const [startsAt, setStartsAt] = useState(toLocalInput(announcement.startsAt));

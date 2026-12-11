@@ -407,7 +407,7 @@ export function setupRdpWebSocket(server: HttpServer) {
    // This watchdog runs independently of the pending authorization promise.
    if (validating && Date.now() >= authorizationDeadline) { close("RDP session authorization expired", 1008); return; }
    // Session/permission revocation is re-checked every 30 s, not on every 5 s
-   // tick (A3-08): three queries per tick per open desktop added up.
+   // tick: three queries per tick per open desktop added up.
    if (revalidate && !validating && Date.now() - lastRevalidatedAt >= REVALIDATE_INTERVAL_MS) {
     lastRevalidatedAt = Date.now();
     validating = true;

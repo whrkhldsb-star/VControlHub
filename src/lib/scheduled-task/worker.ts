@@ -31,7 +31,7 @@ import { findInFlightScheduledRun, supersedePendingScheduledRequests } from "./s
 
 const logger = createLogger("scheduled-task-worker");
 
-// TR-001 (T10): scheduled-task worker migrated to the durable jobs table so
+// Scheduled-task worker migrated to the durable jobs table so
 // the actual dispatch work survives process restarts and can be observed via
 // the same JobStatus / heartbeat / failJob paths as the other durable workers
 // (alert-worker, quick-service-job-worker, backup-job-worker, sftp-sync-job).
@@ -40,7 +40,7 @@ export const SCHEDULED_TASK_TICK_JOB_TYPE = "scheduled-task.tick";
 const SCHEDULED_TASK_INTERVAL_MS = 60_000;
 /** How long a claimed occurrence stays invisible before another worker may re-claim it. */
 const SCHEDULED_TASK_CLAIM_LEASE_MS = 10 * 60_000;
-// TR-002 R2: 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= SCHEDULED_TASK_LEASE_MS 等同原值)。
+// 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= SCHEDULED_TASK_LEASE_MS 等同原值)。
 const SCHEDULED_TASK_LEASE_MS = computeLeaseMs("scheduled-task");
 const SCHEDULED_TASK_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:scheduled-task:${process.pid}`;
 // Keep only a small diagnostic window; successful minute ticks are not business records.

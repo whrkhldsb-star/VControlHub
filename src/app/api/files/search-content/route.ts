@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * FEAT-P0-4: File content search API.
+ * File content search API.
  *
  * GET /api/files/search-content?q=keyword&nodeId=xxx&path=subdir
  *

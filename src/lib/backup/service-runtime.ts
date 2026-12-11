@@ -1,7 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { restoreServiceUnits, verifyBackupPayload } from "../../../scripts/lib/backup-common.mjs";
 /**
- * Backup service — execution / orchestration layer (R28 god-file split).
+ * Backup service — execution / orchestration layer.
  *
  * `runBackupRecord` drives the actual backup: it calls CRUD + commands +
  * command-runner and updates the record's status / log as the work
@@ -306,7 +306,7 @@ export async function prepareOfflineRestore(input: {
 		throw new BusinessError(t("backend.backup.checksumMismatch"));
 	}
 	const snapshotType = type === "FULL" ? (component === "database" ? "DATABASE" : component === "files" ? "FILES" : "FULL") : type;
-	// Relative to the backup root; buildPortableBackupCommand makes it absolute (A9-04).
+	// Relative to the backup root; buildPortableBackupCommand makes it absolute.
 	const snapshotPath = `pre-restore-${record.id}-${Date.now()}${snapshotType === "DATABASE" ? ".sql.gz" : ".tar.gz"}`;
 	const isCompose = process.env.VCONTROLHUB_DEPLOY_MODE?.trim().toLowerCase() === "compose";
 	if (isCompose) {
@@ -505,7 +505,7 @@ export async function pruneOldBackupRecordsNow(input: {
 		olderThanDays: input.olderThanDays,
 		keepLatestPerType: input.keepLatestPerType,
 	});
-	// FAILED/VOIDED rows older than the cutoff go too (A9-03): the policy only
+	// FAILED/VOIDED rows older than the cutoff go too: the policy only
 	// nominates COMPLETED ones, so failures and their partial files piled up and
 	// pushed real backups out of the page's 200-row window.
 	for (const record of records) {

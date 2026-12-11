@@ -24,7 +24,7 @@ type Props = {
 	toggleRule: (id: string) => Promise<void>;
 	testRule: (rule: AlertRule) => Promise<void>;
 	setRulePendingDelete: (rule: AlertRule | null) => void;
-	/** Opens the rule in the form (A8-04); without it there was only delete-and-recreate. */
+	/** Opens the rule in the form; without it there was only delete-and-recreate. */
 	onEdit?: (rule: AlertRule) => void;
 	/** Another create/edit form is currently open; prevent silent draft loss. */
 	editDisabled?: boolean;

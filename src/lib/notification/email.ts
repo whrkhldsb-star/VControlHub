@@ -119,7 +119,7 @@ export async function sendAlertEmail(input: {
 	const body = [input.message, ...(input.contextLines ?? [])]
 		.filter(Boolean)
 		.join("\n");
-	// The settings just read serve the SMTP config too (A8-10): one read per alert instead of two.
+	// The settings just read serve the SMTP config too: one read per alert instead of two.
 	return sendEmail({
 		to: recipients,
 		subject: input.title,

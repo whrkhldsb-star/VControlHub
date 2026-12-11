@@ -14,7 +14,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 /**
- * Delete the records of every revoked and expired link at once (S3-5). Links that no longer open anything
+ * Delete the records of every revoked and expired link at once. Links that no longer open anything
  * could only accumulate in the list, a page of them at a time.
  */
 export function SharePurgeButton({ teamId = null }: { teamId?: string | null }) {

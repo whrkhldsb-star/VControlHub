@@ -1,5 +1,5 @@
 /**
- * Files DTO boundary (TR-039).
+ * Files DTO boundary.
  *
  * The `tree.ts` module owns the `FileTreeNode` runtime class (Map-backed
  * tree builder) plus the `buildFileTree` / `serializeFileTreeNode` /

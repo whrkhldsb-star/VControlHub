@@ -62,7 +62,7 @@ type ReportPayload = {
   };
 };
 
-/** A job as its edit dialog holds it (S3-P2-9). The two servers are fixed: a job on other servers is another job. */
+/** A job as its edit dialog holds it. The two servers are fixed: a job on other servers is another job. */
 type SyncJobDraft = {
   id: string;
   name: string;
@@ -96,7 +96,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ id: string; label: string } | null>(null);
-  // A run that deletes on its target is confirmed against the target it names (S3-P0-1).
+  // A run that deletes on its target is confirmed against the target it names.
   const [pendingDestructive, setPendingDestructive] = useState<{ kind: "create" | "run" | "edit"; id?: string; target: string; preview?: MirrorPreview; renew?: boolean } | null>(null);
   const [pendingCancel, setPendingCancel] = useState<{ id: string; label: string } | null>(null);
   const [editing, setEditing] = useState<SyncJobDraft | null>(null);
@@ -109,7 +109,7 @@ export function BidirectionalSyncPanel({ servers, canManage }: { canManage: bool
   const [syncType, setSyncType] = useState<"MIRROR" | "BIDIRECTIONAL">("BIDIRECTIONAL");
   const [schedule, setSchedule] = useState("manual");
   // Off by default, and honored as set: a one-way mirror only deletes what the
-  // source lacks when this box is ticked (S3-P0-1).
+  // source lacks when this box is ticked.
   const [deleteOrphans, setDeleteOrphans] = useState(false);
   const [compress, setCompress] = useState(false);
   // Poll while a run is in progress so its result appears without a reload.

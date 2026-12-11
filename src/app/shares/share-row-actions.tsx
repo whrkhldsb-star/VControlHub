@@ -54,7 +54,7 @@ export function ShareRowActions({
 		}
 	}
 
-	/** The record of a revoked or expired link, with its access log (S3-5): they used to pile up. */
+	/** The record of a revoked or expired link, with its access log: they used to pile up. */
 	async function handleDelete() {
 		setBusy(true);
 		setError(null);

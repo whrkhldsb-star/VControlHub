@@ -57,7 +57,7 @@ export async function GET(request: Request) {
     const { page, pageSize, unassigned, q, status, customer } = parseSearchParams(request, usersListQuerySchema);
     const skip = paginationOffset(page, pageSize);
     // The member picker used to page through the whole directory (up to 5000
-    // accounts) to find the unassigned ones (A1-04); filter server-side.
+    // accounts) to find the unassigned ones; filter server-side.
     // Every filter narrows the directory the session may read; it never widens it.
     const filters: Record<string, unknown>[] = [userDirectoryWhere(session)];
     if (unassigned === true) filters.push({ teamMembership: null, roles: { none: ADMIN_ROLE } });
@@ -136,7 +136,7 @@ export async function POST(request: Request) {
       // Hash before the transaction: scrypt is slow and must not hold a connection.
       const passwordHash = await hashPassword(body.password);
       // Check-then-create races with a concurrent creation of the same name: the
-      // unique index decides, and that must read as 400, not 500 (A1-07).
+      // unique index decides, and that must read as 400, not 500.
       const user = await withAccountTransaction(async (tx) => {
         if (account.type === "customer") await resolveCustomerMembershipTarget(account.teamId, identityTemplateId, tx);
         await assertCurrentUserManager(tx, session);

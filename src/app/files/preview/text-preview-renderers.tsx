@@ -128,7 +128,7 @@ export function TextPreviewBody(props: BodyProps) {
 		return () => clearTimeout(timer);
 	}, [query, searchQuery]);
 	const needle = query.trim().toLowerCase();
-	// One text node for the gutter instead of a <div> per line (A4-37): the
+	// One text node for the gutter instead of a <div> per line: the
 	// editor re-rendered 20 000 elements on every keystroke.
 	const gutterText = useMemo(() => {
 		let count = 1;

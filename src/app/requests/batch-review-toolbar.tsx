@@ -45,7 +45,7 @@ type BatchReviewToolbarProps = {
 /**
  * Selection shared with the cards. The toolbar used to look for `data-id` on
  * its direct children, but the cards sit inside <PaginatedList>, so no row ever
- * got a checkbox and only "select all" worked (A6-02). Cards render
+ * got a checkbox and only "select all" worked. Cards render
  * <BatchSelectCheckbox id>, which draws nothing outside a toolbar.
  */
 const BatchSelectionContext = createContext<{ selected: Set<string>; toggle: (id: string) => void; pendingIds: string[] } | null>(null);

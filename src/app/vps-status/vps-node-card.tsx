@@ -31,7 +31,7 @@ import { IconChevronDown } from "@/components/nav-icons";
  */
 export function formatKibPerSecond(kibPerSecond: number | undefined): string {
 	if (kibPerSecond === undefined || !Number.isFinite(kibPerSecond)) return "—";
-	// Binary multiples get binary labels (A12-03): the value is bytes/1024.
+	// Binary multiples get binary labels: the value is bytes/1024.
 	if (kibPerSecond >= 1024 * 1024) return `${(kibPerSecond / (1024 * 1024)).toFixed(1)} GiB/s`;
 	if (kibPerSecond >= 1024) return `${(kibPerSecond / 1024).toFixed(1)} MiB/s`;
 	return `${Math.round(kibPerSecond)} KiB/s`;

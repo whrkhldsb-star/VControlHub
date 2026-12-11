@@ -2,7 +2,7 @@ import { getLockKeys } from "@/lib/concurrency/advisory-lock";
 import { assertAnnouncementWindow } from "@/lib/announcement/service";
 import { planAiProviders, planSnippets, ProviderDefaultBusy, writableSetting } from "./import-config-plan";
 /**
- * TR-042: 系统配置导入服务 — 配置与内容域导入模块。
+ * 系统配置导入服务 — 配置与内容域导入模块。
  *
  * 包含系统设置、AI 提供者、公告、代码片段的导入逻辑。
  * 从 import-executors.ts 按域拆分而来。

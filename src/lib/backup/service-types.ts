@@ -1,6 +1,5 @@
 /**
  * Backup service — types, constants, and pure path/type helpers
- * (R28 god-file split).
  *
  * No I/O, no prisma, no env reads at module load — the storage root
  * helper goes through `config.storage.*` / `config.app.*` for

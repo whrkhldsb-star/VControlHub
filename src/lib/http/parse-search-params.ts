@@ -1,5 +1,5 @@
 /**
- * Shared URL search-params parsing helpers (TR-037).
+ * Shared URL search-params parsing helpers.
  *
  * Background: many API routes used to inline `new URL(req.url).searchParams`
  * and pull values with `.get(...)`, `.getAll(...)`, or `Number(...)` casts

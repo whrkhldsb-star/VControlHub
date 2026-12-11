@@ -1,5 +1,5 @@
 /**
- * Import service — barrel module (TR-042 god-file split).
+ * Import service — barrel module.
  *
  * The previous 1,618-line god-file has been split into:
  *   - `./import-preview`   — 17 per-table preview helpers + previewImport orchestrator

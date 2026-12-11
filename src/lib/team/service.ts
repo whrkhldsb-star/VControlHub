@@ -294,7 +294,7 @@ export async function currentCustomerLabel(
   return { teamId: session.currentTeamId, name: team?.name ?? null };
 }
 
-/** Every live customer as `{ id, name }`, read in pages: pickers must not stop at 500 (A1-06). */
+/** Every live customer as `{ id, name }`, read in pages: pickers must not stop at 500. */
 export async function listLiveCustomerOptions(): Promise<Array<{ id: string; name: string }>> {
   const all: Array<{ id: string; name: string }> = [];
   let cursor: { id: string; createdAt: Date } | undefined;

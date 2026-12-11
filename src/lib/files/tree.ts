@@ -1,4 +1,4 @@
-// TR-039: pure DTO types live in ./dto so client code can reach them
+// Pure DTO types live in ./dto so client code can reach them
 // without pulling the whole server-only service module. We import them
 // for in-file use AND re-export them so every existing call site
 // 'from "@/lib/files/tree"' keeps working.

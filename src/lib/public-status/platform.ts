@@ -74,7 +74,7 @@ export async function getPublicStatus(probe = true) {
 	}
 	storageAggregate.checked = storageAggregate.healthy + storageAggregate.unhealthy;
 	storageAggregate.unknown = storageAggregate.total - storageAggregate.checked;
-	// TR-049: kick off a lazy background probe when any node is stale or
+	// Kick off a lazy background probe when any node is stale or
 	// never probed. The probe is fire-and-forget — the response is built
 	// from whatever's in the DB right now, and a subsequent poll (1-5 s
 	// later) sees the updated healthStatus. The schedule is intentionally
@@ -87,7 +87,7 @@ export async function getPublicStatus(probe = true) {
 }
 
 /**
- * TR-053: 公开端点（未登录）只暴露 overall 状态，隐藏 storage / servers / database
+ * 公开端点（未登录）只暴露 overall 状态，隐藏 storage / servers / database
  * 详细检查内容，避免未授权访问者获取节点数、探测状态等内部信息。
  */
 export async function getPublicStatusSummary() {

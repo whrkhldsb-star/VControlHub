@@ -63,7 +63,7 @@ const workerId = `file-operations:${process.pid}`;
 const leaseMs = 120000;
 let timer: ReturnType<typeof setInterval> | undefined;
 /**
- * Jobs run side by side up to this many (S3-P2-2). One at a time meant a long
+ * Jobs run side by side up to this many. One at a time meant a long
  * copy on one node kept every queued copy, move and delete on every other node
  * waiting behind it. Two jobs that work on the same folder still take turns:
  * each item holds the lock of the subtree it changes.

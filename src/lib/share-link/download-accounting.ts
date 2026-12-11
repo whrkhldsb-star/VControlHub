@@ -13,7 +13,7 @@ export class SharePasswordIncorrectError extends ValidationError {}
  * it used to recognise "the client that was just counted" by address and
  * browser name for six hours, which let any `Range: bytes=1-` request from
  * such a client (or from anyone sharing its address) read the file again
- * without being counted (FR2-P2-3).
+ * without being counted.
  */
 export function shareDownloadLimitReached(share: { maxDownloads: number | null; accessCount: number }) {
   return share.maxDownloads != null && share.accessCount >= share.maxDownloads;

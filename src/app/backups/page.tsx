@@ -259,7 +259,7 @@ export default async function BackupsPage() {
 									{canRestore ? <BackupDrillButton backupId={b.id} disabled={b.status !== "COMPLETED"} /> : null}
 									{canCreate && b.status === "FAILED" ? <RetryBackupRecordButton backupId={b.id} status={b.status} /> : null}
 									{canCreate && b.status !== "COMPLETED" ? <VoidBackupRecordButton backupId={b.id} status={b.status} /> : null}
-									{/* One backup at a time (S4-10): its file, or the record with its file. */}
+									{/* One backup at a time: its file, or the record with its file. */}
 									{canRestore && b.status === "COMPLETED" ? (
 										<a href={`/api/backups?download=${encodeURIComponent(b.id)}`} download data-action-button="" data-size="sm" data-variant="secondary" className="inline-flex w-fit items-center gap-1.5">
 											<Download aria-hidden />

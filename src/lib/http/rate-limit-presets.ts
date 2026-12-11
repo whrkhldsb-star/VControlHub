@@ -38,13 +38,13 @@ export const GENERAL_READ_LIMIT: RateLimitConfig = { maxRequests: 120, windowMs:
 export const GENERAL_WRITE_LIMIT: RateLimitConfig = { maxRequests: 30, windowMs: 60_000 };
 
 /**
- * Handshake tokens for the SSH/RDP WebSocket gateway (A3-11). Every open tab,
+ * Handshake tokens for the SSH/RDP WebSocket gateway. Every open tab,
  * reconnect and resumed shell mints one; a workbench with a few tabs riding out
  * a flaky link hit the 30/min general write cap and could no longer reconnect.
  */
 export const WS_TOKEN_LIMIT: RateLimitConfig = { maxRequests: 120, windowMs: 60_000 };
 
-/** File favourites, tags and "recently opened" reports: many small writes per browsing session (A4-39). */
+/** File favourites, tags and "recently opened" reports: many small writes per browsing session. */
 export const FILE_PREFERENCE_LIMIT: RateLimitConfig = { maxRequests: 120, windowMs: 60_000 };
 
 /**
@@ -62,7 +62,7 @@ export const IMAGE_UPLOAD_LIMIT: RateLimitConfig = { maxRequests: 5, windowMs: 6
 
 /**
  * Small files uploaded to a storage node (`POST /api/storage/local`), counted per signed-in user after
- * authentication (S3-P1-3). A folder of a few dozen small files is one request per file: on
+ * authentication. A folder of a few dozen small files is one request per file: on
  * GENERAL_WRITE_LIMIT (30/min per address) the 31st file of a drop failed for good, and for everyone
  * else behind the same address too.
  */
@@ -76,7 +76,7 @@ export const STORAGE_SMALL_UPLOAD_IP_CEILING: RateLimitConfig = { maxRequests: 1
 
 /**
  * Images uploaded to the Image Bed (`POST /api/images/upload`), counted per signed-in user or API token
- * owner after authentication (S3-P1-4). On IMAGE_UPLOAD_LIMIT (5/min per address) the sixth picture of a
+ * owner after authentication. On IMAGE_UPLOAD_LIMIT (5/min per address) the sixth picture of a
  * selection failed; the page now also waits out a 429 and sends the picture again.
  */
 export const IMAGE_BED_UPLOAD_LIMIT: UserRateLimitConfig = { maxRequests: 60, windowMs: 60_000, bucketKey: "image-bed-upload" };
@@ -148,7 +148,7 @@ export async function withUserRateLimit(
 }
 
 /**
- * Create a 429 response with proper headers and TR-034 error envelope. The
+ * Create a 429 response with proper headers and API error envelope. The
  * message follows the request's language (English outside one): it was an
  * English sentence on every page, and a page shows it as it comes.
  */

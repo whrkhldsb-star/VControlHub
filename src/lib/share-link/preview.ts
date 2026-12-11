@@ -1,5 +1,5 @@
 /**
- * What a preview-only share may show in the browser (S3-4).
+ * What a preview-only share may show in the browser.
  *
  * A "preview" link promised a look at the file without a download, and the share page then only said that
  * downloads were disabled: there was nothing to look at. A preview-only link now serves its file inline —

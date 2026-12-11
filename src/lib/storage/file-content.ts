@@ -294,7 +294,7 @@ export async function writeStorageFileBuffer(
     if (!resolved.ok) throw new ValidationError(resolved.reason);
     await mkdir(path.dirname(resolved.path), { recursive: true });
     // Write beside the target and rename: a crash mid-write must not leave a
-    // truncated file under the real name (A4-26).
+    // truncated file under the real name.
     const temporaryPath = path.join(path.dirname(resolved.path), `.vch-write-${randomUUID()}.tmp`);
     try {
       await writeFile(temporaryPath, buffer, { flag: "wx", mode: 0o600 });
@@ -389,7 +389,7 @@ export async function writeStorageFileFromLocalPath(node: StorageFileNode, relat
       // (another filesystem, a directory the source cannot be taken out of) falls back to the copy.
       await rename(sourcePath, temporaryPath).catch(() => copyFile(sourcePath, temporaryPath));
       // The assembled upload is 0600 in the temp dir; a move or copyFile keeps that, and a
-      // web root served by another account then answered 403 (A4-01).
+      // web root served by another account then answered 403.
       const expected = upload?.expectedVersion === undefined && upload?.onPublished
         ? await localPathVersion(node.basePath, relativePath) : upload?.expectedVersion;
       await matchTargetMode(temporaryPath, resolved.path);

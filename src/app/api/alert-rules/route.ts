@@ -133,7 +133,7 @@ const updateAlertRuleSchema = z.object(alertRuleFields)
   .extend({ id: z.string().trim().min(1) })
   .transform(normalizeOfflineAlertRuleFields);
 
-/* ── TR-037 P2: PATCH union schema (toggle / test / update) ─────── */
+/* ── PATCH union schema (toggle / test / update) ─────── */
 const toggleAlertRuleSchema = z.object({
   toggleId: z.string().trim().min(1),
 });

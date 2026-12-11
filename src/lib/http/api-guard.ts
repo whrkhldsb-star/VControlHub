@@ -44,10 +44,10 @@ export type ApiGuardOptions = {
 /**
  * Options for {@link withApiRoute}.
  *
- * TR-037: `bodySchema` and `querySchema` provide declarative zod-driven
+ * `bodySchema` and `querySchema` provide declarative zod-driven
  * validation. When a schema is supplied, the request body / query is parsed
  * with `safeParse` *before* the handler runs. On parse failure the route
- * short-circuits with a unified ValidationError (→ 400 + TR-034 envelope:
+ * short-circuits with a unified ValidationError (→ 400 + API error envelope:
  * `{ error: "VALIDATION_FAILED", message, code, details }`). On success the
  * parsed value is forwarded to the handler via `context.body` / `context.query`.
  *
@@ -257,7 +257,7 @@ async function runApiRoute<TBody = unknown, TQuery = unknown>(
       }
     }
 
-    /* ── TR-037: declarative request validation ───────────────── */
+    /* ── Declarative request validation ───────────────── */
 
     let body: TBody = undefined as TBody;
     if (options.bodySchema) {

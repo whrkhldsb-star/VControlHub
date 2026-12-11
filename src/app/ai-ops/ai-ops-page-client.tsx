@@ -1,5 +1,5 @@
 /**
- * TR-032 E02: /ai-ops 页面 client component.
+ * /ai-ops 页面 client component.
  *
  * Renders the AI ops UI shell:
  *   - Summary cards (total / byStatus / byMode / last scan / last error)
@@ -221,7 +221,7 @@ export function AiOpsPageClient({
 				headers: { "content-type": "application/json" },
 				body: JSON.stringify({}),
 			});
-			// The scan is queued for the worker (A7-04); the log row appears once it has run.
+			// The scan is queued for the worker; the log row appears once it has run.
 			addToast(
 				"success",
 				body.triggered

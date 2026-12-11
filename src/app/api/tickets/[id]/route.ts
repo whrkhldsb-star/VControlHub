@@ -15,9 +15,9 @@ import { auditUserAction } from "@/lib/audit/service";
 export const dynamic = "force-dynamic";
 
 /**
- * TR-037: declarative zod request validation. Replaces the previous
+ * Declarative zod request validation. Replaces the previous
  * inline `await request.json()` + manual `if`/`set.has` checks. Failed
- * parses now flow through the unified TR-034 ValidationError envelope
+ * parses now flow through the unified ValidationError envelope
  * (HTTP 400 + { code: "VALIDATION_FAILED", message, error }) instead of
  * each route inventing its own ad-hoc shapes.
  */

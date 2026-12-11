@@ -1,12 +1,12 @@
 /**
- * Health service — barrel module (R28 god-file split).
+ * Health service — barrel module.
  *
  * The previous 372-line god-file has been split into:
  *   - `./service-types`   — types, thresholds, silence-window + classify helpers
  *   - `./service-collect` — parallel SSH-metric collection + `HealthOverview` aggregation
  *   - `./service-metrics` — `metricSnapshot` CRUD (snapshot / history read)
  *   - `./service-alerts`  — `evaluateAlerts` rule matching + notification dispatch
- *   - `./alert-worker`    — durable-job wrapper around `evaluateAlerts` (R20 extraction)
+ *   - `./alert-worker`    — durable-job wrapper around `evaluateAlerts`
  *
  * The 2 existing `@/lib/health/service` callers (api/health/route.ts +
  * api/alert-rules/route.ts) need no migration.

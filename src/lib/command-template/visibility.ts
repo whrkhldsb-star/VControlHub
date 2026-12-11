@@ -33,7 +33,7 @@ export type TemplateActor = {
 /**
  * Who may change or delete other people's templates: a platform administrator (role:manage), or whoever governs
  * deployments and approves commands inside the active customer (customer_admin). updateTemplate/deleteTemplate stay
- * scoped by commandTemplateScopeWhere, so this never reaches another customer's rows (R14 D5-05).
+ * scoped by commandTemplateScopeWhere, so this never reaches another customer's rows.
  */
 export function templateActorFor(session: TemplateViewer): TemplateActor {
 	return {

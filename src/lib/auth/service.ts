@@ -135,7 +135,7 @@ export async function authenticateUser(input: LoginInput): Promise<Authenticated
  // Sessions are bound to the hash, so the rewrite signs the account out
  // everywhere else. For a 2FA account that would let anyone holding only the
  // password trigger that before the second factor: those accounts keep the
- // legacy hash until their next password change (R0-02).
+ // legacy hash until their next password change.
  const twoFactorGuarded = user.twoFactorEnabled && Boolean(user.twoFactorSecret);
  if (/^\$2[aby]\$/.test(user.passwordHash) && !twoFactorGuarded) {
    const nextHash = await hashPassword(payload.password);

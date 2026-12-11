@@ -71,7 +71,7 @@ export function FileOperationTasks({ trigger }: {
     latest.current = { addToast, t };
   }, [addToast, t]);
 
-  // A reload forgot what was being watched (S3-2): a copy or move still running lost its badge, its
+  // A reload forgot what was being watched: a copy or move still running lost its badge, its
   // completion notice and the refresh of the listing. Ask once which jobs are running and watch those as
   // if they had been submitted here; what already finished is history, neither announced nor refreshed.
   useEffect(() => {

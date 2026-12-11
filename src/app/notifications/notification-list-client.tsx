@@ -153,7 +153,7 @@ const NotificationRow = memo(function NotificationRow({
 
 export function NotificationListClient({ initialNotifications, initialUnreadCount, initialNow }: Props) {
 	const { t, locale } = useI18n();
-	// "5 minutes ago" moves on while the page stays open (S4-9): it stayed at the time the server rendered it.
+	// "5 minutes ago" moves on while the page stays open: it stayed at the time the server rendered it.
 	// The first value is the server's, so the hydrated page reads as the rendered one.
 	const [nowMs, setNowMs] = useState(() => {
 		const parsedNow = Date.parse(initialNow);
@@ -252,7 +252,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 		}
 	}, [t]);
 
-	/** Delete every read notification at once (S4-9): they could only go one by one. Unread ones stay. */
+	/** Delete every read notification at once: they could only go one by one. Unread ones stay. */
 	const clearRead = useCallback(async () => {
 		setClearingRead(true);
 		setError(null);

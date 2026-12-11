@@ -170,7 +170,7 @@ export async function updateServerAgentHeartbeat(input: {
   const version = input.version?.slice(0, 64);
   const lastError = input.error?.slice(0, 1000) || null;
   // An idle Agent polls every 5 s; rewriting the wide servers row (credential
-  // columns included) on each poll bloated the table (A2-04). Only a changed
+  // columns included) on each poll bloated the table. Only a changed
   // fact, a metrics report, or a 30 s old heartbeat touches the row.
   const identity = { id: input.serverId, managementMode: "AGENT" as const, agentTokenHash: input.agentTokenHash };
   const current = await prisma.server.findUnique({
@@ -491,7 +491,7 @@ export async function executeCommandWithAgent(input: {
   try {
   const deadline = Date.now() + input.timeoutMs + 10_000;
   // Quick commands still answer within half a second; a long one no longer
-  // costs two row reads per second for an hour (A2-04).
+  // costs two row reads per second for an hour.
   let pollMs = 250;
   while (Date.now() < deadline) {
     input.signal?.throwIfAborted();

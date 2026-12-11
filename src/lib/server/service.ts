@@ -2,13 +2,13 @@
  * Server service barrel.
  *
  * The 985-line god-file that lived here was decomposed into cohesive
- * sub-modules in R19. The public API surface (functions + types) is
+ * sub-modules. The public API surface (functions + types) is
  * preserved verbatim through re-exports so call-sites in src/app/api/
  * and src/app/{servers,storage,files} keep working.
  *
  *   service-internals.ts       shared types + helpers (enrich, revalidate,
  *                              duplicate-check, ssh-preflight)
- *   service-ssh-keys.ts        re-export of ./ssh-keys (TR-038 R1)
+ *   service-ssh-keys.ts        re-export of ./ssh-keys
  *   service-direct-gateway.ts  install / uninstall / load helpers
  *   service-profiles.ts        server-profile CRUD (create/update/list/
  *                              delete/toggle)

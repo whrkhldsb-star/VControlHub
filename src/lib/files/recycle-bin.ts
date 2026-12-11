@@ -33,7 +33,7 @@ export type RecycleBinQuery = z.infer<typeof recycleBinQuerySchema>;
 /**
  * A folder goes to the bin with everything inside it as one delete batch. The
  * rows inside are restored and purged with the folder and cannot be restored
- * on their own, so the bin lists the folder once (S3-P2-1): a row is left out
+ * on their own, so the bin lists the folder once: a row is left out
  * when a folder above it went to the bin in the same batch. The ancestor is
  * looked up by its exact path, one indexed probe per level, and has to be
  * visible to the same reader, so a reader narrowed to `docs/sub` still sees

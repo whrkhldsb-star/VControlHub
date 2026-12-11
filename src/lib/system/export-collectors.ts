@@ -517,7 +517,7 @@ export async function exportQuickServices(
   if (scope === "team" && teamId) {
     // Team scope: this customer's remote services only. Hub-host services
     // (serverId null) are platform definitions and belong to the global
-    // package (A9-07); server.teamId==null remotes stay out (cross-tenant leak).
+    // package; server.teamId==null remotes stay out (cross-tenant leak).
     return readAllPages(
       async (page) => db.quickService.findMany({
         where: { server: { teamId } },

@@ -1,5 +1,5 @@
 /**
- * TR-042: 系统配置导入服务 — 客户（团队）、身份模板、客户成员与逐服务器授权。
+ * 系统配置导入服务 — 客户（团队）、身份模板、客户成员与逐服务器授权。
  *
  * Ids were aligned with this instance beforehand (import-id-alignment), so a
  * customer whose slug exists here is that customer.

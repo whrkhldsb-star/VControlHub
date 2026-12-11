@@ -1,7 +1,7 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
  * GET  /api/tickets/[id]/timeline — unified ticket ↔ command timeline
- * GET  /api/tickets/[id]/timeline?candidates=server|command&q=… — what the ticket can be linked to (S4-8)
+ * GET  /api/tickets/[id]/timeline?candidates=server|command&q=… — what the ticket can be linked to
  * POST /api/tickets/[id]/timeline — link/unlink command or server
  *      { action: "link_command"|"unlink_command"|"link_server"|"unlink_server", commandRequestId?, serverId? }
  */

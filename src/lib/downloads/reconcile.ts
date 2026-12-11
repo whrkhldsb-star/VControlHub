@@ -123,7 +123,7 @@ export async function probeDirectDownloadRemote(input: {
 
 /**
  * A relay task given up on takes its aria2 entry and the control-plane temp
- * directory (tens of GB for a torrent) with it (A5-04); only the executor's
+ * directory (tens of GB for a torrent) with it; only the executor's
  * own failure paths cleaned up before, and a crashed worker left both behind.
  */
 export async function failRelayTask(task: { id: string; aria2Gid: string | null; updatedAt: Date }, errorMessage: string, includePending = false): Promise<boolean> {
@@ -205,7 +205,7 @@ export async function reconcileDirectTask(
 
   if (probe.state === "RUNNING") {
     // Seen alive: move the row out of the stale window so the next passes do not
-    // open one SSH session per pass for the whole download (A5-05). The
+    // open one SSH session per pass for the whole download. The
     // unreachable deadline restarts from a confirmed-live probe, which is right.
     await prisma.downloadTask.updateMany({ where: { id: task.id, status: "RUNNING", updatedAt: task.updatedAt }, data: { ...directProgress(probe, task), updatedAt: new Date() } });
     return "running";
@@ -284,8 +284,8 @@ export function resetReconcileCursorForTests() {
   reconcileCursor = null;
 }
 
-// A task still "queued" this long with no job that could start it is orphaned
-// (A5-03): its job failed before claiming it (bad payload, server deleted) and
+// A task still "queued" this long with no job that could start it is orphaned:
+// its job failed before claiming it (bad payload, server deleted) and
 // the pruner later took the job row, so nothing would ever touch the task.
 const PENDING_ORPHAN_MS = 60 * 60_000;
 

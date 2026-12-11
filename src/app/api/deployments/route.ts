@@ -214,7 +214,7 @@ export async function POST(request: Request) {
         // Re-throw typed AppErrors (e.g. ValidationError) so `withApiRoute`'s
         // `apiCatch` envelope preserves their `code` / `status` / `details`.
         // Only opaque errors (plain Error / unknown) get wrapped into a
-        // generic INTERNAL_ERROR 500. TR-034 R2.
+        // generic INTERNAL_ERROR 500.
         if (isAppError(error)) throw error;
         const message = getErrorMessage(error, "Operation failed");
         if (wantsHtmlResponse(request))

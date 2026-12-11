@@ -1,8 +1,8 @@
 /**
- * TR-002 R2: 跨 worker lease 公式统一。
+ * 跨 worker lease 公式统一。
  *
  * 之前 7 个 job worker 各自硬编码 *_LEASE_MS 常量，值从 30s 到 2.5h 不等。
- * 经验公式（README TR-001 T12 实测）：
+ * 经验公式（实测）：
  *   leaseMs ≥ 2 × maxSingleDispatchDuration
  *
  * 本模块提供：
@@ -51,9 +51,9 @@ export const LEASE_PRESETS_MS: Record<string, number> = {
 	"playbook-trigger": 5 * 60 * 1000,
 	"playbook-run": 30 * 60 * 1000,
 	"download-execution": 150 * 60 * 1000,
-	// TR-006: 跨来源裁剪历史 5min lease 足够 (pruneOperationTaskHistory 大型实例 30s-1min)
+	// 跨来源裁剪历史 5min lease 足够 (pruneOperationTaskHistory 大型实例 30s-1min)
 	"operation-task-retention": 5 * 60 * 1000,
-	// TR-043: VPS remote backup — SSH exec + SFTP download can take up to 10min
+	// VPS remote backup — SSH exec + SFTP download can take up to 10min
 	"vps-backup": 30 * 60 * 1000,
 	"vps-backup-schedule": 5 * 60 * 1000,
 	// claimNextJob workers that previously fell back to MIN_LEASE_MS=30s
@@ -87,7 +87,7 @@ export const MAX_LEASE_MS = 6 * 60 * 60 * 1000;
  */
 export function computeLeaseMs(workerId: string, observedMaxDispatchMs?: number): number {
 	const preset = LEASE_PRESETS_MS[workerId] ?? MIN_LEASE_MS;
-	// 无观测数据: 1:1 返 preset, 保 R1 worker 行为不退化
+	// 无观测数据: 1:1 返 preset, 保持各 worker 原有行为不退化
 	if (observedMaxDispatchMs === undefined) {
 		return Math.min(MAX_LEASE_MS, Math.max(MIN_LEASE_MS, preset));
 	}

@@ -223,7 +223,7 @@ export function useImageBedActions({
 				try {
 					// A 429 is answered before the server reads the picture, so nothing was stored and the same
 					// upload can be sent again: wait as long as the server asked, then retry, instead of failing
-					// every picture past the limit (S3-P1-4).
+					// every picture past the limit.
 					await withRateLimitRetry(
 						() => csrfFetch("/api/images/upload", { method: "POST", body: formData }),
 						{
@@ -446,7 +446,7 @@ export function useImageBedActions({
 	const copyMarkdown = useCallback(
 		(img: ImageItem) => {
 			const fullUrl = `${window.location.origin}${img.publicUrl}`;
-			// Markdown, not HTML: escaping "&" here put "&amp;" into the alt text (A5-14).
+			// Markdown, not HTML: escaping "&" here put "&amp;" into the alt text.
 			const label = img.filename.replace(/[[\]\\]/g, "\\$&").replace(/[\r\n]/g, " ");
 			return copyText(`![${label}](${fullUrl})`, "imageBed.toast.markdownCopied");
 		},

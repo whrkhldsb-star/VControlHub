@@ -1,5 +1,5 @@
 /**
- * Two-tier path classification for AI `modify_config` / `rollback_config` (R20 Item 5).
+ * Two-tier path classification for AI `modify_config` / `rollback_config`.
  *
  * The REFUSAL tier always runs first: a path it matches is never written, whatever else is true of it.
  *   - malformed / relative / NUL byte / control characters / `..` traversal / directory-shaped paths

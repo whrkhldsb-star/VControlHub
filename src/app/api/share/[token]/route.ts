@@ -84,7 +84,7 @@ const SHARE_PASSWORD_MAX_BODY_BYTES = 1024;
  * so every guess for a share landed in one shared "unknown" bucket and eight
  * wrong guesses from anyone locked that share for everybody for 15 minutes.
  *
- * Only a wrong guess is charged (S3-P2-6). Every attempt used to count, the
+ * Only a wrong guess is charged. Every attempt used to count, the
  * right password included, so a visitor who unlocked a folder a few times in a
  * quarter of an hour was locked out of it like an attacker. A place is reserved
  * before the password is checked, so parallel guesses cannot outrun the budget,
@@ -196,7 +196,7 @@ async function authorizeShare(
 		response.cookies.set(getShareDownloadTicketCookieName(), createShareDownloadTicket({
 			shareId: share.id,
 			tokenHash,
-			// Bound to this password: changing it ends the unlock (S3-5).
+			// Bound to this password: changing it ends the unlock.
 			passwordHash: share.passwordHash,
 		}), {
 			httpOnly: true,
@@ -242,7 +242,7 @@ async function openSftpFile(client: Client, remotePath: string, select: (size: n
 
 function fileHeaders(input: { size?: number; fileName: string; inline?: boolean; range?: ByteRange | null; preview?: boolean }) {
 	const headers = new Headers();
-	// A preview-only link shows a text-like file as plain text (S3-4): a shared .html is its source, never a page.
+	// A preview-only link shows a text-like file as plain text: a shared .html is its source, never a page.
 	const contentType = (input.preview ? sharePreviewContentType(input.fileName) : null) ?? guessContentType(input.fileName);
 	headers.set("content-type", contentType);
 	if (input.size !== undefined) {
@@ -256,7 +256,7 @@ function fileHeaders(input: { size?: number; fileName: string; inline?: boolean;
 	// Never execute shared HTML/SVG/other active documents on the application's origin.
 	const safeInline = input.inline && /^(?:image\/(?:png|jpeg|gif|webp|avif)|audio\/[\w.+-]+|video\/[\w.+-]+|text\/plain|application\/pdf)$/.test(contentType.split(';')[0]!.trim());
 	headers.set("x-content-type-options", "nosniff");
-	// Same rule as storage/streaming.ts (A4-24): `default-src 'none'` blanks a
+	// Same rule as storage/streaming.ts: `default-src 'none'` blanks a
 	// directly opened image/video (the MediaDocument's own fetch is blocked), and a
 	// sandboxed document blocks the browser's PDF viewer. Inline media keeps the
 	// bare sandbox; a PDF keeps only the framing rule; everything else stays locked.
@@ -338,10 +338,10 @@ async function serveShareIn(
 	const ticket = readCookie(request, getShareDownloadTicketCookieName());
 	const ticketGrant = ticket ? readShareDownloadTicket(ticket, tokenHash) : null;
 	const authorizedShareId = ticketGrant?.shareId ?? null;
-	// What this browser was already counted for (S3-P2-7): the signed pass a counted download hands out.
+	// What this browser was already counted for: the signed pass a counted download hands out.
 	const viewPass = readShareViewPass(readCookie(request, getShareViewPassCookieName()), tokenHash);
 	const userAgent = request.headers.get("user-agent") ?? undefined;
-	// A preview-only link is opened for an inline look (S3-4); every other request on it stays refused.
+	// A preview-only link is opened for an inline look; every other request on it stays refused.
 	const inlineRequested = new URL(request.url).searchParams.get("inline") === "1";
 	let attempt: Awaited<ReturnType<typeof reserveSharePasswordAttempt>> | undefined;
 	try {
@@ -368,7 +368,7 @@ async function serveShareIn(
 		if (attempt?.allowed) await attempt.settle(isFailedPasswordGuess(err));
 		const locked = err instanceof SharePasswordRequiredError;
 		// The unlock ran out (or was never made) and a link was followed in a tab: the share page asks for the
-		// password again. It used to show this error as raw JSON (S3-P2-6).
+		// password again. It used to show this error as raw JSON.
 		if (locked && !head && isDocumentNavigation(request)) {
 			return new Response(null, { status: 303, headers: { location: `/share/${encodeURIComponent(token)}?relock=1`, "cache-control": "no-store" } });
 		}
@@ -397,7 +397,7 @@ async function serveShareIn(
 		// and the proof is the signed pass. A Range header is not one: `Range: bytes=1-` used to be let through
 		// here and then matched against the access log by address and browser name alone, so for six hours
 		// after one counted download anyone behind the same address (or anyone repeating the request) read
-		// the rest of the file as often as they liked, whatever maxDownloads said (FR2-P2-3).
+		// the rest of the file as often as they liked, whatever maxDownloads said.
 		if (!passCovers && shareDownloadLimitReached(share)) return limitReached();
 		release = await lockStorageFileOverwrite(share.storageNodeId, share.path);
 		await assertShareStillAt(share.id, share.storageNodeId, share.path);
@@ -405,12 +405,12 @@ async function serveShareIn(
 		// A look at a preview-only link is not a download: it is neither counted nor given a download pass.
 		if (!head && response.ok && !previewOnly) {
 			request.signal.throwIfAborted();
-			// One download is counted once (S3-P2-7). A video played in the page arrives as dozens of range
+			// One download is counted once. A video played in the page arrives as dozens of range
 			// requests, and "Open file" followed by "Download" as two: each used to count, so one viewing used
 			// up a link limited to a few downloads. Not counted again: a file this browser was already counted
 			// for. Its pass names the file and is signed for this link, so nothing else stands in for it; a
 			// client that keeps no cookies is counted for each request it makes, wherever in the file it
-			// starts (FR2-P2-3).
+			// starts.
 			if (!passCovers) {
 				if (shareDownloadLimitReached(share)) {
 					await response.body?.cancel().catch(() => {});

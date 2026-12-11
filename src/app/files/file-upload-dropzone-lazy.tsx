@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `FileUploadDropzone`.
  *
- * TR-036: The upload section (file input, drag-and-drop, multipart
+ * The upload section (file input, drag-and-drop, multipart
  * POST, progress UI) is only relevant when the user has write
  * permission on the current node. Routing it through
  * `next/dynamic` defers that chunk's `@/components/storage/*`

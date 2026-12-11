@@ -11,7 +11,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 /**
- * Delete one finished backup and its file (S4-10), after saying what goes. Only the retention clean-up used
+ * Delete one finished backup and its file, after saying what goes. Only the retention clean-up used
  * to remove a backup.
  */
 export function DeleteBackupRecordButton({ backupId, filePath }: { backupId: string; filePath: string }) {

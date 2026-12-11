@@ -1,5 +1,5 @@
 /**
- * Storage node health — lazy background probe (TR-049).
+ * Storage node health — lazy background probe.
  *
  * `checkStorageNodeHealth()` in `./service-nodes` already does the actual
  * probe work (LOCAL: stat the base path; SFTP: list the remote base path;
@@ -72,7 +72,7 @@ export async function probeAllStaleStorageNodes(): Promise<{
 			AND: [
 				// Deleted customers retain data but no longer have live storage.
 				liveCustomerRowsWhere(),
-				// Every driver has a probe now (WebDAV: a PROPFIND of the root, A4-15).
+				// Every driver has a probe now (WebDAV: a PROPFIND of the root).
 				{ driver: { in: ["LOCAL", "SFTP", "WEBDAV", "AGENT"] } },
 				{ OR: [{ lastHealthCheckAt: null }, { lastHealthCheckAt: { lt: cutoff } }] },
 			],
@@ -93,7 +93,7 @@ export async function probeAllStaleStorageNodes(): Promise<{
 	// a long-running probe when the test only cares that the schedule
 	// function kicked the work off.
 	// Bounded like collectAllHealth: fifty SSH handshakes at once from one
-	// page load is a burst the hub and the nodes both feel (A4-13).
+	// page load is a burst the hub and the nodes both feel.
 	const limit = createLimiter(5);
 	await Promise.allSettled(
 		candidates.map((node) =>

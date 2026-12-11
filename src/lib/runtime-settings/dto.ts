@@ -1,5 +1,5 @@
 /**
- * Runtime-settings DTO boundary (TR-039).
+ * Runtime-settings DTO boundary.
  *
  * The `service.ts` module owns the canonical
  * `RUNTIME_SETTING_DEFINITIONS` table — it knows about the database,

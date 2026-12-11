@@ -1,5 +1,5 @@
 /**
- * OS Dialect Abstraction Layer (TR-041)
+ * OS Dialect Abstraction Layer
  *
  * VControlHub 纳管的 VPS 节点可能运行不同的 Linux 发行版。
  * 原始代码假设所有 VPS 都是 Debian/Ubuntu 系（apt + systemd），
@@ -299,7 +299,7 @@ export function serviceCommand(
   sudoPattern = "sudo -n",
 ): string {
   if (!/^[A-Za-z0-9._@][A-Za-z0-9._@:-]{0,127}$/.test(unit)) throw new ValidationError(t("apiServersReload.unitNamePatternError"));
-  // The prefix is interpolated unquoted: only allowlisted values may reach the shell (R14 D2-02).
+  // The prefix is interpolated unquoted: only allowlisted values may reach the shell.
   sudoPattern = normalizeSudoPattern(sudoPattern);
   switch (manager) {
     case "systemd":
@@ -334,7 +334,7 @@ export function serviceCommand(
  *
  * The stored JSON may come from a config import, so every field that reaches a
  * shell (`sudoPattern`) or selects a command family (`packageManager`,
- * `serviceManager`) is allowlisted here instead of trusted (R14 D2-02).
+ * `serviceManager`) is allowlisted here instead of trusted.
  */
 export function deserializeDialect(json: string | null | undefined): OsDialect {
   if (!json) return DEFAULT_DIALECT;

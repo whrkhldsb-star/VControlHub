@@ -2,7 +2,7 @@ import { cleanupEndpoint, encodeSyncRun, readSyncRun, type SyncRunReceipt } from
 import { t } from "@/lib/i18n/service-translations";
 import { apiCopy, currentCopyLocale } from "@/lib/i18n/api-copy";
 /**
- * Sync service — execution layer (R28 god-file split).
+ * Sync service — execution layer.
  *
  * Orchestrates an `executeSyncJob` call: fetches the job, builds SSH
  * transports, runs rsync (or tar fallback when rsync is missing),
@@ -691,7 +691,7 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 		return updated;
 	};
 	const controller = new AbortController();
-	// A person's request to stop (S3-P2-9). Kept apart from `controller`, which ends everything when the run
+	// A person's request to stop. Kept apart from `controller`, which ends everything when the run
 	// lost its job: a cancelled run still removes its keys and leases from both servers.
 	const cancel = new AbortController();
 	activeSyncCancels.set(jobId, cancel);
@@ -882,7 +882,7 @@ async function executeClaimedSyncJob({ job, jobId, runId, owner, receipt, manual
 const activeSyncCancels = new Map<string, AbortController>();
 
 /**
- * Ask the run of a job to stop (S3-P2-9). Needs the rights running it takes.
+ * Ask the run of a job to stop. Needs the rights running it takes.
  * Returns once the request is recorded: the runner stops the transfer, removes
  * what it left on both servers and sets the job idle, a few seconds later.
  */
@@ -913,7 +913,7 @@ const STALE_SYNC_RUNNING_MS = 30 * 60 * 1000;
 
 /**
  * A sync may legitimately run for hours (first full copy, one huge file). The
- * old 10-minute hard timeout killed those every time (A4-03); rsync's own
+ * old 10-minute hard timeout killed those every time; rsync's own
  * `--timeout` now catches a dead link. While the command runs, the job row is
  * touched so the 30-minute stale-RUNNING reclaim keeps meaning "worker died".
  */

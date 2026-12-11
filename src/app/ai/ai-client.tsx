@@ -3,13 +3,13 @@
 /**
  * AiClient — orchestration shell for the AI chat page.
  *
- * R31 split. Streaming/approval flow moved to hooks/use-ai-chat-stream.
+ * Streaming/approval flow moved to hooks/use-ai-chat-stream.
  * Confirm-flow moved to hooks/use-ai-confirm-action. Rename modal moved
  * to hooks/use-conv-rename. Create-provider form moved to
  * hooks/use-provider-form. Transcript + attachments + rename + empty
  * state moved to sibling components.
  *
- * R19 adds the working mode (three tiers: Manual / Auto / Full auto, with the
+ * The page also wires the working mode (three tiers: Manual / Auto / Full auto, with the
  * Full auto confirmation and countdown: hooks/use-automation-mode), pinned
  * servers (hooks/use-pinned-servers, `?server=<id>` deep links), the live
  * follow-up of inline-confirmed and automatically run commands

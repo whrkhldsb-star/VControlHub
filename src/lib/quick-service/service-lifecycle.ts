@@ -5,8 +5,8 @@ import { collectOptionPages } from "@/lib/server/option-pages";
  * stop / update / sync) plus the read-only listing helpers and the port
  * availability probe used by the install form.
  *
- * Extracted from the previous `lib/quick-service/service.ts` god-file as
- * part of R28. The helpers used internally (port allocation, template
+ * Extracted from the previous `lib/quick-service/service.ts` god-file.
+ * The helpers used internally (port allocation, template
  * validation, audit writer, op lock) now live in `./service-internals`
  * and are imported here.
  */

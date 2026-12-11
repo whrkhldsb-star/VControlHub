@@ -3,7 +3,7 @@ export type ByteRange = { start: number; end: number };
 /**
  * The one byte range a request asks for, "unsatisfiable" when it lies past the
  * end, or null for the whole file. A player seeks through a shared video with
- * these (S3-P2-7); the share route used to answer every one with the whole file.
+ * these; the share route used to answer every one with the whole file.
  */
 export function requestedShareRange(request: Request, size: number): ByteRange | "unsatisfiable" | null {
   const header = request.headers.get("range");

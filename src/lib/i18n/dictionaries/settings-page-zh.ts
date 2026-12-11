@@ -497,7 +497,7 @@ export const zh: Record<string, string> = {
 	"settingsClient.field.ai.knowledgeMaxResults.helper": "AI 助手回答时最多附带多少条知识库片段（1–20）；更多片段更全面，也更耗费模型上下文。",
 	"settingsClient.field.command.maskOutputAtRest.label": "落盘前对命令输出执行敏感信息脱敏",
 	"settingsClient.field.command.maskOutputAtRest.helper": "默认开启。开启后，命令与 Agent 的 stdout/stderr 在写入数据库前即会脱敏 Token、私钥、凭据 URL 与密钥赋值；无论此项开关与否，读取返回时的实时脱敏始终生效。",
-	// R20 — approval policy overrides (approval-overrides-section.tsx)
+	// Approval policy overrides (approval-overrides-section.tsx)
 	"settingsPage.approvalOverrides.title": "审批策略覆盖",
 	"settingsPage.approvalOverrides.subtitle": "在平台审批策略之上按客户、服务器标签或客户 + 标签设置规则",
 	"settingsPage.approvalOverrides.description": "规则可针对某个客户、某个服务器策略标签，或两者同时。对每台服务器，客户 + 标签规则优先，其次是标签规则、客户规则，最后是平台默认；一次针对多台服务器的请求采用其中最严格的结果。留空的字段继承平台默认。",

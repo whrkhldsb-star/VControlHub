@@ -1,5 +1,5 @@
 /**
- * TR-032 E02: Smart AI ops — daily scan worker.
+ * Smart AI ops — daily scan worker.
  *
  * Schedules a `ai.ops.scan` durable job for the next 02:00 in APP_TIME_ZONE
  * (the deployment's wall clock, not the host's local zone — see
@@ -77,7 +77,7 @@ async function hasActiveScanJob(tx: Prisma.TransactionClient): Promise<boolean> 
   return row !== null;
 }
 
-/** Queue a scan for the worker (A7-04); null when one is already pending or running. */
+/** Queue a scan for the worker; null when one is already pending or running. */
 export async function requestAiOpsScan(reason: string, notes?: string | null, triggeredById?: string, mode?: AiOpsMode) {
   return enqueueScanJob(reason, notes, triggeredById, mode);
 }

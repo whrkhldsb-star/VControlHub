@@ -138,8 +138,8 @@ export async function POST(request: Request) {
         throw new ValidationError(t("api.image.invalidImage", locale));
       }
       const originalName = filename || path.basename(relativePath);
-      // The sniffed format decides the type and the key, as the upload routes do
-      // (A5-10): a misnamed JPEG was served as image/png by its extension.
+      // The sniffed format decides the type and the key, as the upload routes do:
+      // a misnamed JPEG was served as image/png by its extension.
       const detectedMime = canonicalImageMime(metadata.format);
       const detectedExt = IMAGE_EXTENSION_BY_MIME[detectedMime] ?? ext;
       const storageKey = `${crypto.randomUUID()}${detectedExt}`;

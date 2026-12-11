@@ -62,7 +62,7 @@ const BACKUP_JOB_TYPES = [
 const DEFAULT_POLL_MS = 5_000;
 const STALE_PENDING_SWEEP_MS = 15 * 60_000;
 const WORKER_ID = `${config.app.hostname || "vcontrolhub"}:backup:${process.pid}`;
-// TR-002 R2: 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= 30s, 等同原 LEASE_MS)。
+// 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= 30s, 等同原 LEASE_MS)。
 const LEASE_MS = computeLeaseMs("backup");
 
 type BackupCreatePayload = {

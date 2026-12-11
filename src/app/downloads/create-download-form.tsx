@@ -1,7 +1,7 @@
 /**
  * Real `CreateDownloadForm` component.
  *
- * TR-036: Split out from `downloads-client.tsx` so the new-download
+ * Split out from `downloads-client.tsx` so the new-download
  * form (single + batch modes, server select, target path, file name,
  * category, speed limit) only ships in the client chunk when the
  * user actually opens "+ 新建下载". The page itself ships the task

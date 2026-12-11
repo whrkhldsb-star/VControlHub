@@ -72,7 +72,7 @@ export type EntryMenuModel = {
 	onDetails?: () => void;
 	/** A ZIP/tar archive on a LOCAL node that can be unpacked here. */
 	extractable?: boolean;
-	/** The same archive on an SFTP, WebDAV or Agent node: offered disabled, with the reason (S3-3). */
+	/** The same archive on an SFTP, WebDAV or Agent node: offered disabled, with the reason. */
 	extractLocalOnly?: boolean;
 };
 

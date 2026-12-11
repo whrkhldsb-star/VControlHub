@@ -8,7 +8,7 @@ import { FileOperationBusyError } from "./operation-schema";
 
 /**
  * Move one entry, doing what `policy` says when the destination already has an
- * item of that name (S3-P2-8). Without a policy such a move is refused, as it
+ * item of that name. Without a policy such a move is refused, as it
  * always was.
  *
  * "Replace" is put together from the two operations that already know how to

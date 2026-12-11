@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * TR-042: System config export/import UI
+ * System config export/import UI
  *
  * Embedded under the settings advanced tab. Supports:
  * - One-click .vch.json config snapshot export (sanitized)

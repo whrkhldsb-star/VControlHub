@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `apiServersDetectOs.*` — POST /api/servers/[id]/detect-os (TR-041).
+ * i18n dictionary: `apiServersDetectOs.*` — POST /api/servers/[id]/detect-os.
  */
 export const zh: Record<string, string> = {
 	"apiServersDetectOs.serverNotFound": "服务器不存在",

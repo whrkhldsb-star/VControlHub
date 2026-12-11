@@ -176,7 +176,7 @@ function hiddenPickerTitle(session: TeamSession) {
 }
 
 /**
- * What a ticket can be linked to (S4-8): the servers, and the most recent command requests, of the ticket's
+ * What a ticket can be linked to: the servers, and the most recent command requests, of the ticket's
  * customer that the caller may read — the same rule linkTicketServer and linkTicketCommand enforce, so every
  * candidate can be linked. The page used to ask for their internal ids typed by hand. `q` matches a name,
  * host or title, or an id pasted whole.

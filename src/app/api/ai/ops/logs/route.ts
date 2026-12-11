@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-032 E02: /api/ai/ops/logs — list AI ops scan logs.
+ * /api/ai/ops/logs — list AI ops scan logs.
  *
  * GET ?mode=recommendation|autonomous&status=ok|warning|...&triggerType=manual|...&limit=20&offset=0
  *   → { logs: AiOpsLogRecord[], total: number, hasMore: boolean }

@@ -182,7 +182,7 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
         tx.rdpTicket.deleteMany({ where: { serverId } }),
         // VPS backup schedules and records run as their creator, who is a member
         // of the old customer: in the new one that account resolves to nobody and
-        // every run failed as "owner inactive" (A2-03). The transferring platform
+        // every run failed as "owner inactive". The transferring platform
         // administrator takes them over.
         tx.vpsBackupSchedule.updateMany({ where: { serverId }, data: { createdById: session.userId } }),
         tx.vpsBackupRecord.updateMany({ where: { serverId }, data: { createdBy: session.userId } }),

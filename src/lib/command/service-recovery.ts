@@ -10,7 +10,7 @@ import {
   getCommandRuntimeConfigValues,
 } from "./service-execution";
 
-// TR-040: bound the per-request recovery fan-out so a 50-stale-request sweep
+// Bound the per-request recovery fan-out so a 50-stale-request sweep
 // can process multiple requests in parallel without saturating the Prisma
 // connection pool (default poolSize=10).
 const RECOVER_STALE_CONCURRENCY = 5;
@@ -183,7 +183,7 @@ function stillStale(request: StaleRequest) {
 
 /**
  * True when a target has explicit durable evidence that remote SSH execution
- * started — honoring BOTH the new R20 `sshDispatchedAt` marker AND pre-R20
+ * started — honoring BOTH the `sshDispatchedAt` marker AND the older
  * `executionChannel === "SSH"`. Bare `outcomeUnknown` is NOT checked here
  * because normal Agent claims also set `executionChannel = "AGENT"` and
  * `outcomeUnknown = true` while waiting for the Agent receipt.
@@ -236,7 +236,7 @@ async function recoverOne(
   }
 
   // Check whether this request needs staged/epoch-fenced reconciliation (unreserved
-  // APPROVED targets, Agent job receipts, or R20 rollout fields) vs simple legacy
+  // APPROVED targets, Agent job receipts, or rollout fields) vs simple legacy
   // conservative terminalization.
   const targetIds = request.targets.map((target) => target.id);
   const agentJobs =
@@ -299,7 +299,7 @@ async function recoverOne(
     return { recovered, terminalized: recovered };
   }
 
-  // Full R20 epoch-fenced staged recovery:
+  // Full epoch-fenced staged recovery:
   // 1. Parent-first CAS bumping executionEpoch to fence any stale worker.
   // 2. Reconcile durable Agent receipts, PENDING Agent jobs, SSH dispatch evidence,
   //    and unreserved APPROVED rows without re-executing anything uncertain.
@@ -697,7 +697,7 @@ async function recoverOne(
   });
 }
 
-// TR-040: bound the approved-claim fan-out so a 20-request sweep enqueues
+// Bound the approved-claim fan-out so a 20-request sweep enqueues
 // in chunks instead of one transaction at a time.
 const RECOVER_QUEUED_CONCURRENCY = 5;
 

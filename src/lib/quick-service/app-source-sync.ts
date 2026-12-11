@@ -23,7 +23,7 @@ const builtinSlugs = new Set(SERVICE_CATALOG.map(app => app.slug));
 const SOURCE_PAGE_SIZE = 50;
 // The adapters keep up to 5000 apps per source (APP_SOURCE_MAX_APPS); this
 // module used to stop at 500, so the community tab silently lost the rest and
-// the stale-row cleanup compared against the wrong cap (A6-11).
+// the stale-row cleanup compared against the wrong cap.
 const MAX_REMOTE_APPS = 5000;
 const SOURCE_APP_CLEANUP_PAGE_SIZE = 500;
 

@@ -1,5 +1,5 @@
 /**
- * TR-007 M03: 异地备份 offsite 配置 zod schema + 加载 / 校验。
+ * 异地备份 offsite 配置 zod schema + 加载 / 校验。
  *
  * 凭据走 `settings` (加密 at-rest by `lib/crypto/service`),
  * 不在本模块另存明文。返回的 `OffsiteConfig` 仅在内存中存在, 不持久化。
@@ -177,7 +177,7 @@ export async function saveOffsiteConfig(update: OffsiteConfigUpdate, actorId: st
 	// GET masks credentials as "***"; ignore masked/empty secrets on partial updates so
 	// clients can round-trip non-secret fields without clobbering real keys.
 	const safeUpdate: OffsiteConfigUpdate = { ...update };
-	// Both credentials sent empty together means "forget them" (A4-26); one
+	// Both credentials sent empty together means "forget them"; one
 	// empty field alone is the usual round-trip of a form that masks secrets.
 	const clearingCredentials = safeUpdate.accessKeyId === "" && safeUpdate.secretAccessKey === "";
 	if (

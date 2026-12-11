@@ -3,7 +3,7 @@
 /**
  * SettingsClient — orchestration shell for the unified settings page.
  *
- * R31 split: everything below moved out to siblings:
+ * Everything below moved out to siblings:
  *   - settings-fields.tsx        → FieldRenderer + Input/Select/Switch/TextArea
  *   - settings-field-risk.tsx    → FieldRiskBadge + FieldRollbackButton
  *   - settings-save-confirm.tsx  → PendingChange / SaveButtonWithDiff /
@@ -14,7 +14,7 @@
  *
  * This file is now the glue: persistent settings state, schema-driven
  * <SchemaDrivenSection> mapping, save flow with high-risk confirmation,
- * URL-hash deep linking, and the TR-014 M02 high-risk blur warning Set.
+ * URL-hash deep linking, and the high-risk blur warning Set.
  *
  * Backwards-compat re-exports below keep existing test imports green:
  *   - import { FieldRiskBadge, FieldRollbackButton } from "@/app/settings/settings-client"
@@ -119,7 +119,7 @@ export function SettingsClient({
     if (!hasPendingChanges) return;
     return registerActiveWork("dirtyForm", 1);
   }, [hasPendingChanges]);
-  // FE-4: warn when leaving with unsaved section edits (browser tab close / hard nav).
+  // Warn when leaving with unsaved section edits (browser tab close / hard nav).
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
       // A confirmed customer switch already asked about these edits.
@@ -172,14 +172,14 @@ export function SettingsClient({
     message?: string;
     fields: Record<string, string>;
   } | null>(null);
-  // TR-014 M01b: second-confirm modal state for saving high-risk fields
+  // Second-confirm modal state for saving high-risk fields
   const [highRiskConfirm, setHighRiskConfirm] = useState<{
     changes: PendingChange[];
     execute: () => void;
   } | null>(null);
-  // TR-014 M01b: per-section diff-pill expanded state
+  // Per-section diff-pill expanded state
   const [expandedDiffs, setExpandedDiffs] = useState<Record<string, boolean>>({});
-  // TR-014 M02: when the user blurs a high-risk field with an unsaved
+  // When the user blurs a high-risk field with an unsaved
   // change, show an inline warning under that field until either the
   // value is reverted or the section is saved.
   const [blurredHighRiskKeys, setBlurredHighRiskKeys] = useState<Set<string>>(
@@ -203,7 +203,7 @@ export function SettingsClient({
   const [turnstileProbeRound, setTurnstileProbeRound] = useState(0);
   const needsTurnstileProbe = turnstileProbeRequired(settings, baselineSettings);
 
-  // TR-014 M02: track which high-risk fields the user has blurred with
+  // Track which high-risk fields the user has blurred with
   // a pending edit. Only fires when level==='high' and the value
   // diverges from the initial snapshot.
   const handleHighRiskBlur = useCallback(
@@ -221,7 +221,7 @@ export function SettingsClient({
     [baselineSettings],
   );
 
-  // TR-014 M02: clear the warning as soon as the user types again — they
+  // Clear the warning as soon as the user types again — they
   // may be reverting or starting a new edit; re-warn on the next blur.
   const clearHighRiskBlur = useCallback((field: FieldDef) => {
     setBlurredHighRiskKeys((prev) => {
@@ -356,7 +356,7 @@ export function SettingsClient({
         setFailure({ sectionId: section.id, message: t("settingsClient.turnstileProbe.required"), fields: {} });
         return;
       }
-      // TR-014 M01b: if any pending change in this section is high-risk,
+      // If any pending change in this section is high-risk,
       // show the confirm modal before performing the save.
       const pendingForSection = getPendingChanges(
         [section],

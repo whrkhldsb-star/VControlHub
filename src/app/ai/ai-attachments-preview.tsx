@@ -5,7 +5,7 @@
  * area, plus the optional "paste an image URL" input that's only
  * rendered when the active conversation has vision enabled.
  *
- * Extracted from ai-client.tsx in R31.
+ * Extracted from ai-client.tsx.
  */
 import Image from "next/image";
 import type { Dispatch, ReactNode, SetStateAction } from "react";

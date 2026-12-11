@@ -7,8 +7,6 @@
  * the AI chat composer. Decides which attachments are accepted based on the
  * active model's capabilities, normalises them into `FileAttachment[]`, and
  * surfaces capability / size rejections via an optional callback.
- *
- * TR-017 (ai-client 拆分)
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 

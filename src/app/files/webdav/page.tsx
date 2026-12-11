@@ -19,7 +19,7 @@ export default async function FilesWebDavPage() {
   const locale = await getServerLocale();
   const nodes = await listStorageNodes(session);
   // The configured public URL when there is one; otherwise what this request says about itself, where a
-  // missing x-forwarded-proto no longer means http (S3-P2-10).
+  // missing x-forwarded-proto no longer means http.
   const { origin, source: originSource } = resolveWebDavPublicOrigin({ baseUrl: config.app.baseUrl, headers: await headers() });
 
   return (

@@ -104,7 +104,7 @@ export function QuickServicesClient({
 	};
 
 	// Action handlers + message + actionSlug + syncing now live in the
-	// useQuickServiceActions hook (extracted in R23).
+	// useQuickServiceActions hook.
 	const actions = useQuickServiceActions({ fetchCatalog, fetchSources, selectedServerId, canReadTasks, fetchJobStates: jobStateReader });
 	// The failed install a notification led here: its reason, read once from the job (the notice never carries it).
 	const [failure, setFailure] = useState<{ slug: string; reason: string | null; taskId: string | null } | null>(null);
@@ -482,7 +482,7 @@ export function QuickServicesClient({
 
 
 
-			{/* Sources management tab (extracted to <SourcesPanel /> in TR-036 T37) */}
+			{/* Sources management tab */}
 			{canManageHubHost && tab === "sources" && (
 				<SourcesPanel
 					draft={sourceDraft} sources={sources}
@@ -526,7 +526,7 @@ export function QuickServicesClient({
 				</EmptyState>
 			)}
 
-			{/* Install Dialog (port picker) — extracted to <InstallDialog /> in TR-036 T37 */}
+			{/* Install Dialog (port picker) — extracted to <InstallDialog /> */}
 			<InstallDialog
 				open={installDialog}
 				targetLabel={selectedTargetLabel}

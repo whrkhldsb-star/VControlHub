@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `ImagePreviewModal`.
  *
- * TR-036: The full-size preview only renders when the user clicks an
+ * The full-size preview only renders when the user clicks an
  * image card. Routing it through `next/dynamic` defers the modal
  * chunk (full Image component, copy / delete action handlers) until
  * that interaction. The stub matches the modal's bounded dimensions

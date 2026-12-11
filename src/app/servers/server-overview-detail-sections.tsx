@@ -18,7 +18,7 @@ export function InfoRow({ label, value }: { label: string; value: string }) {
 	);
 }
 
-// TR-041: OS dialect display + detect button
+// OS dialect display + detect button
 export function OsDialectSection({
 	serverId,
 	osDialect,
@@ -99,7 +99,7 @@ export function OsDialectSection({
 	);
 }
 
-// TR-002 R3: advice 项的 tone 决定背景与边框；emerald=safe / amber=warning / rose=danger
+// Advice 项的 tone 决定背景与边框；emerald=safe / amber=warning / rose=danger
 function adviceToneClass(tone: "emerald" | "amber" | "rose" | undefined) {
 	if (tone === "emerald") {
 		return "border-[var(--success-border)] bg-[var(--success-bg)] light:border-[var(--success-border)] light:bg-[var(--success-bg)]";
@@ -158,7 +158,7 @@ export function DirectGatewayAdviceList({
 		priority: "primary" | "secondary";
 		href: string | null;
 		hrefLabel?: string;
-		// TR-002 R3: 风险等级 tone，决定色彩。undefined = 沿用 amber 默认
+		// 风险等级 tone，决定色彩。undefined = 沿用 amber 默认
 		tone?: "emerald" | "amber" | "rose";
 	}>;
 }) {

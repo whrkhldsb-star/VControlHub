@@ -78,7 +78,7 @@ export class StorageUploadQueue {
     nodeId: string,
   ): string[] {
     if (this.disposed) return [];
-    // A failed or unconfirmed upload gives its place to the same file dropped again (S3-P2-12): it used to
+    // A failed or unconfirmed upload gives its place to the same file dropped again: it used to
     // refuse the drop as a duplicate, with no way to retry it either.
     const superseded = new Set(
       this.snapshot
@@ -156,7 +156,7 @@ export class StorageUploadQueue {
     this.pump();
   }
   /**
-   * Send an upload with an unconfirmed result again (S3-P2-12). Never done on its own, and not what
+   * Send an upload with an unconfirmed result again. Never done on its own, and not what
    * `resume` does: the first attempt may have been written, so this is the person's decision, made with the
    * "Upload again" button, to replace whatever is there. Such an item used to have no button at all and
    * refused the same file dropped again as a duplicate.
@@ -275,8 +275,8 @@ export class StorageUploadQueue {
         // response would not undo a server commit. Let them settle truthfully.
         // A 429 is the exception that is safe to repeat: the limit is checked before the body is read, so
         // nothing was written. A folder of small files is one request each and used to lose every file
-        // past the limit for good; the queue now waits as long as the server asked and sends it again
-        // (S3-P1-3). Only the wait can be paused or cancelled, never a request that is on its way.
+        // past the limit for good; the queue now waits as long as the server asked and sends it again.
+        // Only the wait can be paused or cancelled, never a request that is on its way.
         result = await withRateLimitRetry(
           () => {
             this.update(item.id, { state: "finalizing", notice: undefined });

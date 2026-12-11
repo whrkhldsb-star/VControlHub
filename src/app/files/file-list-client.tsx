@@ -126,7 +126,7 @@ export function FileListClient(props: FileListClientProps) {
   const selectionEntries = useMemo(() => [...visibleFiles, ...folders.flatMap((folder): FileProp[] => {
     const nodeId = folder.storageNodeId ?? (folder.sourceKeys.length === 1 ? folder.sourceKeys[0] : undefined);
     if (!folder.entryId || !nodeId) return [];
-    // The node's driver: a folder on a LOCAL node can be archived (S3-3); it read "" and never could.
+    // The node's driver: a folder on a LOCAL node can be archived; it read "" and never could.
     const storageNodeDriver = props.nodes?.find((node) => node.id === nodeId)?.driver ?? "";
     return [{ id: folder.entryId, name: folder.name, entryType: "DIRECTORY", relativePath: folder.relativePath ?? folder.path,
       storageNodeId: nodeId, storageNodeName: folder.sourceValues[0] ?? "", storageNodeDriver, sizeLabel: "", previewable: false,
@@ -397,7 +397,7 @@ function FileListBody({
         downloadHref,
         onDetails: openDetails,
         extractable: canWrite && file.storageNodeDriver === "LOCAL" && EXTRACTABLE_ARCHIVE.test(file.name),
-        // Shown, disabled, with the reason: on other nodes the action used to be missing without a word (S3-3).
+        // Shown, disabled, with the reason: on other nodes the action used to be missing without a word.
         extractLocalOnly: canWrite && file.storageNodeDriver !== "LOCAL" && EXTRACTABLE_ARCHIVE.test(file.name),
       },
       downloadHref,

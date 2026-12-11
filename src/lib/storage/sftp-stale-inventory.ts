@@ -1,10 +1,10 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 /**
- * TR-005 T34a: SFTP 远端索引定期校验 (stale inventory).
+ * SFTP 远端索引定期校验 (stale inventory).
  *
  * 跟 `sftp-sync.ts` 的 `syncSftpDirectoryEntries` 区别: 本模块是
  * **read-only** 远端扫描 + diff 出 DB 端的 stale 条目 + 移除其索引行
- * (不进回收站: 回收站只留给 Hub 内发起的删除, S3-P1-2)。
+ * (不进回收站: 回收站只留给 Hub 内发起的删除)。
  * 不创建新条目, 不更新既有条目 (size / mtime 等)。
  *
  * 设计目标: 检测 "Hub 外被删除的 SFTP 文件仍保持 active" 这类残留,
@@ -267,7 +267,7 @@ export async function detectAndPruneSftpStaleInventory(input: {
 
     if (stale.length > 0 && !dryRun) {
       // A file removed on the remote was never deleted in the hub: its index row is removed, not sent to
-      // the recycle bin (S3-P1-2). Re-checked at write time: a row rewritten while we compared is live.
+      // the recycle bin. Re-checked at write time: a row rewritten while we compared is live.
       const { deleted: prunedCount } = await removeMissingIndexRows({
         storageNodeId: node.id, stale, listedAt: listingStartedAt, caseInsensitive,
       });

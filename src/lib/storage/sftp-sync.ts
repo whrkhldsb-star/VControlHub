@@ -218,7 +218,7 @@ async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload
       if (existing.isDeleted) {
         // The exception: a row no delete bound to a root, for a remote object written after the row was. The
         // old sync left such rows for files removed outside the hub; the file that came back is not what the
-        // row holds (S3-P1-2). A recycled file sits untouched, so it is always older than its row.
+        // row holds. A recycled file sits untouched, so it is always older than its row.
         if (shouldReviveTombstone(existing, payload.modifiedAtMs)) {
           try {
             const revived = await prisma.fileEntry.updateMany({
@@ -300,7 +300,7 @@ async function loadIndexedEntries(nodeId: string, paths: string[], caseInsensiti
  * A file removed on the remote (cron, logrotate, ssh) was never deleted in the
  * hub: its index row is removed, not sent to the recycle bin, where it sat as
  * an entry nothing could restore and kept the name from being used again
- * (S3-P1-2; same as the WebDAV sync). Only rows last written before the
+ * (same as the WebDAV sync). Only rows last written before the
  * listing started: a file uploaded or moved in while the directory (or,
  * recursively, its subtree) was being scanned is missing from the listing but
  * not gone. Same rule as the stale-inventory sweep.
@@ -313,7 +313,7 @@ async function loadIndexedEntries(nodeId: string, paths: string[], caseInsensiti
  *
  * `kept` is set, and nothing removed, when the node's root lists as empty while
  * its index has live entries: the remote directory is most likely not mounted
- * (FR2-P2-5, see keptIndexOfEmptyRoot).
+ * (see keptIndexOfEmptyRoot).
  */
 async function pruneStaleEntries(
   nodeId: string,

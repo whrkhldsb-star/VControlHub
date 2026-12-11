@@ -4,7 +4,7 @@
  * `exportConversationToMarkdown` — fetches the full transcript for a
  * conversation and triggers a browser download of a Markdown file.
  *
- * Extracted from ai-client.tsx in R31 as a free function. The caller
+ * Extracted from ai-client.tsx as a free function. The caller
  * still owns the active provider name + i18n closure.
  */
 import { csrfFetch } from "@/lib/auth/csrf-client";

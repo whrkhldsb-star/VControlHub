@@ -68,7 +68,7 @@ export function useTextPreviewController(options: {
   const [draft, setDraftState] = useState("");
   const [draftVersion, setDraftVersion] = useState<{ updatedAt?: string | null; contentVersion?: string; lastModifiedMs?: number | null }>({});
   const [editorFind, setEditorFind] = useState<EditorFindState>(INITIAL_EDITOR_FIND);
-  // Every draft change recounts the open find bar's matches (A4-37): the n/m
+  // Every draft change recounts the open find bar's matches: the n/m
   // display used to go stale as soon as the user kept typing.
   const draftRevision = useRef(0);
   const setDraft = useCallback((next: string) => {
@@ -119,7 +119,7 @@ export function useTextPreviewController(options: {
   const canEdit = editRequested && !editRefused;
   const currentContent = state.loading ? "" : state.content ?? "";
   // The line diff is only looked at in the review dialog; computing it on every
-  // keystroke of a 20 000-line file froze the editor (A4-37).
+  // keystroke of a 20 000-line file froze the editor.
   const diffRows = useMemo(() => (showDiffReview ? buildLineDiff(currentContent, draft) : []), [currentContent, draft, showDiffReview]);
   const diffSummary = useMemo(
     () => ({

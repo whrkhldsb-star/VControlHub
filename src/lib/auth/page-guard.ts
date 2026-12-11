@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-030 / 56 multi-tenant: page-level permission guard.
+ * Page-level permission guard.
  *
  * Second-line defense at the page boundary (server component entry).
  * The first line is the client-side `useGateRoute()` hook (Tick 1) that

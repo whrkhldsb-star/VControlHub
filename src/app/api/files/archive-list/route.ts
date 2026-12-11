@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
         throw new NotFoundError(apiCopy("apiCopy.storage.node.not.found.3b3ec488"));
       }
       if (node.driver !== "LOCAL") {
-        // Said in words the page can show, with a flag it can act on: download instead (S3-P2-4).
+        // Said in words the page can show, with a flag it can act on: download instead.
         return NextResponse.json(
           { error: serviceTranslate("backend.storageHardening.archive.remoteListingUnsupported"), code: "BAD_REQUEST", remoteArchive: true },
           { status: 400 },

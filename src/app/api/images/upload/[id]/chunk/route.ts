@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-009 55c: PUT /api/images/upload/[id]/chunk — append a single chunk.
+ * PUT /api/images/upload/[id]/chunk — append a single chunk.
  *
  * URL params: id = MediaUploadSession.id
  * Query: ?index=N&size=N (zod-validated via appendMediaChunkSchema)

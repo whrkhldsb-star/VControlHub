@@ -1,5 +1,5 @@
 /**
- * Scoped (layered) approval policy resolution for AI hosted actions (R20 Item 1).
+ * Scoped (layered) approval policy resolution for AI hosted actions.
  *
  * Every AI decision that concerns a target — creating a card, claiming it, AUTO / FULL_AUTO auto-execution,
  * inline confirmation, approval and SoD — resolves the policy of THOSE targets through

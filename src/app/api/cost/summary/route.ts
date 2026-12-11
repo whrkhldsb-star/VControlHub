@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-031 E01: /api/cost/summary?month=YYYY-MM[&currency=CNY]
+ * /api/cost/summary?month=YYYY-MM[&currency=CNY]
  *
  * Returns the monthly cost summary (total + per-category breakdown +
  * range). Multi-currency entries are NOT silently summed — only rows

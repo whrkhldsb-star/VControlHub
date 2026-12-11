@@ -9,7 +9,7 @@ import { isStorageStagingPath } from "./staging-paths";
 import { getWebDavSyncNode, syncWebDavDirectoryEntries } from "./webdav-sync";
 
 /**
- * Index a folder and the folders below it (S3-P1-6).
+ * Index a folder and the folders below it.
  *
  * The file index is filled one folder at a time, when somebody opens that folder in the file manager.
  * Everything that reads the index instead of the storage — the media scan, the search across all files, a

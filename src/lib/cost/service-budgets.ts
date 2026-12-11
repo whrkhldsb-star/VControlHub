@@ -33,7 +33,7 @@ export function getBudgetPeriodRange(period: CostBudgetPeriod, now = new Date())
 type BudgetUsage = { amount: string; others: CostCurrencyBucket[] };
 
 /**
- * Usage of every budget in one grouped query per distinct period (A8-07): the
+ * Usage of every budget in one grouped query per distinct period: the
  * list and the daily check used to run two aggregates per budget.
  */
 async function loadBudgetUsage(rows: Array<BudgetRow & { teamId?: string | null }>, now: Date, db: Prisma.TransactionClient = prisma): Promise<Map<string, BudgetUsage>> {

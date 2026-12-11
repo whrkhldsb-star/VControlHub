@@ -281,7 +281,7 @@ export async function PATCH(request: Request) {
 			}
 		}
 
-		// offsite.* used to be stored unchecked (A9-06); one bad endpoint or provider
+		// offsite.* used to be stored unchecked; one bad endpoint or provider
 		// then failed every offsite path with a ConfigError and no field named.
 		const offsiteEntries = entries.filter((entry) => entry.key.startsWith("offsite."));
 		if (offsiteEntries.length > 0) {

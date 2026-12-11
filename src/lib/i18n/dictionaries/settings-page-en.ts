@@ -474,7 +474,7 @@ export const en: Record<string, string> = {
 	"settingsClient.field.ai.knowledgeMaxResults.helper": "Upper bound on knowledge-base excerpts attached to an answer (1–20); more is more thorough and costs more model context.",
 	"settingsClient.field.command.maskOutputAtRest.label": "Mask secrets in stored command output",
 	"settingsClient.field.command.maskOutputAtRest.helper": "When on (default), tokens, private keys, basic-auth URLs and password/secret assignments are scrubbed before command and Agent stdout/stderr are written to the database. Read-time masking stays active regardless.",
-	// R20 — approval policy overrides (approval-overrides-section.tsx)
+	// Approval policy overrides (approval-overrides-section.tsx)
 	"settingsPage.approvalOverrides.title": "Approval policy overrides",
 	"settingsPage.approvalOverrides.subtitle": "Customer, server-tag and customer + tag rules on top of the platform approval policy",
 	"settingsPage.approvalOverrides.description": "Rules for one customer, one server policy tag, or both. Per server, customer + tag rules come first, then tag rules, then customer rules, then the platform defaults; a request on several servers uses the strictest result. Empty fields inherit the platform default.",

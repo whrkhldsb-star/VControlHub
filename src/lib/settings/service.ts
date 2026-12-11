@@ -62,9 +62,9 @@ const DEFAULTS: Record<string, string> = {
 	"smtp.alertRecipients": "",
 	"smtp.enabled": "false",
 	"smtp.requireTls": "false",
-	// TR-020 M02: 仪表盘拖拽重排默认开启 (admin 可关)
+	// 仪表盘拖拽重排默认开启 (admin 可关)
 	"dashboard.layout.dragReorderEnabled": "true",
-	// TR-007 M03: 异地备份 (S3-compatible, 默认全部关闭)
+	// 异地备份 (S3-compatible, 默认全部关闭)
 	"offsite.enabled": "false",
 	"offsite.provider": "s3",
 	"offsite.endpoint": "",
@@ -76,12 +76,12 @@ const DEFAULTS: Record<string, string> = {
 	"offsite.dailyWindowHour": "3",
 	"offsite.retentionDays": "30",
 	"offsite.failureAlertRecipient": "",
-	// TR-009 55a: offsite upload pipeline — 默认开 gzip 压缩 (用户可关)
+	// Offsite upload pipeline — 默认开 gzip 压缩 (用户可关)
 	"offsite.compress": "true",
-	// TR-032 E02: 智能 AI 运维 (默认 recommendation 模式, provider 留空 = 走内置信号 surface)
+	// 智能 AI 运维 (默认 recommendation 模式, provider 留空 = 走内置信号 surface)
 	"ai.ops.mode": "recommendation",
 	"ai.ops.provider": "",
-	// TR-009 55d: Telegram Bot 告警 (默认关闭; botToken 为密码型敏感字段, GET 时返回 ***)
+	// Telegram Bot 告警 (默认关闭; botToken 为密码型敏感字段, GET 时返回 ***)
 	"telegram.enabled": "false",
 	"telegram.botToken": "",
 	"telegram.chatId": "",
@@ -96,7 +96,7 @@ const DEFAULTS: Record<string, string> = {
 	"security.turnstileSecretKey": "",
 	// Sync login to target servers that follow the platform setting: the way it always worked unless changed.
 	"sync.targetAuthDefault": "credential",
-	// R19: Command & AI approval policy defaults
+	// Command & AI approval policy defaults
 	"command.approvalPolicy": policyDefaults.commandApprovalPolicy,
 	"ai.commandApprovalPolicy": policyDefaults.aiCommandApprovalPolicy,
 	"deploy.approvalPolicy": policyDefaults.deployApprovalPolicy,

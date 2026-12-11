@@ -84,7 +84,7 @@ function mayUsePlatformChannels(session?: TeamSession | null): boolean {
 
 /**
  * `granted`: the channels the rule already has. A customer may keep the email or Telegram routing a platform
- * administrator gave a rule when editing it (S4-5) — the edit used to be refused until they were taken off,
+ * administrator gave a rule when editing it — the edit used to be refused until they were taken off,
  * and the form took them off — but cannot add one. Kept channels still deliver only while the rule matches
  * the configuration the administrator approved (channel-grants.ts): the form says so.
  */
@@ -391,7 +391,7 @@ export type AlertRuleTestDelivery = {
 };
 
 /**
- * What a test send amounted to (S4-2): delivered everywhere, partly, nowhere because every channel failed, or
+ * What a test send amounted to: delivered everywhere, partly, nowhere because every channel failed, or
  * nowhere because every channel was skipped. Answered with the deliveries, so no caller has to work it out
  * and none can call "nothing was delivered" a success.
  */

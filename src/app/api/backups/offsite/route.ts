@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-007 M03: 异地备份 (S3-compatible) 配置 API。
+ * 异地备份 (S3-compatible) 配置 API。
  *
  * GET  — 返回当前 offsite 配置 (secretAccessKey 脱敏为 ***)
  * POST — 局部更新 offsite 配置 (Partial<OffsiteConfig>), 走 settings 加密写入

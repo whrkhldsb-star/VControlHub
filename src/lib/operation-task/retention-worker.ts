@@ -1,5 +1,5 @@
 /**
- * TR-006: 操作任务跨来源保留策略的 durable job worker。
+ * 操作任务跨来源保留策略的 durable job worker。
  *
  * 跟 alert-worker.ts 同范式:
  *   - durable job type "operation-task.retention"
@@ -41,7 +41,7 @@ import {
 const logger = createLogger("operation-task-retention-worker");
 
 const OPERATION_TASK_RETENTION_INTERVAL_MS = 6 * 60 * 60 * 1000; // 6h
-// TR-002 R2: 跨 worker lease 公式统一。
+// 跨 worker lease 公式统一。
 const OPERATION_TASK_RETENTION_LEASE_MS = computeLeaseMs(
   "operation-task-retention",
 );

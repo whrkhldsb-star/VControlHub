@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-009 55c: GET / DELETE /api/images/upload/[id] — query or cancel a
+ * GET / DELETE /api/images/upload/[id] — query or cancel a
  * chunked upload session.
  *
  * GET   → { session: MediaUploadSessionView } — used by client to resume

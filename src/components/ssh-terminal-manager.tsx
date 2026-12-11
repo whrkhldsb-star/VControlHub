@@ -249,7 +249,7 @@ export function SshTerminalManager({
 			}
 
 			// Whether the key was typed into something that consumes it: the
-			// terminal, an editor, a search box (A3-04: Ctrl+M used to steal the
+			// terminal, an editor, a search box (Ctrl+M used to steal the
 			// carriage return from the shell's own Ctrl+M).
 			const typing = (() => {
 				const target = e.target;
@@ -272,7 +272,7 @@ export function SshTerminalManager({
 			// Escape: leave full screen, else fold the workbench away — only if
 			// expanded AND the user is not typing into an editable field
 			// (terminal xterm textarea, search boxes, etc.). It never ends a
-			// shell: closing a tab is an explicit click (A3-05).
+			// shell: closing a tab is an explicit click.
 			if (e.key === "Escape" && !minimized) {
 				// A dialog (delete a file, close all tabs) closes itself on Escape and marks the event handled; the key must not
 				// also fold the shell behind it.

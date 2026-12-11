@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `SparklineChart`.
  *
- * TR-036: the per-server "trend" expansion only renders this SVG chart
+ * The per-server "trend" expansion only renders this SVG chart
  * after the user clicks the row. Routing it through `next/dynamic`
  * defers the chart's own chunk (and its `MetricPoint` type import,
  * plus all of the SVG path math) until that interaction. The stub

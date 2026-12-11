@@ -1,5 +1,5 @@
 /**
- * Frozen endpoint identity of the targets of an AI command card (P1-2).
+ * Frozen endpoint identity of the targets of an AI command card.
  *
  * A card names servers by id, and the person reviews what they see of those servers when it is proposed. Editing a
  * server row (its host, port, login, credential, management channel, Agent, operating system or customer) would

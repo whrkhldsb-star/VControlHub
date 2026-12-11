@@ -38,7 +38,7 @@ export function AlertRulesHeaderActions({
 	);
 }
 
-/** The panel's tone for what a test send amounted to (S4-2): it was blue whatever happened. */
+/** The panel's tone for what a test send amounted to: it was blue whatever happened. */
 const TEST_SUMMARY_TONE = { sent: "success", partial: "warning", failed: "danger", skipped: "warning" } as const;
 
 export function TestResultPanel({

@@ -48,7 +48,7 @@ export function StorageNodeFields({
   const [davUsername, setDavUsername] = useState(values.webdavConfig?.username ?? "");
   const davIdentityChanged = davUrl.trim() !== (values.webdavConfig?.url ?? "") || webdavAuthType !== values.webdavConfig?.authType || (webdavAuthType === "basic" && davUsername.trim() !== (values.webdavConfig?.username ?? ""));
   // An SFTP node has no SSH key or password of its own: it signs in with the bound server's. "Remote
-  // host only" was offered as an alternative and produced nodes that could never connect (S3-P1-1).
+  // host only" was offered as an alternative and produced nodes that could never connect.
   const bindableServers = servers.filter((server) => !server.storageNodeId || server.id === values.serverId);
   const legacyUnbound = isSftp && !values.serverId && Boolean(values.host);
 

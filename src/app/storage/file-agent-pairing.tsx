@@ -19,7 +19,7 @@ import { pairFileAgentAction } from "./actions-nodes";
 /**
  * Pair a file Agent and walk through its setup: the shared directory and
  * whether it may be written, then the finished configuration and the commands
- * that install it on the node, each with a copy button (S3-P2-11).
+ * that install it on the node, each with a copy button.
  */
 export function FileAgentPairing({ nodeId }: { nodeId: string }) {
   const { t } = useI18n();

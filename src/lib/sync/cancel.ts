@@ -1,5 +1,5 @@
 /**
- * Cancelling a running sync (S3-P2-9).
+ * Cancelling a running sync.
  *
  * A run belongs to the process that claimed it, which may not be the one that
  * answers the request. The request therefore leaves a mark on the job row

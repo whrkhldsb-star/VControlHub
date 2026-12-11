@@ -13,8 +13,6 @@
  *
  * Also owns the "/" slash-command palette: typing "/" as the first
  * character opens a starter list; selecting one inserts its prompt.
- *
- * TR-036 (ai-client.tsx 拆 input area 子组件, 1071 → 987 行)
  */
 import { type ReactNode, type RefObject, useState } from "react";
 import type { ConvItem, ModelCapabilities } from "./ai-types";

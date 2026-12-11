@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `filesPage.*` — Files & Storage management page (R26).
+ * i18n dictionary: `filesPage.*` — Files & Storage management page.
  */
 export const zh: Record<string, string> = {
 	"filesPage.syncJobs.lossPreview": "目标共 {total} 项，其中 {count} 项将被删除或替换（{percent}%）。",

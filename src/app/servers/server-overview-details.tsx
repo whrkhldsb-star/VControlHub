@@ -1,7 +1,7 @@
 /**
  * Real `ServerOverviewDetails` component.
  *
- * TR-036: The expanded "查看详情" panel (connection & status,
+ * The expanded "查看详情" panel (connection & status,
  * operations & resources, diagnostic items, latest commands) only
  * renders when the user clicks the toggle. Routing it through
  * `next/dynamic` defers that chunk's `ServerCardActions` import
@@ -75,16 +75,16 @@ export type ServerOverviewDetailsServer = {
 		enabled: boolean;
 		publicUrl: string | null;
 		port: number;
-		// TR-002 R3: 节点监听地址 + 解析的传输协议，UI 用作 risk banner 输入
+		// 节点监听地址 + 解析的传输协议，UI 用作 risk banner 输入
 		bindAddress?: string | null;
 		publicProtocol?: "http" | "https" | "unknown" | null;
 	} | null;
-	// TR-041: OS dialect + info for display and dialect-aware operations
+	// OS dialect + info for display and dialect-aware operations
 	osDialect?: string | null;
 	osInfo?: string | null;
 	/** How sync logs in to this server as a target. */
 	syncTargetAuth?: ServerSyncTargetAuth;
-	// TR-031: monthly VPS cost auto-sync settings
+	// Monthly VPS cost auto-sync settings
 	costAutoSync?: boolean;
 	costMonthlyAmount?: string | null;
 	costCurrency?: "CNY" | "USD" | "EUR" | "JPY" | "HKD";
@@ -289,7 +289,7 @@ export function ServerOverviewDetails({
 						/>
 					) : null}
 					</div>
-					{/* TR-043: VPS Remote Backup — POSIX shell presets, Linux nodes only */}
+					{/* VPS Remote Backup — POSIX shell presets, Linux nodes only */}
 					{canManageServers && server.operatingSystem !== "WINDOWS" ? (
 					<div className="mt-4">
 						<div className="mb-2 text-xs font-semibold text-[var(--text-muted)]">

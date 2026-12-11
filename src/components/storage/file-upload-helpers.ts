@@ -86,7 +86,7 @@ export function findUploadConflicts(relativeNames: readonly string[], existing: 
 }
 
 /**
- * Apply what was decided for each taken name (S3-P2-3). Skipped uploads are
+ * Apply what was decided for each taken name. Skipped uploads are
  * left out, "keep both" gives the upload a free name, and `replace` says
  * whether a file already there may be overwritten: only where the person
  * chose to replace it. Everything else is believed to be new, and the server

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Pending-change tooling for the settings page (R31 split from
+ * Pending-change tooling for the settings page (split from
  * settings-client.tsx).
  *
  * Public surface:
@@ -24,7 +24,6 @@ import { Notice } from "@/components/ui-primitives";
 import { IconChevronDown } from "@/components/nav-icons";
 import { Dialog } from "@/components/ui/dialog";
 import { AlertTriangle } from "@/components/icons";
-// TR-014 M01b
 export type PendingChange = {
   key: string;
   labelKey: string;

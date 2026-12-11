@@ -1,7 +1,7 @@
 /**
  * i18n dictionary: `costPage.*` (~30 keys).
  *
- * TR-031 E01: Cost tracking UI copy — list, create/edit form, summary
+ * Cost tracking UI copy — list, create/edit form, summary
  * cards, snapshot trend chart, currency formatting. The page surfaces
  * categories (vps / bandwidth / storage / other) and currency (CNY /
  * USD / EUR / JPY / HKD) — both keyed in zh+en so the UI can render

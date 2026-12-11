@@ -5,7 +5,7 @@ import { storagePathLockIds } from "./file-overwrite-lock";
  * How long a quick change (rename, new folder, delete, restore) waits for
  * another operation on the same folder before it answers "busy". The lock used
  * to be taken per storage node without waiting, so one long copy made every
- * rename and new folder on that node fail at once (S3-P2-2).
+ * rename and new folder on that node fail at once.
  */
 export const STORAGE_OPERATION_WAIT_MS = 8_000;
 /** A queued copy, move or delete waits longer for its turn: nobody is watching a spinner. */

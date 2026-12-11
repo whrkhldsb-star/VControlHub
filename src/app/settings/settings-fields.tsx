@@ -5,7 +5,7 @@
  * + the FieldRenderer dispatcher that picks the right variant per
  * `field.type`.
  *
- * Extracted from settings-client.tsx in R31. Each variant carries its
+ * Extracted from settings-client.tsx. Each variant carries its
  * own a11y wiring (label htmlFor, helper id, runtime summary id, blur
  * warning id) so the main component stays a thin orchestrator.
  */
@@ -29,7 +29,6 @@ type CommonProps = {
   helperText: string | undefined;
   onChange: (value: string) => void;
   runtimeSummary: RuntimeSettingSummary | undefined;
-  // TR-014 M02
   showHighRiskWarning: boolean;
   onHighRiskBlur: (currentValue: string) => void;
   /** Last saved value (the section's baseline); "***" means a secret is stored. */

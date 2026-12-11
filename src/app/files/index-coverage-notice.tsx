@@ -10,7 +10,7 @@ import { useI18n } from "@/lib/i18n/use-locale";
 import { reindexFolderAction, type ReindexFolderResult } from "./reindex-folder-action";
 
 /**
- * "These results come from the file index, and the index may be partial" (S3-P1-6).
+ * "These results come from the file index, and the index may be partial".
  *
  * A filename search over all files (like the media library and a shared folder's list) reads the index,
  * which only holds folders that were opened or indexed before. The page used to present whatever the index

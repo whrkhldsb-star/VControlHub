@@ -4,7 +4,7 @@
  * Health check for the standalone worker fleet. Runtime heartbeats are
  * persisted so the web process can report the state of another process.
  *
- * TR-001 T13c: this endpoint is the read-only companion to
+ * This endpoint is the read-only companion to
  * `@/lib/workers/registry`. It does not start or stop anything.
  *
  * Auth: `task:read`, and the platform role, like the system self-check

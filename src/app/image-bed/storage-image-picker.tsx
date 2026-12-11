@@ -34,7 +34,7 @@ export function folderCrumbs(path: string) {
 }
 
 /**
- * Pick the image to publish from the node's folders (S3-9): the dialog used to ask for its path typed by
+ * Pick the image to publish from the node's folders: the dialog used to ask for its path typed by
  * hand. The listing is the file manager's own (/api/files/list), so it shows only what the account may
  * read on the node, of its customer; the typed path stays for whoever has one at hand.
  */

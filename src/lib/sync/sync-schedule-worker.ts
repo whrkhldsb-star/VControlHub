@@ -67,7 +67,7 @@ type DueJob = {
  */
 async function lastFailedAttempts(jobs: Array<{ id: string; status: string; lastSyncResult?: string | null }>): Promise<Map<string, Date>> {
   // A cancelled run counts as its occurrence too: the job is idle again, and starting it over on the next
-  // tick would undo the cancel (S3-P2-9).
+  // tick would undo the cancel.
   const ids = jobs.filter((job) => job.status === "ERROR" || job.lastSyncResult === SYNC_CANCELLED_RESULT).map((job) => job.id);
   if (ids.length === 0) return new Map();
   const rows = await prisma.syncLog.groupBy({

@@ -258,7 +258,7 @@ export default function ImageBedPage({ canWrite, canDelete, canListAll = false, 
 			{/* Pagination */}
 			<Pagination page={page} pageSize={30} totalItems={total} loading={loading} onPageChange={(nextPage) => void refreshImages(nextPage)} />
 
-			{/* Preview Modal — TR-036: mount dynamic chunk only when a preview is open */}
+			{/* Preview Modal — mount the dynamic chunk only when a preview is open */}
 			{previewImage && (
 				<ImagePreviewModalLazy
 					image={previewImage}

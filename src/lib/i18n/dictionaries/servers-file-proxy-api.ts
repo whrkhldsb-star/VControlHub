@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `apiServersFileProxy.*` — file-proxy API endpoints (R26).
+ * i18n dictionary: `apiServersFileProxy.*` — file-proxy API endpoints.
  */
 export const zh: Record<string, string> = {
 	"apiServersFileProxy.getErrorMessage": "文件代理状态获取失败",

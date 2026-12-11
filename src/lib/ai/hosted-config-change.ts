@@ -1,5 +1,5 @@
 /**
- * `modify_config` preview & result parsing (R20 Item 5).
+ * `modify_config` preview & result parsing.
  *
  * The preview is a read-only guarded probe over the direct Agent / SSH channel (never a CommandRequest): the
  * file is opened O_NOFOLLOW|O_NONBLOCK, must be a regular file of at most 512 KiB, and its digest becomes the

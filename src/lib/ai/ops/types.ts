@@ -1,5 +1,5 @@
 /**
- * TR-032 E02: Smart AI ops — types.
+ * Smart AI ops — types.
  *
  * Two operating modes:
  *   - "recommendation" : AI produces findings + suggested actions; admin must

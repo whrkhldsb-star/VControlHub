@@ -97,7 +97,7 @@ export const zh: Record<string, string> = {
 	"deploymentsPage.export.copyRollback": "复制内容回滚",
 	"deploymentsPage.export.downloadFile": "下载此文件",
 
-	// Rollback button (TR-026 unified feedback)
+	// Rollback button (unified feedback)
 
 	"deploymentsPage.rollback.triggerBtn": "回滚到上一版本",
 	"deploymentsPage.rollback.confirmBtn": "确认回滚",
@@ -108,7 +108,7 @@ export const zh: Record<string, string> = {
 	"deploymentsPage.rollback.toast.success": "回滚命令已提交审批",
 	"deploymentsPage.rollback.toast.failed": "回滚失败",
 
-	// Resend button (TR-026 unified feedback)
+	// Resend button (unified feedback)
 	"deploymentsPage.resend.triggerBtn": "按此记录重发",
 	"deploymentsPage.resend.confirmBtn": "确认重发",
 	"deploymentsPage.resend.confirmWarning": "确认按此记录重新发起部署？将创建新的部署任务并进入审批链路。",
@@ -230,7 +230,7 @@ export const en: Record<string, string> = {
 	"deploymentsPage.export.copyRollback": "Copy rollback content",
 	"deploymentsPage.export.downloadFile": "Download this file",
 
-	// Rollback button (TR-026 unified feedback)
+	// Rollback button (unified feedback)
 
 	"deploymentsPage.rollback.triggerBtn": "Roll back to previous version",
 	"deploymentsPage.rollback.confirmBtn": "Roll back",
@@ -241,7 +241,7 @@ export const en: Record<string, string> = {
 	"deploymentsPage.rollback.toast.success": "Rollback submitted for approval",
 	"deploymentsPage.rollback.toast.failed": "Rollback failed",
 
-	// Resend button (TR-026 unified feedback)
+	// Resend button (unified feedback)
 	"deploymentsPage.resend.triggerBtn": "Resend from this record",
 	"deploymentsPage.resend.confirmBtn": "Resend",
 	"deploymentsPage.resend.confirmWarning": "Resend this deployment from the selected record? A new run will be created and may enter the approval flow.",

@@ -1,7 +1,7 @@
 import { lockAlertPlaybookBindings } from "@/lib/alert/service";
 import { canReceivePlaybookNotification } from "@/lib/playbook/notification-recipient";
 /**
- * TR-042: 系统配置导入服务 — 自动化域导入模块。
+ * 系统配置导入服务 — 自动化域导入模块。
  *
  * 包含命令模板、快捷服务、Playbook、告警规则的导入逻辑。
  * 从 import-executors.ts 按域拆分而来。
@@ -109,7 +109,7 @@ export async function importQuickServices(
     command: r.command,
     // A standard (redacted) package writes "{}"/"[]" in place of the secrets
     // and mounts (export-collectors); importing it over a live instance wiped
-    // every service's tokens and volumes (A9-01). Like server passwords and AI
+    // every service's tokens and volumes. Like server passwords and AI
     // keys: not in the package means keep ours.
     ...(exportMode === "full" || r.envJson && r.envJson !== "{}" ? { envJson: r.envJson } : {}),
     ...(exportMode === "full" || r.volumesJson && r.volumesJson !== "[]" ? { volumesJson: r.volumesJson } : {}),

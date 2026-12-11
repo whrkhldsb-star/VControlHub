@@ -1,7 +1,7 @@
 /**
  * POST /api/servers/[id]/reload — 在目标服务器上触发服务重载 / 重启
  *
- * TR-012 T17b: 配合 SFTP 文本编辑器（text-preview-client）使用，
+ * 配合 SFTP 文本编辑器（text-preview-client）使用，
  * 用户编辑完 nginx.conf / sshd_config / redis.conf 等配置并保存后，
  * 浏览器再调用本接口在对应服务器上执行 `systemctl reload <unit>`
  * （或对 docker compose 触发 `docker compose up -d`），让配置立刻生效，
@@ -60,7 +60,7 @@ const UNIT_NAME_PATTERN = /^[A-Za-z0-9._@][A-Za-z0-9._@-]{0,127}$/;
  */
 const PROJECT_DIR_PATTERN = /^\/[A-Za-z0-9._\-/]{0,255}$/;
 
-// Built per request: the validation copy follows the caller's language (A2-08).
+// Built per request: the validation copy follows the caller's language.
 const buildReloadBodySchema = (locale: Locale) => z.discriminatedUnion("kind", [
   z.object({
     kind: z.literal("systemd"),
@@ -87,7 +87,7 @@ type ReloadBody = z.infer<ReturnType<typeof buildReloadBodySchema>>;
 
 function buildCommand(body: ReloadBody, dialect: OsDialect, composeProjectDir = "", composeFile?: string): string {
   if (body.kind === "systemd") {
-    // TR-041: 使用方言感知的 serviceCommand 替代硬编码 systemctl
+    // 使用方言感知的 serviceCommand 替代硬编码 systemctl
     // systemd kind 始终用 reload → fallback restart 语义
     if (dialect.serviceManager === "systemd") {
       return serviceCommand("systemd", "reload", body.unit, dialect.sudoPattern);
@@ -125,7 +125,7 @@ export async function POST(
     async ({ session, body }) => {
       const teamAccess = await assertServerTeamAccess(session, id, "manage");
       if (!teamAccess.ok) return teamAccess.response;
-      // Starting a compose project is a Docker operation, not a service reload (R14 D2-02).
+      // Starting a compose project is a Docker operation, not a service reload.
       if (body.kind === "compose" && !sessionHasPermission(session, "docker:manage")) {
         throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "docker:manage" }));
       }

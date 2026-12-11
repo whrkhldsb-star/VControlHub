@@ -1,5 +1,5 @@
 /**
- * TR-032 E02: Smart AI ops — zod schemas.
+ * Smart AI ops — zod schemas.
  *
  * Validation lives here (not in the route handler) so the service layer
  * can re-use the same shape for any direct programmatic call (e.g. the

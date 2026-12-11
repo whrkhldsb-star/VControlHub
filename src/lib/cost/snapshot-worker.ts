@@ -1,5 +1,5 @@
 /**
- * TR-031 E01: Cost tracking — daily snapshot worker.
+ * Cost tracking — daily snapshot worker.
  *
  * Aggregates the day's `cost_entries` into a `CostSnapshot` row once per
  * day. Idempotent: re-running the same day upserts the same row. The

@@ -5,7 +5,7 @@
  * `handleCreateProvider` mutation that POSTs to /api/ai/providers and
  * refreshes the parent's provider list on success.
  *
- * Extracted from ai-client.tsx in R31.
+ * Extracted from ai-client.tsx.
  */
 import { isLocalOllamaEndpoint } from "@/lib/ai/provider-endpoint";
 import { useCallback, useRef, useState } from "react";

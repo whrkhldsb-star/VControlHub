@@ -99,7 +99,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 		(next: boolean) => {
 			// Optimistic UI + rollback on persist failure so session state
 			// cannot drift from /api/preferences across tabs/reloads.
-			// Optimistic update, persisted outside the updater (A12-02): a request inside a setState
+			// Optimistic update, persisted outside the updater: a request inside a setState
 			// updater ran twice under StrictMode. The previous value for rollback comes from a ref.
 			const prev = enabledRef.current;
 			setEnabledState(next);
@@ -122,7 +122,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 	const setIntervalSec = useCallback(
 		(next: number) => {
 			const normalized = normalizeAutoProbeIntervalSec(next, DEFAULT_AUTO_PROBE_INTERVAL_SEC);
-			// Optimistic update, persisted outside the updater (A12-02): a request inside a setState
+			// Optimistic update, persisted outside the updater: a request inside a setState
 			// updater ran twice under StrictMode. The previous value for rollback comes from a ref.
 			const prev = intervalSecRef.current;
 			setIntervalSecState(normalized);
@@ -144,7 +144,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 
 	const setRdpEnabled = useCallback(
 		(next: boolean) => {
-			// Optimistic update, persisted outside the updater (A12-02): a request inside a setState
+			// Optimistic update, persisted outside the updater: a request inside a setState
 			// updater ran twice under StrictMode. The previous value for rollback comes from a ref.
 			const prev = rdpEnabledRef.current;
 			setRdpEnabledState(next);

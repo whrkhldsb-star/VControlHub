@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * TR-007 M03: 异地备份 dry-run 按钮 — 调 /api/backups/offsite/dry-run,
+ * 异地备份 dry-run 按钮 — 调 /api/backups/offsite/dry-run,
  * 显示结果 (ok/disabled/config_invalid/s3_error)。
  */
 import { useState, useTransition } from "react";

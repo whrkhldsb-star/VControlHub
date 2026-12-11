@@ -27,7 +27,7 @@ import type { CapacityMetricKey, ServerCapacityForecast } from "./capacity-predi
 
 /**
  * The 7-day × 720-bucket fleet forecast is far too heavy to recompute on the
- * alert worker's one-minute tick (A2-11); a forecast serves 15 minutes. Tests
+ * alert worker's one-minute tick; a forecast serves 15 minutes. Tests
  * and callers that pin `nowMs` bypass the cache.
  */
 const CAPACITY_FORECAST_CACHE_MS = 15 * 60_000;

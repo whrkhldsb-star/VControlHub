@@ -3,7 +3,7 @@
 /**
  * Real `FindBar` component.
  *
- * TR-036: Split out from `text-preview-client.tsx` so the search
+ * Split out from `text-preview-client.tsx` so the search
  * input + jump-to-line control only ship in the client chunk when
  * the user enters the text preview.
  */

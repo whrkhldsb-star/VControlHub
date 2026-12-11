@@ -5,7 +5,7 @@
  * discovery, and the chat-completion proxy that adapts requests to each
  * provider's native wire format.
  *
- * Extracted from the previous `lib/ai/service.ts` god-file as part of R28.
+ * Extracted from the previous `lib/ai/service.ts` god-file.
  * CRUD paths live in `./service-crud`; DTO serializers in
  * `./service-serialize`; this module owns the request-time paths.
  */

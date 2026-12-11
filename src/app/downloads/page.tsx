@@ -15,7 +15,7 @@ export default async function DownloadsPage() {
 	const session = await requirePagePermission("storage:read", { redirectTo: "/downloads" });
 	const locale = await getServerLocale();
 	const canManage = sessionHasPermission(session, "storage:write");
-	// The global aria2 limit is platform-wide; PATCH requires a platform-level manager (A5-12).
+	// The global aria2 limit is platform-wide; PATCH requires a platform-level manager.
 	const canManageNode = isGlobalTeamManager(session) && sessionHasPermission(session, "storage:manage-node");
 
 	// Strict server scope (null teamId is quarantined legacy data); AND-compose so
@@ -27,7 +27,7 @@ export default async function DownloadsPage() {
 				{
 					enabled: true,
 					AND: [{ OR: [{ storageNode: { isNot: null } }, { managementMode: "AGENT", agentFileShares: { some: {} } }] }],
-					// Direct downloads only need to run a command, which Agent-managed nodes do over the Agent (A5-13).
+					// Direct downloads only need to run a command, which Agent-managed nodes do over the Agent.
 					OR: [{ sshKeyId: { not: null } }, { password: { not: null } }, { managementMode: "AGENT" }],
 				},
 			],

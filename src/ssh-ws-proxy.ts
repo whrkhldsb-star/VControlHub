@@ -1170,7 +1170,7 @@ wss.on("connection", async (ws, req) => {
 		})();
 		return authorizationCheck;
 	};
-	// End-to-end output flow control (A3-06). `ws.bufferedAmount` only sees the
+	// End-to-end output flow control. `ws.bufferedAmount` only sees the
 	// kernel queue; on a fast link xterm's parser, not the network, is the slow
 	// part and its write buffer grew without bound. A browser that acknowledges
 	// what it has rendered (`output-ack`, announced by a first ack of 0 bytes)
@@ -1379,7 +1379,7 @@ wss.on("connection", async (ws, req) => {
 		else endShellSession(shell);
 	});
 
-	// OPEN-1: buildTerminalSshConfig pins enforceHostKeyPin, so an unpinned
+	// buildTerminalSshConfig pins enforceHostKeyPin, so an unpinned
 	// host key fails the handshake here instead of being silently accepted.
 	// The awaits above (session verify, runtime config) can outlive the client
 	// (tab closed mid-handshake): connecting then would open an SSH shell that
@@ -1436,7 +1436,7 @@ wss.on("connection", async (ws, req) => {
 	}, 125);
 	drainTimer.unref?.();
 	// The listener above is in place: hand it what arrived while the session was being verified. This used to happen
-	// only on the connect path, so a resumed shell lost the browser's first resize (A3-09).
+	// only on the connect path, so a resumed shell lost the browser's first resize.
 	ws.off("message", bufferEarlyMessage);
 	for (const [raw, binary] of earlyMessages.splice(0)) ws.emit("message", raw, binary);
 	// A buffered end frame can synchronously tear down the shell and release its registration.

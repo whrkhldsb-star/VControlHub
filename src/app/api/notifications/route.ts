@@ -18,7 +18,7 @@ import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 
 /**
- * Delete every read notification of the caller's inbox (S4-9): they could only be deleted one by one. The
+ * Delete every read notification of the caller's inbox: they could only be deleted one by one. The
  * inbox is the one the list shows — the customer in view and platform announcements, or everything for a
  * platform administrator — so nothing outside it is touched. Unread ones stay; the unread count is unchanged.
  */

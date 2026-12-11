@@ -2,7 +2,7 @@ import { joinStoragePath } from "@/lib/storage/path-utils";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-009 55c: POST /api/images/upload/[id]/complete — finalize a chunked
+ * POST /api/images/upload/[id]/complete — finalize a chunked
  * upload session.
  *
  * URL params: id = MediaUploadSession.id

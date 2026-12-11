@@ -70,7 +70,7 @@ export async function getFileIndexStatistics(nodeIds: string[], readable?: Reada
 
 /**
  * The node-wide statistics for a listing page, at most once a minute per
- * (nodes, scope): every page turn ran the full-table lateral query (A4-10).
+ * (nodes, scope): every page turn ran the full-table lateral query.
  */
 const STATISTICS_CACHE_MS = 60_000;
 const STATISTICS_CACHE_MAX = 200;

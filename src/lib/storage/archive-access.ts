@@ -141,7 +141,7 @@ async function resolveCaseInsensitiveRecycle(
 
 /**
  * Let go of recycle-bin rows on `relativePath` (and the folders above it) that hold nothing — the rows the
- * old LOCAL / SFTP directory sync left for files removed outside the hub (S3-P1-2). True when at least one
+ * old LOCAL / SFTP directory sync left for files removed outside the hub. True when at least one
  * was released, so the caller reads the index again. A file deleted in the hub keeps its bytes and its row.
  *
  * Never throws: when the storage cannot be asked, the row stays and the caller refuses the write as before.

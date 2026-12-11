@@ -35,7 +35,7 @@ const PUBLIC_PATHS_EXACT = new Set([
   // The home page decides itself: signed-in users get the dashboard, visitors
   // the public status board when it is open, otherwise the login page.
   "/",
-  // TR-033 PWA: service worker + manifest + offline fallback must be reachable
+  // PWA: service worker + manifest + offline fallback must be reachable
   // without an auth cookie. Browsers fetch them from <link rel="manifest"> /
   // <link rel="icon"> tags and the service worker scope, never with cookies.
   "/sw.js",
@@ -55,7 +55,7 @@ const PUBLIC_PATH_PREFIXES = [
   "/api/itsm/inbound/",
   "/favicon.ico",
   "/icon.png", // branding app icon (also reused as 512x512 PWA splash)
-  "/icon-192x192.png", // PWA home-screen icon (TR-033)
+  "/icon-192x192.png", // PWA home-screen icon
   "/apple-icon.png",
   "/share/", // share token pages (validated server-side)
   // Public status board: node detail pages and read-only (GET) API. Each

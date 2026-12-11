@@ -37,7 +37,7 @@ const ALLOWED_LIST_FILTERS = new Set<CommandRequestListFilter>(["waiting_on_me",
 const ALLOWED_ORIGINS = new Set<CommandOrigin>(["USER_UI", "AI_CHAT", "AI_AUTOMATION", "DEPLOYMENT", "DEPLOYMENT_ROLLBACK", "SCHEDULED_TASK", "PLAYBOOK", "API"]);
 
 export async function GET(request: Request) {
-  // The stale-RUNNING sweep belongs to the maintenance worker (A6-08): running
+  // The stale-RUNNING sweep belongs to the maintenance worker: running
   // it on every list load made each refresh of the approval page a write path.
   return withApiRoute(request, { permission: "command:read", optionalTokenPermissions: ["server:read", "command:approve"] }, async (ctx) => {
     // The approvals page shows a command's text to reviewers and to whoever submitted it; this list gave every

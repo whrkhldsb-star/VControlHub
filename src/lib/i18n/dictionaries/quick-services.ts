@@ -112,7 +112,7 @@ export const zh: Record<string, string> = {
 	"quickServicesPage.sources.customLabel": "自定义 JSON",
 	"quickServicesPage.sources.customDesc": "填写你自己托管的 JSON 目录文件地址。",
 
-	// quick-services-client (R14)
+	// quick-services-client
 	"qsPage.loading": "加载中…",
 	"qsPage.loadFailedFallback": "加载失败",
 	"qsPage.noInstallTargets": "当前账号没有可安装服务的节点；快捷服务需要在你有管理权限的节点上运行。",
@@ -175,7 +175,7 @@ export const zh: Record<string, string> = {
 	"qsPage.dockerNotReadyTitle": "Docker 环境未就绪，快捷服务安装已暂停",
 	"qsPage.dockerMessage": "{message}：{hint}",
 
-	// use-quick-service-actions hook (R17)
+	// use-quick-service-actions hook
 	"qsActions.installFailed": "安装失败",
 	"qsActions.queued": "{name} 安装已排队（{taskId}），可在任务中心查看进度。",
 	"qsActions.submitted": "{name} 安装任务已提交，正在拉取镜像…",
@@ -207,7 +207,7 @@ export const zh: Record<string, string> = {
 	"qsActions.addSourceDone": "应用源已添加",
 	"qsActions.addSourceFailed": "添加失败",
 
-	// config-preview-dialog (R26)
+	// config-preview-dialog
 	"qsPage.configConfirmTitle.install": "确认安装配置",
 	"qsPage.configConfirmTitle.update": "确认更新配置",
 	"qsPage.configConfirmBody.install": "安装会拉取镜像并创建 qs-* 容器。",
@@ -472,7 +472,7 @@ export const en: Record<string, string> = {
 	"quickServicesPage.sources.customLabel": "Custom JSON",
 	"quickServicesPage.sources.customDesc": "Provide your own hosted JSON catalog URL.",
 
-	// quick-services-client (R14)
+	// quick-services-client
 	"qsPage.loading": "Loading…",
 	"qsPage.loadFailedFallback": "Load failed",
 	"qsPage.noInstallTargets": "This account has no node to install services on; quick services run on a node you may manage.",
@@ -535,7 +535,7 @@ export const en: Record<string, string> = {
 	"qsPage.dockerNotReadyTitle": "Docker environment not ready; quick-service installs are paused.",
 	"qsPage.dockerMessage": "{message}: {hint}",
 
-	// use-quick-service-actions hook (R17)
+	// use-quick-service-actions hook
 	"qsActions.installFailed": "Install failed",
 	"qsActions.queued": "{name} install queued ({taskId}); view progress in the task center.",
 	"qsActions.submitted": "{name} install submitted, pulling image…",
@@ -567,7 +567,7 @@ export const en: Record<string, string> = {
 	"qsActions.addSourceDone": "App source added",
 	"qsActions.addSourceFailed": "Add failed",
 
-	// config-preview-dialog (R26)
+	// config-preview-dialog
 	"qsPage.configConfirmTitle.install": "Review install settings",
 	"qsPage.configConfirmTitle.update": "Review update settings",
 	"qsPage.configConfirmBody.install": "Install will pull the image and create a qs-* container.",

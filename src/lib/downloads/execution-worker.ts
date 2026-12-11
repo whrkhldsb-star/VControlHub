@@ -38,19 +38,19 @@ import { isRecord } from "@/lib/type-guards";
 
 const logger = createLogger("download-execution-worker");
 
-// TR-001 (T12): the fire-and-forget executeAria2RelayDownload / executeDirectDownload
+// The fire-and-forget executeAria2RelayDownload / executeDirectDownload
 // dispatches in src/app/api/downloads/route.ts have been migrated to durable
 // jobs in the jobs table. The actual aria2 RPC + remote SCP/SSH work now runs
 // from a worker poll loop (claim + lease + heartbeat) so the downloads center
 // becomes observable in /operation-tasks and survives process restarts. The
-// same shape is used by the other TR-001 workers (command.execution, scheduled-
+// same shape is used by the other durable workers (command.execution, scheduled-
 // task.tick, alert.evaluate, quick_service.lifecycle, backup.create/restore).
 export const DOWNLOAD_EXECUTION_JOB_TYPE = "download.execute";
 
 // Aria2 relay downloads can take up to 2 hours (maxWait = 7200 in execution.ts),
 // so the worker lease must outlive the longest possible single dispatch by a
 // safe margin. Direct downloads finish in seconds; the same lease is fine.
-// TR-002 R2: 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= DOWNLOAD_EXECUTION_LEASE_MS 等同原值)。
+// 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= DOWNLOAD_EXECUTION_LEASE_MS 等同原值)。
 const DOWNLOAD_EXECUTION_LEASE_MS = computeLeaseMs("download-execution");
 const DOWNLOAD_EXECUTION_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:download-execution:${process.pid}`;
 // Downloads run frequently; keep only the newest terminal job rows so the
@@ -144,7 +144,7 @@ export async function enqueueDownloadExecutionJob(input: {
   userId?: string | null;
   teamId?: string | null;
   /**
-   * TR-001 T13b: storage node the download is targeting, propagated to
+   * Storage node the download is targeting, propagated to
    * the durable job so `claimNextJob` can apply the per-node concurrency
    * cap. Caller is responsible for resolving it (the downloads route
    * already has it on the joined `server.storageNode` row).
@@ -258,7 +258,7 @@ async function handleClaimedJob(
       await failJobTerminal(job.id, DOWNLOAD_EXECUTION_WORKER_ID, `Download task ${payload.taskId} does not exist`, { attempts: job.attempts });
       return true;
     }
-    // The task itself fails with the reason (A5-03): only the job did before,
+    // The task itself fails with the reason: only the job did before,
     // and the task sat in "queued" for ever since reconciliation only looks at
     // RUNNING rows.
     if (!task.server) {
@@ -279,8 +279,8 @@ async function handleClaimedJob(
 
     // New-C (2026-06-15): idempotency guard. The execute* helpers mark the
     // downloadTask FAILED / CANCELLED on their own catch chains and
-    // return normally (no throw). With TR-001 T13b bumping
-    // `enqueueDownloadExecutionJob.maxAttempts` from 1 to 3, the durable
+    // return normally (no throw). With
+    // `enqueueDownloadExecutionJob.maxAttempts` raised from 1 to 3, the durable
     // job layer now retries transient dispatch errors, so a worker
     // tick can come back and find the business row in a terminal state
     // even though the durable job itself is still "RUNNING" (this is
@@ -492,7 +492,7 @@ async function handleClaimedJob(
     // fail the durable job if the business row is still in-flight; if
     // the business side already recorded FAILED, do not retry (avoids
     // double-launching the side effects the next worker tick would
-    // otherwise pull in via T13b's bumped maxAttempts).
+    // otherwise pull in via the raised maxAttempts).
     const postTask = await loadTaskRow(payload.taskId);
     if (postTask && (postTask.status === "FAILED" || postTask.status === "CANCELLED" || postTask.status === "COMPLETED")) {
       if (postTask.status === "COMPLETED") {

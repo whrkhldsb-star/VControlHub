@@ -214,7 +214,7 @@ export async function saveLocalEditableFileDraft(input: {
         note: "Before text editor save",
       });
 
-      // Temp file + rename: a crash mid-save must not leave a truncated file (A4-26).
+      // Temp file + rename: a crash mid-save must not leave a truncated file.
       const temporaryPath = path.join(path.dirname(absolutePath), `.vch-edit-${randomUUID()}.tmp`);
       try {
         await writeFile(temporaryPath, content, { encoding: "utf8", flag: "wx", mode: 0o600 });

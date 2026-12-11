@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-042: 系统配置导出服务
+ * 系统配置导出服务
  *
  * Multi-tenant design (2026-07):
  * - Default scope = current team (tenant-safe).

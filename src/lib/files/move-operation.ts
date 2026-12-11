@@ -238,7 +238,7 @@ async function moveOnce(
     });
     let occupant = await findOccupant();
     // A recycle-bin row an old directory sync left for a file that was already gone holds nothing and is let
-    // go; one made by a delete in the hub still has its bytes and keeps the destination (S3-P1-2).
+    // go; one made by a delete in the hub still has its bytes and keeps the destination.
     if (occupant?.isDeleted && await releaseStaleRecycleHold(entry.storageNodeId, newRelativePath, caseInsensitive)) occupant = await findOccupant();
 
     if (occupant) {
@@ -274,7 +274,7 @@ async function moveOnce(
     }
     if (descendants.length > 0) {
       // Source (read + write) and destination (write) of every descendant in
-      // ONE batched check, as the delete path does (A4-09).
+      // ONE batched check, as the delete path does.
       const sourceTargets = descendants.map((child) => ({
         storageNodeId: entry.storageNodeId,
         relativePath: child.relativePath,
@@ -326,7 +326,7 @@ async function moveOnce(
       await prisma.$transaction(async (tx) => {
         // Update the root first so the unique constraint reserves the target
         // path before any descendant rows are changed. A file whose extension
-        // changed gets its type from the new name (A4-29): previews and icons
+        // changed gets its type from the new name: previews and icons
         // judge by mime, and the old one said "octet-stream" for `data.zip`.
         const newName = newRelativePath.split("/").pop() ?? newRelativePath;
         const oldName = entry.relativePath.split("/").pop() ?? entry.relativePath;
@@ -342,7 +342,7 @@ async function moveOnce(
           // Their bytes move with the parent, including recycle-bin entries.
           // One UPDATE for the whole subtree, as the WebDAV MOVE does: a row per
           // descendant inside the interactive transaction hit Prisma's 5 s
-          // transaction timeout from a few thousand entries (A4-02). The prefix
+          // transaction timeout from a few thousand entries. The prefix
           // length is counted by PostgreSQL (code points, not UTF-16 units).
           // A plain concatenation: the new prefix is taken as it is (it holds no "\": storage paths refuse it).
           await tx.$executeRaw`

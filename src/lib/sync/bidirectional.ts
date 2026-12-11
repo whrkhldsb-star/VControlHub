@@ -9,7 +9,7 @@ export function isBidirectionalSyncType(syncType: string | null | undefined): bo
  * Every one-way type, MIRROR included, deletes on the target only when the job
  * says so. MIRROR used to force this on, so a job created with the "delete
  * files missing from the source" box unchecked still ran `rsync --delete` and
- * removed whatever the target held beyond the source (S3-P0-1).
+ * removed whatever the target held beyond the source.
  */
 export function effectiveDeleteOrphans(
   syncType: string | null | undefined,
@@ -112,7 +112,7 @@ export function rsyncFlagsForJob(input: {
   // (do not bake "z" into the short flags — that made the UI toggle a no-op).
   // --partial keeps an interrupted file's bytes for the next run; --timeout is
   // rsync's own idle limit, so a stalled link fails instead of hanging while a
-  // slow-but-moving transfer is left alone (A4-03).
+  // slow-but-moving transfer is left alone.
   const flags = ["-av", "--stats", "--partial", "--timeout=300"];
   if (isBidirectionalSyncType(input.syncType)) {
     flags.push("--update"); // skip files that are newer on the receiver

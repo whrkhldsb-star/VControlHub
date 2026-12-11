@@ -1,5 +1,5 @@
 /**
- * TR-009 55c: Media resumable upload — service.
+ * Media resumable upload — service.
  *
  * Manages MediaUploadSession lifecycle: init / get / append chunk /
  * complete / cancel / sweep expired. Chunks live in

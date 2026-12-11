@@ -1,7 +1,7 @@
 /**
  * i18n dictionary: `aiOpsPage.*` (~50 keys).
  *
- * TR-032 E02: Smart AI ops UI copy — list of AI ops scan logs, the
+ * Smart AI ops UI copy — list of AI ops scan logs, the
  * detail panel (findings + recommended actions + executed actions), the
  * summary cards (counts by status / mode / last scan), and the manual
  * scan trigger + recommendation-execute buttons. The page surfaces

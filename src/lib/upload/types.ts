@@ -1,5 +1,5 @@
 /**
- * TR-009 55c: Media resumable upload — types.
+ * Media resumable upload — types.
  *
  * Lifecycle of a MediaUploadSession:
  *   PENDING (init) → UPLOADING (first chunk) → FINALIZING → COMPLETED

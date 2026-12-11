@@ -79,7 +79,7 @@ export default async function RootLayout({
 	const initialLocale: Locale = localeCookie === "en" || localeCookie === "zh" ? localeCookie : platformDefaults.locale;
 	const initialTheme: Theme = themeCookie === "light" || themeCookie === "dark" ? themeCookie : platformDefaults.theme;
 
-	// TR-030 / task 56: build a `SessionGate` server-side so the entire
+	// Build a `SessionGate` server-side so the entire
 	// authenticated chrome (sidebar + global search + mobile nav) shares the
 	// same permission context. `getCurrentSession()` is React-cached so the
 	// HMAC verify happens at most once per request even though SidebarLoader
@@ -97,7 +97,7 @@ export default async function RootLayout({
 		"--platform-logo": `url(${JSON.stringify(logo)})`,
 	} as CSSProperties : undefined;
 	const sessionGate = session ? gateFromRoles(session.roles, session.permissions, session.currentTeamId) : EMPTY_GATE;
-	// TR-030: same permission map as SidebarLoader so ⌘K search cannot list
+	// Same permission map as SidebarLoader so ⌘K search cannot list
 	// routes the user cannot open (filterItemsByPermissions is a no-op when empty).
 	const declaredPermissionsByHref = shouldRenderAuthenticatedChrome
 		? loadSidebarDeclaredPermissions([...mainNavItems, ...systemNavItems].map((item) => item.href))

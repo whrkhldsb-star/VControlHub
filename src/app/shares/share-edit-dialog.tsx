@@ -39,7 +39,7 @@ export type ShareEditPayload = {
 };
 
 /**
- * The request for what changed in the edit dialog, or the translation key of what is wrong (S3-5). Only the
+ * The request for what changed in the edit dialog, or the translation key of what is wrong. Only the
  * fields that changed are sent: "keep" leaves the expiry and the password as they are.
  */
 export function shareEditPayload(share: EditableShare, draft: {

@@ -73,7 +73,7 @@ export async function getServerDeletionImpact(serverId: string, db: Prisma.Trans
     db.scheduledTask.count({ where: { serverIds: { has: serverId } } }),
     db.alertRule.count({ where: { serverIds: { has: serverId } } }),
     // Pre-filter in SQL: loading every playbook's step JSON into memory to
-    // look for one id scanned the whole table per confirmation dialog (A2-12).
+    // look for one id scanned the whole table per confirmation dialog.
     // The exact JSON check below still decides.
     db.$queryRaw<Array<{ steps: unknown }>>`SELECT steps FROM playbooks WHERE steps::text LIKE ${`%${serverId.replace(/[\\%_]/g, "\\$&")}%`}`,
     db.syncJob.count({

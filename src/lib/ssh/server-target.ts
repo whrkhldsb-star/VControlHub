@@ -99,8 +99,8 @@ async function buildServerSshTarget(server: SshServerRow, expectedTeamId?: strin
 }
 
 /**
- * The real home of the SSH account, asked of the host once per ten minutes
- * (A3-10). A restricted account must have a verified authorization root.
+ * The real home of the SSH account, asked of the host once per ten minutes.
+ * A restricted account must have a verified authorization root.
  */
 const HOME_CACHE_MS = 10 * 60_000;
 const HOME_CACHE_MAX = 500;

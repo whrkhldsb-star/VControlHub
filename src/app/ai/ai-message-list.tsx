@@ -7,10 +7,10 @@
  * preview bubble, "thinking…" placeholder, drag-drop wiring, and the
  * tray of actions that wait for a decision under it.
  *
- * Extracted from ai-client.tsx in R31. Pure presentation — the parent
+ * Extracted from ai-client.tsx. Pure presentation — the parent
  * still drives streaming/approval state.
  *
- * R19: approval cards are AiToolApprovalCard (risk and reasons, inline edit,
+ * Approval cards are AiToolApprovalCard (risk and reasons, inline edit,
  * critical acknowledgement); an action the page follows shows its live run or
  * review receipt under its transcript entry; the streaming timeline shows what
  * each call returned; and a settled turn offers to continue the answer.

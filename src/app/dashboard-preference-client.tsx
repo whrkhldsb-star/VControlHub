@@ -28,7 +28,7 @@ const defaultDashboardPreferences: DashboardPreferences = {
 };
 
 /**
- * TR-020: Dashboard layout container.
+ * Dashboard layout container.
  *
  * Responsibilities:
  *   - Load/save user widget order + visibility from localStorage and /api/preferences
@@ -47,7 +47,7 @@ const defaultDashboardPreferences: DashboardPreferences = {
  */
 export function DashboardPreferenceClient({
 	children,
-	// TR-020 M02: 系统设置里 admin 可关的拖拽重排总开关
+	// 系统设置里 admin 可关的拖拽重排总开关
 	// 默认 true, 关闭后整个工具栏不再渲染 (用户看不到「编辑布局」入口)
 	dragReorderEnabled = true,
 }: {
@@ -314,7 +314,7 @@ export function DashboardPreferenceClient({
 		<>
 			<style>{visibleStyle}</style>
 			{preferenceError ? <Notice tone="danger" onDismiss={() => setPreferenceError(null)} dismissLabel={t("common.close")} className="mb-4">{preferenceError}</Notice> : null}
-			{/* TR-020 M02: 系统设置关闭拖拽时, 整个工具栏不再渲染 */}
+			{/* 系统设置关闭拖拽时, 整个工具栏不再渲染 */}
 			{dragReorderEnabled ? (
 				<DashboardCustomizeToolbar
 					isEditing={isEditing}

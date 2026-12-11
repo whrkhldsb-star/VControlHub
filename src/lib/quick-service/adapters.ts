@@ -322,7 +322,7 @@ async function fetchGenericJSON(url: string, sourceName: string): Promise<Source
 		const row = item as Record<string, unknown>;
 		if (typeof row.name !== "string" || typeof row.image !== "string" || !row.name.trim() || !row.image.trim()) continue;
 		const slug = `${prefix}-${sourceSlug(typeof row.slug === "string" ? row.slug : row.name)}`;
-		// Shapes are checked here, not trusted (A6-03): a volume entry must be
+		// Shapes are checked here, not trusted: a volume entry must be
 		// {host, container} strings with the host under the service's own data
 		// directory; anything else is rewritten to /opt/<slug>/… as the LinuxServer
 		// adapter already does. Env values are strings; ports are TCP ports.

@@ -27,7 +27,7 @@ const patchSchema = z.object({
   compress: z.boolean().optional(),
   // A one-way mirror only: the service refuses it for a two-way job and for a system directory.
   deleteOrphans: z.boolean().optional(),
-  /** Stop the run in progress (S3-P2-9). Sent on its own. */
+  /** Stop the run in progress. Sent on its own. */
   action: z.literal("cancel").optional(),
 });
 

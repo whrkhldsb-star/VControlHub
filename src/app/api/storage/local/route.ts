@@ -67,7 +67,7 @@ const MAX_MULTIPART_OVERHEAD_BYTES = 1024 * 1024;
 async function handlePost(request: Request, session: SessionPayload, locale: Locale) {
   // formData() buffers the whole body before the per-file size checks below,
   // so refuse an oversized / length-undeclared (chunked) body up front.
-  // The same runtime limit as chunked uploads (A4-26); the old 100 MiB constant
+  // The same runtime limit as chunked uploads; the old 100 MiB constant
   // refused files the settings page said were allowed.
   const maxUploadBytes = getStorageUploadMaxBytes();
   // This route reads its whole body into memory, behind the proxy, which
@@ -100,7 +100,7 @@ async function handlePost(request: Request, session: SessionPayload, locale: Loc
   const relativePath = String(formData.get("relativePath") ?? "");
   const file = formData.get("file");
   // "fail": the caller believes the name is free. A file that is there after all is not replaced without
-  // being asked about (S3-P2-3); the caller sends the upload again without it once the person chose to replace.
+  // being asked about; the caller sends the upload again without it once the person chose to replace.
   const refuseExisting = String(formData.get("ifExists") ?? "") === "fail";
   const targetExists = () => NextResponse.json(
     { error: serviceTranslate("backend.storageHardening.upload.targetExists", { path: `/${normalizedUploadPath.ok ? normalizedUploadPath.path : relativePath}` }), code: "CONFLICT", targetExists: true },
@@ -397,7 +397,7 @@ export async function POST(request: Request) {
       errorMessage: t("api.image.uploadFailed", locale),
     },
     async ({ session }) => {
-      // One request per small file: counted per user (S3-P1-3), and before the body is read, so a 429
+      // One request per small file: counted per user, and before the body is read, so a 429
       // always means nothing was written and the upload queue can send the same file again.
       const limit = await withUserRateLimit(session.userId, STORAGE_SMALL_UPLOAD_LIMIT);
       if (!limit.allowed) return rateLimitResponse(limit.retryAfterMs);

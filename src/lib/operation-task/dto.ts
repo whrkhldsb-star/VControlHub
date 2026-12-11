@@ -1,7 +1,7 @@
 /**
  * Operation-task DTO boundary.
  *
- * TR-039: extracted from `src/lib/operation-task/service.ts` so client-side
+ * Extracted from `src/lib/operation-task/service.ts` so client-side
  * code (operation-task-list-client.tsx, page.tsx) and the API route
  * (api/operation-tasks/route.ts) can reach for these types without pulling
  * the whole service module — which transitively imports Prisma, runtime
@@ -76,7 +76,7 @@ export type OperationTask = {
   workerHeartbeatAt?: string | null;
   taskType?: string | null;
   foldedCount?: number;
-  // TR-001 T13a: durable-job event count (claimed / heartbeat / completed /
+  // Durable-job event count (claimed / heartbeat / completed /
   // failed / retrying / cancelled). Only set for `source === "job"` tasks;
   // other sources (command, scheduled, download, sync, backup, deployment)
   // don't have the JobEvent timeline.

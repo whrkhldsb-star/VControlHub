@@ -22,7 +22,7 @@ export const aiOpsLogsQuerySchema = z.object({
 });
 
 /**
- * AI domain zod schemas (TR-037 R7).
+ * AI domain zod schemas.
  *
  * Background: 8 AI routes (`/api/ai/*`) used to inline `z.object({...})` either
  * at module scope or inside the route handler. To centralise the boundary (so

@@ -38,7 +38,7 @@ export function CreateRuleForm({
 	servers: ServerOption[];
 	playbooks: PlaybookOption[];
 	onClose: () => void;
-	/** Editing an existing rule (A8-04): the same form, saved through PATCH so incidents keep their rule. */
+	/** Editing an existing rule: the same form, saved through PATCH so incidents keep their rule. */
 	initialRule?: AlertRule;
 	/**
 	 * A platform administrator may route a rule to email and Telegram. For a customer the server refuses
@@ -67,7 +67,7 @@ export function CreateRuleForm({
 	const [onCallUserIdsText, setOnCallUserIdsText] = useState((initialRule?.onCallUserIds ?? []).join("\n"));
 	const [silenceWindowsText, setSilenceWindowsText] = useState((initialRule?.silenceWindows ?? []).join("\n"));
 	const [channels, setChannels] = useState<string[]>(initialRule?.notifyChannels ?? ["in_app"]);
-	// On-call people are picked from the directory instead of pasted as ids (A8-04);
+	// On-call people are picked from the directory instead of pasted as ids;
 	// a directory the viewer may not read keeps the text area.
 	const [directory, setDirectory] = useState<Array<{ id: string; label: string }> | null>(null);
 	const [directoryError, setDirectoryError] = useState(false);

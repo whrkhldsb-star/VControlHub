@@ -145,7 +145,7 @@ export function TicketDetailClient({ initial, canManage, users = [], userSearch 
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commandIdInput, setCommandIdInput] = useState(initial.relatedCommandId ?? "");
   const [serverIdInput, setServerIdInput] = useState(initial.relatedServerId ?? "");
-  // What was picked in the search below each box (S4-8); the typed text is sent as an id when nothing is.
+  // What was picked in the search below each box; the typed text is sent as an id when nothing is.
   const [commandPick, setCommandPick] = useState<TicketLinkCandidate | null>(null);
   const [serverPick, setServerPick] = useState<TicketLinkCandidate | null>(null);
   const commandTarget = linkTargetId(commandPick, commandIdInput);

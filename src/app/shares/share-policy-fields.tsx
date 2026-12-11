@@ -10,7 +10,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 
 /**
- * What a link made in the file picker is allowed to do (S3-P1-5).
+ * What a link made in the file picker is allowed to do.
  *
  * The picker used to send only the node, path and name, so every link it made never expired, had no
  * password and no download limit — without a word about it. The same choices as the advanced form are now

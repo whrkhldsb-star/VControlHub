@@ -11,7 +11,7 @@ import { Trash2 } from "@/components/icons";
 const initialState: StorageActionState = {};
 
 /**
- * Removing a node is an unmount (S3-P1-7): its index rows go, the files stay on
+ * Removing a node is an unmount: its index rows go, the files stay on
  * the disk or remote. The dialog says how many indexed entries are dropped and
  * that nothing is deleted where the files live, so the operator is not left to
  * guess whether "delete" means their data.
@@ -29,7 +29,7 @@ export function StorageNodeDeleteButton({
 	const { t } = useI18n();
 	const [confirming, setConfirming] = useState(false);
 	// `pending` holds the dialog's buttons while the action runs; the dialog
-	// folds away once the node is gone (A4-38).
+	// folds away once the node is gone.
 	const [state, formAction, pending] = useActionState(deleteStorageNodeAction, initialState);
 	const cancelRef = useRef<HTMLButtonElement>(null);
 

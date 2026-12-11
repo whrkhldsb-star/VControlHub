@@ -1,6 +1,6 @@
 /**
  * Pure, dependency-free bounded Myers unified diff builder for `modify_config`
- * previews (R20 Item 5).
+ * previews.
  *
  * Bounds:
  * - Rejects binary content (NUL bytes) immediately (`binary: true`).

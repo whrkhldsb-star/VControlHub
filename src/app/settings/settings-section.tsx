@@ -3,7 +3,7 @@
 /**
  * Section / sub-section chrome for the settings page.
  *
- * Extracted from settings-client.tsx in R31:
+ * Extracted from settings-client.tsx:
  *   - `CollapsibleSection`   — the <details>+<summary> shell with icon /
  *                              title / badge / header-extra slot.
  *   - `AuditSummary`         — the small "recently updated" amber chip
@@ -192,7 +192,6 @@ type SchemaDrivenSectionProps = {
   twoFactorEnabled: boolean;
   diffExpanded: boolean;
   onToggleDiff: () => void;
-  // TR-014 M02
   blurredHighRiskKeys: Set<string>;
   onHighRiskBlur: (field: FieldDef, currentValue: string) => void;
   onHighRiskChange: (field: FieldDef) => void;

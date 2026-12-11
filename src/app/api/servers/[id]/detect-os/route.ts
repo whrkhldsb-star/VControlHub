@@ -1,5 +1,5 @@
 /**
- * POST /api/servers/[id]/detect-os — 探测远端 VPS 的 OS 方言 (TR-041)
+ * POST /api/servers/[id]/detect-os — 探测远端 VPS 的 OS 方言
  *
  * 通过 SSH 连接到目标 VPS，执行 `cat /etc/os-release` 探测发行版信息，
  * 解析为 OsDialect 结构，序列化后保存到 Server.osDialect 字段。

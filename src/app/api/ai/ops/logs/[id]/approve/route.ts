@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-032: /api/ai/ops/logs/[id]/approve — approve a recommended action.
+ * /api/ai/ops/logs/[id]/approve — approve a recommended action.
  *
  * POST { actionId: string }
  *   → { result: { ok: boolean, errorMessage?: string } }

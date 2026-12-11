@@ -1,5 +1,5 @@
 /**
- * What an operator runs on a node to set up the file Agent (S3-P2-11).
+ * What an operator runs on a node to set up the file Agent.
  *
  * Pairing used to hand over a bare JSON object with an empty `root` and leave
  * the rest to the README: where to save it, with which permissions, how to

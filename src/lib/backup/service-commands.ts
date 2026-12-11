@@ -1,5 +1,5 @@
 /**
- * Backup service — pure command builders (R28 god-file split).
+ * Backup service — pure command builders.
  *
  * Builds the backup and type-specific restore shell
  * strings consumed by `./command-runner`. No I/O, no prisma.
@@ -40,7 +40,7 @@ export function planBackupRestoreSteps(input: {
 	const { file, script } = restoreRunnerSpec(type);
 
 	if (IS_WINDOWS) {
-		// FEAT-P1: 细粒度恢复 — 允许只恢复数据库或只恢复文件
+		// 细粒度恢复 — 允许只恢复数据库或只恢复文件
 		if (type === "DATABASE") {
 			return [{ file, args: [script, "database", input.backupPath] }];
 		}
@@ -88,7 +88,7 @@ export function buildPortableBackupCommand(input: { projectRoot: string; outputP
 		script, ...(modeFlag ? [modeFlag.trim()] : []), ...(input.restoreSnapshot ? ["--restore-snapshot"] : []),
 		join(getBackupStorageRoot(input.projectRoot), outputPath),
 	] });
-	// Absolute, under BACKUP_DIR (A9-04): a relative path is resolved by
+	// Absolute, under BACKUP_DIR: a relative path is resolved by
 	// scripts/backup.mjs against the app directory, which is not where the
 	// application lists, retains or uploads backups from.
 	return `cd ${shellQuote(input.projectRoot)} && ${file} ${script}${modeFlag}${input.restoreSnapshot ? " --restore-snapshot" : ""} ${shellQuote(join(getBackupStorageRoot(input.projectRoot), outputPath))}`;

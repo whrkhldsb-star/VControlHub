@@ -118,7 +118,7 @@ export function FilesBrowserSpa({
     : pickPreferredStorageNode(uploadNodes)?.id ?? pickPreferredStorageNode(data.nodes)?.id;
   const currentPathDisplay = getCurrentPathDisplay(t, data.currentPath, data.nodes, data.nodeIdFilter);
   // The node and directory a new folder or upload lands in, also when the user
-  // drilled into a node from the "all locations" view (A4-31).
+  // drilled into a node from the "all locations" view.
   const location = resolveBrowserLocation(data.nodes, data.currentPath, data.nodeIdFilter);
   const emptyRoot = !data.searchQuery && !data.currentPath && !data.nodeIdFilter && data.nodes.length === 0;
   const directUpload = Boolean(selectedNode && UPLOAD_DRIVERS.has(selectedNode.driver));
@@ -159,7 +159,7 @@ export function FilesBrowserSpa({
   );
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Also while the upload dialog is open (A4-30): the dropzone used to refresh
+    // Also while the upload dialog is open: the dropzone used to refresh
     // once per finished file instead, which for a dropped folder meant hundreds
     // of listings (each a remote readdir on an SFTP node).
     const onCompleted = (event: Event) => {
@@ -265,7 +265,7 @@ export function FilesBrowserSpa({
       }
       setDropError(errors.join(t("common.sentenceSeparator")));
       if (!entries.length) return;
-      // A file of the same name used to be replaced without a word (S3-P2-3): ask first.
+      // A file of the same name used to be replaced without a word: ask first.
       const existing = await namesInCurrentFolder(nodeId);
       const conflicts = findUploadConflicts(entries.map((entry) => entry.name), existing);
       if (conflicts.length) {

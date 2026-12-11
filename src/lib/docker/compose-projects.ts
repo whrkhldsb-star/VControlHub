@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * Docker Compose project lifecycle (FEAT-P0-2 completion).
+ * Docker Compose project lifecycle.
  *
  * Projects are discovered from container labels:
  *   com.docker.compose.project / com.docker.compose.service / ...
@@ -640,7 +640,7 @@ async function runGuardedComposeProjectAction(input: {
         action,
         mode: "compose-cli",
         scope,
-        // Bounded (A6-07): `ps` output went to the browser unclipped.
+        // Bounded: `ps` output went to the browser unclipped.
         stdout: cli.stdout.slice(0, 64 * 1024),
         stderr: cli.stderr.slice(0, 16 * 1024),
         containers: summarizeContainers(projectContainers),

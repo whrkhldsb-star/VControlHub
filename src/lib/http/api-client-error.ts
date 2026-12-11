@@ -1,6 +1,6 @@
 /**
  * Client-side API error thrown by csrfFetch / api-client for non-2xx responses.
- * Carries TR-034 envelope fields (code, category, details) for front-end dispatch.
+ * Carries API error envelope fields (code, category, details) for front-end dispatch.
  */
 
 import {
@@ -26,7 +26,7 @@ export class ApiError extends Error {
 	readonly details?: unknown;
 
 	constructor(status: number, body: Record<string, unknown>) {
-		// Prefer the canonical `message` field (TR-034 envelope), fall back to
+		// Prefer the canonical `message` field (API error envelope), fall back to
 		// the legacy `error` mirror, fall back to statusText.
 		const rawMessage =
 			(typeof body.message === "string" && body.message) ||

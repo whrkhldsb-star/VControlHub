@@ -10,7 +10,7 @@ import { checkRateLimitAsync, getClientIp, rateLimitIpKey } from "@/lib/rate-lim
 export const dynamic = "force-dynamic";
 
 const AI_CHAT_LIMIT = { maxRequests: 20, windowMs: 60_000 };
-// Per address: several users behind one egress used to share the 20/min above (A7-07).
+// Per address: several users behind one egress used to share the 20/min above.
 const AI_CHAT_IP_LIMIT = { maxRequests: 120, windowMs: 60_000 };
 
 export async function POST(request: Request) {

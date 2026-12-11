@@ -86,8 +86,8 @@ const HOST_VOLUME_ROOTS = ["/opt/", "/srv/"];
 const TRUSTED_HOST_MOUNTS = new Set(["/etc/timezone", "/etc/localtime"]);
 const DOCKER_SOCKET = "/var/run/docker.sock";
 /**
- * Under the allowed roots, the platform's own directories are still off limits
- * (A6-03): a third-party template could mount /opt/VControlHub read-write into
+ * Under the allowed roots, the platform's own directories are still off limits:
+ * a third-party template could mount /opt/VControlHub read-write into
  * a container, and an uninstall with "delete data" would rm -rf it.
  */
 const PROTECTED_HOST_PREFIXES = [

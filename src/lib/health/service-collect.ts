@@ -3,7 +3,7 @@ import { SSH_ENDPOINT_IDENTITY_SELECT, type SshEndpointIdentity } from "@/lib/ss
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 /**
- * Health service — collection / aggregation (R28 god-file split).
+ * Health service — collection / aggregation.
  *
  * `collectAllHealth` fans out SSH-metric collection in parallel, classifies
  * each server via the pure `evaluateHealth` reducer, and rolls the per-server
@@ -160,7 +160,7 @@ export async function collectAllHealth(
       };
     }
 
-    // TR-050: lightweight TCP probe before the heavy SSH pull. A failed
+    // Lightweight TCP probe before the heavy SSH pull. A failed
     // probe means the host is unreachable on the network — mark offline
     // with a clear "网络不可达" reason instead of the generic SSH error.
     const agentFresh = server.managementMode === "AGENT" && server.agentLastSeenAt && Date.now() - server.agentLastSeenAt.getTime() < 90_000;

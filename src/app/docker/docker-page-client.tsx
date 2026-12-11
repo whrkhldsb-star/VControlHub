@@ -97,7 +97,7 @@ export default function DockerPage({
 		<PageShell>
 			<PageHeader eyebrow={t("dockerPage.eyebrow")} title={t("dockerPage.title")} description={t("dockerPage.desc")}><ButtonLink href="/quick-services" variant="secondary">{t("qsPage.title")}</ButtonLink></PageHeader>
 
-			{/* FEAT-P0-2: target selector (remote Docker management) and list controls share one row. */}
+			{/* Target selector (remote Docker management) and list controls share one row. */}
 			<Toolbar className="items-end justify-between gap-3">
 				{!invalidTarget && <p className="basis-full text-xs text-[var(--text-muted)]"><span role="heading" aria-level={2}>{t("dockerPage.scope.title")}</span> · {scopeWarning} · {scopeSocketText}</p>}
 				<div className="flex min-w-0 flex-wrap items-end gap-3">

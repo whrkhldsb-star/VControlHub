@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `apiDownloads.*` — /api/downloads (R26).
+ * i18n dictionary: `apiDownloads.*` — /api/downloads.
  */
 export const zh: Record<string, string> = {
 	"apiDownloads.label": "下载文件",

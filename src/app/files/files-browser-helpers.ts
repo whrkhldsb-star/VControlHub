@@ -153,7 +153,7 @@ export function getNodeLabel(t: (k: string, vars?: Record<string, string | numbe
 }
 
 /**
- * Where a new folder or upload goes from the current view (A4-31). Inside a
+ * Where a new folder or upload goes from the current view. Inside a
  * node the answer is the node and the path; in the "all locations" view a
  * drilled-into path like `Node__ab12/docs` names the node by its group
  * segment, and the remainder is the directory on it. Without either, the

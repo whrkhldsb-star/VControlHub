@@ -1,5 +1,5 @@
 /**
- * One backup at a time (S4-10): download the artifact of a completed backup, or delete a finished one with
+ * One backup at a time: download the artifact of a completed backup, or delete a finished one with
  * its file. The page offered neither — a backup could only be restored, or left to the retention clean-up.
  *
  * Both reach the backups the caller can list (backupRecordScope) and, for the platform's own backups, which

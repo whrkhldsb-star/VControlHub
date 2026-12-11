@@ -1,7 +1,7 @@
 import { tryLockForTransactionShared } from "@/lib/concurrency/advisory-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-043: VPS backup schedule service — CRUD + due dispatch.
+ * VPS backup schedule service — CRUD + due dispatch.
  */
 
 import { prisma } from "@/lib/db";
@@ -112,7 +112,7 @@ export async function updateVpsBackupSchedule(
 		note: string;
 		retentionDays: number | null;
 		status: VpsBackupScheduleStatus;
-		/** Make `actorUserId` the owner whose permissions runs use (A9-05). */
+		/** Make `actorUserId` the owner whose permissions runs use. */
 		claimOwnership: true;
 	}>,
 	actorUserId?: string,

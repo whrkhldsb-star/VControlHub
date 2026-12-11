@@ -1,7 +1,7 @@
 /**
- * TR-002 R4 — 启动期 Direct Gateway 公网暴露探测
+ * 启动期 Direct Gateway 公网暴露探测
  *
- * 来源：TR-002 (Docker / QuickService / Direct Gateway 部署边界加固)
+ * 背景：Docker / QuickService / Direct Gateway 部署边界加固
  *
  * 设计目标：
  * - 在 instrumentation.register() 启动后期 fire-and-forget 探测公网 IP:31888
@@ -59,7 +59,7 @@ export type DirectGatewayExposureResult = {
 };
 
 /**
- * TR-002 R4: 探测公网 IP:port 的 Direct Gateway 健康端点。
+ * 探测公网 IP:port 的 Direct Gateway 健康端点。
  *
  * 该函数是纯函数，不写日志、不修改全局状态。调用方拿到结果后可
  * 通过 `logDirectGatewayExposureResult()` 记录，或自行决定处理策略。
@@ -122,7 +122,7 @@ export async function checkDirectGatewayPublicExposure(
 }
 
 /**
- * TR-002 R4: 把探测结果落到结构化日志。
+ * 把探测结果落到结构化日志。
  * - exposed=true → warn 级（部署者需要看）
  * - host=(unknown) → info 级（开发/本地，无须警告）
  * - 其它 → info 级（公网不可达或非 200 响应，部署基本安全）
@@ -143,7 +143,7 @@ export function logDirectGatewayExposureResult(result: DirectGatewayExposureResu
 }
 
 /**
- * TR-002 R4: fire-and-forget 启动期探测。
+ * Fire-and-forget 启动期探测。
  *
  * 设计：
  * - 不返回 Promise — 调用方不需要 await，启动路径不被阻塞

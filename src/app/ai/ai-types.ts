@@ -226,7 +226,7 @@ export interface HostedAction {
  params: string;
  status: "PENDING_APPROVAL" | "APPROVED" | "REJECTED" | "EXECUTING" | "COMPLETED" | "FAILED" | "CANCELLED";
  riskLevel: string;
- /** Risk after re-classifying the final command (absent on cards older than R19). */
+ /** Risk after re-classifying the final command (absent on older cards). */
  effectiveRisk?: string | null;
  /** Classifier reason codes, e.g. "critical.destructive_rm_root". */
  riskReasons?: unknown;

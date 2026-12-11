@@ -1,5 +1,5 @@
 /**
- * TR-043: i18n dictionary for VPS remote backup API routes.
+ * i18n dictionary for VPS remote backup API routes.
  */
 
 export const zh = {

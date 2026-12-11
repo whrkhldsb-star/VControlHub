@@ -7,7 +7,7 @@
  *   - delete provider
  *   - clear messages
  *
- * Extracted from ai-client.tsx in R31. The parent passes side-effect
+ * Extracted from ai-client.tsx. The parent passes side-effect
  * callbacks (e.g. clear-active, refresh-list); this hook owns busy/
  * error/queued action and exposes the copy used by the page's ConfirmDialog.
  */

@@ -104,7 +104,7 @@ export async function POST(request: Request) {
       } catch (error) {
         // A refusal to touch the control plane is not a failed action: nothing was attempted.
         if (error instanceof ControlPlaneTargetError) throw error;
-        // A failed or timed-out `down --volumes` left no trace at all (A6-07).
+        // A failed or timed-out `down --volumes` left no trace at all.
         if (body.action !== "ps") {
           try {
             await auditUserAction(session.userId, `docker.compose.${body.action}.failed`, {

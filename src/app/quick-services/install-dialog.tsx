@@ -12,7 +12,7 @@ import { cn } from "@/lib/ui/cn";
  * the resolved image / container-port / env / volume plan before the
  * final confirmation dialog.
  *
- * Extracted from `quick-services-client.tsx` (TR-036 T37). Owns its own
+ * Extracted from `quick-services-client.tsx`. Owns its own
  * `customPort` / `portCheck` / debounce-timer state so the parent only
  * passes the open/close + "ready to advance" hooks. NOT lazy-loaded —
  * the install flow is the first thing a new admin hits, so the chunk

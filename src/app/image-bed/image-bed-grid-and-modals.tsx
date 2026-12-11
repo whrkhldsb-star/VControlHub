@@ -68,7 +68,7 @@ export function ImageGrid({
                 {selectedIds.has(img.id) && <Check size={14} />}
               </span>}
               <Image
-                // The grid shows the WebP thumbnail (A5-07); the preview dialog loads the original.
+                // The grid shows the WebP thumbnail; the preview dialog loads the original.
                 src={`${img.publicUrl}${img.publicUrl.includes("?") ? "&" : "?"}thumb=1`}
                 alt={img.filename}
                 fill
@@ -225,7 +225,7 @@ export function PublishFromStorageModal({
             </select>
             {loadMoreNodes && <ActionButton type="button" size="sm" variant="secondary" onClick={loadMoreNodes}>{t("imageBedPage.moreNodes")}</ActionButton>}
           </div>
-          {/* Browse the node for the image (S3-9); the path can still be typed below. */}
+          {/* Browse the node for the image; the path can still be typed below. */}
           <div className="space-y-1.5">
             <span className="ui-label block">{t("imageBedPage.picker.title")}</span>
             <StorageImagePicker

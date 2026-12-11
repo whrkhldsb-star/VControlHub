@@ -11,7 +11,7 @@ import { Notice } from "@/components/ui-primitives";
  * service). Displays the resolved image / ports / env / volume plan and
  * calls `onConfirm` to either enqueue an install or trigger an update.
  *
- * Extracted from `quick-services-client.tsx` (TR-036 T37) so the
+ * Extracted from `quick-services-client.tsx` so the
  * confirmation body ships in its own lazy chunk. Renders only when
  * `configPreview` is non-null, and the dialog body is heavy enough
  * (image / extra-ports / volume listing) to justify code-splitting.

@@ -12,7 +12,7 @@ import { indexStorageNodes, indexStorageTree, type RecursiveIndexLimits, type Re
 import { listStorageNodes } from "@/lib/storage/service-nodes";
 
 /**
- * Index a folder and its subfolders on demand (S3-P1-6): the trigger behind "search / media / shared folder
+ * Index a folder and its subfolders on demand: the trigger behind "search / media / shared folder
  * does not show a file I know is there". Runs the same bounded walk as the media scan; one at a time per
  * customer, since each run lists the storage itself.
  */

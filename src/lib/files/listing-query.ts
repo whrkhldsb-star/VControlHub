@@ -101,7 +101,7 @@ export async function queryFolderCounts(
   // direct child directories (explicit rows or implied by deeper paths).
   // The folders of one listing share a parent: one pass over that parent's
   // subtree answers all of them. The old query expanded every entry of the
-  // node into all of its ancestors on every page (A4-10): O(entries × depth)
+  // node into all of its ancestors on every page: O(entries × depth)
   // per request, seconds on a node with a few hundred thousand files.
   const rootNodes = new Set<string>();
   const groups = new Map<string, { storageNodeId: string; parent: string; children: Set<string> }>();

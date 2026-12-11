@@ -100,7 +100,7 @@ export function buildProxyDownloadHref(entry: StorageEntry) {
 /**
  * An archive's contents can be listed only on a LOCAL node: the listing reads
  * the file from the hub's own disk. On SFTP, WebDAV and Agent nodes opening an
- * archive led to an error page (S3-P2-4), so there opening one shows its details
+ * archive led to an error page, so there opening one shows its details
  * with the download, and the preview page says the same instead of failing.
  */
 export function isRemoteArchive(entry: Pick<StorageEntry, "mimeType" | "storageNode">) {
@@ -179,7 +179,7 @@ export function deriveReloadTarget(entry: StorageEntry): {
  * Whether the viewer may edit the entry: the caller's answer when it has one — the list and the details
  * drawer resolve the entry's capabilities with the account's storage:write as the fallback, so an entry
  * listed without capabilities no longer opens with the Edit button for a read-only account, whose save was
- * then refused (S3-1) — else the entry's own capabilities. The preview page checks the write access again
+ * then refused — else the entry's own capabilities. The preview page checks the write access again
  * on the server before it offers editing, whatever the link says.
  */
 export function entryEditable(entry: Pick<StorageEntry, "localEditable" | "capabilities">, canWrite?: boolean) {
@@ -207,7 +207,7 @@ export function getPreviewHref(entry: StorageEntry, options: { canWrite?: boolea
       driver: entry.storageNode.driver,
       ...(entry.storageNode.id ? { nodeId: entry.storageNode.id } : {}),
       ...(entry.relativePath ? { relativePath: entry.relativePath } : {}),
-      // The preview page warns before loading a large text file by this (A4-35).
+      // The preview page warns before loading a large text file by this.
       ...(entry.size != null ? { size: String(entry.size) } : {}),
       // A reader gets the viewer without the Edit button: saving would only be refused.
       ...(editable ? { fileEntryId: entry.id, editable: "1" } : {}),
@@ -345,7 +345,7 @@ export function toStorageEntry(file: FileProp): StorageEntry {
   };
 }
 
-/** Tags typed by hand: comma or Chinese comma separated, trimmed, empties dropped (A4-36). */
+/** Tags typed by hand: comma or Chinese comma separated, trimmed, empties dropped. */
 export function parseTagInput(value: string): string[] {
   return value.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean);
 }

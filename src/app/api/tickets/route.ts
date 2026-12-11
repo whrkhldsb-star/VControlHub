@@ -74,13 +74,13 @@ export async function GET(request: Request) {
       return NextResponse.json({ ...result, tickets: result.tickets.map(toWorkspaceTicket) });
     }
 
-    // FEAT-P1-1: Kanban view
+    // Kanban view
     if (view === "kanban") {
       const columns = await getTicketKanban({ session });
       return NextResponse.json({ columns });
     }
 
-    // FEAT-P1-1: Advanced filtered list
+    // Advanced filtered list
     if (Object.values(workspaceQuery).some(Boolean)) {
       const tickets = await listTicketsAdvanced({ session, ...workspaceQuery });
       return NextResponse.json({ tickets });

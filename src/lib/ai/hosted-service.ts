@@ -1928,7 +1928,7 @@ async function queueReviewedPlaybook(card: ReviewedPlaybookCard, actor: HostedAc
 
 /**
  * Queue the Playbook run a `run_playbook` action asks for. Shared by the
- * requester's confirmation and an approver's approval (A7-03): approval used
+ * requester's confirmation and an approver's approval: approval used
  * to refuse the action as a "query tool", so Playbook actions could only ever
  * be self-confirmed.
  */

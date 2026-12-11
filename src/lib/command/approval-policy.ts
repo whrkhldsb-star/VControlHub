@@ -271,7 +271,7 @@ function strictestInLayer(
 }
 
 /**
- * Pure layered approval & AI ceiling resolver (R20 Item 1).
+ * Pure layered approval & AI ceiling resolver.
  *
  * Layer precedence per target T(teamId, policyTags):
  *   L3 (customer + tag) > L2 (global tag) > L1 (customer) > L0 (platform)

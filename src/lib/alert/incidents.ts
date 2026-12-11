@@ -884,7 +884,7 @@ export async function acknowledgeAlertIncident(input: {
 }
 
 /**
- * Close an incident by hand (S4-6): the condition was dealt with, or the alert was a false one, and the list
+ * Close an incident by hand: the condition was dealt with, or the alert was a false one, and the list
  * kept it open until a later check saw the metric recover. The same reach as acknowledging. Its unsent
  * channels are no longer waited for. Should the condition still hold, the next evaluation opens a new round
  * of the incident and pages again — a resolved incident is not a silence.
@@ -1285,7 +1285,7 @@ export async function listAlertIncidents(options?: {
   session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
   /** Only incidents of the rules that name the caller on call (see {@link hasAlertOnCallDuty}). */
   onCallOnly?: boolean;
-  /** Continue after this row (S4-6): the list used to stop at the first 100 incidents. */
+  /** Continue after this row: the list used to stop at the first 100 incidents. */
   cursor?: AlertIncidentCursor | null;
 }) {
   const status = options?.status;

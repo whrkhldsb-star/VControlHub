@@ -10,7 +10,7 @@ import { StatusBadge } from "@/components/status-badge";
  * `ServiceCard` — single Quick Service tile used in both the
  * "推荐快速服务" rail and the per-category grid.
  *
- * Extracted from `quick-services-client.tsx` (TR-036 T37) so the
+ * Extracted from `quick-services-client.tsx` so the
  * static catalog tile code ships in its own module. Pure presentational
  * component: receives the catalog item + lifecycle callbacks from the
  * parent and renders a card with status, ports, actions.

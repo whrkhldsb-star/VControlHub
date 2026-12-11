@@ -6,7 +6,7 @@ import {
 } from "@/lib/http/request-body";
 
 /**
- * Shared pre-parse guard for routes that read `request.formData()` (TR-037).
+ * Shared pre-parse guard for routes that read `request.formData()`.
  *
  * `request.formData()` buffers the whole body in memory before any route code
  * can inspect it, so upload/form routes must reject oversized — and
@@ -16,7 +16,7 @@ import {
  *
  * The rejection copy is supplied by the caller because each route localises it
  * differently (`t(key)`, `t(key, locale)`, `apiCopy(...)`) and the wire format
- * must not change; `build` lets routes that already serve the TR-034 envelope
+ * must not change; `build` lets routes that already serve the API error envelope
  * (via `apiError`) keep their exact body shape.
  */
 export type FormBodyLimitOptions = {

@@ -134,7 +134,7 @@ export function useDockerPage(
 		fetchAbortRef.current = controller;
 		const gen = ++fetchGenRef.current;
 		// A tenant account with no manageable server fell back to the hub host,
-		// got 403 and saw "cannot connect to Docker" (A6-14): say what is missing.
+		// got 403 and saw "cannot connect to Docker": say what is missing.
 		if (invalidTarget || (!selectedServerId && !canManageHubHost)) {
 			setContainers([]);
 			setListFailed(true);

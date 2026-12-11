@@ -7,7 +7,7 @@ export const DIRECT_GATEWAY_SERVICE_NAME = "vcontrolhub-direct.service";
 export const DIRECT_GATEWAY_CADDY_SERVICE_NAME = "vcontrolhub-direct-caddy.service";
 export const DIRECT_GATEWAY_CADDY_CONFIG = "/opt/vcontrolhub-direct/Caddyfile";
 export const DIRECT_GATEWAY_TLS_DIR = "/opt/vcontrolhub-direct/tls";
-// TR-002: 默认仅监听 loopback，避免公网意外暴露。需显式 opt-in 才能监听 0.0.0.0。
+// 默认仅监听 loopback，避免公网意外暴露。需显式 opt-in 才能监听 0.0.0.0。
 export const DIRECT_GATEWAY_BIND_DEFAULT = "127.0.0.1";
 
 export type DirectGatewayRiskLevel = "safe" | "warning" | "danger";
@@ -22,7 +22,7 @@ export type DirectGatewayRiskAssessment = {
 };
 
 /**
- * TR-002: 评估 Direct Gateway 部署风险。
+ * 评估 Direct Gateway 部署风险。
  *  - safe:    bind 127.0.0.1，仅本机可访问
  *  - warning: bind 0.0.0.0 但走 https/caddy 反代，外部可访问但传输加密
  *  - danger:  bind 0.0.0.0 且走 http 明文直连，签名鉴权 ≠ 传输加密，公网暴露风险
@@ -70,7 +70,7 @@ function shouldBracketIpv6Host(host: string) {
 
 
 /**
- * TR-002 R3: derive the effective transport protocol for the Direct Gateway
+ * Derive the effective transport protocol for the Direct Gateway
  * from the public URL. The publicUrl is the link handed to the browser /
  * download client; its scheme IS the transport that data flows over, so we
  * parse it directly. This is purely a presentation helper — it does not

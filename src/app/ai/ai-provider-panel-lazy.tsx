@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `AiProviderPanel`.
  *
- * TR-036: The AI provider panel (test connection, model discovery,
+ * The AI provider panel (test connection, model discovery,
  * provider health checks) only renders when the user opens the
  * provider accordion section. Routing it through `next/dynamic`
  * defers that chunk's import graph (test-connection fetch helpers,

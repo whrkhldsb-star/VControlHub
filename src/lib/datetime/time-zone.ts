@@ -18,7 +18,7 @@ function isSupportedTimeZone(value: string): boolean {
 }
 
 /**
- * Configurable (A11-02): `APP_TIME_ZONE` for the server, `NEXT_PUBLIC_APP_TIME_ZONE`
+ * Configurable: `APP_TIME_ZONE` for the server, `NEXT_PUBLIC_APP_TIME_ZONE`
  * for the browser bundle (inlined at build time; set both to the same value).
  * An unknown zone falls back to the default rather than breaking every date.
  */

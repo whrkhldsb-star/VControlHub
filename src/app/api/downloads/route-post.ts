@@ -96,7 +96,7 @@ export async function POST(request: Request) {
       // single-task request (one HTTP link or one magnet relay).
       const isHttpBatch = isBatch && allUrls.length > 1 && !hasMagnet;
       // Whether the caller may use this server is settled before any DNS work on
-      // their links (A5-14): up to fifty lookups used to run for a server the
+      // their links: up to fifty lookups used to run for a server the
       // caller could not even see.
       const teamAccess = await assertServerTeamAccess(session, serverId, "connect");
       if (!teamAccess.ok) return teamAccess.response;

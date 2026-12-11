@@ -12,7 +12,7 @@ import { useBrowserStorageSnapshot } from "@/lib/hooks/use-browser-storage-snaps
 export type ViewMode = "list" | "grid";
 
 export const VIEW_MODE_KEY = "app-file-view-mode";
-// "details" had no view behind it (A4-35); a stored value falls back to the default.
+// "details" had no view behind it; a stored value falls back to the default.
 const VALID: ReadonlySet<ViewMode> = new Set(["list", "grid"]);
 const DEFAULT_VIEW_MODE: ViewMode = "list";
 

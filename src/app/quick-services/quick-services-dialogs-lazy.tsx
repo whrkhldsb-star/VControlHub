@@ -1,7 +1,7 @@
 /**
  * Dynamic wrappers around the Quick Services confirmation dialogs.
  *
- * TR-036: the install / uninstall / source-delete confirmations render
+ * The install / uninstall / source-delete confirmations render
  * as a fixed-overlay modal only when the user clicks the corresponding
  * action. They are NOT part of the initial /quick-services render path,
  * so deferring their chunks (and the small amount of dialog code +
@@ -57,7 +57,7 @@ export const PendingUninstallDialogLazy: ComponentType<PendingUninstallDialogPro
 	);
 export type { PendingUninstallDialogProps };
 
-/* ── Install / update config preview confirmation (TR-036 T37) ─── */
+/* ── Install / update config preview confirmation ─── */
 
 type ConfigPreviewDialogProps = ComponentProps<
 	typeof import("./config-preview-dialog").ConfigPreviewDialog

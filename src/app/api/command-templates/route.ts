@@ -34,7 +34,7 @@ function templateActor(session: SessionPayload): TemplateActor {
 		userId: session.userId,
 		// Cross-user template cleanup: a platform administrator (role:manage), or whoever governs deployments and
 		// approves commands inside the active customer (customer_admin). updateTemplate/deleteTemplate stay scoped
-		// by commandTemplateScopeWhere, so this never reaches another customer's rows (R14 D5-05).
+		// by commandTemplateScopeWhere, so this never reaches another customer's rows.
 		canManageAll: sessionHasPermission(session, "role:manage")
 			|| (sessionHasPermission(session, "deploy:manage") && sessionHasPermission(session, "command:approve")),
 	};
@@ -50,7 +50,7 @@ export async function GET(request: Request) {
 		const locale = await requestLocale(request);
 		const page = await listTemplatePage(session, undefined, query.offset);
 		const templates = page.rows.map((row) => localizeBuiltinTemplate(row, (key) => translate(key, locale)));
-		// Another author's command bodies stay hidden from non-approvers, as on /deployments (R14 D5-02); each row
+		// Another author's command bodies stay hidden from non-approvers, as on /deployments; each row
 		// also says so, and whether this reader may change it.
 		const actor = templateActor(session);
 		const serialized = templates.map((row) => serializeTemplateForViewer(row, session, actor));

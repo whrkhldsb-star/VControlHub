@@ -62,7 +62,7 @@ async function upsertLocalEntry(input: {
   if (existing.isDeleted) {
     // A recycle-bin row stays deleted while the object it holds is still there. The one exception is a row
     // no delete bound to this root, for an object written after the row was: the old sync left such rows
-    // behind for files removed outside the hub, and they hid the file when it came back (S3-P1-2).
+    // behind for files removed outside the hub, and they hid the file when it came back.
     if (!shouldReviveTombstone(existing, input.writtenAtMs)) return 0;
     const revived = await prisma.fileEntry.updateMany({
       where: reviveTombstoneWhere(existing),
@@ -87,7 +87,7 @@ async function upsertLocalEntry(input: {
 
 /**
  * Forget the live rows of entries the disk no longer has. A file removed outside the hub was never
- * deleted in it: its row is removed, not sent to the recycle bin (S3-P1-2).
+ * deleted in it: its row is removed, not sent to the recycle bin.
  */
 async function pruneStaleEntries(
   nodeId: string,
@@ -265,7 +265,7 @@ async function inventory(node: Pick<LocalSyncNode, "id" | "basePath">, directory
   // make an existing, still-present entry look deleted.
   if (result.errors.length === 0) {
     // Nor from a root that shows nothing while the index has files in it: that is what a disk that is not
-    // mounted looks like, and pruning from it wiped the node's whole index (FR2-P2-5).
+    // mounted looks like, and pruning from it wiped the node's whole index.
     const kept = keptIndexOfEmptyRoot({
       storageNodeId: node.id, driver: "LOCAL", directory,
       listed: diskRelativePaths.size,

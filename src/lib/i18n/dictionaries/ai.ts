@@ -296,7 +296,7 @@ export const zh: Record<string, string> = {
 	"aiPage.copy": "复制",
 	"aiPage.reselectLocalAttachments": "请重新选择这条消息中的本地附件。",
 
-	// R19 — automation modes (ai-mode-switcher.tsx, ai-settings-panel.tsx): three tiers, Manual / Auto / Full auto
+	// Automation modes (ai-mode-switcher.tsx, ai-settings-panel.tsx): three tiers, Manual / Auto / Full auto
 	"aiPage.mode.groupLabel": "AI 工作模式",
 	"aiPage.mode.PLAN_ONLY.label": "手动（只读）",
 	"aiPage.mode.ASSISTED.label": "手动",
@@ -353,7 +353,7 @@ export const zh: Record<string, string> = {
 	"aiPage.duration.hoursMinutes": "{hours} 小时 {minutes} 分钟",
 	"aiPage.duration.countdownDays": "{days} 天 {hours} 小时",
 
-	// R19 — Full auto confirmation (ai-full-auto-dialog.tsx) and countdown (ai-chat-header.tsx)
+	// Full auto confirmation (ai-full-auto-dialog.tsx) and countdown (ai-chat-header.tsx)
 	"aiPage.fullAuto.title": "开启全自动模式？",
 	"aiPage.fullAuto.desc": "在你选择的有效期内，AI 会像值班运维一样自主完成排查、安装、配置、启停和部署，不再逐条询问你，包括高风险命令。",
 	"aiPage.fullAuto.warning": "只在你信任这段对话和固定的服务器时开启。到期后会自动回到“手动”，你也可以随时一键退回。",
@@ -374,7 +374,7 @@ export const zh: Record<string, string> = {
 	"aiPage.fullAuto.expiredShort": "全自动已到期",
 	"aiPage.fullAuto.renew": "重新开启",
 
-	// R19 — pinned servers (ai-pinned-servers.tsx)
+	// Pinned servers (ai-pinned-servers.tsx)
 	"aiPage.pins.label": "固定的服务器",
 	"aiPage.pins.hint": "AI 会优先在这些服务器上操作，自动模式只在这些服务器上执行命令。",
 	"aiPage.pins.add": "固定服务器",
@@ -387,7 +387,7 @@ export const zh: Record<string, string> = {
 	"aiPage.pins.pickerAria": "选择要固定的服务器",
 	"aiPage.pins.linkedUnavailable": "链接中的服务器对你不可用，没有固定。",
 
-	// R19 — inline approval card (ai-tool-approval-card.tsx)
+	// Inline approval card (ai-tool-approval-card.tsx)
 	"aiPage.approvalCard.riskBadge": "{risk}风险",
 	"aiPage.approvalCard.denylisted": "黑名单命令",
 	"aiPage.approvalCard.reasonsTitle": "风险依据",
@@ -402,7 +402,7 @@ export const zh: Record<string, string> = {
 	"aiPage.approvalCard.inlineHint": "确认后立即在服务器上执行，并在这里显示实时输出。",
 	"aiPage.approvalCard.reviewHint": "确认后会创建命令申请，由另一位审批人批准后才执行。",
 
-	// R19 — live execution, peer review receipts and cancel (ai-live-action-panel.tsx)
+	// Live execution, peer review receipts and cancel (ai-live-action-panel.tsx)
 	"aiPage.live.ariaLabel": "执行进度",
 	"aiPage.live.status.running": "正在执行",
 	"aiPage.live.status.COMPLETED": "执行完成",
@@ -428,7 +428,7 @@ export const zh: Record<string, string> = {
 	"aiPage.live.reviewRunning": "已获批准，正在执行。",
 	"aiPage.live.sentForReviewToast": "已提交给其他审批人，批准后才会执行",
 
-	// R19 — loop continuation (ai-continue-banner.tsx)
+	// Loop continuation (ai-continue-banner.tsx)
 	"aiPage.continue.available": "操作已经有结果，可以让 AI 查看输出并继续回答。",
 	"aiPage.continue.button": "继续 AI 回答",
 	"aiPage.continue.auto": "AI 即将读取执行结果并继续回答…",
@@ -438,13 +438,13 @@ export const zh: Record<string, string> = {
 	"aiPage.continue.failed": "继续回答失败",
 	"aiPage.continue.limit": "已连续自动继续 {count} 次，请手动继续。",
 
-	// R19 — live tool timeline (ai-stream-steps.tsx)
+	// Live tool timeline (ai-stream-steps.tsx)
 	"aiPage.step.auto": "自动执行：{name}…",
 	"aiPage.step.timeout": "仍在后台执行：{name}",
 	"aiPage.step.output": "查看输出",
 	"aiPage.step.resultCount": "{count} 条结果",
 	"aiPage.step.autoBadge": "自动执行",
-	// R20 — config diff preview, one-click rollback, multi-server rollout
+	// Config diff preview, one-click rollback, multi-server rollout
 	"aiPage.actionType.rollback_config": "回滚配置",
 	"aiPage.approvalBackupId": "备份编号",
 	"aiPage.configDiff.ariaLabel": "{path} 的配置变更预览",
@@ -826,7 +826,7 @@ export const en: Record<string, string> = {
 	"aiPage.copy": "Copy",
 	"aiPage.reselectLocalAttachments": "Select the local attachments for this message again.",
 
-	// R19 — automation modes: three tiers, Manual / Auto / Full auto
+	// Automation modes: three tiers, Manual / Auto / Full auto
 	"aiPage.mode.groupLabel": "AI working mode",
 	"aiPage.mode.PLAN_ONLY.label": "Manual (read-only)",
 	"aiPage.mode.ASSISTED.label": "Manual",
@@ -883,7 +883,7 @@ export const en: Record<string, string> = {
 	"aiPage.duration.hoursMinutes": "{hours} {hours|hour|hours} {minutes} {minutes|minute|minutes}",
 	"aiPage.duration.countdownDays": "{days}d {hours}h",
 
-	// R19 — Full auto confirmation and countdown
+	// Full auto confirmation and countdown
 	"aiPage.fullAuto.title": "Turn on full auto?",
 	"aiPage.fullAuto.desc": "For the time you choose, the assistant works like an on-call SRE: it diagnoses, installs, configures, restarts and deploys on its own without asking at each step, high-risk commands included.",
 	"aiPage.fullAuto.warning": "Only turn this on when you trust this conversation and its pinned servers. When the time is up it falls back to Manual, and you can step back at any moment.",
@@ -904,7 +904,7 @@ export const en: Record<string, string> = {
 	"aiPage.fullAuto.expiredShort": "Full auto ended",
 	"aiPage.fullAuto.renew": "Turn on again",
 
-	// R19 — pinned servers
+	// Pinned servers
 	"aiPage.pins.label": "Pinned servers",
 	"aiPage.pins.hint": "The assistant works on these servers first, and the automatic modes run commands only on them.",
 	"aiPage.pins.add": "Pin a server",
@@ -917,7 +917,7 @@ export const en: Record<string, string> = {
 	"aiPage.pins.pickerAria": "Choose servers to pin",
 	"aiPage.pins.linkedUnavailable": "The server in the link is not available to you, so it was not pinned.",
 
-	// R19 — inline approval card
+	// Inline approval card
 	"aiPage.approvalCard.riskBadge": "{risk} risk",
 	"aiPage.approvalCard.denylisted": "Denylisted",
 	"aiPage.approvalCard.reasonsTitle": "Why this risk",
@@ -932,7 +932,7 @@ export const en: Record<string, string> = {
 	"aiPage.approvalCard.inlineHint": "Confirming runs it on the server now and shows the live output here.",
 	"aiPage.approvalCard.reviewHint": "Confirming files a command request. It runs after another approver approves it.",
 
-	// R19 — live execution, peer review receipts and cancel
+	// Live execution, peer review receipts and cancel
 	"aiPage.live.ariaLabel": "Run progress",
 	"aiPage.live.status.running": "Running",
 	"aiPage.live.status.COMPLETED": "Completed",
@@ -958,7 +958,7 @@ export const en: Record<string, string> = {
 	"aiPage.live.reviewRunning": "Approved and running.",
 	"aiPage.live.sentForReviewToast": "Sent to another approver; it runs once approved",
 
-	// R19 — loop continuation
+	// Loop continuation
 	"aiPage.continue.available": "The results are in. Let the assistant read them and finish its answer.",
 	"aiPage.continue.button": "Continue AI response",
 	"aiPage.continue.auto": "The assistant is about to read the results and continue…",
@@ -968,13 +968,13 @@ export const en: Record<string, string> = {
 	"aiPage.continue.failed": "Could not continue the answer",
 	"aiPage.continue.limit": "Auto-continue ran {count} {count|time|times} in a row. Continue by hand now.",
 
-	// R19 — live tool timeline
+	// Live tool timeline
 	"aiPage.step.auto": "Running automatically: {name}…",
 	"aiPage.step.timeout": "Still running in the background: {name}",
 	"aiPage.step.output": "Show output",
 	"aiPage.step.resultCount": "{count} {count|result|results}",
 	"aiPage.step.autoBadge": "Run automatically",
-	// R20 — config diff preview, one-click rollback, multi-server rollout
+	// Config diff preview, one-click rollback, multi-server rollout
 	"aiPage.actionType.rollback_config": "Roll back config",
 	"aiPage.approvalBackupId": "Backup ID",
 	"aiPage.configDiff.ariaLabel": "Preview of the change to {path}",

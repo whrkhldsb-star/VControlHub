@@ -76,7 +76,7 @@ export const DownloadTaskRow = memo(function DownloadTaskRow({
 			{/* URL */}
 			<div className="text-sm text-[var(--text-primary)] font-mono break-all leading-relaxed">{task.url.length > 120 ? task.url.slice(0, 117) + "…" : task.url}</div>
 			{task.fileName && <div className="mt-0.5 text-xs text-[var(--text-secondary)] break-all">{task.fileName}</div>}
-			{/* Stage text: "transferring to the target", "paused", aria2's own line… (A5-06) */}
+			{/* Stage text: "transferring to the target", "paused", aria2's own line… */}
 			{task.progress && (task.status === "RUNNING" || task.status === "PENDING") && (
 				<div className="mt-1 text-xs text-[var(--text-muted)] break-all">{task.progress}</div>
 			)}

@@ -8,9 +8,9 @@
  *   3. Start durable-job workers via the central lifecycle orchestrator.
  *      Production systemd disables this in the web process and runs
  *      `dist/worker.js`; development keeps the convenient in-process mode.
- *   4. TR-051 — verify ADMIN_INITIAL_PASSWORD (env) matches the DB hash;
+ *   4. Verify ADMIN_INITIAL_PASSWORD (env) matches the DB hash;
  *      log-only, never throws (don't lock out production on bootstrap).
- *   5. TR-002 R4 — fire-and-forget probe of the direct gateway public-port
+ *   5. Fire-and-forget probe of the direct gateway public-port
  *      exposure; warns the operator if 31888 is reachable from the public IP.
  *
  * Test mode: VITEST / NODE_ENV=test is detected inside
@@ -50,7 +50,7 @@ export async function register() {
     logger.error("Worker lifecycle startup failed", err);
   }
 
-  // 4) TR-051 — admin bootstrap credential check.
+  // 4) Admin bootstrap credential check.
   //    After the admin rotates the password in-app, env is bootstrap-only and
   //    mismatch is expected (ok/mode=rotated). Read-only + log-only; never throw.
   try {
@@ -71,7 +71,7 @@ export async function register() {
     logger.error("Admin password consistency check errored", err);
   }
 
-  // 5) TR-002 R4 — startup public-exposure probe for the direct gateway.
+  // 5) Startup public-exposure probe for the direct gateway.
   //    fire-and-forget (setImmediate inside), 3s timeout, warning only.
   try {
     const { scheduleDirectGatewayExposureProbe } = await import("./lib/server/direct-gateway-probe");

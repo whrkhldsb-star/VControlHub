@@ -112,7 +112,7 @@ export async function POST(request: Request, context: RouteContext) {
 	// tenant boundary: a customer connection uses an active member of that team
 	// (never the platform administrator, whose identity must not leak into tenant
 	// ticket views); platform-level connections (teamId === null) use the earliest
-	// active administrator. Resolved only after signature verification (A8-08).
+	// active administrator. Resolved only after signature verification.
 	const resolveSystemUserId = async (teamId: string | null) => {
 		if (teamId) {
 			const teamUser = await prisma.user.findFirst({

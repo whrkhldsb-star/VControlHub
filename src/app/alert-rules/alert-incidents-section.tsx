@@ -22,9 +22,9 @@ type Props = {
 	busyAction: string | null;
 	loadIncidents: () => Promise<void>;
 	ackIncident: (incidentId: string, openedAt: string) => Promise<void>;
-	/** Close an incident by hand (S4-6). Absent: the list offers no such action. */
+	/** Close an incident by hand. Absent: the list offers no such action. */
 	resolveIncident?: (incidentId: string, openedAt: string) => Promise<void>;
-	/** More incidents than the first page (S4-6): the list used to stop at 100. */
+	/** More incidents than the first page: the list used to stop at 100. */
 	hasMore?: boolean;
 	loadingMore?: boolean;
 	loadMore?: () => Promise<void>;

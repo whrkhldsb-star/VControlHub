@@ -10,7 +10,7 @@ type DataAttributes = { [key: `data-${string}`]: string | boolean | undefined };
  * The unlock lasts half an hour without a download. A link clicked after that
  * used to save (or show) the server's JSON error. Before starting the download
  * the link asks whether the unlock still stands, and goes back to the password
- * form when it does not (S3-P2-6). Without a password, or without JavaScript,
+ * form when it does not. Without a password, or without JavaScript,
  * it is an ordinary link.
  */
 export function ShareDownloadLink({ href, token, guarded, children, ...rest }: {

@@ -194,7 +194,7 @@ export async function copyFileEntry(input: {
   /**
    * The name the copy will most likely get, found before anything is locked,
    * so that only the source and that one destination are locked instead of the
-   * whole node (S3-P2-2). The choice is made again under the lock.
+   * whole node. The choice is made again under the lock.
    */
   const probeRoot = async () => {
     if (input.policy !== "rename") return candidatePath(0);
@@ -369,7 +369,7 @@ export async function copyFileEntry(input: {
           });
       let indexed = await findIndexed();
       // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is
-      // let go instead of taking the name; one made by a delete in the hub still has its bytes (S3-P1-2).
+      // let go instead of taking the name; one made by a delete in the hub still has its bytes.
       if (indexed?.isDeleted && await releaseStaleRecycleHold(node.id, candidate, caseInsensitive)) indexed = await findIndexed();
       const physical = await physicalExists(root);
       if (!indexed && !physical) break;

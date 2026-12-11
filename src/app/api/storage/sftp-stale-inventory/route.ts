@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-005 T34a: SFTP 远端索引定期校验 API 入口。
+ * SFTP 远端索引定期校验 API 入口。
  *
  * POST /api/storage/sftp-stale-inventory
  * Body: {

@@ -1,5 +1,5 @@
 /**
- * TR-042: 系统配置导入服务 — 真实导入模块（事务性 upsert）。
+ * 系统配置导入服务 — 真实导入模块（事务性 upsert）。
  *
  * 按依赖顺序事务性 upsert，支持 dryRun 预览（不写入）。
  * 敏感字段（passwordHash/privateKey/apiKey 等）在导出时已置 null，

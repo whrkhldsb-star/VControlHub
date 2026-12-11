@@ -3,7 +3,7 @@
  * panel that consolidates preview / download / share / media / rename
  * / move / delete actions for a single entry).
  *
- * TR-036 (T36b): The detail panel is only relevant when the user
+ * The detail panel is only relevant when the user
  * clicks the "详情" inline button on a row. Routing it through
  * `next/dynamic` defers the `ShareFileButton` / `RenameInlineForm` /
  * `MoveInlineForm` / `DeleteConfirmButton` import graph (and their

@@ -1,5 +1,5 @@
 /**
- * Backup schedule tick worker — TR-038.
+ * Backup schedule tick worker.
  *
  * Mirrors the scheduled-task tick worker pattern: every 60s, enqueue a
  * `backup-schedule.tick` durable job. The worker claims the job, finds all
@@ -192,7 +192,7 @@ async function dispatchDueBackupSchedules(reason: string, signal?: AbortSignal) 
       status: "ACTIVE",
       OR: [{ nextRunAt: { lte: new Date() } }, { nextRunAt: null }],
       // A soft-deleted customer's schedules kept producing (and uploading)
-      // backups every period (A9-02); VPS schedules already filtered this.
+      // backups every period; VPS schedules already filtered this.
       AND: [liveCustomerRowsWhere()],
     },
     take: 500, // >500 due schedules in one tick is anomalous

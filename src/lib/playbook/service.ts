@@ -2,7 +2,7 @@ import { canReceivePlaybookNotification } from "./notification-recipient";
 import { canAlertRuleTargetTeam } from "@/lib/alert/rule-scope";
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-023 M04: Playbook service — CRUD + chain execution entry point.
+ * Playbook service — CRUD + chain execution entry point.
  *
  * Pattern mirrors `command-template/service.ts`: thin Prisma wrapper that
  * returns narrowed `PlaybookRecord` / `PlaybookRunRecord` shapes so callers
@@ -404,7 +404,7 @@ export async function updatePlaybook(
     if (rest.steps !== undefined) {
       await assertPlaybookStepsInScope(rest.steps as PlaybookStep[], existing.teamId, session);
     }
-    // Taking a playbook over makes its runs act as the claimer. It is meant for an orphaned one (R0-07); a live
+    // Taking a playbook over makes its runs act as the claimer. It is meant for an orphaned one; a live
     // owner's playbook only changes hands through a platform administrator.
     if (rest.claimOwnership && session && !sessionHasPermission(session, PLAYBOOK_RUN_PERMISSION)) throw new ForbiddenError(t("backend.playbook.triggerChangeRequiresRun"));
     if (rest.claimOwnership && session && !isGlobalTeamManager(session) && existing.createdById !== session.userId) {
@@ -418,11 +418,11 @@ export async function updatePlaybook(
       ? validateTriggerConfig(effectiveTriggerType, effectiveTriggerConfig) : effectiveTriggerConfig;
     const data: Prisma.PlaybookUncheckedUpdateManyInput = {};
     if (rest.name !== undefined) data.name = rest.name;
-    // A playbook whose creator is gone runs as nobody; an administrator takes it over (R0-07).
+    // A playbook whose creator is gone runs as nobody; an administrator takes it over.
     if (rest.claimOwnership) data.createdById = updatedById;
     // Unattended runs act as createdById. Whoever rewrites what runs (steps) or when it fires (trigger) becomes
     // that account, as updateScheduledTask does: runs then re-verify the editor's own live permissions, and an
-    // editor without playbook:run leaves the playbook ownerless until a runner claims it (R14 D5-01).
+    // editor without playbook:run leaves the playbook ownerless until a runner claims it.
     const stepsChanged = rest.steps !== undefined && stableJson(rest.steps) !== stableJson(existing.steps);
     if ((stepsChanged || triggerChanged) && updatedById && updatedById !== existing.createdById) {
       data.createdById = updatedById;

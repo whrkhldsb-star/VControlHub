@@ -33,7 +33,7 @@ function viewerSeesAllCustomers(viewer: SnippetViewer) {
 }
 
 /**
- * Which snippets the viewer may see (D6-02):
+ * Which snippets the viewer may see:
  * - all-customers platform admin: every shared snippet plus their own, minus archived customers' snippets;
  * - otherwise: platform-shared snippets, shared snippets of the current live customer, and their own
  *   snippets only when they belong to that live customer, to the platform (platform admins only) or are
@@ -141,7 +141,7 @@ export async function listSnippets(input: {
   showAllOs?: boolean;
 }) {
   const q = input.q?.trim();
-  // Literal search (D6-04): `%`, `_` and a trailing `\` are text, not LIKE syntax.
+  // Literal search: `%`, `_` and a trailing `\` are text, not LIKE syntax.
   const needle = q ? escapeLikeLiteral(q) : "";
   // Shared snippets the viewer's customer may see, plus their own ones in scope.
   const privacyFilter = await snippetScopeWhere(input.viewer);

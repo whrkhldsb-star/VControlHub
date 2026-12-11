@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-031 E01: /api/cost/entries — list / create cost entries.
+ * /api/cost/entries — list / create cost entries.
  *
  * GET  ?month=YYYY-MM&category=vps&limit=500
  *   → { entries: CostEntryRecord[] }

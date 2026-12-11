@@ -221,7 +221,7 @@ export function buildAiChatMessagePayload(input: {
       }
       const answered = calls.filter((call) => replies.has(call.id));
       if (answered.length) {
-        // A withheld reply also withholds its call's arguments (P2-2): the call id stays for pairing.
+        // A withheld reply also withholds its call's arguments: the call id stays for pairing.
         const projected = answered.map((call) => isContentFreeRedaction(replies.get(call.id)!.content)
           ? { ...call, function: { ...call.function, arguments: REDACTED_TOOL_ARGUMENTS } }
           : call);

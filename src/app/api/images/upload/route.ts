@@ -67,7 +67,7 @@ export async function POST(request: Request) {
     { permission: "image:write", optionalTokenPermissions: ["storage:write"], rateLimit: IMAGE_BED_UPLOAD_IP_CEILING, errorMessage: t("api.image.uploadFailed", locale) },
     async ({ session }) => {
       // Before authentication only the per-address ceiling above applies; the limit itself is per user
-      // (or token owner), and is checked before the body is read so a 429 never follows a stored image (S3-P1-4).
+      // (or token owner), and is checked before the body is read so a 429 never follows a stored image.
       const limit = await withUserRateLimit(session.userId, IMAGE_BED_UPLOAD_LIMIT);
       if (!limit.allowed) return rateLimitResponse(limit.retryAfterMs);
       // Direct Token uploads only require image:write; linked storage below

@@ -5,7 +5,7 @@ type CertificateTarget = { rdpCertificateSha256?: string | null; rdpIgnoreCertif
 /**
  * Whether this deployment attests that its guacd enforces `cert-fingerprints`
  * (RDP_EXCLUSIVE_PIN_GATEWAY=true). Stock guacd ignores the pin, so a node that
- * carries one is refused rather than connected unverified (A3-01).
+ * carries one is refused rather than connected unverified.
  */
 export function rdpCertificatePinSupported(): boolean {
  return process.env.RDP_EXCLUSIVE_PIN_GATEWAY === "true";

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Layered approval & AI policy overrides (R20 Item 1), for platform administrators only.
+ * Layered approval & AI policy overrides, for platform administrators only.
  *
  * A rule targets a customer (`team:<id>`), a server policy tag (`tag:<t>`) or both (`team:<id>|tag:<t>`) and
  * sets any of the five policy fields; a field left empty inherits the platform default. Precedence per server:

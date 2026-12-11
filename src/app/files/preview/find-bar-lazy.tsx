@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `FindBar`.
  *
- * TR-036: The search input + jump-to-line control only renders
+ * The search input + jump-to-line control only renders
  * when the user views a text file preview. Routing it through
  * `next/dynamic` defers the chunk (search highlight helper, jump
  * callback) until that interaction. The stub matches the bar's

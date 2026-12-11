@@ -268,7 +268,7 @@ export async function checkStorageNodeHealth(
       });
     } else if (node.driver === "WEBDAV" || node.driver === "AGENT") {
       if (node.driver === "AGENT") transport = "Agent";
-      // A probe of the root: reachable, authenticated, and a collection (A4-15).
+      // A probe of the root: reachable, authenticated, and a collection.
       const root = await createRemoteStorageClient(node as Parameters<typeof createRemoteStorageClient>[0]).stat("");
       if (!root?.isDirectory) throw new BusinessError(t("backend.storage.webdavRootMissing"));
     } else {
@@ -323,7 +323,7 @@ export async function createStorageNode(
   }
 
   // The schema already refuses this; said again here so no caller can store an SFTP node without the
-  // server its SSH credentials come from (S3-P1-1).
+  // server its SSH credentials come from.
   if (payload.driver === "SFTP" && !payload.serverId) {
     throw new ValidationError(t("backend.storage.sftpNeedsServer"));
   }
@@ -587,7 +587,7 @@ function activeShareLinkWhere(storageNodeId: string, now = new Date()) {
 
 /**
  * Remove a non-default node. This is an unmount: the node's index rows go with it inside the
- * transaction and nothing is deleted on its disk, SFTP host, WebDAV server or Agent (S3-P1-7).
+ * transaction and nothing is deleted on its disk, SFTP host, WebDAV server or Agent.
  * It used to demand that every file be "deleted" first, which for a mounted disk meant destroying
  * the data just to forget where it lives.
  */

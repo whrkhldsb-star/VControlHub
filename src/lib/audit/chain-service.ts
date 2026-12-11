@@ -1,5 +1,5 @@
 /**
- * Correlated Audit Evidence Chain service (R20 Item 6).
+ * Correlated Audit Evidence Chain service.
  *
  * Anchors on `CommandRequest.id` via `activeCustomerTeamWhere(session)` (the
  * strict customer scope, minus archived customers) and correlates:
@@ -12,17 +12,17 @@
  *   -> DeploymentRun / DeploymentRollbackRun (`renderedCommand` gated by bodyReadable)
  *   -> Ticket (`ticket:read` plus the ticket list's participant rule, before any field is read)
  *
- * Security invariants enforced (INV-A1..A6, INV-M2):
- * - INV-A1: AI conversation messages & `action.params` are strictly creator-only
+ * Security invariants enforced:
+ * - AI conversation messages & `action.params` are strictly creator-only
  *   (`conversation.createdBy === session.userId`), and only while the creator
  *   passes the conversation view's current checks (ai/service-crud).
  * - A command-derived title (the old blank-title default) is withheld, like
  *   the body, from viewers who may not read the body (command-title).
- * - INV-A2: Every query is AND-composed with a tenant team predicate.
- * - INV-A3: Out-of-scope or missing `commandRequestId` returns 404 (NotFoundError), never 403.
- * - INV-A4: Every stdout/stderr output passes through `maskCommandOutput` at read time.
- * - INV-A5: Never leaks cross-tenant / out-of-scope server IDs (returns `hiddenTargetCount`).
- * - INV-A6: `AuditLog` correlation uses `detail.commandRequestId` AND `teamWhere`, projecting curated detail keys only.
+ * - Every query is AND-composed with a tenant team predicate.
+ * - Out-of-scope or missing `commandRequestId` returns 404 (NotFoundError), never 403.
+ * - Every stdout/stderr output passes through `maskCommandOutput` at read time.
+ * - Never leaks cross-tenant / out-of-scope server IDs (returns `hiddenTargetCount`).
+ * - `AuditLog` correlation uses `detail.commandRequestId` AND `teamWhere`, projecting curated detail keys only.
  */
 import type { CommandHaltReason, CommandOrigin } from "@prisma/client";
 import { allowsAnyLiveTeamForAction, missingHostedPermission, requiredPermissionForAction } from "@/lib/ai/hosted-helpers";
@@ -110,7 +110,7 @@ export type AuditEvidenceChainDTO = {
     rollbackOf: string | null;
     configChange: AuditChainConfigChangeSummary | null;
     rollback: AuditChainRollbackSummary | null;
-    /** Strictly creator-only (INV-A1): false for non-creators, messages & params redacted. */
+    /** Strictly creator-only: false for non-creators, messages & params redacted. */
     conversationVisible: boolean;
     conversationTitle: string | null;
     messages: Array<{ id: string; role: string; content: string; createdAt: string }>;
@@ -339,7 +339,7 @@ export async function getAuditEvidenceChain(
     throw new NotFoundError(t("backend.command.commandRequestNotFound"));
   }
 
-  // INV-A2 & INV-A3: anchor on CommandRequest with strict customer team scope -> 404 on miss.
+  // Anchor on CommandRequest with strict customer team scope -> 404 on miss.
   // An archived customer's command bodies, outputs and approvals stay unreadable,
   // even in an administrator's all-customers view, until it is restored.
   const request = await prisma.commandRequest.findFirst({
@@ -537,7 +537,7 @@ export async function getAuditEvidenceChain(
       : Promise.resolve([]),
   ]);
 
-  // INV-A1: AI conversation text and raw params are strictly creator-only.
+  // AI conversation text and raw params are strictly creator-only.
   let aiOrigin: AuditEvidenceChainDTO["aiOrigin"] = null;
   if (aiAction) {
     const isCreator =

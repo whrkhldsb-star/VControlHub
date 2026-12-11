@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-007 M03: 异地备份 (S3-compatible) dry-run API。
+ * 异地备份 (S3-compatible) dry-run API。
  *
  * POST — 立即触发一次 dry-run: load config → 校验 → write probe → HEAD → delete,
  *        返 4 种结果:

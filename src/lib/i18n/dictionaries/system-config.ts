@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `systemConfig.*` — TR-042 系统配置导出/导入
+ * i18n dictionary: `systemConfig.*` — 系统配置导出/导入
  */
 export const zh: Record<string, string> = {
   "systemConfig.title": "系统配置导出/导入",

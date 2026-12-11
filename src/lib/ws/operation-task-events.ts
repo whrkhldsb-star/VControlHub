@@ -1,6 +1,6 @@
 /**
  * Typed internal invalidation publisher for `/operation-tasks` real-time WS
- * refresh (R20 Item 4).
+ * refresh.
  *
  * Security invariants (INV-WS1..3):
  * - Publishes ONLY an internal routing descriptor across `notification-bus`

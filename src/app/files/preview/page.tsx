@@ -51,7 +51,7 @@ function detectByExtension(name: string): { isMarkdown: boolean; isCsv: boolean;
 }
 
 /**
- * The Edit button only for a viewer who may write this file (S3-1). The link's `editable=1` is what the list
+ * The Edit button only for a viewer who may write this file. The link's `editable=1` is what the list
  * offered when it was made: a link kept from before a grant was narrowed, or typed by hand, opened the
  * editor for a read-only account, which learnt it on saving. The same check as the save's, on this path.
  */

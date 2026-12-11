@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `AiInputArea`.
  *
- * TR-036: The AI chat composer (file upload button + textarea + send/stop
+ * The AI chat composer (file upload button + textarea + send/stop
  * buttons) is one of the largest sub-trees in `ai-client.tsx`. Routing it
  * through `next/dynamic` defers that chunk's import graph (formatting
  * helpers, model capability types, file attachment interfaces) until the

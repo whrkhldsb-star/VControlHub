@@ -158,7 +158,7 @@ export async function executeAria2RelayDownload(
   // tempDir and (2) on the CAS miss call cleanupTemp() — wiping the tempDir out
   // from under the still-active first download. Claiming first makes the side
   // effect exclusive to the winner; a loser resumes by the stored gid instead.
-  // A paused task is PENDING too, but carries its gid (A5-01): a reclaim must
+  // A paused task is PENDING too, but carries its gid: a reclaim must
   // continue it, not start a second aria2 download into the same tempDir.
   let reservedGid = randomBytes(8).toString("hex");
   signal?.throwIfAborted();
@@ -358,7 +358,7 @@ export async function executeAria2RelayDownload(
     } else if (st.status === "error" || st.status === "removed") {
      // "removed" is also what a user cancel looks like from here: the row is
      // already CANCELLED then, and the miss below keeps the failure notice
-     // from being sent on top of the cancellation (A5-02).
+     // from being sent on top of the cancellation.
      const failed = await update({
       where: { id: taskId, status: "RUNNING" },
       data: { status: "FAILED", errorMessage: apiCopy("apiCopy.aria2.download.failed.3098e047", { v0: String(st.status) }) },

@@ -65,7 +65,7 @@ export async function seedBuiltinTemplates() {
 		const missing = BUILTIN_TEMPLATES.filter((template) => !existingNames.has(template.name));
 		if (missing.length === 0) return;
 
-		// TR-040: single createMany; skipDuplicates softens races if unique is added later.
+		// Single createMany; skipDuplicates softens races if unique is added later.
 		await prisma.commandTemplate.createMany({
 			data: missing.map((tmpl) => ({
 				name: tmpl.name,

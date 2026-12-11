@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-032 E02: /api/ai/ops/summary — counts by status / mode + last scan info.
+ * /api/ai/ops/summary — counts by status / mode + last scan info.
  *
  * GET → { summary: AiOpsSummary }
  *   Permission: ai:ops:read

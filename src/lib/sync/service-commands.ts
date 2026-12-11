@@ -1,5 +1,5 @@
 /**
- * Sync service — pure command construction (R28 god-file split).
+ * Sync service — pure command construction.
  *
  * Builds the rsync / tar over SSH command strings that run on the SOURCE host,
  * in either login mode (`./target-auth`): "credential", the original way, where
@@ -39,7 +39,7 @@ type SyncTransportBase = MirrorProof & {
 	targetUser: string;
 	targetHost: string;
 	targetPort: number;
-	hostKeySha256?: string | null; // OPEN-2: SSH host key pin for rsync/tar sync
+	hostKeySha256?: string | null; // SSH host key pin for rsync/tar sync
 	jobId?: string; // For generating temp known_hosts path
 };
 
@@ -56,7 +56,7 @@ type CredentialTransport = SyncTransportBase & {
 	keyPath?: string;
 	/**
 	 * A 0600 file on the source host holding `SSHPASS='…'` (written by the
-	 * runtime, A4-08). The script sources it instead of carrying the password
+	 * runtime). The script sources it instead of carrying the password
 	 * in its own text, which `ps` showed to every local user for the whole run.
 	 */
 	passwordEnvPath?: string;

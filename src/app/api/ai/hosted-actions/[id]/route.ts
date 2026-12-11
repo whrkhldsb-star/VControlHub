@@ -30,7 +30,7 @@ type DecisionAction = {
 };
 
 /**
- * The card a decision response returns, through the same live-authorized projection as every read (INV-A1, P2-8):
+ * The card a decision response returns, through the same live-authorized projection as every read:
  * another user's card (an approver's decision) is an allowlisted receipt — id and outcome only, never its server,
  * targets, params or result; the requester's own card is shown as their current grants allow.
  */

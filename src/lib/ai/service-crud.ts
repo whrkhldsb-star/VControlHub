@@ -1,7 +1,7 @@
 /**
  * AI service — CRUD layer for AI providers and conversations.
  *
- * Extracted from the previous `lib/ai/service.ts` god-file as part of R28.
+ * Extracted from the previous `lib/ai/service.ts` god-file.
  * The runtime functions (model-fetching, chat-completion) live in
  * `./service-runtime`; DTO serializers in `./service-serialize`; this
  * module owns the prisma CRUD paths plus the input types.
@@ -303,7 +303,7 @@ export async function updateProvider(id: string, userId: string, input: UpdatePr
 		data.apiKey = encrypt(key);
 	}
 	// An empty model is not a choice: switching the provider type cleared it and
-	// every new conversation then failed with 400 (A7-06).
+	// every new conversation then failed with 400.
 	if (input.defaultModel?.trim()) data.defaultModel = providerModelIdSchema.parse(input.defaultModel);
 	if (input.availableModels !== undefined) {
 		data.availableModels = JSON.stringify(providerModelListSchema.parse(input.availableModels.filter((model) => model.trim())));
@@ -545,7 +545,7 @@ export async function createConversation(input: CreateConversationInput, session
 			provider: { select: { id: true, name: true, type: true } },
 		},
 	});
-	// Responses disclose only the pins the viewer may see (P2-9); the ceiling is resolved from the stored set.
+	// Responses disclose only the pins the viewer may see; the ceiling is resolved from the stored set.
 	return (await withDisclosablePins(await withAutomationCeiling([created]), session))[0]!;
 }
 
@@ -558,7 +558,7 @@ export async function listConversations(session: TeamSession) {
 		take: limit,
 		include: { provider: { select: { id: true, name: true, type: true } } },
 	});
-	// A list item only displays its pins: the ones the viewer may no longer read are left out (P2-9).
+	// A list item only displays its pins: the ones the viewer may no longer read are left out.
 	return withDisclosablePins(await withAutomationCeiling(Array.isArray(rows) ? rows : []), session);
 }
 
@@ -634,7 +634,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		toolBindings.set(message.id, bindingId);
 		if (!bindings.has(bindingId)) missing.add(bindingId);
 	}
-	// Each reply records the sources it was generated from (P1-7); legacy replies recorded none.
+	// Each reply records the sources it was generated from; legacy replies recorded none.
 	const envelopes = new Map<string, DisclosureDependencies | null>();
 	for (const message of conv.messages) {
 		if (message.role !== "assistant") continue;
@@ -696,7 +696,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		}
 	};
 	const chronological = [...conv.messages].reverse();
-	// A legacy reply after a withheld source cannot prove it does not quote it: withhold it (P1-7). When this page
+	// A legacy reply after a withheld source cannot prove it does not quote it: withhold it. When this page
 	// does not start at the beginning of the conversation, the sources before it decide where that begins.
 	const pageIsPartial = Boolean(before) || conv.messages.length === MESSAGE_TAKE;
 	const hasLegacyReply = chronological.some((message) => message.role === "assistant" && !envelopes.get(message.id));
@@ -731,7 +731,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 	const priorErrors = priorToolErrors.map((message) => parseUnboundToolError(message.content));
 	for (const parsedError of priorErrors) if (parsedError?.kind === "disclosedServers") for (const server of parsedError.servers) allServerIds.add(server.id);
 	for (const deps of envelopes.values()) for (const server of deps?.servers ?? []) allServerIds.add(server.id);
-	// One action-aware predicate (P1-5): command output, previews and targets need read AND connect.
+	// One action-aware predicate: command output, previews and targets need read AND connect.
 	const grants = await loadServerDisclosureGrants(session, allServerIds);
 	const canReadServers = sessionHasPermission(session, "server:read");
 	// Servers that are gone altogether (not merely out of the viewer's reach): what ran on them stays withheld, but
@@ -865,7 +865,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 		if (accessHidden && !deletionOnly && !safeError(action ? undefined : unboundToolErrors.get(message.id))) withheldSource = true;
 		if (action && !listingFieldsStillVisible(action, session)) withheldSource = true;
 	}
-	// The pins the viewer may still see (P2-9); the stored set keeps scoping execution.
+	// The pins the viewer may still see; the stored set keeps scoping execution.
 	const disclosedPinnedServerIds = await disclosablePinnedServerIds(conv.pinnedServerIds ?? [], session);
 	return {
 		...conv,
@@ -875,7 +875,7 @@ export async function getConversationById(id: string, session: TeamSession, befo
 			const hideTool = message.role === "tool" && hiddenTools.has(message.id);
 			const hideAssistant = message.role === "assistant" && hiddenAssistants.has(message.id);
 			const boundAction = message.role === "tool" && !hideTool ? bindings.get(toolBindings.get(message.id) ?? "") : undefined;
-			// A call whose action or reply is withheld keeps its id (history pairing) but not its arguments (P2-2):
+			// A call whose action or reply is withheld keeps its id (history pairing) but not its arguments:
 			// its action is bound by this assistant message and the call id, never by the call id alone.
 			let toolCalls = message.toolCalls;
 			if (message.role === "assistant" && !hideAssistant) {
@@ -950,7 +950,7 @@ export async function updateConversation(id: string, session: TeamSession, input
 			include: { provider: { select: { id: true, name: true, type: true } } },
 		});
 	});
-	// The response discloses only the pins the viewer may still see (P2-9); the stored set is unchanged.
+	// The response discloses only the pins the viewer may still see; the stored set is unchanged.
 	return (await withDisclosablePins(await withAutomationCeiling([updated]), session))[0]!;
 }
 

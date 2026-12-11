@@ -50,7 +50,7 @@ export type UseFileSelectionResult = {
  * current and reset transient batch state, matching the original
  * inline behavior in file-list-client.tsx.
  *
- * Extracted from file-list-client.tsx in R21.
+ * Extracted from file-list-client.tsx.
  */
 export function useFileSelection({
   currentSelectionScopeKey,

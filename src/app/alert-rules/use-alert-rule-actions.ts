@@ -19,7 +19,7 @@ export function testOutcome(deliveries: ReadonlyArray<Pick<TestDelivery, "status
 }
 
 /**
- * How the result of a test send reads (S4-2): delivered everywhere, partly, nowhere because every channel
+ * How the result of a test send reads: delivered everywhere, partly, nowhere because every channel
  * failed, or nowhere because every channel was skipped. The last two used to share the green "test sent".
  */
 export type TestSummary = "sent" | "partial" | "failed" | "skipped";
@@ -55,7 +55,7 @@ export function useAlertRuleActions({
 		deliveries: TestDelivery[];
 		summary?: TestSummary;
 	} | null>(null);
-	/** Where the incident list continues; null when everything is loaded (S4-6). */
+	/** Where the incident list continues; null when everything is loaded. */
 	const [incidentsCursor, setIncidentsCursor] = useState<string | null>(null);
 	const [incidentsLoadingMore, setIncidentsLoadingMore] = useState(false);
 	const [busyAction, setBusyAction] = useState<string | null>(null);
@@ -131,7 +131,7 @@ export function useAlertRuleActions({
 		}
 	}, [canViewIncidents, t]);
 
-	/** The next page of incidents, after the first 100 (S4-6): they used to be out of reach. */
+	/** The next page of incidents, after the first 100: they used to be out of reach. */
 	const loadMoreIncidents = useCallback(async () => {
 		if (!canViewIncidents || !incidentsCursor || incidentsLoadingMore) return;
 		setIncidentsLoadingMore(true);
@@ -178,7 +178,7 @@ export function useAlertRuleActions({
 		[addToast, beginBusy, endBusy, loadIncidents, t],
 	);
 
-	/** Close an incident by hand (S4-6); a later check that still matches opens it again. */
+	/** Close an incident by hand; a later check that still matches opens it again. */
 	const resolveIncident = useCallback(
 		async (incidentId: string, openedAt: string) => {
 			if (!beginBusy(`resolve:${incidentId}`)) return;

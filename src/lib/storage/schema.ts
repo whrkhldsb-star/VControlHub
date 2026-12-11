@@ -80,7 +80,7 @@ export const createStorageNodeSchema = z.object({
     ctx.addIssue({ code: "custom", path: ["serverId"], message: t("backend.fileAgent.binding") });
   }
   // A storage node has no SSH credential of its own: the key or password comes from the bound server.
-  // An SFTP node created from a remote host alone was accepted and could never connect (S3-P1-1).
+  // An SFTP node created from a remote host alone was accepted and could never connect.
   if (value.driver === "SFTP" && !value.serverId) {
     ctx.addIssue({ code: "custom", path: ["serverId"], message: t("backend.storage.sftpNeedsServer") });
   }
@@ -147,7 +147,7 @@ export type UpdateStorageNodeInput = z.input<typeof updateStorageNodeSchema>;
 export type CreateFileEntryInput = z.infer<typeof createFileEntrySchema>;
 export type FileEntryMutationInput = z.infer<typeof fileEntryMutationSchema>;
 
-// === TR-037 R6: API route inline zod migration for storage routes ===
+// === API route inline zod schemas for storage routes ===
 //
 // Background: 8 storage routes (`archive-download`, `direct-access`, `local`,
 // `sftp`, `sftp-download`, `sftp-ops`, `sftp-stale-inventory`, `sftp-sync`)

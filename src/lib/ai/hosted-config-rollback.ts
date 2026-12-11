@@ -1,5 +1,5 @@
 /**
- * One-click rollback of a completed AI `modify_config` change (R20 Item 5).
+ * One-click rollback of a completed AI `modify_config` change.
  *
  * The request only PROPOSES the restore: it creates a `rollback_config` hosted action, PENDING_APPROVAL, linked
  * to its source by `params.rollbackOf` (the frozen shape the audit evidence chain reads). The restore then runs
@@ -196,6 +196,6 @@ export async function requestConfigRollback(
     );
   }
   // The card (a new one, or the open one answered instead) goes back through the live-authorized projection every
-  // read uses (P2-8): never more of it than the caller may see now.
+  // read uses: never more of it than the caller may see now.
   return { created: outcome.created, action: await projectHostedActionForViewer(withHostedServerSnapshot(action), session) };
 }

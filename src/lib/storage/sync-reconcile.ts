@@ -9,7 +9,7 @@ const logger = createLogger("storage:sync");
 
 /**
  * How a LOCAL / SFTP directory sync reconciles the index with what is really
- * there (S3-P1-2).
+ * there.
  *
  * `isDeleted = true` is the recycle bin: a row the hub itself deleted, whose
  * bytes are still in place to be restored. A directory sync used to write the
@@ -20,7 +20,7 @@ const logger = createLogger("storage:sync");
  */
 
 /**
- * Whether the index of a node's root is kept although the listing of that root shows nothing (FR2-P2-5).
+ * Whether the index of a node's root is kept although the listing of that root shows nothing.
  * Returns what to tell the user when it is (and logs it), null when the listing may be acted on.
  *
  * A disk that is not mounted, a network export that went away, an SFTP account that landed in a fresh home:

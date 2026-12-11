@@ -1,5 +1,5 @@
 /**
- * TR-042: 系统配置导入服务 — 预览模块（dryRun）。
+ * 系统配置导入服务 — 预览模块（dryRun）。
  *
  * 对每张表使用单次 batch findMany 替代 N 次 per-record findUnique，
  * 统计将创建/更新/跳过的记录数，不实际写入数据库。

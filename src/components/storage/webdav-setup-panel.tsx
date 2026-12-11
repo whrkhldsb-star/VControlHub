@@ -19,7 +19,7 @@ export type WebDavTestResult =
   | { state: "network" };
 
 /**
- * Ask the endpoint what a WebDAV client would ask first (S3-P2-10): `OPTIONS`
+ * Ask the endpoint what a WebDAV client would ask first: `OPTIONS`
  * shows that the address answers as WebDAV, and with a token a `PROPFIND` of
  * the root shows whether that token may list the drive. The token goes to this
  * installation only and is not kept.

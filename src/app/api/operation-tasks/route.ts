@@ -11,7 +11,7 @@ const STATUS_VALUES = ["pending", "running", "completed", "failed", "cancelled",
 const SORT_VALUES = ["recent", "attention"] as const;
 
 /**
- * TR-037 R5+: the route used to inline `new URL(req.url).searchParams` and
+ * The route used to inline `new URL(req.url).searchParams` and
  * call `.get()` + manual `.split()` + ad-hoc `Number()` casts. The only
  * validation was a `Set.has()` for the sort enum, and empty strings
  * (`?limit=`) silently coerced to `0`. Replace the ad-hoc block with a

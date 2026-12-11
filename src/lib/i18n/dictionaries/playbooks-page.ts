@@ -1,7 +1,7 @@
 /**
  * i18n dictionary: `playbooksPage.*` (87 keys).
  *
- * TR-023 M04: Playbook UI copy — list, create form, step editor, run
+ * Playbook UI copy — list, create form, step editor, run
  * actions. Each key has a stable identifier so the editor can localize
  * trigger / step / status labels without falling back to the raw enum
  * literal.

@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `CreateDownloadForm`.
  *
- * TR-036: The "新建下载" form (URL input, batch textarea, server
+ * The "新建下载" form (URL input, batch textarea, server
  * select, target path, file name, category, speed limit, magnet
  * hint, submit button) only renders when the user opens the create
  * flow. Routing it through `next/dynamic` defers the form chunk

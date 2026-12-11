@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-009 55c: POST /api/images/upload/init — open a chunked upload session.
+ * POST /api/images/upload/init — open a chunked upload session.
  *
  * Body (zod-validated):
  *   { filename, mimeType, totalSize, chunkSize?, storageNodeId?, relativePath? }

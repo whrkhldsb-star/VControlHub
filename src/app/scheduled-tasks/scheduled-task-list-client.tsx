@@ -101,7 +101,7 @@ function describeCronPreview(expr: string, t: (key: string, vars?: Record<string
 }
 
 export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, templates = [], canCreate, canManage, canApprove = false, canReadServers = false, canReadPlaybooks = false }: Props) {
-	// Retry/pause/delete: executors always; a creator only for tasks whose every run is approved (matches the API, A6-09).
+	// Retry/pause/delete: executors always; a creator only for tasks whose every run is approved (matches the API).
 	const canOperate = (task: { approvalRequired?: boolean }) => canManage || (canCreate && task.approvalRequired !== false);
 	const { t, locale } = useI18n();
 	const [tasks, setTasks] = useState(initialTasks);

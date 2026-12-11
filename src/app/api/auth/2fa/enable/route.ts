@@ -77,7 +77,7 @@ export async function POST(request: Request) {
         throw new ValidationError(t("api.auth.twoFactor.invalidCode", locale));
       }
       // The enrolment code is spent like every later one: without recording its
-      // step the same code could disable 2FA again within the 30 s window (R0-04).
+      // step the same code could disable 2FA again within the 30 s window.
       const acceptedStep = "timeStep" in totp && Number.isSafeInteger(totp.timeStep) ? totp.timeStep : null;
 
       const recovery = createTwoFactorRecoveryCodes();

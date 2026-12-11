@@ -33,13 +33,13 @@ const listQuerySchema = z.object({
   cursor: z.string().trim().min(1).max(512).optional(),
 });
 
-/** Incidents per page; the list used to stop at the first 100 with no way past them (S4-6). */
+/** Incidents per page; the list used to stop at the first 100 with no way past them. */
 const INCIDENT_PAGE_SIZE = 100;
 
 const ackSchema = z.object({
   incidentId: z.string().trim().min(1),
   openedAt: z.iso.datetime(),
-  /** "acknowledge" when absent, as before; "resolve" closes the incident by hand (S4-6). */
+  /** "acknowledge" when absent, as before; "resolve" closes the incident by hand. */
   action: z.enum(["acknowledge", "resolve"]).optional(),
 });
 
@@ -78,7 +78,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         nextCursor: rows.length > INCIDENT_PAGE_SIZE && last ? encodeAlertIncidentCursor(last) : null,
         incidents: incidents.map((i) => {
-          // Only an open incident is waiting for its channels (S4-4): once a person acknowledged or resolved it,
+          // Only an open incident is waiting for its channels: once a person acknowledged or resolved it,
           // "retries stopped, check the channels" is no longer news about it.
           const awaitingDelivery = i.status === "OPEN";
           // Delivery state of a platform rule (its mail/bot errors, on-call admins) is the owner's, not the customer's.

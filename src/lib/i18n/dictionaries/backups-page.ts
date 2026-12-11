@@ -142,7 +142,7 @@ export const zh: Record<string, string> = {
 	"backupsPage.drill.openTasks": "查看任务报告",
 	"backupsPage.drill.error": "创建备份演练失败",
 
-	// TR-007 M03: 异地备份 (S3-compatible) 概览 section
+	// 异地备份 (S3-compatible) 概览 section
 	"backupsPage.offsite.title": "异地备份（S3 兼容存储）",
 	"backupsPage.offsite.description": "每天把本地备份上传到 S3 兼容的对象存储；连接配置和连通性测试在“设置 → 高级配置 → 异地备份”。",
 	"backupsPage.offsite.status.enabled": "已启用",
@@ -385,7 +385,7 @@ export const en: Record<string, string> = {
 	"backupsPage.records.deleteConfirm": "Delete backup",
 	"backupsPage.records.deleteFailed": "Failed to delete the backup",
 
-	// TR-007 M03: 异地备份 (S3-compatible) overview section
+	// 异地备份 (S3-compatible) overview section
 	"backupsPage.offsite.title": "Offsite backup (S3-compatible storage)",
 	"backupsPage.offsite.description": "Uploads local backups to S3-compatible object storage every day. Connection settings and the connectivity test are under Settings → Advanced → Offsite backup.",
 	"backupsPage.offsite.status.enabled": "Enabled",

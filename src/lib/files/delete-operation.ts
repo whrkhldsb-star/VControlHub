@@ -134,7 +134,7 @@ export async function executeDeleteFile(
       return { error: t("storagePage.action.fileEntryNotFound") } satisfies DeleteFileResult;
     }
     // Only this entry's subtree is locked: a delete no longer fails as busy
-    // because a copy is running somewhere else on the node (S3-P2-2).
+    // because a copy is running somewhere else on the node.
     release = await lockStorageOperation(entry.storageNodeId, entry.relativePath, { waitMs: options.lockWaitMs });
     if (!release) return { error: apiCopy("apiCopy.files.op.busy"), busy: true } satisfies DeleteFileResult;
     unlockPath = await lockStorageFileOverwrite(entry.storageNodeId, entry.relativePath);

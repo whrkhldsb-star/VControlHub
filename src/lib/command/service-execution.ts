@@ -404,7 +404,7 @@ export async function executeTarget(
     const rawStderr = stoppedUnverified
       ? [result.stderr.trim(), unverifiedNotice].filter(Boolean).join("\n")
       : result.stderr || null;
-    // INV-M1: mask secrets at rest when `command.maskOutputAtRest` is true (default), without truncating.
+    // Mask secrets at rest when `command.maskOutputAtRest` is true (default), without truncating.
     const maskedOutput = await maskOutputAtRestFor({
       stdout: result.stdout || null,
       stderr: rawStderr,
@@ -1084,7 +1084,7 @@ export async function enqueueApprovedCommandExecution(
       data: { status: "RUNNING", workerId: COMMAND_WORKER_ID, workerHeartbeatAt: new Date() },
     });
     if (!claimed.count) return null;
-    // Queue invariant (R20 Item 3): keep targets `APPROVED` without stamping
+    // Queue invariant: keep targets `APPROVED` without stamping
     // `RUNNING`/`startedAt` so canary/concurrency reservation controls dispatch.
     await tx.commandTarget.updateMany({
       where: { commandRequestId, status: "PENDING_APPROVAL" },

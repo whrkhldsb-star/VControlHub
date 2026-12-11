@@ -163,7 +163,7 @@ export async function GET(request: Request) {
 		// serverTeamWhere(); unassigned legacy hosts are manager-only.
 		// While a service installs, every open tab polls this route every 3 s;
 		// the port inventory and the Docker environment probe (an SSH session
-		// each on a remote target) are reused for a short while (A6-06).
+		// each on a remote target) are reused for a short while.
 		const probeKey = JSON.stringify([instanceKey, remote?.expectedTeamId, remote && quickServiceEndpointFingerprint(remote.endpoint)]);
 		const [usedPorts, docker, servers] = await Promise.all([
 			// An unreachable or Windows server answers the probe with an error; the list of services must still load.
@@ -263,7 +263,7 @@ export async function POST(request: Request) {
 		const prepared = prepareInstallSecrets(template);
 		const { job, taskId, reused } = await enqueueQuickServiceJob({
 			title: t("backend.quick-service.job.install", { name: template.name }),
-			// A hub-host install is platform work (A6-05): booking it under whichever
+			// A hub-host install is platform work: booking it under whichever
 			// customer the administrator happened to be viewing misfiled the audit.
 			teamId: remote?.expectedTeamId ?? null,
 			createdBy: session.userId,

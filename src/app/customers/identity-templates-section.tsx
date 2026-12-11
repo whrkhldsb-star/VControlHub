@@ -57,7 +57,7 @@ export function IdentityTemplatesSection() {
 	const [initialDraft, setInitialDraft] = useState<Draft | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	// Deleting a template is irreversible; ask first, like the customer delete does (A1-05).
+	// Deleting a template is irreversible; ask first, like the customer delete does.
 	const [pendingDelete, setPendingDelete] = useState<IdentityTemplate | null>(null);
 	// Saving a template in use changes what every account on it may do, at once: said and asked first.
 	const [confirmingSave, setConfirmingSave] = useState(false);

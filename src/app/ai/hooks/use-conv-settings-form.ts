@@ -6,7 +6,7 @@
  * vision toggle / hosting toggle) plus the PATCH that persists those
  * fields.
  *
- * Extracted from ai-client.tsx in R31. The form hydrates from
+ * Extracted from ai-client.tsx. The form hydrates from
  * `activeConv` whenever the active conversation changes.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";

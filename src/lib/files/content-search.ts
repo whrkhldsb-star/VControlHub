@@ -1,5 +1,5 @@
 /**
- * FEAT-P0-4: File content search service.
+ * File content search service.
  *
  * Searches file *contents* (not just filenames) across storage nodes:
  * - LOCAL nodes: uses Node.js `fs` to recursively read files and search
@@ -62,7 +62,7 @@ export type ContentSearchResponse = {
 const MAX_RESULTS = 100;
 /** Directory levels a LOCAL search descends; deeper ones count as not searched. */
 const MAX_DEPTH = 10;
-/** Budgets for a LOCAL content search: a tree walk per request stops here (A4-11). */
+/** Budgets for a LOCAL content search: a tree walk per request stops here. */
 const LOCAL_SEARCH_TIME_BUDGET_MS = 10_000;
 const LOCAL_SEARCH_FILE_BUDGET = 5_000;
 
@@ -176,7 +176,7 @@ async function searchLocalNode(
 		return results.length > MAX_RESULTS;
 	};
 
-	// A query with no hit used to read the whole tree on every keystroke (A4-11):
+	// A query with no hit used to read the whole tree on every keystroke:
 	// stop after a time or file budget and say the result is partial.
 	const startedAt = Date.now();
 	let filesRead = 0;

@@ -57,7 +57,7 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 
 ## Known debt (do not copy)
 
-- God files, capped by `size.oversizedFiles`: `hosted-service.ts` (1,977 lines), `chat-orchestrator.ts` (1,941), `hosted-command-builder.ts` (1,158), `service-crud.ts` (972), `ops/scan-worker.ts` (965).
+- God files, capped by `size.oversizedFiles`: `hosted-service.ts` (1,977 lines), `chat-orchestrator.ts` (1,941), `hosted-command-builder.ts` (1,158), `service-crud.ts` (972), `ops/scan-worker.ts` (961).
 - `ai` and `command` import each other: command imports `hosted-outcome` and `hosted-service`, statically and dynamically. `ai` also has mutual imports with `playbook`, `scheduled-task`, `audit` and `workers`. Do not add more. The way out is a registered callback.
 - `service.ts` is an `export *` barrel whose comment points to `@/lib/ai/dto`, which does not exist.
 - One function in `service-runtime.ts` branches on provider type and model-name regexes.

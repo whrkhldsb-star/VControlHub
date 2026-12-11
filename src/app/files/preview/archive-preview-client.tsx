@@ -37,7 +37,7 @@ export function ArchivePreviewClient({
 }) {
 	const { t } = useI18n();
 	// The listing reads the archive from the hub's own disk, so it exists for LOCAL nodes only. Asking for it
-	// on an SFTP, WebDAV or Agent node used to end in an error (S3-P2-4): say so and offer the download.
+	// on an SFTP, WebDAV or Agent node used to end in an error: say so and offer the download.
 	const remote = driver !== "LOCAL";
 	const [entries, setEntries] = useState<ArchiveEntry[] | null>(null);
 	const [error, setError] = useState<string | null>(null);

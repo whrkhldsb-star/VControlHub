@@ -23,7 +23,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { deploymentRunTeamWhere, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 
-// TR-039: pure DTO types live in ./dto so client code can reach them
+// Pure DTO types live in ./dto so client code can reach them
 // without pulling the whole server-only service module. We import them
 // for in-file use AND re-export them so every existing call site
 // 'from "@/lib/deployment/service"' keeps working.

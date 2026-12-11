@@ -612,7 +612,7 @@ export async function setServerDirectGatewayEnabled(
             ? options.publicDomain?.trim() || null
             : null,
         // Onboarding state belongs to the SSH/Agent checks: a gateway toggle
-        // must not erase an unrelated "needs attention" warning (A2-06).
+        // must not erase an unrelated "needs attention" warning.
       },
     });
     return result;

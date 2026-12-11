@@ -3,7 +3,7 @@
 /**
  * Batch operation hooks for file list — delete / move / compress.
  *
- * Extracted from file-list-client.tsx in R31 (super-large client component
+ * Extracted from file-list-client.tsx (super-large client component
  * decomposition). Centralizes the three batch action callbacks that share
  * the same selection/progress/router state, so the main component is no
  * longer responsible for orchestrating cross-cutting batch state machines.

@@ -13,8 +13,8 @@
  *  - The same `createBackupSchema` is reused by both the JSON API and the
  *    server action (the action builds a `{ type, note }` object from
  *    FormData and parses it with the same schema).
- *  - The TR-019 DTO boundary pattern mirrors `src/lib/ai/provider-http.ts`
- *    (R12) and `src/lib/storage/schema.ts` (existing): one focused module
+ *  - The DTO boundary pattern mirrors `src/lib/ai/provider-http.ts`
+ *    and `src/lib/storage/schema.ts`: one focused module
  *    per slice, types + validation co-located, no caller-side duplication.
  *
  * Behavior contract: every consumer must see 1:1 identical validation

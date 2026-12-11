@@ -6,7 +6,7 @@ import { createLogger } from "@/lib/logging";
 const logger = createLogger("job-events");
 
 /**
- * TR-001 T13a: append-only event stream for the durable job workers.
+ * Append-only event stream for the durable job workers.
  *
  * The events service is the single sink for everything that happens to a
  * durable job — claim, heartbeat, progress, completion, failure, recovery.

@@ -1,5 +1,5 @@
 /**
- * TR-031 E01: /cost-summary — 成本追踪 UI 页面。
+ * /cost-summary — 成本追踪 UI 页面。
  *
  * RSC reads initial data (summary for current month + recent entries +
  * recent snapshots) and hands them to a client component for the

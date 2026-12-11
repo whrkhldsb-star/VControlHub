@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `apiServersReload.*` — POST /api/servers/[id]/reload (R26).
+ * i18n dictionary: `apiServersReload.*` — POST /api/servers/[id]/reload.
  */
 export const zh: Record<string, string> = {
 	"apiServersReload.errorMessage": "服务重载失败",

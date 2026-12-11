@@ -56,7 +56,7 @@ export function getDownloadTargetRelativePath(
  * task's folder reads "/movies"). What they send back is such a path, so it is
  * taken from the node's root however it is written. Read as an absolute path on
  * the VPS it was refused as outside the root, and those users could neither
- * pick a subfolder nor retry a task that had one (S3-P2-5).
+ * pick a subfolder nor retry a task that had one.
  */
 export function resolveDownloadTargetPath(
   basePath: string | null | undefined,

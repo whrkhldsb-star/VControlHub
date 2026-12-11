@@ -1,5 +1,5 @@
 /**
- * TR-023 M04: Playbook types — trigger / step / chain shapes.
+ * Playbook types — trigger / step / chain shapes.
  *
  * Stored as JSON inside the Playbook model. The shape is closed at the zod
  * boundary (`schema.ts`) so callers and tests can rely on the union of
@@ -160,7 +160,7 @@ export type PlaybookRecord = {
   createdById: string | null;
   /**
    * Whether the owner account (whose permissions scheduled/alert runs use) can
-   * still run it; false once the creator was deleted or disabled (R0-07).
+   * still run it; false once the creator was deleted or disabled.
    */
   ownerActive: boolean;
   createdAt: Date;

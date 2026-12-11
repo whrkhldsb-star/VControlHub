@@ -45,7 +45,7 @@ export type PasswordPolicyViolation = {
 /**
  * Validate a candidate password against a policy.
  * Returns the first violation as a translation key (plus its variables), or
- * null when the password satisfies the policy (A1-02: the message is rendered
+ * null when the password satisfies the policy (the message is rendered
  * in the caller's language, not in hard-coded English).
  */
 export function checkPasswordAgainstPolicy(

@@ -12,7 +12,7 @@ import { EMPTY_GATE, type SessionGate } from "./session-gate";
  * the client tree can read it via `useSessionGate()`. Defaults to an
  * unauthenticated empty gate when no provider is mounted so misuse (forgetting
  * the provider) yields a fail-safe "no permissions" rather than throwing —
- * keeping with task 56's "hide UI when no permission" contract (TR-030
+ * keeping with task 56's "hide UI when no permission" contract (
  * multi-tenant via permission-gated render).
  */
 

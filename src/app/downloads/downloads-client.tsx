@@ -430,7 +430,7 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 				) : null}
 			</Toolbar>
 
-			{/* Create form — TR-036 lazy chunk, only fetched on first open */}
+			{/* Create form — a lazy chunk, only fetched on first open */}
 			<CreateDownloadFormLazy
 				open={showForm && canManage}
 				form={form}

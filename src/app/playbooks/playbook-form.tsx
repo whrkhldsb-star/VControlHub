@@ -137,7 +137,7 @@ export function PlaybookForm({
 				setSubmitting(false);
 				return;
 			}
-			// An empty threshold used to become 0 and submit silently (A6-10).
+			// An empty threshold used to become 0 and submit silently.
 			if (triggerType === "metric" && String(metricThreshold).trim() === "") {
 				setError(t("playbooksPage.error.thresholdRequired"));
 				setSubmitting(false);

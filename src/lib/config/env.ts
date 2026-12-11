@@ -1,5 +1,5 @@
 /**
- * Centralised environment-variable layer (TR-035).
+ * Centralised environment-variable layer.
  *
  * Every `process.env.X` read in non-startup code should go through this
  * module. Goals:
@@ -189,7 +189,7 @@ export const config = {
 		 * env file must not make the two sides hold different keys.
 		 */
 		get wsSecret(): string | undefined { return readOptionalString("SSH_WS_SECRET")?.trim() || undefined; },
-		/** OPEN-1: When true, reject SSH connections to servers without a pinned hostKeySha256. */
+		/** When true, reject SSH connections to servers without a pinned hostKeySha256. */
 		get enforceHostKeyPin(): boolean { return readBool("SSH_ENFORCE_HOST_KEY_PIN", false); },
 		get poolIdleTimeoutMs(): number { return readInt("SSH_POOL_IDLE_TIMEOUT_MS", 10 * 60_000); },
 		get failureBackoffMs(): number { return readInt("SSH_FAILURE_BACKOFF_MS", 30_000); },
@@ -346,7 +346,7 @@ export const config = {
 	},
 
 	/**
-	 * Deployment-level network / direct-gateway defaults (TR-002 R3).
+	 * Deployment-level network / direct-gateway defaults.
 	 *
 	 * `directBindAddress` is the listen address used by the Direct Gateway
 	 * `vcontrolhub-direct.service` on remote nodes. The default of
@@ -394,7 +394,7 @@ export const config = {
 	},
 
 	/**
-	 * Durable job concurrency (TR-001 T13b).
+	 * Durable job concurrency.
 	 *
 	 * All three caps default to 0 (= unlimited) so existing deployments
 	 * keep working without any env change. Enabled caps serialize budget checks

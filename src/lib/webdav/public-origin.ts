@@ -1,5 +1,5 @@
 /**
- * The origin WebDAV clients are told to mount (S3-P2-10).
+ * The origin WebDAV clients are told to mount.
  *
  * The setup page used to read it from `x-forwarded-proto` alone and fall back
  * to http: behind a proxy that does not send the header (a tunnel, a load

@@ -1,10 +1,10 @@
 /**
- * Unified API error response (TR-034) — emits `{ code, message, details? }`.
+ * Unified API error response — emits `{ code, message, details? }`.
  *
  * Backwards compatible with the legacy `apiError(status, message)` signature
  * so existing call sites keep working while new code can opt into structured
  * errors via the object form or by throwing typed `AppError` subclasses
- * (see `lib/errors.ts`, TR-041).
+ * (see `lib/errors.ts`).
  *
  * Recommended usage in route handlers:
  *
@@ -36,7 +36,7 @@ import { type ApiErrorCode } from "@/lib/http/api-error-codes";
 
 const logger = createLogger("api");
 
-/** Wire format for every error response served by API routes (TR-034). */
+/** Wire format for every error response served by API routes. */
 export type ApiErrorBody = {
 	code: ApiErrorCode;
 	message: string;

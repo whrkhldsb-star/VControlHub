@@ -1,5 +1,5 @@
 /**
- * TR-042: 系统配置导出 API
+ * 系统配置导出 API
  * GET  /api/system/export → 下载 .vch.json（标准模式，不含密钥）
  * POST /api/system/export → 完整模式（含密钥），需要再次输入当前密码
  *

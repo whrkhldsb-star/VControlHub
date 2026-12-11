@@ -35,9 +35,9 @@ export const SettingKey = z.union([
 	z.literal("runtime.operationTaskListLimit"),
 	z.literal("runtime.aiProviderListLimit"),
 	z.literal("runtime.aiConversationListLimit"),
-	// TR-020 M02: 仪表盘拖拽重排总开关 (默认 true, admin 可关)
+	// 仪表盘拖拽重排总开关 (默认 true, admin 可关)
 	z.literal("dashboard.layout.dragReorderEnabled"),
-	// TR-007 M03: 异地备份 (S3-compatible, 默认关闭)
+	// 异地备份 (S3-compatible, 默认关闭)
 	z.literal("offsite.enabled"),
 	z.literal("offsite.provider"),
 	z.literal("offsite.endpoint"),
@@ -49,12 +49,12 @@ export const SettingKey = z.union([
 	z.literal("offsite.dailyWindowHour"),
 	z.literal("offsite.retentionDays"),
 	z.literal("offsite.failureAlertRecipient"),
-	// TR-009 55a: 上传前是否先 gzip 压缩 (默认 true, offsite upload pipeline)
+	// 上传前是否先 gzip 压缩 (默认 true, offsite upload pipeline)
 	z.literal("offsite.compress"),
-	// TR-032 E02: 智能 AI 运维 (ai.ops.mode 默认 recommendation, admin 可切 autonomous; ai.ops.provider 留口对接真实 AI 提供方)
+	// 智能 AI 运维 (ai.ops.mode 默认 recommendation, admin 可切 autonomous; ai.ops.provider 留口对接真实 AI 提供方)
 	z.literal("ai.ops.mode"),
 	z.literal("ai.ops.provider"),
-	// TR-009 55d: Telegram Bot 告警渠道 (Bot Token 由 user 自建, Chat ID 可逗号/分号/换行分隔多目标)
+	// Telegram Bot 告警渠道 (Bot Token 由 user 自建, Chat ID 可逗号/分号/换行分隔多目标)
 	z.literal("telegram.enabled"),
 	z.literal("telegram.botToken"),
 	z.literal("telegram.chatId"),
@@ -132,9 +132,9 @@ export const VALID_SETTING_KEYS: string[] = [
 	"runtime.operationTaskListLimit",
 	"runtime.aiProviderListLimit",
 	"runtime.aiConversationListLimit",
-	// TR-020 M02: 仪表盘拖拽重排总开关
+	// 仪表盘拖拽重排总开关
 	"dashboard.layout.dragReorderEnabled",
-	// TR-007 M03: 异地备份 (S3-compatible)
+	// 异地备份 (S3-compatible)
 	"offsite.enabled",
 	"offsite.provider",
 	"offsite.endpoint",
@@ -146,12 +146,12 @@ export const VALID_SETTING_KEYS: string[] = [
 	"offsite.dailyWindowHour",
 	"offsite.retentionDays",
 	"offsite.failureAlertRecipient",
-	// TR-009 55a: offsite upload pipeline 开关
+	// Offsite upload pipeline 开关
 	"offsite.compress",
-	// TR-032 E02: 智能 AI 运维
+	// 智能 AI 运维
 	"ai.ops.mode",
 	"ai.ops.provider",
-	// TR-009 55d: Telegram Bot 告警
+	// Telegram Bot 告警
 	"telegram.enabled",
 	"telegram.botToken",
 	"telegram.chatId",

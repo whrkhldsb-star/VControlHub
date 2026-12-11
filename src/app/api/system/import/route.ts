@@ -1,5 +1,5 @@
 /**
- * TR-042: 系统配置导入 API
+ * 系统配置导入 API
  * POST /api/system/import → 预览或执行导入
  *
  * Body: { file: ExportFile, options: ImportOptions }

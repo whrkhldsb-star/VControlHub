@@ -1,5 +1,5 @@
 /**
- * TR-032 E02: /ai-ops — 智能 AI 运维 UI 页面。
+ * /ai-ops — 智能 AI 运维 UI 页面。
  *
  * RSC reads the initial summary + recent logs + settings (mode / provider
  * / schedule hour) and hands them to a client component for filtering,
@@ -7,7 +7,7 @@
  * scan trigger is synchronous and returns the latest log row, mirroring
  * the cost-summary page pattern.
  *
- * TR-030 / 56 multi-tenant (Tick 3): the read-permission check is
+ * The read-permission check is
  * delegated to `requirePagePermission()` so the second-line guard is
  * uniform across routes — a forbidden request throws `ForbiddenError`
  * which the root `error.tsx` (or the local one) renders as

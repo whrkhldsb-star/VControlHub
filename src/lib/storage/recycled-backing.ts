@@ -21,7 +21,7 @@ type RecycledMember = { relativePath: string; entryType: string; deletedAgentRoo
  * Let go of recycle-bin rows that hold nothing, on `relativePath` and the folders above it, so the path
  * can be written again. Returns how many were released.
  *
- * The old directory sync put a row in the recycle bin for every file it found missing (S3-P1-2). Such a
+ * The old directory sync put a row in the recycle bin for every file it found missing. Such a
  * row has no object behind it: nothing can be restored from it, yet it refused an upload or a new folder
  * of that name as "held by the recycle bin". A row is released only when all of this holds:
  *

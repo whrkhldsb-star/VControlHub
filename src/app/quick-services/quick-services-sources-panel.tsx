@@ -9,7 +9,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
  * + new-source form, then lists every configured app source with
  * per-row enable / sync-now / delete actions.
  *
- * Extracted from `quick-services-client.tsx` (TR-036 T37). Owns the
+ * Extracted from `quick-services-client.tsx`. Owns the
  * preset + new-source form state (only consumed inside this panel).
  * Receives the parent's `actions` (sync / toggle / add) and the
  * `sources` list. Renders only when the user is on the sources tab,

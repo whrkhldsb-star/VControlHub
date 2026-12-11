@@ -57,7 +57,7 @@ export async function createWindowsServerProfile(
     });
     await listRemoteDirectory({ ...ssh, hostKeySha256: sftpHostKey, remotePath: payload.windowsSftpPath! });
   }
-  // A pin this gateway cannot enforce would make the node unreachable (A3-01):
+  // A pin this gateway cannot enforce would make the node unreachable:
   // refuse it at save time with the reason, not at the first connection.
   if (payload.rdpCertificateSha256 && !rdpCertificatePinSupported()) throw new ValidationError(t("backend.server.rdpPinUnsupported"));
   const release = await acquireAdvisoryLock("server-host", payload.host);

@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * Backup service — prisma CRUD + lifecycle (R28 god-file split).
+ * Backup service — prisma CRUD + lifecycle.
  *
  * `createBackupRecord` / `listBackupRecords` / `getBackupRecord` /
  * `updateBackupRecordStatus` are thin prisma wrappers; `voidBackupRecord`
@@ -87,7 +87,7 @@ export async function hasBackupArtifactReference(tx: Prisma.TransactionClient, a
 function backupRecordScope(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
 	if (!session) return {};
 	const teamScope = activeCustomerTeamWhere(session);
-	// Platform backups are stored with teamId: null (R6-01-03); keep them visible
+	// Platform backups are stored with teamId: null; keep them visible
 	// to platform admins even while a specific customer is selected.
 	if (isGlobalTeamManager(session) && session.currentTeamId) {
 		return { OR: [{ teamId: null }, teamScope] };

@@ -24,7 +24,7 @@ import { SSH_CONNECTION_SERVER_SELECT, SSH_ENDPOINT_IDENTITY_SELECT } from "@/li
 import { t } from "@/lib/i18n/service-translations";
 
 /**
- * TR-037 R5+: the route used to inline `req.nextUrl.searchParams.get(...)`
+ * The route used to inline `req.nextUrl.searchParams.get(...)`
  * twice and call `.split(",")` ad hoc. Move both reads behind a
  * `parseSearchParams(...)` zod call so:
  *   - `?iface=` empty string is rejected (we don't want to call
@@ -240,7 +240,7 @@ export async function GET(req: NextRequest) {
           orderBy: [{ isDefault: "desc" }, { name: "asc" }],
           take: 101,
         }) : [];
-      // One row past the cap tells the page that nodes were left out (A2-09).
+      // One row past the cap tells the page that nodes were left out.
       const storageNodesTruncated = storageNodes.length > 100;
       if (storageNodesTruncated) storageNodes.length = 100;
 

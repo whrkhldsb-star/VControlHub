@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-032 E02: /api/ai/ops/logs/[id] — get a single AI ops scan log.
+ * /api/ai/ops/logs/[id] — get a single AI ops scan log.
  *
  * GET → { log: AiOpsLogRecord | null }
  *   Permission: ai:ops:read

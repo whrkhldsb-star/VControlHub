@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-032 E02: Smart AI ops — service layer.
+ * Smart AI ops — service layer.
  *
  * Source of truth is `ai_ops_logs`. The service is intentionally
  * self-contained: it does not call any AI provider directly. Instead the

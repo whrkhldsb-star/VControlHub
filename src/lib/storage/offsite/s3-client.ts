@@ -1,5 +1,5 @@
 /**
- * TR-007 M03: 异地备份 S3 兼容客户端。
+ * 异地备份 S3 兼容客户端。
  *
  * 目标: 不引入新依赖, 用 Node 22 内置 crypto + globalThis.fetch (undici) 实现
  * AWS Signature V4 签名, 覆盖 PUT / HEAD / DELETE / LIST (list-type=2) 四种

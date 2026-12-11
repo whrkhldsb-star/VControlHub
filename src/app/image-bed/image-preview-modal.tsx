@@ -1,7 +1,7 @@
 /**
  * Real `ImagePreviewModal` component.
  *
- * TR-036: Split out from `image-bed-page-client.tsx` so the modal
+ * Split out from `image-bed-page-client.tsx` so the modal
  * (full-size Image + copy / delete actions) only ships in the
  * client chunk when the user actually opens a preview. The parent
  * page ships the grid + upload / batch flows; the modal chunk

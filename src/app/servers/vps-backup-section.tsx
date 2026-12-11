@@ -32,7 +32,7 @@ type BackupSchedule = {
 	creator?: { status: string; mustChangePassword: boolean } | null;
 };
 
-/** Scheduled runs use the creator's permissions; a deleted or disabled creator means every run fails (A9-05). */
+/** Scheduled runs use the creator's permissions; a deleted or disabled creator means every run fails. */
 function scheduleOwnerActive(schedule: BackupSchedule): boolean {
 	if (schedule.creator === undefined) return true;
 	return Boolean(schedule.creator) && schedule.creator!.status !== "DISABLED" && !schedule.creator!.mustChangePassword;

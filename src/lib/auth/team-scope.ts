@@ -1,5 +1,5 @@
 /**
- * TR-030 multi-tenant: team-scoped data filtering utilities.
+ * Multi-tenant: team-scoped data filtering utilities.
  *
  * Central Prisma filters for tenant-owned records. Callers spread `teamWhere`
  * into their outermost `where` clause so a member only reaches the active team.

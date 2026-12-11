@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-031 E01: /api/cost/entries/[id] — get / update / delete a single entry.
+ * /api/cost/entries/[id] — get / update / delete a single entry.
  *
  * GET    → { entry: CostEntryRecord | null }   (cost:read)
  * PATCH  → { entry: CostEntryRecord }          (cost:manage)

@@ -1,5 +1,5 @@
 /**
- * Zod schemas for the backup-schedule API (TR-038).
+ * Zod schemas for the backup-schedule API.
  *
  * Mirrors the validation in `schedule-service.ts` but as declarative zod
  * schemas so `withApiRoute({ bodySchema })` can surface field-level errors
@@ -22,7 +22,7 @@ export const updateBackupScheduleSchema = createBackupScheduleSchema
   .extend({
     id: z.string().trim().min(1),
     status: z.enum(["ACTIVE", "PAUSED", "DISABLED"]).optional(),
-    /** Make the caller the creator whose permissions the dispatcher uses (A9-05). */
+    /** Make the caller the creator whose permissions the dispatcher uses. */
     claimOwnership: z.literal(true).optional(),
   });
 

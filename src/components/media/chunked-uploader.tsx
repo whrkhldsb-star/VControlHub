@@ -1,5 +1,5 @@
 /**
- * TR-009 55c: client-side chunked media uploader hook.
+ * Client-side chunked media uploader hook.
  *
  * Splits a File into 5 MiB chunks and drives the three new endpoints:
  *   POST /api/images/upload/init           — open a session

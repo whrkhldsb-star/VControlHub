@@ -189,11 +189,11 @@ export async function handleInboundWebhook(input: {
   connectionId: string;
   rawBody: string;
   signatureHeader: string | null;
-  /** The request headers, for the provider-specific schemes (A8-02). */
+  /** The request headers, for the provider-specific schemes. */
   headers?: { get(name: string): string | null } | null;
   json: Record<string, unknown>;
   systemUserId?: string;
-  /** Looked up only once the call has verified (A8-08): a forged request cost 2–3 user queries before. */
+  /** Looked up only once the call has verified: a forged request cost 2–3 user queries before. */
   resolveSystemUserId?: (teamId: string | null) => Promise<string | null>;
   /**
    * Called once the signature (and replay check) has passed, before any side effect. The route charges the
@@ -228,7 +228,7 @@ export async function handleInboundWebhook(input: {
     // The connection id is printed on the ITSM page as the inbound address, so
     // anyone holding it can send junk: one rejected-event row per connection
     // per minute, and the operator's lastError keeps the real sender's last
-    // problem instead of the forger's (A8-08).
+    // problem instead of the forger's.
     const now = Date.now();
     const last = rejectedEventAt.get(row.id) ?? 0;
     if (now - last >= REJECTED_EVENT_INTERVAL_MS) {

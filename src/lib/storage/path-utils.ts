@@ -277,7 +277,7 @@ export function resolveStoragePathWithinBase(basePath: string, relativePath: str
 }
 
 export function isSafeArchiveEntryPath(value: string | null | undefined): boolean {
-  // Backslashes read as separators, as extraction treats them (A4-20): the
+  // Backslashes read as separators, as extraction treats them: the
   // listing and the extraction must agree on which members exist. A colon is
   // an ordinary character on POSIX ("10:30.log"); only a drive letter is refused.
   const normalizedInput = (value ?? "").trim().replace(/\\/g, "/");

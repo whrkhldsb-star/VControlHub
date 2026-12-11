@@ -21,13 +21,13 @@ export {
 
 const logger = createLogger("command-execution-worker");
 
-// TR-001 (T11): command execution migrated to the durable jobs table so the
+// Command execution migrated to the durable jobs table so the
 // actual SSH dispatch is observable in the Operation Tasks center, survives
 // process restarts (claim + lease), and follows the same shape as the other
 // durable workers (alert.evaluate, scheduled-task.tick, quick_service.lifecycle,
 // backup.create / backup.restore). Deployment runs that delegate to
 // createCommandRequest automatically inherit the new path.
-// TR-002 R2: 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= COMMAND_EXECUTION_LEASE_MS 等同原值)。
+// 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= COMMAND_EXECUTION_LEASE_MS 等同原值)。
 const COMMAND_EXECUTION_LEASE_MS = computeLeaseMs("command-execution");
 const COMMAND_EXECUTION_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:command-execution:${process.pid}`;
 
@@ -127,7 +127,7 @@ async function handleClaimedJob(
 }
 
 /**
- * Commands handled at once per process (A6-08). One at a time meant a single
+ * Commands handled at once per process. One at a time meant a single
  * long command held every other command, playbook step and deployment behind
  * it for up to its whole execution timeout; downloads already run three-wide.
  */

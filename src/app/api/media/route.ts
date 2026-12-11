@@ -86,7 +86,7 @@ export async function POST(request: Request) {
       }
       let result: Awaited<ReturnType<typeof scanMediaFromFileEntries>>;
       try {
-        // The scan reads the file index, so the folders are indexed first, subfolders included (S3-P1-6);
+        // The scan reads the file index, so the folders are indexed first, subfolders included;
         // `?index=0` scans what is already indexed. Bounded: `indexing.partial` says when part was left out.
         const indexFolders = search.get("index") !== "0";
         result = await scanMediaFromFileEntries(session.userId, session, { indexFolders });

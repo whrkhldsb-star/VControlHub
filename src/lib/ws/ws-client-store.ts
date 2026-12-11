@@ -1,5 +1,5 @@
 /**
- * Shared, ref-counted single-socket browser WebSocket client for `/ws` (R20 Item 4).
+ * Shared, ref-counted single-socket browser WebSocket client for `/ws`.
  *
  * `NotificationBell` (mounted in the app shell) and `/operation-tasks` subscribe to
  * this store so the browser opens at most ONE same-origin cookie-authenticated `/ws`

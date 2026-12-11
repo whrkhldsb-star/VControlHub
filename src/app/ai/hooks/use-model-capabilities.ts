@@ -6,8 +6,6 @@
  * Resolves a model's effective capabilities by first looking at the
  * server-reported list (preferred) and falling back to client-side name
  * detection for older / non-enumerated models.
- *
- * TR-017 (ai-client 拆分)
  */
 import { useMemo } from "react";
 import type { ModelCapabilities, ModelInfo } from "../ai-types";

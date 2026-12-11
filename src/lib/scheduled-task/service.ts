@@ -296,7 +296,7 @@ async function assertScheduledTaskEditAllowed(
 	input: UpdateScheduledTaskInput,
 	session: SessionScope,
 ) {
-	// R5-03-01: A non-owner without command:approve must not take over createdById by changing
+	// A non-owner without command:approve must not take over createdById by changing
 	// serverIds/approvalRequired alone while leaving the original owner's redacted command body intact.
 	const isOwnerOrApprover = canReadCommandBody(
 		session.userId,
@@ -317,7 +317,7 @@ async function assertScheduledTaskEditAllowed(
 		throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
 	}
 	// Resuming, pausing or rescheduling an unattended task decides when it runs unreviewed: the toggle and delete
-	// paths already require command:execute for that (A6-09), and this path must not be the way around them.
+	// paths already require command:execute for that, and this path must not be the way around them.
 	const changesSchedule = changesScheduleDefinition(existing, input) || (input.status !== undefined && input.status !== existing.status);
 	if (!existing.approvalRequired && changesSchedule && !sessionHasPermission(session, "command:execute")) {
 		throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
@@ -413,7 +413,7 @@ export async function updateScheduledTask(
 	// runs on and becomes that creator: approvers then see who wrote it, and the self-review rule applies to them.
 	if (changesWhatRuns(existing, input) && session.userId !== existing.createdById) {
 		data.createdById = session.userId;
-		// R5-03-01: When a non-approver takes over createdById by supplying a replacement command,
+		// When a non-approver takes over createdById by supplying a replacement command,
 		// clear any prior owner's redacted metadata/output that was not explicitly replaced.
 		if (!canReadCommandBody(session.userId, existing.createdById, sessionHasPermission(session, "command:approve"))) {
 			if (existing.reason != null && input.reason === undefined) data.reason = null;
@@ -555,7 +555,7 @@ export async function deleteScheduledTask(
 	const existing = await getScheduledTaskForSession(id, session);
 	if (!existing) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
 	// Stopping or removing a task that runs without per-run approval is as much
-	// a decision about what runs unreviewed as retrying it (A6-09); the page
+	// a decision about what runs unreviewed as retrying it; the page
 	// shows these controls by the same rule.
 	if (!existing.approvalRequired && !sessionHasPermission(session, "command:execute")) {
 		throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
@@ -603,7 +603,7 @@ export async function toggleScheduledTask(
 	const current = await getScheduledTaskForSession(id, session);
 	if (!current) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
 	// Stopping or removing a task that runs without per-run approval is as much
-	// a decision about what runs unreviewed as retrying it (A6-09); the page
+	// a decision about what runs unreviewed as retrying it; the page
 	// shows these controls by the same rule.
 	if (!current.approvalRequired && !sessionHasPermission(session, "command:execute")) {
 		throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
@@ -630,7 +630,7 @@ export async function toggleScheduledTask(
 
 /**
  * Verify target servers still match `expectedOperatingSystem` (and Agent mode
- * for Windows tasks) before dispatching automatic or manual runs (R20 Item 2).
+ * for Windows tasks) before dispatching automatic or manual runs.
  */
 export async function assertScheduledTaskOperatingSystem(task: {
 	serverIds: string[];

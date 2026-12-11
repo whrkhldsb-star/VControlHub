@@ -146,7 +146,7 @@ export async function completeStorageFileUpload(params: {
   const normalizedRelativePath = normalized.path;
 
   // Permission first, without the quota guard: the node-wide quota lock must
-  // not be held while the chunks are being assembled (R0-01). The quota check
+  // not be held while the chunks are being assembled. The quota check
   // itself (which takes the lock) runs once the body is ready to be written.
   const permitted = await assertStorageAccess({
     session,
@@ -225,7 +225,7 @@ export async function completeStorageFileUpload(params: {
   });
   let existingEntry = await findIndexedEntry();
   // A recycle-bin row an old directory sync left for a file that was already gone holds nothing: it is let
-  // go, so the name can be uploaded again. A file deleted in the hub still has its bytes and stays held (S3-P1-2).
+  // go, so the name can be uploaded again. A file deleted in the hub still has its bytes and stays held.
   if (existingEntry?.isDeleted && await releaseStaleRecycleHold(targetNodeId, normalizedRelativePath, caseInsensitive)) {
     existingEntry = await findIndexedEntry();
   }

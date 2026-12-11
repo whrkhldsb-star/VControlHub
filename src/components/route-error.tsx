@@ -64,7 +64,7 @@ export function RouteError({
 			logger.info("route error boundary caught a server action from an older deployment");
 			return;
 		}
-		// TR-030 / 56 multi-tenant (Tick 3): ForbiddenError is an expected,
+		// ForbiddenError is an expected,
 		// permission-driven signal, not a defect. Log at warn for audit so
 		// cron / smoke pipelines can correlate page hits with denial.
 		if (forbidden) {

@@ -1,5 +1,5 @@
 /**
- * TR-009 55a: 备份 → 异地 S3 上传 pipeline。
+ * 备份 → 异地 S3 上传 pipeline。
  *
  * 目标: 走完 "backup 完成 → (可选 gzip 压缩) → S3 putObject → 写 offsiteKey/offsiteUploadedAt/offsiteSize"
  * 整条链, 同时 best-effort: offsite 失败不影响 backup 本体的 COMPLETED 状态,

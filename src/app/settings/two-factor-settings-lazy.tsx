@@ -1,7 +1,7 @@
 /**
  * Dynamic wrapper around `TwoFactorSettings`.
  *
- * TR-036: the 2FA setup panel only renders when the user expands the
+ * The 2FA setup panel only renders when the user expands the
  * "2FA" section in /settings. Routing it through `next/dynamic` defers
  * the import graph (TOTP setup, QR code generation, csrfFetch) until
  * the section is actually opened. Stub preserves the section's

@@ -5,7 +5,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 
 /**
  * `pendingUninstall` confirmation modal — extracted from
- * `quick-services-client.tsx` (TR-036) so the dialog body ships in
+ * `quick-services-client.tsx` so the dialog body ships in
  * its own lazy chunk. Renders only when the user clicks "卸载" on
  * an installed Quick Service.
  *

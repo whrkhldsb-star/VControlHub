@@ -55,7 +55,7 @@ const shareLinkPostSchema = z.object({
   );
 
 /**
- * PATCH: change an active link (S3-5). null takes a setting off: no expiry, no download limit, no password,
+ * PATCH: change an active link. null takes a setting off: no expiry, no download limit, no password,
  * the file's own name.
  */
 const shareLinkPatchSchema = z.object({
@@ -71,7 +71,7 @@ const shareLinkPatchSchema = z.object({
 
 /**
  * DELETE ?id=…           revokes the link (as before);
- * DELETE ?id=…&remove=1  deletes the record of a revoked or expired link (S3-5);
+ * DELETE ?id=…&remove=1  deletes the record of a revoked or expired link;
  * DELETE ?purge=…        deletes every revoked and/or expired link the caller manages.
  */
 const shareLinkDeleteQuerySchema = z.object({

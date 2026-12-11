@@ -1,5 +1,5 @@
 /**
- * TR-043: VPS backup job worker — durable job queue consumer.
+ * VPS backup job worker — durable job queue consumer.
  *
  * Polls the job queue for `vps-backup.create` jobs and executes
  * the backup flow via runVpsBackupRecord().

@@ -260,7 +260,7 @@ function disclosedServersOfError(content: string): DisclosedServerDependency[] {
 }
 
 /**
- * The disclosure dependencies of the history replayed to the provider (P1-6/P1-7): the hosted action behind every
+ * The disclosure dependencies of the history replayed to the provider: the hosted action behind every
  * replayed tool result, the servers named by replayed tool errors, and the recorded sources of every replayed reply.
  * A replayed legacy reply (no record) depends on every source before it on this page, and on everything before the
  * page when the page does not reach the start of the conversation.
@@ -411,7 +411,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
   inlineWaitSeconds: number;
   turnWaitDeadlineMs: number;
   mutatingStepsRef: { count: number };
-  /** Sources this turn added to the model's context, recorded with every later reply of the turn (P1-7). */
+  /** Sources this turn added to the model's context, recorded with every later reply of the turn. */
   turnSources: { actions: Set<string>; servers: DisclosedServerDependency[] };
   send: (payload: unknown) => void;
   sendComment: (comment: string) => void;
@@ -483,7 +483,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
     input.signal.throwIfAborted();
     const session = await currentHostedSession(input);
     input.signal.throwIfAborted();
-    // Permission before any row exists (A7-07): an unauthorised call used to
+    // Permission before any row exists: an unauthorised call used to
     // leave an APPROVED→FAILED action behind.
     const missing = missingHostedPermission(session, tool.actionType);
     if (missing) {
@@ -536,7 +536,7 @@ async function processHostedTools(input: HostedStreamIdentity & {
         const actionPolicies = targetIds.length > 0
           ? (await resolveHostedPolicies({ serverIds: targetIds, fresh: true })).policies
           : input.policies;
-        // The turn's budget is counted durably against its real user message (P2-6): a continuation of the same
+        // The turn's budget is counted durably against its real user message: a continuation of the same
         // turn spends from what earlier streams already used, not from a fresh in-memory counter.
         const spentThisTurn = input.automationMode === "AUTO" || input.automationMode === "FULL_AUTO"
           ? Math.max(input.mutatingStepsRef.count, await countTurnAutomaticMutations(prisma, input.conversationId, input.userMessageId))
@@ -1140,7 +1140,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
                   : t("apiAiChat.emptyContent", input.locale)),
               reasoningContent: clampedReasoning || undefined,
               toolCalls: JSON.stringify(result.readError ? [] : sanitizeToolCallsForProvider(result.toolCalls)),
-              // The sources this reply was generated from, re-checked on every later read and replay (P1-7).
+              // The sources this reply was generated from, re-checked on every later read and replay.
               imageUrls: replyDisclosure(),
               model: input.model,
               inputTokens: result.inputTokens,
@@ -1185,7 +1185,7 @@ function createStreamingResponse(input: HostedStreamIdentity & {
 
         let finalInputTokens = result.inputTokens;
         let finalOutputTokens = result.outputTokens;
-        // Tool rounds (A7-02): the follow-up keeps the tool definitions so the
+        // Tool rounds: the follow-up keeps the tool definitions so the
         // model can chain calls (list the servers, then check one) instead of
         // stopping after a single round with "next I would look at…". Bounded
         // by MAX_TOOL_ROUNDS; the last round carries no tools so it must answer
@@ -1654,10 +1654,10 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
   const messages = [...payload.historyMessages];
   const pins = conversation.hostingEnabled ? await disclosedPinsFor(conversation, input.session) : [];
   if (conversation.hostingEnabled) {
-    // The prompt names only pins the viewer may still read; the stored set keeps scoping execution (P2-9).
+    // The prompt names only pins the viewer may still read; the stored set keeps scoping execution.
     messages.unshift({ role: "system", content: buildModeSystemPrompt(effectiveMode, pins.map(pin => pin.id), modePromptOptions(policies)) });
   }
-  // What the replayed history discloses (P1-6/P1-7): checked again before submission, persistence and release.
+  // What the replayed history discloses: checked again before submission, persistence and release.
   let historyDependencies = mergeDisclosureDependencies(historyDisclosureDependencies(conversation, payload.replayedMessages), { ...emptyDisclosureDependencies(), servers: pins });
   // Resolve fallible policy inputs before reserving the conversation. A failed
   // lookup must not leave an active user turn without a stream to release it.
@@ -1712,7 +1712,7 @@ export async function createAiChatResponse(input: HostedStreamIdentity & {
         frequency_penalty: conversation.frequencyPenalty,
         presence_penalty: conversation.presencePenalty,
         stream: true,
-        // Only tools this account may use are offered (A7-07): a viewer without
+        // Only tools this account may use are offered: a viewer without
         // server:ssh was otherwise sent read tools, called them, and got "no permission".
         tools: conversation.hostingEnabled
           ? getOpenAIToolsFormat(effectiveMode, (tool) => !missingHostedPermission(input.session, tool.actionType))
@@ -1860,7 +1860,7 @@ export async function createAiContinueResponse(input: HostedStreamIdentity & {
       content: buildModeSystemPrompt(effectiveMode, pins.map(pin => pin.id), modePromptOptions(policies)),
     });
   }
-  // The continuation replays this turn's tool results and replies: the same recorded checks apply (P1-6).
+  // The continuation replays this turn's tool results and replies: the same recorded checks apply.
   const historyDependencies = mergeDisclosureDependencies(historyDisclosureDependencies(conversation, payload.replayedMessages), { ...emptyDisclosureDependencies(), servers: pins });
 
   const userMessage = await claimContinuationGeneration({

@@ -1,6 +1,5 @@
 /**
  * CRUD & dry-run resolution service for layered `ApprovalPolicyOverride` rules
- * (R20 Item 1).
  *
  * Security invariants:
  * - Platform admins only (`user:manage` + `isGlobalTeamManager` / `team:manage`).

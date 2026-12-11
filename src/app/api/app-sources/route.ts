@@ -188,7 +188,7 @@ export async function PATCH(request: Request) {
           }, undefined, null);
           return NextResponse.json({ result });
         }
-        // Two overlapping syncs upserted the same rows against each other (A6-11).
+        // Two overlapping syncs upserted the same rows against each other.
         const release = await tryAcquireAdvisoryLock("app-source-sync", "all");
         if (!release) throw new BusinessError(t("backend.appSource.syncInProgress"), undefined, 409);
         try {

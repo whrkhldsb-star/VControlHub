@@ -1,5 +1,5 @@
 /**
- * Backup schedule service — CRUD + run-record helpers for TR-038.
+ * Backup schedule service — CRUD + run-record helpers for.
  *
  * The schedule tick worker (`./schedule-worker`) calls `dispatchDueSchedules`
  * every 60s; for each due row it CAS-claims the row, creates a PENDING
@@ -101,10 +101,10 @@ export async function createBackupSchedule(input: CreateBackupScheduleInput) {
 }
 
 function scheduleScope(session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">) {
-  // Backup schedules are platform resources (R6-01-03): they are created with
+  // Backup schedules are platform resources: they are created with
   // a null teamId, so a platform admin manages every schedule regardless of
   // the selected customer, while customer accounts keep their team scope over
-  // legacy team-bound schedules (TR-030 quarantine for null-team rows).
+  // legacy team-bound schedules (teamWhere keeps null-team rows out of their scope).
   if (!session || isGlobalTeamManager(session)) return {};
   return teamWhere(session);
 }
@@ -156,7 +156,7 @@ export async function updateBackupSchedule(id: string, input: UpdateBackupSchedu
       data.status = input.status;
     }
     // A schedule whose creator was deleted/disabled is skipped every minute; the
-    // caller takes it over so it runs with a live account again (A9-05).
+    // caller takes it over so it runs with a live account again.
     if (input.claimOwnership && session?.userId) data.createdById = session.userId;
     if ((input.status ?? existing.status) !== "ACTIVE") data.nextRunAt = null;
     else if (input.cronExpression !== undefined || existing.status !== "ACTIVE" || !existing.nextRunAt) data.nextRunAt = computeNextRun(cronExpression);

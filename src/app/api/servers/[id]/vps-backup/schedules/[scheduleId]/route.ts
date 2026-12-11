@@ -4,7 +4,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * PATCH  /api/servers/[id]/vps-backup/schedules/[scheduleId] — update schedule
  * DELETE /api/servers/[id]/vps-backup/schedules/[scheduleId] — delete schedule
  *
- * TR-043: VPS remote backup schedule management.
+ * VPS remote backup schedule management.
  */
 
 import { z } from "zod";

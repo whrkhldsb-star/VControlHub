@@ -1,5 +1,5 @@
 /**
- * Machine-readable error codes for every API response (TR-034).
+ * Machine-readable error codes for every API response.
  *
  * Every error response served by a VControlHub route carries a `code` field
  * drawn from {@link ApiErrorCode}. The union is intentionally tight so that

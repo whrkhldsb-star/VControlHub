@@ -39,7 +39,7 @@ export function WindowsAgentInstallPanel({
   const [state, formAction] = useActionState(getWindowsAgentInstallCommandAction, null);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   // Fetching the command re-issues the token and disconnects a running Agent:
-  // an online node asks first instead of dropping on a stray click (A2-07).
+  // an online node asks first instead of dropping on a stray click.
   const [confirmOpen, setConfirmOpen] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   const confirmedRef = useRef(false);

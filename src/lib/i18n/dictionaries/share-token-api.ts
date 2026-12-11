@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `apiShareToken.*` — Public share-link download API errors (R26).
+ * i18n dictionary: `apiShareToken.*` — Public share-link download API errors.
  */
 export const zh: Record<string, string> = {
 	"apiShareToken.invalidToken": "分享链接无效",

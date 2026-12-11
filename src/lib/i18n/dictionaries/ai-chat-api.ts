@@ -1,5 +1,5 @@
 /**
- * i18n dictionary: `apiAiChat.*` — POST /api/ai/chat (R26).
+ * i18n dictionary: `apiAiChat.*` — POST /api/ai/chat.
  */
 export const zh: Record<string, string> = {
 	"apiAiChat.rateLimited": "请求过于频繁，请稍后再试",

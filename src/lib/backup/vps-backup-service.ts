@@ -2,7 +2,7 @@ import { withServerLifecycleLock } from "@/lib/server/lifecycle-lock";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { t } from "@/lib/i18n/service-translations";
 /**
- * TR-043: VPS remote backup service.
+ * VPS remote backup service.
  *
  * Core execution flow:
  * 1. SSH exec: create backup archive on remote VPS (tar/mysqldump/etc)

@@ -1,5 +1,5 @@
 /**
- * Sync service — credential decryption (R28 god-file split).
+ * Sync service — credential decryption.
  *
  * Decrypts the target server's password / private key on demand.
  * Pure, no prisma, no SSH. Used by `./service-runtime` to build

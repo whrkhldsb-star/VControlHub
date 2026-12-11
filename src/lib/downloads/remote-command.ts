@@ -159,7 +159,7 @@ export function buildDirectDownloadCommand({
 
   return [
     // The script is bash; a host without it (Alpine) answered with an empty log
-    // and a generic failure. Exit 127 names the cause (A5-14).
+    // and a generic failure. Exit 127 names the cause.
     "command -v bash >/dev/null 2>&1 || exit 127",
     "command -v flock >/dev/null 2>&1 || exit 65",
     openLaunchDirectory(taskId, true),

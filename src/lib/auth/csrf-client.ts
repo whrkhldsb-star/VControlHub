@@ -28,7 +28,7 @@
  * 1. Auto-injects CSRF token header for state-changing requests
  * 2. Auto-sets Content-Type: application/json for JSON bodies
  * 3. Auto-parses JSON responses — returns the parsed data directly
- * 4. Throws `ApiError` on non-ok responses (TR-034 envelope: code/category/details)
+ * 4. Throws `ApiError` on non-ok responses (API error envelope: code/category/details)
  *
  * Usage:
  *   const data = await csrfFetch("/api/servers");          // GET → parsed JSON

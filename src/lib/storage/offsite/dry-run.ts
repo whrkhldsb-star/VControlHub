@@ -1,5 +1,5 @@
 /**
- * TR-007 M03: 异地备份 dry-run: 用当前配置连一下, 写一个 probe 对象, 立刻删掉。
+ * 异地备份 dry-run: 用当前配置连一下, 写一个 probe 对象, 立刻删掉。
  *
  * 行为约定:
  *   - enabled=false 直接返回 { ok: false, reason: "offsite_disabled" } (不算错误)

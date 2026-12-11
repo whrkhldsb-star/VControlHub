@@ -1,6 +1,5 @@
 /**
  * Backup service — policy / failure-summary aggregation
- * (R28 god-file split).
  *
  * Pure functions over an in-memory record list. No prisma, no I/O.
  * Consumes `BackupRecordForSummary` and produces a `BackupPolicySummary`

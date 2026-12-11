@@ -1,5 +1,5 @@
 /**
- * TR-009 55c: Media resumable upload — zod schemas.
+ * Media resumable upload — zod schemas.
  *
  * Validation lives here (not in the route handler) so the service layer
  * can re-use the same shape for any direct programmatic call.

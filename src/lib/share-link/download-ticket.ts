@@ -6,17 +6,17 @@ import { getSessionSigningSecret } from "@/lib/auth/session";
 /**
  * How long a password stays entered. It was two minutes: a visitor who read
  * the file list of a protected folder for a moment found every Download and
- * Open answering with an error (S3-P2-6). The ticket is also renewed each
+ * Open answering with an error. The ticket is also renewed each
  * time it is used, so it runs out after half an hour without a download.
  */
 const DOWNLOAD_TICKET_TTL_MS = 30 * 60 * 1000;
 /**
  * How long a browser may read again a file it was already counted for: the
  * byte ranges a player asks for while a video plays, an inline view opened a
- * second time, the download after "Open file" (S3-P2-7). Long enough for a
+ * second time, the download after "Open file". Long enough for a
  * film; the pass names the files, so it opens nothing else.
  *
- * The pass is the only thing that continues a counted download (FR2-P2-3). It
+ * The pass is the only thing that continues a counted download. It
  * is signed with the control plane's key for one link and handed out with the
  * counted response, so presenting it proves that response was received; an
  * address and a browser name prove nothing of the kind.
@@ -72,7 +72,7 @@ export function getShareDownloadTicketCookieName(): string {
 
 /**
  * Which password a ticket was issued for, without carrying anything of it: a keyed hash of the stored
- * scrypt string, cut short. Editing a share's password (S3-5) changes it, so the unlocks made with the old
+ * scrypt string, cut short. Editing a share's password changes it, so the unlocks made with the old
  * one end at once — a ticket is renewed on every use and would otherwise outlive the change indefinitely.
  */
 export function sharePasswordFingerprint(passwordHash: string | null | undefined): string {

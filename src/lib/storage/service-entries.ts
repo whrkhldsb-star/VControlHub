@@ -228,7 +228,7 @@ export async function createFileEntry(input: CreateFileEntryInput) {
   });
   let existing = await findExisting();
   // A recycle-bin row an old directory sync left for an object that was already gone holds nothing and is
-  // let go; one made by a delete in the hub still has its bytes and keeps the path (S3-P1-2).
+  // let go; one made by a delete in the hub still has its bytes and keeps the path.
   if (existing?.isDeleted && await releaseStaleRecycleHold(payload.storageNodeId, payload.relativePath)) existing = await findExisting();
   if (existing && !existing.isDeleted) {
     const t = await serviceT();
@@ -237,7 +237,7 @@ export async function createFileEntry(input: CreateFileEntryInput) {
   if (existing?.isDeleted) {
     // The path is held by a recycle-bin entry. Reviving it silently made that
     // entry vanish from the bin with its versions hanging off the reused row,
-    // while uploads and moves refuse the same situation (A4-05): refuse too.
+    // while uploads and moves refuse the same situation: refuse too.
     const t = await serviceT();
     throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${payload.relativePath}` }));
   }
@@ -461,7 +461,7 @@ export async function restoreFileEntry(
   }) : [];
   if (children.length > 0) {
     // One batched capability lookup for the whole batch instead of 2–3
-    // queries per child inside the operation lock (R0-06).
+    // queries per child inside the operation lock.
     const capabilities = await getStorageAccessCapabilities({
       session: actor,
       targets: children.map((child) => ({ storageNodeId: current.storageNodeId, relativePath: child.relativePath })),

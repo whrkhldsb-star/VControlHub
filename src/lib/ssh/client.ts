@@ -37,7 +37,7 @@ export type SshConnectionParams = {
   onHostKeySha256?: (fingerprint: string) => void;
   /** Abort immediately after host-key capture so first-contact TOFU never sends credentials. */
   rejectUnknownHostKeyAfterCapture?: boolean;
-  /** OPEN-1: When true, reject connection if hostKeySha256 is not pinned.
+  /** When true, reject connection if hostKeySha256 is not pinned.
    *  The fingerprint is still captured via onHostKeySha256 before rejection. */
   enforceHostKeyPin?: boolean;
   /** Agent transport fallback used when no SSH credential is stored. */
@@ -127,7 +127,7 @@ function createSshConfig(input: SshConnectionParams): ConnectConfig {
     // standard unpadded Base64 SHA256 fingerprint. Keep legacy hex pins valid.
     return expectedHostKey === (actualStandard ?? actualHex) || expectedHostKey.toLowerCase() === actualHex.toLowerCase();
    }
-   // OPEN-1: No pinned key — if enforceHostKeyPin is set, reject to force
+   // No pinned key — if enforceHostKeyPin is set, reject to force
    // explicit approval. Otherwise accept (backward-compatible TOFU).
    if (enforceHostKeyPin) return false;
    return !input.rejectUnknownHostKeyAfterCapture;
@@ -462,7 +462,7 @@ export async function statRemoteTargetTypes(input: SshConnectionParams & { remot
   return withReusableSshClient(input, (client) =>
     withSftpChannel(client, async (sftp) => {
       // SFTP pipelines requests: a directory of hundreds of links used to cost
-      // one round trip each, in series (A3-02). Keep a bounded window in flight.
+      // one round trip each, in series. Keep a bounded window in flight.
       const out: RemoteTargetType[] = new Array(input.remotePaths.length).fill(null);
       let next = 0;
       const worker = async () => {
@@ -493,7 +493,7 @@ export async function statRemoteTargetTypes(input: SshConnectionParams & { remot
 }
 
 /**
- * The login account's home directory as the host reports it (A3-10): the
+ * The login account's home directory as the host reports it: the
  * restricted file manager used to guess `/home/<user>`, which left accounts
  * with a home under /var/lib, /srv or an LDAP mount without any file access.
  */

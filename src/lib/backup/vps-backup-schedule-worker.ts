@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-043: VPS backup schedule tick worker.
+ * VPS backup schedule tick worker.
  *
  * Polls every 60 seconds and dispatches due VPS backup schedules.
  * The tick worker only does lightweight DB writes; actual backup

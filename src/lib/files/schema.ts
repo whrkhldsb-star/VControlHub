@@ -1,5 +1,5 @@
 /**
- * Files API zod request schemas (TR-037 R7).
+ * Files API zod request schemas.
  *
  * Per-route query/body validation schemas that were previously declared
  * inline in the files API routes. Centralising them in this module lets
@@ -28,7 +28,7 @@ export const archiveListQuerySchema = z.object({
   nodeId: z.string().trim().min(1, "nodeId is required"),
   relativePath: z.string().optional(),
   // What the page believes the node is. The route decides by the node's own driver, so a WEBDAV or AGENT
-  // value is not a validation failure (S3-P2-4): it used to answer with the raw enum error.
+  // value is not a validation failure: it used to answer with the raw enum error.
   driver: z.string().trim().max(32).default("LOCAL"),
   name: z.string().trim().min(1).default("archive"),
 });

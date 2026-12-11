@@ -13,12 +13,12 @@ export type WebDavEntry = { name: string; relativePath: string; isDirectory: boo
 /** Trusted code injection for fixtures only; never derived from node config or request input. */
 export type WebDavTransport = (url: URL, init: RequestInit) => Promise<Response>;
 const READ_LIMIT = 32 * 1024 * 1024;
-/** A PROPFIND of a large directory: 50 000 rows at a few hundred bytes each (A4-17). */
+/** A PROPFIND of a large directory: 50 000 rows at a few hundred bytes each. */
 const XML_LIMIT = 32 * 1024 * 1024;
 const MAX_PROPFIND_ROWS = 50_000;
 export class WebDavHttpError extends BusinessError {
   constructor(readonly status: number) {
-    // The reason reaches the operator's screen (A4-25): translated per status.
+    // The reason reaches the operator's screen: translated per status.
     const known = [401, 403, 404, 409, 412, 423, 429, 507];
     const reason = t(known.includes(status) ? `backend.webdav.http.${status}` : "backend.webdav.http.failed");
     super(t("backend.webdav.httpError", { status, reason }));

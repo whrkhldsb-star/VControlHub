@@ -1,5 +1,5 @@
 /**
- * TR-023 M04: Playbook zod schemas — input validation for the API routes.
+ * Playbook zod schemas — input validation for the API routes.
  *
  * Why zod at the API boundary?
  * - The Playbook model stores `triggerConfig` and `steps` as JSON, so we

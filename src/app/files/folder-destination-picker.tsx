@@ -30,7 +30,7 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 	disabledPaths?: ReadonlySet<string>;
 	/** True once the listing of `path` loaded, false while loading or failed. */
 	onReadyChange?: (ready: boolean) => void;
-	/** Offer "New folder" in the folder on screen, and open the folder once it is made (S3-P2-8). */
+	/** Offer "New folder" in the folder on screen, and open the folder once it is made. */
 	allowCreate?: boolean;
 }) {
 	const { t } = useI18n();

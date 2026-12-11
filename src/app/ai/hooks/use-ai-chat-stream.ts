@@ -4,10 +4,10 @@
  * `useAiChatStream` — owns send/stop/streaming state and SSE parsing
  * for the AI chat surface.
  *
- * Extracted from ai-client.tsx in R31. Lifts the inline SSE loop + abort
+ * Extracted from ai-client.tsx. Lifts the inline SSE loop + abort
  * plumbing into a hook so the main client component is a thin orchestrator.
  *
- * R19: one stream runner serves both POST /api/ai/chat (a new user turn) and
+ * One stream runner serves both POST /api/ai/chat (a new user turn) and
  * POST /api/ai/conversations/[id]/continue (the assistant resuming after its
  * actions settled, with no made-up user message). Both speak the same SSE
  * frames: `content`, `reasoning`, `tool_call`, `tool_result`,

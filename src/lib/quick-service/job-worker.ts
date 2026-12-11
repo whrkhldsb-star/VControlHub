@@ -36,7 +36,7 @@ const logger = createLogger("quick-service-job-worker");
 
 export const QUICK_SERVICE_JOB_TYPE = "quick_service.lifecycle";
 const QUICK_SERVICE_WORKER_INTERVAL_MS = 5_000;
-// TR-002 R2: 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= QUICK_SERVICE_WORKER_LEASE_MS 等同原值)。
+// 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= QUICK_SERVICE_WORKER_LEASE_MS 等同原值)。
 const QUICK_SERVICE_WORKER_LEASE_MS = computeLeaseMs("quick-service");
 const QUICK_SERVICE_WORKER_ID = `${config.app.hostname || "vcontrolhub"}:quick-service:${process.pid}`;
 

@@ -1,6 +1,6 @@
 /**
  * Server-side cached setting loader & write-time helper for
- * `command.maskOutputAtRest` (R20 Item 6, INV-M1).
+ * `command.maskOutputAtRest`.
  *
  * - Default: `true` (mask secrets at rest before persisting stdout/stderr to
  *   `command_targets` and `server_agent_jobs`).

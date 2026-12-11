@@ -98,7 +98,7 @@ export async function GET(
     }
 
     // `?thumb=1` serves the WebP thumbnail the upload routes write beside the
-    // original (A5-07); the grid used to load every original. Missing thumbnail
+    // original; the grid used to load every original. Missing thumbnail
     // (older uploads, failed generation) falls back to the original.
     const wantsThumb = new URL(request.url).searchParams.get("thumb") === "1";
     const thumbPath = wantsThumb ? resolveUploadPath(`${image.storageKey.replace(/\.[^./]+$/, "")}_thumb.webp`) : null;
@@ -128,7 +128,7 @@ export async function GET(
       }
     }
 
-    // Validators (A5-09): a public image linked from a blog revalidates with
+    // Validators: a public image linked from a blog revalidates with
     // 304 instead of re-downloading on every visit.
     const etag = image.checksum ? `"${image.checksum}${variant}"` : `"${image.id}-${fileStat.size}${variant}"`;
     const createdAt = image.createdAt instanceof Date ? image.createdAt : null;

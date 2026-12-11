@@ -122,7 +122,7 @@ async function createFolderActionImpl(
 
     // Serialize against move/copy/delete/rename on the same node so the
     // create + index write cannot interleave with a tree rewrite.
-    // Only the new folder's own path is locked (S3-P2-2): a long copy elsewhere
+    // Only the new folder's own path is locked: a long copy elsewhere
     // on the node no longer makes this fail as busy.
     const release = await lockStorageOperation(storageNodeId, relativePath);
     try {
@@ -150,7 +150,7 @@ async function createFolderActionImpl(
       let directory: Awaited<ReturnType<typeof createManagedFolder>>;
       try {
         // Releases a recycle-bin row an old directory sync left for a folder that was already gone; one for a
-        // folder deleted in the hub still has its contents and keeps the name (S3-P1-2).
+        // folder deleted in the hub still has its contents and keeps the name.
         await assertNotRecycled(storageNodeId, relativePath, "write");
         directory = await createManagedFolder({
           storageNode,
@@ -342,7 +342,7 @@ async function renameFileEntryActionImpl(
     });
     let occupant = await findOccupant();
     // A stale recycle-bin row (left by an old directory sync for a file that was already gone) is let go; one
-    // made by a delete in the hub still has its bytes and keeps the name (S3-P1-2).
+    // made by a delete in the hub still has its bytes and keeps the name.
     if (occupant?.isDeleted && await releaseStaleRecycleHold(entry.storageNodeId, newRelativePath, caseInsensitive)) occupant = await findOccupant();
 
     if (occupant) {
@@ -409,7 +409,7 @@ async function renameFileEntryActionImpl(
         if (entry.entryType === "DIRECTORY" && directoryChildren.length > 0) {
           const oldPrefix = entry.relativePath + "/";
           const newPrefix = newRelativePath + "/";
-          // One UPDATE for the subtree (A4-28): a row per child inside the
+          // One UPDATE for the subtree: a row per child inside the
           // interactive transaction tripped the 5 s transaction timeout on big
           // directories and the rename rolled back every time.
           // Recycle-bin rows move too (see the preload above): their bytes moved with the rename. Leaving them at
@@ -426,7 +426,7 @@ async function renameFileEntryActionImpl(
           `;
         }
 
-        // A changed extension changes the type the previews and icons go by (A4-29).
+        // A changed extension changes the type the previews and icons go by.
         const extensionOf = (name: string) => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1).toLowerCase() : ""; };
         const retype = entry.entryType === "FILE" && extensionOf(entry.name) !== extensionOf(normalizedNewName);
         await tx.fileEntry.update({

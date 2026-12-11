@@ -1,7 +1,7 @@
 import { ApiError } from "@/lib/http/api-client-error";
 
 /**
- * Waiting out HTTP 429 for uploads that are one request per file (S3-P1-3, S3-P1-4).
+ * Waiting out HTTP 429 for uploads that are one request per file.
  *
  * A rate limit is checked before the server reads the request body, so a 429 means nothing was written
  * and the same request can be sent again. The page used to show the 31st small file of a folder (or the

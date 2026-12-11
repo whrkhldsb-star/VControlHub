@@ -24,7 +24,7 @@ export function linkTargetId(pick: Pick<TicketLinkCandidate, "id"> | null, typed
 }
 
 /**
- * Search the servers or the recent command requests a ticket can be linked to (S4-8). The page used to ask
+ * Search the servers or the recent command requests a ticket can be linked to. The page used to ask
  * for their internal ids; the list comes from the ticket's own customer and the caller's read access, so
  * every entry can be linked. Pasting an id still works: whatever is typed is sent when nothing is picked.
  */

@@ -81,7 +81,7 @@ export async function GET(request: Request) {
 					}
 					throw new Error("No available remote port found");
 				}
-				// Suggest only (A6-14): the install runs in the worker process, so a
+				// Suggest only: the install runs in the worker process, so a
 				// reservation held here protected nothing and only shrank the pool.
 				const owner = Symbol("port suggestion");
 				let allocated = await allocatePort(preferred && !persistedPortOwner.has(preferred) ? preferred : undefined, owner);

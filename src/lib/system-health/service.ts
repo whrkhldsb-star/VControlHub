@@ -238,7 +238,7 @@ export async function collectSystemHealthChecks(options: { projectRoot?: string;
 }
 
 /**
- * `git ls-remote` reaches GitHub on every self-check request (A2-13): with no
+ * `git ls-remote` reaches GitHub on every self-check request: with no
  * route to the internet every refresh of the page stalled for the whole
  * 5 s timeout. The remote head changes rarely, so one lookup serves 10 minutes.
  */

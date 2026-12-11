@@ -69,7 +69,7 @@ const EMPTY_LIST: string[] = [];
 const EMPTY_MAP: Record<string, boolean> = {};
 
 /**
- * Drop every shell preference stored for the previous browser user (D-04).
+ * Drop every shell preference stored for the previous browser user.
  * Pins, open groups and recent pages reveal which pages an account visited;
  * when PreferenceCacheSession detects an account switch or a sign-out it
  * clears these keys alongside the per-user preferences cache, and resets the

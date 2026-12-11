@@ -1,5 +1,5 @@
 /**
- * TR-009 55a: 备份 gzip 压缩工具 (上传到 offsite S3 前先压)。
+ * 备份 gzip 压缩工具 (上传到 offsite S3 前先压)。
  *
  * 不引新依赖, 用 Node 22 内置 `node:zlib` 跑 gzip。
  * 两个入口:

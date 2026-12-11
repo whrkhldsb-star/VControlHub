@@ -79,7 +79,7 @@ export function dockerExecSync(args: string[], timeout = 30_000): string {
 }
 
 /**
- * Local docker exec without blocking the event loop (A6-01): the sync variant
+ * Local docker exec without blocking the event loop: the sync variant
  * froze the whole worker process (commands, playbooks, schedules, heartbeats)
  * for the length of a `docker pull`.
  */
@@ -384,7 +384,7 @@ export async function getContainerLogTailFor(
 ): Promise<string | null> {
   try {
     if (target.kind === "local") {
-      // Asynchronous for the same reason as dockerExecLocal (A6-01).
+      // Asynchronous for the same reason as dockerExecLocal.
       const result = await runFile("docker", ["logs", "--tail", "20", containerName], {
         encoding: "utf8",
         timeout: timeoutMs,

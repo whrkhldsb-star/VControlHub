@@ -20,8 +20,8 @@ export function StepConfigEditor({
 	const fieldId = useId();
 	const editor = useRef<HTMLTextAreaElement>(null);
 	const cfg = step.config;
-	// Recipients are picked from the directory instead of typed as raw user ids
-	// (A6-10). A directory the viewer may not read leaves the plain input.
+	// Recipients are picked from the directory instead of typed as raw user ids.
+	// A directory the viewer may not read leaves the plain input.
 	const [recipients, setRecipients] = useState<Array<{ id: string; label: string }> | null>(null);
 	useEffect(() => {
 		if (step.type !== "send_notification") return;

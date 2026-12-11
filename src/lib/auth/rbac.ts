@@ -7,7 +7,7 @@ export const PERMISSIONS = [
 	"ai:action:approve",
 	"ai:action:auto",
 	"ai:action:full-auto",
-	// TR-032 E02: 智能 AI 运维 (ai:ops:read 看 /ai-ops 日志, ai:ops:manage 配 mode / 跑 scan, ai:ops:autonomous 高风险自主执行)
+	// 智能 AI 运维 (ai:ops:read 看 /ai-ops 日志, ai:ops:manage 配 mode / 跑 scan, ai:ops:autonomous 高风险自主执行)
 	"ai:ops:read",
 	"ai:ops:manage",
 	"ai:ops:autonomous",
@@ -18,7 +18,7 @@ export const PERMISSIONS = [
 	"command:create",
 	"command:execute",
 	"command:read",
-	// TR-031 E01: 成本追踪 (cost:read 看 /cost-summary + 月报, cost:manage 增删改)
+	// 成本追踪 (cost:read 看 /cost-summary + 月报, cost:manage 增删改)
 	"cost:read",
 	"cost:manage",
 	"deploy:manage",

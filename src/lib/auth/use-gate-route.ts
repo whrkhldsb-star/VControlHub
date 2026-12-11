@@ -29,7 +29,7 @@ export interface GateRouteResult {
 }
 
 /**
- * TR-030 multi-tenant / 56-multi-tenant client gate hook. Wraps
+ * Multi-tenant client gate hook. Wraps
  * `useSessionGate()` with convenient permission/role checks so client
  * components can do:
  *

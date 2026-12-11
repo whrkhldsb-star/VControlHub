@@ -1,6 +1,6 @@
 /**
  * Serializable evidence snapshot persisted on `CommandRequest.policyEvidence`
- * and rendered inside the Audit Evidence Chain drawer (R20 Items 1 & 6).
+ * and rendered inside the Audit Evidence Chain drawer.
  *
  * Pure, client-safe: carries a viewer sanitization helper so admin-only
  * `policyTags` names and override metadata are never disclosed to non-admin
@@ -143,7 +143,7 @@ export function parsePolicyEvidenceV1(raw: unknown): PolicyEvidenceV1 | null {
 
 /**
  * Redact admin-only `policyTags` names and out-of-scope server IDs before
- * returning `policyEvidence` to a non-admin viewer (R20 Phase 2 invariant).
+ * returning `policyEvidence` to a non-admin viewer.
  */
 export function sanitizePolicyEvidenceForViewer(
   raw: unknown,

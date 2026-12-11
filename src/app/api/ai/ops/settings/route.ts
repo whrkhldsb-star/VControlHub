@@ -1,6 +1,6 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
 /**
- * TR-032 E02: /api/ai/ops/settings — read/write the current AI ops mode + provider.
+ * /api/ai/ops/settings — read/write the current AI ops mode + provider.
  *
  * GET  → { mode, providerId, scanScheduleHour }
  *   Permission: ai:ops:read

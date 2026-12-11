@@ -36,7 +36,7 @@ export type AdminConsistencyResult =
 	| { ok: false; reason: "no_admin" | "no_env_password" | "invalid_env_password" | "hash_mismatch"; message: string };
 
 /**
- * TR-051: bootstrap / ops check for the platform admin credential.
+ * Bootstrap / ops check for the platform admin credential.
  *
  * `ADMIN_INITIAL_PASSWORD` is **bootstrap-only** (seed + first login). After the
  * admin rotates the password in the UI (`mustChangePassword=false`), the env value

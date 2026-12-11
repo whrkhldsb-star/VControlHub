@@ -1,5 +1,5 @@
 /**
- * Short-lived caches for the quick-service page's probes (A6-10): every page
+ * Short-lived caches for the quick-service page's probes: every page
  * load used to scan the listening ports and ask dockerd for its status again.
  * Kept out of the route module because Next.js route files may only export
  * HTTP handlers (the test reset below would fail the route type check).

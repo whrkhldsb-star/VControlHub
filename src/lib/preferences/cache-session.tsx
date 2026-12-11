@@ -15,7 +15,7 @@ export function PreferenceCacheSession({ userId }: { userId: string | null }) {
       const previous = store.getItem(ACTIVE_PREFERENCES_KEY);
       if (previous?.startsWith(PREFERENCES_KEY + ":") && previous !== key) {
         store.removeItem(previous);
-        // D-04: the previous user's shell preferences (pins, open groups,
+        // The previous user's shell preferences (pins, open groups,
         // recent pages) must go with their preferences cache — they reveal
         // which pages that account visited.
         clearShellPreferences();

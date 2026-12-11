@@ -1,9 +1,9 @@
 /**
- * Typed application errors for VControlHub (TR-041).
+ * Typed application errors for VControlHub.
  *
  * Replaces unstructured `throw new Error("文案")` so route handlers and
  * `apiCatch` can map error type → HTTP status + machine-readable `code`
- * (TR-034 unified error response shape).
+ * (the unified API error response shape).
  *
  * Usage:
  *   import { AuthError, NotFoundError, ValidationError } from "@/lib/errors";

@@ -20,7 +20,7 @@ import { localizeStoredSentence, localizeStoredText } from "@/lib/i18n/stored-se
 import { getJobTypeLabel } from "@/lib/i18n/domain-labels";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
 
-// TR-039: pure DTO types live in ./dto so client code can reach them
+// Pure DTO types live in ./dto so client code can reach them
 // without pulling the whole server-only service module. We import them
 // for in-file use AND re-export them so every existing call site
 // 'from "@/lib/operation-task/service"' keeps working.

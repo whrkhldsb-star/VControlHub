@@ -33,7 +33,7 @@ type BackupSchedule = {
 	creator?: { username: string | null; displayName: string | null; status?: string; mustChangePassword?: boolean } | null;
 };
 
-/** The dispatcher runs a schedule with its creator's permissions; no live creator means it is skipped every minute (A9-05). */
+/** The dispatcher runs a schedule with its creator's permissions; no live creator means it is skipped every minute. */
 function scheduleOwnerActive(schedule: BackupSchedule): boolean {
 	if (schedule.creator === undefined) return true;
 	return Boolean(schedule.creator) && schedule.creator!.status !== "DISABLED" && schedule.creator!.mustChangePassword !== true;

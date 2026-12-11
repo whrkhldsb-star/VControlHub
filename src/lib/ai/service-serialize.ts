@@ -1,7 +1,7 @@
 /**
  * AI service — DTO serializers.
  *
- * Extracted from `lib/ai/service.ts` as part of R28 god-file split.
+ * Extracted from `lib/ai/service.ts`.
  * Lives next to `service-crud` (owns the read queries) and
  * `service-runtime` (owns the chat-completion / model-fetch paths).
  */
@@ -30,7 +30,7 @@ function storedImages(raw: string) {
 }
 
 export function serializeConversation(c: Awaited<ReturnType<typeof getConversationById>>) {
-	// The stored pins scope execution; a response discloses only those the viewer may still read (P2-9).
+	// The stored pins scope execution; a response discloses only those the viewer may still read.
 	const { disclosedPinnedServerIds, ...conversation } = c;
 	return {
 		...conversation,

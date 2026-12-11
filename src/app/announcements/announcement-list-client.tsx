@@ -32,7 +32,7 @@ interface Announcement {
 
 const levelLabel = announcementLevelLabel;
 
-/** What a visitor sees right now: live, or why not (A8-03). */
+/** What a visitor sees right now: live, or why not. */
 function visibilityState(a: Announcement, nowMs: number): "live" | "unpublished" | "scheduled" | "expired" {
   if (a.published === false) return "unpublished";
   if (new Date(a.startsAt).getTime() > nowMs) return "scheduled";

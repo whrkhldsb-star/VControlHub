@@ -345,7 +345,7 @@ export type RuntimeSettingKey = keyof typeof RUNTIME_SETTING_DEFINITIONS;
 export type RuntimeSettingSource = "database" | "environment" | "default" | "invalid-database";
 
 /**
- * TR-039: the wire shape of a runtime setting now lives in ./dto so the
+ * The wire shape of a runtime setting now lives in ./dto so the
  * settings client can read it without pulling the service module's
  * server-only deps. The exported `RuntimeSettingSummary` here is just an
  * alias of that DTO — same type, kept under its original name for

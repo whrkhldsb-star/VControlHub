@@ -3,7 +3,7 @@
  * `src/worker.ts` (production) or instrumentation (development) to start
  * every durable-job worker.
  *
- * TR-001 T13c: the previous design had workers split between
+ * The previous design had workers split between
  * `src/server.ts` (started all 8) and `src/instrumentation.ts`
  * (started only command workers, behind an env var). That meant a
  * future `next start` deployment (without the custom server) would

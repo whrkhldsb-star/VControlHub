@@ -1,6 +1,5 @@
 /**
  * Health service — alert evaluation + notification dispatch
- * (R28 god-file split).
  *
  * `evaluateAlerts` reads enabled alert rules, fetches the current
  * `HealthOverview` (via the collector in `./service-collect`), filters

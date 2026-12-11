@@ -1,7 +1,7 @@
 /**
  * Worker registry — single source of truth for all durable-job workers.
  *
- * TR-001 T13c: instead of starting each worker from `src/server.ts` (and
+ * Instead of starting each worker from `src/server.ts` (and
  * partially from `src/instrumentation.ts`), we describe every worker here
  * once, then a single orchestrator (`startup.ts`) starts/stops them all
  * from `src/worker.ts` in production or instrumentation in development.
@@ -154,7 +154,7 @@ const BACKUP: WorkerSpec = {
 
 const BACKUP_SCHEDULE: WorkerSpec = {
   id: "backup-schedule",
-  // TR-038: 60s tick — finds due BackupSchedule rows, creates PENDING
+  // 60s tick — finds due BackupSchedule rows, creates PENDING
   // BackupRecord + enqueues backup.create durable job (picked up by the
   // `backup` worker above). Separated from `backup` so schedule dispatch
   // (lightweight DB writes) doesn't block on backup execution (heavy bash).
@@ -280,7 +280,7 @@ const SYNC_SCHEDULE: WorkerSpec = {
 
 const OPERATION_TASK_RETENTION: WorkerSpec = {
   id: "operation-task-retention",
-  // TR-006: 跨来源统一长期保留策略, 6h tick, 跨 command/download/sync/backup/deployment 5 来源裁剪历史
+  // 跨来源统一长期保留策略, 6h tick, 跨 command/download/sync/backup/deployment 5 来源裁剪历史
   label: "Operation task cross-source retention policy",
   jobType: "operation-task.retention",
   start: async () => {
@@ -291,7 +291,7 @@ const OPERATION_TASK_RETENTION: WorkerSpec = {
 
 const COST_SNAPSHOT: WorkerSpec = {
   id: "cost-snapshot",
-  // TR-031 E01: 每日 01:00 跑 cost_entries → cost_snapshots 聚合
+  // 每日 01:00 跑 cost_entries → cost_snapshots 聚合
   label: "Cost daily aggregation snapshot",
   jobType: "cost.snapshot",
   start: async () => {
@@ -302,7 +302,7 @@ const COST_SNAPSHOT: WorkerSpec = {
 
 const AI_OPS_SCAN: WorkerSpec = {
   id: "ai-ops-scan",
-  // TR-032 E02: 每日 02:00 跑 ai_ops_logs → 系统健康信号 surface
+  // 每日 02:00 跑 ai_ops_logs → 系统健康信号 surface
   label: "AI ops daily scan",
   jobType: "ai.ops.scan",
   start: async () => {
@@ -323,7 +323,7 @@ const TICKET_SLA: WorkerSpec = {
 
 const VPS_BACKUP: WorkerSpec = {
   id: "vps-backup",
-  // TR-043: SSH exec → SFTP download → checksum → offsite upload
+  // SSH exec → SFTP download → checksum → offsite upload
   label: "VPS remote backup",
   jobType: "vps-backup.create",
   start: () => {
@@ -335,7 +335,7 @@ const VPS_BACKUP: WorkerSpec = {
 
 const VPS_BACKUP_SCHEDULE: WorkerSpec = {
   id: "vps-backup-schedule",
-  // TR-043: 60s tick — finds due VpsBackupSchedule rows, creates PENDING
+  // 60s tick — finds due VpsBackupSchedule rows, creates PENDING
   // VpsBackupRecord + enqueues vps-backup.create durable job
   label: "VPS remote backup schedule dispatch",
   jobType: "vps-backup-schedule.tick",

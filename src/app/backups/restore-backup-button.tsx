@@ -27,7 +27,7 @@ export function buildRestoreRunbook(steps: ReadonlyArray<{ label: string; comman
   return steps.map((step, index) => `# ${index + 1}. ${step.label}\n${step.command}`).join("\n\n") + "\n";
 }
 
-/** The file "Download steps" saves (S4-10): a heading line saying what it is for, then the runbook. */
+/** The file "Download steps" saves: a heading line saying what it is for, then the runbook. */
 export function restoreRunbookFile(header: string, steps: ReadonlyArray<{ label: string; command: string }>, backupId: string) {
   const name = `restore-${backupId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || "backup"}.txt`;
   return { name, text: `# ${header}\n\n${buildRestoreRunbook(steps)}` };

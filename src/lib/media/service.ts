@@ -227,7 +227,7 @@ export const MEDIA_SCAN_INDEX_LIMITS: RecursiveIndexLimits = { maxDirectories: 2
 export type MediaScanIndexing = RecursiveIndexResult & { nodes: number };
 
 /**
- * Index the folders of every storage node the scan covers, subfolders included (S3-P1-6). The scan reads
+ * Index the folders of every storage node the scan covers, subfolders included. The scan reads
  * the file index, and the index only held folders somebody had opened in the file manager: media in a
  * subfolder nobody had clicked was never found. Bounded; the result says when part of a library was left out.
  */
@@ -247,7 +247,7 @@ export async function indexMediaSourceFolders(
   return indexStorageNodes({ nodes: await page(), nextNodes: page, session, readable, limits });
 }
 
-/** What a scan did, for the summary under the scan button (S3-6). */
+/** What a scan did, for the summary under the scan button. */
 export type MediaScanResult = {
   /** Media-like file entries the caller may read. */
   scanned: number;
@@ -367,7 +367,7 @@ export async function scanMediaPage(input: {
   return next(page, "done");
 
   /**
-   * One page of entries in a few statements (S3-6): their media rows are read at once, new ones are inserted
+   * One page of entries in a few statements: their media rows are read at once, new ones are inserted
    * in one statement, and only rows whose fields changed are written. The scan used to upsert every entry on
    * its own — a thousand round trips for a page that usually changed nothing.
    */

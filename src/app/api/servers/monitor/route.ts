@@ -17,7 +17,7 @@ const serverMonitorQuerySchema = z.object({
 
 /**
  * A DIRECT node's probe is a real SSH login plus the sampling script. Every
- * open server page probed each visible card on its own timer (A12-01); one
+ * open server page probed each visible card on its own timer; one
  * probe now serves every caller for a short while, and the route is limited.
  */
 const MONITOR_CACHE_MS = 30_000;
