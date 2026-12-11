@@ -315,9 +315,9 @@ type MenuItemProps = {
 	danger?: boolean;
 	disabled?: boolean;
 	className?: string;
-} & ({ href: string; onSelect?: () => void } | { href?: undefined; onSelect: () => void });
+} & ({ href: string; download?: boolean; onSelect?: () => void } | { href?: undefined; download?: never; onSelect: () => void });
 
-export function MenuItem({ children, icon, description, hint, checked, danger, disabled, className, href, onSelect }: MenuItemProps) {
+export function MenuItem({ children, icon, description, hint, checked, danger, disabled, className, href, download, onSelect }: MenuItemProps) {
 	const menu = useContext(MenuContext);
 	const content = (
 		<>
@@ -340,6 +340,7 @@ export function MenuItem({ children, icon, description, hint, checked, danger, d
 		className,
 	};
 	if (href !== undefined) {
+		if (download) return <a href={href} download {...shared} onClick={() => { onSelect?.(); menu?.close(); }}>{content}</a>;
 		return (
 			<Link
 				href={href}

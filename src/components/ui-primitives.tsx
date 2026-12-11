@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OverflowSections } from "./overflow-sections";
 
 import { cn } from "@/lib/ui/cn";
 import { X } from "@/components/icons";
@@ -284,6 +285,7 @@ export function TabNav({
 	className?: string;
 }) {
 	return (
+		<OverflowSections items={items.map(item => ({ ...item, id: item.href }))} value={items.find(item => item.active)?.href}>
 		<nav aria-label={ariaLabel} data-tab-nav className={cn("flex min-w-0 overflow-x-auto", tabListClass(variant), className)}>
 			{items.map((item) => (
 				<Link key={item.href} href={item.href} aria-current={item.active ? "page" : undefined} className={tabItemClass(item.active, variant)}>
@@ -293,7 +295,7 @@ export function TabNav({
 					) : null}
 				</Link>
 			))}
-		</nav>
+		</nav></OverflowSections>
 	);
 }
 
@@ -317,6 +319,7 @@ export function SegmentedTabs({
 	variant?: "underline" | "pills";
 }) {
 	return (
+		<OverflowSections items={items} value={value} onSelect={onChange}>
 		<div
 			role="tablist"
 			aria-label={ariaLabel}
@@ -373,7 +376,7 @@ export function SegmentedTabs({
 					</button>
 				);
 			})}
-		</div>
+		</div></OverflowSections>
 	);
 }
 

@@ -7,7 +7,7 @@ import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { decrypt, encrypt } from "@/lib/crypto/service";
 import { prisma } from "@/lib/db";
 import { NotFoundError } from "@/lib/errors";
-import { browserT } from "@/lib/i18n/browser-translations";
+import { serverUiT as browserT } from "@/lib/i18n/ui-catalogs.server";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import type { QuickServiceInstallNotice } from "./install-notice";
 import { HUB_HOST_INSTANCE_KEY } from "./target-identity";

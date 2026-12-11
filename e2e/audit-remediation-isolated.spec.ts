@@ -5,16 +5,16 @@ import { expect, test } from "@playwright/test";
 import { prisma } from "../src/lib/db";
 import { installDirectSession } from "./helpers/direct-session";
 import { applyCustomerMembership } from "../src/lib/team/service";
+import { childPath, privateRoots } from "./helpers/test-database";
 
 test("audit remediation HTTP blocks metadata leaks, admits COPY, enforces MOVE quota and revokes transferred images", async ({ browser, baseURL }) => {
   test.skip(process.env.AUDIT_REMEDIATION_ISOLATED !== "1", "Requires the dedicated audit-remediation database and app");
   test.setTimeout(120000);
-  const db = new URL(process.env.DATABASE_URL!);
-  if (db.port !== "25435" || db.pathname !== "/vcontrolhub_fix_remaining_e2e" || baseURL !== "http://127.0.0.1:3493") throw new Error("Isolated audit targets required");
+  const roots = await privateRoots(baseURL);
   const id = `boundary-${randomUUID()}`;
   const a = `${id}-a`, b = `${id}-b`, u = `${id}-u`, node = `${id}-n`, template = `${id}-t`, imageId = `${id}-image`;
-  const root = path.join(process.cwd(), "storage", id);
-  const imagePath = path.join(process.cwd(), "uploads", "image-bed", `${id}.png`);
+  const root = childPath(roots.storage, id);
+  const imagePath = childPath(roots.images, `${id}.png`);
   const context = await browser.newContext({ baseURL });
   try {
     await prisma.team.createMany({ data: [a,b].map(id => ({ id, name:id, slug:id })) });
@@ -82,7 +82,7 @@ test("audit remediation HTTP blocks metadata leaks, admits COPY, enforces MOVE q
     await prisma.team.deleteMany({where:{id:{in:[a,b]}}});
     await prisma.identityTemplate.deleteMany({where:{id:template}});
     await rm(root,{recursive:true,force:true});
-    await rm(path.join(process.cwd(),"storage",".versions",node), {recursive:true,force:true});
+    await rm(childPath(roots.versions, node), {recursive:true,force:true});
     await rm(imagePath,{force:true});
     await prisma.$disconnect();
   }

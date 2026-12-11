@@ -77,6 +77,15 @@ export function DashboardSetupChecklist({ items }: Props) {
 	};
 
 	const done = items.length - pending;
+	const links = (group: SetupChecklistItem[]) => <ul className="grid gap-px border-t border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-5">
+		{group.map(item => <li key={item.id} className="bg-[var(--surface)]">
+			<Link href={item.href} className="group flex h-full items-start gap-2.5 px-4 py-3 text-sm hover:bg-[var(--surface-hover)]">
+				<span aria-hidden className={`mt-0.5 grid size-[18px] shrink-0 place-items-center rounded-full ${item.done ? "bg-[var(--color-success-action)] text-white" : "border border-[var(--border-strong)]"}`}>
+					{item.done && <Check size={11} strokeWidth={3} />}</span>
+				<span><span className="block font-medium">{t(ITEM_LABEL_KEY[item.id])} <span className="sr-only">({t(item.done ? "ux.completed" : "ux.pending")})</span></span>
+					<span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">{t(ITEM_HINT_KEY[item.id])}</span></span>
+			</Link></li>)}
+	</ul>;
 	return (
 		<section
 			aria-label={t("dashboard.setup.title")}
@@ -108,35 +117,8 @@ export function DashboardSetupChecklist({ items }: Props) {
 				</div>
 			</div>
 
-			<ul className="grid gap-px border-t border-[var(--border-subtle)] bg-[var(--border-subtle)] sm:grid-cols-2 lg:grid-cols-5">
-				{items.map((item) => (
-					<li key={item.id} className="bg-[var(--surface)] first:rounded-bl-[var(--radius-card)] last:rounded-br-[var(--radius-card)] sm:max-lg:last:odd:col-span-2">
-						<Link
-							href={item.href}
-							className="group flex h-full items-start gap-2.5 px-4 py-3 text-sm transition hover:bg-[var(--surface-hover)]"
-						>
-							<span
-								className={`mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full ${
-									item.done
-										? "bg-[var(--color-success-action)] text-white"
-										: "border border-[var(--border-strong)] text-[var(--text-muted)]"
-								}`}
-								aria-hidden
-							>
-								{item.done ? <Check size={11} strokeWidth={3} /> : null}
-							</span>
-							<span className="min-w-0">
-								<span className={`block font-medium ${item.done ? "text-[var(--text-muted)] line-through decoration-[var(--border-strong)]" : "text-[var(--text-primary)]"}`}>
-									{t(ITEM_LABEL_KEY[item.id])}
-								</span>
-								<span className="mt-0.5 block text-xs leading-5 text-[var(--text-muted)]">
-									{t(ITEM_HINT_KEY[item.id])}
-								</span>
-							</span>
-						</Link>
-					</li>
-				))}
-			</ul>
+			{links(items.filter(item => !item.done))}
+			{done > 0 && <details><summary className="cursor-pointer px-4 py-2 text-sm">{t("ux.completedSteps")} <span>{done}</span></summary>{links(items.filter(item => item.done))}</details>}
 		</section>
 	);
 }

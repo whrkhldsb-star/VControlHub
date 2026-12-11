@@ -34,8 +34,13 @@ export async function visibleMediaQuery(filters: MediaListFilters, id?: string) 
         CASE WHEN s.id IS NULL THEN NULL ELSE jsonb_build_object('name', s.name) END) AS "storageNode"
     FROM media_items m JOIN "StorageNode" n ON n.id = m."storageNodeId"
     LEFT JOIN servers s ON s.id = n."serverId"
-    LEFT JOIN file_entries f ON f."storageNodeId" = m."storageNodeId" AND
-      (f.id = m."fileEntryId" OR (m."fileEntryId" IS NULL AND f."relativePath" = m."relativePath"))
+    LEFT JOIN LATERAL (
+      SELECT f.id, f.name, f."relativePath", f.size, f."mimeType", f."isDeleted" FROM file_entries f
+      WHERE m."fileEntryId" IS NOT NULL AND f.id = m."fileEntryId" AND f."storageNodeId" = m."storageNodeId"
+      UNION ALL
+      SELECT f.id, f.name, f."relativePath", f.size, f."mimeType", f."isDeleted" FROM file_entries f
+      WHERE m."fileEntryId" IS NULL AND f."storageNodeId" = m."storageNodeId" AND f."relativePath" = m."relativePath"
+    ) f ON true
     WHERE (m."fileEntryId" IS NULL OR f.id IS NOT NULL) AND f."isDeleted" IS NOT TRUE
       ${id ? Prisma.sql`AND m.id = ${id}` : Prisma.empty}
       ${filters.session ? Prisma.sql`AND ${rawActiveCustomerScope(filters.session, Prisma.sql`n."teamId"`)}` : Prisma.empty}

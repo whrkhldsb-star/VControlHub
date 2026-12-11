@@ -135,17 +135,24 @@ export async function dashboardCommands(session: TeamSession) {
 		const rows = await tx.commandRequest.findMany({ where: scope, orderBy, take: 5,
 			select: { id: true, title: true, command: true, status: true, requesterId: true, teamId: true,
 				initiatedByType: true, origin: true, idempotencyKey: true, requester: { select: { id: true, username: true, displayName: true } } } });
-		const requests = await Promise.all(rows.map(async row => {
+		const teams = Map.groupBy(rows, row => row.teamId);
+		const counts = canReadServers && rows.length ? await tx.commandTarget.groupBy({
+			by: ["commandRequestId"], _count: { _all: true }, where: {
+				OR: [...teams].map(([teamId, members]) => ({
+					commandRequestId: { in: members.map(row => row.id) }, server: { AND: [serverTeamWhere(session), { teamId }] },
+				})),
+			},
+		}) : [];
+		const byRequest = new Map(counts.map(row => [row.commandRequestId, row._count._all]));
+		const requests = rows.map(row => {
 			const origin = inferCommandOrigin(row);
 			return {
 				...row,
 				origin,
 				isAssistantInitiated: origin === "AI_CHAT" || origin === "AI_AUTOMATION",
-				targetCount: canReadServers ? await tx.commandTarget.count({ where: {
-					commandRequestId: row.id, server: { AND: [serverTeamWhere(session), { teamId: row.teamId }] },
-				} }) : 0,
+				targetCount: byRequest.get(row.id) ?? 0,
 			};
-		}));
+		});
 		return { requests, pendingApprovals, review: { count: reviewCount, latest: latest ? await visibleCommandTitle(latest, session) : null } };
 	}, { isolationLevel: "RepeatableRead" });
 }

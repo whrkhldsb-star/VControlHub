@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError, BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { browserT } from "@/lib/i18n/browser-translations";
+import { serverUiT as browserT } from "@/lib/i18n/ui-catalogs.server";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { createLogger } from "@/lib/logging";
 import { addTicketComment, createTicket, updateTicketStatus } from "@/lib/ticket/service";

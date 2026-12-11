@@ -92,4 +92,48 @@ describe("UI Primitives", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(onClick).toHaveBeenCalledOnce();
   });
+
+  it("reveals an All sections chooser only when a tab strip overflows horizontally", async () => {
+    const onChange = vi.fn();
+    const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientWidth");
+    const scrollWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollWidth");
+    try {
+      Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 200 });
+      Object.defineProperty(HTMLElement.prototype, "scrollWidth", { configurable: true, get: () => 520 });
+      const { I18nProvider } = await import("@/lib/i18n/provider");
+      render(
+        <I18nProvider initialLocale="en">
+          <SegmentedTabs ariaLabel="Sections" value="a" onChange={onChange} items={[{ id: "a", label: "General" }, { id: "b", label: "Advanced" }]} />
+        </I18nProvider>,
+      );
+      const menuTrigger = screen.getByRole("button", { name: "All sections" });
+      fireEvent.click(menuTrigger);
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "Advanced" }));
+      expect(onChange).toHaveBeenCalledWith("b");
+    } finally {
+      if (clientWidth) Object.defineProperty(HTMLElement.prototype, "clientWidth", clientWidth);
+      else delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth;
+      if (scrollWidth) Object.defineProperty(HTMLElement.prototype, "scrollWidth", scrollWidth);
+      else delete (HTMLElement.prototype as { scrollWidth?: number }).scrollWidth;
+    }
+  });
+
+  it("recovers a failed lazy panel load via retryPanel without losing parent props", async () => {
+    const { retryPanel } = await import("../lazy-panel");
+    const { I18nProvider } = await import("@/lib/i18n/provider");
+    let attempts = 0;
+    function LoadedPanel({ greeting }: { greeting: string }) { return <p>{greeting}</p>; }
+    const load = vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("chunk offline");
+      return LoadedPanel;
+    });
+    const Fallback = retryPanel(load);
+    render(<I18nProvider initialLocale="en"><Fallback greeting="Loaded after retry" /></I18nProvider>);
+    expect(screen.getByRole("alert")).toHaveTextContent("This panel could not be loaded.");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("Loaded after retry")).toBeInTheDocument();
+  });
 });

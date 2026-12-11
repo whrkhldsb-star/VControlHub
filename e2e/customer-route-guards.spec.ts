@@ -1,0 +1,48 @@
+import { test, expect, csrf, switchCustomer } from "./helpers/local-journey";
+
+test("@t4-local customer navigation, stale tabs and API access follow membership changes", async ({ lab }) => {
+	const a = await lab.team("a"), b = await lab.team("b");
+	const nodeA = await lab.server(a), nodeB = await lab.server(b);
+	const member = await lab.actor(a, "operator");
+	const manager = await lab.context(await lab.actor(a, "admin"));
+	const operator = await lab.context(member), viewer = await lab.context(await lab.actor(a, "viewer"));
+	const inventory = async (ctx: typeof manager, own: string, foreign: string) => {
+		const p = await lab.page(ctx, "/servers");
+		await expect(p.getByRole("heading", { name: own, exact: true })).toBeVisible();
+		await expect(p.getByRole("heading", { name: foreign, exact: true })).toHaveCount(0);
+		expect((await ctx.request.get(`/api/servers/${own}/uptime`)).status()).toBe(200);
+		expect([403, 404]).toContain((await ctx.request.get(`/api/servers/${foreign}/uptime`)).status());
+		return p;
+	};
+	const limited = await inventory(viewer, nodeA, nodeB);
+	if (lab.phone) await limited.getByRole("button", { name: /Open navigation menu/i }).filter({ visible: true }).click();
+	await expect(limited.locator('a[href="/customers"]:visible')).toHaveCount(0);
+	expect((await viewer.request.post("/api/teams", { headers: await csrf(viewer), data: { name: lab.key } })).status()).toBe(403);
+	await limited.goto("/customers");
+	await expect(limited.getByRole("heading", { name: "Missing permission" })).toBeVisible();
+	await expect(limited.getByRole("heading", { name: nodeB })).toHaveCount(0);
+	await limited.goBack();
+	await expect(limited.getByRole("heading", { name: nodeA })).toBeVisible();
+	const op = await inventory(operator, nodeA, nodeB);
+	const stale = await inventory(manager, nodeA, nodeB);
+	const chooser = await lab.page(manager, "/customers");
+	await switchCustomer(chooser, b);
+	const guard = stale.getByTestId("customer-scope-stale");
+	await expect(guard).toContainText(b);
+	await stale.keyboard.press("Escape");
+	await expect(guard).toBeVisible();
+	const reload = guard.getByRole("button", { name: "Reload page" });
+	await reload.click();
+	await expect(stale.getByRole("heading", { name: nodeB })).toBeVisible();
+	await expect(stale.getByRole("heading", { name: nodeA })).toHaveCount(0);
+	await switchCustomer(chooser, null);
+	await reload.click();
+	for (const node of [nodeA, nodeB]) await expect(stale.getByRole("heading", { name: node })).toBeVisible();
+	const headers = await csrf(manager);
+	expect((await manager.request.post(`/api/teams/${b}/members`, { headers, data: { userId: member, identityTemplateId: "identity:operator" } })).status()).toBe(200);
+	await op.reload();
+	await expect(op.getByRole("heading", { name: nodeB })).toBeVisible();
+	await expect(op.getByRole("heading", { name: nodeA })).toHaveCount(0);
+	expect((await manager.request.delete(`/api/teams/${b}/members/${member}`, { headers })).status()).toBe(200);
+	expect([403, 404]).toContain((await operator.request.get(`/api/servers/${nodeB}/uptime`)).status());
+});

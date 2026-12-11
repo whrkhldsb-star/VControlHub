@@ -33,6 +33,9 @@ export function NotificationBell() {
 	const panelRef = useRef<HTMLDivElement>(null);
 	const buttonRef = useRef<HTMLButtonElement>(null);
 	const popoverRef = useRef<HTMLDivElement>(null);
+	const headingRef = useRef<HTMLHeadingElement>(null);
+	const [listState, setListState] = useState<"initial" | "loading" | "refreshing" | "ready" | "error">("initial");
+	const hasLoaded = useRef(false);
 	const [popoverPos, setPopoverPos] = useState<{ left: number; top?: number; bottom?: number; maxHeight: number } | null>(null);
 
 	// Position the portal popover next to the bell, clamped to the viewport:
@@ -84,15 +87,18 @@ export function NotificationBell() {
 
 	const fetchList = useCallback(async () => {
 		const count = ++countRequest.current, list = ++listRequest.current;
+		setListState(hasLoaded.current ? "refreshing" : "loading");
 		setFeedback(null);
 		try {
 			const data = await csrfFetch("/api/notifications");
 			if (list !== listRequest.current) return;
+			hasLoaded.current = true;
+			setListState("ready");
 			setNotifications(data.notifications ?? []);
 			if (!wsReady && count === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
 		} catch (err) {
 			if (list !== listRequest.current) return;
-			setNotifications([]);
+			setListState("error");
 			setFeedback({ type: "error", message: getErrorMessage(err, t("notificationBell.error.load")) });
 		}
 	}, [t, countEpoch, wsReady]);
@@ -161,15 +167,10 @@ export function NotificationBell() {
 		};
 	}, [isOpen, updatePopoverPosition]);
 
-	useEffect(() => {
-		const handleKeyDown = (e: KeyboardEvent) => {
-			if (e.key === "Escape") {
-				setIsOpen(false);
-			}
-		};
-		document.addEventListener("keydown", handleKeyDown);
-		return () => document.removeEventListener("keydown", handleKeyDown);
-	}, []);
+	const positioned = popoverPos !== null;
+	useLayoutEffect(() => {
+		if (isOpen && positioned) headingRef.current?.focus({ preventScroll: true });
+	}, [isOpen, positioned]);
 
 	const togglePanel = async () => {
 		// Decided from what is shown, not inside the state updater: React may
@@ -191,6 +192,8 @@ export function NotificationBell() {
 			await csrfFetch("/api/notifications", { method: "PATCH", keepalive: Boolean(id), headers: { "Content-Type": "application/json" },
 				body: JSON.stringify(id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true }) });
 			++listRequest.current;
+			if (hasLoaded.current) setListState("ready");
+			else void fetchList();
 			++countRequest.current;
 			if (!wsReady) setFallback(prev => ({ epoch: countEpoch, count: id ? Math.max(0, (prev?.epoch === countEpoch ? prev.count : unreadCount) - 1) : 0 }));
 			setNotifications(prev => prev.map(n => !id || n.id === id ? { ...n, isRead: true } : n));
@@ -253,7 +256,7 @@ export function NotificationBell() {
 					className="w-[min(22rem,calc(100vw-1rem))] overflow-y-auto p-0"
 					>
 					<div className="sticky top-0 flex items-center justify-between border-b border-[var(--border)] bg-[color-mix(in_srgb,var(--modal-bg)_92%,transparent)] px-4 py-3 backdrop-blur">
-						<span id="notification-popover-title" className="text-sm font-semibold text-[var(--text-primary)]">{notificationLabel}</span>
+						<h2 id="notification-popover-title" ref={headingRef} tabIndex={-1} className="ui-title-group">{notificationLabel}</h2>
 						<div className="flex items-center gap-2">
 							{wsConnected ? (
 								<span className="text-xs text-[var(--success)]">{realtimeLabel}</span>
@@ -267,14 +270,17 @@ export function NotificationBell() {
 									{markAllReadLabel}
 								</button>
 							)}
+							<button type="button" className="min-h-11 min-w-11 text-sm" onClick={() => { setIsOpen(false); buttonRef.current?.focus(); }}>{t("common.close")}</button>
 						</div>
 					</div>
 					{feedback && (
 						<div role="alert" data-tone="rose" className="border-b border-[var(--danger-border)] px-4 py-2 text-xs text-[var(--danger)]">
 							{feedback.message}
+							{listState === "error" && <button type="button" className="ml-2 underline" onClick={() => void fetchList()}>{t("common.retry")}</button>}
 						</div>
 					)}
-					{notifications.length === 0 && !feedback ? (
+					{(listState === "loading" || listState === "refreshing") && <p role="status" className="px-4 py-2 text-xs">{t("common.loading")}</p>}
+					{notifications.length === 0 && listState === "ready" && !feedback ? (
 						<div className="px-4 py-10 text-center text-xs text-[var(--text-muted)]">{emptyLabel}</div>
 					) : notifications.length > 0 ? (
 						<ul className="divide-y divide-[var(--border-subtle)]" aria-label={recentListLabel}>

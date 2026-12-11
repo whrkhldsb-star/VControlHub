@@ -1,7 +1,7 @@
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
-import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, isBackupType, listBackupRecords, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
+import { buildBackupRestoreCommand, buildPortableBackupCommand, formatBackupSize, getBackupPolicySummary, isBackupType, listBackupRecords, resolveBackupPath, summarizeBackupPolicy } from "@/lib/backup/service";
 import { getLocalStorageBackupCoverage, type LocalStorageBackupCoverage } from "@/lib/backup/coverage";
 import { DELETABLE_BACKUP_STATUSES } from "@/lib/backup/record-actions";
 import { config } from "@/lib/config/env";
@@ -47,9 +47,9 @@ export default async function BackupsPage() {
 	const canReadTasks = sessionHasPermission(session, "task:read");
 	const canManageSettings = sessionHasPermission(session, "user:manage");
 	const needsSeparatePlatformSummary = canCreate && isGlobalTeamManager(session) && session.currentTeamId !== null;
-	const [backups, platformBackups, offsiteState, coverageState] = await Promise.all([
+	const [backups, platformSummary, offsiteState, coverageState] = await Promise.all([
 		listBackupRecords(session),
-		needsSeparatePlatformSummary ? listBackupRecords({ ...session, currentTeamId: null }) : Promise.resolve(null),
+		needsSeparatePlatformSummary ? getBackupPolicySummary({ ...session, currentTeamId: null }) : Promise.resolve(null),
 		loadOffsiteConfig()
 			.then((value) => ({ value, failed: false }))
 			.catch((error) => {
@@ -73,7 +73,7 @@ export default async function BackupsPage() {
 	const summary = summarizeBackupPolicy(backups);
 	// POST /api/backups/retention always cleans platform-owned backups (teamId: null);
 	// keep its count aligned with that target even while a customer is selected.
-	const retentionSummary = platformBackups ? summarizeBackupPolicy(platformBackups) : summary;
+	const retentionSummary = platformSummary ?? summary;
 	return (
 		<PageShell>
 			<PageHeader eyebrow={t("backupsPage.eyebrow")} title={t("backupsPage.title")} description={t("backupsPage.description")} />

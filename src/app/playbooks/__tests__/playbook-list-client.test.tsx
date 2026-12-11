@@ -15,6 +15,7 @@ vi.mock("@/lib/auth/csrf-client", () => ({
 }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn() }),
+	usePathname: () => "/playbooks",
 	// The search box lives in the address (?q=…&highlight=…); outside the App Router the list reads the address bar.
 	useSearchParams: () => null,
 }));
@@ -50,7 +51,7 @@ const testServers = [
 
 function renderClient() {
 	return renderWithI18n(
-		<PlaybookListClient playbooks={[]} runsByPlaybook={{}} servers={testServers} canManage canRun />,
+		<PlaybookListClient header={{ title: "运维编排" }} playbooks={[]} runsByPlaybook={{}} servers={testServers} canManage canRun />,
 		{ locale: "zh" },
 	);
 }
@@ -191,7 +192,9 @@ describe("PlaybookListClient sortable steps", () => {
 		renderClient();
 
 		await user.click(screen.getAllByRole("button", { name: /新建 Playbook/ })[0]!);
-		await user.type(screen.getByLabelText("Playbook 名称"), "夜间维护");
+		const name = await screen.findByLabelText("Playbook 名称");
+		expect(name).toHaveFocus();
+		await user.type(name, "夜间维护");
 
 		const addStepButton = screen.getByRole("button", { name: /添加步骤/ });
 		await user.click(addStepButton);
@@ -228,6 +231,7 @@ describe("PlaybookListClient sortable steps", () => {
 			expect(step.config.serverIds).toEqual(["srv1"]);
 		}
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "Playbook 已创建"));
+		expect(document.getElementById("new-playbook")).toHaveFocus();
 	});
 });
 
@@ -248,7 +252,7 @@ describe("PlaybookListClient editing", () => {
 
 		await user.click(screen.getByRole("button", { name: "编辑" }));
 		expect(screen.getByRole("heading", { name: "编辑 Playbook：夜间维护" })).toBeInTheDocument();
-		expect(screen.getByLabelText("Playbook 名称")).toHaveValue("夜间维护");
+		expect(await screen.findByLabelText("Playbook 名称")).toHaveValue("夜间维护");
 		expect(screen.getAllByLabelText("步骤名称").map((input) => (input as HTMLInputElement).value)).toEqual(["第一步", "第二步"]);
 		expect(screen.getByLabelText("Cron 表达式（5 字段）")).toHaveValue("0 3 * * *");
 		// One form at a time: the list's edit buttons wait for it.
@@ -276,7 +280,7 @@ describe("PlaybookListClient editing", () => {
 		);
 
 		await user.click(screen.getByRole("button", { name: "编辑" }));
-		expect(screen.getByLabelText("Cron 表达式（5 字段）")).toBeDisabled();
+		expect(await screen.findByLabelText("Cron 表达式（5 字段）")).toBeDisabled();
 		expect(screen.getByRole("radio", { name: "指标触发器" })).toBeDisabled();
 		expect(screen.getByLabelText("启用")).toBeDisabled();
 		expect(screen.getByText("触发方式、启用状态和重试次数需要 Playbook 运行权限才能修改")).toBeInTheDocument();
@@ -295,7 +299,7 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		vi.mocked(csrfFetch).mockResolvedValue({ playbooks: [] });
 		renderClient();
 		await user.click(screen.getAllByRole("button", { name: /新建 Playbook/ })[0]!);
-		await user.type(screen.getByLabelText("Playbook 名称"), "重启应用");
+		await user.type(await screen.findByLabelText("Playbook 名称"), "重启应用");
 		await user.click(screen.getByRole("radio", { name: "仅手动" }));
 		// Nothing to configure: the cron and metric fields are gone, and the form says when it will run.
 		expect(screen.queryByLabelText("Cron 表达式")).not.toBeInTheDocument();
@@ -365,5 +369,31 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		await user.click(screen.getByText("最近 1 次运行"));
 		expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument();
 		expect(screen.queryByRole("link", { name: /查看步骤/ })).not.toBeInTheDocument();
+	});
+
+	it("U12: hands focus back to the header create button after saving the first playbook from the empty state, and to the card edit button on cancel", async () => {
+		const user = userEvent.setup();
+		vi.mocked(csrfFetch).mockImplementation(async (_url, init) =>
+			init?.method === "POST" ? { playbook: { id: "pb_1", steps: [] } } : { playbooks: [playbook] });
+		renderClient();
+
+		await user.click(document.getElementById("empty-new-playbook")!);
+		const nameInput = await screen.findByLabelText("Playbook 名称");
+		expect(nameInput).toHaveFocus();
+		await user.type(nameInput, "夜间维护");
+		await user.click(screen.getByRole("radio", { name: "仅手动" }));
+		await user.type(screen.getByLabelText("步骤名称"), "第一步");
+		await user.type(screen.getByPlaceholderText("docker compose up -d"), "echo ok");
+		await user.click(screen.getAllByRole("checkbox")[0]!);
+		await user.click(screen.getByRole("button", { name: "保存 Playbook" }));
+
+		await waitFor(() => expect(document.getElementById("new-playbook")).toHaveFocus());
+		expect(document.getElementById("empty-new-playbook")).toBeNull();
+
+		const editBtn = document.getElementById("edit-playbook-pb_1")!;
+		await user.click(editBtn);
+		expect(await screen.findByLabelText("Playbook 名称")).toHaveFocus();
+		await user.click(screen.getByRole("button", { name: "取消" }));
+		await waitFor(() => expect(document.getElementById("edit-playbook-pb_1")).toHaveFocus());
 	});
 });

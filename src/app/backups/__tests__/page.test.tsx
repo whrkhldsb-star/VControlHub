@@ -42,6 +42,7 @@ vi.mock("@/lib/backup/service", async () => {
   const actual = await vi.importActual<typeof import("@/lib/backup/service")>("@/lib/backup/service");
   return {
     ...actual,
+    getBackupPolicySummary: vi.fn(),
     listBackupRecords: vi.fn().mockResolvedValue([
       {
         id: "bak-db",
@@ -216,7 +217,7 @@ describe("BackupsPage", () => {
 
   it("aligns retention cleanup counts with platform backups when a customer is selected", async () => {
     const { requireSession } = await import("@/lib/auth/require-session");
-    const { listBackupRecords } = await import("@/lib/backup/service");
+    const { getBackupPolicySummary, listBackupRecords, summarizeBackupPolicy } = await import("@/lib/backup/service");
     vi.mocked(requireSession).mockResolvedValueOnce({
       userId: "u1",
       username: "admin",
@@ -225,26 +226,13 @@ describe("BackupsPage", () => {
       currentTeamId: "team-a",
       mustChangePassword: false,
     });
-    vi.mocked(listBackupRecords)
-      .mockResolvedValueOnce([] as never)
-      .mockResolvedValueOnce([
-        {
-          id: "bak-platform-1",
-          type: "DATABASE",
-          status: "COMPLETED",
-          filePath: "backups/platform.sql.gz",
-          createdAt: new Date("2025-01-01T00:00:00.000Z"),
-          fileSize: String(1024),
-          completedAt: new Date("2025-01-01T00:00:00.000Z"),
-          errorMessage: null,
-          note: null,
-          creator: { username: "admin", displayName: "Admin" },
-        },
-      ] as never);
+    vi.mocked(listBackupRecords).mockClear().mockResolvedValueOnce([] as never);
+    vi.mocked(getBackupPolicySummary).mockResolvedValueOnce({ ...summarizeBackupPolicy([]), totalRecords: 1, teamId: null, eligibleRecords: 1, eligibleSizeBytes: 1024, inventoryTotalRecords: 501 });
 
     await act(async () => { render(await BackupsPage()); });
 
-    expect(vi.mocked(listBackupRecords)).toHaveBeenCalledWith(expect.objectContaining({ currentTeamId: null }));
+    expect(listBackupRecords).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ currentTeamId: "team-a" }));
+    expect(getBackupPolicySummary).toHaveBeenCalledWith(expect.objectContaining({ currentTeamId: null }));
     expect(screen.getByRole("button", { name: "立即清理", hidden: true })).toBeEnabled();
     expect(screen.getByText(/当前共 1 条备份记录/)).toBeInTheDocument();
   });

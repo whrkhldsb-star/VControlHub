@@ -1318,8 +1318,8 @@ export async function listAlertIncidents(options?: {
       SELECT i.id FROM alert_incidents i JOIN alert_rules r ON r.id = i."ruleId"
       WHERE (${status ?? null}::"AlertIncidentStatus" IS NULL OR i.status = ${status ?? null}::"AlertIncidentStatus")
         AND ((r."teamId" = ${teamId} AND i."serverId" IS NULL)
-          OR ((r."teamId" IS NULL OR r."teamId" = ${teamId}) AND EXISTS (
-            SELECT 1 FROM servers s WHERE s.id = i."serverId" AND ${rawServerScope(session, "canRead")}
+          OR ((r."teamId" IS NULL OR r."teamId" = ${teamId}) AND i."serverId" IN (
+            SELECT s.id FROM servers s WHERE ${rawServerScope(session, "canRead")}
           ))) ${duty}
         ${cursor ? Prisma.sql`AND (i.status > ${cursor.status}::"AlertIncidentStatus"
           OR (i.status = ${cursor.status}::"AlertIncidentStatus" AND (i.level < ${cursor.level}

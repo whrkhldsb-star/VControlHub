@@ -237,4 +237,56 @@ describe("TicketWorkspace", () => {
       vi.useRealTimers();
     }
   });
+
+  it("renders a single selected board column on narrow viewports and caps visible board previews to 12 cards", async () => {
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+    try {
+      const manyOpen = Array.from({ length: 15 }, (_, i) => ({ ...tickets[0]!, id: `open-${i}`, title: `Open card ${i}` }));
+      const all = [...manyOpen, tickets[1]!];
+      serve(all);
+      window.history.replaceState({}, "", "/tickets?view=board");
+      const user = userEvent.setup();
+      render(
+        <I18nProvider initialLocale="en">
+          <TicketWorkspace
+            initialPage={null}
+            initialBoard={{
+              OPEN: { tickets: manyOpen.slice(0, 12), total: 15 },
+              IN_PROGRESS: { tickets: [tickets[1]!], total: 1 },
+              RESOLVED: { tickets: [], total: 0 },
+              CLOSED: { tickets: [], total: 0 },
+            }}
+            canManage
+            now="2026-01-02T00:00:00.000Z"
+          />
+        </I18nProvider>,
+      );
+
+      const selector = screen.getByLabelText("Board column");
+      expect(selector).toHaveValue("OPEN");
+      expect(screen.getByTestId("ticket-column-OPEN")).toBeInTheDocument();
+      expect(screen.queryByTestId("ticket-column-IN_PROGRESS")).not.toBeInTheDocument();
+      expect(within(screen.getByTestId("ticket-column-OPEN")).getAllByRole("link")).toHaveLength(12);
+
+      await user.selectOptions(selector, "IN_PROGRESS");
+      expect(screen.queryByTestId("ticket-column-OPEN")).not.toBeInTheDocument();
+      expect(within(screen.getByTestId("ticket-column-IN_PROGRESS")).getByText("Add staging VPS")).toBeInTheDocument();
+
+      await user.selectOptions(selector, "OPEN");
+      await user.click(screen.getByRole("button", { name: /12.*15/ }));
+      await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(expect.stringContaining("page=1&status=OPEN")));
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
 });

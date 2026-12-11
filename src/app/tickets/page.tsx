@@ -4,6 +4,7 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { countTickets } from "@/lib/ticket/service";
 import { parseTicketFilters } from "@/lib/ticket/filters";
 import { listTicketBoard, listTicketPage } from "@/lib/ticket/query";
+import { BOARD_PREVIEW_SIZE } from "@/lib/ticket/workspace-dto";
 import { PageShell, StatCard, StatGrid } from "@/components/page-shell";
 import { TicketsPageClient } from "./tickets-page-client";
 import { toWorkspaceBoard, toWorkspaceTicket } from "@/lib/ticket/workspace-dto";
@@ -34,7 +35,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Rec
   const [counts, firstPage, firstBoard] = await Promise.all([
     countTickets(listInput),
     board ? null : listTicketPage({ ...listInput, query, page: Number.parseInt(param(params.page) || "1", 10) || 1, now }),
-    board ? listTicketBoard({ ...listInput, query, now }) : null,
+    board ? listTicketBoard({ ...listInput, query, now, perColumn: BOARD_PREVIEW_SIZE }) : null,
   ]);
   const { open: openCount, inProgress: progressCount, resolved: resolvedCount, urgent: urgentCount } = counts;
 

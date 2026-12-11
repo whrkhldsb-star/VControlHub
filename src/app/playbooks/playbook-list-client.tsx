@@ -8,7 +8,8 @@ import { EmptyState, ListPanel, PageHeader, SurfacePanel, Toolbar } from "@/comp
 import { File as FileIcon, Plus } from "@/components/icons";
 import { statusLabelFor, dryRunStepCounts } from "./playbook-types";
 import type { SerializedPlaybook, RunSummary, ServerOption } from "./playbook-types";
-import { PlaybookForm } from "./playbook-form";
+import dynamic from "next/dynamic";
+import { PanelLoading, retryPanel } from "@/components/lazy-panel";
 import { PlaybookCard } from "./playbook-card";
 import { PlaybookDeleteDialog } from "./playbook-delete-dialog";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -20,6 +21,9 @@ import { Notice } from "@/components/ui-primitives";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+
+const loadEditor = () => import("./playbook-form").then(module => module.PlaybookForm);
+const PlaybookForm = dynamic(() => loadEditor().catch(() => retryPanel(loadEditor)), { loading: PanelLoading });
 
 /** The element id of a playbook's card: a search link (`?highlight=<id>`) scrolls to it. */
 export function playbookCardId(playbookId: string): string {
@@ -74,7 +78,7 @@ export function PlaybookListClient({
   const [showCreate, setShowCreate] = useState(false);
   // The playbook whose changes the form holds; null while it makes a new one.
   const [editing, setEditing] = useState<SerializedPlaybook | null>(null);
-  const formPanelRef = useRef<HTMLDivElement>(null);
+  const origin = useRef<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SerializedPlaybook | null>(null);
   const [pendingRun, setPendingRun] = useState<SerializedPlaybook | null>(null);
   const [pendingCancel, setPendingCancel] = useState<{ playbook: SerializedPlaybook; run: RunSummary } | null>(null);
@@ -281,14 +285,18 @@ export function PlaybookListClient({
   );
 
   const handleEdit = useCallback((target: SerializedPlaybook) => {
+    origin.current = `edit-playbook-${target.id}`;
     setEditing(target);
     setShowCreate(true);
   }, []);
 
-  // The form opens above the list: bring it into view (the edit button may be far down the page).
+  const openNew = (id: string) => { origin.current = id; setShowCreate(true); };
   useEffect(() => {
-    if (showCreate) formPanelRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-  }, [showCreate, editing]);
+    if (!showCreate && origin.current) {
+      (document.getElementById(origin.current) ?? document.getElementById("new-playbook") ?? document.getElementById("empty-new-playbook"))?.focus();
+      origin.current = null;
+    }
+  }, [showCreate]);
 
   const handleClaim = useCallback(
     async (playbook: SerializedPlaybook) => {
@@ -361,7 +369,7 @@ export function PlaybookListClient({
             </ButtonLink>
           ) : null}
           {canManage && !showCreate ? (
-            <ActionButton icon={<Plus size={16} aria-hidden />} onClick={() => setShowCreate(true)}>
+            <ActionButton id="new-playbook" icon={<Plus size={16} aria-hidden />} onClick={() => openNew("new-playbook")}>
               {t("playbooksPage.action.create")}
             </ActionButton>
           ) : null}
@@ -382,7 +390,7 @@ export function PlaybookListClient({
       />
 
       {showCreate && (
-        <div ref={formPanelRef} className="scroll-mt-24">
+        <div className="scroll-mt-24">
           <SurfacePanel title={editing ? t("playbooksPage.editForm.title", { name: editing.name }) : t("playbooksPage.action.create")}>
             {/* Keyed by what is edited: opening another playbook starts from its own values. */}
             <PlaybookForm
@@ -390,7 +398,8 @@ export function PlaybookListClient({
               playbook={editing ?? undefined}
               servers={servers}
               canRun={canRun}
-              onClose={() => { setShowCreate(false); setEditing(null); void refresh(); }}
+              onSaved={refresh}
+              onClose={() => { setShowCreate(false); setEditing(null); }}
             />
           </SurfacePanel>
         </div>
@@ -437,7 +446,7 @@ export function PlaybookListClient({
               title={t("playbooksPage.empty")}
               text={t("playbooksPage.emptyHint")}
               action={canManage && !showCreate ? (
-                <ActionButton size="sm" variant="primary" onClick={() => setShowCreate(true)}>
+                <ActionButton id="empty-new-playbook" size="sm" variant="primary" onClick={() => openNew("empty-new-playbook")}>
                   {t("playbooksPage.action.create")}
                 </ActionButton>
               ) : undefined}

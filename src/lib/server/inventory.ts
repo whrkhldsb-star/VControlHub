@@ -3,7 +3,8 @@ import { sessionHasPermission } from "@/lib/auth/authorization";
 import { getReadableStorageScope } from "@/lib/storage/readable-scope";
 import { prisma } from "@/lib/db";
 import { isGlobalTeamManager, rawServerScope, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { serverCommandCounts, SERVER_PROFILE_INCLUDE } from "./service-profile-includes";
+import { serverCommandCounts } from "./service-profile-includes";
+import { inventoryRows } from "./inventory-projection";
 import { enrichServer } from "./service-internals";
 import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "./availability";
 
@@ -59,10 +60,7 @@ export async function getServerInventory(session: TeamSession, input: Record<str
   // connection — pg warns "Calling client.query() when the client is already
   // executing a query" (pg 9 will refuse it). A server deleted in between is
   // simply not shown.
-  const rows = ids.length ? await prisma.server.findMany({
-    where: { AND: [serverTeamWhere(session), { id: { in: ids.map(({ id }) => id) } }] },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }], include: SERVER_PROFILE_INCLUDE,
-  }) : [];
+  const rows = await inventoryRows(ids.map(({ id }) => id), session);
   // Customer accounts may not edit servers the platform assigned to them.
   const customerAccount = !isGlobalTeamManager(session);
   const counts = await serverCommandCounts(rows, session);

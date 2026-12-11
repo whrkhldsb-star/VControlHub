@@ -329,4 +329,26 @@ describe("NotificationBell", () => {
     expect(await screen.findByRole("link", { name: /Internal notification link/ })).toHaveAttribute("href", "/servers");
     expect(screen.getByRole("link", { name: "View all notifications" })).toHaveAttribute("href", "/notifications");
   });
+
+  it("shows loading instead of premature empty state, focuses the dialog heading on open, and restores focus on Close or Escape", async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
+    let resolveList!: (value: { unreadCount: number; notifications: never[] }) => void;
+    vi.mocked(csrfFetch).mockImplementationOnce(() => new Promise((resolve) => { resolveList = resolve; }) as never);
+
+    render(<NotificationBell />, { locale: "en" });
+    const trigger = screen.getByRole("button", { name: "Notifications" });
+    await user.click(trigger);
+
+    expect(screen.getByRole("heading", { name: "Notifications" })).toHaveFocus();
+    expect(screen.getByRole("status")).toHaveTextContent("Loading…");
+    expect(screen.queryByText("No notifications")).not.toBeInTheDocument();
+
+    await act(async () => resolveList({ unreadCount: 0, notifications: [] }));
+    expect(screen.getByText("No notifications")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Notifications" })).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
 });

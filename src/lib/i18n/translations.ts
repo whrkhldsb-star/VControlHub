@@ -1,5 +1,5 @@
 /** Complete server translation map, including API and background-service copy. */
-import { browserTranslations } from "./browser-translations";
+import { browserTranslations } from "./ui-catalogs.server";
 import { serviceTranslations } from "./service-translations";
 import { makeT } from "./make-t";
 import type { Locale } from "./core";

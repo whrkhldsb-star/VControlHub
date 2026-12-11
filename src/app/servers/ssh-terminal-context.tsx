@@ -1,9 +1,14 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, type ReactNode } from "react";
-import { SshTerminalManager, type SshTerminalTab } from "@/components/ssh-terminal-manager";
+import dynamic from "next/dynamic";
+import type { SshTerminalTab } from "@/components/ssh-terminal-manager";
+import { PanelLoading, retryPanel } from "@/components/lazy-panel";
 import type { SshTerminalOperatingSystem, TerminalStatus } from "@/components/ssh-terminal-types";
 import { registerActiveWork } from "@/lib/forms/active-work-guard";
+
+const loadManager = () => import("@/components/ssh-terminal-manager").then(module => module.SshTerminalManager);
+const SshTerminalManager = dynamic(() => loadManager().catch(() => retryPanel(loadManager)), { loading: PanelLoading });
 
 /* ------------------------------------------------------------------ */
 /* SshTerminalProvider — global multi-tab SSH terminal state          */

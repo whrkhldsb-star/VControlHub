@@ -1,4 +1,3 @@
-import { arrayMove } from "@dnd-kit/sortable";
 import { formatDateTime } from "@/lib/datetime/format";
 import { UI_INPUT, UI_LABEL } from "@/lib/ui/classes";
 
@@ -185,5 +184,7 @@ export function reorderSteps(steps: SerializedStep[], activeId: string, overId: 
 	const oldIndex = steps.findIndex((step) => step.id === activeId);
 	const newIndex = steps.findIndex((step) => step.id === overId);
 	if (oldIndex < 0 || newIndex < 0 || oldIndex === newIndex) return steps;
-	return arrayMove(steps, oldIndex, newIndex);
+	const reordered = steps.slice();
+	reordered.splice(newIndex, 0, reordered.splice(oldIndex, 1)[0]!);
+	return reordered;
 }

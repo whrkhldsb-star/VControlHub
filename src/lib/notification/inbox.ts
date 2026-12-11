@@ -6,6 +6,7 @@ import { isCommandDerivedTitle, canViewerReadCommandBody } from "@/lib/audit/com
 import { resolveCommandBodyOwners } from "@/lib/command/visibility";
 import { backgroundCopyLocale } from "@/lib/i18n/api-copy";
 import { renderNotificationFallback, type NotificationMessageCode, type NotificationParams } from "./message";
+import { serverUiT } from "@/lib/i18n/ui-catalogs.server";
 import { prisma } from "@/lib/db";
 
 export const PLATFORM_ANNOUNCEMENT = "announcement";
@@ -140,7 +141,7 @@ export async function projectInboxRows<R extends StoredNotification>(rows: R[], 
 		const params: NotificationParams = quick ? { name: typeof (row.messageParams as { name?: unknown })?.name === "string" ? (row.messageParams as { name: string }).name : "", ...(code === "quickServiceInstallFailed" && { errorKey: "qsPage.reveal.failureDetail" }) }
 			: cmd && cmd.teamId === row.teamId && (!isCommandDerivedTitle(cmd.title, cmd.command) || (live && canViewerReadCommandBody(live, owner) && canViewerReadCommandBody(session, owner)))
 				? { title: cmd.title } : { titleKey: "notification.command.generic" };
-		return { ...row, ...renderNotificationFallback({ code, params }, backgroundCopyLocale() ?? "zh"), messageCode: code, messageParams: params };
+		return { ...row, ...renderNotificationFallback({ code, params }, backgroundCopyLocale() ?? "zh", serverUiT), messageCode: code, messageParams: params };
 	});
 }
 

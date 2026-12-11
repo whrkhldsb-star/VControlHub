@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { Client } from "pg";
 import { devices, expect, test, type Browser, type BrowserContextOptions, type CDPSession, type Locator, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
@@ -221,6 +222,7 @@ test("the keyboard button raises and lowers the on-screen keyboard, with the ext
 test("the keyboard button and taps behave the same in the WebKit engine (iOS Safari)", async ({ playwright, browserName, baseURL }) => {
 	// It starts WebKit itself; run once, not once per project.
 	test.skip(browserName !== "chromium", "runs once, from the Chromium project");
+	test.skip(!existsSync(playwright.webkit.executablePath()), "nested WebKit requires the matching installed WebKit binary");
 	test.setTimeout(150_000);
 	const webkit = await playwright.webkit.launch();
 	try {

@@ -51,22 +51,29 @@ export async function recycledAround(storageNodeId: string, rawRelativePath: str
   };
 }
 
-/** The outer query aliases its current FileEntry (or effective media path) as e. */
-export const noRecycledAncestorSql = Prisma.sql`NOT EXISTS (
-  SELECT 1 FROM file_entries bin WHERE bin."storageNodeId" = e."storageNodeId"
-    AND bin."isDeleted" AND (starts_with(e."relativePath", bin."relativePath" || '/')
-      OR (
-        EXISTS (
-          SELECT 1 FROM "StorageNode" n
-          LEFT JOIN servers s ON s.id = n."serverId"
-          WHERE n.id = e."storageNodeId" AND (
-            ${process.platform === "win32" ? Prisma.sql`n.driver = 'LOCAL' OR` : Prisma.empty}
-            (n.driver = 'SFTP' AND (s."operatingSystem" = 'WINDOWS' OR n."basePath" ~ '^/?[A-Za-z]:(/|\\|$)'))
-          )
-        )
-        AND (lower(e."relativePath") = lower(bin."relativePath") OR starts_with(lower(e."relativePath"), lower(bin."relativePath") || '/'))
-      ))
-)`;
+/** Uncorrelated tombstone sets can be hashed once. Only whole slash-delimited prefixes are looked up;
+ * %, _, empty segments and sibling names are literal. The outer file/effective media path is aliased e. */
+export function noRecycledAncestorForNodes(nodeIds?: string[]) {
+  const nodes = nodeIds?.length ? Prisma.sql`AND bin."storageNodeId" IN (${Prisma.join(nodeIds)})` : Prisma.empty;
+  const folded = Prisma.sql`e."storageNodeId" IN (SELECT n.id FROM "StorageNode" n LEFT JOIN servers s ON s.id = n."serverId" WHERE
+    ${process.platform === "win32" ? Prisma.sql`n.driver = 'LOCAL' OR` : Prisma.empty}
+    (n.driver = 'SFTP' AND (s."operatingSystem" = 'WINDOWS' OR n."basePath" ~ ${String.raw`^/?[A-Za-z]:(/|\\|$)`})))`;
+  // IS TRUE keeps IN as a hashable uncorrelated subplan. Pulling it up as a semi-join instead
+  // can rescan a node's entire recycle bin for each file in a multi-node folder count.
+  return Prisma.sql`NOT (CASE WHEN ${folded} THEN EXISTS (
+    SELECT 1 FROM (SELECT string_to_array(lower(e."relativePath"), '/') AS parts) p,
+      LATERAL generate_series(1, greatest(1, cardinality(p.parts))) depth
+    WHERE ((e."storageNodeId", array_to_string(p.parts[1:depth], '/')) IN
+      (SELECT bin."storageNodeId", lower(bin."relativePath") FROM file_entries bin WHERE bin."isDeleted" ${nodes})) IS TRUE
+  ) ELSE EXISTS (
+    SELECT 1 FROM (SELECT string_to_array(e."relativePath", '/') AS parts) p,
+      LATERAL generate_series(1, cardinality(p.parts) - 1) depth
+    WHERE ((e."storageNodeId", array_to_string(p.parts[1:depth], '/')) IN
+      (SELECT bin."storageNodeId", bin."relativePath" FROM file_entries bin WHERE bin."isDeleted" ${nodes})) IS TRUE
+  ) END)`;
+}
+
+export const noRecycledAncestorSql = noRecycledAncestorForNodes();
 
 /** Never create another index row for an existing Windows filename or ambiguous parent. */
 export async function assertCanonicalWritePath(nodeId: string, relativePath: string, driver: string, caseInsensitive?: boolean) {

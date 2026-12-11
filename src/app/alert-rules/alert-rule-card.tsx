@@ -1,6 +1,8 @@
 "use client";
 
 import { ActionButton } from "@/components/action-button";
+import { RowActionsMenu } from "@/components/row-actions-menu";
+import { MenuItem } from "@/components/ui/menu";
 import { Card } from "@/components/page-shell";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui-primitives";
@@ -112,34 +114,20 @@ export function AlertRuleCard({
 								{t("alertRulesPage.action.edit")}
 							</ActionButton>
 						)}
-						<ActionButton
-							size="sm"
-							variant="secondary"
-							onClick={() => testRule(rule)}
-							loading={busyAction === `test:${rule.id}`}
-						>
+						<RowActionsMenu name={rule.name}>
+						<MenuItem onSelect={() => void testRule(rule)} disabled={busyAction === `test:${rule.id}`}>
 							{busyAction === `test:${rule.id}` ? t("alertRulesPage.action.sending") : t("alertRulesPage.action.testSend")}
-						</ActionButton>
-						<ActionButton
-							size="sm"
-							variant="secondary"
-							onClick={() => toggleRule(rule.id)}
-							loading={busyAction === `toggle:${rule.id}`}
-						>
+						</MenuItem>
+						<MenuItem onSelect={() => void toggleRule(rule.id)} disabled={busyAction === `toggle:${rule.id}`}>
 							{busyAction === `toggle:${rule.id}`
 								? t("alertRulesPage.action.processing")
 								: rule.enabled
 									? t("alertRulesPage.action.pause")
 									: t("alertRulesPage.action.enable")}
-						</ActionButton>
-						<ActionButton
-							size="sm"
-							variant="danger"
-							onClick={() => setRulePendingDelete(rule)}
-							loading={busyAction === `delete:${rule.id}`}
-						>
+						</MenuItem>
+						<MenuItem danger onSelect={() => setRulePendingDelete(rule)} disabled={busyAction === `delete:${rule.id}`}>
 							{busyAction === `delete:${rule.id}` ? t("alertRulesPage.action.deleting") : t("alertRulesPage.action.delete")}
-						</ActionButton>
+						</MenuItem></RowActionsMenu>
 					</div>
 				) : null}
 			</div>

@@ -58,40 +58,15 @@ export function ImageGrid({
       {images.map((img) => (
         <Card key={img.id}>
           <div className="group relative mb-3 aspect-square overflow-hidden rounded-lg bg-[var(--input-bg)]">
-            {batchMode && (
-              <div
-                role="checkbox"
-                tabIndex={0}
-                aria-checked={selectedIds.has(img.id)}
-                aria-label={t("imageBedPage.image.select", { name: img.filename })}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggleSelect(img.id);
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    toggleSelect(img.id);
-                  }
-                }}
-                className={`absolute left-2 top-2 z-10 flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg border-2 transition focus:outline-none focus:ring-2 focus:ring-[var(--color-action)] ${selectedIds.has(img.id) ? "border-[var(--color-action-border)] bg-[var(--accent)] text-[var(--on-accent)]" : "border-[var(--border)] bg-[var(--overlay)] hover:border-[var(--border)]"}`}
-              >
-                {selectedIds.has(img.id) && <Check size={14} aria-hidden />}
-              </div>
-            )}
-            <div
-              role="button"
-              tabIndex={0}
-              aria-label={img.filename}
-              onKeyDown={(e) => {
-                if (!batchMode && (e.key === "Enter" || e.key === " ")) {
-                  e.preventDefault();
-                  setPreviewImage(img);
-                }
-              }}
-              className="h-full w-full"
+            <button type="button"
+              role={batchMode ? "checkbox" : undefined} aria-checked={batchMode ? selectedIds.has(img.id) : undefined}
+              aria-label={batchMode ? t("imageBedPage.image.select", { name: img.filename }) : img.filename}
+              onClick={() => batchMode ? toggleSelect(img.id) : setPreviewImage(img)}
+              className="relative h-full min-h-11 w-full min-w-11 focus-visible:outline-2 focus-visible:-outline-offset-2"
             >
+              {batchMode && <span aria-hidden className={`pointer-events-none absolute left-2 top-2 z-10 grid size-6 place-items-center rounded border-2 ${selectedIds.has(img.id) ? "bg-[var(--accent)] text-[var(--on-accent)]" : "bg-[var(--overlay)]"}`}>
+                {selectedIds.has(img.id) && <Check size={14} />}
+              </span>}
               <Image
                 // The grid shows the WebP thumbnail (A5-07); the preview dialog loads the original.
                 src={`${img.publicUrl}${img.publicUrl.includes("?") ? "&" : "?"}thumb=1`}
@@ -100,9 +75,8 @@ export function ImageGrid({
                 sizes="(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                 unoptimized
                 className="cursor-pointer object-cover transition-transform duration-200 hover:scale-105"
-                onClick={() => !batchMode && setPreviewImage(img)}
               />
-            </div>
+            </button>
             {!batchMode && (
               <div
                 data-testid="image-card-overlay"

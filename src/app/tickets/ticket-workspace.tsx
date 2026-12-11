@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { BOARD_PREVIEW_SIZE } from "@/lib/ticket/workspace-dto";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { parseTicketFilters } from "@/lib/ticket/filters";
 import { csrfFetch } from "@/lib/auth/csrf-client";
@@ -120,6 +121,12 @@ function TicketCard({ ticket, nowMs, compact = false }: { ticket: TicketWorkspac
 }
 
 const PAGE_SIZE = 30;
+const boardWide = "(min-width: 64rem)";
+function subscribeBoardWidth(notify: () => void) {
+  const media = window.matchMedia?.(boardWide);
+  media?.addEventListener?.("change", notify);
+  return () => media?.removeEventListener?.("change", notify);
+}
 /** Typing in the search box waits this long before asking the server. */
 const FETCH_DELAY_MS = 250;
 
@@ -127,6 +134,7 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
   const { t } = useI18n();
   const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({
     view: "list",
+    column: "",
     status: "",
     priority: "",
     category: "",
@@ -141,6 +149,8 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
   const setView = (value: ViewMode) => setUrlField("view", value);
   const filters = parseTicketFilters((key) => urlState[key as keyof typeof urlState]);
   const status = filters.status ?? "";
+  const wide = useSyncExternalStore(subscribeBoardWidth, () => window.matchMedia?.(boardWide)?.matches ?? true, () => false);
+  const column = STATUSES.find(s => s === urlState.column) ?? STATUSES.find(s => s === status) ?? "OPEN";
   const setStatus = (value: string) => patchUrl({ status: value, page: "1" });
   const priority = filters.priority ?? "";
   const setPriority = (value: string) => patchUrl({ priority: value, page: "1" });
@@ -184,7 +194,7 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
 
   const request = useMemo(() => {
     const params = new URLSearchParams();
-    if (view === "board") params.set("view", "board");
+    if (view === "board") { params.set("view", "board"); params.set("perColumn", String(BOARD_PREVIEW_SIZE)); }
     else params.set("page", String(page));
     if (status) params.set("status", status);
     if (priority) params.set("priority", priority);
@@ -328,22 +338,27 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
         loadFailed && !loading ? null : emptyState(loading || !board)
       ) : (
         <div className="grid gap-4 overflow-x-auto p-4 lg:grid-cols-4">
-          {STATUSES.map((columnStatus) => {
+          {!wide && <label className="ui-label grid gap-1">{t("ux.boardColumn")}
+            <select value={column} onChange={e => setUrlField("column", e.target.value)} className={UI_INPUT}>
+              {STATUSES.map(s => <option key={s} value={s}>{label(t, "ticketsPage.status", s)} ({board[s]?.total ?? 0})</option>)}
+            </select></label>}
+          {(wide ? STATUSES : [column]).map((columnStatus) => {
             const column = board[columnStatus] ?? { tickets: [], total: 0 };
+            const shown = column.tickets.slice(0, BOARD_PREVIEW_SIZE);
             return (
-              <div key={columnStatus} data-testid={`ticket-column-${columnStatus}`} data-tile className="min-w-64 p-3">
+              <div key={columnStatus} data-testid={`ticket-column-${columnStatus}`} data-tile className="min-w-0 p-3">
                 <div className="mb-3 flex items-center justify-between text-xs font-semibold text-[var(--text-secondary)]">
                   <span>{label(t, "ticketsPage.status", columnStatus)}</span><span>{column.total}</span>
                 </div>
-                <div className="space-y-3">{column.tickets.map((ticket) => <TicketCard key={ticket.id} ticket={ticket} nowMs={nowMs} compact />)}</div>
-                {column.total > column.tickets.length ? (
+                <div className="space-y-3">{shown.map((ticket) => <TicketCard key={ticket.id} ticket={ticket} nowMs={nowMs} compact />)}</div>
+                {column.total > shown.length ? (
                   <div className="mt-3 text-center">
                     <ActionButton
                       size="xs"
                       variant="ghost"
                       onClick={() => patchUrl({ view: "list", status: columnStatus, page: "1" })}
                     >
-                      {t("ticketsPage.kanban.partial", { shown: column.tickets.length, total: column.total })}
+                      {t("ticketsPage.kanban.partial", { shown: shown.length, total: column.total })}
                     </ActionButton>
                   </div>
                 ) : null}

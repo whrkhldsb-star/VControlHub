@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { installDirectSession } from "./helpers/direct-session";
+import { withFileFixture } from "./helpers/file-fixture";
 
 // The throttling fixture must intercept requests before the PWA service worker.
 test.use({ serviceWorkers: "block" });
@@ -21,7 +22,7 @@ test("upload queue pauses, survives route navigation, resumes and preserves uplo
   test.setTimeout(180000);
   await installDirectSession(context);
   await page.goto("/files?nodeId=node_local_default");
-  const name = `qa-queue-${Date.now()}.bin`;
+  await withFileFixture("queue", async name => {
   const bytes = Buffer.alloc(6 * 1024 * 1024, 73);
   let limited = 0;
   let allowChunks = false;
@@ -76,6 +77,7 @@ test("upload queue pauses, survives route navigation, resumes and preserves uplo
   await page.screenshot({
     path: testInfo.outputPath("upload-status-mobile.png"),
   });
+  });
 });
 
 test("file preferences and durable copy/move/delete preserve bytes and survive navigation", async ({
@@ -90,7 +92,7 @@ test("file preferences and durable copy/move/delete preserve bytes and survive n
   )?.value;
   expect(csrf).toBeTruthy();
   const headers = { "x-csrf-token": csrf! };
-  const directory = `qa-enhanced-${Date.now()}`;
+  await withFileFixture("enhanced", async directory => {
   const upload = await context.request.post("/api/storage/local", {
     headers,
     multipart: {
@@ -229,4 +231,5 @@ test("file preferences and durable copy/move/delete preserve bytes and survive n
     `/api/files/preferences?mode=entry&fileEntryId=${sourceId}`,
   );
   expect((await hidden.json()).items).toEqual([]);
+  });
 });

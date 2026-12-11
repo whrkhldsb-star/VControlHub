@@ -1,4 +1,5 @@
 /** The ticket workspace's row and board shapes, shared by the page, the API and the client. */
+export const BOARD_PREVIEW_SIZE = 12;
 export type TicketWorkspaceTicket = {
   id: string;
   title: string;

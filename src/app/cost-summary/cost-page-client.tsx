@@ -1,5 +1,7 @@
 "use client";
 
+import { RowActionsMenu } from "@/components/row-actions-menu";
+import { MenuItem } from "@/components/ui/menu";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { EmptyState, ListPanel } from "@/components/page-shell";
@@ -236,7 +238,20 @@ export function CostPageClient({
 				bodyClassName={entries.length === 0 ? undefined : "p-0"}
 			>
 				{entries.length > 0 ? (
-					<div className="overflow-x-auto">
+					<><ul className="divide-y divide-[var(--border)] md:hidden">
+						{entries.map(e => <li key={e.id} className="min-w-0 space-y-1 p-3 text-sm">
+							<div className="flex items-start justify-between gap-2"><div className="min-w-0">
+								<strong>{formatAmount(e.amount, e.currency, localeTag)}</strong> <time>{e.effectiveDate}</time>
+								<p className="break-words">{e.provider} · {t(`costPage.category.${e.category}`)}</p></div>
+								{canManage && <RowActionsMenu name={`${e.provider} · ${e.effectiveDate} · ${formatAmount(e.amount, e.currency, localeTag)}`}>
+									{isSourceManagedCost(e.sourceType) && <MenuItem onSelect={() => openEdit(e, true)}>{costMessage("addAdjustment", locale)}</MenuItem>}
+									<MenuItem onSelect={() => openEdit(e)}>{t("costPage.actions.edit")}</MenuItem>
+									<MenuItem danger disabled={deletingId === e.id} onSelect={() => requestDelete(e)}>{t("costPage.actions.delete")}</MenuItem>
+								</RowActionsMenu>}
+							</div>
+							{e.notes && <details><summary>{t("costPage.list.column.notes")}</summary><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{e.notes}</p></details>}
+						</li>)}
+					</ul><div className="hidden overflow-x-auto md:block">
 						<table className="w-full min-w-[40rem] text-sm text-[var(--text-primary)]">
 							<thead>
 								<tr className="border-b border-[var(--border)] bg-[var(--surface-elevated)] text-left text-xs text-[var(--text-muted)]">
@@ -273,7 +288,7 @@ export function CostPageClient({
 								))}
 							</tbody>
 						</table>
-					</div>
+					</div></>
 				) : null}
 			</ListPanel>
 

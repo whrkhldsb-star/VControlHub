@@ -1,4 +1,4 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useLocale } from "../use-locale";
@@ -25,10 +25,10 @@ describe("useLocale", () => {
 		clearCookie();
 	});
 
-	it("writes the cookie again when the stored language is not the one the server rendered", () => {
+	it("writes the cookie again when the stored language is not the one the server rendered", async () => {
 		window.localStorage.setItem("vps-locale", "en");
 		const { result } = renderHook(() => useLocale("zh"));
-		expect(result.current.locale).toBe("en");
+		await waitFor(() => expect(result.current.locale).toBe("en"));
 		expect(document.documentElement.dataset.locale).toBe("en");
 		expect(cookie()).toBe("en");
 	});
@@ -52,9 +52,9 @@ describe("useLocale", () => {
 		expect(cookie()).toBeUndefined();
 	});
 
-	it("keeps both in step when the language is switched", () => {
+	it("keeps both in step when the language is switched", async () => {
 		const { result } = renderHook(() => useLocale("zh"));
-		act(() => result.current.setLocale("en"));
+		await act(() => result.current.setLocale("en"));
 		expect(result.current.locale).toBe("en");
 		expect(window.localStorage.getItem("vps-locale")).toBe("en");
 		expect(cookie()).toBe("en");

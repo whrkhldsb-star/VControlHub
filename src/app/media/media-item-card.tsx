@@ -28,7 +28,9 @@ import {
 import { MediaCover } from "./media-item-cover";
 import { Badge, Chip, Notice } from "@/components/ui-primitives";
 
-import { ActionButton, ButtonLink } from "@/components/action-button";
+import { RowActionsMenu } from "@/components/row-actions-menu";
+import { MenuItem } from "@/components/ui/menu";
+import { Dialog } from "@/components/ui/dialog";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { isImeComposition } from "@/lib/ui/keyboard";
@@ -50,6 +52,7 @@ export function MediaItemCard({
   const [fav, setFav] = useState(item.favorite);
   const [tags, setTags] = useState(item.tags || []);
   const [showTagInput, setShowTagInput] = useState(false);
+  const [editingTags, setEditingTags] = useState(false);
   const [newTag, setNewTag] = useState("");
   const [imageBedUrl, setImageBedUrl] = useState<string | null>(null);
   const [imageBedUrlCopied, setImageBedUrlCopied] = useState(false);
@@ -205,42 +208,34 @@ export function MediaItemCard({
             <Star size={16} fill="currentColor" aria-hidden />
           </span>
         )}
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+        <RowActionsMenu name={item.name}>
         {previewHref ? (
-          <ButtonLink href={previewHref} size="xs" variant="outline" icon={<Eye aria-hidden />}>
+          <MenuItem href={previewHref} icon={<Eye aria-hidden />}>
             {t("mediaItemCard.previewButton")}
-          </ButtonLink>
+          </MenuItem>
         ) : null}
         {downloadHref ? (
-          <a
-            href={downloadHref}
-            data-action-button=""
-            data-variant="secondary"
-            data-size="xs"
-          >
-            <Download aria-hidden /> {t("mediaItemCard.downloadButton")}
-          </a>
+          <MenuItem href={downloadHref} download icon={<Download aria-hidden />}>{t("mediaItemCard.downloadButton")}</MenuItem>
         ) : null}
         {sourceHref ? (
-          <ButtonLink href={sourceHref} size="xs" variant="secondary" icon={<FolderOpen aria-hidden />}>
+          <MenuItem href={sourceHref} icon={<FolderOpen aria-hidden />}>
             {t("mediaItemCard.sourceFileButton")}
-          </ButtonLink>
+          </MenuItem>
         ) : null}
         {canPublish && item.mediaType ==="image" && item.storageNode ? (
-          <ActionButton
-            size="xs"
-            variant="success"
+          <MenuItem
             icon={<LinkIcon aria-hidden />}
-            onClick={() => void publishAsImageBed()}
-            loading={publishing}
-            title={t("mediaItemCard.publishTooltip")}
+            onSelect={() => void publishAsImageBed()}
+            disabled={publishing}
           >
             {publishing
               ? t("mediaItemCard.publishing")
               : t("mediaItemCard.publishToImageBed")}
-          </ActionButton>
+          </MenuItem>
         ) : null}
+        {canManage && <MenuItem icon={<Tag aria-hidden />} onSelect={() => setEditingTags(true)}>{t("ux.editTags")}</MenuItem>}
+        {!canManage && tags.map(tag => <MenuItem key={tag} href={`/media?tag=${encodeURIComponent(tag)}`}>#{tag}</MenuItem>)}
+        </RowActionsMenu>
       </div>
       {imageBedUrl ? (
         <Notice tone="success" compact className="mt-2">
@@ -265,7 +260,7 @@ export function MediaItemCard({
           {mutationError}
         </p>
       ) : null}
-      {canManage && (
+      {canManage && editingTags && <Dialog open title={t("ux.editItemTags", { name: item.name })} onClose={() => { setEditingTags(false); setShowTagInput(false); }}>
         <div className="mt-2 flex flex-wrap items-center gap-1">
           {tags.map((tag) => (
             <Badge tone="accent" className="inline-flex items-center gap-1" key={tag}
@@ -311,26 +306,12 @@ export function MediaItemCard({
               dashed
               icon={<Tag aria-hidden />}
               onClick={() => setShowTagInput(true)}
-              className="opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
             >
               {t("mediaItemCard.addTag")}
             </Chip>
           )}
         </div>
-      )}
-      {!canManage && tags.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-1">
-          {tags.map((tag) => (
-            <Link
-              key={tag}
-              href={`/media?tag=${encodeURIComponent(tag)}`}
-              data-chip=""
-            >
-              #{tag}
-            </Link>
-          ))}
-        </div>
-      )}
+      </Dialog>}
     </div>
   );
 }

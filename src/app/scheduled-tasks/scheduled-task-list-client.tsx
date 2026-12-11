@@ -314,18 +314,19 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 											{t("scheduledTasksPage.shortIntervalApproval", { minutes: SHORT_APPROVAL_INTERVAL_MINUTES })}
 										</Notice>
 									)}
-									<div data-inset className="mt-2.5 px-3 py-1.5 font-mono text-xs text-[var(--accent)]">
-										{task.command}
-									</div>
+									<details data-inset className="mt-2.5 max-w-full px-3 py-1.5 text-xs text-[var(--accent)]">
+										<summary className="cursor-pointer"><span className="sr-only">{t("ux.fullCommand")}: </span><code className="whitespace-pre-wrap [overflow-wrap:anywhere]">{task.command.slice(0, 96)}{task.command.length > 96 ? "…" : ""}</code></summary>
+										<pre className="mt-2 select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{task.command}</pre>
+									</details>
 									{task.reason && <p className="mt-1.5 text-xs text-[var(--text-muted)]">{t("scheduledTasksPage.reason", { reason: task.reason })}</p>}
-									{task.plan && (
+									{(task.plan || task.verificationCommand || task.rollbackCommand) && (
 										<Disclosure variant="inset" className="mt-2" title={t("scheduledTasks.plan")}>
 											<p className="whitespace-pre-wrap break-words text-xs text-[var(--text-muted)]">{task.plan}</p>
 											{task.verificationCommand && (
-												<p className="mt-2 font-mono text-xs text-[var(--text-muted)]">{t("scheduledTasks.verify")}{t("common.colon")}{task.verificationCommand}</p>
+												<div className="mt-2 text-xs">{t("scheduledTasks.verify")}<pre className="select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{task.verificationCommand}</pre></div>
 											)}
 											{task.rollbackCommand && (
-												<p className="mt-1 font-mono text-xs text-[var(--text-muted)]">{t("scheduledTasks.rollback")}{t("common.colon")}{task.rollbackCommand}</p>
+												<div className="mt-1 text-xs">{t("scheduledTasks.rollback")}<pre className="select-text whitespace-pre-wrap [overflow-wrap:anywhere]">{task.rollbackCommand}</pre></div>
 											)}
 										</Disclosure>
 									)}

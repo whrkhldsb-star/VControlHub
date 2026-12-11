@@ -549,7 +549,7 @@ model CommandRequest {
   @@index([status, createdAt])
   @@index([requesterId, createdAt])
   @@index([status, workerHeartbeatAt])
-  @@index([teamId])
+  @@index([teamId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("command_requests")
 }
 
@@ -1194,7 +1194,7 @@ model AlertIncident {
   rule           AlertRule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
   acknowledgedBy User?     @relation("AlertIncidentAcknowledger", fields: [acknowledgedById], references: [id], onDelete: SetNull)
 
-  @@index([status, level, createdAt])
+  @@index([status, level(sort: Desc), createdAt(sort: Desc), id])
   @@index([ruleId, status])
   @@index([acknowledgedById])
   @@map("alert_incidents")
