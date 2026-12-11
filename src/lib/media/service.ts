@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { visibleMediaQuery, type MediaListFilters } from "./library-query";
 import { activeCustomerTeamWhere, seesAllCustomers, teamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { getReadableStorageScope, readableStoragePath } from "@/lib/storage/readable-scope";
+import { getReadableStorageScope, readableStoragePath, type ReadableStorageScope } from "@/lib/storage/readable-scope";
 import { isStorageStagingPath } from "@/lib/storage/staging-paths";
 import { NotFoundError } from "@/lib/errors";
 import { classifyMediaKind } from "@/lib/storage/mime-constants";
@@ -266,6 +266,10 @@ export type MediaScanResult = {
 /** Updates sent per transaction; inserts go as one statement per page. */
 const MEDIA_UPDATE_BATCH = 100;
 
+export type MediaScanCursor = { phase: "entries" | "deleted" | "orphans" | "done"; after?: string };
+export const emptyMediaScanResult = (): MediaScanResult => ({ scanned: 0, upserted: 0, removed: 0,
+  created: 0, updated: 0, unchanged: 0, byType: { image: 0, video: 0, audio: 0 }, durationMs: 0 });
+
 export async function scanMediaFromFileEntries(
   userId?: string,
   session?: TeamSession | null,
@@ -273,20 +277,36 @@ export async function scanMediaFromFileEntries(
 ): Promise<MediaScanResult> {
   const startedAt = Date.now();
   const indexing = options.indexFolders ? await indexMediaSourceFolders(session, options.indexLimits) : undefined;
-  const nodeScope = session ? activeCustomerTeamWhere(session) : {};
   const readable = session ? await getReadableStorageScope(session) : null;
-  const scopedNode =
-    Object.keys(nodeScope).length > 0 ? { storageNode: nodeScope } : {};
-  // Cursor-paginate with a deterministic orderBy until exhausted. A bare
-  // `take: 1000` without ordering returned an arbitrary page, so once a
-  // library passed 1000 media files the same subset was rescanned forever
-  // and everything beyond it never entered the media library.
-  const fetchScanPage = (cursor?: { id: string }) =>
-    prisma.fileEntry.findMany({
+  const result = emptyMediaScanResult();
+  let cursor: MediaScanCursor = { phase: "entries" };
+  while (cursor.phase !== "done") cursor = await scanMediaPage({ userId, session, readable, cursor, result });
+  result.durationMs = Date.now() - startedAt;
+  return indexing ? { ...result, indexing } : result;
+}
+
+/** A durable worker supplies a transaction and commits its cursor and counters with these writes.
+ * Use an immutable id boundary there: the row a previous attempt ended on may since have vanished. */
+export async function scanMediaPage(input: {
+  userId?: string; session?: TeamSession | null; readable: ReadableStorageScope | null; target?: { id: string; teamId: string | null } | null;
+  cursor: MediaScanCursor; result: MediaScanResult; tx?: Prisma.TransactionClient;
+}): Promise<MediaScanCursor> {
+  const { userId, session, readable, cursor: { phase, after }, result, tx } = input;
+  const db = tx ?? prisma;
+  const take = tx ? MEDIA_UPDATE_BATCH : 1000;
+  const scopedNode = { ...(session && { storageNode: { ...activeCustomerTeamWhere(session), ...(input.target && { teamId: input.target.teamId }) } }),
+    ...(input.target && { storageNodeId: input.target.id }) };
+  const boundary = tx && after ? { id: { gt: after } } : {};
+  const paging = { take, orderBy: tx ? [{ id: "asc" as const }] : [...SCAN_ORDER_BY],
+    ...(!tx && after ? { cursor: { id: after }, skip: 1 } : {}) };
+  const next = (page: { id: string }[], nextPhase: MediaScanCursor["phase"]): MediaScanCursor =>
+    page.length === take ? { phase, after: page[page.length - 1]!.id } : { phase: nextPhase };
+  const fetchScanPage = () => db.fileEntry.findMany({
       where: {
         entryType: "FILE",
         isDeleted: false,
         ...scopedNode,
+        ...boundary,
         OR: [
           { mimeType: { startsWith: "image/" } },
           { mimeType: { startsWith: "video/" } },
@@ -312,85 +332,39 @@ export async function scanMediaFromFileEntries(
           { name: { endsWith: ".opus", mode: "insensitive" } },
         ],
       },
-      orderBy: [...SCAN_ORDER_BY],
-      take: 1000,
-      ...(cursor ? { cursor, skip: 1 } : {}),
-      include: {
-        storageNode: {
-          select: {
-            id: true,
-            name: true,
-            basePath: true,
-            server: { select: { name: true } },
-          },
-        },
-      },
+      ...paging,
     });
-  let scanned = 0, upserted = 0, removed = 0, created = 0, updated = 0, unchanged = 0;
-  const byType = { image: 0, video: 0, audio: 0 };
-  let scanCursor: { id: string } | undefined;
-  for (;;) {
-    const page = await fetchScanPage(scanCursor);
+  if (phase === "entries") {
+    const page = await fetchScanPage();
     const readablePage = page.filter((entry) => !isStorageStagingPath(entry.relativePath) && readableStoragePath(readable, entry.storageNodeId, entry.relativePath));
-    scanned += readablePage.length;
+    result.scanned += readablePage.length;
     await indexPage(readablePage);
-    if (page.length < 1000) break;
-    scanCursor = { id: page[page.length - 1]!.id };
+    return next(page, readable === null ? "deleted" : "done");
   }
-  // Same cursor discipline for the stale-row cleanup: without ordering the
-  // cleanup only ever saw the first arbitrary 1000 stale rows.
   const removeStale = async (ids: string[]) => {
-    if (ids.length) removed += (await prisma.mediaItem.deleteMany({ where: { ...scopedNode, fileEntryId: { in: ids } } })).count;
+    if (ids.length) result.removed += (await db.mediaItem.deleteMany({ where: { ...scopedNode, fileEntryId: { in: ids } } })).count;
   };
-  if (readable === null) {
-    let cursor: { id: string } | undefined;
-    for (;;) {
-      const page = await prisma.fileEntry.findMany({
-        where: {
-          OR: [{ isDeleted: true }, { entryType: { not: "FILE" } }],
-          ...scopedNode,
-        },
-        orderBy: [...SCAN_ORDER_BY],
-        take: 1000,
-        ...(cursor ? { cursor, skip: 1 } : {}),
-        select: { id: true },
-      });
-      await removeStale(page.map(entry => entry.id));
-      if (page.length < 1000) break;
-      cursor = { id: page[page.length - 1]!.id };
-    }
+  if (readable !== null || phase === "done") return { phase: "done" };
+  if (phase === "deleted") {
+    const page = await db.fileEntry.findMany({ where: { OR: [{ isDeleted: true }, { entryType: { not: "FILE" } }], ...scopedNode, ...boundary },
+      ...paging, select: { id: true } });
+    await removeStale(page.map(entry => entry.id));
+    return next(page, "orphans");
   }
   // A rescan hard-deletes the index row of a file that is gone (WebDAV/SFTP
   // sync), and MediaItem.fileEntryId has no foreign key, so nothing above can
   // find that media: it lingered, and the file reappearing added a duplicate.
   // Media whose FileEntry no longer exists, or no longer is media, is stale
   // too; media without a FileEntry source is left alone.
-  if (readable === null) {
-    let afterId: string | undefined;
-    for (;;) {
-      const page = await prisma.mediaItem.findMany({
-        where: { fileEntryId: { not: null }, ...scopedNode, ...(afterId && { id: { gt: afterId } }) },
-        orderBy: { id: "asc" },
-        take: 1000,
-        select: { id: true, fileEntryId: true },
-      });
-      const referenced = page.map((item) => item.fileEntryId!);
-      if (referenced.length === 0) break;
-      // Still media: the entry exists and its current name/MIME classifies as
-      // media. A file renamed to note.txt kept its photo.jpg media row, since
-      // the scan only visits entries that look like media now.
-      const live = new Set(
-        (await prisma.fileEntry.findMany({ where: { id: { in: referenced } }, select: { id: true, name: true, relativePath: true, mimeType: true } }))
-          .filter((entry) => classifyMedia(entry.mimeType, entry.name || entry.relativePath))
-          .map((entry) => entry.id),
-      );
-      await removeStale(referenced.filter(id => !live.has(id)));
-      if (page.length < 1000) break;
-      afterId = page[page.length - 1]!.id;
-    }
+  const page = await db.mediaItem.findMany({ where: { fileEntryId: { not: null }, ...scopedNode, ...(after && { id: { gt: after } }) },
+    orderBy: { id: "asc" }, take, select: { id: true, fileEntryId: true } });
+  const referenced = page.map(item => item.fileEntryId!);
+  if (referenced.length) {
+    const live = new Set((await db.fileEntry.findMany({ where: { ...scopedNode, id: { in: referenced } }, select: { id: true, name: true, relativePath: true, mimeType: true } }))
+      .filter(entry => classifyMedia(entry.mimeType, entry.name || entry.relativePath)).map(entry => entry.id));
+    await removeStale(referenced.filter(id => !live.has(id)));
   }
-  const result: MediaScanResult = { scanned, upserted, removed, created, updated, unchanged, byType, durationMs: Date.now() - startedAt };
-  return indexing ? { ...result, indexing } : result;
+  return next(page, "done");
 
   /**
    * One page of entries in a few statements (S3-6): their media rows are read at once, new ones are inserted
@@ -412,7 +386,7 @@ export async function scanMediaFromFileEntries(
       return [{ fileEntryId: entry.id, fields }];
     });
     if (media.length === 0) return;
-    const existing = await prisma.mediaItem.findMany({
+    const existing = await db.mediaItem.findMany({
       where: { fileEntryId: { in: media.map((item) => item.fileEntryId) } },
       select: { id: true, fileEntryId: true, name: true, relativePath: true, mimeType: true, mediaType: true, size: true, storageNodeId: true },
     });
@@ -420,7 +394,7 @@ export async function scanMediaFromFileEntries(
     const inserts: Prisma.MediaItemCreateManyInput[] = [];
     const changes: Array<{ id: string; fields: (typeof media)[number]["fields"] }> = [];
     for (const item of media) {
-      if (item.fields.mediaType in byType) byType[item.fields.mediaType as keyof typeof byType] += 1;
+      result.byType[item.fields.mediaType] += 1;
       const row = byEntry.get(item.fileEntryId);
       if (!row) {
         inserts.push({ fileEntryId: item.fileEntryId, ...item.fields, tags: [], createdBy: userId ?? null });
@@ -431,17 +405,18 @@ export async function scanMediaFromFileEntries(
       ) {
         changes.push({ id: row.id, fields: item.fields });
       } else {
-        unchanged += 1;
+        result.unchanged += 1;
       }
     }
     // skipDuplicates: a row an upload added since the read above is left to that upload.
-    if (inserts.length) created += (await prisma.mediaItem.createMany({ data: inserts, skipDuplicates: true })).count;
+    if (inserts.length) result.created += (await db.mediaItem.createMany({ data: inserts, skipDuplicates: true })).count;
     for (let start = 0; start < changes.length; start += MEDIA_UPDATE_BATCH) {
       const batch = changes.slice(start, start + MEDIA_UPDATE_BATCH);
-      const results = await prisma.$transaction(batch.map((change) => prisma.mediaItem.updateMany({ where: { id: change.id }, data: change.fields })));
-      updated += results.reduce((sum, row) => sum + row.count, 0);
+      const writes = batch.map(change => db.mediaItem.updateMany({ where: { id: change.id }, data: change.fields }));
+      const results = tx ? await Promise.all(writes) : await prisma.$transaction(writes);
+      result.updated += results.reduce((sum, row) => sum + row.count, 0);
     }
-    upserted = created + updated + unchanged;
+    result.upserted = result.created + result.updated + result.unchanged;
   }
 
 }

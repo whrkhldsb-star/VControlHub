@@ -15,6 +15,7 @@ import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { MAX_STORAGE_PATH_BYTES } from "@/lib/storage/path-utils";
 import { readDirectoryIndex } from "@/lib/storage/directory-index";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { linkedSftpVersion } from "./linked-sftp-version";
 import { getSftpSyncDirectoryTimeoutMs } from "@/lib/runtime-settings/service";
 import { t } from "@/lib/i18n/service-translations";
 import {
@@ -127,9 +128,24 @@ function describeError(error: unknown) {
  * one indexed lookup per batch, `createMany` for new paths, and no write at all
  * for entries that have not changed.
  */
-async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload[], listingStartedAt: Date, caseInsensitive = false) {
+async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload[], listingStartedAt: Date, caseInsensitive: boolean, readLinkedVersion: (path: string) => Promise<string | null>) {
   const keyOf = (p: string) => (caseInsensitive ? p.toLowerCase() : p);
   const counts = { created: 0, updated: 0, skipped: 0, errors: [] as string[] };
+
+  async function reconcile(existing: IndexedContent & { id: string; updatedAt: Date; name: string; entryType: string; mimeType: string | null }, payload: RemoteEntryPayload) {
+    if (existing.storageVersion?.startsWith("linked-sftp:") && existing.checksumSha256 &&
+        existing.entryType === "FILE" && payload.entryType === "FILE" && existing.size === payload.size) {
+      const version = await readLinkedVersion(payload.relativePath);
+      if (version === existing.storageVersion) return; // Keep the logical name, MIME and generation timestamp.
+      if (!version) throw new Error("Could not verify the linked file generation");
+    }
+    if (isPayloadUnchanged(existing, payload)) return;
+    const updated = await prisma.fileEntry.updateMany({
+      where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } },
+      data: changedPayloadData(existing, payload),
+    });
+    counts.updated += updated.count;
+  }
 
   // A path the unique index cannot hold (2704 bytes per entry) failed the whole createMany batch it was in, every
   // run, taking the other new files of that batch with it. It is left out and reported on its own.
@@ -181,15 +197,8 @@ async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload
         counts.skipped += 1;
         continue;
       }
-      if (isPayloadUnchanged(existing, payload)) continue;
       try {
-        // The predicate keeps a concurrent recycle-bin delete from being
-        // resurrected; never write isDeleted=false here.
-        const updated = await prisma.fileEntry.updateMany({
-          where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } },
-          data: changedPayloadData(existing, payload),
-        });
-        counts.updated += updated.count;
+        await reconcile(existing, payload);
       } catch (error) {
         counts.errors.push(`Saving ${payload.relativePath} failed: ${describeError(error)}`);
       }
@@ -213,12 +222,7 @@ async function syncRemoteEntries(nodeId: string, allPayloads: RemoteEntryPayload
       const raced = await loadIndexedEntries(nodeId, missing.map((payload) => payload.relativePath), caseInsensitive);
       for (const payload of missing) {
         const existing = raced.get(keyOf(payload.relativePath));
-        if (!existing || existing.isDeleted || isPayloadUnchanged(existing, payload)) continue;
-        const updated = await prisma.fileEntry.updateMany({
-          where: { id: existing.id, isDeleted: false, updatedAt: { equals: existing.updatedAt, lt: listingStartedAt } },
-          data: changedPayloadData(existing, payload),
-        });
-        counts.updated += updated.count;
+        if (existing && !existing.isDeleted) await reconcile(existing, payload);
       }
     } catch (error) {
       counts.errors.push(`Indexing ${missing.length} new entries failed: ${describeError(error)}`);
@@ -423,7 +427,8 @@ export async function syncSftpDirectoryEntries(input: {
       }
 
       const caseInsensitive = Boolean(credentials.windowsOpenSsh) || isCaseInsensitiveStorageNode(node);
-      const synced = await syncRemoteEntries(node.id, payloads, listingStartedAt, caseInsensitive);
+      const synced = await syncRemoteEntries(node.id, payloads, listingStartedAt, caseInsensitive,
+        path => linkedSftpVersion(node, path, credentials));
       result.created += synced.created;
       result.updated += synced.updated;
       result.errors.push(...synced.errors);

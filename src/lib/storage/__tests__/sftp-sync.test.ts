@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
 
-const { prismaMock, listRemoteDirectoryMock } = vi.hoisted(() => ({
+const { prismaMock, listRemoteDirectoryMock, remoteStat } = vi.hoisted(() => ({
   prismaMock: {
     // The direct children of the synced directory (readDirectoryIndex), read when stale entries are pruned.
     $queryRaw: vi.fn(async (): Promise<unknown[]> => []),
@@ -15,6 +16,7 @@ const { prismaMock, listRemoteDirectoryMock } = vi.hoisted(() => ({
     },
   },
   listRemoteDirectoryMock: vi.fn(),
+  remoteStat: vi.fn(),
 }));
 
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
@@ -35,11 +37,35 @@ vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-cr
 vi.mock("@/lib/ssh/client", () => ({
   resolveRemoteRealPath: vi.fn(async ({ remotePath }: { remotePath: string }) => remotePath),
   listRemoteDirectory: listRemoteDirectoryMock,
+  execRemoteCommand: remoteStat,
 }));
 
 import { syncSftpDirectoryEntries } from "../sftp-sync";
 
 describe("sftp sync service", () => {
+  it.each(["unchanged", "changed size", "changed mtime", "unavailable"])("reconciles a linked image's logical name and generation: %s", async mode => {
+    vi.clearAllMocks();
+    const node = { id: "n1", name: "uploads", teamId: null, driver: "SFTP", basePath: "/data", host: null, port: null, username: null, hostKeySha256: null,
+      server: { id: "s1", teamId: null, origin: "PLATFORM", agentTokenHash: null, host: "fixture", port: 22, username: "fixture", connectionType: "PASSWORD", managementMode: "DIRECT", operatingSystem: "LINUX", password: "secret", hostKeySha256: null, sshKey: null } } as const;
+    const stat = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee\n1:2:2026-11-01 00:00:00.000000000 +0000:3:2026-12-01 00:00:00.000000000 +0000";
+    const row = { id: "i1", isDeleted: false, relativePath: "uuid.png", name: "Trip to the lake.png", entryType: "FILE", size: BigInt(3), mimeType: "image/png",
+      updatedAt: new Date(0), checksumSha256: "digest", storageVersion: "linked-sftp:" + createHash("sha256").update(stat).digest("hex") };
+    prismaMock.fileEntry.findMany.mockResolvedValue([row]);
+    prismaMock.fileEntry.updateMany.mockResolvedValue({ count: 1 });
+    listRemoteDirectoryMock.mockResolvedValueOnce([{ name: row.relativePath, type: "file", size: mode === "changed size" ? 4 : 3, modifyTime: 1000 }]);
+    remoteStat.mockResolvedValue({ exitCode: mode === "unavailable" ? 1 : 0, stdout: mode === "changed mtime" ? stat.replace(/0( \+0000)$/, "1$1") : stat });
+    const result = await syncSftpDirectoryEntries({ node, directoryTimeoutMs: 3000 });
+    if (mode === "unchanged" || mode === "unavailable") {
+      expect(result.errors.length).toBe(mode === "unavailable" ? 1 : 0);
+      expect(prismaMock.fileEntry.updateMany).not.toHaveBeenCalled();
+    } else {
+      expect(result).toMatchObject({ errors: [], updated: 1 });
+      expect(prismaMock.fileEntry.updateMany).toHaveBeenCalledWith({ where: { id: row.id, isDeleted: false, updatedAt: { equals: row.updatedAt, lt: expect.any(Date) } },
+        data: expect.objectContaining({ name: "uuid.png", storageVersion: null, checksumSha256: null }) });
+    }
+    expect(remoteStat).toHaveBeenCalledTimes(mode === "changed size" ? 0 : 1);
+  });
+
   it("forwards the server's hostKeySha256 pin into listRemoteDirectory for a node that borrows the server's endpoint", async () => {
     // The node's own copy (NODEPIN) was taken when the node was created; the server's pin is the current one.
     vi.clearAllMocks();

@@ -14,6 +14,8 @@ vi.mock("next/navigation", async (importOriginal) => ({
 
 import { CostPageClient } from "../cost-page-client";
 import { changedBudgetFields } from "../cost-budget-panel";
+import { ApiError } from "@/lib/http/api-client-error";
+import { SessionGateProvider, gateFromRoles } from "@/lib/auth/session-context";
 
 describe("CostPageClient budgets", () => {
 	beforeEach(() => {
@@ -40,7 +42,7 @@ describe("CostPageClient budgets", () => {
 		expect(screen.getByText("Production VPS")).toBeInTheDocument();
 		expect(screen.getByText("85.0%")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "costPage.budget.check" }));
-		expect(csrfFetchMock).toHaveBeenCalledWith("/api/cost/budgets/check", expect.objectContaining({ method: "POST" }));
+		expect(csrfFetchMock).toHaveBeenCalledWith("/api/cost/budgets/check", expect.objectContaining({ method: "POST", expectedTeamId: null }));
 	});
 
 	it("keeps a next budget typed while the previous one was saving", async () => {
@@ -147,6 +149,32 @@ describe("CostPageClient budget changes", () => {
 		expect(changedBudgetFields(budget, { ...form, name: "Prod", period: "yearly" })).toEqual({ name: "Prod", period: "yearly" });
 	});
 
+	it.each(["create", "edit", "delete"])("keeps the %s intent and draft when another tab changes customer", async action => {
+		const user = userEvent.setup(), first = action === "edit" ? null : "team_a";
+		const page = (team: string | null) => <SessionGateProvider value={gateFromRoles(["admin"], undefined, team)}>
+			<CostPageClient initialMonth="2026-06" initialCurrency="CNY" initialSummary={null} initialEntries={[]} initialSnapshots={[]}
+				initialBudgets={[budget]} initialBillingAccounts={[]} canRead canManage availableCurrencies={["CNY"]} />
+		</SessionGateProvider>;
+		const view = render(page(first));
+		const limit = screen.getByLabelText("costPage.budget.limit");
+		if (action === "create") await user.type(screen.getByLabelText("costPage.budget.name"), "Original customer draft");
+		if (action === "edit") await user.click(screen.getByRole("button", { name: "costPage.edit" }));
+		if (action === "delete") await user.click(screen.getByRole("button", { name: "costPage.budget.delete" }));
+		view.rerender(page("team_b"));
+		csrfFetchMock.mockRejectedValueOnce(new ApiError(409, { code: "CONFLICT", message: "The selected customer changed." }));
+		if (action === "delete") await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "costPage.budget.deleteConfirmBtn" }));
+		else {
+			await user.clear(limit); await user.type(limit, "175");
+			await user.click(screen.getByRole("button", { name: action === "edit" ? "costPage.saveChanges" : "costPage.budget.create" }));
+		}
+		expect(await screen.findByText("The selected customer changed.")).toBeInTheDocument();
+		expect(csrfFetchMock).toHaveBeenCalledWith(action === "create" ? "/api/cost/budgets" : "/api/cost/budgets/budget-1",
+			expect.objectContaining({ expectedTeamId: first, method: action === "create" ? "POST" : action === "edit" ? "PATCH" : "DELETE" }));
+		if (action !== "delete") expect(limit).toHaveValue("175");
+		else expect(screen.getByRole("dialog")).toBeInTheDocument();
+		expect(addToastMock).not.toHaveBeenCalledWith("success", expect.anything());
+	});
+
 	// A budget could not be changed once created: a new limit meant deleting it and making it again.
 	it("opens a budget in the form with its values and saves the change", async () => {
 		const user = userEvent.setup();
@@ -187,7 +215,7 @@ describe("CostPageClient budget changes", () => {
 			Promise.resolve(init?.method === "PATCH" ? {} : { budgets: [{ ...budget, enabled: false }] }));
 		renderPage();
 		await user.click(screen.getByRole("button", { name: "costPage.budget.turnAlertsOff" }));
-		await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/cost/budgets/budget-1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ enabled: false }) })));
+		await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/cost/budgets/budget-1", expect.objectContaining({ method: "PATCH", expectedTeamId: null, body: JSON.stringify({ enabled: false }) })));
 		expect(addToastMock).toHaveBeenCalledWith("success", "costPage.budget.alertsOff");
 		expect(await screen.findByText("costPage.budget.alertsOffBadge")).toBeInTheDocument();
 	});

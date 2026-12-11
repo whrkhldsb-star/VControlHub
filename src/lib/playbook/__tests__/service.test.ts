@@ -182,6 +182,52 @@ describe("playbook service", () => {
     expect(mocks.playbookUpdate).not.toHaveBeenCalled();
   });
 
+  describe("editing a parked cron", () => {
+    const expression = "61 3 * * *";
+    const parked = { ...baseRow, nextRunAt: null, triggerConfig: { expression, parkedCronExpression: expression } };
+    beforeEach(() => mocks.playbookFindFirst.mockResolvedValue(parked));
+
+    it("projects only the expression and the missing next date to the editor", async () => {
+      const view = await getPlaybook(parked.id);
+      expect(view?.triggerConfig).toEqual({ expression });
+      expect(view?.nextRunAt).toBeNull();
+    });
+
+    it.each([
+      { triggerConfig: { expression: "  61    3 * * * " } },
+      { triggerConfig: { expression: "62 3 * * *" } },
+      { enabled: true },
+    ])("rejects an invalid save or re-enable without unconditionally un-parking the worker: %o", async change => {
+      await expect(updatePlaybook({ id: parked.id, ...change }, "u1")).rejects.toMatchObject({ name: "ValidationError" });
+      expect(mocks.playbookUpdateMany).not.toHaveBeenCalled();
+    });
+
+    it("clears the marker and sets a future occurrence in the same repair write, ignoring an input-supplied marker", async () => {
+      const fixed = { expression: "  */5   * * * * ", parkedCronExpression: "*/5 * * * *" };
+      await updatePlaybook({ id: parked.id, triggerConfig: fixed }, "u1");
+      const data = mocks.playbookUpdateMany.mock.lastCall?.[0].data;
+      expect(data.triggerConfig).toEqual({ expression: "*/5 * * * *" });
+      expect(data.nextRunAt.getTime()).toBeGreaterThan(Date.now());
+    });
+
+    it.each([{ enabled: true }, { triggerType: "cron" as const }])("retries a now-valid stored expression and clears its marker on %o", async change => {
+      const expression = baseRow.triggerConfig.expression;
+      mocks.playbookFindFirst.mockResolvedValue({ ...parked, enabled: !("enabled" in change), triggerConfig: { expression, parkedCronExpression: expression } });
+      await updatePlaybook({ id: parked.id, ...change }, "u1");
+      const data = mocks.playbookUpdateMany.mock.lastCall?.[0].data;
+      expect(data.triggerConfig).toEqual({ expression });
+      expect(data.nextRunAt).toBeInstanceOf(Date);
+    });
+
+    it("drops parked state when switching away from cron, but keeps the revision on unrelated edits", async () => {
+      await updatePlaybook({ id: parked.id, name: "Renamed" }, "u1");
+      expect(mocks.playbookUpdateMany.mock.lastCall?.[0].data).toEqual({ name: "Renamed" });
+      await updatePlaybook({ id: parked.id, triggerType: "manual" }, "u1");
+      expect(mocks.playbookUpdateMany.mock.lastCall?.[0].data).toMatchObject({ triggerType: "manual", nextRunAt: null });
+      expect(mocks.playbookUpdateMany.mock.lastCall?.[0].data.triggerConfig).toEqual({});
+    });
+  });
+
   it("needs playbook:run, and command:execute for command steps, to change when a playbook runs", async () => {
     mocks.playbookFindFirst.mockResolvedValue(baseRow);
     type Session = { userId: string; roles: import("@/lib/auth/rbac").RoleKey[]; currentTeamId: string; permissions: import("@/lib/auth/rbac").Permission[] };

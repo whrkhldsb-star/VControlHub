@@ -7,6 +7,7 @@ import { Badge, FormField, Notice, ProgressBar } from "@/components/ui-primitive
 import { NumberInput } from "@/components/ui/number-input";
 import { EmptyState } from "@/components/page-shell";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { useUnsavedChangesGuard } from "@/lib/forms/use-unsaved-changes-guard";
@@ -74,8 +75,10 @@ export function CostBudgetPanel({
 }) {
   const { t } = useI18n();
   const { addToast } = useToast();
+  const teamId = useSessionGate().currentTeamId ?? null;
   const [budgets, setBudgets] = useState(initialBudgets);
-  const [form, setForm] = useState<BudgetFormValues>(BLANK_FORM);
+  const [draft, setDraft] = useState<{ form: BudgetFormValues; expectedTeamId?: string | null }>({ form: BLANK_FORM });
+  const { form } = draft;
   // The budget whose changes the form holds; null while it makes a new one. A budget could not be changed once
   // created: a new limit meant deleting it and making it again.
   const [editing, setEditing] = useState<CostBudgetRecord | null>(null);
@@ -87,16 +90,17 @@ export function CostBudgetPanel({
   const [formError, setFormError] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [reloadError, setReloadError] = useState<string | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<CostBudgetRecord | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ budget: CostBudgetRecord; teamId: string | null } | null>(null);
   const fieldId = useId();
   const update = (change: Partial<BudgetFormValues>) => {
     setFormError(null);
-    setForm((current) => ({ ...current, ...change }));
+    // The create form is always visible. Its first change starts the draft; null is an explicit All scope.
+    setDraft((current) => ({ expectedTeamId: current.expectedTeamId === undefined ? teamId : current.expectedTeamId, form: { ...current.form, ...change } }));
   };
 
   const closeEdit = () => {
     setEditing(null);
-    setForm(BLANK_FORM);
+    setDraft({ form: BLANK_FORM });
     setFormError(null);
   };
   const dirty = editing !== null && Object.keys(changedBudgetFields(editing, form)).length > 0;
@@ -124,7 +128,7 @@ export function CostBudgetPanel({
 
   const startEdit = (budget: CostBudgetRecord) => {
     setEditing(budget);
-    setForm(formOf(budget));
+    setDraft({ form: formOf(budget), expectedTeamId: teamId });
     setFormError(null);
     formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
   };
@@ -153,6 +157,7 @@ export function CostBudgetPanel({
       try {
         await csrfFetch(`/api/cost/budgets/${editing.id}`, {
           method: "PATCH",
+          expectedTeamId: draft.expectedTeamId,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(changes),
         });
@@ -170,14 +175,15 @@ export function CostBudgetPanel({
     try {
       await csrfFetch("/api/cost/budgets", {
         method: "POST",
+        expectedTeamId: draft.expectedTeamId,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...form, name, limitAmount }),
       });
       // Clear only what was saved: the fields stay editable while saving,
       // and a next budget typed meanwhile is not this one.
-      setForm((current) =>
-        current.name.trim() === name && current.limitAmount.trim() === limitAmount
-          ? { ...current, name: "", limitAmount: "" }
+      setDraft((current) =>
+        current === draft
+          ? { form: { ...current.form, name: "", limitAmount: "" } }
           : current,
       );
       await reload();
@@ -195,6 +201,7 @@ export function CostBudgetPanel({
     try {
       await csrfFetch(`/api/cost/budgets/${budget.id}`, {
         method: "PATCH",
+        expectedTeamId: teamId,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ enabled: !budget.enabled }),
       });
@@ -212,8 +219,8 @@ export function CostBudgetPanel({
     setBusy(true);
     setDeleteError(null);
     try {
-      await csrfFetch(`/api/cost/budgets/${pendingDelete.id}`, { method: "DELETE" });
-      if (editing?.id === pendingDelete.id) closeEdit();
+      await csrfFetch(`/api/cost/budgets/${pendingDelete.budget.id}`, { method: "DELETE", expectedTeamId: pendingDelete.teamId });
+      if (editing?.id === pendingDelete.budget.id) closeEdit();
       setPendingDelete(null);
       await reload();
       addToast("success", t("costPage.budget.deleted"));
@@ -227,7 +234,7 @@ export function CostBudgetPanel({
   const check = async () => {
     setBusy(true);
     try {
-      const data = (await csrfFetch("/api/cost/budgets/check", { method: "POST" })) as {
+      const data = (await csrfFetch("/api/cost/budgets/check", { method: "POST", expectedTeamId: teamId })) as {
         result: { notificationsSent: number };
       };
       await reload();
@@ -247,7 +254,7 @@ export function CostBudgetPanel({
       <ConfirmDialog
         open={pendingDelete !== null}
         title={t("costPage.budget.deleteTitle")}
-        description={t("costPage.budget.deleteConfirm", { name: pendingDelete?.name ?? "" })}
+        description={t("costPage.budget.deleteConfirm", { name: pendingDelete?.budget.name ?? "" })}
         cancelLabel={t("costPage.budget.deleteCancel")}
         confirmLabel={t("costPage.budget.deleteConfirmBtn")}
         onCancel={() => { setPendingDelete(null); setDeleteError(null); }}
@@ -412,7 +419,7 @@ export function CostBudgetPanel({
                       disabled={togglingId !== null}>
                       {budget.enabled ? t("costPage.budget.turnAlertsOff") : t("costPage.budget.turnAlertsOn")}
                     </ActionButton>
-                    <ActionButton size="xs" variant="danger" onClick={() => { setDeleteError(null); setPendingDelete(budget); }}>
+                    <ActionButton size="xs" variant="danger" onClick={() => { setDeleteError(null); setPendingDelete({ budget, teamId }); }}>
                       {t("costPage.budget.delete")}
                     </ActionButton>
                   </div>

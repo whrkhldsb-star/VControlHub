@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { clampFullAutoTtlMinutes } from "@/lib/ai/execution-mode-limits";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -116,7 +117,7 @@ export function useAutomationMode({
 		setBusy(true);
 		try {
 			const body: Record<string, unknown> = { automationMode: mode };
-			if (mode === "FULL_AUTO") body.automationModeTtlMinutes = ttlMinutes ?? defaultFullAutoTtl(caps);
+			if (mode === "FULL_AUTO") body.automationModeTtlMinutes = clampFullAutoTtlMinutes(ttlMinutes ?? defaultFullAutoTtl(caps), caps.maxFullAutoTtlMinutes);
 			// A mode means nothing with the server tools off: choosing one turns them on.
 			if (!activeConv.hostingEnabled) body.hostingEnabled = true;
 			const data = await csrfFetch<{ conversation?: ConvItem }>(`/api/ai/conversations/${activeConv.id}`, {

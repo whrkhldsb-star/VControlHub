@@ -7,6 +7,7 @@
  * Both paths create PlaybookRun + Job in the same transaction.
  */
 import { createHash } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { auditSystemAction } from "@/lib/audit/service";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
@@ -20,12 +21,15 @@ import { queuePlaybookRunWithClient } from "./run-queue";
 import type { MetricTriggerConfig, PlaybookStep } from "./types";
 import {
   computeNextPlaybookCronRun,
+  cronExpressionKey,
   isCronTriggerConfig,
   isMetricTriggerConfig,
+  isParkedCronRevision,
   isStalePlaybookCronOccurrence,
   metricMatchesThreshold,
   metricValueForTrigger,
   parseMetricMatchState,
+  type StoredCronTriggerConfig,
 } from "./trigger-utils";
 import { toJsonValue } from "@/lib/db/json";
 
@@ -120,6 +124,25 @@ type CronDispatchOutcome = {
   invalidSchedule?: boolean;
 };
 
+/** An importer can edit a definition without the lifecycle lock. Never park or rewrite a newer revision. */
+async function nextCronRunOrPark(tx: Prisma.TransactionClient, playbook: {
+  id: string; updatedAt: Date; nextRunAt: Date | null;
+}, config: StoredCronTriggerConfig, now: Date): Promise<Date | null> {
+  try {
+    return computeNextPlaybookCronRun(config.expression, now);
+  } catch (error) {
+    const { count } = await tx.playbook.updateMany({
+      where: { id: playbook.id, updatedAt: playbook.updatedAt, enabled: true, triggerType: "cron", nextRunAt: playbook.nextRunAt },
+      data: { nextRunAt: null, triggerConfig: { ...config, parkedCronExpression: cronExpressionKey(config.expression) } },
+    });
+    if (count) logger.warn("Playbook cron expression has no next run; schedule parked until it is corrected", {
+      playbookId: playbook.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
+}
+
 /** Initialize schedules for Cron playbooks that predate nextRunAt. */
 export async function initializeCronPlaybookSchedule(
   playbookId: string,
@@ -138,18 +161,22 @@ export async function initializeCronPlaybookSchedule(
         || playbook.triggerType !== "cron"
         || playbook.nextRunAt !== null
         || !isCronTriggerConfig(playbook.triggerConfig)
+        || isParkedCronRevision(playbook.triggerConfig)
       ) {
         return false;
       }
-      const nextRunAt = computeNextPlaybookCronRun(playbook.triggerConfig.expression, now);
+      const config = playbook.triggerConfig;
+      const nextRunAt = await nextCronRunOrPark(tx, playbook, config, now);
+      if (!nextRunAt) return false;
       const updated = await tx.playbook.updateMany({
         where: {
           id: playbookId,
+          updatedAt: playbook.updatedAt,
           enabled: true,
           triggerType: "cron",
           nextRunAt: null,
         },
-        data: { nextRunAt },
+        data: { nextRunAt, ...(config.parkedCronExpression !== undefined && { triggerConfig: { expression: config.expression } }) },
       });
       return updated.count === 1;
     });
@@ -206,16 +233,8 @@ export async function dispatchDueCronPlaybook(input: {
 
       const expression = playbook.triggerConfig.expression;
       const due = { id: playbook.id, enabled: true, triggerType: "cron", nextRunAt: input.dueAt };
-      let nextRunAt: Date;
-      try {
-        nextRunAt = computeNextPlaybookCronRun(expression, now);
-      } catch (error) {
-        // No next date (an imported or legacy expression): nothing may run on it. Park the row.
-        await tx.playbook.updateMany({ where: due, data: { nextRunAt: null } });
-        logger.warn("Playbook cron expression has no next run; schedule parked until it is corrected", {
-          playbookId: playbook.id,
-          error: error instanceof Error ? error.message : String(error),
-        });
+      const nextRunAt = await nextCronRunOrPark(tx, playbook, playbook.triggerConfig, now);
+      if (!nextRunAt) {
         return {
           dispatched: false,
           advanced: false,
@@ -327,14 +346,16 @@ export async function initializeUnscheduledCronPlaybooks(now: Date = new Date(),
   // and a cursor on a row that no longer matches skips the row after it.
   let afterId: string | undefined;
   do {
-    const rows: Array<{ id: string }> = await prisma.playbook.findMany({
+    const rows: Array<{ id: string; triggerConfig: Prisma.JsonValue }> = await prisma.playbook.findMany({
       where: { enabled: true, triggerType: "cron", nextRunAt: null, ...(afterId ? { id: { gt: afterId } } : {}) },
-      select: { id: true },
+      select: { id: true, triggerConfig: true },
       orderBy: { id: "asc" },
       take: MAX_TRIGGER_PLAYBOOKS_PER_TICK,
     });
     for (const row of rows) {
       claim?.signal.throwIfAborted();
+      // Parked rows still have a null date. Skip this revision before opening a transaction or taking its lock.
+      if (!isCronTriggerConfig(row.triggerConfig) || isParkedCronRevision(row.triggerConfig)) continue;
       if (await forEachPlaybook(row.id, "cron-initialize", () => initializeCronPlaybookSchedule(row.id, now, claim))) initialized += 1;
     }
     afterId = rows.length === MAX_TRIGGER_PLAYBOOKS_PER_TICK ? rows[rows.length - 1]!.id : undefined;

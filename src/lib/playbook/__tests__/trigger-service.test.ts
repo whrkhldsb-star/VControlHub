@@ -14,6 +14,7 @@ const { mocks } = vi.hoisted(() => ({
     releaseLock: vi.fn(),
     queuePlaybookRunWithClient: vi.fn(),
     auditSystemAction: vi.fn(),
+    warn: vi.fn(),
   },
 }));
 
@@ -33,8 +34,11 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
   tryAcquireAdvisoryLock: mocks.tryAcquireAdvisoryLock,
 }));
 vi.mock("@/lib/audit/service", () => ({ auditSystemAction: mocks.auditSystemAction }));
+vi.mock("@/lib/logging", () => ({ createLogger: () => ({ warn: mocks.warn }) }));
 vi.mock("../run-queue", () => ({ queuePlaybookRunWithClient: mocks.queuePlaybookRunWithClient }));
+vi.mock("../trigger-utils", { spy: true });
 
+import { computeNextPlaybookCronRun } from "../trigger-utils";
 import {
   dispatchDueCronPlaybook,
   dispatchDueCronPlaybooks,
@@ -46,6 +50,8 @@ import {
 const dueAt = new Date("2026-08-20T19:00:00.000Z"); // 03:00 Asia/Shanghai
 const now = new Date("2026-08-20T19:00:10.000Z");
 
+type CronSchedule = { nextRunAt: Date | null; triggerConfig: { expression: string; parkedCronExpression?: string } };
+
 function cronPlaybook(overrides: Record<string, unknown> = {}) {
   return {
     id: "pb-cron",
@@ -55,6 +61,7 @@ function cronPlaybook(overrides: Record<string, unknown> = {}) {
     steps: [],
     chainRetry: 0,
     enabled: true,
+    updatedAt: dueAt,
     nextRunAt: dueAt,
     lastTriggeredAt: null,
     metricMatchState: null,
@@ -143,17 +150,68 @@ describe("Playbook automatic trigger dispatch", () => {
     // An imported expression with no next date: cron-parser throws. It threw
     // out of the sweep, and the worker tick (initialize, then dispatch) failed
     // before dispatching any Cron playbook.
-    mocks.playbookFindMany.mockResolvedValueOnce([{ id: "pb-broken" }, { id: "pb-cron" }]);
-    mocks.playbookFindUnique.mockImplementation(async ({ where }: { where: { id: string } }) => where.id === "pb-broken"
-      ? cronPlaybook({ id: "pb-broken", nextRunAt: null, triggerConfig: { expression: "0 0 30 2 *" } })
-      : cronPlaybook({ nextRunAt: null }));
+    const broken = cronPlaybook({ id: "pb-broken", nextRunAt: null, triggerConfig: { expression: "0 0 30 2 *" } });
+    const valid = cronPlaybook({ nextRunAt: null });
+    mocks.playbookFindMany.mockResolvedValueOnce([broken, valid]);
+    mocks.playbookFindUnique.mockImplementation(async ({ where }: { where: { id: string } }) => where.id === broken.id ? broken : valid);
 
     await expect(initializeUnscheduledCronPlaybooks(now)).resolves.toBe(1);
 
-    expect(mocks.playbookUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.playbookUpdateMany).toHaveBeenCalledTimes(2);
+    expect(mocks.playbookUpdateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "pb-broken", nextRunAt: null }),
+      data: { nextRunAt: null, triggerConfig: { expression: "0 0 30 2 *", parkedCronExpression: "0 0 30 2 *" } },
+    });
     expect(mocks.playbookUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ id: "pb-cron" }),
     }));
+  });
+
+  it.each(["dispatch", "initialize"])('parks once during %s; three unchanged sweeps take no locks and never reparse or write', async (first) => {
+    const expression = "  61   3 *  * * ";
+    const row: CronSchedule & { id: string; updatedAt: Date } = { id: "pb-cron", updatedAt: dueAt,
+      nextRunAt: first === "dispatch" ? dueAt : null, triggerConfig: { expression } };
+    mocks.playbookFindUnique.mockImplementation(() => ({ ...cronPlaybook(), ...row }));
+    mocks.playbookFindMany.mockImplementation(() => row.nextRunAt ? [] : [{ id: row.id, triggerConfig: row.triggerConfig }]);
+    mocks.playbookUpdateMany.mockImplementation(({ data }) => { Object.assign(row, data); return { count: 1 }; });
+
+    if (first === "dispatch") {
+      await expect(dispatchDueCronPlaybook({ playbookId: row.id, dueAt, now })).resolves.toEqual({ dispatched: false, advanced: false, invalidSchedule: true });
+    } else {
+      await expect(initializeUnscheduledCronPlaybooks(now)).resolves.toBe(0);
+    }
+    expect(row).toMatchObject({ nextRunAt: null, triggerConfig: { expression, parkedCronExpression: "61 3 * * *" } });
+    expect(mocks.playbookUpdateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ updatedAt: row.updatedAt }) }));
+    // Read the persisted marker on each sweep, including after a cosmetic whitespace change by a legacy writer.
+    row.triggerConfig.expression = "61 3  * * *";
+    for (let tick = 1; tick <= 3; tick++) {
+      await expect(initializeUnscheduledCronPlaybooks(new Date(now.getTime() + tick * 60_000))).resolves.toBe(0);
+    }
+    expect(mocks.tryAcquireAdvisoryLock).toHaveBeenCalledTimes(1);
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(computeNextPlaybookCronRun).toHaveBeenCalledTimes(1);
+    expect(mocks.playbookUpdateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.warn).toHaveBeenCalledTimes(1);
+    expect(mocks.queuePlaybookRunWithClient).not.toHaveBeenCalled();
+
+    // A new expression must recover even if a legacy writer did not know to clear the marker.
+    row.triggerConfig.expression = "0 3 * * *";
+    await expect(initializeUnscheduledCronPlaybooks(now)).resolves.toBe(1);
+    const next = new Date("2026-08-21T19:00:00.000Z");
+    expect(row.nextRunAt).toEqual(next);
+    expect(row.triggerConfig).toEqual({ expression: "0 3 * * *" });
+    await expect(dispatchDueCronPlaybook({ playbookId: row.id, dueAt: next, now: next })).resolves.toEqual({ dispatched: true, advanced: true });
+    expect(mocks.queuePlaybookRunWithClient).toHaveBeenCalledTimes(1);
+  });
+
+  it("rechecks the parked revision under the lock if another tick parked it after discovery", async () => {
+    const expression = "61 3 * * *";
+    mocks.playbookFindMany.mockResolvedValueOnce([{ id: "pb-cron", triggerConfig: { expression } }]);
+    mocks.playbookFindUnique.mockResolvedValueOnce(cronPlaybook({ nextRunAt: null, triggerConfig: { expression, parkedCronExpression: expression } }));
+    await expect(initializeUnscheduledCronPlaybooks(now)).resolves.toBe(0);
+    expect(computeNextPlaybookCronRun).not.toHaveBeenCalled();
+    expect(mocks.playbookUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.warn).not.toHaveBeenCalled();
   });
 
   it("one failing due playbook does not stop the dispatch of the others", async () => {
@@ -190,7 +248,8 @@ describe("Playbook automatic trigger dispatch", () => {
 
     mocks.playbookFindMany.mockReset();
     mocks.playbookFindUnique.mockImplementation(async ({ where }: { where: { id: string } }) => cronPlaybook({ id: where.id, nextRunAt: null }));
-    mocks.playbookFindMany.mockResolvedValueOnce(firstPage.map(({ id }) => ({ id }))).mockResolvedValueOnce([{ id: "pb-0500" }]);
+    const triggerConfig = { expression: "0 3 * * *" };
+    mocks.playbookFindMany.mockResolvedValueOnce(firstPage.map(({ id }) => ({ id, triggerConfig }))).mockResolvedValueOnce([{ id: "pb-0500", triggerConfig }]);
     await expect(initializeUnscheduledCronPlaybooks(now)).resolves.toBe(501);
     const initializeQueries = mocks.playbookFindMany.mock.calls.map((call) => call[0] as { where: { id?: unknown }; cursor?: unknown; skip?: unknown });
     expect(initializeQueries).toHaveLength(2);

@@ -83,6 +83,13 @@ describe("useAutomationMode", () => {
 		expect(result.current.fullAutoDialogOpen).toBe(false);
 	});
 
+	it("caps a submitted Full auto duration at the page's current limit", async () => {
+		const { result } = setup(conv(), { ...allModes, maxFullAutoTtlMinutes: 60 });
+		act(() => { result.current.requestMode("FULL_AUTO"); });
+		await act(async () => { await result.current.confirmFullAuto(10_080); });
+		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "FULL_AUTO", automationModeTtlMinutes: 60 }]]);
+	});
+
 	it("keeps the dialog open when the server refuses Full auto", async () => {
 		fetchMock.mockRejectedValueOnce(new Error("forbidden"));
 		const { result, addToast } = setup(conv());

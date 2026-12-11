@@ -17,7 +17,7 @@ const {
   lockStorageFileOverwriteMock,
   transactionMock,
   mediaDeleteManyMock,
-  fileEntryDeleteManyMock,
+  fileEntryDeleteManyMock, readEntryMock,
   deleteBackingObjectMock, renameBackingObjectMock,
 } = vi.hoisted(() => ({
   lockedRowsMock: vi.fn(),
@@ -26,6 +26,7 @@ const {
   transactionMock: vi.fn(function<T>(this: unknown, callback: (tx: unknown) => T) { return callback(this); }),
   mediaDeleteManyMock: vi.fn(),
   fileEntryDeleteManyMock: vi.fn().mockResolvedValue({ count: 1 }),
+  readEntryMock: vi.fn().mockResolvedValue({ storageVersion: "linked-local:original" }),
   deleteBackingObjectMock: vi.fn(),
   renameBackingObjectMock: vi.fn(async (_input: { oldRelativePath: string }) => {}),
   requireApiSessionMock: vi.fn(),
@@ -48,6 +49,9 @@ vi.mock("@/lib/auth/authorization", () => ({
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: vi.fn() }));
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: lockStorageFileOverwriteMock }));
 vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: vi.fn().mockResolvedValue({ allowed: true }) }));
+vi.mock("@/lib/storage/archive-access", () => ({ assertNotRecycled: vi.fn() }));
+vi.mock("@/lib/storage/local-identity", () => ({ localPathVersion: async () => "original" }));
+vi.mock("@/lib/storage/linked-sftp-version", () => ({ linkedSftpVersion: async () => "linked-sftp:original" }));
 vi.mock("@/lib/storage/file-content", () => ({ storageFileNodeSelect: { id: true, driver: true, basePath: true }, streamStorageFile: async () => ({ size: 3, stream: Readable.from(["img"]), close: () => {} }) }));
 vi.mock("@/lib/storage/fs-backend", () => ({
   deleteBackingObject: deleteBackingObjectMock, renameBackingObject: renameBackingObjectMock, moveBackingObject: vi.fn(),
@@ -70,7 +74,7 @@ vi.mock("@/lib/db", () => ({
     },
     storageNode: { findFirst: nodeFindFirstMock },
     mediaItem: { deleteMany: mediaDeleteManyMock },
-    fileEntry: { findFirst: vi.fn().mockResolvedValue({ id: "uploaded" }), deleteMany: fileEntryDeleteManyMock },
+    fileEntry: { findFirst: readEntryMock, deleteMany: fileEntryDeleteManyMock },
     $queryRaw: (sql: TemplateStringsArray) => sql.join("").includes("FROM image_uploads") ? lockedRowsMock() : [{ id: "team_1" }],
     $transaction: transactionMock,
   },
@@ -282,8 +286,8 @@ describe("/api/images/batch", () => {
 
     const response = await postBatch({ action: "delete", ids: ["uploaded", "published", "elsewhere", "plain"] });
 
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({ deleted: 4, filesDeleted: 4, failedFileIds: [] });
+    expect(response.status).toBe(207);
+    await expect(response.json()).resolves.toEqual({ deleted: 4, filesDeleted: 4, failedFileIds: [], linkedCleanupFailures: ["elsewhere"], cleanupPending: true });
     // Only nodes the caller's team can reach are looked at, and locks are acquired in canonical order before reading StorageNode.
     expect(lockStorageFileOverwriteMock.mock.calls).toEqual([
       ["node_1", "photos/1111.png"],
@@ -306,12 +310,14 @@ describe("/api/images/batch", () => {
     imageDeleteManyMock.mockResolvedValueOnce({ count: 1 });
     unlinkMock.mockResolvedValue(undefined);
     nodeFindFirstMock.mockResolvedValueOnce({ id: "node_1", teamId: "team_1", driver: "SFTP", basePath: "/srv/files" });
+    readEntryMock.mockResolvedValueOnce({ storageVersion: "linked-sftp:original" });
     deleteBackingObjectMock.mockRejectedValueOnce(new Error("connection refused"));
 
     const response = await postBatch({ action: "delete", ids: ["uploaded"] });
 
     // The image is deleted; what is left is a file to clean up.
     expect(response.status).toBe(207);
+    expect(deleteBackingObjectMock).toHaveBeenCalledWith(expect.objectContaining({ relativePath: expect.stringMatching(/^photos\/\.vch-backup-/) }));
     await expect(response.json()).resolves.toEqual({ deleted: 1, filesDeleted: 1, failedFileIds: [], linkedCleanupFailures: ["uploaded"], cleanupPending: true });
   });
 

@@ -15,10 +15,8 @@ import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
 import { storageFileNodeSelect, streamStorageFile, writeStorageFileFromLocalPath, type StorageFileNode } from "@/lib/storage/file-content";
 import { matchTargetMode } from "@/lib/storage/local-permissions";
 import { localPathVersion, removeLocalVersion } from "@/lib/storage/local-identity";
-import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
-import { execRemoteCommand } from "@/lib/ssh/client";
+import { linkedSftpVersion } from "@/lib/storage/linked-sftp-version";
 import { sftpDeadline } from "@/lib/ssh/sftp-operations";
-import { shellQuote } from "@/lib/shell-quote";
 import { deleteBackingObject, moveBackingObject, renameBackingObject, resolveManagedLocalEntryPath, statBackingObject } from "@/lib/storage/fs-backend";
 
 type LinkedImage = { id: string; teamId: string | null; createdAt: Date; sizeBytes: number; checksum: string | null; storageKey: string; storageNodeId: string | null; relativePath: string | null };
@@ -29,14 +27,7 @@ async function linkedVersion(node: StorageFileNode, relativePath: string) {
     const version = await localPathVersion(node.basePath, relativePath);
     return version ? `linked-local:${version}` : null;
   }
-  const { credentials, remotePath } = await resolveStorageRemotePath(node, relativePath);
-  if (credentials.windowsOpenSsh) return null;
-  // Some servers offer only the SFTP subsystem. An unmeasurable object can still be published,
-  // but its generation is unknown and cleanup must report that rather than unlink its successor.
-  const result = await execRemoteCommand({ ...credentials, timeout: 10_000, command:
-    `export LC_ALL=C TZ=UTC; cat /proc/sys/kernel/random/boot_id && stat --printf='%d:%i:%w:%s:%y' -- ${shellQuote(remotePath)}` }).catch(() => null);
-  if (result?.exitCode !== 0 || !/^[\da-f-]{36}\n\d+:\d+:\d{4}-/i.test(result.stdout)) return null;
-  return `linked-sftp:${createHash("sha256").update(result.stdout).digest("hex")}`;
+  return linkedSftpVersion(node, relativePath);
 }
 
 /** Measure the private upload, never a later occupant of its public name. */

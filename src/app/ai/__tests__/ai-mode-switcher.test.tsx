@@ -104,6 +104,18 @@ describe("AiFullAutoDialog", () => {
 		expect(onCancel).toHaveBeenCalled();
 	});
 
+	it("drops a selected week if refreshed capabilities shorten an open renewal dialog", () => {
+		const onConfirm = vi.fn();
+		const dialog = (max: number) => <AiFullAutoDialog open renewing busy={false} maxTtlMinutes={max} defaultTtlMinutes={Math.min(240, max)} allowCritical={false} pinnedServerCount={0} onCancel={vi.fn()} onConfirm={onConfirm} />;
+		const { rerender } = render(dialog(10_080));
+		fireEvent.click(screen.getByRole("button", { name: "7 天" }));
+		rerender(dialog(30));
+		expect(screen.queryByRole("button", { name: "7 天" })).not.toBeInTheDocument();
+		expect(screen.getByRole("button", { name: "30 分钟" })).toHaveAttribute("aria-pressed", "true");
+		fireEvent.click(screen.getByRole("button", { name: "开启 30 分钟" }));
+		expect(onConfirm).toHaveBeenCalledWith(30);
+	});
+
 	it("warns when no server is pinned", () => {
 		render(<AiFullAutoDialog open busy={false} maxTtlMinutes={60} defaultTtlMinutes={30} allowCritical pinnedServerCount={0} onCancel={vi.fn()} onConfirm={vi.fn()} />);
 		expect(screen.getByText("未固定服务器：AI 可以在你有权限的任意服务器上自动执行命令。")).toBeInTheDocument();

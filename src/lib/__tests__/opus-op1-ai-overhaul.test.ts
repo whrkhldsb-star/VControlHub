@@ -241,7 +241,7 @@ describe("1B Manual / Auto / Full auto, with PLAN_ONLY kept for stored conversat
 /* ── 1C Full auto that can finish the job ──────────────────────────── */
 
 describe("1C Full auto lasts long enough and does enough to finish a job, inside every hard limit", () => {
-  it("lasts up to seven days, four hours by default, in the service and in the request schemas", () => {
+  it("bounds grants by the configured ceiling while keeping the seven-day request limit and four-hour default", () => {
     expect(MAX_FULL_AUTO_TTL_MINUTES).toBe(10_080);
     expect(DEFAULT_FULL_AUTO_TTL_MINUTES).toBe(240);
     expect(FULL_AUTO_TTL_MAX_MINUTES).toBe(MAX_FULL_AUTO_TTL_MINUTES);
@@ -250,8 +250,12 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     expect(createConversationSchema.safeParse({ ...base, automationModeTtlMinutes: 10_081 }).success).toBe(false);
     expect(createConversationSchema.safeParse({ ...base, automationModeTtlMinutes: 4 }).success).toBe(false);
     expect(updateConversationSchema.safeParse({ automationMode: "FULL_AUTO", automationModeTtlMinutes: 1_440 }).success).toBe(true);
+    expect(updateConversationSchema.safeParse({ automationMode: "FULL_AUTO", automationModeTtlMinutes: 10_081 }).success).toBe(false);
     expect(updateConversationSchema.safeParse({ automationMode: "PLAN_ONLY" }).success).toBe(true);
-    expect(read("src/lib/ai/service-crud.ts")).toMatch(/Math\.min\(ttlMinutes \?\? DEFAULT_FULL_AUTO_TTL_MINUTES, MAX_FULL_AUTO_TTL_MINUTES\)/);
+    expect(limits.clampFullAutoTtlMinutes(10_080, 60)).toBe(60);
+    expect(limits.clampFullAutoTtlMinutes(undefined, 60)).toBe(60);
+    expect(limits.clampFullAutoTtlMinutes(undefined, 10_080)).toBe(240);
+    expect(limits.clampFullAutoTtlMinutes(20_000, 20_000)).toBe(10_080);
   });
 
   it("offers practical windows from half an hour to a week, and preselects the default", () => {
@@ -264,7 +268,7 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     // A default that is not offered: the longest window that does not exceed it.
     expect(defaultFullAutoTtl({ maxFullAutoTtlMinutes: 10_080, defaultFullAutoTtlMinutes: 300 })).toBe(240);
     expect(defaultFullAutoTtl({ maxFullAutoTtlMinutes: 60, defaultFullAutoTtlMinutes: 240 })).toBe(30);
-    expect(DEFAULT_AI_CAPABILITIES).toMatchObject({ maxFullAutoTtlMinutes: 10_080, defaultFullAutoTtlMinutes: 240 });
+    expect(DEFAULT_AI_CAPABILITIES).toMatchObject({ maxFullAutoTtlMinutes: 240, defaultFullAutoTtlMinutes: 240 });
   });
 
   it("names a window in hours and days, never 10080 minutes", () => {

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { createPortal } from "react-dom";
-import { useEffect, useState, useCallback, useRef, useLayoutEffect } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { useWsNotifications } from "@/lib/ws/use-ws-notifications";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
@@ -57,43 +57,50 @@ export function NotificationBell() {
 	}, []);
 
 	// WebSocket real-time updates
-	const { connected: wsConnected, lastNotification, unreadCount } = useWsNotifications();
+	const ws = useWsNotifications();
+	const { connected: wsConnected, lastNotification, unreadCount } = ws;
+	const wsReady = wsConnected && ws.hasInitialCount;
 
-	// Fallback: poll if WS not connected
-	const [polledUnread, setPolledUnread] = useState(0);
+	// A count belongs to this connection/readiness period. An authoritative frame, disconnect or
+	// reconnect invalidates it, but an ordinary notification carries no count and cannot supersede it.
+	const countEpoch = useMemo(() => ({ wsConnected, wsReady }), [wsConnected, wsReady]);
+	const [fallback, setFallback] = useState<{ epoch: typeof countEpoch; count: number } | null>(null);
+	const countRequest = useRef(0);
 	const refreshIntervalSeconds = useRefreshInterval(30);
-	const effectiveUnread = wsConnected ? unreadCount : polledUnread;
+	const effectiveUnread = !wsReady && fallback?.epoch === countEpoch ? fallback.count : unreadCount;
 
 	const fetchUnread = useCallback(async () => {
-		if (wsConnected) return; // WS handles it
+		if (wsReady) return;
+		const request = ++countRequest.current;
 		try {
 			const data = await csrfFetch("/api/notifications?countOnly=1");
-			setPolledUnread(data.unreadCount ?? 0);
+			if (request === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
 		} catch (error) {
-			setFeedback({ type: "error", message: getErrorMessage(error, t("notificationBell.error.load")) });
+			if (request === countRequest.current) setFeedback({ type: "error", message: getErrorMessage(error, t("notificationBell.error.load")) });
 		}
-	}, [t, wsConnected]);
+	}, [t, countEpoch, wsReady]);
 
 	const fetchList = useCallback(async () => {
+		const request = ++countRequest.current;
 		setFeedback(null);
 		try {
 			const data = await csrfFetch("/api/notifications");
 			setNotifications(data.notifications ?? []);
-			if (!wsConnected) setPolledUnread(data.unreadCount ?? 0);
+			if (!wsReady && request === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
 		} catch (err) {
 			setNotifications([]);
 			setFeedback({ type: "error", message: getErrorMessage(err, t("notificationBell.error.load")) });
 		}
-	}, [t, wsConnected]);
+	}, [t, countEpoch, wsReady]);
 
 	useEffect(() => {
-		if (isOpen || wsConnected || refreshIntervalSeconds <= 0 || document.hidden) return;
+		if (isOpen || wsReady || (!wsConnected && refreshIntervalSeconds <= 0) || document.hidden) return;
 		const timer = window.setTimeout(() => { void fetchUnread(); }, 0);
 		return () => window.clearTimeout(timer);
-	}, [fetchUnread, isOpen, wsConnected, refreshIntervalSeconds]);
+	}, [fetchUnread, isOpen, wsReady, wsConnected, refreshIntervalSeconds]);
 	useVisibilityInterval(
 		() => { void (isOpen ? fetchList() : fetchUnread()); },
-		!wsConnected && refreshIntervalSeconds > 0 ? refreshIntervalSeconds * 1000 : null,
+		!wsReady && refreshIntervalSeconds > 0 ? refreshIntervalSeconds * 1000 : null,
 	);
 
 	// Toast effect when new notification arrives via WS
@@ -165,8 +172,7 @@ export function NotificationBell() {
 		setFeedback(null);
 		try {
 			await csrfFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ markAllAsRead: true }) });
-			if (wsConnected) { /* WS will update count */ }
-			else { setPolledUnread(0); }
+			if (!wsReady) { ++countRequest.current; setFallback({ epoch: countEpoch, count: 0 }); }
 			setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
 		} catch (err) {
 			setFeedback({ type: "error", message: getErrorMessage(err, t("notificationBell.error.markAll")) });

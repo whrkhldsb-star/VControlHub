@@ -363,7 +363,13 @@ describe("Ops polish: a cron playbook missed by hours is not fired late", () => 
     db.playbook.findUnique.mockResolvedValue(cronRow({ triggerConfig: { expression: "61 3 * * *" } }));
     await expect(dispatchDueCronPlaybook({ playbookId: "pb", dueAt: due, now: late }))
       .resolves.toEqual({ dispatched: false, advanced: false, invalidSchedule: true });
-    expect(db.playbook.updateMany).toHaveBeenLastCalledWith({ where: expect.objectContaining({ id: "pb", nextRunAt: due }), data: { nextRunAt: null } });
+    expect(db.playbook.updateMany).toHaveBeenLastCalledWith({
+      where: expect.objectContaining({ id: "pb", nextRunAt: due }),
+      data: {
+        nextRunAt: null,
+        triggerConfig: { expression: "61 3 * * *", parkedCronExpression: "61 3 * * *" },
+      },
+    });
   });
 });
 

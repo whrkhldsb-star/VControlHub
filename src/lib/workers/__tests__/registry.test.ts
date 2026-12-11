@@ -1,5 +1,8 @@
 /** @vitest-environment node */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { computeLeaseMs } from "@/lib/job/lease";
+import { startMediaScanWorker, stopMediaScanWorker } from "@/lib/media/scan-job";
+vi.mock("@/lib/media/scan-job", () => ({ startMediaScanWorker: vi.fn(), stopMediaScanWorker: vi.fn() }));
 vi.mock("@/lib/files/operation-job", () => ({ startFileOperationWorker: vi.fn(async () => undefined), stopFileOperationWorker: vi.fn() }));
 
 /**
@@ -252,6 +255,7 @@ const EXPECTED_WORKER_IDS: WorkerId[] = [
   "traffic-sampling",
   "download-execution",
   "job-maintenance",
+  "media-scan",
   "itsm-outbound",
   "quick-service",
   "scheduled-task",
@@ -287,9 +291,20 @@ describe("worker registry", () => {
     }
   });
 
+  it("starts and stops the leased media.scan consumer", async () => {
+    vi.mocked(startMediaScanWorker).mockClear(); vi.mocked(stopMediaScanWorker).mockClear();
+    expect(WORKER_REGISTRY.find(w => w.id === "media-scan")?.jobType).toBe("media.scan");
+    expect(computeLeaseMs("media-scan")).toBe(300_000);
+    await startWorker("media-scan"); await startWorker("media-scan");
+    expect(startMediaScanWorker).toHaveBeenCalledOnce();
+    stopWorker("media-scan");
+    expect(stopMediaScanWorker).toHaveBeenCalledOnce();
+    expect(getWorkerStatuses().find(w => w.id === "media-scan")?.started).toBe(false);
+  });
+
   it("getWorkerStatuses reports every worker as not started initially", () => {
     const statuses = getWorkerStatuses();
-    expect(statuses).toHaveLength(24);
+    expect(statuses).toHaveLength(EXPECTED_WORKER_IDS.length);
     expect(statuses.every((s) => s.started === false)).toBe(true);
   });
 
@@ -338,7 +353,7 @@ describe("worker registry", () => {
     expect(result.started).not.toContain("backup");
     // Every worker except the injected failure should be reported started.
     const startedCount = getWorkerStatuses().filter((s) => s.started).length;
-    expect(startedCount).toBe(23);
+    expect(startedCount).toBe(EXPECTED_WORKER_IDS.length - 1);
   });
 
   it("startAllWorkers starts every worker once", async () => {

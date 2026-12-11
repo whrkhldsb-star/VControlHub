@@ -38,13 +38,18 @@ export type MetricMatchStateEntry = {
 
 export type MetricMatchState = Record<string, MetricMatchStateEntry>;
 
+/** Revision key for both valid and invalid expressions. Comparing one must not invoke the cron parser. */
+export function cronExpressionKey(raw: string): string {
+  return raw.trim().replace(/\s+/g, " ");
+}
+
 /**
  * Normalize and validate the product's documented five-field Cron format.
  * cron-parser also accepts six-field expressions, so field count is checked
  * explicitly before parsing.
  */
 export function normalizePlaybookCronExpression(raw: string): string {
-  const expression = raw.trim().split(/\s+/).filter(Boolean).join(" ");
+  const expression = cronExpressionKey(raw);
   if (expression.split(" ").length !== 5) {
     throw new Error("Cron expression must have 5 fields (minute hour day month weekday)");
   }
@@ -72,13 +77,20 @@ export function computeNextPlaybookCronRun(
   }).next().toDate();
 }
 
-export function isCronTriggerConfig(value: unknown): value is { expression: string } {
+/** The marker is not part of the editable trigger schema. Legacy JSON can hold arbitrary values here. */
+export type StoredCronTriggerConfig = { expression: string; parkedCronExpression?: unknown };
+
+export function isCronTriggerConfig(value: unknown): value is StoredCronTriggerConfig {
   return Boolean(
     value
       && typeof value === "object"
       && !Array.isArray(value)
       && typeof (value as { expression?: unknown }).expression === "string",
   );
+}
+
+export function isParkedCronRevision(config: StoredCronTriggerConfig): boolean {
+  return typeof config.parkedCronExpression === "string" && config.parkedCronExpression === cronExpressionKey(config.expression);
 }
 
 export function isMetricTriggerConfig(value: unknown): value is MetricTriggerConfig {

@@ -1,136 +1,120 @@
 "use client";
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { randomId } from "@/lib/ui/random-id";
 import { ActionButton } from "@/components/action-button";
 import { Spinner } from "@/components/ui-primitives";
+import type { MediaScanStatus } from "@/lib/media/scan-job";
 
-type Indexing = { directories: number; nodes: number; partial: boolean; errorCount: number; reasons?: string[] };
-type ScanResult = {
-  scanned: number;
-  upserted: number;
-  removed?: number;
-  created?: number;
-  updated?: number;
-  unchanged?: number;
-  byType?: { image: number; video: number; audio: number };
-  durationMs?: number;
-  /** The folder indexing done before the scan; partial when a limit was reached or a folder could not be listed. */
-  indexing?: Indexing;
-};
-
-/** The two stages, each its own request, so the button can say which one is under way (S3-6). */
-export type MediaScanStage = "indexing" | "scanning";
+const JOB_URL = "/api/media?job=1";
+const active = (job: MediaScanStatus | null) => job?.status === "PENDING" || job?.status === "RUNNING";
 
 export function MediaScanButton() {
+  const teamId = useSessionGate().currentTeamId ?? null;
+  return <ScopedScanButton key={JSON.stringify(teamId)} teamId={teamId} />;
+}
+
+function ScopedScanButton({ teamId }: { teamId: string | null }) {
   const { t } = useI18n();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [stage, setStage] = useState<MediaScanStage | null>(null);
-  const [startedAt, setStartedAt] = useState(0);
-  const [elapsed, setElapsed] = useState(0);
-  const [message, setMessage] = useState<string | null>(null);
-  const [details, setDetails] = useState<string | null>(null);
+  const [job, setJob] = useState<MediaScanStatus | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
-  const [partialNotice, setPartialNotice] = useState<string | null>(null);
-  const disabled = stage !== null || isPending;
+  const generation = useRef(0);
+  const requestKey = useRef<string | null>(null);
+  const followed = useRef<string | null>(null);
+  const apply = useCallback((next: MediaScanStatus | null) => {
+    setJob(next); setError(null);
+    if (active(next)) followed.current = next!.id;
+    else if (next?.status === "COMPLETED" && followed.current === next.id) {
+      followed.current = null;
+      startTransition(() => router.refresh());
+    }
+  }, [router]);
 
-  // A scan of a large library takes a while: say how long it has been running, once a second.
+  // Restore the latest full scan for this account AND selected customer. A slow initial read
+  // cannot replace a scan the user has since started. No browser storage holds another scope's result.
   useEffect(() => {
-    if (stage === null) return;
-    const timer = window.setInterval(() => setElapsed(Math.round((Date.now() - startedAt) / 1000)), 1000);
-    return () => window.clearInterval(timer);
-  }, [stage, startedAt]);
+    const current = generation.current, controller = new AbortController();
+    void csrfFetch<{ job: MediaScanStatus | null }>(JOB_URL, { signal: controller.signal, params: { scope: teamId ?? "__ALL__" } }).then(({ job }) => {
+      if (!controller.signal.aborted && generation.current === current) apply(job);
+    }).catch(err => {
+      if (!controller.signal.aborted && generation.current === current) setError(err instanceof Error ? err.message : t("mediaScanButton.error"));
+    });
+    return () => controller.abort();
+  }, [apply, teamId, t]);
+
+  const activeId = active(job) ? job!.id : null;
+  useEffect(() => {
+    if (!activeId) return;
+    const controller = new AbortController();
+    let timer: number;
+    async function poll() {
+      try {
+        const { job: next } = await csrfFetch<{ job: MediaScanStatus }>(`${JOB_URL}&id=${encodeURIComponent(activeId!)}`, { signal: controller.signal, params: { scope: teamId ?? "__ALL__" } });
+        if (controller.signal.aborted) return;
+        apply(next);
+        if (!active(next)) return;
+      } catch (err) {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : t("mediaScanButton.error"));
+        if (err instanceof Error && "status" in err && [401, 403, 404, 409].includes(Number(err.status))) { setJob(null); return; }
+      }
+      timer = window.setTimeout(() => { void poll(); }, 1_500);
+    }
+    void poll();
+    const clock = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => { controller.abort(); window.clearTimeout(timer); window.clearInterval(clock); };
+  }, [activeId, apply, t, teamId]);
 
   async function handleScan() {
-    const started = Date.now();
-    setStartedAt(started);
-    setElapsed(0);
-    setStage("indexing");
-    setMessage(null);
-    setDetails(null);
-    setError(null);
-    setPartialNotice(null);
+    ++generation.current;
+    setSubmitting(true); setError(null);
     try {
-      // Stage 1: index the storage folders, subfolders included, so the scan finds what nobody has opened.
-      const indexed = await csrfFetch<{ indexing?: Indexing }>("/api/media?scan=0", { method: "POST" });
-      // Stage 2: turn what the index holds into media entries.
-      setStage("scanning");
-      const result = await csrfFetch<ScanResult>("/api/media?index=0", { method: "POST" });
-      const indexing = indexed?.indexing ?? result.indexing;
-      // One sentence each: the removed count used to be a piece glued onto the end.
-      setMessage(
-        result.removed
-          ? t("mediaScanButton.summaryRemoved", { scanned: result.scanned, upserted: result.upserted, removed: result.removed })
-          : t("mediaScanButton.summary", { scanned: result.scanned, upserted: result.upserted }),
-      );
-      const seconds = Math.max(1, Math.round((Date.now() - started) / 1000));
-      setDetails(t("mediaScanButton.details", {
-        created: result.created ?? 0,
-        updated: result.updated ?? 0,
-        unchanged: result.unchanged ?? 0,
-        images: result.byType?.image ?? 0,
-        videos: result.byType?.video ?? 0,
-        audio: result.byType?.audio ?? 0,
-        folders: indexing?.directories ?? 0,
-        seconds,
-      }));
-      // The scan only finds what is indexed. When the indexing before it stopped early, say so: the list
-      // below is then not the whole library. Another root scan starts from the same place.
-      if (indexing?.partial) {
-        const bounded = !indexing.errorCount || indexing.reasons?.some(reason => reason !== "errors");
-        setPartialNotice([
-          bounded && t(indexing.reasons?.includes("depthLimit") ? "mediaScanButton.partialDepth" : "mediaScanButton.partialLimit", { directories: indexing.directories }),
-          indexing.errorCount > 0 && t("mediaScanButton.partialErrors", { directories: indexing.directories, errors: indexing.errorCount }),
-        ].filter(Boolean).join(" "));
-      }
-      startTransition(() => router.refresh());
-    } catch (scanError) {
-      setError(
-        scanError instanceof Error
-          ? scanError.message
-          : t("mediaScanButton.error"),
-      );
-    } finally {
-      setStage(null);
-    }
+      requestKey.current ??= randomId();
+      const { job } = await csrfFetch<{ job: MediaScanStatus }>(`${JOB_URL}&requestKey=${requestKey.current}`, { method: "POST", expectedTeamId: teamId });
+      requestKey.current = null;
+      followed.current = job.id; // A replay can already be complete after a lost response.
+      setNow(Date.now()); apply(job);
+    } catch (err) { setError(err instanceof Error ? err.message : t("mediaScanButton.error")); }
+    finally { setSubmitting(false); }
   }
+
+  const busy = submitting || !!activeId;
+  const stage = submitting ? "queued" : job?.stage;
+  const seconds = job ? Math.max(0, Math.round((now - Date.parse(job.startedAt)) / 1000)) : 0;
+  const result = !busy && job?.status === "COMPLETED" ? job.result : null;
+  const indexing = result?.indexing;
+  const issue = error ?? (job?.status === "FAILED" ? job.error ?? t("mediaScanButton.error") : job?.status === "CANCELLED" ? t("fileOperations.status.CANCELLED") : null);
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <ActionButton variant="outline"
-          onClick={handleScan}
-          disabled={disabled}>
-          {stage !== null
-            ? t("mediaScanButton.scanning")
-            : t("mediaScanButton.idle")}
+        <ActionButton variant="outline" onClick={handleScan} disabled={busy || isPending}>
+          {t(busy ? "mediaScanButton.scanning" : "mediaScanButton.idle")}
         </ActionButton>
-        {stage !== null ? (
-          <p role="status" aria-live="polite" className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
-            <Spinner size="sm" label={t("mediaScanButton.scanning")} />
-            <span>{t(stage === "indexing" ? "mediaScanButton.stage.indexing" : "mediaScanButton.stage.scanning", { seconds: elapsed })}</span>
-          </p>
-        ) : null}
-        {message && stage === null && (
-          <p role="status" className="text-sm text-[var(--success)]">
-            {message}
-          </p>
-        )}
+        {busy && <p role="status" className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
+          <Spinner size="sm" label={t("mediaScanButton.scanning")} />
+          <span>{stage === "queued" ? t("fileOperations.status.PENDING")
+            : t(stage === "indexing" ? "mediaScanButton.stage.indexing" : "mediaScanButton.stage.scanning", { seconds })}</span>
+        </p>}
+        {result && <p role="status" className="text-sm text-[var(--success)]">{t(result.removed ? "mediaScanButton.summaryRemoved" : "mediaScanButton.summary",
+          { scanned: result.scanned, upserted: result.upserted, removed: result.removed })}</p>}
       </div>
-      {details && stage === null && (
-        <p className="text-xs text-[var(--text-muted)]">{details}</p>
-      )}
-      {partialNotice && (
-        <p role="note" className="text-sm text-[var(--warning)]">
-          {partialNotice}
-        </p>
-      )}
-      {error && (
-        <p role="alert" className="text-sm text-[var(--danger)]">
-          {error}
-        </p>
-      )}
+      {result && <p className="text-xs text-[var(--text-muted)]">{t("mediaScanButton.details", {
+        created: result.created, updated: result.updated, unchanged: result.unchanged, images: result.byType.image, videos: result.byType.video,
+        audio: result.byType.audio, folders: indexing?.directories ?? 0, seconds: Math.max(1, Math.round(result.durationMs / 1000)),
+      })}</p>}
+      {indexing?.partial && <p role="note" className="text-sm text-[var(--warning)]">{[
+        indexing.reasons.includes("depthLimit") && t("mediaScanButton.partialDepth", { directories: indexing.directories }),
+        indexing.reasons.some(r => r === "timeLimit" || r === "directoryLimit") && t("mediaScanButton.partialLimit", { directories: indexing.directories }),
+        indexing.errorCount > 0 && t("mediaScanButton.partialErrors", { directories: indexing.directories, errors: indexing.errorCount }),
+      ].filter(Boolean).join(" ")}</p>}
+      {issue && <p role="alert" className="text-sm text-[var(--danger)]">{issue}</p>}
     </div>
   );
 }
