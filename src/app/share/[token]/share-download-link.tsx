@@ -30,6 +30,9 @@ export function ShareDownloadLink({ href, token, guarded, children, ...rest }: {
     try {
       const response = await fetch(href, { method: "HEAD", credentials: "same-origin", cache: "no-store" });
       if (response.headers.get("x-share-locked") === "1") {
+        // A full page load on purpose: the download route answers a followed link with a 303 to this same URL,
+        // so both paths land on the server-rendered password form.
+        // eslint-disable-next-line @next/next/no-location-assign-relative-destination
         window.location.assign(`/share/${encodeURIComponent(token)}?relock=1`);
         return;
       }
