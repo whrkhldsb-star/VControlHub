@@ -14,9 +14,9 @@ import { Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
 import { createHash, randomUUID } from "node:crypto";
-import os from "node:os";
 import path from "node:path";
 
+const runtimeOs = () => process.getBuiltinModule("node:os");
 export const IS_WINDOWS = process.platform === "win32";
 
 /** Unit names rendered by the systemd installer, shared with the offline runbook. */
@@ -152,7 +152,7 @@ export function fileVersionDir(env) {
   const configured = (env.FILE_VERSION_DIR ?? "").trim();
   if (configured) return path.resolve(env.APP_DIR || process.cwd(), configured);
   return process.platform === "win32"
-    ? path.join(env.PROGRAMDATA ?? path.join(os.homedir(), "AppData", "Local"), "VControlHub", "file-versions")
+    ? path.join(env.PROGRAMDATA ?? path.join(runtimeOs().homedir(), "AppData", "Local"), "VControlHub", "file-versions")
     : "/var/lib/vcontrolhub/file-versions";
 }
 
@@ -358,7 +358,7 @@ function processIsAlive(pid) {
 
 function staleOwner(owner) {
   const pid = Number(owner.pid);
-  return owner.host === os.hostname() && Number.isInteger(pid) && pid > 0 && !processIsAlive(pid);
+  return owner.host === runtimeOs().hostname() && Number.isInteger(pid) && pid > 0 && !processIsAlive(pid);
 }
 
 async function lockOwner(lockDir) {
@@ -413,7 +413,7 @@ export async function acquireRestoreLock(appDir) {
     const token = randomUUID();
     try {
       await fs.writeFile(path.join(lockDir, "owner"),
-        `pid=${process.pid}\nhost=${os.hostname()}\nstartedAt=${new Date().toISOString()}\ntoken=${token}\n`,
+        `pid=${process.pid}\nhost=${runtimeOs().hostname()}\nstartedAt=${new Date().toISOString()}\ntoken=${token}\n`,
         { flag: "wx", mode: 0o600 });
     } catch (error) {
       await retireLock(lockDir);
@@ -424,7 +424,7 @@ export async function acquireRestoreLock(appDir) {
       if (released) return;
       released = true;
       const owner = await lockOwner(lockDir);
-      if (owner.token === token && owner.host === os.hostname() && owner.pid === String(process.pid)) {
+      if (owner.token === token && owner.host === runtimeOs().hostname() && owner.pid === String(process.pid)) {
         await retireLock(lockDir);
       }
     };
@@ -1227,7 +1227,7 @@ export async function verifyBackupPayload(type, archive, lease) {
     return;
   }
   if (type !== "FULL" || !databaseMember) throw new Error("Expected FULL archive with database.sql.gz");
-  const staging = await fs.mkdtemp(path.join(os.tmpdir(), "vch-drill-"));
+  const staging = await fs.mkdtemp(path.join(runtimeOs().tmpdir(), "vch-drill-"));
   try {
     await verifySqlGzip(await extractDatabaseMember(archive, staging, databaseMember, signal), signal);
   } finally {

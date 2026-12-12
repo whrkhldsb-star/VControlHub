@@ -13,6 +13,16 @@ type CheckStorageWrite = (input: {
 	operation: "write";
 }) => Promise<{ allowed: boolean }>;
 
+type ExecutionInput = {
+	actor?: SessionPayload | null;
+	createdBy: string | null | undefined;
+	teamId: string | null | undefined;
+	permission: Permission;
+	serverIds: string[];
+	/** A storage path the work writes to: the owner's path grants must still allow it. */
+	writesTo?: { storageNodeId: string; relativePath: string };
+};
+
 /** The creator's current session for the job's customer; null once it may no longer act. */
 export async function loadExecutionActor(createdBy: string | null | undefined, teamId: string | null | undefined) {
 	return createdBy ? loadJobOwnerSession(createdBy, teamId) : null;
@@ -29,15 +39,9 @@ export async function loadExecutionActor(createdBy: string | null | undefined, t
  * current session for the job's customer is loaded here.
  * Returns why the work must not run, or null when it may.
  */
-export async function executionRefusal(input: {
-	actor?: SessionPayload | null;
-	createdBy: string | null | undefined;
-	teamId: string | null | undefined;
-	permission: Permission;
-	serverIds: string[];
-	/** A storage path the work writes to: the owner's path grants must still allow it. */
-	writesTo?: { storageNodeId: string; relativePath: string };
-}, checkStorageWrite?: CheckStorageWrite): Promise<string | null> {
+export function executionRefusal(input: ExecutionInput & { writesTo?: never }): Promise<string | null>;
+export function executionRefusal(input: ExecutionInput, checkStorageWrite: CheckStorageWrite): Promise<string | null>;
+export async function executionRefusal(input: ExecutionInput, checkStorageWrite?: CheckStorageWrite): Promise<string | null> {
 	const actor = input.actor === undefined ? await loadExecutionActor(input.createdBy, input.teamId) : input.actor;
 	if (!actor) return t("backend.execution.ownerInactive");
 	if (!sessionHasPermission(actor, input.permission)) return t("backend.execution.permissionRevoked");

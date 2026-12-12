@@ -15,12 +15,13 @@ const repo = path.resolve(".");
 // tsx through node itself: the node_modules/.bin shim is a .cmd on Windows.
 const tsxCli = path.join(repo, "node_modules", "tsx", "dist", "cli.mjs");
 
+const eslint = new ESLint({ cwd: repo });
+async function errors(filePath: string, code: string) {
+  const [result] = await eslint.lintText(code, { filePath });
+  return result?.messages.filter((message) => message.severity === 2).map((message) => message.ruleId);
+}
+
 it("locks zero-debt rules in the production ESLint config without blocking canonical helpers or test imports", async () => {
-  const eslint = new ESLint({ cwd: repo });
-  const errors = async (filePath: string, code: string) => {
-    const [result] = await eslint.lintText(code, { filePath });
-    return result?.messages.filter((message) => message.severity === 2).map((message) => message.ruleId);
-  };
   const ui = 'import "@/app/page"; export * from "@/components/ui";';
   const helper = "export function isRecord() { return true; }";
   expect(await errors("src/lib/jobs/service.ts", `${ui} ${helper}`)).toEqual([
@@ -44,6 +45,23 @@ it("locks zero-debt rules in the production ESLint config without blocking canon
   expect(await errors("src/lib/jobs/err.ts", 'export const err = Object.assign(new Error("boom"), { code: "E" });')).toEqual([
     "no-restricted-syntax",
   ]);
+});
+
+it("keeps statically traceable OS paths out of production modules", async () => {
+  const rule = "project/no-static-os-paths";
+  const named = 'import { tmpdir as scratch } from "node:os"; export const dir = scratch();';
+  expect(await errors("src/lib/runtime/work-dirs.ts", named)).toEqual([rule]);
+  expect(await errors("src/app/api/files/route.ts", 'import { homedir } from "os"; export const dir = homedir();')).toEqual([rule]);
+  expect(await errors("src/components/card.tsx", 'import * as sys from "node:os"; export const info = sys.userInfo();')).toEqual([rule]);
+  expect(await errors("src/lib/type-guards.ts", 'import host from "os"; export const dir = host.tmpdir();')).toEqual([rule]);
+  expect(await errors("src/entry.cjs", 'const { tmpdir } = require("os"); tmpdir();')).toContain(rule);
+  expect(await errors("src/lib/docker/identity.ts", 'import os from "node:os"; export const name = os.hostname();')).toEqual([]);
+  for (const file of [
+    "src/lib/runtime/platform-paths.ts", "src/server.ts", "src/worker.ts", "src/ssh-ws-proxy.ts",
+    "src/ssh-ws-proxy/gateway.ts", "src/test/setup.ts", "src/lib/runtime/__tests__/scratch.test.ts",
+  ]) {
+    expect(await errors(file, named), file).toEqual([]);
+  }
 });
 
 describe.skipIf(!existsSync(tsxCli))("arch:check gate", () => {

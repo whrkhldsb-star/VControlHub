@@ -21,12 +21,11 @@
  * data volume. An explicit setting always wins.
  */
 import { accessSync, constants, mkdirSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 
 import { config } from "@/lib/config/env";
 
-import { defaultDataRoot, tempRoot } from "./platform-paths";
+import { defaultDataRoot, runtimeTempRoot, tempRoot } from "./platform-paths";
 
 const decided = new Map<string, string>();
 
@@ -70,5 +69,5 @@ export function uploadTmpDir(): string {
 
 /** Generated thumbnails; disposable, a miss regenerates (`MEDIA_THUMB_CACHE_DIR`). */
 export function thumbnailCacheDir(): string {
-	return workDir("thumbnails", config.media.thumbCacheDir, path.join(os.tmpdir(), "vcontrolhub-thumbnails"));
+	return workDir("thumbnails", config.media.thumbCacheDir, path.join(runtimeTempRoot(), "vcontrolhub-thumbnails"));
 }

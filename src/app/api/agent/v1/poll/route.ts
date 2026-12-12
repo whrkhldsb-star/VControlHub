@@ -88,8 +88,10 @@ export async function POST(request: Request) {
   }
   // A job claimed now would never run: its Agent is about to exit.
   if (parsed.data.stopping) return NextResponse.json({ pollAfterMs: 5_000, job: null });
-  const job = await claimNextServerAgentJob(agent.id, agent.agentTokenHash);
-  if (job) {
+  const claim = await claimNextServerAgentJob(agent.id, agent.agentTokenHash, { includeStatus: true });
+  if (claim.status === "invalid_credential") return unauthorizedAgent();
+  if (claim.status === "claimed") {
+    const { job } = claim;
     return NextResponse.json({ pollAfterMs: 0, job: { id: job.id, command: job.command, timeoutMs: job.timeoutMs } });
   }
   // Only an idle poll carries an update, so queued work is never held up by it.

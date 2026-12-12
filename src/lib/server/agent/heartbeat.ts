@@ -1,7 +1,9 @@
+import { sampledEndpoint, type HealthEndpoint } from "@/lib/alert/sample-binding";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { writeLatestMetrics } from "@/lib/public-status/latest-writer";
 import { normalizeServerMetrics } from "@/lib/public-status/normalize";
+import { SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
 import { isUsableMonitorOutput, parseMonitorScriptOutput } from "../monitor";
 import { AGENT_CAPABILITIES, AGENT_HEARTBEAT_WRITE_INTERVAL_MS, AGENT_METRICS_INTERVAL_SECONDS } from "./constants";
 
@@ -38,19 +40,19 @@ export async function updateServerAgentHeartbeat(input: {
     && current.agentLastError === lastError
     && current.agentCapabilities.length === capabilities.length
     && current.agentCapabilities.every((item, index) => item === capabilities[index]);
-  if (!unchanged || input.metricsRaw) {
-    const written = await prisma.server.updateMany({
+  const data = { agentLastSeenAt: now, agentVersion: version, agentCapabilities: capabilities, agentLastError: lastError };
+  const metricsRaw = input.metricsRaw?.slice(0, 64_000);
+  let endpoint: HealthEndpoint | undefined;
+  if (metricsRaw) {
+    // A later read could bind this sample to the new owner or a replacement Agent.
+    [endpoint] = await prisma.server.updateManyAndReturn({
       where: identity,
-      data: {
-        agentLastSeenAt: now,
-        agentVersion: version,
-        agentCapabilities: capabilities,
-        agentLastError: lastError,
-        ...(input.metricsRaw
-          ? { agentMetricsRaw: input.metricsRaw.slice(0, 64_000), agentMetricsAt: now }
-          : {}),
-      },
+      data: { ...data, agentMetricsRaw: metricsRaw, agentMetricsAt: now },
+      select: { teamId: true, enabled: true, ...SSH_ENDPOINT_IDENTITY_SELECT },
     });
+    if (!endpoint) return false;
+  } else if (!unchanged) {
+    const written = await prisma.server.updateMany({ where: identity, data });
     if (!written.count) return false;
   }
   // A Windows node is created "needs attention" until its Agent is in place
@@ -60,7 +62,7 @@ export async function updateServerAgentHeartbeat(input: {
     where: { ...identity, operatingSystem: "WINDOWS", onboardingStatus: "NEEDS_ATTENTION" },
     data: { onboardingStatus: "READY", onboardingLastError: null },
   });
-  if (input.metricsRaw) await recordAgentLatestMetrics(input.serverId, input.metricsRaw.slice(0, 64_000), now);
+  if (metricsRaw && endpoint) await recordAgentLatestMetrics(input.serverId, metricsRaw, now, endpoint);
   return true;
 }
 
@@ -69,20 +71,18 @@ export async function updateServerAgentHeartbeat(input: {
  * report is recorded as a collection failure, not as zeros; a failed write
  * only logs, the heartbeat itself has already been stored.
  */
-async function recordAgentLatestMetrics(serverId: string, raw: string, at: Date) {
+async function recordAgentLatestMetrics(serverId: string, raw: string, at: Date, endpoint: HealthEndpoint) {
   try {
     const metrics = parseMonitorScriptOutput(raw);
-    const usable = isUsableMonitorOutput(raw, metrics);
+    const sample = { serverId, [sampledEndpoint]: endpoint, checkedAt: at, intervalSeconds: AGENT_METRICS_INTERVAL_SECONDS };
     await writeLatestMetrics([
-      usable
+      isUsableMonitorOutput(raw, metrics)
         ? {
-            serverId,
-            checkedAt: at,
+            ...sample,
             online: true,
-            intervalSeconds: AGENT_METRICS_INTERVAL_SECONDS,
             metrics: { sampledAt: at, source: "agent", values: normalizeServerMetrics(metrics) },
           }
-        : { serverId, checkedAt: at, online: false, offlineReason: "collect_failed", intervalSeconds: AGENT_METRICS_INTERVAL_SECONDS },
+        : { ...sample, online: false, offlineReason: "collect_failed" },
     ]);
   } catch (error) {
     logger.warn("agent latest metric upsert failed", { serverId, error: error instanceof Error ? error.message : String(error) });

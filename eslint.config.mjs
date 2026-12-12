@@ -1,4 +1,5 @@
 import { defineConfig, globalIgnores } from "eslint/config";
+import { READ, ReferenceTracker } from "@eslint-community/eslint-utils";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 import reactHooks from "eslint-plugin-react-hooks";
@@ -7,6 +8,27 @@ import { CANONICAL_HELPERS, TRACKED_HELPERS } from "./scripts/arch/helpers.mjs";
 // Match the production scope of arch:check. Integration tests can import app routes.
 const nonProduction = ["src/test/**", "**/__tests__/**", "**/*.{test,spec}.*", "**/*.d.ts"];
 const extensions = "{js,jsx,mjs,cjs,ts,tsx,mts,cts}";
+
+// A named-import restriction alone misses `import os from "node:os"; os.tmpdir()`.
+// Track the imported binding so aliases are covered and os.hostname() stays legal.
+const osPaths = { tmpdir: { [READ]: true }, homedir: { [READ]: true }, userInfo: { [READ]: true } };
+const osModules = { os: osPaths, "node:os": osPaths };
+const noStaticOsPaths = {
+  meta: { type: "problem", schema: [] },
+  create(context) {
+    return {
+      Program(program) {
+        const tracker = new ReferenceTracker(context.sourceCode.getScope(program), { mode: "legacy" });
+        for (const { node } of [...tracker.iterateEsmReferences(osModules), ...tracker.iterateCjsReferences(osModules)]) {
+          context.report({
+            node,
+            message: "Use @/lib/runtime/platform-paths for host paths. Next's file tracer can scan the build user's entire profile.",
+          });
+        }
+      },
+    };
+  },
+};
 
 const persistenceImport = {
   regex: "^(?:@/lib/db|@prisma/client)(?:/|$)",
@@ -45,6 +67,21 @@ function syntaxRules({ allowedHelper, inLib = false } = {}) {
 const eslintConfig = defineConfig([
   ...nextVitals,
   ...nextTs,
+  {
+    files: [`src/**/*.${extensions}`],
+    ignores: [
+      ...nonProduction,
+      "src/lib/runtime/platform-paths.ts",
+      "src/server.ts",
+      "src/worker.ts",
+      "src/ssh-ws-proxy.ts",
+      "src/ssh-ws-proxy/**",
+    ],
+    // The tracker needs a global binding for CommonJS require calls, including in .cjs files.
+    languageOptions: { globals: { require: "readonly" } },
+    plugins: { project: { rules: { "no-static-os-paths": noStaticOsPaths } } },
+    rules: { "project/no-static-os-paths": "error" },
+  },
   {
     files: [`src/**/*.${extensions}`],
     ignores: nonProduction,

@@ -9,11 +9,21 @@ import {
   dockerEngineSocketPath,
   hubHostDockerSocketMount,
   relayTempDir,
+  runtimeHomeRoot,
+  runtimeTempRoot,
+  tempRoot,
 } from "@/lib/runtime/platform-paths";
 
 describe("platform-paths", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it("uses the running process's home and temp directories for native paths", () => {
+    expect(runtimeHomeRoot()).toBe(os.homedir());
+    expect(runtimeTempRoot()).toBe(os.tmpdir());
+    expect(tempRoot()).toBe(IS_WINDOWS ? os.tmpdir() : "/tmp");
   });
 
   describe("relayTempDir", () => {
@@ -21,7 +31,6 @@ describe("platform-paths", () => {
       vi.spyOn(process, "platform", "get").mockReturnValue("linux");
       vi.stubEnv("ARIA2_RPC_DIR", "");
       expect(relayTempDir("job_1")).toBe("/tmp/app-relay-job_1");
-      vi.unstubAllEnvs();
     });
 
     it("lives under ARIA2_RPC_DIR when it is set, because the daemon and the worker have separate /tmp", () => {
@@ -29,7 +38,6 @@ describe("platform-paths", () => {
       vi.stubEnv("ARIA2_RPC_DIR", "/var/lib/vcontrolhub/aria2");
       // path.join keeps the assertion independent of the host's separator (the Windows CI job runs this too).
       expect(relayTempDir("job_1")).toBe(path.join("/var/lib/vcontrolhub/aria2", "relay", "app-relay-job_1"));
-      vi.unstubAllEnvs();
     });
 
     it("uses the OS temp dir on Windows", () => {
@@ -38,7 +46,6 @@ describe("platform-paths", () => {
       // os.tmpdir() is the host's own temp dir, so assert the join rather
       // than separator properties that only hold on a real Windows host.
       expect(relayTempDir("job_1")).toBe(path.join(os.tmpdir(), "app-relay-job_1"));
-      vi.unstubAllEnvs();
     });
   });
 
@@ -48,13 +55,15 @@ describe("platform-paths", () => {
       expect(defaultDataRoot()).toBe("/var/lib/vcontrolhub");
     });
 
-    it("uses Program Data (not /var) on Windows", () => {
+    it.each([
+      ["D:\\Data", "D:\\Users", "D:\\Data"],
+      [undefined, "D:\\Users", "D:\\Users"],
+      [undefined, undefined, "C:\\ProgramData"],
+    ])("uses machine-wide Windows data with PROGRAMDATA=%s, ALLUSERSPROFILE=%s", (programData, allUsers, expected) => {
       vi.spyOn(process, "platform", "get").mockReturnValue("win32");
-      process.env.PROGRAMDATA = "C:\\ProgramData";
-      const root = defaultDataRoot();
-      expect(root.startsWith("C:")).toBe(true);
-      expect(root.endsWith("VControlHub")).toBe(true);
-      expect(root).not.toContain("var");
+      vi.stubEnv("PROGRAMDATA", programData);
+      vi.stubEnv("ALLUSERSPROFILE", allUsers);
+      expect(defaultDataRoot()).toBe(path.join(expected, "VControlHub"));
     });
   });
 

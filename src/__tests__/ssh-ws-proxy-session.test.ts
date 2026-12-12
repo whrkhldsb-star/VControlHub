@@ -257,14 +257,13 @@ it("limits each user's active terminals and releases slots after close", async (
 });
 
 it("limits total active terminals across different users", async () => {
+  vi.stubEnv("SSH_WS_MAX_CONNECTIONS", "100");
   const session = await state.verify();
   for (let i = 0; i < 64; i++) {
     state.handshakeUserId = `audit-user-${i}`;
     state.verify.mockResolvedValue({ ...session, userId: state.handshakeUserId });
     await connect();
   }
-  state.handshakeUserId = "audit-user-overflow";
-  state.verify.mockResolvedValue({ ...session, userId: state.handshakeUserId });
   const rejected = await connect(false);
   expect(rejected.close).toHaveBeenCalledWith(1013, expect.any(String));
   expect(state.clients.size).toBe(64);

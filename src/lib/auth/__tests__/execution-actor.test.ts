@@ -64,6 +64,7 @@ describe("executionRefusal", () => {
 
 	it("requires a live check for a storage target", async () => {
 		const input = { ...job, writesTo: { storageNodeId: "node-1", relativePath: "downloads" } };
+		// @ts-expect-error A storage write requires a checker, and untyped callers must still fail closed.
 		await expect(executionRefusal(input)).resolves.toBe("backend.execution.storageRevoked");
 		await expect(executionRefusal(input, mocks.assertStorageAccess)).resolves.toBeNull();
 	});

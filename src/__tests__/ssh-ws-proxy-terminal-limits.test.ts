@@ -235,6 +235,7 @@ it("says the account's terminal limit before closing for it, and the browser wai
 });
 
 it("says the gateway is full before closing for it", async () => {
+	vi.stubEnv("SSH_WS_MAX_CONNECTIONS", "100");
 	for (let i = 0; i < 64; i++) {
 		state.handshakeUserId = `gw-user-${i}`;
 		state.verify.mockResolvedValue(identity(state.handshakeUserId));
@@ -245,6 +246,30 @@ it("says the gateway is full before closing for it", async () => {
 	const refused = await connect();
 	expect(refused.close).toHaveBeenCalledWith(1013, "Terminal capacity reached");
 	expect(frames(refused).find((frame) => frame.type === "error")).toMatchObject({ fatal: true, data: expect.stringContaining("The terminal gateway is full") });
+});
+
+it("rechecks the configured socket limit when concurrent session checks finish out of order", async () => {
+	vi.stubEnv("SSH_WS_MAX_CONNECTIONS", "1");
+	const verifying = Promise.withResolvers<void>();
+	const delayed = Promise.withResolvers<ReturnType<typeof identity>>();
+	state.verify.mockImplementationOnce(() => {
+		verifying.resolve();
+		return delayed.promise;
+	});
+
+	const first = connect();
+	await verifying.promise;
+	const admitted = await connect();
+	expect(connected(admitted)).toBe(true);
+	delayed.resolve(identity("gw-user"));
+	const refused = await first;
+
+	expect(refused.close).toHaveBeenCalledWith(1013, "Terminal capacity reached");
+	expect(connected(refused)).toBe(false);
+	expect(state.streams).toHaveLength(1);
+	expect(state.clients.size).toBe(1);
+	admitted.close();
+	expect(connected(await connect())).toBe(true);
 });
 
 it("continues a shell after a network drop although the account's terminals are all still counted", async () => {

@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   agentJobCreate: vi.fn(),
   agentJobUpdateMany: vi.fn(),
   agentJobFindUnique: vi.fn(),
-  txJob: { updateMany: vi.fn(), findUnique: vi.fn() },
+  txJob: { updateMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -39,6 +39,7 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import {
   authenticateServerAgent,
+  claimNextServerAgentJob,
   completeServerAgentJob,
   executeCommandWithAgent,
   heartbeatServerAgentJob,
@@ -177,6 +178,16 @@ describe("server Agent authentication and routing", () => {
     expect(call.data.stdout).toHaveLength(8 * 1_048_576);
     expect(call.data.stderr).toHaveLength(8 * 1_048_576);
     expect(call.where).toEqual({ id: "job1", serverId: "srv1", status: "CANCELLED", completedAt: null });
+  });
+
+  it("distinguishes a revoked credential from a verified Agent with an empty queue", async () => {
+    mocks.liveAgentRows.mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: "srv1" }]);
+    mocks.txJob.findFirst.mockResolvedValueOnce(null);
+    await expect(claimNextServerAgentJob("srv1", "old", { includeStatus: true })).resolves.toEqual({ status: "invalid_credential" });
+    expect(mocks.txJob.updateMany).not.toHaveBeenCalled();
+    expect(mocks.txJob.findFirst).not.toHaveBeenCalled();
+    await expect(claimNextServerAgentJob("srv1", "current", { includeStatus: true })).resolves.toEqual({ status: "idle" });
+    expect(mocks.txJob.findFirst).toHaveBeenCalledOnce();
   });
 
   it("fences a result on the live Agent identity, in one transaction with both writes", async () => {

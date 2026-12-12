@@ -46,7 +46,7 @@ describe("POST /api/agent/v1/poll", () => {
     mocks.withRateLimit.mockResolvedValue({ allowed: true, retryAfterMs: 0, remaining: 239 });
     mocks.authenticateServerAgent.mockResolvedValue({ id: "srv1", agentTokenHash: "digest" });
     mocks.updateServerAgentHeartbeat.mockResolvedValue(true);
-    mocks.claimNextServerAgentJob.mockResolvedValue(null);
+    mocks.claimNextServerAgentJob.mockResolvedValue({ status: "idle" });
     mocks.completeServerAgentJob.mockResolvedValue(true);
     mocks.heartbeatServerAgentJob.mockResolvedValue({ ok: true, cancelled: false });
     mocks.agentSelfUpdateFor.mockReturnValue(null);
@@ -148,12 +148,22 @@ describe("POST /api/agent/v1/poll", () => {
     expect(mocks.claimNextServerAgentJob).not.toHaveBeenCalled();
   });
 
+  it("ends the poll with 401 before offering an update if the credential expires during claim", async () => {
+    mocks.claimNextServerAgentJob.mockResolvedValue({ status: "invalid_credential" });
+    mocks.agentSelfUpdateFor.mockReturnValue({ version: "9.9.9", script: "c2NyaXB0" });
+
+    const response = await POST(poll({ version: "1.5.0", capabilities: ["self-update"] }));
+
+    expect(mocks.claimNextServerAgentJob).toHaveBeenCalledWith("srv1", "digest", { includeStatus: true });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized agent" });
+    expect(mocks.agentSelfUpdateFor).not.toHaveBeenCalled();
+  });
+
   it("returns the next job with an immediate re-poll hint", async () => {
     mocks.claimNextServerAgentJob.mockResolvedValue({
-      id: "job-2",
-      command: "uptime",
-      timeoutMs: 30_000,
-      serverId: "srv1",
+      status: "claimed",
+      job: { id: "job-2", command: "uptime", timeoutMs: 30_000, serverId: "srv1" },
     });
 
     const response = await POST(poll({ version: "1.0.0" }));
@@ -177,7 +187,10 @@ describe("POST /api/agent/v1/poll", () => {
 
   it("never holds queued work back for an update", async () => {
     mocks.agentSelfUpdateFor.mockReturnValue({ version: "9.9.9", script: "c2NyaXB0" });
-    mocks.claimNextServerAgentJob.mockResolvedValue({ id: "job-3", command: "uptime", timeoutMs: 30_000, serverId: "srv1" });
+    mocks.claimNextServerAgentJob.mockResolvedValue({
+      status: "claimed",
+      job: { id: "job-3", command: "uptime", timeoutMs: 30_000, serverId: "srv1" },
+    });
 
     const json = await (await POST(poll({ version: "1.5.0", capabilities: ["self-update"] }))).json();
 

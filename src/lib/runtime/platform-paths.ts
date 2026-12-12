@@ -13,6 +13,21 @@ import path from "node:path";
 
 export const IS_WINDOWS = process.platform === "win32";
 
+// Next's file tracer evaluates direct os calls and can glob the build user's
+// entire profile when the checkout and the profile are on different drives.
+function runtimeOs(): typeof os {
+  // compat(remove by 2027-03-31): process doubles may omit getBuiltinModule.
+  return process.getBuiltinModule?.("node:os") ?? os;
+}
+
+export function runtimeTempRoot(): string {
+  return runtimeOs().tmpdir();
+}
+
+export function runtimeHomeRoot(): string {
+  return runtimeOs().homedir();
+}
+
 /**
  * Null device used for OpenSSH `UserKnownHostsFile=` and similar sink paths.
  * Windows OpenSSH resolves the DOS device name `NUL`; POSIX uses /dev/null.
@@ -67,7 +82,7 @@ export function isWindows(): boolean {
  * so the per-user temp directory is used instead.
  */
 export function tempRoot(): string {
-  return IS_WINDOWS ? os.tmpdir() : "/tmp";
+  return IS_WINDOWS ? runtimeTempRoot() : "/tmp";
 }
 
 /**
@@ -89,7 +104,7 @@ export function relayTempDir(taskId: string): string {
   const shared = process.env.ARIA2_RPC_DIR?.trim();
   if (shared) return path.join(shared, "relay", `app-relay-${taskId}`);
   return isWindows()
-    ? path.join(os.tmpdir(), `app-relay-${taskId}`)
+    ? path.join(runtimeTempRoot(), `app-relay-${taskId}`)
     : `/tmp/app-relay-${taskId}`;
 }
 
@@ -101,7 +116,7 @@ export function relayTempDir(taskId: string): string {
 export function defaultDataRoot(): string {
   return isWindows()
     ? path.join(
-        process.env.PROGRAMDATA ?? path.join(os.homedir(), "AppData", "Local"),
+        process.env.PROGRAMDATA ?? process.env.ALLUSERSPROFILE ?? "C:\\ProgramData",
         "VControlHub",
       )
     : "/var/lib/vcontrolhub";

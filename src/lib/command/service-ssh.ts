@@ -1,10 +1,9 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { getCommandRuntimeConfig } from "@/lib/settings/runtime";
 import { MAX_COMMAND_HEARTBEAT_MS } from "@/lib/settings/runtime-definitions";
-import { IS_WINDOWS, NULL_DEVICE } from "@/lib/runtime/platform-paths";
+import { IS_WINDOWS, NULL_DEVICE, runtimeTempRoot } from "@/lib/runtime/platform-paths";
 import { scanPinnedKnownHost } from "@/lib/ssh/known-hosts";
 import { runSshCommandProcess, type SshExecutionResult } from "./ssh-executor";
 import { runSsh2Command } from "./ssh2-executor";
@@ -100,7 +99,7 @@ function buildSshCommonArgs(target: SshTargetInput, pinned: { pin: string | unde
 
 /** Per-use temp dir that is always removed, even when the executor rejects. */
 async function withSshTempDir<T>(prefix: string, run: (tempDir: string) => Promise<T>): Promise<T> {
-  const tempDir = await mkdtemp(join(tmpdir(), prefix));
+  const tempDir = await mkdtemp(join(runtimeTempRoot(), prefix));
   try {
     return await run(tempDir);
   } finally {

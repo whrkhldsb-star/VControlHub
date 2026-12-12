@@ -1,3 +1,4 @@
+import type { ServerAgentJob } from "@prisma/client";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
 import { agentAttemptEpoch } from "@/lib/command/agent-attempt";
 import { prisma } from "@/lib/db";
@@ -31,14 +32,22 @@ export async function findLivePendingAgentJobId(
   return live[0]?.id;
 }
 
-export async function claimNextServerAgentJob(serverId: string, authenticatedHash: string) {
-  return prisma.$transaction(async (tx) => {
+type AgentJobClaim =
+  | { status: "invalid_credential" }
+  | { status: "idle" }
+  | { status: "claimed"; job: ServerAgentJob };
+
+// compat(remove by 2027-03-31): existing two-argument callers consume a nullable job.
+export function claimNextServerAgentJob(serverId: string, authenticatedHash: string): Promise<ServerAgentJob | null>;
+export function claimNextServerAgentJob(serverId: string, authenticatedHash: string, options: { includeStatus: true }): Promise<AgentJobClaim>;
+export async function claimNextServerAgentJob(serverId: string, authenticatedHash: string, options?: { includeStatus: true }) {
+  const result = await prisma.$transaction(async (tx): Promise<AgentJobClaim> => {
     const identity = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM servers WHERE id = ${serverId} AND "managementMode" = 'AGENT'
         AND enabled AND "agentTokenHash" = ${authenticatedHash}
         AND NOT EXISTS (SELECT 1 FROM teams WHERE id = servers."teamId" AND "deletedAt" IS NOT NULL)
       FOR SHARE`;
-    if (!identity.length) return null;
+    if (!identity.length) return { status: "invalid_credential" };
     const now = new Date();
     await tx.serverAgentJob.updateMany({
       where: {
@@ -90,7 +99,7 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
       const liveId = await findLivePendingAgentJobId(tx, serverId);
       next = liveId ? await tx.serverAgentJob.findFirst({ where: { id: liveId, status: "PENDING" } }) : null;
     }
-    if (!next || Date.now() - next.createdAt.getTime() > next.timeoutMs + AGENT_PENDING_GRACE_MS) return null;
+    if (!next || Date.now() - next.createdAt.getTime() > next.timeoutMs + AGENT_PENDING_GRACE_MS) return { status: "idle" };
     if (next.commandTargetId) {
       const target = await tx.commandTarget.findUnique({
         where: { id: next.commandTargetId, serverId, status: "RUNNING", commandRequest: { status: "RUNNING", executionEpoch: agentAttemptEpoch(next.id) } },
@@ -112,7 +121,7 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
           where: { id: next.id, status: "PENDING" },
           data: { status: request ? "FAILED" : "CANCELLED", exitCode: request ? 255 : 130, stderr, completedAt: now },
         });
-        return null;
+        return { status: "idle" };
       }
     }
     const claimed = await tx.serverAgentJob.updateMany({
@@ -123,7 +132,7 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
         leaseExpiresAt: new Date(now.getTime() + AGENT_JOB_HEARTBEAT_MS),
       },
     });
-    if (claimed.count !== 1) return null;
+    if (claimed.count !== 1) return { status: "idle" };
     if (next.commandTargetId) {
       const dispatched = await tx.commandTarget.updateMany({
         where: { id: next.commandTargetId, serverId, status: "RUNNING", commandRequest: { status: "RUNNING", executionEpoch: agentAttemptEpoch(next.id) } },
@@ -134,9 +143,11 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
           where: { id: next.id },
           data: { status: "CANCELLED", exitCode: 130, stderr: "Cancelled before Agent dispatch", completedAt: now, leaseExpiresAt: null },
         });
-        return null;
+        return { status: "idle" };
       }
     }
-    return next;
+    return { status: "claimed", job: next };
   });
+  if (options?.includeStatus) return result;
+  return result.status === "claimed" ? result.job : null;
 }

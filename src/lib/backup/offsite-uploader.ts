@@ -16,10 +16,10 @@ import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { createHash } from "node:crypto";
 import { ChecksumMismatchError, verifyRecordedChecksum } from "@/lib/crypto/sha256-file";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { config as appConfig } from "@/lib/config/env";
+import { runtimeTempRoot } from "@/lib/runtime/platform-paths";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -207,7 +207,7 @@ async function uploadLocked(input: PlatformUpload): Promise<OffsiteUploadResult>
 	try {
 		input.signal?.throwIfAborted();
 		if (shouldCompress && fileStat.size >= STREAM_COMPRESS_THRESHOLD_BYTES) {
-			const tempDir = await mkdtemp(path.join(tmpdir(), "vch-offsite-"));
+			const tempDir = await mkdtemp(path.join(runtimeTempRoot(), "vch-offsite-"));
 			tempGzPath = path.join(tempDir, `${record.id}.gz`);
 			const result = await compressFileToGz(fullPath, tempGzPath);
 			verifyRecordedChecksum(result.checksumSha256, record.checksumSha256);

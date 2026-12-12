@@ -16,7 +16,6 @@ import { SSH_MAX_MESSAGE_BYTES } from "./frames";
 import { HOST, PORT, SSH_WS_SECRET, logger } from "./runtime";
 import { endAllDetachedSessions, endAllShellsForShutdown } from "./shells";
 
-const MAX_WS_CONNECTIONS = config.ssh.wsMaxConnections;
 /**
  * Sockets whose session has been verified: only these count against the terminal limits. A socket that has
  * not authenticated yet (every upgrade starts as one) is bounded apart, so anyone able to open sockets can
@@ -32,6 +31,7 @@ const preAuthSockets = new PreAuthLimiter(MAX_PRE_AUTH_SOCKETS, MAX_PRE_AUTH_PER
 const PRE_AUTH_WINDOW_MS = 10_000;
 /** Terminals open at once in this process (all users). */
 const TERMINAL_CAPACITY = 64;
+const MAX_WS_CONNECTIONS = Math.min(config.ssh.wsMaxConnections, TERMINAL_CAPACITY);
 
 /** Hold one pre-auth slot until the socket closes or is admitted to the terminal pool. */
 export function reservePreAuthSlot(ws: WebSocket, req: IncomingMessage) {
@@ -47,7 +47,8 @@ export function reservePreAuthSlot(ws: WebSocket, req: IncomingMessage) {
 		authenticatedSockets.delete(ws);
 	});
 	return function admit() {
-		if (authenticatedSockets.size >= TERMINAL_CAPACITY) return false;
+		// Other upgrades can finish authentication while this socket waits for its session.
+		if (authenticatedSockets.size >= MAX_WS_CONNECTIONS) return false;
 		authenticatedSockets.add(ws);
 		clearTimeout(preAuthTimer);
 		releasePreAuth();
