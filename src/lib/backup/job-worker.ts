@@ -12,7 +12,7 @@ import {
 } from "@/lib/backup/service";
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
-import { ownsJobDetail } from "@/lib/job/detail-query";
+import { adoptOrVerifyDetailExecutor } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { poll } from "@/lib/job/poll";
 import { defineJob, type JobContext } from "@/lib/job/runner";
@@ -22,6 +22,7 @@ import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
 import { canCreatePlatformBackup } from "./service-crud";
 import { backupRecordDto } from "./record-dto";
+import { backupExecutor } from "./job-link";
 import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
 
 /** The offsite prune is platform-wide; keep it to one run per day across retention tasks. */
@@ -179,7 +180,9 @@ async function createBackup({ job, claim, signal, reportProgress }: JobContext) 
   const payload = parseCreatePayload(job.payload);
   const session = workerSession(job, payload.teamId);
   const record = await getBackupRecord(payload.backupId, session);
-  if (!record || !ownsJobDetail(job, record)) return { terminalError: "Backup record not found or outside job team scope" };
+  if (!record || !await adoptOrVerifyDetailExecutor(job, record, backupExecutor)) {
+    return { terminalError: "Backup record not found or outside job team scope" };
+  }
 
   await reportProgress(`Running ${record.type} backup`);
   const backup = await runExistingBackupRecord({

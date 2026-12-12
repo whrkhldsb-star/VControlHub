@@ -4,7 +4,7 @@ import { JobStatus, Prisma } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
-import { currentDetailAttempt, ownsJobDetail } from "@/lib/job/detail-query";
+import { adoptOrVerifyDetailExecutor, currentDetailAttempt, ownsJobDetail } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob, pruneTerminalJobsByType } from "@/lib/job/service";
@@ -13,7 +13,7 @@ import { failRelayTask, reconcileStaleRunningDownloadTasks } from "./reconcile";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
 import { downloadNotificationSource, deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { downloadWriteCapacity } from "./write-capacity";
-import { attachDownloadJob, DOWNLOAD_EXECUTION_JOB_TYPE } from "./job-link";
+import { attachDownloadJob, downloadExecutor, DOWNLOAD_EXECUTION_JOB_TYPE } from "./job-link";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
@@ -215,7 +215,9 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     const task = await loadTaskRow(payload.taskId);
     signal.throwIfAborted();
     if (!task) return { terminalError: `Download task ${payload.taskId} does not exist` };
-    if (!ownsJobDetail(job, task)) return { terminalError: "Download executor no longer owns this task" };
+    if (!await adoptOrVerifyDetailExecutor(job, task, downloadExecutor)) {
+      return { terminalError: "Download executor no longer owns this task" };
+    }
     // Reconciliation only visits running tasks. Fail a task that cannot start here.
     if (!task.server) {
       await failTaskBeforeStart(taskId, job.id, t("backend.downloads.taskServerMissing"));

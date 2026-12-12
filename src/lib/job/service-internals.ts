@@ -37,11 +37,7 @@ export async function recordJobEventWithClient(
     safeRecordJobEvent(input);
     return;
   }
-  try {
-    await recordJobEvent(input, client);
-  } catch (err) {
-    logger.error("recordJobEvent failed inside transaction", err);
-  }
+  await recordJobEvent(input, client);
 }
 
 export type JobPayload = Prisma.InputJsonValue;

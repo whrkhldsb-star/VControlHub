@@ -1,15 +1,14 @@
 import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
-import { CommandRequestStatus, DownloadTaskStatus, JobStatus, Prisma, SyncJobStatus, type Job } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 
-import { playbookTeamWhere, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
+import { playbookTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { mayCancelCommandRequest } from "@/lib/command/review-scope";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
-import { canReadCommandBody, RECENT_COMMAND_LOG_LIMIT, resolveCommandBodyOwners, withVisibleCommandLogs } from "@/lib/command/visibility";
+import { canReadCommandBody, resolveCommandBodyOwners, withVisibleCommandLogs } from "@/lib/command/visibility";
 import { fetchTargetOutputTails, type OutputTail } from "@/lib/command/target-output";
 import { maskCommandOutput } from "@/lib/command/output-masker";
-import { downloadDriveSelect, resolveTaskDrive } from "@/lib/downloads/destination";
-import { filterSyncHistory, syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
+import { resolveTaskDrive } from "@/lib/downloads/destination";
 import { actorName } from "@/lib/ticket/timeline";
 import { prisma } from "@/lib/db";
 import { getOperationTaskListLimit } from "@/lib/settings/runtime";
@@ -18,18 +17,10 @@ import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { localizeStoredSentence, localizeStoredText, localizeStructuredText } from "@/lib/i18n/stored-sentences";
 import { getJobTypeLabel } from "@/lib/i18n/domain-labels";
 import { commandRequestHref, deploymentRunHref } from "@/lib/ui/deep-links";
-import { detailVisibility, jobSearch } from "./detail-visibility";
+import { mapOperationStatus } from "./counts";
 import {
-  computeUnfilteredOperationTaskCounts,
-  deploymentStatusWhere,
-  evaluateDownloadTargetsReadable,
-  FOLDABLE_COMPLETED_JOB_TYPES,
-  KNOWN_RAW_STATUSES,
-  mapOperationStatus,
-  NOT_A_DEPLOYMENT_COMMAND,
-  rawStatusWhere,
-  type WhereClause,
-} from "./counts";
+  normalizeStatusFilter, normalizeTaskTypeFilter, readOperationTaskSources, type CommandTaskRow, type JobTaskRow,
+} from "./list-sources";
 import type {
   OperationTask,
   OperationTaskCounts,
@@ -43,44 +34,12 @@ import type {
   OperationTaskStatus,
 } from "./dto";
 
-type JobTaskRow = Job & {
-  foldedCount?: number;
-  creator?: { username: string; displayName: string | null } | null;
-  _count?: { events: number };
-};
-// Output columns are deliberately NOT selected here: stdout/stderr are capped
-// at 256 KB each by the command output limit, and a page of 200 requests used
-// to drag ~200 MB out of Postgres for a three-line preview. The bounded tails
-// are fetched separately by `fetchTargetOutputTails`.
-const commandTargetSelect = {
-  id: true, status: true, finishedAt: true, executionChannel: true, fallbackReason: true, outcomeUnknown: true,
-  server: { select: { name: true, teamId: true } },
-} satisfies Prisma.CommandTargetSelect;
-function commandTaskInclude(session: OperationTaskSessionScope) {
-  return {
-    requester: { select: { username: true, displayName: true } },
-    targets: { where: { server: serverTeamWhere(session) }, take: 2, orderBy: { finishedAt: "desc" }, select: commandTargetSelect },
-    executionLogs: { take: RECENT_COMMAND_LOG_LIMIT, orderBy: { createdAt: "desc" }, select: { serverId: true, summary: true } },
-    scheduledTaskRuns: { take: 1, select: { scheduledTask: { select: { name: true } } } },
-  } satisfies Prisma.CommandRequestInclude;
-}
-type CommandTaskRow = Prisma.CommandRequestGetPayload<{ include: ReturnType<typeof commandTaskInclude> }>;
 type SyncJobTaskRow = Prisma.SyncJobGetPayload<{ include: { creator: { select: { username: true; displayName: true } } } }>;
 type BackupTaskRow = Prisma.BackupRecordGetPayload<{ include: { creator: { select: { username: true; displayName: true } } } }>;
 type DeploymentTaskRow = Prisma.DeploymentRunGetPayload<{ include: { creator: { select: { username: true; displayName: true } }; template: { select: { name: true } }; commandRequest: { select: { status: true; workerId: true; workerHeartbeatAt: true; updatedAt: true } } } }>;
 
 function toIso(value: Date | string | null | undefined) {
   return value ? new Date(value).toISOString() : new Date(0).toISOString();
-}
-
-/** syncJobOperationStatus, inverted: IDLE is "pending" until the first run. */
-function syncStatusWhere(statuses: ReadonlySet<OperationTaskStatus>): WhereClause | null {
-  const clauses: WhereClause[] = [];
-  const nonIdle = Object.values(SyncJobStatus).filter((value) => value !== "IDLE" && statuses.has(mapOperationStatus(value)));
-  if (nonIdle.length) clauses.push({ status: { in: nonIdle } });
-  if (statuses.has("pending")) clauses.push({ status: "IDLE", lastSyncAt: null });
-  if (statuses.has("completed")) clauses.push({ status: "IDLE", lastSyncAt: { not: null } });
-  return clauses.length ? { OR: clauses } : null;
 }
 
 /**
@@ -142,16 +101,6 @@ function previewLines(parts: Array<string | null | undefined>) {
 
 function compactLogPreview(parts: Array<string | null | undefined>) {
   return previewLines(parts).map(shortenLogLine);
-}
-
-function normalizeStatusFilter(status: OperationTaskListFilters["status"]) {
-  if (!status) return null;
-  return new Set(Array.isArray(status) ? status : [status]);
-}
-
-function normalizeTaskTypeFilter(taskType: string | undefined) {
-  const value = taskType?.trim();
-  return value ? value : null;
 }
 
 function filterOperationTasks(tasks: OperationTask[], filters: OperationTaskListFilters) {
@@ -242,18 +191,7 @@ function summarizeOperationTaskFailures(tasks: OperationTask[], t: (key: string,
     .sort((a, b) => b.total - a.total || new Date(b.latestAt).getTime() - new Date(a.latestAt).getTime() || a.reason.localeCompare(b.reason));
 }
 
-/**
- * Caller identity is required, not optional: every `where` below is built from it,
- * and a missing session collapsed the team scope to `{}` — i.e. every tenant's
- * jobs, commands, downloads, backups and deployments in one list. The only
- * callers were the HTTP route and the page (both pass a session) plus tests.
- */
-export type OperationTaskSessionScope = {
-  userId: string;
-  roles: import("@/lib/auth/rbac").RoleKey[];
-  currentTeamId: string | null;
-  permissions?: import("@/lib/auth/rbac").Permission[];
-};
+export type OperationTaskSessionScope = TeamSession;
 
 export async function listOperationTaskResult(options: OperationTaskListOptions, session: OperationTaskSessionScope): Promise<OperationTaskListResult> {
   const configuredLimit = await getOperationTaskListLimit();
@@ -266,213 +204,12 @@ export async function listOperationTaskResult(options: OperationTaskListOptions,
   );
   const locale = await getServerLocale();
   const t = await serviceT(locale);
-  const teamScope = teamWhere(session);
-  const canReadTeamTasks = sessionHasPermission(session, "team:manage");
-  const scopedWhere = (ownerField: string): Record<string, unknown> => {
-    if (canReadTeamTasks) return teamScope;
-    return { AND: [teamScope, { [ownerField]: session.userId }] };
-  };
-
-  // Filters are pushed into every source query BEFORE `take`. Filtering the
-  // merged newest-N rows afterwards (as before) hid an old RUNNING/FAILED task
-  // behind any burst of newer ones. The in-memory filter below stays as the
-  // authoritative check. With the "attention" sort and no status filter, the
-  // attention rows of each source are fetched in addition to the newest rows
-  // so a long-stuck task is still ranked first — one pass per attention
-  // level, so a hundred newer pending tasks cannot push an older failure out
-  // of the candidates before the ranking sees it.
-  const requestedStatuses = normalizeStatusFilter(options.status);
-  const taskType = normalizeTaskTypeFilter(options.taskType);
-  const attentionLevels: Array<ReadonlySet<OperationTaskStatus>> = (["failed", "running", "pending"] as const)
-    .map((status) => new Set<OperationTaskStatus>([status]));
-  const statusPasses: Array<ReadonlySet<OperationTaskStatus> | null> = requestedStatuses
-    ? options.sort === "attention" ? [...requestedStatuses].map(status => new Set([status])) : [requestedStatuses]
-    : options.sort === "attention" ? [null, ...attentionLevels] : [null];
-  /** Run one source query per status pass and merge by id (newest first). */
-  async function fetchSource<T extends { id: string; createdAt: Date }>(
-    ownerField: string,
-    statusWhere: (statuses: ReadonlySet<OperationTaskStatus>) => WhereClause | null,
-    extraWhere: WhereClause | null,
-    run: (where: WhereClause) => Promise<T[]>,
-  ): Promise<T[]> {
-    if (extraWhere === null) return [];
-    const merged = new Map<string, T>();
-    for (const statuses of statusPasses) {
-      const status = statuses ? statusWhere(statuses) : {};
-      if (status === null) continue;
-      const parts = [scopedWhere(ownerField), status, extraWhere].filter((part) => Object.keys(part).length > 0);
-      for (const row of await run(parts.length <= 1 ? (parts[0] ?? {}) : { AND: parts })) merged.set(row.id, row);
-    }
-    return [...merged.values()].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  }
-  // Only jobs and backups carry a task type; other sources cannot match one.
-  const typedWhere = taskType ? { type: taskType } : {};
-  const untypedWhere = taskType ? null : {};
-  // ACLs and folding can discard a whole source page. Continue in the same
-  // stable database order until this source has enough distinct visible rows.
-  async function pageVisible<T extends { id: string }>(
-    read: (cursor?: string) => Promise<T[]>,
-    filter: (rows: T[]) => Promise<T[]>,
-  ) {
-    const result: T[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await read(cursor);
-      const rows = await filter(page);
-      result.push(...rows);
-      cursor = page.length === limit ? page.at(-1)?.id : undefined;
-    } while (cursor && result.length < limit);
-    return result;
-  }
-  const paging = (cursor?: string) => ({
-    take: limit, orderBy: [{ createdAt: "desc" as const }, { id: "desc" as const }],
-    ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-  });
-  async function readJobs(where: WhereClause) {
-    const visible = new Map<string, JobTaskRow>();
-    let cursor: string | undefined;
-    do {
-      const rows = await prisma.job.findMany({ where, ...paging(cursor),
-        include: { creator: { select: { username: true, displayName: true } }, _count: { select: { events: true } } } });
-      for (const row of rows) {
-        if (row.type === "archive-extraction-intent") continue;
-        if (row.status === "COMPLETED" && FOLDABLE_COMPLETED_JOB_TYPES.has(row.type)) {
-          const key = `fold:${row.type}`;
-          const representative = visible.get(key);
-          if (representative) representative.foldedCount = (representative.foldedCount ?? 1) + 1;
-          else visible.set(key, { ...row, foldedCount: 1 });
-        } else visible.set(row.id, row);
-      }
-      cursor = rows.length === limit ? rows.at(-1)?.id : undefined;
-    } while (cursor && visible.size < limit);
-    return [...visible.values()];
-  }
-  const canReadServers = !session || sessionHasPermission(session, "server:read");
-  const canApproveCommands = !session || sessionHasPermission(session, "command:approve");
+  const { jobs, commandRows, downloads, syncJobs, backups, deployments, unfilteredCounts,
+    canReadCommands, canReadServers, canApproveCommands } = await readOperationTaskSources(options, session, limit);
   const canCreateCommands = !session || sessionHasPermission(session, "command:create");
-  const canReadCommands = !session || sessionHasPermission(session, "command:read");
   const canReadBody = (requesterId: string | null | undefined) =>
     !session || canReadCommandBody(session.userId, requesterId === undefined ? session.userId : requesterId, canApproveCommands);
-  const mergeWhere = (base: WhereClause | null, extra: WhereClause | null): WhereClause | null => {
-    if (base === null || extra === null) return null;
-    const parts = [base, extra].filter((part) => Object.keys(part).length > 0);
-    if (parts.length === 0) return {};
-    return parts.length === 1 ? parts[0]! : { AND: parts };
-  };
-  const needle = options.q?.trim() || null;
-  const needleLower = needle?.toLowerCase() ?? "";
-  const ci = needle ? { contains: needle, mode: "insensitive" as const } : null;
-  const creatorCi = ci ? { OR: [{ username: ci }, { displayName: ci }] } : null;
-  const awaitingApproval = Boolean(options.awaitingApproval);
-
-  // Deduplicate across the whole requested status set, including separate attention passes.
-  const jobSearchWhere = jobSearch(needle);
-  const jobStatusWhere = (statuses: ReadonlySet<OperationTaskStatus>) => rawStatusWhere(statuses, Object.values(JobStatus), false);
-  const commandServerSearch = ci && canReadServers
-    ? (canApproveCommands
-      ? [{ targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }]
-      : [{ AND: [{ requesterId: session.userId }, { targets: { some: { server: { AND: [serverTeamWhere(session), { name: ci }] } } } }] }])
-    : [];
-  const commandSearchWhere: WhereClause = !ci || "command".includes(needleLower)
-    ? {}
-    : {
-      OR: [
-        { id: ci },
-        { title: ci },
-        { workerId: ci },
-        { requester: creatorCi },
-        { scheduledTaskRuns: { some: { scheduledTask: { name: ci } } } },
-        ...("scheduled".includes(needleLower) ? [{ scheduledTaskRuns: { some: {} } }] : []),
-        ...commandServerSearch,
-      ],
-    };
-  const downloadSearchWhere: WhereClause = !ci || "download".includes(needleLower)
-    ? {}
-    : { OR: [{ id: ci }, { fileName: ci }, { url: ci }, { progress: ci }, { creator: creatorCi }] };
-  const syncSearchWhere: WhereClause = !ci || "sync".includes(needleLower)
-    ? {}
-    : { OR: [{ id: ci }, { name: ci }, { lastSyncResult: ci }, { creator: creatorCi }] };
-  const backupSearchWhere: WhereClause = !ci || "backup".includes(needleLower)
-    ? {}
-    : { OR: [{ id: ci }, { type: ci }, { filePath: ci }, { creator: creatorCi }] };
-  const deploymentSearchWhere: WhereClause = !ci || "deployment".includes(needleLower)
-    ? {}
-    : { OR: [{ id: ci }, { template: { name: ci } }, { creator: creatorCi }, { commandRequest: { workerId: ci } }] };
-
-  const readJobsWhere = awaitingApproval ? null : mergeWhere(typedWhere, jobSearchWhere);
-  const selectedJobs = requestedStatuses ? mergeWhere(readJobsWhere, jobStatusWhere(requestedStatuses)) : readJobsWhere;
-  const details = detailVisibility(session, scopedWhere("createdBy"), selectedJobs ?? { id: { in: [] } });
-  const canReadStorage = sessionHasPermission(session, "storage:read");
-  const readStorage = !awaitingApproval && canReadStorage ? untypedWhere : null;
-  const readDownloadsWhere = mergeWhere(readStorage, downloadSearchWhere);
-  const readSyncWhere = mergeWhere(readStorage, syncSearchWhere);
-  const canReadDeployments = !session || sessionHasPermission(session, "deploy:read");
-  const readCommands = !session || sessionHasPermission(session, "command:read")
-    ? mergeWhere(
-      mergeWhere(mergeWhere(untypedWhere, awaitingApproval ? { status: "PENDING_APPROVAL" } : {}), commandSearchWhere),
-      // Listed once, as its deployment.
-      canReadDeployments ? NOT_A_DEPLOYMENT_COMMAND : {},
-    )
-    : null;
-  const canReadBackups = sessionHasPermission(session, "backup:read");
-  const readBackups = !awaitingApproval && canReadBackups ? mergeWhere(typedWhere, backupSearchWhere) : null;
-  const readDeployments = !session || sessionHasPermission(session, "deploy:read")
-    ? mergeWhere(
-      mergeWhere(
-        untypedWhere,
-        awaitingApproval
-          ? {
-              OR: [
-                { commandRequest: { status: "PENDING_APPROVAL" } },
-                { commandRequestId: null, status: "PENDING_APPROVAL" },
-              ],
-            }
-          : {},
-      ),
-      deploymentSearchWhere,
-    )
-    : null;
-
   const canViewStorageConnection = !session || sessionHasPermission(session, "storage:manage-node");
-  const [jobs, commandRows, downloads, syncJobs, backups, deployments, unfilteredCounts] = await Promise.all([
-    fetchSource("createdBy", jobStatusWhere, readJobsWhere, readJobs),
-    fetchSource("requesterId", (statuses) => rawStatusWhere(statuses, Object.values(CommandRequestStatus), false), readCommands, (where) =>
-      prisma.commandRequest.findMany({ where, take: limit, orderBy: { createdAt: "desc" }, include: commandTaskInclude(session) })),
-    fetchSource("createdBy", statuses => rawStatusWhere(statuses, Object.values(DownloadTaskStatus), false), readDownloadsWhere, where =>
-      pageVisible(cursor => prisma.downloadTask.findMany({
-        where: { ...where, ...details.download, server: serverTeamWhere(session) }, ...paging(cursor),
-        include: { creator: { select: { username: true, displayName: true } }, server: { select: {
-          storageNode: { select: downloadDriveSelect }, agentFileShares: { select: { node: { select: downloadDriveSelect } } },
-        } } },
-      }), async rows => {
-        const resolved = rows.map((task) => resolveTaskDrive(task));
-        const flags = await evaluateDownloadTargetsReadable(
-          resolved.map((task) => ({
-            targetPath: task.targetPath,
-            storageNode: task.server?.storageNode ?? null,
-          })),
-          session,
-        );
-        return resolved.filter((_, i) => flags[i]);
-      })),
-    fetchSource("createdBy", syncStatusWhere, readSyncWhere, where =>
-      pageVisible(cursor => prisma.syncJob.findMany({
-        where: { AND: [where, syncVisibility(session)] }, ...paging(cursor),
-        include: { creator: { select: { username: true, displayName: true } },
-          syncLogs: { orderBy: [{ startedAt: "desc" }, { id: "desc" }], take: 1, select: { errorMessage: true } } },
-      }), async rows => filterSyncHistory(rows.filter(await visibleSyncPaths(rows, session)), session))),
-    fetchSource("createdBy", (statuses) => rawStatusWhere(statuses, KNOWN_RAW_STATUSES, true), readBackups, (where) =>
-      prisma.backupRecord.findMany({ where: { ...where, ...details.backup }, ...paging(),
-        include: { creator: { select: { username: true, displayName: true } } } })),
-    fetchSource("createdBy", deploymentStatusWhere, readDeployments, (where) =>
-      prisma.deploymentRun.findMany({ where, take: limit, orderBy: { createdAt: "desc" }, include: { creator: { select: { username: true, displayName: true } }, template: { select: { name: true } }, commandRequest: { select: { status: true, workerId: true, workerHeartbeatAt: true, updatedAt: true } } } })),
-    computeUnfilteredOperationTaskCounts(session, scopedWhere, {
-      canReadCommands,
-      canReadStorage,
-      canReadBackups,
-      canReadDeployments,
-    }),
-  ]);
 
   // Whose text each command carries: its requester, except a deployment rollback
   // someone else started, whose text is the deployment author's (resolveCommandBodyOwners).

@@ -12,8 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * afterwards. Outside one, the write stays non-blocking so the hot enqueue path
  * is not slowed down.
  *
- * Both directions are asserted, plus the rule that a failure never propagates —
- * an audit-trail write must not fail the enqueue it is describing.
+ * A failed transaction write must reject the callback. Otherwise PostgreSQL
+ * can roll back a transition the caller believes committed.
  */
 const mocks = vi.hoisted(() => ({
 	recordJobEvent: vi.fn(),
@@ -79,13 +79,13 @@ describe("recordJobEventWithClient", () => {
 		expect(mocks.recordJobEvent.mock.calls[0]).toHaveLength(1);
 	});
 
-	it("swallows a failure inside a transaction so the enqueue still commits", async () => {
+	it("propagates a transaction event failure to the transaction owner", async () => {
 		mocks.recordJobEvent.mockRejectedValue(new Error("fk violation"));
 		const tx = { $kind: "tx" } as never;
-		await expect(recordJobEventWithClient(input, tx)).resolves.toBeUndefined();
+		await expect(recordJobEventWithClient(input, tx)).rejects.toThrow("fk violation");
 	});
 
-	it("swallows a failure on the non-transactional path too", async () => {
+	it("swallows a failure on the non-transactional path", async () => {
 		mocks.recordJobEvent.mockRejectedValue(new Error("db down"));
 		await expect(recordJobEventWithClient(input, undefined as never)).resolves.toBeUndefined();
 		// Let the rejection settle so it does not surface as an unhandled rejection.

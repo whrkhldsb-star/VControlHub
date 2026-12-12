@@ -13,7 +13,7 @@ import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
 import { completeDirectDownload } from "./direct-publication";
 import { enqueueDownloadExecutionJob } from "./execution-worker";
-import { findRunnableDownloadJob } from "./job-link";
+import { captureDownloadAttempt, findRunnableDownloadJob } from "./job-link";
 import { isMagnetLink, mapAria2RelayStatus, buildProgressText } from "./helpers";
 import { directProgress, probeDirectDownloadRemote } from "./reconcile";
 import { relayContentStatus } from "./relay-status";
@@ -129,6 +129,7 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
 
   if (action === "resume" && task.aria2Gid) {
     if (task.status === "PENDING" && relayPauseDeadline(task) <= Date.now()) return currentOutcome(true);
+    const attempt = await captureDownloadAttempt(task);
     try {
       await unpauseDownload(task.aria2Gid);
     } catch (err) {
@@ -142,13 +143,18 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     const receipt = relayState(task.transferManifest);
     const resumed = await prisma.$transaction(async tx => {
       const changed = await tx.downloadTask.updateMany({
-        where: { ...relaySnapshot, jobId: task.jobId, teamId: task.teamId },
+        where: { ...relaySnapshot, ...attempt.where },
         data: { status: "RUNNING", ...(task.status === "PENDING" ? { transferManifest: { ...receipt, deadline: Date.now() + 7200_000 } } : {}), progress: t("apiDownloads.resuming", locale) },
       });
       if (!changed.count) return false;
-      const executor = await findRunnableDownloadJob(tx, task);
-      if (!executor) await enqueueDownloadExecutionJob({ taskId, previousJobId: task.jobId, mode: "aria2_relay", teamId: task.teamId, userId: task.createdBy,
-        storageNodeId: task.server.storageNode?.id }, tx);
+      const executor = await findRunnableDownloadJob(tx, attempt.detail);
+      if (!executor) {
+        // The winning update holds the row. Replace exactly the link that won the backfill race.
+        const previousJobId = attempt.detail.jobId === task.jobId ? task.jobId
+          : (await tx.downloadTask.findUniqueOrThrow({ where: { id: taskId }, select: { jobId: true } })).jobId;
+        await enqueueDownloadExecutionJob({ taskId, previousJobId, mode: "aria2_relay", teamId: task.teamId,
+          userId: task.createdBy, storageNodeId: task.server.storageNode?.id }, tx);
+      }
       return true;
     });
     if (!resumed) return currentOutcome(true);

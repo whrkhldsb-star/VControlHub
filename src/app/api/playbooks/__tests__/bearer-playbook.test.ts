@@ -20,7 +20,8 @@ vi.mock("@/lib/db", () => ({ prisma: {
     $queryRaw: async () => [{ id: "team1" }],
     playbook: { create: mocks.createPlaybook },
     playbookRun: { create: mocks.runCreate, update: mocks.runUpdate },
-    job: { create: mocks.jobCreate }, jobEvent: { create: vi.fn() },
+    job: { create: mocks.jobCreate },
+    jobEvent: { create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => ({ id: "evt1", ...data, createdAt: new Date() })) },
   }),
 } }));
 

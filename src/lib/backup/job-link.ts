@@ -1,4 +1,4 @@
-import type { BackupRecord, Prisma } from "@prisma/client";
+import { Prisma, type BackupRecord } from "@prisma/client";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { ConflictError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -6,10 +6,10 @@ import { cancelDetailExecutor, findDetailExecutor, type JobDetail } from "@/lib/
 import { enqueueJob } from "@/lib/job/service";
 import { BACKUP_CREATE_JOB_TYPE } from "./service-types";
 
-const executor = { type: BACKUP_CREATE_JOB_TYPE, payloadKey: "backupId" };
+export const backupExecutor = { type: BACKUP_CREATE_JOB_TYPE, payloadKey: "backupId", table: Prisma.sql`backup_records` };
 
 export function findBackupExecutor(tx: Prisma.TransactionClient, record: JobDetail) {
-  return findDetailExecutor(tx, record, executor);
+  return findDetailExecutor(tx, record, backupExecutor);
 }
 
 export async function enqueueBackupExecutor(
@@ -17,7 +17,7 @@ export async function enqueueBackupExecutor(
 ) {
   const teamId = backup.teamId ?? null;
   const job = await enqueueJob({
-    type: executor.type, title, createdBy, teamId, maxAttempts: 1,
+    type: backupExecutor.type, title, createdBy, teamId, maxAttempts: 1,
     payload: { backupId: backup.id, teamId, ...(scheduleId && { scheduleId }) },
   }, tx);
   const linked = await tx.backupRecord.updateMany({
@@ -31,7 +31,7 @@ export async function enqueueBackupExecutor(
 export function voidBackupAttempt(record: JobDetail, errorMessage: string, session?: TeamSession) {
   // The backup view includes platform records even with an admin's customer selector set.
   const scope = record.teamId === null && session && isGlobalTeamManager(session) ? { ...session, currentTeamId: null } : session;
-  return cancelDetailExecutor(record, executor, scope, async tx => {
+  return cancelDetailExecutor(record, backupExecutor, scope, async tx => {
     const changed = await tx.backupRecord.updateMany({
       where: { id: record.id, teamId: record.teamId, jobId: record.jobId, status: { in: ["PENDING", "FAILED"] } },
       data: { status: "VOIDED", errorMessage },

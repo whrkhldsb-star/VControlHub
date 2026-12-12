@@ -45,10 +45,22 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 	const owner = teamTasks ? Prisma.empty : Prisma.sql`AND t."createdBy" = ${session.userId}`;
 	const requester = teamTasks ? Prisma.empty : Prisma.sql`AND t."requesterId" = ${session.userId}`;
 	const since = new Date(now.getTime() - FAILED_TASK_WINDOW_MS);
+	const canReadStorage = sessionHasPermission(session, "storage:read");
+	const failedBackup = Prisma.sql`t.status IN ('FAILED','REJECTED','EXPIRED','ERROR')`;
 	const [latest] = await prisma.$queryRaw<{ id: string; count: number; source: string; title: string; taskType: string | null; updatedAt: Date }[]>`
-		WITH failures AS (
+		WITH visible_backups AS (
+			SELECT t.id, t."jobId", t.type, t."updatedAt", ${failedBackup} AS failed
+			FROM backup_records t WHERE ${sessionHasPermission(session, "backup:read")} ${customer} ${owner}
+		), scoped_downloads AS (
+			SELECT t."jobId" FROM download_tasks t JOIN servers s ON s.id = t."serverId"
+			WHERE ${canReadStorage} AND t."jobId" IS NOT NULL ${customer} ${owner} AND (${rawServerScope(session, "canRead")})
+		), failures AS (
 			SELECT t.id, t."updatedAt", 'job' AS source, t.title, t.type AS "taskType"
 			FROM jobs t WHERE t.status = 'FAILED' ${customer} ${owner}
+			AND (t.type <> 'backup.create' OR NOT EXISTS (
+				SELECT FROM visible_backups b WHERE b."jobId" = t.id AND (NOT b.failed OR b."updatedAt" BETWEEN ${since} AND ${now})
+			))
+			AND (t.type <> 'download.execute' OR NOT EXISTS (SELECT FROM scoped_downloads d WHERE d."jobId" = t.id))
 			UNION ALL
 			SELECT t.id, t."updatedAt", CASE WHEN s.id IS NULL THEN 'command' ELSE 'scheduled' END, coalesce(s.name,''), NULL
 			FROM command_requests t LEFT JOIN scheduled_task_runs run ON run."commandRequestId" = t.id
@@ -56,7 +68,7 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 			WHERE ${sessionHasPermission(session, "command:read")} AND t.status IN ('FAILED','REJECTED') ${customer} ${requester}
 			UNION ALL
 			SELECT t.id, t."updatedAt", 'backup', t.type::text || ' backup', t.type::text
-			FROM backup_records t WHERE ${sessionHasPermission(session, "backup:read")} AND t.status IN ('FAILED','REJECTED','EXPIRED','ERROR') ${customer} ${owner}
+			FROM visible_backups t WHERE t.failed
 			UNION ALL
 			SELECT t.id, coalesce(c."updatedAt",t."updatedAt"), 'deployment', tpl.name, NULL
 			FROM deployment_runs t JOIN command_templates tpl ON tpl.id = t."templateId"
@@ -69,25 +81,38 @@ export async function failedTaskSummary(session: TeamSession, now: Date) {
 	`;
 	let count = latest?.count ?? 0;
 	let newest = latest;
-	if (sessionHasPermission(session, "storage:read")) {
-		const scope = { ...activeCustomerTeamWhere(session), ...(!teamTasks && { createdBy: session.userId }), updatedAt: { gte: since, lte: now } };
+	if (canReadStorage) {
+		const ownerScope = { ...activeCustomerTeamWhere(session), ...(!teamTasks && { createdBy: session.userId }) };
+		const scope = { ...ownerScope, updatedAt: { gte: since, lte: now } };
+		const failedExecutor = { ...scope, type: "download.execute", status: "FAILED" as const };
 		const drive = { select: { id: true, basePath: true } } as const;
-		const observe = (id: string, updatedAt: Date, source: string, title: string) => {
+		const observe = (id: string, updatedAt: Date, source: string, title: string, taskType: string | null = null) => {
 			count++;
 			if (!newest || updatedAt > newest.updatedAt || (updatedAt.getTime() === newest.updatedAt.getTime() &&
 				(source < newest.source || (source === newest.source && id < newest.id)))) {
-				newest = { id, updatedAt, source, title, taskType: null, count: 1 };
+				newest = { id, updatedAt, source, title, taskType, count: 1 };
 			}
 		};
 		for (let after: string | undefined; ;) {
 			const rows = await prisma.downloadTask.findMany({
-				where: { ...scope, status: "FAILED", server: serverTeamWhere(session), ...(after && { id: { gt: after } }) },
-				select: { id: true, updatedAt: true, fileName: true, targetPath: true, agentStorageNodeId: true, directStorageNodeId: true,
+				where: { ...ownerScope, server: serverTeamWhere(session), ...(after && { id: { gt: after } }),
+					OR: [{ status: "FAILED", updatedAt: scope.updatedAt }, { job: { is: failedExecutor } }] },
+				select: { id: true, status: true, updatedAt: true, fileName: true, targetPath: true, agentStorageNodeId: true, directStorageNodeId: true,
+					job: { where: failedExecutor, select: { id: true, title: true, updatedAt: true, type: true } },
 					server: { select: { storageNode: drive, agentFileShares: { select: { node: drive } } } } },
 				take: 100, orderBy: { id: "asc" },
 			});
 			const allowed = await readableDownloadTargets({ ...session, username: "", mustChangePassword: false }, rows.map(row => resolveTaskDrive(row)));
-			rows.forEach((row, index) => { if (allowed[index]) observe(row.id, row.updatedAt, "download", row.fileName || row.id); });
+			// The SQL pass deferred these pairs until the directory grant was known.
+			// A private detail cannot suppress its independently visible failed job.
+			rows.forEach((row, index) => {
+				if (allowed[index] && row.status !== "FAILED") return;
+				if (allowed[index] && row.updatedAt >= since && row.updatedAt <= now) {
+					observe(row.id, row.updatedAt, "download", row.fileName || row.id);
+				} else if (row.job) {
+					observe(row.job.id, row.job.updatedAt, "job", row.job.title, row.job.type);
+				}
+			});
 			if (rows.length < 100) break;
 			after = rows.at(-1)!.id;
 		}

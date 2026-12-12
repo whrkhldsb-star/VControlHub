@@ -14,9 +14,8 @@ const logger = createLogger("job-events");
  * The operation-tasks center reads from here when the user opens the
  * "view events" dialog on a job row.
  *
- * Recording is best-effort: a failure to persist an event must not break the
- * surrounding business logic. The helper catches errors, logs them, and lets
- * the caller continue.
+ * Standalone writes are best effort. In a transaction the event and the
+ * transition commit together, so the transaction owner must see any failure.
  */
 
 export type JobEventType =
@@ -110,9 +109,8 @@ export async function recordJobEvent(
       createdAt: row.createdAt,
     };
   } catch (error) {
-    // Recording must never break the caller's flow. A failed event write
-    // usually means the job row was deleted (CASCADE) or a transient Prisma
-    // hiccup; either way, the durable job state is the source of truth.
+    // PostgreSQL rolls an aborted transaction back even when COMMIT is sent.
+    if (client !== prisma) throw error;
     logger.warn("failed to record job event", {
       jobId: input.jobId,
       type: input.type,

@@ -11,7 +11,7 @@ import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
 import { cleanupTemp } from "./execution";
 import { deriveDownloadFileNameFromUrl } from "./helpers";
-import { cancelDownloadAttempt } from "./job-link";
+import { cancelDownloadAttempt, captureDownloadAttempt } from "./job-link";
 import { reconcileDirectTask } from "./reconcile";
 import { reconcileTerminalRelay } from "./relay-cleanup";
 import { relayContentStatus } from "./relay-status";
@@ -83,11 +83,12 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     return finishCancel();
   }
 
+  const attempt = await captureDownloadAttempt(task);
   let status = task.status;
   let launch = task.transferManifest;
   if (status === "PENDING") {
     // A worker that has not claimed the task yet can no longer start it.
-    if (await cancelDownloadAttempt(task, session, reason, { status: "PENDING" })) return finishCancel();
+    if (await cancelDownloadAttempt(task, session, reason, { status: "PENDING" }, attempt)) return finishCancel();
     // The worker claimed it meanwhile: it may already be starting the
     // remote process, so cancel it as a running task.
     const current = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, relayMode: true, transferManifest: true } });
@@ -136,7 +137,10 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     }
   }
 
-  const cancelled = await cancelDownloadAttempt(task, session, reason, { status: { in: ["PENDING", "RUNNING"] } });
+  const cancelled = await cancelDownloadAttempt(task, session, reason, {
+    status: { in: ["PENDING", "RUNNING"] },
+    ...(launch != null && { transferManifest: { equals: launch } }),
+  }, attempt);
   if (!cancelled) {
     return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
   }

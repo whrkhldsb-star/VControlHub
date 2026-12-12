@@ -1,14 +1,14 @@
-import { CommandRequestStatus, type Prisma } from "@prisma/client";
+import { CommandRequestStatus, JobStatus, type Prisma } from "@prisma/client";
 
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { selectedDownloadDrive } from "@/lib/downloads/destination";
-import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
-import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
 import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
-import { detailVisibility } from "./detail-visibility";
+import { detailVisibility, evaluateDownloadTargetsReadable, jobDetailSelection, jobStatusOverrides } from "./detail-visibility";
 import type { OperationTaskCounts, OperationTaskStatus } from "./dto";
 import type { OperationTaskSessionScope } from "./service";
+
+export { evaluateDownloadTargetsReadable } from "./detail-visibility";
 
 // Both the list and its unfiltered counts must use the same status buckets and folding rules.
 export const FOLDABLE_COMPLETED_JOB_TYPES = new Set(["alert.evaluate"]);
@@ -72,60 +72,6 @@ export function deploymentStatusWhere(statuses: ReadonlySet<OperationTaskStatus>
   return clauses.length ? { OR: clauses } : null;
 }
 
-const STORAGE_CAPABILITY_BATCH_SIZE = 4_000;
-
-/**
- * Evaluate read accessibility for a batch of download tasks/tuples using a
- * single chunked `getStorageAccessCapabilities` call instead of per-row queries.
- * Invalid/null relative paths are rejected before batching.
- */
-export async function evaluateDownloadTargetsReadable(
-  items: Array<{
-    targetPath: string | null;
-    storageNode: { id: string; basePath: string } | null;
-  }>,
-  session: OperationTaskSessionScope,
-): Promise<boolean[]> {
-  if (items.length === 0) return [];
-  const fullSession = { username: "", mustChangePassword: false, ...session };
-  const resolved: Array<{ key: string; storageNodeId: string; relativePath: string } | null> =
-    items.map((item) => {
-      if (!item.storageNode || !item.targetPath) return null;
-      const relativePath = taskTargetRelativePath({
-        targetPath: item.targetPath,
-        server: { storageNode: item.storageNode },
-      });
-      if (relativePath === null) return null;
-      const key = getStorageAccessCapabilityKey({
-        storageNodeId: item.storageNode.id,
-        relativePath,
-      });
-      if (!key) return null;
-      return { key, storageNodeId: item.storageNode.id, relativePath };
-    });
-
-  const uniqueTargets = new Map<string, { storageNodeId: string; relativePath: string }>();
-  for (const entry of resolved) {
-    if (entry) uniqueTargets.set(entry.key, { storageNodeId: entry.storageNodeId, relativePath: entry.relativePath });
-  }
-  if (uniqueTargets.size === 0) {
-    return items.map(() => false);
-  }
-
-  const caps = new Map<string, { canRead: boolean }>();
-  const targetList = [...uniqueTargets.values()];
-  for (let i = 0; i < targetList.length; i += STORAGE_CAPABILITY_BATCH_SIZE) {
-    const chunk = targetList.slice(i, i + STORAGE_CAPABILITY_BATCH_SIZE);
-    const chunkCaps = await getStorageAccessCapabilities({
-      session: fullSession,
-      targets: chunk,
-    });
-    for (const [k, v] of chunkCaps) caps.set(k, v);
-  }
-
-  return resolved.map((entry) => Boolean(entry && caps.get(entry.key)?.canRead));
-}
-
 export async function computeUnfilteredOperationTaskCounts(
   session: OperationTaskSessionScope,
   scopedWhere: (ownerField: string) => Record<string, unknown>,
@@ -169,9 +115,22 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const countJobs = async () => {
+    // Most jobs can stay in the grouped query. Only differing linked statuses
+    // need the same per-reader decision (including path grants) as the list.
+    const links = jobDetailSelection(session, jobOwnerWhere);
+    const differences: Prisma.JobWhereInput[] = [];
+    for (const status of Object.values(JobStatus)) {
+      if (permissions.canReadStorage) differences.push({
+        type: "download.execute", status, downloadTask: { is: { status: { not: status } } },
+      });
+      if (permissions.canReadBackups) differences.push({
+        type: "backup.create", status, backupRecord: { is: { status: { not: status } } },
+      });
+    }
     const groups = await prisma.job.groupBy({
       by: ["status", "type"],
-      where: { AND: [jobOwnerWhere, { type: { not: "archive-extraction-intent" } }] },
+      where: { AND: [jobOwnerWhere, { type: { not: "archive-extraction-intent" } }],
+        ...(differences.length > 0 && { NOT: { OR: differences } }) },
       _count: { _all: true },
     });
     const foldedTypes = new Set<string>();
@@ -186,6 +145,18 @@ export async function computeUnfilteredOperationTaskCounts(
         continue;
       }
       addBucket(row.status, n);
+    }
+    if (!differences.length) return;
+    for (let after: string | undefined; ;) {
+      const rows = await prisma.job.findMany({
+        where: { AND: [jobOwnerWhere, { OR: differences }], ...(after && { id: { gt: after } }) },
+        select: { id: true, type: true, status: true, ...links },
+        orderBy: { id: "asc" }, take: GROUP_PAGE_SIZE,
+      });
+      const overrides = await jobStatusOverrides(rows, session);
+      for (const row of rows) addBucket(overrides.get(row.id)?.status ?? row.status, 1);
+      if (rows.length < GROUP_PAGE_SIZE) break;
+      after = rows.at(-1)!.id;
     }
   };
 

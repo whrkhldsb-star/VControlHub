@@ -212,25 +212,6 @@ describe("operation task service", () => {
     expect(tasks.find(task => task.sourceId === "unbound")?.logPreview).toEqual([]);
   });
 
-  it("paginates past fully folded job pages for an older ordinary job", async () => {
-    const row = { type: "alert.evaluate", status: "COMPLETED", createdAt: new Date(), updatedAt: new Date(), title: "evaluate" };
-    mockPrisma.job.findMany.mockResolvedValueOnce([{ ...row, id: "a" }, { ...row, id: "b" }])
-      .mockResolvedValueOnce([{ ...row, id: "c" }, { ...row, id: "d", type: "ordinary" }]);
-    mockPrisma.commandRequest.findMany.mockResolvedValue([]);
-    mockPrisma.downloadTask.findMany.mockResolvedValue([]);
-    expect((await listTasks({ limit: 2 })).map(task => [task.sourceId, task.foldedCount])).toEqual([["a", 3], ["d", undefined]]);
-    expect(mockPrisma.job.findMany.mock.calls[1]?.[0]).toMatchObject({ cursor: { id: "b" }, skip: 1 });
-  });
-
-  it("includes an older failure when attention is limited to pending and failed", async () => {
-    const row = { createdAt: new Date(), updatedAt: new Date(), type: "test", title: "work" };
-    mockPrisma.job.findMany.mockImplementation(async ({ where }) => where.AND.some((clause: { status?: { in: string[] } }) => clause.status?.in.join() === "FAILED")
-      ? [{ ...row, id: "old", status: "FAILED", createdAt: new Date(0) }] : [{ ...row, id: "new", status: "PENDING" }]);
-    mockPrisma.commandRequest.findMany.mockResolvedValue([]);
-    mockPrisma.downloadTask.findMany.mockResolvedValue([]);
-    expect((await listTasks({ sort: "attention", status: ["pending", "failed"], limit: 1 }))[0]?.sourceId).toBe("old");
-  });
-
   it("continues past revoked download directories and excludes sync paths the owner cannot read", async () => {
     const row = { createdAt: new Date(), updatedAt: new Date(), status: "PENDING", url: "https://example.org/file",
       server: { storageNode: { id: "drive", basePath: "/drive" } } };
@@ -245,119 +226,6 @@ describe("operation task service", () => {
     const result = await listOperationTaskResult({ limit: 1 }, { userId: "owner", roles: ["viewer"], currentTeamId: "team-1", permissions: ["storage:read"] });
     expect(result.tasks.map(task => task.id)).toEqual(["download:visible"]);
     expect(mockPrisma.downloadTask.findMany.mock.calls[1]?.[0].cursor).toEqual({ id: "hidden" });
-  });
-
-  it("folds completed high-frequency alert evaluation jobs without hiding active or failed evaluations", async () => {
-    mockPrisma.job.findMany.mockResolvedValue([
-      {
-        id: "alert_new",
-        type: "alert.evaluate",
-        title: "Alert rule evaluation",
-        status: "COMPLETED",
-        createdAt: new Date("2026-01-04T00:00:00Z"),
-        updatedAt: new Date("2026-01-04T00:00:00Z"),
-        progress: "Evaluated 2 rules",
-        errorMessage: null,
-        workerId: null,
-        workerHeartbeatAt: null,
-        creator: null,
-      },
-      {
-        id: "alert_old",
-        type: "alert.evaluate",
-        title: "Alert rule evaluation",
-        status: "COMPLETED",
-        createdAt: new Date("2026-01-03T00:00:00Z"),
-        updatedAt: new Date("2026-01-03T00:00:00Z"),
-        progress: "Evaluated 1 rule",
-        errorMessage: null,
-        workerId: null,
-        workerHeartbeatAt: null,
-        creator: null,
-      },
-      {
-        id: "alert_failed",
-        type: "alert.evaluate",
-        title: "Alert rule evaluation",
-        status: "FAILED",
-        createdAt: new Date("2026-01-02T00:00:00Z"),
-        updatedAt: new Date("2026-01-02T00:00:00Z"),
-        progress: null,
-        errorMessage: "SMTP failed",
-        workerId: null,
-        workerHeartbeatAt: null,
-        creator: null,
-      },
-    ]);
-    mockPrisma.commandRequest.findMany.mockResolvedValue([]);
-    mockPrisma.downloadTask.findMany.mockResolvedValue([]);
-
-    const tasks = await listTasks({ limit: 10 });
-
-    expect(tasks.map((task) => task.id)).toEqual(["job:alert_new", "job:alert_failed"]);
-    expect(tasks[0]).toMatchObject({
-      taskType: "alert.evaluate",
-      status: "completed",
-      foldedCount: 2,
-      progress: "Evaluated 2 rules",
-    });
-    expect(tasks[1]).toMatchObject({
-      taskType: "alert.evaluate",
-      status: "failed",
-      progress: "SMTP failed",
-    });
-    expect(tasks[1]!.foldedCount).toBeUndefined();
-  });
-
-  it("filters tasks by status and durable job type after folding noisy completed jobs", async () => {
-    mockPrisma.job.findMany.mockResolvedValue([
-      {
-        id: "alert_completed",
-        type: "alert.evaluate",
-        title: "Alert rule evaluation",
-        status: "COMPLETED",
-        createdAt: new Date("2026-01-04T00:00:00Z"),
-        updatedAt: new Date("2026-01-04T00:00:00Z"),
-        progress: "Evaluated 2 rules",
-        errorMessage: null,
-        workerId: null,
-        workerHeartbeatAt: null,
-        creator: null,
-      },
-      {
-        id: "alert_failed",
-        type: "alert.evaluate",
-        title: "Alert rule evaluation",
-        status: "FAILED",
-        createdAt: new Date("2026-01-03T00:00:00Z"),
-        updatedAt: new Date("2026-01-03T00:00:00Z"),
-        progress: null,
-        errorMessage: "SMTP failed",
-        workerId: null,
-        workerHeartbeatAt: null,
-        creator: null,
-      },
-      {
-        id: "backup_failed",
-        type: "backup.create",
-        title: "Create backup",
-        status: "FAILED",
-        createdAt: new Date("2026-01-02T00:00:00Z"),
-        updatedAt: new Date("2026-01-02T00:00:00Z"),
-        progress: null,
-        errorMessage: "backup failed",
-        workerId: null,
-        workerHeartbeatAt: null,
-        creator: null,
-      },
-    ]);
-    mockPrisma.commandRequest.findMany.mockResolvedValue([]);
-    mockPrisma.downloadTask.findMany.mockResolvedValue([]);
-
-    const tasks = await listTasks({ limit: 10, status: "failed", taskType: "alert.evaluate" });
-
-    expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ id: "job:alert_failed", status: "failed", taskType: "alert.evaluate", progress: "SMTP failed" });
   });
 
   // A job's progress and failure are sentences its worker stored, mostly in English. The page says them in
@@ -470,43 +338,6 @@ describe("operation task service", () => {
       { reason: "通知发送失败", total: 1, sources: ["job"], latestTaskId: "job:alert_failed", latestTitle: "Alert rule evaluation", latestAt: "2026-01-04T00:00:00.000Z" },
       { reason: "文件或资源不存在", total: 1, sources: ["job"], latestTaskId: "job:backup_failed", latestTitle: "Create backup", latestAt: "2026-01-03T00:00:00.000Z" },
     ]);
-  });
-
-  it("orders attention tasks before completed tasks when requested", async () => {
-    mockPrisma.job.findMany.mockResolvedValue([
-      {
-        id: "completed_new",
-        type: "backup.create",
-        title: "Latest completed task",
-        status: "COMPLETED",
-        createdAt: new Date("2026-01-05T00:00:00Z"),
-        updatedAt: new Date("2026-01-05T00:00:00Z"),
-        progress: null,
-        errorMessage: null,
-        workerId: null,
-        workerHeartbeatAt: null,
-        creator: null,
-      },
-      {
-        id: "failed_old",
-        type: "backup.create",
-        title: "Earlier failed task",
-        status: "FAILED",
-        createdAt: new Date("2026-01-01T00:00:00Z"),
-        updatedAt: new Date("2026-01-01T00:00:00Z"),
-        progress: null,
-        errorMessage: "backup failed",
-        workerId: null,
-        workerHeartbeatAt: null,
-        creator: null,
-      },
-    ]);
-    mockPrisma.commandRequest.findMany.mockResolvedValue([]);
-    mockPrisma.downloadTask.findMany.mockResolvedValue([]);
-
-    const tasks = await listTasks({ limit: 10, sort: "attention" });
-
-    expect(tasks.map((task) => task.id)).toEqual(["job:failed_old", "job:completed_new"]);
   });
 
   it("adds compact log previews from command execution logs and target output", async () => {

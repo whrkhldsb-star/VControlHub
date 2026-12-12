@@ -24,13 +24,14 @@ async function linkDetails(client, { table, type, key }, batchSize, dryRun) {
   do {
     const { rows } = await client.query(`
       WITH page AS MATERIALIZED (
-        SELECT id, "teamId" FROM ${table}
+        SELECT id, "teamId", "createdAt" FROM ${table}
         WHERE "jobId" IS NULL AND ($1::text IS NULL OR id > $1)
         ORDER BY id LIMIT $2
       ), matches AS (
         SELECT p.id, p."teamId", count(j.id) AS n, min(j.id) AS executor
         FROM page p LEFT JOIN jobs j ON j.type = $3
           AND j."teamId" IS NOT DISTINCT FROM p."teamId"
+          AND j."createdAt" >= p."createdAt"
           AND j.payload -> ($4::text) = to_jsonb(p.id)
         GROUP BY p.id, p."teamId"
       ), eligible AS (

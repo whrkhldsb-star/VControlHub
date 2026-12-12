@@ -24,6 +24,7 @@ vi.mock("@/lib/logging", () => ({
 }));
 
 const { listJobEvents, pruneJobEvents, recordJobEvent } = await import("../events");
+const { cancelJobInTx } = await import("../service-lifecycle");
 
 describe("job events service", () => {
   beforeEach(() => {
@@ -78,10 +79,22 @@ describe("job events service", () => {
     expect(call.data.message.length).toBe(2000);
   });
 
-  it("swallows prisma errors and returns null (recording must not break the caller)", async () => {
+  it("returns null on a standalone Prisma failure", async () => {
     mockPrisma.jobEvent.create.mockRejectedValueOnce(new Error("db down"));
     const result = await recordJobEvent({ jobId: "job-1", type: "claimed", message: "x" });
     expect(result).toBeNull();
+  });
+
+  it("rejects cancellation when the event insert aborts the transaction after a winning update", async () => {
+    const violation = new Error("event constraint violation");
+    const tx = {
+      job: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      jobEvent: { create: vi.fn().mockRejectedValue(violation) },
+    };
+    await expect(cancelJobInTx(tx as never, "job-1", { detailTeamId: null })).rejects.toBe(violation);
+    expect(tx.jobEvent.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ jobId: "job-1", type: "cancelled" }),
+    });
   });
 
   it("lists events newest-first with bounded limit", async () => {

@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => ({
   createBackupRecord: vi.fn(),
   enqueueJob: vi.fn(),
   revalidatePath: vi.fn(),
-  tx: {},
+  backupRecordUpdateMany: vi.fn(),
+  tx: {} as Record<string, unknown>,
   transaction: vi.fn(),
   audit: vi.fn(),
   publish: vi.fn(),
@@ -41,10 +42,12 @@ const { createBackupAction } = await import("../actions");
 describe("createBackupAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.backupRecordUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.tx.backupRecord = { updateMany: mocks.backupRecordUpdateMany };
     mocks.transaction.mockImplementation(callback => callback(mocks.tx));
     mocks.requireSession.mockResolvedValue({ userId: "u1", currentTeamId: "team_a", roles: ["admin"], permissions: ["backup:create"] });
     mocks.sessionHasPermission.mockReturnValue(true);
-    mocks.createBackupRecord.mockResolvedValue({ id: "bak1", status: "PENDING" });
+    mocks.createBackupRecord.mockResolvedValue({ id: "bak1", type: "FULL", status: "PENDING", teamId: null, jobId: null, updatedAt: new Date("2026-01-01T00:00:00Z") });
     mocks.enqueueJob.mockResolvedValue({ id: "job1" });
   });
 

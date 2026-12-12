@@ -23,7 +23,7 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 
 ## Invariants
 
-1. **Publish work with its owner.** Pass the transaction client to `enqueueJob` when creating a domain record and its job together. The enqueued/claimed event uses that client and is awaited before commit; a separate connection cannot see the new parent. Outside a transaction event writes are best effort. Consult the job row for current state.
+1. **Publish work with its owner.** Pass the transaction client to `enqueueJob` when creating a domain record and its job together. Enqueue, claim and cancellation events written on a transaction client must succeed before commit. Propagate insert failures so PostgreSQL can roll back the transition and its detail together. Outside a transaction event writes are best effort. Consult the job row for current state.
 2. **Claim once per attempt.** `claimNextJob` considers due pending or lease-expired running rows with `attempts < maxAttempts`. It orders by aged priority, running work for the customer (creator for unassigned work), availability, creation and id. `FOR NO KEY UPDATE … SKIP LOCKED` excludes competing claimers without blocking the event foreign key. The conditional update increments `attempts` and stamps the worker, heartbeat and lease together.
 3. **Apply capacity before selecting the winner.** Enabled caps serialize count-and-claim with a transaction advisory lock. Per-creator and per-storage-node limits apply before `LIMIT`. A waiting playbook and an archive extraction intent do not consume execution capacity: the playbook needs its child commands to run.
 4. **Fence every callback.** The claim is `(id, RUNNING, workerId, attempts)`. Pass the claimed attempt explicitly across async contexts. A heartbeat needs a live lease. Settlement also accepts never-claimed, attempt-zero ticks without a lease. A zero update count means the worker lost the right to write, even if the same worker id reclaimed the job.
@@ -34,6 +34,10 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 ## Runner contract
 
 An optional detail link identifies the current executor. Retrying with a new job replaces the link and leaves prior events on their original jobs. Pruning a job clears the link. During rollout, resolve unlinked work by exact job type, customer (including null) and payload id. For a coordinated cancellation lock the job before changing the detail, then publish the invalidation after commit.
+
+During a rolling upgrade, an older writer may leave a terminal link on a retried detail. The worker locks the jobs before the detail and replaces that link only for the sole matching active attempt created at or after the detail and the linked job.
+
+After migrating and upgrading the writers, run `node scripts/backfill-job-detail-links.mjs --dry-run` from the application root with the target database configured. Review the linked, ambiguous and skipped counts, then run `node scripts/backfill-job-detail-links.mjs --batch-size=250`. Each batch fills unambiguous missing links or known backup kinds and can be rerun safely.
 
 - Use `defineJob` for a queue consumer. By default it claims `type`. Supply a nonempty `types` list to have one ordered claim cover related job types, sharing capacity and priority across them. History pruning follows the completed row's type. The work callback receives the row, a captured `{ id, workerId, attempts }` claim, the poll reason, a lease abort signal and `reportProgress`. Pass the signal to long-running operations and the claim to fenced domain writes.
 - A poll can prepare work once in `beforePoll`. If the first claim finds nothing, `retryOnIdle` can use that poll's preparation result to request one more claim. Intake and the deadline are checked again after the wait. `onIdle` receives the reason and preparation result only when the poll claimed nothing.

@@ -184,6 +184,38 @@ describe("operation task unfiltered counts & unconditional logPreview masking (R
     expect(result.tasks[0]).toMatchObject({ progress, logPreview: [`${progress.slice(0, 177)}...`] });
   });
 
+  it("projects the same readable business statuses into the journal rows, filters and counts", async () => {
+    const now = new Date();
+    const job = { type: "download.execute", title: "Dispatch", createdAt: now, updatedAt: now,
+      status: "COMPLETED", progress: "100%", _count: { events: 3 } };
+    const download = { server: { storageNode: { id: "store", basePath: "/drive" } }, updatedAt: now };
+    mockPrisma.job.findMany.mockResolvedValue([
+      { ...job, id: "active", downloadTask: { ...download, targetPath: "/drive/public", status: "RUNNING", progress: "45%" } },
+      { ...job, id: "failed", downloadTask: { ...download, targetPath: "/drive/public", status: "FAILED", progress: "failed" } },
+      { ...job, id: "private", downloadTask: { ...download, targetPath: "/drive/private", status: "FAILED", progress: "secret" } },
+      { ...job, id: "void", type: "backup.create", status: "FAILED", backupRecord: { status: "VOIDED", updatedAt: now } },
+    ]);
+    mockPrisma.job.groupBy.mockResolvedValue([]);
+    mockPrisma.commandRequest.groupBy.mockResolvedValue([]);
+    mockPrisma.backupRecord.groupBy.mockResolvedValue([]);
+    mockPrisma.deploymentRun.count.mockResolvedValue(0);
+    mockPrisma.downloadTask.groupBy.mockResolvedValue([]);
+    mockPrisma.syncJob.groupBy.mockResolvedValue([]);
+    mockStorageCaps.mockResolvedValue(new Map([["store:public", { canRead: true }], ["store:private", { canRead: false }]]));
+
+    const result = await listOperationTaskResult({}, ADMIN_SESSION);
+    expect(result.tasks).toMatchObject([
+      { id: "job:active", status: "running", eventCount: 3, progress: "45%" },
+      { id: "job:failed", status: "failed", eventCount: 3 },
+      { id: "job:private", status: "completed", progress: "100%" },
+      { id: "job:void", status: "cancelled", eventCount: 3 },
+    ]);
+    expect(result.counts).toEqual({ all: 4, running: 1, failed: 1, awaitingApproval: 0 });
+    const filtered = await listOperationTaskResult({ status: "failed" }, ADMIN_SESSION);
+    expect(filtered.tasks.map(row => row.id)).toEqual(["job:failed"]);
+    expect(filtered.counts).toEqual(result.counts);
+  });
+
   it("masks secrets in command logPreview even when raw target output contains unmasked credentials", async () => {
     mockPrisma.job.groupBy.mockResolvedValue([]);
     mockPrisma.commandRequest.groupBy.mockResolvedValue([]);

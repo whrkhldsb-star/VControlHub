@@ -269,6 +269,10 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 `SKIP_PRE_BACKUP=1` 跳过数据库备份。`SKIP_POST_CHECK=1` 跳过扩展自检，启动和本机就绪检查仍会执行。`CHECK_PUBLIC_URL=https://your.example.com` 增加公网检查。`SKIP_BUILD=1` 需要提供独立、完整的预构建版本。旧版安装首次升级可使用最新的一键菜单，菜单会从目标提交读取升级驱动。
 
+### 升级后回填下载和备份任务关联
+
+数据库迁移完成且 Web 和 Worker 均已升级后，在应用根目录确认 `DATABASE_URL` 指向目标库。先运行 `node scripts/backfill-job-detail-links.mjs --dry-run` 核对可关联、匹配不唯一和跳过的数量，再运行 `node scripts/backfill-job-detail-links.mjs --batch-size=250`。脚本分批提交，仅补齐唯一匹配的空任务关联和已知备份类型，中断后可重跑。
+
 ### 预检拒绝的密钥编码问题（A-06）
 
 `deploy/preflight.sh` 还会检查 `.env*` 中 `SSH_WS_SECRET`、`AUTH_SESSION_SECRET`、`ENCRYPTION_KEY` 的值编码：值内嵌回车符（通常是 Windows 编辑器保存的 CRLF 行尾被引号包裹残留）或首尾空白（复制粘贴带入的空格/制表符）都会导致实际派生的密钥与预期不一致（`\r` 成为 HMAC 密钥的一部分、尾部空格破坏比较）。预检按变量名报错，不打印值。修复方式：用 LF 行尾重存文件，或删去值两端的空白后重跑预检。
