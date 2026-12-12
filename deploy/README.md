@@ -271,7 +271,7 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 ### 升级后回填下载和备份任务关联
 
-`deploy/upgrade.sh` 在数据库迁移成功后、启动新版服务前自动运行 `node scripts/backfill-job-detail-links.mjs`。设置 `SKIP_DB_SETUP=1` 会同时跳过迁移和回填。脚本按目标 schema 持有 PostgreSQL 会话级咨询锁，并发执行会依次等待。每批默认提交 500 行，仅补齐唯一匹配的空任务关联和已知备份类型，中断后可重跑。
+`deploy/upgrade.sh` 在数据库迁移成功后、启动新版服务前自动运行 `node scripts/backfill-job-detail-links.mjs --defer-on-lock-failure`。设置 `SKIP_DB_SETUP=1` 会同时跳过迁移和回填。脚本按目标 schema 获取 PostgreSQL 会话级咨询锁，默认最多等待 15 秒，可通过 `VCH_BACKFILL_LOCK_TIMEOUT_MS` 设置为 1 至 300000 毫秒。获取锁超时或出错时，升级脚本会提示稍后手动补跑并继续启动服务。手动运行时获取锁失败会返回非零状态。每批默认提交 500 行，仅补齐唯一匹配的空任务关联和已知备份类型，中断后可重跑。
 
 手动检查时，在应用根目录确认 `DATABASE_URL` 指向目标库，运行 `node scripts/backfill-job-detail-links.mjs --dry-run` 核对可关联、匹配不唯一和跳过的数量。需要调整批量大小时可运行 `node scripts/backfill-job-detail-links.mjs --batch-size=250`。
 

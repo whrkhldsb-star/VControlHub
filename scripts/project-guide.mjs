@@ -6,7 +6,8 @@ import MarkdownIt from "markdown-it";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const source = resolve(root, "docs/project-overview-and-user-guide.zh-CN.md");
 const output = source.replace(/\.md$/, ".html");
-const text = readFileSync(source, "utf8");
+const markdown = readFileSync(source, "utf8");
+const text = markdown.replaceAll("\r\n", "\n");
 const md = new MarkdownIt({ html: true }); // trusted repository document only
 const assets = JSON.parse(readFileSync(resolve(root, "scripts/project-guide/diagrams.json"), "utf8"));
 const defaultFence = md.renderer.rules.fence;
@@ -65,13 +66,20 @@ const rendered = md.render(body).replace(/(?:<p>)?<a id="([^"]+)"><\/a>(?:<\/p>)
 // functions: a replacement string would read `$&` or "$`" in the guide's code samples as patterns.
 const html = readFileSync(resolve(root, "scripts/project-guide/template.html"), "utf8")
   .replace("{{PAGES}}", () => String(pages))
-  .replace("{{CONTENT}}", () => rendered);
+  .replace("{{CONTENT}}", () => rendered)
+  .replaceAll("\r\n", "\n");
 const markup = html.replace(/<script>[\s\S]*?<\/script>/g, "");
 const ids = [...markup.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 if (ids.length !== new Set(ids).size) throw new Error("Duplicate guide HTML anchors");
 for (const [, anchor] of markup.matchAll(/href="#([^"]+)"/g)) {
   if (!ids.includes(anchor)) throw new Error(`Missing guide anchor: ${anchor}`);
 }
-if (process.argv.includes("--write")) { writeFileSync(output, html); console.log("Project guide HTML generated"); }
-else if (readFileSync(output, "utf8") !== html) { throw new Error("Project guide HTML is stale. Run npm run guide:build"); }
-else console.log(`Project guide verified: ${pages} pages, ${routes} routes, ${models.length} models; links, anchors and HTML match`);
+if (process.argv.includes("--write")) {
+  if (markdown !== text) writeFileSync(source, text);
+  writeFileSync(output, html);
+  console.log("Project guide HTML generated");
+} else if (readFileSync(output, "utf8") !== html) {
+  throw new Error("Project guide HTML is stale. Run npm run guide:build");
+} else {
+  console.log(`Project guide verified: ${pages} pages, ${routes} routes, ${models.length} models; links, anchors and HTML match`);
+}

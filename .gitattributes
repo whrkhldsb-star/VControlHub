@@ -1,3 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+
 # Keep GitHub source archives focused on source/install inputs.
 # Runtime placeholders are useful in git clones, but not in Download ZIP/tarball deliveries.
 /.github/ export-ignore

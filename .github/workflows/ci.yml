@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       NEXT_TELEMETRY_DISABLED: 1
     steps:
       - &checkout
@@ -116,7 +116,7 @@ jobs:
       matrix:
         shard: [1, 2]
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       NEXT_TELEMETRY_DISABLED: 1
       NODE_ENV: test
     steps:
@@ -168,7 +168,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       NEXT_TELEMETRY_DISABLED: 1
       NODE_ENV: test
       RUN_DATABASE_INTEGRATION_TESTS: "1"
@@ -176,13 +176,13 @@ jobs:
       postgres:
         image: postgres:16-alpine
         env:
-          POSTGRES_DB: vcontrolhub_ci
+          POSTGRES_DB: vcontrolhub_ci_test
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
         ports:
           - 5432:5432
         options: >-
-          --health-cmd="pg_isready -U postgres -d vcontrolhub_ci"
+          --health-cmd="pg_isready -U postgres -d vcontrolhub_ci_test"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=20
@@ -212,17 +212,17 @@ jobs:
 
       - name: Verify migration chain applies to a fresh database
         env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci_test
         run: |
-          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_ci -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_ci;'
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_ci_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_ci_test;'
           npx prisma migrate deploy
 
       - name: Fail on schema/migration drift
         env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci_test
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_shadow
         run: |
-          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_ci -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_shadow;'
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_ci_test -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_shadow;'
           if ! npx prisma migrate diff --exit-code \
             --from-migrations prisma/migrations \
             --to-schema prisma/schema.prisma \
@@ -240,12 +240,12 @@ jobs:
 
       - name: Verify upgrade preflight on the migrated database
         env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci_test
         run: node deploy/check-upgrade-migrations.mjs
 
       - name: Integration tests on the migrated schema
         env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci_test
         run: |
           # Include mixed unit/database suites whose filenames omit "integration".
           mapfile -t mixed < <(git grep -l RUN_DATABASE_INTEGRATION_TESTS -- '*.test.ts' '*.test.tsx' ':!*.integration.test.*')
@@ -289,7 +289,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 45
     env:
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       NODE_ENV: test
       NEXT_TELEMETRY_DISABLED: 1
     steps:
@@ -349,7 +349,7 @@ jobs:
       # devDependencies (@tailwindcss/postcss) and next build fails.
       NEXT_HOST: 127.0.0.1
       PORT: "3000"
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       AUTH_SECRET: ci-e2e-auth-secret-at-least-32-bytes-long
       AUTH_SESSION_SECRET: ci-e2e-session-secret-at-least-32-bytes
       ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
@@ -517,7 +517,7 @@ jobs:
       # NODE_ENV only on server start — npm ci must install devDependencies.
       NEXT_HOST: 127.0.0.1
       PORT: "3000"
-      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci_test
       AUTH_SECRET: ci-dast-auth-secret-at-least-32-bytes-long
       AUTH_SESSION_SECRET: ci-dast-session-secret-at-least-32-bytes
       ENCRYPTION_KEY: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210

@@ -596,6 +596,28 @@ describeOrSkip("deploy/preflight.sh", () => {
   });
 });
 
+it("deploy/install.sh installs and enables Docker Engine during normal first install unless explicitly skipped", async () => {
+  const script = await readFile(path.resolve(__dirname, "../install.sh"), "utf8");
+  const pathInventory = await readFile(path.resolve(__dirname, "../lib/quick-service-paths.sh"), "utf8");
+
+  expect(script).toContain('SKIP_DOCKER="${SKIP_DOCKER:-0}"');
+  for (const command of [
+    "install_docker() {", "apt-get install -y docker.io", "systemctl enable --now docker", "docker info",
+    "add_app_user_to_docker_group() {", 'usermod -aG docker "${APP_USER}"',
+    "prepare_quick_service_storage() {", "quick_service_read_write_paths",
+    "Skipping Docker Engine installation (SKIP_DOCKER=1)", "Skipping Docker Engine installation for DESTDIR isolated install",
+  ]) expect(script).toContain(command);
+  for (const item of ["quick_service_host_paths() {", "quick_service_removable_data_paths() {", "/opt/filebrowser/db", "/opt/dufs/data"]) {
+    expect(pathInventory).toContain(item);
+  }
+  expect(script.split("\n").map(line => line.trim()).join("\n")).toContain([
+    "init_instance_state", "install_packages",
+    'if [[ ${SKIP_BUILD} == 1 && ${render_only} == 0 ]]; then',
+    'verify_prebuilt "${SOURCE_DIR}" "$(resolve_node_tool node)"', "fi",
+    "install_docker", "prepare_app_user", "add_app_user_to_docker_group", "prepare_quick_service_storage",
+  ].join("\n"));
+});
+
 describeOrSkip("deploy/install.sh", () => {
   it("maps executable probes correctly and preserves the built dependency tree", async () => {
     const repoRoot = path.resolve(__dirname, "../..");
@@ -650,29 +672,6 @@ describeOrSkip("deploy/install.sh", () => {
     expect(patchScript).toContain('error.code === "MODULE_NOT_FOUND"');
     expect(patchScript).toContain("production dependencies only");
     expect(patchScript).toContain("compatibility patch skipped");
-  });
-
-  it("installs and enables Docker Engine during normal first install unless explicitly skipped", async () => {
-    const repoRoot = path.resolve(__dirname, "../..");
-    const script = await readFile(path.join(repoRoot, "deploy/install.sh"), "utf8");
-    const pathInventory = await readFile(path.join(repoRoot, "deploy/lib/quick-service-paths.sh"), "utf8");
-
-    expect(script).toContain('SKIP_DOCKER="${SKIP_DOCKER:-0}"');
-    expect(script).toContain("install_docker() {");
-    expect(script).toContain("apt-get install -y docker.io");
-    expect(script).toContain("systemctl enable --now docker");
-    expect(script).toContain("docker info");
-    expect(script).toContain("add_app_user_to_docker_group() {");
-    expect(script).toContain('usermod -aG docker "${APP_USER}"');
-    expect(script).toContain("prepare_quick_service_storage() {");
-    expect(pathInventory).toContain("quick_service_host_paths() {");
-    expect(pathInventory).toContain("quick_service_removable_data_paths() {");
-    expect(pathInventory).toContain("/opt/filebrowser/db");
-    expect(pathInventory).toContain("/opt/dufs/data");
-    expect(script).toContain("quick_service_read_write_paths");
-    expect(script).toContain("Skipping Docker Engine installation (SKIP_DOCKER=1)");
-    expect(script).toContain("Skipping Docker Engine installation for DESTDIR isolated install");
-    expect(script).toMatch(/init_instance_state\s+install_packages\s+install_docker\s+prepare_app_user\s+add_app_user_to_docker_group\s+prepare_quick_service_storage/);
   });
 
   it("derives PostgreSQL default identifiers safely from dashed app slugs", async () => {

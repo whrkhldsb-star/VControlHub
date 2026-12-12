@@ -216,9 +216,9 @@ workflow specs remains available through `npm run test:e2e:cross-browser`.
 
 The workflow suite also includes populated provider/search/job-event dialogs
 at narrow widths and short heights, plus live tenant and role-revocation API
-checks. Tenant fixtures require a loopback audit/test database; CI additionally
-accepts the workflow's dedicated `vcontrolhub_ci` database. These checks must not
-target a production database.
+checks. Tenant fixtures require a loopback audit/test database. CI uses
+`vcontrolhub_ci_test` for application tests and `vcontrolhub_migrate_ci_test`
+for the migration chain and its integration tests.
 
 Responsive route sweeps use a fresh browser context per route with the signed
 test session restored. They wait for finite hydration/prefetch requests while

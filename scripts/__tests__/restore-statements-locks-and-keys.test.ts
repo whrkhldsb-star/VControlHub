@@ -13,6 +13,39 @@ async function filter(s: string) {
 }
 afterEach(() => vi.unstubAllEnvs());
 
+describe("schema-scoped btree index restore", () => {
+  it.each([
+    'CREATE INDEX recent ON "Tenant".jobs USING btree ("teamId", "createdAt" DESC, id DESC);',
+    'CREATE UNIQUE INDEX ordered ON "Tenant".jobs USING btree (id ASC NULLS FIRST, "name" DESC NULLS LAST);',
+    'CREATE INDEX dates ON "Tenant".jobs ("start" NULLS LAST, "end" nulls first, id ASC);',
+    'CREATE INDEX words ON "Tenant".jobs USING btree ("DESC" DESC, "NULLS" ASC, "a""b");',
+    'CREATE INDEX file_entries_recycled_paths_idx ON "Tenant".file_entries USING btree ("storageNodeId", "relativePath") WHERE "isDeleted";',
+  ])("preserves ordering in %s", async sql => {
+    await expect(filter(sql + "\n")).resolves.toBe(sql + "\n");
+  });
+
+  it.each([
+    "", "id,", "id DESC ASC", "id NULLS", "id NULLS LAST DESC", "id NULLS FIRST NULLS LAST",
+    "lower(name)", "(SELECT secret FROM other.jobs)", "id::text", "id COLLATE other.c",
+    "id DESC NULLS pg_sleep(1)", "id DESC) WHERE (true", "id); SELECT pg_sleep(1); --",
+  ])("rejects malformed or executable index content %j", async columns => {
+    await expect(filter(`CREATE INDEX bad ON "Tenant".jobs USING btree (${columns});\n`)).rejects.toThrow();
+  });
+
+  it("keeps other column lists and index targets restricted", async () => {
+    await expect(filter('COPY "Tenant".jobs (id DESC) FROM stdin;\n\\.\n')).rejects.toThrow();
+    await expect(filter('ALTER TABLE "Tenant".jobs ADD CONSTRAINT pk PRIMARY KEY (id ASC);')).rejects.toThrow();
+    await expect(filter("CREATE INDEX bad ON other.jobs (id DESC);")).rejects.toThrow(/out-of-scope/);
+    await expect(filter('CREATE INDEX bad ON "Tenant".jobs USING hash (id);')).rejects.toThrow();
+    await expect(filter('CREATE INDEX bad ON "Tenant".jobs (id) WHERE "isDeleted";')).rejects.toThrow();
+  });
+
+  it.each(["true", '"isDeleted" OR true', "pg_sleep(1)", "(SELECT true)"])("rejects other partial predicates %s", async predicate => {
+    const index = 'CREATE INDEX file_entries_recycled_paths_idx ON "Tenant".file_entries USING btree ("storageNodeId", "relativePath")';
+    await expect(filter(`${index} WHERE ${predicate};`)).rejects.toThrow();
+  });
+});
+
 describe("AW6 restore and retention boundaries", () => {
   it("S6-P1-1: validates complete statements, preserving multiline literals, nested comments and COPY data", async () => {
     const data = "not SQL;\t' ; -- text";

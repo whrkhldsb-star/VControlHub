@@ -5,12 +5,50 @@ import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/pr
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { acquireBackfillLock } from "../../scripts/backfill-job-detail-links.mjs";
 import { isApprovedPendingMigration, isAutomaticMigration } from "../check-upgrade-migrations.mjs";
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
 const describeLinux = process.platform === "linux" ? describe : describe.skip;
+
+describe("post-migration backfill lock", () => {
+	it("opts into deferral when upgrading a migrated installation", async () => {
+		const script = await readFile(path.resolve("deploy/upgrade.sh"), "utf8");
+		expect(script.split("\n").map(line => line.trim()).join("\n")).toContain([
+			'apply_release_migrations "${stage_dir}"',
+			'(cd "${stage_dir}" && with_install_env as_release_builder node scripts/backfill-job-detail-links.mjs --defer-on-lock-failure)',
+		].join("\n"));
+	});
+
+	it("retries the same schema lock with a decreasing query deadline", async () => {
+		const query = vi.fn()
+			.mockResolvedValueOnce({ rows: [{ acquired: false }] })
+			.mockResolvedValueOnce({ rows: [{ acquired: true }] });
+		await expect(acquireBackfillLock({ query }, "billing", 5000)).resolves.toBe(true);
+		expect(query).toHaveBeenCalledTimes(2);
+		const [first, second] = query.mock.calls.map(([request]) => request);
+		expect(first.text).toContain("pg_catalog.pg_try_advisory_lock(");
+		expect(first.values).toEqual(["vcontrolhub:backfill-job-detail-links:billing"]);
+		expect(second.values).toEqual(first.values);
+		expect(second.query_timeout).toBeLessThan(first.query_timeout);
+	});
+
+	it.each(["timeout", "failure"])("defers a lock %s only during upgrade and reports how to retry", async kind => {
+		const query = vi.fn().mockResolvedValue({ rows: [{ acquired: false }] });
+		if (kind === "failure") query.mockRejectedValue(new Error("lock unavailable"));
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		try {
+			await expect(acquireBackfillLock({ query }, "public", 10, true)).resolves.toBe(false);
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining(kind === "timeout" ? "timed out after 10 ms" : "lock unavailable"));
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining("Rerun node scripts/backfill-job-detail-links.mjs"));
+			await expect(acquireBackfillLock({ query }, "public", 10)).rejects.toThrow(/backfill lock/);
+		} finally {
+			warn.mockRestore();
+		}
+	});
+});
 
 // All process, build and HTTP operations below are fixtures. Git and the
 // filesystem are real so a rollback must actually restore the old release.

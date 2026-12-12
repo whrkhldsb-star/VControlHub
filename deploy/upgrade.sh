@@ -417,7 +417,7 @@ main() {
   [[ ${backup_state} == inactive || ${backup_state} == failed ]] || fail "Backup service is busy"
   if [[ ${SKIP_DB_SETUP:-0} != 1 ]]; then
     apply_release_migrations "${stage_dir}"
-    (cd "${stage_dir}" && with_install_env as_release_builder node scripts/backfill-job-detail-links.mjs)
+    (cd "${stage_dir}" && with_install_env as_release_builder node scripts/backfill-job-detail-links.mjs --defer-on-lock-failure)
   fi
   clear_candidate_env
   # A pre-upgrade unit keeps its local overrides. The drop-in also tolerates
