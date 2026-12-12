@@ -4,70 +4,20 @@
     "cycles.largestScc": {
       "title": "domains in the largest src/lib import cycle",
       "gate": "total",
-      "value": 10,
-      "items": {
-        "alert": 1,
-        "command": 1,
-        "health": 1,
-        "monitoring": 1,
-        "playbook": 1,
-        "public-status": 1,
-        "rdp": 1,
-        "server": 1,
-        "system-health": 1,
-        "uptime": 1
-      }
+      "value": 0,
+      "items": {}
     },
     "cycles.cyclicDomains": {
       "title": "src/lib domains inside any import cycle",
       "gate": "total",
-      "value": 22,
-      "items": {
-        "alert": 1,
-        "audit": 1,
-        "auth": 1,
-        "backup": 1,
-        "command": 1,
-        "files": 1,
-        "health": 1,
-        "monitoring": 1,
-        "notification": 1,
-        "playbook": 1,
-        "public-status": 1,
-        "rdp": 1,
-        "server": 1,
-        "settings": 1,
-        "share-link": 1,
-        "ssh": 1,
-        "storage": 1,
-        "system": 1,
-        "system-health": 1,
-        "upload": 1,
-        "uptime": 1,
-        "user": 1
-      }
+      "value": 0,
+      "items": {}
     },
     "cycles.mutualPairs": {
       "title": "src/lib domain pairs that import each other",
       "gate": "set",
-      "value": 15,
-      "items": {
-        "alert <-> playbook": 1,
-        "audit <-> auth": 1,
-        "auth <-> settings": 1,
-        "backup <-> system": 1,
-        "command <-> server": 1,
-        "files <-> storage": 1,
-        "health <-> monitoring": 1,
-        "health <-> playbook": 1,
-        "health <-> public-status": 1,
-        "notification <-> settings": 1,
-        "public-status <-> server": 1,
-        "public-status <-> uptime": 1,
-        "rdp <-> server": 1,
-        "ssh <-> storage": 1,
-        "storage <-> upload": 1
-      }
+      "value": 0,
+      "items": {}
     },
     "cycles.staticRuntimeFileCycles": {
       "title": "src/lib files in static runtime import cycles",
@@ -158,27 +108,20 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 80,
+      "value": 62,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 525,
-        "src/app/ai/ai-message-list.tsx": 666,
         "src/app/alert-rules/create-rule-form.tsx": 514,
         "src/app/api/docs/openapi/route.ts": 544,
         "src/app/api/share/[token]/route.ts": 688,
-        "src/app/audit/audit-client.tsx": 677,
         "src/app/downloads/downloads-client.tsx": 517,
-        "src/app/files/file-actions.tsx": 627,
         "src/app/files/file-list-client.tsx": 715,
         "src/app/files/files-browser-spa.tsx": 605,
         "src/app/files/preview/use-text-preview-controller.ts": 622,
         "src/app/image-bed/use-image-bed-actions.ts": 514,
         "src/app/playbooks/playbook-list-client.tsx": 537,
         "src/app/public-status/public-status-admin-client.tsx": 608,
-        "src/app/quick-services/quick-services-client.tsx": 571,
-        "src/app/quick-services/use-quick-service-actions.ts": 501,
         "src/app/requests/page.tsx": 606,
-        "src/app/scheduled-tasks/scheduled-task-list-client.tsx": 728,
-        "src/app/servers/actions.ts": 770,
         "src/app/servers/vps-backup-section.tsx": 694,
         "src/app/settings/settings-client.tsx": 571,
         "src/app/settings/system-config-section.tsx": 641,
@@ -186,17 +129,12 @@
         "src/app/traffic/traffic-page-client.tsx": 533,
         "src/components/audit-chain-drawer.tsx": 554,
         "src/components/global-search.tsx": 518,
-        "src/components/page-shell.tsx": 664,
         "src/components/ssh-terminal-manager.tsx": 592,
         "src/components/ssh-terminal-panel.tsx": 635,
-        "src/components/storage/bidirectional-sync-panel.tsx": 697,
         "src/components/ui-primitives.tsx": 690,
         "src/lib/ai/hosted-config-change.ts": 629,
         "src/lib/ai/hosted-disclosure.ts": 565,
-        "src/lib/ai/hosted-outcome.ts": 758,
         "src/lib/ai/hosted-tools.ts": 524,
-        "src/lib/ai/knowledge.ts": 646,
-        "src/lib/ai/ops/scan-worker.ts": 950,
         "src/lib/ai/ops/service.ts": 595,
         "src/lib/ai/service-runtime.ts": 550,
         "src/lib/alert/service.ts": 682,
@@ -209,18 +147,14 @@
         "src/lib/command/service-recovery.ts": 722,
         "src/lib/cost/cloud-billing/adapters.ts": 502,
         "src/lib/cost/cloud-billing/service.ts": 587,
-        "src/lib/docker/compose-projects.ts": 758,
-        "src/lib/downloads/execution.ts": 830,
         "src/lib/files/content-search.ts": 584,
         "src/lib/files/copy-operation.ts": 700,
         "src/lib/itsm/adapters.ts": 540,
         "src/lib/playbook/executor.ts": 728,
-        "src/lib/playbook/trigger-service.ts": 589,
-        "src/lib/playbook/worker.ts": 512,
+        "src/lib/playbook/trigger-service.ts": 588,
+        "src/lib/playbook/worker.ts": 511,
         "src/lib/public-status/projection.ts": 511,
-        "src/lib/quick-service/service-internals.ts": 651,
         "src/lib/quick-service/service-lifecycle-install.ts": 612,
-        "src/lib/quick-service/service-lifecycle.ts": 695,
         "src/lib/rate-limit-store.ts": 561,
         "src/lib/rdp/ws.ts": 663,
         "src/lib/server/direct-gateway.ts": 633,
@@ -233,12 +167,10 @@
         "src/lib/storage/service-entries.ts": 622,
         "src/lib/storage/service-nodes.ts": 717,
         "src/lib/storage/sftp-sync.ts": 550,
-        "src/lib/sync/service-commands.ts": 648,
         "src/lib/system/config-schema.ts": 559,
-        "src/lib/system/export-collectors.ts": 784,
+        "src/lib/system/export-collectors.ts": 764,
         "src/lib/system/import-preview-tables.ts": 505,
         "src/lib/ticket/timeline.ts": 528,
-        "src/lib/upload/service.ts": 670,
         "src/lib/ws/notification-ws.ts": 579
       }
     },
@@ -279,27 +211,14 @@
     "legacy.errorMessageMatching": {
       "title": "error.message string matching (use error classes/codes)",
       "gate": "total",
-      "value": 1,
-      "items": {
-        "src/lib/storage/drivers/sftp-publication.ts": 1
-      }
+      "value": 0,
+      "items": {}
     },
     "legacy.useServerModules": {
       "title": "files with a 'use server' directive (migrate to route handlers)",
       "gate": "set",
-      "value": 10,
-      "items": {
-        "src/app/account/password/actions.ts": 1,
-        "src/app/backups/actions.ts": 1,
-        "src/app/files/move-file-action.ts": 1,
-        "src/app/files/reindex-folder-action.ts": 1,
-        "src/app/quick-services/actions.ts": 1,
-        "src/app/requests/actions.ts": 1,
-        "src/app/servers/actions.ts": 1,
-        "src/app/storage/actions-directories.ts": 1,
-        "src/app/storage/actions-file-entries.ts": 1,
-        "src/app/storage/actions-nodes.ts": 1
-      }
+      "value": 0,
+      "items": {}
     }
   }
 }

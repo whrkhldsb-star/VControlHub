@@ -73,7 +73,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 
 ### 1.3 当前代码规模与口径
 
-项目包含：59 个 `page.tsx` 页面文件、210 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
+项目包含：59 个 `page.tsx` 页面文件、229 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。
 
 配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。
 
@@ -114,8 +114,8 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 | <a id="feature-f06"></a>`F-06` Agent 管理 | 部分节点需要主动回连或不同采样方式 | 安装并追踪 Agent 心跳，在能力范围内提供监控和命令通道，明确 SSH 回退与纯 Agent 条件 | [第 4 章](#servers) | [Agent 服务](../src/lib/server/agent-service.ts) |
 | <a id="feature-f07"></a>`F-07` 浏览器 SSH | 临时操作需要快速取得交互 shell | 多会话连接、终端搜索、命令复用、快捷键及内嵌文件操作，并呈现连接错误与重连状态 | [第 5 章](#remote-access) | [会话管理](../src/components/ssh-terminal-manager.tsx)、[终端面板](../src/components/ssh-terminal-panel.tsx) |
 | <a id="feature-f08"></a>`F-08` Windows 远程桌面 | Windows 图形界面管理需要统一入口 | 经平台认证打开 RDP，处理画面缩放、键鼠、全屏、文本剪贴板和证书策略 | [第 5 章](#remote-access) | [远程桌面](../src/components/remote-desktop-panel.tsx)、[RDP 网关](../src/lib/rdp/ws.ts) |
-| <a id="feature-f09"></a>`F-09` 文件直连网关 | 大文件经过 Hub 中转会增加其流量和负载 | 在授权后按节点策略取得短时文件入口，并能回到网站中转；清楚区分直连与预览链路 | [第 4、6 章](#files) | [直连接口](../src/app/api/storage/direct-access/route.ts)、[网关开关](../src/app/servers/actions.ts) |
-| <a id="feature-f10"></a>`F-10` 存储节点 | 文件位于多个主机和不同协议的目录 | 把 LOCAL、SFTP 和外部 WebDAV 映射为带名称、根目录、健康状态及授权的存储空间 | [第 6 章](#files) | [节点操作](../src/app/storage/actions-nodes.ts) |
+| <a id="feature-f09"></a>`F-09` 文件直连网关 | 大文件经过 Hub 中转会增加其流量和负载 | 在授权后按节点策略取得短时文件入口，并能回到网站中转；清楚区分直连与预览链路 | [第 4、6 章](#files) | [直连接口](../src/app/api/storage/direct-access/route.ts)、[网关开关](../src/app/api/servers/[id]/direct-gateway/route.ts) |
+| <a id="feature-f10"></a>`F-10` 存储节点 | 文件位于多个主机和不同协议的目录 | 把 LOCAL、SFTP 和外部 WebDAV 映射为带名称、根目录、健康状态及授权的存储空间 | [第 6 章](#files) | [节点接口](../src/app/api/storage/nodes/route.ts) |
 | <a id="feature-f11"></a>`F-11` 文件浏览与整理 | 远端文件查找、归类和批量操作繁琐 | 浏览、排序、分页、新建目录、重命名、复制、移动、删除、收藏及标签整理 | [第 6 章](#files) | [文件页面](../src/app/files/page.tsx)、[文件操作](../src/lib/files/) |
 | <a id="feature-f12"></a>`F-12` 上传、下载与传输队列 | 传输耗时，容易丢失进度或不知道失败原因 | 多文件和目录上传、分片续传、下载与范围读取，查看逐任务状态并处理取消、重试 | [第 6 章](#files) | [上传队列](../src/components/storage/storage-upload-queue.ts)、[存储传输](../src/lib/storage/) |
 | <a id="feature-f13"></a>`F-13` 文件预览与文本编辑 | 查看或小幅修改文件总要完整下载 | 对支持类型在线预览；对符合条件的本地和 SFTP 文本查找、编辑、审查差异并保存 | [第 6 章](#files) | [预览入口](../src/app/files/preview/page.tsx)、[编辑界面](../src/app/files/preview/use-text-preview-controller.ts) |
@@ -131,7 +131,7 @@ VControlHub 是面向个人运维及多客户服务场景的自托管服务器�
 | <a id="feature-f23"></a>`F-23` 部署、回滚与导出 | 部署后难以还原当时的参数和处理过程 | 关联审批及命令，保存部署快照、追踪结果，使用已有回滚脚本并导出占位符部署包 | [第 9 章](#deployment) | [部署业务](../src/lib/deployment/service.ts) |
 | <a id="feature-f24"></a>`F-24` Docker 与 Compose | 容器运行状态和基础生命周期需要统一管理 | 选择本机或授权远端，查看容器、日志、统计、项目、网络与卷，执行支持的管理操作 | [第 9 章](#deployment) | [Docker 接口](../src/app/api/docker/) |
 | <a id="feature-f25"></a>`F-25` 快捷服务与应用源 | 常用应用安装需要重复查镜像、端口和挂载 | 选择本地或社区模板，检查端口并取得可用端口建议，预览配置、安装、启停、同步状态、更新及卸载 | [第 10 章](#quick-services) | [服务生命周期](../src/lib/quick-service/service-lifecycle.ts)、[应用源同步](../src/lib/quick-service/app-source-sync.ts) |
-| <a id="feature-f26"></a>`F-26` 手工命令与审批 | 多人远程变更缺乏事前检查和责任记录 | 单台或批量提交命令，单项或批量审核，逐目标查看日志，并在允许状态下请求取消 | [第 11 章](#automation) | [审批操作](../src/app/requests/actions.ts)、[命令业务](../src/lib/command/service.ts) |
+| <a id="feature-f26"></a>`F-26` 手工命令与审批 | 多人远程变更缺乏事前检查和责任记录 | 单台或批量提交命令，单项或批量审核，逐目标查看日志，并在允许状态下请求取消 | [第 11 章](#automation) | [审批接口](../src/app/api/commands/review/route.ts)、[命令业务](../src/lib/command/service.ts) |
 | <a id="feature-f27"></a>`F-27` 定时任务 | 周期维护或预约操作容易遗忘 | 保存 Cron／一次性计划、目标及审批要求，暂停恢复并查看每次生成的执行记录 | [第 11 章](#automation) | [计划服务](../src/lib/scheduled-task/service.ts) |
 | <a id="feature-f28"></a>`F-28` Playbook | 命令、通知和 Webhook 需要有顺序地执行 | 配置多步骤及触发条件，先做 Dry-run，再手工、按计划、指标或告警触发并追踪每步结果 | [第 11 章](#automation) | [步骤模型](../src/lib/playbook/schema.ts)、[步骤执行](../src/lib/playbook/worker.ts) |
 | <a id="feature-f29"></a>`F-29` 任务中心 | 后台工作分散在多个模块，排障时缺少总览 | 汇总等待、执行和失败任务，展示事件及失败原因，并跳回具体业务处理 | [第 11 章](#automation) | [任务页面](../src/app/operation-tasks/page.tsx)、[聚合业务](../src/lib/operation-task/) |
@@ -2377,7 +2377,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | [`/api/traffic`](../src/app/api/traffic/) | 2 | 流量汇总与历史 |
 | [`/api/users`](../src/app/api/users/) | 2 | 用户及细粒度权限 |
 | [`/api/webdav`](../src/app/api/webdav/) | 1 | 对外 DAV 协议入口 |
-| **合计** | **210** | **所有 API 路由文件** |
+| **合计** | **229** | **所有 API 路由文件** |
 
 公开分享使用持链接及密码策略；Agent 使用节点令牌；ITSM 入站使用签名；WebDAV 使用平台 API Token；浏览器会话和 Bearer Token 的支持范围由各接口守卫决定。路径出现在本表中不表示可以匿名调用或允许全部 Token 使用。
 
@@ -2433,8 +2433,8 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 | 实现对象 | 数量 | 文档位置 |
 | --- | ---: | --- |
 | 页面文件 | 59 | 第 24.1 节及对应功能章节 |
-| API 路由文件 | 210 | 第 24.3 节分组及第 24.7 节逐项索引 |
-| Server Action 运行时导出 | 25，分布在 9 个模块 | 第 24.8 节，包含表单选项／目标查询入口 |
+| API 路由文件 | 229 | 第 24.3 节分组及第 24.7 节逐项索引 |
+| 原 Server Action 迁移状态 | 全部迁至 Route Handler（0 个 `'use server'` 模块） | 见第 24.7 节与第 24.8 节对照表 |
 | 系统设置表单字段 | 77 | 第 18.5 节 |
 | 持久化个人偏好字段 | 9 | 第 3.3 节 |
 | 内置身份模板／业务权限 | 4／54 | 第 17 章及第 24.2 节 |
@@ -2447,7 +2447,7 @@ CI 还包含 Windows 工具链检查及 Docker 全新安装验证。测试使用
 
 查阅某个功能时，先确认业务页面，再沿接口或 Server Action 定位服务实现；涉及耗时操作时继续查看 Worker 与任务模型。这里的入口数量不是业务成功率或第三方兼容性承诺，具体驱动和操作系统的能力对照见第 23 章。
 
-### 24.7 全部 201 个 API 路由的功能索引
+### 24.7 全部 229 个 API 路由的功能索引
 
 HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路由。方法声明用于定位接口；具体操作仍由输入、权限和处理器决定。WebDAV 的 PROPFIND、MKCOL、COPY、MOVE 等扩展方法经自定义 Web 入口派发，见第 7 章。
 
@@ -2663,38 +2663,41 @@ HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路
 | [`/api/users`](../src/app/api/users/route.ts) | GET / POST / PATCH | 用户列表、创建、启停、账号类型／身份模板及密码重置 | [账号、客户与资源授权](#permissions) |
 | [`/api/users/permissions`](../src/app/api/users/permissions/route.ts) | GET / PATCH | 读取有效权限并修改账号类型、所属客户、身份模板及资源收窄规则 | [账号、客户与资源授权](#permissions) |
 | [`/api/webdav/[storageNodeId]/[[...path]]`](../src/app/api/webdav/[storageNodeId]/[[...path]]/route.ts) | GET / HEAD / POST / PUT / DELETE / OPTIONS | 对外 WebDAV 鉴权、文件与目录操作；扩展方法由自定义 Web 入口派发 | [文件分享、WebDAV 与跨节点同步](#sharing-sync) |
+| [`/api/account/password`](../src/app/api/account/password/route.ts) | POST | 修改本人密码并执行策略校验（支持强制改密会话） | [账号、客户与资源授权](#permissions) |
+| [`/api/commands/review`](../src/app/api/commands/review/route.ts) | POST | 单条或批量审批命令并填写意见 | [审批、定时任务、Playbook 与任务中心](#automation) |
+| [`/api/files/folders`](../src/app/api/files/folders/route.ts) | POST | 在允许的存储路径新建目录 | [存储节点与文件管理](#files) |
+| [`/api/files/[id]`](../src/app/api/files/[id]/route.ts) | PATCH / DELETE | 重命名、移动或删除文件／目录并维护索引 | [存储节点与文件管理](#files) |
+| [`/api/files/recycle-bin`](../src/app/api/files/recycle-bin/route.ts) | DELETE | 清空当前权限范围内的回收站条目 | [存储节点与文件管理](#files) |
+| [`/api/files/recycle-bin/[id]`](../src/app/api/files/recycle-bin/[id]/route.ts) | POST / DELETE | 恢复或永久删除回收站条目及底层对象 | [存储节点与文件管理](#files) |
+| [`/api/files/reindex`](../src/app/api/files/reindex/route.ts) | POST | 按边界递归重建指定存储目录索引 | [存储节点与文件管理](#files) |
+| [`/api/quick-services/job-states`](../src/app/api/quick-services/job-states/route.ts) | POST | 批量查询快捷服务安装与变更作业状态 | [快捷服务与应用源](#quick-services) |
+| [`/api/servers`](../src/app/api/servers/route.ts) | POST | 创建节点、连接验证及初始化相关资源 | [服务器纳管与节点管理](#servers) |
+| [`/api/servers/[id]`](../src/app/api/servers/[id]/route.ts) | PATCH / DELETE | 修改节点或经依赖检查删除节点 | [服务器纳管与节点管理](#servers) |
+| [`/api/servers/ssh-keys`](../src/app/api/servers/ssh-keys/route.ts) | POST | 新增可复用 SSH 密钥 | [服务器纳管与节点管理](#servers) |
+| [`/api/servers/[id]/toggle`](../src/app/api/servers/[id]/toggle/route.ts) | POST | 启用或停用单个节点的纳管状态 | [服务器纳管与节点管理](#servers) |
+| [`/api/servers/[id]/host-key`](../src/app/api/servers/[id]/host-key/route.ts) | POST | 重新校验并更新服务器 SSH 主机指纹 | [服务器纳管与节点管理](#servers) |
+| [`/api/servers/[id]/direct-gateway`](../src/app/api/servers/[id]/direct-gateway/route.ts) | PATCH | 切换节点的托管文件直连网关 | [服务器纳管与节点管理](#servers) |
+| [`/api/servers/batch-disable`](../src/app/api/servers/batch-disable/route.ts) | POST | 批量启用／停用节点并汇总结果 | [服务器纳管与节点管理](#servers) |
+| [`/api/servers/[id]/agent`](../src/app/api/servers/[id]/agent/route.ts) | POST | 重装 Linux Agent 或生成 Windows Agent 一次性安装命令 | [服务器纳管与节点管理](#servers) |
+| [`/api/storage/nodes/[id]`](../src/app/api/storage/nodes/[id]/route.ts) | PATCH / DELETE | 更新存储节点配置或经授权及依赖检查删除节点 | [存储节点与文件管理](#files) |
+| [`/api/storage/nodes/[id]/health`](../src/app/api/storage/nodes/[id]/health/route.ts) | POST | 检查并更新存储节点健康状态 | [存储节点与文件管理](#files) |
+| [`/api/storage/nodes/[id]/pair`](../src/app/api/storage/nodes/[id]/pair/route.ts) | POST | 为 Agent 存储节点签发或更换文件 Agent 配对凭据 | [存储节点与文件管理](#files) |
 
-### 24.8 全部 25 个 Server Action 入口
+### 24.8 原 Server Action 入口迁移对照（已全部收敛为 Route Handler）
 
-这些函数通过页面表单或客户端调用完成服务器端操作，不能因为没有独立 `/api/...` 路径而遗漏。类型导出、纯转导出文件和普通客户端事件处理函数不重复计数；表单选项及分页目标读取按实际运行时导出保留。
+所有历史 `'use server'` 模块已统一迁移至第 24.7 节的 REST Route Handler，使用一致的 `withApiRoute` 权限、CSRF、速率限制与审计守卫。
 
-| Server Action／源码 | 页面或辅助操作 | 对应章节 |
+| 原操作／客户端辅助 | 现接口入口／源码 | 对应章节 |
 | --- | --- | --- |
-| [`changePasswordAction`](../src/app/account/password/actions.ts) | 修改本人密码并执行策略校验 | [账号、客户与资源授权](#permissions) |
-| [`createBackupAction`](../src/app/backups/actions.ts) | 从表单提交平台备份 | [平台备份、VPS 备份、恢复与迁移](#backup) |
-| [`moveFileAction`](../src/app/files/move-file-action.ts) | 移动文件，并反馈需要核对的不确定结果 | [存储节点与文件管理](#files) |
-| [`reviewCommandAction`](../src/app/requests/actions.ts) | 审批单条命令并填写意见 | [审批、定时任务、Playbook 与任务中心](#automation) |
-| [`batchReviewCommandAction`](../src/app/requests/actions.ts) | 批量批准／拒绝，返回逐条结果 | [审批、定时任务、Playbook 与任务中心](#automation) |
-| [`createServerAction`](../src/app/servers/actions.ts) | 创建节点、连接验证及初始化相关资源 | [服务器纳管与节点管理](#servers) |
-| [`updateServerAction`](../src/app/servers/actions.ts) | 修改节点、凭据、存储绑定及允许的修复选项 | [服务器纳管与节点管理](#servers) |
-| [`createSshKeyAction`](../src/app/servers/actions.ts) | 新增可复用 SSH 密钥 | [服务器纳管与节点管理](#servers) |
-| [`toggleServerAction`](../src/app/servers/actions.ts) | 启用或停用单个节点的纳管状态 | [服务器纳管与节点管理](#servers) |
-| [`toggleDirectGatewayAction`](../src/app/servers/actions.ts) | 切换节点的托管文件直连网关 | [服务器纳管与节点管理](#servers) |
-| [`batchToggleServerAction`](../src/app/servers/actions.ts) | 批量启用／停用节点并汇总结果 | [服务器纳管与节点管理](#servers) |
-| [`deleteServerAction`](../src/app/servers/actions.ts) | 检查依赖与确认后删除节点 | [服务器纳管与节点管理](#servers) |
-| [`getWindowsAgentInstallCommandAction`](../src/app/servers/actions.ts) | 生成 Windows Agent 一次性安装命令 | [服务器纳管与节点管理](#servers) |
-| [`getServerFormOptions`](../src/app/servers/actions.ts) | 取得节点表单可用的密钥等选项 | [服务器纳管与节点管理](#servers) |
-| [`loadServerOperationTargets`](../src/app/servers/inventory-actions.ts) | 按权限、搜索和分页加载批量操作目标 | [服务器纳管与节点管理](#servers) |
-| [`createFolderAction`](../src/app/storage/actions-directories.ts) | 在允许的存储路径新建目录 | [存储节点与文件管理](#files) |
-| [`renameFileEntryAction`](../src/app/storage/actions-directories.ts) | 重命名文件或目录并维护索引 | [存储节点与文件管理](#files) |
-| [`deleteFileEntryAction`](../src/app/storage/actions-file-entries.ts) | 执行普通文件删除／回收操作 | [存储节点与文件管理](#files) |
-| [`restoreFileEntryAction`](../src/app/storage/actions-file-entries.ts) | 恢复符合条件的回收站条目 | [存储节点与文件管理](#files) |
-| [`permanentDeleteFileEntryAction`](../src/app/storage/actions-file-entries.ts) | 永久删除条目及相应底层数据 | [存储节点与文件管理](#files) |
-| [`getStorageFormOptions`](../src/app/storage/actions-nodes.ts) | 取得存储节点表单可用的服务器等选项 | [存储节点与文件管理](#files) |
-| [`checkStorageNodeHealthAction`](../src/app/storage/actions-nodes.ts) | 检查并更新存储节点健康状态 | [存储节点与文件管理](#files) |
-| [`createStorageNodeAction`](../src/app/storage/actions-nodes.ts) | 创建存储节点及初始配置 | [存储节点与文件管理](#files) |
-| [`updateStorageNodeAction`](../src/app/storage/actions-nodes.ts) | 更新连接、根目录、默认节点及直连策略等配置 | [存储节点与文件管理](#files) |
-| [`deleteStorageNodeAction`](../src/app/storage/actions-nodes.ts) | 经授权及依赖检查删除存储节点 | [存储节点与文件管理](#files) |
+| 修改本人密码 | [`POST /api/account/password`](../src/app/api/account/password/route.ts) | [账号、客户与资源授权](#permissions) |
+| 提交平台备份 | [`POST /api/backups`](../src/app/api/backups/route.ts) | [平台备份、VPS 备份、恢复与迁移](#backup) |
+| 目录创建、重命名、移动、删除与回收站操作 | [`/api/files/folders`](../src/app/api/files/folders/route.ts)、[`/api/files/[id]`](../src/app/api/files/[id]/route.ts)、[`/api/files/recycle-bin`](../src/app/api/files/recycle-bin/route.ts)、[`/api/files/recycle-bin/[id]`](../src/app/api/files/recycle-bin/[id]/route.ts) | [存储节点与文件管理](#files) |
+| 目录递归重建索引 | [`POST /api/files/reindex`](../src/app/api/files/reindex/route.ts) | [存储节点与文件管理](#files) |
+| 快捷服务作业状态查询 | [`POST /api/quick-services/job-states`](../src/app/api/quick-services/job-states/route.ts) | [快捷服务与应用源](#quick-services) |
+| 单条／批量命令审批 | [`POST /api/commands/review`](../src/app/api/commands/review/route.ts) | [审批、定时任务、Playbook 与任务中心](#automation) |
+| 服务器与 SSH 密钥全生命周期操作 | [`/api/servers`](../src/app/api/servers/route.ts)、[`/api/servers/[id]`](../src/app/api/servers/[id]/route.ts)、[`/api/servers/ssh-keys`](../src/app/api/servers/ssh-keys/route.ts)、[`/api/servers/[id]/toggle`](../src/app/api/servers/[id]/toggle/route.ts)、[`/api/servers/[id]/host-key`](../src/app/api/servers/[id]/host-key/route.ts)、[`/api/servers/[id]/direct-gateway`](../src/app/api/servers/[id]/direct-gateway/route.ts)、[`/api/servers/batch-disable`](../src/app/api/servers/batch-disable/route.ts)、[`/api/servers/[id]/agent`](../src/app/api/servers/[id]/agent/route.ts) | [服务器纳管与节点管理](#servers) |
+| 加载批量操作目标（客户端辅助） | [`loadServerOperationTargets`](../src/app/servers/inventory-actions.ts) | [服务器纳管与节点管理](#servers) |
+| 存储节点创建、编辑、健康检查、配对与删除 | [`/api/storage/nodes`](../src/app/api/storage/nodes/route.ts)、[`/api/storage/nodes/[id]`](../src/app/api/storage/nodes/[id]/route.ts)、[`/api/storage/nodes/[id]/health`](../src/app/api/storage/nodes/[id]/health/route.ts)、[`/api/storage/nodes/[id]/pair`](../src/app/api/storage/nodes/[id]/pair/route.ts) | [存储节点与文件管理](#files) |
 
 <!-- FUNCTION_COVERAGE_END -->
 

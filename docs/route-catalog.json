@@ -1,11 +1,11 @@
 {
-  "generatedAt": "2026-12-12T07:09:20.130Z",
+  "generatedAt": "2026-12-12T09:33:30.113Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
     "sidebarMobile": 4,
     "pages": 59,
-    "apiRoutes": 210,
+    "apiRoutes": 229,
     "permissionsDefined": 54
   },
   "sidebar": {
@@ -915,6 +915,15 @@
   ],
   "apiRoutes": [
     {
+      "path": "/api/account/password",
+      "file": "src/app/api/account/password/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": []
+    },
+    {
       "path": "/api/admin/public-status/nodes/[serverId]",
       "file": "src/app/api/admin/public-status/nodes/[serverId]/route.ts",
       "methods": [
@@ -1634,6 +1643,17 @@
       ]
     },
     {
+      "path": "/api/commands/review",
+      "file": "src/app/api/commands/review/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "command:approve"
+      ]
+    },
+    {
       "path": "/api/commands",
       "file": "src/app/api/commands/route.ts",
       "methods": [
@@ -1942,6 +1962,19 @@
       "declaredPermissions": []
     },
     {
+      "path": "/api/files/[id]",
+      "file": "src/app/api/files/[id]/route.ts",
+      "methods": [
+        "DELETE",
+        "PATCH"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:delete",
+        "storage:write"
+      ]
+    },
+    {
       "path": "/api/files/[id]/thumbnail",
       "file": "src/app/api/files/[id]/thumbnail/route.ts",
       "methods": [
@@ -2036,6 +2069,17 @@
       ]
     },
     {
+      "path": "/api/files/folders",
+      "file": "src/app/api/files/folders/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:write"
+      ]
+    },
+    {
       "path": "/api/files/list",
       "file": "src/app/api/files/list/route.ts",
       "methods": [
@@ -2067,6 +2111,40 @@
       "methods": [
         "GET",
         "PATCH"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:read"
+      ]
+    },
+    {
+      "path": "/api/files/recycle-bin/[id]",
+      "file": "src/app/api/files/recycle-bin/[id]/route.ts",
+      "methods": [
+        "DELETE",
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:delete"
+      ]
+    },
+    {
+      "path": "/api/files/recycle-bin",
+      "file": "src/app/api/files/recycle-bin/route.ts",
+      "methods": [
+        "DELETE"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:delete"
+      ]
+    },
+    {
+      "path": "/api/files/reindex",
+      "file": "src/app/api/files/reindex/route.ts",
+      "methods": [
+        "POST"
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [
@@ -2609,6 +2687,17 @@
       ]
     },
     {
+      "path": "/api/quick-services/job-states",
+      "file": "src/app/api/quick-services/job-states/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "docker:manage"
+      ]
+    },
+    {
       "path": "/api/quick-services",
       "file": "src/app/api/quick-services/route.ts",
       "methods": [
@@ -2652,6 +2741,17 @@
       ]
     },
     {
+      "path": "/api/servers/[id]/agent",
+      "file": "src/app/api/servers/[id]/agent/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:write"
+      ]
+    },
+    {
       "path": "/api/servers/[id]/detect-os",
       "file": "src/app/api/servers/[id]/detect-os/route.ts",
       "methods": [
@@ -2660,6 +2760,17 @@
       "guardMode": "withApiRoute",
       "declaredPermissions": [
         "server:ssh"
+      ]
+    },
+    {
+      "path": "/api/servers/[id]/direct-gateway",
+      "file": "src/app/api/servers/[id]/direct-gateway/route.ts",
+      "methods": [
+        "PATCH"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:write"
       ]
     },
     {
@@ -2674,6 +2785,17 @@
       "declaredPermissions": [
         "server:ssh",
         "storage:manage-node"
+      ]
+    },
+    {
+      "path": "/api/servers/[id]/host-key",
+      "file": "src/app/api/servers/[id]/host-key/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:write"
       ]
     },
     {
@@ -2700,6 +2822,18 @@
         "server:ssh",
         "storage:manage-node",
         "storage:write"
+      ]
+    },
+    {
+      "path": "/api/servers/[id]",
+      "file": "src/app/api/servers/[id]/route.ts",
+      "methods": [
+        "DELETE",
+        "PATCH"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:write"
       ]
     },
     {
@@ -2766,6 +2900,17 @@
       "guardMode": "manual",
       "declaredPermissions": [
         "server:ssh"
+      ]
+    },
+    {
+      "path": "/api/servers/[id]/toggle",
+      "file": "src/app/api/servers/[id]/toggle/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:write"
       ]
     },
     {
@@ -2866,6 +3011,17 @@
       ]
     },
     {
+      "path": "/api/servers/batch-disable",
+      "file": "src/app/api/servers/batch-disable/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:write"
+      ]
+    },
+    {
       "path": "/api/servers/monitor",
       "file": "src/app/api/servers/monitor/route.ts",
       "methods": [
@@ -2887,6 +3043,28 @@
         "command:create",
         "deploy:run",
         "server:read",
+        "server:write"
+      ]
+    },
+    {
+      "path": "/api/servers",
+      "file": "src/app/api/servers/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "server:write"
+      ]
+    },
+    {
+      "path": "/api/servers/ssh-keys",
+      "file": "src/app/api/servers/ssh-keys/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
         "server:write"
       ]
     },
@@ -3104,10 +3282,45 @@
       ]
     },
     {
+      "path": "/api/storage/nodes/[id]/health",
+      "file": "src/app/api/storage/nodes/[id]/health/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:manage-node"
+      ]
+    },
+    {
+      "path": "/api/storage/nodes/[id]/pair",
+      "file": "src/app/api/storage/nodes/[id]/pair/route.ts",
+      "methods": [
+        "POST"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:manage-node"
+      ]
+    },
+    {
+      "path": "/api/storage/nodes/[id]",
+      "file": "src/app/api/storage/nodes/[id]/route.ts",
+      "methods": [
+        "DELETE",
+        "PATCH"
+      ],
+      "guardMode": "withApiRoute",
+      "declaredPermissions": [
+        "storage:manage-node"
+      ]
+    },
+    {
       "path": "/api/storage/nodes",
       "file": "src/app/api/storage/nodes/route.ts",
       "methods": [
-        "GET"
+        "GET",
+        "POST"
       ],
       "guardMode": "withApiRoute",
       "declaredPermissions": [

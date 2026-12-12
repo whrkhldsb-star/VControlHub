@@ -135,7 +135,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 </tbody>
 </table></div>
 <h3 id="section-1-3">1.3 当前代码规模与口径</h3>
-<p>项目包含：59 个 <code>page.tsx</code> 页面文件、210 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
+<p>项目包含：59 个 <code>page.tsx</code> 页面文件、229 个 API 路由文件、87 个 Prisma 数据模型、54 个业务权限项、4 个内置身份模板、25 类后台 Worker，以及 42 个本地快捷服务模板。</p>
 <p>配置与调用入口包括 9 个模块中的 25 个 Server Action 运行时导出、77 个系统设置表单字段、9 个持久化个人偏好字段和 21 个 AI 托管工具；逐项对应关系见第 24 章。</p>
 <p>这里的“页面”包含详情页、登录页和兼容跳转入口；“API 路由文件”可能同时处理多个 HTTP 方法；“应用模板”表示存在安装定义，不代表所有第三方应用在所有硬件和网络环境中都已逐项验收。</p>
 <p>依据：<a href="../README.md">README</a>、<a href="route-catalog.json">页面与接口目录</a>、<a href="../prisma/schema.prisma">数据模型</a>、<a href="../src/lib/composition/worker-registry.ts">Worker 注册表</a>。</p>
@@ -229,14 +229,14 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <td>大文件经过 Hub 中转会增加其流量和负载</td>
 <td>在授权后按节点策略取得短时文件入口，并能回到网站中转；清楚区分直连与预览链路</td>
 <td><a href="#files">第 4、6 章</a></td>
-<td><a href="../src/app/api/storage/direct-access/route.ts">直连接口</a>、<a href="../src/app/servers/actions.ts">网关开关</a></td>
+<td><a href="../src/app/api/storage/direct-access/route.ts">直连接口</a>、<a href="../src/app/api/servers/%5Bid%5D/direct-gateway/route.ts">网关开关</a></td>
 </tr>
 <tr>
 <td><a id="feature-f10"></a><code>F-10</code> 存储节点</td>
 <td>文件位于多个主机和不同协议的目录</td>
 <td>把 LOCAL、SFTP 和外部 WebDAV 映射为带名称、根目录、健康状态及授权的存储空间</td>
 <td><a href="#files">第 6 章</a></td>
-<td><a href="../src/app/storage/actions-nodes.ts">节点操作</a></td>
+<td><a href="../src/app/api/storage/nodes/route.ts">节点接口</a></td>
 </tr>
 <tr>
 <td><a id="feature-f11"></a><code>F-11</code> 文件浏览与整理</td>
@@ -348,7 +348,7 @@ main{min-width:0;background:var(--paper);padding:42px 54px 64px;border:1px solid
 <td>多人远程变更缺乏事前检查和责任记录</td>
 <td>单台或批量提交命令，单项或批量审核，逐目标查看日志，并在允许状态下请求取消</td>
 <td><a href="#automation">第 11 章</a></td>
-<td><a href="../src/app/requests/actions.ts">审批操作</a>、<a href="../src/lib/command/service.ts">命令业务</a></td>
+<td><a href="../src/app/api/commands/review/route.ts">审批接口</a>、<a href="../src/lib/command/service.ts">命令业务</a></td>
 </tr>
 <tr>
 <td><a id="feature-f27"></a><code>F-27</code> 定时任务</td>
@@ -4815,7 +4815,7 @@ npm run docs:check
 </tr>
 <tr>
 <td><strong>合计</strong></td>
-<td style="text-align:right"><strong>210</strong></td>
+<td style="text-align:right"><strong>229</strong></td>
 <td><strong>所有 API 路由文件</strong></td>
 </tr>
 </tbody>
@@ -5007,13 +5007,13 @@ npm run docs:check
 </tr>
 <tr>
 <td>API 路由文件</td>
-<td style="text-align:right">210</td>
+<td style="text-align:right">229</td>
 <td>第 24.3 节分组及第 24.7 节逐项索引</td>
 </tr>
 <tr>
-<td>Server Action 运行时导出</td>
-<td style="text-align:right">25，分布在 9 个模块</td>
-<td>第 24.8 节，包含表单选项／目标查询入口</td>
+<td>原 Server Action 迁移状态</td>
+<td style="text-align:right">全部迁至 Route Handler（0 个 <code>'use server'</code> 模块）</td>
+<td>见第 24.7 节与第 24.8 节对照表</td>
 </tr>
 <tr>
 <td>系统设置表单字段</td>
@@ -5054,7 +5054,7 @@ npm run docs:check
 </table></div>
 <p>通知 <code>/ws</code>、SSH <code>/ssh</code>、RDP <code>/rdp</code>、自定义 WebDAV 方法、Agent 轮询、系统恢复归档及部署入口，分别在实时链路、文件接入、服务器管理、备份和运行维护章节说明。</p>
 <p>查阅某个功能时，先确认业务页面，再沿接口或 Server Action 定位服务实现；涉及耗时操作时继续查看 Worker 与任务模型。这里的入口数量不是业务成功率或第三方兼容性承诺，具体驱动和操作系统的能力对照见第 23 章。</p>
-<h3 id="section-24-7">24.7 全部 201 个 API 路由的功能索引</h3>
+<h3 id="section-24-7">24.7 全部 229 个 API 路由的功能索引</h3>
 <p>HTTP 方法列来自实际源码导出，包括转导出的下载及 OpenAPI 路由。方法声明用于定位接口；具体操作仍由输入、权限和处理器决定。WebDAV 的 PROPFIND、MKCOL、COPY、MOVE 等扩展方法经自定义 Web 入口派发，见第 7 章。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
@@ -6326,142 +6326,176 @@ npm run docs:check
 <td>对外 WebDAV 鉴权、文件与目录操作；扩展方法由自定义 Web 入口派发</td>
 <td><a href="#sharing-sync">文件分享、WebDAV 与跨节点同步</a></td>
 </tr>
+<tr>
+<td><a href="../src/app/api/account/password/route.ts"><code>/api/account/password</code></a></td>
+<td>POST</td>
+<td>修改本人密码并执行策略校验（支持强制改密会话）</td>
+<td><a href="#permissions">账号、客户与资源授权</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/commands/review/route.ts"><code>/api/commands/review</code></a></td>
+<td>POST</td>
+<td>单条或批量审批命令并填写意见</td>
+<td><a href="#automation">审批、定时任务、Playbook 与任务中心</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/files/folders/route.ts"><code>/api/files/folders</code></a></td>
+<td>POST</td>
+<td>在允许的存储路径新建目录</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/files/%5Bid%5D/route.ts"><code>/api/files/[id]</code></a></td>
+<td>PATCH / DELETE</td>
+<td>重命名、移动或删除文件／目录并维护索引</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/files/recycle-bin/route.ts"><code>/api/files/recycle-bin</code></a></td>
+<td>DELETE</td>
+<td>清空当前权限范围内的回收站条目</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/files/recycle-bin/%5Bid%5D/route.ts"><code>/api/files/recycle-bin/[id]</code></a></td>
+<td>POST / DELETE</td>
+<td>恢复或永久删除回收站条目及底层对象</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/files/reindex/route.ts"><code>/api/files/reindex</code></a></td>
+<td>POST</td>
+<td>按边界递归重建指定存储目录索引</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/quick-services/job-states/route.ts"><code>/api/quick-services/job-states</code></a></td>
+<td>POST</td>
+<td>批量查询快捷服务安装与变更作业状态</td>
+<td><a href="#quick-services">快捷服务与应用源</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/route.ts"><code>/api/servers</code></a></td>
+<td>POST</td>
+<td>创建节点、连接验证及初始化相关资源</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/route.ts"><code>/api/servers/[id]</code></a></td>
+<td>PATCH / DELETE</td>
+<td>修改节点或经依赖检查删除节点</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/ssh-keys/route.ts"><code>/api/servers/ssh-keys</code></a></td>
+<td>POST</td>
+<td>新增可复用 SSH 密钥</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/toggle/route.ts"><code>/api/servers/[id]/toggle</code></a></td>
+<td>POST</td>
+<td>启用或停用单个节点的纳管状态</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/host-key/route.ts"><code>/api/servers/[id]/host-key</code></a></td>
+<td>POST</td>
+<td>重新校验并更新服务器 SSH 主机指纹</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/direct-gateway/route.ts"><code>/api/servers/[id]/direct-gateway</code></a></td>
+<td>PATCH</td>
+<td>切换节点的托管文件直连网关</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/batch-disable/route.ts"><code>/api/servers/batch-disable</code></a></td>
+<td>POST</td>
+<td>批量启用／停用节点并汇总结果</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/servers/%5Bid%5D/agent/route.ts"><code>/api/servers/[id]/agent</code></a></td>
+<td>POST</td>
+<td>重装 Linux Agent 或生成 Windows Agent 一次性安装命令</td>
+<td><a href="#servers">服务器纳管与节点管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/storage/nodes/%5Bid%5D/route.ts"><code>/api/storage/nodes/[id]</code></a></td>
+<td>PATCH / DELETE</td>
+<td>更新存储节点配置或经授权及依赖检查删除节点</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/storage/nodes/%5Bid%5D/health/route.ts"><code>/api/storage/nodes/[id]/health</code></a></td>
+<td>POST</td>
+<td>检查并更新存储节点健康状态</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td><a href="../src/app/api/storage/nodes/%5Bid%5D/pair/route.ts"><code>/api/storage/nodes/[id]/pair</code></a></td>
+<td>POST</td>
+<td>为 Agent 存储节点签发或更换文件 Agent 配对凭据</td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
 </tbody>
 </table></div>
-<h3 id="section-24-8">24.8 全部 25 个 Server Action 入口</h3>
-<p>这些函数通过页面表单或客户端调用完成服务器端操作，不能因为没有独立 <code>/api/...</code> 路径而遗漏。类型导出、纯转导出文件和普通客户端事件处理函数不重复计数；表单选项及分页目标读取按实际运行时导出保留。</p>
+<h3 id="section-24-8">24.8 原 Server Action 入口迁移对照（已全部收敛为 Route Handler）</h3>
+<p>所有历史 <code>'use server'</code> 模块已统一迁移至第 24.7 节的 REST Route Handler，使用一致的 <code>withApiRoute</code> 权限、CSRF、速率限制与审计守卫。</p>
 <div class="table-scroll" tabindex="0"><table>
 <thead>
 <tr>
-<th>Server Action／源码</th>
-<th>页面或辅助操作</th>
+<th>原操作／客户端辅助</th>
+<th>现接口入口／源码</th>
 <th>对应章节</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td><a href="../src/app/account/password/actions.ts"><code>changePasswordAction</code></a></td>
-<td>修改本人密码并执行策略校验</td>
+<td>修改本人密码</td>
+<td><a href="../src/app/api/account/password/route.ts"><code>POST /api/account/password</code></a></td>
 <td><a href="#permissions">账号、客户与资源授权</a></td>
 </tr>
 <tr>
-<td><a href="../src/app/backups/actions.ts"><code>createBackupAction</code></a></td>
-<td>从表单提交平台备份</td>
+<td>提交平台备份</td>
+<td><a href="../src/app/api/backups/route.ts"><code>POST /api/backups</code></a></td>
 <td><a href="#backup">平台备份、VPS 备份、恢复与迁移</a></td>
 </tr>
 <tr>
-<td><a href="../src/app/files/move-file-action.ts"><code>moveFileAction</code></a></td>
-<td>移动文件，并反馈需要核对的不确定结果</td>
+<td>目录创建、重命名、移动、删除与回收站操作</td>
+<td><a href="../src/app/api/files/folders/route.ts"><code>/api/files/folders</code></a>、<a href="../src/app/api/files/%5Bid%5D/route.ts"><code>/api/files/[id]</code></a>、<a href="../src/app/api/files/recycle-bin/route.ts"><code>/api/files/recycle-bin</code></a>、<a href="../src/app/api/files/recycle-bin/%5Bid%5D/route.ts"><code>/api/files/recycle-bin/[id]</code></a></td>
 <td><a href="#files">存储节点与文件管理</a></td>
 </tr>
 <tr>
-<td><a href="../src/app/requests/actions.ts"><code>reviewCommandAction</code></a></td>
-<td>审批单条命令并填写意见</td>
+<td>目录递归重建索引</td>
+<td><a href="../src/app/api/files/reindex/route.ts"><code>POST /api/files/reindex</code></a></td>
+<td><a href="#files">存储节点与文件管理</a></td>
+</tr>
+<tr>
+<td>快捷服务作业状态查询</td>
+<td><a href="../src/app/api/quick-services/job-states/route.ts"><code>POST /api/quick-services/job-states</code></a></td>
+<td><a href="#quick-services">快捷服务与应用源</a></td>
+</tr>
+<tr>
+<td>单条／批量命令审批</td>
+<td><a href="../src/app/api/commands/review/route.ts"><code>POST /api/commands/review</code></a></td>
 <td><a href="#automation">审批、定时任务、Playbook 与任务中心</a></td>
 </tr>
 <tr>
-<td><a href="../src/app/requests/actions.ts"><code>batchReviewCommandAction</code></a></td>
-<td>批量批准／拒绝，返回逐条结果</td>
-<td><a href="#automation">审批、定时任务、Playbook 与任务中心</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/servers/actions.ts"><code>createServerAction</code></a></td>
-<td>创建节点、连接验证及初始化相关资源</td>
+<td>服务器与 SSH 密钥全生命周期操作</td>
+<td><a href="../src/app/api/servers/route.ts"><code>/api/servers</code></a>、<a href="../src/app/api/servers/%5Bid%5D/route.ts"><code>/api/servers/[id]</code></a>、<a href="../src/app/api/servers/ssh-keys/route.ts"><code>/api/servers/ssh-keys</code></a>、<a href="../src/app/api/servers/%5Bid%5D/toggle/route.ts"><code>/api/servers/[id]/toggle</code></a>、<a href="../src/app/api/servers/%5Bid%5D/host-key/route.ts"><code>/api/servers/[id]/host-key</code></a>、<a href="../src/app/api/servers/%5Bid%5D/direct-gateway/route.ts"><code>/api/servers/[id]/direct-gateway</code></a>、<a href="../src/app/api/servers/batch-disable/route.ts"><code>/api/servers/batch-disable</code></a>、<a href="../src/app/api/servers/%5Bid%5D/agent/route.ts"><code>/api/servers/[id]/agent</code></a></td>
 <td><a href="#servers">服务器纳管与节点管理</a></td>
 </tr>
 <tr>
-<td><a href="../src/app/servers/actions.ts"><code>updateServerAction</code></a></td>
-<td>修改节点、凭据、存储绑定及允许的修复选项</td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/servers/actions.ts"><code>createSshKeyAction</code></a></td>
-<td>新增可复用 SSH 密钥</td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/servers/actions.ts"><code>toggleServerAction</code></a></td>
-<td>启用或停用单个节点的纳管状态</td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/servers/actions.ts"><code>toggleDirectGatewayAction</code></a></td>
-<td>切换节点的托管文件直连网关</td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/servers/actions.ts"><code>batchToggleServerAction</code></a></td>
-<td>批量启用／停用节点并汇总结果</td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/servers/actions.ts"><code>deleteServerAction</code></a></td>
-<td>检查依赖与确认后删除节点</td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/servers/actions.ts"><code>getWindowsAgentInstallCommandAction</code></a></td>
-<td>生成 Windows Agent 一次性安装命令</td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/servers/actions.ts"><code>getServerFormOptions</code></a></td>
-<td>取得节点表单可用的密钥等选项</td>
-<td><a href="#servers">服务器纳管与节点管理</a></td>
-</tr>
-<tr>
+<td>加载批量操作目标（客户端辅助）</td>
 <td><a href="../src/app/servers/inventory-actions.ts"><code>loadServerOperationTargets</code></a></td>
-<td>按权限、搜索和分页加载批量操作目标</td>
 <td><a href="#servers">服务器纳管与节点管理</a></td>
 </tr>
 <tr>
-<td><a href="../src/app/storage/actions-directories.ts"><code>createFolderAction</code></a></td>
-<td>在允许的存储路径新建目录</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-directories.ts"><code>renameFileEntryAction</code></a></td>
-<td>重命名文件或目录并维护索引</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-file-entries.ts"><code>deleteFileEntryAction</code></a></td>
-<td>执行普通文件删除／回收操作</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-file-entries.ts"><code>restoreFileEntryAction</code></a></td>
-<td>恢复符合条件的回收站条目</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-file-entries.ts"><code>permanentDeleteFileEntryAction</code></a></td>
-<td>永久删除条目及相应底层数据</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-nodes.ts"><code>getStorageFormOptions</code></a></td>
-<td>取得存储节点表单可用的服务器等选项</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-nodes.ts"><code>checkStorageNodeHealthAction</code></a></td>
-<td>检查并更新存储节点健康状态</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-nodes.ts"><code>createStorageNodeAction</code></a></td>
-<td>创建存储节点及初始配置</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-nodes.ts"><code>updateStorageNodeAction</code></a></td>
-<td>更新连接、根目录、默认节点及直连策略等配置</td>
-<td><a href="#files">存储节点与文件管理</a></td>
-</tr>
-<tr>
-<td><a href="../src/app/storage/actions-nodes.ts"><code>deleteStorageNodeAction</code></a></td>
-<td>经授权及依赖检查删除存储节点</td>
+<td>存储节点创建、编辑、健康检查、配对与删除</td>
+<td><a href="../src/app/api/storage/nodes/route.ts"><code>/api/storage/nodes</code></a>、<a href="../src/app/api/storage/nodes/%5Bid%5D/route.ts"><code>/api/storage/nodes/[id]</code></a>、<a href="../src/app/api/storage/nodes/%5Bid%5D/health/route.ts"><code>/api/storage/nodes/[id]/health</code></a>、<a href="../src/app/api/storage/nodes/%5Bid%5D/pair/route.ts"><code>/api/storage/nodes/[id]/pair</code></a></td>
 <td><a href="#files">存储节点与文件管理</a></td>
 </tr>
 </tbody>
