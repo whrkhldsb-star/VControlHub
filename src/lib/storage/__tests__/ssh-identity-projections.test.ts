@@ -1,5 +1,5 @@
 /**
- * Shard 2 (storage / files / WebDAV / uploads / media / shares) regression tests.
+ * Storage SSH identity regression tests.
  *
  * 1. Storage node loaders must select the server's `origin` and `agentTokenHash`.
  *    resolveStorageSshCredentials derives the customer-host DNS pin from `origin`
@@ -112,7 +112,7 @@ describe("storage node loaders keep the SSH identity fields resolveStorageSshCre
       "src/lib/storage/sftp-node.ts",
       "src/lib/storage/sftp-sync.ts",
       "src/lib/storage/sftp-stale-inventory.ts",
-      "src/lib/storage/service-nodes.ts",
+      "src/lib/storage/node-health.ts",
       "src/lib/storage/service-entries.ts",
       "src/lib/storage/file-versions.ts",
       "src/lib/media/service.ts",

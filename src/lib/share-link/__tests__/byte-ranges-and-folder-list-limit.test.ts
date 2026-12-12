@@ -1,11 +1,3 @@
-/**
- * Fable UX audit, Wave 3B: storage, files, downloads, shares, sync, WebDAV and the file Agent.
- *
- * Each block names the finding it pins. The code under test runs for real; only what it reaches outside the
- * process (the database, the lock connection, the network) is stood in for. The same findings are also pinned
- * where their code lives: recycle-bin.test.ts, operation-job.test.ts, move-file-action.test.ts,
- * files-browser-spa.test.tsx, the share route tests and storage/actions.test.ts.
- */
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -61,17 +53,17 @@ describe("S3-P2-7: byte ranges on a shared file", () => {
   });
 
   it("counts a download once: not for a file this browser was counted for, nor for a later range of it", () => {
-    const route = source("src/app/api/share/[token]/route.ts");
-    expect(route).toContain("const passCovers = viewPass?.covers(share.id, target.targetPath) ?? false;");
+    const download = source("src/lib/share-link/download.ts");
+    expect(download).toContain("const passCovers = viewPass?.covers(share.id, target.targetPath) ?? false;");
     // A later range belongs to a counted download only for the browser that holds its pass. Matching the
-    // access log by address and browser name let anyone continue it (FR2-P2-3) and is gone.
-    expect(route).not.toContain("delivery.start > 0");
-    expect(route).toContain("if (!passCovers) {");
+    // access log by address and browser name let anyone continue it and is gone.
+    expect(download).not.toContain("delivery.start > 0");
+    expect(download).toContain("if (!passCovers) {");
     // The pass is given only after a counted download.
-    expect(route).toMatch(/if \(receipt\) \{\s+const pass = extendShareViewPass/);
+    expect(download).toMatch(/if \(receipt\) \{\s+const pass = extendShareViewPass/);
     // HEAD never counts, as before.
-    // A preview-only look (S3-4) is never counted: the counting branch skips it.
-    expect(route).toContain("if (!head && response.ok && !previewOnly) {");
+    // A preview-only look is never counted: the counting branch skips it.
+    expect(download).toContain("if (!head && response.ok && !previewOnly) {");
   });
 });
 

@@ -1,0 +1,53 @@
+import type { Readable } from "node:stream";
+
+import { buildContentDisposition } from "@/lib/http/content-disposition";
+import { guessContentType } from "@/lib/http/mime-types";
+import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
+import type { ByteRange } from "./byte-range";
+import { sharePreviewContentType } from "./preview";
+
+type FileHeaderInput = {
+  size?: number;
+  fileName: string;
+  inline?: boolean;
+  range?: ByteRange | null;
+  preview?: boolean;
+};
+
+export function fileHeaders(input: FileHeaderInput) {
+  const headers = new Headers();
+  // A preview-only link shows a text-like file as plain text: a shared .html is its source, never a page.
+  const contentType = (input.preview ? sharePreviewContentType(input.fileName) : null) ?? guessContentType(input.fileName);
+  headers.set("content-type", contentType);
+  if (input.size !== undefined) {
+    headers.set("accept-ranges", "bytes");
+    if (input.range) {
+      headers.set("content-length", String(input.range.end - input.range.start + 1));
+      headers.set("content-range", `bytes ${input.range.start}-${input.range.end}/${input.size}`);
+    } else headers.set("content-length", String(input.size));
+  }
+  headers.set("cache-control", "private, no-store");
+  // Never execute shared HTML/SVG/other active documents on the application's origin.
+  const safeInline = input.inline && /^(?:image\/(?:png|jpeg|gif|webp|avif)|audio\/[\w.+-]+|video\/[\w.+-]+|text\/plain|application\/pdf)$/.test(contentType.split(';')[0]!.trim());
+  headers.set("x-content-type-options", "nosniff");
+  // Same rule as storage/streaming.ts: `default-src 'none'` blanks a
+  // directly opened image/video (the MediaDocument's own fetch is blocked), and a
+  // sandboxed document blocks the browser's PDF viewer. Inline media keeps the
+  // bare sandbox; a PDF keeps only the framing rule; everything else stays locked.
+  const inlinePdf = safeInline && /^application\/pdf\b/i.test(contentType);
+  headers.set(
+    "content-security-policy",
+    !safeInline ? "sandbox; default-src 'none'; frame-ancestors 'none'" : inlinePdf ? "frame-ancestors 'none'" : "sandbox; frame-ancestors 'none'",
+  );
+  headers.set("referrer-policy", "no-referrer");
+  headers.set("content-disposition", buildContentDisposition(safeInline ? "inline" : "attachment", input.fileName));
+  return headers;
+}
+
+export function fileResponse(stream: Readable, input: FileHeaderInput & { size: number }, idleTimeoutMs?: number) {
+  return new Response(nodeStreamToWeb(stream, idleTimeoutMs), { status: input.range ? 206 : 200, headers: fileHeaders(input) });
+}
+
+export function rangeNotSatisfiable(size: number) {
+  return new Response(null, { status: 416, headers: { "content-range": `bytes */${size}`, "accept-ranges": "bytes", "cache-control": "private, no-store" } });
+}
