@@ -100,7 +100,7 @@ describe("Windows agent support", () => {
     mocks.jobFindUnique.mockResolvedValueOnce({ id: "cleanup-job", status: "COMPLETED", stdout: "", stderr: "", exitCode: 0 });
     mocks.update.mockResolvedValueOnce({ id: "win" });
     const result = await uninstallServerAgent("win");
-    expect(result).toEqual({ removed: false, requested: true });
+    expect(result).toEqual({ removed: false, cleanupSkipped: true, requested: true });
     // The dispatched cleanup command is the Windows self-removal command.
     expect(mocks.createJob.mock.calls[0]?.[0]?.data.command).toBe(windowsAgentSelfRemoval(AGENT_WINDOWS_TASK_NAME, windows.agentTokenHash));
     // Never attempts the Linux SSH push/fallback for Windows.
@@ -114,7 +114,7 @@ describe("Windows agent support", () => {
     mocks.findUnique.mockResolvedValueOnce({ ...windows, agentLastSeenAt: new Date(Date.now() - 10 * 60_000) });
     mocks.update.mockResolvedValueOnce({ id: "win" });
     const result = await uninstallServerAgent("win");
-    expect(result).toEqual({ removed: false });
+    expect(result).toEqual({ removed: false, cleanupSkipped: true });
     expect(mocks.createJob).not.toHaveBeenCalled();
     expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({ data: { agentTokenHash: null } }));
   });

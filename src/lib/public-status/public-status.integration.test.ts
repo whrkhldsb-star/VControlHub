@@ -516,13 +516,22 @@ describe.skipIf(!RUN)("public status board (PostgreSQL)", () => {
 		});
 
 		it("the uptime rollup counts covered minutes from real sample times", async () => {
-			const day = minutesAgo(0);
-			await rollupServerUptimeForDay(day);
-			const row = await prisma.serverUptimeSnapshot.findFirst({ where: { serverId, date: startOfDayInAppTimeZone(day) } });
-			if (!row) return; // a run right after midnight puts the samples into yesterday
-			expect(row.checkCount).toBeGreaterThanOrEqual(1);
-			expect(row.onlineMinutes + row.offlineMinutes).toBeLessThanOrEqual(1440);
-			expect(row.offlineMinutes).toBeGreaterThan(0);
+			// A run shortly after midnight in the app timezone splits the 15-minute
+			// offline window into yesterday and the 4-minute online window into today.
+			const candidateDays = [minutesAgo(15), minutesAgo(0)];
+			const uniqueDates = new Map(candidateDays.map((d) => [startOfDayInAppTimeZone(d).getTime(), d]));
+			for (const day of uniqueDates.values()) {
+				await rollupServerUptimeForDay(day);
+			}
+			const rows = await prisma.serverUptimeSnapshot.findMany({
+				where: { serverId, date: { in: [...uniqueDates.keys()].map((ms) => new Date(ms)) } },
+			});
+			expect(rows.length).toBeGreaterThanOrEqual(1);
+			for (const row of rows) {
+				expect(row.onlineMinutes + row.offlineMinutes).toBeLessThanOrEqual(1440);
+			}
+			expect(rows.reduce((sum, r) => sum + r.checkCount, 0)).toBeGreaterThanOrEqual(1);
+			expect(rows.reduce((sum, r) => sum + r.offlineMinutes, 0)).toBeGreaterThan(0);
 		});
 	});
 
