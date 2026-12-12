@@ -3,7 +3,7 @@
 import { requirePermission } from "@/lib/auth/authorization";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
-import { readQuickServiceJobStates, type QuickServiceJobState } from "@/lib/quick-service/job-worker";
+import { readQuickServiceJobStates, type QuickServiceJobState } from "@/lib/quick-service/job-status-query";
 
 /**
  * Where the lifecycle jobs this page queued stand. The page polls it while a job runs, so a card stays busy

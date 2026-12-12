@@ -12,6 +12,7 @@ import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { StorageNodeEditForm } from "./storage-node-edit-form";
 import { StorageNodeDeleteButton } from "./storage-node-delete-button";
 import { getStorageAccessLabel, getStorageConnectionLabel, getStorageDriverLabel } from "@/lib/i18n/domain-labels";
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import type { StorageNodeFieldValues } from "./storage-node-fields";
 import { Badge } from "@/components/ui-primitives";
 
@@ -96,9 +97,10 @@ function StorageNodeCard({
 	const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 	const [isPending, startTransition] = useTransition();
 	const health = getHealthPresentation(node.healthStatus, t);
+	const capabilities = findStorageDriverCapabilities(node.driver);
 	const sourceLabel = node.serverId
 			? t("storagePage.list.source.serverBound")
-			: node.driver === "LOCAL" && node.isDefault
+			: capabilities?.transport === "filesystem" && node.isDefault
 				? t("storagePage.list.source.localDefault")
 				: t("storagePage.list.source.manual");
 
@@ -184,7 +186,7 @@ function StorageNodeCard({
 			</div>
 			<p className="mt-2 text-xs text-[var(--text-muted)]">{t("storagePage.list.registeredFiles", { count: node.fileCount })}</p>
 
-			{canManageNodes && node.driver === "AGENT" && (
+			{canManageNodes && capabilities?.serverBinding === "file-share" && (
 				<>
 					<p className="mt-2 text-xs text-[var(--text-muted)]">{node.fileAgent
 						? t("storagePage.agent.lastContact", { time: formatHealthTime(node.fileAgent.seenAt, locale),

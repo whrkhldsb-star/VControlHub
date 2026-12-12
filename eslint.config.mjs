@@ -46,6 +46,16 @@ const eslintConfig = defineConfig([
     },
   },
   {
+    files: [`src/components/**/*.${extensions}`],
+    ignores: nonProduction,
+    rules: {
+      "no-restricted-imports": ["error", { patterns: [{
+        regex: "^(?:@/|(?:\\./)*\\.\\./(?:\\.{1,2}/)*(?:src/)?)app(?:/|$)",
+        message: "src/components cannot import src/app. Move shared code into src/lib or pass a callback from the page (AGENTS.md §1).",
+      }] }],
+    },
+  },
+  {
     plugins: {
       "react-hooks": reactHooks,
     },

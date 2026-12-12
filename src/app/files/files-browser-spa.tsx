@@ -1,5 +1,6 @@
 "use client";
 
+import { findStorageDriverCapabilities, isStorageDriverName } from "@/lib/storage/drivers/capabilities";
 import { pickPreferredStorageNode } from "@/lib/storage/preferred-node";
 import { useState, useCallback, useEffect, useRef, type DragEvent, type ReactNode } from "react";
 
@@ -49,8 +50,6 @@ type UploadConflictPrompt = {
 };
 /** Listing pages read to learn the names in a folder too long for one page. */
 const CONFLICT_LISTING_PAGES = 25;
-
-const UPLOAD_DRIVERS = new Set(["LOCAL", "SFTP", "WEBDAV", "AGENT"]);
 
 export function FilesBrowserSpa({
   initialData,
@@ -109,20 +108,18 @@ export function FilesBrowserSpa({
   }, [mobileSidebarOpen]);
 
   const canEdit = data.permissions.canEditLocalFiles;
-  const selectedNode = data.nodes.find((node) => node.id === data.nodeIdFilter);
-  const uploadNodes = data.nodes.filter((node) => UPLOAD_DRIVERS.has(node.driver));
+  const uploadNodes = data.nodes.filter((node) => isStorageDriverName(node.driver));
+  const selectedNode = uploadNodes.find((node) => node.id === data.nodeIdFilter);
   // Without a node filter, start uploads on a node that can take them: the
   // newest node is often a draft server's storage that has never connected.
-  const preferredUploadNode = data.nodeIdFilter && uploadNodes.some((node) => node.id === data.nodeIdFilter)
-    ? data.nodeIdFilter
-    : pickPreferredStorageNode(uploadNodes)?.id ?? pickPreferredStorageNode(data.nodes)?.id;
+  const preferredUploadNode = selectedNode?.id ?? pickPreferredStorageNode(uploadNodes)?.id ?? pickPreferredStorageNode(data.nodes)?.id;
   const currentPathDisplay = getCurrentPathDisplay(t, data.currentPath, data.nodes, data.nodeIdFilter);
   // The node and directory a new folder or upload lands in, also when the user
   // drilled into a node from the "all locations" view.
   const location = resolveBrowserLocation(data.nodes, data.currentPath, data.nodeIdFilter);
   const emptyRoot = !data.searchQuery && !data.currentPath && !data.nodeIdFilter && data.nodes.length === 0;
-  const directUpload = Boolean(selectedNode && UPLOAD_DRIVERS.has(selectedNode.driver));
-  const refreshLabel = selectedNode?.driver === "SFTP" ? t("filesBrowserSpa.refreshRemoteFiles") : t("filesBrowserSpa.refreshList");
+  const directUpload = Boolean(selectedNode);
+  const refreshLabel = findStorageDriverCapabilities(selectedNode?.driver)?.serverBinding === "ssh" ? t("filesBrowserSpa.refreshRemoteFiles") : t("filesBrowserSpa.refreshList");
 
   const treeLocation = `${data.nodeIdFilter}:${data.currentPath}`;
   const [treeExpansion, setTreeExpansion] = useState(() => ({

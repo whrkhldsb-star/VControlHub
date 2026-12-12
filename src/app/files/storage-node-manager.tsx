@@ -5,6 +5,7 @@ import { useState } from "react";
 import { StorageNodeList } from "@/app/storage/storage-node-list";
 import { StorageNodeCreateForm } from "@/app/storage/storage-node-create-form";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { isStorageDriverName } from "@/lib/storage/drivers/capabilities";
 import { ActionButton } from "@/components/action-button";
 import { HardDrive } from "@/components/icons";
 import { Dialog } from "@/components/ui/dialog";
@@ -46,9 +47,10 @@ export function StorageNodeManager({
 	const { t } = useI18n();
 	const [open, setOpen] = useState(false);
 
-	const localCount = nodes.filter((n) => n.driver === "LOCAL").length;
-	const sftpCount = nodes.filter((n) => n.driver === "SFTP").length;
-
+	const counts = { LOCAL: 0, SFTP: 0, WEBDAV: 0, AGENT: 0 };
+	for (const node of nodes) {
+		if (isStorageDriverName(node.driver)) counts[node.driver]++;
+	}
 
 	return (
 		<>
@@ -61,7 +63,7 @@ export function StorageNodeManager({
 				open={open}
 				onClose={() => setOpen(false)}
 				title={t("storagePage.nodes.title")}
-				description={`${t("storagePage.nodes.summary", { total: nodes.length, local: localCount, sftp: sftpCount })} · WebDAV ${nodes.filter((node) => node.driver === "WEBDAV").length} · Agent ${nodes.filter((node) => node.driver === "AGENT").length}`}
+				description={`${t("storagePage.nodes.summary", { total: nodes.length, local: counts.LOCAL, sftp: counts.SFTP })} · WebDAV ${counts.WEBDAV} · Agent ${counts.AGENT}`}
 			>
 				<div id="storage-nodes" className="flex flex-col gap-6">
 					<StorageNodeList nodes={nodes} servers={servers} canManageNodes={canManageNodes} />

@@ -12,10 +12,10 @@
 import Link from "next/link";
 import { useState, type MouseEvent, type ReactNode } from "react";
 
-import { ArrowDown, ArrowUp, Download, Globe, HardDrive, LinkIcon, Server, Star } from "@/components/icons";
+import { ArrowDown, ArrowUp, Download, LinkIcon, Star } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { cn } from "@/lib/ui/cn";
-import { FileTypeIcon } from "./file-entry-icons";
+import { FileTypeIcon, StorageNodeIcon } from "./file-entry-icons";
 import { EntryMoreButton, triggerDownload, type EntryMenuModel } from "./file-entry-menu";
 import type { FileListSortDir, FileListSortKey } from "./file-list-model";
 
@@ -91,10 +91,9 @@ export function EntryThumb({ row, size, cover = false, fit }: {
 		);
 	}
 	if (row.nodeDriver) {
-		const Icon = row.nodeDriver === "SFTP" ? Server : row.nodeDriver === "WEBDAV" ? Globe : HardDrive;
 		return (
 			<span className="grid place-items-center rounded-[var(--radius-card)] bg-[var(--accent-bg)] text-[var(--accent)]" style={{ width: Math.round(size * 1.1), height: Math.round(size * 1.1) }} aria-hidden="true">
-				<Icon size={Math.round(size * 0.55)} />
+				<StorageNodeIcon driver={row.nodeDriver} size={Math.round(size * 0.55)} />
 			</span>
 		);
 	}

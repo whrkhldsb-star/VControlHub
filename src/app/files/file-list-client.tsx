@@ -53,6 +53,7 @@ import {
   containingFolderPath,
   formatEntryDay,
   formatEntryTime,
+  getArchiveExtractionOptions,
   getPreviewActionCopy,
   getPreviewHref,
   isRemoteArchive,
@@ -72,9 +73,6 @@ import { randomId } from "@/lib/ui/random-id";
 
 export type { FileProp } from "./file-entry-utils";
 export type { FolderProp } from "./file-list-model";
-
-/** Archives /api/files/extract unpacks into a new folder (single-file .gz stays in the preview page). */
-const EXTRACTABLE_ARCHIVE = /\.(zip|jar|tar|tgz|tar\.gz)$/i;
 
 type FileListClientProps = {
   emptyAction?: React.ReactNode;
@@ -396,9 +394,7 @@ function FileListBody({
         onOpen: open,
         downloadHref,
         onDetails: openDetails,
-        extractable: canWrite && file.storageNodeDriver === "LOCAL" && EXTRACTABLE_ARCHIVE.test(file.name),
-        // Shown, disabled, with the reason: on other nodes the action used to be missing without a word.
-        extractLocalOnly: canWrite && file.storageNodeDriver !== "LOCAL" && EXTRACTABLE_ARCHIVE.test(file.name),
+        ...getArchiveExtractionOptions(file, canWrite),
       },
       downloadHref,
       onShare: canShare && canRead ? () => actions.share([target]) : undefined,

@@ -1,4 +1,4 @@
-import type { FileProp } from "./file-entry-utils";
+import { supportsLocalArchives, type FileProp } from "./file-entry-utils";
 
 export type FolderProp = {
 	name: string;
@@ -161,7 +161,7 @@ export function getSelectionSummary({
 	// files and folders (tar recurses into a folder, stores links as links and
 	// leaves out what is in the recycle bin). On SFTP (or mixed) selections the
 	// action is shown disabled with the reason, never offered to fail with 400.
-	const allLocal = selectedFileEntries.every((entry) => entry.storageNodeDriver === "LOCAL");
+	const allLocal = selectedFileEntries.every((entry) => supportsLocalArchives(entry.storageNodeDriver));
 	const selectedEntriesCanCompress =
 		selectedEntriesCanMove &&
 		allLocal &&

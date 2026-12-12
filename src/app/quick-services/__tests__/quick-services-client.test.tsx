@@ -131,7 +131,7 @@ describe("QuickServicesClient", () => {
 		expect(within(notice).getByText("AList 网盘 安装失败")).toBeInTheDocument();
 		expect(within(notice).getByText("port is already allocated")).toBeInTheDocument();
 		expect(within(notice).getByRole("link", { name: "查看任务中心" })).toHaveAttribute("href", "/operation-tasks?task=job%3Aj7");
-		expect(jobStateReader).toHaveBeenCalledWith(["j7"]);
+		expect(jobStateReader).toHaveBeenCalledWith(["j7"], expect.any(AbortSignal));
 	});
 
 	it("follows a queued install on the Installed tab, where its card waits for the worker", async () => {

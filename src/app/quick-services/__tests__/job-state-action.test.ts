@@ -4,7 +4,7 @@ import { getQuickServiceJobStatesAction } from "../actions";
 
 const { authorize, read } = vi.hoisted(() => ({ authorize: vi.fn(), read: vi.fn() }));
 vi.mock("@/lib/auth/authorization", async original => ({ ...await original<typeof import("@/lib/auth/authorization")>(), requirePermission: authorize }));
-vi.mock("@/lib/quick-service/job-worker", () => ({ readQuickServiceJobStates: read }));
+vi.mock("@/lib/quick-service/job-status-query", () => ({ readQuickServiceJobStates: read }));
 
 describe("Quick Services job-state action", () => {
 	beforeEach(() => vi.clearAllMocks());

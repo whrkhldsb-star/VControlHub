@@ -1,6 +1,7 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/use-locale";
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { Music2 } from "@/components/icons";
 
 export function MediaPreviewClient({
@@ -40,7 +41,7 @@ export function MediaPreviewClient({
 				</div>
 			) : null}
 
-			{driver === "SFTP" ? (
+			{findStorageDriverCapabilities(driver)?.serverBinding === "ssh" ? (
 				<span className="text-xs text-[var(--text-muted)]">{t("mediaPreview.sftpNote")}</span>
 			) : null}
 		</div>

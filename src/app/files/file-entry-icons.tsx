@@ -1,5 +1,13 @@
+import { Globe, HardDrive, Server } from "@/components/icons";
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { cn } from "@/lib/ui/cn";
 import type { StorageEntry } from "./file-entry-utils";
+
+export function StorageNodeIcon({ driver, size }: { driver: string; size: number }) {
+  const capabilities = findStorageDriverCapabilities(driver);
+  const Icon = capabilities?.serverBinding === "ssh" ? Server : capabilities?.transport === "webdav" ? Globe : HardDrive;
+  return <Icon size={size} className="shrink-0" aria-hidden />;
+}
 
 /** What a file is, for its icon and for choosing how to open it. */
 export type FileKind =

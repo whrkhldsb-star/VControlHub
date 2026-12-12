@@ -19,7 +19,7 @@ import type { useRouter } from "next/navigation";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { isAbortError } from "@/lib/errors/adapters";
-import type { FileProp } from "./file-entry-utils";
+import { supportsLocalArchives, type FileProp } from "./file-entry-utils";
 import { defaultArchiveName } from "./file-list-model";
 import type {
   BatchAction,
@@ -102,7 +102,7 @@ export function useBatchCompress(input: UseBatchCompressInput) {
     // Server compress is LOCAL-only (`tar` on node.basePath). Guard here
     // as well as in the toolbar so keyboard/programmatic callers cannot
     // hit a guaranteed 400 for SFTP selections.
-    if (selectedFiles.some((file) => file.storageNodeDriver !== "LOCAL")) {
+    if (selectedFiles.some((file) => !supportsLocalArchives(file.storageNodeDriver))) {
       showToast("error", t("filesPage.batch.compressLocalOnly"));
       return;
     }

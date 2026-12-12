@@ -12,6 +12,7 @@ import {
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { isAbortError } from "@/lib/errors/adapters";
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import {
   buildLineDiff,
   getLangFromName,
@@ -50,7 +51,6 @@ export function useTextPreviewController(options: {
     name,
     fileEntryId,
     editable = false,
-    driver,
     nodeId,
     relativePath,
     serverId,
@@ -58,7 +58,7 @@ export function useTextPreviewController(options: {
     reloadKind,
     t,
   } = options;
-
+  const sshBound = findStorageDriverCapabilities(options.driver)?.serverBinding === "ssh";
   const [state, setState] = useState<PreviewState>({ loading: true });
   const [sanitizeHighlight, setSanitizeHighlight] = useState<((html: string) => string) | null>(null);
   const [rendererFailed, setRendererFailed] = useState(false);
@@ -191,7 +191,7 @@ export function useTextPreviewController(options: {
       draftVersion: { updatedAt?: string | null; contentVersion?: string; lastModifiedMs?: number | null };
     };
     const readEditable = async (): Promise<Loaded> => {
-      if (driver === "SFTP" && nodeId && relativePath) {
+      if (sshBound && nodeId && relativePath) {
         const data = await csrfFetch<{
           content?: string;
           encoding?: "text" | "base64";
@@ -268,7 +268,7 @@ export function useTextPreviewController(options: {
       cancelled = true;
       controller.abort();
     };
-  }, [href, fileEntryId, editRequested, driver, nodeId, relativePath, loadVersion, setDraft]);
+  }, [href, fileEntryId, editRequested, sshBound, nodeId, relativePath, loadVersion, setDraft]);
 
   const handleJumpToLine = useCallback(() => {
     const num = parseInt(jumpLine, 10);
@@ -447,7 +447,7 @@ export function useTextPreviewController(options: {
     setSaveMessage("");
     setReloadMessage("");
     try {
-      if (driver === "SFTP" && nodeId && relativePath) {
+      if (sshBound && nodeId && relativePath) {
         const response = await csrfFetch<{
           success: boolean;
           byteSize: number;
@@ -498,7 +498,7 @@ export function useTextPreviewController(options: {
       return null;
     }
   }, [
-    driver,
+    sshBound,
     nodeId,
     relativePath,
     draft,
@@ -518,10 +518,9 @@ export function useTextPreviewController(options: {
     await performSave();
   }, [performSave]);
 
-  // systemd needs its unit; a Compose file without a service name updates
-  // the whole project. Requiring a unit for both hid the Compose button.
+  // Only systemd needs a unit. Compose can update the entire project.
   const reloadReady = (reloadKind === "compose" && Boolean(nodeId && relativePath)) || (reloadKind === "systemd" && Boolean(reloadUnit));
-  const canReloadAfterSave = Boolean(driver === "SFTP" && serverId && reloadReady && editMode);
+  const canReloadAfterSave = Boolean(sshBound && serverId && reloadReady && editMode);
 
   const handleSaveAndReload = useCallback(async () => {
     const versionAtSave = loadVersionRef.current;

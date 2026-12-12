@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { auditUserAction } from "@/lib/audit/service";
 import { requirePermission } from "@/lib/auth/authorization";
 import { serverT, withServerActionLocale } from "@/lib/i18n/server-locale";
+import { findStorageDriverCapabilities, isStorageDriverName, type StorageDriverName } from "@/lib/storage/drivers/capabilities";
 import {
   checkStorageNodeHealth,
   createStorageNode,
@@ -15,8 +16,8 @@ import {
 import { storagePermissionDenied, type StorageActionState } from "./actions-helpers";
 import { getErrorMessage } from "@/lib/http/error-message";
 
-function webdavConfigFromForm(formData: FormData) {
-  if (!formData.has("webdavUrl")) return undefined;
+function webdavConfigFromForm(formData: FormData, driver: string) {
+  if (findStorageDriverCapabilities(driver)?.rootIdentity !== "endpoint-config" || !formData.has("webdavUrl")) return undefined;
   const authType = String(formData.get("webdavAuthType") ?? "basic") as "basic" | "bearer";
   return {
     url: String(formData.get("webdavUrl") ?? "").trim(),
@@ -89,10 +90,7 @@ async function createStorageNodeActionImpl(
 
   const t = await serverT();
   try {
-    const driver = String(formData.get("driver") ?? "LOCAL").toUpperCase() as
-      | "LOCAL"
-      | "SFTP"
-      | "WEBDAV" | "AGENT";
+    const driver = String(formData.get("driver") ?? "LOCAL").toUpperCase() as StorageDriverName;
     const portRaw = String(formData.get("port") ?? "").trim();
     const serverIdRaw = String(formData.get("serverId") ?? "").trim();
     const hostRaw = String(formData.get("host") ?? "").trim();
@@ -102,7 +100,7 @@ async function createStorageNodeActionImpl(
       {
         name: String(formData.get("name") ?? ""),
         driver,
-        webdavConfig: driver === "WEBDAV" ? webdavConfigFromForm(formData) : undefined,
+        webdavConfig: webdavConfigFromForm(formData, driver),
         isDefault: String(formData.get("isDefault") ?? "") === "on",
         basePath: String(formData.get("basePath") ?? ""),
         directAccessMode: String(formData.get("directAccessMode") ?? "PROXY") as
@@ -161,9 +159,7 @@ async function updateStorageNodeActionImpl(
   const t = await serverT();
   try {
     const storageNodeId = String(formData.get("storageNodeId") ?? "").trim();
-    const driver = String(formData.get("driver") ?? "")
-      .trim()
-      .toUpperCase() as "LOCAL" | "SFTP" | "WEBDAV" | "AGENT" | "";
+    const driver = String(formData.get("driver") ?? "").trim().toUpperCase();
     const portRaw = String(formData.get("port") ?? "").trim();
     const serverIdRaw = String(formData.get("serverId") ?? "").trim();
     const hostRaw = String(formData.get("host") ?? "").trim();
@@ -184,8 +180,8 @@ async function updateStorageNodeActionImpl(
       {
         storageNodeId,
         name: String(formData.get("name") ?? "").trim() || undefined,
-        driver: driver === "LOCAL" || driver === "SFTP" || driver === "WEBDAV" || driver === "AGENT" ? driver : undefined,
-        webdavConfig: driver === "WEBDAV" ? webdavConfigFromForm(formData) : undefined,
+        driver: isStorageDriverName(driver) ? driver : undefined,
+        webdavConfig: webdavConfigFromForm(formData, driver),
         basePath: String(formData.get("basePath") ?? "").trim() || undefined,
         directAccessMode: ["PROXY", "DIRECT", "AUTO"].includes(
           String(formData.get("directAccessMode") ?? ""),

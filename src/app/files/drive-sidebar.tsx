@@ -8,13 +8,14 @@
  */
 import { useState, type ReactNode } from "react";
 
-import { ChevronRight, Clock, Folder, Globe, HardDrive, Home, ListIcon, Server, Star, Tag } from "@/components/icons";
+import { ChevronRight, Clock, Folder, Home, ListIcon, Star, Tag } from "@/components/icons";
 import { Card } from "@/components/page-shell";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import type { FilesApiResponse, TreeNode, TreeRootNode } from "./files-browser-helpers";
 import { FileOperationTasks } from "./file-operation-controls";
+import { StorageNodeIcon } from "./file-entry-icons";
 import type { FileCollectionMode } from "./file-preferences-client";
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -26,11 +27,6 @@ const ITEM_ACTIVE = "bg-[var(--color-action-bg)] font-medium text-[var(--color-a
 
 function NavCount({ children }: { children: ReactNode }) {
 	return <span className="ml-auto shrink-0 text-xs tabular-nums text-[var(--text-muted)]">{children}</span>;
-}
-
-function NodeIcon({ driver }: { driver: string }) {
-	const Icon = driver === "SFTP" ? Server : driver === "WEBDAV" ? Globe : HardDrive;
-	return <Icon size={16} className="shrink-0" aria-hidden />;
 }
 
 function HealthDot({ status, t }: { status?: string | null; t: TFn }) {
@@ -133,7 +129,7 @@ export function DriveSidebar({
 										title={`${node.name}${node.teamName ? ` · ${node.teamName}` : ""} · ${getStorageDriverLabel(t, node.driver)}`}
 										className={cn(ITEM_CLASS, "min-h-11 py-1.5", active ? ITEM_ACTIVE : ITEM_IDLE)}
 									>
-										<NodeIcon driver={node.driver} />
+										<StorageNodeIcon driver={node.driver} size={16} />
 										<span className="min-w-0 flex-1">
 											<span className="block truncate">{node.name}</span>
 											<span className="block truncate text-xs font-normal text-[var(--text-muted)]">

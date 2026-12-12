@@ -3,7 +3,8 @@
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { X } from "@/components/icons";
 
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useCallback, useState, useMemo, useEffect, useRef } from "react";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { buildQuickServiceAccessDescriptor } from "@/lib/quick-service/access-url";
 import { EmptyState, Toolbar } from "@/components/page-shell";
 import { Badge, CONTROL_CLASS, InlineLoading, Notice, SegmentedTabs } from "@/components/ui-primitives";
@@ -29,11 +30,11 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { IconBadgeCheck, IconBlocks, IconGlobe, IconShield } from "@/components/nav-icons";
 
-/* ── Main Component ─────────────────────────────────────────────── */
-
-/** The page's server action, in the shape the actions hook reads job states in. */
-async function readJobStates(jobIds: string[]) {
+export async function readJobStates(jobIds: string[], signal: AbortSignal) {
+	// Server actions take serializable arguments. Keep cancellation on the client.
+	signal.throwIfAborted();
 	const result = await getQuickServiceJobStatesAction(jobIds);
+	signal.throwIfAborted();
 	return "jobs" in result ? result.jobs : result;
 }
 
@@ -93,8 +94,6 @@ export function QuickServicesClient({
 	const [configPreview, setConfigPreview] = useState<ConfigPreview<CatalogItem> | null>(null);
 	const [pendingUninstall, setPendingUninstall] = useState<{ slug: string; name: string; deleteVolumes: boolean } | null>(null);
 	const [pendingSourceDelete, setPendingSourceDelete] = useState<{ id: string; displayName: string } | null>(null);
-	// Sync state is owned by useQuickServiceActions (see use-quick-service-actions.ts)
-	// Search
 	const search = filters.q;
 	const setSearch = (value: string) => setField("q", value);
 	const categoryFilter = filters.category;
@@ -103,32 +102,30 @@ export function QuickServicesClient({
 		patch({ tab: nextTab, category: "all" });
 	};
 
-	// Action handlers + message + actionSlug + syncing now live in the
-	// useQuickServiceActions hook.
 	const actions = useQuickServiceActions({ fetchCatalog, fetchSources, selectedServerId, canReadTasks, fetchJobStates: jobStateReader });
 	// The failed install a notification led here: its reason, read once from the job (the notice never carries it).
-	const [failure, setFailure] = useState<{ slug: string; reason: string | null; taskId: string | null } | null>(null);
+	const [notice, setNotice] = useState<(FailedInstallLink & { reason: string | null }) | null>(null);
 	const failedTaskId = failedInstall?.taskId ?? null;
 	const failedSlug = failedInstall?.slug ?? null;
-	useEffect(() => {
-		if (!failedSlug) return;
-		let cancelled = false;
+	const failure = notice?.slug === failedSlug && notice.taskId === failedTaskId ? notice : null;
+	const readFailure = useCallback(async (signal: AbortSignal) => {
 		const jobId = failedTaskId?.startsWith("job:") ? failedTaskId.slice(4) : null;
-		void (async () => {
-			let reason: string | null = null;
-			if (jobId) {
-				try {
-					const states = await jobStateReader([jobId]);
-					const state = Array.isArray(states) ? states[0] : null;
-					reason = !Array.isArray(states) ? t("qsActions.jobAccessChanged") : state && (state.status === "failed" || state.status === "cancelled") ? state.error : null;
-				} catch {
-					reason = null;
-				}
-			}
-			if (!cancelled) setFailure({ slug: failedSlug, reason, taskId: failedTaskId });
-		})();
-		return () => { cancelled = true; };
+		if (!failedSlug || !jobId) return null;
+		const states = await jobStateReader([jobId], signal);
+		if (!Array.isArray(states)) return t("qsActions.jobAccessChanged");
+		const state = states.find(job => job.id === jobId);
+		return state?.status === "failed" || state?.status === "cancelled" ? state.error : null;
 	}, [failedSlug, failedTaskId, jobStateReader, t]);
+	function showFailure(reason: string | null) {
+		if (failedSlug) setNotice({ slug: failedSlug, reason, taskId: failedTaskId });
+	}
+	useResourcePolling({
+		fetcher: readFailure,
+		enabled: Boolean(failedSlug),
+		intervalSeconds: 0,
+		onSuccess: showFailure,
+		onError: () => showFailure(null),
+	});
 	const targetEpoch = useRef(0);
 	useEffect(() => {
 		++targetEpoch.current;
@@ -322,7 +319,7 @@ export function QuickServicesClient({
 				<Notice
 					tone="danger"
 					title={t("qsPage.failedInstall.title", { name: failedName })}
-					onDismiss={() => setFailure(null)}
+					onDismiss={() => setNotice(null)}
 					dismissLabel={t("common.close")}
 					data-testid="quick-service-failed-install"
 				>

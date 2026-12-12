@@ -7,6 +7,7 @@ import { CheckboxField, FormField, FormGrid, Notice } from "@/components/ui-prim
 import { UI_INPUT } from "@/lib/ui/classes";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 
 export type StorageNodeFieldValues = {
   webdavConfig?: { url: string; authType: "basic" | "bearer"; username?: string; hasPassword?: boolean; hasToken?: boolean } | null;
@@ -42,7 +43,8 @@ export function StorageNodeFields({
   // label pointed at the first field of that name, which is in another form.
   const prefix = useId();
   const fid = (name: string) => `${prefix}-${name}`;
-  const isSftp = driver === "SFTP";
+  const capabilities = findStorageDriverCapabilities(driver);
+  const sshBound = capabilities?.serverBinding === "ssh";
   const [webdavAuthType, setWebdavAuthType] = useState(values.webdavConfig?.authType ?? "basic");
   const [davUrl, setDavUrl] = useState(values.webdavConfig?.url ?? "");
   const [davUsername, setDavUsername] = useState(values.webdavConfig?.username ?? "");
@@ -50,7 +52,7 @@ export function StorageNodeFields({
   // An SFTP node has no SSH key or password of its own: it signs in with the bound server's. "Remote
   // host only" was offered as an alternative and produced nodes that could never connect.
   const bindableServers = servers.filter((server) => !server.storageNodeId || server.id === values.serverId);
-  const legacyUnbound = isSftp && !values.serverId && Boolean(values.host);
+  const legacyUnbound = sshBound && !values.serverId && Boolean(values.host);
 
   return (
     <FormGrid>
@@ -66,7 +68,7 @@ export function StorageNodeFields({
           <option value="WEBDAV">{getStorageDriverLabel(t, "WEBDAV")}</option>
         </select>
       </FormField>
-      {driver === "AGENT" ? <>
+      {capabilities?.serverBinding === "file-share" ? <>
         <input type="hidden" name="basePath" value="/" />
         <input type="hidden" name="directAccessMode" value="PROXY" />
         <FormField label={t("storagePage.form.fieldBindVps")} htmlFor={fid("file-agent-server")}>
@@ -80,7 +82,7 @@ export function StorageNodeFields({
         <input id={fid("storage-node-base-path")} name="basePath" defaultValue={values.basePath} required className={UI_INPUT} placeholder={t("storagePage.form.basePathPlaceholder")} />
       </FormField>}
 
-      {driver === "WEBDAV" ? <>
+      {capabilities?.rootIdentity === "endpoint-config" ? <>
         <p className="md:col-span-2 text-xs text-[var(--text-muted)]">{t("storagePage.form.webdavHint")}</p>
         <input type="hidden" name="directAccessMode" value="PROXY" />
         <FormField label={t("storagePage.form.webdavUrl")} htmlFor={fid("storage-webdav-url")} className="md:col-span-2">
@@ -105,7 +107,7 @@ export function StorageNodeFields({
         <p className="md:col-span-2 text-xs text-[var(--text-muted)]">{t("storagePage.form.webdavSecretHint")}</p>
       </> : null}
 
-      {isSftp ? <>
+      {sshBound ? <>
         <p className="md:col-span-2 text-xs text-[var(--text-muted)]" data-testid="sftp-endpoint-hint">
           {t("storagePage.form.sftpEndpointHint")}{" "}
           <Link href="/servers" className="font-medium text-[var(--accent)] underline underline-offset-2">{t("storagePage.form.sftpAddServerLink")}</Link>

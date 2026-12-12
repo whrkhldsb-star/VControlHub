@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import {
   ARCHIVE_MIME_SET,
   CSV_MIME_SET,
@@ -77,34 +78,32 @@ export function buildSearchHref(path: string, extra?: Record<string, string>) {
 
 /** The hub's own download route for a file on a node of this driver. */
 export function buildNodeDownloadHref(driver: string, nodeId: string, relativePath: string) {
-  if (driver === "WEBDAV" || driver === "AGENT") {
-    const params = new URLSearchParams({ nodeId, path: relativePath });
-    return `/api/storage/webdav-download?${params.toString()}`;
-  }
-  if (driver === "SFTP") {
-    const params = new URLSearchParams({ nodeId, path: relativePath });
-    return `/api/storage/sftp-download?${params.toString()}`;
-  }
-  if (driver !== "LOCAL") throw new Error("Unsupported storage driver");
-  const params = new URLSearchParams({
-    path: relativePath,
-    ...(nodeId ? { nodeId } : {}),
-  });
-  return `/api/storage/local?${params.toString()}`;
+  const capabilities = findStorageDriverCapabilities(driver);
+  if (!capabilities) throw new Error("Unsupported storage driver");
+  const params = capabilities.transport === "filesystem"
+    ? new URLSearchParams({ path: relativePath, ...(nodeId ? { nodeId } : {}) })
+    : new URLSearchParams({ nodeId, path: relativePath });
+  return `${capabilities.downloadEndpoint}?${params.toString()}`;
 }
 
 export function buildProxyDownloadHref(entry: StorageEntry) {
   return buildNodeDownloadHref(entry.storageNode.driver, entry.storageNode.id, entry.relativePath);
 }
 
-/**
- * An archive's contents can be listed only on a LOCAL node: the listing reads
- * the file from the hub's own disk. On SFTP, WebDAV and Agent nodes opening an
- * archive led to an error page, so there opening one shows its details
- * with the download, and the preview page says the same instead of failing.
- */
+/** Listing, compression and extraction run against the hub's own disk. */
+export function supportsLocalArchives(driver: string) {
+  return findStorageDriverCapabilities(driver)?.transport === "filesystem";
+}
+
 export function isRemoteArchive(entry: Pick<StorageEntry, "mimeType" | "storageNode">) {
-  return ARCHIVE_MIME_SET.has(entry.mimeType ?? "") && entry.storageNode.driver !== "LOCAL";
+  return ARCHIVE_MIME_SET.has(entry.mimeType ?? "") && !supportsLocalArchives(entry.storageNode.driver);
+}
+
+/** The menu unpacks into a new folder. Single-file .gz stays in the preview page. */
+export function getArchiveExtractionOptions(file: FileProp, canWrite: boolean) {
+  const showExtract = canWrite && /\.(zip|jar|tar|tgz|tar\.gz)$/i.test(file.name);
+  const local = supportsLocalArchives(file.storageNodeDriver);
+  return { extractable: showExtract && local, extractLocalOnly: showExtract && !local };
 }
 
 export function buildArchiveDownloadHref(input: {
@@ -121,7 +120,7 @@ export function buildArchiveDownloadHref(input: {
 
 export function buildDirectDownloadHref(entry: StorageEntry) {
   if (
-    entry.storageNode.driver === "SFTP" &&
+    findStorageDriverCapabilities(entry.storageNode.driver)?.supportsDirectAccess &&
     entry.directAccess.mode === "direct-url" &&
     entry.directAccess.href
   ) {
@@ -166,7 +165,7 @@ export function deriveReloadTarget(entry: StorageEntry): {
   kind: "systemd" | "compose";
   unit?: string;
 } | null {
-  if (entry.storageNode.driver !== "SFTP") return null;
+  if (findStorageDriverCapabilities(entry.storageNode.driver)?.serverBinding !== "ssh") return null;
   if (!entry.storageNode.serverId) return null;
   const basename = entry.name.toLowerCase();
   const target = RELOADABLE_CONFIG_MAP[basename];
@@ -237,11 +236,12 @@ export function getPreviewActionCopy(entry: StorageEntry, t: (key: string, vars?
     };
   }
   if (ARCHIVE_MIME_SET.has(mime)) {
+    const local = supportsLocalArchives(entry.storageNode.driver);
     return {
-      label: entry.storageNode.driver === "LOCAL"
+      label: local
         ? t("filesPage.preview.archiveAria", { name: entry.name })
         : t("filesPage.preview.archiveRemoteAria", { name: entry.name }),
-      title: entry.storageNode.driver === "LOCAL"
+      title: local
         ? t("filesPage.preview.archiveLocalTitle")
         : t("filesPage.preview.archiveRemoteTitle"),
     };
@@ -280,7 +280,8 @@ export function formatEntryDay(date: Date | string | null | undefined, locale: L
 export function getThumbnailUrl(entry: Pick<StorageEntry, "id" | "mimeType" | "storageNode" | "updatedAt">): string | null {
   const mime = (entry.mimeType ?? "").toLowerCase();
   if (!mime.startsWith("image/")) return null;
-  if (entry.storageNode.driver !== "LOCAL" && entry.storageNode.driver !== "SFTP") return null;
+  const capabilities = findStorageDriverCapabilities(entry.storageNode.driver);
+  if (capabilities?.transport !== "filesystem" && capabilities?.serverBinding !== "ssh") return null;
   const version = entry.updatedAt ? `?v=${encodeURIComponent(String(entry.updatedAt))}` : "";
   return `/api/files/${encodeURIComponent(entry.id)}/thumbnail${version}`;
 }

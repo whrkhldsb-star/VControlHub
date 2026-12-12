@@ -14,6 +14,7 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
+import { findStorageDriverCapabilities, isStorageDriverName } from "@/lib/storage/drivers/capabilities";
 import { UploadQueueItems, useStorageUploads } from "./storage-upload-provider";
 import { readDroppedFiles } from "./storage-drop-files";
 
@@ -59,19 +60,14 @@ export function FileUploadDropzone({
   const queue = useStorageUploads();
   const inputRef = useRef<HTMLInputElement>(null);
   const directoryInputRef = useRef<HTMLInputElement>(null);
-  const [selectedNodeId, setSelectedNodeId] = useState(
-    initialNodeId ??
-      nodes.find((node) => node.driver === "LOCAL")?.id ??
-      DEFAULT_NODE,
-  );
+  const defaultNodeId = initialNodeId ??
+    nodes.find((node) => findStorageDriverCapabilities(node.driver)?.transport === "filesystem")?.id ??
+    DEFAULT_NODE;
+  const [selectedNodeId, setSelectedNodeId] = useState(defaultNodeId);
   const [previousNode, setPreviousNode] = useState(initialNodeId);
   if (previousNode !== initialNodeId) {
     setPreviousNode(initialNodeId);
-    setSelectedNodeId(
-      initialNodeId ??
-        nodes.find((node) => node.driver === "LOCAL")?.id ??
-        DEFAULT_NODE,
-    );
+    setSelectedNodeId(defaultNodeId);
   }
   const [relativeDir, setRelativeDir] = useState(initialRelativeDir);
   const [dragActive, setDragActive] = useState(false);
@@ -83,8 +79,7 @@ export function FileUploadDropzone({
     () => nodes.find((node) => node.id === selectedNodeId),
     [nodes, selectedNodeId],
   );
-  const uploadEnabled =
-    !!selectedNode && ["LOCAL", "SFTP", "WEBDAV", "AGENT"].includes(selectedNode.driver);
+  const uploadEnabled = !!selectedNode && isStorageDriverName(selectedNode.driver);
   const latest = useRef({ onUploadComplete, router });
   useEffect(() => {
     latest.current = { onUploadComplete, router };

@@ -16,6 +16,7 @@ import { FormField, Notice, SegmentedControl } from "@/components/ui-primitives"
 import { thrownActionMessage } from "@/lib/http/error-message";
 import { getStorageDriverLabel } from "@/lib/i18n/domain-labels";
 import { useI18n } from "@/lib/i18n/use-locale";
+import { isStorageDriverName } from "@/lib/storage/drivers/capabilities";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { createFolderAction } from "../storage/actions";
@@ -177,7 +178,7 @@ export function NewFolderDialog({ onClose, nodes, nodeId, currentPath, onCreated
 	const { addToast } = useToast();
 	const formId = useId();
 	const inputRef = useRef<HTMLInputElement>(null);
-	const writable = nodes.filter((node) => ["LOCAL", "SFTP", "WEBDAV", "AGENT"].includes(node.driver));
+	const writable = nodes.filter((node) => isStorageDriverName(node.driver));
 	const [name, setName] = useState("");
 	const [targetNode, setTargetNode] = useState(nodeId || writable[0]?.id || "");
 	const [busy, setBusy] = useState(false);

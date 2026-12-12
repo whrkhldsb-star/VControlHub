@@ -1,12 +1,15 @@
 "use client";
 
 import { operationTaskHref } from "@/lib/ui/deep-links";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { abortableDelay } from "@/components/storage/rate-limit-retry";
 import { useToast } from "@/components/toast-provider";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ApiError } from "@/lib/http/api-client-error";
+import { useResourcePolling } from "@/lib/http/use-resource-polling";
+import type { QuickServiceJobState } from "@/lib/quick-service/job-status-query";
 import type { JobStateDenial } from "./actions";
 
 export type QuickServiceMessage = {
@@ -28,15 +31,6 @@ export type QuickServiceActionResult = {
   credentialsPending?: boolean;
   health?: string | null;
   logTail?: string | null;
-};
-
-/** Where a queued lifecycle job stands (the page's server action answers with these). */
-export type QuickServiceJobStateLike = {
-  id: string;
-  status: "pending" | "running" | "completed" | "failed" | "cancelled";
-  action: string | null;
-  slug: string | null;
-  error: string | null;
 };
 
 /** A job this page queued and follows until it finishes. */
@@ -94,7 +88,7 @@ export type UseQuickServiceActionsInput = {
    * Reads where queued jobs stand (the page passes its server action). Without it a queued job is followed by
    * catalog refreshes alone, for a short while.
    */
-  fetchJobStates?: (jobIds: string[]) => Promise<QuickServiceJobStateLike[] | JobStateDenial>;
+  fetchJobStates?: (jobIds: string[], signal: AbortSignal) => Promise<QuickServiceJobState[] | JobStateDenial>;
 };
 
 export type UseQuickServiceActionsResult = {
@@ -116,8 +110,6 @@ export type UseQuickServiceActionsResult = {
 
 /** First look soon after queueing; then every few seconds while the page is in view. */
 const JOB_POLL_FIRST_MS = 1_500;
-const JOB_POLL_INTERVAL_MS = 3_000;
-const JOB_POLL_HIDDEN_MS = 10_000;
 /** A job is followed this long at most (an install pulling a large image takes minutes, not hours). */
 export const JOB_TRACK_MAX_MS = 15 * 60_000;
 /** Without a job reader the catalog alone can say little: refresh it a few times, then stop. */
@@ -162,26 +154,6 @@ export function useQuickServiceActions({
   const [syncing, setSyncing] = useState<string | null>(null);
   const [trackedJobs, setTrackedJobs] = useState<QuickServiceTrackedJob[]>([]);
   const trackedRef = useRef(new Map<string, QuickServiceTrackedJob>());
-  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pollingRef = useRef(false);
-  const pollFailuresRef = useRef(0);
-  const mountedRef = useRef(true);
-  // The poll outlives renders: it reads the latest catalog loader (it changes with the target) and reader.
-  const fetchCatalogRef = useRef(fetchCatalog);
-  const fetchJobStatesRef = useRef(fetchJobStates);
-  useEffect(() => {
-    fetchCatalogRef.current = fetchCatalog;
-    fetchJobStatesRef.current = fetchJobStates;
-  }, [fetchCatalog, fetchJobStates]);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = null;
-    };
-  }, []);
 
   const showMessage = useCallback((msg: QuickServiceMessage) => {
     addToast(msg.type === "ok" ? "success" : msg.type === "info" ? "info" : "error", msg.text, {
@@ -198,103 +170,84 @@ export function useQuickServiceActions({
   }, [t]);
 
   const syncTracked = useCallback(() => {
-    if (mountedRef.current) setTrackedJobs([...trackedRef.current.values()]);
+    setTrackedJobs([...trackedRef.current.values()]);
   }, []);
 
-  // The poll and its scheduler call each other: the scheduler goes through a ref.
-  const schedulePollRef = useRef<(delay: number) => void>(() => {});
-
-  const pollJobs = useCallback(async () => {
-    pollTimerRef.current = null;
-    if (pollingRef.current || !mountedRef.current) return;
-    const now = Date.now();
-    const reader = fetchJobStatesRef.current;
-    const limit = reader ? JOB_TRACK_MAX_MS : JOB_TRACK_FALLBACK_MS;
-    let refresh = false;
-    for (const job of [...trackedRef.current.values()]) {
-      if (now - job.since <= limit) continue;
-      trackedRef.current.delete(job.jobId);
-      refresh = true;
-      // Only a job a reader was following ran out of time: without one, nothing was said about its end anyway.
-      if (reader) showMessage({ type: "info", text: t("qsActions.jobStillRunning", { name: job.name, action: actionLabel(job.action) }), taskId: job.taskId });
+  const trackLimit = fetchJobStates ? JOB_TRACK_MAX_MS : JOB_TRACK_FALLBACK_MS;
+  const pollJobs = useCallback(async (signal: AbortSignal) => {
+    const first = trackedRef.current.values().next().value;
+    if (first) {
+      const delay = first.since + JOB_POLL_FIRST_MS - Date.now();
+      if (delay > 0) await abortableDelay(delay, signal);
     }
-    const remaining = [...trackedRef.current.values()];
-    if (remaining.length > 0) {
-      if (!reader) {
-        refresh = true;
+    const cutoff = Date.now() - trackLimit;
+    const jobs = [...trackedRef.current.values()];
+    // The query batches all ids. An omitted id in a successful response means lost access.
+    const ids = jobs.filter(job => job.since >= cutoff).map(job => job.jobId);
+    const states = fetchJobStates && ids.length ? await fetchJobStates(ids, signal) : null;
+    return { jobs, cutoff, states };
+  }, [fetchJobStates, trackLimit]);
+
+  function settleJobs(jobs: QuickServiceTrackedJob[], cutoff: number, states: QuickServiceJobState[] | JobStateDenial | null) {
+    if (states && !Array.isArray(states)) {
+      trackedRef.current.clear();
+      syncTracked();
+      showMessage({ type: "err", text: t("qsActions.jobAccessChanged") });
+      return;
+    }
+    const byId = states && new Map(states.map(state => [state.id, state]));
+    let changed = false;
+    for (const job of jobs) {
+      // A submission can add or replace a job while the status read is in flight.
+      if (trackedRef.current.get(job.jobId) !== job) continue;
+      if (job.since < cutoff) {
+        trackedRef.current.delete(job.jobId);
+        changed = true;
+        if (fetchJobStates) showMessage({ type: "info", text: t("qsActions.jobStillRunning", { name: job.name, action: actionLabel(job.action) }), taskId: job.taskId });
+        continue;
+      }
+      if (!byId) continue;
+      const state = byId.get(job.jobId);
+      if (state?.status === "pending" || state?.status === "running") {
+        if (state.status !== job.status) {
+          trackedRef.current.set(job.jobId, { ...job, status: state.status });
+          changed = true;
+        }
+        continue;
+      }
+      trackedRef.current.delete(job.jobId);
+      changed = true;
+      if (!state) continue;
+      const vars = { name: job.name, action: actionLabel(job.action) };
+      if (state.status === "completed") {
+        showMessage({ type: "ok", text: t("qsActions.jobDone", vars), taskId: job.taskId });
       } else {
-        pollingRef.current = true;
-        let states: QuickServiceJobStateLike[] | JobStateDenial | null = null;
-        try {
-          states = await reader(remaining.map((job) => job.jobId));
-          pollFailuresRef.current = 0;
-        } catch (err) {
-          if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-            states = { accessDenied: true, status: err.status };
-          } else {
-            pollFailuresRef.current = Math.min(pollFailuresRef.current + 1, 4);
-          }
-        } finally {
-          pollingRef.current = false;
-        }
-        if (!mountedRef.current) return;
-        if (states && !Array.isArray(states)) {
-          trackedRef.current.clear();
-          syncTracked();
-          showMessage({ type: "err", text: t("qsActions.jobAccessChanged") });
-          return;
-        }
-        if (states) {
-          const byId = new Map(states.map((state) => [state.id, state]));
-          for (const job of remaining) {
-            const state = byId.get(job.jobId);
-            if (!state) {
-              // Not a job this account may follow (any more): stop asking.
-              trackedRef.current.delete(job.jobId);
-              refresh = true;
-              continue;
-            }
-            if (state.status === "pending" || state.status === "running") {
-              if (state.status !== job.status) {
-                trackedRef.current.set(job.jobId, { ...job, status: state.status });
-                // The worker took it: the card may have moved to "installing".
-                refresh = true;
-              }
-              continue;
-            }
-            trackedRef.current.delete(job.jobId);
-            refresh = true;
-            const vars = { name: job.name, action: actionLabel(job.action) };
-            if (state.status === "completed") {
-              showMessage({ type: "ok", text: t("qsActions.jobDone", vars), taskId: job.taskId });
-            } else {
-              showMessage({
-                type: "err",
-                text: state.error
-                  ? t("qsActions.jobFailedWithReason", { ...vars, reason: state.error })
-                  : t(state.status === "cancelled" ? "qsActions.jobCancelled" : "qsActions.jobFailed", vars),
-                taskId: job.taskId,
-              });
-            }
-          }
-        }
+        showMessage({
+          type: "err",
+          text: state.error
+            ? t("qsActions.jobFailedWithReason", { ...vars, reason: state.error })
+            : t(state.status === "cancelled" ? "qsActions.jobCancelled" : "qsActions.jobFailed", vars),
+          taskId: job.taskId,
+        });
       }
     }
-    syncTracked();
-    if (refresh) void fetchCatalogRef.current();
-    if (trackedRef.current.size > 0) {
-      const hidden = typeof document !== "undefined" && document.visibilityState === "hidden";
-      schedulePollRef.current(Math.max(hidden ? JOB_POLL_HIDDEN_MS : 0, JOB_POLL_INTERVAL_MS * 2 ** pollFailuresRef.current));
-    }
-  }, [actionLabel, showMessage, syncTracked, t]);
+    if (changed) syncTracked();
+    if (changed || (!fetchJobStates && jobs.length)) void fetchCatalog();
+  }
 
-  useEffect(() => {
-    schedulePollRef.current = (delay: number) => {
-      if (!mountedRef.current) return;
-      if (pollTimerRef.current) clearTimeout(pollTimerRef.current);
-      pollTimerRef.current = setTimeout(() => { void pollJobs(); }, delay);
-    };
-  }, [pollJobs]);
+  useResourcePolling({
+    fetcher: pollJobs,
+    enabled: trackedJobs.length > 0,
+    intervalSeconds: 3,
+    maxBackoffSeconds: 48,
+    onSuccess: ({ jobs, cutoff, states }) => settleJobs(jobs, cutoff, states),
+    onError: error => {
+      const denial: JobStateDenial | null = error instanceof ApiError && (error.status === 401 || error.status === 403)
+        ? { accessDenied: true, status: error.status }
+        : null;
+      settleJobs([...trackedRef.current.values()], Date.now() - trackLimit, denial);
+    },
+  });
 
   const trackJob = useCallback((data: QuickServiceActionResult, slug: string, name: string, action: string) => {
     const queued = queuedJob(data);
@@ -311,7 +264,6 @@ export function useQuickServiceActions({
       status: data.status === "RUNNING" ? "running" : "pending",
     });
     syncTracked();
-    schedulePollRef.current(JOB_POLL_FIRST_MS);
     return true;
   }, [selectedServerId, syncTracked]);
 
