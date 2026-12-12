@@ -1,6 +1,11 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 2 * * *"
   workflow_dispatch:
     inputs:
       run_full_ui_matrix:
@@ -12,39 +17,162 @@ on:
         type: boolean
         default: false
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
 jobs:
-  docker:
-    name: Docker fresh-install smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  static-gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
+      NEXT_TELEMETRY_DISABLED: 1
     steps:
-      - name: Checkout
+      - &checkout
+        name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Setup Node
+      - &setup-node
+        name: Setup Node
         uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: 22
-      - name: Build production image
-        run: docker build --tag vcontrolhub:ci .
-      - name: Verify disposable fresh installation
-        run: node scripts/docker-smoke.mjs vcontrolhub:ci
+          cache: npm
 
-  test:
-    # Pin the OS as well as pg_dump: ubuntu-latest can move to a release
-    # whose repositories no longer carry the PostgreSQL 16 client.
+      - &npm-ci
+        name: Install dependencies
+        run: npm ci
+
+      - &generate-prisma
+        name: Generate Prisma client
+        run: npx prisma generate
+
+      - name: Verify toolchain security regression
+        run: npm run toolchain:security
+
+      - name: Verify high-severity dependency audit
+        run: npm run audit:high
+
+      - name: Verify project documentation
+        run: npm run docs:check
+
+      - name: Architecture ratchet
+        run: npm run arch:check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: API copy audit
+        run: npm run api-copy:audit
+
+      - name: RBAC drift gate
+        run: npm run rbac:audit -- --no-write
+
+      - name: Verify route catalog and translation keys
+        run: |
+          npm run route:verify
+          npm run i18n:key-check
+          npx prisma format --check
+
+      - &next-cache
+        name: Cache Next.js build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            .next/cache
+          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('next.config.*') }}
+          restore-keys: |
+            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
+            ${{ runner.os }}-next-
+
+      - name: Build
+        run: npm run build
+
+      - name: Build and verify standalone runtime bundles
+        run: |
+          npm run build:runtime
+          if grep -nE "['\"]server-only['\"]" dist/*.js; then
+            echo "::error::Standalone runtime bundles cannot import server-only"
+            exit 1
+          fi
+
+      - name: Check generated snapshots after prebuild
+        run: |
+          npm run a11y:audit -- --check
+          git diff --exit-code -- docs/route-catalog.json
+
+  unit-tests:
+    name: unit-tests (${{ matrix.shard }}/2)
     runs-on: ubuntu-24.04
-    # The full PostgreSQL and coverage suites can leave a slower runner
-    # compiling at the 30-minute mark. Keep time for the build and runtime checks.
-    timeout-minutes: 45
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
-      RUN_DATABASE_INTEGRATION_TESTS: "1"
-      NODE_ENV: test
       NEXT_TELEMETRY_DISABLED: 1
-    services:
+      NODE_ENV: test
+    steps:
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *generate-prisma
+
+      - name: Unit tests
+        run: npx vitest run --shard=${{ matrix.shard }}/2 --exclude '**/*.integration.test.*'
+
+  go-agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: agent-files
+    steps:
+      - *checkout
+      - &setup-go
+        name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: agent-files/go.mod
+          cache: false
+      - name: Verify and test Go packages
+        run: |
+          go mod verify
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          GOOS=windows go vet ./...
+          go test -race -count=1 ./...
+
+      - name: Cross-build native executables
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          for os in linux windows; do
+            for arch in amd64 arm64; do
+              export GOOS="$os" GOARCH="$arch"
+              go build -trimpath -o "$RUNNER_TEMP/vch-files-$os-$arch" .
+              go build -trimpath -o "$RUNNER_TEMP/vch-agent-$os-$arch" ./cmd/vch-agent
+              go build -trimpath -o "$RUNNER_TEMP/vch-manifest-$os-$arch" ./cmd/vch-manifest
+            done
+          done
+
+  pg-integration:
+    # Match the runner's pg_dump package to the PostgreSQL service.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_ci
+      NEXT_TELEMETRY_DISABLED: 1
+      NODE_ENV: test
+      RUN_DATABASE_INTEGRATION_TESTS: "1"
+    services: &postgres-service
       postgres:
         image: postgres:16-alpine
         env:
@@ -59,49 +187,16 @@ jobs:
           --health-timeout=5s
           --health-retries=20
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Set up Go for the native file Agent
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: agent-files/go.mod
-          cache: false
-      - name: Test native Go Agents (vch-files & vch-agent)
-        working-directory: agent-files
-        run: |
-          go mod verify
-          test -z "$(gofmt -l .)"
-          go vet ./...
-          go test -race ./...
-
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *setup-go
       - name: Build native Go Agents for PostgreSQL transfer tests
         working-directory: agent-files
         run: |
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-files" .
           CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
           echo "VCH_TEST_FILE_AGENT=$RUNNER_TEMP/vch-files" >> "$GITHUB_ENV"
-
-      - name: Verify toolchain security regression
-        run: npm run toolchain:security
-
-      - name: Verify high-severity dependency audit
-        run: npm run audit:high
-
-      - name: Verify project documentation
-        run: npm run docs:check
-
-      - name: Architecture ratchet
-        run: npm run arch:check
 
       # Match pg_dump to the PostgreSQL 16 service: newer clients emit SET
       # transaction_timeout, which PG16 rejects on restore. Keep the real
@@ -113,15 +208,8 @@ jobs:
           printf '%s\n' /usr/lib/postgresql/16/bin >> "$GITHUB_PATH"
           /usr/lib/postgresql/16/bin/pg_dump --version
 
-      - name: Generate Prisma client
-        run: npx prisma generate
+      - *generate-prisma
 
-      # The migration chain is hand-written and only exercised by
-      # `prisma migrate deploy` (docker-entrypoint, deploy.sh, install.sh) —
-      # every other CI schema step uses `db push`, which never replays the
-      # migrations. A migration that fails on a clean database therefore
-      # passed CI green and then broke every deployment. Apply the full chain
-      # to a scratch database so that class of break fails here.
       - name: Verify migration chain applies to a fresh database
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
@@ -129,98 +217,75 @@ jobs:
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_ci -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_ci;'
           npx prisma migrate deploy
 
-      # CHECK constraints, triggers and hand-written SQL exist only in the
-      # migrations: the main suite's `db push` schema has none of them, so a
-      # write the migrated database refuses passed CI. Run the database
-      # integration tests against the migrated schema as well.
-      - name: Integration tests on the migrated schema
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
-          RUN_DATABASE_INTEGRATION_TESTS: "1"
-        run: npx vitest run integration --maxWorkers=1 --no-file-parallelism
-
-      # Schema-vs-migrations drift guard. A schema.prisma edit without a
-      # matching migration previously only surfaced at `migrate deploy` time
-      # (the September incident needed a hand-written reconciliation
-      # migration). Gate on structural drift — added/removed tables, columns,
-      # enums, indexes and foreign keys. The current migration chain has no
-      # historical FK drift; the FK exception list is deliberately empty.
       - name: Fail on schema/migration drift
         env:
           DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
           SHADOW_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_shadow
         run: |
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -d vcontrolhub_ci -v ON_ERROR_STOP=1 -c 'CREATE DATABASE vcontrolhub_migrate_shadow;'
-          npx prisma migrate diff \
+          if ! npx prisma migrate diff --exit-code \
             --from-migrations prisma/migrations \
             --to-schema prisma/schema.prisma \
-            > drift-report.txt
-          # Keep only structural change lines for the gate.
-          grep -E '^\s*\[(\*|\+|-)\]' drift-report.txt \
-            | grep -v '^\s*\[\*\] Changed the' \
-            | grep -Ev '^\s*\[\*\] Renamed (the primary key|index|the foreign key|the unique) ' \
-            > drift-gate.txt || true
-          if [ -s drift-gate.txt ]; then
-            echo '::error::schema.prisma and prisma/migrations have drifted. Add a migration (npx prisma migrate dev) or revert the schema change.'
-            cat drift-gate.txt
+            > drift-report.txt; then
+            echo '::error::Migration and schema comparison failed.'
+            # Summarize structural changes without filtering the exit status.
+            grep -E '^\s*\[(\*|\+|-)\]' drift-report.txt \
+              | grep -v '^\s*\[\*\] Changed the' \
+              | grep -Ev '^\s*\[\*\] Renamed (the primary key|index|the foreign key|the unique) ' \
+              || cat drift-report.txt
             exit 1
           fi
-          echo 'No structural drift between schema and migrations.'
+          rm -f drift-report.txt
+          echo 'No drift between schema and migrations.'
 
-      - name: Typecheck
-        run: npm run typecheck
+      - name: Verify upgrade preflight on the migrated database
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
+        run: node deploy/check-upgrade-migrations.mjs
 
-      - name: Lint
-        run: npm run lint
+      - name: Integration tests on the migrated schema
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/vcontrolhub_migrate_ci
+        run: |
+          # Include mixed unit/database suites whose filenames omit "integration".
+          mapfile -t mixed < <(git grep -l RUN_DATABASE_INTEGRATION_TESTS -- '*.test.ts' '*.test.tsx' ':!*.integration.test.*')
+          npx vitest run integration "${mixed[@]}" --maxWorkers=1 --no-file-parallelism
 
-      - name: API copy audit
-        run: npm run api-copy:audit
-
-      - name: RBAC drift gate
-        run: npm run rbac:audit -- --no-write
-
-      # Push the schema before the suite: the database integration tests
-      # (files/job/upload/downloads/server inventory) run against this
-      # isolated loopback database and need real tables to exist.
-      - name: Apply database schema
+      - name: Apply database schema for full coverage
+        if: github.event_name != 'pull_request'
         run: npx prisma db push --accept-data-loss
 
-      # Fail fast with a clear message if someone adds a Prisma mock that
-      # returns Promise instead of PrismaPromise — this was the long-running
-      # red CI cause (move-file-action.test.ts). Keep typecheck above tests.
       - name: Test with coverage
+        if: github.event_name != 'pull_request'
         run: npm run test:coverage
 
       - name: Upload coverage report
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         with:
           name: coverage-report
           path: coverage/
           if-no-files-found: ignore
 
-      - name: Build
-        run: npm run build
+  docker:
+    if: github.event_name != 'pull_request'
+    name: Docker fresh-install smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
+        with:
+          node-version: 22
+      - name: Build production image
+        run: docker build --tag vcontrolhub:ci .
+      - name: Verify disposable fresh installation
+        run: node scripts/docker-smoke.mjs vcontrolhub:ci
 
-      - name: Build runtime bundle
-        run: npm run build:runtime
-
-      # The build regenerates docs/route-catalog.json (prebuild). A committed
-      # copy behind the source left every one-click install with a changed
-      # file, and its first update stopped at "Working tree has local changes".
-      - name: Route catalog matches the source
-        run: |
-          npm run route:verify
-          npm run a11y:audit -- --check
-          git diff --exit-code -- docs/route-catalog.json
-
-  # Windows compatibility gate: the same unit/type/lint/build chain on
-  # windows-latest so cross-platform regressions (path handling, native
-  # spawns, shell-only scripts) fail PRs instead of only Windows users.
-  # No PostgreSQL service here — GitHub service containers do not run on
-  # Windows runners; the DB integration tests gate on
-  # RUN_DATABASE_INTEGRATION_TESTS and skip, the rest of the suite is mocked.
+  # Service containers are unavailable on Windows, so database tests run on Linux.
   test-windows:
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -234,20 +299,10 @@ jobs:
       - name: Disable autocrlf (LF working tree)
         run: git config --global core.autocrlf false
 
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma client
-        run: npx prisma generate
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *generate-prisma
 
       - name: Typecheck
         run: npm run typecheck
@@ -280,10 +335,11 @@ jobs:
         run: npm run build:runtime
 
   e2e-public-cross-browser:
+    if: github.event_name != 'pull_request'
     name: E2E public smoke (Chromium + Firefox + WebKit)
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    needs: test
+    needs: [static-gates, unit-tests, pg-integration, go-agent]
     env:
       NEXT_TELEMETRY_DISABLED: 1
       PLAYWRIGHT_CROSS_BROWSER: "1"
@@ -301,48 +357,17 @@ jobs:
       APP_SLUG: vcontrolhub
       AUTH_SESSION_COOKIE_NAME: vcontrolhub_session
       STORAGE_ROOT: /tmp/vcontrolhub-e2e-storage
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: vcontrolhub_ci
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres -d vcontrolhub_ci"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
+    services: *postgres-service
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - *checkout
+      - *setup-node
+      - *npm-ci
 
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium firefox webkit
 
-      - name: Generate Prisma client
-        run: npx prisma generate
-
-      - name: Cache Next.js build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            .next/cache
-          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('next.config.*') }}
-          restore-keys: |
-            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
-            ${{ runner.os }}-next-
+      - *generate-prisma
+      - *next-cache
 
       - name: Apply database schema
         run: npx prisma db push --accept-data-loss
@@ -447,8 +472,8 @@ jobs:
             --project=chromium --project=firefox --project=webkit \
             --workers=2 --retries=1
 
-      - name: Run exhaustive Chromium UI matrix on demand
-        if: inputs.run_full_ui_matrix == true
+      - name: Run exhaustive Chromium UI matrix
+        if: github.event_name == 'schedule' || inputs.run_full_ui_matrix == true
         env:
           NODE_ENV: production
           UI_FULL_MATRIX: "1"
@@ -484,8 +509,8 @@ jobs:
     name: DAST baseline (optional surface probe)
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: test
-    if: inputs.run_dast == true
+    needs: [static-gates, unit-tests, pg-integration, go-agent]
+    if: github.event_name == 'schedule' || github.event_name == 'push' || inputs.run_dast == true
     env:
       NEXT_TELEMETRY_DISABLED: 1
       BASE_URL: http://127.0.0.1:3000
@@ -497,45 +522,13 @@ jobs:
       AUTH_SESSION_SECRET: ci-dast-session-secret-at-least-32-bytes
       ENCRYPTION_KEY: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
       ADMIN_INITIAL_PASSWORD: ci-dast-admin-initial-password
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: vcontrolhub_ci
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres -d vcontrolhub_ci"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
+    services: *postgres-service
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma client
-        run: npx prisma generate
-
-      - name: Cache Next.js build
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: |
-            .next/cache
-          key: ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-${{ hashFiles('next.config.*') }}
-          restore-keys: |
-            ${{ runner.os }}-next-${{ hashFiles('package-lock.json') }}-
-            ${{ runner.os }}-next-
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *generate-prisma
+      - *next-cache
 
       - name: Apply database schema
         run: npx prisma db push --accept-data-loss
@@ -595,6 +588,7 @@ jobs:
   # so the switch can happen the day Turbopack is declared stable, instead of
   # discovering a quarter's worth of incompatibilities at once.
   turbopack-smoke:
+    if: github.event_name != 'pull_request'
     name: Turbopack build probe (non-blocking)
     runs-on: ubuntu-24.04
     continue-on-error: true
@@ -603,20 +597,10 @@ jobs:
       # connects (prisma generate / next build config chain).
       DATABASE_URL: postgresql://probe:probe@127.0.0.1:1/probe
     steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Setup Node
-        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate Prisma client
-        run: npx prisma generate
+      - *checkout
+      - *setup-node
+      - *npm-ci
+      - *generate-prisma
 
       - name: Build with Turbopack
         run: npm run build:turbopack

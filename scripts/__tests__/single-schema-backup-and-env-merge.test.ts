@@ -29,9 +29,9 @@ async function runFilter(sql: string, options: { dropRestrictLines?: boolean; ta
 	return out.join("");
 }
 
-describe("R10 Part A & Part B regression tests", () => {
-	// ── B-P1-1 & B-P1-3: pg_dump --schema scoping + restore schema guard ───
-	describe("B-P1-1 & B-P1-3 — single-schema backup & restore isolation", () => {
+describe("Backup isolation and installation environments", () => {
+
+	describe("single-schema backup & restore isolation", () => {
 		it("always passes --schema (including for public) so database-wide extensions/triggers/LOs are excluded", () => {
 			expect(pgDumpSchemaArgs("public")).toEqual(["--schema", '"public"']);
 			expect(pgDumpSchemaArgs("Hub")).toEqual(["--schema", '"Hub"']);
@@ -89,8 +89,7 @@ describe("R10 Part A & Part B regression tests", () => {
 		});
 	});
 
-	// ── B-P1-2: Compose DATABASE_URL expansion + ENTRYPOINT ────────────────
-	describe("B-P1-2 — Compose DATABASE_URL expansion for run/exec without clobbering custom URLs", () => {
+	describe("Compose DATABASE_URL expansion for run/exec without clobbering custom URLs", () => {
 		it("expands placeholder DATABASE_URL with percent-encoded credentials in both backup-common and pg-adapter", () => {
 			const env = {
 				VCH_COMPOSE_BUILD_DATABASE_URL: "1",
@@ -148,8 +147,7 @@ describe("R10 Part A & Part B regression tests", () => {
 		});
 	});
 
-	// ── B-P2-2 & B-P2-3: Windows lock root + canonical root .env.local ─────
-	describe("B-P2-2 & B-P2-3 — Windows versioned install lock and canonical root .env.local merge", () => {
+	describe("Windows versioned install lock and canonical root .env.local merge", () => {
 		it("resolves stableInstallRoot for <root>/.vch-releases/current and checks it in backup.mjs", () => {
 			const current = path.join("C:", "VControlHub", ".vch-releases", "current");
 			expect(stableInstallRoot(current)).toBe(path.resolve(path.join("C:", "VControlHub")));

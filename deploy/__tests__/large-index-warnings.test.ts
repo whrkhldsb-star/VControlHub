@@ -3,11 +3,13 @@ import { describe, expect, it } from "vitest";
 import {
   isAutomaticMigration,
   largeIndexWarnings,
+  largeTables,
   LARGE_APPEND_ONLY_TABLES,
 } from "../check-upgrade-migrations.mjs";
 
-describe("large-table CREATE INDEX warnings (D-01)", () => {
+describe("large-table CREATE INDEX warnings", () => {
   it("warns on a plain CREATE INDEX for every known large append-only table", () => {
+    expect(LARGE_APPEND_ONLY_TABLES).toContain("jobs");
     for (const table of LARGE_APPEND_ONLY_TABLES) {
       const warnings = largeIndexWarnings(`CREATE INDEX "x_idx" ON ${table}(id);`, "001_warn");
       expect(warnings).toHaveLength(1);
@@ -15,6 +17,20 @@ describe("large-table CREATE INDEX warnings (D-01)", () => {
       expect(warnings[0]!.statement).toContain("CREATE INDEX");
       expect(warnings[0]!.reason).toMatch(/blocks writes/i);
     }
+  });
+
+  it("uses the target schema's row estimates and keeps warnings for unanalysed tables", async () => {
+    const read = async (query: string) => {
+      expect(query).toContain("pg_catalog.pg_class");
+      expect(query).toContain("n.nspname = 'team''s'");
+      expect(query).toContain("c.reltuples >= 200");
+      return { stdout: '["servers"]' };
+    };
+    const tables = await largeTables(read, "team's", 200);
+    const sql = 'CREATE INDEX i ON "servers"(id); CREATE INDEX j ON jobs(id); CREATE INDEX k ON teams(id);';
+    expect(largeIndexWarnings(sql, "002", tables).map(w => w.table)).toEqual(["servers", "jobs"]);
+    expect(largeIndexWarnings("CREATE INDEX CONCURRENTLY i ON servers(id)", "002", tables)).toEqual([]);
+    await expect(largeTables(read, "public", -1)).rejects.toThrow("LARGE_TABLE_ROW_THRESHOLD");
   });
 
   it("detects schema-qualified, quoted, UNIQUE and IF NOT EXISTS variants", () => {
@@ -50,8 +66,6 @@ describe("large-table CREATE INDEX warnings (D-01)", () => {
   });
 
   it("keeps auto-approval intact: an additive migration on a large table still classifies as automatic", () => {
-    // This is the D-01 contract: warnings are operational only and never
-    // change the additive auto-approval verdict for existing migrations.
     const sql = 'ALTER TABLE "job_events" ADD COLUMN "source" TEXT;\nCREATE INDEX "job_events_source_idx" ON "job_events"("source");';
     expect(isAutomaticMigration(sql)).toBe(true);
     expect(largeIndexWarnings(sql, "005")).toHaveLength(1);

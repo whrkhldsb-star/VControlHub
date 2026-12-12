@@ -18,7 +18,7 @@ async function readPasswordFromStdin(): Promise<string> {
 }
 
 async function resetPassword() {
-  // argv is visible in `ps` and shell history (A10-09): prefer ADMIN_NEW_PASSWORD or a piped stdin line.
+  // argv is visible in `ps` and shell history: prefer ADMIN_NEW_PASSWORD or a piped stdin line.
   const fromArgv = process.argv[2];
   if (fromArgv) console.warn("Passing the password as an argument exposes it to `ps` and shell history; prefer ADMIN_NEW_PASSWORD=... or piping it on stdin.");
   const nextPassword = fromArgv || process.env.ADMIN_NEW_PASSWORD || (await readPasswordFromStdin());

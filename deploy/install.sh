@@ -497,7 +497,7 @@ install_packages() {
     log " ✓ Caddy already installed: $(caddy version 2>/dev/null || echo 'present')"
   else
     # Caddy needs ports 80/443. Another server on port 80 may be serving other
-    # sites: stopping and disabling it silently was a surprise (A10-05). Fail
+    # sites: stopping and disabling it silently was a surprise. Fail
     # with the owner's name unless TAKE_OVER_PORT_80=1 says to take it over.
     if ss -tlnp 2>/dev/null | grep -q ':80\b'; then
       local port80_owner
@@ -1332,8 +1332,7 @@ sed \
     chmod 0644 "${dst}"
     systemd-analyze verify "${dst}" >/dev/null 2>&1 || warn "systemd-analyze verify reported warnings for ${dst}"
   done
-  # Nightly recovery backup (A10-02): the service and timer templates shipped
-  # for a year without anything rendering them.
+  # Install both units before enabling the recovery backup timer.
   local backup_kind
   for backup_kind in service timer; do
     local backup_src="${APP_DIR}/deploy/systemd/${APP_SLUG}-backup.${backup_kind}.example"
@@ -1380,7 +1379,6 @@ sed \
     local enable_units=("${SERVICE_PREFIX}-next.service" "${SERVICE_PREFIX}-worker.service" "${SERVICE_PREFIX}-ssh-ws.service")
     [ ! -f "/etc/systemd/system/${SERVICE_PREFIX}-aria2.service" ] || enable_units+=("${SERVICE_PREFIX}-aria2.service")
     systemctl enable "${enable_units[@]}"
-    # The nightly backup timer rendered above (A10-02).
     [ ! -f "/etc/systemd/system/${SERVICE_PREFIX}-backup.timer" ] || systemctl enable --now "${SERVICE_PREFIX}-backup.timer" || warn "could not enable ${SERVICE_PREFIX}-backup.timer"
   fi
 }
@@ -1423,7 +1421,7 @@ install_caddy() {
  fi
  systemctl enable caddy
  # Apache/Nginx on 80/443 would keep Caddy from binding. They are only
- # stopped (and disabled) when TAKE_OVER_PORT_80=1 (A10-05); otherwise the
+ # stopped (and disabled) when TAKE_OVER_PORT_80=1; otherwise the
  # installer says what is in the way and stops.
  local other_web
  for other_web in apache2 nginx; do

@@ -1,6 +1,4 @@
 /**
- * scripts/__tests__/rbac-audit.test.ts
- *
  * Unit tests for the rbac-audit cross-reference analyzer. The audit's job
  * is to detect drift between four RBAC sources of truth:
  *   1. `src/lib/auth/rbac.ts` — the PERMISSIONS tuple + role map
@@ -18,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
   loadRbac,
+  loadCatalog,
   scanCallSites,
   buildUsage,
   buildMarkdown,
@@ -65,6 +64,8 @@ function makeReport(overrides?: Partial<AuditReport>): AuditReport {
         "perm-without-role": 0,
         "role-grants-unknown": 0,
         "api-no-declared-perm": 0,
+        "exempt-route-missing": 0,
+        "exempt-route-has-perm": 0,
         "api-decl-perm-unused": 0,
         "api-route-missing": 0,
         "page-button-perm-unused": 0,
@@ -453,12 +454,9 @@ describe("buildUsage — drift detection", () => {
   });
 
   it("returns an empty drifts list when no drift is present", () => {
-    const catalog = minimalCatalog();
-    // (the canRead variable must be referenced somewhere outside the
-    // assignment line, otherwise buildUsage would emit
-    // page-button-perm-unused. We write a real file that references
-    // the variable in JSX, so the page-button-perm-unused check
-    // stays zero.)
+    const catalog = minimalCatalog({
+      apiRoutes: loadCatalog().apiRoutes.filter(route => !route.declaredPermissions.length),
+    });
     let tmp: string | null = null;
     try {
       tmp = mkdtempSync(join(tmpdir(), "rbac-audit-"));
@@ -482,8 +480,6 @@ describe("buildUsage — drift detection", () => {
         },
       ];
       const { drifts } = buildUsage(validSites, catalog, ["audit:read"], makeRoleMap(["audit:read"]));
-      // api-no-declared-perm: 0 (catalog is empty)
-      // perm-without-role: 0 (admin has audit:read)
       expect(drifts).toHaveLength(0);
     } finally {
       if (tmp) rmSync(tmp, { recursive: true, force: true });
@@ -504,15 +500,7 @@ describe("buildMarkdown — report format", () => {
           pagesAudited: 39,
           callSitesAudited: 100,
           driftCount: 0,
-          driftByCode: {
-            "perm-not-in-list": 0,
-            "perm-without-role": 0,
-            "role-grants-unknown": 0,
-            "api-no-declared-perm": 0,
-            "api-decl-perm-unused": 0,
-            "api-route-missing": 0,
-            "page-button-perm-unused": 0,
-          },
+          driftByCode: makeReport().summary.driftByCode,
         },
       }),
     );

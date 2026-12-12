@@ -125,7 +125,7 @@ for d in public scripts prisma e2e deploy docs; do
   fi
 done
 if [ -d "$APP_DIR/storage" ]; then
-  # Customer uploads and VPS backups are for the app user and its group only (A10-07).
+  # Customer uploads and VPS backups are for the app user and its group only.
   run find -P "$APP_DIR/storage" -type d -exec chmod 750 {} +
   run find -P "$APP_DIR/storage" -type f -exec chmod 640 {} +
 fi

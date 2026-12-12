@@ -21,9 +21,9 @@
  *                                 gets every permission).
  *   - `role-grants-unknown`     — a role grants a permission not present
  *                                 in `PERMISSIONS` (likely typo / dead).
- *   - `api-no-declared-perm`    — an API route exists but has no
- *                                 `declaredPermissions` (could be public,
- *                                 but worth flagging for review).
+ *   - `api-no-declared-perm`    — a method lacks permissions and an exemption.
+ *   - `exempt-route-missing`    — an exempt route or method disappeared.
+ *   - `exempt-route-has-perm`   — a permission declaration supersedes an exemption.
  *   - `api-decl-perm-unused`    — `declaredPermissions` lists X but the route
  *                                 handler never enforces it (via `requirePermission(X)`
  *                                 or `withApiRoute(..., { permission: X }, ...)`).
@@ -112,6 +112,8 @@ export interface Drift {
     | "perm-without-role"
     | "role-grants-unknown"
     | "api-no-declared-perm"
+    | "exempt-route-missing"
+    | "exempt-route-has-perm"
     | "api-decl-perm-unused"
     | "api-route-missing"
     | "page-button-perm-unused";
@@ -257,8 +259,8 @@ export function scanCallSites(files: string[]): CallSite[] {
   const sites: CallSite[] = [];
   // sessionHasPermission(<expr>, "perm:key")  — `<expr>` may be `session`, `session!`, `input.session`, etc.
   // The perm literal allows hyphens in the namespace and underscores in the action,
-  // and supports multi-segment perms like "ai:action:approve" (TR-043).
-  // Allows args to span multiple lines (TR-043: files/list/route.ts wraps
+  // and supports multi-segment perms like "ai:action:approve".
+  // Allows args to span multiple lines (files/list/route.ts wraps
   // `sessionHasPermission(session,\n  "storage:manage-node")` across 3 lines).
   const sessionRe =
     /sessionHasPermission\(\s*[^,]+,\s*"([a-z][a-z0-9_-]*(?::[a-z0-9_-]+)+)"\s*\)/g;
@@ -269,7 +271,7 @@ export function scanCallSites(files: string[]): CallSite[] {
     /sessionHasPermission\(\s*[^,)]{0,80},\s*"([a-z][a-z0-9_-]*(?::[a-z0-9_-]+)+)"\s*\)/g;
   // requirePermission("perm:key") — multi-segment supported.
   const requireRe = /requirePermission\(\s*"([a-z][a-z0-9_-]*(?::[a-z0-9_-]+)+)"\s*\)/g;
-  // verifyBearerToken(request, "perm:key")  — TR-043: API tokens are a real
+  // verifyBearerToken(request, "perm:key")  — API tokens are a real
   // enforcement path, equivalent to requirePermission for non-cookie callers.
   const bearerRe =
     /verifyBearerToken\(\s*[^,]+,\s*"([a-z][a-z0-9_-]*(?::[a-z0-9_-]+)+)"\s*\)/g;
@@ -286,7 +288,7 @@ export function scanCallSites(files: string[]): CallSite[] {
   for (const file of files) {
     const text = readFileSync(resolve(ROOT, file), "utf8");
     const lines = text.split("\n");
-    // TR-043: multi-line `sessionHasPermission(\n  session,\n  "perm")` —
+    // multi-line `sessionHasPermission(\n  session,\n  "perm")` —
     // we'll do a fallback whole-file pass AFTER the per-line scan. Track
     // (file, line, permission) tuples already emitted by the line scan
     // so the multiline pass only adds genuinely-missed call sites.
@@ -365,7 +367,7 @@ export function scanCallSites(files: string[]): CallSite[] {
         }
       }
     }
-    // TR-043: multi-line `sessionHasPermission(\n  session,\n  "perm")` —
+    // multi-line `sessionHasPermission(\n  session,\n  "perm")` —
     // whole-file fallback that adds only call sites the per-line scan
     // missed (deduplicated by `${perm}@${line}`).
     for (const m of text.matchAll(sessionReMultiline)) {
@@ -387,6 +389,58 @@ export function scanCallSites(files: string[]): CallSite[] {
 
 // ─── Cross-reference aggregator ────────────────────────────────────────────
 
+// Explicitly reviewed public, self-scoped and independently authenticated methods.
+const intentionallyPublic: Record<string, readonly string[]> = {
+  "/api/account/password": ["POST"],
+  "/api/agent/v1/bootstrap": ["GET"],
+  "/api/agent/v1/files": ["POST"],
+  "/api/agent/v1/poll": ["POST"],
+  "/api/auth/2fa/disable": ["POST"],
+  "/api/auth/2fa/enable": ["POST"],
+  "/api/auth/2fa/recovery-codes": ["POST"],
+  "/api/auth/2fa/setup": ["POST"],
+  "/api/auth/2fa/verify-login": ["POST"],
+  "/api/auth/signout-all": ["POST"],
+  "/api/auth/signout": ["POST"],
+  "/api/docs/openapi.json": ["GET"],
+  "/api/docs/openapi": ["GET"],
+  "/api/downloads": ["DELETE", "GET", "PATCH", "POST"],
+  "/api/itsm/inbound/[connectionId]": ["POST"],
+  "/api/login": ["POST"],
+  "/api/monitoring/web-vitals": ["POST"],
+  "/api/notifications": ["DELETE", "GET", "PATCH"],
+  "/api/preferences": ["GET", "PUT"],
+  "/api/share/[token]/files": ["GET", "HEAD"],
+  "/api/share/[token]": ["GET", "HEAD", "POST"],
+  "/api/status/board": ["GET"],
+  "/api/status/nodes/[publicId]/history": ["GET"],
+  "/api/status/nodes/[publicId]": ["GET"],
+  "/api/status": ["GET"],
+  "/api/webdav/[storageNodeId]/[[...path]]": ["DELETE", "GET", "HEAD", "OPTIONS", "POST", "PUT"],
+};
+
+function exemptionDrifts(routes: RouteCatalog["apiRoutes"]): Drift[] {
+  const drifts: Drift[] = [];
+  const byPath = new Map(routes.map(route => [route.path, route]));
+  for (const [path, methods] of Object.entries(intentionallyPublic)) {
+    const route = byPath.get(path);
+    const missing = methods.filter(method => !route?.methods.includes(method));
+    if (missing.length) drifts.push({
+      code: "exempt-route-missing",
+      severity: "high",
+      message: `Remove missing exemption for ${missing.join(", ")} ${path}`,
+      context: { path, methods: missing },
+    });
+    if (route?.declaredPermissions.length) drifts.push({
+      code: "exempt-route-has-perm",
+      severity: "high",
+      message: `Remove exemption for ${path} because it declares permissions`,
+      context: { path, methods, declaredPermissions: route.declaredPermissions },
+    });
+  }
+  return drifts;
+}
+
 export function buildUsage(
   callSites: CallSite[],
   catalog: RouteCatalog,
@@ -394,7 +448,7 @@ export function buildUsage(
   roleMap: Record<RoleKey, string[]>,
 ): { usage: PermissionUsage[]; drifts: Drift[] } {
   const usageMap = new Map<string, PermissionUsage>();
-  const drifts: Drift[] = [];
+  const drifts = exemptionDrifts(catalog.apiRoutes);
 
   for (const p of permissions) {
     usageMap.set(p, {
@@ -495,89 +549,24 @@ export function buildUsage(
       });
     }
   }
-  // Drift: api-no-declared-perm
-  // TR-043: routes that are intentionally public or self-scoped (login,
-  // signout, 2FA flow, preferences, share-by-token, OpenAPI, status,
-  // auth-only callbacks) should not
-  // surface as drift. Suppressing them removes 16 known-good entries from
-  // the report so the human eye can focus on real issues.
-  const intentionallyPublic = new Set<string>([
-    "/api/login",
-    "/api/auth/signout",
-    // withApiRoute requires a browser session and allows forced resets for the caller's own password.
-    "/api/account/password",
-    // Authenticated self-service action; revokes only the caller's sessions.
-    "/api/auth/signout-all",
-    "/api/auth/2fa/setup",
-    "/api/auth/2fa/enable",
-    "/api/auth/2fa/disable",
-    "/api/auth/2fa/verify-login",
-    "/api/auth/2fa/recovery-codes",
-    "/api/share/[token]",
-    "/api/share/[token]/files",
-    "/api/docs/openapi",
-    "/api/docs/openapi.json",
-    "/api/status",
-    // Anonymous status board: read-only projection of explicitly published
-    // nodes (404 when the board is closed); reviewed in the public-status PR.
-    "/api/status/board",
-    "/api/status/nodes/[publicId]",
-    "/api/status/nodes/[publicId]/history",
-    "/api/dashboard/analytics",
-    "/api/preferences",
-    "/api/monitoring/stats",
-    // Every method is scoped to the caller's own rows via session.userId
-    // (listUserNotifications / markAsRead / deleteNotification all take it),
-    // so this is self-scoped rather than RBAC-gated. `notification:manage`
-    // governs alert-rule administration (/api/alert-rules), not a user
-    // reading their own notification feed.
-    "/api/notifications",
-    // Session-authenticated browser beacon (requireAuth, no RBAC permission key).
-    "/api/monitoring/web-vitals",
-    "/api/ai/conversations/[id]",
-    "/api/ai/hosted-actions",
-    "/api/ai/models",
-    "/api/ai/hosted-actions/[id]",
-    "/api/downloads",
-    "/api/monitoring/stream",
-    "/api/teams/[id]",
-    "/api/teams/[id]/members",
-    "/api/teams/[id]/members/[userId]",
-    // Browser session only; the service checks the current owner (or platform admin).
-    "/api/teams/[id]/owner",
-    "/api/teams/switch",
-    // Signature-verified inbound webhook (HMAC), not session RBAC.
-    "/api/itsm/inbound/[connectionId]",
-    // Host Agent authenticates with a per-server bearer token hash, not user RBAC.
-    "/api/agent/v1/files",
-    "/api/agent/v1/poll",
-    "/api/agent/v1/bootstrap",
-    // WebDAV Basic/session auth via authenticateWebDavRequest, not PERMISSIONS keys.
-    "/api/webdav/[storageNodeId]/[[...path]]",
-  ]);
-  // TR-043: routes whose enforcement uses a dynamic permission variable
-  // (e.g. ternary-derived). Static analysis can't follow these, so we
-  // explicitly opt out of the api-decl-perm-unused check for them.
+  // These routes enforce permissions selected at runtime.
   const dynamicPermRoutes = new Set<string>([
     "/api/storage/sftp-ops",
     "/api/files/list",
   ]);
   for (const r of catalog.apiRoutes) {
     if (r.declaredPermissions.length === 0) {
-      if (intentionallyPublic.has(r.path)) continue;
+      const missing = r.methods.filter(method => !intentionallyPublic[r.path]?.includes(method));
+      if (missing.length === 0 && r.methods.length > 0) continue;
       drifts.push({
         code: "api-no-declared-perm",
         severity: "low",
-        message: `API route ${r.path} has no declaredPermissions (could be intentionally public)`,
-        context: { path: r.path, file: r.file, methods: r.methods },
+        message: `API route ${missing.join(", ")} ${r.path} has no declared permissions or reviewed exemption`,
+        context: { path: r.path, file: r.file, methods: missing },
       });
     } else {
       if (dynamicPermRoutes.has(r.path)) continue;
-      // Drift: api-decl-perm-unused  (declared but not enforced via
-      // requirePermission(...), withApiRoute(..., { permission: X }, ...),
-      // OR sessionHasPermission(..., X) in the same route file — TR-043:
-      // routes that branch on `sessionHasPermission` for soft enforcement
-      // are still legitimately enforcing the permission.
+      // Session branches and bearer token scopes also enforce permissions.
       for (const declared of r.declaredPermissions) {
         const targetPath = r.file
           .replace(/^src\/app\//, "")
@@ -590,22 +579,7 @@ export function buildUsage(
               .replace(/\/route\.ts$/, "");
             return targetPath.startsWith(csPath) || csPath.startsWith(targetPath);
           }
-          if (cs.kind === "withApiRoutePermission") {
-            // Same file as the route — guaranteed by the route-catalog
-            // mapping. The withApiRoute enforcement happens in the same
-            // route.ts file, so a same-file match is sufficient.
-            return cs.file === r.file;
-          }
-          if (cs.kind === "sessionHasPermission") {
-            // Soft enforcement / branching guard inside the same route
-            // file — still a real check against the declared permission.
-            return cs.file === r.file;
-          }
-          if (cs.kind === "verifyBearerToken") {
-            // API-token enforcement in the same route file.
-            return cs.file === r.file;
-          }
-          return false;
+          return cs.file === r.file;
         });
         if (!used) {
           drifts.push({
@@ -749,6 +723,8 @@ export const BLOCKING_DRIFT_CODES: ReadonlySet<Drift["code"]> = new Set<Drift["c
   "perm-without-role",
   "role-grants-unknown",
   "api-no-declared-perm",
+  "exempt-route-missing",
+  "exempt-route-has-perm",
   "api-decl-perm-unused",
   "api-route-missing",
 ]);
@@ -778,6 +754,8 @@ export function runAudit(options: { write?: boolean } = {}): AuditReport {
     "perm-without-role": 0,
     "role-grants-unknown": 0,
     "api-no-declared-perm": 0,
+    "exempt-route-missing": 0,
+    "exempt-route-has-perm": 0,
     "api-decl-perm-unused": 0,
     "api-route-missing": 0,
     "page-button-perm-unused": 0,

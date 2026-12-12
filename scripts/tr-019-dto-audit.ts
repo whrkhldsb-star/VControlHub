@@ -1,17 +1,13 @@
 /**
- * scripts/tr-019-dto-audit.ts
- *
  * Static analyzer that measures the DTO/schema boundary coverage for the
- * 5 modules in the TR-019 closure scope: files, storage, command, ai, backup.
+ * modules files, storage, command, ai, backup.
  *
  * Per module it scans src/app/api/MODULE for route.ts files and reports
  * the proportion that have migrated from inline zod schemas to importing
  * the shared boundary module (src/lib/MODULE/dto.ts or schema.ts).
  *
- * Outputs JSON + Markdown reports under docs/tr-019-dto-audit.{json,md}.
+ * Writes JSON and Markdown reports under docs/.
  * Exit 0 if no inline zod found in any route, 1 if any gap, 2 if scan errored.
- *
- * Run: npx tsx scripts/tr-019-dto-audit.ts
  */
 import {
   mkdirSync,
@@ -52,9 +48,7 @@ const MODULES: ReadonlyArray<{
     apiDir: "src/app/api/files",
     boundaryFile: "dto.ts",
     boundaryKind: "dto",
-    // TR-037 R7 (T38d) introduced `schema.ts` for zod request schemas.
-    // Routes may import either the DTO types (TR-039) or the zod schemas
-    // (TR-037) to satisfy the boundary audit.
+    // Routes may import either DTO types or request schemas.
     extraBoundaryFiles: ["schema.ts"],
   },
   {
@@ -185,7 +179,7 @@ export function analyzeRoute(
 ): RouteReport {
   // Build a regex that matches an import from any of the boundary files
   // (primary + extras). When the primary boundary is `dto.ts` and a module
-  // also has a `schema.ts` (TR-037 zod), importing either is acceptable.
+  // also has a `schema.ts` (Zod), importing either is acceptable.
   const boundaryFiles = [boundaryFile, ...extraBoundaryFiles].map((f) =>
     f.replace(/\.ts$/, ""),
   );
@@ -450,7 +444,6 @@ export function writeReports(report: CoverageReport): {
   return { jsonPath: REPORT_JSON_PATH, mdPath: REPORT_MD_PATH };
 }
 
-// Run as CLI when invoked directly (`tsx scripts/tr-019-dto-audit.ts`)
 if (require.main === module) {
   try {
     const report = buildReport();

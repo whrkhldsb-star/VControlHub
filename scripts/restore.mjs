@@ -27,11 +27,9 @@
  *  - the database import begins, inside its single transaction, by refusing
  *    if any other client is connected to the target database, and the same
  *    check runs again before files are copied.
- * These are point-in-time checks. A client that connects after them (an
- * instance on another host, a custom unit name not listed, a manual start)
- * is not excluded; table locks taken by the import only cover the tables it
- * has already touched, and nothing fences the file phase.
- * Restore runbook: docs/audit-verification-2026-10-12.zh-CN.md (R04).
+ * A client can connect after either check. Import locks cover only tables
+ * already touched and the file phase has no lock against application writes.
+ * See docs/audit-verification-2026-10-12.zh-CN.md for the restore runbook.
  */
 import { createHash, randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";

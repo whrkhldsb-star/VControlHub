@@ -1,12 +1,23 @@
 # CI gates & branch protection
 
-This repo's GitHub Actions workflow (`.github/workflows/ci.yml`) is configured
-for **manual dispatch only (`workflow_dispatch`)** so routine pushes and PRs do
-not wait on slow remote runners. All routine verification (including AI agent
-rounds) must run **locally** using the gates below; trigger remote CI manually
-(`gh workflow run ci.yml`) only when explicitly needed (e.g. before a release).
-Local deploys (`deploy.sh` smoke) are **not** a substitute — they skip
-typecheck, lint, coverage, e2e, and dast.
+GitHub Actions runs `.github/workflows/ci.yml` on every pull request, pushes
+to `main`, nightly at 02:23 UTC, and manual dispatch. A new run cancels an
+older run for the same ref outside `main`. Four merge gates start in parallel.
+
+- `static-gates` checks security, docs, architecture, types, lint, permissions,
+  routes, translations, API copy, Prisma formatting and production builds.
+  It rejects `server-only` imports in standalone bundles.
+- `unit-tests` splits Vitest across two runners with database tests disabled.
+- `pg-integration` builds the native Agents and runs the migration chain,
+  zero-drift check, upgrade preflight and database suites on PostgreSQL 16.
+- `go-agent` verifies modules, formatting, Linux and Windows vet checks, race
+  tests and cross-builds all three executables.
+
+Pushes to `main`, nightly runs and manual dispatch also run full coverage,
+Docker smoke, Windows compatibility, cross-browser E2E and the non-blocking
+Turbopack probe. DAST runs on `main` pushes and nightly, and on dispatch with
+`run_dast`. The exhaustive UI matrix runs nightly and on dispatch with
+`run_full_ui_matrix`. Run local gates before pushing.
 
 ## Required before push to `main`
 
@@ -18,7 +29,7 @@ make ci-local
 # Include PostgreSQL integration tests against a dedicated disposable database
 TEST_DATABASE_URL=postgresql://... npm run ci:local
 
-# Full parity with GitHub "test" job (adds coverage + next build + runtime)
+# Full local gate adds coverage, Next.js and runtime builds
 make ci-local-full
 # or: npm run ci:local:full
 ```
@@ -46,20 +57,21 @@ git config core.hooksPath .githooks
 
 ## RBAC drift gate
 
-`npm run rbac:audit -- --no-write` runs in the CI `test` job and in
+`npm run rbac:audit -- --no-write` runs in the CI `static-gates` job and in
 `ci:local`. It exits 1 on any blocking drift — every drift code except the
 soft `page-button-perm-unused` signal — e.g. a route whose
 `declaredPermissions` it never enforces, or a permission missing from
-`PERMISSIONS`. Intentionally public API routes are reviewed exceptions in the
-`api-no-declared-perm` allowlist in `scripts/rbac-audit.ts`; add to it only
-after review. Without `--no-write` the command also refreshes
+`PERMISSIONS`. The reviewed exemptions in `scripts/rbac-audit.ts` apply to individual HTTP
+methods. A missing route or method, a new unreviewed method, or a permission
+declaration on an exempt route fails the gate. Without `--no-write` the command also refreshes
 `docs/rbac-audit.{json,md}`; `--report-only` keeps the old informational
 exit 0.
 
 ## Architecture ratchet
 
-`npm run arch:check` runs in `ci:local` and in the CI `test` job. It measures
-domain import cycles in `src/lib`, foundation back-edges, `src/app` imports of
+`npm run arch:check` runs in `ci:local` and in the CI `static-gates` job. It measures
+domain and runtime import cycles in `src/lib`, undated re-export shims,
+foundation back-edges, `src/app` imports of
 `@/lib/db`, audit-named test files, audit IDs in comments, files over 500
 lines, copy-pasted helpers, storage driver branches, `csrfFetch` call sites,
 `error.message` matching and `'use server'` modules, and compares them with
@@ -80,15 +92,10 @@ metric; the patterns live in `scripts/arch/`.
 
 ## Dictionary and deployment-asset gates
 
-The jobs run their steps one by one and none of them called `npm run verify`, so
-two of its checks never ran in CI: a translation key missing from the
-dictionaries (or present in one language only), and the deployment assets
-(`deploy/verify-assets.sh`: the shell entrypoints parse, the systemd units render
-and pass `systemd-analyze verify`, the Compose file is valid). Both run as unit
-tests now, so the `test` job covers them without a workflow change:
-`scripts/__tests__/i18n-key-completeness.test.ts` runs the key check on the code
-base, and `deploy/__tests__/verify-assets.test.ts` runs the asset check wherever
-`systemd-analyze` exists (Linux; it skips on Windows).
+The static gate runs `npm run i18n:key-check`. The unit suite also checks
+dictionary completeness and runs `deploy/verify-assets.sh` where
+`systemd-analyze` is available. It checks shell entrypoints, systemd units
+and the Compose configuration.
 
 ## GitHub Branch protection (one-time, repo admin)
 
@@ -96,14 +103,13 @@ In **Settings → Branches → Branch protection rules → main**:
 
 1. Enable **Require a pull request before merging** (recommended) *or*
    **Require status checks to pass before merging** for direct pushes.
-2. Require these status checks (names match the workflow job `name:` fields):
-   - `test`
-   - `E2E public smoke (Chromium + Firefox + WebKit)`
-   - `test-windows` (Windows compatibility: typecheck/lint/unit/build on windows-latest)
-   - `Docker fresh-install smoke` (image build, fresh migrations/seed and authenticated HTTP check)
-3. Optionally require `DAST baseline (optional surface probe)` on `main` only
-   (it already only runs on push to main).
-4. Enable **Do not allow bypassing the above settings** for admins if the team
+2. Require all five status checks from the four merge gates.
+   - `static-gates`
+   - `unit-tests (1/2)`
+   - `unit-tests (2/2)`
+   - `pg-integration`
+   - `go-agent`
+3. Enable **Do not allow bypassing the above settings** for admins if the team
    agrees.
 
 CLI (needs `admin:repo_hook` / repo admin token):
@@ -111,7 +117,7 @@ CLI (needs `admin:repo_hook` / repo admin token):
 ```bash
 # Example — adjust owner/repo
 gh api -X PUT repos/OWNER/REPO/branches/main/protection \
-  -f required_status_checks='{"strict":true,"contexts":["test","E2E public smoke (Chromium + Firefox + WebKit)","test-windows","Docker fresh-install smoke"]}' \
+  -f required_status_checks='{"strict":true,"contexts":["static-gates","unit-tests (1/2)","unit-tests (2/2)","pg-integration","go-agent"]}' \
   -F enforce_admins=true \
   -F required_pull_request_reviews=null \
   -F restrictions=null
@@ -152,7 +158,7 @@ artifacts). Rationale, in order of importance:
    `prisma db push` in the consumer job costs roughly the same wall-clock and
    adds a failure mode (stale `BUILD_ID`, partial upload).
 3. **`.next/cache` is shared across jobs via the cache action**, so the e2e/dast
-   rebuild benefits from the test job's compiled webpack modules without ever
+   rebuild benefits from the static gate's compiled webpack modules without ever
    transferring `.next/` itself.
 
 If you reintroduce cross-job `.next` artifact reuse later: set
@@ -165,7 +171,7 @@ and do **not** re-introduce a bare `process.exit(1)` on `uncaughtException`.
 Each E2E job also checks the shared component reference (18 states) and the
 whole-site UI plus populated AI workspace on Chromium, Firefox and WebKit.
 The regular route matrix uses English/light/320px and Chinese/dark/1440px.
-Nightly (02:23 UTC) and manually dispatched runs additionally inspect all 540
+Nightly runs and manual runs with `run_full_ui_matrix` inspect all 540
 Chromium route combinations. These suites run sequentially because their
 global setup/teardown share an isolated account. Artifacts use separate output
 directories so later suites do not erase earlier evidence. Long documents are
@@ -293,22 +299,21 @@ with a null `teamId` still participates in health checks.
 - Agent mode retains SSH credentials for bootstrap and automatic fallback.
   Once an Agent has claimed a command, the executor must not replay that command
   over SSH because mutation commands may not be idempotent.
-- **GitHub branch protection** — must be flipped in repo Settings by an admin
-  (require `test` + `E2E public smoke`).
 
 ## Operational runbooks (upgrade and deployment gates)
 
 These are the operator-facing contracts behind the automated gates. Each item
 names the mechanism, what it protects against, and the runbook when it fires.
 
-### Concurrent index rollout on large append-only tables (D-01 / D-05)
+### Concurrent index rollout on large tables
 
 `deploy/check-upgrade-migrations.mjs` classifies every pending migration as
-additive (auto-approved) or destructive (blocks the upgrade). A pending
-`CREATE INDEX` — without `CONCURRENTLY` — on a large append-only table
-(`audit_logs`, `metric_snapshots`, `traffic_snapshots`, `job_events`,
-`ai_messages`, `notifications`, `share_access_logs`) still auto-approves, but
-the preflight prints a structured line per statement:
+additive (auto-approved) or destructive (blocks the upgrade). The preflight warns
+for plain `CREATE INDEX` on `audit_logs`, `metric_snapshots`, `traffic_snapshots`,
+`jobs`, `job_events`, `ai_messages`, `notifications` and `share_access_logs`.
+It also checks tables in the target schema whose `pg_class.reltuples` estimate
+reaches `LARGE_TABLE_ROW_THRESHOLD` (default 100,000). Each matching statement
+produces a warning and retains its original migration classification.
 
 ```
 [upgrade-preflight] index-lock-warning {"migration":"2026…","table":"job_events","statement":"CREATE INDEX …","reason":"…"}

@@ -20,8 +20,8 @@ async function runFilter(sql: string, options?: { dropRestrictLines?: boolean })
 	return Buffer.concat(chunks).toString("latin1");
 }
 
-describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
-	describe("R2-P1-1: Strip pg_dump 16.10+ \\restrict/\\unrestrict lines when restore.mjs injects its own \\restrict", () => {
+describe("Restore command and literal handling", () => {
+	describe("Strip pg_dump 16.10+ \\restrict/\\unrestrict lines when restore.mjs injects its own \\restrict", () => {
 		it("strips dump-embedded \\restrict and \\unrestrict lines when dropRestrictLines is true", async () => {
 			const dump = [
 				"\\restrict dumpKey1234567890",
@@ -55,7 +55,7 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 		});
 	});
 
-	describe("R2-P1-2 & R3-P1-1: Ambiguous numeric/parameter prefixes before $, E', and U&'", () => {
+	describe("Ambiguous numeric/parameter prefixes before $, E', and U&'", () => {
 		it("refuses all numeric/parameter-prefixed dollar quotes and escape strings across PG 13–17", async () => {
 			await expect(runFilter("SELECT 1$a$ ' $a$ \\! id #'\n")).rejects.toThrow(/ambiguous|meta-command/i);
 			await expect(runFilter("SELECT $1$a$ ' $a$ \\! id #'\n")).rejects.toThrow(/ambiguous|meta-command/i);
@@ -75,7 +75,7 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(runFilter("SELECT $\xc3\xa9$'$\xc3\xa9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
 			await expect(runFilter("SELECT $\xe9$'$\xe9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
 			await expect(runFilter("SELECT $a\xe9$'$a\xe9$ \\! id\n';\n")).rejects.toThrow(/meta-command/i);
-			// R5: DO blocks with concatenated EXECUTE, multiline/quoted set_config, and non-UTF8 client_encoding
+			// DO blocks with concatenated EXECUTE, multiline/quoted set_config, and non-UTF8 client_encoding
 			await expect(
 				runFilter("DO $$BEGIN EXECUTE 'SET standard_' || 'conforming_strings TO off'; END$$;\nSELECT '\\'' \\! id\n';\n"),
 			).rejects.toThrow(/dynamic SQL|standard_conforming_strings/i);
@@ -97,7 +97,7 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(
 				runFilter("DO\n$$BEGIN PERFORM 1; END$$;\n"),
 			).rejects.toThrow(/dynamic SQL/i);
-			// R6: U&"..." Unicode-escaped identifiers and UESCAPE bypasses
+			// U&"..." Unicode-escaped identifiers and UESCAPE bypasses
 			await expect(
 				runFilter('SET U&"st\\0061ndard_conforming_strings" TO off;\n'),
 			).rejects.toThrow(/unicode-escaped identifier/i);
@@ -107,7 +107,7 @@ describe("Joint Audit R2 fixes (Opus 5.5 high + Gemini)", () => {
 			await expect(
 				runFilter("SELECT U&'abc' UESCAPE '!';\n"),
 			).rejects.toThrow(/dynamic SQL/i);
-			// R7: SET/**/NAMES, multiline SET\nNAMES, and UPDATE pg_settings bypasses
+			// SET/**/NAMES, multiline SET\nNAMES, and UPDATE pg_settings bypasses
 			await expect(
 				runFilter("SET/**/NAMES 'SJIS';\nSELECT E'\x82\\' ; \\! id ; --';\n"),
 			).rejects.toThrow(/client_encoding/i);

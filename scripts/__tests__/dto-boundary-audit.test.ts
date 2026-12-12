@@ -1,7 +1,5 @@
 /**
- * scripts/__tests__/tr-019-dto-audit.test.ts
- *
- * Unit tests for the TR-019 DTO boundary audit's pure-function parser
+ * Unit tests for the DTO boundary audit's pure-function parser
  * (analyzeRoute, buildReport). These tests focus on source-level
  * verdicts so the script can be tested without touching the
  * filesystem.

@@ -229,9 +229,9 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 脚本读取目标数据库的 Prisma 迁移记录，只自动执行可识别的增量 DDL。待执行迁移包含删表、删列、清空或改写数据、动态 SQL，或迁移记录无法核实时，升级在停服前退出。请检查报出的迁移并确认可接受数据影响、备份和旧代码兼容性，人工应用后重新运行升级。
 
-### 迁移预检中的大表索引锁定警告（D-01）
+### 迁移预检中的大表索引锁定警告
 
-增量迁移中的普通 `CREATE INDEX`（不带 `CONCURRENTLY`）仍会自动放行，但当目标是大表（`audit_logs`、`metric_snapshots`、`traffic_snapshots`、`job_events`、`ai_messages`、`notifications`、`share_access_logs`）时，预检会对每条语句输出一行结构化警告：
+预检通过 `pg_class.reltuples` 获取目标 schema 的表行数估计值。达到 `LARGE_TABLE_ROW_THRESHOLD`（默认 100,000 行）的表，以及 `audit_logs`、`metric_snapshots`、`traffic_snapshots`、`jobs`、`job_events`、`ai_messages`、`notifications` 和 `share_access_logs`，都会触发大表检查。增量迁移中的普通 `CREATE INDEX`（不带 `CONCURRENTLY`）仍会自动放行，预检会对每条匹配的语句输出一行结构化警告：
 
 ```
 [upgrade-preflight] index-lock-warning {"migration":"…","table":"job_events","statement":"CREATE INDEX …","reason":"…"}
@@ -271,7 +271,9 @@ sudo APP_NAME=my-console APP_SLUG=my-console APP_DIR=/opt/my-console DOMAIN=your
 
 ### 升级后回填下载和备份任务关联
 
-数据库迁移完成且 Web 和 Worker 均已升级后，在应用根目录确认 `DATABASE_URL` 指向目标库。先运行 `node scripts/backfill-job-detail-links.mjs --dry-run` 核对可关联、匹配不唯一和跳过的数量，再运行 `node scripts/backfill-job-detail-links.mjs --batch-size=250`。脚本分批提交，仅补齐唯一匹配的空任务关联和已知备份类型，中断后可重跑。
+`deploy/upgrade.sh` 在数据库迁移成功后、启动新版服务前自动运行 `node scripts/backfill-job-detail-links.mjs`。设置 `SKIP_DB_SETUP=1` 会同时跳过迁移和回填。脚本按目标 schema 持有 PostgreSQL 会话级咨询锁，并发执行会依次等待。每批默认提交 500 行，仅补齐唯一匹配的空任务关联和已知备份类型，中断后可重跑。
+
+手动检查时，在应用根目录确认 `DATABASE_URL` 指向目标库，运行 `node scripts/backfill-job-detail-links.mjs --dry-run` 核对可关联、匹配不唯一和跳过的数量。需要调整批量大小时可运行 `node scripts/backfill-job-detail-links.mjs --batch-size=250`。
 
 ### 预检拒绝的密钥编码问题（A-06）
 

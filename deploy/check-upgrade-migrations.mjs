@@ -1,5 +1,5 @@
 // Inspect the same schema and env precedence as prisma.config.ts. This command
-// only reads the migration ledger. The operator applies reviewed SQL separately.
+// reads the migration ledger and table estimates. Operators apply reviewed SQL separately.
 import { createHash } from "node:crypto";
 import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -7,21 +7,27 @@ import { pathToFileURL } from "node:url";
 import { config as dotenv } from "dotenv";
 import { findBinary, pgConnection, resolveComposeDatabaseUrl, runBinary } from "../scripts/lib/backup-common.mjs";
 
-// D-01: large append-only tables. A plain (non-CONCURRENTLY) CREATE INDEX on
-// any of these takes a lock that blocks writes for the whole index build, and
-// the build takes minutes once the table has months of rows: writers queue
-// behind it and Compose's stop grace period cannot save an in-flight request.
-// The preflight therefore surfaces these statements as structured operational
-// warnings instead of silently auto-approving them.
+// Retain warnings even before ANALYZE has populated table statistics.
+export const LARGE_TABLE_ROW_THRESHOLD = 100_000;
 export const LARGE_APPEND_ONLY_TABLES = [
   "audit_logs",
   "metric_snapshots",
   "traffic_snapshots",
+  "jobs",
   "job_events",
   "ai_messages",
   "notifications",
   "share_access_logs",
 ];
+
+export async function largeTables(read, schema, threshold = LARGE_TABLE_ROW_THRESHOLD) {
+  if (!Number.isSafeInteger(threshold) || threshold < 1) throw new Error("Invalid LARGE_TABLE_ROW_THRESHOLD");
+  const { stdout } = await read(`SELECT coalesce(json_agg(c.relname), '[]')
+    FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = '${schema.replaceAll("'", "''")}' AND c.relkind IN ('r', 'p')
+      AND c.reltuples >= ${threshold}`);
+  return new Set(JSON.parse(stdout).map(name => name.toLowerCase()));
+}
 
 /** One CREATE INDEX statement: strip comments and collapse whitespace. */
 function statementHeads(sql) {
@@ -64,14 +70,8 @@ function statementHeads(sql) {
 const indexTarget = /^CREATE (?:UNIQUE )?INDEX (?:IF NOT EXISTS )?(?:(?:"[^"]+"|[A-Za-z_][\w$]*) )?(?:IF NOT EXISTS )?ON (?:ONLY )?([^ (]+)[ (]/i;
 const concurrentIndexHead = /^CREATE (?:UNIQUE )?INDEX CONCURRENTLY\b/i;
 
-/**
- * Structured operational warning for a plain CREATE INDEX on a known large
- * append-only table. One entry per (migration, statement); the preflight
- * prints each entry without failing, so additive migrations keep
- * auto-approving; the operator decides whether to pre-create the index
- * CONCURRENTLY before the upgrade (see docs/ci-gates.md).
- */
-export function largeIndexWarnings(sql, migrationName) {
+/** Warn per statement without changing migration approval (see docs/ci-gates.md). */
+export function largeIndexWarnings(sql, migrationName, estimatedLarge = new Set()) {
   const warnings = [];
   for (const head of statementHeads(sql)) {
     if (concurrentIndexHead.test(head)) continue;
@@ -80,12 +80,12 @@ export function largeIndexWarnings(sql, migrationName) {
     // Last dotted component of the (possibly schema-qualified, possibly
     // quoted) table name, normalised for the allow-list comparison.
     const table = match[1].replaceAll('"', "").split(".").pop().toLowerCase();
-    if (LARGE_APPEND_ONLY_TABLES.includes(table)) {
+    if (LARGE_APPEND_ONLY_TABLES.includes(table) || estimatedLarge.has(table)) {
       warnings.push({
         migration: migrationName,
         table,
         statement: head.slice(0, 200),
-        reason: "plain CREATE INDEX on a large append-only table blocks writes for the whole index build",
+        reason: "plain CREATE INDEX on a large table blocks writes for the whole index build",
       });
     }
   }
@@ -206,6 +206,7 @@ const sha256 = text => createHash("sha256").update(text).digest("hex");
 const reviewedMigrations = new Map([
   ["20261202160000_repair_custom_schema_columns_and_constraints", "5fe2b6840401ee590e9de419598b6fd34d1f1bb36776421224c76338771e5c96"],
   ["20261212091000_job_detail_constraints", "2d76b2afbe068e03242fc2730a3cbfd0725e8dd61a93d57a98bf6c2e7d4a2948"],
+  ["20261212120000_add_job_target_server_id", "75008f8492a9bae6cd8a0dc1de462a805f90b0551815b8b9b61408dd2b077001"],
 ]);
 
 export function isApprovedPendingMigration(name, sql) {
@@ -225,9 +226,10 @@ async function checkPending() {
   const effectiveDatabaseUrl = resolveComposeDatabaseUrl(process.env);
   if (!effectiveDatabaseUrl) throw new Error("DATABASE_URL is required to identify pending migrations");
   const url = new URL(effectiveDatabaseUrl);
-  const schema = (url.searchParams.get("schema") || "public").replaceAll('"', '""');
+  const targetSchema = url.searchParams.get("schema") || "public";
+  const schema = targetSchema.replaceAll('"', '""');
   const { connArgs, childEnv } = pgConnection(process.env);
-  const schemaName = (url.searchParams.get("schema") || "public").replaceAll("'", "''");
+  const schemaName = targetSchema.replaceAll("'", "''");
   const inspect = `SELECT CASE
     WHEN to_regclass(format('%I.%I', '${schemaName}', '_prisma_migrations')) IS NOT NULL THEN 'ledger'
     WHEN EXISTS (SELECT FROM pg_catalog.pg_namespace n JOIN pg_catalog.pg_depend d
@@ -249,6 +251,7 @@ async function checkPending() {
     applied.set(row.name, row.checksum);
   }
 
+  const estimatedLarge = await largeTables(read, targetSchema, Number(process.env.LARGE_TABLE_ROW_THRESHOLD ?? LARGE_TABLE_ROW_THRESHOLD));
   const dir = path.resolve("prisma/migrations");
   const entries = await readdir(dir, { withFileTypes: true });
   let pendingDdl = false;
@@ -264,9 +267,7 @@ async function checkPending() {
       throw new Error(`Pending migration ${entry.name} contains destructive or unrecognised SQL`);
     } else {
       pendingDdl = true; // Even additive ALTER TABLE can take an ACCESS EXCLUSIVE lock.
-      // Additive and auto-approved: still warn about plain CREATE INDEX
-      // statements that will lock large append-only tables for the build.
-      for (const warning of largeIndexWarnings(sql, entry.name)) {
+      for (const warning of largeIndexWarnings(sql, entry.name, estimatedLarge)) {
         console.warn(`[upgrade-preflight] index-lock-warning ${JSON.stringify(warning)}`);
       }
     }

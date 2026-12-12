@@ -1,17 +1,19 @@
 {
-  "generatedAt": "2026-11-28T16:53:44.565Z",
+  "generatedAt": "2026-12-12T14:05:42.739Z",
   "summary": {
     "permissionsInList": 54,
     "rolesDefined": 4,
-    "apiRoutesAudited": 206,
+    "apiRoutesAudited": 229,
     "pagesAudited": 59,
-    "callSitesAudited": 920,
+    "callSitesAudited": 1032,
     "driftCount": 0,
     "driftByCode": {
       "perm-not-in-list": 0,
       "perm-without-role": 0,
       "role-grants-unknown": 0,
       "api-no-declared-perm": 0,
+      "exempt-route-missing": 0,
+      "exempt-route-has-perm": 0,
       "api-decl-perm-unused": 0,
       "api-route-missing": 0,
       "page-button-perm-unused": 0
@@ -30,8 +32,28 @@
           "line": 62
         },
         {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         }
       ],
       "pages": [],
@@ -45,7 +67,7 @@
       "files": [
         {
           "path": "src/app/ai/page.tsx",
-          "line": 88
+          "line": 57
         }
       ],
       "pages": [
@@ -62,7 +84,7 @@
       "files": [
         {
           "path": "src/app/ai/page.tsx",
-          "line": 89
+          "line": 58
         }
       ],
       "pages": [
@@ -78,7 +100,7 @@
       "files": [
         {
           "path": "src/app/ai-ops/page.tsx",
-          "line": 50
+          "line": 37
         },
         {
           "path": "src/app/api/ai/chat/route.ts",
@@ -102,7 +124,7 @@
         },
         {
           "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
-          "line": 53
+          "line": 54
         },
         {
           "path": "src/app/api/ai/conversations/[id]/route.ts",
@@ -154,19 +176,19 @@
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 78
+          "line": 31
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 78
+          "line": 31
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 101
+          "line": 55
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 101
+          "line": 55
         },
         {
           "path": "src/app/api/ai/hosted-actions/route.ts",
@@ -185,36 +207,40 @@
           "line": 17
         },
         {
-          "path": "src/app/api/knowledge/[id]/route.ts",
-          "line": 21
+          "path": "src/app/api/audit/chain/route.ts",
+          "line": 20
         },
         {
           "path": "src/app/api/knowledge/[id]/route.ts",
           "line": 21
         },
         {
-          "path": "src/app/api/knowledge/route.ts",
-          "line": 51
+          "path": "src/app/api/knowledge/[id]/route.ts",
+          "line": 21
         },
         {
           "path": "src/app/api/knowledge/route.ts",
-          "line": 51
+          "line": 73
         },
         {
           "path": "src/app/api/knowledge/route.ts",
-          "line": 78
+          "line": 73
         },
         {
           "path": "src/app/api/knowledge/route.ts",
-          "line": 78
-        },
-        {
-          "path": "src/app/requests/page.tsx",
           "line": 100
         },
         {
+          "path": "src/app/api/knowledge/route.ts",
+          "line": 100
+        },
+        {
+          "path": "src/app/requests/page.tsx",
+          "line": 106
+        },
+        {
           "path": "src/app/servers/page.tsx",
-          "line": 31
+          "line": 33
         }
       ],
       "pages": [
@@ -233,11 +259,11 @@
       "files": [
         {
           "path": "src/app/ai-ops/page.tsx",
-          "line": 51
+          "line": 38
         },
         {
           "path": "src/app/ai/page.tsx",
-          "line": 32
+          "line": 28
         },
         {
           "path": "src/app/api/ai/models/probe/route.ts",
@@ -289,23 +315,23 @@
         },
         {
           "path": "src/app/api/knowledge/route.ts",
-          "line": 79
+          "line": 101
         },
         {
           "path": "src/app/api/knowledge/route.ts",
-          "line": 87
+          "line": 109
         },
         {
           "path": "src/app/api/knowledge/route.ts",
-          "line": 145
+          "line": 205
         },
         {
           "path": "src/app/api/knowledge/route.ts",
-          "line": 145
+          "line": 205
         },
         {
           "path": "src/app/knowledge/page.tsx",
-          "line": 9
+          "line": 10
         }
       ],
       "pages": [
@@ -326,7 +352,7 @@
       "files": [
         {
           "path": "src/app/ai-ops/page.tsx",
-          "line": 49
+          "line": 36
         },
         {
           "path": "src/app/api/ai/ops/logs/[id]/execute/route.ts",
@@ -351,10 +377,6 @@
     {
       "permission": "ai:ops:manage",
       "files": [
-        {
-          "path": "src/app/ai-ops/page.tsx",
-          "line": 48
-        },
         {
           "path": "src/app/api/ai/ops/logs/[id]/approve/route.ts",
           "line": 30
@@ -409,27 +431,20 @@
         },
         {
           "path": "src/app/api/settings/route.ts",
-          "line": 239
+          "line": 254
         },
         {
           "path": "src/app/api/settings/route.ts",
-          "line": 255
+          "line": 270
         },
         {
           "path": "src/app/api/system/import/route.ts",
-          "line": 36
-        },
-        {
-          "path": "src/app/api/system/import/route.ts",
-          "line": 59
+          "line": 44
         }
       ],
-      "pages": [
-        "ai-ops"
-      ],
+      "pages": [],
       "apiRoutes": [
-        "/api/settings",
-        "/api/system/import"
+        "/api/settings"
       ],
       "grantedToRoles": [
         "admin"
@@ -472,7 +487,7 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 102
+          "line": 108
         }
       ],
       "pages": [
@@ -492,27 +507,27 @@
         },
         {
           "path": "src/app/api/announcements/route.ts",
-          "line": 33
+          "line": 34
         },
         {
           "path": "src/app/api/announcements/route.ts",
-          "line": 33
+          "line": 34
         },
         {
           "path": "src/app/api/announcements/route.ts",
-          "line": 58
+          "line": 59
         },
         {
           "path": "src/app/api/announcements/route.ts",
-          "line": 58
+          "line": 59
         },
         {
           "path": "src/app/api/announcements/route.ts",
-          "line": 92
+          "line": 93
         },
         {
           "path": "src/app/api/announcements/route.ts",
-          "line": 92
+          "line": 93
         }
       ],
       "pages": [],
@@ -571,15 +586,15 @@
         },
         {
           "path": "src/app/api/audit/route.ts",
-          "line": 22
+          "line": 21
         },
         {
           "path": "src/app/api/audit/route.ts",
-          "line": 22
+          "line": 21
         },
         {
           "path": "src/app/api/dashboard/analytics/route.ts",
-          "line": 64
+          "line": 35
         },
         {
           "path": "src/app/api/jobs/backlog/route.ts",
@@ -596,10 +611,6 @@
         {
           "path": "src/app/api/monitoring/observability/route.ts",
           "line": 65
-        },
-        {
-          "path": "src/app/dashboard-content.tsx",
-          "line": 53
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
@@ -607,7 +618,7 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 73
+          "line": 76
         }
       ],
       "pages": [
@@ -653,11 +664,11 @@
         },
         {
           "path": "src/app/api/backups/[id]/retry/route.ts",
-          "line": 17
+          "line": 12
         },
         {
           "path": "src/app/api/backups/[id]/retry/route.ts",
-          "line": 17
+          "line": 12
         },
         {
           "path": "src/app/api/backups/[id]/void/route.ts",
@@ -701,15 +712,19 @@
         },
         {
           "path": "src/app/api/backups/route.ts",
-          "line": 59
+          "line": 71
         },
         {
-          "path": "src/app/backups/actions.ts",
-          "line": 30
+          "path": "src/app/api/backups/route.ts",
+          "line": 71
+        },
+        {
+          "path": "src/app/api/backups/route.ts",
+          "line": 112
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 39
+          "line": 44
         }
       ],
       "pages": [
@@ -757,19 +772,15 @@
         },
         {
           "path": "src/app/api/backups/route.ts",
-          "line": 28
+          "line": 35
         },
         {
           "path": "src/app/api/backups/route.ts",
-          "line": 28
+          "line": 35
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
           "line": 91
-        },
-        {
-          "path": "src/app/dashboard-content.tsx",
-          "line": 55
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
@@ -789,11 +800,11 @@
       "files": [
         {
           "path": "src/app/api/backups/[id]/drill/route.ts",
-          "line": 16
+          "line": 10
         },
         {
           "path": "src/app/api/backups/[id]/drill/route.ts",
-          "line": 16
+          "line": 10
         },
         {
           "path": "src/app/api/backups/[id]/restore/route.ts",
@@ -802,10 +813,18 @@
         {
           "path": "src/app/api/backups/[id]/restore/route.ts",
           "line": 22
+        },
+        {
+          "path": "src/app/api/backups/route.ts",
+          "line": 44
+        },
+        {
+          "path": "src/app/api/backups/route.ts",
+          "line": 44
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 40
+          "line": 45
         }
       ],
       "pages": [
@@ -821,7 +840,7 @@
       "files": [
         {
           "path": "src/app/ai/page.tsx",
-          "line": 91
+          "line": 60
         },
         {
           "path": "src/app/api/ai/chat/route.ts",
@@ -832,20 +851,40 @@
           "line": 62
         },
         {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/audit/chain/route.ts",
-          "line": 22
+          "line": 23
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 36
+          "line": 39
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 41
+          "line": 49
         },
         {
           "path": "src/app/api/commands/[id]/route.ts",
@@ -856,64 +895,80 @@
           "line": 26
         },
         {
+          "path": "src/app/api/commands/review/route.ts",
+          "line": 39
+        },
+        {
+          "path": "src/app/api/commands/review/route.ts",
+          "line": 39
+        },
+        {
           "path": "src/app/api/commands/route.ts",
           "line": 42
         },
         {
           "path": "src/app/api/commands/route.ts",
-          "line": 45
-        },
-        {
-          "path": "src/app/api/commands/route.ts",
-          "line": 127
+          "line": 126
         },
         {
           "path": "src/app/api/deployments/[id]/rollback/route.ts",
-          "line": 24
+          "line": 27
         },
         {
           "path": "src/app/api/deployments/[id]/rollback/route.ts",
-          "line": 44
-        },
-        {
-          "path": "src/app/api/deployments/route.ts",
-          "line": 42
-        },
-        {
-          "path": "src/app/api/deployments/route.ts",
           "line": 49
+        },
+        {
+          "path": "src/app/api/deployments/preview/route.ts",
+          "line": 34
+        },
+        {
+          "path": "src/app/api/deployments/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/deployments/route.ts",
+          "line": 75
+        },
+        {
+          "path": "src/app/api/deployments/route.ts",
+          "line": 170
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
           "line": 91
         },
         {
-          "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 92
+          "path": "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts",
+          "line": 25
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 136
+          "line": 99
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 153
+          "line": 154
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 220
+          "line": 170
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 246
+          "line": 205
+        },
+        {
+          "path": "src/app/api/scheduled-tasks/route.ts",
+          "line": 231
         },
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 43
+          "line": 44
         },
         {
           "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 59
+          "line": 56
         },
         {
           "path": "src/app/api/tickets/route.ts",
@@ -921,23 +976,15 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 60
+          "line": 54
         },
         {
           "path": "src/app/deployments/page.tsx",
-          "line": 67
-        },
-        {
-          "path": "src/app/requests/actions.ts",
-          "line": 30
-        },
-        {
-          "path": "src/app/requests/actions.ts",
-          "line": 103
+          "line": 70
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 70
+          "line": 73
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
@@ -945,7 +992,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 30
+          "line": 32
         }
       ],
       "pages": [
@@ -957,11 +1004,9 @@
       ],
       "apiRoutes": [
         "/api/command-templates",
-        "/api/commands",
         "/api/deployments",
         "/api/deployments/[id]/rollback",
-        "/api/scheduled-tasks",
-        "src/app/requests/actions.ts"
+        "/api/scheduled-tasks"
       ],
       "grantedToRoles": [
         "admin"
@@ -979,36 +1024,56 @@
           "line": 62
         },
         {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/ai/hosted-actions/[id]/rollback-config/route.ts",
           "line": 28
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 57
+          "line": 62
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 57
+          "line": 62
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 71
+          "line": 76
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 71
+          "line": 76
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 80
+          "line": 85
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 80
+          "line": 85
         },
         {
           "path": "src/app/api/commands/preview/route.ts",
@@ -1020,47 +1085,55 @@
         },
         {
           "path": "src/app/api/commands/route.ts",
-          "line": 68
+          "line": 65
         },
         {
           "path": "src/app/api/commands/route.ts",
-          "line": 68
+          "line": 65
         },
         {
           "path": "src/app/api/commands/route.ts",
-          "line": 127
+          "line": 126
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 135
+          "line": 153
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 135
+          "line": 153
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 219
+          "line": 204
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 219
+          "line": 204
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 281
+          "line": 266
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 281
+          "line": 266
+        },
+        {
+          "path": "src/app/api/servers/operation-targets/route.ts",
+          "line": 26
         },
         {
           "path": "src/app/deployments/page.tsx",
-          "line": 51
+          "line": 53
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
           "line": 29
+        },
+        {
+          "path": "src/app/requests/page.tsx",
+          "line": 77
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
@@ -1068,11 +1141,11 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 28
+          "line": 30
         },
         {
           "path": "src/app/snippets/page.tsx",
-          "line": 16
+          "line": 17
         },
         {
           "path": "src/app/templates/page.tsx",
@@ -1082,12 +1155,15 @@
       "pages": [
         "deployments",
         "operation-tasks",
+        "requests",
         "scheduled-tasks",
         "servers",
         "snippets",
         "templates"
       ],
-      "apiRoutes": [],
+      "apiRoutes": [
+        "/api/servers/operation-targets"
+      ],
       "grantedToRoles": [
         "admin",
         "operator"
@@ -1098,7 +1174,7 @@
       "files": [
         {
           "path": "src/app/ai/page.tsx",
-          "line": 90
+          "line": 59
         },
         {
           "path": "src/app/api/ai/chat/route.ts",
@@ -1109,8 +1185,28 @@
           "line": 62
         },
         {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/commands/preview/route.ts",
@@ -1118,35 +1214,51 @@
         },
         {
           "path": "src/app/api/commands/route.ts",
-          "line": 68
+          "line": 65
         },
         {
           "path": "src/app/api/commands/route.ts",
-          "line": 78
+          "line": 75
         },
         {
           "path": "src/app/api/commands/route.ts",
-          "line": 127
+          "line": 126
+        },
+        {
+          "path": "src/app/api/deployments/[id]/rollback/route.ts",
+          "line": 27
+        },
+        {
+          "path": "src/app/api/deployments/preview/route.ts",
+          "line": 34
+        },
+        {
+          "path": "src/app/api/deployments/route.ts",
+          "line": 170
+        },
+        {
+          "path": "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts",
+          "line": 25
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 136
+          "line": 154
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 153
+          "line": 170
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 220
+          "line": 205
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 282
+          "line": 267
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 59
+          "line": 57
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
@@ -1154,7 +1266,7 @@
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 29
+          "line": 31
         }
       ],
       "pages": [
@@ -1184,20 +1296,40 @@
           "line": 62
         },
         {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/audit/chain/route.ts",
-          "line": 21
+          "line": 22
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 41
+          "line": 49
         },
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 41
+          "line": 49
         },
         {
           "path": "src/app/api/commands/[id]/route.ts",
@@ -1225,19 +1357,27 @@
         },
         {
           "path": "src/app/api/deployments/[id]/rollback/route.ts",
-          "line": 24
+          "line": 27
         },
         {
           "path": "src/app/api/deployments/[id]/rollback/route.ts",
-          "line": 43
-        },
-        {
-          "path": "src/app/api/deployments/route.ts",
-          "line": 42
-        },
-        {
-          "path": "src/app/api/deployments/route.ts",
           "line": 48
+        },
+        {
+          "path": "src/app/api/deployments/preview/route.ts",
+          "line": 34
+        },
+        {
+          "path": "src/app/api/deployments/preview/route.ts",
+          "line": 42
+        },
+        {
+          "path": "src/app/api/deployments/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/deployments/route.ts",
+          "line": 74
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
@@ -1245,39 +1385,39 @@
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 91
+          "line": 98
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 91
+          "line": 98
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 136
+          "line": 154
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 220
+          "line": 205
         },
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 43
+          "line": 44
         },
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 61
+          "line": 63
         },
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 81
+          "line": 83
         },
         {
           "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 59
+          "line": 56
         },
         {
           "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 80
+          "line": 85
         },
         {
           "path": "src/app/api/tickets/route.ts",
@@ -1285,23 +1425,27 @@
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 99
+          "line": 101
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 117
+          "line": 119
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 25
+          "line": 23
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 52
+          "line": 49
         },
         {
           "path": "src/app/deployments/page.tsx",
-          "line": 66
+          "line": 56
+        },
+        {
+          "path": "src/app/deployments/page.tsx",
+          "line": 69
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
@@ -1309,19 +1453,19 @@
         },
         {
           "path": "src/app/playbooks/page.tsx",
-          "line": 20
+          "line": 24
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 72
+          "line": 75
         },
         {
           "path": "src/app/snippets/page.tsx",
-          "line": 18
+          "line": 19
         },
         {
           "path": "src/app/tickets/page.tsx",
-          "line": 23
+          "line": 24
         }
       ],
       "pages": [
@@ -1335,7 +1479,8 @@
       ],
       "apiRoutes": [
         "/api/deployments",
-        "/api/deployments/[id]/rollback"
+        "/api/deployments/[id]/rollback",
+        "/api/deployments/preview"
       ],
       "grantedToRoles": [
         "admin",
@@ -1519,10 +1664,6 @@
         {
           "path": "src/app/cost-summary/page.tsx",
           "line": 32
-        },
-        {
-          "path": "src/app/dashboard-content.tsx",
-          "line": 56
         }
       ],
       "pages": [
@@ -1540,11 +1681,11 @@
       "files": [
         {
           "path": "src/app/api/deploy-export/[id]/zip/route.ts",
-          "line": 57
+          "line": 22
         },
         {
           "path": "src/app/api/deploy-export/[id]/zip/route.ts",
-          "line": 57
+          "line": 22
         },
         {
           "path": "src/app/api/deploy-export/route.ts",
@@ -1564,7 +1705,7 @@
         },
         {
           "path": "src/app/deployments/page.tsx",
-          "line": 53
+          "line": 55
         }
       ],
       "pages": [
@@ -1581,7 +1722,7 @@
       "files": [
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 36
+          "line": 39
         }
       ],
       "pages": [],
@@ -1597,15 +1738,15 @@
       "files": [
         {
           "path": "src/app/api/audit/chain/route.ts",
-          "line": 23
+          "line": 24
         },
         {
           "path": "src/app/api/deployments/route.ts",
-          "line": 42
+          "line": 55
         },
         {
           "path": "src/app/api/deployments/route.ts",
-          "line": 42
+          "line": 55
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
@@ -1613,7 +1754,7 @@
         },
         {
           "path": "src/app/docker/page.tsx",
-          "line": 23
+          "line": 19
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
@@ -1641,19 +1782,31 @@
       "files": [
         {
           "path": "src/app/api/deployments/[id]/rollback/route.ts",
-          "line": 23
+          "line": 26
         },
         {
           "path": "src/app/api/deployments/[id]/rollback/route.ts",
-          "line": 23
+          "line": 26
+        },
+        {
+          "path": "src/app/api/deployments/preview/route.ts",
+          "line": 33
+        },
+        {
+          "path": "src/app/api/deployments/preview/route.ts",
+          "line": 33
         },
         {
           "path": "src/app/api/deployments/route.ts",
-          "line": 136
+          "line": 162
+        },
+        {
+          "path": "src/app/api/servers/operation-targets/route.ts",
+          "line": 24
         },
         {
           "path": "src/app/deployments/page.tsx",
-          "line": 50
+          "line": 52
         },
         {
           "path": "src/app/templates/page.tsx",
@@ -1664,7 +1817,9 @@
         "deployments",
         "templates"
       ],
-      "apiRoutes": [],
+      "apiRoutes": [
+        "/api/servers/operation-targets"
+      ],
       "grantedToRoles": [
         "admin",
         "operator"
@@ -1675,39 +1830,39 @@
       "files": [
         {
           "path": "src/app/api/docker/compose/route.ts",
-          "line": 39
+          "line": 42
         },
         {
           "path": "src/app/api/docker/compose/route.ts",
-          "line": 39
+          "line": 42
         },
         {
           "path": "src/app/api/docker/compose/route.ts",
-          "line": 73
+          "line": 76
         },
         {
           "path": "src/app/api/docker/compose/route.ts",
-          "line": 73
+          "line": 76
         },
         {
           "path": "src/app/api/docker/containers/route.ts",
-          "line": 51
+          "line": 101
         },
         {
           "path": "src/app/api/docker/containers/route.ts",
-          "line": 51
+          "line": 101
         },
         {
           "path": "src/app/api/docker/containers/route.ts",
-          "line": 159
+          "line": 209
         },
         {
           "path": "src/app/api/docker/containers/route.ts",
-          "line": 187
+          "line": 242
         },
         {
           "path": "src/app/api/docker/containers/route.ts",
-          "line": 187
+          "line": 242
         },
         {
           "path": "src/app/api/docker/resources/route.ts",
@@ -1727,47 +1882,55 @@
         },
         {
           "path": "src/app/api/quick-services/[slug]/route.ts",
-          "line": 26
+          "line": 34
         },
         {
           "path": "src/app/api/quick-services/[slug]/route.ts",
-          "line": 26
+          "line": 34
         },
         {
           "path": "src/app/api/quick-services/[slug]/route.ts",
-          "line": 61
+          "line": 88
         },
         {
           "path": "src/app/api/quick-services/[slug]/route.ts",
-          "line": 61
+          "line": 88
         },
         {
           "path": "src/app/api/quick-services/check-port/route.ts",
-          "line": 36
+          "line": 31
         },
         {
           "path": "src/app/api/quick-services/check-port/route.ts",
-          "line": 36
+          "line": 31
+        },
+        {
+          "path": "src/app/api/quick-services/job-states/route.ts",
+          "line": 9
+        },
+        {
+          "path": "src/app/api/quick-services/job-states/route.ts",
+          "line": 9
         },
         {
           "path": "src/app/api/quick-services/route.ts",
-          "line": 71
+          "line": 29
         },
         {
           "path": "src/app/api/quick-services/route.ts",
-          "line": 71
+          "line": 29
         },
         {
           "path": "src/app/api/quick-services/route.ts",
-          "line": 188
+          "line": 58
         },
         {
           "path": "src/app/api/quick-services/route.ts",
-          "line": 188
+          "line": 58
         },
         {
           "path": "src/app/api/search/route.ts",
-          "line": 97
+          "line": 35
         },
         {
           "path": "src/app/api/servers/[id]/reload/route.ts",
@@ -1798,7 +1961,7 @@
       "files": [
         {
           "path": "src/app/alert-rules/page.tsx",
-          "line": 20
+          "line": 35
         },
         {
           "path": "src/app/api/ai/chat/route.ts",
@@ -1809,12 +1972,32 @@
           "line": 62
         },
         {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/dashboard/analytics/route.ts",
-          "line": 62
+          "line": 33
         },
         {
           "path": "src/app/api/health/capacity/route.ts",
@@ -1826,11 +2009,11 @@
         },
         {
           "path": "src/app/api/health/route.ts",
-          "line": 52
+          "line": 48
         },
         {
           "path": "src/app/api/health/route.ts",
-          "line": 52
+          "line": 48
         },
         {
           "path": "src/app/api/monitoring/stats/route.ts",
@@ -1842,15 +2025,15 @@
         },
         {
           "path": "src/app/api/monitoring/stream/route.ts",
-          "line": 65
+          "line": 66
         },
         {
           "path": "src/app/api/monitoring/stream/route.ts",
-          "line": 65
+          "line": 66
         },
         {
           "path": "src/app/api/monitoring/stream/route.ts",
-          "line": 125
+          "line": 133
         },
         {
           "path": "src/app/api/system-health/route.ts",
@@ -1880,31 +2063,31 @@
       "files": [
         {
           "path": "src/app/api/dashboard/analytics/route.ts",
-          "line": 65
+          "line": 36
         },
         {
           "path": "src/app/api/images/[id]/file/route.ts",
-          "line": 68
+          "line": 12
         },
         {
           "path": "src/app/api/images/[id]/file/route.ts",
-          "line": 79
+          "line": 16
         },
         {
           "path": "src/app/api/images/list/route.ts",
-          "line": 19
+          "line": 17
         },
         {
           "path": "src/app/api/images/list/route.ts",
-          "line": 19
+          "line": 17
         },
         {
           "path": "src/app/api/images/stats/route.ts",
-          "line": 20
+          "line": 13
         },
         {
           "path": "src/app/api/images/stats/route.ts",
-          "line": 20
+          "line": 13
         },
         {
           "path": "src/app/media/page.tsx",
@@ -1927,27 +2110,27 @@
       "files": [
         {
           "path": "src/app/api/images/[id]/route.ts",
-          "line": 43
+          "line": 17
         },
         {
           "path": "src/app/api/images/[id]/route.ts",
-          "line": 43
+          "line": 17
         },
         {
           "path": "src/app/api/images/batch/route.ts",
-          "line": 32
+          "line": 15
         },
         {
           "path": "src/app/api/images/batch/route.ts",
-          "line": 32
+          "line": 15
         },
         {
           "path": "src/app/api/images/publish-from-storage/route.ts",
-          "line": 64
+          "line": 19
         },
         {
           "path": "src/app/api/images/upload/[id]/complete/route.ts",
-          "line": 77
+          "line": 25
         },
         {
           "path": "src/app/api/images/upload/init/route.ts",
@@ -1955,19 +2138,24 @@
         },
         {
           "path": "src/app/api/images/upload/route.ts",
-          "line": 69
+          "line": 21
         },
         {
           "path": "src/app/api/images/upload/route.ts",
-          "line": 69
+          "line": 21
         },
         {
           "path": "src/app/image-bed/page.tsx",
           "line": 9
+        },
+        {
+          "path": "src/app/media/page.tsx",
+          "line": 346
         }
       ],
       "pages": [
-        "image-bed"
+        "image-bed",
+        "media"
       ],
       "apiRoutes": [],
       "grantedToRoles": [
@@ -1979,35 +2167,35 @@
       "files": [
         {
           "path": "src/app/api/dashboard/analytics/route.ts",
-          "line": 137
+          "line": 105
         },
         {
           "path": "src/app/api/images/[id]/file/route.ts",
-          "line": 81
+          "line": 17
         },
         {
           "path": "src/app/api/images/[id]/route.ts",
-          "line": 31
+          "line": 18
         },
         {
           "path": "src/app/api/images/[id]/route.ts",
-          "line": 44
+          "line": 24
         },
         {
           "path": "src/app/api/images/batch/route.ts",
-          "line": 33
+          "line": 16
         },
         {
           "path": "src/app/api/images/batch/route.ts",
-          "line": 42
+          "line": 23
         },
         {
           "path": "src/app/api/images/list/route.ts",
-          "line": 19
+          "line": 17
         },
         {
           "path": "src/app/api/images/list/route.ts",
-          "line": 27
+          "line": 21
         },
         {
           "path": "src/app/api/media/[id]/route.ts",
@@ -2019,11 +2207,19 @@
         },
         {
           "path": "src/app/api/media/route.ts",
-          "line": 47
+          "line": 20
         },
         {
           "path": "src/app/api/media/route.ts",
-          "line": 47
+          "line": 20
+        },
+        {
+          "path": "src/app/api/media/route.ts",
+          "line": 59
+        },
+        {
+          "path": "src/app/api/media/route.ts",
+          "line": 59
         },
         {
           "path": "src/app/image-bed/page.tsx",
@@ -2056,27 +2252,27 @@
       "files": [
         {
           "path": "src/app/ai-ops/page.tsx",
-          "line": 52
+          "line": 39
         },
         {
           "path": "src/app/alert-rules/page.tsx",
-          "line": 17
+          "line": 25
         },
         {
           "path": "src/app/api/alert-incidents/route.ts",
-          "line": 33
+          "line": 52
         },
         {
           "path": "src/app/api/alert-incidents/route.ts",
-          "line": 33
+          "line": 66
         },
         {
           "path": "src/app/api/alert-incidents/route.ts",
-          "line": 92
+          "line": 69
         },
         {
           "path": "src/app/api/alert-incidents/route.ts",
-          "line": 92
+          "line": 148
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
@@ -2100,27 +2296,27 @@
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 321
+          "line": 322
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 321
+          "line": 322
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 340
+          "line": 341
         },
         {
           "path": "src/app/api/alert-rules/route.ts",
-          "line": 340
+          "line": 341
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 54
+          "line": 50
         },
         {
           "path": "src/app/playbooks/page.tsx",
-          "line": 21
+          "line": 25
         }
       ],
       "pages": [
@@ -2128,7 +2324,9 @@
         "alert-rules",
         "playbooks"
       ],
-      "apiRoutes": [],
+      "apiRoutes": [
+        "/api/alert-incidents"
+      ],
       "grantedToRoles": [
         "admin",
         "operator"
@@ -2171,7 +2369,7 @@
         },
         {
           "path": "src/app/playbooks/page.tsx",
-          "line": 17
+          "line": 21
         }
       ],
       "pages": [
@@ -2187,11 +2385,43 @@
       "files": [
         {
           "path": "src/app/ai-ops/page.tsx",
-          "line": 53
+          "line": 40
         },
         {
           "path": "src/app/alert-rules/page.tsx",
-          "line": 21
+          "line": 36
+        },
+        {
+          "path": "src/app/api/ai/chat/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/chat/route.ts",
+          "line": 62
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/playbooks/[id]/route.ts",
@@ -2219,7 +2449,7 @@
         },
         {
           "path": "src/app/api/search/route.ts",
-          "line": 68
+          "line": 34
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
@@ -2251,8 +2481,28 @@
           "line": 62
         },
         {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/playbooks/[id]/dry-run/route.ts",
@@ -2269,10 +2519,18 @@
         {
           "path": "src/app/api/playbooks/[id]/run/route.ts",
           "line": 23
+        },
+        {
+          "path": "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts",
+          "line": 24
+        },
+        {
+          "path": "src/app/api/playbooks/[id]/runs/[runId]/cancel/route.ts",
+          "line": 24
         },
         {
           "path": "src/app/playbooks/page.tsx",
-          "line": 18
+          "line": 22
         }
       ],
       "pages": [
@@ -2289,19 +2547,19 @@
       "files": [
         {
           "path": "src/app/api/command-templates/route.ts",
-          "line": 35
+          "line": 38
         },
         {
           "path": "src/app/api/images/[id]/route.ts",
-          "line": 32
+          "line": 26
         },
         {
           "path": "src/app/api/images/batch/route.ts",
-          "line": 44
+          "line": 25
         },
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 31
+          "line": 33
         }
       ],
       "pages": [],
@@ -2320,11 +2578,11 @@
       "files": [
         {
           "path": "src/app/ai/page.tsx",
-          "line": 33
+          "line": 29
         },
         {
           "path": "src/app/alert-rules/page.tsx",
-          "line": 19
+          "line": 34
         },
         {
           "path": "src/app/api/ai/chat/route.ts",
@@ -2335,16 +2593,32 @@
           "line": 62
         },
         {
-          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 44
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/audit/chain/route.ts",
-          "line": 20
+          "line": 21
         },
         {
           "path": "src/app/api/commands/[id]/route.ts",
@@ -2360,7 +2634,19 @@
         },
         {
           "path": "src/app/api/dashboard/analytics/route.ts",
-          "line": 62
+          "line": 33
+        },
+        {
+          "path": "src/app/api/deployments/[id]/rollback/route.ts",
+          "line": 27
+        },
+        {
+          "path": "src/app/api/deployments/preview/route.ts",
+          "line": 34
+        },
+        {
+          "path": "src/app/api/deployments/route.ts",
+          "line": 55
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
@@ -2368,15 +2654,15 @@
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 92
+          "line": 99
         },
         {
           "path": "src/app/api/scheduled-tasks/route.ts",
-          "line": 98
+          "line": 105
         },
         {
           "path": "src/app/api/search/route.ts",
-          "line": 41
+          "line": 33
         },
         {
           "path": "src/app/api/servers/[id]/rdp-probe/route.ts",
@@ -2388,71 +2674,79 @@
         },
         {
           "path": "src/app/api/servers/[id]/uptime/route.ts",
-          "line": 18
+          "line": 16
         },
         {
           "path": "src/app/api/servers/[id]/uptime/route.ts",
-          "line": 18
+          "line": 16
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
-          "line": 45
+          "line": 36
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
-          "line": 45
+          "line": 36
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/schedules/route.ts",
-          "line": 43
+          "line": 36
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/schedules/route.ts",
-          "line": 43
+          "line": 36
         },
         {
           "path": "src/app/api/servers/monitor/route.ts",
-          "line": 29
+          "line": 28
         },
         {
           "path": "src/app/api/servers/monitor/route.ts",
-          "line": 29
+          "line": 28
         },
         {
-          "path": "src/app/api/sync-jobs/route.ts",
-          "line": 41
+          "path": "src/app/api/servers/operation-targets/route.ts",
+          "line": 28
         },
         {
-          "path": "src/app/api/sync-jobs/route.ts",
-          "line": 47
-        },
-        {
-          "path": "src/app/api/system/uptime/all/route.ts",
-          "line": 11
-        },
-        {
-          "path": "src/app/api/system/uptime/all/route.ts",
-          "line": 11
-        },
-        {
-          "path": "src/app/api/tickets/[id]/route.ts",
+          "path": "src/app/api/sync-jobs/[id]/route.ts",
           "line": 43
         },
         {
-          "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 61
+          "path": "src/app/api/sync-jobs/route.ts",
+          "line": 42
         },
         {
-          "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 81
-        },
-        {
-          "path": "src/app/api/tickets/[id]/timeline/route.ts",
+          "path": "src/app/api/sync-jobs/route.ts",
           "line": 59
         },
         {
+          "path": "src/app/api/system/uptime/all/route.ts",
+          "line": 11
+        },
+        {
+          "path": "src/app/api/system/uptime/all/route.ts",
+          "line": 11
+        },
+        {
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 44
+        },
+        {
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 63
+        },
+        {
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 83
+        },
+        {
           "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 80
+          "line": 56
+        },
+        {
+          "path": "src/app/api/tickets/[id]/timeline/route.ts",
+          "line": 85
         },
         {
           "path": "src/app/api/tickets/route.ts",
@@ -2460,35 +2754,35 @@
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 99
+          "line": 101
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 117
+          "line": 119
         },
         {
           "path": "src/app/api/traffic/history/route.ts",
-          "line": 33
+          "line": 29
         },
         {
           "path": "src/app/api/traffic/history/route.ts",
-          "line": 33
+          "line": 29
         },
         {
           "path": "src/app/api/traffic/summary/route.ts",
-          "line": 177
+          "line": 32
         },
         {
           "path": "src/app/api/traffic/summary/route.ts",
-          "line": 177
+          "line": 32
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 41
+          "line": 46
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 23
+          "line": 21
         },
         {
           "path": "src/app/cost-summary/page.tsx",
@@ -2496,19 +2790,19 @@
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 50
+          "line": 47
         },
         {
           "path": "src/app/deployments/page.tsx",
-          "line": 51
+          "line": 53
         },
         {
           "path": "src/app/deployments/page.tsx",
-          "line": 52
+          "line": 54
         },
         {
           "path": "src/app/docker/page.tsx",
-          "line": 11
+          "line": 10
         },
         {
           "path": "src/app/operation-tasks/page.tsx",
@@ -2516,31 +2810,27 @@
         },
         {
           "path": "src/app/playbooks/page.tsx",
-          "line": 19
+          "line": 23
         },
         {
           "path": "src/app/quick-services/page.tsx",
-          "line": 27
+          "line": 46
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 71
+          "line": 74
         },
         {
           "path": "src/app/scheduled-tasks/page.tsx",
           "line": 24
         },
         {
-          "path": "src/app/servers/inventory-actions.ts",
-          "line": 13
-        },
-        {
           "path": "src/app/snippets/page.tsx",
-          "line": 16
+          "line": 17
         },
         {
-          "path": "src/app/storage/actions-nodes.ts",
-          "line": 51
+          "path": "src/app/storage/actions-form-options.ts",
+          "line": 22
         },
         {
           "path": "src/app/templates/page.tsx",
@@ -2548,7 +2838,7 @@
         },
         {
           "path": "src/app/tickets/page.tsx",
-          "line": 25
+          "line": 26
         },
         {
           "path": "src/app/vps-status/page.tsx",
@@ -2574,12 +2864,10 @@
         "vps-status"
       ],
       "apiRoutes": [
-        "/api/ai/hosted-actions/[id]",
         "/api/dashboard/analytics",
         "/api/scheduled-tasks",
         "/api/search",
-        "/api/sync-jobs",
-        "src/app/servers/inventory-actions.ts"
+        "/api/servers/operation-targets"
       ],
       "grantedToRoles": [
         "admin",
@@ -2597,23 +2885,23 @@
         },
         {
           "path": "src/app/api/servers/[id]/reload/route.ts",
-          "line": 178
+          "line": 175
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/download/route.ts",
-          "line": 79
+          "line": 26
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/download/route.ts",
-          "line": 83
+          "line": 28
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
-          "line": 45
+          "line": 36
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
-          "line": 51
+          "line": 42
         }
       ],
       "pages": [],
@@ -2630,6 +2918,10 @@
       "permission": "server:ssh",
       "files": [
         {
+          "path": "src/app/ai/page.tsx",
+          "line": 62
+        },
+        {
           "path": "src/app/api/ai/chat/route.ts",
           "line": 35
         },
@@ -2638,32 +2930,52 @@
           "line": 62
         },
         {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 35
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/continue/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/ai/conversations/[id]/route.ts",
+          "line": 27
+        },
+        {
           "path": "src/app/api/ai/hosted-actions/[id]/rollback-config/route.ts",
           "line": 28
         },
         {
           "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
-          "line": 102
+          "line": 32
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/[id]/route.ts",
+          "line": 56
+        },
+        {
+          "path": "src/app/api/ai/hosted-actions/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/auth/rdp-ticket/route.ts",
-          "line": 14
+          "line": 16
         },
         {
           "path": "src/app/api/auth/rdp-ticket/route.ts",
-          "line": 14
+          "line": 16
         },
         {
           "path": "src/app/api/auth/rdp-ticket/route.ts",
-          "line": 26
+          "line": 30
         },
         {
           "path": "src/app/api/auth/ws-token/route.ts",
-          "line": 33
+          "line": 35
         },
         {
           "path": "src/app/api/auth/ws-token/route.ts",
-          "line": 33
+          "line": 35
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
@@ -2671,35 +2983,35 @@
         },
         {
           "path": "src/app/api/servers/[id]/detect-os/route.ts",
-          "line": 55
+          "line": 52
         },
         {
           "path": "src/app/api/servers/[id]/detect-os/route.ts",
-          "line": 55
+          "line": 52
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 244
+          "line": 47
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 244
+          "line": 47
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 262
+          "line": 54
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 262
+          "line": 54
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 329
+          "line": 61
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 329
+          "line": 61
         },
         {
           "path": "src/app/api/servers/[id]/reload/route.ts",
@@ -2755,19 +3067,19 @@
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/download/route.ts",
-          "line": 79
+          "line": 26
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/download/route.ts",
-          "line": 79
+          "line": 26
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
-          "line": 45
+          "line": 36
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
-          "line": 50
+          "line": 41
         },
         {
           "path": "src/app/api/sync-jobs/[id]/report/route.ts",
@@ -2775,30 +3087,31 @@
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 36
+          "line": 43
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 78
+          "line": 95
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 35
+          "line": 17
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
-          "line": 41
+          "line": 42
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
-          "line": 79
+          "line": 59
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 27
+          "line": 29
         }
       ],
       "pages": [
+        "ai",
         "servers"
       ],
       "apiRoutes": [
@@ -2814,103 +3127,144 @@
       "permission": "server:write",
       "files": [
         {
-          "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/retry/route.ts",
-          "line": 34
+          "path": "src/app/api/servers/[id]/agent/route.ts",
+          "line": 16
+        },
+        {
+          "path": "src/app/api/servers/[id]/agent/route.ts",
+          "line": 16
+        },
+        {
+          "path": "src/app/api/servers/[id]/direct-gateway/route.ts",
+          "line": 18
+        },
+        {
+          "path": "src/app/api/servers/[id]/direct-gateway/route.ts",
+          "line": 18
+        },
+        {
+          "path": "src/app/api/servers/[id]/host-key/route.ts",
+          "line": 11
+        },
+        {
+          "path": "src/app/api/servers/[id]/host-key/route.ts",
+          "line": 11
+        },
+        {
+          "path": "src/app/api/servers/[id]/route.ts",
+          "line": 18
+        },
+        {
+          "path": "src/app/api/servers/[id]/route.ts",
+          "line": 18
+        },
+        {
+          "path": "src/app/api/servers/[id]/route.ts",
+          "line": 50
+        },
+        {
+          "path": "src/app/api/servers/[id]/route.ts",
+          "line": 50
+        },
+        {
+          "path": "src/app/api/servers/[id]/toggle/route.ts",
+          "line": 12
+        },
+        {
+          "path": "src/app/api/servers/[id]/toggle/route.ts",
+          "line": 12
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/retry/route.ts",
-          "line": 34
+          "line": 27
         },
         {
-          "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/route.ts",
+          "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/retry/route.ts",
           "line": 27
         },
         {
           "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/route.ts",
+          "line": 23
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/records/[recordId]/route.ts",
+          "line": 23
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
+          "line": 61
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
+          "line": 61
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts",
+          "line": 38
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts",
+          "line": 38
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts",
+          "line": 57
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts",
+          "line": 57
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/schedules/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/servers/[id]/vps-backup/schedules/route.ts",
+          "line": 55
+        },
+        {
+          "path": "src/app/api/servers/batch-disable/route.ts",
+          "line": 16
+        },
+        {
+          "path": "src/app/api/servers/batch-disable/route.ts",
+          "line": 16
+        },
+        {
+          "path": "src/app/api/servers/operation-targets/route.ts",
           "line": 27
         },
         {
-          "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
-          "line": 70
+          "path": "src/app/api/servers/route.ts",
+          "line": 12
         },
         {
-          "path": "src/app/api/servers/[id]/vps-backup/records/route.ts",
-          "line": 70
+          "path": "src/app/api/servers/route.ts",
+          "line": 12
         },
         {
-          "path": "src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts",
-          "line": 45
+          "path": "src/app/api/servers/ssh-keys/route.ts",
+          "line": 27
         },
         {
-          "path": "src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts",
-          "line": 45
+          "path": "src/app/api/servers/ssh-keys/route.ts",
+          "line": 27
         },
         {
-          "path": "src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts",
-          "line": 74
-        },
-        {
-          "path": "src/app/api/servers/[id]/vps-backup/schedules/[scheduleId]/route.ts",
-          "line": 74
-        },
-        {
-          "path": "src/app/api/servers/[id]/vps-backup/schedules/route.ts",
-          "line": 70
-        },
-        {
-          "path": "src/app/api/servers/[id]/vps-backup/schedules/route.ts",
-          "line": 70
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 68
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 188
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 298
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 348
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 395
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 449
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 545
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 631
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 679
-        },
-        {
-          "path": "src/app/servers/actions.ts",
-          "line": 722
+          "path": "src/app/servers/actions-form-options.ts",
+          "line": 10
         },
         {
           "path": "src/app/servers/page.tsx",
-          "line": 26
+          "line": 28
         }
       ],
       "pages": [
         "servers"
       ],
       "apiRoutes": [
-        "src/app/servers/actions.ts"
+        "/api/servers/operation-targets",
+        "src/app/servers/actions-form-options.ts"
       ],
       "grantedToRoles": [
         "admin",
@@ -2922,45 +3276,11 @@
       "files": [
         {
           "path": "src/app/api/share-links/route.ts",
-          "line": 80
+          "line": 119
         },
         {
           "path": "src/app/api/share-links/route.ts",
-          "line": 80
-        },
-        {
-          "path": "src/app/shares/page.tsx",
-          "line": 47
-        }
-      ],
-      "pages": [
-        "shares"
-      ],
-      "apiRoutes": [],
-      "grantedToRoles": [
-        "admin",
-        "operator",
-        "storage_manager"
-      ]
-    },
-    {
-      "permission": "share:manage",
-      "files": [
-        {
-          "path": "src/app/api/share-links/route.ts",
-          "line": 140
-        },
-        {
-          "path": "src/app/api/share-links/route.ts",
-          "line": 140
-        },
-        {
-          "path": "src/app/api/shares/access-report/route.ts",
-          "line": 19
-        },
-        {
-          "path": "src/app/api/shares/access-report/route.ts",
-          "line": 19
+          "line": 119
         },
         {
           "path": "src/app/shares/page.tsx",
@@ -2978,15 +3298,65 @@
       ]
     },
     {
+      "permission": "share:manage",
+      "files": [
+        {
+          "path": "src/app/api/share-links/route.ts",
+          "line": 99
+        },
+        {
+          "path": "src/app/api/share-links/route.ts",
+          "line": 99
+        },
+        {
+          "path": "src/app/api/share-links/route.ts",
+          "line": 181
+        },
+        {
+          "path": "src/app/api/share-links/route.ts",
+          "line": 181
+        },
+        {
+          "path": "src/app/api/share-links/route.ts",
+          "line": 211
+        },
+        {
+          "path": "src/app/api/share-links/route.ts",
+          "line": 211
+        },
+        {
+          "path": "src/app/api/shares/access-report/route.ts",
+          "line": 19
+        },
+        {
+          "path": "src/app/api/shares/access-report/route.ts",
+          "line": 19
+        },
+        {
+          "path": "src/app/shares/page.tsx",
+          "line": 49
+        }
+      ],
+      "pages": [
+        "shares"
+      ],
+      "apiRoutes": [],
+      "grantedToRoles": [
+        "admin",
+        "operator",
+        "storage_manager"
+      ]
+    },
+    {
       "permission": "share:read",
       "files": [
         {
           "path": "src/app/api/share-links/route.ts",
-          "line": 67
+          "line": 106
         },
         {
           "path": "src/app/api/share-links/route.ts",
-          "line": 67
+          "line": 106
         },
         {
           "path": "src/app/api/shares/[id]/access-logs/route.ts",
@@ -3011,43 +3381,43 @@
       "files": [
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 38
+          "line": 40
         },
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 38
+          "line": 40
         },
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 62
+          "line": 67
         },
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 62
+          "line": 67
         },
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 81
+          "line": 86
         },
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 81
+          "line": 86
         },
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 101
+          "line": 106
         },
         {
           "path": "src/app/api/snippets/route.ts",
-          "line": 101
+          "line": 106
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 26
+          "line": 24
         },
         {
           "path": "src/app/snippets/page.tsx",
-          "line": 15
+          "line": 16
         },
         {
           "path": "src/app/templates/page.tsx",
@@ -3070,52 +3440,71 @@
       "permission": "storage:delete",
       "files": [
         {
+          "path": "src/app/api/files/[id]/route.ts",
+          "line": 51
+        },
+        {
+          "path": "src/app/api/files/[id]/route.ts",
+          "line": 51
+        },
+        {
           "path": "src/app/api/files/operations/route.ts",
-          "line": 36
+          "line": 29
+        },
+        {
+          "path": "src/app/api/files/recycle-bin/[id]/route.ts",
+          "line": 13
+        },
+        {
+          "path": "src/app/api/files/recycle-bin/[id]/route.ts",
+          "line": 13
+        },
+        {
+          "path": "src/app/api/files/recycle-bin/[id]/route.ts",
+          "line": 26
+        },
+        {
+          "path": "src/app/api/files/recycle-bin/[id]/route.ts",
+          "line": 26
+        },
+        {
+          "path": "src/app/api/files/recycle-bin/route.ts",
+          "line": 13
+        },
+        {
+          "path": "src/app/api/files/recycle-bin/route.ts",
+          "line": 13
         },
         {
           "path": "src/app/api/storage/sftp-ops/route.ts",
-          "line": 659
+          "line": 14
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 36
+          "line": 43
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 78
+          "line": 95
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 35
+          "line": 17
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
-          "line": 79
+          "line": 59
         },
         {
           "path": "src/app/files/recycle-bin/page.tsx",
           "line": 17
-        },
-        {
-          "path": "src/app/storage/actions-file-entries.ts",
-          "line": 30
-        },
-        {
-          "path": "src/app/storage/actions-file-entries.ts",
-          "line": 44
-        },
-        {
-          "path": "src/app/storage/actions-file-entries.ts",
-          "line": 131
         }
       ],
       "pages": [
         "files/recycle-bin"
       ],
       "apiRoutes": [
-        "/api/files/operations",
-        "src/app/storage/actions-file-entries.ts"
+        "/api/files/operations"
       ],
       "grantedToRoles": [
         "admin",
@@ -3127,23 +3516,15 @@
       "files": [
         {
           "path": "src/app/api/downloads/recent/route.ts",
-          "line": 21
-        },
-        {
-          "path": "src/app/api/downloads/route-get.ts",
-          "line": 169
-        },
-        {
-          "path": "src/app/api/downloads/route-patch.ts",
-          "line": 62
-        },
-        {
-          "path": "src/app/api/downloads/route-patch.ts",
-          "line": 208
+          "line": 12
         },
         {
           "path": "src/app/api/images/publish-from-storage/route.ts",
-          "line": 65
+          "line": 20
+        },
+        {
+          "path": "src/app/api/jobs/[id]/events/route.ts",
+          "line": 37
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
@@ -3151,31 +3532,71 @@
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 171
+          "line": 26
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 244
+          "line": 47
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 262
+          "line": 54
         },
         {
           "path": "src/app/api/servers/[id]/file-proxy/route.ts",
-          "line": 329
+          "line": 61
         },
         {
           "path": "src/app/api/servers/[id]/reload/route.ts",
-          "line": 165
+          "line": 162
+        },
+        {
+          "path": "src/app/api/storage/nodes/[id]/health/route.ts",
+          "line": 11
+        },
+        {
+          "path": "src/app/api/storage/nodes/[id]/health/route.ts",
+          "line": 11
+        },
+        {
+          "path": "src/app/api/storage/nodes/[id]/pair/route.ts",
+          "line": 11
+        },
+        {
+          "path": "src/app/api/storage/nodes/[id]/pair/route.ts",
+          "line": 11
+        },
+        {
+          "path": "src/app/api/storage/nodes/[id]/route.ts",
+          "line": 16
+        },
+        {
+          "path": "src/app/api/storage/nodes/[id]/route.ts",
+          "line": 16
+        },
+        {
+          "path": "src/app/api/storage/nodes/[id]/route.ts",
+          "line": 36
+        },
+        {
+          "path": "src/app/api/storage/nodes/[id]/route.ts",
+          "line": 36
         },
         {
           "path": "src/app/api/storage/nodes/route.ts",
-          "line": 30
+          "line": 37
         },
         {
           "path": "src/app/api/storage/nodes/route.ts",
-          "line": 35
+          "line": 43
+        },
+        {
+          "path": "src/app/api/storage/nodes/route.ts",
+          "line": 72
+        },
+        {
+          "path": "src/app/api/storage/nodes/route.ts",
+          "line": 72
         },
         {
           "path": "src/app/api/storage/sftp-stale-inventory/route.ts",
@@ -3191,71 +3612,39 @@
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 36
+          "line": 43
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 78
+          "line": 95
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 35
+          "line": 17
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
-          "line": 41
+          "line": 42
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
-          "line": 47
-        },
-        {
-          "path": "src/app/api/sync-jobs/route.ts",
-          "line": 79
+          "line": 59
         },
         {
           "path": "src/app/api/traffic/summary/route.ts",
-          "line": 177
-        },
-        {
-          "path": "src/app/api/traffic/summary/route.ts",
-          "line": 222
+          "line": 32
         },
         {
           "path": "src/app/downloads/page.tsx",
-          "line": 19
-        },
-        {
-          "path": "src/app/downloads/page.tsx",
-          "line": 49
+          "line": 17
         },
         {
           "path": "src/app/files/page.tsx",
           "line": 39
         },
         {
-          "path": "src/app/storage/actions-nodes.ts",
-          "line": 46
-        },
-        {
-          "path": "src/app/storage/actions-nodes.ts",
-          "line": 73
-        },
-        {
-          "path": "src/app/storage/actions-nodes.ts",
-          "line": 89
-        },
-        {
-          "path": "src/app/storage/actions-nodes.ts",
-          "line": 126
-        },
-        {
-          "path": "src/app/storage/actions-nodes.ts",
-          "line": 196
-        },
-        {
-          "path": "src/app/storage/actions-nodes.ts",
-          "line": 291
+          "path": "src/app/storage/actions-form-options.ts",
+          "line": 17
         }
       ],
       "pages": [
@@ -3263,14 +3652,9 @@
         "files"
       ],
       "apiRoutes": [
-        "/api/downloads/route-get.ts",
-        "/api/downloads/route-patch.ts",
         "/api/servers/[id]/file-proxy",
         "/api/servers/[id]/reload",
-        "/api/storage/nodes",
-        "/api/sync-jobs",
-        "/api/traffic/summary",
-        "src/app/storage/actions-nodes.ts"
+        "/api/storage/nodes"
       ],
       "grantedToRoles": [
         "admin",
@@ -3282,27 +3666,27 @@
       "files": [
         {
           "path": "src/app/api/dashboard/analytics/route.ts",
-          "line": 63
+          "line": 34
         },
         {
           "path": "src/app/api/downloads/recent/route.ts",
-          "line": 21
+          "line": 12
         },
         {
           "path": "src/app/api/downloads/recent/route.ts",
-          "line": 21
+          "line": 12
         },
         {
           "path": "src/app/api/downloads/route-get.ts",
-          "line": 26
+          "line": 12
         },
         {
           "path": "src/app/api/files/[id]/thumbnail/route.ts",
-          "line": 60
+          "line": 15
         },
         {
           "path": "src/app/api/files/[id]/thumbnail/route.ts",
-          "line": 60
+          "line": 15
         },
         {
           "path": "src/app/api/files/[id]/versions/[versionId]/download/route.ts",
@@ -3322,11 +3706,15 @@
         },
         {
           "path": "src/app/api/files/archive-list/route.ts",
-          "line": 36
+          "line": 14
         },
         {
           "path": "src/app/api/files/archive-list/route.ts",
-          "line": 36
+          "line": 14
+        },
+        {
+          "path": "src/app/api/files/compress/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/files/editable/[id]/route.ts",
@@ -3335,6 +3723,10 @@
         {
           "path": "src/app/api/files/editable/[id]/route.ts",
           "line": 21
+        },
+        {
+          "path": "src/app/api/files/extract/route.ts",
+          "line": 15
         },
         {
           "path": "src/app/api/files/list/route.ts",
@@ -3346,19 +3738,19 @@
         },
         {
           "path": "src/app/api/files/operations/route.ts",
-          "line": 167
+          "line": 41
         },
         {
           "path": "src/app/api/files/operations/route.ts",
-          "line": 167
+          "line": 41
         },
         {
           "path": "src/app/api/files/operations/route.ts",
-          "line": 247
+          "line": 52
         },
         {
           "path": "src/app/api/files/operations/route.ts",
-          "line": 247
+          "line": 52
         },
         {
           "path": "src/app/api/files/preferences/route.ts",
@@ -3375,6 +3767,14 @@
         {
           "path": "src/app/api/files/preferences/route.ts",
           "line": 34
+        },
+        {
+          "path": "src/app/api/files/reindex/route.ts",
+          "line": 27
+        },
+        {
+          "path": "src/app/api/files/reindex/route.ts",
+          "line": 27
         },
         {
           "path": "src/app/api/files/search-content/route.ts",
@@ -3386,15 +3786,19 @@
         },
         {
           "path": "src/app/api/images/publish-from-storage/route.ts",
-          "line": 65
+          "line": 20
+        },
+        {
+          "path": "src/app/api/jobs/[id]/events/route.ts",
+          "line": 37
         },
         {
           "path": "src/app/api/media/[id]/stream/route.ts",
-          "line": 91
+          "line": 95
         },
         {
           "path": "src/app/api/media/[id]/stream/route.ts",
-          "line": 91
+          "line": 95
         },
         {
           "path": "src/app/api/media/[id]/thumbnail/route.ts",
@@ -3406,59 +3810,63 @@
         },
         {
           "path": "src/app/api/media/route.ts",
-          "line": 20
+          "line": 32
         },
         {
           "path": "src/app/api/media/route.ts",
-          "line": 20
+          "line": 32
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
           "line": 91
         },
         {
-          "path": "src/app/api/storage/archive-download/route.ts",
-          "line": 108
+          "path": "src/app/api/share-links/route.ts",
+          "line": 120
         },
         {
           "path": "src/app/api/storage/archive-download/route.ts",
-          "line": 108
+          "line": 11
+        },
+        {
+          "path": "src/app/api/storage/archive-download/route.ts",
+          "line": 11
         },
         {
           "path": "src/app/api/storage/direct-access/route.ts",
-          "line": 298
+          "line": 55
         },
         {
           "path": "src/app/api/storage/direct-access/route.ts",
-          "line": 298
+          "line": 55
         },
         {
           "path": "src/app/api/storage/direct-access/route.ts",
-          "line": 332
+          "line": 89
         },
         {
           "path": "src/app/api/storage/direct-access/route.ts",
-          "line": 332
+          "line": 89
         },
         {
           "path": "src/app/api/storage/direct-access/route.ts",
-          "line": 347
+          "line": 104
         },
         {
           "path": "src/app/api/storage/direct-access/route.ts",
-          "line": 347
+          "line": 104
         },
         {
           "path": "src/app/api/storage/local/route.ts",
-          "line": 355
+          "line": 56
         },
         {
           "path": "src/app/api/storage/local/route.ts",
-          "line": 355
+          "line": 56
         },
         {
           "path": "src/app/api/storage/nodes/route.ts",
-          "line": 27
+          "line": 34
         },
         {
           "path": "src/app/api/storage/sftp-download/route.ts",
@@ -3470,23 +3878,23 @@
         },
         {
           "path": "src/app/api/storage/sftp-ops/route.ts",
-          "line": 659
+          "line": 14
         },
         {
           "path": "src/app/api/storage/sftp/route.ts",
-          "line": 99
+          "line": 13
         },
         {
           "path": "src/app/api/storage/sftp/route.ts",
-          "line": 99
+          "line": 13
         },
         {
           "path": "src/app/api/storage/webdav-download/route.ts",
-          "line": 19
+          "line": 20
         },
         {
           "path": "src/app/api/storage/webdav-download/route.ts",
-          "line": 19
+          "line": 20
         },
         {
           "path": "src/app/api/sync-jobs/[id]/report/route.ts",
@@ -3497,24 +3905,36 @@
           "line": 24
         },
         {
-          "path": "src/app/api/sync-jobs/route.ts",
-          "line": 40
+          "path": "src/app/api/sync-jobs/[id]/route.ts",
+          "line": 43
+        },
+        {
+          "path": "src/app/api/sync-jobs/[id]/route.ts",
+          "line": 95
+        },
+        {
+          "path": "src/app/api/sync-jobs/[id]/run/route.ts",
+          "line": 17
         },
         {
           "path": "src/app/api/sync-jobs/route.ts",
-          "line": 40
+          "line": 41
+        },
+        {
+          "path": "src/app/api/sync-jobs/route.ts",
+          "line": 41
+        },
+        {
+          "path": "src/app/api/sync-jobs/route.ts",
+          "line": 59
         },
         {
           "path": "src/app/api/traffic/summary/route.ts",
-          "line": 177
-        },
-        {
-          "path": "src/app/api/traffic/summary/route.ts",
-          "line": 218
+          "line": 32
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 51
+          "line": 48
         },
         {
           "path": "src/app/image-bed/page.tsx",
@@ -3526,11 +3946,11 @@
         },
         {
           "path": "src/app/shares/page.tsx",
-          "line": 45
+          "line": 46
         },
         {
           "path": "src/app/shares/page.tsx",
-          "line": 47
+          "line": 48
         }
       ],
       "pages": [
@@ -3539,8 +3959,7 @@
         "shares"
       ],
       "apiRoutes": [
-        "/api/dashboard/analytics",
-        "/api/traffic/summary"
+        "/api/dashboard/analytics"
       ],
       "grantedToRoles": [
         "admin",
@@ -3554,15 +3973,23 @@
       "files": [
         {
           "path": "src/app/api/downloads/route-delete.ts",
-          "line": 37
+          "line": 14
         },
         {
           "path": "src/app/api/downloads/route-patch.ts",
-          "line": 49
+          "line": 12
         },
         {
           "path": "src/app/api/downloads/route-post.ts",
-          "line": 55
+          "line": 14
+        },
+        {
+          "path": "src/app/api/files/[id]/route.ts",
+          "line": 24
+        },
+        {
+          "path": "src/app/api/files/[id]/route.ts",
+          "line": 24
         },
         {
           "path": "src/app/api/files/[id]/versions/[versionId]/restore/route.ts",
@@ -3582,11 +4009,11 @@
         },
         {
           "path": "src/app/api/files/compress/route.ts",
-          "line": 33
+          "line": 14
         },
         {
           "path": "src/app/api/files/compress/route.ts",
-          "line": 33
+          "line": 14
         },
         {
           "path": "src/app/api/files/editable/[id]/route.ts",
@@ -3598,47 +4025,55 @@
         },
         {
           "path": "src/app/api/files/extract/route.ts",
-          "line": 78
+          "line": 14
         },
         {
           "path": "src/app/api/files/extract/route.ts",
-          "line": 78
+          "line": 14
+        },
+        {
+          "path": "src/app/api/files/folders/route.ts",
+          "line": 17
+        },
+        {
+          "path": "src/app/api/files/folders/route.ts",
+          "line": 17
         },
         {
           "path": "src/app/api/files/operations/route.ts",
-          "line": 37
+          "line": 30
         },
         {
           "path": "src/app/api/images/upload/[id]/chunk/route.ts",
-          "line": 44
+          "line": 45
         },
         {
           "path": "src/app/api/images/upload/[id]/chunk/route.ts",
-          "line": 44
+          "line": 45
         },
         {
           "path": "src/app/api/images/upload/[id]/complete/route.ts",
-          "line": 78
+          "line": 26
         },
         {
           "path": "src/app/api/images/upload/[id]/complete/route.ts",
-          "line": 84
+          "line": 32
         },
         {
           "path": "src/app/api/images/upload/[id]/route.ts",
-          "line": 35
+          "line": 36
         },
         {
           "path": "src/app/api/images/upload/[id]/route.ts",
-          "line": 35
+          "line": 36
         },
         {
           "path": "src/app/api/images/upload/[id]/route.ts",
-          "line": 58
+          "line": 64
         },
         {
           "path": "src/app/api/images/upload/[id]/route.ts",
-          "line": 58
+          "line": 64
         },
         {
           "path": "src/app/api/images/upload/init/route.ts",
@@ -3650,11 +4085,11 @@
         },
         {
           "path": "src/app/api/images/upload/route.ts",
-          "line": 69
+          "line": 21
         },
         {
           "path": "src/app/api/images/upload/route.ts",
-          "line": 73
+          "line": 29
         },
         {
           "path": "src/app/api/servers/[id]/reload/route.ts",
@@ -3662,27 +4097,27 @@
         },
         {
           "path": "src/app/api/storage/local/route.ts",
-          "line": 367
+          "line": 68
         },
         {
           "path": "src/app/api/storage/local/route.ts",
-          "line": 367
+          "line": 68
         },
         {
           "path": "src/app/api/storage/nodes/route.ts",
-          "line": 27
+          "line": 34
         },
         {
           "path": "src/app/api/storage/sftp-ops/route.ts",
-          "line": 659
+          "line": 14
         },
         {
           "path": "src/app/api/storage/sftp-sync/route.ts",
-          "line": 42
+          "line": 43
         },
         {
           "path": "src/app/api/storage/sftp-sync/route.ts",
-          "line": 42
+          "line": 43
         },
         {
           "path": "src/app/api/storage/upload/[id]/complete/route.ts",
@@ -3694,50 +4129,46 @@
         },
         {
           "path": "src/app/api/storage/upload/init/route.ts",
-          "line": 28
+          "line": 27
         },
         {
           "path": "src/app/api/storage/upload/init/route.ts",
-          "line": 28
+          "line": 27
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 35
+          "line": 42
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 35
+          "line": 42
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 77
+          "line": 94
         },
         {
           "path": "src/app/api/sync-jobs/[id]/route.ts",
-          "line": 77
+          "line": 94
         },
         {
           "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 34
-        },
-        {
-          "path": "src/app/api/sync-jobs/[id]/run/route.ts",
-          "line": 34
-        },
-        {
-          "path": "src/app/api/sync-jobs/route.ts",
-          "line": 78
-        },
-        {
-          "path": "src/app/api/sync-jobs/route.ts",
-          "line": 78
-        },
-        {
-          "path": "src/app/downloads/page.tsx",
           "line": 17
         },
         {
-          "path": "src/app/files/move-file-action.ts",
+          "path": "src/app/api/sync-jobs/[id]/run/route.ts",
+          "line": 17
+        },
+        {
+          "path": "src/app/api/sync-jobs/route.ts",
+          "line": 58
+        },
+        {
+          "path": "src/app/api/sync-jobs/route.ts",
+          "line": 58
+        },
+        {
+          "path": "src/app/downloads/page.tsx",
           "line": 15
         },
         {
@@ -3745,16 +4176,8 @@
           "line": 17
         },
         {
-          "path": "src/app/storage/actions-directories.ts",
-          "line": 48
-        },
-        {
-          "path": "src/app/storage/actions-directories.ts",
-          "line": 209
-        },
-        {
-          "path": "src/app/storage/actions-nodes.ts",
-          "line": 45
+          "path": "src/app/storage/actions-form-options.ts",
+          "line": 16
         }
       ],
       "pages": [
@@ -3765,9 +4188,7 @@
         "/api/files/operations",
         "/api/images/upload",
         "/api/images/upload/[id]/complete",
-        "/api/images/upload/init",
-        "src/app/files/move-file-action.ts",
-        "src/app/storage/actions-directories.ts"
+        "/api/images/upload/init"
       ],
       "grantedToRoles": [
         "admin",
@@ -3788,11 +4209,11 @@
         },
         {
           "path": "src/app/api/jobs/[id]/events/route.ts",
-          "line": 40
+          "line": 37
         },
         {
           "path": "src/app/api/jobs/[id]/events/route.ts",
-          "line": 40
+          "line": 37
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
@@ -3804,19 +4225,19 @@
         },
         {
           "path": "src/app/backups/page.tsx",
-          "line": 42
+          "line": 47
         },
         {
           "path": "src/app/commands/page.tsx",
-          "line": 59
+          "line": 57
         },
         {
           "path": "src/app/dashboard-content.tsx",
-          "line": 59
+          "line": 53
         },
         {
           "path": "src/app/quick-services/page.tsx",
-          "line": 26
+          "line": 45
         }
       ],
       "pages": [
@@ -3837,7 +4258,7 @@
       "files": [
         {
           "path": "src/app/ai/page.tsx",
-          "line": 95
+          "line": 65
         },
         {
           "path": "src/app/api/admin/public-status/nodes/[serverId]/route.ts",
@@ -3881,15 +4302,15 @@
         },
         {
           "path": "src/app/api/audit/chain/route.ts",
-          "line": 25
+          "line": 26
         },
         {
           "path": "src/app/api/dashboard/analytics/route.ts",
-          "line": 137
+          "line": 105
         },
         {
           "path": "src/app/api/deploy-export/[id]/zip/route.ts",
-          "line": 71
+          "line": 31
         },
         {
           "path": "src/app/api/identity-templates/[id]/route.ts",
@@ -3925,23 +4346,23 @@
         },
         {
           "path": "src/app/api/images/[id]/file/route.ts",
-          "line": 81
+          "line": 17
         },
         {
           "path": "src/app/api/images/[id]/route.ts",
-          "line": 32
+          "line": 25
         },
         {
           "path": "src/app/api/images/batch/route.ts",
-          "line": 43
+          "line": 24
         },
         {
           "path": "src/app/api/images/list/route.ts",
-          "line": 26
+          "line": 21
         },
         {
           "path": "src/app/api/jobs/[id]/events/route.ts",
-          "line": 48
+          "line": 37
         },
         {
           "path": "src/app/api/operation-tasks/route.ts",
@@ -3949,11 +4370,19 @@
         },
         {
           "path": "src/app/api/servers/[id]/transfer/route.ts",
-          "line": 16
+          "line": 19
         },
         {
           "path": "src/app/api/servers/[id]/transfer/route.ts",
-          "line": 16
+          "line": 19
+        },
+        {
+          "path": "src/app/api/servers/[id]/transfer/route.ts",
+          "line": 31
+        },
+        {
+          "path": "src/app/api/servers/[id]/transfer/route.ts",
+          "line": 31
         },
         {
           "path": "src/app/api/settings/approval-overrides/[id]/route.ts",
@@ -4053,11 +4482,11 @@
         },
         {
           "path": "src/app/requests/page.tsx",
-          "line": 102
+          "line": 108
         },
         {
           "path": "src/app/settings/page.tsx",
-          "line": 29
+          "line": 30
         }
       ],
       "pages": [
@@ -4072,8 +4501,7 @@
         "/api/images/[id]",
         "/api/images/[id]/file",
         "/api/images/batch",
-        "/api/images/list",
-        "/api/jobs/[id]/events"
+        "/api/images/list"
       ],
       "grantedToRoles": [
         "admin"
@@ -4105,19 +4533,19 @@
       "files": [
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 81
+          "line": 83
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 99
+          "line": 101
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 99
+          "line": 101
         },
         {
           "path": "src/app/tickets/page.tsx",
-          "line": 22
+          "line": 23
         }
       ],
       "pages": [
@@ -4184,63 +4612,67 @@
         },
         {
           "path": "src/app/api/itsm/events/route.ts",
-          "line": 36
+          "line": 41
         },
         {
           "path": "src/app/api/itsm/events/route.ts",
-          "line": 36
+          "line": 41
         },
         {
           "path": "src/app/api/itsm/events/route.ts",
-          "line": 60
+          "line": 66
         },
         {
           "path": "src/app/api/itsm/events/route.ts",
-          "line": 60
+          "line": 66
         },
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 43
-        },
-        {
-          "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 49
-        },
-        {
-          "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 61
-        },
-        {
-          "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 61
-        },
-        {
-          "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 81
-        },
-        {
-          "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 81
-        },
-        {
-          "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 85
-        },
-        {
-          "path": "src/app/api/tickets/[id]/timeline/route.ts",
           "line": 44
         },
         {
-          "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 59
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 51
+        },
+        {
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 63
+        },
+        {
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 63
+        },
+        {
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 83
+        },
+        {
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 83
+        },
+        {
+          "path": "src/app/api/tickets/[id]/route.ts",
+          "line": 87
         },
         {
           "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 79
+          "line": 56
         },
         {
           "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 79
+          "line": 65
+        },
+        {
+          "path": "src/app/api/tickets/[id]/timeline/route.ts",
+          "line": 66
+        },
+        {
+          "path": "src/app/api/tickets/[id]/timeline/route.ts",
+          "line": 84
+        },
+        {
+          "path": "src/app/api/tickets/[id]/timeline/route.ts",
+          "line": 84
         },
         {
           "path": "src/app/api/tickets/route.ts",
@@ -4252,19 +4684,19 @@
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 91
+          "line": 93
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 99
+          "line": 101
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 117
+          "line": 119
         },
         {
           "path": "src/app/api/tickets/route.ts",
-          "line": 117
+          "line": 119
         },
         {
           "path": "src/app/api/tickets/sla/escalate/route.ts",
@@ -4273,19 +4705,14 @@
         {
           "path": "src/app/api/tickets/sla/escalate/route.ts",
           "line": 19
-        },
-        {
-          "path": "src/app/tickets/[id]/page.tsx",
-          "line": 18
         },
         {
           "path": "src/app/tickets/page.tsx",
-          "line": 21
+          "line": 22
         }
       ],
       "pages": [
-        "tickets",
-        "tickets/[id]"
+        "tickets"
       ],
       "apiRoutes": [
         "/api/tickets",
@@ -4303,7 +4730,7 @@
       "files": [
         {
           "path": "src/app/api/audit/chain/route.ts",
-          "line": 24
+          "line": 25
         },
         {
           "path": "src/app/api/commands/[id]/tickets/route.ts",
@@ -4315,23 +4742,23 @@
         },
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 43
+          "line": 44
         },
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 43
+          "line": 44
         },
         {
           "path": "src/app/api/tickets/[id]/route.ts",
-          "line": 81
+          "line": 83
         },
         {
           "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 58
+          "line": 55
         },
         {
           "path": "src/app/api/tickets/[id]/timeline/route.ts",
-          "line": 58
+          "line": 55
         },
         {
           "path": "src/app/api/tickets/route.ts",
@@ -4358,43 +4785,43 @@
       "files": [
         {
           "path": "src/app/account/password/page.tsx",
-          "line": 14
+          "line": 17
         },
         {
           "path": "src/app/alert-rules/page.tsx",
-          "line": 18
+          "line": 33
         },
         {
           "path": "src/app/api/app-sources/route.ts",
-          "line": 32
+          "line": 17
         },
         {
           "path": "src/app/api/app-sources/route.ts",
-          "line": 32
+          "line": 17
         },
         {
           "path": "src/app/api/app-sources/route.ts",
-          "line": 131
+          "line": 52
         },
         {
           "path": "src/app/api/app-sources/route.ts",
-          "line": 131
+          "line": 52
         },
         {
           "path": "src/app/api/app-sources/route.ts",
-          "line": 176
+          "line": 87
         },
         {
           "path": "src/app/api/app-sources/route.ts",
-          "line": 176
+          "line": 87
         },
         {
           "path": "src/app/api/app-sources/route.ts",
-          "line": 230
+          "line": 110
         },
         {
           "path": "src/app/api/app-sources/route.ts",
-          "line": 230
+          "line": 110
         },
         {
           "path": "src/app/api/commands/preview/route.ts",
@@ -4442,79 +4869,95 @@
         },
         {
           "path": "src/app/api/settings/route.ts",
-          "line": 202
+          "line": 217
         },
         {
           "path": "src/app/api/settings/route.ts",
-          "line": 202
+          "line": 217
         },
         {
           "path": "src/app/api/settings/route.ts",
-          "line": 213
+          "line": 228
         },
         {
           "path": "src/app/api/settings/route.ts",
-          "line": 213
+          "line": 228
+        },
+        {
+          "path": "src/app/api/settings/test-channel/route.ts",
+          "line": 26
+        },
+        {
+          "path": "src/app/api/settings/test-channel/route.ts",
+          "line": 26
         },
         {
           "path": "src/app/api/system/export/route.ts",
-          "line": 29
+          "line": 110
         },
         {
           "path": "src/app/api/system/export/route.ts",
-          "line": 29
+          "line": 110
+        },
+        {
+          "path": "src/app/api/system/export/route.ts",
+          "line": 129
+        },
+        {
+          "path": "src/app/api/system/export/route.ts",
+          "line": 129
         },
         {
           "path": "src/app/api/system/import/route.ts",
-          "line": 35
-        },
-        {
-          "path": "src/app/api/system/import/route.ts",
-          "line": 35
-        },
-        {
-          "path": "src/app/api/users/permissions/route.ts",
-          "line": 132
-        },
-        {
-          "path": "src/app/api/users/permissions/route.ts",
-          "line": 132
-        },
-        {
-          "path": "src/app/api/users/permissions/route.ts",
-          "line": 210
-        },
-        {
-          "path": "src/app/api/users/permissions/route.ts",
-          "line": 210
-        },
-        {
-          "path": "src/app/api/users/route.ts",
-          "line": 96
-        },
-        {
-          "path": "src/app/api/users/route.ts",
-          "line": 96
-        },
-        {
-          "path": "src/app/api/users/route.ts",
-          "line": 163
-        },
-        {
-          "path": "src/app/api/users/route.ts",
-          "line": 163
-        },
-        {
-          "path": "src/app/backups/page.tsx",
           "line": 43
         },
         {
+          "path": "src/app/api/system/import/route.ts",
+          "line": 43
+        },
+        {
+          "path": "src/app/api/users/permissions/route.ts",
+          "line": 21
+        },
+        {
+          "path": "src/app/api/users/permissions/route.ts",
+          "line": 21
+        },
+        {
+          "path": "src/app/api/users/permissions/route.ts",
+          "line": 31
+        },
+        {
+          "path": "src/app/api/users/permissions/route.ts",
+          "line": 31
+        },
+        {
+          "path": "src/app/api/users/route.ts",
+          "line": 23
+        },
+        {
+          "path": "src/app/api/users/route.ts",
+          "line": 23
+        },
+        {
+          "path": "src/app/api/users/route.ts",
+          "line": 38
+        },
+        {
+          "path": "src/app/api/users/route.ts",
+          "line": 38
+        },
+        {
+          "path": "src/app/backups/page.tsx",
+          "line": 48
+        },
+        {
           "path": "src/app/dashboard-content.tsx",
-          "line": 57
+          "line": 51
         },
         {
           "path": "src/app/settings/page.tsx",
-          "line": 21
+          "line": 22
         },
         {
           "path": "src/app/users/page.tsx",
@@ -4538,11 +4981,11 @@
       "files": [
         {
           "path": "src/app/api/users/route.ts",
-          "line": 41
+          "line": 13
         },
         {
           "path": "src/app/api/users/route.ts",
-          "line": 41
+          "line": 13
         }
       ],
       "pages": [],

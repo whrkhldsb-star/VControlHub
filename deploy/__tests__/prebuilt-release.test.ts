@@ -29,9 +29,10 @@ unset STORAGE_ROOT DOWNLOAD_ROOT BACKUP_DIR ARIA2_RPC_DIR FILE_VERSION_DIR MEDIA
 node() {
   case "$1" in
     --input-type=module|-e) command node --require "$FIXTURE/platform.cjs" "$@" ;;
-    deploy/check-upgrade-migrations.mjs|dist/prepare-cost-ledger.js|dist/seed.js)
+    deploy/check-upgrade-migrations.mjs|dist/prepare-cost-ledger.js|dist/seed.js|scripts/backfill-job-detail-links.mjs)
       [[ -s "$1" && -s node_modules/.prisma/client/index.js && ! -f .env.local && "$DATABASE_URL" == postgresql://fixture/installed ]] || exit 29
-      echo "$1" >> "$LOG" ;;
+      echo "$1" >> "$LOG"
+      [[ "$1" != scripts/backfill-job-detail-links.mjs || "$FAIL_BACKFILL" != 1 ]] ;;
     *) command node "$@" ;;
   esac
 }
@@ -59,7 +60,7 @@ function run(script: string, env: Record<string, string> = {}) {
 		cwd: root, encoding: "utf8", timeout: 60_000,
 		env: {
 			...process.env, APP_SLUG: "vcontrolhub", SERVICE_PREFIX: "vcontrolhub", SKIP_BUILD: "0", SKIP_DB_SETUP: "0",
-			SKIP_SEED: "0", SKIP_RESTART: "0", FAIL_HEALTH: "0", ...env,
+			SKIP_SEED: "0", SKIP_RESTART: "0", FAIL_HEALTH: "0", FAIL_BACKFILL: "0", ...env,
 		},
 	});
 	if (result.error) throw result.error;
@@ -110,7 +111,7 @@ if (process.platform !== "linux") {
 		"dist/ssh-ws-proxy.js", "dist/prepare-cost-ledger.js", "dist/seed.js", "node_modules/.prisma/client/index.js",
 		"node_modules/.bin/prisma", "node_modules/@prisma/client/package.json", "node_modules/next/package.json",
 		"prisma/schema.prisma", "prisma/migrations/001/migration.sql", "prisma.config.ts", "next.config.ts", "package-lock.json",
-		"public/file", "docs/route-catalog.json", "scripts/ready.mjs", "deploy/check-upgrade-migrations.mjs",
+		"public/file", "docs/route-catalog.json", "scripts/backfill-job-detail-links.mjs", "deploy/check-upgrade-migrations.mjs",
 		"deploy/systemd/vcontrolhub-next.service.example"]) {
 		await put("bundle/" + file);
 	}
@@ -207,7 +208,7 @@ it.each([false, true])("auto-detects an extracted upgrade and preserves state ac
 	const result = run(upgrade, { FAIL_HEALTH: failed ? "1" : "0" });
 	expect(result.code, result.output).toBe(failed ? 1 : 0);
 	const calls = (await read("calls")).trim().split("\n");
-	expect(calls.filter(call => !call.startsWith("systemctl"))).toEqual(operations);
+	expect(calls.filter(call => !call.startsWith("systemctl"))).toEqual([...operations, "scripts/backfill-job-detail-links.mjs"]);
 	expect(calls[1]).toBe("systemctl stop vcontrolhub-next.service");
 	expect(await read("app/storage/tenant")).toBe("preserved");
 	expect(await read("app/.env.local")).toBe(database);
@@ -220,6 +221,16 @@ it.each([false, true])("auto-detects an extracted upgrade and preserves state ac
 		const [archive] = await readdir(path.join(root, "app/dist.releases"));
 		expect(await read("app/dist.releases/" + archive + "/dist/server.js")).toBe("previous");
 	}
+}, 30_000);
+
+it("restores the previous service when a post-migration backfill fails", async () => {
+	await installed();
+	const result = run(upgrade, { FAIL_BACKFILL: "1" });
+	expect(result.code, result.output).not.toBe(0);
+	expect((await read("calls")).trim().split("\n").slice(-2)).toEqual([
+		"scripts/backfill-job-detail-links.mjs", "systemctl start vcontrolhub-next.service",
+	]);
+	expect(await read("app/dist/server.js")).toBe("previous");
 }, 30_000);
 
 it.each(["arch", "libc", "nodeMajor", "nodeAbi"])("rejects incompatible %s before install or upgrade cutover", async key => {

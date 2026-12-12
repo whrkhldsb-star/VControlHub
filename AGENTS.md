@@ -90,7 +90,7 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | Metric | Rule | How to fix a failure |
 |---|---|---|
 | `cycles.largestScc`, `cycles.cyclicDomains`, `cycles.mutualPairs` | `src/lib` domains form no new cycles | Remove the new import. Move the shared code down a layer or invert the dependency with a callback. |
-| `cycles.staticRuntimeFileCycles` | No new sets of `src/lib` files in static runtime cycles, even within one domain | Extract shared code or use `import type` for type dependencies. |
+| `cycles.staticRuntimeFileCycles`, `cycles.dynamicRuntimeFileCycles` | No new sets of `src/lib` files in static or dynamic runtime cycles, even within one domain | Extract shared code or use `import type` for type dependencies. |
 | `layers.foundationBackEdges` | Foundation imports nothing above it (§1) | Pass the dependency in from the caller. |
 | `layers.platformBackEdges` | Platform imports only foundation and platform modules; both back-edge metrics cap the importing files per edge | Move domain wiring into `src/lib/composition/` or inject a callback. |
 | `layers.appImportsDb` | `src/app` and `src/components` never touch `@/lib/db` | Move the query into a `src/lib/<domain>` function. |
@@ -99,7 +99,8 @@ Each budget may only go down. For `size.oversizedFiles`, the table reports file 
 | `layers.libImportsUi` | `src/lib` never imports `src/app` or `src/components` | Move the shared code into `src/lib`. |
 | `layers.componentsImportsApp` | `src/components` never imports `src/app` | Move shared code into `src/lib` or pass a callback from the page. |
 | `hygiene.auditNamedTests` | Tests are named after behaviour | Rename the file (§3). |
-| `hygiene.auditComments` | No audit IDs or model names in comments | Delete the ID and keep the reason; put the ID in the commit trailer. |
+| `hygiene.undatedReexportShims` | Single-module forwarding shims need a dated removal comment | Remove the shim or document the removal date (§3). |
+| `hygiene.auditComments` | No audit IDs or model names in comments under `src/`, `scripts/` and `deploy/` | Delete the ID and keep the reason; put the ID in the commit trailer. |
 | `hygiene.exportStarBarrels` | No new `export *` re-exports in `src/lib` | Name the public exports explicitly. |
 | `errors.objectAssignCode` | No `Object.assign(new Error(...), ...)` | Use a typed error with a code. |
 | `errors.errorNameChecks`, `errors.errorMessageExact` | No literal comparisons on `.name` for error names or `.message` for exact messages | Check `instanceof` or a stable code. |
@@ -117,8 +118,8 @@ An improvement also fails `arch:check` until it is recorded. Run `npm run arch:c
 
 ## CI & Local Verification (Mandatory for All Agents)
 
-- **Remote GitHub Actions CI (`.github/workflows/ci.yml`) is manual-only (`workflow_dispatch`).** Pushing commits or opening PRs will **not** trigger remote CI automatically.
-- **Do NOT wait for or watch remote CI** (do not `watch_pull_request` waiting for automatic checks, and do not trigger `gh workflow run ci.yml` unless the user explicitly asks).
+- **GitHub Actions CI runs automatically** on pull requests, pushes to `main` and nightly at 02:23 UTC. The parallel merge gates are `static-gates`, `unit-tests` (two shards), `pg-integration` and `go-agent`.
+- Pushes to `main`, nightly and manual runs add coverage, Docker, Windows and E2E. DAST runs on pushes to `main` and nightly. Nightly also runs the exhaustive Chromium matrix. Dispatch manually only when requested, using `run_full_ui_matrix` and `run_dast` as needed.
 - **Run all verification locally before committing/merging:**
   - Fast gate (typecheck + lint + architecture ratchet + RBAC/i18n/copy/docs audits + unit tests): `npm run ci:local`
   - Architecture ratchet alone (~10 s): `npm run arch:check`. Every metric in `scripts/arch-check-baseline.json` may only go down. A regression fails; so does an unrecorded improvement — run `npm run arch:check:baseline` and commit the baseline in the same commit. Never raise the baseline to get a change through (`--allow-regression` needs owner sign-off).

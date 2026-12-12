@@ -3,13 +3,9 @@ import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { loadCatalog, type RouteCatalog } from "../rbac-audit";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-/**
- * The RBAC audit is a gate: run against a fixture repository whose only API
- * route declares a permission it never enforces, it must exit non-zero; the
- * same route enforcing the permission passes. Uses the real rbac.ts.
- */
 const repo = path.resolve(".");
 // tsx through node itself: the node_modules/.bin shim is a .cmd on Windows, which
 // spawnSync cannot run without a shell.
@@ -23,20 +19,17 @@ function writeFixtureRoute(root: string, body: string) {
 
 describe.skipIf(!existsSync(tsxCli))("rbac:audit gate", () => {
   let root: string;
+  let routes: RouteCatalog["apiRoutes"];
+  const save = () => writeFileSync(path.join(root, "docs", "route-catalog.json"), JSON.stringify({ pages: [], apiRoutes: routes }));
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), "vch-rbac-gate-"));
     mkdirSync(path.join(root, "src", "lib", "auth"), { recursive: true });
     mkdirSync(path.join(root, "src", "components"), { recursive: true });
     mkdirSync(path.join(root, "docs"));
     copyFileSync(path.join(repo, "src", "lib", "auth", "rbac.ts"), path.join(root, "src", "lib", "auth", "rbac.ts"));
-    writeFileSync(path.join(root, "docs", "route-catalog.json"), JSON.stringify({
-      generatedAt: "2026-10-12T00:00:00.000Z",
-      summary: { pages: 0, apiRoutes: 1, permissionsDefined: 0 },
-      sidebar: [],
-      pages: [],
-      apiRoutes: [{ path: "/api/fixture", file: "src/app/api/fixture/route.ts", methods: ["GET"], guardMode: "withApiRoute", declaredPermissions: ["server:read"] }],
-      permissions: [],
-    }));
+    routes = loadCatalog().apiRoutes.filter(route => !route.declaredPermissions.length);
+    routes.push({ path: "/api/fixture", file: "src/app/api/fixture/route.ts", methods: ["GET"], declaredPermissions: ["server:read"] });
+    save();
   });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -55,6 +48,25 @@ describe.skipIf(!existsSync(tsxCli))("rbac:audit gate", () => {
     writeFixtureRoute(root, 'export async function GET(request: Request) { return withApiRoute(request, { permission: "server:read" }, async () => new Response("ok")); }\n');
     const result = run();
     expect(result.status, result.stdout + result.stderr).toBe(0);
+  });
+
+  it.each([
+    ["missing path", "exempt-route-missing"],
+    ["removed method", "exempt-route-missing"],
+    ["new permission", "exempt-route-has-perm"],
+    ["new method", "api-no-declared-perm"],
+  ])("blocks a %s on an exempt route", (change, code) => {
+    writeFixtureRoute(root, 'export function GET() { return requirePermission("server:read"); }');
+    const route = routes.find(r => r.path === "/api/preferences")!;
+    if (change === "missing path") routes = routes.filter(r => r !== route);
+    if (change === "removed method") route.methods = ["GET"];
+    if (change === "new permission") route.declaredPermissions = ["server:read"];
+    if (change === "new method") route.methods.push("DELETE");
+    save();
+    const result = run();
+    expect(result.status, result.stdout + result.stderr).toBe(1);
+    expect(result.stderr).toContain(`[${code}]`);
+    expect(result.stderr).toContain(change === "new method" ? "DELETE /api/preferences" : "/api/preferences");
   });
 
   it("keeps the informational mode available behind --report-only", () => {

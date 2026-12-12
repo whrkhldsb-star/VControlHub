@@ -45,7 +45,7 @@ validate_env_value() {
   fi
 }
 
-# A-06: Windows editors save .env files with CRLF line endings, and copy-paste
+# Windows editors save .env files with CRLF line endings, and copy-paste
 # can drag invisible leading/trailing whitespace into a value. Both silently
 # change the secret the app derives (a "\r" becomes part of the HMAC key; a
 # trailing space breaks comparisons), so surface them by NAME without printing

@@ -91,11 +91,16 @@ async function main() {
   dotenv({ path: [".env.runtime", ".env.local", ".env"], quiet: true });
   const connectionString = resolveComposeDatabaseUrl(process.env);
   if (!connectionString) throw new Error("DATABASE_URL is required");
+  const schema = applicationSchema(process.env);
   const client = new pg.Client({ connectionString });
   await client.connect();
   try {
     await client.query("SELECT pg_catalog.set_config('search_path', pg_catalog.format('pg_catalog, %I, pg_temp', $1::text), false)",
-      [applicationSchema(process.env)]);
+      [schema]);
+    // Keep the same session across page commits. Closing the client releases
+    // the schema-specific lock on success, failure or process termination.
+    await client.query("SELECT pg_catalog.pg_advisory_lock(pg_catalog.hashtextextended($1, 0))",
+      [`vcontrolhub:backfill-job-detail-links:${schema}`]);
     const report = { dryRun, batchSize };
     for (const detail of details) {
       report[detail.table] = await linkDetails(client, detail, batchSize, dryRun);

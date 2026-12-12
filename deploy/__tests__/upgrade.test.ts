@@ -391,7 +391,7 @@ describeLinux("automatic migration preflight", () => {
 		const root = await mkdtemp(path.join(tmpdir(), "vch-upgrade-ledger-"));
 		roots.push(root);
 		const bin = path.join(root, "psql");
-		await writeFile(bin, '#!/bin/sh\ncase "$*" in *pg_namespace*) echo ledger;; *) echo "$LEDGER";; esac\n', { mode: 0o755 });
+		await writeFile(bin, '#!/bin/sh\ncase "$*" in *reltuples*) echo "[]";; *pg_namespace*) echo ledger;; *) echo "$LEDGER";; esac\n', { mode: 0o755 });
 		const sql = "DROP TABLE legacy;";
 		const { createHash } = await import("node:crypto");
 		const ledger = [{ name: "001", done: true, checksum: createHash("sha256").update(sql).digest("hex") }];
@@ -428,8 +428,8 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("requires an empty
 	scratch.pathname = "/" + name;
 	const target = new URL(scratch);
 	target.searchParams.set("schema", "billing");
-	const check = () => spawnSync(process.execPath, [path.resolve("deploy/check-upgrade-migrations.mjs")], {
-		cwd: root, env: { ...process.env, DATABASE_URL: target.href }, encoding: "utf8",
+	const check = (threshold = 100_000) => spawnSync(process.execPath, [path.resolve("deploy/check-upgrade-migrations.mjs")], {
+		cwd: root, env: { ...process.env, DATABASE_URL: target.href, LARGE_TABLE_ROW_THRESHOLD: String(threshold) }, encoding: "utf8",
 	});
 	sql(db, "CREATE DATABASE " + name);
 	try {
@@ -449,5 +449,11 @@ it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("requires an empty
 		const pending = check();
 		expect(pending.status).not.toBe(0);
 		expect(pending.stderr).toContain("Pending migration 001_existing contains destructive or unrecognised SQL");
+		sql(scratch, "INSERT INTO billing.entries VALUES (1), (2); ANALYZE billing.entries");
+		await writeFile(path.join(migration, "migration.sql"), "CREATE INDEX i ON billing.entries(id);");
+		const large = check(2);
+		expect(large.status, large.stderr).toBe(0);
+		expect(large.stderr).toContain('index-lock-warning {"migration":"001_existing","table":"entries"');
+		expect(check(3).stderr).not.toContain("index-lock-warning");
 	} finally { sql(db, "DROP DATABASE " + name); }
 });

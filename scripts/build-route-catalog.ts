@@ -42,9 +42,7 @@ function walk(dir: string): string[] {
  * Build a Set of every permission key declared in src/lib/auth/rbac.ts.
  * Treating the RBAC PERMISSIONS list as the authoritative dictionary lets us
  * match permission references in pages/routes by exact membership instead of
- * guessing a suffix list (TR-043: previous regex missed `backup:restore`,
- * `command:execute`, `server:ssh`, `deploy:run`, `deploy:export`,
- * `ai:action:approve`, etc.).
+ * guessing a suffix list that misses multi-segment permissions.
  */
 function loadPermissionVocabulary(): Set<string> {
   const text = readFileSync(RBAC_FILE, 'utf8');

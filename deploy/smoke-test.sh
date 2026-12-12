@@ -187,7 +187,7 @@ wait_for_public_readiness() {
     local deadline=$((SECONDS + SMOKE_READY_TIMEOUT_SECONDS))
 
     while [ "${SECONDS}" -le "${deadline}" ]; do
-        # After TR-053, public /api/status returns {generatedAt, service, summary:{overall}} without literal "healthy"
+        # Public /api/status returns {generatedAt, service, summary:{overall}} without literal "healthy"
         # Check that overall field is one of healthy / warning / critical (service is running, not 5xx / 502 dead response)
         if public_status_ready; then
             return 0
