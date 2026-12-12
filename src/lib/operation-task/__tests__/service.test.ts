@@ -1,5 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
+import { mapOperationStatus } from "@/lib/operation-task/counts";
+import type { OperationTaskListOptions } from "@/lib/operation-task/dto";
+import { getOperationTaskListLimit } from "@/lib/settings/runtime";
+import { listOperationTaskResult } from "../service";
 
 const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
@@ -25,20 +29,12 @@ vi.mock("@/lib/storage/access-control", () => ({
   ),
 }));
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/settings/runtime", () => ({
-  getOperationTaskListLimit: vi.fn(async () => 100),
-}));
+vi.mock("@/lib/settings/runtime", () => ({ getOperationTaskListLimit: vi.fn() }));
 
-const { listOperationTaskResult, mapOperationStatus } = await import("../service");
-
-// A team manager: `teamWhere` collapses to `{}` for this role, which is the same
-// unfiltered `where` the old session-less overload produced — so the existing
-// where-shape assertions below still describe the same queries.
+// The manager's unfiltered team scope keeps the query assertions independent of team restrictions.
 const MANAGER = { userId: "admin-1", roles: ["admin"] as const, currentTeamId: "team-1" };
-type ListOptions = Parameters<typeof listOperationTaskResult>[0];
-const listTasks = async (options: ListOptions = {}) =>
+const listTasks = async (options: OperationTaskListOptions = {}) =>
   (await listOperationTaskResult(options, { ...MANAGER, roles: [...MANAGER.roles] })).tasks;
-const { getOperationTaskListLimit } = await import("@/lib/settings/runtime");
 
 describe("operation task service", () => {
   beforeEach(() => {
@@ -658,10 +654,13 @@ describe("operation task service", () => {
     });
   });
 
-  it("maps a sync job in ERROR to failed, not pending", () => {
-    expect(mapOperationStatus("PRUNING")).toBe("running");
-    expect(mapOperationStatus("ERROR")).toBe("failed");
-    expect(mapOperationStatus("PENDING_APPROVAL")).toBe("pending");
-    expect(mapOperationStatus("SOMETHING_NEW")).toBe("pending");
+  it.each([
+    ["VOIDED", "cancelled"],
+    ["PRUNING", "running"],
+    ["ERROR", "failed"],
+    ["PENDING_APPROVAL", "pending"],
+    ["SOMETHING_NEW", "pending"],
+  ])("maps %s to %s", (raw, expected) => {
+    expect(mapOperationStatus(raw)).toBe(expected);
   });
 });

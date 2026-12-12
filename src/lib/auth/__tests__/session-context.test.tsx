@@ -2,13 +2,8 @@ import { describe, expect, it } from "vitest";
 import { render, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-import {
-	EMPTY_GATE,
-	SessionGateProvider,
-	gateFromRoles,
-	useSessionGate,
-	type SessionGate,
-} from "../session-context";
+import { EMPTY_GATE, gateFromRoles, type SessionGate } from "@/lib/auth/session-gate";
+import { SessionGateProvider, useSessionGate } from "../session-context";
 
 function withGate(value: SessionGate) {
 	return function Wrapper({ children }: { children: ReactNode }) {
@@ -52,7 +47,7 @@ describe("session-context", () => {
 		expect(getByText("hello")).toBeInTheDocument();
 	});
 
-	it("re-exposes EMPTY_GATE as a sentinel matching the empty context shape", () => {
+	it("defines an unauthenticated EMPTY_GATE with no roles or permissions", () => {
 		expect(EMPTY_GATE.authenticated).toBe(false);
 		expect(EMPTY_GATE.roles).toEqual([]);
 		expect(EMPTY_GATE.permissions).toEqual([]);

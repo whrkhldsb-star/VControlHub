@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { assertCurrentUserManager, lockManagedAccount } from "./row-lock";
-import { resolveCustomerMembershipTarget } from "@/lib/team/service";
+import { resolveCustomerMembershipTarget } from "./customer-membership";
 import type { SessionPayload } from "@/lib/auth/session";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";

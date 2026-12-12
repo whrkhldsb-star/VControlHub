@@ -1,3 +1,5 @@
+import type { JsonInteger } from "@/lib/format/bigint-json";
+
 /**
  * Files DTO boundary.
  *
@@ -98,8 +100,8 @@ export type SerializedTreeNodeDto = {
   entryId: string | null;
   storageNodeId: string | null;
   relativePath: string | null;
-  fileCount: number;
-  folderCount: number;
+  fileCount: JsonInteger;
+  folderCount: JsonInteger;
   sourceKeys: string[];
   sourceValues: string[];
   children: SerializedTreeNodeDto[];
@@ -117,8 +119,8 @@ export type SerializedTreeFolderDto = {
   entryId: string | null;
   storageNodeId: string | null;
   relativePath: string | null;
-  fileCount: number;
-  folderCount: number;
+  fileCount: JsonInteger;
+  folderCount: JsonInteger;
   sourceKeys: string[];
   sourceValues: string[];
 };

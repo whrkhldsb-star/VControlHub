@@ -2,11 +2,8 @@ import { describe, expect, it } from "vitest";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 
-import {
-	SessionGateProvider,
-	gateFromRoles,
-	type SessionGate,
-} from "../session-context";
+import { gateFromRoles, type SessionGate } from "@/lib/auth/session-gate";
+import { SessionGateProvider } from "../session-context";
 import { useGateRoute } from "../use-gate-route";
 
 function renderWithGate(gate: SessionGate) {

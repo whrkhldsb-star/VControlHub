@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { liveCustomerRowsWhere } from "@/lib/auth/team-scope";
 import { checkSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
-import { isNowInAlertSilenceWindow } from "@/lib/health/service-types";
-import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "@/lib/health/sample-binding";
+import { isNowInAlertSilenceWindow } from "./silence-window";
+import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "./sample-binding";
 import { configurationDigest, verifiedRuleChannels } from "./channel-grants";
 
 export type AlertEvaluation = { version: string; sampledAt: Date; claim?: SamplingClaim; [sampledEndpoint]?: HealthEndpoint };

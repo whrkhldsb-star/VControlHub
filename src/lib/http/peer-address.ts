@@ -8,19 +8,9 @@
  * under `next dev` or another server nothing stamps it, and a client-supplied value is never trusted.
  */
 import type { IncomingMessage } from "node:http";
+import { PEER_ADDRESS_HEADER } from "@/lib/rate-limit/peer-address";
 
-export const PEER_ADDRESS_HEADER = "x-vch-peer-address";
-const STAMPING_MARKER = "VCH_PEER_ADDRESS_STAMPED";
-
-/** Called once by the custom server before it accepts connections. */
-export function markPeerAddressStamping(): void {
-	process.env[STAMPING_MARKER] = "1";
-}
-
-/** Whether this process stamps every request with its connection address. */
-export function peerAddressIsStamped(): boolean {
-	return process.env[STAMPING_MARKER] === "1";
-}
+export { PEER_ADDRESS_HEADER, markPeerAddressStamping, peerAddressIsStamped } from "@/lib/rate-limit/peer-address";
 
 /** Replace whatever the client sent under {@link PEER_ADDRESS_HEADER} with the socket's address. */
 export function stampPeerAddress(req: IncomingMessage): void {

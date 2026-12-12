@@ -26,7 +26,7 @@ const RAW_STATUS_GROUPS: Array<[OperationTaskStatus, readonly string[]]> = [
   ["completed", ["COMPLETED", "IDLE"]],
   // SyncJob ERROR is a failed run (it used to fall through to "pending").
   ["failed", ["FAILED", "REJECTED", "EXPIRED", "ERROR"]],
-  ["cancelled", ["CANCELLED", "DISABLED"]],
+  ["cancelled", ["CANCELLED", "DISABLED", "VOIDED"]],
   ["paused", ["PAUSED"]],
 ];
 /** Every raw status with an explicit mapping; anything else is "pending". */

@@ -34,8 +34,7 @@ import { isRecord } from "@/lib/type-guards";
 const logger = createLogger("quick-service-job-worker");
 
 export { QUICK_SERVICE_JOB_TYPE };
-// compat(remove by 2027-03-31): the Quick Services action still imports the reader here.
-export { readQuickServiceJobStates, type QuickServiceJobState, QUICK_SERVICE_JOB_STATE_LIMIT } from "./job-status-query";
+
 const QUICK_SERVICE_WORKER_INTERVAL_MS = 5_000;
 // 跨 worker lease 公式统一。computeLeaseMs 默认返 preset (= QUICK_SERVICE_WORKER_LEASE_MS 等同原值)。
 const QUICK_SERVICE_WORKER_LEASE_MS = computeLeaseMs("quick-service");

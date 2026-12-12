@@ -76,6 +76,18 @@ describe("notification bus (local mode)", () => {
 });
 
 describe("notification bus (redis mode)", () => {
+	it("sends the same exact nested integers over Redis and PostgreSQL", async () => {
+		configMock.redis.url = "redis://127.0.0.1:6379";
+		const { client, publishes } = makeFakeRedis();
+		createClientMock.mockReturnValue(client);
+		const message = { type: "notification", data: { sizes: [BigInt(42), BigInt("-9007199254740993")] } };
+		getNotificationBus().publish("u1", message);
+		await vi.waitFor(() => expect(publishes).toHaveLength(1));
+		const pg = pgPayload("u1", message);
+		expect(publishes[0]!.message).toBe(pg);
+		expect(JSON.parse(pg!)).toEqual({ userId: "u1", message: { type: "notification", data: { sizes: [42, "-9007199254740993"] } } });
+	});
+
 	it("connects and publishes from a standalone worker without start()", async () => {
 		configMock.redis.url = "redis://127.0.0.1:6379";
 		const { client, publishes } = makeFakeRedis();

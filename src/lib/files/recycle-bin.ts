@@ -1,4 +1,5 @@
-import { serializeBigInt } from "@/lib/storage/serialize-bigint";
+import { serializeBigInt } from "@/lib/format/bigint-json";
+import { pageCount } from "@/lib/http/pagination";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { rawTeamScope, storageNodeTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
@@ -77,9 +78,9 @@ export async function getRecycleBinPage(session: TeamSession, query: RecycleBinQ
     async (tx) => {
       const totals = await tx.$queryRaw<Array<{ total: bigint }>>(Prisma.sql`
         SELECT count(*) AS total FROM file_entries e WHERE ${roots}`);
-      const totalItems = Number(totals[0]?.total ?? 0);
-      const totalPages = Math.max(1, Math.ceil(totalItems / query.pageSize));
-      const page = Math.min(query.page, totalPages);
+      const totalItems = serializeBigInt(totals[0]?.total ?? 0);
+      const totalPages = pageCount(totalItems, query.pageSize);
+      const page = Math.min(query.page, Number(totalPages));
       const pageIds = (await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
         SELECT e.id FROM file_entries e WHERE ${roots}
         ORDER BY e."updatedAt" DESC, e.id ASC
@@ -110,7 +111,7 @@ export async function getRecycleBinPage(session: TeamSession, query: RecycleBinQ
           AND c."isDeleted" AND c.id <> r.id AND starts_with(c."relativePath", r."relativePath" || '/')
         WHERE r.id IN (${Prisma.join(folders)})
         GROUP BY r.id`) : [];
-      const childCounts = new Map(inside.map((row) => [row.id, Number(row.items)]));
+      const childCounts = new Map(inside.map((row) => [row.id, serializeBigInt(row.items)]));
       // Only nodes that hold something in the bin are worth filtering by.
       const nodeRows = await tx.$queryRaw<Array<{ id: string; name: string }>>(Prisma.sql`
         SELECT n.id, n.name FROM "StorageNode" n

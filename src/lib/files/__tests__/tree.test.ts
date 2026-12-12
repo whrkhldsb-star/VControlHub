@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { StorageDirectoryForTreeDto, StorageEntryForTreeDto } from "@/lib/files/dto";
 import {
   buildFileTree,
   findFileTreeNode,
@@ -9,8 +10,6 @@ import {
   searchFileTree,
   serializeFileTreeFolder,
   serializeFileTreeNode,
-  type StorageDirectoryForTreeDto,
-  type StorageEntryForTreeDto,
 } from "../tree";
 
 function entry(overrides: Partial<StorageEntryForTreeDto> & { id: string; relativePath: string; nodeId?: string; nodeName?: string; driver?: string }): StorageEntryForTreeDto {

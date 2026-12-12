@@ -11,7 +11,7 @@
 
 import { isIP } from "node:net";
 import { config } from "@/lib/config/env";
-import { PEER_ADDRESS_HEADER, peerAddressIsStamped } from "@/lib/http/peer-address";
+import { PEER_ADDRESS_HEADER, peerAddressIsStamped } from "./rate-limit/peer-address";
 import { getRateLimitStore } from "@/lib/rate-limit-store";
 import { expandIpv6Address } from "@/lib/security/ip-blocklist";
 

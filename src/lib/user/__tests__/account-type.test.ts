@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createSessionToken, verifySessionToken, type SessionPayload } from "@/lib/auth/session";
 import { AuthError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 
-const { prismaMock, teamServiceMock, assertAdminAccessMayBeRemovedMock, assertPlatformAdminMock } = vi.hoisted(() => ({
+const { prismaMock, membershipMock, assertAdminAccessMayBeRemovedMock, assertPlatformAdminMock } = vi.hoisted(() => ({
 	prismaMock: {
 		user: { findUnique: vi.fn() },
 		revokedSession: { findUnique: vi.fn(async () => null) },
@@ -16,8 +16,7 @@ const { prismaMock, teamServiceMock, assertAdminAccessMayBeRemovedMock, assertPl
 		shareLink: { updateMany: vi.fn() },
 		$transaction: vi.fn(),
 	},
-	teamServiceMock: {
-		lockLiveCustomer: vi.fn(),
+	membershipMock: {
 		applyCustomerMembership: vi.fn(),
 		resolveCustomerMembershipTarget: vi.fn(),
 	},
@@ -25,7 +24,7 @@ const { prismaMock, teamServiceMock, assertAdminAccessMayBeRemovedMock, assertPl
 	assertAdminAccessMayBeRemovedMock: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/team/service", () => teamServiceMock);
+vi.mock("../customer-membership", () => membershipMock);
 vi.mock("@/lib/auth/platform-admin-guard", () => ({ assertPlatformAdmin: assertPlatformAdminMock }));
 vi.mock("../admin-invariant", async (importOriginal) => ({
 	...await importOriginal<typeof import("../admin-invariant")>(),
@@ -51,7 +50,7 @@ describe("setAccountType", () => {
 		prismaMock.$queryRaw.mockClear();
 		prismaMock.$transaction.mockImplementation(async (arg: unknown) => (typeof arg === "function" ? arg(prismaMock) : Promise.all(arg as unknown[])));
 		prismaMock.role.findUnique.mockResolvedValue({ id: "role_admin" });
-		teamServiceMock.resolveCustomerMembershipTarget.mockImplementation(async (teamId: string, identityTemplateId?: string | null) => ({
+		membershipMock.resolveCustomerMembershipTarget.mockImplementation(async (teamId: string, identityTemplateId?: string | null) => ({
 			teamId,
 			identityTemplateId: identityTemplateId ?? "identity:viewer",
 		}));
@@ -110,20 +109,20 @@ describe("setAccountType", () => {
 		await setAccountType("u1", { type: "customer", teamId: "team_a", identityTemplateId: "identity:operator" }, admin);
 		expect(prismaMock.$transaction).toHaveBeenCalledTimes(1);
 		expect(prismaMock.userRole.deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
-		expect(teamServiceMock.applyCustomerMembership).toHaveBeenCalledWith(prismaMock, { userId: "u1", teamId: "team_a", identityTemplateId: "identity:operator" });
+		expect(membershipMock.applyCustomerMembership).toHaveBeenCalledWith(prismaMock, { userId: "u1", teamId: "team_a", identityTemplateId: "identity:operator" });
 	});
 
 	it("checks the customer and template before touching the roles", async () => {
-		teamServiceMock.resolveCustomerMembershipTarget.mockRejectedValueOnce(new NotFoundError("no template"));
+		membershipMock.resolveCustomerMembershipTarget.mockRejectedValueOnce(new NotFoundError("no template"));
 		await expect(setAccountType("u1", { type: "customer", teamId: "team_a", identityTemplateId: "missing" }, admin)).rejects.toBeInstanceOf(NotFoundError);
 		expect(prismaMock.userRole.deleteMany).not.toHaveBeenCalled();
-		expect(teamServiceMock.applyCustomerMembership).not.toHaveBeenCalled();
+		expect(membershipMock.applyCustomerMembership).not.toHaveBeenCalled();
 	});
 
 	it("demotes an administrator only if another administrator remains", async () => {
 		assertAdminAccessMayBeRemovedMock.mockRejectedValueOnce(new ConflictError("last admin"));
 		await expect(setAccountType("u2", { type: "customer", teamId: "team_a" }, admin)).rejects.toBeInstanceOf(ConflictError);
 		expect(prismaMock.userRole.deleteMany).not.toHaveBeenCalled();
-		expect(teamServiceMock.applyCustomerMembership).not.toHaveBeenCalled();
+		expect(membershipMock.applyCustomerMembership).not.toHaveBeenCalled();
 	});
 });

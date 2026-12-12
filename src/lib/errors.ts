@@ -17,7 +17,7 @@
  * subclasses and produce the right status + code automatically.
  */
 
-import type { ApiErrorCode } from "@/lib/http/api-error-codes";
+import type { ApiErrorCode } from "./errors/api-error-codes";
 
 export type AppErrorOptions = {
 	code: ApiErrorCode;

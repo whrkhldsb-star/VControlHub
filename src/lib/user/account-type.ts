@@ -7,8 +7,8 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { assertPlatformAdmin } from "@/lib/auth/platform-admin-guard";
-import { applyCustomerMembership, resolveCustomerMembershipTarget } from "@/lib/team/service";
-import { revokeDepartingCreatorShareLinks } from "@/lib/team/share-link-exit";
+import { applyCustomerMembership, resolveCustomerMembershipTarget } from "./customer-membership";
+import { revokeDepartingCreatorShareLinks } from "./share-link-exit";
 import { assertAdminAccessMayBeRemoved, withAdminInvariantLock } from "./admin-invariant";
 import { lockManagedAccount } from "./row-lock";
 

@@ -1,6 +1,7 @@
 import { noRecycledAncestorForNodes } from "@/lib/storage/archive-access";
 import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { serializeBigInt, type JsonInteger } from "@/lib/format/bigint-json";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { readableStorageScopeSql, type ReadableStorageScope } from "@/lib/storage/readable-scope";
@@ -75,16 +76,17 @@ export async function queryFileListing(input: {
     ), totals AS (
       SELECT count(*) AS total FROM filtered
     ), paging AS (
-      SELECT total, least(${input.page}::int, greatest(1, ceil(total::numeric / ${input.pageSize})::int)) AS page FROM totals
+      SELECT total, least(${input.page}::int, greatest(1, ceil(total::numeric / ${input.pageSize})))::int AS page FROM totals
     ), selected AS (
-      SELECT * FROM filtered ORDER BY directory DESC, ${sortColumn} ${sortDirection} NULLS LAST, lower(name) COLLATE "C", "relativePath" COLLATE "C", "storageNodeId"
+      SELECT "storageNodeId", "relativePath", name, "entryId", directory FROM filtered
+      ORDER BY directory DESC, ${sortColumn} ${sortDirection} NULLS LAST, lower(name) COLLATE "C", "relativePath" COLLATE "C", "storageNodeId"
       LIMIT ${input.pageSize} OFFSET (SELECT (page - 1) * ${input.pageSize} FROM paging)
     ) SELECT paging.total, paging.page,
       coalesce((SELECT jsonb_agg(to_jsonb(selected)) FROM selected), '[]'::jsonb) AS rows FROM paging
   `);
   return {
     rows: result?.rows ?? [],
-    total: Number(result?.total ?? 0),
+    total: serializeBigInt(result?.total ?? 0),
     page: result?.page ?? 1,
   };
 }
@@ -93,7 +95,7 @@ export async function queryFolderCounts(
   folders: Array<{ storageNodeId: string; relativePath: string }>,
   readable?: ReadableStorageScope | null,
 ) {
-  const counts = new Map<string, { fileCount: number; folderCount: number }>();
+  const counts = new Map<string, { fileCount: JsonInteger; folderCount: JsonInteger }>();
   if (!folders.length) return counts;
   const uniqueFolders = [...new Map(folders.map((folder) => [`${folder.storageNodeId}:${folder.relativePath}`, folder])).values()];
   const directoryExpr = Prisma.sql`("entryType" = 'DIRECTORY' OR "mimeType" = 'inode/directory') IS TRUE`;
@@ -133,7 +135,7 @@ export async function queryFolderCounts(
           AND ${noRecycledAncestorForNodes([...rootNodes])} AND "relativePath" !~ ${storageStagingPathRegex}
       ) e GROUP BY e."storageNodeId"
     `);
-    for (const row of rows) counts.set(`${row.storageNodeId}:`, { fileCount: Number(row.fileCount), folderCount: Number(row.folderCount) });
+    for (const row of rows) counts.set(`${row.storageNodeId}:`, folderCounts(row));
   }
   for (const group of groups.values()) {
     const depth = group.parent ? group.parent.split("/").length : 0;
@@ -158,7 +160,7 @@ export async function queryFolderCounts(
     `);
     for (const row of rows) {
       const relativePath = group.parent ? `${group.parent}/${row.child}` : row.child;
-      counts.set(`${group.storageNodeId}:${relativePath}`, { fileCount: Number(row.fileCount), folderCount: Number(row.folderCount) });
+      counts.set(`${group.storageNodeId}:${relativePath}`, folderCounts(row));
     }
   }
   for (const folder of uniqueFolders) {
@@ -166,4 +168,8 @@ export async function queryFolderCounts(
     if (!counts.has(key)) counts.set(key, { fileCount: 0, folderCount: 0 });
   }
   return counts;
+}
+
+function folderCounts(row: { fileCount: bigint; folderCount: bigint }) {
+  return { fileCount: serializeBigInt(row.fileCount), folderCount: serializeBigInt(row.folderCount) };
 }

@@ -17,6 +17,7 @@ import { getSessionCookieName, verifySessionToken } from "@/lib/auth/session";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
 import { AuthError } from "@/lib/errors";
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
 import { recordWsEvent, setWsActive } from "@/lib/logging/runtime-metrics";
 import { getVisibleNotificationForPush, readUnreadCount } from "@/lib/notification/inbox";
@@ -25,10 +26,7 @@ import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/l
 import { visibleSyncPaths } from "@/lib/sync/service-crud";
 import type { WsMessage } from "@/lib/notification/publisher";
 import { getNotificationBus } from "./notification-bus";
-import {
-	isOperationTaskInvalidationPayload,
-	type OperationTaskInvalidationPayload,
-} from "./operation-task-events";
+import { isOperationTaskInvalidationPayload, type OperationTaskInvalidationPayload } from "./operation-task-events";
 import { PreAuthLimiter, upgradeClientAddress } from "./pre-auth-limiter";
 import { ALL_SESSIONS_TOKEN_HASH, deliverSessionSignout, onSessionSignout, sessionTokenHash } from "./session-signout";
 import { readCookieFromHeader } from "@/lib/http/request-cookie";
@@ -99,7 +97,7 @@ function countActiveConnections() {
 export type { WsMessage };
 
 function broadcast(conns: Iterable<WebSocket>, message: WsMessage) {
-	const payload = JSON.stringify(message);
+	const payload = stringifyWithBigInt(message);
 	for (const ws of conns) {
 		if (ws.readyState !== WebSocket.OPEN) continue;
 		if (ws.bufferedAmount > MAX_BUFFERED_BYTES) {
@@ -515,7 +513,7 @@ export function setupWebSocketServer(
 		// count arrives, and existing unread notifications had no badge.
 		void readUnreadCount(userId)
 			.then(({ count, asOfUs }) => {
-				if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: "unread_count", count, asOfUs }));
+				if (ws.readyState === ws.OPEN) ws.send(stringifyWithBigInt({ type: "unread_count", count, asOfUs }));
 			})
 			.catch(() => { /* the HTTP count remains the fallback */ });
 

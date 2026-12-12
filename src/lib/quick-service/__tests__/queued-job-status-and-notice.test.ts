@@ -78,6 +78,7 @@ vi.mock("@/lib/notification/telegram", async (original) => ({
   sendTelegramMessage: mocks.sendTelegram,
 }));
 import { t as serviceT } from "@/lib/i18n/service-translations";
+import { readQuickServiceJobStates } from "@/lib/quick-service/job-status-query";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -93,7 +94,6 @@ afterEach(() => {
 
 describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
   it("reads job states within the caller's scope, with the reason only for the job's requester or an administrator", async () => {
-    const { readQuickServiceJobStates } = await import("@/lib/quick-service/job-worker");
     db.job.findMany.mockResolvedValue([
       { id: "job_mine", status: "FAILED", payload: { action: "install", slug: "alist" }, errorMessage: "pull access denied", createdBy: "u_1" },
       { id: "job_theirs", status: "FAILED", payload: { action: "stop", slug: "gitea" }, errorMessage: "secret output", createdBy: "u_2" },
@@ -115,7 +115,6 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
   });
 
   it("keeps the 21st tracked job visible and masks its error under the same viewer scope", async () => {
-    const { readQuickServiceJobStates } = await import("../job-status-query");
     const ids = Array.from({ length: 21 }, (_, index) => `job_${index + 1}`);
     const scope = { OR: [{ createdBy: "requester" }, { teamId: "team_a" }] };
     db.job.findMany.mockImplementation(({ where }) => where.AND[0].id.in.map((id: string) => ({

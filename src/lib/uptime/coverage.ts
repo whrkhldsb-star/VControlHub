@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
-import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/health/service-types";
+import { HEALTH_SAMPLE_INTERVAL_MINUTES } from "./sample-interval";
 
 /** How long a sample can speak for a host that has stopped reporting. */
 export const SAMPLE_SPAN_CAP_INTERVALS = 2;

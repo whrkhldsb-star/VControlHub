@@ -12,7 +12,7 @@ import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { liveCustomerRowsWhere, rawServerScope, seesAllCustomers, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { isNowInAlertSilenceWindow } from "@/lib/health/service-types";
+import { isNowInAlertSilenceWindow } from "./silence-window";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { createLogger } from "@/lib/logging";
 import { checkSamplingClaim, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";

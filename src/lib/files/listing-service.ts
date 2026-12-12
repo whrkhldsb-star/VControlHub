@@ -1,4 +1,5 @@
-import { serializeBigInt } from "@/lib/storage/serialize-bigint";
+import { serializeBigInt, type JsonInteger } from "@/lib/format/bigint-json";
+import { pageCount } from "@/lib/http/pagination";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
@@ -99,7 +100,7 @@ export async function getFilesListing(
         }),
   ]);
   let rows: FileListingRow[];
-  let total: number;
+  let total: JsonInteger;
   let currentPage: number;
   if (page) {
     rows = page.rows;
@@ -171,7 +172,7 @@ export async function getFilesListing(
           .then((rows) => new Set(rows.map((row) => row.fileEntryId)))
       : Promise.resolve(new Set<string>()),
   ]);
-  for (const node of nodes) node.fileCount = folderCounts.get(`${node.id}:`)?.fileCount ?? 0;
+  const countedNodes = nodes.map(node => ({ ...node, fileCount: folderCounts.get(`${node.id}:`)?.fileCount ?? 0 }));
   const virtualPath = (row: { storageNodeId: string; relativePath: string }) =>
     selectedNode
       ? row.relativePath
@@ -266,7 +267,7 @@ export async function getFilesListing(
     }
   }
   return {
-    nodes,
+    nodes: countedNodes,
     listing: {
       currentPath,
       nodeIdFilter: nodeId,
@@ -282,7 +283,7 @@ export async function getFilesListing(
         page: currentPage,
         pageSize: query.pageSize,
         totalItems: total,
-        totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+        totalPages: pageCount(total, query.pageSize),
       },
       sort: query.sort,
       direction: query.direction,
@@ -296,7 +297,7 @@ export async function getFilesListing(
         canShare: sessionHasPermission(session, "share:create"),
         canManageNodes,
       },
-      nodes: nodes.map((node) => ({
+      nodes: countedNodes.map((node) => ({
         id: node.id,
         name: node.name,
         driver: node.driver,

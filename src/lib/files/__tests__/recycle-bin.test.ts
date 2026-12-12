@@ -71,6 +71,16 @@ beforeEach(() => {
 });
 
 describe("Recycle bin pagination", () => {
+  it("keeps exact SQL totals, last-page rounding and folder counts", async () => {
+    const large = BigInt("9007199254740993");
+    mocks.queryRaw.mockResolvedValueOnce([{ total: large }])
+      .mockResolvedValueOnce([{ id: "old-photos" }])
+      .mockResolvedValueOnce([{ id: "old-photos", items: large }]);
+    const result = await getRecycleBinPage(session, { page: 1, pageSize: 2 });
+    expect(result.pagination).toEqual({ page: 1, pageSize: 2, totalItems: "9007199254740993", totalPages: 4503599627370497 });
+    expect(JSON.parse(JSON.stringify(result)).entries[0].childCount).toBe("9007199254740993");
+  });
+
   it("applies the same tenant and tombstone filter to counts and page rows", async () => {
     const result = await getRecycleBinPage(session, { page: 25, pageSize: 50 });
     const count = statement("count(*) AS total");

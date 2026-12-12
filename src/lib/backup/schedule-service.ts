@@ -248,7 +248,3 @@ export async function dispatchDueSchedule(schedule: BackupOccurrence & {
     return { scheduleId: schedule.id, backupRecordId: backup.id, jobId: job.id };
   });
 }
-
-/* ── Description helper (re-export for UI) ───────────────── */
-
-export { computeNextRun };

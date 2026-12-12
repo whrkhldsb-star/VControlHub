@@ -1,6 +1,6 @@
 import { Prisma, type AlertIncident } from "@prisma/client";
 import { isUniqueViolation, prisma } from "@/lib/db";
-import { isNowInAlertSilenceWindow } from "@/lib/health/service-types";
+import { isNowInAlertSilenceWindow } from "./silence-window";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { createLogger } from "@/lib/logging";
 import { checkSamplingClaim, withSamplingClaim } from "@/lib/monitoring/sampling-claim";

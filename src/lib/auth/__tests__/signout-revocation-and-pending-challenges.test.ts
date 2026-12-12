@@ -180,7 +180,7 @@ describe("F9 — sign-out does not claim a revocation it could not write", () =>
 		const location = { href: "http://localhost/dashboard" };
 		Object.defineProperty(window, "location", { configurable: true, value: location });
 		try {
-			h.csrfFetch.mockRejectedValueOnce(new ApiError(503, { signedOut: false, revoked: false, revocationPending: true, code: "DATABASE_ERROR" }));
+			h.apiPost.mockRejectedValueOnce(new ApiError(503, { signedOut: false, revoked: false, revocationPending: true, code: "DATABASE_ERROR" }));
 			renderWithI18n(createElement(SignOutButton), { locale: "en" });
 			fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
 			expect(await screen.findByRole("alert")).toHaveTextContent("Sign-out could not be confirmed");
@@ -190,7 +190,7 @@ describe("F9 — sign-out does not claim a revocation it could not write", () =>
 			await waitFor(() => expect(retry).toBeEnabled());
 			fireEvent.click(retry);
 			await waitFor(() => expect(location.href).toBe("/login"));
-			expect(h.csrfFetch).toHaveBeenCalledTimes(1);
+			expect(h.apiPost).toHaveBeenCalledTimes(1);
 		} finally {
 			Object.defineProperty(window, "location", { configurable: true, value: original });
 		}

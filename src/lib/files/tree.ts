@@ -1,10 +1,4 @@
-// Pure DTO types live in ./dto so client code can reach them
-// without pulling the whole server-only service module. We import them
-// for in-file use AND re-export them so every existing call site
-// 'from "@/lib/files/tree"' keeps working.
 import type { SerializedTreeNodeDto, StorageDirectoryForTreeDto, StorageEntryForTreeDto } from "./dto";
-
-export type { SerializedTreeNodeDto, StorageDirectoryForTreeDto, StorageEntryForTreeDto };
 
 export function isDirectoryEntry(entry: { entryType?: string | null; mimeType?: string | null }) {
 	return entry.entryType === "DIRECTORY" || entry.mimeType === "inode/directory";

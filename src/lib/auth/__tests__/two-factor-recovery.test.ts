@@ -1,10 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createHmac } from "node:crypto";
 
+import { normalizeTwoFactorRecoveryCode } from "@/lib/auth/two-factor-challenge-shape";
 import {
   createTwoFactorRecoveryCodes,
   findMatchingTwoFactorRecoveryCode,
-  normalizeTwoFactorRecoveryCode,
 } from "@/lib/auth/two-factor-recovery";
 
 describe("two-factor recovery codes", () => {

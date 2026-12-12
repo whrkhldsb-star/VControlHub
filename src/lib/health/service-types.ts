@@ -1,14 +1,10 @@
-/**
- * Health service — types, constants, and pure helpers.
- *
- * No prisma, no I/O. Imports nothing but `ServerMetrics` (a server-side
- * type) so the classification thresholds can be re-evaluated by the
- * collectors / alert evaluators.
- */
-import { sampledEndpoint, type HealthEndpoint } from "./sample-binding";
+/** Health classifications and the sample data used by collectors and alert evaluators. */
+import type { sampledEndpoint, HealthEndpoint } from "./sample-binding";
 import type { CounterDto } from "@/lib/monitoring/counters";
 import type { ServerMetrics } from "@/lib/server/monitor";
-import { wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
+
+export { isNowInAlertSilenceWindow } from "@/lib/alert/silence-window";
+export { HEALTH_SAMPLE_INTERVAL_MINUTES } from "@/lib/uptime/sample-interval";
 
 export type HealthStatus =
 	| "healthy"
@@ -78,15 +74,6 @@ export type HealthOverview = {
 
 /* ── Thresholds ───────────────────────────────────────────── */
 
-/**
- * Cadence of the background health sampler (`health.sample`). Single source of
- * truth: the sampling worker derives its timer interval from this, and the
- * uptime rollup treats each MetricSnapshot row as covering this many minutes.
- * Keeping both off one constant stops the two "5 minutes" from silently
- * drifting apart (which would skew ServerUptimeSnapshot online/offline minutes).
- */
-export const HEALTH_SAMPLE_INTERVAL_MINUTES = 5;
-
 export const WARN_CPU = 80;
 export const CRIT_CPU = 95;
 export const WARN_MEM = 85;
@@ -104,34 +91,4 @@ export function evaluateHealth(metrics: ServerMetrics): HealthStatus {
 	if ((cpu !== null && cpu >= WARN_CPU) || mem >= WARN_MEM || diskMax >= WARN_DISK)
 		return "warning";
 	return cpu === null ? "unknown" : "healthy";
-}
-
-/* ── Silence window helper ────────────────────────────────── */
-
-const SILENCE_WINDOW_PATTERN = /^([01]\d|2[0-3]):([0-5]\d)-([01]\d|2[0-3]):([0-5]\d)$/;
-
-/**
- * True when `now` falls inside any `HH:mm-HH:mm` silence window.
- *
- * Windows are wall-clock times in the application time zone (APP_TIME_ZONE,
- * as every schedule in the app), not the host's: on a UTC host "00:00-08:00"
- * used to silence 08:00-16:00 Beijing time. `start === end` means "all day".
- */
-export function isNowInAlertSilenceWindow(windows: readonly string[], now: Date = new Date()): boolean {
-	if (windows.length === 0) return false;
-	const wall = wallClockInAppTimeZone(now);
-	const currentMinutes = wall.hour * 60 + wall.minute;
-	for (const window of windows) {
-		const match = SILENCE_WINDOW_PATTERN.exec(window);
-		if (!match) continue;
-		const start = Number(match[1]) * 60 + Number(match[2]);
-		const end = Number(match[3]) * 60 + Number(match[4]);
-		if (start === end) return true;
-		if (start < end) {
-			if (currentMinutes >= start && currentMinutes < end) return true;
-		} else if (currentMinutes >= start || currentMinutes < end) {
-			return true;
-		}
-	}
-	return false;
 }

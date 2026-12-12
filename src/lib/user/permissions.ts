@@ -6,7 +6,7 @@ import { writeAuditLog } from "@/lib/audit/service";
 import { getPermissionsFromRoles, type RoleKey } from "@/lib/auth/rbac";
 import { resolveSessionPermissions } from "@/lib/auth/identity-templates";
 import { identityTemplateOptions } from "@/lib/auth/identity-template-service";
-import { listLiveCustomerOptions } from "@/lib/team/service";
+import { listLiveCustomerOptions } from "./customer-membership";
 import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -23,10 +23,6 @@ export const permissionQuerySchema = z.object({
   search: z.string().trim().max(120).optional(), id: z.string().min(1).optional(),
   templateAfter: z.string().min(1).optional(), storageAfter: z.string().min(1).optional(), serverAfter: z.string().min(1).optional(),
 });
-
-function serializeBigInt(value: bigint | null | undefined) {
-  return value === null || value === undefined ? null : value.toString();
-}
 
 async function serializeStorageAccessGrants(
   grants: Array<{
@@ -65,8 +61,8 @@ async function serializeStorageAccessGrants(
     return {
       id: grant.id, storageNodeId: grant.storageNodeId, storageNode, pathPrefix: grant.pathPrefix,
       canRead: grant.canRead, canWrite: grant.canWrite, canDelete: grant.canDelete,
-      quotaBytes: serializeBigInt(grant.quotaBytes),
-      maxFileBytes: serializeBigInt(grant.maxFileBytes),
+      quotaBytes: grant.quotaBytes?.toString() ?? null,
+      maxFileBytes: grant.maxFileBytes?.toString() ?? null,
       usedBytes: byGrant.get(grant.id) ?? "0",
       createdAt: grant.createdAt.toISOString(),
       updatedAt: grant.updatedAt.toISOString(),

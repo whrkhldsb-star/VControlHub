@@ -22,7 +22,7 @@ const PARSED_BODY_FILES = [
 ] as const;
 
 function rawModeCallCount(source: string): number {
-	return (source.match(/csrfFetch(?:<[^>]+>)?\([\s\S]*?raw:\s*true[\s\S]*?\)/gu) ?? []).length;
+	return (source.match(/(?:csrfFetch|apiRequest)(?:<[^>]+>)?\([\s\S]*?raw:\s*true[\s\S]*?\)/gu) ?? []).length;
 }
 
 describe("csrfFetch Response consumers", () => {
@@ -44,7 +44,7 @@ describe("csrfFetch Response consumers", () => {
 		for (const relativePath of PARSED_BODY_FILES) {
 			const source = readFileSync(join(repoRoot, relativePath), "utf8");
 			expect(rawModeCallCount(source), relativePath).toBe(0);
-			expect(source, relativePath).not.toMatch(/csrfFetch<Response>/u);
+			expect(source, relativePath).not.toMatch(/(?:csrfFetch|apiRequest)<Response>/u);
 			// A status turned into the message is what hid the server's reason.
 			expect(source, relativePath).not.toMatch(/`(?:status=|HTTP )\$\{/u);
 		}

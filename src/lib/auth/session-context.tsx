@@ -40,8 +40,3 @@ export function SessionGateProvider({
 export function useSessionGate(): SessionGate {
 	return useContext(SessionGateContext) ?? EMPTY_GATE;
 }
-
-// Re-export the server-friendly primitives so existing client code that
-// imports `SessionGate` / `EMPTY_GATE` / `gateFromRoles` from
-// "./session-context" keeps working.
-export { EMPTY_GATE, gateFromRoles, type SessionGate } from "./session-gate";

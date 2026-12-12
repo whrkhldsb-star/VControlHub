@@ -14,10 +14,6 @@ import {
 
 const RECOVERY_CODE_COUNT = 10;
 
-// Re-exported so existing importers keep a single entry point for recovery-code
-// handling; the definition lives in the client-safe shape module.
-export { normalizeTwoFactorRecoveryCode };
-
 function getRecoveryCodeSigningSecret(): string {
   const configured = config.auth.sessionSecret;
   if (configured) return configured;

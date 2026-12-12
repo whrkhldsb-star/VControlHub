@@ -30,11 +30,6 @@ import {
   rawStatusWhere,
   type WhereClause,
 } from "./counts";
-
-// Pure DTO types live in ./dto so client code can reach them
-// without pulling the whole server-only service module. We import them
-// for in-file use AND re-export them so every existing call site
-// 'from "@/lib/operation-task/service"' keeps working.
 import type {
   OperationTask,
   OperationTaskCounts,
@@ -47,9 +42,6 @@ import type {
   OperationTaskSourceSummary,
   OperationTaskStatus,
 } from "./dto";
-
-export { mapOperationStatus };
-export type { OperationTaskCounts, OperationTaskListOptions, OperationTaskListResult, OperationTaskStatus };
 
 type JobTaskRow = Job & {
   foldedCount?: number;
