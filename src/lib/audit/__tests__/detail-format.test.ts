@@ -37,6 +37,11 @@ describe("formatAuditDetailValue", () => {
 		expect(formatAuditDetailValue([{ path: "x" }])).toBe('[{"path":"x"}]');
 	});
 
+	it("renders nested byte counts exactly in the audit table and CSV", () => {
+		expect(formatAuditDetail({ sizes: [BigInt(5), { delta: BigInt("-9007199254740993") }] }))
+			.toBe('sizes=[5,{"delta":"-9007199254740993"}]');
+	});
+
 	it("survives a circular structure instead of throwing inside the audit view", () => {
 		// A DB row cannot be circular, but a caller can hand one straight in — and
 		// a throw here would blank the whole audit page, not just one cell.

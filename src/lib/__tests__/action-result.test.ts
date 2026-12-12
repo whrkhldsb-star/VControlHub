@@ -41,6 +41,16 @@ describe("in-process action results", () => {
     expect(await response.json()).toStrictEqual(data);
   });
 
+  it("serializes integer data and error details only at the HTTP boundary", async () => {
+    const data = { sizes: [BigInt(42), BigInt("9007199254740993")] };
+    const expected = { sizes: [42, "9007199254740993"] };
+    expect(await toResponse(ok(data)).json()).toEqual(expected);
+    expect(await toResponse(err("CONFLICT", "Taken", data)).json()).toEqual({
+      code: "CONFLICT", message: "Taken", error: "Taken", details: expected,
+    });
+    expect(data.sizes[0]).toBe(BigInt(42));
+  });
+
   it.each([false, 0, "", null])("preserves the JSON value %j", async (data) => {
     const response = toResponse(ok(data));
     expect(response.status).toBe(200);

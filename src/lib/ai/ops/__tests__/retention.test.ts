@@ -28,6 +28,11 @@ it("ranks completed jobs per type and team in both the plan and the reviewed del
 	}
 });
 
+it("retains the full excess count in a cleanup plan", async () => {
+	vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ id: "reviewed", excess: BigInt("9007199254740993") }]);
+	expect((await planJobCleanup(cutoff)).count).toBe("9007199254740993");
+});
+
 it("skips deletion for an empty review even if the plan counted excess jobs", async () => {
 	const scope = { cutoff: cutoff.toISOString(), ids: [] };
 	expect(await pruneReviewedJobs(prisma, scope)).toBe(0);

@@ -37,24 +37,17 @@ describe("logging", () => {
     });
   });
 
-  it("writes a bigint in a process that never loaded the JSON patch", () => {
-    // JSON.stringify throws on a bigint. Only the web process loads the patch
-    // at startup: in the worker, one byte count in a log context failed the
-    // operation that was logging it.
-    const proto = BigInt.prototype as { toJSON?: unknown };
-    const patched = Object.getOwnPropertyDescriptor(proto, "toJSON");
-    delete proto.toJSON;
-    try {
-      const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
-      const context = { size: BigInt(42), huge: BigInt("9007199254740993"), list: [BigInt(1)] };
-
-      expect(() => createLogger("sync").info("indexed", context)).not.toThrow();
-
-      // As the patch writes them: a number while it is exact, its digits beyond that.
-      expect(JSON.parse(logSpy.mock.calls[0]![0] as string).context).toEqual({ size: 42, huge: "9007199254740993", list: [1] });
-    } finally {
-      if (patched) Object.defineProperty(proto, "toJSON", patched);
-    }
+  it("logs exact nested integers while redacting sensitive fields", () => {
+    expect("toJSON" in BigInt.prototype).toBe(false);
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const max = BigInt(Number.MAX_SAFE_INTEGER);
+    createLogger("sync").info("indexed", {
+      size: BigInt(42), token: max, list: [max, -max, { before: -max - BigInt(2), after: max + BigInt(1) }],
+    });
+    expect(JSON.parse(String(logSpy.mock.calls[0]?.[0])).context).toEqual({
+      size: 42, token: "[REDACTED]",
+      list: [Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, { before: "-9007199254740993", after: "9007199254740992" }],
+    });
   });
 
   it("logs handled errors in production without leaking sensitive context", () => {

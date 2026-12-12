@@ -22,24 +22,21 @@ export function trafficQuotaDto(value: bigint | number | null | undefined): Coun
 }
 
 /** Bytes that count against the quota this period; null when the counters are unknown. */
-export function quotaCountedBytes(mode: TrafficQuotaMode, rxBytes: number | null, txBytes: number | null): number | null {
-	switch (mode) {
-		case "in":
-			return rxBytes;
-		case "out":
-			return txBytes;
-		case "max":
-			return rxBytes === null || txBytes === null ? null : Math.max(rxBytes, txBytes);
-		default:
-			return rxBytes === null || txBytes === null ? null : rxBytes + txBytes;
-	}
+export function quotaCountedBytes(mode: TrafficQuotaMode, rxBytes: CounterDto | null, txBytes: CounterDto | null): CounterDto | null {
+	if (mode === "in") return rxBytes;
+	if (mode === "out") return txBytes;
+	if (rxBytes === null || txBytes === null) return null;
+	const rx = BigInt(rxBytes);
+	const tx = BigInt(txBytes);
+	if (mode === "max") return counterDto(rx > tx ? rx : tx);
+	return counterDto(rx + tx);
 }
 
 /** Share of the quota used, 0–∞ (over 100 when exceeded); null without a quota or counters. */
-export function quotaUsagePercent(mode: TrafficQuotaMode, rxBytes: number | null, txBytes: number | null, limitBytes: CounterDto | null): number | null {
+export function quotaUsagePercent(mode: TrafficQuotaMode, rxBytes: CounterDto | null, txBytes: CounterDto | null, limitBytes: CounterDto | null): number | null {
 	if (!limitBytes || Number(limitBytes) <= 0) return null;
 	const counted = quotaCountedBytes(mode, rxBytes, txBytes);
-	return counted === null ? null : (counted / Number(limitBytes)) * 100;
+	return counted === null ? null : (Number(counted) / Number(limitBytes)) * 100;
 }
 
 const DAY_MS = 86_400_000;

@@ -14,7 +14,7 @@ import { countLines, scanSourceFile, type FileFacts } from "./scan";
 /** Lowest layer: these domains may import only each other and the utilities below. */
 export const FOUNDATION_DOMAINS = ["db", "errors", "http", "i18n", "crypto", "concurrency", "rate-limit", "security"];
 /** Dependency-free utilities that sit in the foundation layer; they are held to the same rule. */
-export const FOUNDATION_UTILITIES = ["config", "logging", "text", "format", "datetime", "shell-quote", "bigint-patch", "cache", "sanitize", "type-guards"];
+export const FOUNDATION_UTILITIES = ["config", "logging", "text", "format", "datetime", "shell-quote", "cache", "sanitize", "type-guards"];
 /** Process wiring (`composition`) sits above domains, never in the platform allowlist. */
 export const PLATFORM_DOMAINS = ["auth", "audit", "job", "workers", "notification", "settings"];
 

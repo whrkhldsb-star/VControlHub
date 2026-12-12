@@ -58,10 +58,7 @@ export type RemoteServerInput = {
 	sshKey?: StoredSshKey | null;
 };
 
-export type RemoteInterfaceTraffic = {
-	iface: string;
-	rxBytes: number;
-	txBytes: number;
+export type RemoteInterfaceTraffic = NetworkDeviceStats & {
 	rxLabel: string;
 	txLabel: string;
 	rxRateBytesPerSecond: number;

@@ -2,6 +2,7 @@ import { AUDIT_EXPORT_MAX_ROWS, prepareAuditExport, type AuditLogEntry } from "@
 import { formatAuditDetail } from "@/lib/audit/detail-format";
 import { auditFilterQuerySchema } from "@/lib/audit/filters";
 import { withApiRoute } from "@/lib/auth/api-guard";
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { csvCell } from "@/lib/http/csv";
 import { GENERAL_READ_LIMIT, rateLimitResponse } from "@/lib/http/rate-limit-presets";
 import { z } from "zod";
@@ -125,7 +126,7 @@ export async function GET(request: Request) {
               return;
             }
             const chunk = json
-              ? (firstBatch ? "" : ",") + next.value.map((log) => JSON.stringify(log)).join(",")
+              ? (firstBatch ? "" : ",") + next.value.map((log) => stringifyWithBigInt(log)).join(",")
               : "\n" + csvRows(next.value).join("\n");
             firstBatch = false;
             controller.enqueue(encoder.encode(chunk));

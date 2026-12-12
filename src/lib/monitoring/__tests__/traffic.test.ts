@@ -25,6 +25,16 @@ describe("traffic helpers", () => {
 		]);
 	});
 
+	it("preserves exact /proc counters and one-byte deltas across the safe integer limit", () => {
+		const [sample] = parseNetworkDeviceStats(SAMPLE_NET_DEV.replace("123456789", "9007199254740993"));
+		expect(sample?.rxBytes).toBe("9007199254740993");
+		const rate = calculateTrafficRate(
+			{ rxBytes: "9007199254740992", txBytes: 0, sampledAt: "2026-01-01T00:00:00Z" },
+			{ ...sample!, sampledAt: "2026-01-01T00:00:01Z" },
+		);
+		expect(rate.rxBytesPerSecond).toBe(1);
+	});
+
 	it("selects the first physical-looking interface before docker bridges", () => {
 		const interfaces = parseNetworkDeviceStats(SAMPLE_NET_DEV);
 

@@ -1,11 +1,7 @@
-import { trafficBytes, type CounterDto } from "./counters";
+import { parseDeviceCounters, trafficBytes, type CounterDto, type NetworkCounters } from "./counters";
 import { sampleId, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 
-export type NetworkDeviceStats = {
-	iface: string;
-	rxBytes: number;
-	txBytes: number;
-};
+export type NetworkDeviceStats = NetworkCounters;
 
 export type TrafficCounterSample = {
 	rxBytes: CounterDto;
@@ -19,13 +15,10 @@ export type TrafficRate = {
 	intervalSeconds: number;
 };
 
-export type PersistTrafficSampleInput = {
+export type PersistTrafficSampleInput = NetworkDeviceStats & {
 	source: string;
 	serverId: string | null;
-	iface: string;
 	sampledAt?: Date;
-	rxBytes: number;
-	txBytes: number;
 	rxRateBps: number;
 	txRateBps: number;
 };
@@ -79,11 +72,8 @@ export function parseNetworkDeviceStats(content: string, options: { includeLoopb
 		if (!rawIface || values.length < 9) continue;
 		const iface = rawIface.replace(/:$/, "").slice(0, 64);
 		if (!iface || (!options.includeLoopback && iface === "lo")) continue;
-		const rxBytes = Number(values[0]);
-		const txBytes = Number(values[8]);
-		if (Number.isFinite(rxBytes) && Number.isFinite(txBytes)) {
-			result.push({ iface, rxBytes, txBytes });
-		}
+		const counters = parseDeviceCounters(iface, values[0]!, values[8]!);
+		if (counters) result.push(counters);
 	}
 	return result;
 }

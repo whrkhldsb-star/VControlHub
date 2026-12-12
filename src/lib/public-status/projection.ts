@@ -16,6 +16,7 @@ import { Prisma } from "@prisma/client";
 
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
+import { serializeBigInt } from "@/lib/format/bigint-json";
 import { getPublicStatusSummary } from "@/lib/public-status/platform";
 import { isTrafficQuotaMode, trafficQuotaDto } from "./billing";
 import { normalizeCountryCode } from "./region-flag";
@@ -158,10 +159,8 @@ export async function loadVisibleNodeRow(publicId: string, db: Prisma.Transactio
 
 const iso = (value: Date | null | undefined) => value?.toISOString() ?? null;
 
-function num(value: bigint | number | null | undefined): number | null {
-	if (value === null || value === undefined) return null;
-	const n = typeof value === "bigint" ? Number(value) : value;
-	return Number.isFinite(n) ? n : null;
+function num(value: number | null): number | null {
+	return Number.isFinite(value) ? value : null;
 }
 
 function round(value: number | null, digits = 1): number | null {
@@ -259,8 +258,8 @@ export function toPublicNode(row: VisibleNodeRow, allowed: ReadonlySet<PublicMet
 		const current = row.periodStart?.getTime() === startOfMonthInAppTimeZone(now).getTime();
 		const known = current && (row.hasRxBaseline || row.hasTxBaseline);
 		metrics.traffic = {
-			periodRxBytes: current && row.hasRxBaseline ? num(row.periodRxBytes) : null,
-			periodTxBytes: current && row.hasTxBaseline ? num(row.periodTxBytes) : null,
+			periodRxBytes: current && row.hasRxBaseline ? serializeBigInt(row.periodRxBytes) : null,
+			periodTxBytes: current && row.hasTxBaseline ? serializeBigInt(row.periodTxBytes) : null,
 			periodStart: known ? iso(row.periodStart) : null,
 			countedSince: known ? iso(row.periodSince) : null,
 			...(limit !== null
@@ -314,8 +313,8 @@ export function summarizeNodes(nodes: PublicNode[], truncated: boolean): PublicB
 	let rx = 0;
 	let tx = 0;
 	let rateNodes = 0;
-	let periodRx: number | null = null;
-	let periodTx: number | null = null;
+	let periodRx: bigint | null = null;
+	let periodTx: bigint | null = null;
 	let last: string | null = null;
 	for (const node of nodes) {
 		counts[node.status] += 1;
@@ -326,8 +325,8 @@ export function summarizeNodes(nodes: PublicNode[], truncated: boolean): PublicB
 			rateNodes += 1;
 		}
 		const traffic = node.metrics.traffic;
-		if (traffic && traffic.periodRxBytes !== null) periodRx = (periodRx ?? 0) + traffic.periodRxBytes;
-		if (traffic && traffic.periodTxBytes !== null) periodTx = (periodTx ?? 0) + traffic.periodTxBytes;
+		if (traffic?.periodRxBytes != null) periodRx = (periodRx ?? BigInt(0)) + BigInt(traffic.periodRxBytes);
+		if (traffic?.periodTxBytes != null) periodTx = (periodTx ?? BigInt(0)) + BigInt(traffic.periodTxBytes);
 		if (node.metricsAt && (!last || node.metricsAt > last)) last = node.metricsAt;
 	}
 	return {
@@ -339,8 +338,8 @@ export function summarizeNodes(nodes: PublicNode[], truncated: boolean): PublicB
 		rxBytesPerSecond: rateNodes > 0 ? rx : null,
 		txBytesPerSecond: rateNodes > 0 ? tx : null,
 		rateNodes,
-		periodRxBytes: periodRx,
-		periodTxBytes: periodTx,
+		periodRxBytes: serializeBigInt(periodRx),
+		periodTxBytes: serializeBigInt(periodTx),
 		lastSampleAt: last,
 		truncated,
 	};

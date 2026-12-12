@@ -88,14 +88,17 @@ describe("PublicNodeClient history", () => {
 });
 
 describe("PublicNodeClient traffic quota", () => {
-	it("shows the true share of an exceeded quota, as the card and table do", () => {
+	it.each([
+		[150, 100],
+		["13510798882111488", "9007199254740992"],
+	])("shows the true share of an exceeded quota for %s bytes", (periodRxBytes, limitBytes) => {
 		// It was clamped to 100 % before the tile: 150 % read as exactly used up.
 		api.get.mockImplementation(async (url: string) => (url.includes("/history") ? history : detail));
 		const over = {
 			...detail,
 			node: {
 				...detail.node,
-				metrics: { ...detail.node.metrics, traffic: { periodRxBytes: 150, periodTxBytes: 0, periodStart: now, countedSince: now, quota: { limitBytes: 100, mode: "in" } } },
+				metrics: { ...detail.node.metrics, traffic: { periodRxBytes, periodTxBytes: 0, periodStart: now, countedSince: now, quota: { limitBytes, mode: "in" } } },
 			},
 		} as unknown as PublicNodeDetailResponse;
 		render(
@@ -106,5 +109,6 @@ describe("PublicNodeClient traffic quota", () => {
 			</ThemeProvider>,
 		);
 		expect(screen.getByText("150%")).toBeInTheDocument();
+		if (typeof periodRxBytes === "string") expect(screen.getAllByText("12.0 PiB").length).toBeGreaterThan(0);
 	});
 });

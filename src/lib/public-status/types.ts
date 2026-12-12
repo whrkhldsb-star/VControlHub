@@ -19,8 +19,8 @@ export type PublicNodeMetrics = {
 	disk?: { usage: number | null; usedBytes: number | null; totalBytes: number | null };
 	network?: { rxBytesPerSecond: number | null; txBytesPerSecond: number | null; rateWindowSeconds: number | null };
 	traffic?: {
-		periodRxBytes: number | null;
-		periodTxBytes: number | null;
+		periodRxBytes: CounterDto | null;
+		periodTxBytes: CounterDto | null;
 		periodStart: string | null;
 		countedSince: string | null;
 		/** Monthly allowance and the direction it counts; absent when unlimited. */
@@ -93,8 +93,8 @@ export type PublicBoardSummary = {
 	rxBytesPerSecond: number | null;
 	txBytesPerSecond: number | null;
 	rateNodes: number;
-	periodRxBytes: number | null;
-	periodTxBytes: number | null;
+	periodRxBytes: CounterDto | null;
+	periodTxBytes: CounterDto | null;
 	/** Newest metric sample time among visible nodes. */
 	lastSampleAt: string | null;
 	/** True when more nodes are published than the board loads at once. */

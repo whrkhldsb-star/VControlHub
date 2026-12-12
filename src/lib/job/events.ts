@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
+import { toJsonDto } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
 
 const logger = createLogger("job-events");
@@ -95,7 +96,7 @@ export async function recordJobEvent(
         level: input.level ?? "info",
         message: input.message.slice(0, 2000),
         workerId: input.workerId ?? null,
-        payload: input.payload ?? Prisma.JsonNull,
+        payload: toJsonDto(input.payload) ?? Prisma.JsonNull,
       },
     });
     return {

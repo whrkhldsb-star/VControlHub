@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { toJsonDto } from "@/lib/format/bigint-json";
 import { apiError } from "@/lib/http/api-error";
 import type { ApiErrorCode } from "@/lib/http/api-error-codes";
 
@@ -68,5 +69,5 @@ export function toResponse<T>(
   }
   const status = options.successStatus ?? (result.data === undefined ? 204 : 200);
   if (result.data === undefined || status === 204 || status === 205) return new NextResponse(null, { status });
-  return NextResponse.json(result.data, { status });
+  return NextResponse.json(toJsonDto(result.data), { status });
 }

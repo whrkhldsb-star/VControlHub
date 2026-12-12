@@ -1,7 +1,3 @@
-// First: the service code this process shares with the web server hands rows
-// with BigInt columns to JSON.stringify, which throws without this patch.
-import "@/lib/bigint-patch";
-
 import { prisma } from "@/lib/db";
 import { startBackgroundCopyLocaleSync } from "@/lib/settings/background-locale";
 import { createLogger } from "@/lib/logging";

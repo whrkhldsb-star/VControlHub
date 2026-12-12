@@ -1,6 +1,8 @@
 "use client";
 
 import { useI18n } from "@/lib/i18n/use-locale";
+import { serializeBigInt } from "@/lib/format/bigint-json";
+import { pageCount, type PageInfo } from "@/lib/http/pagination";
 import { ArrowLeft, ChevronRight } from "./icons";
 import { IconButton } from "./ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -13,16 +15,14 @@ export function Pagination({
   onPageChange,
   onPageSizeChange,
   loading = false,
-}: {
-  page: number;
-  pageSize: number;
-  totalItems: number;
+}: Omit<PageInfo, "totalPages"> & {
   onPageChange: (page: number) => void;
   onPageSizeChange?: (pageSize: number) => void;
   loading?: boolean;
 }) {
   const { t } = useI18n();
-  const pages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const pages = pageCount(totalItems, pageSize);
+  const pageEnd = BigInt(page) * BigInt(pageSize);
   return (
     <nav
       aria-label={t("common.pagination.label")}
@@ -30,8 +30,8 @@ export function Pagination({
     >
       <span aria-live="polite">
         {t("common.pagination.range", {
-          start: totalItems ? (page - 1) * pageSize + 1 : 0,
-          end: Math.min(page * pageSize, totalItems),
+          start: totalItems ? serializeBigInt(pageEnd - BigInt(pageSize) + BigInt(1)) : 0,
+          end: pageEnd < BigInt(totalItems) ? serializeBigInt(pageEnd) : totalItems,
           total: totalItems,
         })}
       </span>
@@ -65,9 +65,9 @@ export function Pagination({
             event.preventDefault();
             const value = Number(new FormData(event.currentTarget).get("page"));
             if (
-              Number.isInteger(value) &&
+              Number.isSafeInteger(value) &&
               value >= 1 &&
-              value <= pages &&
+              value <= BigInt(pages) &&
               value !== page
             )
               onPageChange(value);
@@ -94,7 +94,7 @@ export function Pagination({
         </form>
         <IconButton
           label={t("common.pagination.next")}
-          disabled={loading || page >= pages}
+          disabled={loading || page >= BigInt(pages)}
           onClick={() => onPageChange(page + 1)}
         >
           <ChevronRight size={18} aria-hidden />

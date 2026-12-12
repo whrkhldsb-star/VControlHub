@@ -283,7 +283,7 @@ export async function collectSystemHealthSignals(): Promise<SystemHealthSignal[]
       source: "backup.records",
     });
   }
-  if (staleJobs.count > 100) {
+  if (BigInt(staleJobs.count) > 100) {
     signals.push({
       id: "job.stale-accumulation",
       cleanup: { cutoff: staleJobs.cutoff, ids: staleJobs.ids },

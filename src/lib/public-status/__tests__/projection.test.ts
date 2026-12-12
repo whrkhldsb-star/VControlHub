@@ -105,6 +105,17 @@ describe("toPublicNode whitelist", () => {
 		expect(node.metrics.latency).toMatchObject({ ms: 23.5, ok: true });
 	});
 
+	it("keeps exact per-node and combined period volumes, including a sum of safe counters", () => {
+		const first = toPublicNode(row({
+			periodRxBytes: BigInt("9223372036854775807"), periodTxBytes: BigInt(Number.MAX_SAFE_INTEGER),
+		}), ALL, now);
+		const second = toPublicNode(row({ periodRxBytes: BigInt(2), periodTxBytes: BigInt(1) }), ALL, now);
+		const summary = summarizeNodes([first, second], false);
+		const wire = JSON.parse(JSON.stringify({ traffic: first.metrics.traffic, summary }));
+		expect(wire.traffic).toMatchObject({ periodRxBytes: "9223372036854775807", periodTxBytes: Number.MAX_SAFE_INTEGER });
+		expect(wire.summary).toMatchObject({ periodRxBytes: "9223372036854775809", periodTxBytes: "9007199254740992" });
+	});
+
 	it("omits categories the site does not publish", () => {
 		const node = toPublicNode(row(), new Set<PublicMetricCategory>(["cpu"]), now);
 		expect(Object.keys(node.metrics)).toEqual(["cpu"]);

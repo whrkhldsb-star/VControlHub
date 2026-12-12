@@ -1,5 +1,6 @@
 /** Unified browser API client with CSRF protection and typed JSON responses. */
 
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { getCsrfTokenFromCookie } from "@/lib/http/csrf-token";
 import { ApiError, NetworkError } from "@/lib/http/api-client-error";
 import { encodeExpectedTeam, EXPECTED_TEAM_HEADER } from "@/lib/http/expected-team";
@@ -127,7 +128,7 @@ function unanswered(error: unknown, signal?: AbortSignal | null): unknown {
 function encodeRequestBody(body: unknown | undefined, initBody: BodyInit | null | undefined): BodyInit | undefined {
 	if (body === undefined || body === null) return initBody ?? undefined;
 	if (supportsNativeBody(body)) return body;
-	return JSON.stringify(body);
+	return stringifyWithBigInt(body);
 }
 
 export const api = {

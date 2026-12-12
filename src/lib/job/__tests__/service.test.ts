@@ -95,6 +95,16 @@ describe("durable job service", () => {
     });
   });
 
+  it("stores the same exact counters in a terminal result and its event", async () => {
+    mockPrisma.job.updateMany.mockResolvedValue({ count: 1 });
+    const result = { files: [{ size: BigInt("9007199254740993") }], delta: BigInt(-7) };
+    await failJobTerminal("job1", "worker-a", "failed", { result });
+    const stored = { files: [{ size: "9007199254740993" }], delta: -7 };
+    expect(mockPrisma.job.updateMany.mock.lastCall![0].data.result).toEqual(stored);
+    expect(lastEvent().payload).toEqual(stored);
+    expect(result.delta).toBe(BigInt(-7));
+  });
+
   it("claims the oldest available pending or expired job with a worker lease", async () => {
     const now = new Date("2026-06-08T09:00:00Z");
     mockPrisma.job.findUnique.mockResolvedValue({ id: "job1", startedAt: null });

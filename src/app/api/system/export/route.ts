@@ -10,6 +10,7 @@
  * Body (POST): { mode: "full", scope, currentPassword }
  */
 import { CONFIG_MAX_FILE_BYTES } from "@/lib/system/config-format";
+import { stringifyExportJson } from "@/lib/system/export-serialization";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
@@ -59,7 +60,7 @@ async function exportResponse(input: { request: Request; session: SessionPayload
       teamId: session.currentTeamId,
       session,
     });
-    const json = JSON.stringify(file, null, 2);
+    const json = stringifyExportJson(file, 2);
     if (Buffer.byteLength(json, "utf8") > CONFIG_MAX_FILE_BYTES) return tooLargeResponse(locale);
     const summary = getExportSummary(file);
     const appliedMode = file.exportMode ?? mode;

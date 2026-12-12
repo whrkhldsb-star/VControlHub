@@ -7,6 +7,7 @@ import { backgroundCopyLocale } from "@/lib/i18n/api-copy";
 import { renderNotificationFallback, type NotificationMessageCode, type NotificationParams } from "./message";
 import { serverUiT } from "@/lib/i18n/ui-catalogs.server";
 import { prisma } from "@/lib/db";
+import { serializeBigInt, toJsonDto } from "@/lib/format/bigint-json";
 
 export const PLATFORM_ANNOUNCEMENT = "announcement";
 
@@ -76,28 +77,13 @@ export async function deleteReadNotifications(session: TeamSession): Promise<num
 	return (await prisma.notification.deleteMany({ where: { ...inboxWhere(session), isRead: true } })).count;
 }
 
-/** Preserve precision on the wire while retaining numbers for existing clients. */
-function notificationInteger(value: bigint): number | string {
-	return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER)
-		? Number(value) : value.toString();
-}
-
-function notificationParamsDto(value: unknown): unknown {
-	if (typeof value === "bigint") return notificationInteger(value);
-	if (Array.isArray(value)) return value.map(notificationParamsDto);
-	if (value && typeof value === "object" && !(value instanceof Date)) {
-		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, notificationParamsDto(item)]));
-	}
-	return value;
-}
-
 export function pushPayload(row: StoredNotification) {
 	return {
 		id: row.id,
 		title: row.title,
 		message: row.message,
 		messageCode: row.messageCode,
-		messageParams: notificationParamsDto(row.messageParams),
+		messageParams: toJsonDto(row.messageParams),
 		actionUrl: row.actionUrl,
 		teamId: row.teamId,
 		createdAt: row.createdAt.toISOString(),
@@ -205,7 +191,7 @@ export async function listUserNotifications(viewer: TeamSession | string, opts?:
 			include: { team: { select: { name: true } } },
 		});
 		const visible = await projectInboxRows(rows, session, tx);
-		return visible.map(row => ({ ...row, messageParams: notificationParamsDto(row.messageParams) }));
+		return visible.map(row => ({ ...row, messageParams: toJsonDto(row.messageParams) }));
 	}, { isolationLevel: "RepeatableRead" });
 }
 
@@ -232,5 +218,5 @@ export async function readUnreadCount(userId: string): Promise<{ count: number; 
 	const [row] = await prisma.$queryRaw<Array<{ count: number; asOfUs: bigint }>>`
 		SELECT count(*)::int AS count, (extract(epoch FROM statement_timestamp()) * 1000000)::bigint AS "asOfUs"
 		${liveInbox(userId)} AND n."isRead" = false`;
-	return { count: row?.count ?? 0, asOfUs: notificationInteger(row?.asOfUs ?? BigInt(0)) };
+	return { count: row?.count ?? 0, asOfUs: serializeBigInt(row?.asOfUs ?? 0) };
 }

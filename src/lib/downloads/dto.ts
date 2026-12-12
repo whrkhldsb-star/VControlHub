@@ -1,24 +1,4 @@
-import { isRecord } from "@/lib/type-guards";
-
-type DownloadDto<T> = T extends bigint ? number | string
-  : T extends Date ? string
-  : T extends object ? { [K in keyof T]: DownloadDto<T[K]> }
-  : T;
-
-/** Serialize download responses and persisted relay JSON even in workers without BigInt.toJSON. */
-export function downloadDto<T>(value: T): DownloadDto<T>;
-export function downloadDto(value: unknown): unknown {
-  if (typeof value === "bigint") {
-    const number = Number(value);
-    return Number.isSafeInteger(number) ? number : value.toString();
-  }
-  if (value instanceof Date) return value.toJSON();
-  if (Array.isArray(value)) return value.map(downloadDto);
-  if (isRecord(value)) {
-    return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, downloadDto(field)]));
-  }
-  return value;
-}
+export { toJsonDto as downloadDto } from "@/lib/format/bigint-json";
 
 /** DownloadTask counters are decimal text, including when the total exceeds the safe integer range. */
 export function completedDownloadBytes(files: ReadonlyArray<{ size: number | bigint }>) {

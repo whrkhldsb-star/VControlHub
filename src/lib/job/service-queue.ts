@@ -4,6 +4,7 @@ import { beginJobClaim } from "./claim-context";
 import { jobClaimsAllowed } from "./drain";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
+import { toJsonDto } from "@/lib/format/bigint-json";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
@@ -31,7 +32,7 @@ export async function enqueueJob(
     data: {
       type,
       title: input.title.trim(),
-      payload: input.payload ?? {},
+      payload: toJsonDto(input.payload ?? {}),
       createdBy: input.createdBy ?? null,
       teamId: input.teamId ?? null,
       priority,

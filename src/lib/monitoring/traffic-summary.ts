@@ -12,19 +12,14 @@ import {
   selectPrimaryInterface,
   type NetworkDeviceStats,
   type PersistTrafficSampleInput,
+  type TrafficCounterSample,
 } from "./traffic";
 import { readLocalNetworkDeviceStats } from "./local-network";
 import { sampleRemoteServersTraffic, trafficEndpointKey } from "./remote-traffic";
 import { SSH_CONNECTION_SERVER_SELECT, SSH_ENDPOINT_IDENTITY_SELECT } from "@/lib/ssh/server-connection-select";
 import { t } from "@/lib/i18n/service-translations";
 
-type CachedTrafficSample = {
-  rxBytes: number;
-  txBytes: number;
-  sampledAt: string;
-};
-
-const previousSamples = new Map<string, CachedTrafficSample>();
+const previousSamples = new Map<string, TrafficCounterSample>();
 
 /**
  * The durable `traffic.sample` worker owns traffic_snapshots and writes one row

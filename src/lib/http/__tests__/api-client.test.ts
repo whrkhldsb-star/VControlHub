@@ -127,14 +127,15 @@ describe("lib/http/api-client — ApiError envelope (TR-034 R3)", () => {
 		expect(sentBody).toBe(form);
 	});
 
-	it("still defaults Content-Type to application/json for plain JSON posts", async () => {
+	it("posts JSON with exact counters and the default application/json Content-Type", async () => {
 		const spy = vi.fn().mockResolvedValue({
 			ok: true,
 			status: 200,
 			json: async () => ({ ok: true }),
 		} as unknown as Response);
 		globalThis.fetch = spy as unknown as typeof fetch;
-		await api.post("/api/x", { foo: 1 });
+		await api.post("/api/x", { foo: 1, sizes: [BigInt(-5), BigInt("9007199254740993")] });
+		expect(JSON.parse(spy.mock.calls[0]?.[1]?.body)).toEqual({ foo: 1, sizes: [-5, "9007199254740993"] });
 		const headers = spy.mock.calls[0]?.[1]?.headers as Headers | undefined;
 		expect(headers?.get("Content-Type")).toBe("application/json");
 	});

@@ -7,6 +7,8 @@
  * audit table and the CSV export need the real values, so both come through here.
  */
 
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
+
 /** One `key=value` fragment per detail field, nested values serialised as JSON. */
 export function auditDetailEntries(
 	detail: Record<string, unknown> | null | undefined,
@@ -22,7 +24,7 @@ export function formatAuditDetailValue(value: unknown): string {
 	if (value === null || value === undefined) return String(value);
 	if (typeof value !== "object") return String(value);
 	try {
-		return JSON.stringify(value) ?? String(value);
+		return stringifyWithBigInt(value) ?? String(value);
 	} catch {
 		// A circular structure cannot come back from the database, but a caller may
 		// hand one straight to the formatter.

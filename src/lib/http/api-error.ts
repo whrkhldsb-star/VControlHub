@@ -30,6 +30,7 @@
  */
 
 import { NextResponse } from "next/server";
+import { toJsonDto } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
 import { isAppError } from "@/lib/errors";
 import { type ApiErrorCode } from "@/lib/http/api-error-codes";
@@ -60,7 +61,7 @@ function buildBody(opts: ApiErrorOptions): ApiErrorBody {
 		// code that reads `body.error` keeps working through the migration.
 		error: opts.message,
 	};
-	if (opts.details !== undefined) body.details = opts.details;
+	if (opts.details !== undefined) body.details = toJsonDto(opts.details);
 	return body;
 }
 

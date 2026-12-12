@@ -4,6 +4,7 @@ import { AuditSeverity, ActorType, Prisma } from "@prisma/client";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { toJsonDto } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
 import { paginationOffset } from "@/lib/http/parse-search-params";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
@@ -19,8 +20,7 @@ function normalizeActorTypeSearch(search: string): ActorType | null {
 	return ACTOR_TYPE_VALUES.has(normalized as ActorType) ? (normalized as ActorType) : null;
 }
 
-// Prisma 7 Json type compatibility — must be JSON-serializable values only
-type PrismaJsonValue = string | number | boolean | null | { [key: string]: PrismaJsonValue } | PrismaJsonValue[];
+type AuditInputValue = string | number | bigint | boolean | null | { [key: string]: AuditInputValue } | AuditInputValue[];
 
 type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId" | "permissions">;
 
@@ -29,7 +29,7 @@ type WriteAuditLogInput = {
 	actorId?: string;
 	action: string;
 	severity?: AuditSeverity;
-	detail: Record<string, PrismaJsonValue>;
+	detail: Record<string, AuditInputValue>;
 	/** Optional team stamp for multi-tenant isolation. */
 	teamId?: string | null;
 };
@@ -46,7 +46,7 @@ export async function writeAuditLog(input: WriteAuditLogInput, db: Prisma.Transa
 			action: input.action,
 			severity: input.severity ?? "INFO",
 			// Details carry user-typed text (a failed login's account name): jsonb cannot hold U+0000.
-			detail: stripNulDeep(input.detail) as Prisma.InputJsonValue,
+			detail: stripNulDeep(toJsonDto<unknown>(input.detail)) as Prisma.InputJsonObject,
 			...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
 		},
 	});
@@ -76,7 +76,7 @@ export type AuditLogEntry = {
 	actorId: string | null;
 	action: string;
 	severity: string;
-	detail: Record<string, PrismaJsonValue>;
+	detail: Record<string, Prisma.JsonValue>;
 	createdAt: Date;
 	actor: { username: string; displayName: string | null } | null;
 };
@@ -362,7 +362,7 @@ export function accountSecurityAuditTeam(session: Pick<SessionPayload, "roles" |
 export async function auditUserAction(
 	actorId: string,
 	action: string,
-	detail: Record<string, PrismaJsonValue>,
+	detail: Record<string, AuditInputValue>,
 	severity: AuditSeverity = "INFO",
 	teamId?: string | null,
 ): Promise<void> {
@@ -376,7 +376,7 @@ export async function auditUserAction(
 /** Convenience: persist a SYSTEM audit record before the caller completes. */
 export async function auditSystemAction(
 	action: string,
-	detail: Record<string, PrismaJsonValue>,
+	detail: Record<string, AuditInputValue>,
 	severity: AuditSeverity = "INFO",
 	teamId?: string | null,
 ): Promise<void> {

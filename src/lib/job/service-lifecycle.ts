@@ -2,6 +2,7 @@ import { JobStatus, Prisma } from "@prisma/client";
 
 import { activeJobClaim } from "./claim-context";
 import { prisma } from "@/lib/db";
+import { toJsonDto } from "@/lib/format/bigint-json";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
@@ -74,6 +75,7 @@ export async function heartbeatJob(
 
 export async function completeJob(jobId: string, workerId: string, result?: JobResult, attempts?: number) {
   const now = new Date();
+  const storedResult = toJsonDto(result);
   // Commit completion and scrub any quick-service install credentials atomically
   // (matching failJob/failJobTerminal/cancelJob) so a crash between writes cannot
   // leave secrets behind in a completed job payload.
@@ -82,7 +84,7 @@ export async function completeJob(jobId: string, workerId: string, result?: JobR
       where: finishableClaim(jobId, workerId, attempts, now),
       data: {
         status: JobStatus.COMPLETED,
-        result: result ?? Prisma.JsonNull,
+        result: storedResult ?? Prisma.JsonNull,
         completedAt: now,
         workerHeartbeatAt: now,
         leaseExpiresAt: null,
@@ -100,7 +102,7 @@ export async function completeJob(jobId: string, workerId: string, result?: JobR
       type: "completed",
       message: encodeStructuredMessage({ code: "jobEventsDialog.message.completed" }),
       workerId,
-      ...(result ? { payload: result as Prisma.InputJsonValue } : {}),
+      ...(storedResult ? { payload: storedResult } : {}),
     });
     emitJobInvalidation(jobId);
   }
@@ -168,12 +170,13 @@ export async function failJobTerminal(
   options: { attempts?: number; now?: Date; result?: unknown } = {},
 ) {
   const now = options.now ?? new Date();
+  const storedResult = toJsonDto(options.result) as Prisma.InputJsonValue | undefined;
   const updated = await runJobTx(async (tx) => {
     const result = await tx.job.updateMany({
       where: finishableClaim(jobId, workerId, options.attempts, now),
       data: {
         status: JobStatus.FAILED,
-        ...(options.result !== undefined ? { result: options.result as Prisma.InputJsonValue } : {}),
+        ...(storedResult !== undefined ? { result: storedResult } : {}),
         errorMessage: errorMessage.slice(0, MAX_JOB_ERROR_MESSAGE),
         completedAt: now,
         workerId: null,
@@ -194,7 +197,7 @@ export async function failJobTerminal(
       message: errorMessage.slice(0, MAX_JOB_ERROR_MESSAGE),
       level: "error",
       workerId,
-      ...(options.result ? { payload: options.result as Prisma.InputJsonValue } : {}),
+      ...(storedResult ? { payload: storedResult } : {}),
     });
     emitJobInvalidation(jobId);
   }

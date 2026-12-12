@@ -240,13 +240,15 @@ describe("traffic sampling worker", () => {
       throw Object.assign(new Error("ENOENT: no such file or directory, open '/proc/net/dev'"), { code: "ENOENT" });
     });
     mocks.execFile.mockImplementation((_file: string, _args: readonly string[], _options: unknown, callback: (error: Error | null, stdout: string, stderr: string) => void) => {
-      callback(null, "Ethernet\t2000000\t3000000\r\n", "");
+      callback(null, "Ethernet\t9007199254740993\t3000000\r\n", "");
     });
 
     expect(await runTrafficSamplingWorkerOnce("test")).toBe(true);
 
     expect(mocks.trafficSnapshotCreate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ source: "local", serverId: null, iface: "Ethernet" }) }),
+      expect.objectContaining({ data: expect.objectContaining({
+        source: "local", serverId: null, iface: "Ethernet", rxBytes: BigInt("9007199254740993"), txBytes: BigInt(3000000),
+      }) }),
     );
     expect(mocks.completeJob).toHaveBeenCalledWith("job1", expect.any(String), expect.objectContaining({ localSampled: true }), 1);
   });

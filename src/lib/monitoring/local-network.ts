@@ -10,6 +10,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 import { parseNetworkDeviceStats, type NetworkDeviceStats } from "./traffic";
+import { parseDeviceCounters } from "./counters";
 import { isWindows } from "@/lib/runtime/platform-paths";
 
 const WINDOWS_CACHE_TTL_MS = 2_000;
@@ -50,10 +51,8 @@ async function collectWindowsNetworkAdapters(): Promise<NetworkDeviceStats[]> {
 		for (const line of output.split(/\r?\n/)) {
 			const [iface, rx, tx] = line.split("\t");
 			if (!iface || rx === undefined || tx === undefined) continue;
-			const rxBytes = Number(rx);
-			const txBytes = Number(tx);
-			if (!Number.isFinite(rxBytes) || !Number.isFinite(txBytes)) continue;
-			rows.push({ iface: iface.trim(), rxBytes, txBytes });
+			const counters = parseDeviceCounters(iface.trim(), rx, tx);
+			if (counters) rows.push(counters);
 		}
 	} catch {
 		// Keep rows empty: an unavailable reading must not break monitoring.

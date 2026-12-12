@@ -113,7 +113,7 @@ function Rates({ rx, tx, t, stacked }: { rx: number | null | undefined; tx: numb
 	return <Pair down={formatIecRate(rx)} up={formatIecRate(tx)} t={t} stacked={stacked} />;
 }
 
-function Volumes({ rx, tx, t, stacked }: { rx: number | null | undefined; tx: number | null | undefined; t: T; stacked?: boolean }) {
+function Volumes({ rx, tx, t, stacked }: { rx?: PublicBoardSummary["periodRxBytes"]; tx?: PublicBoardSummary["periodTxBytes"]; t: T; stacked?: boolean }) {
 	return <Pair down={formatIecBytes(rx)} up={formatIecBytes(tx)} t={t} stacked={stacked} />;
 }
 

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { serializeBigInt } from "@/lib/format/bigint-json";
 import { AI_OPS_LOG_RETENTION_KEEP, AI_OPS_SCAN_JOB_TYPE, type AiOpsRecommendedAction } from "./types";
 
 // Sample workers retain 50 runs. For other types retain the largest worker history (200).
@@ -16,7 +17,7 @@ export async function planJobCleanup(cutoff: Date) {
 	const candidates = await prisma.$queryRaw<Array<{ id: string; excess: bigint }>>`
 		SELECT id, count(*) OVER () AS excess FROM (${excessCompletedJobs(cutoff)}) excess_jobs
 		ORDER BY "updatedAt", id LIMIT 1000`;
-	return { count: Number(candidates[0]?.excess ?? 0), cutoff: cutoff.toISOString(), ids: candidates.map(({ id }) => id) };
+	return { count: serializeBigInt(candidates[0]?.excess ?? 0), cutoff: cutoff.toISOString(), ids: candidates.map(({ id }) => id) };
 }
 
 export async function pruneReviewedJobs(tx: Prisma.TransactionClient, scope: NonNullable<AiOpsRecommendedAction["cleanup"]>) {

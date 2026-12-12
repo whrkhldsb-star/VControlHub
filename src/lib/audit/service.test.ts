@@ -40,6 +40,14 @@ describe("writeAuditLog", () => {
     await writeAuditLog({ actorType: "USER", action: "login.failed", detail: { username: "ab\u0000cd", nested: { note: ["x\u0000"] } } });
     expect(mockPrisma.auditLog.create.mock.calls[0]![0].data.detail).toEqual({ username: "ab\uFFFDcd", nested: { note: ["x\uFFFD"] } });
   });
+
+  it("normalizes nested integer fields before writing the JSON column", async () => {
+    const detail = { bytes: [BigInt(-7), BigInt("9007199254740993")], nested: { label: "x\u0000" } };
+    await writeAuditLog({ actorType: "SYSTEM", action: "system.export", detail });
+    expect(mockPrisma.auditLog.create.mock.lastCall![0].data.detail).toEqual({
+      bytes: [-7, "9007199254740993"], nested: { label: "x\uFFFD" },
+    });
+  });
 });
 
 describe("listAuditLogs", () => {

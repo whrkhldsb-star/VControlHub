@@ -13,6 +13,13 @@ describe("traffic quota", () => {
 		expect(quotaCountedBytes("out", null, 10)).toBe(10);
 	});
 
+	it("calculates quota usage from decimal volumes without concatenation or rounding the byte count", () => {
+		expect(quotaCountedBytes("sum", "9007199254740993", 2)).toBe("9007199254740995");
+		expect(quotaCountedBytes("max", "9007199254740992", "9007199254740993")).toBe("9007199254740993");
+		expect(quotaCountedBytes("in", "9007199254740993", null)).toBe("9007199254740993");
+		expect(quotaUsagePercent("sum", "9007199254740993", "9007199254740993", "36028797018963972")).toBe(50);
+	});
+
 	it("reports usage of the limit, over 100 when exceeded, and nothing without a limit", () => {
 		expect(quotaUsagePercent("sum", 50, 50, 200)).toBe(50);
 		expect(quotaUsagePercent("sum", 150, 100, 200)).toBe(125);

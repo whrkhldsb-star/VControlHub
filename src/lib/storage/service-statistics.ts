@@ -2,6 +2,7 @@ import { noRecycledAncestorSql } from "./archive-access";
 import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { serializeBigInt } from "@/lib/format/bigint-json";
 import { readableStorageScopeSql, type ReadableStorageScope } from "./readable-scope";
 import {
   ARCHIVE_MIME_TYPES,
@@ -60,10 +61,10 @@ export async function getFileIndexStatistics(nodeIds: string[], readable?: Reada
   `);
   return row
     ? {
-        totalEntries: Number(row.totalEntries),
-        deletedEntries: Number(row.deletedEntries),
-        previewableEntries: Number(row.previewableEntries),
-        remoteDirectoryCount: Number(row.remoteDirectoryCount),
+        totalEntries: serializeBigInt(row.totalEntries),
+        deletedEntries: serializeBigInt(row.deletedEntries),
+        previewableEntries: serializeBigInt(row.previewableEntries),
+        remoteDirectoryCount: serializeBigInt(row.remoteDirectoryCount),
       }
     : empty;
 }

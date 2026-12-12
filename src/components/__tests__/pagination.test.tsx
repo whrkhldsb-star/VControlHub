@@ -2,9 +2,21 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Pagination } from "../pagination";
 
-vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
+vi.mock("@/lib/i18n/use-locale", () => ({
+  useI18n: () => ({
+    t: (key: string, range?: { start: number | string; end: number | string; total: number | string }) =>
+      range ? `${range.start}–${range.end} / ${range.total}` : key,
+  }),
+}));
 
 describe("Pagination", () => {
+  it("shows the exact one-item last page above the safe integer limit", () => {
+    render(<Pagination page={180143985094821} pageSize={50} totalItems="9007199254741001" onPageChange={vi.fn()} />);
+    expect(screen.getByText("9007199254741001–9007199254741001 / 9007199254741001")).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton")).toHaveAttribute("max", "180143985094821");
+    expect(screen.getByRole("button", { name: "common.pagination.next" })).toBeDisabled();
+  });
+
   it("disables navigation at the empty and last-page boundaries", () => {
     const onPageChange = vi.fn();
     const { rerender } = render(<Pagination page={1} pageSize={50} totalItems={0} onPageChange={onPageChange} />);

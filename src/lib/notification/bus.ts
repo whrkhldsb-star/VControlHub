@@ -19,6 +19,7 @@
  * across processes there, with no extra service.
  */
 import { config } from "@/lib/config/env";
+import { stringifyWithBigInt } from "@/lib/format/bigint-json";
 import { createLogger } from "@/lib/logging";
 
 const logger = createLogger("ws:notification-bus");
@@ -144,7 +145,7 @@ function shrinkStrings(value: unknown, max: number): unknown {
 export function pgPayload(userId: string, message: unknown): string | null {
 	for (const max of [Number.POSITIVE_INFINITY, 1_000, 200, 60]) {
 		const candidate = Number.isFinite(max) ? shrinkStrings(message, max) : message;
-		const payload = JSON.stringify({ userId, message: candidate });
+		const payload = stringifyWithBigInt({ userId, message: candidate });
 		if (Buffer.byteLength(payload) <= PG_PAYLOAD_LIMIT) return payload;
 	}
 	logger.warn("notification bus message too large for NOTIFY; not pushed", { userId, type: (message as { type?: string } | null)?.type });
@@ -262,7 +263,7 @@ export function getNotificationBus(): NotificationBus {
 					// returning quietly skipped the local delivery below, and this
 					// instance's own sockets got nothing.
 					if (!publisher) throw new Error("Redis publisher unavailable");
-					return publisher.publish(NOTIFICATION_BUS_CHANNEL, JSON.stringify({ userId, message }));
+					return publisher.publish(NOTIFICATION_BUS_CHANNEL, stringifyWithBigInt({ userId, message }));
 				})
 				.catch((error: unknown) => {
 					logger.warn("notification bus publish failed; delivering locally", {

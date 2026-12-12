@@ -3,8 +3,7 @@
  *
  * Responsibilities (in order):
  *   1. Sentry server-side init (APM / error tracking).
- *   2. BigInt JSON serialization patch (must load before any JSON.stringify
- *      touches a prisma BigInt column).
+ *   2. Prime settings used by synchronous callers.
  *   3. Start durable-job workers via the central lifecycle orchestrator.
  *      Production systemd disables this in the web process and runs
  *      `dist/worker.js`; development keeps the convenient in-process mode.
@@ -30,10 +29,7 @@ export async function register() {
   // 1) Sentry first so subsequent boot errors are captured.
   registerServerSentry();
 
-  // 2) BigInt patch must load before any JSON serialization runs.
-  await import("./lib/bigint-patch");
-
-  // 2b) Settings read by synchronous callers (SSH host-key pin, upload
+  // 2) Settings read by synchronous callers (SSH host-key pin, upload
   //     limits …) are loaded before the first request uses them.
   try {
     const { primeSettingCaches } = await import("./lib/settings/prime");

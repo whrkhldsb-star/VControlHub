@@ -1,4 +1,6 @@
 import { config } from "@/lib/config/env";
+import { serializeBigInt } from "@/lib/format/bigint-json";
+
 type LogLevel = "debug" | "info" | "warn" | "error";
 
 type LogContext = Record<string, unknown>;
@@ -31,10 +33,7 @@ export function redactSensitiveValue(value: unknown, key = "", depth = 0): unkno
   if (value == null) return value;
   if (typeof value === "string") return redactString(value);
   if (typeof value === "number" || typeof value === "boolean") return value;
-  // JSON.stringify throws on a bigint unless the process loaded the JSON
-  // patch; a log line must never fail the operation that writes it. Same
-  // form as the patch: a number while it is exact, its digits beyond that.
-  if (typeof value === "bigint") return Number.isSafeInteger(Number(value)) ? Number(value) : value.toString();
+  if (typeof value === "bigint") return serializeBigInt(value);
   if (value instanceof Date) return value.toISOString();
   if (value instanceof Error) {
     return {

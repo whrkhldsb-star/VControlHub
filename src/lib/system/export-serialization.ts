@@ -1,4 +1,7 @@
+import { serializeBigInt } from "@/lib/format/bigint-json";
 import type { ExportMode } from "./export-types";
+
+export { stringifyWithBigInt as stringifyExportJson } from "@/lib/format/bigint-json";
 
 /** Keep nullable database dates distinct from the required manifest timestamps. */
 export function dateToISO(date: Date): string;
@@ -7,17 +10,11 @@ export function dateToISO(date: Date | null | undefined) {
   return date?.toISOString() ?? null;
 }
 
-/** Match the JSON wire format even in workers without the global BigInt patch. */
+/** Missing nullable columns are exported as explicit nulls. */
 export function exportInteger(value: bigint): number | string;
 export function exportInteger(value: bigint | null | undefined): number | string | null;
 export function exportInteger(value: bigint | null | undefined) {
-  if (value == null) return null;
-  const numeric = Number(value);
-  return Number.isSafeInteger(numeric) ? numeric : value.toString();
-}
-
-export function stringifyExportJson(value: unknown, indent?: number) {
-  return JSON.stringify(value, (_key, field: unknown) => typeof field === "bigint" ? exportInteger(field) : field, indent);
+  return serializeBigInt(value ?? null);
 }
 
 /** The standard export uses each field's wire placeholder (null, empty text or empty JSON). */

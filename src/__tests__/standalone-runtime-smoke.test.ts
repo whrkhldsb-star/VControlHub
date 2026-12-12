@@ -23,6 +23,7 @@ const bootAndStop = `
   };
   const listeners = process.listenerCount("SIGTERM");
   require(process.argv[1]);
+  assert.equal("toJSON" in BigInt.prototype, false);
   assert.ok(process.listenerCount("SIGTERM") > listeners);
   // On Windows child.kill("SIGTERM") terminates the process without running JS handlers.
   process.emit("SIGTERM", "SIGTERM");
