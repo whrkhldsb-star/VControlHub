@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 /**
- * WebDAV storage adapter over VControlHub FileEntry + LOCAL/SFTP backends.
+ * WebDAV storage adapter over VControlHub FileEntry and the node's storage driver.
  *
  * URL shape (served by route handlers):
  *   /api/webdav/{storageNodeId}/[...path]
@@ -16,9 +16,9 @@ import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { lockStorageFileOverwrite } from "@/lib/storage/file-overwrite-lock";
-import { hasCaseInsensitiveLocalPaths, isWindowsStorageBasePath } from "@/lib/storage/path-utils";
-import { createWebDavClient, WebDavHttpError } from "@/lib/storage/webdav-client";
-import { createAgentFileClient } from "@/lib/storage/agent-file-client";
+import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
+import { getStorageDriver, getStorageDriverCapabilities, type StorageDriver } from "@/lib/storage/drivers";
+import { WebDavHttpError } from "@/lib/storage/webdav-client";
 import { WEBDAV_STAGE_PREFIX } from "@/lib/storage/staging-paths";
 import { writeFileIndex } from "@/lib/storage/file-write-index";
 import { validateStorageFileIndex } from "@/lib/storage/schema";
@@ -53,17 +53,12 @@ import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import {
-  copyStorageFile,
-  writeStorageFileFromLocalPath,
-} from "@/lib/storage/file-content";
+import { copyStorageFile, writeStorageFileFromLocalPath } from "@/lib/storage/file-content";
 import { readStorageUploadMaxBytes } from "@/lib/upload/limits";
 import { assertUploadDiskReserve, MediaUploadError } from "@/lib/upload/service";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
 import { WEBDAV_PUT_STAGING_PREFIX } from "@/lib/upload/staging";
-import {
-  createFileEntry,
-} from "@/lib/storage/service-entries";
+import { createFileEntry } from "@/lib/storage/service-entries";
 import { purgeFileEntryVersionDirectories, snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { guessContentType } from "@/lib/http/mime-types";
 import { nodeStreamToWeb } from "@/lib/http/node-to-web-stream";
@@ -112,7 +107,7 @@ export async function handleWebDavPropPatch(ctx: WebDavContext, text = ""): Prom
   const names = parseDavProperties(text, "PROPPATCH");
   await requireAccess(ctx.session, ctx.storageNodeId, ctx.relativePath, "write");
   const node = await loadNode(ctx.storageNodeId, ctx.session);
-  const caseInsensitive = isCaseInsensitiveNode(node);
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
   await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write", node.driver, caseInsensitive);
   if (ctx.relativePath) {
     const entry = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
@@ -135,7 +130,7 @@ export async function handleWebDavPropFind(
 
   await requireAccess(ctx.session, ctx.storageNodeId, ctx.relativePath, "read");
   const node = await loadNode(ctx.storageNodeId, ctx.session);
-  const caseInsensitive = isCaseInsensitiveNode(node);
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
   await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "read", node.driver, caseInsensitive);
   const items: PropFindItem[] = [];
   let listParent: string | null = null;
@@ -206,7 +201,7 @@ export async function handleWebDavGetHead(
     });
   }
   const node = await loadNode(ctx.storageNodeId, ctx.session);
-  const caseInsensitive = isCaseInsensitiveNode(node);
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
   await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "read", node.driver, caseInsensitive);
   const entry = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
   if (!entry) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
@@ -374,24 +369,25 @@ export async function handleWebDavPut(
       throw new BusinessError(storageAccessDeniedCopy(decision.reason));
     }
     putAccess = decision;
+    decision.assertHeld();
     const node = await loadNode(ctx.storageNodeId, ctx.session);
-    const caseInsensitive = isCaseInsensitiveNode(node);
-    await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write", node.driver, caseInsensitive);
+    const caseInsensitive = isCaseInsensitiveStorageNode(node);
+    await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write", node.driver, caseInsensitive, decision.assertHeld);
     await assertCanonicalWritePath(ctx.storageNodeId, ctx.relativePath, node.driver, caseInsensitive);
     const existing = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
     const physical = await statBackingObject({ storageNode: node, relativePath: ctx.relativePath });
-    const match = request.headers.get("if-match"), none = request.headers.get("if-none-match");
-    const conditional = match !== null || none !== null;
+    const conditional = request.headers.has("if-match") || request.headers.has("if-none-match");
     let expectedVersion: string | null | undefined;
     if (conditional) {
+      const capabilities = getStorageDriverCapabilities(node.driver);
       const current = physical && !physical.isDirectory
-        ? await openRepresentation(node, ctx.relativePath, { metadataOnly: node.driver === "SFTP", actorId: ctx.session.userId, teamId: ctx.session.currentTeamId })
+        ? await openRepresentation(node, ctx.relativePath, { metadataOnly: capabilities.versionStrength === "weak-stat", actorId: ctx.session.userId, teamId: ctx.session.currentTeamId })
         : null;
       try {
         if (!putConditionsPass(request.headers, Boolean(physical), current?.etag ?? null)) return new Response(null, { status: 412 });
-        if (physical && node.driver === "WEBDAV" && !current?.backingVersion) return new Response(null, { status: 412 });
+        if (physical && capabilities.conditionalReplacement === "destination-etag" && !current?.backingVersion) return new Response(null, { status: 412 });
         expectedVersion = physical ? current?.backingVersion : null;
-        if (physical && node.driver === "SFTP") expectedVersion = [physical.size, physical.lastModifiedMs].join(":");
+        if (physical && capabilities.versionStrength === "weak-stat") expectedVersion = [physical.size, physical.lastModifiedMs].join(":");
       } finally { await current?.close(); }
     }
     if (existing?.entryType === "DIRECTORY" || physical?.isDirectory) {
@@ -414,18 +410,17 @@ export async function handleWebDavPut(
 
     if (existing) {
       await snapshotFileVersionBeforeOverwrite({
-        fileEntryId: existing.id,
-        userId: ctx.session.userId,
-        reason: "UPLOAD",
-        note: "WebDAV PUT overwrite",
+        fileEntryId: existing.id, userId: ctx.session.userId, assertHeld: decision.assertHeld,
+        reason: "UPLOAD", note: "WebDAV PUT overwrite",
       }).catch(() => undefined);
     }
 
+    decision.assertHeld();
     const rollbackIndex = await writeFileIndex(payload, existing);
     let created = !physical;
     try {
       await writeStorageFileFromLocalPath(node, ctx.relativePath, temporaryPath, {
-        expectedVersion, onPublished: value => { created = value; },
+        guard: decision, expectedVersion, onPublished: value => { created = value; },
       });
     } catch (error) {
       await rollbackIndex().catch(rollbackError =>
@@ -457,7 +452,7 @@ export async function handleWebDavMkcol(ctx: WebDavContext): Promise<Response> {
     "write",
   );
   const node = await loadNode(ctx.storageNodeId, ctx.session);
-  const caseInsensitive = isCaseInsensitiveNode(node);
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
   await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write", node.driver, caseInsensitive);
   const existing = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
   if (existing) {
@@ -508,24 +503,28 @@ export async function handleWebDavDelete(
 
 async function deleteLockedWebDavEntry(ctx: WebDavContext, headers: Headers): Promise<Response> {
   const node = await loadNode(ctx.storageNodeId, ctx.session);
-  const caseInsensitive = isCaseInsensitiveNode(node);
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
   await assertNotRecycled(ctx.storageNodeId, ctx.relativePath, "write", node.driver, caseInsensitive);
   const entry = await findEntry(ctx.storageNodeId, ctx.relativePath, caseInsensitive);
   const conditional = headers.has("if-match") || headers.has("if-none-match");
   let expected: string | undefined;
-  let agentIdentity: string | undefined;
-  const agent = node.driver === "AGENT" ? createAgentFileClient(node.id) : null;
+  let renameIdentity: string | undefined;
+  let driver: StorageDriver | undefined;
   if (conditional) {
+    const capabilities = getStorageDriverCapabilities(node.driver);
     const physical = await statBackingObject({ storageNode: node, relativePath: ctx.relativePath });
     const opened = physical && !physical.isDirectory
-      ? await openRepresentation(node, ctx.relativePath, { metadataOnly: node.driver === "SFTP", actorId: ctx.session.userId, teamId: ctx.session.currentTeamId })
+      ? await openRepresentation(node, ctx.relativePath, { metadataOnly: capabilities.versionStrength === "weak-stat", actorId: ctx.session.userId, teamId: ctx.session.currentTeamId })
       : null;
     try {
       if (!putConditionsPass(headers, Boolean(physical), opened?.etag ?? null)) return new Response(null, { status: 412 });
       if (!physical) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
+      if (opened && capabilities.conditionalRename === "source-etag" && !opened.backingVersion) return new Response(null, { status: 412 });
       expected = opened?.backingVersion ?? opened?.etag;
-      if (agent && expected) agentIdentity = await agent.renameIdentity(entry?.relativePath ?? ctx.relativePath, expected);
-      if (opened && node.driver === "WEBDAV" && !opened.backingVersion) return new Response(null, { status: 412 });
+      if (expected && capabilities.conditionalRename !== "verify-staged-version") {
+        driver = getStorageDriver(node);
+        renameIdentity = await driver.renameIdentity?.(entry?.relativePath ?? ctx.relativePath, expected);
+      }
     } finally { await opened?.close(); }
   }
   if (!entry) throw new NotFoundError(t("backend.webdav.resourceNotFound"));
@@ -537,8 +536,8 @@ async function deleteLockedWebDavEntry(ctx: WebDavContext, headers: Headers): Pr
 
   // Stage the whole tree away from the live path first so a later index failure
   // can restore the original bytes instead of leaving unindexed orphans.
-  if (node.driver === "WEBDAV" && expected) {
-    try { await createWebDavClient(node).rename(entry.relativePath, stagedPath, false, undefined, expected); }
+  if (driver?.renameIfVersion && expected) {
+    try { await driver.renameIfVersion(entry.relativePath, stagedPath, expected); }
     catch (error) {
       if (error instanceof WebDavHttpError && error.status === 412) return new Response(null, { status: 412 });
       throw error;
@@ -555,9 +554,9 @@ async function deleteLockedWebDavEntry(ctx: WebDavContext, headers: Headers): Pr
   // included) and their version history go with it.
   try {
     // Verify the object actually staged. A rename preserves the local inode and SFTP snapshot bytes.
-    if (agent && agentIdentity) {
-      if (await agent.renameIdentity(stagedPath) !== agentIdentity) throw new BusinessError(apiCopy("apiCopy.files.op.changed"), undefined, 412);
-    } else if (expected && node.driver !== "WEBDAV") {
+    if (driver?.renameIdentity && renameIdentity) {
+      if (await driver.renameIdentity(stagedPath) !== renameIdentity) throw new BusinessError(apiCopy("apiCopy.files.op.changed"), undefined, 412);
+    } else if (expected && !driver?.renameIfVersion) {
       const staged = await openRepresentation(node, stagedPath);
       try {
         if ((staged.backingVersion ?? staged.etag) !== expected) throw new BusinessError(apiCopy("apiCopy.files.op.changed"), undefined, 412);
@@ -670,11 +669,6 @@ function destinationRelativePath(
  * any WebDAV write there would silently destroy them, and the row still holds
  * the unique (storageNodeId, relativePath) slot.
  */
-function isCaseInsensitiveNode(node: { driver: string; basePath?: string | null; server?: { operatingSystem?: string | null } | null }) {
-  return hasCaseInsensitiveLocalPaths(node.driver)
-    || (node.driver === "SFTP" && (node.server?.operatingSystem === "WINDOWS" || Boolean(node.basePath && isWindowsStorageBasePath(node.basePath))));
-}
-
 async function recycledRowsAt(storageNodeId: string, relativePath: string, caseInsensitive = false) {
   return prisma.fileEntry.findMany({
     where: {
@@ -789,9 +783,9 @@ export async function handleWebDavMove(
   if (!destPath)
     throw new ValidationError(t("backend.webdav.invalidDestination"));
   const node = await loadNode(ctx.storageNodeId, ctx.session);
-  const caseInsensitive = isCaseInsensitiveNode(node);
-  const windows = node.driver === "LOCAL" ? process.platform === "win32" :
-    node.server?.operatingSystem === "WINDOWS" || (node.driver === "SFTP" && isWindowsStorageBasePath(node.basePath));
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
+  const windows = caseInsensitive || (node.server?.operatingSystem === "WINDOWS" &&
+    getStorageDriverCapabilities(node.driver).transport !== "filesystem");
   const sourcePath = normalizeWebDavRelativePath(ctx.relativePath, { alreadyDecoded: true });
   const source = windows ? sourcePath.toLowerCase() : sourcePath;
   const destination = windows ? destPath.toLowerCase() : destPath;
@@ -1059,7 +1053,7 @@ export async function handleWebDavCopy(
     throw new ValidationError(t("backend.webdav.invalidDestination"));
 
   const node = await loadNode(ctx.storageNodeId, ctx.session);
-  const caseInsensitive = isCaseInsensitiveNode(node);
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
   const normalizedSource = normalizeWebDavRelativePath(ctx.relativePath, { alreadyDecoded: true });
   if (caseInsensitive ? destPath.toLowerCase() === normalizedSource.toLowerCase() : destPath === normalizedSource) {
     throw new ValidationError(t("backend.storage.copySourceDestinationMustDiffer"));
@@ -1085,7 +1079,7 @@ export async function handleWebDavCopy(
       await assertNotRecycled(ctx.storageNodeId, ctx.relativePath);
       await assertNotRecycled(ctx.storageNodeId, destPath, "write");
       if (request.headers.get("overwrite")?.toUpperCase() === "F" &&
-          (await findEntry(ctx.storageNodeId, destPath, isCaseInsensitiveNode(node)) || await statBackingObject({ storageNode: node, relativePath: destPath }))) {
+          (await findEntry(ctx.storageNodeId, destPath, caseInsensitive) || await statBackingObject({ storageNode: node, relativePath: destPath }))) {
         throw new BusinessError(t("backend.webdav.destinationExistsAndOverwriteIsF"), undefined, 412);
       }
       size = (await copyStorageFile(node, ctx.relativePath, staged, false)).size;
@@ -1121,7 +1115,8 @@ async function performWebDavCopy(input: {
   size: number;
 }): Promise<Response> {
   const { ctx, request, entry, node, destPath, staged, size: copiedSize } = input;
-  const existingDest = await findEntry(ctx.storageNodeId, destPath, isCaseInsensitiveNode(node));
+  const caseInsensitive = isCaseInsensitiveStorageNode(node);
+  const existingDest = await findEntry(ctx.storageNodeId, destPath, caseInsensitive);
   const overwrite =
     (request.headers.get("overwrite") ?? "T").toUpperCase() !== "F";
   const unindexed = existingDest ? null : await statBackingObject({ storageNode: node, relativePath: destPath });
@@ -1137,7 +1132,7 @@ async function performWebDavCopy(input: {
 
   if (unindexed?.isDirectory) throw new ConflictError(t("backend.webdav.cannotOverwriteACollectionWithAFile"));
   // A recycled file at the destination keeps its bytes there; never copy over it.
-  const recycledAtDest = existingDest ? [] : await recycledRowsAt(ctx.storageNodeId, destPath, isCaseInsensitiveNode(node));
+  const recycledAtDest = existingDest ? [] : await recycledRowsAt(ctx.storageNodeId, destPath, caseInsensitive);
   await assertRecycledBytesSafe(node, recycledAtDest);
 
   const destName = entryName(destPath);
@@ -1201,9 +1196,9 @@ async function performWebDavCopy(input: {
     } else {
       // Recycle rows without bytes still hold the unique slot.
       if (recycledAtDest.length) {
-        droppedVersionOwners = await versionOwnersAt(ctx.storageNodeId, destPath, undefined, isCaseInsensitiveNode(node));
-        await dropRowsAt(prisma, ctx.storageNodeId, destPath, undefined, isCaseInsensitiveNode(node));
-        await revokeSharesAt(prisma, ctx.storageNodeId, destPath, isCaseInsensitiveNode(node));
+        droppedVersionOwners = await versionOwnersAt(ctx.storageNodeId, destPath, undefined, caseInsensitive);
+        await dropRowsAt(prisma, ctx.storageNodeId, destPath, undefined, caseInsensitive);
+        await revokeSharesAt(prisma, ctx.storageNodeId, destPath, caseInsensitive);
       }
       await createFileEntry({
         storageNodeId: ctx.storageNodeId,

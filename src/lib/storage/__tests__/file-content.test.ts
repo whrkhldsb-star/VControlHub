@@ -1,11 +1,12 @@
 import path from "node:path";
+import { Readable } from "node:stream";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const { agentCommand, sftpLstatMock, sftpReadFileMock, sftpWriteFileMock, sftpUnlinkMock, connectMock, sftpStatMock, sftpMkdirMock } = vi.hoisted(() => {
-	const sftpReadFileMock = vi.fn();
+const { agentCommand, sftpLstatMock, sftpReadStreamMock, sftpWriteFileMock, sftpUnlinkMock, connectMock, sftpStatMock, sftpMkdirMock } = vi.hoisted(() => {
+	const sftpReadStreamMock = vi.fn();
 	const sftpWriteFileMock = vi.fn();
 	const sftpUnlinkMock = vi.fn();
 	const sftpStatMock = vi.fn((remotePath: string, callback: (error?: Error | null) => void) => {
@@ -13,7 +14,7 @@ const { agentCommand, sftpLstatMock, sftpReadFileMock, sftpWriteFileMock, sftpUn
 	});
 	const sftpMkdirMock = vi.fn((_remotePath: string, callback: (error?: Error | null) => void) => callback(null));
 	const connectMock = vi.fn();
-	return { agentCommand: vi.fn(), sftpLstatMock: vi.fn(), sftpReadFileMock, sftpWriteFileMock, sftpUnlinkMock, connectMock, sftpStatMock, sftpMkdirMock };
+	return { agentCommand: vi.fn(), sftpLstatMock: vi.fn(), sftpReadStreamMock, sftpWriteFileMock, sftpUnlinkMock, connectMock, sftpStatMock, sftpMkdirMock };
 });
 
 vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: agentCommand }));
@@ -33,7 +34,7 @@ vi.mock("ssh2", async () => {
 		}
 		sftp(callback: (error: Error | null, sftp?: unknown) => void) {
 			callback(null, {
-				readFile: sftpReadFileMock,
+				createReadStream: sftpReadStreamMock,
 				writeFile: sftpWriteFileMock,
 				unlink: sftpUnlinkMock,
 				stat: sftpStatMock,
@@ -113,14 +114,15 @@ describe("storage file content helpers", () => {
 	});
 
 	it("reads and writes SFTP files through resolved server credentials", async () => {
-		sftpReadFileMock.mockImplementation((_remotePath: string, callback: (error: Error | null, data?: Buffer) => void) => callback(null, Buffer.from("remote")));
+		sftpReadStreamMock.mockImplementation(() => Readable.from([Buffer.from("remote")]));
 		sftpWriteFileMock.mockImplementation((_remotePath: string, _buffer: Buffer, callback: (error?: Error | null) => void) => callback(null));
 
 		await expect(readStorageFileBuffer(sftpNode(), "gallery/source.png")).resolves.toEqual(Buffer.from("remote"));
 		await expect(writeStorageFileBuffer(sftpNode(), "gallery/upload.png", Buffer.from("upload"))).resolves.toBe("/srv/media/gallery/upload.png");
 
 		expect(connectMock).toHaveBeenCalledWith(expect.objectContaining({ host: "127.0.0.1", username: "root", password: "secret", hostVerifier: expect.any(Function) }));
-		expect(sftpReadFileMock).toHaveBeenCalledWith("/srv/media/gallery/source.png", expect.any(Function));
+		expect(sftpReadStreamMock).toHaveBeenCalledWith("/srv/media/gallery/source.png");
+		await expect(readStorageFileBuffer(sftpNode(), "gallery/source.png", 3)).rejects.toMatchObject({ status: 422 });
 		expect(writeRemoteFile).toHaveBeenCalledWith(expect.objectContaining({
 			remotePath: "/srv/media/gallery/upload.png", root: { path: "/srv/media", windows: false }, content: Buffer.from("upload"),
 		}));

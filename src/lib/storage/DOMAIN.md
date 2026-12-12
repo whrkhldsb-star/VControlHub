@@ -13,13 +13,23 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
 | `path-utils.ts`, `managed-path.ts`, `open-local-file.ts` | LOCAL path validation and containment; opening a file and checking what was opened |
 | `remote-containment.ts`, `remote-path.ts`, `ssh-credentials.ts`, `sftp-node.ts` | SFTP containment, credentials and host-key pin, team-scoped node loading |
 | `agent-file-client.ts`, `agent-file-queue.ts`, `webdav-client.ts` | AGENT and WebDAV clients (`createRemoteStorageClient`) |
-| `fs-backend.ts`, `file-content.ts` | Two per-driver adapters (`*BackingObject`, `StorageFile*`): most driver branching lives here |
+| `drivers/capabilities.ts`, `drivers/index.ts` | Browser-safe driver metadata and the server registry for node-bound `StorageDriver` implementations |
+| `fs-backend.ts`, `file-content.ts` | Backing-object and content entry points, including node loading and download routes |
 | `access-control.ts`, `quota-policy.ts`, `readable-scope.ts` | The authorization gate, path grants, quota, listing scope |
 | `mutation-lock.ts`, `operation-lock.ts`, `file-overwrite-lock.ts` | Advisory-lock rules |
 | `archive-access.ts`, `recycled-backing.ts`, `file-versions.ts` | Recycle bin and permanent purge; version snapshots, restore, retention |
 | `resumable-upload.ts`, `upload-target.ts`, `file-write-index.ts`, `reconcile-buffer-write.ts` | Upload finalization; index-first writes with rollback |
 | `sync-reconcile.ts`, `local-sync.ts`, `sftp-sync.ts`, `webdav-sync.ts` | Directory sync into the index |
 | `service-nodes.ts`, `service-entries.ts` | Node CRUD, re-root and unmount; index entries |
+
+## StorageDriver contract
+
+- Browser callers import `storageDriverCapabilities` and `isStorageDriverName` from `drivers/capabilities.ts`. These are serializable defaults for the configured driver. The server registry imports filesystem, SSH and database code and also runs in standalone workers.
+- For I/O call `getStorageDriver(node)` after loading the authorized node. Keep the result within the operation. Its `capabilities` describe the effective transport. A server with Agent management and usable SSH credentials uses SSH. Only resolved Agent-only credentials select the bounded Linux command transport. That transport keeps SFTP paths, root checks, weak size/mtime versions and download route. A paired AGENT node uses its own root identity, versioned chunks and publication protocol.
+- Drivers own containment, transport credentials, health probes, file operations and publication. Callers own authorization, locks, quota, the index and the recovery journal. `stat` returns null for confirmed absence and propagates other failures. `stream` takes an inclusive range, reports the full size and transfers cleanup to the caller through `close()`. Recovery moves refuse occupied destinations.
+- Use `publish` for a staged local source. An omitted `expectedVersion` selects normal backend behaviour, null requires an absent destination, and a string pins the recorded version. LOCAL verifies the moved object's identity. SFTP checks weak metadata before rename and can restore a backup when POSIX rename is unavailable. WebDAV uses destination ETags for replacement. The file Agent checks a version at publish time. A raw backing write provides none of these caller-supplied conditions.
+- Preserve `guard.signal` through streaming and `guard.assertHeld` through the publication handoff. Await `beforePublish` immediately before the first public mutation and recheck ownership afterwards. `onPublished` reports a confirmed create or replacement. `onVersion` can describe the stage and never proves publication. A same-filesystem LOCAL publish can consume the supplied source.
+- For conditional WebDAV DELETE, use `renameIfVersion` when the provider can guard the source MOVE. A file Agent supplies a rename-stable identity via `renameIdentity`. Otherwise verify the staged representation before removing index rows.
 
 ## Invariants
 
@@ -57,11 +67,12 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
 
 ## How to change it
 
-- **Driver-specific behaviour.** Today it is a branch in `fs-backend.ts` / `file-content.ts` and wherever else the driver is compared. The target is a `StorageDriver` interface with capability flags in `src/lib/storage/drivers/`, the only place allowed to compare driver names. The ratchet `legacy.storageDriverBranches` (357 at its introduction) may only go down. When you touch a driver branch, move it behind that interface instead of adding another.
+- **Driver-specific behaviour.** Add the capability metadata, implementation and registry entry in `drivers/`. Compare driver names only there. Migrate remaining branches to the contract as callers change. The ratchet `legacy.storageDriverBranches` tracks the remaining comparisons.
 - **A new file operation** must check access with `assertStorageAccess`, take the locks from invariant 6, respect the recycle bin, snapshot a version before overwriting, and update the index while it holds the lock.
 
 ## Tests
 
+- `drivers/__tests__/drivers.test.ts` exercises the shared contract across all four drivers and both SFTP transports.
 - Unit tests in `src/lib/storage/__tests__/`: `path-utils`, `remote-containment.process` (real symlinks over SSH, Agent and LOCAL), `access-control`, `file-versions`, `ssh-credentials`, `sftp-node`, `webdav-security`, `archive-access-recycle`, `fs-backend.local`, `local-move-recovery`.
 - Integration tests (run with `RUN_DATABASE_INTEGRATION_TESTS=1`):
   - `quota-overwrite`, `restore-capacity`, `upload-content-concurrency`, `resumable-finalization` (including actual PostgreSQL disconnects before and after publication), `checksum-follows-content`, `sftp-sync-prune`, `delete-node-media`, `default-node-race`, `archive-access`, `agent-file-queue`;
@@ -69,11 +80,10 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
 
 ## Known debt (do not copy)
 
-- **Two per-driver adapters**, `fs-backend.ts` and `file-content.ts`. `createRemoteStorageClient` covers only WEBDAV and AGENT, and their `delete` signatures differ. `file-content.ts` opens SSH connections inline.
-- **Driver comparisons** are spread across the domain and its callers: `service-nodes.ts` 35, `file-content.ts` 28, `fs-backend.ts` 26, `webdav/handler.ts` 11, `src/app/files/file-entry-utils.ts` 11, `files/copy-operation.ts` 8.
+- **Driver comparisons** remain in other storage consumers, including `src/app/files/file-entry-utils.ts` and `files/copy-operation.ts`.
 - **Path rules differ.** LOCAL refuses `..`, but `normalizeRemoteRelativePath` collapses `a/../b` to `b`.
 - **Duplicates.** The WebDAV config schemas use `url` in `schema.ts` and `endpoint` in `webdav-credentials.ts`.
-- **Stale comments** in `service.ts` (call-site list), `fs-backend.ts` ("Other drivers throw") and `file-versions.ts` ("LOCAL + SFTP").
+- **Stale comments** in `service.ts` (call-site list) and `file-versions.ts` ("LOCAL + SFTP").
 - **Misleading names.** `src/app/api/storage/local/route.ts` serves all four drivers. `src/app/api/storage/sftp-ops/route.ts` is 757 lines.
 - **Mutual imports** with `auth`, `files`, `image-bed`, `job`, `media`, `settings`, `ssh`, `upload` and `workers` (`cycles.mutualPairs`). Do not add more.
-- **Files over 500 lines**, capped by `size.oversizedFiles`: `service-nodes.ts`, `file-content.ts`, `service-entries.ts`, `file-versions.ts`, `offsite/s3-client.ts`, `access-control.ts`, `sftp-sync.ts`, `thumbnail-response.ts`, `fs-backend.ts`.
+- **Files over 500 lines**, capped by `size.oversizedFiles`: `service-nodes.ts`, `service-entries.ts`, `file-versions.ts`, `offsite/s3-client.ts`, `access-control.ts`, `sftp-sync.ts`, `thumbnail-response.ts`.

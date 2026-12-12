@@ -1,7 +1,3 @@
-import { constants as fsConstants } from "node:fs";
-import { createRemoteStorageClient } from "./agent-file-client";
-import { access, stat } from "node:fs/promises";
-
 import type { SessionPayload } from "@/lib/auth/session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { activeCustomerTeamWhere, isGlobalTeamManager, seesAllCustomers, serverProfileTeamWhere, serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
@@ -10,13 +6,12 @@ import { isUniqueViolation, prisma } from "@/lib/db";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { BusinessError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
-import { listRemoteDirectory } from "@/lib/ssh/client";
 import { isUnsafePublicHttpHost, normalizePublicBaseUrl } from "@/lib/storage/direct-access-url";
 import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
-import { normalizeRemotePath } from "@/lib/storage/remote-path";
 import { purgeStorageNodeVersionBlobs } from "@/lib/storage/file-versions";
-import { resolveStorageSshCredentials, resolveStorageSshPort } from "@/lib/storage/ssh-credentials";
-import { expandStorageBasePath, localBasePathBelongsToTenant } from "@/lib/storage/path-utils";
+import { resolveStorageSshPort } from "@/lib/storage/ssh-credentials";
+import { getStorageDriver, isStorageDriverName, storageDriverCapabilities } from "./drivers";
+import { localBasePathBelongsToTenant } from "@/lib/storage/path-utils";
 import { sameStorageRoot, storageRootMatch, type StorageRoot } from "./node-root";
 import { decrypt, encrypt } from "@/lib/crypto/service";
 
@@ -252,28 +247,12 @@ export async function checkStorageNodeHealth(
   let transport: "Agent" | "SFTP" | null = null;
 
   try {
-    if (node.driver === "LOCAL") {
-      const expandedBasePath = expandStorageBasePath(node.basePath);
-      const baseStat = await stat(expandedBasePath);
-      if (!baseStat.isDirectory()) {
-        throw new BusinessError(t("backend.storage.localRootNotDir"));
-      }
-      await access(expandedBasePath, fsConstants.R_OK | fsConstants.W_OK);
-    } else if (node.driver === "SFTP") {
-      const credentials = resolveStorageSshCredentials(node);
-      transport = credentials.agentServerId && !credentials.password && !credentials.privateKey ? "Agent" : "SFTP";
-      await listRemoteDirectory({
-        ...credentials,
-        remotePath: normalizeRemotePath(node.basePath, ""),
-      });
-    } else if (node.driver === "WEBDAV" || node.driver === "AGENT") {
-      if (node.driver === "AGENT") transport = "Agent";
-      // A probe of the root: reachable, authenticated, and a collection.
-      const root = await createRemoteStorageClient(node as Parameters<typeof createRemoteStorageClient>[0]).stat("");
-      if (!root?.isDirectory) throw new BusinessError(t("backend.storage.webdavRootMissing"));
+    if (isStorageDriverName(node.driver)) {
+      const driver = getStorageDriver(node);
+      transport = driver.healthTransport;
+      await driver.probe(t);
     } else {
       healthStatus = "UNKNOWN";
-      lastHealthError = null;
     }
   } catch (error) {
     healthStatus = "UNHEALTHY";
@@ -316,22 +295,25 @@ export async function createStorageNode(
   session?: TeamSession | null,
 ) {
   const payload = createStorageNodeSchema.parse(input);
+  const capabilities = storageDriverCapabilities[payload.driver];
+  const ssh = capabilities.serverBinding === "ssh";
+  const fileShare = capabilities.serverBinding === "file-share";
 
-  if (session && !isGlobalTeamManager(session) && payload.driver === "LOCAL" &&
+  if (session && !isGlobalTeamManager(session) && capabilities.transport === "filesystem" &&
       (!session.currentTeamId || !localBasePathBelongsToTenant(payload.basePath, session.currentTeamId))) {
     throw new ValidationError(t("backend.storage.localPathOutsideCustomer"));
   }
 
   // The schema already refuses this; said again here so no caller can store an SFTP node without the
   // server its SSH credentials come from.
-  if (payload.driver === "SFTP" && !payload.serverId) {
+  if (ssh && !payload.serverId) {
     throw new ValidationError(t("backend.storage.sftpNeedsServer"));
   }
 
   await assertServerInTeamScope(payload.serverId, session);
   await assertServersManageableForStorage([payload.serverId], session);
-  if (payload.driver === "SFTP") await assertCustomerSftpHostAllowed(payload.host, session);
-  if (payload.serverId && payload.driver !== "AGENT") {
+  if (ssh) await assertCustomerSftpHostAllowed(payload.host, session);
+  if (payload.serverId && !fileShare) {
     const existingServerNode = await prisma.storageNode.findUnique({
       where: { serverId: payload.serverId },
       select: { id: true },
@@ -352,7 +334,7 @@ export async function createStorageNode(
     storageNode = await prisma.$transaction(async (tx) => {
       if (payload.isDefault) await lockForTransaction(tx, "storage-node-default", teamData.teamId ?? "platform");
       if (payload.serverId) await lockStorageServer(tx, payload.serverId, teamData.teamId ?? null);
-      if (payload.driver === "AGENT" && !await tx.server.findFirst({
+      if (fileShare && !await tx.server.findFirst({
         where: { id: payload.serverId, teamId: teamData.teamId ?? null, managementMode: "AGENT", enabled: true },
         select: { id: true },
       })) throw new ValidationError(t("backend.fileAgent.binding"));
@@ -362,12 +344,12 @@ export async function createStorageNode(
           driver: payload.driver,
           basePath: payload.basePath,
           isDefault: payload.isDefault,
-          host: payload.driver === "SFTP" ? payload.host : null,
-          port: payload.driver === "SFTP" ? payload.port : null,
-          username: payload.driver === "SFTP" ? payload.username : null,
-          webdavConfigEncrypted: payload.driver === "WEBDAV" && payload.webdavConfig
+          host: ssh ? payload.host : null,
+          port: ssh ? payload.port : null,
+          username: ssh ? payload.username : null,
+          webdavConfigEncrypted: capabilities.rootIdentity === "endpoint-config" && payload.webdavConfig
             ? encryptWebdavConfig(payload.webdavConfig) : null,
-          serverId: payload.driver === "AGENT" ? null : payload.serverId,
+          serverId: fileShare ? null : payload.serverId,
           directAccessMode: payload.directAccessMode,
           publicBaseUrl: normalizePublicBaseUrl(payload.publicBaseUrl),
           directAccessExpiresSeconds: payload.directAccessExpiresSeconds,
@@ -375,7 +357,7 @@ export async function createStorageNode(
         },
         include: STORAGE_NODE_SERVER_INCLUDE,
       });
-      if (payload.driver === "AGENT") {
+      if (fileShare) {
         await tx.agentFileShare.create({ data: { storageNodeId: created.id, serverId: payload.serverId!, teamId: created.teamId } });
       }
       await ensureDefaultNodeState(payload.isDefault, created.teamId, created.id, tx);
@@ -432,13 +414,17 @@ export async function updateStorageNode(
 
   const nextDriver = payload.driver ?? current.driver;
   const driverChanged = nextDriver !== current.driver;
-  if ((driverChanged && (current.driver === "AGENT" || nextDriver === "AGENT"))
-      || (nextDriver === "AGENT" && ((payload.basePath && payload.basePath !== "/") || payload.serverId && current.agentFileShare && payload.serverId !== current.agentFileShare.serverId))) {
+  const capabilities = storageDriverCapabilities[nextDriver];
+  const ssh = capabilities.serverBinding === "ssh";
+  const fileShare = capabilities.serverBinding === "file-share";
+  const endpointConfig = capabilities.rootIdentity === "endpoint-config";
+  if ((driverChanged && (storageDriverCapabilities[current.driver].serverBinding === "file-share" || fileShare))
+      || (fileShare && ((payload.basePath && payload.basePath !== "/") || payload.serverId && current.agentFileShare && payload.serverId !== current.agentFileShare.serverId))) {
     throw new ValidationError(t("backend.fileAgent.separateDrive"));
   }
   // Apply driver-specific constraints even when PATCH omitted the driver.
   updateStorageNodeSchema.parse({ ...payload, driver: nextDriver });
-  const webdavConfigEncrypted = nextDriver === "WEBDAV"
+  const webdavConfigEncrypted = endpointConfig
     ? payload.webdavConfig
       ? encryptWebdavConfig(payload.webdavConfig, driverChanged ? null : current.webdavConfigEncrypted)
       : driverChanged || !current.webdavConfigEncrypted
@@ -448,7 +434,7 @@ export async function updateStorageNode(
   if (current.isDefault && payload.isDefault === false) {
     throw new BusinessError(t("backend.storage.defaultMustBeReplacedFirst"));
   }
-  if (current.isDefault && nextDriver !== current.driver) {
+  if (current.isDefault && driverChanged) {
     throw new BusinessError(t("backend.storage.defaultDriverLocked"));
   }
   const nextServerId =
@@ -463,22 +449,22 @@ export async function updateStorageNode(
   const nextUsername =
     payload.username === undefined ? (driverChanged ? null : current.username) : payload.username;
 
-  if (nextDriver === "SFTP" && !nextServerId) {
+  if (ssh && !nextServerId) {
     // Rows saved before a server was required stay listable and renamable, but they cannot be pointed
     // at another host, and no other node can become one, without the server that supplies the credentials.
-    const legacyUnbound = current.driver === "SFTP" && !current.serverId && Boolean(current.host);
-    const hostUntouched = !driverChanged && (nextHost ?? null) === (current.host ?? null);
+    const legacyUnbound = !driverChanged && !current.serverId && Boolean(current.host);
+    const hostUntouched = (nextHost ?? null) === (current.host ?? null);
     if (!legacyUnbound || !hostUntouched) {
       throw new ValidationError(t("backend.storage.sftpNeedsServer"));
     }
   }
-  if (session && !isGlobalTeamManager(session) && nextDriver === "LOCAL" &&
+  if (session && !isGlobalTeamManager(session) && capabilities.transport === "filesystem" &&
       (driverChanged || (payload.basePath !== undefined && payload.basePath !== current.basePath)) &&
       (!session.currentTeamId || !localBasePathBelongsToTenant(payload.basePath ?? current.basePath, session.currentTeamId))) {
     throw new ValidationError(t("backend.storage.localPathOutsideCustomer"));
   }
-  const nextAccessMode = nextDriver === "WEBDAV" ? "PROXY" : payload.directAccessMode ?? (driverChanged ? "PROXY" : current.directAccessMode);
-  const nextPublicBaseUrl = nextDriver === "WEBDAV" || driverChanged ? null : payload.publicBaseUrl === undefined
+  const nextAccessMode = endpointConfig ? "PROXY" : payload.directAccessMode ?? (driverChanged ? "PROXY" : current.directAccessMode);
+  const nextPublicBaseUrl = endpointConfig || driverChanged ? null : payload.publicBaseUrl === undefined
     ? current.publicBaseUrl : normalizePublicBaseUrl(payload.publicBaseUrl);
   if (nextAccessMode !== "PROXY" && !nextPublicBaseUrl) {
     throw new ValidationError(t("backend.storage.urlRequired"));
@@ -491,23 +477,23 @@ export async function updateStorageNode(
   const nextRoot: StorageRoot = {
     driver: nextDriver,
     basePath: payload.basePath ?? current.basePath,
-    host: nextDriver === "SFTP" ? nextHost ?? null : null,
-    port: nextDriver === "SFTP" ? nextPort : null,
-    username: nextDriver === "SFTP" ? nextUsername : null,
+    host: ssh ? nextHost ?? null : null,
+    port: ssh ? nextPort : null,
+    username: ssh ? nextUsername : null,
     webdavConfigEncrypted,
-    serverId: nextDriver === "WEBDAV" || nextDriver === "AGENT" ? null : nextServerId ?? null,
+    serverId: endpointConfig || fileShare ? null : nextServerId ?? null,
   };
   const rootChanged = !sameStorageRoot(current, nextRoot) ||
-    (nextDriver === "AGENT" && !current.agentFileShare && Boolean(payload.serverId));
+    (fileShare && !current.agentFileShare && Boolean(payload.serverId));
   if (rootChanged) {
     // Re-rooting, rebinding or unbinding a server-backed node: both the old and
     // the new server must be editable by a customer caller.
     await assertServersManageableForStorage([
       current.serverId, current.agentFileShare?.serverId, nextRoot.serverId,
-      nextDriver === "AGENT" ? payload.serverId : null,
+      fileShare ? payload.serverId : null,
     ], session);
   }
-  if (nextRoot.driver === "SFTP" && nextRoot.host && (driverChanged || nextRoot.host !== current.host)) {
+  if (ssh && nextRoot.host && (driverChanged || nextRoot.host !== current.host)) {
     await assertCustomerSftpHostAllowed(nextRoot.host, session);
   }
 
@@ -518,7 +504,7 @@ export async function updateStorageNode(
     updated = await prisma.$transaction(async (tx) => {
       if (payload.isDefault) await lockForTransaction(tx, "storage-node-default", current.teamId ?? "platform");
       if (rootChanged) await lockForTransaction(tx, "storage-editable", current.id + ":");
-      const nextServer = nextServerId && nextDriver === "SFTP" ? await lockStorageServer(tx, nextServerId, current.teamId) : null;
+      const nextServer = nextServerId && ssh ? await lockStorageServer(tx, nextServerId, current.teamId) : null;
       const resetGateway = rootChanged && (current.server?.operatingSystem === "WINDOWS" || nextServer?.operatingSystem === "WINDOWS");
       const claimed = await tx.storageNode.updateMany({
         where: { ...(session ? teamWhere(session) : {}), id: payload.storageNodeId, teamId: current.teamId,
@@ -544,7 +530,7 @@ export async function updateStorageNode(
         await tx.fileEntry.updateMany({ where: { storageNodeId: current.id, isDeleted: true, deletedAgentRoot: null },
           data: { deletedAgentRoot: "retired-root" } });
       }
-      if (nextDriver === "AGENT" && !current.agentFileShare && payload.serverId) {
+      if (fileShare && !current.agentFileShare && payload.serverId) {
         const server = await tx.server.findFirst({
           where: { id: payload.serverId, teamId: current.teamId, enabled: true, managementMode: "AGENT" },
           select: { id: true },
@@ -653,6 +639,10 @@ function storageListWhere(session: TeamSession, operation: "read" | "write"): Pr
   };
 }
 
+const sshBoundDrivers = Object.values(storageDriverCapabilities)
+  .filter(capabilities => capabilities.serverBinding === "ssh")
+  .map(capabilities => capabilities.driver);
+
 type CompactPage = { compact: true; id?: string; after?: string; take?: number; driver?: "LOCAL" | "SFTP"; picker?: boolean };
 
 function compactNodes(session: TeamSession, operation: "read" | "write", page: CompactPage) {
@@ -660,7 +650,7 @@ function compactNodes(session: TeamSession, operation: "read" | "write", page: C
     where: { AND: [storageListWhere(session, operation), activeCustomerTeamWhere(session),
       ...(page.id ? [{ id: page.id }] : []), ...(page.after ? [{ id: { gt: page.after } }] : []),
       ...(page.driver ? [{ driver: page.driver }] : []), ...(page.picker ? [{ OR: [
-        { driver: { not: "SFTP" as const } }, { serverId: { not: null } }, { host: { not: null } },
+        { driver: { notIn: sshBoundDrivers } }, { serverId: { not: null } }, { host: { not: null } },
       ] }] : [])] },
     orderBy: { id: "asc" }, take: Math.min(501, page.take ?? 500),
     select: { id: true, driver: true, name: true, basePath: true, serverId: true, host: true, server: { select: { name: true } } },

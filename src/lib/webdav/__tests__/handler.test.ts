@@ -97,8 +97,10 @@ vi.mock("@/lib/storage/access-control", () => ({
     const releaseOverwrite = input.sourcePath !== undefined
       ? await mocks.lockStorageFileOverwrite(input.storageNodeId, input.relativePath, input.sourcePath)
       : await mocks.lockStorageFileOverwrite(input.storageNodeId, input.relativePath);
-    if (decision.releaseQuotaGuard) return decision;
-    return Object.assign(decision, { releaseQuotaGuard: releaseOverwrite });
+    decision.signal ??= new AbortController().signal;
+    decision.assertHeld ??= () => decision.signal.throwIfAborted();
+    decision.releaseQuotaGuard ??= releaseOverwrite;
+    return decision;
   },
   releaseStorageQuotaGuard: mocks.releaseStorageQuotaGuard,
 }));
@@ -212,12 +214,7 @@ describe("webdav handlers", () => {
     mocks.createManagedFolder.mockResolvedValue({ created: true });
     mocks.assertStorageAccess.mockResolvedValue({ allowed: true });
     mocks.releaseStorageQuotaGuard.mockResolvedValue(undefined);
-    mocks.storageNodeFindFirst.mockResolvedValue({
-      id: "n1",
-      name: "docs",
-      driver: "LOCAL",
-      basePath: "/srv/docs",
-    });
+    mocks.storageNodeFindFirst.mockResolvedValue({ id: "n1", name: "docs", driver: "LOCAL", basePath: "/srv/docs" });
     mocks.snapshotFileVersionBeforeOverwrite.mockResolvedValue(undefined);
     mocks.fileEntryDeleteMany.mockResolvedValue({ count: 1 });
     mocks.indexCreate.mockResolvedValue({ id: "created", updatedAt: new Date(1) });
@@ -534,6 +531,7 @@ describe("webdav handlers", () => {
       });
       expect(mocks.releaseStorageQuotaGuard).toHaveBeenCalledTimes(2);
       expect(mocks.releaseStorageQuotaGuard).toHaveBeenCalledWith(guard);
+      expect(mocks.writeStorageFileBuffer.mock.lastCall?.[3].guard).toBe(guard);
     });
 
     it("releases the guard even when the write fails", async () => {
