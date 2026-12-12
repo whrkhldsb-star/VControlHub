@@ -83,6 +83,7 @@ vi.mock("@/lib/auth/session-revocation", () => ({
   pruneExpiredRevokedSessions: mocks.pruneExpiredRevokedSessions,
 }));
 
+vi.mock("@/lib/itsm/outbox", () => ({ repairStrandedItsmOutboxHeads: vi.fn(async () => ({ repaired: 0 })) }));
 vi.mock("@/lib/downloads/relay-cleanup", () => ({ sweepTerminalRelays: vi.fn(async () => {}) }));
 vi.mock("@/lib/downloads/reconcile", () => ({
   reconcileStaleRunningDownloadTasks: vi.fn(async () => ({ completed: 0, failed: 0, ids: [] })),
@@ -93,6 +94,15 @@ const {
   startJobMaintenanceWorker,
   stopJobMaintenanceWorkerForTests,
 } = await import("../maintenance-worker");
+
+async function runStartupTick() {
+  const state = await startJobMaintenanceWorker({ intervalMs: 60_000 });
+  try {
+    await vi.waitFor(() => expect(state.running).toBe(false), { timeout: 5_000 });
+  } finally {
+    stopJobMaintenanceWorkerForTests();
+  }
+}
 
 describe("abandonOrphanPendingJobs", () => {
   beforeEach(() => {
@@ -187,15 +197,11 @@ describe("abandonOrphanPendingJobs", () => {
     mocks.findMany.mockResolvedValueOnce([]);
     mocks.settingFindUnique.mockRejectedValue(new Error("DB unavailable"));
     mocks.auditLogFindMany.mockClear();
-    try {
-      await startJobMaintenanceWorker({ intervalMs: 60_000 });
-      await vi.waitFor(() => expect(mocks.settingFindUnique).toHaveBeenCalledWith({
-        where: { key: "retention.auditLogDays" }, select: { value: true },
-      }));
-      expect(mocks.auditLogFindMany).not.toHaveBeenCalled();
-    } finally {
-      stopJobMaintenanceWorkerForTests();
-    }
+    await runStartupTick();
+    expect(mocks.settingFindUnique).toHaveBeenCalledWith({
+      where: { key: "retention.auditLogDays" }, select: { value: true },
+    });
+    expect(mocks.auditLogFindMany).not.toHaveBeenCalled();
   });
 
   it("startup tick also recovers stale RUNNING leases", async () => {
@@ -205,9 +211,7 @@ describe("abandonOrphanPendingJobs", () => {
       recovered: ["stale-a"],
       failed: [],
     });
-    await startJobMaintenanceWorker({ intervalMs: 60_000 });
-    // Allow the fire-and-forget startup tick to settle.
-    await new Promise((r) => setTimeout(r, 20));
+    await runStartupTick();
     expect(mocks.recoverStaleRunningJobs).toHaveBeenCalledWith(
       expect.objectContaining({
         handlers: { onExhausted: expect.any(Function), afterCommit: expect.any(Function) },
@@ -223,27 +227,22 @@ describe("abandonOrphanPendingJobs", () => {
     expect(
       recoveryOptions.staleBefore.getTime() - recoveryOptions.heartbeatStaleBefore.getTime(),
     ).toBe(6 * 60 * 60 * 1000);
-    stopJobMaintenanceWorkerForTests();
   });
 
   it("startup tick reaps stale RUNNING LOCAL backup records", async () => {
     mocks.findMany.mockResolvedValueOnce([]);
     const { abandonStaleRunningBackupRecords } = await import("@/lib/backup/service");
-    await startJobMaintenanceWorker({ intervalMs: 60_000 });
-    await new Promise((r) => setTimeout(r, 20));
+    await runStartupTick();
     expect(vi.mocked(abandonStaleRunningBackupRecords)).toHaveBeenCalled();
-    stopJobMaintenanceWorkerForTests();
   });
 
   it("startup tick sweeps terminal FAILED/CANCELLED jobs fleet-wide", async () => {
     mocks.findMany.mockResolvedValueOnce([]);
     mocks.pruneTerminalJobs.mockClear();
     mocks.pruneTerminalJobs.mockResolvedValueOnce({ count: 12 });
-    await startJobMaintenanceWorker({ intervalMs: 60_000 });
-    await new Promise((r) => setTimeout(r, 20));
+    await runStartupTick();
     expect(mocks.pruneTerminalJobs).toHaveBeenCalledTimes(1);
     expect(mocks.pruneTerminalJobs).toHaveBeenCalledWith();
-    stopJobMaintenanceWorkerForTests();
   });
 
   it("startup tick prunes expired single-device session revocations, and a failure spares later steps", async () => {
@@ -251,21 +250,18 @@ describe("abandonOrphanPendingJobs", () => {
     mocks.pruneExpiredRevokedSessions.mockClear();
     mocks.pruneExpiredRevokedSessions.mockRejectedValueOnce(new Error("DB unavailable"));
     mocks.settingFindUnique.mockClear();
-    await startJobMaintenanceWorker({ intervalMs: 60_000 });
-    await new Promise((r) => setTimeout(r, 20));
+    await runStartupTick();
     expect(mocks.pruneExpiredRevokedSessions).toHaveBeenCalledTimes(1);
     // runStep isolates the failing sweep; the audit-log prune after it still runs.
     expect(mocks.settingFindUnique).toHaveBeenCalledWith({
       where: { key: "retention.auditLogDays" }, select: { value: true },
     });
-    stopJobMaintenanceWorkerForTests();
   });
 
   it("startup tick prunes COMPLETED history for high-frequency types without an in-worker prune", async () => {
     mocks.findMany.mockResolvedValueOnce([]);
     mocks.pruneCompletedJobsByType.mockClear();
-    await startJobMaintenanceWorker({ intervalMs: 60_000 });
-    await new Promise((r) => setTimeout(r, 20));
+    await runStartupTick();
     const prunedTypes = mocks.pruneCompletedJobsByType.mock.calls.map(
       ([options]) => (options as { type: string }).type,
     );
@@ -283,6 +279,5 @@ describe("abandonOrphanPendingJobs", () => {
     for (const [options] of mocks.pruneCompletedJobsByType.mock.calls) {
       expect((options as { keepLatest?: number }).keepLatest).toBe(25);
     }
-    stopJobMaintenanceWorkerForTests();
   });
 });

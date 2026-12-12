@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({ session: null as SessionPayload | null, refuse
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: (name: string) => name === getPending2faCookieName() && state.pending ? { value: state.pending } : undefined }) }));
 vi.mock("@/lib/db", async (original) => {
   const db = await original<typeof import("@/lib/db")>();
+  if (process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1") return db;
   return { ...db, prisma: db.prisma.$extends({ query: { apiToken: {
     async updateMany({ args, query }) {
       if (args.where?.createdBy === state.refuseTokenWriteFor) throw new Error("injected token retirement failure");

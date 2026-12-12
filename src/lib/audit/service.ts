@@ -1,4 +1,4 @@
-import { projectPlaybookAuditEntry } from "@/lib/playbook/legacy-messages";
+import { projectPlaybookAuditEntry } from "./playbook-messages";
 import { AuditSeverity, ActorType, Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";

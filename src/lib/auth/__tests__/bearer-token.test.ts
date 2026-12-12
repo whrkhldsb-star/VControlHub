@@ -5,8 +5,10 @@ const mocks = vi.hoisted(() => ({
 	loadApiTokenOwnerSession: vi.fn(),
 }));
 
-vi.mock("@/lib/api-token/service", () => ({ verifyApiToken: mocks.verifyApiToken }));
-vi.mock("@/lib/api-token/authorization", async (original) => ({
+vi.mock("@/lib/auth/api-token-verification", async original => ({
+	...await original<typeof import("@/lib/auth/api-token-verification")>(), verifyApiToken: mocks.verifyApiToken,
+}));
+vi.mock("@/lib/auth/owner-session", async (original) => ({
 	...((await original()) as Record<string, unknown>),
 	loadApiTokenOwnerSession: mocks.loadApiTokenOwnerSession,
 }));

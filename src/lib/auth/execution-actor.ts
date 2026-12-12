@@ -1,11 +1,17 @@
-import { loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Permission } from "@/lib/auth/rbac";
 import type { SessionPayload } from "@/lib/auth/session";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
-import { assertStorageAccess } from "@/lib/storage/access-control";
+
+type CheckStorageWrite = (input: {
+	session: SessionPayload;
+	storageNodeId: string;
+	relativePath: string;
+	operation: "write";
+}) => Promise<{ allowed: boolean }>;
 
 /** The creator's current session for the job's customer; null once it may no longer act. */
 export async function loadExecutionActor(createdBy: string | null | undefined, teamId: string | null | undefined) {
@@ -31,7 +37,7 @@ export async function executionRefusal(input: {
 	serverIds: string[];
 	/** A storage path the work writes to: the owner's path grants must still allow it. */
 	writesTo?: { storageNodeId: string; relativePath: string };
-}): Promise<string | null> {
+}, checkStorageWrite?: CheckStorageWrite): Promise<string | null> {
 	const actor = input.actor === undefined ? await loadExecutionActor(input.createdBy, input.teamId) : input.actor;
 	if (!actor) return t("backend.execution.ownerInactive");
 	if (!sessionHasPermission(actor, input.permission)) return t("backend.execution.permissionRevoked");
@@ -41,8 +47,8 @@ export async function executionRefusal(input: {
 	});
 	if (usable !== serverIds.length) return t("backend.execution.serverUnavailable");
 	if (input.writesTo) {
-		const access = await assertStorageAccess({ session: actor, ...input.writesTo, operation: "write" });
-		if (!access.allowed) return t("backend.execution.storageRevoked");
+		const access = await checkStorageWrite?.({ session: actor, ...input.writesTo, operation: "write" });
+		if (!access?.allowed) return t("backend.execution.storageRevoked");
 	}
 	return null;
 }

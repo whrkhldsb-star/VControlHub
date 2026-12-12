@@ -63,7 +63,7 @@ vi.mock("@/lib/command/visibility", async () => {
   return { ...actual, withVisibleCommandLogs: mocks.withVisibleCommandLogs };
 });
 import { invalidateApprovalPolicyCache } from "@/lib/command/approval-policy-settings";
-import { getAuditEvidenceChain } from "@/lib/audit/chain-service";
+import { getAuditEvidenceChain } from "@/lib/composition/audit-chain";
 
 describe("R20 post-merge deep audit regressions", () => {
   beforeEach(() => {

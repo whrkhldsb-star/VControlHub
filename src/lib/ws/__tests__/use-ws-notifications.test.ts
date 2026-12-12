@@ -143,6 +143,15 @@ describe("useWsNotifications", () => {
     expect(result.current.unreadCount).toBe(0);
   });
 
+  it("orders decimal microsecond stamps beyond the safe integer range", () => {
+    const { result } = renderHook(() => useWsNotifications());
+    const ws = FakeWebSocket.instances.at(-1)!;
+    act(() => ws.fakeOpen());
+    act(() => ws.fakeMessage(JSON.stringify({ type: "unread_count", count: 1, asOfUs: "9007199254740993" })));
+    act(() => ws.fakeMessage(JSON.stringify({ type: "unread_count", count: 0, asOfUs: "9007199254740992" })));
+    expect(result.current.unreadCount).toBe(1);
+  });
+
   it("ignores non-JSON messages without throwing", () => {
     const { result } = renderHook(() => useWsNotifications());
     const ws = FakeWebSocket.instances.at(-1)!;

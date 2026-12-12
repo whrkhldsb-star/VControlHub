@@ -8,12 +8,11 @@ const mocks = vi.hoisted(() => ({
 	assertStorageAccess: vi.fn(),
 }));
 
-vi.mock("@/lib/api-token/authorization", () => ({ loadJobOwnerSession: mocks.loadApiTokenOwnerSession }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadJobOwnerSession: mocks.loadApiTokenOwnerSession }));
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: mocks.sessionHasPermission }));
 vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: (session: { currentTeamId: string | null }) => ({ teamId: session.currentTeamId }) }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { count: mocks.serverCount } } }));
 vi.mock("@/lib/i18n/service-translations", () => ({ t: (key: string) => key }));
-vi.mock("@/lib/storage/access-control", () => ({ assertStorageAccess: mocks.assertStorageAccess }));
 
 const { executionRefusal } = await import("../execution-actor");
 
@@ -59,8 +58,14 @@ describe("executionRefusal", () => {
 	it("refuses a write the creator's path grants no longer allow", async () => {
 		mocks.assertStorageAccess.mockResolvedValue({ allowed: false, reason: "path" });
 		const writesTo = { storageNodeId: "node-1", relativePath: "downloads" };
-		await expect(executionRefusal({ ...job, writesTo })).resolves.toBe("backend.execution.storageRevoked");
+		await expect(executionRefusal({ ...job, writesTo }, mocks.assertStorageAccess)).resolves.toBe("backend.execution.storageRevoked");
 		expect(mocks.assertStorageAccess).toHaveBeenCalledWith({ session: creator, ...writesTo, operation: "write" });
+	});
+
+	it("requires a live check for a storage target", async () => {
+		const input = { ...job, writesTo: { storageNodeId: "node-1", relativePath: "downloads" } };
+		await expect(executionRefusal(input)).resolves.toBe("backend.execution.storageRevoked");
+		await expect(executionRefusal(input, mocks.assertStorageAccess)).resolves.toBeNull();
 	});
 
 	it("judges a manual run by the person running it, and a pre-loaded inactive creator as inactive", async () => {

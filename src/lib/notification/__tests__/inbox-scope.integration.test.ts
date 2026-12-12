@@ -6,7 +6,7 @@ import { createNotification, deleteNotification, getUnreadCount, listUserNotific
 
 import { getVisibleNotificationForPush } from "../inbox";
 
-vi.mock("@/lib/ws/notification-ws", () => ({ pushUnreadCount: vi.fn(), pushNotification: vi.fn() }));
+vi.mock("@/lib/notification/publisher", () => ({ pushUnreadCount: vi.fn(), pushNotification: vi.fn() }));
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("transferred recipient inbox (PostgreSQL)", () => {
 	const userId = `inbox-${randomUUID()}`;
@@ -58,7 +58,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("transferred
 		const rows = await Promise.all([send(), send()]);
 		expect(rows.map((row) => row.id)).toEqual([id, id]);
 		expect(await prisma.notification.count({ where: { userId, type: "playbook" } })).toBe(1);
-		const { pushNotification } = await import("@/lib/ws/notification-ws");
+		const { pushNotification } = await import("@/lib/notification/publisher");
 		expect(pushNotification).toHaveBeenCalledOnce();
 	});
 	it("revokes an existing incident notification from the inbox, unread count and socket", async () => {

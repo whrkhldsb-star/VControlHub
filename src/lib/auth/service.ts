@@ -8,7 +8,7 @@ import { hashPassword, verifyPassword } from "./password";
 import { validatePasswordPolicy } from "./password-policy";
 import { changePasswordSchema, loginSchema, type ChangePasswordInput, type LoginInput } from "./schema";
 import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles, type Permission, type RoleKey } from "./rbac";
-import { normalizeUserPreferencesForSession, type UserPreferences } from "@/lib/preferences/user-preferences";
+import { normalizeUserPreferencesForSession, type UserPreferences } from "@/lib/settings/user-preferences";
 import { resolveSessionPermissions } from "./identity-templates";
 import { assertSessionCredentialBinding, captureSessionCredentialBinding, verifiedSessionExpiresAt, type SessionCredentialBinding, type SessionPayload } from "./session";
 import { t } from "@/lib/i18n/service-translations";

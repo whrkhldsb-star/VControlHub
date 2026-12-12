@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { encodePageCursor, readPageCursor } from "@/lib/http/page-cursor";
 import type { Prisma } from "@prisma/client";
@@ -9,32 +9,15 @@ import { writeAuditLog } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
 import { AuthError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { lockUserRow } from "@/lib/user/row-lock";
+import { lockUserRow } from "@/lib/auth/user-lock";
+import { ALLOWED_API_TOKEN_SCOPES, hashApiToken, isAllowedApiTokenScope } from "@/lib/auth/api-token-verification";
 import { apiTokenScopeAllowedForSession } from "./authorization";
 
 const TOKEN_BYTES=32;
 const TOKEN_PREFIX="whr_";
 
-export const ALLOWED_API_TOKEN_SCOPES = [
-  "read",
-  "server:read",
-  "storage:read",
-  "storage:write",
-  "storage:delete",
-  "health:read",
-  "status:read",
-  "image:read",
-  "image:write",
-] as const;
-const ALLOWED_API_TOKEN_SCOPE_SET = new Set<string>(ALLOWED_API_TOKEN_SCOPES);
-
-export function isAllowedApiTokenScope(scope: string) {
-  return ALLOWED_API_TOKEN_SCOPE_SET.has(scope);
-}
-
-export function hashApiToken(token: string) {
-  return createHash("sha256").update(token, "utf8").digest("hex");
-}
+export { ALLOWED_API_TOKEN_SCOPES, hashApiToken, isAllowedApiTokenScope };
+export { verifyApiToken } from "@/lib/auth/api-token-verification";
 
 export function normalizeScopes(scopes?: string[]) {
   const normalized = Array.from(
@@ -215,24 +198,13 @@ export async function revokeApiToken(input: { userId: string; id: string; auditT
   });
 }
 
-/** Skip lastUsedAt writes when the token was already marked used within this window. */
-const LAST_USED_AT_TOUCH_MIN_MS = 5 * 60 * 1000;
-
-export async function verifyApiToken(token: string) {
-  const tokenHash = hashApiToken(token);
-  const record = await prisma.apiToken.findUnique({
-    where: { tokenHash },
-    include: { creator: { select: { id: true, status: true } } },
-  });
-  if (!record || record.revokedAt || !record.teamId) return null;
-  if (!record.creator || record.creator.status === "DISABLED") return null;
-  if (record.expiresAt && record.expiresAt.getTime() <= Date.now()) return null;
-  const lastUsedMs = record.lastUsedAt?.getTime() ?? 0;
-  if (Date.now() - lastUsedMs >= LAST_USED_AT_TOUCH_MIN_MS) {
-    await prisma.apiToken.update({ where: { id: record.id }, data: { lastUsedAt: new Date() } });
-  }
-  // Only scopes this build still issues count: a row written before a scope was withdrawn (or edited directly in
-  // the database) must not keep granting it. Issuance already validates through normalizeScopes.
-  const scopes = record.scopes.filter(isAllowedApiTokenScope);
-  return { userId: record.createdBy, teamId: record.teamId, scopes, tokenId: record.id };
+export async function getApiTokenManager(session: SessionPayload, pageSize: number) {
+  const [page, customer] = await Promise.all([
+    listApiTokenPage(session.userId, { pageSize }),
+    session.currentTeamId ? prisma.team.findUnique({ where: { id: session.currentTeamId }, select: { name: true } }) : null,
+  ]);
+  const allowedScopes = ALLOWED_API_TOKEN_SCOPES.filter((scope) =>
+    apiTokenScopeAllowedForSession(scope, session),
+  );
+  return { page, allowedScopes, currentCustomerName: customer?.name ?? null };
 }

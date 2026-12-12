@@ -1,9 +1,8 @@
 import { Prisma } from "@prisma/client";
 import { commandRequestTeamWhere, isGlobalTeamManager, rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { loadApiTokenOwnerSession } from "@/lib/api-token/authorization";
-import { isCommandDerivedTitle, canViewerReadCommandBody } from "@/lib/audit/command-title";
-import { resolveCommandBodyOwners } from "@/lib/command/visibility";
+import { loadApiTokenOwnerSession } from "@/lib/auth/owner-session";
+import { isCommandDerivedTitle, canViewerReadCommandBody, resolveCommandBodyOwners } from "@/lib/audit/command-title";
 import { backgroundCopyLocale } from "@/lib/i18n/api-copy";
 import { renderNotificationFallback, type NotificationMessageCode, type NotificationParams } from "./message";
 import { serverUiT } from "@/lib/i18n/ui-catalogs.server";
@@ -65,13 +64,40 @@ export function inboxWhere(session: TeamSession): Prisma.NotificationWhereInput 
 	return { userId, OR: currentTeamId ? [{ teamId: currentTeamId }, announcement] : [announcement] };
 }
 
+/**
+ * Delete every read notification of the caller's inbox: they could only be deleted one by one. The
+ * inbox is the one the list shows — the customer in view and platform announcements, or everything for a
+ * platform administrator — so nothing outside it is touched. Unread ones stay; the unread count is unchanged.
+ */
+export async function deleteReadNotifications(session: TeamSession): Promise<number> {
+	if (!isGlobalTeamManager(session)) {
+		return prisma.$executeRaw`DELETE FROM notifications WHERE id IN (SELECT n.id ${customerInbox(session)} AND n."isRead")`;
+	}
+	return (await prisma.notification.deleteMany({ where: { ...inboxWhere(session), isRead: true } })).count;
+}
+
+/** Preserve precision on the wire while retaining numbers for existing clients. */
+function notificationInteger(value: bigint): number | string {
+	return value >= BigInt(Number.MIN_SAFE_INTEGER) && value <= BigInt(Number.MAX_SAFE_INTEGER)
+		? Number(value) : value.toString();
+}
+
+function notificationParamsDto(value: unknown): unknown {
+	if (typeof value === "bigint") return notificationInteger(value);
+	if (Array.isArray(value)) return value.map(notificationParamsDto);
+	if (value && typeof value === "object" && !(value instanceof Date)) {
+		return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, notificationParamsDto(item)]));
+	}
+	return value;
+}
+
 export function pushPayload(row: StoredNotification) {
 	return {
 		id: row.id,
 		title: row.title,
 		message: row.message,
 		messageCode: row.messageCode,
-		messageParams: row.messageParams,
+		messageParams: notificationParamsDto(row.messageParams),
 		actionUrl: row.actionUrl,
 		teamId: row.teamId,
 		createdAt: row.createdAt.toISOString(),
@@ -130,7 +156,7 @@ export async function projectInboxRows<R extends StoredNotification>(rows: R[], 
 		select: { id: true, title: true, command: true, requesterId: true, teamId: true, origin: true, idempotencyKey: true },
 	}) : [];
 	const byId = new Map(commands.map(row => [row.id, row]));
-	const owners = await resolveCommandBodyOwners(commands);
+	const owners = await resolveCommandBodyOwners(commands, db);
 	return rows.map(row => {
 		if (!protectedNotice(row)) return row;
 		const id = requestId(row);
@@ -159,29 +185,28 @@ export async function getVisibleNotificationForPush(userId: string, id: string) 
 export async function listUserNotifications(viewer: TeamSession | string, opts?: { unreadOnly?: boolean; limit?: number; skip?: number }) {
 	const session = typeof viewer === "string" ? await loadApiTokenOwnerSession(viewer) : viewer;
 	if (!session) return [];
-	if (!isGlobalTeamManager(session)) {
-		return prisma.$transaction(async (tx) => {
+	return prisma.$transaction(async tx => {
+		let filter: Pick<Prisma.NotificationFindManyArgs, "where" | "take" | "skip">;
+		if (!isGlobalTeamManager(session)) {
 			const ids = await tx.$queryRaw<{ id: string }[]>`SELECT n.id ${customerInbox(session)}
 				${opts?.unreadOnly ? Prisma.sql`AND NOT n."isRead"` : Prisma.empty}
 				ORDER BY n."createdAt" DESC, n.id DESC LIMIT ${opts?.limit ?? 50} OFFSET ${opts?.skip ?? 0}`;
-			return projectInboxRows(await tx.notification.findMany({
-				where: { id: { in: ids.map((row) => row.id) } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-				include: { team: { select: { name: true } } },
-			}), session, tx);
-		}, { isolationLevel: "RepeatableRead" });
-	}
-	return prisma.$transaction(async tx => projectInboxRows(await tx.notification.findMany({
-		where: {
-			...inboxWhere(session),
-			...(opts?.unreadOnly ? { isRead: false } : {}),
-		},
-		// The id breaks createdAt ties, so offset pages neither repeat nor skip.
-		orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-		take: opts?.limit ?? 50,
-		...(opts?.skip && opts.skip > 0 ? { skip: opts.skip } : {}),
-		// Administrators receive notifications from every customer; name the source.
-		include: { team: { select: { name: true } } },
-	}), session, tx), { isolationLevel: "RepeatableRead" });
+			filter = { where: { id: { in: ids.map(row => row.id) } } };
+		} else {
+			filter = {
+				where: { ...inboxWhere(session), ...(opts?.unreadOnly ? { isRead: false } : {}) },
+				take: opts?.limit ?? 50,
+				...(opts?.skip && opts.skip > 0 ? { skip: opts.skip } : {}),
+			};
+		}
+		const rows = await tx.notification.findMany({
+			...filter,
+			orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+			include: { team: { select: { name: true } } },
+		});
+		const visible = await projectInboxRows(rows, session, tx);
+		return visible.map(row => ({ ...row, messageParams: notificationParamsDto(row.messageParams) }));
+	}, { isolationLevel: "RepeatableRead" });
 }
 
 export async function getUnreadCount(viewer: TeamSession | string): Promise<number> {
@@ -203,9 +228,9 @@ export async function getUnreadCount(viewer: TeamSession | string): Promise<numb
  * can arrive out of order: a count read earlier must not replace one read
  * later, so the browser keeps the newest by this stamp.
  */
-export async function readUnreadCount(userId: string): Promise<{ count: number; asOfUs: number }> {
+export async function readUnreadCount(userId: string): Promise<{ count: number; asOfUs: number | string }> {
 	const [row] = await prisma.$queryRaw<Array<{ count: number; asOfUs: bigint }>>`
 		SELECT count(*)::int AS count, (extract(epoch FROM statement_timestamp()) * 1000000)::bigint AS "asOfUs"
 		${liveInbox(userId)} AND n."isRead" = false`;
-	return { count: row?.count ?? 0, asOfUs: Number(row?.asOfUs ?? 0) };
+	return { count: row?.count ?? 0, asOfUs: notificationInteger(row?.asOfUs ?? BigInt(0)) };
 }

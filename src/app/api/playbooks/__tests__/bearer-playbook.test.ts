@@ -4,9 +4,11 @@ const mocks = vi.hoisted(() => ({
   verifyToken: vi.fn(), loadOwner: vi.fn(), requirePermission: vi.fn(), findPlaybook: vi.fn(), listPlaybooks: vi.fn(),
   createPlaybook: vi.fn(), servers: vi.fn(), runCreate: vi.fn(), runUpdate: vi.fn(), jobCreate: vi.fn(),
 }));
-vi.mock("@/lib/api-token/service", () => ({ verifyApiToken: mocks.verifyToken }));
-vi.mock("@/lib/api-token/authorization", async (original) => ({
-  ...await original<typeof import("@/lib/api-token/authorization")>(), loadApiTokenOwnerSession: mocks.loadOwner,
+vi.mock("@/lib/auth/api-token-verification", async (original) => ({
+  ...await original<typeof import("@/lib/auth/api-token-verification")>(), verifyApiToken: mocks.verifyToken,
+}));
+vi.mock("@/lib/auth/owner-session", async (original) => ({
+  ...await original<typeof import("@/lib/auth/owner-session")>(), loadApiTokenOwnerSession: mocks.loadOwner,
 }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requirePermission }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async () => async () => {} }));

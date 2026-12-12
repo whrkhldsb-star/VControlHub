@@ -8,7 +8,7 @@ const { jobOwner } = vi.hoisted(() => ({ jobOwner: (load: (userId: string, teamI
     const account = await load(userId);
     return account && account.roles.includes("admin") ? { ...account, currentTeamId: null } : account;
   } }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadApiTokenOwnerSession, loadJobOwnerSession: jobOwner(loadApiTokenOwnerSession) }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession, loadJobOwnerSession: jobOwner(loadApiTokenOwnerSession) }));
 
 import { assertRequesterMayExecuteCommand } from "../command-execution-authz";
 

@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { pushNotification, pushUnreadCount } from "@/lib/ws/notification-ws";
+import { pushNotification, pushUnreadCount } from "@/lib/notification/publisher";
 import { createLogger } from "@/lib/logging";
 import { NotFoundError } from "@/lib/errors";
 import { timeDelivery } from "@/lib/logging/runtime-metrics";

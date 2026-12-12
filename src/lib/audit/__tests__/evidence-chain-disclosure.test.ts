@@ -77,7 +77,7 @@ vi.mock("@/lib/http/api-client", async (original) => ({
 }));
 import { POST as submitCommand } from "@/app/api/commands/route";
 import { DirectCommandComposer } from "@/app/commands/direct-command-composer";
-import { getAuditEvidenceChain } from "@/lib/audit/chain-service";
+import { getAuditEvidenceChain } from "@/lib/composition/audit-chain";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { listAuditLogs, prepareAuditExport } from "@/lib/audit/service";
 import { type SessionPayload } from "@/lib/auth/session";

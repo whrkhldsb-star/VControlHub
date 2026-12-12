@@ -23,7 +23,7 @@ const { prismaMock, pushUnreadCountMock, pushNotificationMock } = vi.hoisted(() 
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
-vi.mock("@/lib/ws/notification-ws", () => ({
+vi.mock("@/lib/notification/publisher", () => ({
   pushNotification: pushNotificationMock,
   pushUnreadCount: pushUnreadCountMock,
 }));
@@ -46,6 +46,27 @@ describe("notification service state synchronization", () => {
     prismaMock.$queryRaw.mockImplementation(async (_sql: TemplateStringsArray, inbox: { values: string[] }) => [
       { count: await prismaMock.notification.count({ where: { userId: inbox.values[0], isRead: false } }), asOfUs: BigInt(++readAt) },
     ]);
+  });
+
+  it("serializes count timestamps and nested inbox and push parameters without rounding large integers", async () => {
+    const max = BigInt(Number.MAX_SAFE_INTEGER);
+    const large = max + BigInt(2);
+    const row = {
+      id: "n1", userId: customer.userId, type: "system", teamId: customer.currentTeamId, createdAt: new Date(),
+      title: "title", message: "body", messageCode: null, actionUrl: null,
+      messageParams: { sizes: [max, -max, { before: -large, after: large }] },
+    };
+    prismaMock.notification.findMany.mockResolvedValueOnce([row]);
+    const [notice] = await listUserNotifications(customer);
+    await announceStoredNotifications([row]);
+    const params = { sizes: [Number.MAX_SAFE_INTEGER, Number.MIN_SAFE_INTEGER, { before: (-large).toString(), after: large.toString() }] };
+    expect(notice?.messageParams).toEqual(params);
+    expect(pushNotificationMock).toHaveBeenCalledWith(customer.userId, expect.objectContaining({ messageParams: params }));
+    for (const value of [max, -max, large, -large]) {
+      prismaMock.$queryRaw.mockResolvedValueOnce([{ count: 1, asOfUs: value }]);
+      const stamp = await readUnreadCount(customer.userId);
+      expect(stamp.asOfUs).toBe(value >= -max && value <= max ? Number(value) : value.toString());
+    }
   });
 
   it("keeps signed source URLs out of stored and pushed download copy", async () => {

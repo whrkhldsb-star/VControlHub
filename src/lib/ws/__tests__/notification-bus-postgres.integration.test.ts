@@ -48,7 +48,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("unread coun
 		const first = await readUnreadCount("no-such-user");
 		const second = await readUnreadCount("no-such-user");
 		expect(first.count).toBe(0);
-		expect(second.asOfUs).toBeGreaterThan(first.asOfUs);
-		expect(Math.abs(second.asOfUs / 1000 - Date.now())).toBeLessThan(60_000);
+		expect(BigInt(second.asOfUs)).toBeGreaterThan(BigInt(first.asOfUs));
+		expect(Math.abs(Number(second.asOfUs) / 1000 - Date.now())).toBeLessThan(60_000);
 	});
 });

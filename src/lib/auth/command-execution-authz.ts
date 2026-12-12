@@ -1,5 +1,5 @@
 import type { Prisma } from "@prisma/client";
-import { loadApiTokenOwnerSession, loadJobOwnerSession } from "@/lib/api-token/authorization";
+import { loadApiTokenOwnerSession, loadJobOwnerSession } from "@/lib/auth/owner-session";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";

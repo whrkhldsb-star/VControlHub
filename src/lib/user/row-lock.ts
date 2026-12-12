@@ -1,13 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import { assertSessionCredentialBinding, assertSessionStillLive, type SessionPayload } from "@/lib/auth/session";
+import { lockUserRow } from "@/lib/auth/user-lock";
 import { lockLiveCustomer } from "@/lib/auth/team-scope";
 import { AuthError, ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 
-/** Serialize credential, role and membership decisions for an existing account. */
-export async function lockUserRow(tx: Prisma.TransactionClient, userId: string): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`;
-}
+export { lockUserRow };
 
 /** Recheck the cookie and platform-only user:manage permission while the actor is locked. */
 export async function assertCurrentUserManager(tx: Prisma.TransactionClient, session: SessionPayload): Promise<void> {

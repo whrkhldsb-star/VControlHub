@@ -1,13 +1,14 @@
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
 import { prisma } from "@/lib/db";
-import { lockUserRow } from "@/lib/user/row-lock";
+import { lockUserRow } from "./user-lock";
 import { checkSecurityChallenge } from "./security-challenge-budget";
 import { verifyTwoFactorChallenge } from "./two-factor-challenge";
 import { AuthError, ForbiddenError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { assertSessionCredentialBinding, captureSessionCredentialBinding, consumeSessionRecoveryGrace, revokeUserApiTokens, sessionRecoveryGraceExpiresAt, type SessionPayload } from "./session";
+import { assertSessionCredentialBinding, captureSessionCredentialBinding, consumeSessionRecoveryGrace, countActiveApiTokens, revokeUserApiTokens, sessionRecoveryGraceExpiresAt, type SessionPayload } from "./session";
 import { verifyPassword } from "./password";
 import { isAcceptableTwoFactorCodeShape } from "./two-factor-challenge-shape";
 
@@ -119,4 +120,30 @@ export async function applyTwoFactorCredentials(
     }),
     revokedApiTokens,
   };
+}
+
+/** Imported accounts can retain the enabled flag without a second-factor credential. */
+export async function getAccountSecurity(userId: string) {
+  const [user, activeApiTokens] = await Promise.all([
+    prisma.user.findUnique({ where: { id: userId }, select: { twoFactorEnabled: true, twoFactorSecret: true } }),
+    countActiveApiTokens(userId),
+  ]);
+  return { twoFactorEnabled: Boolean(user?.twoFactorEnabled && user.twoFactorSecret), activeApiTokens };
+}
+
+export async function disableTwoFactor(session: SessionPayload, body: z.infer<typeof factorSettingsProof>) {
+  const { credentialBinding, usedRecoveryCode, revokedApiTokens } = await changeTwoFactorWithProof(session, body, () => ({
+    data: { twoFactorEnabled: false, twoFactorSecret: null, twoFactorRecoveryCodes: Prisma.DbNull },
+    value: null,
+  }));
+  await auditUserAction(
+    session.userId,
+    "auth.2fa.disable",
+    { userId: session.userId, usedRecoveryCode, revokedApiTokens, ...("currentPassword" in body ? { usedRecoveryGrace: true } : {}) },
+    // Revoked API tokens stop the owner's automation: that has to be findable in the audit log.
+    revokedApiTokens > 0 ? "WARNING" : "INFO",
+    accountSecurityAuditTeam(session),
+  );
+
+  return { credentialBinding, revokedApiTokens };
 }

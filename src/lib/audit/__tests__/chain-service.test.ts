@@ -30,7 +30,7 @@ vi.mock("@/lib/command/visibility", async () => {
   };
 });
 
-import { getAuditEvidenceChain } from "../chain-service";
+import { getAuditEvidenceChain } from "@/lib/composition/audit-chain";
 
 const viewerSession: SessionPayload = {
   userId: "user-auditor",

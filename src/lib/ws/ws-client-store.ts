@@ -13,23 +13,9 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
-export type WsNotification = {
-	id: string;
-	title: string;
-	message: string;
-	messageCode?: string | null;
-	messageParams?: unknown;
-	actionUrl?: string | null;
-	teamId?: string | null;
-	createdAt: string;
-};
+import type { WsMessage, WsNotification } from "@/lib/notification/publisher";
 
-export type WsMessage =
-	| { type: "connected"; userId: string }
-	| { type: "notification"; data: WsNotification }
-	| { type: "unread_count"; count: number; asOfUs?: number }
-	| { type: "operation_tasks:updated" }
-	| { type: "pong"; ts: number };
+export type { WsMessage, WsNotification };
 
 export type WsClientSnapshot = {
 	connected: boolean;
@@ -54,7 +40,7 @@ let ws: WebSocket | null = null;
 let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let reconnectAttempt = 0;
-let unreadAsOfUs = 0;
+let unreadAsOfUs = BigInt(0);
 let refCount = 0;
 
 const snapshotListeners = new Set<SnapshotListener>();
@@ -123,9 +109,10 @@ function connectSocket() {
 						break;
 					case "unread_count":
 						if (!Number.isSafeInteger(msg.count) || msg.count < 0) break;
-						if (typeof msg.asOfUs === "number") {
-							if (msg.asOfUs < unreadAsOfUs) break;
-							unreadAsOfUs = msg.asOfUs;
+						if (msg.asOfUs !== undefined) {
+							const timestamp = BigInt(msg.asOfUs);
+							if (timestamp < unreadAsOfUs) break;
+							unreadAsOfUs = timestamp;
 						}
 						emitSnapshot({ ...snapshot, unreadCount: msg.count, hasInitialCount: true });
 						break;
@@ -171,7 +158,7 @@ function teardownSocket() {
 		closing.close();
 	}
 	reconnectAttempt = 0;
-	unreadAsOfUs = 0;
+	unreadAsOfUs = BigInt(0);
 	snapshot = INITIAL_SNAPSHOT;
 }
 

@@ -7,11 +7,8 @@
  *   const tokenAuth = await verifyBearerToken(request, "image:read");
  *   if (tokenAuth) { /* use tokenAuth.userId, tokenAuth.scopes *\/ }
  */
-import { verifyApiToken } from "@/lib/api-token/service";
-import {
-	loadApiTokenOwnerSession,
-	tokenAllowsPermission,
-} from "@/lib/api-token/authorization";
+import { tokenAllowsPermission, verifyApiToken } from "./api-token-verification";
+import { loadApiTokenOwnerSession } from "./owner-session";
 import { sessionHasPermission } from "./authorization";
 import { canRouteValidateBearerToken } from "./bearer-route-policy";
 import { PLATFORM_ONLY_PERMISSIONS } from "./identity-templates";

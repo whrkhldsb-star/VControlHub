@@ -23,6 +23,7 @@ import { getVisibleNotificationForPush, readUnreadCount } from "@/lib/notificati
 import { rateLimitIpKey } from "@/lib/rate-limit";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
 import { visibleSyncPaths } from "@/lib/sync/service-crud";
+import type { WsMessage } from "@/lib/notification/publisher";
 import { getNotificationBus } from "./notification-bus";
 import {
 	isOperationTaskInvalidationPayload,
@@ -95,11 +96,7 @@ function countActiveConnections() {
 }
 
 /* ── Broadcast ───────────────────────────────────────────── */
-export type WsMessage =
-	| { type: "notification"; data: { id: string; title: string; message: string; actionUrl?: string | null; createdAt: string } }
-	| { type: "unread_count"; count: number; asOfUs?: number }
-	| { type: "operation_tasks:updated" }
-	| { type: "pong"; ts: number };
+export type { WsMessage };
 
 function broadcast(conns: Iterable<WebSocket>, message: WsMessage) {
 	const payload = JSON.stringify(message);
@@ -582,22 +579,3 @@ export function setupWebSocketServer(
 
 	logger.info("WebSocket notification server initialized");
 }
-
-/* ── Convenience: push notification to user ──────────────── */
-/** Push helpers fan out through the notification bus (see setupWebSocketServer). */
-function publishToUser(userId: string, message: WsMessage) {
-	getNotificationBus().publish(userId, message);
-}
-
-export function pushNotification(userId: string, data: {
-	id: string; title: string; message: string; messageCode?: string | null; messageParams?: unknown;
-	actionUrl?: string | null; teamId?: string | null; createdAt: string;
-}) {
-	publishToUser(userId, { type: "notification", data });
-}
-
-/** `asOfUs`: when the count was read (see readUnreadCount); the browser keeps the newest. */
-export function pushUnreadCount(userId: string, count: number, asOfUs?: number) {
-	publishToUser(userId, { type: "unread_count", count, ...(asOfUs !== undefined ? { asOfUs } : {}) });
-}
-

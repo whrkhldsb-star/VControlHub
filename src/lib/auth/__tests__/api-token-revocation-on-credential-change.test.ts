@@ -82,7 +82,7 @@ vi.mock("@/lib/auth/session", async (importOriginal) => {
 	};
 });
 
-vi.mock("@/lib/user/row-lock", () => ({
+vi.mock("@/lib/auth/user-lock", () => ({
 	lockManagedAccount: mocks.lockManagedAccount,
 	lockUserRow: vi.fn(),
 }));

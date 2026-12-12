@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { getAppName } from "@/lib/branding";
+import { getAppName } from "@/lib/settings/app-identity";
 import { DEFAULT_APPROVAL_POLICIES as policyDefaults, MASK_OUTPUT_AT_REST_SETTING_KEY } from "./command-policy";
 import { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, SECRET_SETTING_FORMATS, validFullAutoTtl } from "./field-predicates";
 import { RUNTIME_SETTING_DEFINITIONS } from "./runtime-definitions";
@@ -100,4 +100,3 @@ export const SETTING_VALUE_SCHEMAS = Object.fromEntries(
 export function isValidSettingKey(key: string): key is SettingKey {
 	return Object.hasOwn(definitions, key);
 }
-

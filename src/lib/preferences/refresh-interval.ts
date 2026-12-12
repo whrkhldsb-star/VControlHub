@@ -1,4 +1,9 @@
 import { activePreferencesStorageKey } from "./cache-scope";
+import { DEFAULT_REFRESH_INTERVAL_SECONDS, normalizeRefreshIntervalSeconds } from "@/lib/settings/preference-intervals";
+
+export { DEFAULT_REFRESH_INTERVAL_SECONDS, normalizeRefreshIntervalSeconds };
+export { MIN_REFRESH_INTERVAL_SECONDS, MAX_REFRESH_INTERVAL_SECONDS } from "@/lib/settings/preference-intervals";
+
 /** The intervals the preferences offer; each is named by `preferencesPage.interval.<seconds>`. */
 export const REFRESH_INTERVAL_OPTIONS: ReadonlyArray<{ value: number }> = [
 	{ value: 0 },
@@ -9,22 +14,11 @@ export const REFRESH_INTERVAL_OPTIONS: ReadonlyArray<{ value: number }> = [
 	{ value: 300 },
 ];
 
-export const DEFAULT_REFRESH_INTERVAL_SECONDS = 30;
-export const MIN_REFRESH_INTERVAL_SECONDS = 5;
-export const MAX_REFRESH_INTERVAL_SECONDS = 300;
 export { PREFERENCES_KEY as REFRESH_PREFERENCES_STORAGE_KEY } from "./cache-scope";
 
 export type RefreshPreferences = {
 	autoRefreshInterval?: unknown;
 };
-
-export function normalizeRefreshIntervalSeconds(value: unknown, fallback = DEFAULT_REFRESH_INTERVAL_SECONDS): number {
-	const parsed = typeof value === "number" ? value : Number(value);
-	if (!Number.isFinite(parsed)) return fallback;
-	const seconds = Math.trunc(parsed);
-	if (seconds <= 0) return 0;
-	return Math.min(MAX_REFRESH_INTERVAL_SECONDS, Math.max(MIN_REFRESH_INTERVAL_SECONDS, seconds));
-}
 
 /**
  * An interval in the page's language, as the preferences name it ("30 秒", "5 minutes", "关闭"). It was English

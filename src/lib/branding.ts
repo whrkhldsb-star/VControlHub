@@ -1,4 +1,6 @@
-const DEFAULT_APP_NAME = "VControlHub";
+import { getAppName, getAppSlug } from "./settings/app-identity";
+export { getAppName, getAppSlug };
+
 const DEFAULT_SITE_NAME = "VPS Unified Control Platform";
 const DEFAULT_PUBLIC_LABEL = "VPS Management & Distributed Cloud Drive";
 const DEFAULT_DESCRIPTION = "Unified VPS management, approval-based command execution, distributed cloud drive, and media browsing platform";
@@ -7,15 +9,6 @@ const DEFAULT_DESCRIPTION = "Unified VPS management, approval-based command exec
 // makes the browser fall back to English while SSR uses the configured value.
 const PUBLIC_LABEL_ENV = process.env.NEXT_PUBLIC_APP_PUBLIC_LABEL;
 const PUBLIC_DESCRIPTION_ENV = process.env.NEXT_PUBLIC_APP_DESCRIPTION;
-
-function slugifyAppName(value: string) {
-  const slug = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug || DEFAULT_APP_NAME;
-}
 
 function readTrimmed(value: string | undefined) {
   const trimmed = value?.trim();
@@ -37,14 +30,6 @@ function isInstallDomainLabel(value: string, env: NodeJS.ProcessEnv) {
     host.startsWith(`${slug}.`) ||
     configuredDomains.includes(host)
   );
-}
-
-export function getAppName(env: NodeJS.ProcessEnv = process.env) {
-  return readTrimmed(env.APP_NAME) || DEFAULT_APP_NAME;
-}
-
-export function getAppSlug(env: NodeJS.ProcessEnv = process.env) {
-  return slugifyAppName(env.APP_SLUG || env.APP_NAME || DEFAULT_APP_NAME);
 }
 
 export function getSiteName(env: NodeJS.ProcessEnv = process.env) {

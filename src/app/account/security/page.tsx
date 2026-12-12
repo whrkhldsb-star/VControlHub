@@ -1,8 +1,8 @@
 
 import { PageHeader, PageShell } from "@/components/page-shell";
 import { requireSession } from "@/lib/auth/require-session";
-import { countActiveApiTokens, sessionRecoveryGraceExpiresAt } from "@/lib/auth/session";
-import { prisma } from "@/lib/db";
+import { sessionRecoveryGraceExpiresAt } from "@/lib/auth/session";
+import { getAccountSecurity } from "@/lib/auth/two-factor-settings";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 
 import { SignOutAllDevices } from "./sign-out-all-devices";
@@ -17,16 +17,7 @@ const CHANGE_PASSWORD_HREF = `/account/password?next=${encodeURIComponent("/acco
 export default async function AccountSecurityPage() {
   const session = await requireSession("/account/security");
   const locale = await getServerLocale();
-  const user = await prisma.user.findUnique({
-    where: { id: session.userId },
-    // The secret only to tell a real second factor from a bare flag; it stays here.
-    select: { twoFactorEnabled: true, twoFactorSecret: true },
-  });
-
-  const twoFactorEnabled = Boolean(user?.twoFactorEnabled && user.twoFactorSecret);
-  // Signing out everywhere and turning the second factor on or off also revoke the account's API tokens:
-  // the confirmations name how many, so nobody finds out from a broken integration.
-  const activeApiTokens = await countActiveApiTokens(session.userId);
+  const { twoFactorEnabled, activeApiTokens } = await getAccountSecurity(session.userId);
 
   return (
     <PageShell width="narrow">

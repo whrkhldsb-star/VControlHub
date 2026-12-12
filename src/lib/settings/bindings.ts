@@ -2,7 +2,7 @@ import type { Prisma } from "@prisma/client";
 import { ZodError } from "zod";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { normalizeEndpoint } from "@/lib/storage/offsite/s3-client";
+import { normalizeOffsiteEndpoint } from "./offsite-endpoint";
 import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "./offsite-schema";
 import { isSensitiveKey, isValidSettingKey, SETTING_DEFAULTS, type SettingKey } from "./schema";
 import { TURNSTILE_KEYS } from "./turnstile";
@@ -48,7 +48,7 @@ export function publicOffsiteEndpoint(value: string): string {
 		const url = new URL(value);
 		url.username = "";
 		url.password = "";
-		return normalizeEndpoint(url.toString());
+		return normalizeOffsiteEndpoint(url.toString());
 	} catch {
 		return "";
 	}
@@ -67,7 +67,7 @@ export function validateSettingBindings(current: Map<string, string>, writes: Ma
 			const config = parseConfigFromMap(Object.fromEntries(OFFSITE_SETTING_KEYS.filter((k) => !isSensitiveKey(k))
 				.map((k) => [k, writes.get(k) ?? current.get(k)]).filter(([, v]) => v !== undefined)));
 			if (config.endpoint) {
-				normalizeEndpoint(config.endpoint);
+				normalizeOffsiteEndpoint(config.endpoint);
 				const url = new URL(config.endpoint);
 				if (url.search || url.hash) throw new Error();
 			}

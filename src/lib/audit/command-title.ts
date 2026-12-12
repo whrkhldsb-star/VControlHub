@@ -9,7 +9,7 @@
  * in the audit evidence chain, the audit list, or the audit export. Titles an
  * operator wrote themselves stay visible.
  */
-import type { Prisma } from "@prisma/client";
+import type { CommandOrigin, Prisma } from "@prisma/client";
 
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
@@ -29,6 +29,50 @@ export function isCommandDerivedTitle(title: unknown, command: string | null | u
 export function canViewerReadCommandBody(viewer: CommandBodyViewer, requesterId: string | null | undefined): boolean {
   if (!sessionHasPermission(viewer, "command:read")) return false;
   return sessionHasPermission(viewer, "command:approve") || (requesterId != null && requesterId === viewer.userId);
+}
+
+const DEPLOYMENT_ROLLBACK_KEY = "deployment-rollback:";
+
+type BodyOwnerRow = {
+  id: string;
+  requesterId: string | null;
+  origin?: CommandOrigin | null;
+  idempotencyKey?: string | null;
+};
+
+function isDeploymentRollback(row: BodyOwnerRow) {
+  return row.origin === "DEPLOYMENT_ROLLBACK" || (!row.origin && Boolean(row.idempotencyKey?.startsWith(DEPLOYMENT_ROLLBACK_KEY)));
+}
+
+/**
+ * Whose command text each request carries, for {@link canViewerReadCommandBody}: normally its requester. A deployment
+ * rollback is requested by whoever started it, but its text is the deployment author's rendered rollback command,
+ * with that author's variables. A teammate who may roll a deployment back must not read it that way, so the owner
+ * of a rollback's text is the author of the snapshot it replays. When that can no longer be traced (the rollback
+ * record is gone), the owner is null and only approvers read the text.
+ */
+export async function resolveCommandBodyOwners(
+  rows: readonly BodyOwnerRow[],
+  db: Pick<Prisma.TransactionClient, "deploymentRollbackRun"> = prisma,
+): Promise<Map<string, string | null>> {
+  const owners = new Map<string, string | null>(rows.map((row) => [row.id, row.requesterId]));
+  const rollbacks = rows.filter(isDeploymentRollback);
+  if (rollbacks.length === 0) return owners;
+  const rollbackIdOf = (row: BodyOwnerRow) =>
+    row.idempotencyKey?.startsWith(DEPLOYMENT_ROLLBACK_KEY) ? row.idempotencyKey.slice(DEPLOYMENT_ROLLBACK_KEY.length) : null;
+  const keyIds = rollbacks.map(rollbackIdOf).filter((id): id is string => Boolean(id));
+  const runs = await db.deploymentRollbackRun.findMany({
+    where: { OR: [{ commandRequestId: { in: rollbacks.map((row) => row.id) } }, ...(keyIds.length ? [{ id: { in: keyIds } }] : [])] },
+    select: { id: true, commandRequestId: true, snapshot: { select: { createdBy: true } }, sourceRun: { select: { createdBy: true } } },
+  });
+  const byId = new Map(runs.map((run) => [run.id, run]));
+  const byCommand = new Map(runs.flatMap((run) => (run.commandRequestId ? [[run.commandRequestId, run] as const] : [])));
+  for (const row of rollbacks) {
+    const keyId = rollbackIdOf(row);
+    const run = (keyId ? byId.get(keyId) : undefined) ?? byCommand.get(row.id);
+    owners.set(row.id, run ? (run.snapshot?.createdBy ?? run.sourceRun?.createdBy ?? null) : null);
+  }
+  return owners;
 }
 
 type DetailRow = { detail: unknown; actorId?: string | null };

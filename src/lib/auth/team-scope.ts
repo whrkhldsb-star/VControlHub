@@ -22,7 +22,7 @@ import { ForbiddenError, NotFoundError } from "@/lib/errors";
 import type { SessionPayload } from "./session";
 import type { Permission } from "./rbac";
 import { t } from "@/lib/i18n/service-translations";
-import { serverAccessWhere, type ServerAccessCapability } from "@/lib/server/resource-access";
+import { serverAccessWhere, type ServerAccessCapability } from "./server-access";
 
 export type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & {
 	permissions?: Permission[];

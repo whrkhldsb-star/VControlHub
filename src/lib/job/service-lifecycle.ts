@@ -5,8 +5,8 @@ import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
-import { scrubQuickServiceJobPayloadSecrets } from "@/lib/quick-service/payload-scrub";
-import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { scrubQuickServiceJobPayloadSecrets } from "./terminal-payload";
+import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-events";
 import {
   DEFAULT_LEASE_MS,
   futureFrom,

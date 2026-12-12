@@ -6,7 +6,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
-import { afterOption, optionFilter, readOptionPage, type OptionQuery } from "@/lib/user/permission-options";
+import { afterOption, optionFilter, readOptionPage, type OptionQuery } from "./permission-options";
 import { prisma } from "@/lib/db";
 import { ConflictError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";

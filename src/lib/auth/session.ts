@@ -3,7 +3,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 
 import { createLogger } from "@/lib/logging";
-import { getAppSlug } from "@/lib/branding";
+import { getAppSlug } from "@/lib/settings/app-identity";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { AuthError } from "@/lib/errors";

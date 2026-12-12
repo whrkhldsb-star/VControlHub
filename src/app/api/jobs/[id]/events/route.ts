@@ -1,18 +1,13 @@
-import { projectPlaybookJobMessage } from "@/lib/playbook/legacy-messages";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { prisma } from "@/lib/db";
-import { listJobEvents } from "@/lib/job/events";
-import { FILE_OPERATION_JOB_TYPE } from "@/lib/files/operation-schema";
-import { projectFileOperationEvents } from "@/lib/files/operation-job";
-import { teamWhere } from "@/lib/auth/team-scope";
-import { sessionHasPermission } from "@/lib/auth/authorization";
+import { listVisibleJobEvents } from "@/lib/composition/job-events";
+import { requireJobForEvents } from "@/lib/job/event-access";
+import { ValidationError } from "@/lib/errors";
 
-import { NotFoundError, ValidationError } from "@/lib/errors";
 export const dynamic = "force-dynamic";
 
 const MAX_LIMIT = 500;
@@ -46,30 +41,9 @@ export async function GET(
       if (!id) {
         throw new ValidationError(apiCopy("apiCopy.missing.task.id.802f7a13"));
       }
-      const teamScope = teamWhere(session);
-      const where = sessionHasPermission(session, "team:manage")
-        ? { id, ...teamScope }
-        : { AND: [{ id }, teamScope, { createdBy: session.userId }] };
-      const job = await prisma.job.findFirst({ where, select: { id: true, type: true } });
-      if (!job) {
-        throw new NotFoundError(apiCopy("apiCopy.task.not.found.b19fa293"));
-      }
+      const job = await requireJobForEvents(id, session);
       const { limit, beforeId } = parseSearchParams(request, eventsQuerySchema);
-      const raw = await listJobEvents({ jobId: id, limit, beforeId });
-      const events = job.type === FILE_OPERATION_JOB_TYPE ? await projectFileOperationEvents(raw, session) : raw;
-      return NextResponse.json({
-        jobId: id,
-        events: events.map((event) => ({
-          id: event.id,
-          jobId: event.jobId,
-          type: event.type,
-          level: event.level,
-          message: projectPlaybookJobMessage(job.type, event.type, event.message),
-          workerId: event.workerId,
-          payload: event.payload,
-          createdAt: event.createdAt instanceof Date ? event.createdAt.toISOString() : event.createdAt,
-        })),
-      });
+      return NextResponse.json(await listVisibleJobEvents(job, session, { limit, beforeId }));
     },
   );
 }
