@@ -45,9 +45,7 @@ const CODE_FILES = walk(SRC, [".ts", ".tsx"]).filter(
   (p) => !p.startsWith(DICT_DIR + sep),
 );
 
-const DICT_FILES = readdirSync(DICT_DIR)
-  .filter((f) => f.endsWith(".ts"))
-  .map((f) => join(DICT_DIR, f));
+const DICT_FILES = walk(DICT_DIR, [".ts"]);
 
 // --- Collect translation keys referenced in code ---
 const used = new Set<string>();

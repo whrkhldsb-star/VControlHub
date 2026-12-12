@@ -36,6 +36,9 @@ describe("getServerLocale", () => {
 		mocks.cookie = "zh";
 		expect(await getServerLocale()).toBe("zh");
 
+		mocks.cookie = "zh-CN";
+		expect(await getServerLocale()).toBe("en");
+
 		mocks.cookie = undefined;
 		expect(await getServerLocale()).toBe("en");
 	});

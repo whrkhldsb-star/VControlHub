@@ -1,4 +1,4 @@
-type Translator = (key: string, vars?: Record<string, string | number>) => string;
+import type { TFn as Translator } from "./core";
 
 const STATUS_KEYS: Record<string, string> = {
   PENDING: "common.status.pending",
@@ -114,33 +114,49 @@ export function getOperationTaskTitle(t: Translator, task: { source: string; tas
   return task.source === "job" ? getJobTitleLabel(t, task.title) : task.title;
 }
 
+const STORAGE_DRIVER_KEYS: Record<string, string> = {
+  LOCAL: "common.storageDriver.local",
+  SFTP: "common.storageDriver.sftp",
+  WEBDAV: "common.storageDriver.webdav",
+};
+
+// A proxy-only connection shows the same description in place of a filesystem path.
+const PROXY_ONLY_KEYS: Record<string, string> = {
+  AGENT: "backend.fileAgent.proxy",
+};
+
+const STORAGE_ACCESS_KEYS: Record<string, string> = {
+  ...PROXY_ONLY_KEYS,
+  LOCAL: "common.storageAccess.local",
+  WEBDAV: "common.storageAccess.webdav",
+};
+
+const STORAGE_PATH_KEYS: Record<string, string> = {
+  LOCAL: "common.storageConnection.local",
+  WEBDAV: "common.storageConnection.webdav",
+};
+
+function storageKey(keys: Record<string, string>, driver: string): string | undefined {
+  return Object.hasOwn(keys, driver) ? keys[driver] : undefined;
+}
+
 export function getStorageDriverLabel(t: Translator, driver: string): string {
-  const key = {
-    LOCAL: "common.storageDriver.local",
-    SFTP: "common.storageDriver.sftp",
-    WEBDAV: "common.storageDriver.webdav",
-  }[driver.trim().toUpperCase()];
+  const key = storageKey(STORAGE_DRIVER_KEYS, driver.trim().toUpperCase());
   return key ? t(key) : driver;
 }
 
 /** How a file of this driver reaches the browser, in the viewer's language. */
 export function getStorageAccessLabel(t: Translator, driver: string, mode: string): string {
-  if (driver === "AGENT") return t("backend.fileAgent.proxy");
-  const key = driver === "LOCAL"
-    ? "common.storageAccess.local"
-    : driver === "WEBDAV"
-      ? "common.storageAccess.webdav"
-      : mode === "direct-url"
-        ? "common.storageAccess.sftpDirect"
-        : "common.storageAccess.sftpProxy";
-  return t(key);
+  const key = storageKey(STORAGE_ACCESS_KEYS, driver);
+  return t(key ?? (mode === "direct-url" ? "common.storageAccess.sftpDirect" : "common.storageAccess.sftpProxy"));
 }
 
 /** Where a storage node keeps its files, in the viewer's language. */
 export function getStorageConnectionLabel(t: Translator, node: { driver: string; basePath: string; host?: string | null; port?: number | null; username?: string | null }): string {
-  if (node.driver === "AGENT") return t("backend.fileAgent.proxy");
-  if (node.driver === "LOCAL") return t("common.storageConnection.local", { path: node.basePath });
-  if (node.driver === "WEBDAV") return t("common.storageConnection.webdav", { path: node.basePath });
+  const proxyKey = storageKey(PROXY_ONLY_KEYS, node.driver);
+  if (proxyKey) return t(proxyKey);
+  const pathKey = storageKey(STORAGE_PATH_KEYS, node.driver);
+  if (pathKey) return t(pathKey, { path: node.basePath });
   const remote = node.host ? `${node.username ?? "root"}@${node.host}:${node.port ?? 22}` : t("common.storageConnection.boundServer");
   return t("common.storageConnection.sftp", { remote, path: node.basePath });
 }

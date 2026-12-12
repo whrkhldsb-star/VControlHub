@@ -40,7 +40,7 @@ export function backgroundCopyLocale(): Locale | undefined {
 
 /** The language copy is written in right now: the request's, else the process's own. */
 export function currentCopyLocale(): Locale | undefined {
-  return localeStore.getStore() ?? backgroundLocale;
+  return currentApiRequestLocale() ?? backgroundLocale;
 }
 
 // Code shared with the browser asks through ambient-locale.ts (it cannot import this module).
@@ -53,7 +53,7 @@ export function apiCopy(key: keyof typeof en | string, vars?: Record<string, str
 }
 
 /** Translate legacy `errorMessage` options evaluated before the route callback. */
-export function localizeApiCopy(text: string, locale: Locale = localeStore.getStore() ?? "en"): string {
+export function localizeApiCopy(text: string, locale: Locale = currentApiRequestLocale() ?? "en"): string {
   const exact = reverse.get(text) as keyof typeof en | undefined;
   if (exact) return locale === "zh" ? interpolate((zh as Record<string, string>)[exact] ?? text) : text;
   for (const [key, template] of templateEntries) {

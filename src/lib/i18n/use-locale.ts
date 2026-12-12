@@ -6,15 +6,14 @@
 import { useEffect, useState, useCallback, createContext, useContext, useRef } from "react";
 import { loadBrowserCatalog, loadedBrowserCatalog } from "./browser-translations";
 import { toHtmlLang } from "./locale-format";
-import { interpolate, type Locale } from "./core";
+import { interpolate, isLocale, LOCALE_COOKIE_NAME, type Locale, type TFn } from "./core";
 
-const STORAGE_KEY = "vps-locale";
 const COOKIE_MAX_AGE = 60 * 60 * 24 * 365;
 
 interface I18nContextValue {
 	locale: Locale;
 	setLocale: (locale: Locale) => Promise<boolean> | void;
-	t: (key: string, vars?: Record<string, string | number>) => string;
+	t: TFn;
 }
 
 const I18nContext = createContext<I18nContextValue>({
@@ -30,10 +29,6 @@ export function useI18n() {
 
 export { I18nContext };
 
-function isLocale(value: string | null | undefined): value is Locale {
-	return value === "zh" || value === "en";
-}
-
 function applyLocale(locale: Locale) {
 	document.documentElement.lang = toHtmlLang(locale);
 	document.documentElement.dataset.locale = locale;
@@ -41,12 +36,12 @@ function applyLocale(locale: Locale) {
 
 function persistLocale(locale: Locale) {
 	try {
-		window.localStorage.setItem(STORAGE_KEY, locale);
+		window.localStorage.setItem(LOCALE_COOKIE_NAME, locale);
 	} catch {
 		// Ignore storage failures.
 	}
 	// `secure` on https like the theme and sidebar cookies.
-	document.cookie = `${STORAGE_KEY}=${locale}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
+	document.cookie = `${LOCALE_COOKIE_NAME}=${locale}; path=/; max-age=${COOKIE_MAX_AGE}; samesite=lax${window.location.protocol === "https:" ? "; secure" : ""}`;
 }
 
 /**
@@ -71,7 +66,7 @@ export function useLocale(initialLocale: Locale = "zh") {
 	useEffect(() => {
 		let nextLocale: Locale = initialLocale;
 		try {
-			const saved = window.localStorage.getItem(STORAGE_KEY);
+			const saved = window.localStorage.getItem(LOCALE_COOKIE_NAME);
 			if (isLocale(saved)) {
 				nextLocale = saved;
 			}

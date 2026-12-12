@@ -1,4 +1,4 @@
-import type { Locale } from "./core";
+import { isLocale, type Locale } from "./core";
 
 /**
  * The language text is being written in right now, for code that runs on the server and in the browser alike
@@ -19,7 +19,7 @@ export function documentLocale(): Locale | undefined {
 	if (typeof document === "undefined") return undefined;
 	const root = document.documentElement;
 	const applied = root.dataset.locale;
-	if (applied === "zh" || applied === "en") return applied;
+	if (isLocale(applied)) return applied;
 	return root.lang.toLowerCase().startsWith("en") ? "en" : "zh";
 }
 

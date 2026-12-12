@@ -1,5 +1,5 @@
 import { currentCopyLocale } from "./api-copy";
-import type { Locale } from "./core";
+import { isLocale, LOCALE_COOKIE_NAME, type Locale } from "./core";
 
 // Next can bundle instrumentation and page handlers separately. Share only
 // the reader across bundles; a request's own language stays request-local.
@@ -31,8 +31,8 @@ export async function getServerLocale(): Promise<Locale> {
 	try {
 		const { cookies } = await import("next/headers");
 		const store = await cookies();
-		const cookie = store.get("vps-locale")?.value;
-		if (cookie === "en" || cookie === "zh") return cookie;
+		const cookie = store.get(LOCALE_COOKIE_NAME)?.value;
+		if (isLocale(cookie)) return cookie;
 		return await server.__vcontrolhubDefaultLocale?.() ?? "zh";
 	} catch {
 		return "zh";

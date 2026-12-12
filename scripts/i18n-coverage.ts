@@ -150,10 +150,16 @@ export function loadTranslationValuesFromDictionaries(
     zh: {} as Record<string, string>,
     en: {} as Record<string, string>,
   };
-  const files = readdirSync(dictionariesDir)
-    .filter((name) => name.endsWith(".ts"))
-    .map((name) => join(dictionariesDir, name))
-    .sort();
+  const walkDictionaries = (dir: string, out: string[] = []): string[] => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || SKIP_DIR_NAMES.has(entry.name)) continue;
+      const full = join(dir, entry.name);
+      if (entry.isDirectory()) walkDictionaries(full, out);
+      else if (entry.name.endsWith(".ts")) out.push(full);
+    }
+    return out;
+  };
+  const files = walkDictionaries(dictionariesDir).sort();
   for (const file of files) {
     const text = readFileSync(file, "utf8");
     // Each dictionary declares

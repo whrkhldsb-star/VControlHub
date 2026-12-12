@@ -1,5 +1,13 @@
 export type Locale = "zh" | "en";
 
+/** The browser persists the same choice under this name in localStorage and the request cookie. */
+export const LOCALE_COOKIE_NAME = "vps-locale";
+
+/** Persisted choices and data-locale use exact application codes, unlike the HTML lang attribute. */
+export function isLocale(value: unknown): value is Locale {
+	return value === "zh" || value === "en";
+}
+
 export type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
 /** "{count|item|items}": one of two forms, chosen by the number given for `count`. */
