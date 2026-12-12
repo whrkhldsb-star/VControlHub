@@ -2,14 +2,14 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { VpsStatusClient } from "../vps-status-client";
 import { normalizeVpsStatusFilter } from "../use-vps-status-view";
 import { expectTouchTarget } from "@/test/ui-assertions";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
+vi.mock("@/lib/http/api-client", () => ({
+	api: { get: vi.fn() },
 }));
 
 vi.mock("@/app/health/capacity-forecast-panel", () => ({
@@ -81,7 +81,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		vi.clearAllMocks();
 		window.localStorage.clear();
 		vi.useRealTimers();
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const url = String(input);
 			if (url.includes("/api/health?") || url.includes("history")) {
 				return { history: [] };
@@ -91,7 +91,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 	});
 
 	it("explains the initial SSH sampling delay instead of showing a blank board", () => {
-		vi.mocked(csrfFetch).mockImplementation(() => new Promise(() => undefined));
+		vi.mocked(api.get).mockImplementation(() => new Promise(() => undefined));
 		renderVps();
 		expect(screen.getByRole("status")).toHaveTextContent("正在采集远程节点指标");
 		expect(screen.getByRole("status")).toHaveTextContent("SSH");
@@ -102,13 +102,13 @@ describe("VpsStatusClient (split fleet surface)", () => {
 		expect((await screen.findAllByText("HK Prod")).length).toBeGreaterThan(0);
 		expect((await screen.findAllByText("US Edge")).length).toBeGreaterThan(0);
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith("/api/health");
+			expect(api.get).toHaveBeenCalledWith("/api/health");
 		});
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/system-health");
+		expect(api.get).not.toHaveBeenCalledWith("/api/system-health");
 	});
 
 	it("surfaces overview load failures instead of a blank board", async () => {
-		vi.mocked(csrfFetch).mockRejectedValue(new Error("健康检查接口不可用"));
+		vi.mocked(api.get).mockRejectedValue(new Error("健康检查接口不可用"));
 		renderVps();
 		expect(await screen.findByRole("alert")).toHaveTextContent("健康检查接口不可用");
 	});
@@ -125,7 +125,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 
 	it("shows a history load error while keeping the node card expanded", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const url = String(input);
 			if (url.includes("history") || (url.includes("/api/health?") && url.includes("serverId"))) {
 				throw new Error("历史指标读取失败");
@@ -169,7 +169,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 	it("says in the table too why a node could not be sampled", async () => {
 		// The card shows the reason under the figures; the table said "离线" and nothing else.
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			if (String(input).includes("history")) return { history: [] };
 			return { ...overview, offline: 1, servers: [overview.servers[0], { ...overview.servers[1], status: "offline" as const, cpu: undefined, error: "SSH 认证失败：密钥被拒绝" }] };
 		});
@@ -183,7 +183,7 @@ describe("VpsStatusClient (split fleet surface)", () => {
 	it("tells an empty fleet from a filter without matches", async () => {
 		const user = userEvent.setup();
 		window.history.replaceState({}, "", "/vps-status");
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			if (String(input).includes("history")) return { history: [] };
 			return { total: 0, online: 0, warning: 0, critical: 0, offline: 0, servers: [] };
 		});

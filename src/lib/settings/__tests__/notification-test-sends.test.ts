@@ -43,14 +43,14 @@ const mocks = vi.hoisted(() => ({
   pendingWrites: vi.fn(),
   sendEmail: vi.fn(),
   sendTelegram: vi.fn(),
-  csrf: vi.fn(),
+  apiPost: vi.fn(),
   refresh: vi.fn(),
   notify: vi.fn(async () => undefined),
   dockerStatus: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: db }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.apiPost } }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),
   lockForTransaction: vi.fn(async () => undefined),
@@ -123,11 +123,12 @@ describe("S2-P2-12 · SMTP and Telegram can be tested with the values on the pag
 
   it("shows the outcome next to the section's Send test button", async () => {
     const { ChannelTestPanel } = await import("@/app/settings/settings-section-extras");
-    mocks.csrf.mockResolvedValueOnce({ ok: true, delivered: ["ops@example.com"], failed: [] });
+    mocks.apiPost.mockResolvedValueOnce({ ok: true, delivered: ["ops@example.com"], failed: [] });
     renderWithI18n(createElement(ChannelTestPanel, { channel: "smtp", settings: { "smtp.host": "smtp.example.com", "smtp.pass": "***", "other.key": "x" } }), { locale: "en" });
     fireEvent.click(screen.getByRole("button", { name: "Send test" }));
     expect(await screen.findByText("Test message sent to ops@example.com")).toBeInTheDocument();
-    const body = JSON.parse(String(mocks.csrf.mock.calls[0]![1].body));
+    const [url, body] = mocks.apiPost.mock.calls[0]!;
+    expect(url).toBe("/api/settings/test-channel");
     expect(body.channel).toBe("smtp");
     expect(body.values).not.toHaveProperty("other.key");
   });

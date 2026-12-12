@@ -158,7 +158,7 @@
     "size.oversizedFiles": {
       "title": "production src/ files over 500 lines (splits must reduce oversized LOC)",
       "gate": "capped",
-      "value": 81,
+      "value": 80,
       "items": {
         "src/app/ai/ai-hosted-action-utils.ts": 525,
         "src/app/ai/ai-message-list.tsx": 666,
@@ -214,7 +214,6 @@
         "src/lib/files/content-search.ts": 584,
         "src/lib/files/copy-operation.ts": 700,
         "src/lib/itsm/adapters.ts": 540,
-        "src/lib/operation-task/service.ts": 667,
         "src/lib/playbook/executor.ts": 728,
         "src/lib/playbook/trigger-service.ts": 589,
         "src/lib/playbook/worker.ts": 512,

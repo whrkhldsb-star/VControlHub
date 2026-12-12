@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-12T00:23:55.739Z",
+  "generatedAt": "2026-12-12T07:09:20.130Z",
   "summary": {
     "sidebarMain": 27,
     "sidebarSystem": 12,
@@ -214,7 +214,6 @@
         "ai:chat",
         "ai:manage",
         "ai:ops:autonomous",
-        "ai:ops:manage",
         "ai:ops:read",
         "notification:manage",
         "playbook:read"
@@ -853,7 +852,6 @@
       "inSidebarMain": false,
       "inSidebarSystem": false,
       "declaredPermissions": [
-        "ticket:manage",
         "ticket:read"
       ],
       "navigationPermissions": [

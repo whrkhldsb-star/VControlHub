@@ -8,9 +8,9 @@ const read = (file: string) => readFile(path.join(repoRoot, file), "utf8");
 
 /** WebSocket paths the SSH WebSocket service accepts, read from its upgrade handler. */
 async function gatewayWebSocketPaths() {
-	const source = await read("src/ssh-ws-proxy.ts");
+	const source = await read("src/ssh-ws-proxy/gateway.ts");
 	const start = source.indexOf('server.on("upgrade"');
-	expect(start, "upgrade handler in src/ssh-ws-proxy.ts").toBeGreaterThan(-1);
+	expect(start, "upgrade handler in src/ssh-ws-proxy/gateway.ts").toBeGreaterThan(-1);
 	const handler = source.slice(start, source.indexOf("});", start));
 	return [...new Set([...handler.matchAll(/path [!=]== "(\/[a-z]+)"/g)].map((match) => match[1]!))];
 }

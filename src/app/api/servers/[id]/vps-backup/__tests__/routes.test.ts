@@ -51,6 +51,13 @@ vi.mock("@/lib/i18n/translations", () => ({
 	// Assert on keys, not prose: the copy is free to change.
 	t: (key: string) => key,
 }));
+vi.mock("@/lib/i18n/server-locale-cookie", () => ({
+	getServerLocale: vi.fn(async () => "zh"),
+}));
+vi.mock("@/lib/i18n/service-translations", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/i18n/service-translations")>()),
+	t: (key: string) => key,
+}));
 vi.mock("@/lib/backup/vps-backup-service", () => ({
 	...mocks.backup,
 	VPS_BACKUP_CREATE_JOB_TYPE: "vps-backup:create",
