@@ -50,7 +50,7 @@ const { agent, findServer, acquireLock, releaseLock } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: acquireLock }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findUnique: findServer } } }));
-vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: agent }));
+vi.mock("@/lib/ssh/agent-transport", () => ({ executeAgentCommand: agent }));
 
 import { buildSshParamsFromServer, closeSshPool, execRemoteCommand, listRemoteDirectory, readRemoteFile } from "../client";
 

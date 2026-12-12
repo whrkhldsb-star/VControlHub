@@ -3,6 +3,8 @@ import { sampleId, withSamplingClaim, type SamplingClaim } from "@/lib/monitorin
 import { Prisma } from "@prisma/client";
 import { rawServerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
+import { shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
+import { formatUptimeDay } from "@/lib/uptime/internal";
 import { createLogger } from "@/lib/logging";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { normalizeServerMetrics, pgNonnegativeInt } from "@/lib/public-status/normalize";
@@ -180,4 +182,14 @@ export async function getMetricHistory(serverId: string, hours: number = 24, ses
     WHERE (rn - 1) % GREATEST(1, CEIL(total::numeric / ${maxPoints}))::bigint = 0
     ORDER BY "createdAt" ASC
   `);
+}
+
+/** Match the rollup clock and include today in the 90-day window. */
+export async function getServerUptime(serverId: string) {
+  const snapshots = await prisma.serverUptimeSnapshot.findMany({
+    where: { serverId, date: { gte: shiftAppTimeZoneDay(new Date(), -89) } },
+    orderBy: { date: "asc" },
+    take: 90,
+  });
+  return snapshots.map(formatUptimeDay);
 }

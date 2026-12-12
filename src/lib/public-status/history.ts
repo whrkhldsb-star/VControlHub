@@ -15,6 +15,7 @@
  *   twice its recorded interval (legacy rows: the former fixed 5 minutes).
  *   Time not covered is unknown, not up and not down.
  */
+import { counterDto, type CounterDto } from "@/lib/monitoring/counters";
 import type { Prisma } from "@prisma/client";
 import { sampleCoverageSql } from "@/lib/uptime/coverage";
 import { prisma } from "@/lib/db";
@@ -84,11 +85,6 @@ type ResourceRow = {
 	tcp: number | null;
 	udp: number | null;
 };
-
-function n(value: bigint | number | null | undefined): number {
-	if (value === null || value === undefined) return 0;
-	return typeof value === "bigint" ? Number(value) : value;
-}
 
 function r1(value: number | null): number | null {
 	return value === null ? null : Math.round(value * 10) / 10;
@@ -164,7 +160,7 @@ type CoverageRow = {
  * Covered and online-covered seconds in [from, to): each sample covers the
  * time to the next sample (or to `to`), capped at twice its interval.
  */
-export async function queryCoverage(serverId: string, from: Date, to: Date, db: Prisma.TransactionClient = prisma): Promise<{ samples: number; covered: number; onlineCovered: number; interval: number | null }> {
+export async function queryCoverage(serverId: string, from: Date, to: Date, db: Prisma.TransactionClient = prisma): Promise<{ samples: CounterDto; covered: number; onlineCovered: number; interval: number | null }> {
 	const rows = await db.$queryRaw<CoverageRow[]>`
 		SELECT
 			count(*) FILTER (WHERE in_window) AS samples,
@@ -175,14 +171,14 @@ export async function queryCoverage(serverId: string, from: Date, to: Date, db: 
 		WHERE in_window OR span > 0`;
 	const row = rows[0];
 	return {
-		samples: n(row?.samples),
+		samples: counterDto(row?.samples ?? 0),
 		covered: Math.max(0, row?.covered ?? 0),
 		onlineCovered: Math.max(0, row?.online_covered ?? 0),
 		interval: row?.intervals ?? null,
 	};
 }
 
-export function availabilityFromCoverage(coverage: { samples: number; covered: number; onlineCovered: number }, windowSeconds: number): PublicAvailabilityWindow {
+export function availabilityFromCoverage(coverage: { samples: CounterDto; covered: number; onlineCovered: number }, windowSeconds: number): PublicAvailabilityWindow {
 	const coveredShare = windowSeconds > 0 ? Math.min(1, coverage.covered / windowSeconds) : 0;
 	const percent = coverage.covered > 0 ? Math.round((coverage.onlineCovered / coverage.covered) * 10_000) / 100 : null;
 	return {
@@ -203,25 +199,27 @@ export function shapeResourcePoints(rows: ResourceRow[], bucketSeconds: number, 
 		processes: row.procs === null || row.procs === undefined ? null : Math.round(row.procs),
 		tcp: row.tcp === null || row.tcp === undefined ? null : Math.round(row.tcp),
 		udp: row.udp === null || row.udp === undefined ? null : Math.round(row.udp),
-		online: n(row.online),
-		offline: n(row.offline),
+		online: counterDto(row.online),
+		offline: counterDto(row.offline),
 	}));
 	const latency: PublicLatencyPoint[] = rows
-		.filter((row) => n(row.probe_ok) + n(row.probe_failed) > 0)
+		.filter((row) => row.probe_ok > 0 || row.probe_failed > 0)
 		.map((row) => ({
 			t: row.b.toISOString(),
 			avg: r1(row.rtt_avg),
 			min: r1(row.rtt_min),
 			max: r1(row.rtt_max),
-			ok: n(row.probe_ok),
-			failed: n(row.probe_failed),
+			ok: counterDto(row.probe_ok),
+			failed: counterDto(row.probe_failed),
 		}));
+	const failed = latency.reduce((sum, point) => sum + BigInt(point.failed), BigInt(0));
+	const probes = latency.reduce((sum, point) => sum + BigInt(point.ok), failed);
 	const maxGap = 2 * Math.max(bucketSeconds, interval) + 1;
 	return {
 		resources: insertGaps(resources, maxGap, (t) => ({ t, cpu: null, memory: null, disk: null, load: null, processes: null, tcp: null, udp: null, online: 0, offline: 0 })),
 		latency: insertGaps(latency, maxGap, (t) => ({ t, avg: null, min: null, max: null, ok: 0, failed: 0 })),
-		probes: latency.reduce((sum, point) => sum + point.ok + point.failed, 0),
-		failed: latency.reduce((sum, point) => sum + point.failed, 0),
+		probes: counterDto(probes),
+		failed: counterDto(failed),
 	};
 }
 

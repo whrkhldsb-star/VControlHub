@@ -4,13 +4,14 @@ import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { guardedLinuxAgentRemoval, linuxAgentSelfRemoval, windowsAgentSelfRemoval, withLinuxAgentInstallLock, withWindowsAgentInstallLock } from "./agent-lifecycle-scripts";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
+import { AGENT_FRESH_MS, delayAgentPoll, executeAgentCommand, type AgentCommand } from "@/lib/ssh/agent-transport";
 import { buildSshParamsFromServer, execRemoteCommand } from "@/lib/ssh/client";
 import { MONITOR_SCRIPT, isUsableMonitorOutput, parseMonitorScriptOutput } from "./monitor";
 import { normalizeServerMetrics } from "@/lib/public-status/normalize";
@@ -22,7 +23,7 @@ import { AGENT_VERSION, WINDOWS_AGENT_VERSION } from "./agent-version";
 import { stripNul } from "@/lib/text/strip-nul";
 import { maskOutputAtRestFor } from "@/lib/command/output-masker-settings";
 
-export const AGENT_FRESH_MS = 90_000;
+export { AGENT_FRESH_MS };
 export const AGENT_JOB_HEARTBEAT_MS = 30_000;
 /** Both Agent scripts send a metric report at most once per this many seconds. */
 export const AGENT_METRICS_INTERVAL_SECONDS = 60;
@@ -63,16 +64,6 @@ const POWERSHELL_ENABLE_TLS12 = "$tlsProtocols = [int][Net.ServicePointManager]:
 function asRoot(script: string) {
   const quoted = shellQuote(script);
   return `if [ "$(id -u)" -eq 0 ]; then sh -c ${quoted}; elif command -v sudo >/dev/null 2>&1; then sudo -n sh -c ${quoted}; else echo "The Agent needs a root login or passwordless sudo" >&2; exit 1; fi`;
-}
-
-/** Abortable sleep on the global timer (so it follows fake timers in tests). */
-function delay(ms: number, signal?: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    if (signal?.aborted) { reject(signal.reason); return; }
-    const timer = setTimeout(() => { signal?.removeEventListener("abort", onAbort); resolve(); }, ms);
-    const onAbort = () => { clearTimeout(timer); reject(signal?.reason); };
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
 }
 
 function tokenHash(token: string) {
@@ -444,142 +435,26 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
   });
 }
 
-export async function executeCommandWithAgent(input: {
-  serverId: string;
-  commandTargetId?: string;
+export async function executeCommandWithAgent(input: AgentCommand & {
   reservation?: { commandRequestId: string; epoch: number; workerId: string; startedAt: Date | null };
-  expectedIdentity?: Pick<NonNullable<import("@/lib/ssh/client").SshConnectionParams["expectedIdentity"]>, "tokenHash" | "teamId" | "endpoint">;
-  onUnavailable?: (reason: "AGENT_OFFLINE" | "AGENT_UNCLAIMED") => void;
-  command: string;
-  timeoutMs: number;
-  signal?: AbortSignal;
-  /** Clear `server_agent_jobs.stdout` immediately after reading (used by config preview probes). */
-  scrubOutputAfterRead?: boolean;
 }) {
-  const cancelledBeforeDispatch = () => ({ stdout: "", stderr: "Cancelled before Agent dispatch", exitCode: 130, cancelled: true });
-  if (input.signal?.aborted) return cancelledBeforeDispatch();
-  // Write the parent in the enqueue transaction. A serializable transfer with an older
-  // snapshot must retry if a job was just inserted, even one without a CommandTarget.
-  const job = await prisma.$transaction(async (tx) => {
-    const attempt = input.reservation;
-    if (attempt) {
+  const attempt = input.reservation;
+  return executeAgentCommand(input, {
+    unconfirmedError: () => new CommandCancellationUnconfirmedError(),
+    reserveJob: attempt ? async (tx) => {
       await tx.$queryRaw`SELECT id FROM command_requests WHERE id = ${attempt.commandRequestId} FOR SHARE`;
-      const owned = input.commandTargetId && await tx.commandTarget.findFirst({ where: { id: input.commandTargetId, commandRequestId: attempt.commandRequestId, serverId: input.serverId, status: "RUNNING", startedAt: attempt.startedAt, commandRequest: { status: "RUNNING", executionEpoch: attempt.epoch, workerId: attempt.workerId } }, select: { id: true } });
-      if (!owned) throw new LeaseLostError(attempt.commandRequestId);
-    }
-    const live = await tx.$queryRaw<{ id: string }[]>`
-      UPDATE servers SET "updatedAt" = ${DB_UTC_NOW}
-      WHERE id = ${input.serverId} AND "managementMode" = 'AGENT'
-        AND enabled AND "agentTokenHash" IS NOT NULL
-        AND NOT EXISTS (SELECT 1 FROM teams t WHERE t.id = servers."teamId" AND t."deletedAt" IS NOT NULL)
-        ${input.expectedIdentity ? Prisma.sql`AND "agentTokenHash" = ${input.expectedIdentity.tokenHash} AND "teamId" IS NOT DISTINCT FROM ${input.expectedIdentity.teamId}` : Prisma.empty}
-        ${input.expectedIdentity?.endpoint ? Prisma.sql`AND host = ${input.expectedIdentity.endpoint.host}
-          AND port = ${input.expectedIdentity.endpoint.port} AND username = ${input.expectedIdentity.endpoint.username}
-          AND "hostKeySha256" IS NOT DISTINCT FROM ${input.expectedIdentity.endpoint.hostKeySha256}` : Prisma.empty}
-        AND "agentLastSeenAt" > ${DB_UTC_NOW} - ${AGENT_FRESH_MS} * interval '1 millisecond'
-      RETURNING id`;
-    if (!live.length || input.signal?.aborted) return null;
-    return tx.serverAgentJob.create({
-      data: { ...(attempt && input.commandTargetId && { id: agentAttemptId(attempt.epoch, input.commandTargetId) }), serverId: input.serverId, commandTargetId: input.commandTargetId, command: input.command, timeoutMs: input.timeoutMs },
-    });
+      const owned = input.commandTargetId && await tx.commandTarget.findFirst({
+        where: {
+          id: input.commandTargetId, commandRequestId: attempt.commandRequestId, serverId: input.serverId,
+          status: "RUNNING", startedAt: attempt.startedAt,
+          commandRequest: { status: "RUNNING", executionEpoch: attempt.epoch, workerId: attempt.workerId },
+        },
+        select: { id: true },
+      });
+      if (!owned || !input.commandTargetId) throw new LeaseLostError(attempt.commandRequestId);
+      return agentAttemptId(attempt.epoch, input.commandTargetId);
+    } : undefined,
   });
-  if (!job) {
-    if (input.signal?.aborted) return cancelledBeforeDispatch();
-    input.onUnavailable?.("AGENT_OFFLINE");
-    return null;
-  }
-  try {
-  const deadline = Date.now() + input.timeoutMs + 10_000;
-  // Quick commands still answer within half a second; a long one no longer
-  // costs two row reads per second for an hour.
-  let pollMs = 250;
-  while (Date.now() < deadline) {
-    input.signal?.throwIfAborted();
-    const current = await prisma.serverAgentJob.findUnique({ where: { id: job.id } });
-    if (!current) throw new CommandCancellationUnconfirmedError();
-    if (current.status === "COMPLETED" || current.status === "FAILED") {
-      if (input.scrubOutputAfterRead && current.stdout !== null) {
-        await prisma.serverAgentJob
-          .updateMany({ where: { id: job.id }, data: { stdout: null } })
-          .catch(() => undefined);
-      }
-      const stderr = current.stderr ?? "";
-      return {
-        stdout: current.stdout ?? "",
-        stderr,
-        exitCode: current.exitCode ?? 255,
-        ...(current.status === "FAILED" && current.claimedAt == null && stderr.startsWith("Command dispatch denied:")
-          ? { authzRevoked: true }
-          : {}),
-      };
-    }
-    if (current.status === "CANCELLED" && current.completedAt) return { stdout: "", stderr: current.stderr ?? "Agent job cancelled", exitCode: current.exitCode ?? 130, cancelled: current.exitCode === 130 };
-    // Never sleep past the deadline: the timeout fires when it says, not up to one poll later.
-    await delay(Math.max(50, Math.min(pollMs, deadline - Date.now())), input.signal);
-    pollMs = Math.min(5_000, Math.round(pollMs * 1.5));
-  }
-  // Deadline passed. Only a job that provably never left PENDING may fall
-  // back to SSH; the PENDING check and the cancel are one atomic update, so an
-  // Agent that claims it at this moment makes the update miss instead of the
-  // command running twice (once by the Agent, once over SSH).
-  const neverDispatched = await prisma.serverAgentJob.updateMany({
-    where: { id: job.id, serverId: input.serverId, status: "PENDING" },
-    data: { status: "CANCELLED", stderr: "Agent did not pick the job up in time", exitCode: 124, completedAt: new Date(), leaseExpiresAt: null },
-  });
-  if (neverDispatched.count > 0) {
-    input.onUnavailable?.("AGENT_UNCLAIMED");
-    return null;
-  }
-  return awaitAgentCancellation(job.id, input.serverId, "Agent command timed out after dispatch; awaiting cancellation acknowledgement");
-  } catch (error) {
-    if (!input.signal?.aborted) throw error;
-    try {
-    const pending = await withAgentCancellationDeadline(prisma.serverAgentJob.updateMany({
-      where: { id: job.id, serverId: input.serverId, status: "PENDING" },
-      data: { status: "CANCELLED", stderr: "Cancelled before Agent dispatch", exitCode: 130, completedAt: new Date(), leaseExpiresAt: null },
-    }));
-    if (pending.count > 0) return { stdout: "", stderr: "Cancelled before Agent dispatch", exitCode: 130, cancelled: true };
-    } catch { /* Any control-plane failure leaves cancellation unconfirmed. */ }
-    return awaitAgentCancellation(job.id, input.serverId, "Awaiting remote Agent cancellation acknowledgement");
-  }
-}
-
-/** Agents heartbeat every 20 seconds and allow five seconds for shutdown. */
-const AGENT_CANCEL_ACK_MS = 35_000;
-
-/**
- * Ask the Agent to stop a dispatched job and wait for its own report. A job
- * already finished by the Agent returns its real result. Without a report the
- * remote outcome is unknown: CommandCancellationUnconfirmedError — never a
- * synthetic failure that would invite a retry or an SSH fallback.
- */
-async function awaitAgentCancellation(jobId: string, serverId: string, reason: string) {
-  try {
-    await withAgentCancellationDeadline(prisma.serverAgentJob.updateMany({
-      where: { id: jobId, serverId, status: "CLAIMED" },
-      data: { status: "CANCELLED", stderr: reason, exitCode: 130, completedAt: null, leaseExpiresAt: null },
-    }));
-    const acknowledgementDeadline = Date.now() + AGENT_CANCEL_ACK_MS;
-    for (;;) {
-      const current = await withAgentCancellationDeadline(prisma.serverAgentJob.findUnique({ where: { id: jobId } }));
-      if (!current) break;
-      if (current.completedAt && ["COMPLETED", "FAILED", "CANCELLED"].includes(current.status)) {
-        return { stdout: current.stdout ?? "", stderr: current.stderr ?? "", exitCode: current.exitCode ?? 255, cancelled: current.status === "CANCELLED" && current.exitCode === 130 };
-      }
-      if (Date.now() >= acknowledgementDeadline) break;
-      await delay(500);
-    }
-  } catch { /* Any control-plane failure leaves cancellation unconfirmed. */ }
-  throw new CommandCancellationUnconfirmedError();
-}
-
-async function withAgentCancellationDeadline<T>(query: PromiseLike<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([query, new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error("Agent cancellation lookup deadline exceeded")), 5_000);
-    })]);
-  } finally { clearTimeout(timer); }
 }
 
 export function buildAgentPython(hubUrl: string, token: string, recoveryScript?: string) {
@@ -1409,7 +1284,7 @@ rm -rf "$candidate"`;
     await run(script, server.agentTokenHash, pythonSource);
     while (Date.now() < expires) {
       if (await prisma.server.findUnique({ where: { id: serverId, agentTokenHash: stamp }, select: { id: true } })) break;
-      await delay(500);
+      await delayAgentPoll(500);
     }
     if (Date.now() >= expires) throw new Error("Agent installation authentication timed out");
   } catch (error) {

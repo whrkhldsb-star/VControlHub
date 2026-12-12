@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { drainTerminalSessions } from "./terminal-handover";
 import { pendingFileWrites, fileWriteFence } from "@/lib/storage/agent-file-queue";
 /**
@@ -22,7 +23,8 @@ import { t } from "@/lib/i18n/service-translations";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 import { transferMonthlyCost } from "@/lib/cost/service-entries";
 import { resetAgentForModeChange } from "./agent-service";
-import { firstDirectGatewayKeyVersion, needsLegacyGatewayStop } from "./direct-gateway-key";
+import { hasPublishedGateway } from "./storage-endpoint";
+import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-gateway-key";
 import { countActiveFileProxies, getServerDeletionImpact, listServerStorageNodes } from "./service-deletion-impact";
 
 /** Old-customer work that would cross customers if the server moved. */
@@ -95,8 +97,7 @@ export async function previewServerTransfer(serverId: string, session: SessionPa
       .map(([kind, count]) => ({ kind, count: kind === "unfinishedAgentJobs" ? count - lostFileReceipts : count }))
       .filter((blocker) => blocker.count > 0),
     sshKeyBound: Boolean(server.sshKeyId),
-    gatewayActive: Boolean(needsLegacyGatewayStop(server) || server.directGatewayDesiredEnabled || server.fileProxyPort > 0 || server.publicUrl
-      || bindings.some(node => node.driver === "SFTP" && node.directAccessMode !== "PROXY" && node.publicBaseUrl)),
+    gatewayActive: mayHaveManagedGateway(server) || bindings.some(hasPublishedGateway),
     lostFileReceipts,
   };
 }
@@ -136,9 +137,7 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
       if (bindings.some(node => node.teamId !== server.teamId)) throw new ValidationError(t("backend.fileAgent.binding"));
       // Gateways verify old links offline. Their remote listener must stop before ownership changes.
       // Older uninstalls could clear all public markers while the listener still held the previous key.
-      if (needsLegacyGatewayStop(server) ||
-        server.directGatewayDesiredEnabled || server.fileProxyPort > 0 || server.publicUrl ||
-        bindings.some(node => node.driver === "SFTP" && node.directAccessMode !== "PROXY" && node.publicBaseUrl)) {
+      if (mayHaveManagedGateway(server) || bindings.some(hasPublishedGateway)) {
         throw new BusinessError(t("backend.server.transfer.disableGateway"));
       }
       // An administrator can resolve an orphaned receipt only after verifying that the old
@@ -163,7 +162,7 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
         SELECT id FROM "StorageNode" WHERE id IN (${Prisma.join(storageNodeIds)}) ORDER BY id FOR UPDATE`;
       // Revoke the old file credentials and their pending calls in this transaction,
       // including on schemas that were provisioned without the migration triggers.
-      const agentNodeIds = bindings.filter(node => node.driver === "AGENT").map(node => node.id);
+      const agentNodeIds = bindings.filter(node => findStorageDriverCapabilities(node.driver)?.serverBinding === "file-share").map(node => node.id);
       if (agentNodeIds.length) {
         await tx.agentFileShare.deleteMany({ where: { serverId, storageNodeId: { in: agentNodeIds } } });
       }
@@ -172,7 +171,7 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
         directGatewayKeyVersion: Math.max(firstDirectGatewayKeyVersion(server.operatingSystem), server.directGatewayKeyVersion) + 1,
         directGatewayDesiredDomain: null,
       } });
-      await tx.storageNode.updateMany({ where: { serverId, driver: "SFTP" }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
+      await tx.storageNode.updateMany({ where: { serverId, driver: { in: sshBoundDrivers } }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
       await Promise.all([
         tx.storageNode.updateMany({ where: { id: { in: storageNodeIds } }, data: { teamId: target.id, ...(existingDefault ? { isDefault: false } : {}) } }),
         transferMonthlyCost(tx, serverId, appTimeZoneDateKey().slice(0, 7), target.id),

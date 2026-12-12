@@ -97,3 +97,9 @@ export async function assertServerTeamAccess(
     response: NextResponse.json({ error: apiCopy("apiCopy.server.not.found.d7783f94") }, { status: 404 }),
   };
 }
+
+/** Revalidate the identity behind a cached monitor reading before returning it. */
+export async function isCurrentServerEndpoint(endpoint: { id: string; teamId: string | null } & SshEndpointIdentity) {
+  const current = await prisma.server.findUnique({ where: { ...endpoint, enabled: true }, select: { id: true } });
+  return Boolean(current);
+}

@@ -1,3 +1,4 @@
+import { counterDto, trafficBytes, type CounterDto } from "@/lib/monitoring/counters";
 import { sampledEndpoint } from "./sample-binding";
 import { SSH_ENDPOINT_IDENTITY_SELECT, type SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
@@ -46,7 +47,7 @@ async function probeEndpoint(server: { host: string; port: number; origin: strin
  * absolute cumulative bytes / 1024 — which falsely looks like multi-Gbps load
  * and would fire any reasonable network_* alert rule after a few hours of uptime.
  */
-type NetSample = { atMs: number; rxBytes: number; txBytes: number; rates: { inKbps?: number; outKbps?: number } };
+type NetSample = { atMs: number; rxBytes: bigint; txBytes: bigint; rates: { inKbps?: number; outKbps?: number } };
 const lastNetSampleByServer = new Map<string, NetSample>();
 
 /**
@@ -59,8 +60,8 @@ const lastNetSampleByServer = new Map<string, NetSample>();
  */
 function networkRatesKbps(
   serverId: string,
-  totalRx: number,
-  totalTx: number,
+  totalRx: bigint,
+  totalTx: bigint,
   sampledAtMs: number,
 ): { inKbps?: number; outKbps?: number } {
   const prev = lastNetSampleByServer.get(serverId);
@@ -70,8 +71,8 @@ function networkRatesKbps(
     const elapsedSec = (sampledAtMs - prev.atMs) / 1000;
     // A counter that went backwards has no rate for this interval.
     rates = {
-      inKbps: totalRx >= prev.rxBytes ? Math.round((totalRx - prev.rxBytes) / 1024 / elapsedSec) : undefined,
-      outKbps: totalTx >= prev.txBytes ? Math.round((totalTx - prev.txBytes) / 1024 / elapsedSec) : undefined,
+      inKbps: totalRx >= prev.rxBytes ? Math.round(Number(totalRx - prev.rxBytes) / 1024 / elapsedSec) : undefined,
+      outKbps: totalTx >= prev.txBytes ? Math.round(Number(totalTx - prev.txBytes) / 1024 / elapsedSec) : undefined,
     };
   }
   lastNetSampleByServer.set(serverId, { atMs: sampledAtMs, rxBytes: totalRx, txBytes: totalTx, rates });
@@ -87,7 +88,7 @@ function networkRatesKbps(
 /** Samples starting this long after the month began still count as the whole month. */
 const MONTHLY_TRAFFIC_GRACE_MS = 60 * 60 * 1000;
 
-export async function sumTrafficSince(serverIds: string[], since: Date): Promise<Map<string, { rx: number; tx: number; firstSampleAt: Date }>> {
+export async function sumTrafficSince(serverIds: string[], since: Date): Promise<Map<string, { rx: CounterDto; tx: CounterDto; firstSampleAt: Date }>> {
   if (serverIds.length === 0) return new Map();
   // One aggregate in SQL: the previous `take: 5000` scan lost the end of the month.
   const rows = await prisma.$queryRaw<Array<{ serverId: string; rx: string; tx: string; first_sample_at: Date }>>(Prisma.sql`
@@ -104,7 +105,7 @@ export async function sumTrafficSince(serverIds: string[], since: Date): Promise
     ) steps
     GROUP BY "serverId"
   `);
-  return new Map(rows.map((row) => [row.serverId, { rx: Number(row.rx), tx: Number(row.tx), firstSampleAt: row.first_sample_at }]));
+  return new Map(rows.map((row) => [row.serverId, { rx: counterDto(BigInt(row.rx)), tx: counterDto(BigInt(row.tx)), firstSampleAt: row.first_sample_at }]));
 }
 
 export async function collectAllHealth(
@@ -246,8 +247,8 @@ export async function collectAllHealth(
       // Size labels from the same (fullest) partition as diskMax, never "/"
       // sizes beside another mount's percentage.
       const labelDisk = fullestDisk(metrics.disk);
-      const totalNetRx = metrics.network.reduce((s, n) => s + n.rxBytes, 0);
-      const totalNetTx = metrics.network.reduce((s, n) => s + n.txBytes, 0);
+      const totalNetRx = metrics.network.reduce((sum, nic) => sum + trafficBytes(nic.rxBytes), BigInt(0));
+      const totalNetTx = metrics.network.reduce((sum, nic) => sum + trafficBytes(nic.txBytes), BigInt(0));
       const sampledAtMs = Date.parse(metrics.timestamp);
       const rates = metrics.network.length ? networkRatesKbps(JSON.stringify([server.id, endpoint]), totalNetRx, totalNetTx, Number.isFinite(sampledAtMs) ? sampledAtMs : Date.now()) : {};
       return {
@@ -266,8 +267,8 @@ export async function collectAllHealth(
         loadAvg1m: metrics.cpu.loadAvg[0],
         networkInKbps: rates.inKbps,
         networkOutKbps: rates.outKbps,
-        networkRxBytes: metrics.network.length ? totalNetRx : undefined,
-        networkTxBytes: metrics.network.length ? totalNetTx : undefined,
+        networkRxBytes: metrics.network.length ? counterDto(totalNetRx) : undefined,
+        networkTxBytes: metrics.network.length ? counterDto(totalNetTx) : undefined,
         swapUsagePercent: metrics.swapUsagePercent,
         uptime: metrics.uptime,
         lastCheck: metrics.timestamp,
@@ -351,4 +352,15 @@ export function summarizeHealth(results: ServerHealth[], total = results.length)
     offline: results.filter((r) => r.status === "offline" || !r.enabled).length,
     servers: results,
   };
+}
+
+/** A cached or in-flight sweep may predate a transfer, endpoint edit, or grant change. */
+export async function visibleHealthOverview(session: SessionPayload, overview: HealthOverview) {
+  const endpoints = overview.servers.map(server => ({ ...server[sampledEndpoint], id: server.serverId }));
+  const visible = await prisma.server.findMany({
+    where: { AND: [serverTeamWhere(session), { OR: endpoints }] },
+    select: { id: true },
+  });
+  const ids = new Set(visible.map(server => server.id));
+  return summarizeHealth(overview.servers.filter(server => ids.has(server.serverId)));
 }

@@ -1,3 +1,4 @@
+import { trafficBytes, type CounterDto } from "./counters";
 import { sampleId, withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 
 export type NetworkDeviceStats = {
@@ -7,8 +8,8 @@ export type NetworkDeviceStats = {
 };
 
 export type TrafficCounterSample = {
-	rxBytes: number;
-	txBytes: number;
+	rxBytes: CounterDto;
+	txBytes: CounterDto;
 	sampledAt: string;
 };
 
@@ -41,8 +42,8 @@ export async function persistTrafficSample(input: PersistTrafficSampleInput, cla
 		serverId: input.serverId,
 		iface: input.iface,
 		...(input.sampledAt ? { sampledAt: input.sampledAt } : {}),
-		rxBytes: BigInt(Math.max(0, Math.trunc(input.rxBytes))),
-		txBytes: BigInt(Math.max(0, Math.trunc(input.txBytes))),
+		rxBytes: trafficBytes(input.rxBytes),
+		txBytes: trafficBytes(input.txBytes),
 		rxRateBps: Math.max(0, input.rxRateBps),
 		txRateBps: Math.max(0, input.txRateBps),
 	};
@@ -87,10 +88,18 @@ export function parseNetworkDeviceStats(content: string, options: { includeLoopb
 	return result;
 }
 
-export function selectPrimaryInterface(interfaces: NetworkDeviceStats[]): NetworkDeviceStats | null {
+export function selectPrimaryInterface<T extends { iface: string }>(interfaces: T[]): T | null {
 	if (interfaces.length === 0) return null;
 	const physical = interfaces.find((item) => !VIRTUAL_INTERFACE_PREFIXES.some((prefix) => item.iface.startsWith(prefix)));
 	return physical ?? interfaces[0]!;
+}
+
+function counterDelta(current: CounterDto, previous: CounterDto) {
+	// Subtract before converting the delta to a floating-point rate.
+	const delta = typeof current === "number" && typeof previous === "number"
+		? current - previous
+		: Number(trafficBytes(current) - trafficBytes(previous));
+	return Math.max(0, delta);
 }
 
 export function calculateTrafficRate(previous: TrafficCounterSample | null, current: TrafficCounterSample): TrafficRate {
@@ -101,8 +110,8 @@ export function calculateTrafficRate(previous: TrafficCounterSample | null, curr
 	if (!Number.isFinite(intervalSeconds) || intervalSeconds <= 0) {
 		return { rxBytesPerSecond: 0, txBytesPerSecond: 0, intervalSeconds: 0 };
 	}
-	const rxDelta = Math.max(0, current.rxBytes - previous.rxBytes);
-	const txDelta = Math.max(0, current.txBytes - previous.txBytes);
+	const rxDelta = counterDelta(current.rxBytes, previous.rxBytes);
+	const txDelta = counterDelta(current.txBytes, previous.txBytes);
 	return {
 		rxBytesPerSecond: Math.round(rxDelta / intervalSeconds),
 		txBytesPerSecond: Math.round(txDelta / intervalSeconds),

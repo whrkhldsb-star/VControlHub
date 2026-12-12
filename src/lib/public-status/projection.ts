@@ -17,7 +17,7 @@ import { Prisma } from "@prisma/client";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
 import { getPublicStatusSummary } from "@/lib/public-status/platform";
-import { isTrafficQuotaMode } from "./billing";
+import { isTrafficQuotaMode, trafficQuotaDto } from "./billing";
 import { normalizeCountryCode } from "./region-flag";
 import { classifyPublicNode, type PublicNodeStatus } from "./status";
 import { loadPublicSite } from "./site";
@@ -156,9 +156,7 @@ export async function loadVisibleNodeRow(publicId: string, db: Prisma.Transactio
 	return rows[0] ?? null;
 }
 
-function iso(value: Date | null | undefined): string | null {
-	return value ? value.toISOString() : null;
-}
+const iso = (value: Date | null | undefined) => value?.toISOString() ?? null;
 
 function num(value: bigint | number | null | undefined): number | null {
 	if (value === null || value === undefined) return null;
@@ -257,7 +255,7 @@ export function toPublicNode(row: VisibleNodeRow, allowed: ReadonlySet<PublicMet
 		};
 	}
 	if (hasMetrics && allowed.has("traffic")) {
-		const limit = num(row.trafficQuotaBytes);
+		const limit = trafficQuotaDto(row.trafficQuotaBytes);
 		const current = row.periodStart?.getTime() === startOfMonthInAppTimeZone(now).getTime();
 		const known = current && (row.hasRxBaseline || row.hasTxBaseline);
 		metrics.traffic = {
@@ -265,7 +263,7 @@ export function toPublicNode(row: VisibleNodeRow, allowed: ReadonlySet<PublicMet
 			periodTxBytes: current && row.hasTxBaseline ? num(row.periodTxBytes) : null,
 			periodStart: known ? iso(row.periodStart) : null,
 			countedSince: known ? iso(row.periodSince) : null,
-			...(limit !== null && limit > 0
+			...(limit !== null
 				? { quota: { limitBytes: limit, mode: isTrafficQuotaMode(row.trafficQuotaMode) ? row.trafficQuotaMode : "sum" } }
 				: {}),
 		};

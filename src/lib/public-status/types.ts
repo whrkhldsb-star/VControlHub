@@ -6,6 +6,7 @@
  * latency milliseconds, percentages 0–100, durations seconds, timestamps ISO.
  * A missing measurement is `null` — never a default zero.
  */
+import type { CounterDto } from "@/lib/monitoring/counters";
 import type { TrafficQuotaMode } from "./billing";
 import type { PublicNodeStatus } from "./status";
 
@@ -23,7 +24,7 @@ export type PublicNodeMetrics = {
 		periodStart: string | null;
 		countedSince: string | null;
 		/** Monthly allowance and the direction it counts; absent when unlimited. */
-		quota?: { limitBytes: number; mode: TrafficQuotaMode };
+		quota?: { limitBytes: CounterDto; mode: TrafficQuotaMode };
 	};
 	uptime?: { seconds: number | null };
 	latency?: { ms: number | null; ok: boolean | null; at: string | null };
@@ -152,7 +153,7 @@ export type PublicAvailabilityWindow = {
 	percent: number | null;
 	/** Covered share of the window, 0–100. */
 	coveragePercent: number;
-	samples: number;
+	samples: CounterDto;
 	sufficient: boolean;
 };
 
@@ -178,14 +179,16 @@ export type PublicHistoryPoint = {
 	tcp?: number | null;
 	udp?: number | null;
 	/** Per-bucket sample counts are published only with the availability category. */
-	online?: number;
-	offline?: number;
+	online?: CounterDto;
+	offline?: CounterDto;
 };
 
 export type PublicNetworkPoint = { t: string; rx: number | null; tx: number | null };
-export type PublicLatencyPoint = { t: string; avg: number | null; min: number | null; max: number | null; ok: number; failed: number };
+export type PublicLatencyPoint<Count extends CounterDto = CounterDto> = {
+	t: string; avg: number | null; min: number | null; max: number | null; ok: Count; failed: Count;
+};
 
-export type PublicHistoryResponse = {
+export type PublicHistoryResponse<Count extends CounterDto = number> = {
 	range: PublicHistoryRange;
 	from: string;
 	to: string;
@@ -193,9 +196,9 @@ export type PublicHistoryResponse = {
 	/** Sampling interval the data was recorded at (seconds), when known. */
 	sampleIntervalSeconds: number | null;
 	coveragePercent: number;
-	samples: number;
+	samples: CounterDto;
 	resources: PublicHistoryPoint[] | null;
 	network: PublicNetworkPoint[] | null;
-	latency: { points: PublicLatencyPoint[]; probes: number; failed: number; measured: boolean } | null;
+	latency: { points: PublicLatencyPoint<Count>[]; probes: CounterDto; failed: CounterDto; measured: boolean } | null;
 	generatedAt: string;
 };

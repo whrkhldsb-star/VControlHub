@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   serverFindUnique: vi.fn(),
   serverUpdate: vi.fn(),
   liveAgentRows: vi.fn(),
+  findTarget: vi.fn(),
   agentJobCreate: vi.fn(),
   agentJobUpdateMany: vi.fn(),
   agentJobFindUnique: vi.fn(),
@@ -17,7 +18,11 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
-    $transaction: (fn: (tx: unknown) => unknown) => fn({ $queryRaw: mocks.liveAgentRows, serverAgentJob: { create: mocks.agentJobCreate, updateMany: mocks.agentJobUpdateMany } }),
+    $transaction: (fn: (tx: unknown) => unknown) => fn({
+      $queryRaw: mocks.liveAgentRows,
+      commandTarget: { findFirst: mocks.findTarget },
+      serverAgentJob: { create: mocks.agentJobCreate, updateMany: mocks.agentJobUpdateMany },
+    }),
     server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate },
     serverAgentJob: {
       create: mocks.agentJobCreate,
@@ -29,6 +34,7 @@ vi.mock("@/lib/db", () => ({
 vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
 vi.mock("../monitor", () => ({ MONITOR_SCRIPT: "echo metrics" }));
 
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import {
   authenticateServerAgent,
@@ -45,6 +51,28 @@ describe("server Agent authentication and routing", () => {
     controller.abort();
     await expect(executeCommandWithAgent({ serverId: "srv1", command: "fixture", timeoutMs: 1000, signal: controller.signal })).resolves.toMatchObject({ cancelled: true, exitCode: 130 });
     expect(mocks.agentJobCreate).not.toHaveBeenCalled();
+  });
+  it("checks the live reservation inside enqueue and tags the job with its epoch", async () => {
+    const reservation = { commandRequestId: "request", workerId: "worker", startedAt: new Date(0), epoch: 7 };
+    const input = { serverId: "srv1", commandTargetId: "target", reservation, command: "fixture", timeoutMs: 1000 };
+    mocks.liveAgentRows.mockResolvedValue([{ id: "srv1" }]);
+    mocks.findTarget.mockResolvedValueOnce(null);
+    await expect(executeCommandWithAgent(input)).rejects.toBeInstanceOf(LeaseLostError);
+    expect(mocks.agentJobCreate).not.toHaveBeenCalled();
+    expect(mocks.findTarget).toHaveBeenCalledWith({
+      where: {
+        id: "target", serverId: "srv1", commandRequestId: "request", status: "RUNNING", startedAt: reservation.startedAt,
+        commandRequest: { status: "RUNNING", workerId: "worker", executionEpoch: 7 },
+      },
+      select: { id: true },
+    });
+    mocks.findTarget.mockResolvedValueOnce({ id: "target" });
+    mocks.agentJobCreate.mockResolvedValueOnce({ id: "cmd-e7-target" });
+    mocks.agentJobFindUnique.mockResolvedValueOnce({ status: "COMPLETED", exitCode: 0 });
+    await expect(executeCommandWithAgent(input)).resolves.toMatchObject({ exitCode: 0 });
+    expect(mocks.agentJobCreate).toHaveBeenCalledWith({
+      data: { id: "cmd-e7-target", serverId: "srv1", commandTargetId: "target", command: "fixture", timeoutMs: 1000 },
+    });
   });
   it("keeps a lost job outcome unknown after enqueue", async () => {
     mocks.liveAgentRows.mockResolvedValueOnce([{ id: "srv1" }]);

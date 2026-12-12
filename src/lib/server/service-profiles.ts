@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { Prisma, type Server } from "@prisma/client";
 import { mkdir } from "node:fs/promises";
 import { canonicalHostKeyFingerprint } from "@/lib/ssh/fingerprint";
@@ -12,10 +13,7 @@ import {
 } from "@/lib/ssh/client";
 import { isHostKeyReplacement, requireApprovedSshHostKey, SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
 import { auditHostKeyRetrust, boundStorageNodeWhere } from "./host-key-reverify";
-import {
-  detectOsDialect,
-  serializeDialect,
-} from "@/lib/ssh/os-dialect";
+import { detectOsDialect, serializeDialect } from "@/lib/ssh/os-dialect";
 import { assertSshKeyTeam, encryptServerPassword, SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import type { TFn } from "@/lib/i18n/core";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
@@ -250,6 +248,10 @@ async function provisionNewServer(ctx: {
   return warnings;
 }
 
+function usesRemoteStorage(driver: string, host: string) {
+  return driver ? findStorageDriverCapabilities(driver)?.serverBinding === "ssh" : !isLocalHostLiteral(host);
+}
+
 /**
  * Move the bound storage root (empty storagePath keeps it) and/or recreate its
  * directory; returns warnings instead of failing the update.
@@ -265,8 +267,7 @@ async function applyStoragePathChange(
   const warnings: string[] = [];
   if (storageNode) {
     const targetPath = storageNode.basePath;
-    const remoteNode = storageNode.driver === "SFTP" || (!storageNode.driver && !isLocalHostLiteral(server.host));
-    if (remoteNode) {
+    if (usesRemoteStorage(storageNode.driver, server.host)) {
       try {
         await createRemoteDirectory({
           ...resolveStorageSshCredentials({ ...storageNode, server }),
@@ -520,7 +521,7 @@ async function updateLinuxServerProfile({ current, input, session, billing, reco
   // The storage directory is touched only when the path changes or a repair is asked for: the edit form always
   // sends the path, and every save of any field (a tag, a description) used to log in over SSH to create it again.
   const touchStorage = moveRoot || input.repairStoragePath === true;
-  const remoteNode = priorNode && (priorNode.driver === "SFTP" || (!priorNode.driver && !isLocalHostLiteral(current.host)));
+  const remoteNode = priorNode && usesRemoteStorage(priorNode.driver, current.host);
   if (priorNode && touchStorage && !remoteNode && session && !isGlobalTeamManager(session)
     && (!session.currentTeamId || !localBasePathBelongsToTenant(storagePath || priorNode.basePath, session.currentTeamId))) {
     throw new ForbiddenError(t("backend.server.localHostPlatformOnly"));
@@ -699,7 +700,7 @@ async function updateLinuxServerProfile({ current, input, session, billing, reco
     }
     if (endpointChanged) {
       await revokeInheritedSftpShares(tx, current, normalized);
-      await tx.storageNode.updateMany({ where: { serverId, driver: "SFTP", teamId: current.teamId }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
+      await tx.storageNode.updateMany({ where: { serverId, driver: { in: sshBoundDrivers }, teamId: current.teamId }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
     }
     if (moveRoot && priorNode) {
       await tx.storageNode.update({
@@ -832,10 +833,7 @@ async function toggleServerEnabledUnderLock(
 
     if (current.storageNode) {
       try {
-        if (
-          current.storageNode.driver === "SFTP" ||
-          (!current.storageNode.driver && !isLocalHostLiteral(current.host))
-        ) {
+        if (usesRemoteStorage(current.storageNode.driver, current.host)) {
           await createRemoteDirectory({
             ...resolveStorageSshCredentials({ ...current.storageNode, server: { ...current, hostKeySha256 } }),
             remotePath: current.storageNode.basePath,

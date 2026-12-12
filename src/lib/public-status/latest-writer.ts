@@ -63,7 +63,7 @@ function rowSql(input: LatestMetricInput) {
 		${v?.swapUsage ?? null}::float8, ${v?.diskUsage ?? null}::float8,
 		${v?.diskUsedBytes ?? null}::float8, ${v?.diskTotalBytes ?? null}::float8,
 		${pgNonnegativeInt(v?.uptimeSeconds)}::int, ${v?.netIface ?? null}::text,
-		${rx}::bigint, ${tx}::bigint,
+		${rx === null ? null : BigInt(rx)}::bigint, ${tx === null ? null : BigInt(tx)}::bigint,
 		${periodStart}::timestamp,
 		${input.probe?.at ?? null}::timestamp, ${input.probe ? input.probe.ok : null}::boolean,
 		${input.probe?.latencyMs ?? null}::float8,

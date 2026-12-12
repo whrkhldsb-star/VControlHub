@@ -1,4 +1,3 @@
-import { sampledEndpoint } from "@/lib/health/sample-binding";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -6,14 +5,11 @@ import { z } from "zod";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
-import { serverTeamWhere } from "@/lib/auth/team-scope";
-import { prisma } from "@/lib/db";
-import { collectAllHealth, getMetricHistory, summarizeHealth } from "@/lib/health/service";
+import { collectAllHealth, getMetricHistory, visibleHealthOverview, type HealthOverview } from "@/lib/health/service";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import type { SessionPayload } from "@/lib/auth/session";
 import { config } from "@/lib/config/env";
 import { createSingleFlight } from "@/lib/concurrency/single-flight";
-import type { HealthOverview } from "@/lib/health/service-types";
 
 export const dynamic = "force-dynamic";
 
@@ -90,10 +86,5 @@ async function handleHealthRequest(request: Request, session: SessionPayload) {
   const overview = await healthOverviewFlight.run(healthOverviewKey(session), () =>
     collectAllHealth(session),
   );
-  const visible = await prisma.server.findMany({
-    where: { AND: [serverTeamWhere(session), { OR: overview.servers.map(server => ({ ...server[sampledEndpoint], id: server.serverId })) }] },
-    select: { id: true },
-  });
-  const ids = new Set(visible.map(server => server.id));
-  return NextResponse.json(summarizeHealth(overview.servers.filter(server => ids.has(server.serverId))));
+  return NextResponse.json(await visibleHealthOverview(session, overview));
 }

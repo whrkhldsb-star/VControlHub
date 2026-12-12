@@ -1,3 +1,5 @@
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+
 type BoundEndpoint = { teamId: string | null; hostKeySha256: string | null };
 
 export function isServerStorageEndpoint(
@@ -13,4 +15,10 @@ export function isServerStorageEndpoint(
     return Boolean(server.hostKeySha256) && (!node.hostKeySha256 || node.hostKeySha256 === server.hostKeySha256);
   }
   return node.port == null || node.port === server.port;
+}
+
+/** A storage URL may survive an interrupted gateway uninstall. */
+export function hasPublishedGateway(node?: { driver: string; directAccessMode?: string; publicBaseUrl?: string | null } | null) {
+  return Boolean(node?.publicBaseUrl && node.directAccessMode !== "PROXY"
+    && findStorageDriverCapabilities(node.driver)?.supportsDirectAccess);
 }

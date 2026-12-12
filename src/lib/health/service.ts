@@ -1,20 +1,22 @@
-/**
- * Health service — barrel module.
- *
- * The previous 372-line god-file has been split into:
- *   - `./service-types`   — types, thresholds, silence-window + classify helpers
- *   - `./service-collect` — parallel SSH-metric collection + `HealthOverview` aggregation
- *   - `./service-metrics` — `metricSnapshot` CRUD (snapshot / history read)
- *   - `./service-alerts`  — `evaluateAlerts` rule matching + notification dispatch
- *   - `./alert-worker`    — durable-job wrapper around `evaluateAlerts`
- *
- * The 2 existing `@/lib/health/service` callers (api/health/route.ts +
- * api/alert-rules/route.ts) need no migration.
- */
-export * from "./service-types";
-export * from "./service-collect";
-export * from "./service-metrics";
-export * from "./service-alerts";
-export * from "./capacity-predict";
-export * from "./capacity-service";
-export * from "./capacity-alert-link";
+export {
+  HEALTH_SAMPLE_INTERVAL_MINUTES,
+  WARN_CPU, CRIT_CPU, WARN_MEM, CRIT_MEM, WARN_DISK, CRIT_DISK,
+  evaluateHealth, isNowInAlertSilenceWindow,
+  type HealthStatus, type ServerHealth, type HealthOverview,
+} from "./service-types";
+export { collectAllHealth, sumTrafficSince, summarizeHealth, visibleHealthOverview } from "./service-collect";
+export {
+  latestMetricInput, snapshotHealthOverview, pruneMetricSnapshots, getMetricHistory, getServerUptime,
+  type MetricHistoryPoint,
+} from "./service-metrics";
+export { evaluateAlerts, parseAlertMatchState, matchStartedAtForServer, type AlertMatchState } from "./service-alerts";
+export {
+  linearRegression, forecastMetric, worstRisk, buildServerForecast, summarizeFleet,
+  type CapacityMetricKey, type CapacityRisk, type MetricSample, type MetricForecast,
+  type ServerCapacityForecast, type FleetCapacitySummary,
+} from "./capacity-predict";
+export { getCapacityForecast, type CapacityForecastResult, type CapacityForecastOptions } from "./capacity-service";
+export {
+  resetCapacityForecastCache, CAPACITY_ALERT_METRICS, isCapacityAlertMetric, capacityMetricKeyFromAlertMetric,
+  daysValueFromServerForecast, evaluateCapacityLinkedAlerts, type CapacityAlertMetric, type CapacityAlertRuleSlice,
+} from "./capacity-alert-link";

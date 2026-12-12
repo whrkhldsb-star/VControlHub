@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { Prisma } from "@prisma/client";
 
 import type { SessionPayload } from "@/lib/auth/session";
@@ -24,7 +25,7 @@ export type HostKeyReverifyResult = {
 export function hostKeyEndpoint(server: Pick<ServerProfileRecord, "operatingSystem" | "host" | "port" | "username" | "origin" | "storageNode">) {
   const customer = server.origin === "CUSTOMER" ? { pinCustomerHost: true as const } : {};
   if (server.operatingSystem === "WINDOWS") {
-    const sftp = server.storageNode?.driver === "SFTP" ? server.storageNode : null;
+    const sftp = findStorageDriverCapabilities(server.storageNode?.driver)?.serverBinding === "ssh" ? server.storageNode : null;
     if (!sftp) return null;
     return { host: server.host, port: sftp.port ?? 22, username: sftp.username ?? server.username, ...customer };
   }

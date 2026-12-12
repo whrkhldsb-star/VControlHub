@@ -149,7 +149,7 @@ describe("transferServerToCustomer", () => {
     await transferServerToCustomer("srv_1", "team_b", ADMIN, confirmed);
     expect(mocks.serverUpdate).toHaveBeenCalledTimes(1);
     expect(mocks.serverUpdate).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ directGatewayKeyVersion: nextVersion }) }));
-    expect(mocks.storageNodeUpdateMany).toHaveBeenCalledWith({ where: { serverId: "srv_1", driver: "SFTP" }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
+    expect(mocks.storageNodeUpdateMany).toHaveBeenCalledWith({ where: { serverId: "srv_1", driver: { in: ["SFTP"] } }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
   });
 
   it("blocks unfinished management Agent work even without a CommandTarget", async () => {

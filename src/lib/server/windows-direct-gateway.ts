@@ -1,5 +1,7 @@
+import { windowsSftpPathToNative, WINDOWS_FINAL_PATH_TYPE } from "@/lib/ssh/windows-path";
 import { DIRECT_GATEWAY_DEFAULT_PORT } from "./direct-gateway";
 
+export { windowsSftpPathToNative, WINDOWS_FINAL_PATH_TYPE };
 export const WINDOWS_ROOT_PROTOCOL = "vch-windows-root-v1";
 
 const TASK_NAME = "VControlHub Direct Gateway";
@@ -9,26 +11,6 @@ export const WINDOWS_GATEWAY_SCRIPT_NAME = "gateway.ps1";
 function powershellLiteral(value: string) {
   return `'${value.replaceAll("'", "''")}'`;
 }
-
-/** Windows OpenSSH presents drive paths as /C:/folder; PowerShell needs C:\folder. */
-export function windowsSftpPathToNative(path: string) {
-  const segments = path.slice(4).split("/");
-  if (!/^\/[A-Za-z]:\//.test(path) || !segments.some(Boolean) || segments.some((segment, index) => (!segment && index !== segments.length - 1) || segment === ".." || segment === "." || /[\\:*?"<>|\0]/.test(segment))) {
-    throw new Error("Windows SFTP root must be an absolute drive path such as /C:/VControlHub/Files");
-  }
-  return `${path.slice(1, 3)}\\${path.slice(4).replaceAll("/", "\\")}`.replace(/\\+$/, "");
-}
-
-export const WINDOWS_FINAL_PATH_TYPE = String.raw`Add-Type -TypeDefinition @'
-using System;
-using System.Text;
-using System.Runtime.InteropServices;
-using Microsoft.Win32.SafeHandles;
-public static class VchFinalPath {
-  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-  public static extern uint GetFinalPathNameByHandle(SafeFileHandle handle, StringBuilder path, uint length, uint flags);
-}
-'@`;
 
 export function buildWindowsDirectGatewaySource(input: { rootPath: string; secret: string; publicListen: boolean }) {
   if (!input.secret) throw new Error("Direct gateway secret is required");

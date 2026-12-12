@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ executeCommandWithAgent: vi.fn() }));
-vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: mocks.executeCommandWithAgent }));
+vi.mock("@/lib/ssh/agent-transport", () => ({ executeAgentCommand: mocks.executeCommandWithAgent }));
 
 import { execFile } from "node:child_process";
 import { chmod, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";

@@ -26,7 +26,7 @@ vi.mock("@/lib/auth/bearer-token", () => ({
 }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: async () => [{ id: "srv_1" }] } } }));
 vi.mock("@/lib/health/service", async () => ({
-  summarizeHealth: (await import("@/lib/health/service-collect")).summarizeHealth,
+  visibleHealthOverview: (await import("@/lib/health/service-collect")).visibleHealthOverview,
   collectAllHealth: collectAllHealthMock,
   getMetricHistory: getMetricHistoryMock,
 }));

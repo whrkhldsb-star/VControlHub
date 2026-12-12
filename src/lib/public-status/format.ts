@@ -6,9 +6,10 @@
 
 const BYTE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
 
-export function formatIecBytes(bytes: number | null | undefined, fallback = "—"): string {
-	if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return fallback;
-	let value = bytes;
+export function formatIecBytes(bytes: number | string | null | undefined, fallback = "—"): string {
+	if (bytes == null) return fallback;
+	let value = Number(bytes);
+	if (!Number.isFinite(value) || value < 0) return fallback;
 	let unit = 0;
 	while (value >= 1024 && unit < BYTE_UNITS.length - 1) {
 		value /= 1024;

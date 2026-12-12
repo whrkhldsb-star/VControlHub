@@ -69,12 +69,12 @@ afterEach(() => {
 
 async function connect(expectConnected = true, query = "", cookies = "") {
   await import("@/ssh-ws-proxy");
-  const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: vi.fn(), close: vi.fn(), ping: vi.fn(), terminate: vi.fn() });
+  const socket = Object.assign(new EventEmitter(), { readyState: 1, bufferedAmount: 0, send: vi.fn((_frame: string, onSent: () => void) => onSent()), close: vi.fn(), ping: vi.fn(), terminate: vi.fn() });
   socket.close.mockImplementation(() => { socket.readyState = 3; state.clients.delete(socket); socket.emit("close"); });
   socket.ping.mockImplementation(() => socket.emit("pong"));
   state.clients.add(socket);
   await state.connection(socket, { url: `/ssh?serverId=audit-server&handshake=fixture${query}`, headers: { origin: "http://127.0.0.1:15430", cookie: `audit_session=fixture-cookie${cookies}` } });
-  if (expectConnected) expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "connected", inputAck: true, heartbeat: true }));
+  if (expectConnected) expect(socket.send).toHaveBeenCalledWith(JSON.stringify({ type: "connected", inputAck: true, heartbeat: true }), expect.any(Function));
   return socket;
 }
 
@@ -148,5 +148,5 @@ it("closes the claimant when the remote shell exits during reauthorization", asy
   check.resolve(identity);
   const socket = await reconnect;
   expect(socket.close).toHaveBeenCalledTimes(1);
-  expect(socket.send).toHaveBeenCalledWith(expect.stringContaining('"reason":"lost"'));
+  expect(socket.send).toHaveBeenCalledWith(expect.stringContaining('"reason":"lost"'), expect.any(Function));
 });

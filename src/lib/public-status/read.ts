@@ -7,6 +7,7 @@
  * Preview uses exactly the same projection as anonymous reads; it only
  * bypasses the "board closed" switch.
  */
+import type { CounterDto } from "@/lib/monitoring/counters";
 import type { Prisma } from "@prisma/client";
 import { dayCoverageMinutes } from "@/lib/uptime/coverage";
 import { prisma } from "@/lib/db";
@@ -38,7 +39,7 @@ import type {
 	PublicBoardQuery,
 	PublicBoardResponse,
 	PublicHistoryRange,
-	PublicHistoryResponse,
+	PublicHistoryResponse as HistoryResponse,
 	PublicNodeDetailResponse,
 	PublicUptimeDay,
 } from "./types";
@@ -118,6 +119,7 @@ async function readPublicNodeSnapshot(publicId: string, options: PublicReadOptio
 }
 
 /* History responses are cached briefly per server and range (after the visibility check). */
+type PublicHistoryResponse = HistoryResponse<CounterDto>;
 const HISTORY_TTL_MS = 30_000;
 const HISTORY_CACHE_MAX = 500;
 const historyCache = new Map<string, { at: number; value: Omit<PublicHistoryResponse, "generatedAt"> }>();
@@ -168,13 +170,13 @@ async function readPublicHistorySnapshot(publicId: string, range: PublicHistoryR
 		from: from.toISOString(),
 		to: to.toISOString(),
 		bucketSeconds,
-		sampleIntervalSeconds: coverage.samples > 0 ? interval : null,
+		sampleIntervalSeconds: coverage.samples !== 0 ? interval : null,
 		coveragePercent: Math.round(Math.min(1, coverage.covered / RANGE_SECONDS[range]) * 1000) / 10,
 		samples: coverage.samples,
 		resources,
 		network: allowed.has("network") ? shapeNetworkPoints(networkRows, bucketSeconds, interval) : null,
 		latency: allowed.has("latency")
-			? { points: shaped.latency, probes: shaped.probes, failed: shaped.failed, measured: shaped.probes > 0 }
+			? { points: shaped.latency, probes: shaped.probes, failed: shaped.failed, measured: shaped.probes !== 0 }
 			: null,
 	};
 	if (historyCache.size >= HISTORY_CACHE_MAX) {

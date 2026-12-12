@@ -1,11 +1,10 @@
 import { NO_REPLACE_RENAME_PYTHON } from "./rename-exclusive";
 import { canonicalHostKeyFingerprint } from "./fingerprint";
-import { Client, type ConnectConfig } from "ssh2";
+import { Client, type ConnectConfig, type FileEntryWithStats, type SFTPWrapper } from "ssh2";
 import { getSshEnforceHostKeyPin } from "@/lib/settings/cached-flags";
 import { uploadStageName, atomicSftpWrite, sftpDeadline, sftpRequest } from "./sftp-operations";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "./sftp-timeout";
 import { isInsideRoot } from "./sftp-root";
-import type { FileEntryWithStats, SFTPWrapper } from "ssh2";
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { StringDecoder } from "node:string_decoder";
@@ -16,7 +15,7 @@ import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
 import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
 import { shellQuote } from "@/lib/shell-quote";
 import { t } from "@/lib/i18n/service-translations";
-
+import type { AgentIdentity } from "./agent-transport";
 import { decryptServerPassword, decryptStoredSshKey, type StoredSshKey } from "@/lib/ssh/ssh-key-crypto";
 
 export type SshConnectionParams = {
@@ -44,7 +43,7 @@ export type SshConnectionParams = {
   /** Agent transport fallback used when no SSH credential is stored. */
   agentServerId?: string;
   /** Server identity captured when loading a tenant-authorized operation. */
-  expectedIdentity?: { serverId: string; teamId: string | null; tokenHash: string | null; endpoint?: { host: string; port: number; username: string; hostKeySha256: string | null } };
+  expectedIdentity?: AgentIdentity & { serverId: string };
 };
 
 export type SftpListEntry = {
@@ -308,8 +307,8 @@ function usesAgentOnly(input: SshConnectionParams) {
 async function execAgentOnly(input: SshConnectionParams, command: string, timeoutMs = 60_000, signal = input.signal) {
   signal?.throwIfAborted();
   if (!input.agentServerId) throw new BusinessError(t("backend.server.agentIdentityMissing"));
-  const { executeCommandWithAgent } = await import("@/lib/server/agent-service");
-  const result = await executeCommandWithAgent({ serverId: input.agentServerId, command, timeoutMs, signal, expectedIdentity: input.expectedIdentity });
+  const { executeAgentCommand } = await import("./agent-transport");
+  const result = await executeAgentCommand({ serverId: input.agentServerId, command, timeoutMs, signal, expectedIdentity: input.expectedIdentity });
   if (!result) throw new BusinessError(t("backend.server.agentOfflineNoFallback"));
   if (result.exitCode !== 0) {
     throw new BusinessError(result.stderr || result.stdout || t("backend.server.agentCommandFailed", { code: result.exitCode }));
@@ -1058,8 +1057,8 @@ export async function execRemoteCommand(input: RemoteCommandInput): Promise<{ st
  input.signal?.throwIfAborted();
  const tryAgent = Boolean(input.agentServerId && input.stdin === undefined && (input.preferAgent || usesAgentOnly(input)));
  if (input.agentServerId && tryAgent) {
-   const { executeCommandWithAgent } = await import("@/lib/server/agent-service");
-   const result = await executeCommandWithAgent({
+   const { executeAgentCommand } = await import("./agent-transport");
+   const result = await executeAgentCommand({
      serverId: input.agentServerId, expectedIdentity: input.expectedIdentity, command: input.command, timeoutMs: input.timeout ?? 120_000, signal: input.signal,
    });
    input.signal?.throwIfAborted();
@@ -1072,7 +1071,7 @@ export async function execRemoteCommand(input: RemoteCommandInput): Promise<{ st
  // job row: take the transfer lock for this command (including SSH fallback)
  // so its last ownership check remains valid until the remote command ends.
  if (!input.expectedIdentity) return executeSshCommand(input, tryAgent);
- const { withServerLifecycleLock } = await import("@/lib/server/lifecycle-lock");
+ const { withServerLifecycleLock } = await import("./lifecycle-lock");
  return withServerLifecycleLock(input.expectedIdentity.serverId, () => {
    input.signal?.throwIfAborted();
    return executeSshCommand(input, tryAgent);

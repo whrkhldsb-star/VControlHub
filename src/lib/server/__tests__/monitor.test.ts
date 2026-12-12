@@ -24,6 +24,11 @@ vi.mock("@/lib/i18n/server-locale-cookie", () => ({
 import { collectServerMetrics, parseMonitorScriptOutput } from "../monitor";
 
 describe("parseMonitorScriptOutput network section", () => {
+	it("keeps unsafe NIC counters as decimal text before any float conversion", () => {
+		const result = parseMonitorScriptOutput("===NET===\neth0 9007199254740991 9007199254740993");
+		expect(result.network).toEqual([{ iface: "eth0", rxBytes: Number.MAX_SAFE_INTEGER, txBytes: "9007199254740993" }]);
+	});
+
 	it("reads the two counters from the end of the line, so an adapter name with spaces stays whole", () => {
 		// Windows names: "Ethernet 2", "以太网 2", "vEthernet (WSL)". The first word was taken as the name and the
 		// next as the received bytes, merging adapters that share a first word.

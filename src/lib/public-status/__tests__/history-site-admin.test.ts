@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const prismaMock = vi.hoisted(() => ({
 	server: { findUnique: vi.fn(), findMany: vi.fn() },
 	publicStatusNode: { findUnique: vi.fn(), upsert: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-	$queryRaw: vi.fn(), $transaction: vi.fn(),
+	$queryRaw: vi.fn(), $executeRaw: vi.fn(), $transaction: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: prismaMock }));
 
@@ -16,9 +16,30 @@ import {
 	shapeNetworkPoints,
 	shapeResourcePoints,
 } from "../history";
+import { writeLatestMetrics } from "../latest-writer";
+import { normalizeServerMetrics } from "../normalize";
 import { applyNodeBatch, generatePublicId, normalizePublication, updateNodePublication } from "../nodes-admin";
 import { PUBLIC_ID_PATTERN, HISTORY_RANGES } from "../query";
 import { PUBLIC_METRIC_CATEGORIES, cleanPlainText, publicSiteUpdateSchema, siteConfigFromRow } from "../site-config";
+
+it("writes decimal counters back to bigint columns with their full precision", async () => {
+	const now = new Date("2026-10-13T00:00:00.000Z");
+	const values = normalizeServerMetrics({
+		cpu: { usagePercent: 12, cores: 4, loadAvg: [0, 0, 0] },
+		memory: { totalMb: 1024, usedMb: 512, availableMb: 512, usagePercent: 50 },
+		disk: [], uptime: "1 day", timestamp: now.toISOString(),
+		network: [{ iface: "eth0", rxBytes: "9007199254740993", txBytes: Number.MAX_SAFE_INTEGER }],
+	});
+	expect(values).toMatchObject({ netRxBytes: "9007199254740993", netTxBytes: Number.MAX_SAFE_INTEGER });
+	prismaMock.$executeRaw.mockResolvedValueOnce(1);
+	await expect(writeLatestMetrics([{
+		serverId: "s1", checkedAt: now, online: true, intervalSeconds: 60,
+		metrics: { sampledAt: now, source: "agent", values },
+	}])).resolves.toBe(1);
+	const bindings = prismaMock.$executeRaw.mock.calls[0]![1].values;
+	expect(bindings).toContain(BigInt("9007199254740993"));
+	expect(bindings).toContain(BigInt(Number.MAX_SAFE_INTEGER));
+});
 
 describe("history shaping", () => {
 	it("keeps every range at or below the point budget with at least minute buckets", () => {
@@ -57,6 +78,19 @@ describe("history shaping", () => {
 		// The unprobed bucket is not a latency point at all; the failed one has no value.
 		expect(shaped.latency.map((p) => [p.avg, p.failed])).toEqual([[12, 0], [null, 1]]);
 		expect(shaped).toMatchObject({ probes: 2, failed: 1 });
+	});
+
+	it("sums probe counts before serializing large totals to decimal text", () => {
+		const large = BigInt("9007199254740993");
+		const shaped = shapeResourcePoints([{
+			b: new Date(0), cpu: null, mem: null, disk: null, online: large, offline: 1,
+			probe_ok: BigInt(Number.MAX_SAFE_INTEGER), probe_failed: 2, interval_s: 300,
+			rtt_avg: null, rtt_min: null, rtt_max: null, load1: null, procs: null, tcp: null, udp: null,
+		}], 60, 300);
+		expect(shaped.resources[0]).toMatchObject({ online: "9007199254740993", offline: 1 });
+		expect(shaped.latency[0]).toMatchObject({ ok: Number.MAX_SAFE_INTEGER, failed: 2 });
+		expect(shaped).toMatchObject({ probes: "9007199254740993", failed: 2 });
+		expect(JSON.parse(JSON.stringify(shaped))).toEqual(shaped);
 	});
 
 	it("keeps network rates as bytes per second and unknown steps as null", () => {

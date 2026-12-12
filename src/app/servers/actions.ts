@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 
 import { requirePermission } from "@/lib/auth/authorization";
-import { isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, serverProfileTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { auditUserAction } from "@/lib/audit/service";
 import {
   createServerProfile,
@@ -14,6 +14,7 @@ import {
   updateServerProfile,
 } from "@/lib/server/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
+import { disableServerProfiles, findProfileCustomer, findManagedProfile } from "@/lib/server/profile-management";
 import { billingAuditFields, billingInputFromForm } from "@/lib/server/billing";
 import { SshHostKeyApprovalRequiredError } from "@/lib/ssh/host-key";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -78,10 +79,7 @@ async function resolveCreateTargetSession<S extends TeamSession>(
   if (session.currentTeamId || !isGlobalTeamManager(session)) return { session };
   const chosen = String(formData.get("targetTeamId") ?? "").trim();
   if (!chosen) return { error: "customerRequired" };
-  const { prisma } = await import("@/lib/db");
-  const customer = chosen.length <= 64
-    ? await prisma.team.findFirst({ where: { id: chosen, deletedAt: null }, select: { id: true } })
-    : null;
+  const customer = await findProfileCustomer(chosen);
   if (!customer) return { error: "customerNotFound" };
   return { session: { ...session, currentTeamId: customer.id } };
 }
@@ -585,66 +583,20 @@ async function batchToggleServerActionImpl(
       return { error: tr("serversPage.action.batchEnableIndividual") } as ServerActionState;
     }
 
-    const { prisma } = await import("@/lib/db");
-    const { serverProfileTeamWhere } = await import("@/lib/auth/team-scope");
-    const { withServerLifecycleLock } = await import("@/lib/server/lifecycle-lock");
-    const scopeWhere = serverProfileTeamWhere(session);
-    // Strict scope: only lock and disable servers belonging to the caller's scope,
-    // never quarantined null-team servers or other tenants' nodes.
-    const scopedRows = await prisma.server.findMany({
-      where: { id: { in: serverIds }, ...scopeWhere },
-      select: { id: true },
-    });
-    const updatedIds: string[] = [];
-    try {
-      for (const row of scopedRows) {
-        await withServerLifecycleLock(row.id, async () => {
-          const updated = await prisma.server.updateMany({
-            where: { id: row.id, ...scopeWhere },
-            data: { enabled },
-          });
-          if (updated.count > 0) updatedIds.push(row.id);
-        });
-      }
-    } finally {
-      // Always record an audit entry and refresh UI if any server was disabled,
-      // even when a later row fails to acquire its lifecycle lock.
-      if (updatedIds.length > 0) {
-        await auditUserAction(
-          session.userId,
-          "server.batch_toggle",
-          {
-            enabled,
-            requestedCount: serverIds.length,
-            updatedCount: updatedIds.length,
-            serverIds: updatedIds,
-          },
-          undefined,
-          session.currentTeamId,
-        );
-        revalidatePath("/");
-        revalidatePath("/servers");
-      }
-    }
-    if (updatedIds.length === 0) {
+    const updatedCount = await disableServerProfiles(session, serverIds, async (updatedIds) => {
       await auditUserAction(
         session.userId,
         "server.batch_toggle",
-        {
-          enabled,
-          requestedCount: serverIds.length,
-          updatedCount: 0,
-          serverIds: [],
-        },
+        { enabled, requestedCount: serverIds.length, updatedCount: updatedIds.length, serverIds: updatedIds },
         undefined,
         session.currentTeamId,
       );
       revalidatePath("/");
       revalidatePath("/servers");
-    }
+    });
 
     return {
-      success: tr("serversPage.action.batchDisabled", { count: updatedIds.length }),
+      success: tr("serversPage.action.batchDisabled", { count: updatedCount }),
     } as ServerActionState;
   } catch (error) {
     return {
@@ -671,14 +623,7 @@ async function deleteServerActionImpl(
     const serverId = String(formData.get("serverId") ?? "");
     const confirmDelete = formData.get("confirmDelete") === "true";
 
-    const { prisma } = await import("@/lib/db");
-    const { serverProfileTeamWhere } = await import("@/lib/auth/team-scope");
-    // Same scope as deleteServerProfile below, so the confirm prompt cannot
-    // disclose the name of a server the delete would then refuse.
-    const current = await prisma.server.findFirst({
-      where: { id: serverId, ...serverProfileTeamWhere(session) },
-      select: { name: true },
-    });
+    const current = await findManagedProfile(serverId, session);
     if (!current) {
       return { error: tr("serversPage.action.notFound") } as ServerActionState;
     }
@@ -755,12 +700,7 @@ async function reinstallServerAgentActionImpl(
 
   try {
     const serverId = String(formData.get("serverId") ?? "");
-    const { prisma } = await import("@/lib/db");
-    const { serverProfileTeamWhere } = await import("@/lib/auth/team-scope");
-    const current = await prisma.server.findFirst({
-      where: { id: serverId, ...serverProfileTeamWhere(session) },
-      select: { teamId: true, operatingSystem: true, managementMode: true, host: true },
-    });
+    const current = await findManagedProfile(serverId, session);
     if (!current) {
       return { error: tr("serversPage.action.notFound") } as ServerActionState;
     }
@@ -803,14 +743,7 @@ async function getWindowsAgentInstallCommandActionImpl(
 
   try {
     const serverId = String(formData.get("serverId") ?? "");
-    const { prisma } = await import("@/lib/db");
-    const { serverProfileTeamWhere } = await import("@/lib/auth/team-scope");
-    // Scope the existence check the same way as edits, so the command cannot
-    // be requested for a node outside the caller's team.
-    const current = await prisma.server.findFirst({
-      where: { id: serverId, ...serverProfileTeamWhere(session) },
-      select: { teamId: true },
-    });
+    const current = await findManagedProfile(serverId, session);
     if (!current) {
       return { error: tr("serversPage.action.notFound") } as ServerActionState;
     }

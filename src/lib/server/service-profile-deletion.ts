@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import type { SessionPayload } from "@/lib/auth/session";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -39,19 +40,19 @@ export async function deleteServerProfile(
           dependencies: describeServerDeletionBlockers(remaining, t),
         }));
         // Native drives are independently configured. An empty drive can be paired again.
-        const agentIds = bindings.filter(node => node.driver === "AGENT").map(node => node.id);
+        const agentIds = bindings.filter(node => findStorageDriverCapabilities(node.driver)?.serverBinding === "file-share").map(node => node.id);
         if (agentIds.length) await tx.storageNode.updateMany({ where: { id: { in: agentIds } }, data: {
           healthStatus: "UNKNOWN", lastHealthyAt: null, lastHealthyTransport: null,
           lastHealthCheckAt: null, lastHealthError: null, lastHealthLatencyMs: null,
         } });
         for (const node of bindings) {
-          if (node.driver !== "AGENT") await tx.storageNode.delete({ where: { id: node.id, serverId } });
+          if (findStorageDriverCapabilities(node.driver)?.serverBinding !== "file-share") await tx.storageNode.delete({ where: { id: node.id, serverId } });
         }
         await tx.server.delete({ where: { id: serverId } });
         return server;
       }, { isolationLevel: "Serializable" });
       // Use the committed snapshot while the original host is still reserved.
-      const gateway = mayHaveManagedGateway(current) && current.storageNode?.driver === "SFTP"
+      const gateway = mayHaveManagedGateway(current) && findStorageDriverCapabilities(current.storageNode?.driver)?.supportsDirectAccess
         ? await removeDeletedServerGateway(current).catch(() => ({ cleanupSkipped: true })) : null;
       const agent = current.managementMode === "AGENT"
         ? await removeDeletedServerAgent(current).catch(() => ({ removed: false })) : null;

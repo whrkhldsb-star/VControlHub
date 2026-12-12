@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import { requirePagePermission } from "@/lib/auth/page-guard";
-import { serverTeamWhere } from "@/lib/auth/team-scope";
-import { prisma } from "@/lib/db";
+import { findRemoteDesktopServer } from "@/lib/rdp/service";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { PageShell, PageHeader, StatusScreen } from "@/components/page-shell";
 import { ButtonLink } from "@/components/action-button";
@@ -14,10 +13,7 @@ export default async function RemoteDesktopPage({ params }: { params: Promise<{ 
   const session = await requirePagePermission("server:ssh", {
     redirectTo: `/servers/${encodeURIComponent(id)}/remote-desktop`,
   });
-  const server = await prisma.server.findFirst({
-    where: { AND: [{ id }, serverTeamWhere(session, "connect")] },
-    select: { id: true, name: true, host: true, operatingSystem: true, enabled: true },
-  });
+  const server = await findRemoteDesktopServer(id, session);
   if (!server) notFound();
   const locale = await getServerLocale();
   if (!server.enabled || server.operatingSystem !== "WINDOWS") {

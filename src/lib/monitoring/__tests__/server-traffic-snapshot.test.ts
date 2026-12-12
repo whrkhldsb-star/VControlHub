@@ -32,8 +32,8 @@ type Metrics = Parameters<typeof persistServerTrafficFromMetrics>[1];
 
 function metrics(input: {
 	iface?: string;
-	rxBytes?: number;
-	txBytes?: number;
+	rxBytes?: number | string;
+	txBytes?: number | string;
 	timestamp: string;
 }): Metrics {
 	return {
@@ -45,7 +45,7 @@ function metrics(input: {
 				txBytes: input.txBytes ?? 0,
 			},
 		],
-	} as unknown as Metrics;
+	};
 }
 
 function lastData() {
@@ -81,6 +81,12 @@ describe("persistServerTrafficFromMetrics", () => {
 		await persistServerTrafficFromMetrics("srv_b", metrics({ rxBytes: 0, txBytes: 0, timestamp: "2026-08-31T12:00:00.000Z" }));
 		await persistServerTrafficFromMetrics("srv_b", metrics({ rxBytes: 60_000, txBytes: 30_000, timestamp: "2026-08-31T12:01:00.000Z" }));
 		expect(lastData()).toMatchObject({ rxRateBps: 1_000, txRateBps: 500 });
+	});
+
+	it("persists exact large counters and computes a one-byte delta without rounding the samples", async () => {
+		await persistServerTrafficFromMetrics("srv_large", metrics({ rxBytes: "9007199254740992", timestamp: "2026-08-31T12:00:00.000Z" }));
+		await persistServerTrafficFromMetrics("srv_large", metrics({ rxBytes: "9007199254740993", timestamp: "2026-08-31T12:00:01.000Z" }));
+		expect(lastData()).toMatchObject({ rxBytes: BigInt("9007199254740993"), rxRateBps: 1 });
 	});
 
 	it("keys the cache per interface so two NICs do not share a baseline", async () => {

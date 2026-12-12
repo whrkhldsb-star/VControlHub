@@ -1,3 +1,4 @@
+import { parseNetworkCounter, type NetworkCounters } from "@/lib/monitoring/counters";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
@@ -14,7 +15,7 @@ export type ServerMetrics = {
 	/** Swap usage percent when SwapTotal > 0; undefined when host has no swap. */
 	swapUsagePercent?: number;
 	disk: Array<{ mount: string; totalGb: string; usedGb: string; usagePercent: number }>;
-	network: Array<{ iface: string; rxBytes: number; txBytes: number }>;
+	network: NetworkCounters[];
 	uptime: string;
 	/** When the values were sampled on the host (an Agent report's own time). */
 	timestamp: string;
@@ -141,8 +142,8 @@ function parseNetSection(lines: string[]): ServerMetrics["network"] {
 		// took part of it for the received bytes and merged adapters that share a first word.
 		result.push({
 			iface: parts.slice(0, -2).join(" ").slice(0, 64),
-			rxBytes: parseFloatOr(parts[parts.length - 2]!, 0),
-			txBytes: parseFloatOr(parts[parts.length - 1]!, 0),
+			rxBytes: parseNetworkCounter(parts[parts.length - 2]!),
+			txBytes: parseNetworkCounter(parts[parts.length - 1]!),
 		});
 	}
 	return result;

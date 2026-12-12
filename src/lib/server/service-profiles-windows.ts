@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { Prisma } from "@prisma/client";
 
 import { serverOriginData, teamCreateData } from "@/lib/auth/team-scope";
@@ -140,10 +141,10 @@ export async function updateWindowsServerProfile(
   if (rdpInput.rdpPassword === undefined && (!sameAccount(payload.username, current.username) || !sameAccount(payload.domain, current.rdpDomain))) {
     throw new ValidationError(t("backend.server.windowsAccountNeedsPassword"));
   }
-  if (input.windowsSftpEnabled && current.storageNode && current.storageNode.driver !== "SFTP") {
+  const existingSftp = findStorageDriverCapabilities(current.storageNode?.driver)?.serverBinding === "ssh" ? current.storageNode : null;
+  if (input.windowsSftpEnabled && current.storageNode && !existingSftp) {
     throw new ValidationError(t("backend.server.windowsStorageRequiresSftp"));
   }
-  const existingSftp = current.storageNode?.driver === "SFTP" ? current.storageNode : null;
   const configureSftp = input.windowsSftpEnabled === true;
   if (existingSftp && payload.host !== current.host && !configureSftp) {
     throw new ValidationError(t("backend.server.windowsSftpReverify"));
@@ -243,7 +244,7 @@ export async function updateWindowsServerProfile(
         const rootChanged = nextSftp.basePath !== existingSftp.basePath || nextSftp.port !== existingSftp.port
           || nextSftp.username !== existingSftp.username || existingSftp.host != null;
         await tx.storageNode.update({ where: {
-          id: existingSftp.id, serverId, teamId: current.teamId, driver: "SFTP",
+          id: existingSftp.id, serverId, teamId: current.teamId, driver: { in: sshBoundDrivers },
           basePath: existingSftp.basePath, port: existingSftp.port, username: existingSftp.username, host: existingSftp.host,
         }, data: {
           ...(rootChanged ? revokeNodeShares() : {}),

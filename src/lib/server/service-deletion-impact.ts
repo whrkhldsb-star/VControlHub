@@ -1,3 +1,4 @@
+import { fileShareDrivers } from "@/lib/storage/drivers/capabilities";
 import { countServerDownloadDependencies } from "@/lib/downloads/relay-cleanup";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -39,7 +40,7 @@ function jsonReferencesServer(value: unknown, serverId: string): boolean {
 
 export function listServerStorageNodes(serverId: string, db: Prisma.TransactionClient = prisma) {
   return db.storageNode.findMany({
-    where: { OR: [{ serverId }, { driver: "AGENT", agentFileShare: { is: { serverId } } }] },
+    where: { OR: [{ serverId }, { driver: { in: fileShareDrivers }, agentFileShare: { is: { serverId } } }] },
     select: { id: true, driver: true, teamId: true, directAccessMode: true, publicBaseUrl: true },
   });
 }

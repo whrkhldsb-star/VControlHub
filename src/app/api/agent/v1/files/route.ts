@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { prisma } from "@/lib/db";
+import { hasFileAgentCredential } from "@/lib/server/agent-file-access";
 import { withRateLimit, FILE_AGENT_POLL_LIMIT } from "@/lib/http/rate-limit-presets";
 import { readRequestBodyBuffer } from "@/lib/http/request-body";
 import { parseFileCredential, pollFileAgent } from "@/lib/storage/agent-file-queue";
@@ -40,8 +40,7 @@ export async function POST(request: Request) {
   const hash = parseFileCredential(request.headers.get("authorization"));
   if (!hash) return new Response(null, { status: 401 });
   // Authenticate before buffering a file chunk. The transaction checks the identity again at claim time.
-  if (!(await prisma.agentFileShare.findFirst({ where: { tokenHash: hash }, select: { id: true } })))
-    return new Response(null, { status: 401 });
+  if (!(await hasFileAgentCredential(hash))) return new Response(null, { status: 401 });
   let body;
   try {
     body = poll.parse(JSON.parse((await readRequestBodyBuffer(request, 2 * 1024 * 1024)).toString("utf8")));

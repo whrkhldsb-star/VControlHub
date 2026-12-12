@@ -17,6 +17,7 @@ import {
 } from "@/lib/ssh/client";
 import { config } from "@/lib/config/env";
 import { serverCommandCounts } from "./service-profile-includes";
+import { hasPublishedGateway } from "./storage-endpoint";
 import { needsLegacyGatewayStop } from "./direct-gateway-key";
 import { getResolvedDirectGatewayProtocol } from "./direct-gateway";
 import { t } from "@/lib/i18n/service-translations";
@@ -495,16 +496,11 @@ export function enrichServer(
       : null,
     storageNode: server.storageNode,
     directGateway: {
-      enabled: !!(
-        server.fileProxyPort &&
-        server.fileProxyPort > 0 &&
-        server.publicUrl
-      ),
+      enabled: Boolean(server.fileProxyPort && server.fileProxyPort > 0 && server.publicUrl),
       // Older uninstallers and interrupted deployments can have no public URL
       // while their remote service still accepts the old customer's links.
       needsStopConfirmation: Boolean(needsLegacyGatewayStop(server)
-        || server.directGatewayDesiredEnabled || server.fileProxyPort || server.publicUrl
-        || (server.storageNode?.driver === "SFTP" && server.storageNode.directAccessMode !== "PROXY" && server.storageNode.publicBaseUrl)),
+        || server.directGatewayDesiredEnabled || server.fileProxyPort || server.publicUrl || hasPublishedGateway(server.storageNode)),
       publicUrl: (() => {
         const proto = getResolvedDirectGatewayProtocol({ publicUrl: server.publicUrl ?? null });
         return proto === "http" || proto === "https" ? (server.publicUrl ?? null) : null;

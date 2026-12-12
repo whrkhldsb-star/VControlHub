@@ -7,11 +7,11 @@ import { z } from "zod";
 
 import { requestLocale, withApiRoute } from "@/lib/auth/api-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { serverTeamWhere, seesAllCustomers, imageTeamWhere, liveCustomerRowsWhere } from "@/lib/auth/team-scope";
+import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { dailyAuditActivity, hourlyServerUsage } from "@/lib/dashboard/analytics-queries";
 import { downloadSummary } from "@/lib/dashboard/download-summary";
 import { hasBearerAuthorization } from "@/lib/auth/bearer-token";
-import { prisma } from "@/lib/db";
+import { analyticsServerIds, imageUploadTrend } from "@/lib/monitoring/dashboard";
 import { parseSearchParams } from "@/lib/http/parse-search-params";
 
 import { apiError } from "@/lib/http/api-error";
@@ -19,7 +19,6 @@ import { CachePresets, withCacheHeaders } from "@/lib/cache";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import type { SessionPayload } from "@/lib/auth/session";
 import { t } from "@/lib/i18n/service-translations";
-import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
 
 export const dynamic = "force-dynamic";
 
@@ -29,34 +28,6 @@ const ANALYTICS_DOMAIN_SET = new Set<string>(ANALYTICS_DOMAINS);
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-const ANALYTICS_PAGE_SIZE = 5000;
-
-/**
- * Pages through the week's download tasks and image uploads: small tables.
- * Metric snapshots and audit rows are grouped in PostgreSQL instead
- * (`@/lib/dashboard/analytics-queries`).
- */
-async function forEachAnalyticsPage<T extends { id: string }>(
-  fetchPage: (cursor?: string) => Promise<T[]>,
-  consume: (row: T) => void,
-) {
-  let cursor: string | undefined;
-  for (;;) {
-    const page = await fetchPage(cursor);
-    for (const row of page) consume(row);
-    if (page.length < ANALYTICS_PAGE_SIZE) return;
-    const nextCursor = page.at(-1)?.id;
-    if (!nextCursor || nextCursor === cursor) {
-      throw new Error("Analytics pagination did not advance");
-    }
-    cursor = nextCursor;
-  }
-}
-
-/** The application-time-zone day an event belongs to (UTC filed 00:00-08:00 Beijing under the day before). */
-function appDayKey(value: Date) {
-  return appTimeZoneDateKey(value);
-}
 
 function canReadAnalyticsDomain(session: SessionPayload, type: AnalyticsDomain) {
   if (type === "servers") return sessionHasPermission(session, "server:read") || sessionHasPermission(session, "health:read");
@@ -108,9 +79,7 @@ export async function GET(request: Request) {
     // loose "null is shared" teamWhere used for team-owned resources below.
     if (shouldIncludeAnalytics(session, type, "servers")) {
       const twentyFourHoursAgo = new Date(Date.now() - 24 * HOUR_MS);
-      const serverIds = seesAllCustomers(session)
-        ? null
-        : (await prisma.server.findMany({ where: serverTeamWhere(session), select: { id: true } })).map((server) => server.id);
+      const serverIds = await analyticsServerIds(session);
       results.servers = await hourlyServerUsage(twentyFourHoursAgo, serverIds);
     }
 
@@ -132,36 +101,9 @@ export async function GET(request: Request) {
     // Image bed storage trend (last 7 days)
     if (shouldIncludeAnalytics(session, type, "image-bed")) {
       const sevenDaysAgo = new Date(Date.now() - 7 * DAY_MS);
-      const dayBuckets = new Map<string, { count: number; size: number }>();
       const allOwners = !hasBearerAuthorization(request) &&
         (sessionHasPermission(session, "team:manage") || sessionHasPermission(session, "media:manage"));
-      await forEachAnalyticsPage(
-        (cursor) =>
-          prisma.imageUpload.findMany({
-            where: {
-              createdAt: { gte: sevenDaysAgo },
-              ...imageTeamWhere(session),
-              ...liveCustomerRowsWhere(),
-              ...(allOwners ? {} : { userId: session.userId }),
-            },
-            orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-            take: ANALYTICS_PAGE_SIZE,
-            ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-            select: { id: true, sizeBytes: true, createdAt: true },
-          }),
-        (image) => {
-          const day = appDayKey(image.createdAt);
-          if (!dayBuckets.has(day)) {
-            dayBuckets.set(day, { count: 0, size: 0 });
-          }
-          const bucket = dayBuckets.get(day)!;
-          bucket.count++;
-          bucket.size += image.sizeBytes;
-        },
-      );
-      results.imageBed = Array.from(dayBuckets.entries()).map(
-        ([date, data]) => ({ date, ...data }),
-      );
+      results.imageBed = await imageUploadTrend(session, sevenDaysAgo, allOwners);
     }
 
     return withCacheHeaders(NextResponse.json(results), CachePresets.noStore);

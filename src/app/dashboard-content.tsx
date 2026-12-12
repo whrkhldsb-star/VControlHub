@@ -3,7 +3,6 @@ import { dashboardCommands, failedTaskSummary, openIncidentSummary } from "@/lib
 import { listActiveAnnouncements } from "@/lib/announcement/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { requireSession } from "@/lib/auth/require-session";
-import { activeCustomerTeamWhere, isGlobalTeamManager, serverTeamWhere, teamWhere } from "@/lib/auth/team-scope";
 import { isCommandDerivedTitle } from "@/lib/audit/command-title";
 import { canReadCommandBody, resolveCommandBodyOwners } from "@/lib/command/visibility";
 import { formatDateTime, formatShortTime } from "@/lib/datetime/format";
@@ -11,7 +10,7 @@ import { buildAttentionChecks } from "@/lib/dashboard/attention";
 import { buildSetupChecklist, countPendingSetupItems, filterSetupChecklist } from "@/lib/dashboard/setup-checklist";
 import { loadSidebarDeclaredPermissions } from "@/lib/auth/declared-permissions";
 import { mainNavItems, systemNavItems } from "@/components/nav-items";
-import { prisma } from "@/lib/db";
+import { dashboardStats } from "@/lib/monitoring/dashboard";
 import { getOperationTaskTitle } from "@/lib/i18n/domain-labels";
 import { getServerLocale, t } from "@/lib/i18n/translations";
 import { logError } from "@/lib/logging";
@@ -40,9 +39,6 @@ const featureMapHrefs = [...mainNavItems, ...systemNavItems].map((item) => item.
 
 export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/dashboard" }) {
 	const session = await requireSession(sessionPath);
-	const teamScope = teamWhere(session);
-	const activeTeamScope = activeCustomerTeamWhere(session);
-	const serverScope = serverTeamWhere(session);
 	// The dashboard is available to every signed-in account, but its widgets
 	// still carry the same data-class permissions as their target pages. Keep a
 	// custom role without one of those permissions from receiving the underlying
@@ -51,10 +47,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 	const canReadServers = sessionHasPermission(session, "server:read");
 	const canReadStorage = sessionHasPermission(session, "storage:read");
 	const canReadCommands = sessionHasPermission(session, "command:read");
-	const canReadAudit = sessionHasPermission(session, "audit:read");
 	const canManageNotifications = sessionHasPermission(session, "notification:manage");
-	const canReadBackups = sessionHasPermission(session, "backup:read");
-	const canReadCosts = sessionHasPermission(session, "cost:read");
 	const canManageSettings = sessionHasPermission(session, "user:manage");
 	// The checks at the top follow the pages that deal with what they find.
 	const canReadTasks = sessionHasPermission(session, "task:read");
@@ -64,17 +57,12 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 		servers,
 		storage,
 		commands,
-		recentAuditLogs,
+		{ recentAuditLogs, activeScheduledTasks, enabledAlertRuleCount, backupScheduleCount, serversWithMonthlyCost },
 		downloads,
 		unreadNotifications,
-		activeScheduledTasks,
 		dragReorderEnabledRaw,
-		enabledAlertRuleCount,
 		smtpEnabledRaw,
 		telegramEnabledRaw,
-		projectBackupScheduleCount,
-		vpsBackupScheduleCount,
-		serversWithMonthlyCost,
 		announcements,
 		openIncidents,
 		failedTasks,
@@ -84,19 +72,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			? getStorageOverview(session, { includeEntries: false })
 			: Promise.resolve({ stats: { totalNodes: 0, totalEntries: 0 } }),
 		canReadCommands ? dashboardCommands(session) : { requests: [], pendingApprovals: 0, review: null },
-		canReadAudit ? prisma.auditLog.findMany({
-			where: teamScope,
-			take: 5,
-			orderBy: { createdAt: "desc" },
-			select: {
-				id: true,
-				action: true,
-				severity: true,
-				actorType: true,
-				createdAt: true,
-				actor: { select: { username: true, displayName: true } },
-			},
-		}) : Promise.resolve([]),
+		dashboardStats(session),
 		canReadStorage
 			? downloadSummary(session).then((result) => result.totals).catch((error) => {
 				logError("Dashboard download ACL summary unavailable", error);
@@ -104,31 +80,9 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			})
 			: Promise.resolve(null),
 		getUnreadCount(session.userId),
-		canReadCommands
-			? prisma.scheduledTask.count({ where: { status: "ACTIVE", ...activeTeamScope } })
-			: Promise.resolve(0),
 		getSetting("dashboard.layout.dragReorderEnabled"),
-		canManageNotifications
-			? prisma.alertRule.count({ where: { enabled: true, ...activeTeamScope } }).catch(() => null)
-			: Promise.resolve(null),
 		canManageSettings ? getSetting("smtp.enabled") : Promise.resolve(null),
 		canManageSettings ? getSetting("telegram.enabled") : Promise.resolve(null),
-		canReadBackups ? prisma.backupSchedule.count({ where: isGlobalTeamManager(session) ? {} : activeTeamScope }).catch(() => 0) : Promise.resolve(0),
-		canReadBackups ? prisma.vpsBackupSchedule
-			.count({
-				where: {
-					server: serverScope,
-				},
-			})
-			.catch(() => 0) : Promise.resolve(0),
-		canReadCosts ? prisma.server
-			.count({
-				where: {
-					...serverScope,
-					costMonthlyAmount: { gt: 0 },
-				},
-			})
-			.catch(() => 0) : Promise.resolve(0),
 		listActiveAnnouncements().catch(() => []),
 		// A check that cannot be made is left out of the block rather than reported as clear. OPEN incidents are the
 		// ones nobody has acknowledged yet; the list comes worst level first.
@@ -183,7 +137,7 @@ export async function DashboardContent({ sessionPath }: { sessionPath: "/" | "/d
 			enabledAlertRuleCount: enabledAlertRuleCount ?? 0,
 			smtpEnabled: smtpEnabledRaw === "true",
 			telegramEnabled: telegramEnabledRaw === "true",
-			backupScheduleCount: projectBackupScheduleCount + vpsBackupScheduleCount,
+			backupScheduleCount,
 			serversWithMonthlyCost,
 		}),
 		(permission) => sessionHasPermission(session, permission),

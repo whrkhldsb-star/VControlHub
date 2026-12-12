@@ -2,14 +2,15 @@
  * Turn one parsed monitor sample (`ServerMetrics`, from SSH or an Agent
  * report) into the plain numbers stored in `server_metric_latest`.
  *
- * Only numbers leave this module: no mount paths, no interface list beyond
+ * Only normalized measurements leave this module: no mount paths, no interface list beyond
  * the chosen primary interface name, no raw command output. Values that the
  * sample did not contain stay `null` — callers must not invent zeros.
  */
+import { counterDto, type CounterDto } from "@/lib/monitoring/counters";
 import type { ServerMetrics } from "@/lib/server/monitor";
 import { selectPrimaryInterface } from "@/lib/monitoring/traffic";
 
-export type NormalizedMetrics = {
+export type NormalizedMetrics<Counter extends CounterDto | bigint = CounterDto | bigint> = {
 	cpuUsage: number | null;
 	cpuCores: number | null;
 	load1: number | null;
@@ -24,8 +25,8 @@ export type NormalizedMetrics = {
 	diskTotalBytes: number | null;
 	uptimeSeconds: number | null;
 	netIface: string | null;
-	netRxBytes: bigint | null;
-	netTxBytes: bigint | null;
+	netRxBytes: Counter | null;
+	netTxBytes: Counter | null;
 	arch: string | null;
 	kernelVersion: string | null;
 	osName: string | null;
@@ -117,10 +118,16 @@ export function pgNonnegativeInt(value: number | undefined | null): number | nul
 	return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2_147_483_647 ? value : null;
 }
 
-export function counterOrNull(value: number | bigint | undefined | null): bigint | null {
-	if (typeof value === "bigint") return value >= BigInt(0) && value <= BigInt("9223372036854775807") ? value : null;
-	if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return null;
-	return value < 2 ** 63 ? BigInt(Math.trunc(value)) : null;
+/** PostgreSQL bigint is signed. Discard samples beyond its range before writing a batch. */
+export function counterOrNull(value: CounterDto | bigint | undefined | null): CounterDto | null {
+	if (value == null) return null;
+	if (typeof value === "string" && !/^\d{1,19}$/.test(value)) return null;
+	if (typeof value === "number") {
+		if (!Number.isFinite(value) || value < 0 || value >= 2 ** 63) return null;
+		value = Math.trunc(value);
+	}
+	const bytes = BigInt(value);
+	return bytes >= BigInt(0) && bytes <= BigInt("9223372036854775807") ? counterDto(bytes) : null;
 }
 
 /**
@@ -140,7 +147,7 @@ export function fullestDisk(disks: ServerMetrics["disk"]): ServerMetrics["disk"]
 	return fullest;
 }
 
-export function normalizeServerMetrics(metrics: ServerMetrics): NormalizedMetrics {
+export function normalizeServerMetrics(metrics: ServerMetrics): NormalizedMetrics<CounterDto> {
 	// Percent and sizes from one partition. df -h rounds sizes and excludes
 	// reserved blocks from its percent, so used/total only approximates it.
 	const disk = fullestDisk(metrics.disk);
@@ -161,8 +168,8 @@ export function normalizeServerMetrics(metrics: ServerMetrics): NormalizedMetric
 		diskTotalBytes: parseDfSizeLabel(disk?.totalGb),
 		uptimeSeconds: pgNonnegativeInt(parseUptimeSeconds(metrics.uptime)),
 		netIface: primary ? primary.iface.slice(0, 64) : null,
-		netRxBytes: primary ? counterOrNull(primary.rxBytes) : null,
-		netTxBytes: primary ? counterOrNull(primary.txBytes) : null,
+		netRxBytes: counterOrNull(primary?.rxBytes),
+		netTxBytes: counterOrNull(primary?.txBytes),
 		arch: metrics.system?.arch ?? null,
 		kernelVersion: metrics.system?.kernel ?? null,
 		osName: metrics.system?.os ?? null,

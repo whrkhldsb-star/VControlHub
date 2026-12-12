@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 
-import { prisma } from "@/lib/db";
+import { findRdpProbeTarget } from "@/lib/rdp/service";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_READ_LIMIT } from "@/lib/http/rate-limit-presets";
 import { NotFoundError } from "@/lib/errors";
-import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { tcpProbe } from "@/lib/server/connectivity";
 import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -35,10 +34,7 @@ export async function GET(
 ) {
   const { id } = await params;
   return withApiRoute(request, { permission: "server:read", rateLimit: GENERAL_READ_LIMIT }, async ({ session }) => {
-    const server = await prisma.server.findFirst({
-      where: { AND: [{ id, enabled: true }, serverTeamWhere(session, "read")] },
-      select: { id: true, host: true, port: true, operatingSystem: true, origin: true },
-    });
+    const server = await findRdpProbeTarget(id, session);
     if (!server || server.operatingSystem !== "WINDOWS") {
       throw new NotFoundError(apiCopy("apiCopy.server.not.found.d7783f94"));
     }

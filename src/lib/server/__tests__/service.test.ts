@@ -1326,7 +1326,7 @@ describe("server service", () => {
     );
     expect(prisma.storageNode.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { serverId: "srv_direct", driver: "SFTP" },
+        where: { serverId: "srv_direct", driver: { in: ["SFTP"] } },
         data: expect.objectContaining({
           directAccessMode: "AUTO",
           publicBaseUrl: "http://203.0.113.10:31888",

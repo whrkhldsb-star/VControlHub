@@ -154,7 +154,7 @@ describe("latestMetricInput", () => {
         cpu: { usagePercent: 5, cores: 2, loadAvg: [0.1, 0.2, 0.3] },
         memory: { totalMb: 1024, usedMb: 512, availableMb: 512, usagePercent: 50 },
         disk: [{ mount: "/", totalGb: "20G", usedGb: "5G", usagePercent: 25 }],
-        network: [{ iface: "eth0", rxBytes: 100, txBytes: 50 }],
+        network: [{ iface: "eth0", rxBytes: "9007199254740993", txBytes: 50 }],
         uptime: "2 days, 3:04",
         timestamp: "2026-10-13T09:59:10.000Z",
         source: "agent",
@@ -163,6 +163,7 @@ describe("latestMetricInput", () => {
     expect(input).toMatchObject({ serverId: "a1", online: true, checkedAt: at, probe: null, intervalSeconds: 300 });
     expect(input?.metrics?.sampledAt.toISOString()).toBe("2026-10-13T09:59:10.000Z");
     expect(input?.metrics?.source).toBe("agent");
+    expect(input?.metrics?.values).toMatchObject({ netRxBytes: "9007199254740993", netTxBytes: 50 });
     expect(input?.metrics?.values).toMatchObject({ cpuUsage: 5, memUsedMb: 512, netIface: "eth0", uptimeSeconds: 2 * 86_400 + 3 * 3_600 + 4 * 60 });
   });
 

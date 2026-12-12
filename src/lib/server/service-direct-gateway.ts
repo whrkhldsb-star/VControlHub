@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -9,7 +10,7 @@ import { config } from "@/lib/config/env";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
 import { buildSshParamsFromServer, execRemoteCommand, writeRemoteFile } from "@/lib/ssh/client";
-import { decryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
+import { decryptServerPassword, SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import {
   buildDirectGatewayPublicBaseUrl,
   buildInstallDirectGatewayCommand,
@@ -21,7 +22,6 @@ import { deriveDirectGatewayServerKey, firstDirectGatewayKeyVersion, needsLegacy
 import { buildInstallWindowsDirectGatewayCommand, buildPrepareWindowsDirectGatewayCommand, buildUninstallWindowsDirectGatewayCommand, buildWindowsDirectGatewaySource, WINDOWS_GATEWAY_SCRIPT_NAME } from "./windows-direct-gateway";
 import { getErrorMessage, safeRevalidatePath } from "./service-internals";
 import { t } from "@/lib/i18n/service-translations";
-import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
 import { fetchWithPinnedDns } from "@/lib/security/pinned-fetch";
 import { readResponseTextLimited } from "@/lib/http/response-body";
 import { assertPublicBaseUrlResolvesPublic } from "@/lib/storage/direct-access-url";
@@ -207,7 +207,7 @@ async function markDirectGatewayEnabledDb(input: {
   await prisma.storageNode.updateMany({
     where: {
       serverId: input.serverId,
-      driver: "SFTP",
+      driver: { in: sshBoundDrivers },
     },
     data: {
       directAccessMode: "AUTO",
@@ -292,11 +292,9 @@ async function applyGatewayState(input: GatewayOptions, server: GatewayServer | 
     }
     throw new BusinessError(errorMessage);
   }
-  if (
-    input.enabled &&
-    (!server.storageNode || server.storageNode.driver !== "SFTP" || !isServerStorageEndpoint(server, server.storageNode))
-  ) {
-    const errorMessage = server.storageNode?.driver === "SFTP"
+  const supportsGateway = findStorageDriverCapabilities(server.storageNode?.driver)?.supportsDirectAccess;
+  if (input.enabled && (!supportsGateway || !server.storageNode || !isServerStorageEndpoint(server, server.storageNode))) {
+    const errorMessage = supportsGateway
       ? t("apiServersFileProxy.endpointMismatch")
       : t("backend.server.directGatewayRequiresSftp");
     if (input.bestEffort) {

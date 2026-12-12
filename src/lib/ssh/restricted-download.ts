@@ -3,7 +3,7 @@ import type { ClientChannel } from "ssh2";
 import { ForbiddenError, BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { shellQuote } from "@/lib/shell-quote";
-import { windowsSftpPathToNative, WINDOWS_FINAL_PATH_TYPE } from "@/lib/server/windows-direct-gateway";
+import { windowsSftpPathToNative, WINDOWS_FINAL_PATH_TYPE } from "./windows-path";
 import { AGENT_FILE_MAX_BYTES, connectSsh, createVerifiedSshConfig, execRemoteCommand, type SshConnectionParams } from "./client";
 import { sftpDeadline } from "./sftp-operations";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "./sftp-timeout";

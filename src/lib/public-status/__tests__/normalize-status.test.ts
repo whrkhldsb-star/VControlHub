@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { fullestDisk, normalizeServerMetrics, parseDfSizeLabel, parseUptimeSeconds } from "../normalize";
+import { counterOrNull, fullestDisk, normalizeServerMetrics, parseDfSizeLabel, parseUptimeSeconds } from "../normalize";
 import { classifyPublicNode, freshnessWindowMs, type StatusInput } from "../status";
 import { formatAge, formatDuration, formatIecBytes, formatIecRate, formatLatency, formatPercent } from "../format";
 
@@ -27,7 +27,15 @@ describe("normalize", () => {
 		expect(parseUptimeSeconds("")).toBeNull();
 	});
 
-	it("keeps only numbers, prefers a physical interface and never invents zeros", () => {
+	it("validates decimal and native counters against the PostgreSQL range before serialization", () => {
+		expect(counterOrNull(BigInt(Number.MAX_SAFE_INTEGER))).toBe(Number.MAX_SAFE_INTEGER);
+		expect(counterOrNull(BigInt("9007199254740993"))).toBe("9007199254740993");
+		expect(counterOrNull("9223372036854775807")).toBe("9223372036854775807");
+		expect(counterOrNull("9223372036854775808")).toBeNull();
+		expect(counterOrNull("-1")).toBeNull();
+	});
+
+	it("prefers a physical interface and never invents zeros", () => {
 		const values = normalizeServerMetrics({
 			cpu: { usagePercent: 12.34, cores: 4, loadAvg: [0.5, 0.4, 0.3] },
 			memory: { totalMb: 0, usedMb: 0, availableMb: 0, usagePercent: 0 },
@@ -56,8 +64,8 @@ describe("normalize", () => {
 			diskTotalBytes: 100 * 1024 ** 3,
 			uptimeSeconds: null,
 			netIface: "eth0",
-			netRxBytes: BigInt(1000),
-			netTxBytes: BigInt(2000),
+			netRxBytes: 1000,
+			netTxBytes: 2000,
 		});
 		expect(Object.keys(values).sort()).toEqual([
 			"arch", "cpuCores", "cpuModel", "cpuUsage", "diskTotalBytes", "diskUsage", "diskUsedBytes", "kernelVersion", "load1", "load15", "load5",

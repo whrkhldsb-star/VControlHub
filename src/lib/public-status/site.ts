@@ -33,9 +33,8 @@ export async function loadPublicSite(db: Prisma.TransactionClient = prisma): Pro
 	return siteConfigFromRow(row);
 }
 
-export async function savePublicSite(input: PublicSiteUpdate, actorId: string): Promise<PublicSiteConfig> {
-	const data = {
-		enabled: input.enabled,
+export function publicSiteFields(input: PublicSiteUpdate, actorId: string) {
+	return {
 		title: cleanPlainText(input.title, TITLE_MAX),
 		description: cleanPlainText(input.description, DESCRIPTION_MAX),
 		announcement: cleanPlainText(input.announcement, ANNOUNCEMENT_MAX),
@@ -46,6 +45,10 @@ export async function savePublicSite(input: PublicSiteUpdate, actorId: string): 
 		showPlatformStatus: input.showPlatformStatus,
 		updatedById: actorId,
 	};
+}
+
+export async function savePublicSite(input: PublicSiteUpdate, actorId: string): Promise<PublicSiteConfig> {
+	const data = { enabled: input.enabled, ...publicSiteFields(input, actorId) };
 	const row = await prisma.publicStatusSite.upsert({
 		where: { id: "default" },
 		create: { id: "default", ...data },

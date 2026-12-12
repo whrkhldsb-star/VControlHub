@@ -14,8 +14,7 @@
  */
 
 import { auditUserAction } from "@/lib/audit/service";
-import { prisma } from "@/lib/db";
-import { probeEndpointWhere } from "@/lib/server/service-profile-includes";
+import { loadCommandEndpoint, saveDetectedDialect } from "@/lib/server/command-endpoint";
 import { ConflictError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -24,12 +23,10 @@ import { createLogger } from "@/lib/logging";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import {
   detectOsDialect,
-  serializeDialect,
   type OsDialect,
 } from "@/lib/ssh/os-dialect";
 import { assertServerTeamAccess } from "@/lib/server/team-access";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 export const dynamic = "force-dynamic";
 const logger = createLogger("api:servers:detect-os");
@@ -61,10 +58,7 @@ export async function POST(
       const teamAccess = await assertServerTeamAccess(session, id, "connect");
       if (!teamAccess.ok) return teamAccess.response;
 
-      const server = await prisma.server.findUnique({
-        where: { ...teamAccess.server, enabled: true },
-        select: SSH_CONNECTION_SERVER_SELECT,
-      });
+      const server = await loadCommandEndpoint(teamAccess.server);
       if (!server) {
         return Response.json({ error: t("apiServersDetectOs.serverNotFound", locale) }, { status: 404 });
       }
@@ -83,14 +77,7 @@ export async function POST(
           dialect.distroName.includes("uname fallback") ||
           dialect.distroName.startsWith("Unknown");
 
-        const saved = await prisma.server.updateMany({
-          where: { ...teamAccess.server, ...probeEndpointWhere(server, true) },
-          data: {
-            osDialect: serializeDialect(dialect),
-            osInfo,
-          },
-        });
-        if (saved.count === 0) {
+        if (!(await saveDetectedDialect(teamAccess.server, server, dialect))) {
           throw new ConflictError(t("apiServersDetectOs.serverChanged", locale));
         }
 

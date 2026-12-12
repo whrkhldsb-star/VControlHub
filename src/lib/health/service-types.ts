@@ -6,6 +6,7 @@
  * collectors / alert evaluators.
  */
 import { sampledEndpoint, type HealthEndpoint } from "./sample-binding";
+import type { CounterDto } from "@/lib/monitoring/counters";
 import type { ServerMetrics } from "@/lib/server/monitor";
 import { wallClockInAppTimeZone } from "@/lib/datetime/time-zone";
 
@@ -38,10 +39,10 @@ export type ServerHealth = {
 	networkInKbps?: number;
 	networkOutKbps?: number;
 	/** Cumulative interface counters (sum of non-lo ifaces) since boot. */
-	networkRxBytes?: number;
-	networkTxBytes?: number;
-	monthlyRxBytes?: number;
-	monthlyTxBytes?: number;
+	networkRxBytes?: CounterDto;
+	networkTxBytes?: CounterDto;
+	monthlyRxBytes?: CounterDto;
+	monthlyTxBytes?: CounterDto;
 	/** ISO time of the first sample counted when that is well after the month started. */
 	monthlyTrafficSince?: string;
 	swapUsagePercent?: number;

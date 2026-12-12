@@ -3,8 +3,9 @@
  * the values the create/edit forms start from. Storage and validation live
  * in `./billing` (server only).
  */
+import type { CounterDto } from "@/lib/monitoring/counters";
 import { appTimeZoneDateKey } from "@/lib/datetime/time-zone";
-import { isTrafficQuotaMode, type TrafficQuotaMode } from "@/lib/public-status/billing";
+import { isTrafficQuotaMode, trafficQuotaDto, type TrafficQuotaMode } from "@/lib/public-status/billing";
 
 export const GIB = 1024 ** 3;
 
@@ -12,7 +13,7 @@ export type ServerBillingDto = {
 	/** End of the rental (ISO); null when not recorded. */
 	expiresAt: string | null;
 	/** Monthly allowance in bytes; null for unlimited. */
-	trafficQuotaBytes: number | null;
+	trafficQuotaBytes: CounterDto | null;
 	trafficQuotaMode: TrafficQuotaMode;
 };
 
@@ -29,10 +30,9 @@ export function toServerBillingDto(server: {
 	trafficQuotaBytes?: bigint | number | null;
 	trafficQuotaMode?: string | null;
 }): ServerBillingDto {
-	const quota = server.trafficQuotaBytes === null || server.trafficQuotaBytes === undefined ? null : Number(server.trafficQuotaBytes);
 	return {
 		expiresAt: server.expiresAt ? new Date(server.expiresAt).toISOString() : null,
-		trafficQuotaBytes: quota !== null && Number.isFinite(quota) && quota > 0 ? quota : null,
+		trafficQuotaBytes: trafficQuotaDto(server.trafficQuotaBytes),
 		trafficQuotaMode: isTrafficQuotaMode(server.trafficQuotaMode) ? server.trafficQuotaMode : "sum",
 	};
 }
@@ -40,7 +40,7 @@ export function toServerBillingDto(server: {
 export function billingFormValues(billing: ServerBillingDto | null | undefined): ServerBillingFormValues {
 	return {
 		expiresOn: billing?.expiresAt ? appTimeZoneDateKey(new Date(billing.expiresAt)) : "",
-		trafficQuotaGb: billing?.trafficQuotaBytes ? String(Math.round((billing.trafficQuotaBytes / GIB) * 1000) / 1000) : "",
+		trafficQuotaGb: billing?.trafficQuotaBytes ? String(Math.round((Number(billing.trafficQuotaBytes) / GIB) * 1000) / 1000) : "",
 		trafficQuotaMode: billing?.trafficQuotaMode ?? "sum",
 	};
 }

@@ -2,12 +2,15 @@ import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "@/lib/
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { checkSamplingClaim, sampleId, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
-import type { ServerMetrics } from "@/lib/server/monitor";
+import { trafficBytes, type NetworkCounters } from "./counters";
 import { calculateTrafficRate, evictStaleTrafficSamples, selectPrimaryInterface, type TrafficCounterSample } from "./traffic";
 
 const previousSamples = new Map<string, TrafficCounterSample>();
 
-export async function persistServerTrafficFromMetrics(serverId: string, metrics: ServerMetrics, claim?: SamplingClaim, endpoint?: HealthEndpoint) {
+export async function persistServerTrafficFromMetrics(
+  serverId: string, metrics: { network: NetworkCounters[]; timestamp: string },
+  claim?: SamplingClaim, endpoint?: HealthEndpoint,
+) {
   // The first listed interface is often docker0/veth; prefer a physical one
   // (the status board derives rates from these rows).
   const primary = selectPrimaryInterface(metrics.network);
@@ -41,8 +44,8 @@ export async function persistServerTrafficFromMetrics(serverId: string, metrics:
     const result = await tx.trafficSnapshot.createMany({
       data: {
         id, sampledAt, source: "server", serverId, iface: primary.iface,
-        rxBytes: BigInt(Math.max(0, Math.trunc(primary.rxBytes))),
-        txBytes: BigInt(Math.max(0, Math.trunc(primary.txBytes))),
+        rxBytes: trafficBytes(primary.rxBytes),
+        txBytes: trafficBytes(primary.txBytes),
         rxRateBps: rate.rxBytesPerSecond, txRateBps: rate.txBytesPerSecond,
       },
       skipDuplicates: true,

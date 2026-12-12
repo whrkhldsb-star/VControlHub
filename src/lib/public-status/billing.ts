@@ -6,11 +6,19 @@
  * `tx` outbound (upload). Providers bill either both directions together,
  * the larger one, or only one of them.
  */
+import { counterDto, type CounterDto } from "@/lib/monitoring/counters";
+
 export const TRAFFIC_QUOTA_MODES = ["sum", "max", "out", "in"] as const;
 export type TrafficQuotaMode = (typeof TRAFFIC_QUOTA_MODES)[number];
 
 export function isTrafficQuotaMode(value: unknown): value is TrafficQuotaMode {
 	return typeof value === "string" && (TRAFFIC_QUOTA_MODES as readonly string[]).includes(value);
+}
+
+/** Both the profile and the public board omit a missing or non-positive allowance. */
+export function trafficQuotaDto(value: bigint | number | null | undefined): CounterDto | null {
+	if (value == null || value <= 0 || (typeof value === "number" && !Number.isFinite(value))) return null;
+	return counterDto(value);
 }
 
 /** Bytes that count against the quota this period; null when the counters are unknown. */
@@ -28,10 +36,10 @@ export function quotaCountedBytes(mode: TrafficQuotaMode, rxBytes: number | null
 }
 
 /** Share of the quota used, 0–∞ (over 100 when exceeded); null without a quota or counters. */
-export function quotaUsagePercent(mode: TrafficQuotaMode, rxBytes: number | null, txBytes: number | null, limitBytes: number | null): number | null {
-	if (!limitBytes || limitBytes <= 0) return null;
+export function quotaUsagePercent(mode: TrafficQuotaMode, rxBytes: number | null, txBytes: number | null, limitBytes: CounterDto | null): number | null {
+	if (!limitBytes || Number(limitBytes) <= 0) return null;
 	const counted = quotaCountedBytes(mode, rxBytes, txBytes);
-	return counted === null ? null : (counted / limitBytes) * 100;
+	return counted === null ? null : (counted / Number(limitBytes)) * 100;
 }
 
 const DAY_MS = 86_400_000;

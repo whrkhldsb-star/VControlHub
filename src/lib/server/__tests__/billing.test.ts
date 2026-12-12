@@ -49,6 +49,14 @@ describe("server billing", () => {
 		expect(billingInputFromForm(form)).toEqual({ expiresOn: "2026-11-09", trafficQuotaGb: "1024", trafficQuotaMode: "max" });
 	});
 
+	it("preserves the exact byte allowance on either side of the JSON integer limit", () => {
+		const safe = toServerBillingDto({ trafficQuotaBytes: BigInt(Number.MAX_SAFE_INTEGER) });
+		const large = toServerBillingDto({ trafficQuotaBytes: BigInt("9007199254740993") });
+		expect(safe.trafficQuotaBytes).toBe(Number.MAX_SAFE_INTEGER);
+		expect(large.trafficQuotaBytes).toBe("9007199254740993");
+		expect(JSON.parse(JSON.stringify(large))).toEqual(large);
+	});
+
 	it("round-trips stored values back into the form", () => {
 		const dto = toServerBillingDto({ expiresAt: new Date("2026-11-09T15:59:59.000Z"), trafficQuotaBytes: BigInt(1024 * GIB), trafficQuotaMode: "in" });
 		expect(dto).toEqual({ expiresAt: "2026-11-09T15:59:59.000Z", trafficQuotaBytes: 1024 * GIB, trafficQuotaMode: "in" });

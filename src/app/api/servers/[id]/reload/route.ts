@@ -19,6 +19,7 @@
  * 5. **超时**：systemd 30s / compose 120s。远端进程在 SSH 内 client.end() 强制断开。
  */
 
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import path from "node:path";
 
 import { z } from "zod";
@@ -26,7 +27,7 @@ import { z } from "zod";
 import { auditUserAction } from "@/lib/audit/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
-import { prisma } from "@/lib/db";
+import { loadCommandEndpoint } from "@/lib/server/command-endpoint";
 import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
@@ -43,7 +44,6 @@ import { getStorageFileNode } from "@/lib/storage/file-content";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { isServerStorageEndpoint } from "@/lib/server/storage-endpoint";
 import { shellQuote } from "@/lib/shell-quote";
-import { SSH_CONNECTION_SERVER_SELECT } from "@/lib/ssh/server-connection-select";
 
 export const dynamic = "force-dynamic";
 const logger = createLogger("api:servers:reload");
@@ -130,10 +130,7 @@ export async function POST(
         throw new ForbiddenError(apiCopy("apiCopy.missing.permission.db2e4ec2", { v0: "docker:manage" }));
       }
 
-      const server = await prisma.server.findUnique({
-        where: { ...teamAccess.server, enabled: true },
-        select: { ...SSH_CONNECTION_SERVER_SELECT, osDialect: true },
-      });
+      const server = await loadCommandEndpoint(teamAccess.server);
       if (!server) {
         return Response.json({ error: t("apiServersReload.serverNotFound", locale) }, { status: 404 });
       }
@@ -147,7 +144,7 @@ export async function POST(
       if (body.kind === "compose") {
         if (body.composeFile) {
           const node = await getStorageFileNode(body.composeFile.storageNodeId, session);
-          if (!node || node.serverId !== id || node.driver !== "SFTP" || !isServerStorageEndpoint(server, node) ||
+          if (!node || node.serverId !== id || findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh" || !isServerStorageEndpoint(server, node) ||
               (node.username ?? server.username) !== server.username || (node.host && node.hostKeySha256 && node.hostKeySha256 !== server.hostKeySha256)) {
             return Response.json({ error: t("apiServersReload.serverNotFound", locale) }, { status: 404 });
           }

@@ -6,6 +6,7 @@
  * ValidationError / raw Error → 500). Linux operations share one connection
  * builder; SFTP also supports Windows' separately configured OpenSSH endpoint.
  */
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import type { SshEndpointIdentity } from "./server-connection-select";
 import { prisma } from "@/lib/db";
 import { BusinessError } from "@/lib/errors";
@@ -145,7 +146,7 @@ export async function loadEnabledServerForSftp(serverId: string, expectedTeamId?
     where: { serverId },
     select: { teamId: true, driver: true, basePath: true, host: true, port: true, username: true, hostKeySha256: true },
   });
-  if (!node || node.driver !== "SFTP") {
+  if (!node || findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh") {
     throw new BusinessError(t("backend.server.windowsStorageRequiresSftp"));
   }
   const ssh = resolveStorageSshCredentials({ ...node, server });
