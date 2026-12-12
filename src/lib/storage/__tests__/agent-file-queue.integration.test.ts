@@ -13,13 +13,14 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable fil
   const copy = { op: "copy", path: "source", destination: "destination" };
   // Keep the simulated sweep behind real time so it cannot expire another suite's active calls.
   const start = Date.UTC(2025, 0, 1);
-  const calls = prisma.agentFileCall;
+  let calls: typeof prisma.agentFileCall;
 
   beforeAll(async () => {
     const database = new URL(process.env.DATABASE_URL!);
     if (!["localhost", "127.0.0.1", "[::1]"].includes(database.hostname) || !/audit|test|_ci/.test(database.pathname)) {
       throw new Error("requires an isolated loopback test database");
     }
+    calls = prisma.agentFileCall;
     await prisma.server.create({ data: { id, name: id, host: "files.invalid", username: "fixture", managementMode: "AGENT", agentTokenHash: id } });
     await prisma.storageNode.create({ data: {
       id, name: id, driver: "AGENT", basePath: "/",

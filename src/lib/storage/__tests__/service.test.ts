@@ -71,7 +71,7 @@ vi.mock("@/lib/storage/access-control", () => ({
   lockStorageWriteAccess: async (input: { measureRestore?: () => Promise<unknown> }) => {
     const access = await assertStorageAccessMock();
     if (access.allowed) await input.measureRestore?.();
-    return access;
+    return Object.assign(access, { assertHeld: vi.fn(), signal: new AbortController().signal });
   },
   releaseStorageQuotaGuard: vi.fn(async () => undefined),
 }));

@@ -2,6 +2,7 @@
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import { ApiError } from "@/lib/http/api-client";
+import { isRecord } from "@/lib/type-guards";
 import {
   cancelStorageFileUpload,
   STORAGE_CHUNKED_THRESHOLD_BYTES,
@@ -40,6 +41,7 @@ type UploadRecord = {
   cancelRequested?: boolean;
   /** The name is believed free: the server refuses instead of replacing a file that is there after all. */
   refuseExisting?: boolean;
+  retryUnknown?: boolean;
 };
 /** A file to upload. `replace` says the person agreed to replace a file of that name. */
 export type UploadRequest = { file: File; path: string; replace?: boolean };
@@ -166,6 +168,7 @@ export class StorageUploadQueue {
     const record = this.records.get(id);
     if (!item || !record || this.disposed || this.active.has(id) || item.state !== "unknown") return;
     record.refuseExisting = false;
+    record.retryUnknown = true;
     this.update(id, { state: "pending", error: undefined, conflict: undefined, percent: 0 });
     this.pump();
   }
@@ -255,6 +258,8 @@ export class StorageUploadQueue {
   private async run(item: QueuedUpload) {
     const record = this.records.get(item.id)!;
     const controller = new AbortController();
+    const retryUnknown = record.retryUnknown;
+    record.retryUnknown = false;
     record.controller = controller;
     this.update(item.id, { state: "uploading" });
     try {
@@ -264,6 +269,8 @@ export class StorageUploadQueue {
           file: record.file,
           storageNodeId: item.nodeId,
           relativePath: item.path,
+          refuseExisting: record.refuseExisting,
+          retryUnknown,
           signal: controller.signal,
           scope: this.scope,
           onProgress: (progress) =>
@@ -305,18 +312,20 @@ export class StorageUploadQueue {
       });
       this.records.delete(item.id);
     } catch (error) {
-      if (!controller.signal.aborted && error instanceof ApiError && error.status === 409 && error.body.targetExists === true) {
+      if (!controller.signal.aborted && error instanceof ApiError && error.status === 409 &&
+          error.code === "CONFLICT" && (error.body.targetExists === true ||
+            (isRecord(error.body.details) && error.body.details.targetExists === true))) {
         // Nothing was written: a file of that name is there which nobody was asked about.
         this.update(item.id, { state: "error", notice: undefined, conflict: true, error: "storageUpload.exists" });
       } else if (!controller.signal.aborted) {
-        const uncertain = (error instanceof Error && error.message === "storageUpload.unknown") ||
-          (error instanceof ApiError && error.code === "UPLOAD_OUTCOME_UNKNOWN") ||
-          record.file.size < STORAGE_CHUNKED_THRESHOLD_BYTES &&
-          (!(error instanceof ApiError) || error.status >= 500);
+        const stillFinalizing = retryUnknown && error instanceof ApiError && error.code === "UPLOAD_FINALIZATION_BUSY";
+        const submitted = this.snapshot.find((entry) => entry.id === item.id)?.state === "finalizing";
+        const uncertain = stillFinalizing || (error instanceof ApiError && error.code === "UPLOAD_OUTCOME_UNKNOWN") ||
+          ((submitted || retryUnknown) && (!(error instanceof ApiError) || error.status >= 500));
         this.update(item.id, {
           state: uncertain ? "unknown" : "error",
           notice: undefined,
-          error: uncertain
+          error: stillFinalizing ? "storageUpload.finalizing" : uncertain
             ? "storageUpload.unknown"
             : error instanceof Error
               ? error.message

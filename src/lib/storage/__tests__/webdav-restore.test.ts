@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ findFirst: vi.fn(), findMany: vi.fn(), transaction: vi.fn(), update: vi.fn(), stat: vi.fn(), ssh: vi.fn(), agent: vi.fn() }));
 vi.mock("@/lib/storage/access-control", () => ({
-  lockStorageWriteAccess: async (input: { measureRestore: () => Promise<unknown> }) => { await input.measureRestore(); return { allowed: true }; },
+  lockStorageWriteAccess: async (input: { measureRestore: () => Promise<unknown> }) => { await input.measureRestore(); return { allowed: true, assertHeld: vi.fn() }; },
   releaseStorageQuotaGuard: async () => {},
   getStorageAccessCapabilityKey: () => "child",
   getStorageAccessCapabilities: async () => new Map([["child", { canDelete: true }]]),

@@ -279,43 +279,40 @@ export async function createFileEntry(input: CreateFileEntryInput) {
   }
 }
 
-type DeletedFileEntryWithNode = Prisma.FileEntryGetPayload<{
-  include: {
-    storageNode: {
-      select: {
-        id: true;
-        driver: true;
-        basePath: true;
-        webdavConfigEncrypted: true;
-        agentFileShare: { select: { rootIdentity: true } };
-        host: true;
-        port: true;
-        username: true;
-        teamId: true;
-        hostKeySha256: true;
-        server: {
-          select: {
-            id: true;
-            teamId: true;
-            origin: true;
-            agentTokenHash: true;
-            host: true;
-            port: true;
-            username: true;
-            connectionType: true;
-            managementMode: true;
-            operatingSystem: true;
-            password: true;
-            hostKeySha256: true;
-            sshKey: { select: typeof SSH_KEY_CREDENTIAL_SELECT };
-          };
-        };
-      };
-    };
-  };
-}>;
+const restoreNodeSelect = {
+  id: true,
+  teamId: true,
+  driver: true,
+  basePath: true,
+  webdavConfigEncrypted: true,
+  agentFileShare: { select: { rootIdentity: true } },
+  host: true,
+  port: true,
+  username: true,
+  hostKeySha256: true,
+  server: {
+    select: {
+      id: true,
+      teamId: true,
+      // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
+      origin: true,
+      agentTokenHash: true,
+      host: true,
+      port: true,
+      username: true,
+      connectionType: true,
+      managementMode: true,
+      operatingSystem: true,
+      password: true,
+      hostKeySha256: true,
+      sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
+    },
+  },
+} as const;
 
-export type { DeletedFileEntryWithNode };
+export type DeletedFileEntryWithNode = Prisma.FileEntryGetPayload<{
+  include: { storageNode: { select: typeof restoreNodeSelect } };
+}>;
 
 async function measureDeletedEntry(entry: Pick<DeletedFileEntryWithNode, "storageNode" | "entryType" | "relativePath" | "deletedAgentRoot" | "storageVersion">) {
   const t = await serviceT();
@@ -402,40 +399,7 @@ export async function restoreFileEntry(
       id: payload.fileEntryId, ...seen,
       storageNode: teamWhere(session),
     },
-    include: {
-      storageNode: {
-        select: {
-          id: true,
-          teamId: true,
-          driver: true,
-          basePath: true,
-          webdavConfigEncrypted: true,
-          agentFileShare: { select: { rootIdentity: true } },
-          host: true,
-          port: true,
-          username: true,
-          hostKeySha256: true,
-          server: {
-            select: {
-              id: true,
-              teamId: true,
-              // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
-              origin: true,
-              agentTokenHash: true,
-              host: true,
-              port: true,
-              username: true,
-              connectionType: true,
-              managementMode: true,
-              operatingSystem: true,
-              password: true,
-              hostKeySha256: true,
-              sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-            },
-          },
-        },
-      },
-    },
+    include: { storageNode: { select: restoreNodeSelect } },
   });
 
   if (!current) {
@@ -490,7 +454,7 @@ export async function restoreFileEntry(
   if (!capacity.allowed) throw new BusinessError(storageAccessDeniedCopy(capacity.reason));
   try {
     const slash = current.relativePath.lastIndexOf("/");
-    if (slash >= 0) await assertNotRecycled(current.storageNodeId, current.relativePath.slice(0, slash), "write", current.storageNode.driver);
+    if (slash >= 0) await assertNotRecycled(current.storageNodeId, current.relativePath.slice(0, slash), "write", current.storageNode.driver, caseInsensitive, capacity.assertHeld);
     const restoreWhere = {
       storageNodeId: current.storageNodeId,
       storageNode: {
@@ -505,12 +469,16 @@ export async function restoreFileEntry(
     if (children.length) {
       return await prisma.$transaction(async (tx) => {
         for (const { id, relativePath, updatedAt } of batch) {
+          capacity.assertHeld();
           const restored = await tx.fileEntry.updateMany({ where: { ...restoreWhere, id, relativePath, updatedAt }, data: { ...data, ...measured.get(id) } });
           if (restored.count !== 1) throw new ConflictError(t("backend.storage.recycleBatchChanged"));
         }
-        return tx.fileEntry.findUniqueOrThrow({ where: { id: current.id } });
+        const restored = await tx.fileEntry.findUniqueOrThrow({ where: { id: current.id } });
+        capacity.assertHeld();
+        return restored;
       }, { timeout: 60_000 });
     }
+    capacity.assertHeld();
     return await prisma.fileEntry.update({
       where: { ...restoreWhere, id: current.id, relativePath: current.relativePath, updatedAt: current.updatedAt },
       data: { ...data, ...measured.get(current.id) },

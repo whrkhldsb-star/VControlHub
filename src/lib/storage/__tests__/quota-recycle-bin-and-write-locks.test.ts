@@ -116,10 +116,12 @@ describe("Deep 4-shard Opus high audit remediation", () => {
 		expect(resumableUpload).not.toContain("lockStorageFileOverwrite");
 
 		const backupWorker = await readFile(path.resolve("src/lib/backup/vps-backup-schedule-worker.ts"), "utf8");
-		expect(backupWorker).toContain("attempts: 1");
-		expect(backupWorker).toContain("maxAttempts: 1");
-		expect(backupWorker).toContain("startedAt: now");
-		expect(backupWorker).toContain("completeJob(tickJob.id, WORKER_ID, { dispatched }, 1)");
+		expect(backupWorker).toContain("defineSweep({");
+		expect(backupWorker).toContain("dispatched: await dispatchDueVpsBackupSchedules()");
+		const runner = await readFile(path.resolve("src/lib/job/runner.ts"), "utf8");
+		expect(runner).toContain("attempts: 1, maxAttempts: 1");
+		expect(runner).toContain("startedAt, workerHeartbeatAt: startedAt");
+		expect(runner).toContain("completeJob(id, workerId, outcome.result, attempts)");
 
 		const sw = await readFile(path.resolve("public/sw.js"), "utf8");
 		expect(sw).toContain("key !== SHELL_CACHE");

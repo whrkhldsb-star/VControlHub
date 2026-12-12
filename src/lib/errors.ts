@@ -131,6 +131,14 @@ export function isAppError(value: unknown): value is AppError {
 	return value instanceof AppError;
 }
 
+/** The finalizer is occupied. Only this conflict permits a timed retry. */
+export class UploadFinalizationBusyError extends AppError {
+	constructor(message: string) {
+		super({ code: "UPLOAD_FINALIZATION_BUSY", message, status: 409 });
+		this.name = "UploadFinalizationBusyError";
+	}
+}
+
 /** A storage write may have succeeded: clients must not automatically replay it. */
 export class UploadOutcomeUnknownError extends AppError {
 	constructor(message: string) {

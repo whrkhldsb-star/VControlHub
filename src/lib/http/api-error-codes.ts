@@ -36,6 +36,7 @@ export type ApiErrorCode =
   | "NOT_FOUND"
   | "ROUTE_NOT_FOUND"
   // 409 — state conflict
+  | "UPLOAD_FINALIZATION_BUSY"
   | "UPLOAD_OUTCOME_UNKNOWN"
   | "CONFLICT"
   | "DUPLICATE"
@@ -78,6 +79,7 @@ export const ApiErrorCodeValues: ReadonlyArray<ApiErrorCode> = Object.freeze(
     "TWO_FACTOR_INVALID_CODE",
     "NOT_FOUND",
     "ROUTE_NOT_FOUND",
+    "UPLOAD_FINALIZATION_BUSY",
     "UPLOAD_OUTCOME_UNKNOWN",
     "CONFLICT",
     "DUPLICATE",
@@ -141,6 +143,7 @@ const CODE_CATEGORY: Readonly<Record<ApiErrorCode, ApiErrorCategory>> = Object.f
   TWO_FACTOR_INVALID_CODE: "validation",
   NOT_FOUND: "notfound",
   ROUTE_NOT_FOUND: "notfound",
+  UPLOAD_FINALIZATION_BUSY: "conflict",
   UPLOAD_OUTCOME_UNKNOWN: "conflict",
   CONFLICT: "conflict",
   DUPLICATE: "conflict",

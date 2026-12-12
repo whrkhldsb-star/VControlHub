@@ -67,6 +67,24 @@ it("uses ordinary exclusive rename for a new target", async () => {
   expect(sftp.unlink).not.toHaveBeenCalled();
 });
 
+it.each([false, true])("checks ownership after SFTP staging before rename (overwrite %s)", async overwrite => {
+  if (overwrite) files.set(destination, "old");
+  const loss = new AbortController();
+  const guard = { signal: loss.signal, assertHeld: () => loss.signal.throwIfAborted() };
+  const refused = new Error("lock lost");
+  const beforePublish = vi.fn(async () => {
+    expect([...files.keys()].some(name => name.includes(".vch-upload-"))).toBe(true);
+    loss.abort(refused);
+  });
+  await expect(writeStorageFileFromLocalPath({ driver: "SFTP" } as StorageFileNode, "file", path.join(root, "upload"), {
+    guard, beforePublish,
+  })).rejects.toBe(refused);
+  expect(beforePublish).toHaveBeenCalledOnce();
+  expect(sftp.rename).not.toHaveBeenCalled();
+  expect(sftp.ext_openssh_rename).not.toHaveBeenCalled();
+  expect([...files]).toEqual(overwrite ? [[destination, "old"]] : []);
+});
+
 it.each(["callback", "synchronous throw"])("moves the old target to a backup for unsupported extension (%s)", async mode => {
   files.set(destination, "old");
   if (mode === "synchronous throw") {

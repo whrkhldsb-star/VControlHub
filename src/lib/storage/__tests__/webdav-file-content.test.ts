@@ -38,6 +38,25 @@ it("refuses the final overwrite when an upstream collection appeared during stag
   }
 });
 
+it("removes only the WebDAV stage when the mutation lock is lost before MOVE", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "webdav-lock-"));
+  try {
+    const source = path.join(directory, "upload");
+    await writeFile(source, "new");
+    dav.writeStream.mockImplementation(async (_path, body) => { await new Response(body).arrayBuffer(); });
+    dav.stat.mockResolvedValue(null);
+    const node = { id: "dav", driver: "WEBDAV", basePath: "root", host: null, port: null, username: null, hostKeySha256: null, server: null };
+    const loss = new AbortController();
+    const refused = new Error("lost lock");
+    await expect(writeStorageFileFromLocalPath(node, "target", source, {
+      beforePublish: async () => loss.abort(refused),
+      guard: { signal: loss.signal, assertHeld: () => loss.signal.throwIfAborted() },
+    })).rejects.toBe(refused);
+    expect(dav.rename).not.toHaveBeenCalled();
+    expect(dav.delete).toHaveBeenLastCalledWith(dav.writeStream.mock.lastCall![0]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 it.each([null, '"original"'])("keeps the original publication condition %s after staging", async expectedVersion => {
   const directory = await mkdtemp(path.join(tmpdir(), "webdav-version-"));
   try {

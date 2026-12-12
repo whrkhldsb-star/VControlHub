@@ -27,6 +27,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  UploadOutcomeUnknownError,
   ValidationError,
 } from "@/lib/errors";
 import { logError } from "@/lib/logging";
@@ -117,48 +118,46 @@ function toView(row: {
   };
 }
 
+const versionNodeSelect = {
+  id: true,
+  driver: true,
+  basePath: true,
+  webdavConfigEncrypted: true,
+  host: true,
+  port: true,
+  username: true,
+  teamId: true,
+  hostKeySha256: true,
+  serverId: true,
+  server: {
+    select: {
+      id: true,
+      teamId: true,
+      // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
+      origin: true,
+      agentTokenHash: true,
+      host: true,
+      port: true,
+      username: true,
+      connectionType: true,
+      managementMode: true,
+      operatingSystem: true,
+      password: true,
+      hostKeySha256: true,
+      sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
+    },
+  },
+} as const;
+
 async function resolveAccessibleFileEntry(input: {
   fileEntryId: string;
   session: SessionPayload;
   operation: "read" | "write";
+  assertHeld?: () => void;
 }) {
   const entry = await prisma.fileEntry.findUnique({
     where: { id: input.fileEntryId },
-    include: {
-      storageNode: {
-        select: {
-          id: true,
-          name: true,
-          driver: true,
-          basePath: true,
-          webdavConfigEncrypted: true,
-          host: true,
-          port: true,
-          username: true,
-          teamId: true,
-          hostKeySha256: true,
-          serverId: true,
-          server: {
-            select: {
-              id: true,
-              teamId: true,
-              // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
-              origin: true,
-              agentTokenHash: true,
-              host: true,
-              port: true,
-              username: true,
-              connectionType: true,
-              managementMode: true,
-              operatingSystem: true,
-              password: true,
-              hostKeySha256: true,
-              sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-            },
-          },
-        },
-      },
-    },
+    include: { storageNode: { select: { ...versionNodeSelect, name: true } } },
   });
   if (!entry || entry.isDeleted) {
     throw new NotFoundError(t("backend.storage.fileEntryNotFound"));
@@ -175,7 +174,7 @@ async function resolveAccessibleFileEntry(input: {
   if (!access.allowed) {
     throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
   }
-  await assertNotRecycled(entry.storageNodeId, entry.relativePath, input.operation, entry.storageNode.driver);
+  await assertNotRecycled(entry.storageNodeId, entry.relativePath, input.operation, entry.storageNode.driver, undefined, input.assertHeld);
   return entry;
 }
 
@@ -188,8 +187,8 @@ async function nextVersionNumber(fileEntryId: string): Promise<number> {
   return (latest?.versionNumber ?? 0) + 1;
 }
 
-async function enforceRetention(fileEntryId: string, keepOverride?: number) {
-  const keep = keepOverride ?? (await readPersistedRuntimeSettingNumber("storage.fileVersionKeep")) ?? DEFAULT_FILE_VERSION_KEEP;
+async function enforceRetention(fileEntryId: string, assertHeld?: () => void) {
+  const keep = (await readPersistedRuntimeSettingNumber("storage.fileVersionKeep")) ?? DEFAULT_FILE_VERSION_KEEP;
   if (keep <= 0) return;
   const surplus = await prisma.fileVersion.findMany({
     where: { fileEntryId },
@@ -198,6 +197,7 @@ async function enforceRetention(fileEntryId: string, keepOverride?: number) {
     select: { id: true, blobRelativePath: true },
   });
   for (const row of surplus) {
+    assertHeld?.();
     try {
       await rm(blobAbsolutePath(row.blobRelativePath), { force: true });
     } catch (err) {
@@ -310,6 +310,7 @@ export async function purgeDirectoryFileVersionBlobs(input: {
  * Best-effort: size over cap / missing file / read errors return null (caller continues).
  */
 export async function snapshotFileVersionBeforeOverwrite(input: {
+  assertHeld?: () => void;
   fileEntryId: string;
   userId?: string | null;
   reason: FileVersionReason;
@@ -321,40 +322,7 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
   const maxBytes = input.maxBytes ?? (await readPersistedRuntimeSettingNumber("storage.fileVersionMaxBytes")) ?? DEFAULT_FILE_VERSION_MAX_BYTES;
   const entry = await prisma.fileEntry.findUnique({
     where: { id: input.fileEntryId },
-    include: {
-      storageNode: {
-        select: {
-          id: true,
-          driver: true,
-          basePath: true,
-          webdavConfigEncrypted: true,
-          host: true,
-          port: true,
-          username: true,
-          teamId: true,
-          hostKeySha256: true,
-          serverId: true,
-          server: {
-            select: {
-              id: true,
-              teamId: true,
-              // Customer-host pinning and the Agent job binding (see resolveStorageSshCredentials).
-              origin: true,
-              agentTokenHash: true,
-              host: true,
-              port: true,
-              username: true,
-              connectionType: true,
-              managementMode: true,
-              operatingSystem: true,
-              password: true,
-              hostKeySha256: true,
-              sshKey: { select: SSH_KEY_CREDENTIAL_SELECT },
-            },
-          },
-        },
-      },
-    },
+    include: { storageNode: { select: versionNodeSelect } },
   });
   if (!entry || (entry.isDeleted && !input.includeDeleted) || entry.entryType !== "FILE") return null;
 
@@ -395,9 +363,6 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
     return null;
   }
 
-  if (buffer.byteLength === 0) {
-    // still allow empty snapshot (useful for first edit of empty file)
-  }
   if (buffer.byteLength > maxBytes) {
     logError("file-version:skip-oversize", {
       fileEntryId: entry.id,
@@ -421,17 +386,20 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
     const abs = blobAbsolutePath(blobRelativePath);
     try {
       await mkdir(path.dirname(abs), { recursive: true });
+      input.assertHeld?.();
       await writeFile(abs, buffer, { flag: "wx" });
     } catch (err) {
       // The history is a safety net, not a condition of saving: a directory the service cannot write (EACCES, a
       // full disk) used to turn the edit or upload that triggered the snapshot into a 500.
       await rm(abs, { force: true }).catch(() => undefined);
+      input.assertHeld?.();
       logError("file-version:blob-write-failed", err);
       return null;
     }
 
     let row;
     try {
+      input.assertHeld?.();
       row = await prisma.fileVersion.create({
         data: {
           fileEntryId: entry.id,
@@ -453,13 +421,15 @@ export async function snapshotFileVersionBeforeOverwrite(input: {
       });
     } catch (err) {
       await rm(abs, { force: true }).catch(() => undefined);
+      input.assertHeld?.();
       if (isUniqueViolation(err) && attempt < 4) continue;
       logError("file-version:create-failed", err);
       return null;
     }
     // Outside the try above: a failed retention pass used to land in its
     // catch, which deleted this version's blob while its row stayed.
-    await enforceRetention(entry.id).catch((err) => logError("file-version:retention-failed", err));
+    input.assertHeld?.();
+    await enforceRetention(entry.id, input.assertHeld).catch((err) => logError("file-version:retention-failed", err));
     return toView(row);
   }
   return null;
@@ -565,7 +535,7 @@ export async function restoreFileVersion(input: {
 
   let restorePoint: FileVersionView | null;
   try {
-    const entry = await resolveAccessibleFileEntry({ fileEntryId: input.fileEntryId, session: input.session, operation: "write" });
+    const entry = await resolveAccessibleFileEntry({ fileEntryId: input.fileEntryId, session: input.session, operation: "write", assertHeld: quota.assertHeld });
     if (entry.storageNodeId !== initial.storageNodeId || entry.relativePath !== initial.relativePath) {
       throw new ConflictError(t("apiCopy.files.op.changed"));
     }
@@ -575,7 +545,9 @@ export async function restoreFileVersion(input: {
     }
 
     // Snapshot current body as RESTORE_POINT before overwriting.
+    quota.assertHeld();
     restorePoint = await snapshotFileVersionBeforeOverwrite({
+      assertHeld: quota.assertHeld,
       fileEntryId: entry.id,
       userId: input.session.userId,
       reason: "RESTORE_POINT",
@@ -591,9 +563,16 @@ export async function restoreFileVersion(input: {
       }
     }
 
-    await writeStorageFileBuffer(node, entry.relativePath, buffer);
+    quota.assertHeld();
+    try {
+      await writeStorageFileBuffer(node, entry.relativePath, buffer, quota.assertHeld);
+    } catch (error) {
+      if (quota.signal.aborted && error !== quota.signal.reason) throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
+      throw error;
+    }
 
     try {
+      quota.assertHeld();
       await prisma.fileEntry.update({
         where: { id: entry.id, storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, isDeleted: false, updatedAt: entry.updatedAt },
         data: {
@@ -605,6 +584,7 @@ export async function restoreFileVersion(input: {
       });
     } catch (error) {
       // Both immutable version blobs remain available for operator reconciliation.
+      if (quota.signal.aborted) throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
       throw new ConflictError(t("apiCopy.files.op.changed"), {
         reason: "restore-index-failed", restoredVersionId: version.id, restorePointId: restorePoint?.id,
         cause: error instanceof Error ? error.name : "UnknownError",

@@ -119,6 +119,12 @@ export function StorageUploadStatus() {
   );
 }
 
+function retryLabel(item: QueuedUpload) {
+  if (item.state === "paused") return "storageUpload.resume";
+  if (item.state === "unknown") return "storageUpload.retryUnknown";
+  return item.conflict ? "storageUpload.replace" : "storageUpload.retry";
+}
+
 export function UploadQueueItems({
   queue,
   ids,
@@ -168,8 +174,8 @@ export function UploadQueueItems({
             ) : null}
             {["paused", "error", "cancel-error", "unknown"].includes(item.state) ? (
               <IconButton
-                label={t(item.state === "paused" ? "storageUpload.resume" : item.conflict ? "storageUpload.replace" : item.state === "unknown" ? "storageUpload.retryUnknown" : "storageUpload.retry")}
-                title={t(item.state === "paused" ? "storageUpload.resume" : item.conflict ? "storageUpload.replace" : item.state === "unknown" ? "storageUpload.retryUnknown" : "storageUpload.retry")}
+                label={t(retryLabel(item))}
+                title={t(retryLabel(item))}
                 disabled={queue.isSettling(item.id)}
                 className="h-8 w-8 disabled:opacity-40"
                 onClick={() => (item.state === "unknown" ? queue.retryUnknown(item.id) : queue.resume(item.id))}

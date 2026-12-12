@@ -156,16 +156,15 @@ export function managedSftpWriteRoot(remotePath: string, relativePath: string, w
  * filesystem. Parent directories are created when needed so callers can
  * write nested paths in one call — matching the previous in-line
  * behaviour in sftp-ops `write`.
- * - LOCAL: mkdir -p parent + writeFile
- * - SFTP:  recursive createRemoteDirectory on parent + writeRemoteFile
- * Other drivers throw — silent success would leave DB indexes without bytes.
  */
 export async function writeBackingObject(input: {
   storageNode: StorageNodeWithCredentials;
   relativePath: string;
   content: string | Buffer;
+  assertHeld?: () => void;
 }): Promise<{ byteSize: number }> {
-  if (input.storageNode.driver === "WEBDAV" || input.storageNode.driver === "AGENT") return createRemoteStorageClient(input.storageNode).write(input.relativePath, input.content);
+  input.assertHeld?.();
+  if (input.storageNode.driver === "WEBDAV" || input.storageNode.driver === "AGENT") return createRemoteStorageClient(input.storageNode).write(input.relativePath, input.content, input.assertHeld);
   const buffer = Buffer.isBuffer(input.content)
     ? input.content
     : Buffer.from(input.content, "utf8");
@@ -177,6 +176,7 @@ export async function writeBackingObject(input: {
       relativePath: input.relativePath,
     });
     await mkdir(path.dirname(absolutePath), { recursive: true });
+    input.assertHeld?.();
     await writeFile(absolutePath, buffer);
     return { byteSize };
   }
@@ -185,11 +185,7 @@ export async function writeBackingObject(input: {
     const { remotePath, credentials } = await resolveStorageRemotePath(input.storageNode, input.relativePath);
     const path = await import("node:path");
     const parentDirectory = path.posix.dirname(remotePath);
-    if (
-      parentDirectory &&
-      parentDirectory !== "." &&
-      parentDirectory !== "/"
-    ) {
+    if (parentDirectory && parentDirectory !== "." && parentDirectory !== "/") {
       await createRemoteDirectory({
         ...credentials,
         remotePath: parentDirectory,
@@ -198,6 +194,7 @@ export async function writeBackingObject(input: {
     }
     const checked = await resolveStorageRemotePath(input.storageNode, input.relativePath, { credentials });
     if (checked.remotePath !== remotePath) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+    input.assertHeld?.();
     await writeRemoteFile({
       ...credentials,
       remotePath,

@@ -66,6 +66,7 @@ vi.mock("@/lib/storage/file-content", () => ({
 
 vi.mock("@/lib/db", () => ({
   prisma: {
+    setting: { findUnique: vi.fn(async () => null) },
     $executeRaw: vi.fn(async () => 1),
     $transaction: vi.fn(async (callback) => { const { prisma } = await import("@/lib/db"); return callback(prisma); }),
     mediaUploadSession: {
@@ -101,13 +102,16 @@ describe("completeStorageFileUpload", () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
     sessionUpdateManyMock.mockResolvedValue({ count: 1 });
-    assertAccessMock.mockResolvedValue({ allowed: true });
+    assertAccessMock.mockResolvedValue({ allowed: true, assertHeld: vi.fn(), signal: new AbortController().signal });
     getNodeMock.mockResolvedValue({
       id: "node_local",
       driver: "LOCAL",
       basePath: "/data",
     });
-    writeBufferMock.mockResolvedValue("/data/docs/report.bin");
+    writeBufferMock.mockImplementation(async (_node, _relative, _path, upload) => {
+      await upload.beforePublish();
+      return "/data/docs/report.bin";
+    });
     fileEntryFindFirstMock.mockResolvedValue(null);
     fileEntryCreateMock.mockResolvedValue({ id: "fe_1" });
     completeMock.mockResolvedValue({
@@ -247,7 +251,10 @@ describe("completeStorageFileUpload", () => {
 
   it("still reviews a remote write that failed, since it may have landed", async () => {
     getNodeMock.mockResolvedValue({ id: "node_sftp", driver: "SFTP", basePath: "/srv" });
-    writeBufferMock.mockRejectedValue(Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }));
+    writeBufferMock.mockImplementationOnce(async (_node, _relative, _path, upload) => {
+      await upload.beforePublish();
+      throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" });
+    });
     await expect(completeStorageFileUpload({ sessionId: "sess_1", session: { userId: "user_1" } as never })).rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
     expect(sessionUpdateManyMock.mock.calls.at(-1)?.[0].data).toMatchObject({ recoveryRequired: true });
   });
@@ -286,6 +293,39 @@ describe("completeStorageFileUpload", () => {
     expect(assembleMock.mock.invocationCallOrder[0]).toBeLessThan(writeBufferMock.mock.invocationCallOrder[0]!);
   });
 
+  it.each([
+    ["FINALIZING", 60_000, false, "UPLOAD_FINALIZATION_BUSY"],
+    ["FINALIZING", -1, false, "UPLOAD_OUTCOME_UNKNOWN"],
+    ["FAILED", -1, true, "UPLOAD_OUTCOME_UNKNOWN"],
+  ] as const)("distinguishes %s with lease offset %i and review flag %s", async (status, offset, recoveryRequired, code) => {
+    const row = await sessionFindFirstMock();
+    sessionFindFirstMock.mockResolvedValueOnce({ ...row, status, recoveryRequired, finalizationLeaseUntil: new Date(Date.now() + offset) });
+    await expect(completeStorageFileUpload({ sessionId: "sess_1", session: { userId: "user_1" } as never }))
+      .rejects.toMatchObject({ code, status: 409 });
+    expect(assembleMock).not.toHaveBeenCalled();
+    expect(sessionUpdateManyMock).not.toHaveBeenCalled();
+  });
+
+  it("reports a contended per-user slot as busy without claiming a second upload", async () => {
+    const session = { userId: "user_1" } as never;
+    let finish!: () => void;
+    const wait = new Promise<void>(resolve => { finish = resolve; });
+    assembleMock.mockImplementationOnce(async () => {
+      await wait;
+      return { path: "/tmp/assembled-fixture", size: 11, checksum: "a".repeat(64) };
+    });
+    const first = completeStorageFileUpload({ sessionId: "sess_1", session });
+    try {
+      await vi.waitFor(() => expect(assembleMock).toHaveBeenCalledOnce());
+      await expect(completeStorageFileUpload({ sessionId: "sess_2", session }))
+        .rejects.toMatchObject({ status: 409, code: "UPLOAD_FINALIZATION_BUSY" });
+      expect(sessionUpdateManyMock).toHaveBeenCalledOnce();
+    } finally {
+      finish();
+      await first;
+    }
+  });
+
   it("refuses duplicate completion before rewriting the storage object", async () => {
     sessionUpdateManyMock.mockResolvedValue({ count: 0 });
 
@@ -311,7 +351,10 @@ describe("completeStorageFileUpload", () => {
   });
 
   it("marks a claimed session failed when storage finalization throws", async () => {
-    writeBufferMock.mockRejectedValue(new Error("disk full"));
+    writeBufferMock.mockImplementationOnce(async (_node, _relative, _path, upload) => {
+      await upload.beforePublish();
+      throw new Error("disk full");
+    });
 
     await expect(
       completeStorageFileUpload({

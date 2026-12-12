@@ -66,7 +66,7 @@ beforeEach(() => {
   db.fileEntry.updateMany.mockResolvedValue({ count: 1 });
   db.shareLink.findMany.mockResolvedValue([]);
   m.node.mockResolvedValue({ node, credentials: {} });
-  m.lock.mockResolvedValue({ nodeId: node.id, hasQuotaLock: true, release: m.release });
+  m.lock.mockResolvedValue({ nodeId: node.id, hasQuotaLock: true, release: m.release, signal: new AbortController().signal, assertHeld: vi.fn() });
   m.remoteStat.mockResolvedValue({ type: "file", size: 3 });
   m.publication.mockResolvedValue(Object.assign(m.release, { assertHeld: vi.fn(), signal: new AbortController().signal }));
 });
@@ -153,6 +153,19 @@ describe("AW2 · agent, storage, and WebDAV", () => {
     expect(m.lock.mock.invocationCallOrder[0]).toBeLessThan(measureRestore.mock.invocationCallOrder[0]!);
     measureRestore.mockResolvedValueOnce([{ relativePath: "docs/a", size: 20, indexedSize: 17 }]);
     expect(await lockStorageWriteAccess(input)).toMatchObject({ allowed: false, matchedGrantId: "inner" });
+  });
+
+  it("exposes the same lock loss even for a move with no metered grants", async () => {
+    const loss = new AbortController();
+    const quotaLock = { nodeId: node.id, hasQuotaLock: false, release: m.release,
+      signal: loss.signal, assertHeld: () => loss.signal.throwIfAborted() };
+    const decision = await assertStorageAccess({ session: actor, storageNodeId: node.id, relativePath: dest,
+      operation: "write", quotaLock, measureMove: vi.fn() });
+    expect(decision.signal).toBe(loss.signal);
+    const failure = new Error("connection ended");
+    loss.abort(failure);
+    expect(decision.assertHeld).toThrow(failure);
+    await expect(decision.verifyMove!()).rejects.toBe(failure);
   });
 
   it("S4A-P2-5: weak stat validators cannot authorize a same-size conditional overwrite", async () => {

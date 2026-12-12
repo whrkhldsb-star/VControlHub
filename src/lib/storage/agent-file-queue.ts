@@ -121,7 +121,7 @@ export async function getFileChannel(nodeId: string, serverId?: string, expected
 // An optional transaction guard follows the client through staging, but only fences the publish handoff.
 export const agentPublishGuard = new AsyncLocalStorage<(tx: Tx) => Promise<void>>();
 
-export async function callFileAgent(nodeId: string, channel: Channel, payload: Payload) {
+export async function callFileAgent(nodeId: string, channel: Channel, payload: Payload, assertHeld?: () => void) {
   const write = !readOperations.includes(String(payload.op));
   const readsFile = payload.op === "checksum" || (payload.op === "stat" && payload.step === "rename-identity");
   const ttl = readsFile || ["publish", "copy", "copy-step"].includes(String(payload.op)) ? 10 * 60_000 : 45_000;
@@ -138,10 +138,13 @@ export async function callFileAgent(nodeId: string, channel: Channel, payload: P
     if (write && !current.writable) throw new ForbiddenError(t("backend.fileAgent.readOnly"));
     const count = await tx.agentFileCall.count({ where: { shareId: current.id, expiresAt: { gt: new Date() } } });
     if (count >= 16) throw new BusinessError(t("backend.storage.finalizationBusy"));
-    return tx.agentFileCall.create({
+    assertHeld?.();
+    const queued = await tx.agentFileCall.create({
       data: { shareId: current.id, tokenHash: current.tokenHash, payload, expiresAt },
       select: { id: true },
     });
+    assertHeld?.();
+    return queued;
   });
   try {
     for (let pause = 40; Date.now() < expiresAt.getTime(); pause = Math.min(600, pause * 1.4)) {

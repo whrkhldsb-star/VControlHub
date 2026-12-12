@@ -31,6 +31,7 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
 6. **Locks.**
    - Path locks are advisory locks on the lower-cased `<nodeId>:<path>`, held exclusive, with every ancestor up to `<nodeId>:` held shared (`storagePathLockIds`).
    - `lockStorageMutation` takes them all in one transaction on a dedicated connection (namespaces `storage-file-operation`, `storage-quota`, `storage-editable`), in sorted order, and releases them by rollback.
+   - An unexpected PostgreSQL connection error or end aborts the lock's `signal`. A successful `lockStorageWriteAccess` exposes that same signal and `assertHeld()`, including for users without quotas. Check ownership after staging, immediately before publishing bytes or handing off an Agent call, and inside the transaction that writes the index. Release the guard in `finally`.
    - Overwrites take the path lock. Delete, move, copy, new folder and permanent delete take `lockStorageOperation`.
    - Re-rooting a node takes `<nodeId>:` exclusively, which blocks every path lock on that node.
    - `lockStorageWrite` / `lockStorageMove` also take the node-wide quota lock unless the caller passes `withQuota: false`.
@@ -47,8 +48,10 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
    - A restore verifies the blob checksum. It refuses when it cannot snapshot the current content first, unless the caller explicitly allows that.
 10. **Credentials and transport.** SFTP always enforces a pinned host key (`enforceHostKeyPin: true`), and a server with no stored pin cannot be reached. WebDAV keeps `rejectUnauthorized: true`, connects only to the public address it resolved and pinned, and does not follow redirects.
 11. **A write either recovers or reports an unknown outcome.**
-    - Editor saves and single-shot uploads write the index row first and the bytes second. `reconcileBufferWrite` undoes the row only when it can prove the old state; otherwise it reports the outcome as uncertain.
-    - Resumable uploads record the target (root and version) at init and compare it under the lock at finalization. When the outcome cannot be determined they throw `UploadOutcomeUnknownError` (409).
+    - Editor saves keep the index update in a transaction through the local rename. A refused rename rolls the transaction back. For single-shot uploads, `reconcileBufferWrite` undoes the row only when it can prove the old state.
+    - A create-only upload refuses both an indexed path and an unindexed backing object. Below 5 MiB the form sends `ifExists=fail`. At 5 MiB and above, init binds `refuseExisting` to the server's target journal along with the root and version. Completion rechecks both stores under the lock and uses the backend's absent-target condition. A resumed session retains its original policy.
+    - The finalization lease and the storage mutation lock must both be valid. Each backend journals the write immediately before publication. A proven lock refusal before publication returns the session to `UPLOADING` with its binding and acknowledged chunks. After a possible publication, loss of ownership or failure of the index transaction requires review. Keep the checksum, target, and chunk references and return HTTP 409 `UPLOAD_OUTCOME_UNKNOWN`.
+    - The browser automatically retries completion only for HTTP 409 `UPLOAD_FINALIZATION_BUSY`. “Upload again” first checks the saved session. A completed session succeeds, a live finalizer keeps its fingerprint, and an explicit retry of a failed recovery session opens a new session while the server retains the original evidence.
     - File-operation jobs are idempotent on `requestId`.
 12. **Sync deletes nothing it cannot prove is gone.** It prunes only after a complete listing. An empty root listing never prunes a non-empty index. Only live rows with no versions and no children are pruned, and each is re-checked against its `updatedAt`.
 
@@ -61,7 +64,7 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
 
 - Unit tests in `src/lib/storage/__tests__/`: `path-utils`, `remote-containment.process` (real symlinks over SSH, Agent and LOCAL), `access-control`, `file-versions`, `ssh-credentials`, `sftp-node`, `webdav-security`, `archive-access-recycle`, `fs-backend.local`, `local-move-recovery`.
 - Integration tests (run with `RUN_DATABASE_INTEGRATION_TESTS=1`):
-  - `quota-overwrite`, `restore-capacity`, `upload-content-concurrency`, `resumable-finalization`, `checksum-follows-content`, `sftp-sync-prune`, `delete-node-media`, `default-node-race`, `archive-access`, `agent-file-queue`;
+  - `quota-overwrite`, `restore-capacity`, `upload-content-concurrency`, `resumable-finalization` (including actual PostgreSQL disconnects before and after publication), `checksum-follows-content`, `sftp-sync-prune`, `delete-node-media`, `default-node-race`, `archive-access`, `agent-file-queue`;
   - elsewhere: `src/lib/files/__tests__/listing-grants`, `src/lib/webdav/__tests__/move-copy-recycle`, `src/lib/share-link/__tests__/storage-root-rebind`, `src/lib/upload/__tests__/finalization-lease`.
 
 ## Known debt (do not copy)
@@ -69,7 +72,7 @@ There is no single facade. `service.ts` is a small barrel over `service-nodes` a
 - **Two per-driver adapters**, `fs-backend.ts` and `file-content.ts`. `createRemoteStorageClient` covers only WEBDAV and AGENT, and their `delete` signatures differ. `file-content.ts` opens SSH connections inline.
 - **Driver comparisons** are spread across the domain and its callers: `service-nodes.ts` 35, `file-content.ts` 28, `fs-backend.ts` 26, `webdav/handler.ts` 11, `src/app/files/file-entry-utils.ts` 11, `files/copy-operation.ts` 8.
 - **Path rules differ.** LOCAL refuses `..`, but `normalizeRemoteRelativePath` collapses `a/../b` to `b`.
-- **Duplicates.** `isCaseInsensitiveStorageNode` is exported from `path-utils.ts` and copied in `access-control.ts`. There are two WebDAV config schemas: `schema.ts` uses `url`, `webdav-credentials.ts` uses `endpoint`.
+- **Duplicates.** The WebDAV config schemas use `url` in `schema.ts` and `endpoint` in `webdav-credentials.ts`.
 - **Stale comments** in `service.ts` (call-site list), `fs-backend.ts` ("Other drivers throw") and `file-versions.ts` ("LOCAL + SFTP").
 - **Misleading names.** `src/app/api/storage/local/route.ts` serves all four drivers. `src/app/api/storage/sftp-ops/route.ts` is 757 lines.
 - **Mutual imports** with `auth`, `files`, `image-bed`, `job`, `media`, `settings`, `ssh`, `upload` and `workers` (`cycles.mutualPairs`). Do not add more.

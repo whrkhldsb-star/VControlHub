@@ -41,6 +41,7 @@ vi.mock("@/lib/upload/service", () => ({
 }));
 
 vi.mock("@/lib/storage/resumable-upload", () => ({
+	initStorageFileUpload: mocks.initMediaUploadSession,
 	completeStorageFileUpload: mocks.completeStorageFileUpload,
 }));
 
@@ -186,6 +187,13 @@ describe("storage chunked upload routes", () => {
 			const res = await init.POST(post(INIT_URL, initBody({ filename: "logo.svg", mimeType: "image/svg+xml", relativePath: "docs/logo.svg" })));
 			expect(res.status).toBeLessThan(300);
 			expect(mocks.initMediaUploadSession).toHaveBeenCalledWith(expect.objectContaining({ filename: "logo.svg" }));
+		});
+
+		it("preserves the no-overwrite decision and rejects malformed flags", async () => {
+			expect((await init.POST(post(INIT_URL, initBody({ refuseExisting: true })))).status).toBe(201);
+			expect(mocks.initMediaUploadSession).toHaveBeenCalledWith(expect.objectContaining({ refuseExisting: true }));
+			expect((await init.POST(post(INIT_URL, initBody({ refuseExisting: "false" })))).status).toBe(400);
+			expect(mocks.initMediaUploadSession).toHaveBeenCalledTimes(1);
 		});
 
 		it("forwards an explicit chunkSize", async () => {

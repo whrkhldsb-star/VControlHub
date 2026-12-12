@@ -62,6 +62,7 @@ export type StorageChunkedResult = {
 
 type PersistedSession = {
   sessionId: string;
+  refuseExisting?: boolean;
   filename: string;
   size: number;
   lastModified: number;
@@ -110,12 +111,14 @@ function savePersistedSession(
   storageNodeId: string,
   relativePath: string,
   sessionId: string,
+  refuseExisting: boolean,
   scope = "",
 ) {
   if (typeof window === "undefined") return;
   try {
     const payload: PersistedSession = {
       sessionId,
+      refuseExisting,
       filename: file.name,
       size: file.size,
       lastModified: file.lastModified,
@@ -182,18 +185,7 @@ async function putChunk(
             : 60000,
       ),
     );
-    await new Promise<void>((resolve, reject) => {
-      signal?.throwIfAborted();
-      const abort = () => {
-        clearTimeout(timer);
-        reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
-      };
-      const timer = setTimeout(() => {
-        signal?.removeEventListener("abort", abort);
-        resolve();
-      }, delay);
-      signal?.addEventListener("abort", abort, { once: true });
-    });
+    await waitUnlessAborted(delay, signal);
     return putChunk(sessionId, index, size, buffer, signal, attempt + 1);
   }
   if (!resp.ok) {
@@ -210,18 +202,22 @@ async function putChunk(
   return data.session;
 }
 
-async function initOrResumeSession(params: {
+type UploadTarget = {
   file: File;
   storageNodeId: string;
   relativePath: string;
   signal?: AbortSignal;
   scope?: string;
-}): Promise<{
+  refuseExisting?: boolean;
+  retryUnknown?: boolean;
+};
+
+async function initOrResumeSession(params: UploadTarget): Promise<{
   session: MediaUploadSessionView;
   resumed: boolean;
   skipped: number;
 }> {
-  const { file, storageNodeId, relativePath, signal, scope } = params;
+  const { file, storageNodeId, relativePath, signal, scope, refuseExisting = false } = params;
   signal?.throwIfAborted();
   const persisted = loadPersistedSession(
     file,
@@ -236,15 +232,20 @@ async function initOrResumeSession(params: {
         { signal },
       );
       const existing = view.session;
-      if (existing?.recoveryRequired) throw new Error("storageUpload.unknown");
       if (existing?.status === "FINALIZING") {
-        // A previous completion request may still own the write. Preserve its
-        // fingerprint so retry checks that same session instead of overwriting.
-        throw new Error("storageUpload.finalizing");
+        throw new ApiError(409, { code: "UPLOAD_FINALIZATION_BUSY", message: "storageUpload.finalizing" });
+      }
+      // Only a deliberate retry can detach a failed recovery journal. The
+      // server keeps its chunks and evidence even after the new init.
+      if (existing?.recoveryRequired && existing.status !== "COMPLETED" &&
+          !(params.retryUnknown && existing.status === "FAILED")) {
+        throw new ApiError(409, { code: "UPLOAD_OUTCOME_UNKNOWN", message: "storageUpload.unknown" });
       }
       if (
         existing &&
-        ["PENDING", "UPLOADING", "COMPLETED"].includes(existing.status) &&
+        (existing.status === "COMPLETED" ||
+          (["PENDING", "UPLOADING"].includes(existing.status) &&
+            Boolean(persisted.refuseExisting) === refuseExisting)) &&
         existing.totalSize === Number(file.size) &&
         existing.storageNodeId === storageNodeId &&
         existing.relativePath === relativePath
@@ -256,8 +257,7 @@ async function initOrResumeSession(params: {
         };
       }
     } catch (error) {
-      // Only an expired/missing session permits creating a new upload. Network
-      // failures can hide a successful commit and must remain retryable.
+      // A failed lookup can hide an active finalizer or a successful commit.
       signal?.throwIfAborted();
       if (!(
         error &&
@@ -280,6 +280,7 @@ async function initOrResumeSession(params: {
         totalSize: file.size,
         storageNodeId,
         relativePath,
+        refuseExisting,
       }),
     },
   );
@@ -288,6 +289,7 @@ async function initOrResumeSession(params: {
     storageNodeId,
     relativePath,
     init.session.id,
+    refuseExisting,
     scope,
   );
   return { session: init.session, resumed: false, skipped: 0 };
@@ -325,13 +327,8 @@ export async function cancelStorageFileUpload(
   clearPersistedSession(file, storageNodeId, relativePath, scope);
 }
 
-export async function uploadStorageFileChunked(params: {
-  file: File;
-  storageNodeId: string;
-  relativePath: string;
+export async function uploadStorageFileChunked(params: UploadTarget & {
   onProgress?: (progress: StorageChunkedProgress) => void;
-  signal?: AbortSignal;
-  scope?: string;
   onFinalizing?: () => void;
 }): Promise<StorageChunkedResult> {
   const {
@@ -345,10 +342,7 @@ export async function uploadStorageFileChunked(params: {
   } = params;
   const scope = JSON.stringify([ownerScope ?? "", await uploadContentFingerprint(file, signal)]);
   const { session, resumed, skipped } = await initOrResumeSession({
-    file,
-    storageNodeId,
-    relativePath,
-    signal,
+    ...params,
     scope,
   });
 
@@ -432,24 +426,19 @@ export async function uploadStorageFileChunked(params: {
   // aborted HTTP request can undo the committed storage write.
   onFinalizing?.();
 
-  type CompleteResponse = {
-    session: MediaUploadSessionView;
-    relativePath: string;
-    size: number;
-    storageNodeId: string;
-  };
-  let complete: CompleteResponse | undefined;
+  let complete: StorageChunkedResult;
   // The server finalizes one upload per account (and two per node) at a time
   // and answers 409 "busy" beyond that. A second tab of the same account hits
   // it routinely, so wait and try again instead of failing the upload.
   for (let attempt = 0; ; attempt += 1) {
     try {
-      complete = await csrfFetch<CompleteResponse>(`/api/storage/upload/${encodeURIComponent(session.id)}/complete`, {
+      complete = await csrfFetch<StorageChunkedResult>(`/api/storage/upload/${encodeURIComponent(session.id)}/complete`, {
         method: "POST",
       });
       break;
     } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 409 || attempt >= COMPLETE_BUSY_RETRIES) throw error;
+      if (!(error instanceof ApiError) || error.status !== 409 ||
+          error.code !== "UPLOAD_FINALIZATION_BUSY" || attempt >= COMPLETE_BUSY_RETRIES) throw error;
       await waitUnlessAborted(Math.min(8_000, 1_000 * 2 ** attempt), signal);
     }
   }
@@ -465,10 +454,5 @@ export async function uploadStorageFileChunked(params: {
     skipped,
   });
 
-  return {
-    session: complete.session,
-    relativePath: complete.relativePath,
-    size: complete.size,
-    storageNodeId: complete.storageNodeId,
-  };
+  return complete;
 }

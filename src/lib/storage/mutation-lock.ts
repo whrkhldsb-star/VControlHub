@@ -1,6 +1,8 @@
 import { Pool, type PoolClient } from "pg";
 import { config } from "@/lib/config/env";
 import { AdvisoryLockBusyError, getLockKeys } from "@/lib/concurrency/advisory-lock";
+import { ConflictError } from "@/lib/errors";
+import { apiCopy } from "@/lib/i18n/api-copy";
 import { createLogger } from "@/lib/logging";
 import { storagePathLockIds } from "./file-overwrite-lock";
 import { STORAGE_OPERATION_WAIT_MS, storageOperationLockIds } from "./operation-lock";
@@ -27,7 +29,12 @@ export type StorageMutationLockOptions = {
   operationWaitMs?: number;
 };
 
-export type StorageMutationLockHandle = {
+export type StorageMutationGuard = {
+  signal: AbortSignal;
+  assertHeld: () => void;
+};
+
+export type StorageMutationLockHandle = StorageMutationGuard & {
   nodeId: string;
   hasQuotaLock: boolean;
   release: () => Promise<void>;
@@ -49,16 +56,33 @@ async function lockStorageMutation(
   } catch (error) {
     throw new AdvisoryLockBusyError("storage-editable", "pool", error);
   }
-  let failed: Error | undefined;
-  const lost = (error: Error) => { failed = error; };
-  client.on("error", lost);
+  const loss = new AbortController();
   let released = false;
+  let failed: Error | undefined;
+  const lockLost = () => new ConflictError(apiCopy("apiCopy.files.op.changed"), { reason: "storage-lock-lost" });
+  const lost = (error: Error) => {
+    failed ??= error;
+    if (released || loss.signal.aborted) return;
+    loss.abort(lockLost());
+    createLogger("storage:mutation").error("Storage lock connection lost", { nodeId, error });
+  };
+  const ended = () => lost(new Error("Storage lock connection ended"));
+  const assertHeld = () => {
+    loss.signal.throwIfAborted();
+    if (released) throw lockLost();
+  };
+  client.on("error", lost);
+  client.on("end", ended);
   const release = async () => {
     if (released) return;
     released = true;
-    try { await client.query("ROLLBACK"); }
+    try { if (!failed) await client.query("ROLLBACK"); }
     catch (error) { failed = error as Error; }
-    finally { client.off("error", lost); client.release(failed); }
+    finally {
+      client.off("error", lost);
+      client.off("end", ended);
+      client.release(failed);
+    }
   };
   try {
     await client.query("BEGIN");
@@ -100,7 +124,8 @@ async function lockStorageMutation(
     for (const path of [...keys].sort((a, b) => a - b)) {
       await client.query(exclusive.has(path) ? "SELECT pg_advisory_xact_lock($1, $2)" : "SELECT pg_advisory_xact_lock_shared($1, $2)", [namespace, path]);
     }
-    return { nodeId, hasQuotaLock: withQuota, release };
+    assertHeld();
+    return { nodeId, hasQuotaLock: withQuota, signal: loss.signal, assertHeld, release };
   } catch (error) {
     await release();
     if (error instanceof AdvisoryLockBusyError) throw error;

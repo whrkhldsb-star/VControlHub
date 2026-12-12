@@ -7,14 +7,13 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  * POST /api/storage/upload/[id]/complete.
  */
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { withApiRoute } from "@/lib/auth/api-guard";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { initStorageUploadSchema } from "@/lib/upload/schema";
-import {
-  initMediaUploadSession,
-  MediaUploadError,
-} from "@/lib/upload/service";
+import { MediaUploadError } from "@/lib/upload/service";
+import { initStorageFileUpload } from "@/lib/storage/resumable-upload";
 import { auditUserAction } from "@/lib/audit/service";
 import { ValidationError } from "@/lib/errors";
 import { normalizeStorageRelativePath } from "@/lib/storage/path-utils";
@@ -27,7 +26,7 @@ export async function POST(request: Request) {
     {
       permission: "storage:write",
       rateLimit: GENERAL_WRITE_LIMIT,
-      bodySchema: initStorageUploadSchema,
+      bodySchema: initStorageUploadSchema.extend({ refuseExisting: z.boolean().optional() }),
       errorStatus: 500,
       errorMessage: apiCopy("apiCopy.failed.to.initialize.storage.upload.session.7033f934"),
     },
@@ -39,7 +38,7 @@ export async function POST(request: Request) {
       const relativePath = normalized.path;
 
       try {
-        const view = await initMediaUploadSession({
+        const view = await initStorageFileUpload({
           userId: session.userId,
           filename: body.filename,
           mimeType: body.mimeType || "application/octet-stream",
@@ -48,6 +47,7 @@ export async function POST(request: Request) {
           ...(body.chunkSize !== undefined ? { chunkSize: body.chunkSize } : {}),
           storageNodeId: body.storageNodeId,
           relativePath,
+          refuseExisting: body.refuseExisting,
         });
         await auditUserAction(
           session.userId,

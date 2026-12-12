@@ -106,7 +106,7 @@ describe("storage chunk transport", () => {
         if (String(url).endsWith("/complete")) {
           completes++;
           // Another tab of the same account is finalizing: the per-user cap answers 409.
-          if (completes < 3) return new Response(JSON.stringify({ error: "Upload finalization is busy; retry shortly" }), { status: 409 });
+          if (completes < 3) return new Response(JSON.stringify({ code: "UPLOAD_FINALIZATION_BUSY", error: "Upload finalization is busy; retry shortly" }), { status: 409 });
         }
         return new Response(JSON.stringify({ session, size: 1, relativePath: file.name, storageNodeId: "node" }));
       }),

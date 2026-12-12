@@ -22,7 +22,7 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { AGENT_FILE_MAX_BYTES, connectSsh, createRemoteDirectory, deleteRemoteFile, readRemoteFile, writeRemoteFile, renameRemoteFile } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
-import { BusinessError, ConflictError, ValidationError } from "@/lib/errors";
+import { BusinessError, ConflictError, UploadOutcomeUnknownError, ValidationError } from "@/lib/errors";
 import { resolveStorageSshCredentials, type StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
 import { normalizeRemoteRelativePath, normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { resolveStorageRemotePath } from "@/lib/storage/remote-containment";
@@ -35,6 +35,7 @@ import { publishLocalFile } from "@/lib/storage/publish-local-file";
 import { createLogger } from "@/lib/logging";
 import { managedSftpWriteRoot, readBackingObject, statBackingObject, writeBackingObject } from "./fs-backend";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
+import type { StorageMutationGuard } from "./mutation-lock";
 
 /** A node as storageFileNodeSelect loads it (the SFTP connection in full). */
 export type StorageFileNode = StorageSshCredentialNode & {
@@ -80,6 +81,23 @@ export const storageFileNodeSelect = {
   },
 } as const;
 
+function connectStorageSsh(credentials: ReturnType<typeof resolveStorageSshCredentials>) {
+  return connectSsh({
+    host: credentials.host,
+    pinCustomerHost: credentials.pinCustomerHost,
+    port: credentials.port,
+    username: credentials.username,
+    hostKeySha256: credentials.hostKeySha256,
+    enforceHostKeyPin: true,
+    agentServerId: credentials.agentServerId,
+    privateKey: credentials.privateKey,
+    passphrase: credentials.passphrase,
+    password: credentials.password,
+    readyTimeout: 15000,
+    timeout: 10000,
+  });
+}
+
 function sftpReadFile(client: Client, remotePath: string): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     client.sftp((err, sftp) => {
@@ -116,20 +134,7 @@ export async function readStorageFileBuffer(
     }
     let client: Client | null = null;
     try {
-      client = await connectSsh({
-        host: credentials.host,
-        pinCustomerHost: credentials.pinCustomerHost,
-        port: credentials.port,
-        username: credentials.username,
-        hostKeySha256: credentials.hostKeySha256,
-        enforceHostKeyPin: true,
-        agentServerId: credentials.agentServerId,
-        privateKey: credentials.privateKey,
-        passphrase: credentials.passphrase,
-        password: credentials.password,
-        readyTimeout: 15000,
-        timeout: 10000,
-      });
+      client = await connectStorageSsh(credentials);
       return await sftpReadFile(client, normalizedRemotePath);
     } finally {
       client?.end();
@@ -179,20 +184,7 @@ export async function streamStorageFile(
       const stream = Readable.from(selected);
       return { stream, size: buffer.length, close: () => stream.destroy() };
     }
-    const client = await connectSsh({
-      host: credentials.host,
-      pinCustomerHost: credentials.pinCustomerHost,
-      port: credentials.port,
-      username: credentials.username,
-      hostKeySha256: credentials.hostKeySha256,
-      enforceHostKeyPin: true,
-      agentServerId: credentials.agentServerId,
-      privateKey: credentials.privateKey,
-      passphrase: credentials.passphrase,
-      password: credentials.password,
-      readyTimeout: 15000,
-      timeout: 10000,
-    });
+    const client = await connectStorageSsh(credentials);
     try {
       const result = await new Promise<{
         stream: NodeJS.ReadableStream;
@@ -269,24 +261,33 @@ function sftpUnlink(client: Client, remotePath: string): Promise<void> {
   });
 }
 
+async function ensureRemoteParent(client: ReturnType<typeof createRemoteStorageClient>, relativePath: string, assertHeld?: () => void) {
+  const parent = path.posix.dirname(relativePath);
+  if (parent === ".") return;
+  let directory = "";
+  for (const part of parent.split("/").filter(Boolean)) {
+    directory = directory ? `${directory}/${part}` : part;
+    const existing = await client.stat(directory);
+    if (existing && !existing.isDirectory) throw new ValidationError(t("backend.webdav.parentNotDirectory"));
+    if (!existing) {
+      assertHeld?.();
+      await client.mkdir(directory);
+    }
+  }
+}
+
 export async function writeStorageFileBuffer(
   node: StorageFileNode,
   relativePath: string,
   buffer: Buffer,
+  assertHeld?: () => void,
 ) {
+  assertHeld?.();
   if (node.driver === "WEBDAV" || node.driver === "AGENT") {
     const client = createRemoteStorageClient(node);
-    const parent = path.posix.dirname(relativePath);
-    if (parent !== ".") {
-      let directory = "";
-      for (const part of parent.split("/").filter(Boolean)) {
-        directory = directory ? `${directory}/${part}` : part;
-        const existing = await client.stat(directory);
-        if (existing && !existing.isDirectory) throw new ValidationError(t("backend.webdav.parentNotDirectory"));
-        if (!existing) await client.mkdir(directory);
-      }
-    }
-    await client.write(relativePath, buffer);
+    await ensureRemoteParent(client, relativePath, assertHeld);
+    assertHeld?.();
+    await client.write(relativePath, buffer, assertHeld);
     return relativePath;
   }
   if (node.driver === "LOCAL") {
@@ -299,13 +300,14 @@ export async function writeStorageFileBuffer(
     try {
       await writeFile(temporaryPath, buffer, { flag: "wx", mode: 0o600 });
       await matchTargetMode(temporaryPath, resolved.path);
+      assertHeld?.();
       await rename(temporaryPath, resolved.path);
     } finally { await rm(temporaryPath, { force: true }).catch(() => undefined); }
     return resolved.path;
   }
 
   if (node.driver === "SFTP") {
-    await writeBackingObject({ storageNode: node, relativePath, content: buffer });
+    await writeBackingObject({ storageNode: node, relativePath, content: buffer, assertHeld });
     return normalizeRemoteTargetPath(node.basePath, relativePath);
   }
 
@@ -317,7 +319,7 @@ function sftpVersion(attrs: { size: number; mtime: number }) {
 }
 
 /** SFTP v3 RENAME refuses an occupied name. Only POSIX rename can replace it atomically. */
-async function sftpAtomicRename(sftp: import("ssh2").SFTPWrapper, from: string, to: string, expected?: string | null): Promise<void> {
+async function sftpAtomicRename(sftp: import("ssh2").SFTPWrapper, from: string, to: string, expected: string | null, upload?: StoragePublication): Promise<void> {
   const renameExclusive = (source: string, target: string) => new Promise<void>((resolve, reject) =>
     sftp.rename(source, target, error => error ? reject(error) : resolve()));
   const target = await new Promise<import("ssh2").Stats | null>((resolve, reject) =>
@@ -326,8 +328,12 @@ async function sftpAtomicRename(sftp: import("ssh2").SFTPWrapper, from: string, 
       if ((error as { code?: number }).code === 2) return resolve(null);
       reject(error);
     }));
-  if (expected !== undefined && expected !== (target ? sftpVersion(target) : null)) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
-  if (!target) return renameExclusive(from, to);
+  if (expected !== (target ? sftpVersion(target) : null)) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
+  if (!target) {
+    await upload?.beforePublish?.();
+    upload?.guard?.assertHeld();
+    return renameExclusive(from, to);
+  }
   if (!target.isFile()) throw new ConflictError(t("backend.storage.targetIsDirectory"));
   const staged = await sftpRequest<import("ssh2").Stats>(done => sftp.lstat(from, done));
   if (target.uid !== staged.uid || target.gid !== staged.gid) {
@@ -340,6 +346,8 @@ async function sftpAtomicRename(sftp: import("ssh2").SFTPWrapper, from: string, 
   if (applied.uid !== target.uid || applied.gid !== target.gid || (applied.mode & 0o777) !== (target.mode & 0o777)) {
     throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
   }
+  await upload?.beforePublish?.();
+  upload?.guard?.assertHeld();
   try {
     await new Promise<void>((resolve, reject) =>
       sftp.ext_openssh_rename(from, to, error => error ? reject(error) : resolve()));
@@ -352,13 +360,17 @@ async function sftpAtomicRename(sftp: import("ssh2").SFTPWrapper, from: string, 
   }
 
   const backup = path.posix.join(path.posix.dirname(to), `.vch-backup-${randomUUID()}`);
+  upload?.guard?.assertHeld();
   await renameExclusive(to, backup);
   try {
+    upload?.guard?.assertHeld();
     await renameExclusive(from, to);
   } catch (error) {
     // A competing/ambiguously published file keeps its name. Retain the backup if restoration fails.
-    await renameExclusive(backup, to).catch(rollbackError =>
-      createLogger("storage:sftp").error("SFTP publish rollback failed", { to, backup, error, rollbackError }));
+    await renameExclusive(backup, to).catch(rollbackError => {
+      createLogger("storage:sftp").error("SFTP publish rollback failed", { to, backup, error, rollbackError });
+      throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
+    });
     throw error;
   }
   await new Promise<void>((resolve, reject) =>
@@ -366,14 +378,25 @@ async function sftpAtomicRename(sftp: import("ssh2").SFTPWrapper, from: string, 
     .catch(error => createLogger("storage:sftp").warn("SFTP publish backup cleanup failed", { backup, error }));
 }
 
+type StoragePublication = {
+  guard?: StorageMutationGuard;
+  checksum?: string;
+  beforePublish?: () => Promise<void>;
+  expectedVersion?: string | null;
+  onPublished?: (created: boolean) => void;
+  onVersion?: (version: string | null) => void;
+};
+
 /**
  * Stores a staged upload (`sourcePath`) as `relativePath` on the node. The source is its caller's to discard:
  * on a local node it is moved into place when it is on the same filesystem, so it may be gone afterwards.
  */
-export async function writeStorageFileFromLocalPath(node: StorageFileNode, relativePath: string, sourcePath: string, upload?: { checksum?: string; beforePublish?: () => Promise<void>; expectedVersion?: string | null; onPublished?: (created: boolean) => void; onVersion?: (version: string | null) => void }) {
+export async function writeStorageFileFromLocalPath(node: StorageFileNode, relativePath: string, sourcePath: string, upload?: StoragePublication) {
+  const guard = upload?.guard;
+  guard?.assertHeld();
   if (node.driver === "AGENT") {
     const version = await createAgentFileClient(node.id, undefined, node.expectedRoot)
-      .writeLocal(relativePath, sourcePath, upload?.checksum, upload?.beforePublish, upload?.expectedVersion, upload?.onPublished);
+      .writeLocal(relativePath, sourcePath, upload?.checksum, upload?.beforePublish, upload?.expectedVersion, upload?.onPublished, guard?.assertHeld);
     upload?.onVersion?.(version);
     return relativePath;
   }
@@ -394,14 +417,17 @@ export async function writeStorageFileFromLocalPath(node: StorageFileNode, relat
         ? await localPathVersion(node.basePath, relativePath) : upload?.expectedVersion;
       await matchTargetMode(temporaryPath, resolved.path);
       if (upload?.onVersion) upload.onVersion(String((await statFile(temporaryPath)).mtimeMs));
+      await upload?.beforePublish?.();
+      guard?.assertHeld();
       if (expected === null) {
         await publishLocalFile(temporaryPath, resolved.path, relativePath);
         upload?.onPublished?.(true);
       } else if (expected !== undefined) {
         await withMovedLocalVersion(resolved.path, expected, async backup => {
+          guard?.assertHeld();
           await publishLocalFile(temporaryPath, resolved.path, relativePath);
           await rm(backup);
-        });
+        }, guard?.assertHeld);
         upload?.onPublished?.(false);
       } else await rename(temporaryPath, resolved.path);
       return resolved.path;
@@ -410,20 +436,11 @@ export async function writeStorageFileFromLocalPath(node: StorageFileNode, relat
   const temporaryRelativePath = path.posix.join(path.posix.dirname(relativePath), `.vch-upload-${randomUUID()}.tmp`);
   if (node.driver === "WEBDAV") {
     const client = createWebDavClient(node);
-    const parent = path.posix.dirname(relativePath);
-    if (parent !== ".") {
-      let directory = "";
-      for (const part of parent.split("/").filter(Boolean)) {
-        directory = directory ? `${directory}/${part}` : part;
-        const existing = await client.stat(directory);
-        if (existing && !existing.isDirectory) throw new ValidationError(t("backend.webdav.parentNotDirectory"));
-        if (!existing) await client.mkdir(directory);
-      }
-    }
+    await ensureRemoteParent(client, relativePath, guard?.assertHeld);
     let source: ReturnType<typeof createReadStream> | undefined;
     try {
       const { size } = await statFile(sourcePath);
-      source = createReadStream(sourcePath, { highWaterMark: 64 * 1024 });
+      source = createReadStream(sourcePath, { highWaterMark: 64 * 1024, signal: guard?.signal });
       await client.writeStream(temporaryRelativePath, Readable.toWeb(source) as ReadableStream<Uint8Array>, size);
       if (upload?.onVersion) {
         const staged = await client.stat(temporaryRelativePath);
@@ -432,6 +449,8 @@ export async function writeStorageFileFromLocalPath(node: StorageFileNode, relat
       const destination = await client.stat(relativePath, true);
       if (destination?.isDirectory) throw new ConflictError(t("backend.storage.targetIsDirectory"));
       const expected = upload?.expectedVersion;
+      await upload?.beforePublish?.();
+      guard?.assertHeld();
       const status = expected === undefined ? await client.rename(temporaryRelativePath, relativePath, Boolean(destination))
         : await client.rename(temporaryRelativePath, relativePath, expected !== null, expected ?? undefined);
       upload?.onPublished?.(status === 201 || (status !== 204 && !destination));
@@ -456,10 +475,14 @@ export async function writeStorageFileFromLocalPath(node: StorageFileNode, relat
       const root = managedSftpWriteRoot(destination, relativePath);
       if (previous) {
         // The Linux Agent's atomic writer preserves the destination's mode, uid and gid on its private stage.
+        await upload?.beforePublish?.();
+        guard?.assertHeld();
         await writeRemoteFile({ ...credentials, remotePath: destination, content, root });
       } else {
         try {
           await writeRemoteFile({ ...credentials, remotePath: temporaryPath, content, root });
+          await upload?.beforePublish?.();
+          guard?.assertHeld();
           await renameRemoteFile({ ...credentials, oldPath: temporaryPath, newPath: destination, noReplace: true });
         } finally {
           await deleteRemoteFile({ ...credentials, remotePath: temporaryPath }).catch(() => undefined);
@@ -477,7 +500,7 @@ export async function writeStorageFileFromLocalPath(node: StorageFileNode, relat
         throw error;
       });
       await pipeline(createReadStream(sourcePath, { highWaterMark: 64 * 1024 }),
-        sftp.createWriteStream(temporaryPath, { flags: "wx", mode: previous ? 0o600 : 0o666 }));
+        sftp.createWriteStream(temporaryPath, { flags: "wx", mode: previous ? 0o600 : 0o666 }), { signal: guard?.signal });
       if (upload?.onVersion) {
         const attrs = await sftpRequest<import("ssh2").Stats>(done => sftp.stat(temporaryPath, done));
         upload.onVersion(attrs.mtime ? String(attrs.mtime * 1000) : null);
@@ -485,7 +508,7 @@ export async function writeStorageFileFromLocalPath(node: StorageFileNode, relat
       const checked = await resolveStorageRemotePath(node, relativePath, { credentials });
       if (checked.remotePath !== destination) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
       const initial = previous ? sftpVersion(previous) : null;
-      await sftpAtomicRename(sftp, temporaryPath, destination, upload?.expectedVersion === undefined ? initial : upload.expectedVersion);
+      await sftpAtomicRename(sftp, temporaryPath, destination, upload?.expectedVersion === undefined ? initial : upload.expectedVersion, upload);
       upload?.onPublished?.(!previous);
       return destination;
     } catch (error) { await sftpUnlink(client, temporaryPath).catch(() => undefined); throw error; }
@@ -518,20 +541,7 @@ export async function deleteStorageFileBuffer(
     }
     let client: Client | null = null;
     try {
-      client = await connectSsh({
-        host: credentials.host,
-        pinCustomerHost: credentials.pinCustomerHost,
-        port: credentials.port,
-        username: credentials.username,
-        hostKeySha256: credentials.hostKeySha256,
-        enforceHostKeyPin: true,
-        agentServerId: credentials.agentServerId,
-        privateKey: credentials.privateKey,
-        passphrase: credentials.passphrase,
-        password: credentials.password,
-        readyTimeout: 15000,
-        timeout: 10000,
-      });
+      client = await connectStorageSsh(credentials);
       await sftpUnlink(client, normalizedRemotePath);
       return normalizedRemotePath;
     } finally {
@@ -613,20 +623,7 @@ export async function copyStorageFile(
     }
     let client: Client | null = null;
     try {
-      client = await connectSsh({
-        host: credentials.host,
-        pinCustomerHost: credentials.pinCustomerHost,
-        port: credentials.port,
-        username: credentials.username,
-        hostKeySha256: credentials.hostKeySha256,
-        enforceHostKeyPin: true,
-        agentServerId: credentials.agentServerId,
-        privateKey: credentials.privateKey,
-        passphrase: credentials.passphrase,
-        password: credentials.password,
-        readyTimeout: 15000,
-        timeout: 10000,
-      });
+      client = await connectStorageSsh(credentials);
       await sftpMkdir(client, path.posix.dirname(destRemote));
       await new Promise<void>((resolve, reject) => {
         client!.sftp((err, sftp) => {

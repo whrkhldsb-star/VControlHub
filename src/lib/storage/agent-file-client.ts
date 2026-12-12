@@ -30,9 +30,12 @@ function checkedPath(path: string) {
 }
 export function createAgentFileClient(nodeId: string, serverId?: string, expectedRoot?: string) {
   let channel: ReturnType<typeof getFileChannel> | undefined;
-  async function call(op: string, path: string, fields: Record<string, string | boolean | number> = {}) {
+  async function call(op: string, path: string, fields: Record<string, string | boolean | number> = {}, assertHeld?: () => void) {
     channel ??= getFileChannel(nodeId, serverId, expectedRoot);
-    return callFileAgent(nodeId, await channel, { op, path: checkedPath(path), ...fields });
+    const connection = await channel;
+    assertHeld?.();
+    const payload = { op, path: checkedPath(path), ...fields };
+    return assertHeld ? callFileAgent(nodeId, connection, payload, assertHeld) : callFileAgent(nodeId, connection, payload);
   }
   async function stat(path: string): Promise<WebDavEntry | null> {
     try {
@@ -98,15 +101,19 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
     size: number,
     checksum: string,
     getBytes: (at: number, length: number) => Promise<Buffer>,
-    beforePublish?: () => Promise<void>,
-    expectedVersion?: string | null,
-    onPublished?: (created: boolean) => void,
+    options: {
+      beforePublish?: () => Promise<void>;
+      expectedVersion?: string | null;
+      onPublished?: (created: boolean) => void;
+      assertHeld?: () => void;
+    },
   ) {
+    const { beforePublish, expectedVersion, onPublished, assertHeld } = options;
     const previous = await stat(path);
     if (previous?.isDirectory) throw new BusinessError(t("backend.storage.targetIsDirectory"));
     if (expectedVersion !== undefined && (previous?.etag ?? null) !== expectedVersion) throw new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
     const common = { size, digest: checksum };
-    const staging = await call("begin", path, common);
+    const staging = await call("begin", path, common, assertHeld);
     const at = staging.offset;
     if (typeof at !== "number" || !Number.isSafeInteger(at) || at < 0 || at > size) throw bad();
     let offset = at;
@@ -119,12 +126,13 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
         offset,
         chunkDigest: digest(bytes),
         data: bytes.toString("base64"),
-      });
+      }, assertHeld);
       offset += length;
       if (reply.offset !== offset) throw bad();
     }
+    assertHeld?.();
     await beforePublish?.();
-    const published = await call("publish", path, { ...common, version: previous?.etag ?? "absent" });
+    const published = await call("publish", path, { ...common, version: previous?.etag ?? "absent" }, assertHeld);
     onPublished?.(!previous);
     return published.entry ? row.parse(published.entry).etag : null;
   }
@@ -156,12 +164,12 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
       if (!entry || entry.isDirectory || !Number.isSafeInteger(maxBytes) || entry.size > maxBytes) throw bad();
       return Buffer.from(await new Response(await stream(path, undefined, entry.size, entry.etag)).arrayBuffer());
     },
-    async write(path: string, content: string | Buffer) {
+    async write(path: string, content: string | Buffer, assertHeld?: () => void) {
       const b = Buffer.from(content);
-      await upload(path, b.length, digest(b), async (at, length) => b.subarray(at, at + length));
+      await upload(path, b.length, digest(b), async (at, length) => b.subarray(at, at + length), { assertHeld });
       return { byteSize: b.length };
     },
-    async writeLocal(path: string, source: string, checksum?: string, beforePublish?: () => Promise<void>, expectedVersion?: string | null, onPublished?: (created: boolean) => void) {
+    async writeLocal(path: string, source: string, checksum?: string, beforePublish?: () => Promise<void>, expectedVersion?: string | null, onPublished?: (created: boolean) => void, assertHeld?: () => void) {
       const f = await open(source, "r");
       try {
         const { size } = await f.stat();
@@ -184,7 +192,7 @@ export function createAgentFileClient(nodeId: string, serverId?: string, expecte
             }
             return data;
           },
-          beforePublish, expectedVersion, onPublished,
+          { beforePublish, expectedVersion, onPublished, assertHeld },
         );
       } finally {
         await f.close();

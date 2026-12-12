@@ -10,6 +10,7 @@ import {
   ConflictError,
   ForbiddenError,
   NotFoundError,
+  UploadOutcomeUnknownError,
   ValidationError,
 } from "@/lib/errors";
 import { serviceT } from "@/lib/i18n/service-locale";
@@ -85,7 +86,7 @@ async function resolveLocalEditableFileEntry(input: {
   // A write holds the grant's quota lock from here; the caller releases it,
   // but only once this returns — a check failing below must release it here.
   try {
-    await assertNotRecycled(entry.storageNode.id, relativePath, input.operation, entry.storageNode.driver);
+    await assertNotRecycled(entry.storageNode.id, relativePath, input.operation, entry.storageNode.driver, undefined, storageAccess.assertHeld);
     if (
       !isEditableTextFile({
         entryType: entry.entryType,
@@ -174,16 +175,18 @@ export async function saveLocalEditableFileDraft(input: {
     });
 
   try {
+    if (!storageAccess.assertHeld) throw new ConflictError(t("backend.storage.editableFileUpdatedByOther"));
+    const { assertHeld } = storageAccess;
     // Compare against what is current now, under the single-connection write+path lock:
     // two saves that both read the same version before locking must not both pass.
     const current = await prisma.fileEntry.findUnique({
         where: { id: entry.id, storageNodeId: entry.storageNode.id, relativePath: entry.relativePath },
-        select: { updatedAt: true, isDeleted: true, size: true, checksumSha256: true, mimeType: true },
+        select: { updatedAt: true, isDeleted: true, mimeType: true },
       });
       if (!current || current.isDeleted) {
         throw new NotFoundError(t("backend.storage.editableEntryNotFound"));
       }
-      await assertNotRecycled(entry.storageNode.id, relativePath, "write", entry.storageNode.driver);
+      await assertNotRecycled(entry.storageNode.id, relativePath, "write", entry.storageNode.driver, undefined, assertHeld);
       const currentHandle = await openManagedLocalFile(entry.storageNode.basePath, relativePath);
       const currentStat = await currentHandle.stat().finally(() => currentHandle.close());
       const currentUpdatedAt = current.updatedAt.toISOString();
@@ -207,7 +210,9 @@ export async function saveLocalEditableFileDraft(input: {
 
       validateStorageFileIndex({ storageNodeId: entry.storageNode.id, relativePath, size: byteSize, mimeType: current.mimeType });
       // Snapshot previous body before overwrite (best-effort).
+      assertHeld();
       await snapshotFileVersionBeforeOverwrite({
+        assertHeld,
         fileEntryId: entry.id,
         userId: input.session.userId,
         reason: "EDIT",
@@ -220,19 +225,24 @@ export async function saveLocalEditableFileDraft(input: {
         await writeFile(temporaryPath, content, { encoding: "utf8", flag: "wx", mode: 0o600 });
         await matchTargetMode(temporaryPath, absolutePath);
         const identity = { id: entry.id, storageNodeId: entry.storageNode.id, relativePath, isDeleted: false };
-        const updated = await prisma.fileEntry.update({
-          where: { ...identity, updatedAt: current.updatedAt },
-          data: { size: BigInt(byteSize), checksumSha256: null, updatedAt: new Date() },
-        });
-        try {
-          await rename(temporaryPath, absolutePath);
-        } catch (error) {
-          await prisma.fileEntry.updateMany({
-            where: { ...identity, updatedAt: updated.updatedAt },
-            data: { size: current.size, checksumSha256: current.checksumSha256, updatedAt: current.updatedAt },
+        // Keep the provisional index update private until rename succeeds.
+        // A lost lock between the two rolls back without a competing compensation.
+        let published = false;
+        const updated = await prisma.$transaction(async tx => {
+          assertHeld();
+          const row = await tx.fileEntry.update({
+            where: { ...identity, updatedAt: current.updatedAt },
+            data: { size: BigInt(byteSize), checksumSha256: null, updatedAt: new Date() },
           });
+          assertHeld();
+          await rename(temporaryPath, absolutePath);
+          published = true;
+          assertHeld();
+          return row;
+        }).catch(error => {
+          if (published) throw new UploadOutcomeUnknownError(t("backend.storage.uploadOutcomeUnknown"));
           throw error;
-        }
+        });
         const nextStat = await stat(absolutePath);
         return {
           fileEntryId: entry.id,

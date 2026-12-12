@@ -36,6 +36,7 @@ export async function releaseStaleTombstones(input: {
   storageNode: StorageNodeWithCredentials & { id: string };
   relativePath: string;
   caseInsensitive?: boolean;
+  assertHeld?: () => void;
 }): Promise<number> {
   const storageNodeId = input.storageNode.id;
   const mode = input.caseInsensitive ? { mode: "insensitive" as const } : {};
@@ -64,6 +65,7 @@ export async function releaseStaleTombstones(input: {
       continue;
     }
     if (backing !== null) continue;
+    input.assertHeld?.();
     const dropped = await prisma.fileEntry.deleteMany({
       where: { id: row.id, storageNodeId, isDeleted: true, deletedAgentRoot: null, updatedAt: row.updatedAt, versions: { none: {} } },
     });
@@ -72,6 +74,7 @@ export async function releaseStaleTombstones(input: {
     if (row.entryType === "DIRECTORY") {
       // Live rows left under a folder that no longer exists would reappear in the folder made in its place;
       // the stale recycle-bin rows of what was inside it hold nothing either. Rows a hub delete bound stay.
+      input.assertHeld?.();
       await prisma.fileEntry.deleteMany({
         where: {
           storageNodeId, versions: { none: {} },
@@ -85,7 +88,7 @@ export async function releaseStaleTombstones(input: {
 }
 
 /** {@link releaseStaleTombstones} for a caller that has the node's id but not its connection. */
-export async function releaseStaleTombstonesOnNode(storageNodeId: string, relativePath: string, caseInsensitive?: boolean): Promise<number> {
+export async function releaseStaleTombstonesOnNode(storageNodeId: string, relativePath: string, caseInsensitive?: boolean, assertHeld?: () => void): Promise<number> {
   const storageNode = await prisma.storageNode.findUnique({
     where: { id: storageNodeId },
     select: {
@@ -96,7 +99,7 @@ export async function releaseStaleTombstonesOnNode(storageNodeId: string, relati
   });
   if (!storageNode) return 0;
   return releaseStaleTombstones({
-    storageNode, relativePath,
+    storageNode, relativePath, assertHeld,
     caseInsensitive: caseInsensitive ?? isCaseInsensitiveStorageNode(storageNode),
   });
 }

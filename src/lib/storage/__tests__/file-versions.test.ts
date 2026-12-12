@@ -42,7 +42,7 @@ vi.mock("@/lib/storage/access-control", () => ({
       await release();
       return decision;
     }
-    return { ...decision, releaseQuotaGuard: release };
+    return { assertHeld: vi.fn(), signal: new AbortController().signal, ...decision, releaseQuotaGuard: release };
   }),
   releaseStorageQuotaGuard: vi.fn(async (decision?: { releaseQuotaGuard?: () => Promise<void> }) => {
     await decision?.releaseQuotaGuard?.();
@@ -283,6 +283,27 @@ describe("file-versions service", () => {
       where: { id: "fe_1", storageNodeId: entry.storageNodeId, relativePath: entry.relativePath, isDeleted: false, updatedAt },
     }));
     expect(fileLockEvents).toEqual([`lock ${entry.storageNodeId}:${entry.relativePath}`, "snapshot read", "write", "unlock"]);
+  });
+
+  it.each(["before", "after"])("retains version evidence if the lock is lost %s restore publication", async when => {
+    const mod = await import("@/lib/storage/file-versions");
+    const { prisma } = await import("@/lib/db");
+    const snap = await mod.snapshotFileVersionBeforeOverwrite({ fileEntryId: "fe_1", reason: "MANUAL" });
+    const loss = new AbortController();
+    const refused = new Error("lost mutation lock");
+    assertAccessMock.mockResolvedValue({ allowed: true, signal: loss.signal, assertHeld: () => loss.signal.throwIfAborted() });
+    readBufferMock.mockResolvedValue(Buffer.from("current body"));
+    writeBufferMock.mockImplementationOnce(async (_node, _path, _body, assertHeld) => {
+      loss.abort(refused);
+      if (when === "before") assertHeld();
+    });
+    vi.mocked(prisma.fileEntry.update).mockClear();
+    const restore = mod.restoreFileVersion({ fileEntryId: "fe_1", versionId: snap!.id, session: { userId: "u1" } as never });
+    if (when === "before") await expect(restore).rejects.toBe(refused);
+    else await expect(restore).rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
+    expect(prisma.fileEntry.update).not.toHaveBeenCalled();
+    const bodies = await Promise.all([...store.versions.values()].map(row => fs.readFile(path.join(tmpDir, row.blobRelativePath), "utf8")));
+    expect(bodies).toEqual(["hello v1", "current body"]);
   });
 
   it.each([{ relativePath: "moved" }, { storageNodeId: "another-node" }, { isDeleted: true }])(

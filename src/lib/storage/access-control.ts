@@ -1,5 +1,5 @@
-import { hasCaseInsensitiveLocalPaths, isWindowsStorageBasePath } from "./path-utils";
-import { lockStorageWrite } from "./mutation-lock";
+import { isCaseInsensitiveStorageNode } from "./path-utils";
+import { lockStorageWrite, type StorageMutationGuard } from "./mutation-lock";
 import { normalizeAccessPath, pathMatchesGrant, quotaGrantPolicy } from "./quota-policy";
 import { ConflictError } from "@/lib/errors";
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -28,19 +28,16 @@ export const STORAGE_ACCESS_DENIED_REASONS = {
   quotaExceeded: "quota_exceeded",
 } as const;
 
-export type StorageAccessDecision = {
+export type StorageAccessDecision = Partial<StorageMutationGuard> & {
   allowed: boolean;
   reason?: string;
   matchedGrantId?: string;
   verifyMove?: () => Promise<void>;
-  /**
-   * Present when a grant quota check was serialized via advisory lock.
-   * Callers that pass writeBytes MUST release this after the FileEntry index
-   * is updated (or on any early failure) so concurrent writers can re-check
-   * usage against committed sizes.
-   */
+  /** Release after the FileEntry commit or on any early failure. */
   releaseQuotaGuard?: () => Promise<void>;
 };
+
+type StorageWriteAccess = StorageAccessDecision & ((StorageMutationGuard & { allowed: true }) | { allowed: false });
 
 /** Best-effort release helper for optional quota serialization guards. */
 export async function releaseStorageQuotaGuard(
@@ -56,11 +53,6 @@ export async function releaseStorageQuotaGuard(
 
 type StorageAccessGrantRow = Prisma.UserStorageAccessGetPayload<Record<string, never>>;
 
-/**
- * Normalize grant / target relative paths for matching.
- * Empty prefix means whole-node access. Invalid paths (absolute, `..`) return null.
- * Delegates to path-utils so grant matching shares rules with listing/upload paths.
- */
 export { pathMatchesGrant } from "./quota-policy";
 
 function grantAllowsOperation(
@@ -179,13 +171,19 @@ export async function assertStorageAccess(input: {
     return { allowed: false, reason: STORAGE_ACCESS_DENIED_REASONS.pathNotAllowed };
   }
 
+  const lock = input.quotaLock;
+  const approval = {
+    allowed: true,
+    ...(lock && { signal: lock.signal, assertHeld: lock.assertHeld }),
+    ...(lock && input.measureMove && { verifyMove: async () => lock.assertHeld() }),
+  };
   // Administrators and node managers are not narrowed by path grants. The
   // permission check above still limits a token to the operation it carries.
   if (
     isGlobalTeamManager(input.session)
     || sessionHasPermission(input.session, "storage:manage-node")
   ) {
-    return { allowed: true };
+    return approval;
   }
 
   const grants = await loadStorageGrants(input.session.userId, input.storageNodeId, db);
@@ -193,7 +191,7 @@ export async function assertStorageAccess(input: {
   // Path grants narrow a customer account, like per-server rows: without any
   // grant on this node the identity template's permissions apply to all of it.
   if (grants.length === 0) {
-    return { allowed: true };
+    return approval;
   }
 
   const caseInsensitive = isCaseInsensitiveStorageNode(node);
@@ -210,7 +208,7 @@ export async function assertStorageAccess(input: {
       && (pathMatchesGrant(targetPath, grant.pathPrefix, caseInsensitive) || pathMatchesGrant(grant.pathPrefix, targetPath, caseInsensitive)));
     if (limited) return { allowed: false, reason: "unmetered_tree_write" };
   }
-  let verifyMove: (() => Promise<void>) | undefined;
+  let verifyMove = approval.verifyMove;
   const members = input.writeMembers;
   let capacityGrants = members
     ? grants.filter(grant => members.some(member => pathMatchesGrant(member.relativePath, grant.pathPrefix, caseInsensitive)))
@@ -228,6 +226,7 @@ export async function assertStorageAccess(input: {
       input = { ...input, writeBytes: first.bytes, largestFileBytes: first.largest };
       verifyMove = async () => {
         const current = await measure();
+        lock?.assertHeld();
         if (current.version !== first.version || current.bytes !== first.bytes || current.largest !== first.largest) {
           throw new ConflictError(apiCopy("apiCopy.files.op.changed"));
         }
@@ -303,14 +302,14 @@ export async function assertStorageAccess(input: {
         throw error;
       }
       return {
-        allowed: true,
+        ...approval,
         matchedGrantId: operationGrant.id,
         releaseQuotaGuard, verifyMove,
       };
     }
   }
 
-  return { allowed: true, matchedGrantId: operationGrant.id, verifyMove };
+  return { ...approval, matchedGrantId: operationGrant.id, verifyMove };
 }
 
 class RetryWithQuotaLockError extends Error {}
@@ -336,7 +335,7 @@ export async function lockStorageWriteAccess(
     withOperationLock?: boolean;
     measureRestore?: () => Promise<WriteMember[]>;
   },
-) {
+): Promise<StorageWriteAccess> {
   const needsMeteredQuota =
     (input.writeBytes !== null && input.writeBytes !== undefined) || input.measureMove !== undefined || input.measureRestore !== undefined;
   let withQuota = needsMeteredQuota
@@ -355,9 +354,12 @@ export async function lockStorageWriteAccess(
         decision = await assertStorageAccess({ ...input, quotaLock: lock, writeMembers: members,
           writeBytes: members.reduce((sum, member) => sum + BigInt(member.size ?? 0), BigInt(0)) });
       }
-      if (decision.allowed) return { ...decision, releaseQuotaGuard: lock.release };
+      if (decision.allowed) {
+        lock.assertHeld();
+        return { ...decision, allowed: true, signal: lock.signal, assertHeld: lock.assertHeld, releaseQuotaGuard: lock.release };
+      }
       await lock.release();
-      return decision;
+      return { ...decision, allowed: false };
     } catch (error) {
       await lock.release();
       if (error instanceof RetryWithQuotaLockError && !withQuota) {
@@ -384,12 +386,6 @@ async function loadStorageGrants(userId: string, storageNodeId: string, db: Pick
     grantCursor = page.length === 500 ? { id: page[page.length - 1]!.id } : undefined;
   } while (grantCursor);
   return grants;
-}
-
-function isCaseInsensitiveStorageNode(node: { driver: string; basePath: string | null; server: { operatingSystem: string } | null } | null): boolean {
-  if (!node) return false;
-  return hasCaseInsensitiveLocalPaths(node.driver)
-    || (node.driver === "SFTP" && (node.server?.operatingSystem === "WINDOWS" || Boolean(node.basePath && isWindowsStorageBasePath(node.basePath))));
 }
 
 /** Limits on a write; null means none. */

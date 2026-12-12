@@ -39,6 +39,17 @@ describe("caller timeout on the file Agent queue", () => {
     delay.mockImplementation(async () => vi.setSystemTime(Date.now() + 10 * 60_000));
   });
 
+  it("refuses the publish handoff if ownership is lost during channel admission", async () => {
+    const loss = new AbortController();
+    db.agentFileCall.count.mockImplementationOnce(async () => {
+      loss.abort(new Error("mutation lock lost"));
+      return 0;
+    });
+    await expect(callFileAgent("node", channel, { op: "publish" }, () => loss.signal.throwIfAborted()))
+      .rejects.toThrow("mutation lock lost");
+    expect(db.agentFileCall.create).not.toHaveBeenCalled();
+  });
+
   it.each(["copy", "copy-step", "publish", "chunk", "begin", "mkdir", "rename-exclusive", "rmdir", "delete"])("retains a claimed %s while its receipt is outstanding", async op => {
     await expect(callFileAgent("node", channel, { op })).rejects.toMatchObject({ name: "BusinessError" });
     expect(db.agentFileCall.deleteMany).toHaveBeenCalledExactlyOnceWith({

@@ -146,12 +146,13 @@ async function resolveCaseInsensitiveRecycle(
  *
  * Never throws: when the storage cannot be asked, the row stays and the caller refuses the write as before.
  */
-export async function releaseStaleRecycleHold(storageNodeId: string, relativePath: string, caseInsensitive?: boolean): Promise<boolean> {
+export async function releaseStaleRecycleHold(storageNodeId: string, relativePath: string, caseInsensitive?: boolean, assertHeld?: () => void): Promise<boolean> {
   try {
     // Loaded on demand: recycled-backing reaches the storage drivers, which import this module.
     const { releaseStaleTombstonesOnNode } = await import("./recycled-backing");
-    return (await releaseStaleTombstonesOnNode(storageNodeId, relativePath, caseInsensitive)) > 0;
+    return (await releaseStaleTombstonesOnNode(storageNodeId, relativePath, caseInsensitive, assertHeld)) > 0;
   } catch {
+    assertHeld?.();
     return false;
   }
 }
@@ -159,7 +160,7 @@ export async function releaseStaleRecycleHold(storageNodeId: string, relativePat
 /** A recycled ancestor hides a read target and reserves a write destination. */
 export async function assertNotRecycled(
   storageNodeId: string, relativePath: string, operation: "read" | "write" = "read", driver?: string,
-  windowsOpenSsh?: boolean,
+  windowsOpenSsh?: boolean, assertHeld?: () => void,
 ): Promise<void> {
   const caseInsensitive = await resolveCaseInsensitiveRecycle(storageNodeId, driver, windowsOpenSsh);
   const normalized = normalizeIndexedPath(relativePath);
@@ -180,7 +181,7 @@ export async function assertNotRecycled(
   if (operation !== "write") throw new NotFoundError(apiCopy("apiCopy.files.op.missing"));
   // A write is only refused by a row that still holds something: a stale one left by an old directory sync
   // for a file that was already gone is released here, for every upload, create, move and copy alike.
-  if (await releaseStaleRecycleHold(storageNodeId, normalized, caseInsensitive) && !await findHeld()) return;
+  if (await releaseStaleRecycleHold(storageNodeId, normalized, caseInsensitive, assertHeld) && !await findHeld()) return;
   throw new ConflictError(t("backend.webdav.destinationHeldByRecycleBin", { path: `/${relativePath}` }));
 }
 

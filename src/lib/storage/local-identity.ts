@@ -38,11 +38,12 @@ export async function localPathVersion(basePath: string, relativePath: string) {
 }
 
 /** Verify a private name after moving the object. A new occupant of its public name is never unlinked. */
-export async function withMovedLocalVersion(target: string, version: string, operation: (held: string) => Promise<void>) {
+export async function withMovedLocalVersion(target: string, version: string, operation: (held: string) => Promise<void>, assertHeld?: () => void) {
   const held = path.join(path.dirname(target), ".vch-backup-" + randomUUID());
   const changed = () => new ConflictError(t("backend.storage.editableFileChangedOnDisk"));
   const initial = localObjectVersion(await lstat(target, { bigint: true }));
   if (initial !== version) throw changed();
+  assertHeld?.();
   await renameLocalExclusive(target, held);
   try {
     if (localObjectVersion(await lstat(held, { bigint: true })) !== version) throw changed();
