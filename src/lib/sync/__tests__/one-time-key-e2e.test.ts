@@ -92,12 +92,12 @@ let source: string;
 let target: string;
 let authorizedKeys: string;
 
-function useJob(syncType: string, overrides: { targetConnection?: string } = {}) {
+function useJob(syncType: string, overrides: { targetConnection?: string; deleteOrphans?: boolean } = {}) {
   state.job = {
     id: JOB_ID,
     status: "IDLE",
     syncType,
-    deleteOrphans: false,
+    deleteOrphans: overrides.deleteOrphans ?? false,
     compress: false,
     sourceServerId: "src",
     targetServerId: "dst",
@@ -183,14 +183,15 @@ describe.skipIf(!posix)("one-time target key, end to end", () => {
     expect(existsSync(join(state.root, "logical-target"))).toBe(false);
   });
 
-  it("mirrors with the tar fallback through the gate's fixed phases, and cleans up", async () => {
-    useJob("MIRROR");
+  it.each([true, false])("mirrors through the tar gate with deleteOrphans=%s and cleans up", async deleteOrphans => {
+    useJob("MIRROR", { deleteOrphans });
     state.rsyncMissing = true;
 
     const result = await executeSyncJob(JOB_ID);
 
     expect(result.ok, result.errorMessage).toBe(true);
-    expect(readdirSync(target)).toEqual(["fresh.txt"]);
+    expect(readdirSync(target).sort()).toEqual(deleteOrphans ? ["fresh.txt"] : ["fresh.txt", "old.txt"]);
+    expect(readFileSync(join(target, "fresh.txt"), "utf8")).toBe("new data");
     expect(sshLog().filter((entry) => entry.options).map((entry) => entry.command)).toEqual([
       "vch-sync hello", "vch-sync tar-receive", "vch-sync tar-commit",
     ]);

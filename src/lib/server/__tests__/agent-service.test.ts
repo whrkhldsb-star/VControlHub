@@ -1,5 +1,6 @@
 /** @vitest-environment node */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +22,7 @@ vi.mock("@/lib/db", () => ({
   prisma: {
     $transaction: (fn: (tx: unknown) => unknown) => fn({
       $queryRaw: mocks.liveAgentRows,
+      setting: { findUnique: async () => null },
       commandTarget: { findFirst: mocks.findTarget },
       serverAgentJob: { create: mocks.agentJobCreate, ...mocks.txJob },
     }),
@@ -223,34 +225,33 @@ describe("server Agent authentication and routing", () => {
   it.skipIf(process.platform === "win32" || spawnSync("python3", ["--version"]).status !== 0)("runs cleanup only for the installed identity, including pre-marker installations", () => {
     const dir = mkdtempSync(join(tmpdir(), "agent-generation-"));
     try {
-      const script = guardedLinuxAgentRemoval("old", "printf cleanup")
+      const run = (identity = "old", unified = false) => spawnSync("sh", ["-c", guardedLinuxAgentRemoval(identity, "printf cleanup", unified)
         .replaceAll("/run/vcontrolhub-agent-lifecycle.lock", join(dir, "lock"))
-        .replaceAll("/opt/vcontrolhub-agent/install-id", join(dir, "install-id"));
-      const run = () => spawnSync("sh", ["-c", script], { encoding: "utf8" });
+        .replaceAll("/opt/vcontrolhub-agent/install-id", join(dir, "install-id"))
+        .replaceAll("/etc/vcontrolhub/agent.json", join(dir, "agent.json"))], { encoding: "utf8" });
       expect(run().stdout).toBe("cleanup");
       writeFileSync(join(dir, "install-id"), "new");
       expect(run()).toMatchObject({ status: 1, stdout: "" });
       writeFileSync(join(dir, "install-id"), "old");
       expect(run()).toMatchObject({ status: 0, stdout: "cleanup" });
+      writeFileSync(join(dir, "agent.json"), JSON.stringify({ control: { token: "candidate" } }));
+      expect(run()).toMatchObject({ status: 1, stdout: "" });
+      expect(run("mismatch", true)).toMatchObject({ status: 1, stdout: "" });
+      const hash = createHash("sha256").update("candidate").digest("hex");
+      expect(run(hash, true)).toMatchObject({ status: 0, stdout: "cleanup" });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it("removes Agent files before stopping its own systemd service", () => {
+  it("hands both generations to an independent cleanup unit before stopping the Agent", () => {
     const cleanup = linuxAgentSelfRemoval("original");
-    const disableAt = cleanup.indexOf("systemctl disable ");
-    const removeUnitAt = cleanup.indexOf("rm -f /etc/systemd/system/vcontrolhub-agent.service");
-    const removeAgentAt = cleanup.indexOf("rm -rf /opt/vcontrolhub-agent");
-    const reloadAt = cleanup.indexOf("systemctl daemon-reload");
-    const stopAt = cleanup.indexOf("systemctl stop vcontrolhub-agent.service");
-
-    expect(disableAt).toBeGreaterThanOrEqual(0);
-    expect(removeUnitAt).toBeGreaterThan(disableAt);
-    expect(removeAgentAt).toBeGreaterThan(removeUnitAt);
-    expect(reloadAt).toBeGreaterThan(removeAgentAt);
-    expect(stopAt).toBeGreaterThan(reloadAt);
-    expect(cleanup).not.toContain("disable --now");
+    expect(cleanup).toContain("systemd-run --quiet --on-active=3s");
+    expect(cleanup).toContain("vch-agent-update.service vch-agent.service vcontrolhub-agent.service");
+    expect(cleanup).toContain("systemctl disable --now");
+    expect(cleanup).toContain("rm -rf /opt/vcontrolhub-agent");
+    expect(cleanup).toContain("/etc/vcontrolhub/agent.json /usr/local/bin/vch-agent");
+    expect(cleanup.indexOf("systemctl daemon-reload")).toBeLessThan(cleanup.indexOf("VCH_AGENT_REMOVED"));
   });
 
   it.each(["replacement", null])("rejects a job heartbeat after the stored token hash changes to %s", async (currentHash) => {

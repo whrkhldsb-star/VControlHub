@@ -24,8 +24,8 @@ import { startSftpFsServer } from "@/test/helpers/sftp-fs-server";
  *   outside/secret.txt       reachable by the account, not part of the node
  *   root-alias  -> root      the node root itself may be a link
  */
-vi.mock("@/lib/server/agent-service", () => ({
-  executeCommandWithAgent: vi.fn(async ({ command }: { command: string }) => {
+vi.mock("@/lib/ssh/agent-transport", () => ({
+  executeAgentCommand: vi.fn(async ({ command }: { command: string }) => {
     const result = spawnSync("sh", ["-c", command], { encoding: "utf8", timeout: 20_000 });
     return { stdout: result.stdout, stderr: result.stderr, exitCode: result.status ?? 1 };
   }),

@@ -82,7 +82,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     expect(await authenticateServerAgent(old)).toBeTruthy();
     expect((await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: queued.id } })).status).toBe("PENDING");
 
+    const key = "agent.install." + id;
+    await prisma.setting.create({ data: { key, value: "staged" } });
     const direct = await updateServerProfile(id, { managementMode: "DIRECT", password: "new credential" });
+    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
     expect(direct.agent).toMatchObject({ online: false, version: null, capabilities: [] });
     expect(await authenticateServerAgent(old)).toBeNull();
     expect(await prisma.serverAgentJob.findUniqueOrThrow({ where: { id: queued.id } })).toMatchObject({ status: "CANCELLED", completedAt: expect.any(Date) });
@@ -129,7 +132,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("management 
     const old = await issueServerAgentToken(id);
     await expect(updateServerProfile(id, { managementMode: "DIRECT" })).rejects.toThrow();
     expect(await authenticateServerAgent(old)).toBeTruthy();
+    const key = "agent.install." + id;
+    await prisma.setting.create({ data: { key, value: "staged" } });
     const direct = await updateServerProfile(id, { managementMode: "DIRECT", rdpPassword: "new RDP fixture" });
+    expect(await prisma.setting.findUnique({ where: { key } })).toBeNull();
     expect(direct.onboardingWarnings.join(" ")).toMatch(/Agent/i);
     expect(await authenticateServerAgent(old)).toBeNull();
     const agent = await updateServerProfile(id, { managementMode: "AGENT" });

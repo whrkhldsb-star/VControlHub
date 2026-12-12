@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   transaction: vi.fn(),
   lockRows: vi.fn(async (sql: TemplateStringsArray) => {
     const query = sql.join("");
-    if (query.includes("AS unresolved")) return [{ count: 0 }];
     return query.includes("FROM cost_entries") ? [{ id: "month" }] : [];
   }),
   serverUpdate: vi.fn((args: unknown) => ({ op: "server.update", args })),
@@ -41,7 +40,7 @@ vi.mock("@/lib/db", () => ({
     commandTarget: { count: mocks.commandTargetCount },
     downloadTask: { count: mocks.downloadTaskCount },
     agentFileCall: { count: vi.fn(async () => 0) },
-    setting: { count: vi.fn(async () => 0) },
+    setting: { deleteMany: vi.fn() },
     serverFileProxy: { count: mocks.fileProxyCount },
     agentFileShare: { deleteMany: mocks.revoke, createMany: mocks.rebind },
     storageNode: { findFirst: vi.fn(async () => null), updateMany: mocks.storageNodeUpdateMany },
@@ -68,7 +67,7 @@ const { transferServerToCustomer } = await import("../transfer");
 const ADMIN = { userId: "u_admin", roles: ["admin"], currentTeamId: null } as unknown as SessionPayload;
 const confirmed = { credentialsRotated: true, previousTeamId: "team_a" } as const;
 const CUSTOMER = { userId: "u_cust", roles: [], currentTeamId: "team_a" } as unknown as SessionPayload;
-const NO_IMPACT = { shares: 0, scheduledTasks: 0, alertRules: 0, playbooks: 0, syncJobs: 0 };
+const NO_IMPACT = { shares: 0, scheduledTasks: 0, alertRules: 0, playbooks: 0, syncJobs: 0, pendingFileWrites: 0, unfinishedAgentJobs: 0 };
 
 describe("transferServerToCustomer", () => {
   beforeEach(() => {
@@ -96,8 +95,8 @@ describe("transferServerToCustomer", () => {
     expect(mocks.costUpdateMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ data: { teamId: "team_b" } }));
     expect(mocks.revoke).toHaveBeenCalledWith({ where: { serverId: "srv_1", storageNodeId: { in: ["agent_disk"] } } });
     expect(mocks.revoke).toHaveBeenCalledBefore(mocks.rebind);
-    expect(mocks.lockRows).toHaveBeenCalledTimes(4);
-    expect(mocks.lockRows.mock.invocationCallOrder[2]).toBeLessThan(mocks.revoke.mock.invocationCallOrder[0]!);
+    expect(mocks.lockRows).toHaveBeenCalledTimes(3);
+    expect(mocks.lockRows.mock.invocationCallOrder[1]).toBeLessThan(mocks.revoke.mock.invocationCallOrder[0]!);
     expect(mocks.rebind).toHaveBeenCalledWith({ data: [{ serverId: "srv_1", storageNodeId: "agent_disk", teamId: "team_b" }] });
     // Backup ownership follows the transfer (A2-03): the old customer's creator can no longer run them.
     expect(mocks.vpsBackupScheduleUpdateMany).toHaveBeenCalledWith({ where: { serverId: "srv_1" }, data: { createdById: "u_admin" } });
@@ -163,8 +162,7 @@ describe("transferServerToCustomer", () => {
   });
 
   it("combines unresolved writes and management work in a single transfer blocker", async () => {
-    mocks.lockRows.mockResolvedValueOnce([]).mockResolvedValueOnce([{ count: 2 }]);
-    mocks.impact.mockResolvedValue({ ...NO_IMPACT, unfinishedAgentJobs: 1 });
+    mocks.impact.mockResolvedValue({ ...NO_IMPACT, unfinishedAgentJobs: 1, pendingFileWrites: 2 });
     await expect(transferServerToCustomer("srv_1", "team_b", ADMIN, confirmed))
       .rejects.toThrow("backend.server.transfer.blocker.unfinishedAgentJobs 3");
     expect(mocks.serverUpdate).not.toHaveBeenCalled();

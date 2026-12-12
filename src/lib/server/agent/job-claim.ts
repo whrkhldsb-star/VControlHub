@@ -4,6 +4,7 @@ import { agentAttemptEpoch } from "@/lib/command/agent-attempt";
 import { prisma } from "@/lib/db";
 import { DB_UTC_NOW } from "@/lib/db/utc-now";
 import { AGENT_FRESH_MS } from "@/lib/ssh/agent-transport";
+import { isAgentDraining } from "./identity";
 import { AGENT_JOB_HEARTBEAT_MS, AGENT_PENDING_GRACE_MS, AGENT_STALE_PENDING_SWEEP } from "./constants";
 
 const AGENT_LEGACY_CLAIMED_STALE_MS = AGENT_FRESH_MS;
@@ -35,6 +36,7 @@ export async function findLivePendingAgentJobId(
 type AgentJobClaim =
   | { status: "invalid_credential" }
   | { status: "suspended" }
+  | { status: "draining" }
   | { status: "idle" }
   | { status: "claimed"; job: ServerAgentJob };
 
@@ -51,6 +53,7 @@ export async function claimNextServerAgentJob(serverId: string, authenticatedHas
       FOR SHARE`;
     if (!identity) return { status: "invalid_credential" };
     if (identity.suspended) return { status: "suspended" };
+    if (await isAgentDraining(tx, serverId)) return { status: "draining" };
     const now = new Date();
     await tx.serverAgentJob.updateMany({
       where: {

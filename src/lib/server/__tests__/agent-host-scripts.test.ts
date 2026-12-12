@@ -46,6 +46,14 @@ describe("native Agent configuration", () => {
     expect(linux + windows).not.toMatch(/vca_|vcf_|-allow-insecure-http/);
   });
 
+  it("isolates only the files-only service from system writes and the host temp directory", () => {
+    const unified = buildLinuxAgentUnit("vch-agent");
+    const files = buildLinuxAgentUnit("vch-files");
+    expect(unified).not.toMatch(/ProtectSystem=|PrivateTmp=/);
+    expect(files).toContain("ProtectSystem=full");
+    expect(files).toContain("PrivateTmp=true");
+  });
+
   it("registers the update helper independently of the main Agent", () => {
     expect(buildLinuxAgentUpdateUnit()).toContain("-state-dir /var/lib/vch-agent -apply-update /usr/local/bin/vch-agent");
     expect(buildWindowsAgentTask("vch-agent", true)).toContain("-TaskName 'vch-agent-update'");

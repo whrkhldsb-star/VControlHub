@@ -92,7 +92,13 @@ describe("hosted AI command builder", () => {
 					const result = spawnSync("sh", ["-c", command!], { encoding: "utf8" });
 					if (relative === "safe.log") {
 						expect(result.status).toBe(0);
-						expect(result.stdout).toBe("recent\n");
+						if (type === "read_file") {
+							expect(parseReadFileOutput(result.stdout)).toMatchObject({
+								meta: { startLine: 2, endLine: 2, totalLines: 2 }, content: "recent\n",
+							});
+						} else {
+							expect(result.stdout).toBe("recent\n");
+						}
 					} else {
 						expect(result.status).not.toBe(0);
 						expect(result.stdout).toBe("");

@@ -238,6 +238,7 @@ export async function updateWindowsServerProfile(
       costProvider: input.costProvider !== undefined ? input.costProvider || null : current.costProvider,
       ...(input.enabled !== undefined && { enabled: input.enabled }),
     } });
+    if (reconfigureAgent) await tx.setting.deleteMany({ where: { key: "agent.install." + serverId } });
     if (nextSftp) {
       if (existingSftp) {
         const rootChanged = nextSftp.basePath !== existingSftp.basePath || nextSftp.port !== existingSftp.port

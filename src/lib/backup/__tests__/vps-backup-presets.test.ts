@@ -94,15 +94,18 @@ describe("buildRemoteBackupCommand", () => {
 
 describe.skipIf(process.platform === "win32")("remote archive privacy", () => {
 	// Stand-ins write the way the real tools do under an SSH login's umask 022;
-	// the docker one as the container would, into the bind-mounted directory.
+	// Docker lists and inspects a named volume and streams its tar on stdout.
 	const tools: Record<string, string> = {
 		mysqldump: "#!/bin/sh\nprintf 'INSERT INTO users VALUES (1, \"secret\");'\n",
 		pg_dumpall: "#!/bin/sh\nprintf 'CREATE ROLE app PASSWORD \"secret\";'\n",
 		docker: [
 			"#!/bin/sh",
-			"for arg in \"$@\"; do case \"$arg\" in *:/backup) host=\"${arg%:/backup}\";; /backup/*) base=\"${arg#/backup/}\";; esac; done",
-			"umask 022",
-			"printf 'volume data' > \"$host/$base\"",
+			'case "$1 $2" in',
+			"  'volume ls') echo site ;;",
+			"  'volume inspect') echo '[\"site\",\"/data\",\"local\",\"2026-01-01\"]' ;;",
+			"  'run --rm') tar cf - -C \"$(dirname \"$0\")/..\" index.html ;;",
+			"  *) exit 1 ;;",
+			"esac",
 			"",
 		].join("\n"),
 	};

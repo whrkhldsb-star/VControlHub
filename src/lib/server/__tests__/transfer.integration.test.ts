@@ -95,6 +95,8 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
     await expect(transfer()).rejects.toThrow();
     await prisma.serverFileProxy.update({ where: { id: proxy.id }, data: { pid: null, accessToken: null, expiresAt: null } });
     const orphan = fileWriteFence(id, "orphan");
+    const installKey = "agent.install." + id;
+    await prisma.setting.create({ data: { key: installKey, value: "staged" } });
     await prisma.setting.create({ data: { key: orphan, value: "unreachable-agent" } });
     await expect(transfer()).rejects.toThrow();
     const closures = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
@@ -122,5 +124,6 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("handover wi
       teamId: newTeam, agentTokenHash: null, directGatewayKeyVersion: 4,
     });
     await expect(executeCommandWithAgent(jobInput)).resolves.toBeNull();
+    expect(await prisma.setting.findUnique({ where: { key: installKey } })).toBeNull();
   });
 });

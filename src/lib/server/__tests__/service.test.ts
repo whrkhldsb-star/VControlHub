@@ -183,7 +183,7 @@ describe("server service", () => {
     vi.mocked(prisma.scheduledTask.count).mockResolvedValue(0);
     vi.mocked(prisma.alertRule.count).mockResolvedValue(0);
     vi.mocked(prisma.playbook.findMany).mockResolvedValue([]);
-    mockPrismaMethod(prisma.$queryRaw as never, async (sql: unknown) => String(sql).includes("FROM download_tasks") ? [{ count: 0 }] : []);
+    mockPrismaMethod(prisma.$queryRaw as never, async (sql: unknown) => /FROM download_tasks|AS unresolved/.test(String(sql)) ? [{ count: 0 }] : []);
     vi.mocked(prisma.syncJob.count).mockResolvedValue(0);
     vi.mocked(prisma.quickService.count).mockResolvedValue(0);
     vi.mocked(prisma.vpsBackupSchedule.count).mockResolvedValue(0);

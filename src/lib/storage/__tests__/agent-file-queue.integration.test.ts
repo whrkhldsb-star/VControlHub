@@ -70,7 +70,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable fil
   });
 
   it("reconciles a late COPY receipt after the caller and original agent deadline expire", async () => {
-    const timedOut = expect(callFileAgent(id, await getFileChannel(id), copy)).rejects.toMatchObject({ name: "BusinessError" });
+    const timedOut = expect(callFileAgent(id, await getFileChannel(id), copy)).rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
     const call = await vi.waitFor(() => calls.findFirstOrThrow({ where: { shareId: id } }));
     expect(await poll(2)).toMatchObject({ id: call.id, operation: copy });
     vi.setSystemTime(call.expiresAt);

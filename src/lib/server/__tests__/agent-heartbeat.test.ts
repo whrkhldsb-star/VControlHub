@@ -4,12 +4,14 @@ import { sampledEndpoint, type HealthEndpoint } from "@/lib/monitoring";
 import type { LatestMetricInput } from "@/lib/public-status/latest-writer";
 import { updateServerAgentHeartbeat } from "../agent/heartbeat";
 
-const { server, writeLatestMetrics } = vi.hoisted(() => ({
+const { server, writeLatestMetrics, activateUnifiedAgent } = vi.hoisted(() => ({
+  activateUnifiedAgent: vi.fn(),
   server: { findUnique: vi.fn(), updateMany: vi.fn(), updateManyAndReturn: vi.fn() },
   writeLatestMetrics: vi.fn<(samples: LatestMetricInput[]) => Promise<number>>(),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: { server } }));
+vi.mock("../agent/identity", () => ({ activateUnifiedAgent }));
 vi.mock("@/lib/public-status/latest-writer", () => ({ writeLatestMetrics }));
 vi.mock("@/lib/ssh/client", () => ({ buildSshParamsFromServer: vi.fn(), execRemoteCommand: vi.fn() }));
 
@@ -50,6 +52,15 @@ it.each([
   expect(sample).toMatchObject({ serverId: identity.serverId, online });
   if (online) expect(sample.metrics?.source).toBe("agent");
   else expect(sample.offlineReason).toBe("collect_failed");
+});
+
+it("defers a candidate's observations while the prior Agent drains", async () => {
+  server.findUnique.mockResolvedValueOnce(null);
+  activateUnifiedAgent.mockResolvedValueOnce("draining");
+  await expect(updateServerAgentHeartbeat({ ...identity, version: "vch-agent/2.0", metricsRaw: validMetrics })).resolves.toBe("draining");
+  expect(server.updateMany).not.toHaveBeenCalled();
+  expect(server.updateManyAndReturn).not.toHaveBeenCalled();
+  expect(writeLatestMetrics).not.toHaveBeenCalled();
 });
 
 it("rejects a token rotated before the metrics update and publishes no verdict", async () => {

@@ -4,7 +4,11 @@ const count = vi.hoisted(() => vi.fn(async (_model: string, _args?: unknown) => 
 vi.mock("@/lib/db", () => ({
 	prisma: new Proxy({}, {
 		get: (_target, model) => model === "$queryRaw"
-			? (async (sql: TemplateStringsArray) => sql.join("").includes("FROM download_tasks") ? [{ count: await count("downloadTask") }] : [])
+			? (async (sql: TemplateStringsArray) => {
+				if (sql.join("").includes("FROM download_tasks")) return [{ count: await count("downloadTask") }];
+				if (sql.join("").includes("AS unresolved")) return [{ count: await count("pendingFileWrites") }];
+				return [];
+			})
 			: model === "storageNode"
 			? { findMany: vi.fn(async () => []) }
 			: model === "playbook"
@@ -30,14 +34,20 @@ describe("server deletion impact", () => {
 		// Every count that can block has its words in both languages.
 		const all: ServerDeletionImpact = {
 			storageNodes: 1, files: 1, fileVersions: 1, shares: 1, mediaItems: 1, scheduledTasks: 1, alertRules: 1, playbooks: 1,
-			syncJobs: 1, quickServices: 1, backupSchedules: 1, backupRecords: 1, unfinishedCommands: 1, unfinishedDownloads: 1, unfinishedAgentJobs: 1,
+			syncJobs: 1, quickServices: 1, backupSchedules: 1, backupRecords: 1, unfinishedCommands: 1, unfinishedDownloads: 1, unfinishedAgentJobs: 1, pendingFileWrites: 1,
 		};
 		const everything = getBlockingServerDeletionImpact(all);
-		expect(everything).toHaveLength(14);
+		expect(everything).toHaveLength(15);
 		for (const say of [zh, en]) {
 			const sentence = describeServerDeletionBlockers(everything, say);
 			expect(sentence).not.toMatch(/backend\.|[a-z][A-Z]|=/);
 		}
+	});
+
+	it("counts unresolved file Agent writes as blocking dependencies", async () => {
+		count.mockImplementation(async model => model === "pendingFileWrites" ? 2 : 0);
+		const impact = await getServerDeletionImpact("srv_1");
+		expect(getBlockingServerDeletionImpact(impact)).toEqual([["pendingFileWrites", 2]]);
 	});
 
 	it("blocks deleting a server while a command or download still runs against it", async () => {

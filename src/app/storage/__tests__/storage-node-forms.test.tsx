@@ -106,9 +106,11 @@ describe("storage node forms", () => {
 	});
 
 	it("requires confirmation of the unresolved write count before replacing the file Agent", async () => {
-		mocks.post.mockRejectedValueOnce(new ApiError(409, {
-			code: "FILE_AGENT_LOST_WRITES", message: "3 unresolved writes", details: { count: 3 },
-		})).mockResolvedValueOnce({ token: "replacement" });
+		const conflict = (confirmDigest: string) => new ApiError(409, {
+			code: "FILE_AGENT_LOST_WRITES", message: "3 unresolved writes", details: { count: 3, confirmDigest },
+		});
+		mocks.post.mockRejectedValueOnce(conflict("a".repeat(64))).mockRejectedValueOnce(conflict("b".repeat(64)))
+			.mockResolvedValueOnce({ token: "replacement" });
 		renderWithI18n(<FileAgentPairing nodeId="node-1" />, { locale: "en" });
 		await press("Pair or replace file Agent");
 		await press("Generate pairing configuration");
@@ -117,7 +119,12 @@ describe("storage node forms", () => {
 		expect(screen.getByRole("button", { name: "Generate pairing configuration" })).toBeDisabled();
 		fireEvent.click(confirmation);
 		await press("Generate pairing configuration");
-		expect(mocks.post).toHaveBeenLastCalledWith("/api/storage/nodes/node-1/pair", { fileAgentStopped: true }, { expectedTeamId: "customer" });
+		expect(mocks.post).toHaveBeenLastCalledWith("/api/storage/nodes/node-1/pair", { fileAgentStopped: true, confirmDigest: "a".repeat(64) }, { expectedTeamId: "customer" });
+		expect(confirmation).not.toBeChecked();
+		expect(screen.getByRole("button", { name: "Generate pairing configuration" })).toBeDisabled();
+		fireEvent.click(confirmation);
+		await press("Generate pairing configuration");
+		expect(mocks.post).toHaveBeenLastCalledWith("/api/storage/nodes/node-1/pair", { fileAgentStopped: true, confirmDigest: "b".repeat(64) }, { expectedTeamId: "customer" });
 		expect(await screen.findByText(/The pairing credential is shown this once/)).toBeVisible();
 	});
 

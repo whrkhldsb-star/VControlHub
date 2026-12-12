@@ -17,6 +17,9 @@
  *   polish   null optional arguments, readable results, provider 4xx reasons, rollback by approvers, ...
  */
 import { spawnSync } from "node:child_process";
+import { closeSync, mkdtempSync, openSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => {
@@ -321,13 +324,26 @@ describe("S1-P1-2 read_file returns pages that say what they are", () => {
     expect(summary).toMatchObject({ command: "/etc/hosts", exitCode: 0, range: { startLine: 1, endLine: 1, totalLines: 40, truncated: true }, output: "127.0.0.1 localhost" });
   });
 
-  // The reader itself, where an interpreter and a POSIX stdin are at hand (the CI runners).
-  const python = process.platform === "linux" && spawnSync("python3", ["--version"]).status === 0;
-  it.skipIf(!python)("pages through a real file with the shipped program", () => {
+  const python = ["python3", "python"].find(bin => spawnSync(bin, ["-I", "--version"]).status === 0);
+  it.skipIf(!python)("pages through a real file with the shipped program", ({ onTestFinished }) => {
+    const root = mkdtempSync(join(tmpdir(), "vch-read-page-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const file = join(root, "input.txt");
     const command = buildCommand("read_file", { filePath: "/tmp/x.txt" })!;
     const program = command.slice(command.lastIndexOf(" python3 -I -c '") + " python3 -I -c '".length, command.lastIndexOf("' 1 1000 0 12000")).replace(/'\\''/g, "'");
     const input = Array.from({ length: 2500 }, (_, i) => `line ${i + 1}\n`).join("");
-    const run = (args: string[]) => parseReadFileOutput(spawnSync("python3", ["-I", "-c", program, ...args], { input, encoding: "utf8" }).stdout);
+    writeFileSync(file, input);
+    const run = (args: string[]) => {
+      // The deployed reader seeks back to the beginning after checking for binary content.
+      const fd = openSync(file, "r");
+      try {
+        const result = spawnSync(python!, ["-I", "-c", program, ...args], { stdio: [fd, "pipe", "pipe"], encoding: "utf8" });
+        expect(result.status, result.stderr).toBe(0);
+        return parseReadFileOutput(result.stdout);
+      } finally {
+        closeSync(fd);
+      }
+    };
     expect(run(["1", "1000", "0", "12000"]).meta).toMatchObject({ totalLines: 2500, startLine: 1, endLine: 1000, moreAfter: true, truncated: true });
     const page = run(["2400", "1000", "0", "12000"]);
     expect(page.meta).toMatchObject({ startLine: 2400, endLine: 2500, moreAfter: false, moreBefore: true, truncated: true });

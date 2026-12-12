@@ -59,10 +59,41 @@ describe("caller timeout on the file Agent queue", () => {
   });
 
   it.each(["copy", "copy-step", "publish", "chunk", "begin", "mkdir", "rename-exclusive", "rmdir", "delete"])("retains a claimed %s while its receipt is outstanding", async op => {
-    await expect(callFileAgent("node", channel, { op })).rejects.toMatchObject({ name: "BusinessError" });
-    expect(db.agentFileCall.deleteMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: "job", OR: [{ claimed: false }, { result: { not: Prisma.DbNull } }] },
-    });
+    db.$queryRaw.mockResolvedValueOnce([{ ...channel, seenAt: new Date() }]).mockResolvedValueOnce([{ claimed: true, result: null }]);
+    await expect(callFileAgent("node", channel, { op })).rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
+    expect(db.agentFileCall.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("cancels only a write proved unclaimed under the deadline lock", async () => {
+    db.$queryRaw.mockResolvedValueOnce([{ ...channel, seenAt: new Date() }]).mockResolvedValueOnce([{ claimed: false, result: null }]);
+    await expect(callFileAgent("node", channel, { op: "publish" })).rejects.toMatchObject({ name: "BusinessError" });
+    expect(db.agentFileCall.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { id: "job" } });
+  });
+
+  it("consumes a receipt that wins the race with the timeout", async () => {
+    db.$queryRaw.mockResolvedValueOnce([{ ...channel, seenAt: new Date() }]).mockResolvedValueOnce([{ claimed: true, result: { offset: 42 } }]);
+    await expect(callFileAgent("node", channel, { op: "publish" })).resolves.toEqual({ offset: 42 });
+    expect(db.agentFileCall.deleteMany).toHaveBeenCalledOnce();
+  });
+
+  it("cancels unclaimed writes after a transient polling error", async () => {
+    db.agentFileCall.findUnique.mockRejectedValueOnce(new Error("connection lost"));
+    db.$queryRaw.mockResolvedValueOnce([{ ...channel, seenAt: new Date() }]).mockResolvedValueOnce([{ claimed: false, result: null }]);
+    await expect(callFileAgent("node", channel, { op: "publish" })).rejects.toMatchObject({ name: "BusinessError" });
+    expect(db.agentFileCall.deleteMany).toHaveBeenCalledExactlyOnceWith({ where: { id: "job" } });
+  });
+
+  it("preserves evidence when the deadline check cannot establish the outcome", async () => {
+    db.$queryRaw.mockResolvedValueOnce([{ ...channel, seenAt: new Date() }]).mockRejectedValueOnce(new Error("connection lost"));
+    await expect(callFileAgent("node", channel, { op: "publish" })).rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
+    expect(db.agentFileCall.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("reports an unknown outcome for a vanished write on the same pairing", async () => {
+    db.agentFileCall.findUnique.mockResolvedValueOnce(null);
+    db.$queryRaw.mockResolvedValueOnce([{ ...channel, seenAt: new Date() }]).mockResolvedValueOnce([]);
+    await expect(callFileAgent("node", channel, { op: "publish" })).rejects.toMatchObject({ code: "UPLOAD_OUTCOME_UNKNOWN" });
+    expect(db.agentFileCall.deleteMany).not.toHaveBeenCalled();
   });
 
   it.each(["stat", "list", "read", "checksum"])("releases a timed-out %s immediately", async op => {

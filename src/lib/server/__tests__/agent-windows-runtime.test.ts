@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { buildFileAgentCommands } from "@/lib/storage/file-agent-setup";
 
 const mocks = vi.hoisted(() => ({ serverFindUnique: vi.fn(), serverUpdate: vi.fn() }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async () => async () => {} }));
@@ -48,6 +49,12 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     expect(parseErrors("agent", buildAgentPowerShell(HUB, TOKEN))).toBe("");
     expect(parseErrors("installer", buildWindowsAgentInstaller(HUB, TOKEN))).toBe("");
     expect(parseErrors("install-command", installCommand)).toBe("");
+    const nativeRemoval = windowsAgentSelfRemoval("VControlHubAgent", "a".repeat(64), true);
+    const child = nativeRemoval.match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)![1]!;
+    expect(parseErrors("remove-agent", Buffer.from(child, "base64").toString("utf16le"))).toBe("");
+    expect(parseErrors("install-files", buildFileAgentCommands({
+      hub: HUB, token: "vcf_fixture", root: "D:\\Shared Files", writable: false, platform: "windows",
+    }))).toBe("");
   });
 
   it("requires elevation to remove old explicit grants and verify both installation ACLs", () => {
@@ -145,6 +152,7 @@ describe.skipIf(process.platform !== "win32")("Windows Agent scripts in Windows 
     writeFileSync(file, [
       "$ErrorActionPreference = 'Stop'",
       "$env:ProgramData = $PSScriptRoot",
+      "$env:ProgramFiles = $PSScriptRoot",
       "New-Item -Type Directory -Path (Join-Path $PSScriptRoot 'VControlHub') -Force | Out-Null",
       "$stamp = Join-Path $PSScriptRoot 'VControlHub/install-id'",
       "Set-Content -LiteralPath $stamp -Value 'replacement'",

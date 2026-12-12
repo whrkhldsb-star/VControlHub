@@ -1,6 +1,6 @@
 import { findStorageDriverCapabilities, sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { drainTerminalSessions } from "./terminal-handover";
-import { countLostFileWrites, resolveLostFileWrites } from "@/lib/storage/agent-file-queue";
+import { resolveLostFileWrites } from "@/lib/storage/agent-file-queue";
 /**
  * Moving a server to another customer (platform administrators only).
  *
@@ -29,7 +29,8 @@ import { countActiveFileProxies, getServerDeletionImpact, listServerStorageNodes
 
 /** Old-customer work that would cross customers if the server moved. */
 async function getServerTransferBlockers(
-  serverId: string, bindings: Awaited<ReturnType<typeof listServerStorageNodes>>, tx: Prisma.TransactionClient, lostWrites = 0,
+  serverId: string, bindings: Awaited<ReturnType<typeof listServerStorageNodes>>, tx: Prisma.TransactionClient,
+  blockOnLostReceipts = false,
 ) {
   const storageNodeIds = bindings.map(node => node.id);
   const [impact, imageUploads, fileProxies] = await Promise.all([
@@ -37,7 +38,7 @@ async function getServerTransferBlockers(
     storageNodeIds.length ? tx.imageUpload.count({ where: { storageNodeId: { in: storageNodeIds } } }) : 0,
     countActiveFileProxies(serverId, tx),
   ]);
-  const { unfinishedCommands, unfinishedDownloads } = impact;
+  const { unfinishedCommands, unfinishedDownloads, pendingFileWrites } = impact;
   const blockers = {
     shares: impact.shares,
     imageUploads,
@@ -46,14 +47,17 @@ async function getServerTransferBlockers(
     playbooks: impact.playbooks,
     syncJobs: impact.syncJobs,
     unfinishedCommands,
-    unfinishedAgentJobs: (impact.unfinishedAgentJobs ?? 0) + lostWrites,
+    unfinishedAgentJobs: impact.unfinishedAgentJobs + (blockOnLostReceipts ? pendingFileWrites : 0),
     fileProxies,
     unfinishedDownloads,
   };
-  return Object.entries(blockers).filter(([, count]) => count > 0) as Array<[keyof typeof blockers, number]>;
+  return {
+    blockers: Object.entries(blockers).filter(([, count]) => count > 0) as Array<[keyof typeof blockers, number]>,
+    lostFileReceipts: pendingFileWrites,
+  };
 }
 
-export type ServerTransferBlockerKind = Awaited<ReturnType<typeof getServerTransferBlockers>>[number][0];
+export type ServerTransferBlockerKind = Awaited<ReturnType<typeof getServerTransferBlockers>>["blockers"][number][0];
 
 /** What a transfer of the server would be refused for now, without changing anything. */
 export type ServerTransferPreview = {
@@ -83,10 +87,7 @@ export async function previewServerTransfer(serverId: string, session: SessionPa
   });
   if (!server) throw new NotFoundError(t("backend.server.nodeNotFound"));
   const bindings = await listServerStorageNodes(serverId);
-  const [blockers, lostFileReceipts] = await prisma.$transaction(async (tx) => Promise.all([
-    getServerTransferBlockers(serverId, bindings, tx),
-    countLostFileWrites(tx, serverId),
-  ]));
+  const { blockers, lostFileReceipts } = await prisma.$transaction(tx => getServerTransferBlockers(serverId, bindings, tx));
   return {
     serverId,
     teamId: server.teamId,
@@ -139,15 +140,14 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
       // An administrator can resolve an orphaned receipt only after verifying that the old
       // file executor has been stopped and disabled on the host. The parent row lock
       // excludes a new delivery, and this transaction revokes the pairing before release.
-      const lostWrites = await countLostFileWrites(tx, serverId);
-      if (lostWrites && confirmation?.fileAgentStopped === true) {
-        await resolveLostFileWrites(serverId, session, { fileAgentStopped: true }, tx);
-      }
-      const blockers = await getServerTransferBlockers(serverId, bindings, tx, confirmation?.fileAgentStopped === true ? 0 : lostWrites);
+      const { blockers, lostFileReceipts } = await getServerTransferBlockers(serverId, bindings, tx, confirmation?.fileAgentStopped !== true);
       if (blockers.length > 0) {
         throw new BusinessError(t("backend.server.transfer.blocked", {
           dependencies: blockers.map(([name, count]) => `${t(`backend.server.transfer.blocker.${name}`)} ${count}`).join(", "),
         }));
+      }
+      if (lostFileReceipts && confirmation?.fileAgentStopped === true) {
+        await resolveLostFileWrites(serverId, session, { fileAgentStopped: true }, tx);
       }
 
       await drainTerminalSessions(serverId, tx);
@@ -169,6 +169,7 @@ export async function transferServerToCustomer(serverId: string, targetTeamId: s
       } });
       await tx.storageNode.updateMany({ where: { serverId, driver: { in: sshBoundDrivers } }, data: { directAccessMode: "PROXY", publicBaseUrl: null } });
       await Promise.all([
+        tx.setting.deleteMany({ where: { key: "agent.install." + serverId } }),
         tx.storageNode.updateMany({ where: { id: { in: storageNodeIds } }, data: { teamId: target.id, ...(existingDefault ? { isDefault: false } : {}) } }),
         transferMonthlyCost(tx, serverId, appTimeZoneDateKey().slice(0, 7), target.id),
         tx.metricSnapshot.updateMany({ where: { serverId }, data: { teamId: target.id } }),

@@ -22,9 +22,10 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operation t
     }
     await prisma.team.create({ data: { id: prefix, slug: prefix, name: prefix } });
     await prisma.user.create({ data: { id: prefix, username: prefix, passwordHash: "not-a-login-hash" } });
+    await prisma.server.create({ data: { id: prefix, teamId: prefix, name: prefix, host: "filters.invalid", username: "fixture" } });
     const base = Date.parse("2026-09-01T00:00:00Z");
     await prisma.job.create({
-      data: { id: `${prefix}-stuck`, type: "download.execute", title: "stuck download", payload: {}, status: "RUNNING", createdBy: prefix, teamId: prefix, createdAt: new Date(base) },
+      data: { id: `${prefix}-stuck`, type: "download.execute", title: "stuck download", targetServerId: prefix, payload: {}, status: "RUNNING", createdBy: prefix, teamId: prefix, createdAt: new Date(base) },
     });
     await prisma.job.createMany({
       data: Array.from({ length: 30 }, (_, index) => ({
@@ -36,6 +37,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("operation t
 
   afterAll(async () => {
     await prisma.job.deleteMany({ where: { createdBy: prefix } });
+    await prisma.server.deleteMany({ where: { id: prefix } });
     await prisma.user.deleteMany({ where: { id: prefix } });
     await prisma.team.deleteMany({ where: { id: prefix } });
     await prisma.$disconnect();

@@ -52,7 +52,9 @@ vi.mock("@/lib/db", () => {
   const prisma = {
     server: { findUnique: vi.fn(async () => ({ operatingSystem: "LINUX", managementMode: "AGENT", agentLastSeenAt: new Date() })) },
     serverAgentJob,
-    $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({ serverAgentJob, commandTarget, $queryRaw: async () => [{ id: "srv1" }] })),
+    $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({
+      serverAgentJob, commandTarget, setting: { findUnique: async () => null }, $queryRaw: async () => [{ id: "srv1" }],
+    })),
   };
   return { prisma };
 });

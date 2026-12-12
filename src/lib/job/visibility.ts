@@ -4,7 +4,10 @@ import { serverAccessWhere } from "@/lib/auth/server-access";
 import { activeCustomerTeamWhere, isGlobalTeamManager, serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { isRecord } from "@/lib/type-guards";
-import { QUICK_SERVICE_JOB_TYPE, quickServiceJobServerId } from "./quick-service-target";
+import { HUB_HOST_INSTANCE_KEY, QUICK_SERVICE_JOB_TYPE, quickServiceJobServerId } from "./quick-service-target";
+
+const downloadJob = "download.execute";
+const vpsPrefixes = ["vps-backup.", "vps_backup."];
 
 function visibleServer(session: TeamSession, quickService: boolean): Prisma.ServerWhereInput {
   const read = serverTeamWhere(session);
@@ -23,8 +26,14 @@ export function jobVisibilityWhere(session: TeamSession, audience: "owner" | "se
   if (!admin || session.currentTeamId) {
     const read = visibleServer(session, false);
     conditions.push({ OR: [
-      // A pre-migration download can still identify its server through the detail.
-      { targetServerId: null, OR: [{ downloadTask: null }, { downloadTask: { is: { server: read } } }] },
+      // Only the current download attempt can rely on the detail's server grant.
+      { targetServerId: null, OR: [
+        { downloadTask: { is: { ...customer, server: read } } },
+        { downloadTask: null, OR: [
+          { type: { not: downloadJob } },
+          { payload: { path: ["serverId"], not: Prisma.AnyNull } },
+        ] },
+      ] },
       { type: QUICK_SERVICE_JOB_TYPE, targetServer: { is: visibleServer(session, true) } },
       { type: { not: QUICK_SERVICE_JOB_TYPE }, targetServer: { is: read } },
     ] });
@@ -37,7 +46,8 @@ export function jobVisibilityWhere(session: TeamSession, audience: "owner" | "se
 export const legacyServerTarget = {
   targetServerId: null, OR: [
     { payload: { path: ["serverId"], not: Prisma.AnyNull } },
-    { type: QUICK_SERVICE_JOB_TYPE, payload: { path: ["instanceKey"], not: Prisma.AnyNull } },
+    { type: QUICK_SERVICE_JOB_TYPE },
+    ...vpsPrefixes.map(startsWith => ({ type: { startsWith } })),
   ],
 } satisfies Prisma.JobWhereInput;
 
@@ -46,13 +56,19 @@ export async function filterLegacyJobTargets<T extends { type: string; targetSer
 ): Promise<T[]> {
   if (isGlobalTeamManager(session) && !session.currentTeamId) return rows;
   const legacy = new Map<T, string>();
-  for (const row of rows) {
-    if (row.targetServerId || !isRecord(row.payload)) continue;
-    const id = row.type === QUICK_SERVICE_JOB_TYPE ? quickServiceJobServerId(row.payload) : row.payload.serverId;
-    if (typeof id === "string") legacy.set(row, id);
-  }
-  if (!legacy.size) return rows;
   const hidden = new Set<T>();
+  for (const row of rows) {
+    if (row.targetServerId) continue;
+    const payload = isRecord(row.payload) ? row.payload : {};
+    const quick = row.type === QUICK_SERVICE_JOB_TYPE;
+    const id = quick ? quickServiceJobServerId(payload) : payload.serverId;
+    if (typeof id === "string" && id.trim()) {
+      legacy.set(row, id);
+      continue;
+    }
+    const unresolvedQuickService = quick && payload.instanceKey !== HUB_HOST_INSTANCE_KEY;
+    if (payload.serverId != null || unresolvedQuickService || vpsPrefixes.some(prefix => row.type?.startsWith(prefix))) hidden.add(row);
+  }
   for (const quickService of [true, false]) {
     const targets = [...legacy].filter(([row]) => (row.type === QUICK_SERVICE_JOB_TYPE) === quickService);
     if (!targets.length) continue;

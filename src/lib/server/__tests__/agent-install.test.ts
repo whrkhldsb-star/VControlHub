@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   proof: { upsert: vi.fn(), findUnique: vi.fn(), deleteMany: vi.fn() },
   buildSshParamsFromServer: vi.fn(),
   execRemoteCommand: vi.fn(),
+  dispatch: vi.fn(),
 }));
 
 vi.mock("@/lib/concurrency/advisory-lock", () => ({ acquireAdvisoryLock: async () => async () => {} }));
@@ -23,11 +24,12 @@ vi.mock("@/lib/ssh/client", () => ({
   execRemoteCommand: mocks.execRemoteCommand,
 }));
 vi.mock("../monitor", () => ({ MONITOR_SCRIPT: "echo metrics" }));
+vi.mock("@/lib/command/agent-dispatch", () => ({ executeCommandWithAgent: mocks.dispatch }));
 vi.mock("@/lib/config/env", () => ({
   config: { auth: { secret: "test-only-proof-key" }, app: { baseUrl: "https://hub.example.com" } },
 }));
 
-import { AGENT_SSH_CLEANUP_SCRIPT, authenticateServerAgent, installServerAgent, uninstallServerAgent } from "../agent-service";
+import { authenticateServerAgent, installServerAgent, uninstallServerAgent } from "../agent-service";
 
 const linuxServer = {
   id: "srv1",
@@ -171,7 +173,7 @@ describe("Linux Agent install over SSH", () => {
   });
 });
 
-describe("Linux Agent removal over SSH", () => {
+describe("Agent removal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.buildSshParamsFromServer.mockResolvedValue({ host: "203.0.113.5" });
@@ -181,16 +183,31 @@ describe("Linux Agent removal over SSH", () => {
   it("reports what the removal actually did, and always revokes the token", async () => {
     mocks.serverFindUnique.mockResolvedValueOnce(linuxServer);
     mocks.execRemoteCommand.mockResolvedValueOnce({ stdout: "", stderr: "sudo: a password is required", exitCode: 1 });
-    await expect(uninstallServerAgent("srv1")).resolves.toEqual({ removed: false });
+    await expect(uninstallServerAgent("srv1")).resolves.toEqual({ removed: false, cleanupSkipped: true });
     const command = mocks.execRemoteCommand.mock.calls[0]?.[0]?.command as string;
     expect(command).toContain("sudo -n sh -c '");
-    expect(command).toContain(AGENT_SSH_CLEANUP_SCRIPT.slice(0, 40));
+    expect(command).toContain("vch-agent-update.service vch-agent.service vcontrolhub-agent.service");
+    expect(command).toContain("systemctl daemon-reload");
     // Synchronous: no detached nohup, so the exit code means something.
     expect(command).not.toContain("nohup");
     expect(mocks.serverUpdate).toHaveBeenCalledWith({ where: { id: "srv1", managementMode: "AGENT" }, data: { agentTokenHash: null } });
 
-    mocks.serverFindUnique.mockResolvedValueOnce(linuxServer);
+    mocks.serverFindUnique.mockResolvedValueOnce({ ...linuxServer, agentVersion: "vch-agent/2", agentTokenHash: "running" });
     mocks.execRemoteCommand.mockResolvedValueOnce({ stdout: "", stderr: "", exitCode: 0 });
+    await expect(uninstallServerAgent("srv1")).resolves.toMatchObject({ removed: false, cleanupSkipped: true });
+    expect(mocks.execRemoteCommand.mock.calls[1]![0].command).toContain("hashlib.sha256");
+    mocks.serverFindUnique.mockResolvedValueOnce(linuxServer);
+    mocks.execRemoteCommand.mockResolvedValueOnce({ stdout: "VCH_AGENT_REMOVED\n", stderr: "", exitCode: 0 });
     await expect(uninstallServerAgent("srv1")).resolves.toEqual({ removed: true });
+  });
+
+  it.each(["LINUX", "WINDOWS"])("reports an acknowledged %s self-removal as unverified", async operatingSystem => {
+    mocks.serverFindUnique.mockResolvedValueOnce({
+      ...linuxServer, password: null, operatingSystem, agentVersion: "vch-agent/2", agentTokenHash: "a".repeat(64), agentLastSeenAt: new Date(),
+    });
+    mocks.dispatch.mockResolvedValueOnce({ exitCode: 0 });
+    await expect(uninstallServerAgent("srv1")).resolves.toEqual({ removed: false, cleanupSkipped: true, requested: true });
+    expect(mocks.dispatch.mock.calls[0]![0].command).toContain(operatingSystem === "WINDOWS" ? "Register-ScheduledTask" : "systemd-run");
+    expect(mocks.execRemoteCommand).not.toHaveBeenCalled();
   });
 });

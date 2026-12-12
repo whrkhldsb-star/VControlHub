@@ -40,7 +40,6 @@ const mocks = vi.hoisted(() => ({
   impact: vi.fn(),
   bindings: vi.fn(),
   fileProxies: vi.fn(),
-  pendingWrites: vi.fn(),
   sendEmail: vi.fn(),
   sendTelegram: vi.fn(),
   csrf: vi.fn(),
@@ -79,7 +78,6 @@ vi.mock("@/lib/server/service-deletion-impact", async (original) => ({
   countActiveFileProxies: mocks.fileProxies,
 }));
 vi.mock("@/lib/storage/agent-file-queue", () => ({
-  countLostFileWrites: mocks.pendingWrites,
   fileWriteFence: (serverId: string, jobId = "") => `file-agent-write:${serverId}:${jobId}`,
 }));
 vi.mock("@/lib/server/terminal-handover", () => ({ drainTerminalSessions: vi.fn(), registerTerminalSession: vi.fn() }));
@@ -136,7 +134,6 @@ describe("S2-P2-7 · a transfer lists what blocks it before anything is confirme
   beforeEach(() => {
     mocks.bindings.mockResolvedValue([]);
     mocks.fileProxies.mockResolvedValue(0);
-    mocks.pendingWrites.mockResolvedValue(0);
     db.imageUpload.count.mockResolvedValue(0);
     db.setting.count.mockResolvedValue(0);
   });
@@ -144,8 +141,7 @@ describe("S2-P2-7 · a transfer lists what blocks it before anything is confirme
   it("previews the blockers (a lost file receipt on its own line) without changing anything", async () => {
     const { previewServerTransfer } = await import("@/lib/server/transfer");
     db.server.findUnique.mockResolvedValue({ id: "srv_1", teamId: "team_a", sshKeyId: "key_1", operatingSystem: "LINUX", directGatewayKeyVersion: 1, directGatewayDesiredEnabled: false, fileProxyPort: 0, publicUrl: null });
-    mocks.impact.mockResolvedValue({ ...NO_IMPACT, shares: 2, unfinishedAgentJobs: 1 });
-    mocks.pendingWrites.mockResolvedValue(1);
+    mocks.impact.mockResolvedValue({ ...NO_IMPACT, shares: 2, unfinishedAgentJobs: 1, pendingFileWrites: 1 });
     const preview = await previewServerTransfer("srv_1", ADMIN);
     expect(preview).toEqual({
       serverId: "srv_1", teamId: "team_a", sshKeyBound: true, gatewayActive: false, lostFileReceipts: 1,

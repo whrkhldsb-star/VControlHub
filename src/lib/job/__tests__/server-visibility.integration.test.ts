@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
 import { closeAdvisoryLockPoolForTests } from "@/lib/concurrency/advisory-lock";
@@ -35,6 +36,69 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live access
     await prisma.$disconnect();
   });
 
+  it("backfills superseded download attempts and checks live grants on the journal, list and totals", async () => {
+    const task = await prisma.downloadTask.create({ data: { ...owner, serverId: id, url: "https://example.test/file", targetPath: "/file" } });
+    const data = { ...owner, type: "download.execute", title: id, payload: { taskId: task.id } };
+    const first = await prisma.job.create({ data: { ...data, status: "FAILED", events: { create: { type: "failed", message: "retry" } } } });
+    await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: first.id } });
+    const retry = await prisma.job.create({ data });
+    await prisma.downloadTask.update({ where: { id: task.id }, data: { jobId: retry.id } });
+    const grant = { userId: id, serverId: id };
+    try {
+      await expect(requireJobForEvents(first.id, session)).rejects.toMatchObject({ status: 404 });
+      await expect(requireJobForEvents(retry.id, session)).resolves.toMatchObject({ id: retry.id });
+      expect((await list()).counts.all).toBe(1);
+      const migration = readFileSync("prisma/migrations/20261212150000_backfill_download_job_target_server_id/migration.sql", "utf8");
+      // Limit this deployment statement to the fixture while other suites share the database.
+      const backfill = () => prisma.$executeRawUnsafe(migration.trim().slice(0, -1) + ' AND j."teamId" = $1', id);
+      expect(await backfill()).toBe(2);
+      expect(await backfill()).toBe(0);
+      await expect(requireJobForEvents(first.id, session)).resolves.toMatchObject({ id: first.id });
+      const visible = await list();
+      expect(visible.tasks.map(row => row.sourceId)).toContain(first.id);
+      expect(visible.counts).toMatchObject({ all: 2, failed: 1 });
+      await prisma.userServerAccess.create({ data: { ...grant, canRead: false } });
+      await expect(requireJobForEvents(first.id, session)).rejects.toMatchObject({ status: 404 });
+      const revoked = await list();
+      expect(revoked.tasks).toEqual([]);
+      expect(revoked.counts).toMatchObject({ all: 0, failed: 0 });
+    } finally {
+      await prisma.userServerAccess.deleteMany({ where: grant });
+      await prisma.downloadTask.delete({ where: { id: task.id } });
+      await prisma.job.deleteMany({ where: { teamId: id } });
+    }
+  });
+
+  it("hides unbound remote history even from its requester", async () => {
+    const types = ["download.execute", QUICK_SERVICE_JOB_TYPE, "vps_backup.create", "vps-backup.create"];
+    const jobs = await Promise.all(types.map(type => prisma.job.create({ data: { ...owner, type, title: id, payload: {} } })));
+    try {
+      for (const job of jobs) await expect(requireJobForEvents(job.id, session)).rejects.toMatchObject({ status: 404 });
+      expect(await readQuickServiceJobStates(jobs.map(job => job.id), session)).toEqual([]);
+      const page = await list();
+      expect(page.tasks).toEqual([]);
+      expect(page.counts.all).toBe(0);
+    } finally {
+      await prisma.job.deleteMany({ where: { teamId: id } });
+    }
+  });
+
+  it("checks legacy download and VPS payload targets against the reader's current grants", async () => {
+    const jobs = await Promise.all(["download.execute", "vps_backup.create", "vps-backup.create"].map(type =>
+      prisma.job.create({ data: { ...owner, type, title: id, payload: { serverId: id } } })));
+    const grant = { userId: id, serverId: id };
+    try {
+      for (const job of jobs) await expect(requireJobForEvents(job.id, session)).resolves.toMatchObject({ id: job.id });
+      expect((await list()).counts.all).toBe(jobs.length);
+      await prisma.userServerAccess.create({ data: { ...grant, canRead: false } });
+      for (const job of jobs) await expect(requireJobForEvents(job.id, session)).rejects.toMatchObject({ status: 404 });
+      expect(await list()).toMatchObject({ tasks: [], counts: { all: 0 } });
+    } finally {
+      await prisma.userServerAccess.deleteMany({ where: grant });
+      await prisma.job.deleteMany({ where: { teamId: id } });
+    }
+  });
+
   it("checks the FK and legacy payload on every surface after a grant changes", async () => {
     const payload = { action: "start" as const, slug: id, instanceKey: id, serverId: id };
     const { job } = await enqueueQuickServiceJob({ title: id, ...owner, payload });
@@ -43,7 +107,7 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("live access
     const byInstance = await prisma.job.create({ data: {
       ...owner, type: QUICK_SERVICE_JOB_TYPE, title: id, payload: { slug: id, instanceKey: id },
     } });
-    const local = await prisma.job.create({ data: { ...owner, type: QUICK_SERVICE_JOB_TYPE, title: id, payload: { slug: id } } });
+    const local = await prisma.job.create({ data: { ...owner, type: QUICK_SERVICE_JOB_TYPE, title: id, payload: { slug: id, instanceKey: "hub-host" } } });
     // Prove that the FK is authoritative even when history has a scrubbed payload.
     await prisma.job.update({ where: { id: job.id }, data: { payload: { slug: id } } });
     const ids = [job.id, legacy.id, byInstance.id, local.id];

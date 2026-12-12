@@ -34,31 +34,34 @@ describe("S3-P2-11: the file Agent", () => {
     expect(Object.keys(JSON.parse(buildFileAgentConfig({ ...pairing, writable: true })))).toEqual(["hub", "token", "root", "writable"]);
   });
 
-  it("gives the commands for Linux: a file only the Agent's account reads, then the start", () => {
+  it("installs a protected config and enables the files-only Linux service", () => {
     const commands = buildFileAgentCommands({ ...pairing, platform: "linux" });
-    expect(commands).toContain("install -d -m 700 ~/.config/vcontrolhub");
-    expect(commands).toContain(`(umask 077 && cat > ${FILE_AGENT_CONFIG_PATH.linux} <<'VCH_FILE_AGENT'`);
+    expect(commands).toContain("useradd --system --gid vch-files");
+    expect(commands).toContain("install -m 0755 ./vch-files /usr/local/bin/vch-files");
+    expect(commands).toContain("install -m 0640 -o root -g vch-files /dev/stdin " + FILE_AGENT_CONFIG_PATH.linux);
     expect(commands).toContain('"root": "/srv/backups"');
-    expect(commands.trim().split("\n").at(-1)).toBe(`./vch-files -config ${FILE_AGENT_CONFIG_PATH.linux}`);
-    // Not as root: the account that runs these runs the Agent.
-    expect(commands).not.toContain("sudo");
+    expect(commands).toContain("User=vch-files");
+    expect(commands).toContain("ExecStart=/usr/local/bin/vch-files -config " + FILE_AGENT_CONFIG_PATH.linux);
+    expect(commands).toContain("systemctl enable vch-files.service\nsystemctl restart vch-files.service");
   });
 
-  it("gives the commands for Windows, with the path escaped and no byte-order mark", () => {
+  it("writes BOM-free config and installs a protected Windows startup task", () => {
     const commands = buildFileAgentCommands({ ...pairing, root: "D:\\Backups", writable: true, platform: "windows" });
     expect(commands).toContain('"root": "D:\\\\Backups"');
     expect(commands).toContain('"writable": true');
-    // Set-Content -Encoding utf8 writes a BOM in Windows PowerShell, which the Agent's JSON reader refuses.
-    expect(commands).toContain(`[System.IO.File]::WriteAllText('${FILE_AGENT_CONFIG_PATH.windows}', $config)`);
+    expect(commands).toContain("Protect-AgentPath $config $false");
+    expect(commands).toContain("[System.IO.File]::WriteAllText($config, $json)");
     expect(commands).not.toContain("Set-Content");
     expect(commands).toContain("/inheritance:r");
-    expect(commands.trim().split("\n").at(-1)).toBe(`.\\vch-files.exe -config ${FILE_AGENT_CONFIG_PATH.windows}`);
+    expect(commands).toContain("New-ScheduledTaskTrigger -AtStartup");
+    expect(commands).toContain("Register-ScheduledTask -TaskName $taskName");
+    expect(commands).toContain("Start-ScheduledTask -TaskName $taskName");
   });
 
-  it("adds the flag an http hub needs, and only then", () => {
-    expect(buildFileAgentCommands({ ...pairing, hub: "http://192.168.1.10:3000", platform: "linux" }).trim().endsWith("-allow-insecure-http")).toBe(true);
-    expect(buildFileAgentCommands({ ...pairing, hub: "http://192.168.1.10:3000", platform: "windows" }).trim().endsWith("-allow-insecure-http")).toBe(true);
-    expect(buildFileAgentCommands({ ...pairing, platform: "linux" })).not.toContain("-allow-insecure-http");
+  it.each(["linux", "windows"] as const)("keeps the HTTP opt-in in the %s service arguments only for HTTP", platform => {
+    const commands = buildFileAgentCommands({ ...pairing, hub: "http://192.168.1.10:3000", platform });
+    expect(commands).toMatch(/^(ExecStart=|\$arguments = ).+ -allow-insecure-http/m);
+    expect(buildFileAgentCommands({ ...pairing, platform })).not.toContain("-allow-insecure-http");
   });
 
   it("knows an absolute shared directory from a relative one or a disk root", () => {

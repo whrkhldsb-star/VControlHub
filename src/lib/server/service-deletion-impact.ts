@@ -1,4 +1,5 @@
 import { fileShareDrivers } from "@/lib/storage/drivers/capabilities";
+import { countLostFileWrites } from "@/lib/storage/agent-file-queue";
 import { countServerDownloadDependencies } from "@/lib/downloads/relay-cleanup";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -25,6 +26,7 @@ export type ServerDeletionImpact = {
   unfinishedCommands: number;
   unfinishedAgentJobs: number;
   unfinishedDownloads: number;
+  pendingFileWrites: number;
 };
 
 function jsonReferencesServer(value: unknown, serverId: string): boolean {
@@ -66,6 +68,7 @@ export async function getServerDeletionImpact(serverId: string, db: Prisma.Trans
     unfinishedCommands,
     unfinishedAgentJobs,
     unfinishedDownloads,
+    pendingFileWrites,
   ] = await Promise.all([
     storageScope ? db.fileEntry.count({ where: storageScope }) : 0,
     storageScope ? db.fileVersion.count({ where: storageScope }) : 0,
@@ -89,6 +92,7 @@ export async function getServerDeletionImpact(serverId: string, db: Prisma.Trans
       { status: { in: ["PENDING", "CLAIMED"] } }, { status: "CANCELLED", completedAt: null },
     ] } }),
     countServerDownloadDependencies(serverId, db),
+    countLostFileWrites(db, serverId),
   ]);
 
   return {
@@ -107,6 +111,7 @@ export async function getServerDeletionImpact(serverId: string, db: Prisma.Trans
     unfinishedCommands,
     unfinishedAgentJobs,
     unfinishedDownloads,
+    pendingFileWrites,
   };
 }
 
@@ -134,6 +139,7 @@ const BLOCKER_COPY: Record<BlockingImpact, string> = {
   unfinishedCommands: "backend.server.deletionBlocker.unfinishedCommands",
   unfinishedAgentJobs: "backend.server.deletionBlocker.unfinishedAgentJobs",
   unfinishedDownloads: "backend.server.deletionBlocker.unfinishedDownloads",
+  pendingFileWrites: "backend.server.deletionBlocker.pendingFileWrites",
 };
 
 /**

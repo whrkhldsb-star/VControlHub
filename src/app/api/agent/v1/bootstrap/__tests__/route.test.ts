@@ -26,6 +26,12 @@ describe("GET /api/agent/v1/bootstrap", () => {
 		expect(mocks.buildWindowsAgentInstaller).toHaveBeenCalledWith("https://hub.example", "agent-token");
 	});
 
+	it("rejects a unified credential before authenticating the legacy installer", async () => {
+		expect((await get("Bearer vca_server_unified-" + "a".repeat(42))).status).toBe(401);
+		expect(mocks.authenticateServerAgent).not.toHaveBeenCalled();
+		expect(mocks.buildWindowsAgentInstaller).not.toHaveBeenCalled();
+	});
+
 	it("rejects unknown tokens, non-Windows agents, rate limits and a missing hub URL", async () => {
 		mocks.authenticateServerAgent.mockResolvedValueOnce(null);
 		expect((await get("Bearer bad")).status).toBe(401);

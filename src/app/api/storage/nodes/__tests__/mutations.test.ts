@@ -78,7 +78,7 @@ it("returns the one-time pairing token with caching disabled and audits only the
   mocks.pair.mockResolvedValue("secret-pairing-token");
   const response = await pair(request("POST"), context);
   expect(response.headers.get("Cache-Control")).toBe("no-store");
-  expect(mocks.pair).toHaveBeenCalledWith("dav", session, { resolveLostWrites: false });
+  expect(mocks.pair).toHaveBeenCalledWith("dav", session, undefined);
   expect(await response.json()).toEqual({ token: "secret-pairing-token" });
   expect(mocks.audit).toHaveBeenCalledWith("u", "storage.agent.pair", { storageNodeId: "dav" }, undefined, "customer");
 });

@@ -31,7 +31,7 @@ export async function GET(request: Request) {
     );
   }
   const token = (request.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
-  const agent = await authenticateServerAgent(token);
+  const agent = /^vca_[^_]+_unified-/.test(token) ? null : await authenticateServerAgent(token);
   if (!agent) return NextResponse.json({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
   if (agent.operatingSystem !== "WINDOWS") {
     return NextResponse.json({ error: "Bootstrap is only available for Windows agents" }, { status: 404 }); // api-copy-audit: allow -- stable machine protocol

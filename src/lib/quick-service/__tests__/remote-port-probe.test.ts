@@ -15,8 +15,8 @@ vi.mock("@/lib/ssh/server-target", () => ({
 	}),
 }));
 // The Agent runs the command on the node and reports its output and exit status.
-vi.mock("@/lib/server/agent-service", () => ({
-	executeCommandWithAgent: async ({ command }: { command: string }) => {
+vi.mock("@/lib/ssh/agent-transport", () => ({
+	executeAgentCommand: async ({ command }: { command: string }) => {
 		const result = spawnSync("sh", ["-c", command], { encoding: "utf8", env: { NODE_ENV: "test", PATH: `${host.bin}:/usr/bin:/bin` } });
 		return { stdout: result.stdout, stderr: result.stderr, exitCode: result.status ?? 1 };
 	},

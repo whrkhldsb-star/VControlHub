@@ -97,7 +97,7 @@ rm -rf "$candidate"`;
   ].join("\n");
   const key = "agent.install." + serverId;
   const expires = Date.now() + 100_000;
-  const value = expires + "." + installProof(server, token, expires);
+  const value = expires + "." + installProof(server, token, expires) + ".linux";
   await prisma.setting.upsert({ where: { key }, create: { key, value }, update: { value } });
   try {
     await run(script, server.agentTokenHash, pythonSource);

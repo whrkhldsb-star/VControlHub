@@ -119,6 +119,23 @@ describe("Windows agent script generation", () => {
     expect(script.indexOf("Unregister-ScheduledTask")).toBeLessThan(script.indexOf("Remove-Item"));
   });
 
+  it("starts an independent cleanup task and checks the unified credential before stopping either generation", () => {
+    const identity = "a".repeat(64);
+    const command = windowsAgentSelfRemoval(AGENT_WINDOWS_TASK_NAME, identity, true);
+    expect(command.length + 64).toBeLessThan(8191);
+    const helper = command.match(/VCH-Cleanup-[a-f0-9-]+/)![0];
+    expect(command).toContain("Start-ScheduledTask");
+    const script = Buffer.from(command.match(/-EncodedCommand ([A-Za-z0-9+/=]+)/)![1]!, "base64").toString("utf16le");
+    expect(script).toContain(`Unregister-ScheduledTask -TaskName '${helper}'`);
+    expect(script).toContain(".control.token");
+    expect(script.indexOf(identity)).toBeGreaterThan(script.indexOf("SHA256"));
+    expect(script.indexOf(identity)).toBeLessThan(script.indexOf("Stop-ScheduledTask"));
+    for (const name of [AGENT_WINDOWS_TASK_NAME, "VControlHub-Agent", "VControlHub-Agent-Update", "vch-agent", "vch-agent-update"]) {
+      expect(script).toContain(`'${name}'`);
+    }
+    expect(script).not.toContain("vch-files");
+  });
+
   it("verifies the directory and a fresh script's protected DACL before writing the token", () => {
     const script = buildWindowsAgentInstaller(HUB, TOKEN);
     const guardDirectory = script.indexOf("Protect-AgentPath $agentDir $true");

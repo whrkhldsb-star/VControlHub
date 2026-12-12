@@ -1,6 +1,6 @@
 export const zh: Record<string, string> = {
 	"backend.fileAgent.unavailable": "文件 Agent 未连接或配对已失效",
-	"backend.fileAgent.lostWrites": "这台主机有 {count} 项写入尚未收到最终回执。请先停止并禁用旧文件 Agent，再清除写入保护并重新配对。",
+	"backend.fileAgent.lostWrites": "此共享目录有 {count} 项写入尚未收到最终回执。请先停止并禁用旧文件 Agent，再清除写入保护并重新配对。",
 	"backend.fileAgent.stopRequired": "请先确认已停止并禁用这台主机上的旧文件 Agent。",
 	"backend.fileAgent.readOnly": "节点在本机将共享目录设为只读",
 	"backend.fileAgent.refused": "文件 Agent 拒绝操作，文件可能已变更或目录权限不足",
@@ -72,7 +72,7 @@ export const zh: Record<string, string> = {
 
 export const en: Record<string, string> = {
 	"backend.fileAgent.unavailable": "File Agent offline or pairing expired",
-	"backend.fileAgent.lostWrites": "This host has {count} unresolved write fences awaiting final receipts. Stop and disable the old file Agent before clearing them and pairing again.",
+	"backend.fileAgent.lostWrites": "This share has {count} unresolved write fences awaiting final receipts. Stop and disable the old file Agent before clearing them and pairing again.",
 	"backend.fileAgent.stopRequired": "Confirm that you stopped and disabled the old file Agent on this host.",
 	"backend.fileAgent.readOnly": "The shared directory is read-only on this node",
 	"backend.fileAgent.refused": "File Agent refused the operation. Check the file version and directory permissions.",

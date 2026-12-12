@@ -211,8 +211,9 @@ export async function updateLinuxServerProfile({ current, input, session, billin
     const pinReplaced = normalized.host === current.host && normalized.port === current.port
       && isHostKeyReplacement(current.hostKeySha256, hostKeySha256);
     let retrustedStorageNodes = 0;
-    updated = endpointChanged || moveRoot || pinReplaced ? await prisma.$transaction(async (tx) => {
+    updated = endpointChanged || moveRoot || pinReplaced || reconfigureAgent ? await prisma.$transaction(async (tx) => {
       const saved = await tx.server.update(update);
+      if (reconfigureAgent) await tx.setting.deleteMany({ where: { key: "agent.install." + serverId } });
       if (pinReplaced) {
         retrustedStorageNodes = (await tx.storageNode.updateMany({
           where: boundStorageNodeWhere(current, current.port),

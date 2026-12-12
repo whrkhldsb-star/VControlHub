@@ -1,5 +1,4 @@
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { clearFileWriteFences } from "@/lib/storage/agent-file-queue";
 import type { SessionPayload } from "@/lib/auth/session";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
@@ -50,7 +49,6 @@ export async function deleteServerProfile(
         for (const node of bindings) {
           if (findStorageDriverCapabilities(node.driver)?.serverBinding !== "file-share") await tx.storageNode.delete({ where: { id: node.id, serverId } });
         }
-        await clearFileWriteFences(tx, serverId);
         await tx.setting.deleteMany({ where: { key: "agent.install." + serverId } });
         await tx.server.delete({ where: { id: serverId } });
         return server;

@@ -1,41 +1,30 @@
 import { shellQuote } from "@/lib/shell-quote";
 
-export const PROTECT_WINDOWS_AGENT_PATH = `function Protect-AgentPath($Path, [bool]$Directory) {
-  $item = Get-Item -Force -LiteralPath $Path
-  if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected Agent installation reparse point' }
-  $trusted = @('S-1-5-18', 'S-1-5-32-544')
-  $rights = if ($Directory) { '(OI)(CI)F' } else { 'F' }
-  & icacls.exe $Path /setowner '*S-1-5-32-544' | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'Cannot secure Agent installation owner' }
-  & icacls.exe $Path /inheritance:r /grant:r ("*S-1-5-18:" + $rights) ("*S-1-5-32-544:" + $rights) | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw 'Cannot secure Agent installation permissions' }
-  $sidType = [Security.Principal.SecurityIdentifier]
-  $acl = if ($Directory) { [IO.Directory]::GetAccessControl($Path) } else { [IO.File]::GetAccessControl($Path) }
-  foreach ($rule in $acl.GetAccessRules($true, $false, $sidType)) {
-    if ($rule.IdentityReference.Value -notin $trusted) {
-      & icacls.exe $Path /remove ('*' + $rule.IdentityReference.Value) | Out-Null
-      if ($LASTEXITCODE -ne 0) { throw 'Cannot remove old Agent installation permissions' }
-    }
-  }
-  $acl = if ($Directory) { [IO.Directory]::GetAccessControl($Path) } else { [IO.File]::GetAccessControl($Path) }
-  $rules = @($acl.GetAccessRules($true, $true, $sidType))
-  if (!$acl.AreAccessRulesProtected -or $acl.GetOwner($sidType).Value -ne 'S-1-5-32-544' -or $rules.Count -ne 2) { throw 'Unexpected Agent installation ACL' }
-  foreach ($sid in $trusted) {
-    $allowed = @($rules | Where-Object { $_.IdentityReference.Value -eq $sid -and $_.AccessControlType -eq 'Allow' -and $_.FileSystemRights -eq 'FullControl' -and !$_.IsInherited -and $_.PropagationFlags -eq 'None' })
-    if ($allowed.Count -ne 1 -or ($Directory -and [int]$allowed[0].InheritanceFlags -ne 3)) { throw 'Agent installation ACL verification failed' }
-  }
-}`;
+export { PROTECT_WINDOWS_AGENT_PATH } from "@/lib/agent-install/service-templates";
 
 /**
  * Removal over SSH, for when the Agent cannot remove itself: synchronous (the
  * Agent is not the one running it), so the exit code says whether it worked.
  */
+export const CLEANUP_CONFIRMED = "VCH_AGENT_REMOVED";
 export const AGENT_SSH_CLEANUP_SCRIPT = [
-  "set -e",
-  "if [ -e /etc/systemd/system/vcontrolhub-agent.service ] || systemctl is-active --quiet vcontrolhub-agent.service; then systemctl disable --now vcontrolhub-agent.service; fi",
-  "rm -f /etc/systemd/system/vcontrolhub-agent.service",
+  "set -eu",
+  "units='vch-agent-update.service vch-agent.service vcontrolhub-agent.service'",
+  "for unit in $units; do",
+  '  if [ -e "/etc/systemd/system/$unit" ] || systemctl is-active --quiet "$unit"; then',
+  '    systemctl disable --now "$unit"',
+  "  fi",
+  '  rm -f -- "/etc/systemd/system/$unit"',
+  "done",
   "rm -rf /opt/vcontrolhub-agent",
+  "rm -f -- /etc/vcontrolhub/agent.json /usr/local/bin/vch-agent",
+  "rm -rf -- /var/lib/vch-agent",
   "systemctl daemon-reload",
+  "for unit in $units; do",
+  '  state=$(systemctl show "$unit" -p LoadState --value) || [ "$state" = not-found ]',
+  '  [ "$state" = not-found ] || exit 1',
+  "done",
+  `echo ${CLEANUP_CONFIRMED}`,
 ].join("\n");
 
 /**

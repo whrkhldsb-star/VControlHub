@@ -77,6 +77,7 @@ export async function POST(request: Request) {
   const identity = { serverId: agent.id, agentTokenHash: agent.agentTokenHash };
   const current = await updateServerAgentHeartbeat({ ...parsed.data, ...identity });
   if (!current) return unauthorizedAgent();
+  if (current === "draining") return NextResponse.json({ pollAfterMs: 5_000, job: null });
   if (parsed.data.result) {
     const accepted = await completeServerAgentJob({ ...parsed.data.result, ...identity });
     if (!accepted) return unauthorizedAgent();
@@ -90,6 +91,7 @@ export async function POST(request: Request) {
   if (parsed.data.stopping) return NextResponse.json({ pollAfterMs: 5_000, job: null });
   const claim = await claimNextServerAgentJob(agent.id, agent.agentTokenHash, { includeStatus: true });
   if (claim.status === "invalid_credential") return unauthorizedAgent();
+  if (claim.status === "draining") return NextResponse.json({ pollAfterMs: 5_000, job: null });
   if (claim.status === "suspended") return NextResponse.json({ pollAfterMs: 30_000, job: null });
   if (claim.status === "claimed") {
     const { job } = claim;

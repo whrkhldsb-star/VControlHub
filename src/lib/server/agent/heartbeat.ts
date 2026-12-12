@@ -30,8 +30,10 @@ export async function updateServerAgentHeartbeat(input: {
     select: { agentLastSeenAt: true, agentVersion: true, agentCapabilities: true, agentLastError: true },
   });
   let current = await readCurrent();
-  if (!current && version && await activateUnifiedAgent(input.serverId, input.agentTokenHash, version)) {
-    current = await readCurrent();
+  if (!current && version) {
+    const activation = await activateUnifiedAgent(input.serverId, input.agentTokenHash, version);
+    if (activation === "draining") return activation;
+    if (activation) current = await readCurrent();
   }
   if (!current) return false;
   // Preserve previously reported capabilities when a lightweight job heartbeat omits them
