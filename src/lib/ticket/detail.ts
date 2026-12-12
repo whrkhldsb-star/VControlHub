@@ -1,0 +1,54 @@
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import { userDirectoryWhere, type TeamSession } from "@/lib/auth/team-scope";
+import { prisma } from "@/lib/db";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { getTicketById } from "./service";
+
+const ASSIGNEE_PAGE_SIZE = 200;
+
+export async function getTicketDetail(id: string, session: TeamSession, query?: { q?: string; usersPage?: string }) {
+  const canManage = sessionHasPermission(session, "ticket:manage");
+  const search = typeof query?.q === "string" ? query.q.slice(0, 128) : "";
+  const term = { contains: escapeLikeLiteral(search), mode: "insensitive" as const };
+  const page = Math.max(1, Math.min(1_000_000, Number.parseInt(query?.usersPage ?? "", 10) || 1));
+
+  // The directory is independent of the ticket lookup, but only managers can browse it.
+  const [ticket, users] = await Promise.all([
+    getTicketById(id, session),
+    canManage
+      ? prisma.user.findMany({
+          where: { AND: [userDirectoryWhere(session), search ? { OR: [{ username: term }, { displayName: term }] } : {}] },
+          select: { id: true, username: true, displayName: true },
+          orderBy: [{ username: "asc" }, { id: "asc" }],
+          take: ASSIGNEE_PAGE_SIZE + 1,
+          skip: (page - 1) * ASSIGNEE_PAGE_SIZE,
+        })
+      : [],
+  ]);
+
+  const isParticipant = ticket?.creator?.id === session.userId || ticket?.assignee?.id === session.userId;
+  if (!canManage && !isParticipant) return { kind: "denied" as const };
+  if (!ticket) return { kind: "missing" as const };
+
+  const initial = {
+    ...ticket,
+    createdAt: ticket.createdAt.toISOString(),
+    updatedAt: ticket.updatedAt.toISOString(),
+    closedAt: ticket.closedAt?.toISOString() ?? null,
+    slaDueAt: ticket.slaDueAt?.toISOString() ?? null,
+    relatedServerId: ticket.relatedServerId ?? null,
+    relatedCommandId: ticket.relatedCommandId ?? null,
+    comments: ticket.comments.map((comment) => ({ ...comment, createdAt: comment.createdAt.toISOString() })),
+  };
+  return {
+    kind: "ready" as const,
+    props: {
+      initial,
+      canManage,
+      users: users.slice(0, ASSIGNEE_PAGE_SIZE),
+      userSearch: search,
+      userPage: page,
+      moreUsers: users.length > ASSIGNEE_PAGE_SIZE,
+    },
+  };
+}

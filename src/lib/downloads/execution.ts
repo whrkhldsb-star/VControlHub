@@ -28,6 +28,7 @@ import {
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { publishPinnedFile, type PublicationRoot } from "./pinned-publication";
 import { lockDownloadPublication } from "./publication-lock";
+import { completedDownloadBytes, downloadDto } from "./dto";
 import { downloadWriteCapacity } from "./write-capacity";
 import fs from "fs/promises";
 import path from "path";
@@ -59,7 +60,7 @@ import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { sshBoundDrivers } from "@/lib/storage/drivers/capabilities";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
+import { assertStorageAccess, largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
 import type { DownloadSourceResolution } from "@/lib/downloads/source-url";
 import { randomBytes, createHash } from "node:crypto";
@@ -422,7 +423,7 @@ export async function executeAria2RelayDownload(
   const manifest = parseTransferManifest({ version: 1, files, metadataGid, agentRootIdentity: server.agentRootIdentity })!;
   const journaled = await update({
    where: { id: taskId, status: "RUNNING" },
-   data: { transferManifest: manifest },
+   data: { transferManifest: downloadDto(manifest) },
   });
   if (!journaled.count) return;
   preparedManifest = manifest;
@@ -469,10 +470,8 @@ export async function listRelayFiles(root: string, prefix = "", selected?: Reado
  return out.sort();
 }
 
-/** Whether relayed files break the per-file limit, or together the quota left. */
 /** Free space on the control plane that a relay download leaves alone, for the system and everything else on it. */
 const RELAY_DISK_RESERVE_BYTES = 5 * 1024 ** 3;
-
 
 /** Why a torrent of this size must not go on, or null: the creator's limits, or the disk the relay writes to. */
 export async function relayCapacityProblem(
@@ -544,7 +543,7 @@ async function publishSftpDownloadFile(taskId: string, server: DownloadServer, t
  const actor = await loadExecutionActor(task.createdBy, task.teamId);
  if (!actor) throw new BusinessError(t("backend.execution.ownerInactive"));
  const refusal = await executionRefusal({ actor, createdBy: task.createdBy, teamId: task.teamId,
-   permission: "storage:write", serverIds: [server.id], writesTo: { storageNodeId: node.id, relativePath: relative } });
+   permission: "storage:write", serverIds: [server.id], writesTo: { storageNodeId: node.id, relativePath: relative } }, assertStorageAccess);
  if (refusal) throw new BusinessError(refusal);
  signal?.throwIfAborted();
  await assertNotRecycled(node.id, relative, "write");
@@ -608,10 +607,9 @@ async function publishRelayFiles(taskId: string, server: DownloadServer, tempDir
   await publishSftpDownloadFile(taskId, server, targetPath, path.join(tempDir, ...(file.sourceName ?? file.name).split("/")), file, signal, claim);
  }
  signal?.throwIfAborted();
- const totalSize = manifest.files.reduce((sum, file) => sum + BigInt(file.size), BigInt(0)).toString();
  const completed = await updateClaimedDownload(claim, signal, { where: { id: taskId, status: "RUNNING" },
   data: { status: "COMPLETED", fileName: manifest.files.length === 1 && !manifest.files[0]!.name.includes("/") ? manifest.files[0]!.name : null,
-   progress: t("backend.downloads.progress.completedAndTransferred"), fileSize: totalSize, totalBytes: totalSize, completedBytes: totalSize } });
+   progress: t("backend.downloads.progress.completedAndTransferred"), ...completedDownloadBytes(manifest.files) } });
  if (!completed.count) throw new Error("Relay task changed before finalization");
 }
 

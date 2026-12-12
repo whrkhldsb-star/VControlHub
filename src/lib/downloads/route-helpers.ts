@@ -1,22 +1,15 @@
-/**
- * Route-level helpers for the downloads API.
- *
- * These pure-logic helpers were extracted from
- * `src/app/api/downloads/route.ts` so the route file stays a thin barrel.
- * They are only consumed by the downloads HTTP handlers.
- */
-
-import {
-  getDownloadTargetRelativePath,
-} from "@/lib/downloads/target-path";
-import {
-  deriveDownloadFileNameFromUrl, isMagnetLink,
-} from "@/lib/downloads/helpers";
-import { parseTransferManifest } from "./transfer-manifest";
-import { buildDirectAccessStrategy } from "@/lib/storage/service";
-import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/drivers/capabilities";
+import type { SessionPayload } from "@/lib/auth/session";
+import { serverTeamWhere, teamAccessFilter } from "@/lib/auth/team-scope";
+import { prisma } from "@/lib/db";
+import { ForbiddenError, NotFoundError } from "@/lib/errors";
+import { t, type Locale } from "@/lib/i18n/service-translations";
 import { assertStorageAccess } from "@/lib/storage/access-control";
-import { t } from "@/lib/i18n/service-translations";
+import { storageDriverCapabilities, type StorageDriverName } from "@/lib/storage/drivers/capabilities";
+import { buildDirectAccessStrategy } from "@/lib/storage/service";
+import { resolveTaskDrive } from "./destination";
+import { deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
+import { getDownloadTargetRelativePath } from "./target-path";
+import { parseTransferManifest } from "./transfer-manifest";
 
 export function taskTargetRelativePath(task: { targetPath: string | null; server?: { storageNode?: { basePath: string } | null } | null }) {
   const storageNode = task.server?.storageNode;
@@ -56,7 +49,7 @@ export function taskCompletedFileRelativePath(task: {
 }
 
 export function taskDownloadAccess(task: {
-  locale?: import("@/lib/i18n/service-translations").Locale;
+  locale?: Locale;
   viewConnection?: boolean;
   url: string;
   status: string;
@@ -125,7 +118,7 @@ export function taskDownloadAccess(task: {
 }
 
 export async function canAccessDownloadTask(input: {
-  session: NonNullable<Awaited<ReturnType<typeof import("@/lib/auth/require-session").requireSession>>>;
+  session: SessionPayload;
   task: {
     targetPath: string | null;
     server?: { storageNode?: { id: string; basePath: string } | null } | null;
@@ -143,4 +136,18 @@ export async function canAccessDownloadTask(input: {
     operation: input.operation,
   });
   return decision.allowed;
+}
+
+/** Both control and cancellation require connect access to the server and a grant on the selected drive. */
+export async function requireDownloadTask(session: SessionPayload, taskId: string, operation: "write" | "delete", locale: Locale) {
+  const row = await prisma.downloadTask.findFirst({
+    where: { id: taskId, ...(teamAccessFilter(session) ?? {}), server: serverTeamWhere(session, "connect") },
+    include: { server: { include: { sshKey: true, storageNode: true, agentFileShares: { select: { node: true } } } } },
+  });
+  if (!row) throw new NotFoundError(t("apiDownloads.taskNotFound", locale));
+  const task = resolveTaskDrive(row);
+  if (!(await canAccessDownloadTask({ session, task, operation }))) {
+    throw new ForbiddenError(t(operation === "delete" ? "apiDownloads.noCancelPermission" : "apiDownloads.noControlPermission", locale));
+  }
+  return task;
 }

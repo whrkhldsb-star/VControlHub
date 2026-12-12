@@ -25,7 +25,7 @@ const { mockPrisma } = vi.hoisted(() => ({
 // Status changes commit with their timeline line; the mock runs the transaction on itself.
 Object.assign(mockPrisma, { $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(mockPrisma)) });
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/itsm/outbox", () => ({ enqueueTicketEvent: vi.fn() }));
+vi.mock("@/lib/ticket/outbox", () => ({ enqueueTicketEvent: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({
   announceStoredNotifications: vi.fn(async () => undefined),
   notificationContentData: vi.fn((content: { notice: { code: string; params?: object } }) => ({

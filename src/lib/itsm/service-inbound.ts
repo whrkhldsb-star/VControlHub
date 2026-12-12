@@ -7,9 +7,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { serverUiT as browserT } from "@/lib/i18n/ui-catalogs.server";
 import { currentCopyLocale } from "@/lib/i18n/api-copy";
 import { createLogger } from "@/lib/logging";
-import { addTicketComment, createTicket, updateTicketStatus } from "@/lib/ticket/service";
-import { lockTicket } from "@/lib/ticket/transaction";
-import { normalizeTicketPriority } from "@/lib/ticket/priority";
+import { addTicketComment, createTicket, lockTicket, normalizeTicketPriority, updateTicketStatus } from "@/lib/ticket";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 
 import { decryptFeishuEventPayload, normalizeInboundTicket, verifyInboundSignature } from "./adapters";

@@ -64,6 +64,7 @@ export const zh: Record<string, string> = {
 	"apiDownloads.localRelayCancelFailed": "取消本地中转下载进程失败，任务状态未改变",
 	"apiDownloads.remoteProcessCancelFailed": "取消远程下载进程失败，任务状态未改变",
 	"apiDownloads.userCancelled": "用户取消",
+	"apiDownloads.statusUnconfirmed": "结果待确认",
 };
 
 export const en: Record<string, string> = {
@@ -129,4 +130,5 @@ export const en: Record<string, string> = {
 	"apiDownloads.localRelayCancelFailed": "Failed to cancel local relay download process; task state unchanged.",
 	"apiDownloads.remoteProcessCancelFailed": "Failed to cancel remote download process; task state unchanged.",
 	"apiDownloads.userCancelled": "User cancelled",
+	"apiDownloads.statusUnconfirmed": "Unconfirmed",
 };

@@ -48,9 +48,9 @@ describe("S3-P2-5: a subfolder as download target without storage:manage-node", 
     expect(() => resolveDownloadTargetPath("/data/downloads", "/etc")).toThrow(ValidationError);
   });
 
-  it("decides by the caller's permission in the route, and says on the form how the path is read", () => {
-    expect(source("src/app/api/downloads/route-post.ts")).toContain('{ nodeRelative: !sessionHasPermission(session, "storage:manage-node") }');
-    expect(source("src/app/downloads/page.tsx")).toContain("nodeRelativePaths: !viewConnection");
+  it("decides by the caller's permission when creating a download, and says on the form how the path is read", () => {
+    expect(source("src/lib/downloads/create.ts")).toContain('{ nodeRelative: !sessionHasPermission(session, "storage:manage-node") }');
+    expect(source("src/lib/downloads/destinations.ts")).toContain("nodeRelativePaths: !viewConnection");
     expect(source("src/app/downloads/create-download-form.tsx")).toContain('t("downloadsPage.form.savePathRelativeHint")');
     expect(downloadsPageCopy.zh["downloadsPage.form.savePathRelativeHint"]).toContain("/movies");
     expect(downloadsPageCopy.en["downloadsPage.form.savePathRelativeHint"]).toContain("/movies");

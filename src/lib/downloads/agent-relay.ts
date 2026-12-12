@@ -11,12 +11,13 @@ import { t } from "@/lib/i18n/service-translations";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { notifyDownloadResult } from "@/lib/notification/service";
 import { relayTempDir } from "@/lib/runtime/platform-paths";
-import { largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
+import { assertStorageAccess, largestAllowedWrite, type StorageWriteCapacity } from "@/lib/storage/access-control";
 import { createAgentFileClient } from "@/lib/storage/agent-file-client";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { lockDownloadClaim, updateClaimedDownload, type DownloadClaim } from "./claim";
 import { agentPublishGuard } from "@/lib/storage/agent-file-queue";
 import { lockDownloadPublication } from "./publication-lock";
+import { completedDownloadBytes, downloadDto } from "./dto";
 import { downloadWriteCapacity } from "./write-capacity";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { downloadNotificationSource, deriveDownloadFileNameFromUrl, getPublicDownloadError, indexDownloadedFileEntry, normalizeDownloadFileName } from "./helpers";
@@ -38,7 +39,7 @@ export async function publishAgentDownloadFile(input: Destination & { localPath:
     if (!await prisma.downloadTask.count({ where })) throw new Error("Inactive download");
     const live = await loadExecutionActor(task.createdBy, task.teamId);
     const refusal = await executionRefusal({ actor: live, createdBy: task.createdBy, teamId: task.teamId,
-      permission: "storage:write", serverIds: [input.serverId], writesTo: { storageNodeId: nodeId, relativePath } });
+      permission: "storage:write", serverIds: [input.serverId], writesTo: { storageNodeId: nodeId, relativePath } }, assertStorageAccess);
     if (refusal) throw new BusinessError(refusal);
     if (!live) throw new BusinessError(t("backend.execution.ownerInactive"));
     const capacity = await downloadWriteCapacity({ session: live, storageNodeId: nodeId, relativePath: path.posix.dirname(relativePath) }, path.posix.basename(relativePath));
@@ -180,15 +181,19 @@ export async function receiveAgentHttpDownload(input: HttpDownload) {
       await link(localPath, path.join(root, file.sha256)).catch(error => {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       });
-      const journalUpdate = await updateClaimedDownload(input.claim, active, { where, data: { transferManifest: { version: 1, files: [file], ...(task.agentRootIdentity ? { agentRootIdentity: task.agentRootIdentity } : {}) }, progress: t("backend.downloads.progress.transferring") } });
+      const transferManifest = downloadDto({
+        version: 1, files: [file], ...(task.agentRootIdentity ? { agentRootIdentity: task.agentRootIdentity } : {}),
+      });
+      const journalUpdate = await updateClaimedDownload(input.claim, active, {
+        where, data: { transferManifest, progress: t("backend.downloads.progress.transferring") },
+      });
       if (!journalUpdate.count) throw new Error("Inactive download");
       journaled = true;
     }
     if (input.publishSftp) await input.publishSftp(localPath, file, active);
     else await publishAgentDownloadFile({ ...input, localPath, signal: active, file });
-    const total = String(file.size);
     const done = await updateClaimedDownload(input.claim, active, { where, data: { status: "COMPLETED", fileName: file.name,
-      completedBytes: total, totalBytes: total, fileSize: total, progress: t("backend.downloads.progress.completedAndTransferred") } });
+      ...completedDownloadBytes([file]), progress: t("backend.downloads.progress.completedAndTransferred") } });
     completed = done.count > 0;
     if (completed && task.createdBy) await notifyDownloadResult(task.createdBy, downloadNotificationSource(input.url), "completed", undefined, task.teamId).catch(() => {});
   } catch (error) {

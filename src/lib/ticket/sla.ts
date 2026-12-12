@@ -1,5 +1,5 @@
 /** Ticket SLA calculation, filtering and escalation. */
-import { enqueueTicketEvent } from "@/lib/itsm/outbox";
+import { enqueueTicketEvent } from "./outbox";
 import { projectTicketLinks } from "./visible-links";
 import { prisma } from "@/lib/db";
 import { sessionHasPermission } from "@/lib/auth/authorization";

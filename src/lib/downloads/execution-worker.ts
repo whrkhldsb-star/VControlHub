@@ -16,6 +16,7 @@ import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
 import type { StorageSshCredentialNode } from "@/lib/storage/ssh-credentials";
+import { assertStorageAccess } from "@/lib/storage/access-control";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { BusinessError } from "@/lib/errors";
 
@@ -255,7 +256,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
           permission: "storage:write",
           serverIds: [task.serverId],
           writesTo: { storageNodeId: task.server.storageNode.id, relativePath: targetRelativePath },
-        });
+        }, assertStorageAccess);
     if (refusal) {
       const { prisma } = await import("@/lib/db");
       await prisma.downloadTask.updateMany({

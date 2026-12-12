@@ -7,7 +7,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 import { NextResponse } from "next/server";
 
-import { prisma } from "@/lib/db";
+import { resolveSystemUserId } from "@/lib/itsm/inbound-user";
 import { GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-presets";
 import { handleInboundWebhook } from "@/lib/itsm/service";
 import { apiCatch } from "@/lib/http/api-error";
@@ -107,28 +107,6 @@ export async function POST(request: Request, context: RouteContext) {
 	} catch {
 		return NextResponse.json({ error: apiCopy("apiCopy.invalid.json.body.7ea5df57") }, { status: 400 });
 	}
-
-	// System-authored inbound tickets are attributed within the connection's own
-	// tenant boundary: a customer connection uses an active member of that team
-	// (never the platform administrator, whose identity must not leak into tenant
-	// ticket views); platform-level connections (teamId === null) use the earliest
-	// active administrator. Resolved only after signature verification.
-	const resolveSystemUserId = async (teamId: string | null) => {
-		if (teamId) {
-			const teamUser = await prisma.user.findFirst({
-				where: { status: "ACTIVE", teamMembership: { is: { teamId } } },
-				select: { id: true },
-				orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-			});
-			return teamUser?.id ?? null;
-		}
-		const adminRole = await prisma.role.findFirst({ where: { key: "admin" }, select: { id: true } });
-		const systemUser =
-			(adminRole
-				? await prisma.user.findFirst({ where: { status: "ACTIVE", roles: { some: { roleId: adminRole.id } } }, select: { id: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] })
-				: null) ?? (await prisma.user.findFirst({ where: { status: "ACTIVE" }, select: { id: true }, orderBy: [{ createdAt: "asc" }, { id: "asc" }] }));
-		return systemUser?.id ?? null;
-	};
 
 	try {
 		const result = await handleInboundWebhook({

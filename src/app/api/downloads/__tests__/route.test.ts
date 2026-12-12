@@ -908,23 +908,22 @@ describe("/api/downloads", () => {
     expect(listed).toMatchObject({ status: "CANCELLED" });
   });
 
-  it("stores aria2 byte counts as the strings the columns hold, and shows only what was stored", async () => {
-    // Numbers were refused by Prisma on every poll ("Expected String,
-    // provided Int"); the list still showed the new state as if stored.
-    const task = { id: "task_gone", createdBy: "u_1", targetPath: "/srv/cloud/downloads/file.iso", server: { ...serverFixture(), storageNode: { id: "store_1", basePath: "/srv/cloud" } }, status: "RUNNING", aria2Gid: "gid_2", pid: null, category: null, maxSpeedKb: null, totalBytes: null, completedBytes: null, downloadSpeed: null, fileSize: null, isBatch: false, batchUrls: null };
+  it("keeps stored counters as exact decimal strings and serializes BigInts in task and daemon data", async () => {
+    const task = { id: "task_gone", createdBy: "u_1", targetPath: "/srv/cloud/downloads/file.iso", server: serverFixture(),
+      status: "RUNNING", aria2Gid: "gid_2", fileSize: BigInt("9007199254740993") };
     prismaMock.downloadTask.findMany.mockResolvedValueOnce([task]);
-    tellStatusMock.mockResolvedValueOnce({ gid: "gid_2", status: "removed", completedLength: "100", totalLength: "200", downloadSpeed: "0" });
-    getGlobalStatMock.mockResolvedValueOnce({ downloadSpeed: "0" });
+    tellStatusMock.mockResolvedValueOnce({ gid: "gid_2", status: "removed", completedLength: "100", totalLength: "9007199254740993", downloadSpeed: "0" });
+    getGlobalStatMock.mockResolvedValueOnce({ downloadSpeed: BigInt(42) });
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 1 });
-
     const response = await GET(new Request("https://example.com/api/downloads"));
-
     expect(prismaMock.downloadTask.updateMany).toHaveBeenCalledWith({
       where: expect.objectContaining({ id: "task_gone", status: "RUNNING", aria2Gid: "gid_2" }),
-      data: expect.objectContaining({ status: "FAILED", completedBytes: "100", totalBytes: "200", downloadSpeed: "0" }),
+      data: expect.objectContaining({ status: "FAILED", completedBytes: "100", totalBytes: "9007199254740993", downloadSpeed: "0" }),
     });
-    const listed = ((await response.json()) as { tasks: Array<{ id: string; status: string; completedBytes: string | null }> }).tasks.find((row) => row.id === "task_gone");
-    expect(listed).toMatchObject({ status: "FAILED", completedBytes: "100" });
+    await expect(response.json()).resolves.toMatchObject({
+      tasks: [{ id: "task_gone", status: "FAILED", completedBytes: "100", fileSize: "9007199254740993", totalBytes: "9007199254740993" }],
+      globalStat: { downloadSpeed: 42 },
+    });
 
     // A refused write leaves the list showing what the database still says.
     prismaMock.downloadTask.findMany.mockResolvedValueOnce([task]);

@@ -1,8 +1,6 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
-import { prisma } from "@/lib/db";
-import { POST } from "../route-post";
 
 const state = vi.hoisted(() => ({ userId: "", tries: 0 }));
 vi.mock("@/lib/db", async original => {
@@ -24,6 +22,9 @@ vi.mock("@/lib/i18n/translations", () => ({ t: (key: string) => key, getServerLo
 it.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("commits each batch item and its job together when a later enqueue fails", async () => {
   const db = new URL(process.env.DATABASE_URL!);
   if (!["localhost", "127.0.0.1", "[::1]"].includes(db.hostname) || !/audit|test|_ci/.test(db.pathname)) throw new Error("isolated database required");
+  // The fault-injecting $extends mock initializes Prisma as soon as the module is imported.
+  const { prisma } = await import("@/lib/db");
+  const { POST } = await import("../route-post");
   const id = randomUUID();
   state.userId = id;
   await prisma.team.create({ data: { id, name: id, slug: id } });

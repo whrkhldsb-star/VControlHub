@@ -12,7 +12,7 @@ const { prismaMocks, txMocks, loggerMocks, announceMock } = vi.hoisted(() => ({
 	loggerMocks: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock("@/lib/itsm/outbox", () => ({ enqueueTicketEvent: vi.fn() }));
+vi.mock("@/lib/ticket/outbox", () => ({ enqueueTicketEvent: vi.fn() }));
 vi.mock("@/lib/db", () => ({
 	prisma: {
 		ticket: { findMany: prismaMocks.findMany },
@@ -25,7 +25,7 @@ vi.mock("@/lib/notification/service", async (importOriginal) => ({
 	announceStoredNotifications: announceMock,
 }));
 
-import { enqueueTicketEvent } from "@/lib/itsm/outbox";
+import { enqueueTicketEvent } from "@/lib/ticket/outbox";
 import { computeSlaDueAt, escalateBreachedTickets, isSlaBreached, getSlaStatus, SLA_DURATIONS_MS } from "../sla";
 
 describe("ticket SLA service", () => {

@@ -28,7 +28,7 @@ const { db, outbox, guard, audit } = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/db", () => ({ prisma: db, isUniqueViolation: () => false }));
-vi.mock("@/lib/itsm/outbox", () => ({ ...outbox, ITSM_OUTBOUND_JOB_TYPE: "itsm.outbound" }));
+vi.mock("@/lib/ticket/outbox", () => ({ ...outbox, ITSM_OUTBOUND_JOB_TYPE: "itsm.outbound" }));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 	lockForTransaction: vi.fn(async () => undefined),

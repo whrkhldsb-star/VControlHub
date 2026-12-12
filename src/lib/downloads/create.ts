@@ -1,0 +1,234 @@
+import { z } from "zod";
+import { err, ok } from "@/lib/action-result";
+import { auditUserAction } from "@/lib/audit/service";
+import { sessionHasPermission } from "@/lib/auth/authorization";
+import type { SessionPayload } from "@/lib/auth/session";
+import { teamCreateData } from "@/lib/auth/team-scope";
+import { prisma } from "@/lib/db";
+import { NotFoundError } from "@/lib/errors";
+import { getErrorMessage } from "@/lib/http/error-message";
+import { t, type Locale } from "@/lib/i18n/service-translations";
+import { logError } from "@/lib/logging";
+import { STORAGE_ACCESS_DENIED_REASONS, assertStorageAccess, largestAllowedWrite } from "@/lib/storage/access-control";
+import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
+import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { enqueueDownloadExecutionJob } from "./execution-worker";
+import { deriveDownloadFileNameFromUrl, isMagnetLink, normalizeDownloadFileName } from "./helpers";
+import { assertDownloadSourceUrlSafe, type DownloadSourceResolution } from "./source-url";
+import { getDownloadTargetRelativePath, resolveDownloadTargetPath } from "./target-path";
+import { downloadWriteCapacity } from "./write-capacity";
+
+/**
+ * Upper bound for one batch request. Every URL costs a DNS resolution
+ * (assertDownloadSourceUrlSafe), a downloadTask row and a durable job — an
+ * unbounded array would hold the request open arbitrarily long and flood the
+ * job table from a single call. The UI submits batches well below this.
+ */
+const MAX_BATCH_URLS = 50;
+
+export const postDownloadSchema = z.object({
+  url: z.string().url(t("apiDownloads.urlInvalid", "en")),
+  storageNodeId: z.string().min(1).optional(),
+  serverId: z.string().min(1, t("apiDownloads.missingServerId", "en")),
+  targetPath: z.string().min(1, t("apiDownloads.missingTargetPath", "en")),
+  fileName: z.string().optional(),
+  category: z.string().optional(),
+  maxSpeedKb: z.number().int().min(0).max(10_000_000).optional(),
+  isBatch: z.boolean().optional(),
+  batchUrls: z.array(z.string().trim().min(1).max(2048)).max(MAX_BATCH_URLS, "Too many URLs in one batch request").optional(),
+});
+
+/** One job per distinct HTTP URL. A magnet can only run as a single relay task. */
+export function planDownloads(body: z.infer<typeof postDownloadSchema>) {
+  const urls = body.isBatch && body.batchUrls?.length ? Array.from(new Set(body.batchUrls)) : [body.url];
+  const hasMagnet = urls.some(isMagnetLink);
+  if (urls.length > 1 && hasMagnet) return null;
+  return { body, urls, hasMagnet };
+}
+
+export async function createDownloadTasks(
+  session: SessionPayload,
+  { body, urls, hasMagnet }: NonNullable<ReturnType<typeof planDownloads>>,
+  locale: Locale,
+) {
+  const { serverId, targetPath, fileName, category, maxSpeedKb, isBatch, batchUrls } = body;
+  const isHttpBatch = urls.length > 1;
+  const sourceResolutions = new Map<string, DownloadSourceResolution>();
+  // A link stored differently from how it was pasted: a magnet with its unsafe trackers dropped.
+  const storedUrls = new Map<string, string>();
+  for (const url of urls) {
+    const validation = await assertDownloadSourceUrlSafe(url);
+    if (!validation.ok) {
+      return err("INVALID_INPUT", validation.reason);
+    }
+    if (validation.resolution) {
+      sourceResolutions.set(url, validation.resolution);
+    }
+    if (validation.url && validation.url !== url) storedUrls.set(url, validation.url);
+  }
+
+  const server = await prisma.server.findUnique({
+    where: { id: serverId },
+    include: { sshKey: true, storageNode: true, agentFileShares: { orderBy: { storageNodeId: "asc" }, select: { node: true, rootIdentity: true } } },
+  });
+  if (!server) throw new NotFoundError(t("apiDownloads.serverNotFound", locale));
+  const agentDrives = server.managementMode === "AGENT"
+    ? (server.agentFileShares ?? []).map(share => share.node).filter(node =>
+        storageDriverCapabilities[node.driver].serverBinding === "file-share" && node.teamId === server.teamId)
+    : [];
+  const storageNode = body.storageNodeId
+    ? [server.storageNode, ...agentDrives].find(node => node?.id === body.storageNodeId)
+    : server.storageNode ?? (agentDrives.length === 1 ? agentDrives[0] : null);
+  if (!storageNode) {
+    return err("INVALID_INPUT", t(agentDrives.length ? "apiDownloads.selectDrive" : "apiDownloads.serverMissingStorage", locale));
+  }
+  const isFileShare = storageDriverCapabilities[storageNode.driver].serverBinding === "file-share";
+  if (!isFileShare && !server.sshKey && !server.password && (server.managementMode !== "AGENT" || hasMagnet))
+    return err("INVALID_INPUT", t("apiDownloads.serverMissingCredentials", locale));
+
+  let resolvedTargetPath: string;
+  let targetRelativePath: string;
+  try {
+    resolvedTargetPath = resolveDownloadTargetPath(
+      storageNode.basePath,
+      targetPath,
+      // Without storage:manage-node the page shows (and sends back) paths inside the node, e.g. "/movies".
+      { nodeRelative: !sessionHasPermission(session, "storage:manage-node") },
+    );
+    targetRelativePath = getDownloadTargetRelativePath(
+      storageNode.basePath,
+      resolvedTargetPath,
+    );
+  } catch (error) {
+    return err("INVALID_INPUT", getErrorMessage(error, t("apiDownloads.invalidTargetPath", locale)));
+  }
+
+  const accessDecision = await assertStorageAccess({
+    session,
+    storageNodeId: storageNode.id,
+    relativePath: targetRelativePath,
+    operation: "write",
+  });
+  if (!accessDecision.allowed) {
+    return err("FORBIDDEN", storageAccessDeniedCopy(accessDecision.reason, locale));
+  }
+  let safeFileName: string | null;
+  try {
+    safeFileName = normalizeDownloadFileName(fileName);
+  } catch (error) {
+    return err("INVALID_INPUT", getErrorMessage(error, t("apiDownloads.invalidFileName", locale)));
+  }
+
+  const relayMode = hasMagnet || isFileShare;
+
+  for (const taskUrl of urls) {
+    const name = (!isHttpBatch && safeFileName) || (isMagnetLink(taskUrl) ? null : deriveDownloadFileNameFromUrl(taskUrl) || "download");
+    // The size is only known as the download runs, where the worker holds
+    // it to these limits; a destination with no room at all is refused now.
+    const capacity = await downloadWriteCapacity({
+      session,
+      storageNodeId: storageNode.id,
+      relativePath: targetRelativePath,
+    }, name);
+    if (largestAllowedWrite(capacity) === BigInt(0) && !("replacing" in capacity)) {
+      return err("FORBIDDEN", storageAccessDeniedCopy(STORAGE_ACCESS_DENIED_REASONS.quotaExceeded, locale));
+    }
+  }
+  // A download lands on exactly one server, so in the all-customers view it is recorded under that
+  // server's customer instead of asking for one to be chosen first. A server without a customer still
+  // needs the choice (teamCreateData refuses).
+  const downloadTeamId = session.currentTeamId ?? server.teamId ?? teamCreateData(session).teamId ?? null;
+
+  const agentRootIdentity = server.agentFileShares?.find(share => share.node.id === storageNode.id)?.rootIdentity;
+  if (isFileShare && !agentRootIdentity?.startsWith("v2:")) {
+    return err("CONFLICT", t("backend.fileAgent.unavailable", locale));
+  }
+  const createdTaskIds: string[] = [];
+  // Each URL commits its task and executor together. Earlier batch items keep their own jobs.
+  let dispatchError: string | null = null;
+
+  for (const taskUrl of urls) {
+    const taskFileName = isHttpBatch ? null : safeFileName;
+    let task;
+    try {
+      task = await prisma.$transaction(async tx => {
+        const row = await tx.downloadTask.create({
+          data: {
+            url: storedUrls.get(taskUrl) ?? taskUrl,
+            serverId,
+            ...(isFileShare ? { agentStorageNodeId: storageNode.id, agentRootIdentity } : { directStorageNodeId: storageNode.id }),
+            targetPath: resolvedTargetPath,
+            fileName: taskFileName,
+            status: "PENDING",
+            progress: relayMode ? t("apiDownloads.progressRelay", locale) : t("apiDownloads.progressDirect", locale),
+            relayMode,
+            createdBy: session.userId,
+            category: category || null,
+            maxSpeedKb: maxSpeedKb || null,
+            isBatch: isBatch ?? false,
+            batchUrls:
+              isBatch && batchUrls?.length
+                ? JSON.stringify(batchUrls)
+                : JSON.stringify([]),
+            teamId: downloadTeamId,
+          },
+        });
+        await enqueueDownloadExecutionJob({
+          mode: relayMode ? "aria2_relay" : "direct", taskId: row.id, userId: session.userId,
+          teamId: downloadTeamId, storageNodeId: storageNode.id, sourceResolution: sourceResolutions.get(taskUrl),
+        }, tx);
+        return row;
+      });
+      createdTaskIds.push(task.id);
+      const { publishOperationTasksUpdated } = await import("@/lib/ws/operation-task-events");
+      publishOperationTasksUpdated({
+        source: "download",
+        teamId: downloadTeamId,
+        ownerUserId: session.userId,
+        storageNodeId: storageNode.id,
+        targetPath: targetRelativePath,
+      });
+    } catch (error) {
+      dispatchError = getErrorMessage(error, t("apiDownloads.enqueueFailed", locale));
+      logError("[DownloadAPI] Download transaction failed", error);
+      break;
+    }
+
+    await auditUserAction(session.userId, "download.create", {
+      url: storedUrls.get(taskUrl) ?? taskUrl,
+      serverId,
+      targetPath: resolvedTargetPath,
+      taskId: task.id,
+      relayMode,
+      category: category ?? "",
+      isBatch: isBatch ?? false,
+    }, undefined, downloadTeamId);
+  }
+
+  if (dispatchError) {
+    await auditUserAction(session.userId, "download.dispatch_failed", {
+      taskId: null,
+      taskIds: [],
+      succeededTaskIds: createdTaskIds,
+      errorMessage: dispatchError,
+      relayMode,
+      isBatch: isBatch ?? false,
+    }, undefined, downloadTeamId);
+    const message = t("apiDownloads.createFailedWithMessage", locale, { message: dispatchError });
+    return err("INTERNAL_ERROR", message, {
+      error: message,
+      code: "DOWNLOAD_DISPATCH_FAILED",
+      taskIds: [],
+      succeededTaskIds: createdTaskIds,
+      remainingUrls: urls.slice(createdTaskIds.length),
+    });
+  }
+
+  return ok({
+    success: true,
+    taskId: createdTaskIds[0],
+    taskIds: createdTaskIds,
+    count: createdTaskIds.length,
+    relayMode,
+  });
+}

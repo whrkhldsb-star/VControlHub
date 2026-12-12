@@ -5,7 +5,7 @@ import { prisma } from "@/lib/db";
 import { historyQuery, historyPage, type HistoryCursor } from "./history-page";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { lockTicket, withTicketTransaction } from "./transaction";
-import { enqueueTicketEvent } from "@/lib/itsm/outbox";
+import { enqueueTicketEvent } from "./outbox";
 import type { Prisma } from "@prisma/client";
 import { serverTeamWhere, teamCreateData, teamWhere } from "@/lib/auth/team-scope";
 import type { Permission, RoleKey } from "@/lib/auth/rbac";
