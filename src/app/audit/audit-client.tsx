@@ -3,45 +3,20 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { api, apiRequest } from "@/lib/http/api-client";
-import { EmptyState, ListPanel, Toolbar } from "@/components/page-shell";
+import { Toolbar } from "@/components/page-shell";
 import { Chip, CONTROL_CLASS, Notice } from "@/components/ui-primitives";
-import { SkeletonList } from "@/components/skeleton";
 import { Pagination } from "@/components/pagination";
-import { formatDateTime, formatShortDate, formatShortTime } from "@/lib/datetime/format";
 import { APP_TIME_ZONE, wallClockInAppTimeZone, zonedDateTimeToDate } from "@/lib/datetime/time-zone";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
-import { formatAuditDetail, formatAuditDetailValue } from "@/lib/audit/detail-format";
 import { AUDIT_EXPORT_MAX_ROWS } from "@/lib/audit/filters";
-import { Dialog } from "@/components/ui/dialog";
-import { KeyValueList } from "@/components/ui/key-value";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ActionButton } from "@/components/action-button";
-import { AuditChainDrawer } from "@/components/audit-chain-drawer";
-import { StatusBadge } from "@/components/status-badge";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
 import { isImeComposition } from "@/lib/ui/keyboard";
-
-import { ArrowDown, ArrowUp, Download, X } from "@/components/icons";
-type AuditLog = {
-  id: string;
-  actorType: string;
-  actorId: string | null;
-  action: string;
-  severity: string;
-  detail: Record<string, unknown>;
-  createdAt: string;
-  actor: { username: string; displayName: string | null } | null;
-};
-
-type AuditListResponse = {
-  logs: AuditLog[];
-  total: number;
-  page: number;
-  pageSize: number;
-  totalPages: number;
-};
+import { Download, X } from "@/components/icons";
+import { AuditResults, enumLabel, formatAction, type AuditListResponse, type SortColumn } from "./audit-results";
 
 type AuditLogClientProps = {
   initialActionFilter?: string;
@@ -56,10 +31,6 @@ const SEARCH_DEBOUNCE_MS = 350;
 /** The actions the type filter lists; any other value in the URL gets an option of its own. */
 // Values are the action names the system writes: "auth.login" was never written, so that filter was always empty.
 const KNOWN_ACTION_OPTIONS = ["auth.login_password_ok", "auth.login_failed", "auth.password_change", "storage.file_delete", "server.create", "command.execute", "download.create"];
-
-function SortArrow({ dir }: { dir: string }) {
-  return dir === "asc" ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />;
-}
 
 function wallTime(date: Date): number {
   const { year, month, day, hour, minute, second } = wallClockInAppTimeZone(date, APP_TIME_ZONE);
@@ -111,64 +82,6 @@ function attachmentName(disposition: string | null, fallback: string): string {
   return /filename="?([^";]+)"?/.exec(disposition ?? "")?.[1] ?? fallback;
 }
 
-function extractCommandRequestId(detail: Record<string, unknown> | null | undefined): string | null {
-  if (!detail || typeof detail !== "object") return null;
-  const raw = detail.commandRequestId;
-  return typeof raw === "string" && raw.trim() ? raw.trim() : null;
-}
-
-/** The detail on one line, which opens the whole record: the line is cut off at the column's width. */
-function DetailCell({ log, label, onOpen }: { log: AuditLog; label: string; onOpen: (log: AuditLog) => void }) {
-  return (
-    <button
-      type="button"
-      onClick={() => onOpen(log)}
-      aria-label={label}
-      title={label}
-      className="block min-w-0 max-w-full truncate rounded-sm text-left font-mono text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
-    >
-      {formatAuditDetail(log.detail) || label}
-    </button>
-  );
-}
-
-function severityTone(severity: string):"accent" |"warning" |"danger" {
-  const tones: Record<string,"accent" |"warning" |"danger"> = {
-    INFO:"accent",
-    WARNING:"warning",
-    CRITICAL:"danger",
-  };
-  return tones[severity] ?? tones.INFO!;
-}
-
-function enumLabel(t: (k: string) => string, prefix: string, value: string): string {
-  const key = `${prefix}.${value}`;
-  const translated = t(key);
-  return translated === key ? value : translated;
-}
-
-function formatAction(action: string, t: (k: string, vars?: Record<string, string | number>) => string): string {
-  // Historical action aliases that do not match audit.action.<action> keys 1:1.
-  const aliases: Record<string, string> = {
-    "user.login": "auth.login",
-    "alert.evaluate": "alert_rule.evaluate",
-  };
-  const key = `audit.action.${aliases[action] ?? action}`;
-  const translated = t(key);
-  return translated !== key ? translated : action;
-}
-
-
-/**
- * The name of a detail field as people read it ("IP address", not "ip"); a field without one keeps its key,
- * which stays in the tooltip either way so the raw record can still be matched.
- */
-function detailLabel(key: string, t: (k: string) => string) {
-  const labelKey = `audit.detailKey.${key}`;
-  const label = t(labelKey);
-  return label === labelKey ? key : <span title={key}>{label}</span>;
-}
-
 export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps) {
   const { t, locale } = useI18n();
   const { state: urlState, setField: setUrlField, patch: patchUrl } = useUrlQueryState({
@@ -204,11 +117,9 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
   const setSearchQuery = (value: string) => {
     patchUrl({ q: value, page: "1" });
   };
-  type SortColumn = "time" | "actor" | "action";
   const sortColumn: SortColumn =
     urlState.sort === "actor" || urlState.sort === "action" ? urlState.sort : "time";
   const sortDir = urlState.dir === "asc" ? "asc" : "desc";
-  const ariaSort = (column: SortColumn) => (column === sortColumn ? (sortDir === "asc" ? "ascending" : "descending") : "none");
   const toggleSort = (column: SortColumn) => {
     patchUrl({
       sort: column,
@@ -220,9 +131,6 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
   };
   // The input stays fully controlled; only the query the fetcher reads lags.
   const [debouncedSearch, setDebouncedSearch] = useState(searchQuery);
-  // The record whose whole content is open in the dialog.
-  const [openLog, setOpenLog] = useState<AuditLog | null>(null);
-  const [chainCommandId, setChainCommandId] = useState<string | null>(null);
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(searchQuery), SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
@@ -287,27 +195,6 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
       setExporting(false);
     }
   };
-  const filterByActor = (log: AuditLog) => {
-    if (!log.actorId) return;
-    patchUrl({ actorId: log.actorId, actorName: log.actor ? (log.actor.displayName ?? log.actor.username) : log.actorId, page: "1" });
-    setOpenLog(null);
-  };
-  // A filter that matched nothing is not an empty log: say which, and offer the way back.
-  const emptyState = hasFilters ? (
-    <EmptyState
-      title={t("audit.emptyFiltered")}
-      text={t("audit.emptyFilteredHint")}
-      action={<ActionButton size="sm" variant="secondary" onClick={clearFilters}>{t("audit.clearFilters")}</ActionButton>}
-    />
-  ) : (
-    <EmptyState title={t("audit.emptyTitle")} text={t("audit.empty")} />
-  );
-  // A failed first load is a notice with a retry, with no "nothing here" under it.
-  const loadFailure = (
-    <div className="p-4">
-      <Notice tone="danger" action={{ label: t("common.retry"), onClick: fetchLogs }}>{error ?? t("audit.load-error")}</Notice>
-    </div>
-  );
 
   return (
     <div>
@@ -465,199 +352,18 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
         <Notice tone="danger" className="mb-4" action={{ label: t("common.retry"), onClick: fetchLogs }}>{error}</Notice>
       ) : null}
 
-      <div id="audit-results" tabIndex={-1} aria-label={t("audit.details")} className="scroll-mt-24">
-      {!invalidWindow && <ListPanel title={t("audit.details")} count={data?.total ?? (loading ?"…" : 0)}>
-        {/* Said once for both layouts below. */}
-        {!loading && error && !data ? loadFailure : null}
-        {/* Desktop: a grid of divs, given table roles so a screen reader can move by row and column. */}
-        <div className="hidden xl:block" role="table" aria-label={t("audit.details")}>
-          <div role="row" className="grid grid-cols-[140px_100px_120px_minmax(0,1.5fr)_minmax(0,2fr)_160px] gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-elevated)] px-4 py-3 text-xs text-[var(--text-muted)]">
-            <div role="columnheader" aria-sort={ariaSort("time")}>
-              <button
-                type="button"
-                onClick={() => toggleSort("time")}
-                aria-label={t("audit.sort.time")}
-                className={`flex items-center gap-1 text-left font-medium transition hover:text-[var(--text-secondary)] ${sortColumn === "time" ? "text-[var(--text-secondary)]" : ""}`}
-              >
-                {t("audit.header.time")}
-                {sortColumn === "time" ? <SortArrow dir={sortDir} /> : null}
-              </button>
-            </div>
-            <div role="columnheader">{t("audit.header.level")}</div>
-            <div role="columnheader" aria-sort={ariaSort("action")}>
-              <button
-                type="button"
-                onClick={() => toggleSort("action")}
-                aria-label={t("audit.sort.action")}
-                className={`flex items-center gap-1 text-left font-medium transition hover:text-[var(--text-secondary)] ${sortColumn === "action" ? "text-[var(--text-secondary)]" : ""}`}
-              >
-                {t("audit.header.type")}
-                {sortColumn === "action" ? <SortArrow dir={sortDir} /> : null}
-              </button>
-            </div>
-            <div role="columnheader" aria-sort={ariaSort("actor")}>
-              <button
-                type="button"
-                onClick={() => toggleSort("actor")}
-                aria-label={t("audit.sort.actor")}
-                className={`flex items-center gap-1 text-left font-medium transition hover:text-[var(--text-secondary)] ${sortColumn === "actor" ? "text-[var(--text-secondary)]" : ""}`}
-              >
-                {t("audit.header.actor")}
-                {sortColumn === "actor" ? <SortArrow dir={sortDir} /> : null}
-              </button>
-            </div>
-            <div role="columnheader">{t("audit.details")}</div>
-            <div role="columnheader">{t("audit.source")}</div>
-          </div>
-          <div className="divide-y divide-[var(--border-subtle)]" role={data && data.logs.length > 0 && !loading ? "rowgroup" : undefined}>
-            {loading ? (
-              <div className="p-4" aria-busy="true" aria-live="polite">
-                <span className="sr-only">{t("audit.loading")}</span>
-                <SkeletonList count={6} />
-              </div>
-            ) : error && !data ? null : !data || data.logs.length === 0 ? (
-              emptyState
-            ) : (
-              data.logs.map((log) => (
-                <div key={log.id} role="row" className="grid grid-cols-[140px_100px_120px_minmax(0,1.5fr)_minmax(0,2fr)_160px] items-center gap-4 px-4 py-3 text-sm">
-                  <div role="cell" className="text-xs text-[var(--text-muted)]">
-                    {`${formatShortDate(log.createdAt, locale)} ${formatShortTime(log.createdAt, locale)}`}
-                  </div>
-                  <div role="cell">
-                    <StatusBadge tone={severityTone(log.severity)} size="sm">
-                      {enumLabel(t, "audit.severity", log.severity)}
-                    </StatusBadge>
-                  </div>
-                  <div role="cell" className="text-[var(--text-primary)]">{formatAction(log.action, t)}</div>
-                  <div role="cell" className="text-[var(--text-secondary)] truncate">
-                    {log.actor ? (log.actor.displayName ?? log.actor.username) : enumLabel(t, "audit.actorType", log.actorType)}
-                  </div>
-                  <div role="cell" className="min-w-0">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="min-w-0 flex-1">
-                        <DetailCell log={log} label={t("audit.viewRecord")} onOpen={setOpenLog} />
-                      </div>
-                      {extractCommandRequestId(log.detail) ? (
-                        <button
-                          type="button"
-                          onClick={() => setChainCommandId(extractCommandRequestId(log.detail))}
-                          className="shrink-0 text-xs font-medium text-[var(--accent)] hover:underline"
-                        >
-                          {t("audit.chain.openButton")}
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                  <div role="cell" className="text-xs text-[var(--text-muted)]">{enumLabel(t, "audit.actorType", log.actorType)}</div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-
-        {/* Mobile */}
-        <div className="divide-y divide-[var(--border-subtle)] xl:hidden">
-          {loading ? (
-            <div className="p-4" aria-busy="true" aria-live="polite">
-              <span className="sr-only">{t("audit.loading")}</span>
-              <SkeletonList count={5} />
-            </div>
-          ) : error && !data ? null : !data || data.logs.length === 0 ? (
-            emptyState
-          ) : (
-            data.logs.map((log) => (
-              <div key={log.id} className="px-4 py-3 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--text-primary)] text-sm">{formatAction(log.action, t)}</span>
-                  <StatusBadge tone={severityTone(log.severity)} size="sm">
-                    {enumLabel(t, "audit.severity", log.severity)}
-                  </StatusBadge>
-                </div>
-                <div className="text-xs text-[var(--text-muted)]">
-                  {log.actor ? (log.actor.displayName ?? log.actor.username) : enumLabel(t, "audit.actorType", log.actorType)} · {formatDateTime(log.createdAt, locale)}
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <DetailCell log={log} label={t("audit.viewRecord")} onOpen={setOpenLog} />
-                  </div>
-                  {extractCommandRequestId(log.detail) ? (
-                    <button
-                      type="button"
-                      onClick={() => setChainCommandId(extractCommandRequestId(log.detail))}
-                      className="shrink-0 text-xs font-medium text-[var(--accent)] hover:underline"
-                    >
-                      {t("audit.chain.openButton")}
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </ListPanel>}</div>
-
-      <Dialog
-        size="lg"
-        open={openLog !== null}
-        onClose={() => setOpenLog(null)}
-        title={openLog ? formatAction(openLog.action, t) : ""}
-        description={openLog ? formatDateTime(openLog.createdAt, locale) : undefined}
-        footer={
-          openLog && (openLog.actorId || extractCommandRequestId(openLog.detail)) ? (
-            <>
-              {openLog.actorId ? (
-                // From one entry to everything the same account did: the list had no way to narrow to an actor.
-                <ActionButton variant="secondary" onClick={() => filterByActor(openLog)}>
-                  {t("audit.filter.onlyThisActor")}
-                </ActionButton>
-              ) : null}
-              {extractCommandRequestId(openLog.detail) ? (
-                <ActionButton
-                  variant="secondary"
-                  onClick={() => {
-                    const targetId = extractCommandRequestId(openLog.detail);
-                    setOpenLog(null);
-                    if (targetId) setChainCommandId(targetId);
-                  }}
-                >
-                  {t("audit.chain.openButton")}
-                </ActionButton>
-              ) : null}
-            </>
-          ) : undefined
-        }
-      >
-        {openLog ? (
-          <div className="flex flex-col gap-4">
-            <KeyValueList
-              columns={2}
-              items={[
-                { label: t("audit.header.level"), value: <StatusBadge tone={severityTone(openLog.severity)} size="sm">{enumLabel(t, "audit.severity", openLog.severity)}</StatusBadge> },
-                { label: t("audit.source"), value: enumLabel(t, "audit.actorType", openLog.actorType) },
-                { label: t("audit.header.actor"), value: openLog.actor ? (openLog.actor.displayName ?? openLog.actor.username) : null },
-                { label: t("audit.record.action"), value: openLog.action, mono: true },
-              ]}
-            />
-            <section aria-label={t("audit.details")}>
-              <h3 className="ui-title-caption mb-2">{t("audit.details")}</h3>
-              {Object.keys(openLog.detail ?? {}).length === 0 ? (
-                <p className="text-sm text-[var(--text-muted)]">{t("audit.record.noDetail")}</p>
-              ) : (
-                <div data-inset className="p-3">
-                  <KeyValueList
-                    items={Object.entries(openLog.detail).map(([key, value]) => ({ key, label: detailLabel(key, t), value: formatAuditDetailValue(value), mono: true, wide: true }))}
-                  />
-                </div>
-              )}
-            </section>
-          </div>
-        ) : null}
-      </Dialog>
-
-      <AuditChainDrawer
-        commandRequestId={chainCommandId}
-        open={chainCommandId !== null}
-        onClose={() => setChainCommandId(null)}
+      <AuditResults
+        data={data}
+        loading={loading}
+        error={error}
+        fetchLogs={fetchLogs}
+        invalidWindow={invalidWindow}
+        hasFilters={hasFilters}
+        clearFilters={clearFilters}
+        sortColumn={sortColumn}
+        sortDir={sortDir}
+        toggleSort={toggleSort}
+        onFilterByActor={(actorId, actorName) => patchUrl({ actorId, actorName, page: "1" })}
       />
 
       {/* Pagination — server-side; keep hidden on single pages as before */}

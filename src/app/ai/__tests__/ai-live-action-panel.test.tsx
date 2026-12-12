@@ -6,7 +6,8 @@ import { AiLiveActionPanel } from "../ai-live-action-panel";
 import { AiMessageList } from "../ai-message-list";
 import type { HostedActionLive, HostedActionLiveTarget, Message, StreamStep } from "../ai-types";
 import type { TrackedAction } from "../hooks/use-hosted-action-tracker";
-vi.mock("../../requests/actions", () => ({ reviewCommandAction: vi.fn() }));
+
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 
 const live = (status: HostedActionLive["action"]["status"], target: Partial<HostedActionLiveTarget> = {}): HostedActionLive => ({
 	action: { id: "act-1", status, commandRequestId: "cmd-1" },

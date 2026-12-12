@@ -57,7 +57,13 @@ describe("1A the AI workspace fits the viewport and scrolls only its transcript"
   });
 
   it("never calls scrollIntoView in the AI page: the transcript scrolls its own viewport", () => {
-    for (const file of ["src/app/ai/ai-client.tsx", "src/app/ai/ai-message-list.tsx", "src/app/ai/ai-tool-approval-card.tsx"]) {
+    for (const file of [
+      "src/app/ai/ai-client.tsx",
+      "src/app/ai/ai-message-list.tsx",
+      "src/app/ai/ai-message-content.tsx",
+      "src/app/ai/ai-message-actions.tsx",
+      "src/app/ai/ai-tool-approval-card.tsx",
+    ]) {
       const code = read(file).replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
       expect(code, file).not.toMatch(/\.scrollIntoView\s*\(/);
     }
@@ -178,7 +184,7 @@ describe("S1 shard 1 polish on this HEAD", () => {
   });
 
   it("shows an executed command as a readable receipt above the raw result", () => {
-    const list = read("src/app/ai/ai-message-list.tsx");
+    const list = read("src/app/ai/ai-message-actions.tsx");
     expect(list).toMatch(/data-action-summary="" data-inset=""/);
     expect(list).toMatch(/<Badge tone=\{exitCode === 0 \? "success" : "danger"\} data-exit-code=\{exitCode\}>/);
     expect(list).toMatch(/data-action-command=""/);
