@@ -6,9 +6,7 @@ import React from "react";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ToastProvider } from "@/components/toast-provider";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 
 vi.mock("@/lib/auth/require-session", () => ({
   requireSession: vi.fn().mockResolvedValue({
@@ -56,11 +54,11 @@ vi.mock("@/lib/deployment/service", async (original) => ({
 const { loadTargets } = vi.hoisted(() => ({ loadTargets: vi.fn() }));
 vi.mock("@/app/servers/inventory-actions", () => ({ loadServerOperationTargets: loadTargets }));
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { listDeploymentRuns } from "@/lib/deployment/service";
 import DeploymentsPage from "../page";
 
-const csrfFetchMock = vi.mocked(csrfFetch);
+const postMock = vi.mocked(api.post);
 const listDeploymentRunsMock = vi.mocked(listDeploymentRuns);
 
 const wrap = (ui: React.ReactNode) =>
@@ -86,8 +84,8 @@ const sampleExport = {
 describe("DeploymentsPage deploy-export panel", () => {
   beforeEach(() => {
     loadTargets.mockReset().mockResolvedValue({ rows: [], total: 0, enabledCount: 0, page: 1, pageSize: 24 });
-    csrfFetchMock.mockReset();
-    csrfFetchMock.mockResolvedValue(sampleExport);
+    postMock.mockReset();
+    postMock.mockResolvedValue(sampleExport);
     listDeploymentRunsMock.mockReset();
     listDeploymentRunsMock.mockResolvedValue([]);
   });
@@ -102,12 +100,9 @@ describe("DeploymentsPage deploy-export panel", () => {
     await user.type(screen.getByLabelText("应用标识"), " VControlHub ");
     await user.click(screen.getByRole("button", { name: "生成导出包" }));
 
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith(
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith(
       "/api/deploy-export",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ domain: "console.example.test", appName: "vcontrolhub" }),
-      }),
+      { domain: "console.example.test", appName: "vcontrolhub" },
     ));
     expect(await screen.findByText("vcontrolhub-portable")).toBeInTheDocument();
 
@@ -191,14 +186,16 @@ describe("DeploymentsPage deploy-export panel", () => {
       rollbackAttempts: [],
       errorMessage: null,
     }] as unknown as Awaited<ReturnType<typeof listDeploymentRuns>>);
-    csrfFetchMock.mockResolvedValue({});
+    postMock.mockResolvedValue({});
 
     wrap(await DeploymentsPage({ searchParams: Promise.resolve({}) }));
 
     await user.click(screen.getByRole("button", { name: "按此记录重发" }));
     await user.click(screen.getByRole("button", { name: "确认重发" }));
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/deployments", expect.anything()));
-    const body = JSON.parse(String(csrfFetchMock.mock.calls.find((call) => call[0] === "/api/deployments")![1]!.body)) as { reason: string };
+    await waitFor(() => expect(postMock).toHaveBeenCalledWith("/api/deployments", expect.any(String), expect.objectContaining({
+      headers: { "Idempotency-Key": expect.any(String) },
+    })));
+    const body = JSON.parse(String(postMock.mock.calls.find(([url]) => url === "/api/deployments")?.[1])) as { reason: string };
     expect(body.reason).toBe(`回退重发：${name}`);
   });
 

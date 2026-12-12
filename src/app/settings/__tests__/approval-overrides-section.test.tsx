@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 
 import { ApiError } from "@/lib/http/api-client-error";
 import { ApprovalOverridesSection, draftRelaxes, type ApprovalOverridesList } from "../approval-overrides-section";
@@ -35,23 +35,18 @@ function list(overrides: Partial<ApprovalOverridesList> = {}): ApprovalOverrides
   };
 }
 
-function respond(map: Record<string, unknown | ((init: RequestInit | undefined) => unknown)>) {
-  fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-    if (typeof url !== "string") return {};
-    const key = `${init?.method ?? "GET"} ${url}`;
-    const handler = map[key];
-    if (handler === undefined) throw new Error(`unexpected ${key}`);
-    return typeof handler === "function" ? (handler as (init: RequestInit | undefined) => unknown)(init) : handler;
-  });
-}
-
 describe("ApprovalOverridesSection", () => {
-  beforeEach(() => fetchMock.mockReset());
+  beforeEach(() => {
+    api.get.mockReset().mockResolvedValue(list());
+    api.post.mockReset();
+    api.patch.mockReset();
+    api.delete.mockReset();
+  });
 
   it("lists rules with inherited fields and a relax warning", async () => {
-    respond({ "GET /api/settings/approval-overrides": list() });
     render(<ApprovalOverridesSection />);
     const rule = await screen.findByText("Customer: Acme");
+    expect(api.get).toHaveBeenCalledWith("/api/settings/approval-overrides", expect.objectContaining({ signal: expect.any(AbortSignal) }));
     const row = rule.closest("li")!;
     expect(within(row).getByText("Relaxes 1 field")).toBeInTheDocument();
     expect(row.querySelector("[data-field='aiCommandApprovalPolicy'] dd")).toHaveTextContent("Inherit platform default");
@@ -62,11 +57,8 @@ describe("ApprovalOverridesSection", () => {
   });
 
   it("creates a tag rule, keeping AI ceilings tighten-only and never relaxing deployment for a tag", async () => {
-    const posted: unknown[] = [];
-    respond({
-      "GET /api/settings/approval-overrides": list({ overrides: [] }),
-      "POST /api/settings/approval-overrides": (init: RequestInit | undefined) => { posted.push(JSON.parse(String(init?.body))); return { override: {} }; },
-    });
+    api.get.mockResolvedValue(list({ overrides: [] }));
+    api.post.mockResolvedValue({ override: {} });
     render(<ApprovalOverridesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
     const form = screen.getByRole("form", { name: "New approval policy rule" });
@@ -82,39 +74,30 @@ describe("ApprovalOverridesSection", () => {
     expect([...(within(form).getByLabelText(/^Allow critical actions in full auto/) as HTMLSelectElement).options].map((option) => option.value)).toEqual(["", "false"]);
     fireEvent.change(ceiling, { target: { value: "confirm" } });
     fireEvent.click(within(form).getByRole("button", { name: "Create rule" }));
-    await waitFor(() => expect(posted).toHaveLength(1));
-    expect(posted[0]).toEqual({
+    await waitFor(() => expect(api.post).toHaveBeenCalledOnce());
+    expect(api.post).toHaveBeenCalledWith("/api/settings/approval-overrides", {
       teamId: null, serverTag: "prod", commandApprovalPolicy: null, aiCommandApprovalPolicy: null, deployApprovalPolicy: null,
       aiMaxAutomationMode: "confirm", aiFullAutoAllowCritical: null, description: null, enabled: true,
     });
   });
 
   it("refuses an empty rule before sending it", async () => {
-    respond({ "GET /api/settings/approval-overrides": list({ overrides: [] }) });
+    api.get.mockResolvedValue(list({ overrides: [] }));
     render(<ApprovalOverridesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
     const form = screen.getByRole("form", { name: "New approval policy rule" });
     fireEvent.change(within(form).getByLabelText("Customer"), { target: { value: "team_b" } });
     fireEvent.click(within(form).getByRole("button", { name: "Create rule" }));
     expect(await within(form).findByText(/Set at least one field/)).toBeInTheDocument();
-    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it("warns before saving a relaxing edit, sends the version it started from, and keeps the draft beside the latest values on a 409", async () => {
-    const patches: unknown[] = [];
-    let reads = 0;
-    respond({
-      "GET /api/settings/approval-overrides": () => {
-        reads += 1;
-        // Someone else saved version 4 meanwhile.
-        return reads === 1 ? list() : list({ overrides: [{ ...list().overrides[0]!, version: 4, aiMaxAutomationMode: "plan", description: "Changed elsewhere" }] });
-      },
-      "PATCH /api/settings/approval-overrides/rule_1": (init: RequestInit | undefined) => {
-        patches.push(JSON.parse(String(init?.body)));
-        if (patches.length === 1) throw new ApiError(409, { message: "version_conflict" });
-        return { override: {} };
-      },
-    });
+    // Someone else saved version 4 meanwhile.
+    api.get.mockResolvedValueOnce(list()).mockResolvedValue(list({
+      overrides: [{ ...list().overrides[0]!, version: 4, aiMaxAutomationMode: "plan", description: "Changed elsewhere" }],
+    }));
+    api.patch.mockRejectedValueOnce(new ApiError(409, { message: "version_conflict" })).mockResolvedValue({ override: {} });
     render(<ApprovalOverridesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     let form = screen.getByRole("form", { name: "Edit approval policy rule" });
@@ -128,30 +111,25 @@ describe("ApprovalOverridesSection", () => {
     expect(conflict.querySelector("[data-field='aiMaxAutomationMode'] dd")).toHaveTextContent("Manual (read-only)");
     form = screen.getByRole("form", { name: "Edit approval policy rule" });
     expect(within(form).getByLabelText("Note (optional)")).toHaveValue("Mine");
-    expect(patches[0]).toMatchObject({ expectedVersion: 3, teamId: "team_a", commandApprovalPolicy: "never" });
+    expect(api.patch).toHaveBeenNthCalledWith(1, "/api/settings/approval-overrides/rule_1", expect.objectContaining({
+      expectedVersion: 3, teamId: "team_a", commandApprovalPolicy: "never",
+    }));
     // Saving is held until the administrator decides; keeping the draft takes the new version.
     expect(within(form).getByRole("button", { name: "Save rule" })).toBeDisabled();
     fireEvent.click(within(conflict).getByRole("button", { name: "Keep my changes" }));
     fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
-    await waitFor(() => expect(patches).toHaveLength(2));
-    expect(patches[1]).toMatchObject({ expectedVersion: 4, description: "Mine" });
+    await waitFor(() => expect(api.patch).toHaveBeenCalledTimes(2));
+    expect(api.patch).toHaveBeenNthCalledWith(2, "/api/settings/approval-overrides/rule_1", expect.objectContaining({ expectedVersion: 4, description: "Mine" }));
   });
 
   it("says the scope is taken when an edit moves a rule onto another rule's scope, without a version conflict", async () => {
-    const patches: unknown[] = [];
-    respond({
-      "GET /api/settings/approval-overrides": list(),
-      "PATCH /api/settings/approval-overrides/rule_1": (init: RequestInit | undefined) => {
-        patches.push(JSON.parse(String(init?.body)));
-        throw new ApiError(409, { message: "scope_exists" });
-      },
-    });
+    api.patch.mockRejectedValue(new ApiError(409, { message: "scope_exists" }));
     render(<ApprovalOverridesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: "Edit approval policy rule" });
     fireEvent.change(within(form).getByLabelText("Customer"), { target: { value: "team_b" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save rule" }));
-    await waitFor(() => expect(patches).toHaveLength(1));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledOnce());
     expect(await within(form).findByText(/A rule for this customer \/ tag already exists/)).toBeInTheDocument();
     expect(screen.queryByTestId("approval-override-conflict")).not.toBeInTheDocument();
     // Nothing to decide about: the draft can be changed and saved again at once.
@@ -159,7 +137,6 @@ describe("ApprovalOverridesSection", () => {
   });
 
   it("asks before a Cancel throws an edited draft away", async () => {
-    respond({ "GET /api/settings/approval-overrides": list() });
     render(<ApprovalOverridesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     const form = screen.getByRole("form", { name: "Edit approval policy rule" });
@@ -174,16 +151,14 @@ describe("ApprovalOverridesSection", () => {
   });
 
   it("deletes with the expected version after an explicit confirmation", async () => {
-    const deletes: unknown[] = [];
-    respond({
-      "GET /api/settings/approval-overrides": list(),
-      "DELETE /api/settings/approval-overrides/rule_1": (init: RequestInit | undefined) => { deletes.push(JSON.parse(String(init?.body))); return { deleted: true }; },
-    });
+    api.delete.mockResolvedValue({ deleted: true });
     render(<ApprovalOverridesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
-    expect(deletes).toHaveLength(0);
+    expect(api.delete).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
-    await waitFor(() => expect(deletes).toEqual([{ expectedVersion: 3 }]));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/settings/approval-overrides/rule_1", {
+      body: JSON.stringify({ expectedVersion: 3 }),
+    }));
   });
 
   it("previews the effective policy for servers picked by name, customer or tag", async () => {
@@ -192,18 +167,12 @@ describe("ApprovalOverridesSection", () => {
       { id: "srv_2", name: "db-1", host: "10.0.0.2", teamName: "Beta", policyTags: ["prod", "pci"] },
       { id: "srv_3", name: "lab", host: "10.0.0.3", teamName: "Acme", policyTags: [] },
     ];
-    respond({
-      "GET /api/settings/approval-overrides": list(),
-      "POST /api/settings/approval-overrides/resolve": (init: RequestInit | undefined) => {
-        expect(JSON.parse(String(init?.body))).toEqual({ serverIds: ["srv_1", "srv_2"] });
-        return {
-          policies: { ...platform, commandApprovalPolicy: "always", aiCommandApprovalPolicy: "always", aiMaxAutomationMode: "confirm" },
-          platform, overridden: true, degraded: false,
-          matchedRules: [{ id: "rule_1", scope: "customer", scopeKey: "team:team_a", fields: ["commandApprovalPolicy"], serverIds: ["srv_1"] }],
-          perTarget: [{ serverId: "srv_1", command: "always", ai: "always", deploy: "always", aiMaxAutomationMode: "confirm", aiFullAutoAllowCritical: false, ruleIds: ["rule_1"] }],
-          servers: [{ id: "srv_1", name: "web-1", host: "10.0.0.1", teamName: "Acme", policyTags: ["prod"] }],
-        };
-      },
+    api.post.mockResolvedValue({
+      policies: { ...platform, commandApprovalPolicy: "always", aiCommandApprovalPolicy: "always", aiMaxAutomationMode: "confirm" },
+      platform, overridden: true, degraded: false,
+      matchedRules: [{ id: "rule_1", scope: "customer", scopeKey: "team:team_a", fields: ["commandApprovalPolicy"], serverIds: ["srv_1"] }],
+      perTarget: [{ serverId: "srv_1", command: "always", ai: "always", deploy: "always", aiMaxAutomationMode: "confirm", aiFullAutoAllowCritical: false, ruleIds: ["rule_1"] }],
+      servers: [{ id: "srv_1", name: "web-1", host: "10.0.0.1", teamName: "Acme", policyTags: ["prod"] }],
     });
     const { container } = render(<ApprovalOverridesSection serverOptions={servers} />);
     await screen.findByText("Customer: Acme");
@@ -219,13 +188,14 @@ describe("ApprovalOverridesSection", () => {
     expect(screen.getByTestId("policy-preview-selection")).toHaveTextContent("2 servers chosen");
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     expect(await screen.findByText("Overrides apply")).toBeInTheDocument();
+    expect(api.post).toHaveBeenCalledWith("/api/settings/approval-overrides/resolve", { serverIds: ["srv_1", "srv_2"] });
     expect(container.querySelector("[data-effective='commandApprovalPolicy']")).toHaveTextContent("Always require review");
     expect(container.querySelector("[data-effective='aiMaxAutomationMode']")).toHaveTextContent("Manual");
     expect(container.querySelector("[data-preview-server='srv_1']")).toHaveTextContent("team:team_a");
   });
 
   it("locks the AI ceiling fields without AI operations management access", async () => {
-    respond({ "GET /api/settings/approval-overrides": list({ canManageAiCeilings: false, overrides: [] }) });
+    api.get.mockResolvedValue(list({ canManageAiCeilings: false, overrides: [] }));
     render(<ApprovalOverridesSection />);
     fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
     expect(screen.getByLabelText(/^Maximum AI automation mode/)).toBeDisabled();

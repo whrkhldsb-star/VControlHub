@@ -13,7 +13,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	verifyPassword: vi.fn(),
 	bindingCheck: vi.fn(),
@@ -32,7 +31,8 @@ vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),
@@ -91,7 +91,7 @@ describe("S5-P2-2: snippets offer Edit and Delete only where the server allows t
 describe("S5-P2-3: the snippet editor asks before it drops what was typed", () => {
 	it("asks on Cancel once something changed, and closes at once when nothing did", async () => {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockResolvedValue({ snippet: { ...{ id: "own", title: "Mine", content: "uptime", language: "bash", description: null, tags: [], isPrivate: false } } });
+		api.get.mockResolvedValue({ snippet: { ...{ id: "own", title: "Mine", content: "uptime", language: "bash", description: null, tags: [], isPrivate: false } } });
 		render(createElement(SnippetList, { snippets: [{ id: "own", title: "Mine", content: "uptime", language: "bash", description: null, tags: [], isPrivate: false, canEdit: true }] }), { locale: "en" });
 		await user.click(screen.getByRole("button", { name: "Edit" }));
 		let dialog = await screen.findByRole("dialog");
@@ -107,6 +107,6 @@ describe("S5-P2-3: the snippet editor asks before it drops what was typed", () =
 		await user.click(within(question).getByRole("button", { name: "Keep editing" }));
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard unsaved changes?" })).not.toBeInTheDocument());
 		expect(screen.getByLabelText("Content")).toHaveValue("uptime -p");
-		expect(mocks.csrfFetch).not.toHaveBeenCalledWith("/api/snippets", expect.objectContaining({ method: "PATCH" }));
+		expect(api.patch).not.toHaveBeenCalled();
 	});
 });

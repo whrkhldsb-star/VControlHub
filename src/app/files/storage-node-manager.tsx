@@ -24,7 +24,7 @@ type StorageNodeItem = {
 	connectionHidden?: boolean;
 	teamName?: string | null;
 	directAccess: { mode: string; description: string; href: string | null };
-	fileCount: number;
+	fileCount: number | string;
 	healthStatus?: "UNKNOWN" | "HEALTHY" | "UNHEALTHY" | string | null;
 	lastHealthCheckAt?: string | null;
 	lastHealthError?: string | null;

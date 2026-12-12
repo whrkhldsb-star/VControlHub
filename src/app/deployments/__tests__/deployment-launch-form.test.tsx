@@ -3,9 +3,9 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { describe, expect, it, vi } from "vitest";
 
 import { DeploymentLaunchForm } from "../deployment-launch-form";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), prefetch: vi.fn(), refresh: vi.fn() }) }));
@@ -57,7 +57,7 @@ describe("DeploymentLaunchForm", () => {
 	it("loads template 201 without resetting the selected template, variables, reason or targets", async () => {
 		loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
 		const first = Array.from({ length: 200 }, (_, i) => ({ ...templates[1]!, id: `t${i + 1}`, name: `Template ${i + 1}` }));
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ templates: [{ ...templates[0], id: "t201", name: "Template 201" }], nextCursor: null });
+		vi.mocked(api.get).mockResolvedValueOnce({ templates: [{ ...templates[0], id: "t201", name: "Template 201" }], nextCursor: null });
 		render(<DeploymentLaunchForm templates={first} nextCursor="t200" />);
 		const picker = screen.getByLabelText("部署模板");
 		fireEvent.change(picker, { target: { value: "t2" } });
@@ -88,10 +88,12 @@ describe("DeploymentLaunchForm", () => {
 		let resolveLookup!: (result: { template: typeof chosen | null }) => void;
 		const lookup = new Promise(resolve => { resolveLookup = resolve; });
 		const previews: string[] = [], launches: string[] = [];
-		vi.mocked(csrfFetch).mockImplementation(async (url, init) => {
+		vi.mocked(api.get).mockImplementation(async (url) => {
 			if (url === "/api/deployments?view=templates&after=t200") return { templates: [chosen], nextCursor: null };
 			if (url === "/api/deployments?view=template&id=t201") return lookup;
-			const id = JSON.parse(String(init?.body)).templateId;
+		});
+		vi.mocked(api.post).mockImplementation(async (url, body) => {
+			const { templateId: id } = typeof body === "string" ? JSON.parse(body) : body as { templateId: string };
 			if (url === "/api/deployments/preview") {
 				previews.push(id);
 				return { preview: { riskLevel: "low", riskReasons: [], reason: "policy_never", requiresApproval: false, targetCount: 1, hasRollbackCommand: true } };
@@ -141,7 +143,7 @@ describe("DeploymentLaunchForm", () => {
 	it("withdraws an open preview when the refreshed template no longer exposes its command", async () => {
 		loadTargets.mockResolvedValue({ rows: servers.map(row => ({ ...row, available: true })), total: 1, enabledCount: 1, page: 1, pageSize: 24 });
 		const chosen = templates[0]!;
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ preview: { renderedCommand: "previously readable command", riskLevel: "low", riskReasons: [], reason: "policy_never", targetCount: 1 } });
+		vi.mocked(api.post).mockResolvedValueOnce({ preview: { renderedCommand: "previously readable command", riskLevel: "low", riskReasons: [], reason: "policy_never", targetCount: 1 } });
 		const { rerender } = render(<DeploymentLaunchForm templates={[chosen]} />, { locale: "en" });
 		fireEvent.click(await screen.findByRole("checkbox", { name: /香港 VPS/ }));
 		fireEvent.click(screen.getByRole("button", { name: "Review and launch" }));

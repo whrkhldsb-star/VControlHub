@@ -71,6 +71,11 @@ export interface Message {
   interrupted?: boolean;
 }
 
+export interface ConversationPage {
+  conversation: ConvItem & { messages: Message[] };
+  hasMore: boolean;
+}
+
 export interface ModelInfo {
   id: string;
   name: string;
@@ -244,6 +249,15 @@ export interface HostedAction {
  executedAt: string | null;
  completedAt: string | null;
  server: { id: string; name: string; host: string } | null;
+}
+
+export interface HostedActionDecision {
+  action?: Pick<HostedAction, "status" | "commandRequestId" | "errorMessage">;
+  commandRequestId?: string | null;
+  success?: boolean;
+  error?: string;
+  executedInline?: boolean;
+  requiresApproval?: boolean;
 }
 
 export type HostedActionStatus = HostedAction["status"];

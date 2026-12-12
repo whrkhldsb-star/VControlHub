@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import {
 	DASHBOARD_WIDGET_IDS,
@@ -80,7 +80,7 @@ export function DashboardPreferenceClient({
 		const cachedPreferences = readUserPreferencesCache();
 		if (cachedPreferences) loadPreferences(cachedPreferences);
 
-		csrfFetch("/api/preferences")
+		api.get<Partial<UserPreferences>>("/api/preferences")
 			.then((data) => {
 				if (layoutChangedRef.current) return;
 				const nextPreferences = normalizeUserPreferences(data);
@@ -161,10 +161,7 @@ export function DashboardPreferenceClient({
 			setPreferences({ dashboardWidgets: visibleOrder });
 			mergeUserPreferencesCache({ dashboardWidgets: visibleOrder });
 			try {
-				await csrfFetch("/api/preferences", {
-					method: "PUT",
-					body: JSON.stringify({ dashboardWidgets: visibleOrder }),
-				});
+				await api.put("/api/preferences", { dashboardWidgets: visibleOrder });
 				setPreferenceError(null);
 			} catch (error) {
 				setPreferenceError(getErrorMessage(error, t("dashboard.preferences-save-failed")));

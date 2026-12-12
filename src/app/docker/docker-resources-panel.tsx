@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -29,6 +29,7 @@ type DockerVolume = {
   Mountpoint?: string;
   Scope?: string;
 };
+type ResourceResponse<T = unknown> = { data?: T; error?: string; ok?: boolean; message?: string };
 type DetailState = { title: string; json: string } | null;
 type PendingDelete = { serverId?: string; type: ResourceType; name: string } | null;
 function resourceName(item: DockerNetwork | DockerVolume) {
@@ -88,21 +89,20 @@ function HostResources({ serverId, serverLabel }: HostProps) {
     setError("");
     try {
       const [networkData, volumeData] = await Promise.all([
-        csrfFetch(
+        api.get<ResourceResponse<DockerNetwork[]>>(
           `/api/docker/resources?type=networks${serverAtFetch ? `&serverId=${serverAtFetch}` : ""}`,
-          { signal: controller.signal } as RequestInit,
+          { signal: controller.signal },
         ),
-        csrfFetch(
+        api.get<ResourceResponse<{ Volumes?: DockerVolume[] } | DockerVolume[]>>(
           `/api/docker/resources?type=volumes${serverAtFetch ? `&serverId=${serverAtFetch}` : ""}`,
-          { signal: controller.signal } as RequestInit,
+          { signal: controller.signal },
         ),
       ]);
       if (gen !== fetchGenRef.current) return;
       if (networkData.error) throw new Error(networkData.error);
       if (volumeData.error) throw new Error(volumeData.error);
       setNetworks(Array.isArray(networkData.data) ? networkData.data : []);
-      const volumePayload = volumeData.data as
-        { Volumes?: DockerVolume[] } | DockerVolume[] | undefined;
+      const volumePayload = volumeData.data;
       setVolumes(
         Array.isArray(volumePayload)
           ? volumePayload
@@ -134,16 +134,12 @@ function HostResources({ serverId, serverLabel }: HostProps) {
     setBusyKey(`create:${activeType}`);
     setError("");
     try {
-      const data = await csrfFetch("/api/docker/resources", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: activeType,
-          action: "create",
-          name: cleanName,
-          driver: driver.trim() || defaultDriver,
-          ...(serverId ? { serverId } : {}),
-        }),
+      const data = await api.post<ResourceResponse>("/api/docker/resources", {
+        type: activeType,
+        action: "create",
+        name: cleanName,
+        driver: driver.trim() || defaultDriver,
+        ...(serverId ? { serverId } : {}),
       });
       if (data.error) throw new Error(data.error);
       if (data && typeof data === "object" && data.ok === false) {
@@ -170,7 +166,7 @@ function HostResources({ serverId, serverLabel }: HostProps) {
     setBusyKey(`inspect:${type}:${itemName}`);
     setError("");
     try {
-      const data = await csrfFetch(
+      const data = await api.get<ResourceResponse>(
         `/api/docker/resources?type=${type}&name=${encodeURIComponent(itemName)}${serverId ? `&serverId=${serverId}` : ""}`,
       );
       if (data.error) throw new Error(data.error);
@@ -197,10 +193,11 @@ function HostResources({ serverId, serverLabel }: HostProps) {
     setError("");
     setDeleteError("");
     try {
-      const data = await csrfFetch("/api/docker/resources", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type, action: "delete", name: itemName, ...(targetId ? { serverId: targetId } : {}) }),
+      const data = await api.post<ResourceResponse>("/api/docker/resources", {
+        type,
+        action: "delete",
+        name: itemName,
+        ...(targetId ? { serverId: targetId } : {}),
       });
       if (data.error) throw new Error(data.error);
       if (data && typeof data === "object" && data.ok === false) {

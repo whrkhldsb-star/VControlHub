@@ -7,16 +7,14 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { useUnsavedChangesGuard } from "../use-unsaved-changes-guard";
 import { resetActiveWorkRegistryForTests } from "@/lib/forms/active-work-guard";
 import { useNotificationLink } from "../use-notification-link";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
 const pushMock = vi.fn();
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: pushMock }),
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 
 vi.mock("@/lib/auth/session-context", () => ({
 	useSessionGate: () => ({
@@ -95,7 +93,7 @@ describe("useUnsavedChangesGuard coordination", () => {
 
 	it("opens only the scope-switch confirmation for cross-customer notification links with a dirty form", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValue({ ok: true });
+		vi.mocked(api.post).mockResolvedValue({ ok: true });
 
 		render(<DirtyFormWithCrossCustomerNotification />, { locale: "en" });
 
@@ -111,6 +109,6 @@ describe("useUnsavedChangesGuard coordination", () => {
 		await user.click(within(dialogs[0]!).getByRole("button", { name: "Cancel" }));
 		expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 		expect(pushMock).not.toHaveBeenCalled();
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.post).not.toHaveBeenCalled();
 	});
 });

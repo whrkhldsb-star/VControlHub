@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -10,9 +10,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * failure rather than reported as success, and that listing failures surface
  * instead of rendering as an empty archive.
  */
-const mocks = vi.hoisted(() => ({ csrfFetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post } }));
 const i18n = {
 	t: (key: string, vars?: Record<string, string | number>) =>
 		vars ? `${key}:${Object.values(vars).join(",")}` : key,
@@ -40,23 +40,23 @@ function clickList() {
 }
 
 async function clickExtract() {
-	fireEvent.click(
-		await screen.findByRole("button", { name: /archivePreview\.(extract|extracting)/ }),
-	);
+	const button = await screen.findByRole("button", { name: /archivePreview\.(extract|extracting)/ });
+	await act(async () => { fireEvent.click(button); });
 }
 
 describe("ArchivePreviewClient", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.csrfFetch.mockReset();
-		mocks.csrfFetch.mockResolvedValue({ entries: [{ name: "a.txt", size: 12 }] });
+		mocks.get.mockReset();
+		mocks.post.mockReset();
+		mocks.get.mockResolvedValue({ entries: [{ name: "a.txt", size: 12 }] });
 	});
 
 	it("passes the node, path and driver it was given when listing", async () => {
 		renderPanel();
 		clickList();
 		await waitFor(() => {
-			const list = mocks.csrfFetch.mock.calls.find((c) => String(c[0]).includes("/api/files/archive-list"));
+			const list = mocks.get.mock.calls.find((c) => String(c[0]).includes("/api/files/archive-list"));
 			expect(list).toBeTruthy();
 			const url = new URL(String(list![0]), "https://a.test");
 			expect(url.searchParams.get("nodeId")).toBe("node_1");
@@ -69,7 +69,7 @@ describe("ArchivePreviewClient", () => {
 		render(<ArchivePreviewClient {...props} relativePath="my backups/a&b.tar.gz" />);
 		clickList();
 		await waitFor(() => {
-			const list = mocks.csrfFetch.mock.calls.find((c) => String(c[0]).includes("/api/files/archive-list"));
+			const list = mocks.get.mock.calls.find((c) => String(c[0]).includes("/api/files/archive-list"));
 			const url = new URL(String(list![0]), "https://a.test");
 			// The `&` must stay part of the value rather than starting a new param.
 			expect(url.searchParams.get("relativePath")).toBe("my backups/a&b.tar.gz");
@@ -77,7 +77,7 @@ describe("ArchivePreviewClient", () => {
 	});
 
 	it("surfaces a listing failure instead of rendering an empty archive", async () => {
-		mocks.csrfFetch.mockRejectedValue(new Error("not a valid gzip stream"));
+		mocks.get.mockRejectedValue(new Error("not a valid gzip stream"));
 		renderPanel();
 		clickList();
 		await waitFor(() =>
@@ -86,18 +86,14 @@ describe("ArchivePreviewClient", () => {
 	});
 
 	it("lists the archive as soon as it opens", async () => {
-		mocks.csrfFetch.mockResolvedValue({ entries: [{ name: "docs/readme.md", size: 12, isDirectory: false }] });
+		mocks.get.mockResolvedValue({ entries: [{ name: "docs/readme.md", size: 12, isDirectory: false }] });
 		renderPanel();
 		expect(await screen.findByText("docs/readme.md")).toBeInTheDocument();
-		expect(mocks.csrfFetch).toHaveBeenCalledTimes(1);
+		expect(mocks.get).toHaveBeenCalledTimes(1);
 	});
 
 	it("links to the folder the archive was extracted into", async () => {
-		mocks.csrfFetch.mockImplementation(async (url: string) =>
-			String(url).includes("/api/files/extract")
-				? { message: "done", folder: "backups/bundle" }
-				: { entries: [{ name: "a.txt", size: 12 }] },
-		);
+		mocks.post.mockResolvedValue({ message: "done", folder: "backups/bundle" });
 		renderPanel();
 		await clickExtract();
 		expect(await screen.findByRole("link", { name: "archivePreview.openFolder" })).toHaveAttribute("href", "/files?path=backups%2Fbundle&nodeId=node_1");
@@ -112,14 +108,10 @@ describe("ArchivePreviewClient", () => {
 	it("treats an { error } payload on a 200 as an extraction failure", async () => {
 		// The extract endpoint answers 200 with an error field in some paths;
 		// reporting that as success would tell the user files were written.
-		mocks.csrfFetch.mockImplementation(async (url: string) =>
-			String(url).includes("/api/files/extract")
-				? { error: "target directory is not writable" }
-				: { entries: [{ name: "a.txt", size: 12 }] },
-		);
+		mocks.post.mockResolvedValue({ error: "target directory is not writable" });
 		renderPanel();
 		clickList();
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalled());
+		await waitFor(() => expect(mocks.get).toHaveBeenCalled());
 		await clickExtract();
 		await waitFor(() =>
 			expect(screen.getByText(/target directory is not writable/)).toBeInTheDocument(),
@@ -127,19 +119,13 @@ describe("ArchivePreviewClient", () => {
 	});
 
 	it("sends the same node/path/driver on extract as on list", async () => {
-		mocks.csrfFetch.mockImplementation(async (url: string) =>
-			String(url).includes("/api/files/extract")
-				? { message: "done" }
-				: { entries: [{ name: "a.txt", size: 12 }] },
-		);
+		mocks.post.mockResolvedValue({ message: "done" });
 		renderPanel();
 		clickList();
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalled());
+		await waitFor(() => expect(mocks.get).toHaveBeenCalled());
 		await clickExtract();
 		await waitFor(() => {
-			const post = mocks.csrfFetch.mock.calls.find((c) => String(c[0]).includes("/api/files/extract"));
-			expect(post).toBeTruthy();
-			expect(JSON.parse(post![1].body as string)).toEqual({
+			expect(mocks.post).toHaveBeenCalledWith("/api/files/extract", {
 				nodeId: "node_1",
 				relativePath: "backups/bundle.tar.gz",
 				driver: "LOCAL",

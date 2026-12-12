@@ -9,7 +9,7 @@ import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Dialog } from "@/components/ui/dialog";
 import { KeyValueList } from "@/components/ui/key-value";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
@@ -92,7 +92,7 @@ export function AuditChainDrawer({
 			loading: true,
 		}));
 		try {
-			const data = await csrfFetch<{ chain: AuditEvidenceChainDTO }>(
+			const data = await api.get<{ chain: AuditEvidenceChainDTO }>(
 				`/api/audit/chain?commandRequestId=${encodeURIComponent(id)}`,
 				{ signal: controller.signal },
 			);

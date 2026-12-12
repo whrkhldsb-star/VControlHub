@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Trash2 } from "@/components/icons";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -25,7 +25,7 @@ export function DeleteBackupRecordButton({ backupId, filePath }: { backupId: str
 		setBusy(true);
 		setError(null);
 		try {
-			await csrfFetch(`/api/backups?id=${encodeURIComponent(backupId)}`, { method: "DELETE" });
+			await api.delete(`/api/backups?id=${encodeURIComponent(backupId)}`);
 			setOpen(false);
 			router.refresh();
 		} catch (cause) {

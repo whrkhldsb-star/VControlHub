@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.fetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.fetch } }));
 vi.mock("@/lib/preferences/use-refresh-interval", () => ({ useRefreshInterval: () => 30 }));
 
 import TrafficPage from "../traffic-page-client";

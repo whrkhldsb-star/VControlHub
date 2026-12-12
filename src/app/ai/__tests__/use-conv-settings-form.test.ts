@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-const fetchMock = vi.hoisted(() => vi.fn(async () => ({})));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ patch: vi.fn(async () => ({})) }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => ({ t: (key: string) => key, locale: "zh" }) }));
 
 import type { ConvItem } from "../ai-types";
@@ -32,7 +32,7 @@ describe("useConvSettingsForm after a quick model switch", () => {
 		await act(async () => {
 			await result.current.handleSaveSettings();
 		});
-		expect(fetchMock).toHaveBeenCalledWith("/api/ai/conversations/conv-1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ systemPrompt: "Be brief." }) }));
+		expect(api.patch).toHaveBeenCalledWith("/api/ai/conversations/conv-1", { systemPrompt: "Be brief." });
 	});
 });
 
@@ -42,9 +42,9 @@ describe("useConvSettingsForm when a save returns after a conversation switch", 
 		// to the same temperature. The late response made A's snapshot B's
 		// baseline, B no longer looked changed, and its PATCH was empty.
 		let release: () => void = () => undefined;
-		fetchMock.mockReset();
-		fetchMock.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({}); }));
-		fetchMock.mockImplementation(async () => ({}));
+		api.patch.mockReset();
+		api.patch.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve({}); }));
+		api.patch.mockImplementation(async () => ({}));
 		const onSaved = vi.fn();
 		const props = { refreshConversations: vi.fn(), onSaved, addToast: vi.fn() };
 		const a = { ...conversation("m"), id: "conv-a", temperature: 0.4 };
@@ -63,7 +63,7 @@ describe("useConvSettingsForm when a save returns after a conversation switch", 
 		expect(result.current.dirty).toBe(true);
 		expect(onSaved).not.toHaveBeenCalled();
 		await act(async () => { await result.current.handleSaveSettings(); });
-		expect(fetchMock).toHaveBeenLastCalledWith("/api/ai/conversations/conv-b", expect.objectContaining({ body: JSON.stringify({ temperature: 0.8 }) }));
+		expect(api.patch).toHaveBeenLastCalledWith("/api/ai/conversations/conv-b", { temperature: 0.8 });
 		expect(onSaved).toHaveBeenCalledTimes(1);
 	});
 });
@@ -71,8 +71,8 @@ describe("useConvSettingsForm when a save returns after a conversation switch", 
 describe("useConvSettingsForm when a save is refused", () => {
 	it("says why in the server's words and keeps the changes to save again", async () => {
 		// The toast read "保存失败" whatever the server had answered (an unknown model, a value out of range).
-		fetchMock.mockReset();
-		fetchMock.mockRejectedValueOnce(new Error("温度必须在 0 到 2 之间"));
+		api.patch.mockReset();
+		api.patch.mockRejectedValueOnce(new Error("温度必须在 0 到 2 之间"));
 		const addToast = vi.fn();
 		const onSaved = vi.fn();
 		const props = { activeConvId: "conv-1", refreshConversations: vi.fn(), onSaved, addToast };
@@ -88,7 +88,7 @@ describe("useConvSettingsForm when a save is refused", () => {
 });
 
 it("discards the automation mode before another edit in the same conversation", async () => {
-	fetchMock.mockReset().mockResolvedValue({});
+	api.patch.mockReset().mockResolvedValue({});
 	const props = { activeConvId: "same", activeConv: { ...conversation("model-a"), automationMode: "PLAN_ONLY" as const }, refreshConversations: vi.fn(), onSaved: vi.fn(), addToast: vi.fn() };
 	const { result } = renderHook(() => useConvSettingsForm(props));
 	await waitFor(() => expect(result.current.settingsForm.automationMode).toBe("PLAN_ONLY"));
@@ -97,5 +97,5 @@ it("discards the automation mode before another edit in the same conversation", 
 	expect(result.current.dirty).toBe(false);
 	act(() => result.current.setSettingsForm((form) => ({ ...form, temperature: 0.9 })));
 	await act(() => result.current.handleSaveSettings());
-	expect(fetchMock).toHaveBeenLastCalledWith("/api/ai/conversations/same", expect.objectContaining({ body: JSON.stringify({ temperature: 0.9 }) }));
+	expect(api.patch).toHaveBeenLastCalledWith("/api/ai/conversations/same", { temperature: 0.9 });
 });

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Plus } from "@/components/icons";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -93,11 +93,7 @@ export function CreateShareForm({ nodes }: { nodes: StorageNode[] }) {
       if (maxDownloads) body.maxDownloads = Number(maxDownloads);
       if (password && !password.trim()) { setError(t("backend.shareLink.passwordRequired")); return; }
       if (password) body.password = password;
-      const data = await csrfFetch<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const data = await api.post<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", body);
       setResult({ token: data.token, indexPartial: Boolean(data.indexing?.partial) });
       clearIfUnchanged(setPath, path, "");
       clearIfUnchanged(setName, name, "");

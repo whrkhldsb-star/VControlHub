@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
@@ -63,7 +63,7 @@ export function TicketLinkPicker({
 			try {
 				const params = new URLSearchParams({ candidates: kind });
 				if (query) params.set("q", query);
-				const data = await csrfFetch<{ candidates?: TicketLinkCandidate[] }>(
+				const data = await api.get<{ candidates?: TicketLinkCandidate[] }>(
 					`/api/tickets/${encodeURIComponent(ticketId)}/timeline?${params}`,
 					{ signal: controller.signal },
 				);

@@ -2,13 +2,14 @@ import { act, renderHook } from "@testing-library/react";
 import type { MouseEvent, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SessionGateProvider, type SessionGate } from "@/lib/auth/session-context";
+import { SessionGateProvider } from "@/lib/auth/session-context";
+import type { SessionGate } from "@/lib/auth/session-gate";
 
 const addToast = vi.hoisted(() => vi.fn());
 vi.mock("@/components/toast-provider", () => ({ useToast: () => ({ addToast }) }));
 vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
-const csrfFetch = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch }));
+const postMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", () => ({ api: { post: postMock } }));
 
 const { useNotificationLink } = await import("../use-notification-link");
 
@@ -18,16 +19,16 @@ function render(gate: Partial<SessionGate>) {
 	return renderHook(() => useNotificationLink(), { wrapper }).result.current;
 }
 
-function click(handler: (event: MouseEvent<HTMLAnchorElement>) => void) {
+async function click(handler: (event: MouseEvent<HTMLAnchorElement>) => void) {
 	const event = { preventDefault: vi.fn() } as unknown as MouseEvent<HTMLAnchorElement>;
-	handler(event);
+	await act(async () => { handler(event); });
 	return event;
 }
 
 describe("useNotificationLink", () => {
 	const assign = vi.fn();
 	beforeEach(() => {
-		csrfFetch.mockResolvedValue({ success: true });
+		postMock.mockResolvedValue({ success: true });
 		vi.stubGlobal("location", { ...window.location, assign });
 	});
 	afterEach(() => {
@@ -38,30 +39,29 @@ describe("useNotificationLink", () => {
 	it("switches an administrator to the notification's customer before opening it", async () => {
 		const link = render({ roles: ["admin"], currentTeamId: "team_a" });
 		expect(link.showCustomer).toBe(true);
-		const event = click(link.onOpen({ teamId: "team_b", actionUrl: "/servers" }));
+		const event = await click(link.onOpen({ teamId: "team_b", actionUrl: "/servers" }));
 		expect(event.preventDefault).toHaveBeenCalled();
-		await act(async () => {});
-		expect(csrfFetch).toHaveBeenCalledWith("/api/teams/switch", expect.objectContaining({ body: JSON.stringify({ teamId: "team_b" }) }));
+		expect(postMock).toHaveBeenCalledWith("/api/teams/switch", { teamId: "team_b" });
 		expect(assign).toHaveBeenCalledWith("/servers");
 	});
 
 	it("keeps the current page and displays the API reason after a refused switch", async () => {
-		csrfFetch.mockRejectedValueOnce(new Error("Customer was removed"));
+		postMock.mockRejectedValueOnce(new Error("Customer was removed"));
 		const link = render({ roles: ["admin"], currentTeamId: "team_a" });
-		click(link.onOpen({ teamId: "team_b", actionUrl: "/requests" }));
-		await vi.waitFor(() => expect(addToast).toHaveBeenCalledWith("error", "Customer was removed"));
+		await click(link.onOpen({ teamId: "team_b", actionUrl: "/requests" }));
+		expect(addToast).toHaveBeenCalledWith("error", "Customer was removed");
 		expect(assign).not.toHaveBeenCalled();
 	});
 
-	it("opens links directly when the target is already visible", () => {
+	it("opens links directly when the target is already visible", async () => {
 		for (const gate of [
 			{ roles: ["admin"] as SessionGate["roles"], currentTeamId: null },
 			{ roles: ["admin"] as SessionGate["roles"], currentTeamId: "team_b" },
 			{ roles: [] as SessionGate["roles"], currentTeamId: "team_a" },
 		]) {
-			const event = click(render(gate).onOpen({ teamId: "team_b", actionUrl: "/servers" }));
+			const event = await click(render(gate).onOpen({ teamId: "team_b", actionUrl: "/servers" }));
 			expect(event.preventDefault).not.toHaveBeenCalled();
 		}
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(postMock).not.toHaveBeenCalled();
 	});
 });

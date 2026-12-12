@@ -12,13 +12,13 @@ const mocks = vi.hoisted(() => ({
 	remove: vi.fn(),
 	rename: vi.fn(),
 	move: vi.fn(),
-	fetch: vi.fn(),
+	get: vi.fn(), post: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push, refresh: mocks.refresh }) }));
 vi.mock("../../storage/actions", () => ({ deleteFileEntryAction: mocks.remove, renameFileEntryAction: mocks.rename, createFolderAction: vi.fn() }));
 vi.mock("../move-file-action", () => ({ moveFileAction: mocks.move }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.fetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: vi.fn().mockResolvedValue({}) } }));
 
 const folder: FolderProp = {
 	name: "photos",
@@ -143,7 +143,7 @@ describe("FileListClient", () => {
 		Object.values(mocks).forEach((mock) => mock.mockReset());
 		mocks.remove.mockResolvedValue({ success: "ok" });
 		mocks.move.mockResolvedValue({ success: "ok" });
-		mocks.fetch.mockResolvedValue({ message: "已创建压缩包 /photos/selected.tar.gz", relativePath: "photos/selected.tar.gz" });
+		mocks.post.mockResolvedValue({ message: "已创建压缩包 /photos/selected.tar.gz", relativePath: "photos/selected.tar.gz" });
 	});
 	afterEach(() => vi.restoreAllMocks());
 
@@ -210,7 +210,7 @@ describe("FileListClient", () => {
 		expect(JSON.parse(data.get("application/x-vcontrolhub-files")!)).toEqual({ ids: ["file_1"], nodeIds: ["node_1"] });
 		fireEvent.drop(target, { dataTransfer: transfer });
 		expect(await screen.findByRole("dialog")).toHaveTextContent("photos");
-		expect(mocks.fetch).not.toHaveBeenCalledWith("/api/files/operations", expect.anything());
+		expect(mocks.post).not.toHaveBeenCalledWith("/api/files/operations", expect.anything());
 	});
 
 	it("moves into the folder's path on its node, not the all-locations browsing path", async () => {
@@ -589,12 +589,12 @@ describe("FileListClient", () => {
 		expect((name as HTMLInputElement).value).toMatch(/^archive-\d{8}-\d{6}\.tar\.gz$/);
 		fireEvent.change(name, { target: { value: "a/b" } });
 		expect(within(dialog).getByRole("button", { name: "创建压缩包" })).toBeDisabled();
-		expect(mocks.fetch).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
 		fireEvent.change(name, { target: { value: "photos-backup" } });
 		fireEvent.click(within(dialog).getByRole("button", { name: "创建压缩包" }));
-		await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1));
-		expect(mocks.fetch).toHaveBeenCalledWith("/api/files/compress", expect.objectContaining({ method: "POST", headers: { "Content-Type": "application/json" }, body: expect.any(String) }));
-		const body = JSON.parse(mocks.fetch.mock.calls[0]![1].body);
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+		expect(mocks.post).toHaveBeenCalledWith("/api/files/compress", expect.any(Object), { signal: expect.any(AbortSignal) });
+		const body = mocks.post.mock.calls[0]![1];
 		expect(body).toMatchObject({ storageNodeId: "node_1", relativePaths: ["photos/cover.jpg", "photos/report.pdf"], targetDir: "" });
 		expect(body.outputName).toBe("photos-backup");
 		await waitFor(() => expect(onRefresh).toHaveBeenCalledTimes(1));
@@ -609,17 +609,15 @@ describe("FileListClient", () => {
 		fireEvent.click(checkbox("report.pdf"));
 		fireEvent.click(screen.getByRole("button", { name: "压缩" }));
 		fireEvent.click(within(screen.getByRole("dialog", { name: "创建压缩包" })).getByRole("button", { name: "创建压缩包" }));
-		await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1));
-		const body = JSON.parse(mocks.fetch.mock.calls[0]![1].body);
-		expect(body).not.toHaveProperty("targetDir");
+		await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+		const body = mocks.post.mock.calls[0]![1];
+		expect(body.targetDir).toBeUndefined();
 		expect(body.relativePaths).toEqual(["photos/cover.jpg", "photos/report.pdf"]);
 	});
 
 	it.each(["delete", "move"] as const)("keeps the selection when a background %s cannot be queued", async (action) => {
-		mocks.fetch.mockImplementation(async (url: string) => {
-			if (url.startsWith("/api/files/list")) return { folders: [{ name: "archive", path: "archive", relativePath: "archive", fileCount: 0, folderCount: 0, sourceKeys: ["node_1"], sourceValues: ["本机存储"] }], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } };
-			throw new Error("任务创建失败");
-		});
+		mocks.get.mockResolvedValue({ folders: [{ name: "archive", path: "archive", relativePath: "archive", fileCount: 0, folderCount: 0, sourceKeys: ["node_1"], sourceValues: ["本机存储"] }], pagination: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 } });
+		mocks.post.mockRejectedValue(new Error("任务创建失败"));
 		const onRefresh = vi.fn();
 		renderFileList({ files: [imageFile, archiveFile], folders: [], onRefresh });
 		fireEvent.click(checkbox("cover.jpg"));
@@ -640,8 +638,8 @@ describe("FileListClient", () => {
 				fireEvent.click(confirm);
 			});
 		}
-		const operation = mocks.fetch.mock.calls.find(([url]) => url === "/api/files/operations")!;
-		expect(JSON.parse(operation[1].body)).toMatchObject({ action, fileEntryIds: ["file_1", "file_2"], requestId: expect.any(String) });
+		const operation = mocks.post.mock.calls.find(([url]) => url === "/api/files/operations")!;
+		expect(operation[1]).toMatchObject({ action, fileEntryIds: ["file_1", "file_2"], requestId: expect.any(String) });
 		expect(await screen.findByText("任务创建失败")).toBeInTheDocument();
 		expect(checkbox("cover.jpg")).toBeChecked();
 		expect(checkbox("archive.zip")).toBeChecked();

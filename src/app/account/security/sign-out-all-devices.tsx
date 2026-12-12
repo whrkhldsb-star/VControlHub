@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -26,7 +26,7 @@ export function SignOutAllDevices({ activeApiTokens = 0 }: { /** API tokens of t
 		setBusy(true);
 		setError("");
 		try {
-			const data = await csrfFetch("/api/auth/signout-all", { method: "POST" });
+			const data = await api.post<{ error?: string }>("/api/auth/signout-all");
 			if (data.error) {
 				setError(getErrorMessage(data, t("accountSecurity.signOutAllFailed")));
 				setBusy(false);

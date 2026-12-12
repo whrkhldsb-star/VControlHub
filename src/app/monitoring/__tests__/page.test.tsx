@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import MonitoringPageClient from "../monitoring-page-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 vi.mock("@/components/page-shell", async (importOriginal) => ({
@@ -27,9 +27,7 @@ vi.mock("@/components/page-shell", async (importOriginal) => ({
   Toolbar: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 const stats = {
   hostname: "vps-1",
@@ -56,7 +54,7 @@ describe("MonitoringPage", () => {
     emit(value: unknown) { this.listeners.get("stats")?.({ data: JSON.stringify(value) }); }
   }
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.get).mockReset();
     window.localStorage.clear();
   });
 
@@ -64,9 +62,9 @@ describe("MonitoringPage", () => {
     MockStream.instances = [];
     vi.stubGlobal("EventSource", MockStream);
     let resolve!: (value: unknown) => void;
-    vi.mocked(csrfFetch).mockImplementation(() => new Promise((done) => { resolve = done; }));
+    vi.mocked(api.get).mockImplementation(() => new Promise((done) => { resolve = done; }));
     render(<MonitoringPageClient />);
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
+    await waitFor(() => expect(api.get).toHaveBeenCalled());
     act(() => MockStream.instances[0]!.emit({ ...stats, hostname: "latest-stream" }));
     expect(screen.getByText("latest-stream")).toBeInTheDocument();
     await act(async () => { resolve(stats); });
@@ -77,7 +75,7 @@ describe("MonitoringPage", () => {
   it("retains usable metrics after malformed stream data and closes hidden streams", async () => {
     MockStream.instances = [];
     vi.stubGlobal("EventSource", MockStream);
-    vi.mocked(csrfFetch).mockResolvedValue(stats);
+    vi.mocked(api.get).mockResolvedValue(stats);
     const view = render(<MonitoringPageClient />);
     expect(await screen.findByText("vps-1")).toBeInTheDocument();
     act(() => MockStream.instances[0]!.emit({ cpu: null }));
@@ -100,7 +98,7 @@ describe("MonitoringPage", () => {
     MockStream.instances = [];
     vi.stubGlobal("EventSource", MockStream);
     localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
-    vi.mocked(csrfFetch).mockResolvedValue(stats);
+    vi.mocked(api.get).mockResolvedValue(stats);
     render(<MonitoringPageClient />);
     expect(await screen.findByText("vps-1")).toBeInTheDocument();
     expect(MockStream.instances).toHaveLength(0);
@@ -110,13 +108,13 @@ describe("MonitoringPage", () => {
     vi.useFakeTimers();
     MockStream.instances = [];
     vi.stubGlobal("EventSource", MockStream);
-    vi.mocked(csrfFetch).mockResolvedValue(stats);
+    vi.mocked(api.get).mockResolvedValue(stats);
     const view = render(<MonitoringPageClient />);
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    expect(csrfFetch).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledTimes(1);
     await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
     await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(csrfFetch).toHaveBeenCalledTimes(2);
+    expect(api.get).toHaveBeenCalledTimes(2);
     act(() => MockStream.instances[0]!.emit({ ...stats, hostname: "recovered-stream" }));
     expect(screen.getByText("recovered-stream")).toBeInTheDocument();
     view.unmount();
@@ -126,18 +124,18 @@ describe("MonitoringPage", () => {
   it("ends the loading state when the initial request never settles", async () => {
     vi.useFakeTimers();
     localStorage.setItem("vps-preferences", JSON.stringify({ autoRefreshInterval: 0 }));
-    vi.mocked(csrfFetch).mockImplementation(() => new Promise(() => {}));
+    vi.mocked(api.get).mockImplementation(() => new Promise(() => {}));
     const view = render(<MonitoringPageClient />);
     await act(async () => { await vi.advanceTimersByTimeAsync(20_001); });
     expect(screen.getByRole("button", { name: "重试" })).toBeEnabled();
-    expect(vi.mocked(csrfFetch).mock.calls[0]![1]?.signal?.aborted).toBe(true);
+    expect(vi.mocked(api.get).mock.calls[0]![1]?.signal?.aborted).toBe(true);
     view.unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("surfaces the monitoring API error reason and lets operators retry", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.get)
       .mockRejectedValueOnce(new Error("监控采集命令超时"))
       .mockResolvedValueOnce(stats);
 
@@ -149,12 +147,12 @@ describe("MonitoringPage", () => {
     await user.click(screen.getByRole("button", { name: "重试" }));
 
     await waitFor(() => expect(screen.getByText("vps-1")).toBeInTheDocument());
-    expect(vi.mocked(csrfFetch)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(api.get)).toHaveBeenCalledTimes(2);
   });
 
   it("keeps stale stats visible and shows a refresh failure reason", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.get)
       .mockResolvedValueOnce(stats)
       .mockRejectedValueOnce(new Error("刷新失败：权限不足"));
 

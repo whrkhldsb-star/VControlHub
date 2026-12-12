@@ -25,7 +25,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { RuntimeSettingSummaryDto as RuntimeSettingSummary } from "@/lib/settings/runtime-dto";
 import type { SettingUpdateMetadata } from "@/lib/settings/service";
@@ -369,11 +369,7 @@ export function SettingsClient({
           }
           if (Object.keys(payload).length > 0) {
             try {
-              await csrfFetch("/api/settings", {
-                method: "PATCH",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(probeToken ? { ...payload, turnstileProbeToken: probeToken } : payload),
-              });
+              await api.patch("/api/settings", probeToken ? { ...payload, turnstileProbeToken: probeToken } : payload);
             } finally {
               // Cloudflare accepts a token once: whatever the answer, the next save needs a new check.
               if (probeToken) {

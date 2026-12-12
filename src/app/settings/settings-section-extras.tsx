@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -140,11 +140,7 @@ export function ChannelTestPanel({ channel, settings }: { channel: "smtp" | "tel
     setResult(null);
     try {
       const values = Object.fromEntries(CHANNEL_TEST_KEYS[channel].map((key) => [key, settings[key] ?? ""]));
-      const answer = await csrfFetch<ChannelTestResponse>("/api/settings/test-channel", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ channel, values }),
-      });
+      const answer = await api.post<ChannelTestResponse>("/api/settings/test-channel", { channel, values });
       const separator = t("common.listSeparator");
       const failed = answer.failed.map((entry) => t("settingsClient.channelTest.failedTarget", { target: entry.target, reason: entry.reason })).join(separator);
       if (answer.error) setResult({ tone: "danger", text: t("settingsClient.channelTest.transportFailed", { reason: answer.error }) });

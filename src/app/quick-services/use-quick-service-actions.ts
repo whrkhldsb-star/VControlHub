@@ -4,7 +4,7 @@ import { operationTaskHref } from "@/lib/ui/deep-links";
 import { useCallback, useMemo, useRef, useState } from "react";
 import { abortableDelay } from "@/components/storage/rate-limit-retry";
 import { useToast } from "@/components/toast-provider";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ApiError } from "@/lib/http/api-client-error";
@@ -280,13 +280,9 @@ export function useQuickServiceActions({
     async (preview: ConfigPreview) => {
       setActionSlug(preview.item.slug);
       try {
-        const data = await csrfFetch<QuickServiceActionResult>(
+        const data = await api.post<QuickServiceActionResult>(
           "/api/quick-services",
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ slug: preview.item.slug, revision: preview.item.revision, customPort: preview.port, serverId: selectedServerId || null }),
-          },
+          { slug: preview.item.slug, revision: preview.item.revision, customPort: preview.port, serverId: selectedServerId || null },
         );
         const tracked = trackJob(data, preview.item.slug, preview.item.name, "install");
         showMessage({
@@ -324,13 +320,9 @@ export function useQuickServiceActions({
     async (slug: string, action: string, name?: string) => {
       setActionSlug(slug);
       try {
-        const data = await csrfFetch<QuickServiceActionResult>(
+        const data = await api.patch<QuickServiceActionResult>(
           `/api/quick-services/${encodeURIComponent(slug)}`,
-          {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action, serverId: selectedServerId || null }),
-          },
+          { action, serverId: selectedServerId || null },
         );
         const updateDetails = [
           data.health ? t("qsActions.healthDetail", { health: data.health }) : null,
@@ -383,13 +375,9 @@ export function useQuickServiceActions({
     async (target: UninstallTarget) => {
       setActionSlug(target.slug);
       try {
-        const data = await csrfFetch<QuickServiceActionResult>(
+        const data = await api.delete<QuickServiceActionResult>(
           `/api/quick-services/${encodeURIComponent(target.slug)}`,
-          {
-            method: "DELETE",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ deleteVolumes: target.deleteVolumes, serverId: selectedServerId || null }),
-          },
+          { body: JSON.stringify({ deleteVolumes: target.deleteVolumes, serverId: selectedServerId || null }) },
         );
         const taskLabel = data.taskId ? t("qsActions.taskSuffix", { id: data.taskId }) : "";
         const tracked = data.queued ? trackJob(data, target.slug, target.name ?? target.slug, "uninstall") : false;
@@ -421,11 +409,7 @@ export function useQuickServiceActions({
     async (sourceId?: string) => {
       setSyncing(sourceId ?? "all");
       try {
-        await csrfFetch("/api/app-sources", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "sync", sourceId }),
-        });
+        await api.patch("/api/app-sources", { action: "sync", sourceId });
         showMessage({ type: "ok", text: t("qsActions.syncDone") });
         await fetchSources();
         await fetchCatalog();
@@ -444,11 +428,7 @@ export function useQuickServiceActions({
   const doToggleSource = useCallback(
     async (sourceId: string, enabled: boolean) => {
       try {
-        await csrfFetch("/api/app-sources", {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "toggle", sourceId, enabled }),
-        });
+        await api.patch("/api/app-sources", { action: "toggle", sourceId, enabled });
         fetchSources();
         // Both ways: re-enabling a synced source brings its apps back to the
         // catalog (only disabling used to refresh it, so they stayed hidden).
@@ -463,7 +443,7 @@ export function useQuickServiceActions({
   const doDeleteSource = useCallback(
     async (id: string) => {
       try {
-        await csrfFetch(`/api/app-sources?sourceId=${encodeURIComponent(id)}`, { method: "DELETE" });
+        await api.delete(`/api/app-sources?sourceId=${encodeURIComponent(id)}`);
         showMessage({ type: "ok", text: t("qsActions.sourceDeleted") });
         await fetchSources();
         await fetchCatalog();
@@ -484,15 +464,11 @@ export function useQuickServiceActions({
         return false;
       }
       try {
-        await csrfFetch("/api/app-sources", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            name: input.name.trim(),
-            displayName: input.displayName.trim(),
-            url: input.url.trim(),
-            type: input.type,
-          }),
+        await api.post("/api/app-sources", {
+          name: input.name.trim(),
+          displayName: input.displayName.trim(),
+          url: input.url.trim(),
+          type: input.type,
         });
         showMessage({ type: "ok", text: t("qsActions.addSourceDone") });
         await fetchSources();

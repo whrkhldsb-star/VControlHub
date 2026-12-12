@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import DockerPageClient from "../docker-page-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { ToastProvider } from "@/components/toast-provider";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { expectBottomSheet, expectTouchTarget } from "@/test/ui-assertions";
@@ -20,9 +20,7 @@ vi.mock("@/components/page-shell", async (importOriginal) => ({
 	),
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 
 function wrap(ui: React.ReactElement) {
 	return <I18nProvider initialLocale="zh"><ToastProvider>{ui}</ToastProvider></I18nProvider>;
@@ -44,15 +42,16 @@ describe("DockerPage", () => {
 		try {
 			render(wrap(<DockerPageClient initialServers={[]} canManageHubHost />));
 			expect(await screen.findByRole("alert")).toHaveTextContent("请求的服务器不可用");
-			expect(csrfFetch).not.toHaveBeenCalled();
+			expect(api.get).not.toHaveBeenCalled();
 		} finally {
 			window.history.replaceState({}, "", "/docker");
 		}
 	});
 	beforeEach(() => {
 		vi.restoreAllMocks();
-		vi.mocked(csrfFetch).mockReset();
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.post).mockReset().mockResolvedValue({ ok: true });
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const url = String(input);
 			if (url.includes("/api/docker/resources?type=networks")) {
 				return { data: [{ Name: "bridge", Id: "net_1", Driver: "bridge", Scope: "local" }] };
@@ -101,7 +100,7 @@ describe("DockerPage", () => {
 		expect(within(select).queryByRole("option", { name: "本机（Hub Host）" })).toBeNull();
 		expect((select as HTMLSelectElement).value).toBe("srv_1");
 		await waitFor(() =>
-			expect(csrfFetch).toHaveBeenCalledWith(
+			expect(api.get).toHaveBeenCalledWith(
 				"/api/docker/containers?serverId=srv_1",
 				expect.anything(),
 			),
@@ -119,14 +118,14 @@ describe("DockerPage", () => {
 		expect(screen.getByText("容器列表没有加载出来")).toBeInTheDocument();
 		expect(screen.queryByText("这个目标上没有 Docker 容器")).not.toBeInTheDocument();
 		expect(screen.queryByText("网络与数据卷")).not.toBeInTheDocument();
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.get).not.toHaveBeenCalled();
 	});
 
 	it("says why the container list could not be loaded", async () => {
 		// Whatever the server answered (no access to this server, too many requests), the page said it could not
 		// reach the Docker API.
 		const { ApiError } = await import("@/lib/http/api-client-error");
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const url = String(input);
 			if (url.includes("/api/docker/resources")) return { data: [] };
 			throw new ApiError(403, { code: "FORBIDDEN", error: "Forbidden", message: "无权访问该服务器" });
@@ -141,8 +140,7 @@ describe("DockerPage", () => {
 	it("manages Docker networks and volumes from the resources panel", async () => {
 		const user = userEvent.setup();
 		const confirmSpy = vi.spyOn(window, "confirm");
-		vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-			const url = String(input);
+		vi.mocked(api.get).mockImplementation(async (url) => {
 			if (url.includes("/api/docker/resources?type=networks&name=bridge")) {
 				return { data: { Name: "bridge", Driver: "bridge", Scope: "local" } };
 			}
@@ -153,7 +151,6 @@ describe("DockerPage", () => {
 				return { data: { Volumes: [{ Name: "cache", Driver: "local", Scope: "local" }] } };
 			}
 			if (url.includes("stats=")) return {};
-			if (init && (init as RequestInit).method === "POST") return { ok: true };
 			return { data: [runningContainer] };
 		});
 
@@ -169,50 +166,36 @@ describe("DockerPage", () => {
 		await user.selectOptions(screen.getByRole("combobox"), "volumes");
 		await user.type(screen.getByPlaceholderText("名称"), "logs");
 		await user.click(screen.getByRole("button", { name: "创建" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith(
 			"/api/docker/resources",
-			expect.objectContaining({
-				method: "POST",
-				body: JSON.stringify({ type: "volumes", action: "create", name: "logs", driver: "local" }),
-			}),
+			{ type: "volumes", action: "create", name: "logs", driver: "local" },
 		));
 
 		await user.click(screen.getByRole("button", { name: "删除 数据卷 cache" }));
 		expect(confirmSpy).not.toHaveBeenCalled();
 		const resourceDialog = await screen.findByRole("dialog", { name: "确认删除 数据卷 cache?" });
 		await user.click(within(resourceDialog).getByRole("button", { name: "确认删除" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith(
 			"/api/docker/resources",
-			expect.objectContaining({
-				method: "POST",
-				body: JSON.stringify({ type: "volumes", action: "delete", name: "cache" }),
-			}),
+			{ type: "volumes", action: "delete", name: "cache" },
 		));
 	});
 
 	it("surfaces Docker action API errors instead of silently ignoring failures", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-			const url = String(input);
-			if (url.includes("stats=")) return {};
-			if (init && (init as RequestInit).method === "POST") throw new Error("Docker 权限不足");
-			return { data: [runningContainer] };
-		});
+		vi.mocked(api.post).mockRejectedValueOnce(new Error("Docker 权限不足"));
 
 		render(wrap(<DockerPageClient initialServers={[]} />));
 
 		expect(await screen.findByText("web")).toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "停止" }));
 		// S5-P1-4: stopping is confirmed first; one click sends nothing.
-		expect(vi.mocked(csrfFetch).mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "POST")).toBe(false);
+		expect(api.post).not.toHaveBeenCalled();
 		await user.click(await screen.findByRole("button", { name: "确认停止" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith(
 			"/api/docker/containers",
-			expect.objectContaining({
-				method: "POST",
-				body: JSON.stringify({ id: "container_1234567890", action: "stop" }),
-			}),
+			{ id: "container_1234567890", action: "stop" },
 		));
 		expect(await screen.findByText("Docker 权限不足")).toBeInTheDocument();
 	});
@@ -232,13 +215,7 @@ describe("DockerPage", () => {
 		await user.click(screen.getByRole("button", { name: "取消" }));
 
 		expect(screen.queryByRole("dialog", { name: "确认删除容器" })).not.toBeInTheDocument();
-		expect(csrfFetch).not.toHaveBeenCalledWith(
-			"/api/docker/containers",
-			expect.objectContaining({
-				method: "POST",
-				body: JSON.stringify({ id: "container_1234567890", action: "remove" }),
-			}),
-		);
+		expect(api.post).not.toHaveBeenCalled();
 	});
 
 	it("submits the remove action only after the in-app confirmation", async () => {
@@ -250,18 +227,15 @@ describe("DockerPage", () => {
 		await user.click(screen.getByRole("button", { name: "删除" }));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith(
 			"/api/docker/containers",
-			expect.objectContaining({
-				method: "POST",
-				body: JSON.stringify({ id: "container_1234567890", action: "remove" }),
-			}),
+			{ id: "container_1234567890", action: "remove" },
 		));
 	});
 
 	it("opens container logs as an accessible focus-managed dialog", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const url = String(input);
 			if (url.includes("stats=")) return {};
 			if (url.includes("logs=")) return { data: "server started\nready" };
@@ -285,7 +259,7 @@ describe("DockerPage", () => {
 	});
 
 	it("exposes 44px touch targets on header and per-container action buttons (TR-022 R9)", async () => {
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const url = String(input);
 			if (url.includes("stats=")) return {};
 			return { data: [runningContainer] };
@@ -310,7 +284,7 @@ describe("DockerPage", () => {
 
 	it("renders the logs and removal dialogs as mobile bottom sheets (TR-022 R9)", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const url = String(input);
 			if (url.includes("stats=")) return {};
 			if (url.includes("logs=")) return { data: "server started\nready" };

@@ -12,12 +12,10 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { AnnouncementEditModal } from "../announcement-edit-modal";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { patch: vi.fn() } }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
@@ -34,7 +32,7 @@ const baseAnnouncement = {
 
 describe("AnnouncementEditModal (R10G drive-by: edit title i18n)", () => {
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.patch).mockReset();
   });
 
   it("renders the i18n title '编辑公告' in zh locale", () => {
@@ -63,7 +61,7 @@ describe("AnnouncementEditModal (R10G drive-by: edit title i18n)", () => {
 
   it("PATCHes /api/announcements with the merged payload on save", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.patch).mockResolvedValueOnce({
       announcement: { ...baseAnnouncement, title: "新标题", body: "新内容" },
     });
     const onSaved = vi.fn();
@@ -85,18 +83,14 @@ describe("AnnouncementEditModal (R10G drive-by: edit title i18n)", () => {
     await user.click(screen.getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/announcements", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: "ann-1",
-          title: "新标题",
-          content: "新内容",
-          type: "info",
-          pinned: false,
-          published: true,
-          expiresAt: null,
-        }),
+      expect(api.patch).toHaveBeenCalledWith("/api/announcements", {
+        id: "ann-1",
+        title: "新标题",
+        content: "新内容",
+        type: "info",
+        pinned: false,
+        published: true,
+        expiresAt: null,
       });
     });
     expect(onSaved).toHaveBeenCalledTimes(1);

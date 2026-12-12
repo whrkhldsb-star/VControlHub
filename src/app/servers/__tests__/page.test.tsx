@@ -99,8 +99,9 @@ vi.mock("../server-create-form", () => ({
   ),
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
+vi.mock("@/lib/http/api-client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/http/api-client")>(),
+  api: { get: vi.fn(), put: vi.fn() },
 }));
 
 vi.mock("../ssh-terminal-context", () => ({
@@ -127,35 +128,30 @@ vi.mock("@/lib/server/inventory", () => ({
   },
 }));
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 
 // 自动探测默认开启，进入 /servers 后会立即调用 /api/servers/monitor。
 // 这里默认 mock /api/preferences 返回 autoProbeEnabled=false，让既有测试
 // 聚焦在“手动探测 + 状态徽章”语义；单独的自动探测测试会显式打开。
-beforeEach(() => {
-  vi.mocked(csrfFetch).mockReset();
-  vi.mocked(csrfFetch).mockImplementation(async (input) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+function mockServerRequests(autoProbeEnabled: boolean) {
+  vi.mocked(api.get).mockImplementation(async (url, init) => {
+    if (init?.raw) return apiRequest<Response>(url, init);
     if (url.includes("/vps-backup/schedules")) return { schedules: [] };
     if (url.includes("/vps-backup/records")) return { records: [] };
-    if (url.endsWith("/api/preferences")) {
-      return {
-        autoProbeEnabled: false,
-        autoProbeIntervalSec: 60,
-      };
-    }
-    return undefined;
+    if (url.endsWith("/api/preferences")) return { autoProbeEnabled, autoProbeIntervalSec: 60 };
   });
-});
+}
+
+beforeEach(() => mockServerRequests(false));
 
 async function waitForAutoProbePreferences() {
   await waitFor(() => {
-    expect(vi.mocked(csrfFetch)).toHaveBeenCalledWith("/api/preferences");
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/api/preferences");
   });
 }
 
 afterEach(() => {
-  vi.mocked(csrfFetch).mockReset();
+  vi.mocked(api.get).mockReset();
 });
 
 import ServersPage from "../page";
@@ -376,18 +372,7 @@ describe("ServersPage", () => {
 
   it("auto-probes enabled servers on mount when 自动探测 is on", async () => {
     // 强制开启自动探测: mock /api/preferences 返回 enabled=true
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
-      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-      if (url.includes("/vps-backup/schedules")) return { schedules: [] };
-    if (url.includes("/vps-backup/records")) return { records: [] };
-    if (url.endsWith("/api/preferences")) {
-        return {
-          autoProbeEnabled: true,
-          autoProbeIntervalSec: 60,
-        };
-      }
-      return undefined;
-    });
+    mockServerRequests(true);
 
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,

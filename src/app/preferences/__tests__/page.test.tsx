@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PreferencesPageClient, { PreferencesSettingsContent } from "../preferences-page-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ToastProvider } from "@/components/toast-provider";
 
@@ -19,9 +19,7 @@ vi.mock("@/components/page-shell", async (importOriginal) => ({
 	),
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), put: vi.fn() } }));
 
 // The root layout's providers: a save says so by toast.
 function wrap(ui: React.ReactElement) {
@@ -39,14 +37,16 @@ const serverPrefs = {
 describe("PreferencesPage", () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.put).mockReset();
 		localStorage.clear();
 		vi.useRealTimers();
-		vi.mocked(csrfFetch).mockResolvedValue(serverPrefs);
+		vi.mocked(api.get).mockResolvedValue(serverPrefs);
+		vi.mocked(api.put).mockResolvedValue(serverPrefs);
 	});
 
 	it("surfaces preference load failures instead of silently showing defaults", async () => {
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("偏好接口不可用"));
+		vi.mocked(api.get).mockRejectedValueOnce(new Error("偏好接口不可用"));
 
 		render(wrap(<PreferencesPageClient />));
 
@@ -56,7 +56,7 @@ describe("PreferencesPage", () => {
 
 	it("reads the preferences again from the load failure notice", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("偏好接口不可用")).mockResolvedValueOnce({ ...serverPrefs, defaultPage: "/servers" });
+		vi.mocked(api.get).mockRejectedValueOnce(new Error("偏好接口不可用")).mockResolvedValueOnce({ ...serverPrefs, defaultPage: "/servers" });
 
 		render(wrap(<PreferencesPageClient />));
 
@@ -69,7 +69,7 @@ describe("PreferencesPage", () => {
 	it("says a refused save in one place, in the page language, and keeps the list where it was", async () => {
 		// The refusal and the confirmation were a notice at the top of the list, out of sight under the last sections.
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce(serverPrefs).mockRejectedValueOnce(new Error(""));
+		vi.mocked(api.put).mockRejectedValueOnce(new Error(""));
 
 		render(wrap(<PreferencesPageClient />));
 		await user.click(await screen.findByRole("button", { name: "VPS 管理" }));
@@ -81,7 +81,7 @@ describe("PreferencesPage", () => {
 	});
 
 	it("applies saved local preferences before the server round trip", () => {
-		vi.mocked(csrfFetch).mockImplementation(() => new Promise(() => {}));
+		vi.mocked(api.get).mockImplementation(() => new Promise(() => {}));
 		localStorage.setItem(
 			"vps-preferences",
 			JSON.stringify({
@@ -127,9 +127,7 @@ describe("PreferencesPage", () => {
 	it("does not publish local preference side effects until the server save succeeds", async () => {
 		const user = userEvent.setup();
 		const dispatchSpy = vi.spyOn(window, "dispatchEvent");
-		vi.mocked(csrfFetch)
-			.mockResolvedValueOnce(serverPrefs)
-			.mockRejectedValueOnce(new Error("偏好设置保存失败"));
+		vi.mocked(api.put).mockRejectedValueOnce(new Error("偏好设置保存失败"));
 
 		render(wrap(<PreferencesPageClient />));
 
@@ -155,13 +153,13 @@ describe("PreferencesPage", () => {
 			}),
 		);
 		let resolveInitialLoad: ((value: typeof serverPrefs) => void) | undefined;
-		vi.mocked(csrfFetch).mockImplementationOnce(
+		vi.mocked(api.get).mockImplementationOnce(
 			() =>
 				new Promise((resolve) => {
 					resolveInitialLoad = resolve as (value: typeof serverPrefs) => void;
 				}),
 		);
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ ...serverPrefs, defaultPage: "/servers" });
+		vi.mocked(api.put).mockResolvedValueOnce({ ...serverPrefs, defaultPage: "/servers" });
 
 		render(wrap(<PreferencesPageClient />));
 
@@ -181,9 +179,7 @@ describe("PreferencesPage", () => {
 	it("publishes preference updates after the server save confirms them", async () => {
 		const user = userEvent.setup();
 		const dispatchSpy = vi.spyOn(window, "dispatchEvent");
-		vi.mocked(csrfFetch)
-			.mockResolvedValueOnce(serverPrefs)
-			.mockResolvedValueOnce({ ...serverPrefs, defaultPage: "/servers" });
+		vi.mocked(api.put).mockResolvedValueOnce({ ...serverPrefs, defaultPage: "/servers" });
 
 		render(wrap(<PreferencesPageClient />));
 
@@ -191,13 +187,13 @@ describe("PreferencesPage", () => {
 		await user.click(screen.getByRole("button", { name: "VPS 管理" }));
 
 		expect(await screen.findByRole("status")).toHaveTextContent("设置已保存");
-		expect(csrfFetch).toHaveBeenCalledWith("/api/preferences", expect.objectContaining({ method: "PUT", body: JSON.stringify({ defaultPage: "/servers" }) }));
+		expect(api.put).toHaveBeenCalledWith("/api/preferences", { defaultPage: "/servers" });
 		expect(JSON.parse(localStorage.getItem("vps-preferences") || "{}").defaultPage).toBe("/servers");
 		expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: "vps-preferences-updated" }));
 	});
 
 	it("exposes the auto-probe toggle and interval under the new VPS 自动探测 section", async () => {
-		vi.mocked(csrfFetch).mockResolvedValueOnce({
+		vi.mocked(api.get).mockResolvedValueOnce({
 			...serverPrefs,
 			autoProbeEnabled: true,
 			autoProbeIntervalSec: 60,
@@ -214,7 +210,7 @@ describe("PreferencesPage", () => {
 	});
 
 	it("disables the auto-probe interval picker when 自动探测 is off", async () => {
-		vi.mocked(csrfFetch).mockResolvedValueOnce({
+		vi.mocked(api.get).mockResolvedValueOnce({
 			...serverPrefs,
 			autoProbeEnabled: false,
 			autoProbeIntervalSec: 60,

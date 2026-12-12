@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -108,9 +108,9 @@ export function CapacityForecastPanel() {
     setLoading(true);
     setError(null);
     try {
-      const payload = (await csrfFetch(
+      const payload = await api.get<CapacityPayload>(
         `/api/health/capacity${horizon === null ? "" : `?horizonDays=${horizon}`}`,
-      )) as CapacityPayload;
+      );
       // Ignore stale responses when horizon/refresh races complete out of order.
       if (gen !== loadGenRef.current) return;
       setData(payload);

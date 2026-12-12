@@ -1,8 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 import { ApiError } from "@/lib/http/api-client-error";
@@ -25,7 +25,7 @@ const transcript = (status: string, extra: Record<string, unknown> = {}): Messag
 	}],
 }];
 
-const gets = () => fetchMock.mock.calls.filter(([url, init]) => String(url).startsWith("/api/ai/hosted-actions/") && !init?.method);
+const gets = () => api.get.mock.calls.filter(([url]) => String(url).startsWith("/api/ai/hosted-actions/"));
 
 function setup(initial: { activeConvId: string | null; messages: Message[] }) {
 	const onSettled = vi.fn<(action: TrackedAction) => void>();
@@ -40,14 +40,15 @@ function setup(initial: { activeConvId: string | null; messages: Message[] }) {
 describe("useHostedActionTracker", () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
-		fetchMock.mockReset();
+		api.get.mockReset();
+		api.patch.mockReset();
 	});
 	afterEach(() => {
 		vi.useRealTimers();
 	});
 
 	it("polls a confirmed run every 1.5 s, reports it once when it settles, then stops", async () => {
-		fetchMock
+		api.get
 			.mockResolvedValueOnce(liveAnswer("EXECUTING"))
 			.mockResolvedValueOnce(liveAnswer("COMPLETED"));
 		const { result, onSettled } = setup({ activeConvId: "conv-1", messages: [] });
@@ -69,7 +70,7 @@ describe("useHostedActionTracker", () => {
 	});
 
 	it("follows an action the transcript shows running, without being told to", async () => {
-		fetchMock.mockResolvedValue(liveAnswer("EXECUTING"));
+		api.get.mockResolvedValue(liveAnswer("EXECUTING"));
 		const { result } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });
 		expect(result.current.tracked["act-1"]).toMatchObject({ phase: "running", autoContinue: false, commandRequestId: "cmd-1" });
 		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -77,7 +78,7 @@ describe("useHostedActionTracker", () => {
 	});
 
 	it("checks a request under peer review only now and then", async () => {
-		fetchMock.mockResolvedValue(liveAnswer("APPROVED", "PENDING_APPROVAL"));
+		api.get.mockResolvedValue(liveAnswer("APPROVED", "PENDING_APPROVAL"));
 		const { result } = setup({ activeConvId: "conv-1", messages: transcript("APPROVED") });
 		expect(result.current.tracked["act-1"]).toMatchObject({ phase: "review" });
 		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
@@ -88,21 +89,21 @@ describe("useHostedActionTracker", () => {
 	});
 
 	it("treats a reviewed request whose command now runs as running", async () => {
-		fetchMock.mockResolvedValue(liveAnswer("APPROVED", "RUNNING"));
+		api.get.mockResolvedValue(liveAnswer("APPROVED", "RUNNING"));
 		const { result } = setup({ activeConvId: "conv-1", messages: transcript("APPROVED") });
 		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 		expect(result.current.tracked["act-1"]).toMatchObject({ phase: "running", status: "APPROVED" });
 	});
 
 	it("does not show execution progress while the command still awaits review", async () => {
-		fetchMock.mockResolvedValue(liveAnswer("EXECUTING", "PENDING_APPROVAL"));
+		api.get.mockResolvedValue(liveAnswer("EXECUTING", "PENDING_APPROVAL"));
 		const { result } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });
 		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 		expect(result.current.tracked["act-1"]).toMatchObject({ phase: "review" });
 	});
 
 	it("lets a final transcript win over an older poll answer", async () => {
-		fetchMock.mockResolvedValue(liveAnswer("EXECUTING"));
+		api.get.mockResolvedValue(liveAnswer("EXECUTING"));
 		const { result, rerender } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });
 		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 		rerender({ activeConvId: "conv-1", messages: transcript("COMPLETED") });
@@ -110,7 +111,7 @@ describe("useHostedActionTracker", () => {
 	});
 
 	it("stops polling when the conversation changes", async () => {
-		fetchMock.mockResolvedValue(liveAnswer("EXECUTING"));
+		api.get.mockResolvedValue(liveAnswer("EXECUTING"));
 		const { rerender } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });
 		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 		expect(gets()).toHaveLength(1);
@@ -120,7 +121,7 @@ describe("useHostedActionTracker", () => {
 	});
 
 	it("stops following an action the server no longer shows to this account", async () => {
-		fetchMock.mockRejectedValue(new ApiError(404, { message: "not found" }));
+		api.get.mockRejectedValue(new ApiError(404, { message: "not found" }));
 		const { result } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });
 		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 		expect(result.current.tracked["act-1"]).toMatchObject({ phase: "settled" });
@@ -129,23 +130,20 @@ describe("useHostedActionTracker", () => {
 	});
 
 	it("cancels the command behind a running action through PATCH /api/commands", async () => {
-		fetchMock.mockImplementation(async (_url: string, init?: { method?: string }) =>
-			init?.method === "PATCH" ? { command: { id: "cmd-1", status: "CANCELLING" } } : liveAnswer("EXECUTING"));
+		api.get.mockResolvedValue(liveAnswer("EXECUTING"));
+		api.patch.mockResolvedValue({ command: { id: "cmd-1", status: "CANCELLING" } });
 		const { result } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });
 		await act(async () => { await vi.advanceTimersByTimeAsync(0); });
 		await act(async () => { await result.current.cancel("act-1"); });
-		expect(fetchMock).toHaveBeenCalledWith("/api/commands", expect.objectContaining({
-			method: "PATCH",
-			body: JSON.stringify({ action: "cancel", commandRequestId: "cmd-1", reason: "aiPage.live.cancelReason" }),
-		}));
+		expect(api.patch).toHaveBeenCalledWith("/api/commands", {
+			action: "cancel", commandRequestId: "cmd-1", reason: "aiPage.live.cancelReason",
+		});
 		expect(result.current.tracked["act-1"]!.cancel).toBe("requested");
 	});
 
 	it("says why a cancellation was refused", async () => {
-		fetchMock.mockImplementation(async (_url: string, init?: { method?: string }) => {
-			if (init?.method === "PATCH") throw new Error("命令已经结束");
-			return liveAnswer("EXECUTING");
-		});
+		api.get.mockResolvedValue(liveAnswer("EXECUTING"));
+		api.patch.mockRejectedValue(new Error("命令已经结束"));
 		const { result, addToast } = setup({ activeConvId: "conv-1", messages: transcript("EXECUTING") });
 		await act(async () => { await result.current.cancel("act-1"); });
 		expect(result.current.tracked["act-1"]!.cancel).toBe("failed");

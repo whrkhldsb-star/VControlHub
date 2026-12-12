@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getDirectGatewayHealthyNote } from "./direct-gateway-advice";
@@ -39,7 +39,7 @@ export function OsDialectSection({
 		try {
 			// A plain request: it throws the server's sentence for a refusal and a worded one when nothing answers.
 			// Read by hand, an answer that was not JSON (a gateway's error page) was reported as a network error.
-			const data = await csrfFetch<NonNullable<typeof result>>(`/api/servers/${encodeURIComponent(serverId)}/detect-os`, { method: "POST" });
+			const data = await api.post<NonNullable<typeof result>>(`/api/servers/${encodeURIComponent(serverId)}/detect-os`);
 			setResult({ osInfo: data.osInfo, dialect: data.dialect });
 		} catch (cause) {
 			setError(getErrorMessage(cause, t("serverOverviewDetails.detectionFailed")));

@@ -3,10 +3,8 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-	SessionGateProvider,
-	type SessionGate,
-} from "@/lib/auth/session-context";
+import { SessionGateProvider } from "@/lib/auth/session-context";
+import type { SessionGate } from "@/lib/auth/session-gate";
 import type { Permission } from "@/lib/auth/rbac";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ThemeProvider } from "@/lib/theme/provider";

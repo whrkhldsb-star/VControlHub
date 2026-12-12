@@ -2,7 +2,7 @@
 
 import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -45,17 +45,13 @@ export function CreateAnnouncementForm({ onClose }: {
 		const form = event.currentTarget;
 		const data = Object.fromEntries(new FormData(form));
 		try {
-			await csrfFetch("/api/announcements", {
-				method:"POST",
-				headers: {"Content-Type":"application/json" },
-				body: JSON.stringify({
-					title: data.title,
-					content: data.content,
-					type: data.type ||"info",
-					published: true,
-					startsAt: toIsoOrUndefined(data.startsAt),
-					expiresAt: toIsoOrUndefined(data.expiresAt),
-				}),
+			await api.post("/api/announcements", {
+				title: data.title,
+				content: data.content,
+				type: data.type ||"info",
+				published: true,
+				startsAt: toIsoOrUndefined(data.startsAt),
+				expiresAt: toIsoOrUndefined(data.expiresAt),
 			});
 			addToast("success", t("announcementsPage.toast.created"));
 			router.refresh();

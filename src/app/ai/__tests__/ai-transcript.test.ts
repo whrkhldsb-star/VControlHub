@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { buildAiChatMessagePayload } from "@/lib/ai/chat-message-payload";
 import { serializeConversation } from "@/lib/ai/service-serialize";
 import { chatRequestSchema } from "@/lib/ai/schema";
@@ -7,7 +7,7 @@ import { exportConversationToMarkdown } from "../ai-export";
 import { recoverChatDraft } from "../ai-retry";
 import type { Message } from "../ai-types";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 describe("retrying a saved turn", () => {
   const question = "Review both files";
@@ -47,14 +47,14 @@ it("downloads every page in chronological order and identifies the tool role", a
   const date = "2026-10-01T00:00:00.000Z";
   const rows = Array.from({ length: 501 }, (_, index) => ({ id: String(index), role: index === 0 ? "tool" : "user", content: "entry-" + index, createdAt: date }));
   const page = (messages: typeof rows, hasMore: boolean) => ({ conversation: { title: "history", model: "model", createdAt: date, messages }, hasMore });
-  vi.mocked(csrfFetch).mockResolvedValueOnce(page(rows.slice(1), true)).mockResolvedValueOnce(page(rows.slice(0, 1), false));
+  vi.mocked(api.get).mockResolvedValueOnce(page(rows.slice(1), true)).mockResolvedValueOnce(page(rows.slice(0, 1), false));
   const createUrl = vi.fn((_blob: Blob) => "blob:fixture");
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   vi.stubGlobal("URL", class extends URL { static createObjectURL = createUrl; static revokeObjectURL = vi.fn(); });
   try {
     await exportConversationToMarkdown({ conversationId: "chat", providerName: "provider", t: (key) => key });
     const cursor = new URLSearchParams({ before: date, beforeId: "1" });
-    expect(csrfFetch).toHaveBeenLastCalledWith("/api/ai/conversations/chat?" + cursor);
+    expect(api.get).toHaveBeenLastCalledWith("/api/ai/conversations/chat?" + cursor);
     const blob = createUrl.mock.calls[0]![0];
     const reader = new FileReader();
     const contents = new Promise<string>((resolve) => { reader.onload = () => resolve(String(reader.result)); });

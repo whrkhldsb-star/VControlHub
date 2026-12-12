@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from "react"
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { buildSearchHref } from "./file-entry-utils";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { describeFailure } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -71,7 +71,7 @@ export function useContentSearch({ nodeId, searchPath }: { nodeId?: string; sear
 				const params = new URLSearchParams({ q: query });
 				if (nodeId) params.set("nodeId", nodeId);
 				if (searchPath) params.set("path", searchPath);
-				const data: ContentSearchResponse = await csrfFetch(`/api/files/search-content?${params}`, { signal: controller.signal });
+				const data: ContentSearchResponse = await api.get(`/api/files/search-content?${params}`, { signal: controller.signal });
 				if (requestId !== requestRef.current) return;
 				setState({ results: data.results, loading: false, error: "", truncated: data.truncated, lastQuery: query });
 			} catch (error) {

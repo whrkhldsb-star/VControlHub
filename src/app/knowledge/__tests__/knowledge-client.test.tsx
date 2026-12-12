@@ -19,9 +19,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * 3. **`canManage` gates the writes in the handler, not only in the markup.** A
  *    read-only viewer must not be able to reach a delete even programmatically.
  */
-const mocks = vi.hoisted(() => ({ csrfFetch: vi.fn(), addToast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ addToast: vi.fn() }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), delete: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("@/components/toast-provider", () => ({ useToast: () => ({ addToast: mocks.addToast }) }));
 // Interpolate the vars: several aria-labels are only distinguishable by them
 // (`deleteBaseAria` includes the base name), and dropping them makes every row's
@@ -45,7 +46,7 @@ const documents = [
 ];
 
 function seed(overrides: { bases?: unknown[]; documents?: unknown[] } = {}) {
-  mocks.csrfFetch.mockImplementation(async (url: string) => {
+  api.get.mockImplementation(async (url: string) => {
     const u = String(url);
     if (u.startsWith("/api/knowledge/")) {
       return { knowledgeBase: { documents: overrides.documents ?? documents } };
@@ -61,16 +62,18 @@ function renderClient(canManage = true) {
 describe("KnowledgeClient", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.csrfFetch.mockReset();
+    api.get.mockReset();
+    api.post.mockReset().mockResolvedValue({});
+    api.delete.mockReset().mockResolvedValue({});
     seed();
   });
 
   it("loads the base list and selects the first one on mount", async () => {
     renderClient();
     await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
-    expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge");
+    expect(api.get).toHaveBeenCalledWith("/api/knowledge");
     await waitFor(() =>
-      expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge/kb_1"),
+      expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1"),
     );
   });
 
@@ -81,12 +84,12 @@ describe("KnowledgeClient", () => {
     });
     renderClient();
     await waitFor(() =>
-      expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge/kb%2F1%20odd"),
+      expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb%2F1%20odd"),
     );
   });
 
   it("surfaces a load failure instead of rendering an empty page", async () => {
-    mocks.csrfFetch.mockRejectedValue(new Error("database unavailable"));
+    api.get.mockRejectedValue(new Error("database unavailable"));
     renderClient();
     await waitFor(() => expect(screen.getByText(/database unavailable/)).toBeInTheDocument());
   });
@@ -95,9 +98,9 @@ describe("KnowledgeClient", () => {
     it("stages a base deletion rather than deleting on the first click", async () => {
       renderClient();
       await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
-      mocks.csrfFetch.mockClear();
+      api.delete.mockClear();
       fireEvent.click(screen.getByLabelText("knowledgePage.deleteBaseAria:runbooks"));
-      expect(mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "DELETE")).toHaveLength(0);
+      expect(api.delete).not.toHaveBeenCalled();
     });
 
     it("re-points the selection when the deleted base was the selected one", async () => {
@@ -106,18 +109,17 @@ describe("KnowledgeClient", () => {
       await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
       fireEvent.click(screen.getByLabelText("knowledgePage.deleteBaseAria:runbooks"));
       // After the delete the list only has kb_2 left.
-      mocks.csrfFetch.mockImplementation(async (url: string) => {
+      api.get.mockImplementation(async (url: string) => {
         const u = String(url);
-        if (u.includes("?id=")) return {};
         if (u.startsWith("/api/knowledge/")) return { knowledgeBase: { documents: [] } };
         return { knowledgeBases: [bases[1]] };
       });
       fireEvent.click(await screen.findByRole("button", { name: /confirmDelete|common\.confirmDelete/ }));
       await waitFor(() =>
-        expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge?id=kb_1", { method: "DELETE" }),
+        expect(api.delete).toHaveBeenCalledWith("/api/knowledge?id=kb_1"),
       );
       await waitFor(() =>
-        expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge/kb_2"),
+        expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_2"),
       );
     });
   });
@@ -127,11 +129,7 @@ describe("KnowledgeClient", () => {
     // nothing had happened.
     renderClient();
     await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
-    mocks.csrfFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
-      if (init?.method === "DELETE") throw new Error("知识库正在被 AI 会话使用");
-      if (String(url).startsWith("/api/knowledge/")) return { knowledgeBase: { documents } };
-      return { knowledgeBases: bases };
-    });
+    api.delete.mockRejectedValue(new Error("知识库正在被 AI 会话使用"));
     fireEvent.click(screen.getByLabelText("knowledgePage.deleteBaseAria:runbooks"));
     const dialog = await screen.findByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "common.confirmDelete" }));
@@ -155,14 +153,13 @@ describe("KnowledgeClient", () => {
     renderClient();
     await waitFor(() => expect(screen.getByText("restart nginx")).toBeInTheDocument());
     fireEvent.click(screen.getByLabelText("knowledgePage.deleteBaseAria:policies"));
-    mocks.csrfFetch.mockImplementation(async (url: string) => {
+    api.get.mockImplementation(async (url: string) => {
       const u = String(url);
-      if (u.includes("?id=")) return {};
       if (u.startsWith("/api/knowledge/")) return { knowledgeBase: { documents } };
       return { knowledgeBases: [bases[0]] };
     });
     fireEvent.click(await screen.findByRole("button", { name: /confirmDelete|common\.confirmDelete/ }));
-    await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge?id=kb_2", { method: "DELETE" }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/knowledge?id=kb_2"));
     await waitFor(() => expect(mocks.addToast).toHaveBeenCalledWith("success", "knowledgePage.baseDeleted"));
     expect(screen.getByText("restart nginx")).toBeInTheDocument();
   });
@@ -171,18 +168,14 @@ describe("KnowledgeClient", () => {
     // Enter in the query box did nothing, and a search without hits left the panel as it was.
     renderClient();
     await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
-    mocks.csrfFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
-      init?.method === "POST" ? { hits: [] } : { knowledgeBases: bases, knowledgeBase: { documents } });
+    api.post.mockResolvedValue({ hits: [] });
     const box = screen.getByRole("searchbox", { name: "knowledgePage.queryLabel" });
     fireEvent.change(box, { target: { value: "restore postgres" } });
     fireEvent.submit(box.closest("form")!);
     await waitFor(() => expect(screen.getByText("knowledgePage.noHits")).toBeInTheDocument());
-    expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge", expect.objectContaining({ method: "POST" }));
+    expect(api.post).toHaveBeenCalledWith("/api/knowledge", expect.objectContaining({ action: "search" }));
 
-    mocks.csrfFetch.mockImplementation(async (_url: string, init?: RequestInit) =>
-      init?.method === "POST"
-        ? { hits: [{ knowledgeBaseName: "runbooks", documentTitle: "restore", chunkIndex: 2, score: 7, content: "pg_restore …" }] }
-        : { knowledgeBases: bases, knowledgeBase: { documents } });
+    api.post.mockResolvedValue({ hits: [{ knowledgeBaseName: "runbooks", documentTitle: "restore", chunkIndex: 2, score: 7, content: "pg_restore …" }] });
     fireEvent.submit(box.closest("form")!);
     await waitFor(() => expect(screen.getByText("knowledgePage.hitScore:7")).toBeInTheDocument());
     expect(screen.queryByText("knowledgePage.noHits")).not.toBeInTheDocument();
@@ -192,7 +185,7 @@ describe("KnowledgeClient", () => {
     // The previous base's documents stayed under the new base's name until the new list arrived.
     renderClient();
     await waitFor(() => expect(screen.getByText("restart nginx")).toBeInTheDocument());
-    mocks.csrfFetch.mockImplementation(() => new Promise(() => undefined));
+    api.get.mockImplementation(() => new Promise(() => undefined));
     fireEvent.click(screen.getByText("policies"));
     expect(screen.queryByText("restart nginx")).not.toBeInTheDocument();
   });
@@ -232,10 +225,7 @@ describe("KnowledgeClient", () => {
   it("says a refused create in the panel it was asked from", async () => {
     renderClient();
     await waitFor(() => expect(screen.getByText("runbooks")).toBeInTheDocument());
-    mocks.csrfFetch.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "POST") throw new Error("A knowledge base with this name exists");
-      return { knowledgeBases: bases, knowledgeBase: { documents } };
-    });
+    api.post.mockRejectedValue(new Error("A knowledge base with this name exists"));
     fireEvent.change(screen.getByLabelText("knowledgePage.namePlaceholder"), { target: { value: "runbooks" } });
     fireEvent.click(screen.getByRole("button", { name: "knowledgePage.create" }));
     const alert = await screen.findByRole("alert");
@@ -252,13 +242,13 @@ describe("KnowledgeClient", () => {
  * create one at all.
  */
 describe("KnowledgeClient — S1-P2-9", () => {
-  const post = () => mocks.csrfFetch.mock.calls
-    .filter(([url, init]) => url === "/api/knowledge" && (init as RequestInit | undefined)?.method === "POST")
-    .map(([, init]) => JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>);
+  const post = () => api.post.mock.calls.filter(([url]) => url === "/api/knowledge").map(([, body]) => body);
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.csrfFetch.mockReset();
+    api.get.mockReset();
+    api.post.mockReset().mockResolvedValue({});
+    api.delete.mockReset().mockResolvedValue({});
     seed();
   });
 
@@ -283,7 +273,7 @@ describe("KnowledgeClient — S1-P2-9", () => {
 
   it("reads a text file into the document form and refuses other files", async () => {
     renderClient();
-    await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge/kb_1"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1"));
     const input = document.querySelector("[data-knowledge-upload]") as HTMLInputElement;
     expect(input.accept).toBe(".txt,.md,.markdown,.json,.yaml,.yml");
     const file = new File(["# Restart nginx\n\nsystemctl reload nginx\n"], "restart-nginx.md", { type: "text/markdown" });
@@ -296,13 +286,9 @@ describe("KnowledgeClient — S1-P2-9", () => {
 
   it("tells that a pasted text was already there instead of counting it as added", async () => {
     seed();
-    const list = mocks.csrfFetch.getMockImplementation()!;
-    mocks.csrfFetch.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === "POST") return { duplicate: true, chunkCount: 3, document: { id: "doc_1", title: "restart nginx" } };
-      return list(url, init);
-    });
+    api.post.mockResolvedValue({ duplicate: true, chunkCount: 3, document: { id: "doc_1", title: "restart nginx" } });
     renderClient();
-    await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/knowledge/kb_1"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/knowledge/kb_1"));
     fireEvent.change(screen.getByLabelText("knowledgePage.docTitlePlaceholder"), { target: { value: "again" } });
     fireEvent.change(screen.getByLabelText("knowledgePage.docContentLabel"), { target: { value: "same text" } });
     fireEvent.click(screen.getByRole("button", { name: "knowledgePage.ingest" }));
@@ -332,12 +318,10 @@ describe("KnowledgeClient — S1-P2-9", () => {
 
   it("opens a document with its content and saves only what changed", async () => {
     seed();
-    const list = mocks.csrfFetch.getMockImplementation()!;
-    mocks.csrfFetch.mockImplementation(async (url: string, init?: RequestInit) => {
-      const body = init?.method === "POST" ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
+    api.post.mockImplementation(async (_url: string, body: { action: string }) => {
       if (body?.action === "get_document") return { document: { id: "doc_1", title: "restart nginx", content: "systemctl restart nginx" } };
       if (body?.action === "update_document") return { document: { id: "doc_1" }, chunkCount: 1, changed: true };
-      return list(url, init);
+      throw new Error("Unexpected knowledge action");
     });
     renderClient();
     await waitFor(() => expect(screen.getByText("restart nginx")).toBeInTheDocument());
@@ -354,9 +338,7 @@ describe("KnowledgeClient — S1-P2-9", () => {
 
   it("lets a reader view a document without offering to change it", async () => {
     seed();
-    const list = mocks.csrfFetch.getMockImplementation()!;
-    mocks.csrfFetch.mockImplementation(async (url: string, init?: RequestInit) =>
-      init?.method === "POST" ? { document: { id: "doc_1", title: "restart nginx", content: "systemctl restart nginx" } } : list(url, init));
+    api.post.mockResolvedValue({ document: { id: "doc_1", title: "restart nginx", content: "systemctl restart nginx" } });
     renderClient(false);
     await waitFor(() => expect(screen.getByText("restart nginx")).toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "knowledgePage.viewDocumentAria:restart nginx" }));

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 import { EmptyState, ListPanel, Toolbar } from "@/components/page-shell";
 import { Chip, CONTROL_CLASS, Notice } from "@/components/ui-primitives";
 import { SkeletonList } from "@/components/skeleton";
@@ -235,7 +235,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     params.set("pageSize", "50");
     params.set("sort", sortColumn);
     params.set("direction", sortDir);
-    return (await csrfFetch(`/api/audit?${params}`)) as AuditListResponse;
+    return await api.get<AuditListResponse>(`/api/audit?${params}`);
   }, [page, severityFilter, actionFilter, debouncedSearch, actorIdFilter, fromFilter, toFilter, bounds, invalidWindow, sortColumn, sortDir]);
 
   const getAuditErrorMessage = useCallback(
@@ -267,7 +267,7 @@ export function AuditLogClient({ initialActionFilter = "" }: AuditLogClientProps
     try {
       // What the search box shows now: the debounced copy lags 350 ms, so clearing then exporting still sent the old keyword.
       const params = auditFilterParams({ severity: severityFilter, action: actionFilter, search: searchQuery, actorId: actorIdFilter, from: fromFilter, to: toFilter }, bounds);
-      const response = await csrfFetch<Response>(`/api/audit/export?${params}`, { method: "GET", raw: true });
+      const response = await apiRequest<Response>(`/api/audit/export?${params}`, { method: "GET", raw: true });
       if (!response.ok) throw new Error((await readRefusal(response)) || t("audit.export.failed"));
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);

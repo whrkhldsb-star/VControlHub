@@ -15,7 +15,7 @@ import {
   Video,
   X,
 } from "@/components/icons";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
 
@@ -80,11 +80,7 @@ export function MediaItemCard({
     const version = ++intent.current[field];
     const run = async () => {
       try {
-        await csrfFetch(`/api/media/${item.id}`, {
-          method:"PATCH",
-          headers: {"Content-Type":"application/json" },
-          body: JSON.stringify(patch),
-        });
+        await api.patch(`/api/media/${item.id}`, patch);
         saved.current = { ...saved.current, ...patch };
       } catch (error) {
         if (intent.current[field] === version) {
@@ -129,17 +125,11 @@ export function MediaItemCard({
     setPublishing(true);
     setPublishError(null);
     try {
-      const result = await csrfFetch<{ publicUrl?: string }>("/api/images/publish-from-storage",
-        {
-          method:"POST",
-          headers: {"Content-Type":"application/json" },
-          body: JSON.stringify({
-            storageNodeId: item.storageNode.id,
-            relativePath: item.relativePath,
-            filename: item.name,
-          }),
-        },
-      );
+      const result = await api.post<{ publicUrl?: string }>("/api/images/publish-from-storage", {
+        storageNodeId: item.storageNode.id,
+        relativePath: item.relativePath,
+        filename: item.name,
+      });
       const publicUrl = result.publicUrl ?? "";
       const absoluteUrl = publicUrl.startsWith("http")
         ? publicUrl

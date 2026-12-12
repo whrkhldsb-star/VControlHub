@@ -9,7 +9,7 @@ import { Notice } from "@/components/ui-primitives";
 import type { previewInactiveSharePurge } from "@/lib/share-link/service";
 import { Trash2 } from "@/components/icons";
 import { useToast } from "@/components/toast-provider";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -29,7 +29,7 @@ export function SharePurgeButton({ teamId = null }: { teamId?: string | null }) 
 	const review = async () => {
 		setOpen(true); setBusy(true); setError(null); setPreview(null); setConfirmedAll(false);
 		try {
-			const result = await csrfFetch<Awaited<ReturnType<typeof previewInactiveSharePurge>>>("/api/share-links?previewPurge=inactive");
+			const result = await api.get<Awaited<ReturnType<typeof previewInactiveSharePurge>>>("/api/share-links?previewPurge=inactive");
 			if (result.teamId !== teamId) throw new Error(t("sharesPage.purge.changed"));
 			setPreview(result);
 		} catch (cause) { setError(getErrorMessage(cause, t("sharesPage.purge.failed"))); }
@@ -41,7 +41,7 @@ export function SharePurgeButton({ teamId = null }: { teamId?: string | null }) 
 		setBusy(true);
 		setError(null);
 		try {
-			const result = await csrfFetch<{ deleted: number }>("/api/share-links?purge=inactive", { method: "DELETE", headers: {
+			const result = await api.delete<{ deleted: number }>("/api/share-links?purge=inactive", { headers: {
 				"x-purge-revision": preview.revision, "x-confirm-all-customers": confirmedAll ? "1" : "0",
 			} });
 			setOpen(false);

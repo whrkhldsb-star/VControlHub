@@ -19,9 +19,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    `actionError` itself while still rethrowing, so the wrapped callers keep
  *    attributing failures to their own action.
  */
-const mocks = vi.hoisted(() => ({ csrfFetch: vi.fn(), addToast: vi.fn() }));
+const mocks = vi.hoisted(() => ({ addToast: vi.fn() }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("@/components/toast-provider", () => ({ useToast: () => ({ addToast: mocks.addToast }) }));
 // The real provider memoizes this object (`useMemo` in i18n/provider.tsx), so the
 // mock must return a stable reference too — a fresh object per render invalidates
@@ -55,8 +56,10 @@ async function settled(result: { current: { incidentsLoading: boolean } }) {
 describe("useAlertRuleActions", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.csrfFetch.mockReset();
-		mocks.csrfFetch.mockResolvedValue({ rules: [rule], incidents: [] });
+		api.get.mockReset();
+		api.patch.mockReset();
+		api.delete.mockReset();
+		api.get.mockResolvedValue({ rules: [rule], incidents: [] });
 	});
 
 	afterEach(() => {
@@ -66,7 +69,7 @@ describe("useAlertRuleActions", () => {
 	it("loads incidents on mount for a manager", async () => {
 		const { result } = setup(true);
 		await waitFor(() => expect(result.current.incidentsLoading).toBe(false));
-		expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/alert-incidents");
+		expect(api.get).toHaveBeenCalledWith("/api/alert-incidents");
 	});
 
 	it("does not load incidents for a caller who cannot manage them", async () => {
@@ -75,16 +78,14 @@ describe("useAlertRuleActions", () => {
 		const { result } = setup(false);
 		await settled(result);
 		expect(result.current.incidents).toEqual([]);
-		expect(mocks.csrfFetch).not.toHaveBeenCalledWith("/api/alert-incidents");
+		expect(api.get).not.toHaveBeenCalledWith("/api/alert-incidents");
 	});
 
 	describe("single-flight guard", () => {
 		it("ignores a second delete for the same rule while the first is in flight", async () => {
 			// Double-clicking Delete must not issue two DELETEs.
 			const gate = deferred();
-			mocks.csrfFetch.mockImplementation((url: string) =>
-				String(url).includes("?id=") ? gate.promise : Promise.resolve({ rules: [] }),
-			);
+			api.delete.mockReturnValue(gate.promise);
 			const { result } = setup();
 			await settled(result);
 			await act(async () => {
@@ -93,17 +94,14 @@ describe("useAlertRuleActions", () => {
 				gate.resolve({});
 				await Promise.all([first, second]);
 			});
-			const deletes = mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "DELETE");
-			expect(deletes).toHaveLength(1);
+			expect(api.delete).toHaveBeenCalledOnce();
 		});
 
 		it("blocks a different action while one is running, since the guard is global", async () => {
 			// A single busy ref means the whole toolbar is serialised — deliberate,
 			// because `trigger now` and a toggle both mutate the same rule set.
 			const gate = deferred();
-			mocks.csrfFetch.mockImplementation((_url: string, init?: { method?: string }) =>
-				init?.method === "PATCH" ? gate.promise : Promise.resolve({ rules: [] }),
-			);
+			api.patch.mockReturnValue(gate.promise);
 			const { result } = setup();
 			await settled(result);
 			await act(async () => {
@@ -112,7 +110,7 @@ describe("useAlertRuleActions", () => {
 				gate.resolve({});
 				await Promise.all([first, second]);
 			});
-			expect(mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "PUT")).toHaveLength(0);
+			expect(api.put).not.toHaveBeenCalled();
 		});
 
 		it("releases the guard so the next action can run", async () => {
@@ -121,23 +119,23 @@ describe("useAlertRuleActions", () => {
 			await result.current.toggleRule("rule_1");
 			expect(result.current.busyAction).toBeNull();
 			await result.current.triggerNow();
-			expect(mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "PUT")).toHaveLength(1);
+			expect(api.put).toHaveBeenCalledOnce();
 		});
 
 		it("releases the guard even when the request fails", async () => {
-			mocks.csrfFetch.mockRejectedValue(new Error("offline"));
+			api.patch.mockRejectedValue(new Error("offline"));
 			const { result } = setup();
 			await settled(result);
-			await result.current.toggleRule("rule_1");
+			await act(async () => {
+				await result.current.toggleRule("rule_1");
+			});
 			expect(result.current.busyAction).toBeNull();
-			expect(result.current.actionError).toBeTruthy();
+			expect(result.current.actionError).toBe("offline");
 		});
 
 		it("keys the busy flag per rule so the spinner lands on the right row", async () => {
 			const gate = deferred();
-			mocks.csrfFetch.mockImplementation((_url: string, init?: { method?: string }) =>
-				init?.method === "PATCH" ? gate.promise : Promise.resolve({ rules: [] }),
-			);
+			api.patch.mockReturnValue(gate.promise);
 			const { result } = setup();
 			await settled(result);
 			let pending: Promise<void> | undefined;
@@ -161,7 +159,7 @@ describe("useAlertRuleActions", () => {
 			const { result } = setup();
 			await settled(result);
 			expect(result.current.actionError).toBeNull();
-			mocks.csrfFetch.mockRejectedValue(new Error("gateway timeout"));
+			api.get.mockRejectedValue(new Error("gateway timeout"));
 			await result.current.refresh().catch(() => {});
 			// `getErrorMessage` prefers the thrown message over the fallback copy, so
 			// the user sees the real cause rather than a generic "refresh failed".
@@ -171,7 +169,7 @@ describe("useAlertRuleActions", () => {
 		it("still rethrows so wrapped callers report their own action's failure", async () => {
 			const { result } = setup();
 			await settled(result);
-			mocks.csrfFetch.mockRejectedValue(new Error("gateway timeout"));
+			api.get.mockRejectedValue(new Error("gateway timeout"));
 			await expect(
 				act(async () => { await result.current.refresh(); }),
 			).rejects.toThrow("gateway timeout");
@@ -183,7 +181,7 @@ describe("useAlertRuleActions", () => {
 			const next = { id: "rule_2", name: "disk full", enabled: false };
 			const { result } = setup();
 			await settled(result);
-			mocks.csrfFetch.mockResolvedValue({ rules: [next] });
+			api.get.mockResolvedValue({ rules: [next] });
 			await result.current.refresh();
 			await waitFor(() => expect(result.current.rules).toEqual([next]));
 		});
@@ -191,7 +189,7 @@ describe("useAlertRuleActions", () => {
 		it("treats a payload with no rules array as an empty list rather than crashing", async () => {
 			const { result } = setup();
 			await settled(result);
-			mocks.csrfFetch.mockResolvedValue({});
+			api.get.mockResolvedValue({});
 			await result.current.refresh();
 			await waitFor(() => expect(result.current.rules).toEqual([]));
 		});
@@ -201,26 +199,24 @@ describe("useAlertRuleActions", () => {
 		it("acknowledges an incident by id and reloads the list", async () => {
 			const { result } = setup();
 			await settled(result);
-			mocks.csrfFetch.mockClear();
+			api.get.mockClear();
 			await result.current.ackIncident("inc_1", "2026-01-01T00:00:00.000Z");
-			const post = mocks.csrfFetch.mock.calls.find((c) => c[1]?.method === "POST");
-			expect(JSON.parse(post![1].body as string)).toEqual({ incidentId: "inc_1", openedAt: "2026-01-01T00:00:00.000Z" });
-			expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/alert-incidents");
+			expect(api.post).toHaveBeenCalledWith("/api/alert-incidents", { incidentId: "inc_1", openedAt: "2026-01-01T00:00:00.000Z" });
+			expect(api.get).toHaveBeenCalledWith("/api/alert-incidents");
 		});
 
 		it("toggles by sending only toggleId", async () => {
 			const { result } = setup();
 			await settled(result);
 			await result.current.toggleRule("rule_1");
-			const patch = mocks.csrfFetch.mock.calls.find((c) => c[1]?.method === "PATCH");
-			expect(JSON.parse(patch![1].body as string)).toEqual({ toggleId: "rule_1" });
+			expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { toggleId: "rule_1" });
 		});
 
 		it("clears the pending delete only after the request succeeds", async () => {
 			const { result } = setup();
 			await settled(result);
 			act(() => { result.current.setRulePendingDelete(rule); });
-			mocks.csrfFetch.mockRejectedValueOnce(new Error("in use"));
+			api.delete.mockRejectedValueOnce(new Error("in use"));
 			await result.current.deleteRule("rule_1");
 			// Still staged, so the dialog can show the error and let the user retry.
 			expect(result.current.rulePendingDelete).not.toBeNull();
@@ -229,7 +225,7 @@ describe("useAlertRuleActions", () => {
 		it("warns rather than reporting success when a test delivery failed", async () => {
 			const { result } = setup();
 			await settled(result);
-			mocks.csrfFetch.mockResolvedValue({
+			api.patch.mockResolvedValue({
 				deliveries: [{ channel: "email", status: "failed" }, { channel: "telegram", status: "sent" }],
 			});
 			mocks.addToast.mockClear();
@@ -241,30 +237,31 @@ describe("useAlertRuleActions", () => {
 		it("reports success when every delivery landed", async () => {
 			const { result } = setup();
 			await settled(result);
-			mocks.csrfFetch.mockResolvedValue({ deliveries: [{ channel: "email", status: "sent" }] });
+			api.patch.mockResolvedValue({ deliveries: [{ channel: "email", status: "sent" }] });
 			mocks.addToast.mockClear();
 			await result.current.testRule(rule);
 			expect(mocks.addToast).toHaveBeenCalledWith("success", expect.stringContaining("testSucceeded"));
 		});
 
 		it("uses the rules the defaults call returned instead of a second round trip", async () => {
-			mocks.csrfFetch.mockResolvedValue({ rules: [rule], created: 3 });
+			api.patch.mockResolvedValue({ rules: [rule], created: 3 });
 			const { result } = setup();
 			await settled(result);
-			mocks.csrfFetch.mockClear();
+			api.get.mockClear();
 			await result.current.ensureDefaults();
-			expect(mocks.csrfFetch.mock.calls.filter((c) => c[0] === "/api/alert-rules")).toHaveLength(1);
+			expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { ensureDefaults: true });
+			expect(api.get).not.toHaveBeenCalled();
 			expect(mocks.addToast).toHaveBeenCalledWith("success", expect.stringContaining("defaultsCreated"));
 		});
 
 		it("falls back to a refresh when the defaults call returns no rules", async () => {
-			mocks.csrfFetch.mockResolvedValueOnce({ incidents: [] }).mockResolvedValue({ created: 0 });
 			const { result } = setup();
 			await settled(result);
-			mocks.csrfFetch.mockClear();
-			mocks.csrfFetch.mockResolvedValueOnce({ created: 0 }).mockResolvedValue({ rules: [rule] });
+			api.get.mockClear();
+			api.patch.mockResolvedValueOnce({ created: 0 });
 			await result.current.ensureDefaults();
-			expect(mocks.csrfFetch.mock.calls.filter((c) => c[0] === "/api/alert-rules").length).toBeGreaterThan(1);
+			expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { ensureDefaults: true });
+			expect(api.get).toHaveBeenCalledWith("/api/alert-rules");
 		});
 	});
 });

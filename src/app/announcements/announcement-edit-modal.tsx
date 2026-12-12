@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -72,14 +72,10 @@ export function AnnouncementEditModal({
     setSaving(true);
     setError("");
     try {
-      const data = await csrfFetch<{ announcement: Announcement }>("/api/announcements", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: announcement.id, title, content, type: level, pinned, published,
-          ...(startsAt && startsAt !== toLocalInput(announcement.startsAt) ? { startsAt: new Date(startsAt).toISOString() } : {}),
-          expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
-        }),
+      const data = await api.patch<{ announcement: Announcement }>("/api/announcements", {
+        id: announcement.id, title, content, type: level, pinned, published,
+        ...(startsAt && startsAt !== toLocalInput(announcement.startsAt) ? { startsAt: new Date(startsAt).toISOString() } : {}),
+        expiresAt: expiresAt ? new Date(expiresAt).toISOString() : null,
       });
       onSaved(data.announcement);
       onClose();

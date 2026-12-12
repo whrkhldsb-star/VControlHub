@@ -10,9 +10,7 @@ vi.mock("@/lib/auth/require-session", () => ({
 vi.mock("@/lib/auth/authorization", () => ({
 	sessionHasPermission: vi.fn(() => true),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn() }),
 	usePathname: () => "/alert-rules",
@@ -51,7 +49,7 @@ vi.mock("@/lib/i18n/translations", async (importOriginal) => {
 });
 
 import AlertRulesPage from "../page";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 
 const header = { title: "告警规则" };
@@ -72,27 +70,16 @@ function wrap(ui: React.ReactElement) {
 describe("alert rules client", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		// Mount always loads open incidents when canManage=true. Route that
-		// bootstrap/list-refresh traffic through a sticky default implementation
-		// so action-specific mockResolvedValueOnce/mockRejectedValueOnce still win.
-		vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-			const url = String(input);
-			const method = (init?.method ?? "GET").toUpperCase();
-			if (url.startsWith("/api/alert-incidents") && method === "GET") {
-				return { incidents: [] };
-			}
-			if (url === "/api/alert-rules" && method === "GET") {
-				return { rules: [] };
-			}
-			// Unmocked state-changing calls should fail loudly in tests that
-			// expect a one-shot mock; return a neutral empty payload otherwise.
+		vi.mocked(api.get).mockImplementation(async url => {
+			if (url.startsWith("/api/alert-incidents")) return { incidents: [] };
+			if (url === "/api/alert-rules") return { rules: [] };
 			return {};
 		});
 	});
 
 	it("submits new alert rules to the API instead of only closing the form", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ rules: [] });
+		vi.mocked(api.get).mockResolvedValueOnce({ rules: [] });
 
 		render(wrap(<AlertRuleListClient header={header} rules={[]} servers={[]} canManage={true} />));
 
@@ -105,26 +92,23 @@ describe("alert rules client", () => {
 		await user.type(screen.getByLabelText("静默期"), "22:00-08:00");
 		await user.click(screen.getByRole("button", { name: "创建规则" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith(
 			"/api/alert-rules",
-			expect.objectContaining({
-				method: "POST",
-				body: JSON.stringify({
-					name: "CPU 过载告警",
-					metric: "cpu_usage",
-					operator: "gte",
-					threshold: 91,
-					durationSeconds: 0,
-					serverIds: [],
-					playbookIds: [],
-					notifyChannels: ["in_app"],
-					cooldownMinutes: 30,
-					escalationMinutes: 30,
-					onCallUserIds: [],
-					silenceWindows: ["22:00-08:00"],
-					webhookUrl: undefined,
-				}),
-			}),
+			{
+				name: "CPU 过载告警",
+				metric: "cpu_usage",
+				operator: "gte",
+				threshold: 91,
+				durationSeconds: 0,
+				serverIds: [],
+				playbookIds: [],
+				notifyChannels: ["in_app"],
+				cooldownMinutes: 30,
+				escalationMinutes: 30,
+				onCallUserIds: [],
+				silenceWindows: ["22:00-08:00"],
+				webhookUrl: undefined,
+			},
 		));
 	});
 
@@ -176,7 +160,7 @@ describe("alert rules client", () => {
 		// The address is not on the page, so the form cannot send it back: every edit of such a rule was refused
 		// for a missing address, and the form — whose button read "创建规则" — did not say why.
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValue({ rules: [] });
+		vi.mocked(api.get).mockResolvedValue({ rules: [] });
 		render(wrap(<AlertRuleListClient header={header}
 			rules={[{
 				id: "rule1", name: "Webhook rule", metric: "cpu_usage", operator: "gte", threshold: 90, durationSeconds: 0, serverIds: [],
@@ -192,8 +176,8 @@ describe("alert rules client", () => {
 		expect(screen.queryByRole("button", { name: "创建规则" })).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/alert-rules", expect.objectContaining({ method: "PATCH" })));
-		const sent = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")?.[1]?.body));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", expect.anything()));
+		const sent = vi.mocked(api.patch).mock.calls[0]?.[1] as { webhookUrl?: string };
 		expect(sent).toMatchObject({ id: "rule1", notifyChannels: ["webhook"] });
 		expect(sent.webhookUrl).toBeUndefined();
 	});
@@ -227,8 +211,8 @@ describe("alert rules client", () => {
 			createdAt: "2026-01-01T00:00:00.000Z",
 		}]} servers={[]} canManage={true} />));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
-		vi.mocked(csrfFetch).mockImplementationOnce(async () => {
+		await waitFor(() => expect(api.get).toHaveBeenCalled());
+		vi.mocked(api.patch).mockImplementationOnce(async () => {
 			throw new Error("告警规则更新失败");
 		});
 
@@ -242,7 +226,7 @@ describe("alert rules client", () => {
 	it("uses an in-app confirmation before deleting an alert rule", async () => {
 		const user = userEvent.setup();
 		const nativeConfirm = vi.spyOn(window, "confirm");
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ rules: [] });
+		vi.mocked(api.get).mockResolvedValueOnce({ rules: [] });
 
 		render(wrap(<AlertRuleListClient header={header} rules={[{
 			id: "rule1",
@@ -264,16 +248,16 @@ describe("alert rules client", () => {
 
 		expect(nativeConfirm).not.toHaveBeenCalled();
 		expect(screen.getByRole("dialog", { name: "删除告警规则" })).toHaveTextContent("Disk full");
-		expect(vi.mocked(csrfFetch).mock.calls.some((call) => String(call[0]).includes("?id=rule1"))).toBe(false);
+		expect(api.delete).not.toHaveBeenCalled();
 
 		await user.click(screen.getByRole("button", { name: "取消" }));
 		expect(screen.queryByRole("dialog", { name: "删除告警规则" })).not.toBeInTheDocument();
-		expect(vi.mocked(csrfFetch).mock.calls.some((call) => String(call[0]).includes("?id=rule1"))).toBe(false);
+		expect(api.delete).not.toHaveBeenCalled();
 
 		await user.click(await ruleAction(user, "Disk full", "删除"));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/alert-rules?id=rule1", { method: "DELETE" }));
+		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/alert-rules?id=rule1"));
 	});
 
 	it("surfaces alert rule delete failures and keeps the rule visible", async () => {
@@ -295,8 +279,8 @@ describe("alert rules client", () => {
 			createdAt: "2026-01-01T00:00:00.000Z",
 		}]} servers={[]} canManage={true} />));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
-		vi.mocked(csrfFetch).mockImplementationOnce(async () => {
+		await waitFor(() => expect(api.get).toHaveBeenCalled());
+		vi.mocked(api.delete).mockImplementationOnce(async () => {
 			throw new Error("告警规则删除失败");
 		});
 
@@ -322,8 +306,8 @@ describe("alert rules client", () => {
 
 		render(wrap(<AlertRuleListClient header={header} rules={[]} servers={[]} canManage={true} />));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
-		vi.mocked(csrfFetch).mockImplementationOnce(async () => {
+		await waitFor(() => expect(api.get).toHaveBeenCalled());
+		vi.mocked(api.put).mockImplementationOnce(async () => {
 			throw new Error("检测任务启动失败");
 		});
 
@@ -352,8 +336,8 @@ describe("alert rules client", () => {
 			createdAt: "2026-01-01T00:00:00.000Z",
 		}]} servers={[]} canManage={true} />));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
-		vi.mocked(csrfFetch).mockImplementationOnce(async () => ({
+		await waitFor(() => expect(api.get).toHaveBeenCalled());
+		vi.mocked(api.patch).mockImplementationOnce(async () => ({
 			deliveries: [
 				{ channel: "webhook", status: "sent", message: "Webhook 测试请求已发送" },
 				{ channel: "in_app", status: "sent", message: "已写入通知中心" },
@@ -362,13 +346,7 @@ describe("alert rules client", () => {
 
 		await user.click(await ruleAction(user, "Webhook rule", "测试发送"));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(
-			"/api/alert-rules",
-			expect.objectContaining({
-				method: "PATCH",
-				body: JSON.stringify({ testId: "rule1" }),
-			}),
-		));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/alert-rules", { testId: "rule1" }));
 		expect(await screen.findByText("测试发送结果：Webhook rule")).toBeInTheDocument();
 		expect(screen.getByText("Webhook 测试请求已发送")).toBeInTheDocument();
 		// Each delivery is named by its channel's name, not its code ("IN_APP" in capitals).
@@ -394,8 +372,8 @@ describe("alert rules client", () => {
 			createdAt: "2026-01-01T00:00:00.000Z",
 		}]} servers={[]} canManage={true} />));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
-		vi.mocked(csrfFetch).mockImplementationOnce(async () => {
+		await waitFor(() => expect(api.get).toHaveBeenCalled());
+		vi.mocked(api.patch).mockImplementationOnce(async () => {
 			throw new Error("Webhook 不可达");
 		});
 

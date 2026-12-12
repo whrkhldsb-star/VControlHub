@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { ToastProvider } from "@/components/toast-provider";
 import { SnippetList } from "../snippet-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
@@ -13,9 +13,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
   useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 
 const snippets = [
   {
@@ -45,13 +43,13 @@ describe("SnippetList", () => {
     await userEvent.click(screen.getByRole("tab", { name: "PowerShell" }));
     const card = screen.getByText("Inspect Windows volumes").closest("article")!;
     expect(within(card).getByRole("link", { name: "Run on servers…" })).toHaveAttribute("href", "/commands?snippetId=starter%3Awindows-disk-usage");
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
   });
   let clipboardRestore: (() => void) | null = null;
   beforeEach(() => {
     window.history.replaceState({}, "", "/snippets");
     vi.resetAllMocks();
-    vi.mocked(csrfFetch).mockResolvedValue({});
+    vi.mocked(api.get).mockResolvedValue({});
     try {
       Object.defineProperty(navigator, "clipboard", {
         configurable: true,
@@ -106,7 +104,7 @@ describe("SnippetList", () => {
 
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "删除代码片段" })).toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.delete).not.toHaveBeenCalled();
   });
 
   it("deletes only after modal confirmation and shows success feedback", async () => {
@@ -115,13 +113,13 @@ describe("SnippetList", () => {
     await userEvent.click(screen.getByRole("button", { name: "删除代码片段 部署脚本" }));
     await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/snippets?id=snip-1", { method: "DELETE" }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/snippets?id=snip-1"));
     expect(screen.queryByText("部署脚本")).not.toBeInTheDocument();
     expect(screen.getByText("代码片段已删除")).toBeInTheDocument();
   });
 
   it("keeps the dialog open and displays API errors", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("删除失败"));
+    vi.mocked(api.delete).mockRejectedValueOnce(new Error("删除失败"));
     renderList();
 
     await userEvent.click(screen.getByRole("button", { name: "删除代码片段 部署脚本" }));
@@ -209,8 +207,8 @@ describe("SnippetList", () => {
   it("finds a word past the 240-character preview through the server's full-text match", async () => {
     // The list carries a preview only; matching it locally missed the rest.
     const long = { id: "snip-long", title: "Long plain note", contentPreview: `${"A".repeat(240)}…`, contentLength: 400, language: "text", description: null, tags: [], isPrivate: false };
-    vi.mocked(csrfFetch).mockImplementation(async (url: unknown) =>
-      (String(url).startsWith("/api/snippets?q=needle_after_preview") ? { snippets: [{ id: "snip-long" }] } : {}) as never);
+    vi.mocked(api.get).mockImplementation(async (url: unknown) =>
+      (String(url).startsWith("/api/snippets?q=needle_after_preview") ? { snippets: [{ id: "snip-long" }] } : {}));
     render(
       <ToastProvider>
         <SnippetList snippets={[...snippets, long] as never} />
@@ -226,10 +224,10 @@ describe("SnippetList", () => {
     // result ("no matches"), hiding a snippet that matched further down.
     const long = { id: "snip-long", title: "Long plain note", contentPreview: `${"A".repeat(240)}…`, contentLength: 400, language: "text", description: null, tags: [], isPrivate: false };
     let fail = true;
-    vi.mocked(csrfFetch).mockImplementation(async (url: unknown) => {
-      if (!String(url).startsWith("/api/snippets?q=needle_after_preview")) return {} as never;
+    vi.mocked(api.get).mockImplementation(async (url: unknown) => {
+      if (!String(url).startsWith("/api/snippets?q=needle_after_preview")) return {};
       if (fail) throw new Error("search unavailable");
-      return { snippets: [{ id: "snip-long" }] } as never;
+      return { snippets: [{ id: "snip-long" }] };
     });
     render(
       <ToastProvider>
@@ -249,17 +247,16 @@ describe("SnippetList", () => {
 
   it("an edit that clears the description and every tag sends the clears", async () => {
     // Left out of a PATCH, both kept their old values while the save "succeeded".
-    vi.mocked(csrfFetch).mockImplementation(async (_url: unknown, init?: RequestInit) =>
-      (init?.method === "PATCH" ? { snippet: { ...snippets[0], description: null, tags: [] } } : {}) as never);
+    vi.mocked(api.patch).mockResolvedValue({ snippet: { ...snippets[0], description: null, tags: [] } });
     renderList();
     await userEvent.click(screen.getByRole("button", { name: "编辑" }));
     const dialog = await screen.findByRole("dialog");
     await userEvent.clear(within(dialog).getByLabelText("描述（可选）"));
     await userEvent.clear(within(dialog).getByLabelText("标签（用逗号分隔）"));
     await userEvent.click(within(dialog).getByRole("button", { name: "保存" }));
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/snippets", expect.objectContaining({ method: "PATCH" })));
-    const patch = vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")!;
-    expect(JSON.parse(String((patch[1] as RequestInit).body))).toMatchObject({ id: "snip-1", description: "", tags: [] });
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/snippets", expect.objectContaining({
+      id: "snip-1", description: "", tags: [],
+    })));
   });
 
   it("opens the editor for the last snippet clicked, even if an earlier one loads later", async () => {
@@ -271,12 +268,12 @@ describe("SnippetList", () => {
       { id: "snip-b", title: "Original B", language: "bash", description: "", tags: [], isPrivate: false },
     ];
     let releaseA: () => void = () => undefined;
-    vi.mocked(csrfFetch).mockImplementation(((url: string, init?: { method?: string }) => {
-      if (init?.method === "PATCH") return Promise.resolve({ snippet: { ...previews[1], content: "b body" } });
+    vi.mocked(api.patch).mockResolvedValue({ snippet: { ...previews[1], content: "b body" } });
+    vi.mocked(api.get).mockImplementation((url) => {
       if (url.includes("snip-a")) return new Promise((resolve) => { releaseA = () => resolve({ snippet: { ...previews[0], content: "a body" } }); });
       if (url.includes("snip-b")) return Promise.resolve({ snippet: { ...previews[1], content: "b body" } });
       return Promise.resolve({});
-    }) as never);
+    });
     render(<ToastProvider><SnippetList snippets={previews as never} /></ToastProvider>);
 
     const [editA, editB] = screen.getAllByRole("button", { name: "编辑" });
@@ -287,7 +284,6 @@ describe("SnippetList", () => {
     releaseA();
     await new Promise((resolve) => setTimeout(resolve, 20));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "保存" }));
-    const patch = vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as { method?: string } | undefined)?.method === "PATCH");
-    expect(JSON.parse(String((patch![1] as { body: string }).body))).toMatchObject({ id: "snip-b", title: "Original B" });
+    expect(api.patch).toHaveBeenCalledWith("/api/snippets", expect.objectContaining({ id: "snip-b", title: "Original B" }));
   });
 });

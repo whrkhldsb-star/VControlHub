@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), toast: vi.fn() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.fetch }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), toast: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: mocks.patch } }));
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),
 	useToast: () => ({ addToast: mocks.toast }),
@@ -23,8 +23,8 @@ describe("CostCloudBillingPanel drafts", () => {
 	it("keeps a next account typed while the previous one was saving", async () => {
 		const user = userEvent.setup();
 		let finish: (value: unknown) => void = () => undefined;
-		mocks.fetch.mockImplementation((_url: string, init?: { method?: string }) =>
-			init?.method === "POST" ? new Promise((resolve) => { finish = resolve; }) : Promise.resolve({ accounts: [] }));
+		mocks.get.mockResolvedValue({ accounts: [] });
+		mocks.post.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
 		render(<CostCloudBillingPanel initialAccounts={[]} canManage currencies={["USD"]} month="2026-10" />);
 
 		const name = screen.getByLabelText("账户名称");
@@ -94,9 +94,9 @@ describe("CostCloudBillingPanel changes", () => {
 
 	it("opens an account in the form, keeps its provider and saves the change", async () => {
 		const user = userEvent.setup();
-		mocks.fetch.mockReset();
+		mocks.patch.mockReset();
 		mocks.toast.mockReset();
-		mocks.fetch.mockResolvedValue({ accounts: [account] });
+		mocks.get.mockResolvedValue({ accounts: [account] });
 		render(<CostCloudBillingPanel initialAccounts={[account]} canManage currencies={["USD", "CNY"]} month="2026-11" />);
 
 		await user.click(screen.getByRole("button", { name: "编辑" }));
@@ -111,36 +111,33 @@ describe("CostCloudBillingPanel changes", () => {
 		await user.type(url, "https://bills.example.com/b.csv");
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 
-		await waitFor(() => expect(mocks.fetch).toHaveBeenCalledWith("/api/cost/billing-accounts/acc-1", expect.objectContaining({ method: "PATCH" })));
-		const [, init] = mocks.fetch.mock.calls.find(([url]) => url === "/api/cost/billing-accounts/acc-1")!;
-		expect(JSON.parse(String((init as RequestInit).body))).toEqual({
+		await waitFor(() => expect(mocks.patch).toHaveBeenCalledWith("/api/cost/billing-accounts/acc-1", {
 			config: { accountId: "1234", categoryMap: { compute: "vps" }, billingCsvUrl: "https://bills.example.com/b.csv" },
-		});
+		}));
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已保存对“CSV bills”的修改");
 	});
 
 	it("will not save a generic CSV account with neither a CSV address nor CSV content", async () => {
 		const user = userEvent.setup();
-		mocks.fetch.mockReset();
+		mocks.patch.mockReset();
 		render(<CostCloudBillingPanel initialAccounts={[account]} canManage currencies={["USD"]} month="2026-11" />);
 		await user.click(screen.getByRole("button", { name: "编辑" }));
 		await user.clear(screen.getByLabelText("账单 CSV 地址（可选）"));
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 		expect(screen.getByRole("alert")).toHaveTextContent("通用 CSV 账户需要填写账单 CSV 地址或粘贴 CSV 内容");
-		expect(mocks.fetch).not.toHaveBeenCalled();
+		expect(mocks.patch).not.toHaveBeenCalled();
 	});
 
 	// The card said "已停用" and greyed out its sync, but nothing on the page switched an account on or off.
 	it("switches an account off and on", async () => {
 		const user = userEvent.setup();
-		mocks.fetch.mockReset();
+		mocks.patch.mockReset();
 		mocks.toast.mockReset();
-		mocks.fetch.mockImplementation((_url: string, init?: { method?: string }) =>
-			Promise.resolve(init?.method === "PATCH" ? {} : { accounts: [{ ...account, enabled: false }] }));
+		mocks.get.mockResolvedValue({ accounts: [{ ...account, enabled: false }] });
 		render(<CostCloudBillingPanel initialAccounts={[account]} canManage currencies={["USD"]} month="2026-11" />);
 
 		await user.click(screen.getByRole("button", { name: "停用" }));
-		await waitFor(() => expect(mocks.fetch).toHaveBeenCalledWith("/api/cost/billing-accounts/acc-1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ enabled: false }) })));
+		await waitFor(() => expect(mocks.patch).toHaveBeenCalledWith("/api/cost/billing-accounts/acc-1", { enabled: false }));
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已停用“CSV bills”");
 		expect(await screen.findByRole("button", { name: "启用" })).toBeInTheDocument();
 		expect(screen.getByText("已停用")).toBeInTheDocument();

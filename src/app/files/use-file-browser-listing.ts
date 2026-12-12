@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { logError } from "@/lib/logging";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -140,7 +140,7 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
         if (options?.page !== undefined || options?.pageSize !== undefined || options?.sort !== undefined) params.set("sync","0");
 
         const url = `/api/files/list${params.toString() ? `?${params.toString()}` : ""}`;
-        const json = await csrfFetch<TData>(url, {
+        const json = await api.get<TData>(url, {
           signal: controller.signal,
         });
         // Aborted request lost the race — do not touch listing state.

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToast } from "@/components/toast-provider";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -14,6 +14,13 @@ import {
 	type ServerOption,
 } from "./docker-helpers";
 import { describeFailure, getErrorMessage } from "@/lib/http/error-message";
+
+type ContainerListResponse = {
+	data?: Container[];
+	error?: string;
+	dockerScope?: DockerScope;
+	dockerAvailable?: boolean;
+};
 
 export type ContainerAction = "start" | "stop" | "restart" | "remove";
 export type ProjectAction = "up" | "down" | "start" | "stop" | "restart" | "ps";
@@ -147,7 +154,7 @@ export function useDockerPage(
 			const url = selectedServerId
 				? `/api/docker/containers?serverId=${encodeURIComponent(selectedServerId)}`
 				: "/api/docker/containers";
-			const data = await csrfFetch(url, { signal: controller.signal } as RequestInit);
+			const data = await api.get<ContainerListResponse>(url, { signal: controller.signal });
 			if (gen !== fetchGenRef.current) return;
 			if (data.error) {
 				setListFailed(true);
@@ -156,7 +163,7 @@ export function useDockerPage(
 			}
 			setError("");
 			if (data.dockerScope && typeof data.dockerScope === "object") {
-				setDockerScope(data.dockerScope as DockerScope);
+				setDockerScope(data.dockerScope);
 			}
 			if (data.dockerAvailable === false) {
 				setContainers([]);
@@ -167,7 +174,7 @@ export function useDockerPage(
 				return;
 			}
 			const nextContainers: Container[] | null = data.data && Array.isArray(data.data)
-				? (data.data as Container[])
+				? data.data
 				: Array.isArray(data)
 					? (data as Container[])
 					: null;
@@ -196,10 +203,11 @@ export function useDockerPage(
 		setBusyContainers((current) => new Set(current).add(id));
 		setDialogError("");
 		try {
-			const data = await csrfFetch<Record<string, unknown>>("/api/docker/containers", {
-				method:"POST",
-				headers: {"Content-Type":"application/json" },
-				body: JSON.stringify({ id, action, ...(serverAtAction ? { serverId: serverAtAction } : {}), ...(options.confirmSelfTarget ? { confirmSelfTarget: true } : {}) }),
+			const data = await api.post<Record<string, unknown>>("/api/docker/containers", {
+				id,
+				action,
+				...(serverAtAction ? { serverId: serverAtAction } : {}),
+				...(options.confirmSelfTarget ? { confirmSelfTarget: true } : {}),
 			});
 			if (data?.ok === false) {
 				const reason = typeof data.error === "string" ? data.error : typeof data.message === "string" ? data.message : "";
@@ -296,15 +304,11 @@ export function useDockerPage(
 		setProjectActionLoading(`${project}:${action}`);
 		setDialogError("");
 		try {
-			const data = await csrfFetch("/api/docker/compose", {
-				method:"POST",
-				headers: {"Content-Type":"application/json" },
-				body: JSON.stringify({
-					project,
-					action,
-					...(serverAtAction ? { serverId: serverAtAction } : {}),
-					...(options.confirmSelfTarget ? { confirmSelfTarget: true } : {}),
-				}),
+			const data = await api.post<{ mode?: string; ok?: boolean; error?: string; message?: string }>("/api/docker/compose", {
+				project,
+				action,
+				...(serverAtAction ? { serverId: serverAtAction } : {}),
+				...(options.confirmSelfTarget ? { confirmSelfTarget: true } : {}),
 			});
 			const modeLabel =
 				data.mode ==="compose-cli"
@@ -357,7 +361,7 @@ export function useDockerPage(
 		try {
 			const params = new URLSearchParams({ logs: id, tail: String(tail) });
 			if (serverAtFetch) params.set("serverId", serverAtFetch);
-			const data = await csrfFetch(`/api/docker/containers?${params}`);
+			const data = await api.get<{ data: unknown }>(`/api/docker/containers?${params}`);
 			// Drop stale responses after container switch or host change (mirrors fetchStats).
 			const active = logsReqRef.current;
 			if (active !== request || selectedServerIdRef.current !== serverAtFetch) return;
@@ -376,11 +380,12 @@ export function useDockerPage(
 		try {
 			const statsParams = new URLSearchParams({ stats: id });
 			if (serverAtFetch) statsParams.set("serverId", serverAtFetch);
-			const data = await csrfFetch(`/api/docker/containers?${statsParams}`);
+			const data = await api.get<{ data?: ContainerStats }>(`/api/docker/containers?${statsParams}`);
 			// Drop stale results after server switch.
 			if (statsServerIdRef.current !== serverAtFetch) return;
-			if (data.data) {
-				setStats((prev) => ({ ...prev, [id]: data.data as ContainerStats }));
+			const stats = data.data;
+			if (stats) {
+				setStats((prev) => ({ ...prev, [id]: stats }));
 			}
 		} catch {
 			// Stats are best-effort telemetry; a failed probe must not surface

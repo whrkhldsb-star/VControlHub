@@ -3,16 +3,14 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { PlaybookListClient } from "../playbook-list-client";
 import { reorderSteps } from "../playbook-types";
 
 const addToastMock = vi.fn();
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn() }),
 	usePathname: () => "/playbooks",
@@ -77,7 +75,7 @@ describe("PlaybookListClient run feedback", () => {
 
 	it("shows real dry-run step counts instead of hard-coded 0/0", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({
+		vi.mocked(api.post).mockResolvedValueOnce({
 			run: {
 				id: "run_1",
 				status: "completed",
@@ -97,11 +95,11 @@ describe("PlaybookListClient run feedback", () => {
 		await user.click(screen.getByRole("button", { name: /Dry-run 演练/ }));
 
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "Dry-run 完成（2/2 步规划成功）"));
-		expect(csrfFetch).toHaveBeenCalledWith("/api/playbooks/pb_1/dry-run", { method: "POST" });
+		expect(api.post).toHaveBeenCalledWith("/api/playbooks/pb_1/dry-run");
 	});
 	it("surfaces failed dry-run status as an error toast instead of success", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({
+		vi.mocked(api.post).mockResolvedValueOnce({
 			run: {
 				id: "run_fail",
 				status: "failed",
@@ -141,7 +139,7 @@ describe("Playbook actions that fail", () => {
 	it("shows a refused deletion in the confirmation dialog, which stays open", async () => {
 		// It went to the notice at the top of the page, behind the dialog.
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("Playbook 正在运行，无法删除"));
+		vi.mocked(api.delete).mockRejectedValueOnce(new Error("Playbook 正在运行，无法删除"));
 		renderOne();
 		await user.click(screen.getByRole("button", { name: "删除" }));
 		const dialog = screen.getByRole("dialog");
@@ -156,26 +154,26 @@ describe("Playbook actions that fail", () => {
 	it("names the switch by what it will do, and the result by what it did", async () => {
 		// One button read "启用 / 停用" in both states, and the toast "启用状态已切换".
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValue({ playbooks: [{ ...playbook, enabled: false }], runsByPlaybook: {} });
+		vi.mocked(api.get).mockResolvedValue({ playbooks: [{ ...playbook, enabled: false }], runsByPlaybook: {} });
 		renderOne();
 		expect(screen.queryByRole("button", { name: "启用" })).not.toBeInTheDocument();
 		await user.click(screen.getByRole("button", { name: "停用" }));
-		expect(vi.mocked(csrfFetch).mock.calls[0]?.[1]).toMatchObject({ method: "PATCH", body: JSON.stringify({ id: "pb_1", enabled: false }) });
+		expect(api.patch).toHaveBeenCalledWith("/api/playbooks/pb_1", { id: "pb_1", enabled: false });
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", "已停用“夜间维护”"));
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.get).mockReset();
 	});
 
 	it("names the run that could not start, where the click was", async () => {
 		// The fallback read "加载 Playbook 列表失败", in a notice at the top of a list that can be pages long.
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValueOnce({ status: 500 });
+		vi.mocked(api.post).mockRejectedValueOnce({ status: 500 });
 		renderOne();
 		await user.click(screen.getByRole("button", { name: "立即运行" }));
 		const runDialog = screen.getByRole("dialog");
 		await user.click(within(runDialog).getByRole("button", { name: "立即运行" }));
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("error", "运行 Playbook 失败"));
 
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("目标服务器已停用"));
+		vi.mocked(api.post).mockRejectedValueOnce(new Error("目标服务器已停用"));
 		await user.click(screen.getByRole("button", { name: /Dry-run 演练/ }));
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("error", "目标服务器已停用"));
 	});
@@ -184,7 +182,8 @@ describe("Playbook actions that fail", () => {
 describe("PlaybookListClient sortable steps", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		vi.mocked(csrfFetch).mockResolvedValue({ playbook: { id: "pb_1", steps: [] } });
+		vi.mocked(api.post).mockResolvedValue({ playbook: { id: "pb_1", steps: [] } });
+		vi.mocked(api.get).mockResolvedValue({ playbooks: [] });
 	});
 
 	it("renders accessible drag handles and submits the current step order", async () => {
@@ -223,10 +222,9 @@ describe("PlaybookListClient sortable steps", () => {
 
 		await user.click(screen.getByRole("button", { name: "保存 Playbook" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/playbooks", expect.objectContaining({ method: "POST" })));
-		const [, options] = vi.mocked(csrfFetch).mock.calls.find(([url]) => url === "/api/playbooks")!;
-		const body = JSON.parse(String(options?.body));
-		expect(body.steps.map((step: { name: string }) => step.name)).toEqual(["第一步", "第二步", "第三步"]);
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/playbooks", expect.anything()));
+		const body = vi.mocked(api.post).mock.calls[0]![1] as { steps: { name: string; config: { serverIds: string[] } }[] };
+		expect(body.steps.map(step => step.name)).toEqual(["第一步", "第二步", "第三步"]);
 		for (const step of body.steps) {
 			expect(step.config.serverIds).toEqual(["srv1"]);
 		}
@@ -238,7 +236,8 @@ describe("PlaybookListClient sortable steps", () => {
 describe("PlaybookListClient editing", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		vi.mocked(csrfFetch).mockResolvedValue({ playbook: { id: "pb_1", steps: [] }, playbooks: [] });
+		vi.mocked(api.get).mockResolvedValue({ playbooks: [] });
+		vi.mocked(api.patch).mockResolvedValue({ playbook: { id: "pb_1", steps: [] } });
 	});
 
 	// The page offered run, switch, claim and delete: changing one command meant deleting the playbook and
@@ -263,10 +262,8 @@ describe("PlaybookListClient editing", () => {
 		await user.type(name, "夜间维护（新）");
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/playbooks/pb_1", expect.objectContaining({ method: "PATCH" })));
-		const [, options] = vi.mocked(csrfFetch).mock.calls.find(([url]) => url === "/api/playbooks/pb_1")!;
 		// Only the name changed, so only the name is sent: a re-sent trigger takes playbook:run.
-		expect(JSON.parse(String(options?.body))).toEqual({ id: "pb_1", name: "夜间维护（新）" });
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/playbooks/pb_1", { id: "pb_1", name: "夜间维护（新）" }));
 		expect(addToastMock).toHaveBeenCalledWith("success", "已保存对“夜间维护（新）”的修改");
 		await waitFor(() => expect(screen.queryByRole("button", { name: "保存修改" })).not.toBeInTheDocument());
 	});
@@ -296,7 +293,7 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 
 	it("S1-P1-8: creates a manual-only playbook with no schedule or metric to fill in", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValue({ playbooks: [] });
+		vi.mocked(api.get).mockResolvedValue({ playbooks: [] });
 		renderClient();
 		await user.click(screen.getAllByRole("button", { name: /新建 Playbook/ })[0]!);
 		await user.type(await screen.findByLabelText("Playbook 名称"), "重启应用");
@@ -308,9 +305,7 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		await user.type(screen.getByPlaceholderText("docker compose up -d"), "systemctl restart app");
 		await user.click(screen.getAllByRole("checkbox")[0]!);
 		await user.click(screen.getByRole("button", { name: "保存 Playbook" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/playbooks", expect.objectContaining({ method: "POST" })));
-		const body = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([url]) => url === "/api/playbooks")![1]!.body));
-		expect(body).toMatchObject({ triggerType: "manual", triggerConfig: {} });
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/playbooks", expect.objectContaining({ triggerType: "manual", triggerConfig: {} })));
 	});
 
 	it("S1-P1-8: a disabled playbook can still be dry-run, and a manual one says when it runs", () => {
@@ -340,7 +335,8 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 				{ stepId: "a", status: "failed", summary: "", summaryCode: "command_failed", commandRequestId: "cmd_1", error: "command request cmd_1 ended with FAILED" },
 			],
 		};
-		vi.mocked(csrfFetch).mockImplementation(async (url) => String(url).endsWith("/runs") ? { runs: [{ ...running, status: "cancelled" }] } : { run: { ...running, status: "cancelled" } });
+		vi.mocked(api.get).mockResolvedValue({ runs: [{ ...running, status: "cancelled" }] });
+		vi.mocked(api.post).mockResolvedValue({ run: { ...running, status: "cancelled" } });
 		renderWithI18n(
 			<PlaybookListClient playbooks={[playbook]} runsByPlaybook={{ pb_1: [running] }} servers={testServers} canManage canRun canReadCommands />,
 			{ locale: "zh" },
@@ -352,11 +348,11 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 		expect(screen.getByRole("link", { name: /查看步骤 a 的命令与输出/ })).toHaveAttribute("href", "/requests?requestId=cmd_1");
 
 		await user.click(screen.getByRole("button", { name: "停止运行" }));
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.post).not.toHaveBeenCalled();
 		const dialog = screen.getByRole("dialog");
 		expect(dialog).toHaveTextContent("当前步骤正在等待的命令也会被取消");
 		await user.click(within(dialog).getByRole("button", { name: "停止运行" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/playbooks/pb_1/runs/run_live/cancel", { method: "POST" }));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/playbooks/pb_1/runs/run_live/cancel"));
 		await waitFor(() => expect(addToastMock).toHaveBeenCalledWith("success", expect.stringContaining("已停止")));
 		// The history was read again: the run shows as cancelled and offers nothing more to stop.
 		await waitFor(() => expect(screen.queryByRole("button", { name: "停止运行" })).not.toBeInTheDocument());
@@ -373,8 +369,8 @@ describe("Playbooks: manual trigger, stopping a run, readable step results (Fabl
 
 	it("U12: hands focus back to the header create button after saving the first playbook from the empty state, and to the card edit button on cancel", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (_url, init) =>
-			init?.method === "POST" ? { playbook: { id: "pb_1", steps: [] } } : { playbooks: [playbook] });
+		vi.mocked(api.post).mockResolvedValue({ playbook: { id: "pb_1", steps: [] } });
+		vi.mocked(api.get).mockResolvedValue({ playbooks: [playbook] });
 		renderClient();
 
 		await user.click(document.getElementById("empty-new-playbook")!);

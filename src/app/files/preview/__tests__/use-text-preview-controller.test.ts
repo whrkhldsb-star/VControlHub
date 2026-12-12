@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Tests for `useTextPreviewController` — the online file editor's controller.
@@ -21,9 +21,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *    systemd unit or a compose service against a file that failed to save would
  *    apply the *old* config while telling the user their edit went live.
  */
-const mocks = vi.hoisted(() => ({ csrfFetch: vi.fn(), fetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), put: vi.fn() }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, put: mocks.put }, apiRequest: vi.fn() }));
 
 import { useTextPreviewController } from "../use-text-preview-controller";
 
@@ -53,31 +53,22 @@ async function loaded(result: { current: { state: { loading: boolean } } }) {
 
 describe("useTextPreviewController", () => {
 	beforeEach(() => {
-		vi.clearAllMocks();
-		mocks.csrfFetch.mockReset();
-		mocks.csrfFetch.mockResolvedValue({ content: "server {}", encoding: "text", lastModifiedMs: 5_000 });
-		// The non-editable branch reads through global `fetch`. Stub it, but restore
-		// in afterEach — test files share a worker, so a leaked stub breaks whichever
-		// unrelated file happens to run next in the same process.
-		vi.stubGlobal("fetch", mocks.fetch);
-	});
-
-	afterEach(() => {
-		vi.unstubAllGlobals();
+		vi.resetAllMocks();
+		mocks.post.mockResolvedValue({ content: "server {}", encoding: "text", lastModifiedMs: 5_000 });
 	});
 
 	describe("SFTP optimistic lock", () => {
 		it("sends the mtime the read returned as the save token", async () => {
 			const { result } = setup();
 			await loaded(result);
-			mocks.csrfFetch.mockResolvedValue({ success: true, byteSize: 9, lastModifiedMs: 7_000 });
+			mocks.post.mockResolvedValue({ success: true, byteSize: 9, lastModifiedMs: 7_000 });
 			act(() => { result.current.setDraft("server { listen 80; }"); });
 			await act(async () => { await result.current.handleSave(); });
 
-			const write = mocks.csrfFetch.mock.calls.find(
-				(c) => c[0] === "/api/storage/sftp-ops" && JSON.parse(c[1].body as string).action === "write",
+			const write = mocks.post.mock.calls.find(
+				(c) => c[0] === "/api/storage/sftp-ops" && c[1].action === "write",
 			);
-			expect(JSON.parse(write![1].body as string)).toMatchObject({
+			expect(write![1]).toMatchObject({
 				action: "write",
 				expectedLastModifiedMs: 5_000,
 			});
@@ -88,7 +79,7 @@ describe("useTextPreviewController", () => {
 			// save 409 against the user's own first write.
 			const { result } = setup();
 			await loaded(result);
-			mocks.csrfFetch.mockResolvedValue({ success: true, byteSize: 9, lastModifiedMs: 7_000 });
+			mocks.post.mockResolvedValue({ success: true, byteSize: 9, lastModifiedMs: 7_000 });
 			act(() => { result.current.setDraft("v1"); });
 			await act(async () => { await result.current.handleSave(); });
 
@@ -96,30 +87,30 @@ describe("useTextPreviewController", () => {
 			act(() => { result.current.setDraft("v2"); });
 			await act(async () => { await result.current.handleSave(); });
 
-			const writes = mocks.csrfFetch.mock.calls.filter(
-				(c) => c[0] === "/api/storage/sftp-ops" && JSON.parse(c[1].body as string).action === "write",
+			const writes = mocks.post.mock.calls.filter(
+				(c) => c[0] === "/api/storage/sftp-ops" && c[1].action === "write",
 			);
-			expect(JSON.parse(writes.at(-1)![1].body as string).expectedLastModifiedMs).toBe(7_000);
+			expect(writes.at(-1)![1].expectedLastModifiedMs).toBe(7_000);
 		});
 
 		it("omits the token when the node could not report an mtime", async () => {
 			// Better to save without protection than to refuse the save entirely.
-			mocks.csrfFetch.mockResolvedValue({ content: "x", encoding: "text", lastModifiedMs: null });
+			mocks.post.mockResolvedValue({ content: "x", encoding: "text", lastModifiedMs: null });
 			const { result } = setup();
 			await loaded(result);
-			mocks.csrfFetch.mockResolvedValue({ success: true, byteSize: 1, lastModifiedMs: null });
+			mocks.post.mockResolvedValue({ success: true, byteSize: 1, lastModifiedMs: null });
 			act(() => { result.current.setDraft("y"); });
 			await act(async () => { await result.current.handleSave(); });
-			const write = mocks.csrfFetch.mock.calls.find(
-				(c) => c[0] === "/api/storage/sftp-ops" && JSON.parse(c[1].body as string).action === "write",
+			const write = mocks.post.mock.calls.find(
+				(c) => c[0] === "/api/storage/sftp-ops" && c[1].action === "write",
 			);
-			expect(JSON.parse(write![1].body as string)).not.toHaveProperty("expectedLastModifiedMs");
+			expect(write![1]).not.toHaveProperty("expectedLastModifiedMs");
 		});
 
 		it("surfaces a 409 as a save error and stays in edit mode", async () => {
 			const { result } = setup();
 			await loaded(result);
-			mocks.csrfFetch.mockRejectedValue(new Error("file changed on disk"));
+			mocks.post.mockRejectedValue(new Error("file changed on disk"));
 			act(() => { result.current.setEditMode(true); });
 			act(() => { result.current.setDraft("mine"); });
 			await act(async () => { await result.current.handleSave(); });
@@ -131,7 +122,7 @@ describe("useTextPreviewController", () => {
 		});
 
 		it("refuses a binary remote file instead of corrupting it on save", async () => {
-			mocks.csrfFetch.mockResolvedValue({ content: "AAAA", encoding: "base64" });
+			mocks.post.mockResolvedValue({ content: "AAAA", encoding: "base64" });
 			const { result } = setup();
 			// PreviewState is a union; narrow via `loading` before reading `error`.
 			await waitFor(() => expect(result.current.state.loading).toBe(false));
@@ -141,18 +132,17 @@ describe("useTextPreviewController", () => {
 
 	describe("LOCAL save", () => {
 		it("sends both optimistic-lock tokens the editable route expects", async () => {
-			mocks.csrfFetch.mockResolvedValue({
+			mocks.get.mockResolvedValue({
 				draft: { content: "hello", updatedAt: "2026-08-31T00:00:00.000Z", lastModifiedMs: 1_234 },
 			});
 			const { result } = setup({ driver: "LOCAL", nodeId: undefined, relativePath: undefined });
 			await loaded(result);
-			mocks.csrfFetch.mockResolvedValue({
+			mocks.put.mockResolvedValue({
 				file: { byteSize: 5, updatedAt: "2026-08-31T01:00:00.000Z", lastModifiedMs: 9_999 },
 			});
 			act(() => { result.current.setDraft("hello world"); });
 			await act(async () => { await result.current.handleSave(); });
-			const put = mocks.csrfFetch.mock.calls.find((c) => c[1]?.method === "PUT");
-			expect(JSON.parse(put![1].body as string)).toMatchObject({
+			expect(mocks.put.mock.calls[0]![1]).toMatchObject({
 				expectedUpdatedAt: "2026-08-31T00:00:00.000Z",
 				expectedLastModifiedMs: 1_234,
 			});
@@ -165,7 +155,7 @@ describe("useTextPreviewController", () => {
 			await loaded(result);
 			act(() => { result.current.setEditMode(true); result.current.setDraft("submitted"); });
 			let finish!: (value: unknown) => void;
-			mocks.csrfFetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+			mocks.post.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
 			let saving!: Promise<void>;
 			act(() => { saving = result.current.handleSaveAndReload(); });
 			act(() => { result.current.setDraft("typed while saving"); });
@@ -173,7 +163,7 @@ describe("useTextPreviewController", () => {
 			expect(result.current.draft).toBe("typed while saving");
 			expect(result.current.editMode).toBe(true);
 			expect(result.current.currentContent).toBe("submitted");
-			expect(mocks.csrfFetch.mock.calls.some(([url]) => String(url).endsWith("/reload"))).toBe(false);
+			expect(mocks.post.mock.calls.some(([url]) => String(url).endsWith("/reload"))).toBe(false);
 		});
 
 		it("does not reload when the save failed", async () => {
@@ -181,10 +171,10 @@ describe("useTextPreviewController", () => {
 			// user their edit is live.
 			const { result } = setup({ serverId: "srv_1", reloadUnit: "nginx", reloadKind: "systemd" });
 			await loaded(result);
-			mocks.csrfFetch.mockRejectedValue(new Error("permission denied"));
+			mocks.post.mockRejectedValue(new Error("permission denied"));
 			act(() => { result.current.setDraft("broken"); });
 			await act(async () => { await result.current.handleSaveAndReload(); });
-			const reloads = mocks.csrfFetch.mock.calls.filter((c) => String(c[0]).includes("/reload"));
+			const reloads = mocks.post.mock.calls.filter((c) => String(c[0]).includes("/reload"));
 			expect(reloads).toHaveLength(0);
 			expect(result.current.saveStatus).toBe("error");
 		});
@@ -192,22 +182,22 @@ describe("useTextPreviewController", () => {
 		it("reloads the systemd unit after a successful save", async () => {
 			const { result } = setup({ serverId: "srv_1", reloadUnit: "nginx", reloadKind: "systemd" });
 			await loaded(result);
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
+			mocks.post.mockImplementation(async (url: string) =>
 				String(url).includes("/reload")
 					? { success: true, exitCode: 0 }
 					: { success: true, byteSize: 4, lastModifiedMs: 8_000 },
 			);
 			act(() => { result.current.setDraft("ok"); });
 			await act(async () => { await result.current.handleSaveAndReload(); });
-			const reload = mocks.csrfFetch.mock.calls.find((c) => String(c[0]).includes("/reload"));
-			expect(JSON.parse(reload![1].body as string)).toEqual({ kind: "systemd", unit: "nginx" });
+			const reload = mocks.post.mock.calls.find((c) => String(c[0]).includes("/reload"));
+			expect(reload![1]).toEqual({ kind: "systemd", unit: "nginx" });
 			expect(result.current.saveStatus).toBe("reloaded");
 		});
 
 		it("reports a non-zero reload exit without claiming success", async () => {
 			const { result } = setup({ serverId: "srv_1", reloadUnit: "nginx", reloadKind: "systemd" });
 			await loaded(result);
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
+			mocks.post.mockImplementation(async (url: string) =>
 				String(url).includes("/reload")
 					? { success: false, exitCode: 1, stderr: "nginx: configuration file test failed\nmore" }
 					: { success: true, byteSize: 4, lastModifiedMs: 8_000 },
@@ -228,17 +218,17 @@ describe("useTextPreviewController", () => {
 				relativePath: "stacks/blog/docker-compose.yml",
 			});
 			await loaded(result);
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
+			mocks.post.mockImplementation(async (url: string) =>
 				String(url).includes("/reload")
 					? { success: true, exitCode: 0 }
 					: { success: true, byteSize: 4, lastModifiedMs: 8_000 },
 			);
 			act(() => { result.current.setDraft("ok"); });
 			await act(async () => { await result.current.handleSaveAndReload(); });
-			const reload = mocks.csrfFetch.mock.calls.find((c) => String(c[0]).includes("/reload"));
+			const reload = mocks.post.mock.calls.find((c) => String(c[0]).includes("/reload"));
 			// The browser used to send "/stacks/blog", the node-relative folder as an absolute path: not a directory on a
 			// server whose node is rooted at /root/drive, or another project's.
-			expect(JSON.parse(reload![1].body as string)).toEqual({
+			expect(reload![1]).toEqual({
 				kind: "compose",
 				composeFile: { storageNodeId: "node_1", relativePath: "stacks/blog/docker-compose.yml" },
 				service: "web",
@@ -248,10 +238,10 @@ describe("useTextPreviewController", () => {
 		it("saves without reloading when no unit is configured", async () => {
 			const { result } = setup();
 			await loaded(result);
-			mocks.csrfFetch.mockResolvedValue({ success: true, byteSize: 4, lastModifiedMs: 8_000 });
+			mocks.post.mockResolvedValue({ success: true, byteSize: 4, lastModifiedMs: 8_000 });
 			act(() => { result.current.setDraft("ok"); });
 			await act(async () => { await result.current.handleSaveAndReload(); });
-			expect(mocks.csrfFetch.mock.calls.filter((c) => String(c[0]).includes("/reload"))).toHaveLength(0);
+			expect(mocks.post.mock.calls.filter((c) => String(c[0]).includes("/reload"))).toHaveLength(0);
 			expect(result.current.saveStatus).toBe("saved");
 		});
 	});
@@ -283,6 +273,6 @@ describe("useTextPreviewController", () => {
 		await new Promise((resolve) => setTimeout(resolve, 20));
 
 		expect(result.current.draft).toBe("server { listen 8080; }");
-		expect(mocks.csrfFetch).toHaveBeenCalledTimes(1);
+		expect(mocks.post).toHaveBeenCalledTimes(1);
 	});
 });

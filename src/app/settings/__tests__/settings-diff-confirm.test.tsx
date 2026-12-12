@@ -14,13 +14,11 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { SettingsClient } from "@/app/settings/settings-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ToastProvider } from "@/components/toast-provider";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { patch: vi.fn() } }));
 
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ refresh: vi.fn() }),
@@ -50,7 +48,7 @@ const renderOperations = () => render(
 
 describe("SaveButtonWithDiff (TR-014 M01b)", () => {
 	beforeEach(() => {
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.patch).mockReset();
 	});
 
 	it("hides the pending badge when no fields are modified", () => {
@@ -96,12 +94,12 @@ describe("SaveButtonWithDiff (TR-014 M01b)", () => {
 
 describe("HighRiskConfirmModal (TR-014 M01b)", () => {
 	beforeEach(() => {
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.patch).mockReset();
 	});
 
 	it("opens the modal when saving with a high-risk change", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 		renderOperations();
 
 		await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
@@ -116,12 +114,12 @@ describe("HighRiskConfirmModal (TR-014 M01b)", () => {
 		expect(dialog).toBeInTheDocument();
 		expect(within(dialog).getByText(/命令执行超时/)).toBeInTheDocument();
 		// API not yet called
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.patch).not.toHaveBeenCalled();
 	});
 
 	it("does NOT call the API when cancel is clicked", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 		renderOperations();
 
 		await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
@@ -132,13 +130,13 @@ describe("HighRiskConfirmModal (TR-014 M01b)", () => {
 
 		await user.click(screen.getByRole("button", { name: "取消" }));
 		await waitFor(() => {
-			expect(csrfFetch).not.toHaveBeenCalled();
+			expect(api.patch).not.toHaveBeenCalled();
 		});
 	});
 
 	it("calls the API only after 确认保存 is clicked", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 		renderOperations();
 
 		await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
@@ -150,19 +148,16 @@ describe("HighRiskConfirmModal (TR-014 M01b)", () => {
 		await user.click(screen.getByRole("button", { name: "确认保存" }));
 
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith(
+			expect(api.patch).toHaveBeenCalledWith(
 				"/api/settings",
-				expect.objectContaining({
-					method: "PATCH",
-					body: expect.stringContaining('"runtime.commandExecutionTimeoutMs":"120000"'),
-				}),
+				expect.objectContaining({ "runtime.commandExecutionTimeoutMs": "120000" }),
 			);
 		});
 	});
 
 	it("does NOT open the modal when only medium/low fields are modified", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 		renderOperations();
 
 		// commandOutputLimitBytes is medium — change only this, no high
@@ -174,13 +169,13 @@ describe("HighRiskConfirmModal (TR-014 M01b)", () => {
 		// Modal must NOT appear; API should be called directly
 		expect(screen.queryByTestId("high-risk-confirm-modal")).toBeNull();
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledTimes(1);
+			expect(api.patch).toHaveBeenCalledTimes(1);
 		});
 	});
 
 	it("clears the pending-change badge after a successful save", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+		vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 		renderOperations();
 
 		await user.clear(screen.getByLabelText("命令输出保留上限（字节）"));
@@ -191,7 +186,7 @@ describe("HighRiskConfirmModal (TR-014 M01b)", () => {
 		await user.click(within(runtimeSection).getByRole("button", { name: "保存" }));
 
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledTimes(1);
+			expect(api.patch).toHaveBeenCalledTimes(1);
 		});
 		await waitFor(() => {
 			expect(screen.queryByText(/项已修改/)).toBeNull();

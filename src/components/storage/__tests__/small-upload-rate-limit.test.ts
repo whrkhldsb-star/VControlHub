@@ -17,11 +17,14 @@ const tree = vi.hoisted(() => ({
   folders: new Map<string, string[]>(),
   synced: [] as string[],
   failing: new Set<string>(),
-  csrf: vi.fn(),
+  post: vi.fn(),
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: db }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: tree.csrf }));
+vi.mock("@/lib/http/api-client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/http/api-client")>(),
+  api: { post: tree.post },
+}));
 
 import { ApiError } from "@/lib/http/api-client-error";
 import { GENERAL_WRITE_LIMIT, rateLimitResponse, STORAGE_SMALL_UPLOAD_IP_CEILING, STORAGE_SMALL_UPLOAD_LIMIT, withUserRateLimit } from "@/lib/http/rate-limit-presets";
@@ -106,17 +109,17 @@ describe("S3-P1-3 small-file uploads: a per-user limit and a queue that waits ou
 
   it("the upload queue sends a rate-limited small file again instead of failing it", async () => {
     vi.useFakeTimers();
-    tree.csrf.mockRejectedValueOnce(tooMany(1_000)).mockResolvedValue({ relativePath: "docs/a.txt", size: 3 });
+    tree.post.mockRejectedValueOnce(tooMany(1_000)).mockResolvedValue({ relativePath: "docs/a.txt", size: 3 });
     const queue = new StorageUploadQueue();
 
     queue.enqueue([{ file: new File(["abc"], "a.txt"), path: "docs/a.txt" }], "node");
     await vi.advanceTimersByTimeAsync(0);
     // Refused once: the item waits, with a notice, and can still be paused or cancelled.
     expect(queue.getSnapshot()[0]).toMatchObject({ state: "uploading", notice: "storageUpload.rateLimited" });
-    expect(tree.csrf).toHaveBeenCalledTimes(1);
+    expect(tree.post).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(tree.csrf).toHaveBeenCalledTimes(2);
+    expect(tree.post).toHaveBeenCalledTimes(2);
     expect(queue.getSnapshot()[0]).toMatchObject({ state: "success", percent: 100 });
     expect(queue.getSnapshot()[0]!.notice).toBeUndefined();
     expect(queue.getSnapshot()[0]!.error).toBeUndefined();
@@ -125,7 +128,7 @@ describe("S3-P1-3 small-file uploads: a per-user limit and a queue that waits ou
 
   it("a rate-limit wait can be paused, and resuming sends the file", async () => {
     vi.useFakeTimers();
-    tree.csrf.mockRejectedValueOnce(tooMany(30_000)).mockResolvedValue({ relativePath: "docs/b.txt", size: 3 });
+    tree.post.mockRejectedValueOnce(tooMany(30_000)).mockResolvedValue({ relativePath: "docs/b.txt", size: 3 });
     const queue = new StorageUploadQueue();
 
     const [id] = queue.enqueue([{ file: new File(["abc"], "b.txt"), path: "docs/b.txt" }], "node");
@@ -137,7 +140,7 @@ describe("S3-P1-3 small-file uploads: a per-user limit and a queue that waits ou
 
     queue.resume(id!);
     await vi.advanceTimersByTimeAsync(0);
-    expect(tree.csrf).toHaveBeenCalledTimes(2);
+    expect(tree.post).toHaveBeenCalledTimes(2);
     expect(queue.getSnapshot()[0]).toMatchObject({ state: "success" });
     queue.dispose();
   });

@@ -11,7 +11,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	refresh: vi.fn(),
 	requireApiPermission: vi.fn(),
@@ -35,7 +34,8 @@ const mocks = vi.hoisted(() => ({
 		quickService: { findMany: vi.fn() },
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
@@ -81,11 +81,11 @@ describe("S5-5: the templates list says how many it shows of how many, and loads
 
 	it("loads the next page on request and stops offering it when the list is whole", async () => {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockResolvedValueOnce({ templates: [listed("b")], truncated: false, limit: 200, total: 2 });
+		api.get.mockResolvedValueOnce({ templates: [listed("b")], truncated: false, limit: 200, total: 2 });
 		render(createElement(TemplateListClient, { templates: [listed("a")], servers: [], canCreate: false, truncated: true, listLimit: 200, listTotal: 2 }), { locale: "en" });
 		expect(screen.getByTestId("templates-truncated")).toHaveTextContent("Showing 1 of 2 templates");
 		await user.click(screen.getByTestId("templates-load-more"));
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/command-templates?offset=1"));
+		await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/command-templates?offset=1"));
 		expect(await screen.findByText("Template b")).toBeInTheDocument();
 		expect(screen.getByText("Template a")).toBeInTheDocument();
 		expect(screen.queryByTestId("templates-truncated")).not.toBeInTheDocument();
@@ -94,7 +94,7 @@ describe("S5-5: the templates list says how many it shows of how many, and loads
 
 	it("says a failed load in a toast and keeps what is listed", async () => {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockRejectedValueOnce(new Error("offline"));
+		api.get.mockRejectedValueOnce(new Error("offline"));
 		render(createElement(TemplateListClient, { templates: [listed("a")], servers: [], canCreate: false, truncated: true, listLimit: 200, listTotal: 3 }), { locale: "en" });
 		await user.click(screen.getByTestId("templates-load-more"));
 		expect(await screen.findByText("offline")).toBeInTheDocument();

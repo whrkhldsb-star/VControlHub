@@ -7,7 +7,7 @@ import { RefreshCw } from "@/components/icons";
 import { StatusBadge, type StatusTone } from "@/components/status-badge";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, InlineLoading, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useVisibilityInterval } from "@/lib/hooks/use-visibility-interval";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { getDomainStatusLabel } from "@/lib/i18n/domain-labels";
@@ -112,7 +112,7 @@ export function CommandDetailDialog({
     setLoading(true);
     setError(null);
     try {
-      const data = await csrfFetch<{ command: CommandDetailPayload }>(
+      const data = await api.get<{ command: CommandDetailPayload }>(
         `/api/commands/${encodeURIComponent(commandRequestId)}`,
         { signal: controller.signal },
       );
@@ -155,11 +155,7 @@ export function CommandDetailDialog({
     setCancelling(true);
     setError(null);
     try {
-      await csrfFetch("/api/commands", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "cancel", commandRequestId: targetId }),
-      });
+      await api.patch("/api/commands", { action: "cancel", commandRequestId: targetId });
       onCancelled?.();
       if (activeCommandIdRef.current === targetId) {
         await load();

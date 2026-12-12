@@ -10,7 +10,6 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	refresh: vi.fn(),
 	requireApiPermission: vi.fn(),
@@ -36,7 +35,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma, isUniqueViolation: () => false }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
@@ -96,7 +96,7 @@ describe("S2-5: an expired second-factor challenge is shown as expired, with sig
 	});
 
 	it("shows the expired notice when the server answers that the challenge ran out", async () => {
-		mocks.csrfFetch.mockRejectedValueOnce(new ApiError(401, { code: "PENDING_2FA_EXPIRED", message: "Session expired, please log in again" }));
+		api.post.mockRejectedValueOnce(new ApiError(401, { code: "PENDING_2FA_EXPIRED", message: "Session expired, please log in again" }));
 		render(createElement(Verify2faForm, { nextPath: "/", loginHref: "/login" }), { locale: "en" });
 		const boxes = screen.getAllByRole("textbox");
 		"123456".split("").forEach((digit, index) => fireEvent.change(boxes[index]!, { target: { value: digit } }));

@@ -13,7 +13,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	verifyPassword: vi.fn(),
 	bindingCheck: vi.fn(),
@@ -26,7 +25,8 @@ const mocks = vi.hoisted(() => ({
 		setting: { findMany: vi.fn(), findUnique: vi.fn() },
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),
@@ -61,7 +61,8 @@ describe("S5-P2-6: identity template and member role changes are deliberate", ()
 
 	it("says how many accounts a saved change reaches and asks before applying it", async () => {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockImplementation(async (_url: string, init?: { method?: string }) => (init?.method === "PATCH" ? { template: {} } : { templates }));
+		api.get.mockResolvedValue({ templates });
+		api.patch.mockResolvedValue({ template: {} });
 		render(createElement(IdentityTemplatesSection), { locale: "en" });
 		await screen.findByText("Night shift");
 		await user.click(screen.getAllByRole("button", { name: "Edit" })[0]!);
@@ -71,17 +72,16 @@ describe("S5-P2-6: identity template and member role changes are deliberate", ()
 		await user.click(within(editor).getByRole("button", { name: "Save template" }));
 		const question = await screen.findByRole("dialog", { name: "Save a template in use?" });
 		expect(question).toHaveTextContent("3 accounts use the template “Night shift”");
-		expect(mocks.csrfFetch).not.toHaveBeenCalledWith(expect.stringContaining("/api/identity-templates/"), expect.objectContaining({ method: "PATCH" }));
+		expect(api.patch).not.toHaveBeenCalled();
 		await user.click(within(question).getByRole("button", { name: "Save and apply" }));
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/identity-templates/tpl_custom", expect.objectContaining({ method: "PATCH" })));
-		const patch = mocks.csrfFetch.mock.calls.find(([, init]) => (init as { method?: string } | undefined)?.method === "PATCH")!;
-		const body = JSON.parse(String((patch[1] as { body: string }).body));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/identity-templates/tpl_custom", expect.anything()));
+		const body = api.patch.mock.calls[0]![1];
 		expect([...body.permissions].sort()).toEqual(["server:read", "server:ssh"]);
 	});
 
 	it("asks before dropping ticked permissions, starts from a built-in one, and ticks a group at once", async () => {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockResolvedValue({ templates });
+		api.get.mockResolvedValue({ templates });
 		render(createElement(IdentityTemplatesSection), { locale: "en" });
 		await user.click(await screen.findByRole("button", { name: "New template" }));
 		const editor = await screen.findByRole("dialog", { name: "New template" });
@@ -97,8 +97,8 @@ describe("S5-P2-6: identity template and member role changes are deliberate", ()
 	it("changes a member's template only on Apply, not as the picker moves", async () => {
 		const user = userEvent.setup();
 		const member = { joinedAt: "2026-01-01T00:00:00.000Z", identityTemplate: { id: "identity:viewer", name: "viewer", isBuiltin: true }, user: { id: "u_1", username: "alice", displayName: "Alice", status: "ACTIVE" } };
-		mocks.csrfFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
-			if (init?.method === "PATCH") return { success: true };
+		api.patch.mockResolvedValue({ success: true });
+		api.get.mockImplementation(async (url: string) => {
 			if (String(url).startsWith("/api/teams/")) return { members: [member] };
 			if (String(url).startsWith("/api/identity-templates")) return { templates: [{ id: "identity:viewer", name: "viewer", isBuiltin: true }, { id: "identity:operator", name: "operator", isBuiltin: true }] };
 			return { users: [], totalPages: 1 };
@@ -106,8 +106,8 @@ describe("S5-P2-6: identity template and member role changes are deliberate", ()
 		render(createElement(CustomerMembersDialog, { customer: { id: "team_1", name: "Acme" } as never, onClose: vi.fn(), onChanged: vi.fn() }), { locale: "en" });
 		const picker = (await screen.findAllByLabelText("Identity template"))[0]!;
 		await user.selectOptions(picker, "identity:operator");
-		expect(mocks.csrfFetch).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ method: "PATCH" }));
+		expect(api.patch).not.toHaveBeenCalled();
 		await user.click(screen.getByRole("button", { name: "Apply the chosen identity template to @alice" }));
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/teams/team_1/members/u_1", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ identityTemplateId: "identity:operator" }) })));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/teams/team_1/members/u_1", { identityTemplateId: "identity:operator" }));
 	});
 });

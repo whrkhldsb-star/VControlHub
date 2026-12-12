@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { CheckboxField, Chip, FormField, Notice } from "@/components/ui-primitives";
 import { NumberInput } from "@/components/ui/number-input";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -74,7 +74,7 @@ export function CreateRuleForm({
 	const [directoryAttempt, setDirectoryAttempt] = useState(0);
 	useEffect(() => {
 		let cancelled = false;
-		csrfFetch<{ users?: Array<{ id: string; username: string; displayName?: string | null }> }>("/api/users?pageSize=100")
+		api.get<{ users?: Array<{ id: string; username: string; displayName?: string | null }> }>("/api/users?pageSize=100")
 			.then((data) => {
 				if (cancelled) return;
 				setDirectoryError(false);
@@ -175,29 +175,27 @@ export function CreateRuleForm({
 			// Offline rules compare value 1/0; hidden UI defaults (gte/85) would never fire.
 			const resolvedOperator = isOfflineMetric ? "eq" : operator;
 			const resolvedThreshold = isOfflineMetric ? 1 : Math.min(threshold, thresholdMax);
-			await csrfFetch("/api/alert-rules", {
-				method: initialRule ? "PATCH" : "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					...(initialRule ? { id: initialRule.id } : {}),
-					name,
-					metric,
-					operator: resolvedOperator,
-					threshold: resolvedThreshold,
-					durationSeconds,
-					serverIds: selectedServerIds,
-					playbookIds: selectedPlaybookIds,
-					notifyChannels: channels,
-					cooldownMinutes: cooldown,
-					escalationMinutes,
-					onCallUserIds: onCallUserIdsText.split(/[\n,，]+/).map((s) => s.trim()).filter(Boolean),
-					silenceWindows,
-					webhookUrl:
-						channels.includes("webhook") && webhookUrl.trim()
-							? webhookUrl.trim()
-							: undefined,
-				}),
-			});
+			const payload = {
+				...(initialRule ? { id: initialRule.id } : {}),
+				name,
+				metric,
+				operator: resolvedOperator,
+				threshold: resolvedThreshold,
+				durationSeconds,
+				serverIds: selectedServerIds,
+				playbookIds: selectedPlaybookIds,
+				notifyChannels: channels,
+				cooldownMinutes: cooldown,
+				escalationMinutes,
+				onCallUserIds: onCallUserIdsText.split(/[\n,，]+/).map((s) => s.trim()).filter(Boolean),
+				silenceWindows,
+				webhookUrl:
+					channels.includes("webhook") && webhookUrl.trim()
+						? webhookUrl.trim()
+						: undefined,
+			};
+			if (initialRule) await api.patch("/api/alert-rules", payload);
+			else await api.post("/api/alert-rules", payload);
 			setDirty(false);
 			onClose();
 		} catch (err) {

@@ -3,12 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { AuditChainDrawer } from "../audit-chain-drawer";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import type { AuditEvidenceChainDTO } from "@/lib/audit/chain-service";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 const sampleChain: AuditEvidenceChainDTO = {
   commandRequestId: "cr-100",
@@ -152,14 +150,14 @@ describe("AuditChainDrawer (R20 Item 6)", () => {
   });
 
   it("fetches and renders full correlated evidence chain with privacy notices and rollout halt badges", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ chain: sampleChain });
+    vi.mocked(api.get).mockResolvedValueOnce({ chain: sampleChain });
 
     render(<AuditChainDrawer commandRequestId="cr-100" open onClose={vi.fn()} />);
 
     await waitFor(() => {
       expect(screen.getByText("Update nginx config")).toBeInTheDocument();
     });
-    expect(csrfFetch).toHaveBeenCalledWith(
+    expect(api.get).toHaveBeenCalledWith(
       "/api/audit/chain?commandRequestId=cr-100",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
@@ -178,7 +176,7 @@ describe("AuditChainDrawer (R20 Item 6)", () => {
 
   it("shows error notice and allows retry when chain fetch fails", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.get)
       .mockRejectedValueOnce(new Error("审计链不存在"))
       .mockResolvedValueOnce({ chain: sampleChain });
 

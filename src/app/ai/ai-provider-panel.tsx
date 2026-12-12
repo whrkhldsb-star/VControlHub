@@ -3,7 +3,7 @@
 import { isLocalOllamaEndpoint, providerEndpointChanged, requiresExplicitDefaultModel } from "@/lib/ai/provider-endpoint";
 import type { Provider, ModelInfo } from "./ai-types";
 import { PROVIDER_TYPES } from "./ai-types";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -88,18 +88,13 @@ export function AiProviderPanel({
     const probe = new AbortController();
     probeRef.current = probe;
     try {
-      const data = await csrfFetch("/api/ai/models/probe", {
-        method: "POST",
-        signal: probe.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: provForm.type,
-          apiKey: provForm.apiKey,
-          ...(baseUrl ? { baseUrl } : {}),
-        }),
-      });
+      const data = await api.post<{ models?: ModelInfo[] }>("/api/ai/models/probe", {
+        type: provForm.type,
+        apiKey: provForm.apiKey,
+        ...(baseUrl ? { baseUrl } : {}),
+      }, { signal: probe.signal });
       if (probe.signal.aborted || probeRef.current !== probe) return;
-      const models = Array.isArray(data.models) ? data.models as ModelInfo[] : [];
+      const models = Array.isArray(data.models) ? data.models : [];
       setFetchedModels(models);
       const ids = models.map((m) => m.id).filter(Boolean);
       setProvForm((f) => {
@@ -141,14 +136,13 @@ export function AiProviderPanel({
     try {
       const baseUrl = editForm.baseUrl.trim();
       const data = endpointChanged || typedKey
-        ? await csrfFetch("/api/ai/models/probe", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ type: editForm.type, apiKey: typedKey, ...(baseUrl ? { baseUrl } : {}) }),
-          })
-        : await csrfFetch(`/api/ai/models?providerId=${encodeURIComponent(original.id)}`);
+        ? await api.post<{ models?: ModelInfo[] }>(
+          "/api/ai/models/probe",
+          { type: editForm.type, apiKey: typedKey, ...(baseUrl ? { baseUrl } : {}) },
+        )
+        : await api.get<{ models?: ModelInfo[] }>(`/api/ai/models?providerId=${encodeURIComponent(original.id)}`);
       if (probe !== editProbeRef.current) return;
-      const ids = (Array.isArray(data.models) ? data.models as ModelInfo[] : []).map((model) => model.id).filter(Boolean);
+      const ids = (Array.isArray(data.models) ? data.models : []).map((model) => model.id).filter(Boolean);
       setEditModels(ids);
       setEditForm((form) => {
         if (!form) return form;
@@ -208,13 +202,9 @@ export function AiProviderPanel({
     if (editForm.isDefault !== original.isDefault) patchBody.isDefault = editForm.isDefault;
     const apiKey = editForm.apiKey.trim();
     try {
-      await csrfFetch(`/api/ai/providers/${original.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...patchBody,
-          ...(apiKey && { apiKey, expectedEndpoint: { type: original.type, baseUrl: original.baseUrl ?? "" } }),
-        }),
+      await api.patch(`/api/ai/providers/${original.id}`, {
+        ...patchBody,
+        ...(apiKey && { apiKey, expectedEndpoint: { type: original.type, baseUrl: original.baseUrl ?? "" } }),
       });
       addToast("success", t("aiPage.providerUpdated"));
       cancelEditing();
@@ -265,11 +255,7 @@ export function AiProviderPanel({
                         mutationRef.current = true;
                         setSaving(true);
                         try {
-                          await csrfFetch(`/api/ai/providers/${p.id}`, {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ enabled: !p.enabled }),
-                          });
+                          await api.patch(`/api/ai/providers/${p.id}`, { enabled: !p.enabled });
                           onRefreshProviders();
                         } catch (e: unknown) {
                           addToast("error", getErrorMessage(e, t("aiPage.providerUpdateFailed")));

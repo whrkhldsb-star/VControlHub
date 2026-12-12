@@ -13,7 +13,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	verifyPassword: vi.fn(),
 	bindingCheck: vi.fn(),
@@ -32,7 +31,8 @@ vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),
@@ -55,14 +55,12 @@ describe("S2-P2-11: a temporary password is generated, shown and copied, not typ
 		{ id: "admin_1", username: "root", displayName: "Root", status: "ACTIVE", mustChangePassword: false, createdAt: "2026-01-01T00:00:00.000Z", accountType: "admin", customer: null, identityTemplate: null, loginLockedUntil: null },
 		{ id: "user_1", username: "alice", displayName: "Alice", status: "ACTIVE", mustChangePassword: false, createdAt: "2026-01-01T00:00:00.000Z", accountType: "customer", customer: { id: "team_1", name: "Acme", deleted: false }, identityTemplate: null, loginLockedUntil: "2026-12-10T12:00:00.000Z" },
 	];
-	const patches: Array<Record<string, unknown>> = [];
 	const backend = () => {
-		patches.length = 0;
-		mocks.csrfFetch.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
+		api.patch.mockResolvedValue({ success: true });
+		api.post.mockResolvedValue({ success: true, userId: "user_new" });
+		api.get.mockImplementation(async (url: string) => {
 			if (url === "/api/teams") return { teams: [{ id: "team_1", name: "Acme" }] };
 			if (url === "/api/identity-templates") return { templates: [{ id: "identity:viewer", name: "viewer", isBuiltin: true }] };
-			if (init?.method === "PATCH") { patches.push(JSON.parse(String(init.body))); return { success: true }; }
-			if (init?.method === "POST") return { success: true, userId: "user_new" };
 			return { users, total: users.length };
 		});
 	};
@@ -95,7 +93,8 @@ describe("S2-P2-11: a temporary password is generated, shown and copied, not typ
 		expect(generated.length).toBeGreaterThanOrEqual(16);
 		expect(field).toHaveAttribute("type", "text");
 		await user.click(within(dialog).getByRole("button", { name: "Reset password" }));
-		await waitFor(() => expect(patches).toEqual([{ userId: "user_1", action: "reset_password", newPassword: generated }]));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/users", { userId: "user_1", action: "reset_password", newPassword: generated }));
+		expect(api.patch).toHaveBeenCalledOnce();
 		const once = await screen.findByRole("dialog", { name: "Temporary password for alice" });
 		expect(within(once).getByTestId("one-time-password")).toHaveTextContent(generated);
 		expect(within(once).getByRole("button", { name: "Copy password" })).toBeInTheDocument();
@@ -111,15 +110,16 @@ describe("S2-P2-11: a temporary password is generated, shown and copied, not typ
 			render(createElement(UserManagementClient, { canManage: true, currentUserId: "admin_1" }), { locale: "en" });
 			await screen.findByText("@alice");
 			await user.click(within(rowOf("alice")).getByRole("button", { name: "Unlock sign-in" }));
-			await waitFor(() => expect(patches).toEqual([{ userId: "user_1", action: "unlock_login" }]));
+			await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/users", { userId: "user_1", action: "unlock_login" }));
+			expect(api.patch).toHaveBeenCalledOnce();
 			// Not offered on one's own row: an administrator signed in is not locked out.
 			expect(within(rowOf("root")).queryByRole("button", { name: "Unlock sign-in" })).not.toBeInTheDocument();
 
 			await user.selectOptions(screen.getByLabelText("Filter by status"), "DISABLED");
-			await waitFor(() => expect(mocks.csrfFetch).toHaveBeenLastCalledWith(expect.stringContaining("&status=DISABLED")));
+			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("&status=DISABLED")));
 			await waitFor(() => expect(screen.getByLabelText("Filter by customer")).toHaveTextContent("Acme"));
 			await user.selectOptions(screen.getByLabelText("Filter by customer"), "admins");
-			await waitFor(() => expect(mocks.csrfFetch).toHaveBeenLastCalledWith(expect.stringMatching(/&status=DISABLED&customer=admins$/)));
+			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringMatching(/&status=DISABLED&customer=admins$/)));
 		} finally {
 			window.history.replaceState({}, "", "/");
 		}
@@ -166,8 +166,8 @@ describe("S5-P2-9: a stale permission editor is told what happened, and can read
 	it("offers to reload the latest permissions in place, and asks before Cancel drops a change", async () => {
 		const user = userEvent.setup();
 		let reads = 0;
-		mocks.csrfFetch.mockImplementation(async (url: string, init?: { method?: string }) => {
-			if (init?.method === "PATCH") throw new ApiError(409, { code: "CONFLICT", message: "This account's permissions were changed elsewhere, so your changes were not saved.", details: { reason: PERMISSIONS_CHANGED } });
+		api.patch.mockRejectedValue(new ApiError(409, { code: "CONFLICT", message: "This account's permissions were changed elsewhere, so your changes were not saved.", details: { reason: PERMISSIONS_CHANGED } }));
+		api.get.mockImplementation(async (url: string) => {
 			if (String(url).startsWith("/api/users/permissions")) { reads++; return payload(); }
 			return {};
 		});

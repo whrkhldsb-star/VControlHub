@@ -6,7 +6,7 @@ import { z } from "zod";
 import { ArrowDown, ArrowUp, RefreshCw } from "@/components/icons";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { Badge, InlineLoading, Notice, ProgressBar } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
 import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -84,9 +84,9 @@ export default function MonitoringPage() {
     }, 20_000);
     controller.signal.addEventListener("abort", () => window.clearTimeout(timeout), { once: true });
     try {
-      const data = await csrfFetch("/api/monitoring/stats", {
+      const data = await api.get<Stats & { error?: string; message?: string }>("/api/monitoring/stats", {
         signal: controller.signal,
-      }) as Stats & { error?: string; message?: string };
+      });
       if (controller.signal.aborted || statsRequestRef.current !== controller || streamRevisionRef.current !== streamRevision) return;
       if (data.error) {
         setErrorMessage(data.error || data.message || t("monitoringPage.errorReturned"));

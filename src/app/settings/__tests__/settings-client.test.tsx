@@ -20,26 +20,24 @@ const render = (ui: React.ReactElement) => renderWithLocale(ui, { locale: "zh" }
 const refreshMock = vi.fn();
 const pushMock = vi.fn();
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { patch: vi.fn() } }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock, push: pushMock }),
 }));
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
 describe("SettingsClient", () => {
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.patch).mockReset();
     refreshMock.mockReset();
     pushMock.mockReset();
   });
 
   it("persists edited settings through the settings API", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
     render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />);
     const input = screen.getByLabelText("平台名称");
@@ -48,11 +46,7 @@ describe("SettingsClient", () => {
     await user.click(screen.getAllByRole("button", { name: "保存" })[0]!);
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ "platform.name": "新平台名称" }),
-      });
+      expect(api.patch).toHaveBeenCalledWith("/api/settings", { "platform.name": "新平台名称" });
     });
     expect(await screen.findByText(/设置已保存/)).toBeInTheDocument();
     expect(screen.getByText(/平台信息已保存/)).toBeInTheDocument();
@@ -60,7 +54,7 @@ describe("SettingsClient", () => {
 
   it("treats *** in a non-secret field as plain text, not the secret sentinel", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
     render(<><SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage /><a href="/servers">前往节点</a></>);
     const input = screen.getByLabelText("平台名称");
@@ -68,8 +62,8 @@ describe("SettingsClient", () => {
     await user.type(input, "***");
     await user.click(screen.getAllByRole("button", { name: "保存" })[0]!);
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledOnce());
-    expect(JSON.parse(String(vi.mocked(csrfFetch).mock.calls[0]![1]!.body))["platform.name"]).toBe("***");
+    await waitFor(() => expect(api.patch).toHaveBeenCalledOnce());
+    expect(vi.mocked(api.patch).mock.calls[0]![1]).toMatchObject({ "platform.name": "***" });
     expect(await screen.findByText(/设置已保存/)).toBeInTheDocument();
     // Saved like any other text: still shown, and no longer a pending edit.
     expect(input).toHaveValue("***");
@@ -81,7 +75,7 @@ describe("SettingsClient", () => {
     // The customer switcher asks before reloading the workspace, but the settings page never said it had unsaved edits.
     resetActiveWorkRegistryForTests();
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
     const view = render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />);
     expect(getActiveWorkSnapshot().dirtyForms).toBe(0);
 
@@ -138,7 +132,7 @@ describe("SettingsClient", () => {
 
   it("validates platform settings before calling the API", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
     render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "ftp://example.com/logo.png" }} canManage />);
     // Save is enabled once something in the section changed; every field of it is checked then.
@@ -146,12 +140,12 @@ describe("SettingsClient", () => {
     await user.click(screen.getAllByRole("button", { name: "保存" })[0]!);
 
     expect(screen.getByText("Logo URL 只支持 http(s) 或站内路径")).toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
   });
 
   it("shows API errors instead of falsely reporting success", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("权限不足"));
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("权限不足"));
 
     render(<SettingsClient visibleSectionIds={["platform", "dashboard"]} settings={{ "platform.name": "旧名称", "platform.logo": "" }} canManage />);
     fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "更新" } });
@@ -163,7 +157,7 @@ describe("SettingsClient", () => {
 
   it("persists edited runtime settings through the settings API", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
     render(<SettingsClient visibleSectionIds={["runtime", "jobs"]} settings={{ "runtime.commandExecutionTimeoutMs": "300000", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} canManage />);
     await user.clear(screen.getByLabelText("命令执行超时（毫秒）"));
@@ -174,16 +168,13 @@ describe("SettingsClient", () => {
     await user.click(screen.getByRole("button", { name: "确认保存" }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/settings", expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({ "runtime.commandExecutionTimeoutMs": "120000" }),
-      }));
+      expect(api.patch).toHaveBeenCalledWith("/api/settings", { "runtime.commandExecutionTimeoutMs": "120000" });
     });
   });
 
   it("does not pin inherited (env/default) runtime values into the database on save", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
     const values = { "runtime.commandExecutionTimeoutMs": "300000", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "45000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" };
     const summary = (key: string, value: number, source: "environment" | "default" | "database") => ({
       key, label: key, unit: "", env: "X", value, defaultValue: value, min: 1, max: 10_000_000, source, sourceLabel: source, applies: "", requiresRestart: false,
@@ -200,10 +191,10 @@ describe("SettingsClient", () => {
     await screen.findByTestId("high-risk-confirm-modal");
     await user.click(screen.getByRole("button", { name: "确认保存" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
-    const body = JSON.parse(String(vi.mocked(csrfFetch).mock.calls[0]![1]!.body));
+    await waitFor(() => expect(api.patch).toHaveBeenCalled());
+    const body = vi.mocked(api.patch).mock.calls[0]![1];
     // Edited: sent. Inherited and unchanged (env 45000, default 262144): left alone. Unchanged database overrides are left alone too.
-    expect(body["runtime.commandExecutionTimeoutMs"]).toBe("120000");
+    expect(body).toMatchObject({ "runtime.commandExecutionTimeoutMs": "120000" });
     expect(body).not.toHaveProperty("runtime.commandReconcileIntervalMs");
     expect(body).not.toHaveProperty("runtime.commandOutputLimitBytes");
     expect(body).not.toHaveProperty("runtime.sshIdleTimeoutSec");
@@ -326,14 +317,14 @@ describe("SettingsClient", () => {
 
   it("validates runtime number bounds before saving", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
     render(<SettingsClient settings={{ "runtime.commandExecutionTimeoutMs": "1", "runtime.commandOutputLimitBytes": "262144", "runtime.commandStaleRunningAfterMs": "600000", "runtime.commandExecutionHeartbeatMs": "60000", "runtime.commandReconcileIntervalMs": "60000", "runtime.sftpSyncDirectoryTimeoutMs": "60000", "runtime.sshWsHeartbeatIntervalMs": "25000", "runtime.sshIdleTimeoutSec": "600", "runtime.operationTaskListLimit": "100", "runtime.aiProviderListLimit": "100", "runtime.aiConversationListLimit": "200" }} canManage />);
     fireEvent.change(screen.getByLabelText("命令输出保留上限（字节）"), { target: { value: "300000" } });
     await user.click(within(document.getElementById("runtime")!).getByRole("button", { name: "保存" }));
 
     expect(screen.getByText("命令执行超时（毫秒） 必须在 5000 到 3600000 之间")).toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
   });
   describe("what a save says, and where", () => {
     const section = (id: string) => within(document.getElementById(id)!);
@@ -351,7 +342,7 @@ describe("SettingsClient", () => {
       expect(logo).toHaveAccessibleDescription(expect.stringContaining("Logo URL 只支持 http(s) 或站内路径"));
       expect(section("platform").getByText("有 1 项填写有误，请修正后再保存")).toBeInTheDocument();
       expect(screen.getAllByRole("alert").every((alert) => document.getElementById("platform")!.contains(alert))).toBe(true);
-      expect(csrfFetch).not.toHaveBeenCalled();
+      expect(api.patch).not.toHaveBeenCalled();
 
       // Corrected: the mark goes as the field is edited.
       await user.clear(logo);
@@ -362,7 +353,7 @@ describe("SettingsClient", () => {
 
     it("shows the server's refusal in the section that was saved", async () => {
       const user = userEvent.setup();
-      vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("权限不足"));
+      vi.mocked(api.patch).mockRejectedValueOnce(new Error("权限不足"));
       render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "", "session.timeout": "3600", "password.minLength": "12" }} canManage />);
       await user.click(section("password").getAllByRole("switch")[0]!);
       await user.click(section("password").getByRole("button", { name: "保存" }));
@@ -376,7 +367,7 @@ describe("SettingsClient", () => {
     it("confirms a save with a toast and shows which section is being saved", async () => {
       const user = userEvent.setup();
       let finish: (value: unknown) => void = () => {};
-      vi.mocked(csrfFetch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+      vi.mocked(api.patch).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
       render(<SettingsClient settings={{ "platform.name": "旧名称", "platform.logo": "", "runtime.commandExecutionTimeoutMs": "60000" }} canManage />);
       fireEvent.change(screen.getByLabelText("平台名称"), { target: { value: "更新" } });
       // An edit waits in the runtime section too: its Save is enabled, except while another section saves.

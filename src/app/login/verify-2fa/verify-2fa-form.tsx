@@ -4,7 +4,7 @@ import { useEffect, useState, useRef, type KeyboardEvent, type ClipboardEvent } 
 import { ButtonLink } from "@/components/action-button";
 import { SubmitButton } from "@/components/submit-button";
 import { Notice, SegmentedControl } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { safeRelativeRedirectPath } from "@/lib/http/redirect-path";
@@ -99,11 +99,7 @@ export function Verify2faForm({ nextPath, error, expiresInMs, loginHref = "/logi
 		setErrorMsg(undefined);
 
 		try {
-			const data = await csrfFetch("/api/auth/2fa/verify-login", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ code }),
-			});
+			const data = await api.post<{ success?: boolean; recoveryGrace?: boolean; error?: string }>("/api/auth/2fa/verify-login", { code });
 			if (data.success) {
 				// A full navigation, not router.push: the root layout decides on the server whether to draw the signed-in
 				// shell, and this page was rendered without it. A client-side push kept that layout, so the landing page

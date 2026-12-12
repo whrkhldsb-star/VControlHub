@@ -7,7 +7,7 @@ import { EmptyState, PageHeader, SurfacePanel, Toolbar } from "@/components/page
 import { PageGuide } from "@/components/page-guide";
 import { useToast } from "@/components/toast-provider";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { Locale } from "@/lib/i18n/translations";
 
@@ -105,7 +105,7 @@ export function TemplateListClient({
 	// Reads the list again; says so when it cannot. It used to throw into whatever had just succeeded.
 	const refresh = useCallback(async () => {
 		try {
-			const data = await csrfFetch<TemplateListPage>("/api/command-templates");
+			const data = await api.get<TemplateListPage>("/api/command-templates");
 			setTemplates(data.templates ?? []);
 			setListShape((current) => ({ truncated: data.truncated === true, limit: data.limit ?? current.limit, total: data.total ?? data.templates?.length ?? 0 }));
 		} catch (err) {
@@ -118,7 +118,7 @@ export function TemplateListClient({
 		if (loadingMore) return;
 		setLoadingMore(true);
 		try {
-			const data = await csrfFetch<TemplateListPage>(`/api/command-templates?offset=${templates.length}`);
+			const data = await api.get<TemplateListPage>(`/api/command-templates?offset=${templates.length}`);
 			setTemplates((current) => appendTemplatePage(current, data.templates ?? []));
 			setListShape((current) => ({ truncated: data.truncated === true, limit: data.limit ?? current.limit, total: data.total ?? current.total }));
 		} catch (err) {
@@ -133,7 +133,7 @@ export function TemplateListClient({
 			setDeleteBusy(true);
 			setDeleteError(null);
 			try {
-				await csrfFetch(`/api/command-templates?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+				await api.delete(`/api/command-templates?id=${encodeURIComponent(id)}`);
 			} catch (err) {
 				// In the dialog that asked, which stays open.
 				setDeleteError(getErrorMessage(err, t("templatesPage.toast.deleteFailed")));
@@ -163,15 +163,11 @@ export function TemplateListClient({
 			}
 			setDeploying(template.id);
 			try {
-				await csrfFetch("/api/deployments", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						templateId: template.id,
-						serverIds,
-						variables: vars,
-						reason: t("templatesPage.deployReason", { name: template.name }),
-					}),
+				await api.post("/api/deployments", {
+					templateId: template.id,
+					serverIds,
+					variables: vars,
+					reason: t("templatesPage.deployReason", { name: template.name }),
 				});
 				// Template deployments route through the approval chain — surface
 				// where to go instead of leaving the user to guess.

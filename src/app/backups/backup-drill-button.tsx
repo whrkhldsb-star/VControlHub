@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -17,7 +17,7 @@ export function BackupDrillButton({ backupId, disabled }: { backupId: string; di
   async function run() {
     setPending(true); setMessage(null); setTaskId(null); setError(null);
     try {
-      const result = await csrfFetch<{ taskId: string; deduped: boolean }>(`/api/backups/${encodeURIComponent(backupId)}/drill`, { method: "POST" });
+      const result = await api.post<{ taskId: string; deduped: boolean }>(`/api/backups/${encodeURIComponent(backupId)}/drill`);
       setTaskId(result.taskId);
       setMessage(t(result.deduped ? "backupsPage.drill.deduped" : "backupsPage.drill.queued", { taskId: result.taskId }));
     } catch (cause) { setError(getErrorMessage(cause, t("backupsPage.drill.error"))); }

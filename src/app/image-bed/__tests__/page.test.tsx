@@ -8,7 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import ImageBedPageClient from "../image-bed-page-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { ToastProvider } from "@/components/toast-provider";
 import type { ReactElement } from "react";
@@ -44,16 +44,14 @@ vi.mock("@/components/page-shell", async (importOriginal) => ({
   ),
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 
 describe("ImageBedPage", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/image-bed");
     vi.clearAllMocks();
     vi.useRealTimers();
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list"))
         return { images: [], total: 0, totalPages: 1 };
@@ -67,7 +65,7 @@ describe("ImageBedPage", () => {
     // One toast, "获取图片列表失败", the first time only: a second failure showed nothing at all.
     const user = userEvent.setup();
     let answer: "refuse" | "list" = "refuse";
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       if (!String(input).startsWith("/api/images/list")) throw new Error(`unexpected request: ${String(input)}`);
       if (answer === "refuse") throw new Error("请求过于频繁，请稍后再试");
       return { images: [], total: 0, totalPages: 1 };
@@ -79,7 +77,7 @@ describe("ImageBedPage", () => {
     // Not "no images yet": nobody could read them.
     expect(screen.queryByTestId("empty-state")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "重试" }));
-    await waitFor(() => expect(vi.mocked(csrfFetch).mock.calls.length).toBeGreaterThanOrEqual(2));
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThanOrEqual(2));
     expect(screen.getByText("获取图片列表失败：请求过于频繁，请稍后再试")).toBeInTheDocument();
 
     answer = "list";
@@ -96,7 +94,7 @@ describe("ImageBedPage", () => {
     expect(scope).toHaveAttribute("aria-pressed", "false");
     await userEvent.click(scope);
     expect(scope).toHaveAttribute("aria-pressed", "true");
-    await waitFor(() => expect(vi.mocked(csrfFetch).mock.calls.some(([url]) => String(url).includes("all=true"))).toBe(true));
+    await waitFor(() => expect(vi.mocked(api.get).mock.calls.some(([url]) => String(url).includes("all=true"))).toBe(true));
   });
 
   it("loads local storage nodes through the supported API when opening cloud publish", async () => {
@@ -111,7 +109,7 @@ describe("ImageBedPage", () => {
     await user.click(screen.getByRole("button", { name: "发布已有图片" }));
 
     await waitFor(() =>
-      expect(csrfFetch).toHaveBeenCalledWith("/api/storage/nodes?operation=read"),
+      expect(api.get).toHaveBeenCalledWith("/api/storage/nodes?operation=read"),
     );
     const options = await screen.findAllByRole("option", { name: "本机存储" });
     expect(options.some((option) => (option as HTMLOptionElement).value === "node_1")).toBe(
@@ -121,7 +119,7 @@ describe("ImageBedPage", () => {
 
   it("surfaces storage node load failures instead of opening silently empty", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list"))
         return { images: [], total: 0, totalPages: 1 };
@@ -140,21 +138,21 @@ describe("ImageBedPage", () => {
   });
 
   it("shows image upload progress and per-file failures", async () => {
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-      const url = String(input);
+    vi.mocked(api.get).mockImplementation(async (url) => {
       if (url.startsWith("/api/images/list"))
         return { images: [], total: 0, totalPages: 1 };
       if (url === "/api/storage/nodes?operation=write") return { nodes: [] };
-      if (url === "/api/images/upload") {
-        const formData = init?.body as FormData;
-        const file = formData.get("file") as File;
-        if (file.name === "ok.png") {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        if (file.name === "bad.png") throw new Error("图片解码失败");
-        return { id: `img_${file.name}` };
-      }
       throw new Error(`unexpected request: ${url}`);
+    });
+    vi.mocked(api.post).mockImplementation(async (url, body) => {
+      if (url !== "/api/images/upload") throw new Error(`unexpected request: ${url}`);
+      const formData = body as FormData;
+      const file = formData.get("file") as File;
+      if (file.name === "ok.png") {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      if (file.name === "bad.png") throw new Error("图片解码失败");
+      return { id: `img_${file.name}` };
     });
 
     render(<ImageBedPageClient canWrite canDelete />);
@@ -198,7 +196,8 @@ describe("ImageBedPage", () => {
   it("uses an in-app confirmation before deleting a single image", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+    vi.mocked(api.delete).mockResolvedValueOnce({});
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list")) {
         return {
@@ -218,7 +217,6 @@ describe("ImageBedPage", () => {
           totalPages: 1,
         };
       }
-      if (url === "/api/images/img_1" && init?.method === "DELETE") return {};
       throw new Error(`unexpected request: ${url}`);
     });
 
@@ -230,19 +228,13 @@ describe("ImageBedPage", () => {
     const dialog = await screen.findByRole("dialog", { name: "确认删除图片" });
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(dialog).toHaveTextContent("cat.png");
-    expect(csrfFetch).not.toHaveBeenCalledWith(
-      "/api/images/img_1",
-      expect.anything(),
-    );
+    expect(api.delete).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(
       screen.queryByRole("dialog", { name: "确认删除图片" }),
     ).not.toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalledWith(
-      "/api/images/img_1",
-      expect.anything(),
-    );
+    expect(api.delete).not.toHaveBeenCalled();
 
     await user.click(screen.getByTitle("删除图片"));
     await user.click(
@@ -251,17 +243,14 @@ describe("ImageBedPage", () => {
       ).getByRole("button", { name: "确认删除" }),
     );
 
-    await waitFor(() =>
-      expect(csrfFetch).toHaveBeenCalledWith("/api/images/img_1", {
-        method: "DELETE",
-      }),
-    );
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/images/img_1"));
   });
 
   it("uses an in-app confirmation before batch deleting selected images", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+    vi.mocked(api.post).mockResolvedValueOnce({ deleted: 2 });
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list")) {
         return {
@@ -291,8 +280,6 @@ describe("ImageBedPage", () => {
           totalPages: 1,
         };
       }
-      if (url === "/api/images/batch" && init?.method === "POST")
-        return { deleted: 2 };
       throw new Error(`unexpected request: ${url}`);
     });
 
@@ -310,10 +297,7 @@ describe("ImageBedPage", () => {
     expect(dialog).toHaveTextContent("2 张图片");
 
     await user.click(within(dialog).getByRole("button", { name: "取消" }));
-    expect(csrfFetch).not.toHaveBeenCalledWith(
-      "/api/images/batch",
-      expect.anything(),
-    );
+    expect(api.post).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "批量删除" }));
     await user.click(
@@ -322,19 +306,10 @@ describe("ImageBedPage", () => {
       ).getByRole("button", { name: "确认删除" }),
     );
 
-    await waitFor(() =>
-      expect(csrfFetch).toHaveBeenCalledWith(
-        "/api/images/batch",
-        expect.objectContaining({ method: "POST" }),
-      ),
-    );
-    const batchCall = vi
-      .mocked(csrfFetch)
-      .mock.calls.find(([url]) => url === "/api/images/batch");
-    expect(JSON.parse(String(batchCall?.[1]?.body))).toEqual({
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/images/batch", {
       action: "delete",
       ids: ["img_1", "img_2"],
-    });
+    }));
   });
 
   // TR-022 mobile overflow guards: image grid, search input, batch bar must
@@ -342,7 +317,7 @@ describe("ImageBedPage", () => {
   // search, touch-target height). These assertions catch regressions where a
   // future edit reintroduces desktop-only widths or hover-only overlays.
   it("uses mobile-first responsive columns and full-width search input on the image grid", async () => {
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list")) {
         return {
@@ -383,7 +358,7 @@ describe("ImageBedPage", () => {
   });
 
   it("keeps the image card action overlay visible to touch users and uses 44px touch targets", async () => {
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list")) {
         return {
@@ -431,7 +406,7 @@ describe("ImageBedPage", () => {
 
   it("makes the batch operations bar touch-friendly and mobile-sticky", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list")) {
         return {
@@ -475,7 +450,7 @@ describe("ImageBedPage", () => {
 
   it("opens the in-page preview with the streamed file URL for private images", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list")) {
         return {
@@ -526,7 +501,7 @@ describe("ImageBedPage", () => {
 
   it("turns each thumbnail into a single checkbox toggle in batch mode without opening preview, and restores preview on exit", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.startsWith("/api/images/list")) {
         return {

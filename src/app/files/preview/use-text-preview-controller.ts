@@ -10,7 +10,7 @@ import {
   type KeyboardEvent,
 } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import {
@@ -176,7 +176,7 @@ export function useTextPreviewController(options: {
     // one was the outlier.
     const controller = new AbortController();
     const readPrefix = async () => {
-      const res = await csrfFetch<Response>(href, { raw: true, signal: controller.signal });
+      const res = await apiRequest<Response>(href, { raw: true, signal: controller.signal });
       if (!res.ok) {
         // The server says why it refused (no grant on this folder, file gone); the status alone does not.
         throw new Error(
@@ -192,20 +192,16 @@ export function useTextPreviewController(options: {
     };
     const readEditable = async (): Promise<Loaded> => {
       if (sshBound && nodeId && relativePath) {
-        const data = await csrfFetch<{
+        const data = await api.post<{
           content?: string;
           encoding?: "text" | "base64";
           contentVersion?: string; lastModifiedMs?: number | null;
           draft?: EditableDraft;
         }>("/api/storage/sftp-ops", {
-          method: "POST",
-          signal: controller.signal,
-          body: JSON.stringify({
-            action: "read",
-            nodeId,
-            path: relativePath,
-          }),
-        });
+          action: "read",
+          nodeId,
+          path: relativePath,
+        }, { signal: controller.signal });
         if (data.encoding === "base64") {
           throw new Error(t("textPreview.error.binaryEditable"));
         }
@@ -217,7 +213,7 @@ export function useTextPreviewController(options: {
         // editor's save would silently overwrite this one's work.
         return { content: remoteContent, truncated: false, draftVersion: { contentVersion: data.contentVersion, lastModifiedMs: data.lastModifiedMs ?? null } };
       }
-      const data = await csrfFetch<{ draft: EditableDraft }>(`/api/files/editable/${fileEntryId}`, {
+      const data = await api.get<{ draft: EditableDraft }>(`/api/files/editable/${fileEntryId}`, {
         signal: controller.signal,
       });
       return {
@@ -448,23 +444,20 @@ export function useTextPreviewController(options: {
     setReloadMessage("");
     try {
       if (sshBound && nodeId && relativePath) {
-        const response = await csrfFetch<{
+        const response = await api.post<{
           success: boolean;
           byteSize: number;
           contentVersion?: string; lastModifiedMs?: number | null;
         }>(`/api/storage/sftp-ops`, {
-          method: "POST",
-          body: JSON.stringify({
-            action: "write",
-            nodeId,
-            path: relativePath,
-            content: draft,
-            // Refused with 409 when the remote file changed since load.
-            ...(draftVersion.contentVersion ? { expectedContentVersion: draftVersion.contentVersion } : {}),
-            ...(typeof draftVersion.lastModifiedMs === "number"
-              ? { expectedLastModifiedMs: draftVersion.lastModifiedMs }
-              : {}),
-          }),
+          action: "write",
+          nodeId,
+          path: relativePath,
+          content: draft,
+          // Refused with 409 when the remote file changed since load.
+          ...(draftVersion.contentVersion ? { expectedContentVersion: draftVersion.contentVersion } : {}),
+          ...(typeof draftVersion.lastModifiedMs === "number"
+            ? { expectedLastModifiedMs: draftVersion.lastModifiedMs }
+            : {}),
         });
         if (versionAtSave !== loadVersionRef.current) return null;
         setDraftVersion({
@@ -477,13 +470,10 @@ export function useTextPreviewController(options: {
         });
         return finishSave(response.byteSize);
       }
-      const response = await csrfFetch<SaveResponse>(`/api/files/editable/${fileEntryId}`, {
-        method: "PUT",
-        body: JSON.stringify({
-          content: draft,
-          expectedUpdatedAt: draftVersion.updatedAt,
-          expectedLastModifiedMs: draftVersion.lastModifiedMs,
-        }),
+      const response = await api.put<SaveResponse>(`/api/files/editable/${fileEntryId}`, {
+        content: draft,
+        expectedUpdatedAt: draftVersion.updatedAt,
+        expectedLastModifiedMs: draftVersion.lastModifiedMs,
       });
       if (versionAtSave !== loadVersionRef.current) return null;
       setDraftVersion({
@@ -539,15 +529,12 @@ export function useTextPreviewController(options: {
               ...(reloadUnit ? { service: reloadUnit } : {}),
             }
           : { kind: "systemd" as const, unit: reloadUnit };
-      const response = await csrfFetch<{
+      const response = await api.post<{
         success: boolean;
         exitCode: number | null;
         stdout?: string;
         stderr?: string;
-      }>(`/api/servers/${serverId}/reload`, {
-        method: "POST",
-        body: JSON.stringify(body),
-      });
+      }>(`/api/servers/${serverId}/reload`, body);
       if (versionAtSave !== loadVersionRef.current) return;
       if (response.success) {
         setSaveStatus("reloaded");

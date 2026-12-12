@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { t } from "@/lib/i18n/translations";
 import { CreateShareForm } from "../create-share-form";
 
@@ -11,17 +11,17 @@ const refresh = vi.fn();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 vi.mock("@/lib/i18n/use-locale", () => ({
   useI18n: () => ({ locale: "zh", t: (key: string, vars?: Record<string, string | number>) => t(key, "zh", vars) }),
 }));
 
-const mockedFetch = vi.mocked(csrfFetch);
+const postMock = vi.mocked(api.post);
 
 describe("CreateShareForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockedFetch.mockResolvedValue({ token: "public-token" });
+    postMock.mockResolvedValue({ token: "public-token" });
   });
 
   it("submits the maximum download count for downloadable shares", async () => {
@@ -34,8 +34,8 @@ describe("CreateShareForm", () => {
     await user.type(screen.getByLabelText("最大下载次数（空=不限）"), "3");
     await user.click(screen.getByRole("button", { name: "创建" }));
 
-    await waitFor(() => expect(mockedFetch).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(String(mockedFetch.mock.calls[0]?.[1]?.body))).toMatchObject({
+    await waitFor(() => expect(postMock).toHaveBeenCalledTimes(1));
+    expect(postMock.mock.calls[0]?.[1]).toMatchObject({
       storageNodeId: "node_1",
       path: "docs/report.pdf",
       entryType: "FILE",
@@ -62,7 +62,7 @@ describe("CreateShareForm", () => {
     // The success cleared every field, including the next path being typed.
     const user = userEvent.setup();
     let answer!: (value: unknown) => void;
-    mockedFetch.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }) as never);
+    postMock.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
     render(<CreateShareForm nodes={[{ id: "node_1", name: "Local" }]} />);
     await user.click(screen.getByRole("button", { name: "高级创建分享链接" }));
     const path = screen.getByLabelText("访问路径");

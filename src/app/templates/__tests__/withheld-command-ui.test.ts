@@ -13,7 +13,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	verifyPassword: vi.fn(),
 	bindingCheck: vi.fn(),
@@ -26,7 +25,6 @@ const mocks = vi.hoisted(() => ({
 		setting: { findMany: vi.fn(), findUnique: vi.fn() },
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),

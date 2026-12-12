@@ -5,11 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AiProviderPanel } from "../ai-provider-panel";
 import { DEFAULT_PROV_FORM } from "../ai-types";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 
 const addToastMock = vi.hoisted(() => vi.fn());
 vi.mock("@/components/toast-provider", () => ({
@@ -39,7 +37,7 @@ describe("AiProviderPanel", () => {
 
   it("discards a model probe after the credentials change", async () => {
     let resolve!: (value: unknown) => void;
-    vi.mocked(csrfFetch).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    vi.mocked(api.post).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
     const props = {
       show: true, providers: [], provForm: { ...DEFAULT_PROV_FORM, apiKey: "old-key" },
       onClose: vi.fn(), onCreateProvider: vi.fn(), onDeleteProvider: vi.fn(),
@@ -47,7 +45,7 @@ describe("AiProviderPanel", () => {
     };
     const { rerender } = render(<AiProviderPanel {...props} />);
     await userEvent.click(screen.getByRole("button", { name: /获取模型清单/ }));
-    const signal = vi.mocked(csrfFetch).mock.calls[0]?.[1]?.signal;
+    const signal = vi.mocked(api.post).mock.calls[0]?.[2]?.signal;
     rerender(<AiProviderPanel {...props} provForm={{ ...props.provForm, apiKey: "new-key" }} />);
     await act(async () => resolve({ models: [{ id: "obsolete-model" }] }));
     expect(props.setProvForm).not.toHaveBeenCalled();
@@ -87,7 +85,7 @@ describe("AiProviderPanel", () => {
   });
 
   it("rotates a key without resubmitting a model list refreshed while editing", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({});
+    vi.mocked(api.patch).mockResolvedValueOnce({});
     const provider = { ...providerFixture, availableModels: JSON.stringify(["old-model", "x".repeat(257)]) };
     const props = {
       show: true, providers: [provider], provForm: DEFAULT_PROV_FORM,
@@ -99,13 +97,13 @@ describe("AiProviderPanel", () => {
     rerender(<AiProviderPanel {...props} providers={[{ ...provider, availableModels: '["new-model"]' }]} />);
     await userEvent.type(screen.getByLabelText("API Key"), "replacement");
     await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
-    expect(JSON.parse(String(vi.mocked(csrfFetch).mock.calls.at(-1)?.[1]?.body))).toEqual({
+    expect(vi.mocked(api.patch).mock.calls.at(-1)?.[1]).toEqual({
       apiKey: "replacement", expectedEndpoint: { type: provider.type, baseUrl: provider.baseUrl },
     });
   });
 
   it("requires the operator to choose a default when switching to a native provider", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({});
+    vi.mocked(api.patch).mockResolvedValueOnce({});
     render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
       onClose={vi.fn()} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
       onRefreshProviders={vi.fn()} setProvForm={vi.fn()} />);
@@ -113,16 +111,16 @@ describe("AiProviderPanel", () => {
     await userEvent.selectOptions(screen.getByLabelText("类型"), "ANTHROPIC");
     await userEvent.type(screen.getByLabelText("API Key"), "new-key");
     await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
     await userEvent.type(screen.getByLabelText("默认模型"), "native-model");
     await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
-    const patch = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.at(-1)?.[1]?.body));
+    const patch = vi.mocked(api.patch).mock.calls.at(-1)?.[1];
     expect(patch).toMatchObject({ type: "ANTHROPIC", apiKey: "new-key", defaultModel: "native-model" });
   });
 
   it("locks editing and dismissal until a save finishes and prevents repeated PATCH requests", async () => {
     let resolve!: (value: unknown) => void;
-    vi.mocked(csrfFetch).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    vi.mocked(api.patch).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
     const onClose = vi.fn();
     render(<AiProviderPanel show providers={[providerFixture]} provForm={DEFAULT_PROV_FORM}
       onClose={onClose} onCreateProvider={vi.fn()} onDeleteProvider={vi.fn()}
@@ -131,7 +129,7 @@ describe("AiProviderPanel", () => {
     const save = screen.getByRole("button", { name: "保存修改" });
     await userEvent.click(save);
     await userEvent.click(save);
-    expect(csrfFetch).toHaveBeenCalledTimes(1);
+    expect(api.patch).toHaveBeenCalledTimes(1);
     expect(screen.getByLabelText("名称")).toBeDisabled();
     await userEvent.keyboard("{Escape}");
     expect(onClose).not.toHaveBeenCalled();
@@ -142,7 +140,7 @@ describe("AiProviderPanel", () => {
   it("shows a toast when toggling a provider fails instead of silently swallowing the error", async () => {
     const user = userEvent.setup();
     const onRefreshProviders = vi.fn();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("Provider update failed"));
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("Provider update failed"));
 
     render(
       <AiProviderPanel
@@ -171,7 +169,7 @@ describe("AiProviderPanel", () => {
       if (typeof updater === "function") updater(DEFAULT_PROV_FORM);
     });
 
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.post).mockResolvedValueOnce({
       models: [
         { id: "gpt-4o-mini", name: "gpt-4o-mini" },
         { id: "gpt-4o", name: "gpt-4o" },
@@ -203,13 +201,10 @@ describe("AiProviderPanel", () => {
     await user.click(screen.getByRole("button", { name: /获取模型清单/ }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/ai/models/probe", expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          type: "OPENAI_COMPATIBLE",
-          apiKey: "sk-test",
-        }),
-      }));
+      expect(api.post).toHaveBeenCalledWith("/api/ai/models/probe", {
+        type: "OPENAI_COMPATIBLE",
+        apiKey: "sk-test",
+      }, { signal: expect.any(AbortSignal) });
     });
 
     const combo = await screen.findByLabelText("默认模型");
@@ -254,12 +249,7 @@ describe("AiProviderPanel", () => {
     await user.click(screen.getByRole("button", { name: "保存修改" }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/ai/providers/provider-1", expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({
-          defaultModel: "gpt-4o",
-        }),
-      }));
+      expect(api.patch).toHaveBeenCalledWith("/api/ai/providers/provider-1", { defaultModel: "gpt-4o" });
     });
   });
 });

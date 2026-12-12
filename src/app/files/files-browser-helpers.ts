@@ -1,4 +1,6 @@
 import { getStorageNodeGroupKey } from "@/lib/files/tree";
+import type { JsonInteger } from "@/lib/format/bigint-json";
+import type { PageInfo } from "@/lib/http/pagination";
 
 import type { FileProp } from "./file-entry-utils";
 import type { FolderProp } from "./file-list-model";
@@ -10,8 +12,8 @@ export type TreeNode = {
   displayName?: string;
   path: string;
   entryId?: string | null;
-  fileCount: number;
-  folderCount: number;
+  fileCount: JsonInteger;
+  folderCount: JsonInteger;
   sourceKeys: string[];
   sourceValues: string[];
   children: TreeNode[] | null;
@@ -20,8 +22,8 @@ export type TreeNode = {
 export type TreeRootNode = {
   name: string;
   path: string;
-  fileCount?: number;
-  folderCount?: number;
+  fileCount?: JsonInteger;
+  folderCount?: JsonInteger;
   sourceKeys?: string[];
   sourceValues?: string[];
   children: TreeNode[] | null;
@@ -29,7 +31,7 @@ export type TreeRootNode = {
 
 export type FilesApiResponse = {
   /** Absent only on legacy embedded listings. */
-  pagination?: {page:number;pageSize:number;totalItems:number;totalPages:number};
+  pagination?: PageInfo;
   sort?: "name" | "size" | "source" | "updated";
   direction?: "asc" | "desc";
   currentPath: string;
@@ -42,11 +44,11 @@ export type FilesApiResponse = {
     defaultNodeName: string;
     localNodeCount: number;
     sftpNodeCount: number;
-    totalEntries: number;
-    previewableEntries: number;
-    deletedEntries: number;
-    remoteDirectoryCount: number;
-    totalItems: number;
+    totalEntries: JsonInteger;
+    previewableEntries: JsonInteger;
+    deletedEntries: JsonInteger;
+    remoteDirectoryCount: JsonInteger;
+    totalItems: JsonInteger;
   };
   sourceSummary: string[];
   searchQuery: string;
@@ -58,7 +60,7 @@ export type FilesApiResponse = {
     canShare?: boolean;
     canManageNodes: boolean;
   };
-  nodes: { id: string; name: string; driver: string; basePath?: string; isDefault?: boolean; healthStatus?: string | null; teamName?: string | null; fileCount?: number }[];
+  nodes: { id: string; name: string; driver: string; basePath?: string; isDefault?: boolean; healthStatus?: string | null; teamName?: string | null; fileCount?: JsonInteger }[];
 };
 
 /* ── Helpers ────────────────────────────────────────────────────── */

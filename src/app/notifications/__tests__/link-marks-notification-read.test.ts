@@ -57,6 +57,6 @@ describe("Shard 4 polish", () => {
 		expect(list).toContain("keepalive: true");
 		const detail = text("src/app/tickets/[id]/ticket-detail-client.tsx");
 		expect(detail).toContain('id="ticket-priority"');
-		expect(detail).toContain("body: JSON.stringify({ priority: newPriority })");
+		expect(detail).toContain('(`/api/tickets/${ticket.id}`, { priority: newPriority })');
 	});
 });

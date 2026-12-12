@@ -4,10 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DownloadsClient, type ServerOption } from "../downloads-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const servers: ServerOption[] = [
   { id: "srv_1", name: "主节点", host: "127.0.0.1", storagePath: "/root/downloads", storageDriver: "LOCAL", directAccessMode: "PROXY", directAccessAvailable: false, accessTransport: "relay", accessStatusLabel: "当前：中转", accessDescription: "本机文件由管理端直接提供受控下载与预览。" },
@@ -42,11 +41,11 @@ const runningTask = {
 describe("DownloadsClient", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/downloads");
-    vi.mocked(csrfFetch).mockReset();
+    vi.resetAllMocks();
   });
 
   it("surfaces download list load failures instead of showing a misleading empty state", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("下载列表加载失败"));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("下载列表加载失败"));
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -59,7 +58,7 @@ describe("DownloadsClient", () => {
     const secondTask = { ...runningTask, id: "dl_2", url: "https://example.com/b.iso" };
     const secondTaskDone = { ...secondTask, status: "COMPLETED" };
     const thirdTask = { ...runningTask, id: "dl_3", url: "https://example.com/c.iso" };
-    vi.mocked(csrfFetch)
+    vi.mocked(api.get)
       .mockResolvedValueOnce({ tasks: [runningTask], globalStat: null, nextCursor: "cursor_1" })
       .mockResolvedValueOnce({ tasks: [secondTask], globalStat: null, nextCursor: "cursor_2" })
       // Refresh re-reads both loaded pages, so a change on page 2 is not lost.
@@ -73,23 +72,22 @@ describe("DownloadsClient", () => {
     await screen.findByText("https://example.com/a.iso");
     await actor.click(screen.getByRole("button", { name: "加载更多" }));
     await screen.findByText("https://example.com/b.iso");
-    expect(csrfFetch).toHaveBeenNthCalledWith(2, ...listCall("/api/downloads?cursor=cursor_1"));
+    expect(api.get).toHaveBeenNthCalledWith(2, ...listCall("/api/downloads?cursor=cursor_1"));
 
-    act(() => document.dispatchEvent(new Event("visibilitychange")));
-    await vi.waitFor(() => expect(csrfFetch).toHaveBeenCalledTimes(4));
-    expect(csrfFetch).toHaveBeenNthCalledWith(3, ...listCall("/api/downloads"));
-    expect(csrfFetch).toHaveBeenNthCalledWith(4, ...listCall("/api/downloads?cursor=cursor_1"));
+    await act(async () => { document.dispatchEvent(new Event("visibilitychange")); });
+    expect(api.get).toHaveBeenCalledTimes(4);
+    expect(api.get).toHaveBeenNthCalledWith(3, ...listCall("/api/downloads"));
+    expect(api.get).toHaveBeenNthCalledWith(4, ...listCall("/api/downloads?cursor=cursor_1"));
 
     await actor.click(screen.getByRole("button", { name: "加载更多" }));
     await screen.findByText("https://example.com/c.iso");
-    expect(csrfFetch).toHaveBeenNthCalledWith(5, ...listCall("/api/downloads?cursor=cursor_2"));
+    expect(api.get).toHaveBeenNthCalledWith(5, ...listCall("/api/downloads?cursor=cursor_2"));
   });
 
   it("surfaces download action failures and keeps the task visible", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ tasks: [runningTask], globalStat: null })
-      .mockRejectedValueOnce(new Error("取消下载失败"));
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [runningTask], globalStat: null });
+    vi.mocked(api.delete).mockRejectedValueOnce(new Error("取消下载失败"));
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -102,23 +100,22 @@ describe("DownloadsClient", () => {
 
   it("updates the visible task status from a successful manual refresh response", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ tasks: [runningTask], globalStat: null })
-      .mockResolvedValueOnce({
-        status: "COMPLETED",
-        progress: "下载完成",
-        fileSize: "2048",
-        totalBytes: "2048",
-        completedBytes: "2048",
-        downloadSpeed: "0",
-        downloadAccess: {
-          mode: "direct-url",
-          transport: "direct",
-          href: "/api/storage/direct-access?nodeId=store_1&path=downloads%2Fa.iso&download=1",
-          fallbackHref: "/api/storage/sftp-download?nodeId=store_1&path=downloads%2Fa.iso&download=1",
-          label: "下载文件",
-          statusLabel: "当前：直连",
-          description: "远端文件可切换为存储服务器直连（自动优先直连），不可用时回退到管理端 SFTP 中转。" } });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [runningTask], globalStat: null });
+    vi.mocked(api.patch).mockResolvedValueOnce({
+      status: "COMPLETED",
+      progress: "下载完成",
+      fileSize: "2048",
+      totalBytes: "2048",
+      completedBytes: "2048",
+      downloadSpeed: "0",
+      downloadAccess: {
+        mode: "direct-url",
+        transport: "direct",
+        href: "/api/storage/direct-access?nodeId=store_1&path=downloads%2Fa.iso&download=1",
+        fallbackHref: "/api/storage/sftp-download?nodeId=store_1&path=downloads%2Fa.iso&download=1",
+        label: "下载文件",
+        statusLabel: "当前：直连",
+        description: "远端文件可切换为存储服务器直连（自动优先直连），不可用时回退到管理端 SFTP 中转。" } });
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -132,14 +129,14 @@ describe("DownloadsClient", () => {
     const downloadLink = screen.getByRole("link", { name: "下载文件" });
     expect(downloadLink).toHaveAttribute("href", "/api/storage/direct-access?nodeId=store_1&path=downloads%2Fa.iso&download=1");
     expect(screen.queryByText("0.1% ·")).not.toBeInTheDocument();
-    expect(vi.mocked(csrfFetch)).toHaveBeenCalledTimes(2);
+    expect(api.get).toHaveBeenCalledOnce();
+    expect(api.patch).toHaveBeenCalledOnce();
   });
 
   it("surfaces download create failures with backend details and keeps the form open", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ tasks: [], globalStat: null })
-      .mockRejectedValueOnce(new Error("目标路径不可写"));
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [], globalStat: null });
+    vi.mocked(api.post).mockRejectedValueOnce(new Error("目标路径不可写"));
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -162,7 +159,7 @@ describe("DownloadsClient", () => {
 
   it("says in the form what is wrong with a file name before anything is sent", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ tasks: [], globalStat: null });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [], globalStat: null });
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -173,7 +170,8 @@ describe("DownloadsClient", () => {
     await actor.click(screen.getByRole("button", { name: "开始下载" }));
 
     expect(within(form).getByRole("alert")).toBeInTheDocument();
-    expect(csrfFetch).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledOnce();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -186,7 +184,7 @@ describe("DownloadsClient", () => {
       { ...base, serverId: base.id, storageNodeId: "direct", storagePath: "/data/direct", storageDriver: "SFTP" },
       { ...base, id: "drive:remote", serverId: base.id, storageNodeId: "remote", storagePath: "/data/agent", storageDriver: "AGENT" },
     ];
-    vi.mocked(csrfFetch).mockResolvedValue({ tasks: [], globalStat: null });
+    vi.mocked(api.get).mockResolvedValue({ tasks: [], globalStat: null });
 
     render(<DownloadsClient servers={targets} canManage canManageNode />);
     await actor.click(await screen.findByRole("button", { name: "新建下载" }));
@@ -194,12 +192,11 @@ describe("DownloadsClient", () => {
     await actor.type(screen.getByRole("textbox", { name: "下载链接" }), "https://example.com/a.iso");
     await actor.click(screen.getByRole("button", { name: "开始下载" }));
 
-    const post = vi.mocked(csrfFetch).mock.calls.find(([url, init]) => url === "/api/downloads" && init?.method === "POST");
-    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ serverId: base.id, storageNodeId: drive, targetPath });
+    expect(api.post).toHaveBeenCalledWith("/api/downloads", expect.objectContaining({ serverId: base.id, storageNodeId: drive, targetPath }));
   });
 
   it("prevents creating tasks when no eligible VPS target is available", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ tasks: [], globalStat: null });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [], globalStat: null });
 
     render(<DownloadsClient servers={[]} canManage canManageNode />);
 
@@ -218,7 +215,7 @@ describe("DownloadsClient", () => {
       server: { ...runningTask.server, storageNode: null },
     };
 
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ tasks: [completedTask], globalStat: null });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [completedTask], globalStat: null });
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -230,11 +227,8 @@ describe("DownloadsClient", () => {
     expect(dialog).toHaveTextContent("确认彻底删除下载任务“a.iso”的记录？此操作不可撤销。");
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog", { name: "彻底删除下载任务" })).not.toBeInTheDocument();
-    expect(vi.mocked(csrfFetch)).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(csrfFetch)).not.toHaveBeenCalledWith(
-      "/api/downloads?taskId=dl_1&purge=1",
-      expect.objectContaining({ method: "DELETE" }),
-    );
+    expect(api.get).toHaveBeenCalledOnce();
+    expect(api.delete).not.toHaveBeenCalled();
     confirmSpy.mockRestore();
   });
 
@@ -249,9 +243,8 @@ describe("DownloadsClient", () => {
       server: { ...runningTask.server, storageNode: null },
     };
 
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ tasks: [completedTask], globalStat: null })
-      .mockResolvedValueOnce({ ok: true });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [completedTask], globalStat: null });
+    vi.mocked(api.delete).mockResolvedValueOnce({ ok: true });
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -260,10 +253,7 @@ describe("DownloadsClient", () => {
     expect(confirmSpy).not.toHaveBeenCalled();
     await actor.click(within(await screen.findByRole("dialog", { name: "彻底删除下载任务" })).getByRole("button", { name: "确认删除" }));
 
-    expect(vi.mocked(csrfFetch)).toHaveBeenCalledWith(
-      "/api/downloads?taskId=dl_1&purge=1",
-      expect.objectContaining({ method: "DELETE" }),
-    );
+    expect(api.delete).toHaveBeenCalledWith("/api/downloads?taskId=dl_1&purge=1");
     expect(screen.queryByText("https://example.com/a.iso")).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("任务记录已删除");
     confirmSpy.mockRestore();
@@ -274,9 +264,8 @@ describe("DownloadsClient", () => {
     const actor = userEvent.setup();
     let resolveRetry!: (value: unknown) => void;
     const failedTask = { ...runningTask, status: "FAILED", aria2Gid: null, errorMessage: "boom" };
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ tasks: [failedTask], globalStat: null })
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
+    vi.mocked(api.get).mockResolvedValue({ tasks: [failedTask], globalStat: null });
+    vi.mocked(api.post).mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }));
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -285,7 +274,8 @@ describe("DownloadsClient", () => {
     await actor.click(retryButton);
     expect(await screen.findByRole("button", { name: "重试中…" })).toBeDisabled();
     await actor.click(screen.getByRole("button", { name: "重试中…" }));
-    expect(vi.mocked(csrfFetch)).toHaveBeenCalledTimes(2);
+    expect(api.get).toHaveBeenCalledOnce();
+    expect(api.post).toHaveBeenCalledOnce();
     await act(async () => { resolveRetry({ success: true }); });
   });
 
@@ -295,9 +285,9 @@ describe("DownloadsClient", () => {
     // stay, and their buttons reloaded the list under the filter they were first shown with.
     const actor = userEvent.setup();
     const failedTask = { ...runningTask, id: "dl_f", url: "https://example.com/failed.iso", status: "FAILED", aria2Gid: null };
-    const getCalls = () => vi.mocked(csrfFetch).mock.calls.filter((call) => !(call[1] as RequestInit | undefined)?.method).map((call) => String(call[0]));
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-      if ((init as RequestInit | undefined)?.method === "POST") return { task: { id: "dl_new" } };
+    const getCalls = () => vi.mocked(api.get).mock.calls.map(([url]) => url);
+    vi.mocked(api.post).mockResolvedValue({ task: { id: "dl_new" } });
+    vi.mocked(api.get).mockImplementation(async (input) => {
       return String(input).includes("status=FAILED")
         ? { tasks: [failedTask], globalStat: null, nextCursor: null }
         : { tasks: [runningTask, failedTask], globalStat: null, nextCursor: null };
@@ -336,7 +326,7 @@ describe("DownloadsClient", () => {
       },
       server: { ...runningTask.server, storageNode: null },
     };
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ tasks: [completedTask], globalStat: null });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [completedTask], globalStat: null });
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -348,7 +338,7 @@ describe("DownloadsClient", () => {
 
   it("prevents mixed HTTP and magnet batch submissions on the client", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ tasks: [], globalStat: null });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [], globalStat: null });
 
     render(<DownloadsClient servers={servers} canManage canManageNode />);
 
@@ -362,6 +352,7 @@ describe("DownloadsClient", () => {
     expect(screen.getByText("批量模式仅用于多个 HTTP/HTTPS 链接；磁力/BT 链接请单独创建任务，不要与普通链接混用。")).toBeInTheDocument();
     expect(screen.getByText("磁力/BT 链接请单独创建任务，不要与普通 HTTP/HTTPS 链接混用。")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "开始下载" })).toBeDisabled();
-    expect(vi.mocked(csrfFetch)).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledOnce();
+    expect(api.post).not.toHaveBeenCalled();
   });
 });

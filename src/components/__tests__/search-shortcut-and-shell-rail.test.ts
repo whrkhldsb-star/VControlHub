@@ -13,7 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
+	get: vi.fn(),
 	push: vi.fn(),
 	verifyPassword: vi.fn(),
 	bindingCheck: vi.fn(),
@@ -32,7 +32,7 @@ vi.mock("@/lib/concurrency/advisory-lock", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/concurrency/advisory-lock")>()),
 	acquireAdvisoryLock: vi.fn(async () => async () => undefined),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get } }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),
@@ -108,12 +108,12 @@ describe("S5-P2-1: Ctrl/Cmd+K belongs to the terminal, the editor and the remote
 	});
 
 	it("names the server's results in the page's language and keeps two same-named playbooks apart", async () => {
-		vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ results: [
+		mocks.get.mockResolvedValue({ results: [
 			{ id: "playbook:pb_1", label: "Nightly", href: "/playbooks", category: "playbook" },
 			{ id: "playbook:pb_2", label: "Nightly", href: "/playbooks", category: "playbook" },
 			{ id: "server:srv_1", label: "web-01", href: "/servers?query=web-01", category: "server" },
 			{ id: "quick-service:halo", label: "Halo Blog", href: "/quick-services?q=halo", category: "quick-service" },
-		] }), { status: 200, headers: { "content-type": "application/json" } })));
+		] });
 		const user = userEvent.setup();
 		render(createElement(GlobalSearch), { locale: "en" });
 		act(() => window.dispatchEvent(new Event("vcontrolhub:open-global-search")));
@@ -156,7 +156,7 @@ describe("Shell polish: the collapsed rail keeps quick services, and the active 
 	);
 
 	it("names the active customer in the top bar on a phone and beside a collapsed rail", async () => {
-		mocks.csrfFetch.mockResolvedValue({ teams: [{ id: "team_1", name: "Acme" }], currentTeamId: "team_1" });
+		mocks.get.mockResolvedValue({ teams: [{ id: "team_1", name: "Acme" }], currentTeamId: "team_1" });
 		const view = render(topbar(["admin"]), { locale: "en" });
 		const pill = await screen.findByTestId("topbar-customer-scope");
 		expect(pill).toHaveAccessibleName("Current customer: Acme");
@@ -165,7 +165,7 @@ describe("Shell polish: the collapsed rail keeps quick services, and the active 
 
 		document.documentElement.dataset.sidebar = "collapsed";
 		try {
-			mocks.csrfFetch.mockResolvedValue({ teams: [{ id: "team_1", name: "Acme" }], currentTeamId: null });
+			mocks.get.mockResolvedValue({ teams: [{ id: "team_1", name: "Acme" }], currentTeamId: null });
 			render(topbar(["admin"]), { locale: "en" });
 			await waitFor(() => expect(screen.getByTestId("topbar-customer-scope")).toHaveTextContent("All customers"));
 			expect(screen.getByTestId("topbar-customer-scope")).not.toHaveClass("lg:hidden");
@@ -176,7 +176,7 @@ describe("Shell polish: the collapsed rail keeps quick services, and the active 
 
 	it("asks nothing for an account that cannot read customers", () => {
 		render(topbar([], ["server:read"]), { locale: "en" });
-		expect(mocks.csrfFetch).not.toHaveBeenCalled();
+		expect(mocks.get).not.toHaveBeenCalled();
 		expect(screen.queryByTestId("topbar-customer-scope")).not.toBeInTheDocument();
 	});
 });

@@ -11,7 +11,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { type ConvItem, DEFAULT_SETTINGS_FORM } from "../ai-types";
@@ -128,11 +128,7 @@ export function useConvSettingsForm({
     const generation = ++saveGeneration.current;
     const current = () => shownConvId.current === convId && saveGeneration.current === generation;
     try {
-      await csrfFetch(`/api/ai/conversations/${convId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(changes),
-      });
+      await api.patch(`/api/ai/conversations/${convId}`, changes);
       if (current()) setBaseline(settingsForm);
       await refreshConversations();
       if (current()) onSaved();

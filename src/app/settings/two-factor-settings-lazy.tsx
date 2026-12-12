@@ -3,7 +3,7 @@
  *
  * The 2FA setup panel only renders when the user expands the
  * "2FA" section in /settings. Routing it through `next/dynamic` defers
- * the import graph (TOTP setup, QR code generation, csrfFetch) until
+ * the import graph (TOTP setup, QR code generation, API client) until
  * the section is actually opened. Stub preserves the section's
  * vertical space so the disclosure does not jump on click.
  *

@@ -7,7 +7,7 @@ import { useToast } from "@/components/toast-provider";
 import { Dialog } from "@/components/ui/dialog";
 import { NumberInput } from "@/components/ui/number-input";
 import { FormField, Notice, SegmentedControl } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -115,11 +115,7 @@ export function ShareEditDialog({ share, onClose, onSaved }: { share: EditableSh
 		setSaving(true);
 		setError(null);
 		try {
-			await csrfFetch("/api/share-links", {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(result.payload),
-			});
+			await api.patch("/api/share-links", result.payload);
 			addToast("success", t("sharesPage.edit.saved"));
 			onSaved();
 		} catch (cause) {

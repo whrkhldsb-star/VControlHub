@@ -5,14 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ToastProvider } from "@/components/toast-provider";
 
-const { refreshMock, csrfFetchMock } = vi.hoisted(() => ({
+const { refreshMock } = vi.hoisted(() => ({
 	refreshMock: vi.fn(),
-	csrfFetchMock: vi.fn(),
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: csrfFetchMock,
-}));
+const api = vi.hoisted(() => ({ patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ refresh: refreshMock }),
@@ -65,7 +63,7 @@ const PLATFORM_HIGH_RISK = {
 } as const;
 
 beforeEach(() => {
-	csrfFetchMock.mockReset();
+	api.patch.mockReset();
 	refreshMock.mockReset();
 	// jsdom does not implement HTMLDialogElement.showModal; HighRiskConfirmModal uses <dialog>.
 	// Provide a no-op so the modal can mount.

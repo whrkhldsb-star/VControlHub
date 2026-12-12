@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import { renderHookWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ delete: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 
 import { useAiConfirmAction } from "../hooks/use-ai-confirm-action";
 
@@ -31,16 +31,16 @@ describe("useAiConfirmAction", () => {
 	it("deletes the open conversation, leaves it, and keeps the question open with the reason when refused", async () => {
 		const given = args();
 		const { result } = renderHook(() => useAiConfirmAction(given));
-		fetchMock.mockRejectedValueOnce(new Error("对话正在生成回复，稍后再删"));
+		api.delete.mockRejectedValueOnce(new Error("对话正在生成回复，稍后再删"));
 		act(() => result.current.open({ type: "delete-conversation", id: "c1", title: "t" }));
 		await act(async () => { await result.current.run(); });
 		expect(result.current.error).toBe("对话正在生成回复，稍后再删");
 		expect(result.current.action).not.toBeNull();
 		expect(given.clearActiveConv).not.toHaveBeenCalled();
 
-		fetchMock.mockResolvedValueOnce({});
+		api.delete.mockResolvedValueOnce({});
 		await act(async () => { await result.current.run(); });
-		expect(fetchMock).toHaveBeenLastCalledWith("/api/ai/conversations/c1", { method: "DELETE" });
+		expect(api.delete).toHaveBeenLastCalledWith("/api/ai/conversations/c1");
 		expect(given.clearActiveConv).toHaveBeenCalledOnce();
 		expect(given.refreshConversations).toHaveBeenCalledOnce();
 		expect(result.current.action).toBeNull();

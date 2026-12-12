@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { QuickServiceInstallNotice } from "@/lib/quick-service/install-notice";
@@ -84,9 +84,11 @@ export function InstallReveal({ token, slug, serverId }: { token: string | null;
 		setState("loading");
 		setError(null);
 		try {
-			const result = await csrfFetch<RevealResponse>(`/api/quick-services/${encodeURIComponent(reveal.slug)}`, {
-				method: "PATCH", body: JSON.stringify({ action: "reveal", ref: reveal.token, serverId: reveal.serverId }), cache: "no-store",
-			});
+			const result = await api.patch<RevealResponse>(`/api/quick-services/${encodeURIComponent(reveal.slug)}`, {
+				action: "reveal",
+				ref: reveal.token,
+				serverId: reveal.serverId,
+			}, { cache: "no-store" });
 			setNotice(result.notice);
 			setExpiresAt(result.expiresAt ?? null);
 			setNow(Date.now());
@@ -103,9 +105,11 @@ export function InstallReveal({ token, slug, serverId }: { token: string | null;
 		setState("acknowledging");
 		setError(null);
 		try {
-			await csrfFetch(`/api/quick-services/${encodeURIComponent(reveal.slug)}`, {
-				method: "PATCH", body: JSON.stringify({ action: "reveal_ack", ref: reveal.token, serverId: reveal.serverId }), cache: "no-store",
-			});
+			await api.patch(`/api/quick-services/${encodeURIComponent(reveal.slug)}`, {
+				action: "reveal_ack",
+				ref: reveal.token,
+				serverId: reveal.serverId,
+			}, { cache: "no-store" });
 			setNotice(null);
 			setConfirmSaved(false);
 			setState("acknowledged");

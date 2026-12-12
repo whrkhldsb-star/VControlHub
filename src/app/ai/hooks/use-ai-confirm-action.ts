@@ -13,7 +13,7 @@
  */
 import { type ReactNode, useCallback, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 
@@ -88,22 +88,16 @@ export function useAiConfirmAction({
     setError(null);
     try {
       if (action.type === "delete-conversation") {
-        await csrfFetch(`/api/ai/conversations/${action.id}`, {
-          method: "DELETE",
-        });
+        await api.delete(`/api/ai/conversations/${action.id}`);
         if (activeConvId === action.id) clearActiveConv();
         await refreshConversations();
       } else if (action.type === "delete-provider") {
-        await csrfFetch(`/api/ai/providers/${action.id}`, { method: "DELETE" });
+        await api.delete(`/api/ai/providers/${action.id}`);
         if (activeConvProviderId === action.id) clearActiveConv();
         await refreshProviders();
         await refreshConversations();
       } else if (activeConvId) {
-        await csrfFetch(`/api/ai/conversations/${activeConvId}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ clearMessages: true }),
-        });
+        await api.patch(`/api/ai/conversations/${activeConvId}`, { clearMessages: true });
         clearMessages();
       }
       setAction(null);

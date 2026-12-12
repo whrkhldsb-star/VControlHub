@@ -15,7 +15,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -219,7 +219,7 @@ export function useHostedActionTracker({
 
     const pollOne = async (action: TrackedAction) => {
       try {
-        const live = await csrfFetch<HostedActionLive>(`/api/ai/hosted-actions/${action.actionId}`, { signal: controller.signal });
+        const live = await api.get<HostedActionLive>(`/api/ai/hosted-actions/${action.actionId}`, { signal: controller.signal });
         if (stopped || !live?.action) return;
         failures.set(action.actionId, 0);
         setLiveById((prev) => ({ ...prev, [action.actionId]: { live, failures: 0, gone: false } }));
@@ -290,11 +290,7 @@ export function useHostedActionTracker({
     if (!commandRequestId || action.phase === "settled") return;
     setCancelById((prev) => ({ ...prev, [actionId]: "pending" }));
     try {
-      await csrfFetch("/api/commands", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "cancel", commandRequestId, reason: t("aiPage.live.cancelReason") }),
-      });
+      await api.patch("/api/commands", { action: "cancel", commandRequestId, reason: t("aiPage.live.cancelReason") });
       setCancelById((prev) => ({ ...prev, [actionId]: "requested" }));
       pollNowRef.current();
     } catch (error) {
@@ -315,13 +311,9 @@ export function useHostedActionTracker({
   const rollback = useCallback(async (sourceActionId: string, options?: { force?: boolean }) => {
     setRollbackById((prev) => ({ ...prev, [sourceActionId]: "pending" }));
     try {
-      const response = await csrfFetch<{ action?: { id?: string } | null; created?: boolean }>(
+      const response = await api.post<{ action?: { id?: string } | null; created?: boolean }>(
         `/api/ai/hosted-actions/${sourceActionId}/rollback-config`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(options?.force ? { force: true } : {}),
-        },
+        options?.force ? { force: true } : {},
       );
       const rollbackActionId = typeof response?.action?.id === "string" ? response.action.id : null;
       if (rollbackActionId) {

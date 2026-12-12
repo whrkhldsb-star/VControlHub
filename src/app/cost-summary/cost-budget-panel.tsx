@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge, FormField, Notice, ProgressBar } from "@/components/ui-primitives";
 import { NumberInput } from "@/components/ui/number-input";
 import { EmptyState } from "@/components/page-shell";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
@@ -115,7 +115,7 @@ export function CostBudgetPanel({
     if (selectedBudget) document.getElementById("budget-" + selectedBudget)?.focus();
   }, [selectedBudget]);
   const reload = useCallback(async () => {
-    const data = (await csrfFetch(period ? `/api/cost/budgets?periodStart=${period}` : "/api/cost/budgets")) as { budgets?: CostBudgetRecord[] };
+    const data = await api.get<{ budgets?: CostBudgetRecord[] }>(period ? `/api/cost/budgets?periodStart=${period}` : "/api/cost/budgets");
     if (Array.isArray(data.budgets)) setBudgets(data.budgets);
     setReloadError(null);
   }, [period]);
@@ -160,12 +160,7 @@ export function CostBudgetPanel({
       }
       setSubmitting(true);
       try {
-        await csrfFetch(`/api/cost/budgets/${editing.id}`, {
-          method: "PATCH",
-          expectedTeamId: draft.expectedTeamId,
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(changes),
-        });
+        await api.patch(`/api/cost/budgets/${editing.id}`, changes, { expectedTeamId: draft.expectedTeamId });
         persistBudgetDraft(userId, draft, true);
         setDraft(current => current === draft ? { form: BLANK_FORM, editing: null } : current);
         await reload();
@@ -179,12 +174,7 @@ export function CostBudgetPanel({
     }
     setSubmitting(true);
     try {
-      await csrfFetch("/api/cost/budgets", {
-        method: "POST",
-        expectedTeamId: draft.expectedTeamId,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, name, limitAmount }),
-      });
+      await api.post("/api/cost/budgets", { ...form, name, limitAmount }, { expectedTeamId: draft.expectedTeamId });
       // Clear only what was saved: the fields stay editable while saving,
       // and a next budget typed meanwhile is not this one.
       persistBudgetDraft(userId, draft, true);
@@ -206,12 +196,7 @@ export function CostBudgetPanel({
   const toggle = async (budget: CostBudgetRecord) => {
     setTogglingId(budget.id);
     try {
-      await csrfFetch(`/api/cost/budgets/${budget.id}`, {
-        method: "PATCH",
-        expectedTeamId: teamId,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: !budget.enabled }),
-      });
+      await api.patch(`/api/cost/budgets/${budget.id}`, { enabled: !budget.enabled }, { expectedTeamId: teamId });
       await reload();
       addToast("success", t(budget.enabled ? "costPage.budget.alertsOff" : "costPage.budget.alertsOn", { name: budget.name }));
     } catch (error) {
@@ -226,7 +211,7 @@ export function CostBudgetPanel({
     setBusy(true);
     setDeleteError(null);
     try {
-      await csrfFetch(`/api/cost/budgets/${pendingDelete.budget.id}`, { method: "DELETE", expectedTeamId: pendingDelete.teamId });
+      await api.delete(`/api/cost/budgets/${pendingDelete.budget.id}`, { expectedTeamId: pendingDelete.teamId });
       if (editing?.id === pendingDelete.budget.id) closeEdit();
       setPendingDelete(null);
       await reload();
@@ -241,9 +226,9 @@ export function CostBudgetPanel({
   const check = async () => {
     setBusy(true);
     try {
-      const data = (await csrfFetch("/api/cost/budgets/check", { method: "POST", expectedTeamId: teamId })) as {
-        result: { notificationsSent: number };
-      };
+      const data = await api.post<{ result: { notificationsSent: number } }>("/api/cost/budgets/check", undefined, {
+        expectedTeamId: teamId,
+      });
       await reload();
       addToast(
         "success",

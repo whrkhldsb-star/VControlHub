@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ToastFn } from "@/components/toast-provider";
 
-const mocks = vi.hoisted(() => ({ csrfFetch: vi.fn() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
+const apiRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", () => ({ api, apiRequest }));
 vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 import { type ToolExecutionEvent, useAiChatStream } from "../hooks/use-ai-chat-stream";
@@ -42,17 +43,18 @@ function setup() {
 }
 
 const approval = { toolCallId: "tc-1", actionId: "act-1", actionName: "Execute command", actionType: "execute_command", riskLevel: "critical", params: { command: "rm -rf /tmp/x" } };
-const patchBody = () => JSON.parse(mocks.csrfFetch.mock.calls.find(([url]) => String(url).startsWith("/api/ai/hosted-actions/"))![1].body);
+const patchBody = () => api.patch.mock.calls.find(([url]) => String(url).startsWith("/api/ai/hosted-actions/"))![1];
 
 describe("useAiChatStream (R19)", () => {
 	beforeEach(() => {
-		mocks.csrfFetch.mockReset();
+		apiRequest.mockReset();
+		api.patch.mockReset();
+		api.get.mockReset().mockResolvedValue({ conversation: { messages: [] } });
 	});
 
 	describe("confirming a card", () => {
 		it("sends the edited command and the critical acknowledgement", async () => {
-			mocks.csrfFetch.mockResolvedValueOnce({ accepted: true, executedInline: true, requiresApproval: false, commandRequestId: "cmd-1", success: true, action: { status: "EXECUTING" } })
-				.mockResolvedValueOnce({ conversation: { messages: [] } });
+			api.patch.mockResolvedValueOnce({ accepted: true, executedInline: true, requiresApproval: false, commandRequestId: "cmd-1", success: true, action: { status: "EXECUTING" } });
 			const { result } = setup();
 			let outcome: unknown;
 			await act(async () => { outcome = await result.current.decideApproval(approval, "confirm", { editedCommand: "rm -rf /tmp/y", acknowledgeCritical: true }); });
@@ -63,8 +65,7 @@ describe("useAiChatStream (R19)", () => {
 		});
 
 		it("reports a peer-review receipt, not a run, when another reviewer must approve", async () => {
-			mocks.csrfFetch.mockResolvedValueOnce({ accepted: true, executedInline: false, requiresApproval: true, commandRequestId: "cmd-9", success: true, action: { status: "APPROVED" } })
-				.mockResolvedValueOnce({ conversation: { messages: [] } });
+			api.patch.mockResolvedValueOnce({ accepted: true, executedInline: false, requiresApproval: true, commandRequestId: "cmd-9", success: true, action: { status: "APPROVED" } });
 			const { result, state } = setup();
 			let outcome: unknown;
 			await act(async () => { outcome = await result.current.decideApproval(approval, "confirm"); });
@@ -74,7 +75,7 @@ describe("useAiChatStream (R19)", () => {
 		});
 
 		it("does not mark a refused decision as decided", async () => {
-			mocks.csrfFetch.mockRejectedValueOnce(new Error("no permission"));
+			api.patch.mockRejectedValueOnce(new Error("no permission"));
 			const { result } = setup();
 			let outcome: unknown;
 			await act(async () => { outcome = await result.current.decideApproval(approval, "confirm"); });
@@ -89,8 +90,7 @@ describe("useAiChatStream (R19)", () => {
 			const body = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
 			const encoder = new TextEncoder();
 			const send = (chunk: string) => controller.enqueue(encoder.encode(chunk));
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
-				url === "/api/ai/chat" ? ({ ok: true, body, headers: new Headers() } as unknown as Response) : { conversation: { messages: [] } });
+			apiRequest.mockResolvedValue({ ok: true, body, headers: new Headers() });
 			const { result, onToolExecution } = setup();
 			let sending: Promise<void> = Promise.resolve();
 			await act(async () => {
@@ -125,8 +125,8 @@ describe("useAiChatStream (R19)", () => {
 		});
 
 		it("reads a last frame that arrived without its blank line", async () => {
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
-				url === "/api/ai/chat" ? rawSse([frame({ type: "content", content: "ok" }), `data: ${JSON.stringify({ type: "done" })}`]) : { conversation: { messages: [{ id: "s1" }] } });
+			apiRequest.mockResolvedValue(rawSse([frame({ type: "content", content: "ok" }), `data: ${JSON.stringify({ type: "done" })}`]));
+			api.get.mockResolvedValue({ conversation: { messages: [{ id: "s1" }] } });
 			const { result, state } = setup();
 			await act(async () => { await result.current.sendMessage({ content: "hi", imageUrls: [], imageBase64: [], fileAttachments: [] }); });
 			expect(state.messages).toEqual([{ id: "s1" }]);
@@ -136,24 +136,22 @@ describe("useAiChatStream (R19)", () => {
 
 	describe("continueConversation", () => {
 		it("resumes the answer through POST …/continue without writing a user message", async () => {
-			mocks.csrfFetch.mockImplementation(async (url: string) => {
-				if (url === "/api/ai/conversations/conv_a/continue") return rawSse([frame({ type: "content", content: "The disk is fine." }), frame({ type: "done" })]);
-				return { conversation: { messages: [{ id: "server-copy", role: "assistant" }] } };
-			});
+			apiRequest.mockResolvedValue(rawSse([frame({ type: "content", content: "The disk is fine." }), frame({ type: "done" })]));
+			api.get.mockResolvedValue({ conversation: { messages: [{ id: "server-copy", role: "assistant" }] } });
 			const { result, state, onStreamEnd } = setup();
 			let started = false;
 			await act(async () => { started = await result.current.continueConversation(); });
 			expect(started).toBe(true);
-			const [, init] = mocks.csrfFetch.mock.calls.find(([url]) => url === "/api/ai/conversations/conv_a/continue")!;
+			const [, init] = apiRequest.mock.calls.find(([url]) => url === "/api/ai/conversations/conv_a/continue")!;
 			expect(init).toMatchObject({ method: "POST", raw: true });
-			expect(mocks.csrfFetch.mock.calls.some(([url]) => url === "/api/ai/chat")).toBe(false);
+			expect(apiRequest.mock.calls.some(([url]) => url === "/api/ai/chat")).toBe(false);
 			// The server's transcript replaces the streamed reply; nothing was added for the user.
 			expect(state.messages).toEqual([{ id: "server-copy", role: "assistant" }]);
 			expect(onStreamEnd).toHaveBeenCalledWith({ conversationId: "conv_a", kind: "continue", outcome: "done" });
 		});
 
 		it("says the assistant cannot continue yet when an action is still open (409), without an error bubble", async () => {
-			mocks.csrfFetch.mockResolvedValueOnce(rawSse([], { ok: false, status: 409 }));
+			apiRequest.mockResolvedValueOnce(rawSse([], { ok: false, status: 409 }));
 			const { result, state } = setup();
 			await act(async () => { await result.current.continueConversation(); });
 			expect(state.messages).toEqual([]);
@@ -161,21 +159,20 @@ describe("useAiChatStream (R19)", () => {
 		});
 
 		it("retries a failed continuation as a continuation", async () => {
-			mocks.csrfFetch.mockResolvedValueOnce(rawSse([frame({ type: "error", error: "provider down" })]));
+			apiRequest.mockResolvedValueOnce(rawSse([frame({ type: "error", error: "provider down" })]));
 			const { result, state } = setup();
 			await act(async () => { await result.current.continueConversation(); });
 			const bubble = state.messages.at(-1)!;
 			expect(bubble.content).toBe("provider down");
-			mocks.csrfFetch.mockReset();
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
-				url.endsWith("/continue") ? rawSse([frame({ type: "done" })]) : { conversation: { messages: [] } });
+			apiRequest.mockReset();
+			apiRequest.mockResolvedValue(rawSse([frame({ type: "done" })]));
 			await act(async () => { await result.current.retryFailedMessage(String(bubble.id)); });
-			expect(mocks.csrfFetch.mock.calls[0]![0]).toBe("/api/ai/conversations/conv_a/continue");
+			expect(apiRequest.mock.calls[0]![0]).toBe("/api/ai/conversations/conv_a/continue");
 		});
 
 		it("does not start while another stream is open", async () => {
 			let release!: (value: Response) => void;
-			mocks.csrfFetch.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+			apiRequest.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
 			const { result } = setup();
 			let first!: Promise<boolean>;
 			let second = true;
@@ -184,9 +181,8 @@ describe("useAiChatStream (R19)", () => {
 				second = await result.current.continueConversation();
 			});
 			expect(second).toBe(false);
-			mocks.csrfFetch.mockResolvedValue({ conversation: { messages: [] } });
 			await act(async () => { release(rawSse([frame({ type: "done" })])); await first; });
-			expect(mocks.csrfFetch.mock.calls.filter(([url]) => String(url).endsWith("/continue"))).toHaveLength(1);
+			expect(apiRequest.mock.calls.filter(([url]) => String(url).endsWith("/continue"))).toHaveLength(1);
 		});
 	});
 });

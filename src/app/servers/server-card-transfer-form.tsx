@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ActionButton, ButtonLink } from "@/components/action-button";
 import { useToast } from "@/components/toast-provider";
 import { FormField, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -66,7 +66,7 @@ export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: 
 	async function check() {
 		setChecking(true);
 		try {
-			const result = await csrfFetch<TransferPreview>(`/api/servers/${encodeURIComponent(serverId)}/transfer`);
+			const result = await api.get<TransferPreview>(`/api/servers/${encodeURIComponent(serverId)}/transfer`);
 			setPreview(result);
 			setPreviewFailed(false);
 			if ((result.teamId ?? null) !== (currentTeamId ?? null)) setStale(true);
@@ -86,7 +86,7 @@ export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: 
 		setStale(false);
 		setBusy(true);
 		try {
-			const [data] = await Promise.all([csrfFetch<{ teams: CustomerOption[] }>("/api/teams"), check()]);
+			const [data] = await Promise.all([api.get<{ teams: CustomerOption[] }>("/api/teams"), check()]);
 			setCustomers(data.teams.filter((customer) => customer.id !== currentTeamId));
 		} catch (error) {
 			addToast("error", getErrorMessage(error, t("serverCardActions.transfer.loadFailed")));
@@ -100,17 +100,13 @@ export function ServerCardTransferForm({ serverId, serverName, currentTeamId }: 
 		if (!target || !credentialsRotated) return;
 		setBusy(true);
 		try {
-			await csrfFetch(`/api/servers/${encodeURIComponent(serverId)}/transfer`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({
-					teamId: target.id,
-					previousTeamId: currentTeamId,
-					credentialsRotated,
-					// The confirmation clears the old Agent's pending writes: sent where a lost receipt was found, or
-					// where the dry run could not say (the operator ticked it knowing that).
-					fileAgentStopped: fileAgentStopped && (previewFailed || (preview?.lostFileReceipts ?? 0) > 0),
-				}),
+			await api.post(`/api/servers/${encodeURIComponent(serverId)}/transfer`, {
+				teamId: target.id,
+				previousTeamId: currentTeamId,
+				credentialsRotated,
+				// The confirmation clears the old Agent's pending writes: sent where a lost receipt was found, or
+				// where the dry run could not say (the operator ticked it knowing that).
+				fileAgentStopped: fileAgentStopped && (previewFailed || (preview?.lostFileReceipts ?? 0) > 0),
 			});
 			addToast("success", t("serverCardActions.transfer.done", { server: serverName, customer: target.name }));
 			setCustomers(null);

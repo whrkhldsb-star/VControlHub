@@ -6,7 +6,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { CheckboxField, FormField, Notice } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 
@@ -98,11 +98,9 @@ export function SnippetModal({
 				tags: tags.length || mode === "edit" ? tags : undefined,
 				isPrivate,
 			};
-			const data = await csrfFetch<{ snippet: SnippetFormValue }>("/api/snippets", {
-				method: mode === "create" ? "POST" : "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(payload),
-			});
+			const data = mode === "create"
+				? await api.post<{ snippet: SnippetFormValue }>("/api/snippets", payload)
+				: await api.patch<{ snippet: SnippetFormValue }>("/api/snippets", payload);
 			onSaved(data.snippet);
 			if (mode === "edit") addToast("success", t("snippetsPage.toast.saved"));
 			// Clear saving gate before close so requestClose is not blocked.

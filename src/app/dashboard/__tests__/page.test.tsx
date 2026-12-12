@@ -2,8 +2,15 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/provider";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
+vi.mock("@/lib/http/api-client", async (original) => ({
+  ...(await original<typeof import("@/lib/http/api-client")>()),
+  api: {
+    get: vi.fn(),
+    post: vi.fn(),
+    patch: vi.fn(),
+    put: vi.fn(),
+    delete: vi.fn(),
+  },
 }));
 
 vi.mock("@/lib/auth/require-session", () => ({
@@ -130,7 +137,7 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import Dashboard from "../page";
 import { requireSession } from "@/lib/auth/require-session";
 import { listServerProfiles } from "@/lib/server/service";
@@ -139,14 +146,14 @@ import { prisma } from "@/lib/db";
 import { dashboardCommands, openIncidentSummary, failedTaskSummary } from "@/lib/dashboard/attention-queries";
 import { downloadSummary } from "@/lib/dashboard/download-summary";
 
-const csrfFetchMock = vi.mocked(csrfFetch);
+const apiGetMock = vi.mocked(api.get);
 
 describe("Dashboard", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
-    csrfFetchMock.mockReset();
-    csrfFetchMock.mockImplementation(async (url) => {
+    apiGetMock.mockReset();
+    apiGetMock.mockImplementation(async (url) => {
       if (String(url) === "/api/preferences") {
         return {
           dashboardWidgets: ["server-status", "quick-links", "analytics", "audit-log"],
@@ -329,7 +336,7 @@ describe("Dashboard", () => {
     expect(quickLinks.getByText("远程下载")).toBeInTheDocument();
     expect(quickLinks.getByText("审批中心")).toBeInTheDocument();
     expect(screen.getByText("最近审批活动")).toBeInTheDocument();
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(apiGetMock).toHaveBeenCalledWith("/api/preferences"));
     expect(screen.getByText("最近操作日志")).toBeInTheDocument();
     expect(screen.getByText("server.updated")).toBeInTheDocument();
     expect(screen.getByText("2026/05/27 16:30:00")).toBeInTheDocument();

@@ -3,12 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 import { AiClient } from "../ai-client";
 import { type AiCapabilities, DEFAULT_AI_CAPABILITIES } from "../ai-automation-mode";
 import type { ConvItem, HostedAction, Message, Provider } from "../ai-types";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn() }, apiRequest: vi.fn() }));
 const routerPush = vi.fn();
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: routerPush }),
@@ -90,7 +90,15 @@ describe("AiClient inline execution", () => {
 		let stage: "proposed" | "running" | "done" | "answered" = "proposed";
 		let polls = 0;
 		const result = JSON.stringify({ commandRequestId: "cmd-1", exitCode: 0, stdout: "/dev/sda1 40G 12%" });
-		vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+		vi.mocked(api.patch).mockImplementation(async () => {
+			stage = "running";
+			return { accepted: true, completed: false, executedInline: true, requiresApproval: false, commandRequestId: "cmd-1", success: true, action: { id: "act-1", status: "EXECUTING" } };
+		});
+		vi.mocked(apiRequest).mockImplementationOnce(async () => {
+			stage = "answered";
+			return sse([{ type: "content", content: "根分区只用了 12%，" }, { type: "content", content: "磁盘没有问题。" }, { type: "done" }]);
+		});
+		vi.mocked(api.get).mockImplementation(async (input, init) => {
 			const url = String(input);
 			if (url === "/api/ai/conversations/conv-1" && !init) {
 				const messages = stage === "proposed" ? [proposal("PENDING_APPROVAL")]
@@ -99,11 +107,7 @@ describe("AiClient inline execution", () => {
 							: [proposal("COMPLETED", result), answer];
 				return { conversation: { ...conversation, messages } };
 			}
-			if (url === "/api/ai/hosted-actions/act-1" && init?.method === "PATCH") {
-				stage = "running";
-				return { accepted: true, completed: false, executedInline: true, requiresApproval: false, commandRequestId: "cmd-1", success: true, action: { id: "act-1", status: "EXECUTING" } };
-			}
-			if (url === "/api/ai/hosted-actions/act-1" && !init?.method) {
+			if (url === "/api/ai/hosted-actions/act-1") {
 				polls += 1;
 				if (polls >= 2) stage = "done";
 				const status = polls >= 2 ? "COMPLETED" : "EXECUTING";
@@ -116,10 +120,6 @@ describe("AiClient inline execution", () => {
 					},
 				};
 			}
-			if (url === "/api/ai/conversations/conv-1/continue") {
-				stage = "answered";
-				return sse([{ type: "content", content: "根分区只用了 12%，" }, { type: "content", content: "磁盘没有问题。" }, { type: "done" }]);
-			}
 			if (url === "/api/ai/models?providerId=provider-1") return { models: [{ id: "gpt-4o-mini", name: "gpt-4o-mini" }] };
 			if (url === "/api/ai/conversations") return { conversations: [conversation] };
 			return {};
@@ -130,7 +130,7 @@ describe("AiClient inline execution", () => {
 		const card = await screen.findByText("确认后立即在服务器上执行，并在这里显示实时输出。");
 		await user.click(within(card.closest("[data-approval-card]") as HTMLElement).getByRole("button", { name: "确认并执行" }));
 
-		expect(JSON.parse(vi.mocked(csrfFetch).mock.calls.find(([url, init]) => url === "/api/ai/hosted-actions/act-1" && init?.method === "PATCH")![1]!.body as string)).toEqual({ action: "confirm" });
+		expect(api.patch).toHaveBeenCalledWith("/api/ai/hosted-actions/act-1", { action: "confirm" });
 		// Live output of the running command, in the conversation.
 		const panel = await screen.findByRole("region", { name: "执行进度" });
 		await waitFor(() => expect(panel).toHaveTextContent("/dev/sda1 40G 12%"));
@@ -138,7 +138,7 @@ describe("AiClient inline execution", () => {
 
 		// Settled: the page continues the answer by itself, once.
 		await waitFor(() => expect(screen.getByText("根分区只用了 12%，磁盘没有问题。")).toBeInTheDocument(), { timeout: 10_000 });
-		const continues = vi.mocked(csrfFetch).mock.calls.filter(([url]) => url === "/api/ai/conversations/conv-1/continue");
+		const continues = vi.mocked(apiRequest).mock.calls.filter(([url]) => url === "/api/ai/conversations/conv-1/continue");
 		expect(continues).toHaveLength(1);
 		// Never bounced to the approvals page.
 		expect(routerPush).not.toHaveBeenCalled();
@@ -148,14 +148,14 @@ describe("AiClient inline execution", () => {
 	it("files a review receipt instead of claiming the command ran", async () => {
 		const user = userEvent.setup();
 		let stage: "proposed" | "review" = "proposed";
-		vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+		vi.mocked(api.patch).mockImplementation(async () => {
+			stage = "review";
+			return { accepted: true, completed: false, executedInline: false, requiresApproval: true, commandRequestId: "cmd-7", success: true, action: { id: "act-1", status: "APPROVED" } };
+		});
+		vi.mocked(api.get).mockImplementation(async (input, init) => {
 			const url = String(input);
 			if (url === "/api/ai/conversations/conv-1" && !init) {
 				return { conversation: { ...conversation, messages: [proposal(stage === "proposed" ? "PENDING_APPROVAL" : "APPROVED", stage === "review" ? JSON.stringify({ commandRequestId: "cmd-7" }) : null)] } };
-			}
-			if (url === "/api/ai/hosted-actions/act-1" && init?.method === "PATCH") {
-				stage = "review";
-				return { accepted: true, completed: false, executedInline: false, requiresApproval: true, commandRequestId: "cmd-7", success: true, action: { id: "act-1", status: "APPROVED" } };
 			}
 			if (url === "/api/ai/hosted-actions/act-1") {
 				return { action: { id: "act-1", status: "APPROVED", commandRequestId: "cmd-7" }, command: { id: "cmd-7", status: "PENDING_APPROVAL", command: "df -h", origin: "AI_CHAT", riskLevel: "low", decisionSource: null, targets: [] } };
@@ -173,6 +173,6 @@ describe("AiClient inline execution", () => {
 		expect(screen.getByText("这条命令还没有执行：需要另一位审批人批准后才会运行。")).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "查看命令申请" })).toHaveAttribute("href", "/requests?requestId=cmd-7");
 		expect(addToastMock).toHaveBeenCalledWith("success", "已提交给其他审批人，批准后才会执行");
-		expect(vi.mocked(csrfFetch).mock.calls.some(([url]) => String(url).endsWith("/continue"))).toBe(false);
+		expect(vi.mocked(apiRequest).mock.calls.some(([url]) => String(url).endsWith("/continue"))).toBe(false);
 	});
 });

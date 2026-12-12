@@ -3,7 +3,7 @@ import { Download, Loader2, Pencil, Play, Plus, RefreshCw, Trash2, X } from "@/c
 
 import { useCallback, useId, useEffect, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatBytes } from "@/lib/format/bytes";
 import { APP_TIME_ZONE, formatDateTime } from "@/lib/datetime/format";
@@ -238,8 +238,8 @@ export function VpsBackupSection({
 		fetchAbortRef.current = controller;
 		try {
 			const [schedData, recData] = await Promise.all([
-				csrfFetch<{ schedules?: BackupSchedule[] }>(`/api/servers/${serverId}/vps-backup/schedules`, { signal: controller.signal }),
-				csrfFetch<{ records?: BackupRecord[]; canDownload: boolean }>(`/api/servers/${serverId}/vps-backup/records`, { signal: controller.signal }),
+				api.get<{ schedules?: BackupSchedule[] }>(`/api/servers/${serverId}/vps-backup/schedules`, { signal: controller.signal }),
+				api.get<{ records?: BackupRecord[]; canDownload: boolean }>(`/api/servers/${serverId}/vps-backup/records`, { signal: controller.signal }),
 			]);
 			if (controller.signal.aborted) return;
 			setSchedules(schedData.schedules ?? []);
@@ -277,14 +277,11 @@ export function VpsBackupSection({
 		try {
 			// Plain requests from here on: a refusal is thrown with its sentence. Read by hand in raw mode, these
 			// four showed the `error` field of the answer, which for a missing permission is the word "Forbidden".
-			await csrfFetch(`/api/servers/${serverId}/vps-backup/records`, {
-				method: "POST",
-				body: JSON.stringify({
-					backupType,
-					...(backupType === "custom"
-						? { paths: splitPaths(manualPaths) }
-						: {}),
-				}),
+			await api.post(`/api/servers/${serverId}/vps-backup/records`, {
+				backupType,
+				...(backupType === "custom"
+					? { paths: splitPaths(manualPaths) }
+					: {}),
 			});
 			await fetchAll();
 		} catch (err) {
@@ -299,7 +296,7 @@ export function VpsBackupSection({
 		setRetrying(recordId);
 		setError(null);
 		try {
-			await csrfFetch(`/api/servers/${serverId}/vps-backup/records/${recordId}/retry`, { method: "POST" });
+			await api.post(`/api/servers/${serverId}/vps-backup/records/${recordId}/retry`);
 			await fetchAll();
 		} catch (err) {
 			setError(getErrorMessage(err, t("vpsBackup.error.trigger")));
@@ -313,17 +310,14 @@ export function VpsBackupSection({
 		setCreating(true);
 		setError(null);
 		try {
-			await csrfFetch(`/api/servers/${serverId}/vps-backup/schedules`, {
-				method: "POST",
-				body: JSON.stringify({
-					name: createForm.name,
-					cronExpression: createForm.cronExpression,
-					backupType: createForm.backupType,
-					paths: createForm.paths ? splitPaths(createForm.paths) : undefined,
-					retentionDays: createForm.retentionDays
-						? parseInt(createForm.retentionDays)
-						: undefined,
-				}),
+			await api.post(`/api/servers/${serverId}/vps-backup/schedules`, {
+				name: createForm.name,
+				cronExpression: createForm.cronExpression,
+				backupType: createForm.backupType,
+				paths: createForm.paths ? splitPaths(createForm.paths) : undefined,
+				retentionDays: createForm.retentionDays
+					? parseInt(createForm.retentionDays)
+					: undefined,
 			});
 			setShowCreate(false);
 			setCreateForm(emptyScheduleForm());
@@ -344,10 +338,7 @@ export function VpsBackupSection({
 		setSavingScheduleId(scheduleId);
 		setError(null);
 		try {
-			await csrfFetch(`/api/servers/${serverId}/vps-backup/schedules/${scheduleId}`, {
-				method: "PATCH",
-				body: JSON.stringify(payload),
-			});
+			await api.patch(`/api/servers/${serverId}/vps-backup/schedules/${scheduleId}`, payload);
 			await fetchAll();
 			return true;
 		} catch (err) {
@@ -388,9 +379,7 @@ export function VpsBackupSection({
 	const handleDeleteSchedule = async (scheduleId: string) => {
 		setDeleteError(null);
 		try {
-			await csrfFetch(`/api/servers/${serverId}/vps-backup/schedules/${scheduleId}`, {
-				method: "DELETE",
-			});
+			await api.delete(`/api/servers/${serverId}/vps-backup/schedules/${scheduleId}`);
 			await fetchAll();
 			return true;
 		} catch (err) {
@@ -402,9 +391,7 @@ export function VpsBackupSection({
 	const handleDeleteRecord = async (recordId: string) => {
 		setDeleteError(null);
 		try {
-			await csrfFetch(`/api/servers/${serverId}/vps-backup/records/${recordId}`, {
-				method: "DELETE",
-			});
+			await api.delete(`/api/servers/${serverId}/vps-backup/records/${recordId}`);
 			await fetchAll();
 			return true;
 		} catch (err) {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import type { BackupType } from "@/lib/backup/service";
@@ -90,7 +90,7 @@ export function ScheduleBackupForm() {
 
 	const fetchSchedules = useCallback(async () => {
 		try {
-			const data = await csrfFetch<{ schedules: BackupSchedule[] }>("/api/backup-schedules", { method:"GET" });
+			const data = await api.get<{ schedules: BackupSchedule[] }>("/api/backup-schedules");
 			setSchedules(data.schedules ?? []);
 			setListError(null);
 		} catch (error) {
@@ -122,11 +122,7 @@ export function ScheduleBackupForm() {
 				const parsed = Number.parseInt(retentionDays, 10);
 				if (Number.isFinite(parsed) && parsed > 0) body.retentionDays = parsed;
 			}
-			await csrfFetch("/api/backup-schedules", {
-				method:"POST",
-				headers: {"Content-Type":"application/json" },
-				body: JSON.stringify(body),
-			});
+			await api.post("/api/backup-schedules", body);
 			setMessage({ type:"ok", text: t("backupsPage.schedule.success") });
 			clearIfUnchanged(setName, name, "");
 			clearIfUnchanged(setNote, note, "");
@@ -143,11 +139,7 @@ export function ScheduleBackupForm() {
 		if (rowActionId) return;
 		setRowActionId(id);
 		try {
-			await csrfFetch("/api/backup-schedules", {
-				method:"PATCH",
-				headers: {"Content-Type":"application/json" },
-				body: JSON.stringify({ toggleId: id }),
-			});
+			await api.patch("/api/backup-schedules", { toggleId: id });
 			await fetchSchedules();
 		} catch (error) {
 			setListError(getErrorMessage(error, t("backupsPage.schedule.updateFailed")));
@@ -160,11 +152,7 @@ export function ScheduleBackupForm() {
 		if (rowActionId) return;
 		setRowActionId(id);
 		try {
-			await csrfFetch("/api/backup-schedules", {
-				method:"PATCH",
-				headers: {"Content-Type":"application/json" },
-				body: JSON.stringify({ id, claimOwnership: true }),
-			});
+			await api.patch("/api/backup-schedules", { id, claimOwnership: true });
 			await fetchSchedules();
 		} catch (error) {
 			setListError(getErrorMessage(error, t("backupsPage.schedule.updateFailed")));
@@ -179,7 +167,7 @@ export function ScheduleBackupForm() {
 		setMessage(null);
 		setDeleteError(null);
 		try {
-			await csrfFetch(`/api/backup-schedules/${id}`, { method:"DELETE" });
+			await api.delete(`/api/backup-schedules/${id}`);
 			setPendingDeleteId(null);
 			await fetchSchedules();
 		} catch (error) {

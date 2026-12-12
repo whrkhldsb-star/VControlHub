@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -52,13 +52,9 @@ export function RetentionButton({ olderThan30Days, totalRecords }: Props) {
     setTaskId(null);
     setError(null);
     try {
-      const result = await csrfFetch("/api/backups/retention", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          olderThanDays: Number(olderThanDays) || MIN_OLDER_THAN_DAYS,
-          keepLatestPerType: Number(keepLatestPerType),
-        }),
+      const result = await api.post<{ taskId?: string }>("/api/backups/retention", {
+        olderThanDays: Number(olderThanDays) || MIN_OLDER_THAN_DAYS,
+        keepLatestPerType: Number(keepLatestPerType),
       });
       setTaskId(result?.taskId ?? null);
       router.refresh();

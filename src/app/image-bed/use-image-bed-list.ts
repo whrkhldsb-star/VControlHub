@@ -14,7 +14,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 
 import type { ImageItem } from "./image-bed-types";
@@ -70,12 +70,12 @@ export function useImageBedList(opts: { canWrite: boolean }): UseImageBedListRet
 			const params = new URLSearchParams({ page: String(p), limit: String(PAGE_SIZE) });
 			if (query.trim()) params.set("q", query.trim());
 			if (showAll) params.set("all", "true");
-			const data = (await csrfFetch(`/api/images/list?${params}`, { cache: "no-store", signal: controller.signal })) as {
+			const data = await api.get<{
 				images?: ImageItem[];
 				total?: number;
 				totalPages?: number;
 				page?: number;
-			};
+			}>(`/api/images/list?${params}`, { cache: "no-store", signal: controller.signal });
 			// Ignore out-of-order responses from rapid search/showAll/page races.
 			if (gen !== fetchGenRef.current) return;
 			setImages(data.images ?? []);

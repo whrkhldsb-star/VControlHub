@@ -5,12 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { expectTouchTarget } from "@/test/ui-assertions";
 
 import { ScheduledTaskListClient } from "../scheduled-task-list-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { isTouchTarget } from "@/test/ui-assertions";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 // The form's unsaved-changes guard intercepts navigation through the router (the page's filters keep the rest).
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next/navigation")>()),
@@ -44,9 +42,8 @@ describe("ScheduledTaskListClient", () => {
 
   it("creates scheduled tasks through the API instead of only closing the form", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ task: { id: "task_1" } })
-      .mockResolvedValueOnce({ tasks: [] });
+    vi.mocked(api.post).mockResolvedValueOnce({ task: { id: "task_1" } });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
 
     render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage />);
 
@@ -60,27 +57,22 @@ describe("ScheduledTaskListClient", () => {
     expect(screen.getByRole("group", { name: "目标节点" })).toBeInTheDocument();
     await actor.click(screen.getByRole("button", { name: "创建任务" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/scheduled-tasks", expect.objectContaining({
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: "清理日志",
-    scheduleType: "CRON",
-        cronExpression: "0 2 * * *",
-        command: "journalctl --vacuum-time=7d",
-        reason: "",
-    approvalRequired: true,
-        serverIds: ["srv_1"],
-      }),
-    })));
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/scheduled-tasks", {
+      name: "清理日志",
+      scheduleType: "CRON",
+      cronExpression: "0 2 * * *",
+      command: "journalctl --vacuum-time=7d",
+      reason: "",
+      approvalRequired: true,
+      serverIds: ["srv_1"],
+    }));
   });
 
   // A task could not be changed once created: fixing a command meant deleting it and making it again.
   it("opens a task in the form with its values and saves the changes to it", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ task: { id: "task_1" } })
-      .mockResolvedValueOnce({ tasks: [] });
+    vi.mocked(api.patch).mockResolvedValueOnce({ task: { id: "task_1" } });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
 
@@ -96,13 +88,11 @@ describe("ScheduledTaskListClient", () => {
     await actor.type(screen.getByRole("textbox", { name: "命令内容" }), "journalctl --vacuum-time=3d");
     await actor.click(screen.getByRole("button", { name: "保存修改" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/scheduled-tasks", expect.objectContaining({ method: "PATCH" })));
-    const [, options] = vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")!;
     // Only the command changed, so only the command is sent.
-    expect(JSON.parse(String((options as RequestInit).body))).toEqual({
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/scheduled-tasks", {
       id: "task_1",
       command: "journalctl --vacuum-time=3d",
-    });
+    }));
     expect(await screen.findByText("已保存对“清理日志”的修改")).toBeInTheDocument();
   });
 
@@ -133,7 +123,7 @@ describe("ScheduledTaskListClient", () => {
     await actor.click(screen.getByRole("button", { name: "保存修改" }));
 
     expect(await screen.findByText("没有需要保存的修改")).toBeInTheDocument();
-    expect(vi.mocked(csrfFetch).mock.calls.some(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")).toBe(false);
+    expect(api.patch).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole("button", { name: "保存修改" })).not.toBeInTheDocument());
   });
 
@@ -146,7 +136,7 @@ describe("ScheduledTaskListClient", () => {
 
     expect(screen.getByText(/当前没有已启用的 VPS/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "创建任务" })).toBeDisabled();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it("filters scheduled tasks by visible execution log text", async () => {
@@ -165,22 +155,17 @@ describe("ScheduledTaskListClient", () => {
 
   it("retries a scheduled task through the API and refreshes the list", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce({ task: { id: "task_1" } })
-      .mockResolvedValueOnce({ tasks: [task] });
+    vi.mocked(api.patch).mockResolvedValueOnce({ task: { id: "task_1" } });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [task] });
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
     // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
     await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/scheduled-tasks", expect.objectContaining({
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ retryId: "task_1" }),
-    })));
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/scheduled-tasks"));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/scheduled-tasks", { retryId: "task_1" }));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/scheduled-tasks"));
     // The request only starts a run: the list looked the same afterwards, and nothing said it had been taken.
     const said = await screen.findByRole("status");
     expect(said).toHaveTextContent("已提交运行申请，审批通过后执行");
@@ -189,29 +174,30 @@ describe("ScheduledTaskListClient", () => {
 
   it("says a run without approval has started", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ task: { id: "task_1" } }).mockResolvedValueOnce({ tasks: [] });
+    vi.mocked(api.patch).mockResolvedValueOnce({ task: { id: "task_1" } });
+    vi.mocked(api.get).mockResolvedValueOnce({ tasks: [] });
     render(<ScheduledTaskListClient tasks={[{ ...task, approvalRequired: false }]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
     // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
     await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
     expect(await screen.findByRole("status")).toHaveTextContent("已开始运行，结果稍后显示在最近日志中");
   });
 
   it("reports a row action that failed where it is seen, not at the top of the list", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("重试无需逐次审批的任务需要命令执行权限"));
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("重试无需逐次审批的任务需要命令执行权限"));
     const { container } = render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "立即运行" }));
     // Running a command on servers is confirmed first (S1-P2-11): nothing is sent until then.
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
     await actor.click(within(await screen.findByRole("dialog", { name: /立即运行“清理日志”/ })).getByRole("button", { name: "立即运行" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("重试无需逐次审批的任务需要命令执行权限");
     // A toast, which stays in view; the notice above the toolbar was off screen from the tenth task down.
     expect(container.firstElementChild?.contains(alert)).toBe(false);
 
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error(""));
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error(""));
     await actor.click(screen.getByRole("button", { name: "暂停" }));
     expect(await screen.findByText("切换定时任务状态失败")).toBeInTheDocument();
   });
@@ -225,12 +211,12 @@ describe("ScheduledTaskListClient", () => {
     await actor.click(screen.getByRole("button", { name: "创建任务" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("请至少选择一台目标服务器");
     expect(screen.queryByText(/当前没有已启用的 VPS/)).not.toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it("shows an error and keeps the create form open when scheduled task creation fails", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("Cron 表达式无效"));
+    vi.mocked(api.post).mockRejectedValueOnce(new Error("Cron 表达式无效"));
 
     render(<ScheduledTaskListClient tasks={[]} servers={servers} canCreate canManage />);
 
@@ -247,7 +233,7 @@ describe("ScheduledTaskListClient", () => {
   it("uses an in-app confirmation dialog before deleting a scheduled task", async () => {
     const actor = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm");
-    vi.mocked(csrfFetch).mockResolvedValue({ tasks: [task] });
+    vi.mocked(api.get).mockResolvedValue({ tasks: [task] });
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "删除" }));
@@ -255,7 +241,7 @@ describe("ScheduledTaskListClient", () => {
     const dialog = await screen.findByRole("dialog", { name: "确认删除定时任务" });
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(within(dialog).getByText(/即将删除定时任务“清理日志”/)).toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.delete).not.toHaveBeenCalled();
 
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog", { name: "确认删除定时任务" })).not.toBeInTheDocument();
@@ -264,14 +250,14 @@ describe("ScheduledTaskListClient", () => {
 
   it("keeps a scheduled task visible and shows an error when deletion fails", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("删除任务失败：权限不足"));
+    vi.mocked(api.delete).mockRejectedValueOnce(new Error("删除任务失败：权限不足"));
 
     render(<ScheduledTaskListClient tasks={[task]} servers={servers} canCreate canManage />);
     await actor.click(screen.getByRole("button", { name: "删除" }));
     const dialog = await screen.findByRole("dialog", { name: "确认删除定时任务" });
     await actor.click(within(dialog).getByRole("button", { name: "确认删除" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/scheduled-tasks?id=task_1", { method: "DELETE" }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/scheduled-tasks?id=task_1"));
     // In the dialog, which stays open to be tried again: it used to close first and leave the reason above the list.
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("删除任务失败：权限不足");
     expect(screen.getByRole("dialog", { name: "确认删除定时任务" })).toBeInTheDocument();
@@ -396,7 +382,7 @@ describe("ScheduledTaskListClient: runs, confirmation and approval floods (Fable
     expect(dialog).toHaveTextContent("journalctl --vacuum-time=7d");
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
   });
 
   it("S1-P1-9: warns when a short interval is combined with approval for every run, on the card and in the form", async () => {

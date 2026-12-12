@@ -1,15 +1,13 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { DashboardAnalyticsPanel, formatShortDate } from "../dashboard-analytics-panel";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
-const csrfFetchMock = vi.mocked(csrfFetch);
+const getMock = vi.mocked(api.get);
 
 function renderPanel(locale: "zh" | "en" = "zh") {
   return render(
@@ -21,11 +19,11 @@ function renderPanel(locale: "zh" | "en" = "zh") {
 
 describe("DashboardAnalyticsPanel", () => {
   beforeEach(() => {
-    csrfFetchMock.mockReset();
+    getMock.mockReset();
   });
 
   it("loads the dashboard analytics API and renders operational trends", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       servers: [{ time: "2026-01-01T00:00:00.000Z", cpu: 12, memory: 34, disk: 56 }],
       downloads: [{ date: "2026-01-01", completed: 2, failed: 1, running: 1, pending: 0 }],
       audit: [{ date: "2026-01-01", total: 3 }],
@@ -36,7 +34,7 @@ describe("DashboardAnalyticsPanel", () => {
 
     expect(screen.getByText("正在加载趋势…")).toBeInTheDocument();
 
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/dashboard/analytics?type=all"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/dashboard/analytics?type=all"));
     expect(await screen.findByText("数据趋势")).toBeInTheDocument();
     expect(screen.getByText("VPS 资源趋势（24h）")).toBeInTheDocument();
     expect(screen.getByTestId("server-analytics-chart")).toHaveTextContent("CPU");
@@ -47,7 +45,7 @@ describe("DashboardAnalyticsPanel", () => {
   });
 
   it("shows an actionable inline error when the analytics API fails", async () => {
-    csrfFetchMock.mockRejectedValue(new Error("analytics unavailable"));
+    getMock.mockRejectedValue(new Error("analytics unavailable"));
 
     renderPanel();
 
@@ -55,7 +53,7 @@ describe("DashboardAnalyticsPanel", () => {
   });
 
   it("uses the active locale for dashboard analytics labels", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       servers: [],
       downloads: [],
       audit: [],

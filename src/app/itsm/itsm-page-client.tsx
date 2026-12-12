@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui-primitives";
 import { PageGuide } from "@/components/page-guide";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import type { ItsmConnectionRecord, ItsmEventRecord } from "@/lib/itsm/types";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useBrowserOrigin } from "@/lib/hooks/use-browser-origin";
@@ -102,9 +102,9 @@ export function ItsmPageClient({
 	const reload = useCallback(async () => {
 		try {
 			const [connData, eventData, attentionData] = await Promise.all([
-				csrfFetch("/api/itsm/connections") as Promise<{ connections?: ItsmConnectionRecord[] }>,
-				csrfFetch("/api/itsm/events?limit=30") as Promise<{ events?: ItsmEventRecord[] }>,
-				csrfFetch("/api/itsm/events?attention=1&limit=100") as Promise<{ events?: ItsmEventRecord[] }>,
+				api.get<{ connections?: ItsmConnectionRecord[] }>("/api/itsm/connections"),
+				api.get<{ events?: ItsmEventRecord[] }>("/api/itsm/events?limit=30"),
+				api.get<{ events?: ItsmEventRecord[] }>("/api/itsm/events?attention=1&limit=100"),
 			]);
 			if (Array.isArray(connData.connections)) setConnections(connData.connections);
 			if (Array.isArray(eventData.events)) setEvents(eventData.events);
@@ -122,11 +122,7 @@ export function ItsmPageClient({
 		if (settlingId) return;
 		setSettlingId(event.id);
 		try {
-			await csrfFetch("/api/itsm/events", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ eventId: event.id, received }),
-			});
+			await api.post("/api/itsm/events", { eventId: event.id, received });
 			addToast("success", t(received ? "itsmPage.toast.markedReceived" : "itsmPage.toast.requeued"));
 			await reload();
 		} catch (error) {
@@ -166,7 +162,7 @@ export function ItsmPageClient({
 		setBusy(true);
 		setDeleteError(null);
 		try {
-			await csrfFetch(`/api/itsm/connections/${row.id}`, { method: "DELETE" });
+			await api.delete(`/api/itsm/connections/${row.id}`);
 			setPendingDelete(null);
 			await reload();
 			addToast("success", t("itsmPage.toast.deleted"));
@@ -180,11 +176,7 @@ export function ItsmPageClient({
 	const test = async (id: string) => {
 		setTestingId(id);
 		try {
-			const result = (await csrfFetch(`/api/itsm/connections/${id}/test`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ message: "UI connectivity test" }),
-			})) as { ok?: boolean; error?: string };
+			const result = await api.post<{ ok?: boolean; error?: string }>(`/api/itsm/connections/${id}/test`, { message: "UI connectivity test" });
 			await reload();
 			if (result.ok) addToast("success", t("itsmPage.toast.testOk"));
 			else addToast("error", result.error || t("itsmPage.toast.testFail"));
@@ -198,11 +190,7 @@ export function ItsmPageClient({
 	const toggleEnabled = async (row: ItsmConnectionRecord) => {
 		setBusy(true);
 		try {
-			await csrfFetch(`/api/itsm/connections/${row.id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ enabled: !row.enabled }),
-			});
+			await api.patch(`/api/itsm/connections/${row.id}`, { enabled: !row.enabled });
 			await reload();
 		} catch (error) {
 			addToast("error", getErrorMessage(error, t("itsmPage.toast.error")));

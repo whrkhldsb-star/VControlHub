@@ -2,10 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { StorageUploadQueue } from "../storage-upload-queue";
 import { uploadStorageFileChunked, cancelStorageFileUpload } from "../storage-chunked-upload";
 import { ApiError } from "@/lib/http/api-client-error";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
 vi.mock("../storage-chunked-upload", () => ({ STORAGE_CHUNKED_THRESHOLD_BYTES: 5, uploadStorageFileChunked: vi.fn(), cancelStorageFileUpload: vi.fn() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/http/api-client")>(),
+  api: { post: vi.fn() },
+}));
 const upload = vi.mocked(uploadStorageFileChunked);
 const cancel = vi.mocked(cancelStorageFileUpload);
 const file = (name: string) => ({ file: new File(["123456"], name), path: `docs/${name}` });
@@ -89,12 +92,12 @@ describe("StorageUploadQueue", () => {
   });
 
   it("does not blindly retry a single-shot upload with an unknown commit result", async () => {
-    vi.mocked(csrfFetch).mockRejectedValue(new TypeError("network error"));
+    vi.mocked(api.post).mockRejectedValue(new TypeError("network error"));
     const queue = new StorageUploadQueue();
     const [id] = queue.enqueue([{ file: new File(["a"], "small"), path: "small" }], "node");
     await vi.waitFor(() => expect(queue.getSnapshot()[0]!.state).toBe("unknown"));
     queue.resume(id!); queue.cancel(id!);
-    expect(csrfFetch).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledTimes(1);
   });
 
   it("rejects duplicate destinations before starting any request", () => {

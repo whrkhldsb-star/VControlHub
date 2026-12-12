@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@/components/toast-provider";
 import { I18nProvider } from "@/lib/i18n/provider";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { RollbackDeployButton } from "../rollback-deploy-button";
 
 const refresh = vi.fn();
@@ -13,9 +13,9 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 
-const mockedFetch = vi.mocked(csrfFetch);
+const postMock = vi.mocked(api.post);
 
 function wrapper({ children }: { children: React.ReactNode }) {
   return (
@@ -27,13 +27,13 @@ function wrapper({ children }: { children: React.ReactNode }) {
 
 describe("RollbackDeployButton", () => {
   beforeEach(() => {
-    mockedFetch.mockReset();
+    postMock.mockReset();
     refresh.mockReset();
   });
 
   it("requires an inline confirmation before submitting rollback", async () => {
     const user = userEvent.setup();
-    mockedFetch.mockResolvedValueOnce(undefined);
+    postMock.mockResolvedValueOnce(undefined);
 
     render(<RollbackDeployButton runId="run_1" templateName="Nginx" />, { wrapper });
 
@@ -43,16 +43,13 @@ describe("RollbackDeployButton", () => {
     // Warning text should appear
     expect(screen.getByText(/确认执行部署/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /确认回滚/ })).toBeInTheDocument();
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(postMock).not.toHaveBeenCalled();
 
     // Second click (confirm) actually submits
     await user.click(screen.getByRole("button", { name: /确认回滚/ }));
 
     await waitFor(() =>
-      expect(mockedFetch).toHaveBeenCalledWith("/api/deployments/run_1/rollback", {
-        method: "POST",
-        body: expect.any(String),
-      }),
+      expect(postMock).toHaveBeenCalledWith("/api/deployments/run_1/rollback", expect.objectContaining({ reason: expect.any(String) })),
     );
     expect(refresh).toHaveBeenCalled();
   });
@@ -67,13 +64,13 @@ describe("RollbackDeployButton", () => {
     await user.click(screen.getByRole("button", { name: /取消/ }));
 
     expect(screen.queryByRole("button", { name: /确认回滚/ })).not.toBeInTheDocument();
-    expect(mockedFetch).not.toHaveBeenCalled();
+    expect(postMock).not.toHaveBeenCalled();
     expect(refresh).not.toHaveBeenCalled();
   });
 
   it("announces a failed rollback to screen readers", async () => {
     const user = userEvent.setup();
-    mockedFetch.mockRejectedValueOnce(new Error("回滚命令缺失"));
+    postMock.mockRejectedValueOnce(new Error("回滚命令缺失"));
 
     render(<RollbackDeployButton runId="run_1" templateName="Nginx" />, { wrapper });
 

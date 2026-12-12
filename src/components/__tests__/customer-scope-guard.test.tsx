@@ -7,8 +7,9 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SessionGateProvider, type SessionGate } from "@/lib/auth/session-context";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { SessionGateProvider } from "@/lib/auth/session-context";
+import type { SessionGate } from "@/lib/auth/session-gate";
+import { api } from "@/lib/http/api-client";
 import { resetActiveWorkRegistryForTests } from "@/lib/forms/active-work-guard";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import {
@@ -22,7 +23,7 @@ import {
 	type CustomerScopeMessage,
 } from "../customer-switcher";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("../toast-provider", () => ({
 	useToast: () => ({ addToast: vi.fn() }),
@@ -127,13 +128,13 @@ describe("CustomerScopeGuard", () => {
 
 describe("CustomerSwitcher announces a switch", () => {
 	it("tells the other tabs which customer is active now, by channel and by storage", async () => {
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }], currentTeamId: "team_a" });
+		vi.mocked(api.get).mockResolvedValueOnce({ teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }], currentTeamId: "team_a" });
 		const gate: SessionGate = { roles: [], permissions: ["team:read", "team:manage"], authenticated: true, currentTeamId: "team_a" };
 		render(<SessionGateProvider value={gate}><CustomerSwitcher /></SessionGateProvider>);
 		expect(await screen.findByRole("option", { name: "Beta" })).toBeInTheDocument();
 		expect(FakeChannel.posted).toHaveLength(0);
 
-		vi.mocked(csrfFetch).mockResolvedValueOnce({});
+		vi.mocked(api.post).mockResolvedValueOnce({});
 		fireEvent.change(screen.getByRole("combobox"), { target: { value: "team_b" } });
 		await waitFor(() => expect(FakeChannel.posted).toHaveLength(1));
 		expect(FakeChannel.posted[0]).toMatchObject({ userId: "u1", teamId: "team_b", name: "Beta" });
@@ -142,13 +143,13 @@ describe("CustomerSwitcher announces a switch", () => {
 	});
 
 	it("announces nothing when the switch is refused", async () => {
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }], currentTeamId: "team_a" });
+		vi.mocked(api.get).mockResolvedValueOnce({ teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }], currentTeamId: "team_a" });
 		const gate: SessionGate = { roles: [], permissions: ["team:read", "team:manage"], authenticated: true, currentTeamId: "team_a" };
 		render(<SessionGateProvider value={gate}><CustomerSwitcher /></SessionGateProvider>);
 		await screen.findByRole("option", { name: "Beta" });
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("refused"));
+		vi.mocked(api.post).mockRejectedValueOnce(new Error("refused"));
 		fireEvent.change(screen.getByRole("combobox"), { target: { value: "team_b" } });
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledTimes(2));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/teams/switch", { teamId: "team_b" }));
 		expect(FakeChannel.posted).toHaveLength(0);
 		expect(window.localStorage.getItem(CUSTOMER_SCOPE_STORAGE_KEY)).toBeNull();
 	});

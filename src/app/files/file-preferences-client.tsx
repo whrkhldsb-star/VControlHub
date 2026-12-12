@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/page-shell";
 import { ActionButton } from "@/components/action-button";
 import { CheckboxField, FormField, IconButton, InlineLoading, Notice, SegmentedTabs } from "@/components/ui-primitives";
 import { UI_INPUT } from "@/lib/ui/classes";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { buildSearchHref, parseTagInput } from "./file-entry-utils";
 
@@ -42,10 +42,7 @@ export function recordFileOpen(fileEntryId: string) {
   if (recentOpens.size > 500) {
     for (const [id, at] of recentOpens) if (now - at >= OPEN_REPORT_WINDOW_MS) recentOpens.delete(id);
   }
-  void csrfFetch("/api/files/preferences", {
-    method: "PATCH",
-    body: JSON.stringify({ fileEntryId, opened: true }),
-  }).catch(() => undefined);
+  void api.patch("/api/files/preferences", { fileEntryId, opened: true }).catch(() => undefined);
 }
 
 /**
@@ -69,7 +66,7 @@ export function FilePreferenceButton({ fileEntryId, favorite: knownFavorite = fa
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    void csrfFetch<Page>("/api/files/preferences", {
+    void api.get<Page>("/api/files/preferences", {
       params: { mode: "entry", fileEntryId },
       signal: controller.signal,
     })
@@ -126,13 +123,10 @@ export function FilePreferenceButton({ fileEntryId, favorite: knownFavorite = fa
             setBusy(true);
             setError("");
             try {
-              await csrfFetch("/api/files/preferences", {
-                method: "PATCH",
-                body: JSON.stringify({
-                  fileEntryId,
-                  favorite,
-                  tags: parseTagInput(tags),
-                }),
+              await api.patch("/api/files/preferences", {
+                fileEntryId,
+                favorite,
+                tags: parseTagInput(tags),
               });
               setSavedFavorite(favorite);
               setOpen(false);
@@ -209,7 +203,7 @@ export function FileCollectionsDialog({ open, initialMode = "favorites", onClose
     const timer = setTimeout(() => {
       setBusy(true);
       setError("");
-      void csrfFetch<Page>("/api/files/preferences", {
+      void api.get<Page>("/api/files/preferences", {
         params: {
           mode,
           ...(filter ? { tag: filter } : {}),

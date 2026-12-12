@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, createElement, createRef } from "react";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-const mocks = vi.hoisted(() => ({ resolve: vi.fn(), csrf: vi.fn(), refresh: vi.fn() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
+const mocks = vi.hoisted(() => ({ resolve: vi.fn(), post: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
 // The terminal itself is xterm in a browser: the panel's close button is what is under test.
 vi.mock("@xterm/xterm", () => ({
   Terminal: class {
@@ -66,7 +66,7 @@ describe("follow-up · the SSH panel's close button asks its owner before a shel
   beforeEach(() => {
     FakeSocket.instances = [];
     vi.stubGlobal("WebSocket", FakeSocket);
-    mocks.csrf.mockResolvedValue({ token: "handshake-token" });
+    mocks.post.mockResolvedValue({ token: "handshake-token" });
     window.sessionStorage.removeItem(RESUME_KEY);
   });
   afterEach(() => { window.sessionStorage.removeItem(RESUME_KEY); });

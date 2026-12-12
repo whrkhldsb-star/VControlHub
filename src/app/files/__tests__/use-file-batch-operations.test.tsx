@@ -20,12 +20,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
 	deleteFileEntryAction: vi.fn(),
 	moveFileAction: vi.fn(),
-	csrfFetch: vi.fn(),
+	post: vi.fn(),
 }));
 
 vi.mock("../../storage/actions", () => ({ deleteFileEntryAction: mocks.deleteFileEntryAction }));
 vi.mock("../move-file-action", () => ({ moveFileAction: mocks.moveFileAction }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
 
 import { useBatchCompress } from "../use-file-batch-operations";
 
@@ -69,15 +69,15 @@ function harness(overrides: Record<string, unknown> = {}) {
 describe("useBatchCompress", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.csrfFetch.mockReset();
-		mocks.csrfFetch.mockResolvedValue({ message: "done" });
+		mocks.post.mockReset();
+		mocks.post.mockResolvedValue({ message: "done" });
 	});
 
 	it("posts the selected relative paths for a single-node selection", async () => {
 		const { input } = harness();
 		const { result } = renderHook(() => useBatchCompress(input as never));
 		await act(async () => { result.current(); });
-		const body = JSON.parse((mocks.csrfFetch.mock.calls[0]![1] as { body: string }).body);
+		const body = mocks.post.mock.calls[0]![1];
 		expect(body.storageNodeId).toBe("n1");
 		expect(body.relativePaths).toEqual(["dir/a.txt", "dir/b.txt"]);
 		expect(body.targetDir).toBe("dir");
@@ -89,8 +89,8 @@ describe("useBatchCompress", () => {
 		const { input } = harness({ currentPath: undefined });
 		const { result } = renderHook(() => useBatchCompress(input as never));
 		await act(async () => { result.current(); });
-		const body = JSON.parse((mocks.csrfFetch.mock.calls[0]![1] as { body: string }).body);
-		expect(body).not.toHaveProperty("targetDir");
+		const body = mocks.post.mock.calls[0]![1];
+		expect(body.targetDir).toBeUndefined();
 		expect(body.relativePaths).toEqual(["dir/a.txt", "dir/b.txt"]);
 	});
 
@@ -101,7 +101,7 @@ describe("useBatchCompress", () => {
 		(input.files as unknown as Array<{ storageNodeId: string }>)[1]!.storageNodeId = "n2";
 		const { result } = renderHook(() => useBatchCompress(input as never));
 		await act(async () => { result.current(); });
-		expect(mocks.csrfFetch).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
 		expect(state.toasts.at(-1)).toMatchObject({ type: "error" });
 	});
 
@@ -110,12 +110,12 @@ describe("useBatchCompress", () => {
 		(input.files as unknown as Array<{ storageNodeDriver: string }>)[1]!.storageNodeDriver = "SFTP";
 		const { result } = renderHook(() => useBatchCompress(input as never));
 		await act(async () => { result.current(); });
-		expect(mocks.csrfFetch).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
 		expect(state.toasts.at(-1)).toMatchObject({ type: "error" });
 	});
 
 	it("surfaces a server-side failure and keeps the selection for retry", async () => {
-		mocks.csrfFetch.mockRejectedValue(new Error("disk full"));
+		mocks.post.mockRejectedValue(new Error("disk full"));
 		const { state, input } = harness();
 		const { result } = renderHook(() => useBatchCompress(input as never));
 		await act(async () => { result.current(); });
@@ -125,7 +125,7 @@ describe("useBatchCompress", () => {
 	});
 
 	it("treats an { error } payload as a failure even on a 200", async () => {
-		mocks.csrfFetch.mockResolvedValue({ error: "archive already exists" });
+		mocks.post.mockResolvedValue({ error: "archive already exists" });
 		const { state, input } = harness();
 		const { result } = renderHook(() => useBatchCompress(input as never));
 		await act(async () => { result.current(); });

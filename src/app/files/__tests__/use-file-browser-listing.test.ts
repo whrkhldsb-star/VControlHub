@@ -2,11 +2,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useFileBrowserListing } from "../use-file-browser-listing";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 const baseInitial = {
   currentPath: "/foo",
@@ -19,7 +17,7 @@ const baseInitial = {
 
 describe("useFileBrowserListing", () => {
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.get).mockReset();
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -37,17 +35,17 @@ describe("useFileBrowserListing", () => {
 
   it("preserves the current page on refresh and resets it for a different directory",async () => {
     const initialData = {...baseInitial,pagination:{page:12,pageSize:50},sort:"size" as const,direction:"desc" as const};
-    vi.mocked(csrfFetch).mockResolvedValue(initialData);
+    vi.mocked(api.get).mockResolvedValue(initialData);
     const {result} = renderHook(() => useFileBrowserListing({initialData}));
     await act(async () => {await result.current.fetchFiles("/foo","","current","node_1");});
-    expect(String(vi.mocked(csrfFetch).mock.calls[0]![0])).toContain("page=12&pageSize=50&sort=size&direction=desc");
+    expect(String(vi.mocked(api.get).mock.calls[0]![0])).toContain("page=12&pageSize=50&sort=size&direction=desc");
     await act(async () => {await result.current.fetchFiles("/other");});
-    expect(new URL(String(vi.mocked(csrfFetch).mock.calls[1]![0]),"https://example.test").searchParams.has("page")).toBe(false);
+    expect(new URL(String(vi.mocked(api.get).mock.calls[1]![0]),"https://example.test").searchParams.has("page")).toBe(false);
   });
 
   it("writes the clamped page returned by the server into browser history",async () => {
     const initialData = {...baseInitial,pagination:{page:12,pageSize:50}};
-    vi.mocked(csrfFetch).mockResolvedValue({...initialData,pagination:{page:3,pageSize:50}});
+    vi.mocked(api.get).mockResolvedValue({...initialData,pagination:{page:3,pageSize:50}});
     const {result} = renderHook(() => useFileBrowserListing({initialData}));
     await act(async () => {await result.current.fetchFiles("/foo","","current","node_1",{page:12,resetSelection:true});});
     expect(new URLSearchParams(window.location.search).get("page")).toBe("3");
@@ -55,12 +53,12 @@ describe("useFileBrowserListing", () => {
   });
 
   it("restores the unfiltered root when Back reaches a URL without nodeId",async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({...baseInitial,currentPath:"",nodeIdFilter:""});
+    vi.mocked(api.get).mockResolvedValue({...baseInitial,currentPath:"",nodeIdFilter:""});
     renderHook(() => useFileBrowserListing({initialData:baseInitial}));
     window.history.replaceState(null,"","/files");
     act(() => {window.dispatchEvent(new PopStateEvent("popstate"));});
-    await waitFor(() => expect(vi.mocked(csrfFetch)).toHaveBeenCalled());
-    expect(new URL(String(vi.mocked(csrfFetch).mock.calls[0]![0]),"https://example.test").searchParams.has("nodeId")).toBe(false);
+    await waitFor(() => expect(vi.mocked(api.get)).toHaveBeenCalled());
+    expect(new URL(String(vi.mocked(api.get).mock.calls[0]![0]),"https://example.test").searchParams.has("nodeId")).toBe(false);
   });
 
   it("exposes the initial data and a fresh selectionEpoch", () => {
@@ -75,7 +73,7 @@ describe("useFileBrowserListing", () => {
   });
 
   it("fetchFiles sets loading, populates data, clears loading on success", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       ...baseInitial,
       currentPath: "/bar",
       entries: [{ id: "e1" }],
@@ -96,14 +94,14 @@ describe("useFileBrowserListing", () => {
   });
 
   it("fetchFiles builds the right query string (path, q, scope, nodeId)", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial });
     const { result } = renderHook(() =>
       useFileBrowserListing({ initialData: baseInitial }),
     );
     await act(async () => {
       await result.current.fetchFiles("/dir", "report", "all", "node_2");
     });
-    const [calledUrl, calledOpts] = vi.mocked(csrfFetch).mock.calls[0]!;
+    const [calledUrl, calledOpts] = vi.mocked(api.get).mock.calls[0]!;
     expect(calledUrl).toBe(
       "/api/files/list?path=%2Fdir&q=report&scope=all&nodeId=node_2",
     );
@@ -111,20 +109,20 @@ describe("useFileBrowserListing", () => {
   });
 
   it("fetchFiles omits the 'scope' param when it is 'current'", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial });
     const { result } = renderHook(() =>
       useFileBrowserListing({ initialData: baseInitial }),
     );
     await act(async () => {
       await result.current.fetchFiles("/dir", undefined, "current", "node_1");
     });
-    expect(vi.mocked(csrfFetch).mock.calls[0]![0]).toBe(
+    expect(vi.mocked(api.get).mock.calls[0]![0]).toBe(
       "/api/files/list?path=%2Fdir&nodeId=node_1",
     );
   });
 
   it("fetchFiles sets listError to the sync warning when the API returns one", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       ...baseInitial,
       syncWarning: "远端 SFTP 节点暂时无法访问",
     });
@@ -138,7 +136,7 @@ describe("useFileBrowserListing", () => {
   });
 
   it("fetchFiles surfaces a non-abort error and clears loading", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("网络异常"));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("网络异常"));
     const { result } = renderHook(() =>
       useFileBrowserListing({ initialData: baseInitial }),
     );
@@ -152,7 +150,7 @@ describe("useFileBrowserListing", () => {
   it("fetchFiles aborts the previous request when called twice quickly", async () => {
     let firstAbort: AbortSignal | undefined;
     let firstAborted = false;
-    vi.mocked(csrfFetch).mockImplementationOnce((_url, init) => {
+    vi.mocked(api.get).mockImplementationOnce((_url, init) => {
       firstAbort = (init as { signal?: AbortSignal })?.signal;
       // Tie the abort to the first fetch so the test can observe it.
       if (firstAbort) {
@@ -164,7 +162,7 @@ describe("useFileBrowserListing", () => {
       // fetchFiles again.
       return new Promise(() => {}) as Promise<unknown>;
     });
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial });
 
     const { result } = renderHook(() =>
       useFileBrowserListing({ initialData: baseInitial }),
@@ -180,7 +178,7 @@ describe("useFileBrowserListing", () => {
   });
 
   it("fetchFiles bumps selectionEpoch when resetSelection is true", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial });
     const { result } = renderHook(() =>
       useFileBrowserListing({ initialData: baseInitial }),
     );
@@ -195,11 +193,11 @@ describe("useFileBrowserListing", () => {
 
   it("aborts on unmount and cannot overwrite the destination page URL", async () => {
     let resolve!: (value: typeof baseInitial) => void;
-    vi.mocked(csrfFetch).mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
+    vi.mocked(api.get).mockImplementationOnce(() => new Promise((r) => { resolve = r; }));
     const { result, unmount } = renderHook(() => useFileBrowserListing({ initialData: baseInitial }));
     let request!: Promise<void>;
     act(() => { request = result.current.fetchFiles("/slow-folder"); });
-    const signal = vi.mocked(csrfFetch).mock.calls[0]![1]!.signal;
+    const signal = vi.mocked(api.get).mock.calls[0]![1]!.signal;
     unmount();
     window.history.replaceState(null, "", "/settings");
     expect(signal?.aborted).toBe(true);
@@ -208,7 +206,7 @@ describe("useFileBrowserListing", () => {
   });
 
   it("fetchFiles does not bump selectionEpoch when resetSelection is omitted", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial });
     const { result } = renderHook(() =>
       useFileBrowserListing({ initialData: baseInitial }),
     );
@@ -219,7 +217,7 @@ describe("useFileBrowserListing", () => {
   });
 
   it("fetchFiles calls history.replaceState by default and pushState when asked", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial });
     const replaceSpy = vi.spyOn(window.history, "replaceState");
     const pushSpy = vi.spyOn(window.history, "pushState");
     const { result } = renderHook(() =>
@@ -232,7 +230,7 @@ describe("useFileBrowserListing", () => {
     expect(pushSpy).not.toHaveBeenCalled();
     replaceSpy.mockClear();
     pushSpy.mockClear();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial });
     await act(async () => {
       await result.current.fetchFiles("/y", undefined, undefined, undefined, {
         history: "push",
@@ -243,7 +241,7 @@ describe("useFileBrowserListing", () => {
   });
 
   it("fetchFiles with history='none' leaves the URL alone", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial });
     const replaceSpy = vi.spyOn(window.history, "replaceState");
     const pushSpy = vi.spyOn(window.history, "pushState");
     const { result } = renderHook(() =>
@@ -259,7 +257,7 @@ describe("useFileBrowserListing", () => {
   });
 
   it("handleSearch reads searchInput and the latest data, then calls fetchFiles with resetSelection", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial, searchQuery: "q" });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial, searchQuery: "q" });
     const { result } = renderHook(() =>
       useFileBrowserListing({ initialData: baseInitial }),
     );
@@ -271,13 +269,13 @@ describe("useFileBrowserListing", () => {
         preventDefault: () => {},
       } as unknown as React.FormEvent);
     });
-    expect(vi.mocked(csrfFetch).mock.calls[0]![0]).toBe(
+    expect(vi.mocked(api.get).mock.calls[0]![0]).toBe(
       "/api/files/list?path=%2Ffoo&q=q&nodeId=node_1",
     );
   });
 
   it("handleScopeChange keeps the active search query but switches scope", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial, searchQuery: "alpha" });
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial, searchQuery: "alpha" });
     const { result } = renderHook(() =>
       useFileBrowserListing({ initialData: baseInitial }),
     );
@@ -285,12 +283,12 @@ describe("useFileBrowserListing", () => {
     await act(async () => {
       await result.current.fetchFiles("/foo", "alpha");
     });
-    vi.mocked(csrfFetch).mockReset();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ ...baseInitial, searchQuery: "alpha" });
+    vi.mocked(api.get).mockReset();
+    vi.mocked(api.get).mockResolvedValueOnce({ ...baseInitial, searchQuery: "alpha" });
     await act(async () => {
       result.current.handleScopeChange("all");
     });
-    expect(vi.mocked(csrfFetch).mock.calls[0]![0]).toBe(
+    expect(vi.mocked(api.get).mock.calls[0]![0]).toBe(
       "/api/files/list?path=%2Ffoo&q=alpha&scope=all&nodeId=node_1",
     );
   });
@@ -315,7 +313,7 @@ describe("useFileBrowserListing", () => {
   });
 
   it("reacts to popstate by re-fetching from the URL with resetSelection + history:none", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ ...baseInitial, currentPath: "/pop" });
+    vi.mocked(api.get).mockResolvedValue({ ...baseInitial, currentPath: "/pop" });
     // Seed an initial state with a different search query than the URL.
     const initialData = { ...baseInitial, searchQuery: "stale" };
     const { result } = renderHook(() =>
@@ -331,7 +329,7 @@ describe("useFileBrowserListing", () => {
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
     await waitFor(() =>
-      expect(vi.mocked(csrfFetch)).toHaveBeenCalledWith(
+      expect(vi.mocked(api.get)).toHaveBeenCalledWith(
         "/api/files/list?path=%2Fpop&q=fresh&scope=all&nodeId=node_2&pageSize=100&sort=name&direction=asc&sync=0",
         expect.objectContaining({ signal: expect.any(Object) }),
       ),

@@ -17,7 +17,7 @@
 import { useCallback, useEffect, useRef, type TransitionStartFunction } from "react";
 import type { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { isAbortError } from "@/lib/errors/adapters";
 import { supportsLocalArchives, type FileProp } from "./file-entry-utils";
 import { defaultArchiveName } from "./file-list-model";
@@ -114,17 +114,12 @@ export function useBatchCompress(input: UseBatchCompressInput) {
     setProgress({ done: 0, total: selectedFiles.length, errors: [] });
     startTransition(async () => {
       try {
-        const data = await csrfFetch("/api/files/compress", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            storageNodeId,
-            relativePaths: selectedFiles.map((file) => file.relativePath),
-            targetDir: currentPath,
-            outputName: archiveName,
-          }),
-        });
+        const data = await api.post<{ error?: string; message?: string }>("/api/files/compress", {
+          storageNodeId,
+          relativePaths: selectedFiles.map((file) => file.relativePath),
+          targetDir: currentPath,
+          outputName: archiveName,
+        }, { signal: controller.signal });
         if (data.error) throw new Error(data.error);
         setProgress({
           done: selectedFiles.length,

@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { formatBytes } from "@/lib/format/bytes";
 import { formatShortTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -74,7 +74,7 @@ export function DashboardAnalyticsPanel() {
       try {
         setLoading(true);
         setError("");
-        const result = await csrfFetch<DashboardAnalytics>("/api/dashboard/analytics?type=all");
+        const result = await api.get<DashboardAnalytics>("/api/dashboard/analytics?type=all");
         if (active) setData(result);
       } catch (err) {
         if (active) setError(getErrorMessage(err, t("dashboard.analytics.load-error")));

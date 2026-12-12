@@ -11,7 +11,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	refresh: vi.fn(),
 	requireApiPermission: vi.fn(),
@@ -37,7 +36,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/db", () => ({ prisma: mocks.prisma, isUniqueViolation: () => false }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
@@ -254,12 +254,12 @@ describe("S5-13: playbook cron expressions are checked on create and edit", () =
 		);
 		fireEvent.submit(cron.closest("form")!);
 		expect(await screen.findByText(playbooksEn["playbooksPage.cron.fixFirst"]!)).toBeInTheDocument();
-		expect(mocks.csrfFetch).not.toHaveBeenCalled();
+		expect(api.patch).not.toHaveBeenCalled();
 
 		await user.clear(cron);
 		await user.type(cron, "0 4 * * *");
 		expect(screen.queryByTestId("playbook-cron-problem")).not.toBeInTheDocument();
 		await act(async () => { fireEvent.submit(cron.closest("form")!); });
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/playbooks/pb_1", expect.objectContaining({ method: "PATCH" })));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/playbooks/pb_1", expect.anything()));
 	});
 });

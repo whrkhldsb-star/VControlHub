@@ -2,7 +2,7 @@
  * useHealthData — pure-logic hook tests.
  * Verifies the fetch sequencing, error state, history merge, and the
  * auto-refresh interval contract. Network calls are mocked via
- * `csrfFetch`; timers use vi.useFakeTimers so the interval test stays
+ * `get`; timers use vi.useFakeTimers so the interval test stays
  * deterministic.
  */
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -10,11 +10,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useHealthData } from "../use-health-data";
 
-const csrfFetchMock = vi.fn();
+const getMock = vi.hoisted(() => vi.fn());
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: (...args: unknown[]) => csrfFetchMock(...args),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: getMock } }));
 
 vi.mock("@/lib/preferences/refresh-interval", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/lib/preferences/refresh-interval")>()),
@@ -47,7 +45,7 @@ const sampleSystemHealth = {
 
 describe("useHealthData", () => {
 	beforeEach(() => {
-		csrfFetchMock.mockReset();
+		getMock.mockReset();
 	});
 
 	afterEach(() => {
@@ -55,15 +53,15 @@ describe("useHealthData", () => {
 	});
 
 	it("fires the initial overview + system-health fetch on mount", async () => {
-		csrfFetchMock
+		getMock
 			.mockResolvedValueOnce(sampleOverview)
 			.mockResolvedValueOnce(sampleSystemHealth);
 		const { result } = renderHook(() =>
 			useHealthData({ locale: "zh" }),
 		);
 		await waitFor(() => {
-			expect(csrfFetchMock).toHaveBeenCalledWith("/api/health");
-			expect(csrfFetchMock).toHaveBeenCalledWith("/api/system-health");
+			expect(getMock).toHaveBeenCalledWith("/api/health");
+			expect(getMock).toHaveBeenCalledWith("/api/system-health");
 		});
 		await waitFor(() => {
 			expect(result.current.overview).toEqual(sampleOverview);
@@ -73,7 +71,7 @@ describe("useHealthData", () => {
 	});
 
 	it("captures load errors without dropping the previous overview", async () => {
-		csrfFetchMock
+		getMock
 			.mockResolvedValueOnce(sampleOverview)
 			.mockResolvedValueOnce(sampleSystemHealth)
 			.mockRejectedValueOnce(new Error("network down"));
@@ -89,7 +87,7 @@ describe("useHealthData", () => {
 	});
 
 	it("falls back to translated error when fetch throws a non-Error", async () => {
-		csrfFetchMock
+		getMock
 			.mockResolvedValueOnce(sampleOverview)
 			.mockResolvedValueOnce(sampleSystemHealth)
 			.mockRejectedValueOnce("string-error");
@@ -104,7 +102,7 @@ describe("useHealthData", () => {
 	});
 
 	it("merges fetchHistory into the per-server history map and clears the prior error", async () => {
-		csrfFetchMock
+		getMock
 			.mockResolvedValueOnce(sampleOverview)
 			.mockResolvedValueOnce(sampleSystemHealth)
 			.mockResolvedValueOnce({ history: [{ cpu: 10, mem: 20, disk: 30, online: true, t: "t" }] });
@@ -120,7 +118,7 @@ describe("useHealthData", () => {
 	});
 
 	it("captures per-server history errors with the translated message", async () => {
-		csrfFetchMock
+		getMock
 			.mockResolvedValueOnce(sampleOverview)
 			.mockResolvedValueOnce(sampleSystemHealth)
 			.mockRejectedValueOnce(new Error("boom"));
@@ -136,7 +134,7 @@ describe("useHealthData", () => {
 
 	it("runs the auto-refresh interval and re-fetches on each tick", async () => {
 		vi.useFakeTimers();
-		csrfFetchMock
+		getMock
 			.mockResolvedValueOnce(sampleOverview)
 			.mockResolvedValueOnce(sampleSystemHealth)
 			.mockResolvedValueOnce(sampleOverview)
@@ -148,17 +146,17 @@ describe("useHealthData", () => {
 		);
 		// Initial fetch (deferred via setTimeout 0).
 		await vi.advanceTimersByTimeAsync(0);
-		expect(csrfFetchMock).toHaveBeenCalledTimes(2);
+		expect(getMock).toHaveBeenCalledTimes(2);
 		// First auto-refresh tick at 5s (mocked interval).
 		await vi.advanceTimersByTimeAsync(5000);
-		expect(csrfFetchMock).toHaveBeenCalledTimes(4);
+		expect(getMock).toHaveBeenCalledTimes(4);
 		// Second auto-refresh tick.
 		await vi.advanceTimersByTimeAsync(5000);
-		expect(csrfFetchMock).toHaveBeenCalledTimes(6);
+		expect(getMock).toHaveBeenCalledTimes(6);
 	});
 
 	it("ignores non-system-health payloads in fetchSystemHealth", async () => {
-		csrfFetchMock
+		getMock
 			.mockResolvedValueOnce(sampleOverview)
 			.mockResolvedValueOnce({ generatedAt: 123, summary: null, checks: "nope" });
 		const { result } = renderHook(() =>
@@ -173,7 +171,7 @@ describe("useHealthData", () => {
 	});
 
 	it("uses the initial system-health report when provided", () => {
-		csrfFetchMock.mockReset();
+		getMock.mockReset();
 		const { result } = renderHook(() =>
 			useHealthData({
 				locale: "en",
@@ -184,25 +182,25 @@ describe("useHealthData", () => {
 	});
 
 	it("mode=system only hits /api/system-health", async () => {
-		csrfFetchMock.mockResolvedValueOnce(sampleSystemHealth);
+		getMock.mockResolvedValueOnce(sampleSystemHealth);
 		renderHook(() =>
 			useHealthData({ locale: "zh", mode: "system" }),
 		);
 		await waitFor(() => {
-			expect(csrfFetchMock).toHaveBeenCalledWith("/api/system-health");
+			expect(getMock).toHaveBeenCalledWith("/api/system-health");
 		});
-		expect(csrfFetchMock).not.toHaveBeenCalledWith("/api/health");
+		expect(getMock).not.toHaveBeenCalledWith("/api/health");
 	});
 
 	it("mode=vps only hits /api/health", async () => {
-		csrfFetchMock.mockResolvedValueOnce(sampleOverview);
+		getMock.mockResolvedValueOnce(sampleOverview);
 		renderHook(() =>
 			useHealthData({ locale: "zh", mode: "vps" }),
 		);
 		await waitFor(() => {
-			expect(csrfFetchMock).toHaveBeenCalledWith("/api/health");
+			expect(getMock).toHaveBeenCalledWith("/api/health");
 		});
-		expect(csrfFetchMock).not.toHaveBeenCalledWith("/api/system-health");
+		expect(getMock).not.toHaveBeenCalledWith("/api/system-health");
 	});
 
 });

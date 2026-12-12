@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { formatTime } from "@/lib/datetime/format";
 import { browserT as t } from "@/lib/i18n/browser-translations";
 import { getRefreshIntervalFromStorage } from "@/lib/preferences/refresh-interval";
@@ -109,7 +109,7 @@ export function useHealthData({
 		vpsInFlightRef.current += 1;
 		syncRefreshing();
 		try {
-			const data = (await csrfFetch("/api/health")) as HealthOverview;
+			const data = await api.get<HealthOverview>("/api/health");
 			if (gen !== healthGenRef.current) return;
 			setOverview(data);
 			setLoadError(null);
@@ -129,7 +129,7 @@ export function useHealthData({
 		systemInFlightRef.current += 1;
 		syncRefreshing();
 		try {
-			const report = await csrfFetch("/api/system-health");
+			const report = await api.get("/api/system-health");
 			if (gen !== systemGenRef.current) return;
 			if (isSystemHealthReport(report)) {
 				setSystemHealth(report);
@@ -157,9 +157,9 @@ export function useHealthData({
 			const gen = (historyGenByServerRef.current[serverId] ?? 0) + 1;
 			historyGenByServerRef.current[serverId] = gen;
 			try {
-				const data = (await csrfFetch(
+				const data = await api.get<{ history?: MetricPoint[] }>(
 					`/api/health?historyFor=${serverId}&hours=24`,
-				)) as { history?: MetricPoint[] };
+				);
 				if (historyGenByServerRef.current[serverId] !== gen) return;
 				setHistory((prev) => ({ ...prev, [serverId]: data.history ?? [] }));
 				setHistoryErrors((prev) => {

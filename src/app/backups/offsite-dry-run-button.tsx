@@ -6,7 +6,7 @@
  */
 import { useState, useTransition } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { apiRequest } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage, refusalSentence } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -30,7 +30,7 @@ export function OffsiteDryRunButton() {
 		setState({ kind: "running" });
 		startTransition(async () => {
 			try {
-				const res = await csrfFetch<Response>("/api/backups/offsite/dry-run", {
+				const res = await apiRequest<Response>("/api/backups/offsite/dry-run", {
 					method: "POST",
 					raw: true,
 				});

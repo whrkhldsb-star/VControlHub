@@ -15,7 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { describeFailure } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
@@ -118,8 +118,8 @@ export function AiOpsPageClient({
 			params.set("limit", "20");
 			params.set("offset", String(targetPage * 20));
 			const [logsBody, summaryBody] = await Promise.all([
-				csrfFetch<{ logs: AiOpsLogRecord[]; total: number; hasMore: boolean }>(`/api/ai/ops/logs?${params.toString()}`),
-				csrfFetch<{ summary: AiOpsSummary }>("/api/ai/ops/summary"),
+				api.get<{ logs: AiOpsLogRecord[]; total: number; hasMore: boolean }>(`/api/ai/ops/logs?${params.toString()}`),
+				api.get<{ summary: AiOpsSummary }>("/api/ai/ops/summary"),
 			]);
 			if (load !== latestLoad.current) return null;
 			setLogs(logsBody.logs);
@@ -216,11 +216,7 @@ export function AiOpsPageClient({
 		setScanning(true);
 		const lastScanAtBefore = summary.lastScanAt;
 		try {
-			const body = await csrfFetch<{ triggered: boolean; queued?: boolean; latestLog: AiOpsLogRecord | null }>("/api/ai/ops/scan", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({}),
-			});
+			const body = await api.post<{ triggered: boolean; queued?: boolean; latestLog: AiOpsLogRecord | null }>("/api/ai/ops/scan", {});
 			// The scan is queued for the worker; the log row appears once it has run.
 			addToast(
 				"success",
@@ -241,15 +237,11 @@ export function AiOpsPageClient({
 		if (!canManage) return;
 		setSavingSettings(true);
 		try {
-			const body = await csrfFetch<AiOpsSettings>("/api/ai/ops/settings", {
-				method: "PATCH",
-				headers: { "content-type": "application/json" },
+			const body = await api.patch<AiOpsSettings>("/api/ai/ops/settings", {
+				mode: settings.mode,
 				// The provider goes along only when it was changed here: the saved one may be a colleague's.
-				body: JSON.stringify({
-					mode: settings.mode,
-					...(reauthorize || editingProvider !== (settings.providerId ?? "") ? { providerId: editingProvider } : {}),
-					...(reauthorize && { reauthorizeProvider: true }),
-				}),
+				...(reauthorize || editingProvider !== (settings.providerId ?? "") ? { providerId: editingProvider } : {}),
+				...(reauthorize && { reauthorizeProvider: true }),
 			});
 			setSettings(body);
 			setEditingProvider(body.providerId ?? "");
@@ -270,13 +262,9 @@ export function AiOpsPageClient({
 			}
 			setExecuting(actionId);
 			try {
-				const body = await csrfFetch<{ result: { ok: boolean; executed: boolean; errorMessage?: string } }>(
+				const body = await api.post<{ result: { ok: boolean; executed: boolean; errorMessage?: string } }>(
 					`/api/ai/ops/logs/${encodeURIComponent(logId)}/execute`,
-					{
-						method: "POST",
-						headers: { "content-type": "application/json" },
-						body: JSON.stringify({ actionId, forceAutonomous }),
-					},
+					{ actionId, forceAutonomous },
 				);
 				addToast(
 					body.result.executed ? "success" : "info",
@@ -300,13 +288,9 @@ export function AiOpsPageClient({
 			if (!canManage) return;
 			setExecuting(actionId);
 			try {
-				const body = await csrfFetch<{ result: { ok: boolean; errorMessage?: string } }>(
+				const body = await api.post<{ result: { ok: boolean; errorMessage?: string } }>(
 					`/api/ai/ops/logs/${encodeURIComponent(logId)}/approve`,
-					{
-						method: "POST",
-						headers: { "content-type": "application/json" },
-						body: JSON.stringify({ actionId }),
-					},
+					{ actionId },
 				);
 				addToast(
 					body.result.ok ? "success" : "error",

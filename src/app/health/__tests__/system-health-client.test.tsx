@@ -1,13 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { checksByUrgency, SystemHealthClient } from "../system-health-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 vi.mock("../active-incidents-banner", () => ({
 	ActiveIncidentsBanner: () => <div data-testid="incidents-banner" />,
@@ -48,11 +46,11 @@ describe("SystemHealthClient (split health surface)", () => {
 		vi.clearAllMocks();
 		window.localStorage.clear();
 		vi.useRealTimers();
-		vi.mocked(csrfFetch).mockResolvedValue(systemHealth);
+		vi.mocked(api.get).mockResolvedValue(systemHealth);
 	});
 
 	it("surfaces system-health load failures with a retry control", async () => {
-		vi.mocked(csrfFetch).mockRejectedValue(new Error("健康检查接口不可用"));
+		vi.mocked(api.get).mockRejectedValue(new Error("健康检查接口不可用"));
 		render(
 			<I18nProvider initialLocale="zh">
 				<SystemHealthClient initialSystemHealth={null} />
@@ -67,9 +65,9 @@ describe("SystemHealthClient (split health surface)", () => {
 		expect(await screen.findByText("GitHub 同步状态")).toBeInTheDocument();
 		const refresh = screen.getByRole("button", { name: "刷新" });
 		await waitFor(() => expect(refresh).toBeEnabled());
-		vi.mocked(csrfFetch).mockClear();
+		vi.mocked(api.get).mockClear();
 		fireEvent.click(refresh);
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/system-health"));
+		await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/system-health"));
 		expect(screen.queryByRole("button", { name: "切换健康状态自动刷新" })).not.toBeInTheDocument();
 		expect(screen.queryByText("自动刷新")).not.toBeInTheDocument();
 		expect(screen.getByRole("link", { name: /VPS|舰队|Fleet|状态/i })).toBeInTheDocument();
@@ -82,9 +80,9 @@ describe("SystemHealthClient (split health surface)", () => {
 			</I18nProvider>,
 		);
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith("/api/system-health");
+			expect(api.get).toHaveBeenCalledWith("/api/system-health");
 		});
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/health");
+		expect(api.get).not.toHaveBeenCalledWith("/api/health");
 		expect(await screen.findByText(/2 项检查|2 checks/)).toBeInTheDocument();
 	});
 

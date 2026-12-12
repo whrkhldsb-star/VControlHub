@@ -10,7 +10,7 @@
 import { isLocalOllamaEndpoint } from "@/lib/ai/provider-endpoint";
 import { useCallback, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { DEFAULT_PROV_FORM } from "../ai-types";
@@ -43,15 +43,11 @@ export function useProviderForm({
     creatingRef.current = true;
     setCreating(true);
     try {
-      await csrfFetch("/api/ai/providers", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...provForm,
-          defaultModel: provForm.defaultModel.trim() || undefined,
-          ...(baseUrl ? { baseUrl } : {}),
-          availableModels: models,
-        }),
+      await api.post("/api/ai/providers", {
+        ...provForm,
+        defaultModel: provForm.defaultModel.trim() || undefined,
+        ...(baseUrl ? { baseUrl } : {}),
+        availableModels: models,
       });
       await refreshProviders();
       setProvForm({ ...DEFAULT_PROV_FORM });

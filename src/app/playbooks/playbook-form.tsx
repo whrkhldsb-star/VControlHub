@@ -15,7 +15,7 @@ import {
 	sortableKeyboardCoordinates,
 	verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { changedPlaybookFields, fieldLabelClass, fieldInputClass, monoFieldInputClass, makeNewStep, reorderSteps, stepPayload } from "./playbook-types";
@@ -166,11 +166,8 @@ export function PlaybookForm({
 				onClose();
 				return;
 			}
-			await csrfFetch(editing ? `/api/playbooks/${playbook.id}` : "/api/playbooks", {
-				method: editing ? "PATCH" : "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(editing ? { id: playbook.id, ...changes } : changes),
-			});
+			if (editing) await api.patch(`/api/playbooks/${playbook.id}`, { id: playbook.id, ...changes });
+			else await api.post("/api/playbooks", changes);
 			addToast("success", editing ? t("playbooksPage.toast.updated", { name }) : t("playbooksPage.toast.created"));
 			setDirty(false);
 			await onSaved?.();

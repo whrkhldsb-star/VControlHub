@@ -1,8 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("@/lib/i18n/use-locale", () => ({
 	useI18n: () => ({ t: (key: string, vars?: Record<string, unknown>) => (vars ? `${key}:${JSON.stringify(vars)}` : key), locale: "en" }),
 }));
@@ -37,16 +37,12 @@ function setup(initial: ConvItem, caps: AiCapabilities = allModes) {
 	return { ...hook, updated, addToast };
 }
 
-const patchBodies = () => fetchMock.mock.calls
-	.filter(([, init]) => init?.method === "PATCH")
-	.map(([url, init]) => [url, JSON.parse(init.body as string)]);
+const patchBodies = () => api.patch.mock.calls;
 
 describe("useAutomationMode", () => {
 	beforeEach(() => {
-		fetchMock.mockReset();
-		fetchMock.mockImplementation(async (_url: string, init?: { body?: string }) => ({
-			conversation: conv(init?.body ? JSON.parse(init.body) : {}),
-		}));
+		api.patch.mockReset();
+		api.patch.mockImplementation(async (_url: string, body: Partial<ConvItem>) => ({ conversation: conv(body) }));
 	});
 	afterEach(() => {
 		vi.useRealTimers();
@@ -68,7 +64,7 @@ describe("useAutomationMode", () => {
 	it("never sends a locked mode, and says why", async () => {
 		const { result, addToast } = setup(conv(), { ...allModes, canFullAuto: false, aiMaxAutomationMode: "auto" });
 		await act(async () => { result.current.requestMode("FULL_AUTO"); });
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(api.patch).not.toHaveBeenCalled();
 		expect(result.current.fullAutoDialogOpen).toBe(false);
 		expect(addToast).toHaveBeenCalledWith("error", expect.stringContaining("aiPage.mode.lock.platform_ceiling"));
 	});
@@ -77,7 +73,7 @@ describe("useAutomationMode", () => {
 		const { result } = setup(conv());
 		act(() => { result.current.requestMode("FULL_AUTO"); });
 		expect(result.current.fullAutoDialogOpen).toBe(true);
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(api.patch).not.toHaveBeenCalled();
 		await act(async () => { await result.current.confirmFullAuto(15); });
 		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "FULL_AUTO", automationModeTtlMinutes: 15 }]]);
 		expect(result.current.fullAutoDialogOpen).toBe(false);
@@ -91,7 +87,7 @@ describe("useAutomationMode", () => {
 	});
 
 	it("keeps the dialog open when the server refuses Full auto", async () => {
-		fetchMock.mockRejectedValueOnce(new Error("forbidden"));
+		api.patch.mockRejectedValueOnce(new Error("forbidden"));
 		const { result, addToast } = setup(conv());
 		act(() => { result.current.requestMode("FULL_AUTO"); });
 		await act(async () => { await result.current.confirmFullAuto(30); });
@@ -109,7 +105,7 @@ describe("useAutomationMode", () => {
 		rerender({ caps: { ...allModes, maxFullAutoTtlMinutes: null } });
 		expect(result.current.fullAutoDialogOpen).toBe(false);
 		await act(async () => { result.current.requestMode("FULL_AUTO"); await result.current.confirmFullAuto(30); });
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(api.patch).not.toHaveBeenCalled();
 		expect(addToast).toHaveBeenCalledWith("error", result.current.fullAutoLockMessage);
 		await act(async () => result.current.requestMode("AUTO"));
 		expect(patchBodies()).toEqual([["/api/ai/conversations/conv-1", { automationMode: "AUTO" }]]);
@@ -128,7 +124,7 @@ describe("useAutomationMode", () => {
 		act(() => { result.current.closeFullAutoDialog(); });
 		expect(result.current.fullAutoDialogOpen).toBe(false);
 		expect(result.current.requested).toBe("AUTO");
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(api.patch).not.toHaveBeenCalled();
 	});
 
 	it("counts the Full auto window down and reports Confirm once it ended", async () => {
@@ -151,6 +147,6 @@ describe("useAutomationMode", () => {
 		rerender({ activeConv: conv({ id: "conv-2" }) });
 		expect(result.current.fullAutoDialogOpen).toBe(false);
 		await act(async () => { await result.current.confirmFullAuto(15); });
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(api.patch).not.toHaveBeenCalled();
 	});
 });

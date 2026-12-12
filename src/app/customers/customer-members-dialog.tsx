@@ -7,7 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { InlineLoading, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { identityTemplateName } from "@/lib/auth/identity-templates";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -31,7 +31,7 @@ type DirectoryPage = { users: DirectoryUser[]; totalPages: number };
 async function loadDirectory(): Promise<DirectoryUser[]> {
 	const users: DirectoryUser[] = [];
 	for (let page = 1, totalPages = 1; page <= totalPages && page <= 50; page++) {
-		const data = await csrfFetch<DirectoryPage>(`/api/users?unassigned=1&page=${page}&pageSize=100`);
+		const data = await api.get<DirectoryPage>(`/api/users?unassigned=1&page=${page}&pageSize=100`);
 		users.push(...data.users);
 		totalPages = data.totalPages ?? 1;
 	}
@@ -61,8 +61,8 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 	const load = useCallback(async () => {
 		try {
 			const [memberData, templateData, directory] = await Promise.all([
-				csrfFetch<{ members: Member[] }>(base),
-				csrfFetch<{ templates: TemplateOption[] }>("/api/identity-templates"),
+				api.get<{ members: Member[] }>(base),
+				api.get<{ templates: TemplateOption[] }>("/api/identity-templates"),
 				loadDirectory(),
 			]);
 			setMembers(memberData.members);
@@ -102,7 +102,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 		setBusy(true);
 		setRemoveError(null);
 		try {
-			await csrfFetch(`${base}/${encodeURIComponent(member.user.id)}`, { method: "DELETE" });
+			await api.delete(`${base}/${encodeURIComponent(member.user.id)}`);
 			setRemoveTarget(null);
 			setMessage({ tone: "success", text: t("customersPage.memberRemoved", { name: member.user.username }) });
 			await load();
@@ -115,7 +115,6 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 		}
 	}
 
-	const json = (method: string, body: unknown) => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 	return (
 		<Dialog
@@ -162,7 +161,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 												aria-label={t("customersPage.applyTemplateNamed", { name: member.user.username })}
 												onClick={() => void run(
 													async () => {
-														await csrfFetch(`${base}/${encodeURIComponent(member.user.id)}`, json("PATCH", { identityTemplateId: chosen }));
+														await api.patch(`${base}/${encodeURIComponent(member.user.id)}`, { identityTemplateId: chosen });
 														setPendingTemplates((current) => {
 															const next = { ...current };
 															delete next[member.user.id];
@@ -198,7 +197,7 @@ export function CustomerMembersDialog({ customer, onClose, onChanged }: { custom
 								{templates.map((template) => <option key={template.id} value={template.id}>{identityTemplateName(template, t)}</option>)}
 							</select>
 							<ActionButton size="sm" variant="primary" disabled={busy || !addUserId} onClick={() => void run(
-								() => csrfFetch(base, json("POST", { userId: addUserId, identityTemplateId: addTemplateId })),
+								() => api.post(base, { userId: addUserId, identityTemplateId: addTemplateId }),
 								t("customersPage.memberAdded"),
 							)}>{t("customersPage.action.addMember")}</ActionButton>
 						</div>

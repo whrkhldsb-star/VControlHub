@@ -20,7 +20,7 @@ import { cn } from "@/lib/ui/cn";
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 
@@ -88,7 +88,7 @@ export function InstallDialog({
 		const gen = ++portCheckGenRef.current;
 		setPortCheck({ serverId: serverId ?? "", port, available: false, usedBy: null, checking: true });
 		try {
-			const data = await csrfFetch<{ available: boolean; usedBy?: string | null }>(
+			const data = await api.get<{ available: boolean; usedBy?: string | null }>(
 				`/api/quick-services/check-port?port=${encodeURIComponent(String(port))}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ""}`,
 			);
 			if (gen !== portCheckGenRef.current) return;
@@ -164,7 +164,7 @@ export function InstallDialog({
 	const handleAutoAllocate = async () => {
 		const gen = ++allocateGen.current;
 		try {
-			const data = await csrfFetch<{ port?: number }>(
+			const data = await api.get<{ port?: number }>(
 				`/api/quick-services/check-port?action=allocate&preferred=${open.defaultPort}${serverId ? `&serverId=${encodeURIComponent(serverId)}` : ""}`,
 			);
 			if (gen !== allocateGen.current) return;

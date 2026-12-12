@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-const mocks = vi.hoisted(() => ({ resolve: vi.fn(), csrf: vi.fn(), refresh: vi.fn() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
+const mocks = vi.hoisted(() => ({ resolve: vi.fn(), get: vi.fn(), post: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
@@ -26,11 +26,11 @@ describe("minor · a failed transfer pre-check is not a dead end", () => {
     await screen.findByTestId("server-transfer-panel");
     return view;
   };
-  const previewCalls = () => mocks.csrf.mock.calls.filter(([url, options]) => String(url).endsWith("/transfer") && !options).length;
+  const previewCalls = () => mocks.get.mock.calls.filter(([url]) => String(url).endsWith("/transfer")).length;
 
   it("offers Retry pre-check, and the pre-check that then succeeds takes over", async () => {
     let previewWorks = false;
-    mocks.csrf.mockImplementation(async (url: string) => {
+    mocks.get.mockImplementation(async (url: string) => {
       if (url === "/api/teams") return teams;
       if (!previewWorks) throw new Error("gateway timeout");
       return { serverId: "srv_1", teamId: "team_a", blockers: [], sshKeyBound: false, gatewayActive: false, lostFileReceipts: 0 };
@@ -53,10 +53,8 @@ describe("minor · a failed transfer pre-check is not a dead end", () => {
   });
 
   it("sends the old file Agent confirmation when the operator ticked it without a pre-check, and only then", async () => {
-    const posted: Array<Record<string, unknown>> = [];
-    mocks.csrf.mockImplementation(async (url: string, options?: { method?: string; body?: string }) => {
+    mocks.get.mockImplementation(async (url: string) => {
       if (url === "/api/teams") return teams;
-      if (options?.method === "POST") { posted.push(JSON.parse(options.body!) as Record<string, unknown>); return {}; }
       throw new Error("gateway timeout");
     });
     const first = await openPanel();
@@ -67,8 +65,8 @@ describe("minor · a failed transfer pre-check is not a dead end", () => {
     // Not required while it is unknown: the transfer can be tried without it.
     expect(confirm()).toBeEnabled();
     fireEvent.click(confirm());
-    await waitFor(() => expect(posted).toHaveLength(1));
-    expect(posted[0]).toMatchObject({ teamId: "team_b", previousTeamId: "team_a", credentialsRotated: true, fileAgentStopped: false });
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(1));
+    expect(mocks.post.mock.calls[0]![1]).toMatchObject({ teamId: "team_b", previousTeamId: "team_a", credentialsRotated: true, fileAgentStopped: false });
     first.unmount();
 
     await openPanel();
@@ -77,12 +75,12 @@ describe("minor · a failed transfer pre-check is not a dead end", () => {
     fireEvent.click(screen.getByLabelText(/credentials have been rotated/));
     fireEvent.click(screen.getByLabelText(/old file Agent has stopped/));
     fireEvent.click(confirm());
-    await waitFor(() => expect(posted).toHaveLength(2));
-    expect(posted[1]).toMatchObject({ teamId: "team_b", fileAgentStopped: true });
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledTimes(2));
+    expect(mocks.post.mock.calls[1]![1]).toMatchObject({ teamId: "team_b", fileAgentStopped: true });
   });
 
   it("still requires the confirmation where the pre-check found a lost receipt", async () => {
-    mocks.csrf.mockImplementation(async (url: string) => (url === "/api/teams" ? teams
+    mocks.get.mockImplementation(async (url: string) => (url === "/api/teams" ? teams
       : { serverId: "srv_1", teamId: "team_a", blockers: [], sshKeyBound: false, gatewayActive: false, lostFileReceipts: 2 }));
     await openPanel();
     const agent = await screen.findByLabelText(/old file Agent has stopped/);

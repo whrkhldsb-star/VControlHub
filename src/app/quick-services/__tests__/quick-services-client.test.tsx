@@ -3,7 +3,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QuickServicesClient } from "../quick-services-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { expectBottomSheet, expectTouchTarget } from "@/test/ui-assertions";
@@ -11,9 +11,7 @@ import { expectBottomSheet, expectTouchTarget } from "@/test/ui-assertions";
 // wrap I18nProvider so `useI18n()` t() returns localized Chinese strings
 const render = (ui: ReactElement) => renderWithI18n(ui, { locale: "zh" });
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const catalogResponse = {
 	catalog: [
@@ -92,7 +90,7 @@ const sourcesResponse = {
 };
 
 function mockInitialLoads() {
-	vi.mocked(csrfFetch)
+	vi.mocked(api.get)
 		.mockResolvedValueOnce(catalogResponse)
 		.mockResolvedValueOnce(sourcesResponse);
 }
@@ -101,13 +99,13 @@ describe("QuickServicesClient", () => {
 	beforeEach(() => {
 		window.history.replaceState({}, "", "/quick-services");
 		vi.restoreAllMocks();
-		vi.mocked(csrfFetch).mockReset();
+		vi.resetAllMocks();
 	});
 
 	it("keeps the target node selectable when the chosen node cannot be loaded", async () => {
 		// A Windows machine, or one that is offline: the whole page used to be replaced by the error, and "retry" asked the
 		// same node again, so only a reload (back to the hub host) got out.
-		vi.mocked(csrfFetch)
+		vi.mocked(api.get)
 			.mockResolvedValueOnce({ ...availableCatalogResponse, servers: [{ id: "srv_win", name: "win-box", host: "10.0.0.9" }] })
 			.mockResolvedValueOnce(sourcesResponse)
 			.mockRejectedValueOnce(new Error("Quick services need a Linux node"));
@@ -135,10 +133,9 @@ describe("QuickServicesClient", () => {
 	});
 
 	it("follows a queued install on the Installed tab, where its card waits for the worker", async () => {
-		vi.mocked(csrfFetch).mockImplementation(async (url: unknown, init?: RequestInit) => {
-			const path = String(url);
+		vi.mocked(api.post).mockResolvedValue({ success: true, queued: true, jobId: "j8", taskId: "job:j8", status: "PENDING" });
+		vi.mocked(api.get).mockImplementation(async (path) => {
 			if (path.startsWith("/api/quick-services/check-port")) return { available: true, usedBy: null };
-			if (path === "/api/quick-services" && init?.method === "POST") return { success: true, queued: true, jobId: "j8", taskId: "job:j8", status: "PENDING" };
 			if (path.startsWith("/api/quick-services")) return availableCatalogResponse;
 			return sourcesResponse;
 		});
@@ -159,17 +156,13 @@ describe("QuickServicesClient", () => {
 	it("freezes the chosen community item and requires a second confirmation with the retained target and port", async () => {
 		const user = userEvent.setup();
 		const target = { id: "node-a", name: "Fixture node", host: "fixture.invalid" };
-		const posts: Record<string, unknown>[] = [];
+		const posts = () => vi.mocked(api.post).mock.calls.map(([, body]) => body);
 		let version = 1;
 		let reads = 0;
-		vi.mocked(csrfFetch).mockImplementation(async (url, init) => {
+		vi.mocked(api.post).mockRejectedValueOnce(new ApiError(409, { reviewChanged: true })).mockResolvedValue({ success: true });
+		vi.mocked(api.get).mockImplementation(async (url) => {
 			if (String(url).includes("check-port")) return { available: true };
 			if (String(url).includes("app-sources")) return sourcesResponse;
-			if (init?.method === "POST") {
-				posts.push(JSON.parse(String(init.body)));
-				if (posts.length === 1) throw new ApiError(409, { reviewChanged: true });
-				return { success: true };
-			}
 			reads++;
 			return { ...availableCatalogResponse, servers: [target], catalog: [{ ...availableCatalogResponse.catalog[0], status: "installing" }],
 				remoteCatalog: [{ ...availableCatalogResponse.catalog[0], slug: "demo", name: "Demo", source: "Fixture", revision: `v${version}`, image: `fixture/demo:${version}` }] };
@@ -194,9 +187,9 @@ describe("QuickServicesClient", () => {
 		expect(preview()).toHaveTextContent(target.name);
 		expect(preview()).toHaveTextContent("8181");
 		const selected = { slug: "demo", customPort: 8181, serverId: target.id };
-		expect(posts).toEqual([{ ...selected, revision: "v1" }]);
+		expect(posts()).toEqual([{ ...selected, revision: "v1" }]);
 		await user.click(within(preview()).getByRole("button", { name: "确认安装" }));
-		expect(posts).toEqual([{ ...selected, revision: "v1" }, { ...selected, revision: "v2" }]);
+		expect(posts()).toEqual([{ ...selected, revision: "v1" }, { ...selected, revision: "v2" }]);
 	});
 
 	it.each([
@@ -209,7 +202,7 @@ describe("QuickServicesClient", () => {
 			.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
 			.mockRejectedValueOnce(new ApiError(status, { message: "Catalog access changed" }))
 			.mockResolvedValueOnce(installing).mockResolvedValue({ ...availableCatalogResponse, servers: [target] });
-		vi.mocked(csrfFetch).mockImplementation(async url => String(url).includes("app-sources") ? sourcesResponse : reads(String(url)));
+		vi.mocked(api.get).mockImplementation(async url => String(url).includes("app-sources") ? sourcesResponse : reads(String(url)));
 		vi.useFakeTimers();
 		await act(async () => { render(<QuickServicesClient canManage canManageHubHost />); });
 		const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
@@ -233,7 +226,7 @@ describe("QuickServicesClient", () => {
 	});
 
 	it("opens on local picks so the built-in catalog is immediately useful", async () => {
-		vi.mocked(csrfFetch)
+		vi.mocked(api.get)
 			.mockResolvedValueOnce(availableCatalogResponse)
 			.mockResolvedValueOnce(sourcesResponse);
 
@@ -245,7 +238,7 @@ describe("QuickServicesClient", () => {
 	});
 
 	it("surfaces app-source load failures without hiding the built-in catalog", async () => {
-		vi.mocked(csrfFetch)
+		vi.mocked(api.get)
 			.mockResolvedValueOnce(availableCatalogResponse)
 			.mockRejectedValueOnce(new Error("source API unavailable"));
 
@@ -260,7 +253,7 @@ describe("QuickServicesClient", () => {
 			...availableCatalogResponse,
 			servers: [{ id: "server-remote", name: "Production VPS", host: "203.0.113.20" }],
 		};
-		vi.mocked(csrfFetch)
+		vi.mocked(api.get)
 			.mockResolvedValueOnce(responseWithServer)
 			.mockResolvedValueOnce(sourcesResponse)
 			.mockResolvedValueOnce(responseWithServer)
@@ -279,7 +272,7 @@ describe("QuickServicesClient", () => {
 		const dialog = await screen.findByRole("dialog", { name: "安装 AList 网盘" });
 		expect(dialog).toHaveTextContent("部署节点：Production VPS");
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith(
+			expect(api.get).toHaveBeenCalledWith(
 				"/api/quick-services/check-port?port=5244&serverId=server-remote",
 			);
 		});
@@ -301,15 +294,14 @@ describe("QuickServicesClient", () => {
 
 		await user.click(within(dialog).getByRole("button", { name: "取消" }));
 		expect(screen.queryByRole("dialog", { name: "确认卸载快捷服务" })).not.toBeInTheDocument();
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/quick-services/alist", expect.objectContaining({ method: "DELETE" }));
+		expect(api.delete).not.toHaveBeenCalled();
 	});
 
 	it("confirms uninstall through the existing quick-service DELETE endpoint", async () => {
 		const user = userEvent.setup();
 		mockInitialLoads();
-		vi.mocked(csrfFetch)
-			.mockResolvedValueOnce({ success: true, queued: true, taskId: "job:job_qs_1" })
-			.mockResolvedValueOnce(catalogResponse);
+		vi.mocked(api.delete).mockResolvedValueOnce({ success: true, queued: true, taskId: "job:job_qs_1" });
+		vi.mocked(api.get).mockResolvedValueOnce(catalogResponse);
 
 		render(<QuickServicesClient canManage canManageHubHost />);
 		await user.click(await screen.findByRole("tab", { name: /已安装/ }));
@@ -317,9 +309,7 @@ describe("QuickServicesClient", () => {
 		await user.click(screen.getByRole("button", { name: "确认卸载" }));
 
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith("/api/quick-services/alist", {
-				method: "DELETE",
-				headers: { "Content-Type": "application/json" },
+			expect(api.delete).toHaveBeenCalledWith("/api/quick-services/alist", {
 				body: JSON.stringify({ deleteVolumes: false, serverId: null }),
 			});
 		});
@@ -330,9 +320,8 @@ describe("QuickServicesClient", () => {
 	it("confirms uninstall with optional service data directory removal", async () => {
 		const user = userEvent.setup();
 		mockInitialLoads();
-		vi.mocked(csrfFetch)
-			.mockResolvedValueOnce({ success: true, queued: true, taskId: "job:job_qs_2" })
-			.mockResolvedValueOnce(catalogResponse);
+		vi.mocked(api.delete).mockResolvedValueOnce({ success: true, queued: true, taskId: "job:job_qs_2" });
+		vi.mocked(api.get).mockResolvedValueOnce(catalogResponse);
 
 		render(<QuickServicesClient canManage canManageHubHost />);
 		await user.click(await screen.findByRole("tab", { name: /已安装/ }));
@@ -342,9 +331,7 @@ describe("QuickServicesClient", () => {
 		await user.click(within(dialog).getByRole("button", { name: "确认卸载" }));
 
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith("/api/quick-services/alist", {
-				method: "DELETE",
-				headers: { "Content-Type": "application/json" },
+			expect(api.delete).toHaveBeenCalledWith("/api/quick-services/alist", {
 				body: JSON.stringify({ deleteVolumes: true, serverId: null }),
 			});
 		});
@@ -366,9 +353,8 @@ describe("QuickServicesClient", () => {
 	it("shows an update action with a configuration preview before calling the update endpoint", async () => {
 		const user = userEvent.setup();
 		mockInitialLoads();
-		vi.mocked(csrfFetch)
-			.mockResolvedValueOnce({ success: true, queued: true, taskId: "job:job_qs_3" })
-			.mockResolvedValueOnce(catalogResponse);
+		vi.mocked(api.patch).mockResolvedValueOnce({ success: true, queued: true, taskId: "job:job_qs_3" });
+		vi.mocked(api.get).mockResolvedValueOnce(catalogResponse);
 
 		render(<QuickServicesClient canManage canManageHubHost />);
 		await user.click(await screen.findByRole("tab", { name: /已安装/ }));
@@ -378,15 +364,12 @@ describe("QuickServicesClient", () => {
 		expect(dialog).toHaveTextContent("xhofe/alist:latest");
 		expect(dialog).toHaveTextContent("容器 5244 → 宿主机 5244");
 		expect(dialog).toHaveTextContent("/opt/alist/data → /opt/alist/data");
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/quick-services/alist", expect.objectContaining({ method: "PATCH" }));
+		expect(api.patch).not.toHaveBeenCalled();
 
 		await user.click(within(dialog).getByRole("button", { name: "确认更新" }));
 
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith("/api/quick-services/alist", expect.objectContaining({
-				method: "PATCH",
-				body: JSON.stringify({ action: "update", serverId: null }),
-			}));
+			expect(api.patch).toHaveBeenCalledWith("/api/quick-services/alist", { action: "update", serverId: null });
 		});
 		expect(await screen.findByText(/更新已排队（job:job_qs_3），后台将拉取镜像并重建容器/)).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "查看任务中心" })).toHaveAttribute("href", "/operation-tasks?task=job%3Ajob_qs_3");
@@ -394,7 +377,7 @@ describe("QuickServicesClient", () => {
 
 	it("cancels install from the configuration preview without creating a service", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch)
+		vi.mocked(api.get)
 			.mockResolvedValueOnce(availableCatalogResponse)
 			.mockResolvedValueOnce(sourcesResponse)
 			.mockResolvedValueOnce({ available: true, usedBy: null });
@@ -411,17 +394,17 @@ describe("QuickServicesClient", () => {
 		await user.click(within(dialog).getByRole("button", { name: "取消" }));
 
 		expect(screen.queryByRole("dialog", { name: "确认安装配置" })).not.toBeInTheDocument();
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/quick-services", expect.objectContaining({ method: "POST" }));
+		expect(api.post).not.toHaveBeenCalled();
 	});
 
 	it("confirms install only after the configuration preview", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch)
+		vi.mocked(api.get)
 			.mockResolvedValueOnce(availableCatalogResponse)
 			.mockResolvedValueOnce(sourcesResponse)
 			.mockResolvedValueOnce({ available: true, usedBy: null })
-			.mockResolvedValueOnce({ success: true, queued: true, taskId: "job:job_qs_4" })
 			.mockResolvedValueOnce(catalogResponse);
+		vi.mocked(api.post).mockResolvedValueOnce({ success: true, queued: true, taskId: "job:job_qs_4" });
 
 		render(<QuickServicesClient canManage canManageHubHost />);
 		await user.click(await screen.findByRole("tab", { name: /本地精选/ }));
@@ -431,14 +414,11 @@ describe("QuickServicesClient", () => {
 
 		const dialog = screen.getByRole("dialog", { name: "确认安装配置" });
 		expect(dialog).toHaveTextContent("公开端口不会经过 VControlHub 登录鉴权");
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/quick-services", expect.objectContaining({ method: "POST" }));
+		expect(api.post).not.toHaveBeenCalled();
 		await user.click(within(dialog).getByRole("button", { name: "确认安装" }));
 
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith("/api/quick-services", expect.objectContaining({
-				method: "POST",
-				body: JSON.stringify({ slug: "alist", customPort: 5244, serverId: null }),
-			}));
+			expect(api.post).toHaveBeenCalledWith("/api/quick-services", { slug: "alist", customPort: 5244, serverId: null });
 		});
 		expect(await screen.findByText(/AList 网盘 安装已排队（job:job_qs_4）/)).toBeInTheDocument();
 		expect(screen.getByRole("link", { name: "查看任务中心" })).toHaveAttribute("href", "/operation-tasks?task=job%3Ajob_qs_4");
@@ -460,14 +440,14 @@ describe("QuickServicesClient", () => {
 
 		await user.click(within(dialog).getByRole("button", { name: "取消" }));
 		expect(screen.queryByRole("dialog", { name: "确认删除应用源" })).not.toBeInTheDocument();
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/app-sources?sourceId=src_1", expect.objectContaining({ method: "DELETE" }));
+		expect(api.delete).not.toHaveBeenCalled();
 	});
 
 	it("confirms app source deletion through the existing DELETE endpoint", async () => {
 		const user = userEvent.setup();
 		mockInitialLoads();
-		vi.mocked(csrfFetch)
-			.mockResolvedValueOnce({})
+		vi.mocked(api.delete).mockResolvedValueOnce({});
+		vi.mocked(api.get)
 			.mockResolvedValueOnce({ sources: [] })
 			.mockResolvedValueOnce(catalogResponse);
 
@@ -478,13 +458,13 @@ describe("QuickServicesClient", () => {
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith("/api/app-sources?sourceId=src_1", { method: "DELETE" });
+		expect(api.delete).toHaveBeenCalledWith("/api/app-sources?sourceId=src_1");
 		});
 		expect(await screen.findByText("源已删除")).toBeInTheDocument();
 	});
 
 	it("does not render a fake # access link when no service access URL can be built", async () => {
-		vi.mocked(csrfFetch)
+		vi.mocked(api.get)
 			.mockResolvedValueOnce({ ...catalogResponse, publicHost: "" })
 			.mockResolvedValueOnce(sourcesResponse);
 		vi.spyOn(window, "location", "get").mockReturnValue({ ...window.location, hostname: "" } as Location);
@@ -584,7 +564,7 @@ describe("QuickServicesClient", () => {
 		};
 
 		it("hides the hub host from a tenant operator and selects their first server", async () => {
-			vi.mocked(csrfFetch)
+			vi.mocked(api.get)
 				.mockResolvedValueOnce(withServers)
 				.mockResolvedValueOnce(sourcesResponse)
 				.mockResolvedValue(withServers);
@@ -597,7 +577,7 @@ describe("QuickServicesClient", () => {
 		});
 
 		it("offers the hub host to a platform manager", async () => {
-			vi.mocked(csrfFetch)
+			vi.mocked(api.get)
 				.mockResolvedValueOnce(withServers)
 				.mockResolvedValueOnce(sourcesResponse)
 				.mockResolvedValue(withServers);
@@ -611,14 +591,14 @@ describe("QuickServicesClient", () => {
 	});
 
 	it("moves a customer operator to their own node instead of the hub host", async () => {
-		vi.mocked(csrfFetch)
+		vi.mocked(api.get)
 			.mockResolvedValueOnce({ ...catalogResponse, catalog: [], hubHostDenied: true, servers: [{ id: "server-remote", name: "Production VPS", host: "203.0.113.20" }] })
 			.mockResolvedValueOnce({ ...catalogResponse, servers: [{ id: "server-remote", name: "Production VPS", host: "203.0.113.20" }], selectedServerId: "server-remote" });
 
 		render(<QuickServicesClient canManage canManageHubHost={false} />);
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/quick-services?serverId=server-remote"));
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/app-sources?includeApps=false");
+		await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/quick-services?serverId=server-remote"));
+		expect(api.get).not.toHaveBeenCalledWith("/api/app-sources?includeApps=false");
 		expect(screen.getByRole("combobox", { name: /部署节点|Target node/ })).toHaveValue("server-remote");
 		expect(screen.queryByText(/应用源|App sources/)).not.toBeInTheDocument();
 	});

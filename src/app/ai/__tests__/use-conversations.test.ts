@@ -2,11 +2,9 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useConversations } from "../hooks/use-conversations";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 const fixture = (id: string) => ({
   id,
@@ -43,7 +41,7 @@ const messageFixture = (id: string, role: string, content: string) => ({
 
 describe("useConversations", () => {
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.get).mockReset();
   });
 
   it("starts with the initial conversations and an empty active id", () => {
@@ -57,7 +55,7 @@ describe("useConversations", () => {
   });
 
   it("setActiveConvId updates the active id and triggers a messages fetch", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       conversation: { messages: [messageFixture("m1", "user", "hi")] },
     });
     const { result } = renderHook(() =>
@@ -67,7 +65,7 @@ describe("useConversations", () => {
       result.current.setActiveConvId("c1");
     });
     await waitFor(() =>
-      expect(csrfFetch).toHaveBeenCalledWith("/api/ai/conversations/c1"),
+      expect(api.get).toHaveBeenCalledWith("/api/ai/conversations/c1"),
     );
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
     expect(result.current.messages[0]!.content).toBe("hi");
@@ -76,20 +74,20 @@ describe("useConversations", () => {
 
   it("reports a history that could not be loaded, and loads it on retry", async () => {
     // The failure was swallowed: the conversation opened empty, as if nothing had ever been said in it.
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("数据库暂时不可用"));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("数据库暂时不可用"));
     const { result } = renderHook(() => useConversations({ initialConversations: [fixture("c1")] }));
     act(() => { result.current.setActiveConvId("c1"); });
     await waitFor(() => expect(result.current.messagesError).toBeInstanceOf(Error));
     expect(result.current.messages).toEqual([]);
 
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ conversation: { messages: [messageFixture("m1", "user", "hi")] } });
+    vi.mocked(api.get).mockResolvedValueOnce({ conversation: { messages: [messageFixture("m1", "user", "hi")] } });
     act(() => { result.current.retryMessages(); });
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
     expect(result.current.messagesError).toBeNull();
   });
 
   it("forgets one conversation's failure when another is opened", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({ conversation: { messages: [] } });
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("boom")).mockResolvedValueOnce({ conversation: { messages: [] } });
     const { result } = renderHook(() => useConversations({ initialConversations: [fixture("c1"), fixture("c2")] }));
     act(() => { result.current.setActiveConvId("c1"); });
     await waitFor(() => expect(result.current.messagesError).not.toBeNull());
@@ -98,7 +96,7 @@ describe("useConversations", () => {
   });
 
   it("setting activeConvId to null clears the messages", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       conversation: { messages: [messageFixture("m1", "user", "hi")] },
     });
     const { result } = renderHook(() =>
@@ -117,13 +115,13 @@ describe("useConversations", () => {
 
   it("ignores late responses for a stale activeConvId (cleanup)", async () => {
     let resolveFirst: (value: unknown) => void = () => {};
-    vi.mocked(csrfFetch).mockImplementationOnce(
+    vi.mocked(api.get).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveFirst = resolve;
         }),
     );
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       conversation: { messages: [messageFixture("m2", "assistant", "yo")] },
     });
 
@@ -147,7 +145,7 @@ describe("useConversations", () => {
   });
 
   it("refreshConversations pulls the latest list", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       conversations: [fixture("c1"), fixture("c2"), fixture("c3")],
     });
     const { result } = renderHook(() =>
@@ -160,7 +158,7 @@ describe("useConversations", () => {
   });
 
   it("refreshConversations propagates API failures (callers can decide)", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("network"));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("network"));
     const { result } = renderHook(() =>
       useConversations({ initialConversations: [fixture("c1")] }),
     );

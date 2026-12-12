@@ -6,7 +6,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useSessionGate } from "@/lib/auth/session-context";
 import {
 	beginScopeSwitchRelease,
@@ -50,11 +50,7 @@ export function useNotificationLink() {
 		setSwitchError(null);
 		beginScopeSwitchRelease();
 		try {
-			await csrfFetch("/api/teams/switch", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ teamId }),
-			});
+			await api.post("/api/teams/switch", { teamId });
 			setPendingSwitch(null);
 			// Every page follows the selected customer: force a full document reload
 			// even when only the fragment differs so the new customer UI mounts cleanly.

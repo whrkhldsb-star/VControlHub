@@ -13,7 +13,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	verifyPassword: vi.fn(),
 	bindingCheck: vi.fn(),
@@ -26,7 +25,8 @@ const mocks = vi.hoisted(() => ({
 		setting: { findMany: vi.fn(), findUnique: vi.fn() },
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const apiRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", () => ({ apiRequest }));
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 beforeEach(() => {
@@ -38,20 +38,20 @@ import { SystemConfigSection } from "@/app/settings/system-config-section";
 describe("S5-P2-7: a full-secrets export takes the current password again", () => {
 	it("asks for the password before a full export and sends it in a POST, never as a link", async () => {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockImplementation(async () => new Response(JSON.stringify({ error: "The current password is incorrect. Nothing was exported." }), { status: 403, headers: { "content-type": "application/json" } }));
+		apiRequest.mockImplementation(async () => new Response(JSON.stringify({ error: "The current password is incorrect. Nothing was exported." }), { status: 403, headers: { "content-type": "application/json" } }));
 		render(createElement(SystemConfigSection, { isPlatformAdmin: true }), { locale: "en" });
 		await user.click(screen.getByLabelText(/Full \(includes secrets\)/));
 		await user.click(screen.getByRole("button", { name: "Download config snapshot" }));
 		const dialog = await screen.findByRole("dialog", { name: "Confirm the full export" });
-		expect(mocks.csrfFetch).not.toHaveBeenCalled();
+		expect(apiRequest).not.toHaveBeenCalled();
 		await user.type(within(dialog).getByLabelText("Current password"), "not-it");
 		await user.click(within(dialog).getByRole("button", { name: "Verify and export" }));
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/system/export", expect.objectContaining({ method: "POST", raw: true })));
-		const [, init] = mocks.csrfFetch.mock.calls[0]!;
+		await waitFor(() => expect(apiRequest).toHaveBeenCalledWith("/api/system/export", expect.objectContaining({ method: "POST", raw: true })));
+		const [, init] = apiRequest.mock.calls[0]!;
 		expect(JSON.parse(String((init as { body: string }).body))).toEqual({ mode: "full", scope: "team", currentPassword: "not-it" });
 		// A refusal stays in the dialog, where the password is corrected.
 		expect(await within(dialog).findByText("The current password is incorrect. Nothing was exported.")).toBeInTheDocument();
-		expect(mocks.csrfFetch.mock.calls.some(([url]) => String(url).includes("mode=full"))).toBe(false);
+		expect(apiRequest.mock.calls.some(([url]) => String(url).includes("mode=full"))).toBe(false);
 	});
 
 	it("says the import's size limit in megabytes", async () => {

@@ -2,12 +2,12 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
 import { I18nProvider } from "@/lib/i18n/provider";
 import { TicketWorkspace, type TicketWorkspaceTicket } from "../ticket-workspace";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 const tickets: TicketWorkspaceTicket[] = [
   {
@@ -40,7 +40,7 @@ const tickets: TicketWorkspaceTicket[] = [
 
 /** The tickets API as the workspace uses it: filters and paging happen on the server. */
 function serve(all: TicketWorkspaceTicket[]) {
-  vi.mocked(csrfFetch).mockImplementation(async (input: unknown) => {
+  vi.mocked(api.get).mockImplementation(async (input: unknown) => {
     const url = new URL(String(input), "https://local");
     const matches = all.filter((ticket) =>
       (!url.searchParams.get("status") || ticket.status === url.searchParams.get("status"))
@@ -63,7 +63,7 @@ const firstPage = (rows: TicketWorkspaceTicket[]) => ({ tickets: rows.slice(0, 3
 describe("TicketWorkspace", () => {
   beforeEach(() => {
     window.history.replaceState({}, "", "/tickets");
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.get).mockReset();
     serve(tickets);
   });
 
@@ -78,15 +78,15 @@ describe("TicketWorkspace", () => {
     // The server rendered the first page: nothing is fetched again.
     expect(screen.getByText("Database outage")).toBeInTheDocument();
     expect(screen.getByText("Add staging VPS")).toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.get).not.toHaveBeenCalled();
 
     await user.selectOptions(screen.getByLabelText("Status"), "OPEN");
     await waitFor(() => expect(screen.queryByText("Add staging VPS")).not.toBeInTheDocument());
     expect(screen.getByText("Database outage")).toBeInTheDocument();
-    expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)![0])).toContain("status=OPEN");
+    expect(String(vi.mocked(api.get).mock.calls.at(-1)![0])).toContain("status=OPEN");
 
     await user.type(screen.getByLabelText("Search title or description"), "database");
-    await waitFor(() => expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)![0])).toContain("search=database"));
+    await waitFor(() => expect(String(vi.mocked(api.get).mock.calls.at(-1)![0])).toContain("search=database"));
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(await screen.findByText("Add staging VPS")).toBeInTheDocument();
@@ -102,9 +102,9 @@ describe("TicketWorkspace", () => {
     const { rerender } = render(view([tickets[0]!]));
     expect(screen.getByLabelText("Status")).toHaveValue("OPEN");
     expect(screen.getByLabelText("Priority")).toHaveValue("URGENT");
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.get).not.toHaveBeenCalled();
     rerender(view([tickets[0]!]));
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/tickets?page=1&status=OPEN&priority=URGENT"));
+    await waitFor(() => expect(api.get).toHaveBeenCalledWith("/api/tickets?page=1&status=OPEN&priority=URGENT"));
     expect(screen.getByText("Database outage")).toBeInTheDocument();
   });
 
@@ -119,7 +119,7 @@ describe("TicketWorkspace", () => {
     expect(screen.getByText("No tickets yet")).toBeInTheDocument();
 
     // Without a reason the sentence ended in the literal "HTTP error".
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error(""));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error(""));
     await user.selectOptions(screen.getByLabelText("Status"), "OPEN");
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Could not load tickets");
@@ -128,7 +128,7 @@ describe("TicketWorkspace", () => {
     expect(screen.queryByText("No tickets match the current filters")).not.toBeInTheDocument();
     expect(screen.queryByText("No tickets yet")).not.toBeInTheDocument();
 
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("Too many requests"));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("Too many requests"));
     await user.click(within(alert).getByRole("button", { name: "Retry" }));
     expect(await screen.findByText("Could not load tickets: Too many requests")).toBeInTheDocument();
 
@@ -170,13 +170,13 @@ describe("TicketWorkspace", () => {
     expect(await screen.findByText("Open ticket 59")).toBeInTheDocument();
     await user.click(next());
     expect(await screen.findByText("Open ticket 74")).toBeInTheDocument();
-    expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)![0])).toContain("page=3");
+    expect(String(vi.mocked(api.get).mock.calls.at(-1)![0])).toContain("page=3");
   });
 
   it("shows only the newest request's answer", async () => {
     // The status filter answers after the priority one that followed it.
     const answers: Array<(value: unknown) => void> = [];
-    vi.mocked(csrfFetch).mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }) as never);
+    vi.mocked(api.get).mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }) as never);
     const user = userEvent.setup();
     render(
       <I18nProvider initialLocale="en">
@@ -209,7 +209,7 @@ describe("TicketWorkspace", () => {
     const progressColumn = screen.getByTestId("ticket-column-IN_PROGRESS");
     expect(within(openColumn).getByText("Database outage")).toBeInTheDocument();
     expect(within(progressColumn).getByText("Add staging VPS")).toBeInTheDocument();
-    expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)![0])).toContain("view=board");
+    expect(String(vi.mocked(api.get).mock.calls.at(-1)![0])).toContain("view=board");
   });
 
   it("judges SLA labels at the time the list was loaded, not at the first render", async () => {
@@ -231,7 +231,7 @@ describe("TicketWorkspace", () => {
 
       vi.setSystemTime(new Date("2026-01-02T10:00:00.000Z"));
       await user.selectOptions(screen.getByLabelText("SLA status"), "breached");
-      await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(expect.stringContaining("slaStatus=breached")));
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining("slaStatus=breached")));
       await waitFor(() => expect(within(card() as HTMLElement).getByText("SLA breached")).toBeInTheDocument());
     } finally {
       vi.useRealTimers();
@@ -284,7 +284,7 @@ describe("TicketWorkspace", () => {
 
       await user.selectOptions(selector, "OPEN");
       await user.click(screen.getByRole("button", { name: /12.*15/ }));
-      await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(expect.stringContaining("page=1&status=OPEN")));
+      await waitFor(() => expect(api.get).toHaveBeenCalledWith(expect.stringContaining("page=1&status=OPEN")));
     } finally {
       window.matchMedia = originalMatchMedia;
     }

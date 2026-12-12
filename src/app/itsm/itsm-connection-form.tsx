@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { useToast } from "@/components/toast-provider";
 import { CheckboxField, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -109,11 +109,7 @@ export function ItsmConnectionForm({ onCreated, onClose, connection }: {
 		setError(null);
 		if (connection) {
 			try {
-				await csrfFetch(`/api/itsm/connections/${connection.id}`, {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(buildItsmConnectionUpdate(connection, submitted)),
-				});
+				await api.patch(`/api/itsm/connections/${connection.id}`, buildItsmConnectionUpdate(connection, submitted));
 				addToast("success", t("itsmPage.toast.updated"));
 				await onCreated();
 				setDirty(false);
@@ -145,11 +141,7 @@ export function ItsmConnectionForm({ onCreated, onClose, connection }: {
 					createOnInbound: form.createOnInbound,
 				},
 			};
-			await csrfFetch("/api/itsm/connections", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(body),
-			});
+			await api.post("/api/itsm/connections", body);
 			addToast("success", t("itsmPage.toast.created"));
 			await onCreated();
 			// The fields stay editable while saving. Unchanged since, the form closes; a next connection typed

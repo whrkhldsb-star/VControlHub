@@ -30,25 +30,6 @@ const db = vi.hoisted(() => {
     imageUpload: model(), agentFileCall: model(), auditLog: model(), quickService: model(),
   };
 });
-const mocks = vi.hoisted(() => ({
-  requirePermission: vi.fn(),
-  createServerProfile: vi.fn(),
-  createSshKey: vi.fn(),
-  setServerDirectGatewayEnabled: vi.fn(),
-  audit: vi.fn(async () => undefined),
-  resolve: vi.fn(),
-  impact: vi.fn(),
-  bindings: vi.fn(),
-  fileProxies: vi.fn(),
-  pendingWrites: vi.fn(),
-  sendEmail: vi.fn(),
-  sendTelegram: vi.fn(),
-  csrf: vi.fn(),
-  refresh: vi.fn(),
-  notify: vi.fn(async () => undefined),
-  dockerStatus: vi.fn(),
-}));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { browserT } from "@/lib/i18n/browser-translations";

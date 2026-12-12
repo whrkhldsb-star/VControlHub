@@ -3,12 +3,10 @@ import { renderHookWithI18n as renderHook } from "@/lib/i18n/__tests__/test-help
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useQuickServiceActions } from "../use-quick-service-actions";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 // Results are toasts: they show where the click was, however far down the page that is.
 const addToast = vi.hoisted(() => vi.fn());
@@ -31,7 +29,9 @@ const fetchSources = vi.fn(async () => {});
 describe("useQuickServiceActions", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.post).mockReset();
+    vi.mocked(api.patch).mockReset();
+    vi.mocked(api.delete).mockReset();
     addToast.mockReset();
     fetchCatalog.mockReset();
     fetchSources.mockReset();
@@ -76,7 +76,7 @@ describe("useQuickServiceActions", () => {
   });
 
   it("doInstall sets actionSlug during the call and clears it on success", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue(okResp({ taskId: "job:ins_1" }));
+    vi.mocked(api.post).mockResolvedValue(okResp({ taskId: "job:ins_1" }));
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -98,23 +98,17 @@ describe("useQuickServiceActions", () => {
     expect(addToast.mock.calls.at(-1)?.[0]).toBe("info");
     expect(lastMessage()?.text).toMatch(/安装已排队/);
     expect(lastMessage()?.options?.action?.href).toBe("/operation-tasks?task=job%3Ains_1");
-    expect(csrfFetch).toHaveBeenCalledWith(
-      "/api/quick-services",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ slug: "alist", customPort: 5244, serverId: null }),
-      }),
-    );
+    expect(api.post).toHaveBeenCalledWith("/api/quick-services", { slug: "alist", customPort: 5244, serverId: null });
   });
 
   it("submits the reviewed revision once and distinguishes a review conflict from a port conflict", async () => {
     const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources, selectedServerId: "node-a" }));
     const preview = { action: "install" as const, item: { slug: "demo", name: "Demo", defaultPort: 80, port: null, revision: "original" }, port: 8080 };
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new ApiError(409, { reviewChanged: true }));
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(409, { reviewChanged: true }));
     await act(async () => { expect(await result.current.doInstall(preview)).toBe("reviewChanged"); });
-    expect(JSON.parse(String(vi.mocked(csrfFetch).mock.calls[0]![1]?.body))).toEqual({ slug: "demo", revision: "original", customPort: 8080, serverId: "node-a" });
-    expect(csrfFetch).toHaveBeenCalledOnce();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new ApiError(409, { portConflict: true }));
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toEqual({ slug: "demo", revision: "original", customPort: 8080, serverId: "node-a" });
+    expect(api.post).toHaveBeenCalledOnce();
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(409, { portConflict: true }));
     await act(async () => { expect(await result.current.doInstall(preview)).toBe(false); });
   });
 
@@ -122,12 +116,12 @@ describe("useQuickServiceActions", () => {
     const reader = vi.fn();
     if (typeof kind === "string") reader.mockResolvedValue({ accessDenied: true, status: 403 });
     else reader.mockRejectedValue(new ApiError(kind, {}));
-    vi.mocked(csrfFetch).mockResolvedValue(okResp());
+    vi.mocked(api.patch).mockResolvedValue(okResp());
     const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources, fetchJobStates: reader }));
     await act(async () => { await result.current.doAction("demo", "start"); });
     await act(async () => { await vi.advanceTimersByTimeAsync(16 * 60_000); });
     expect(reader).toHaveBeenCalledOnce();
-    expect(csrfFetch).toHaveBeenCalledOnce();
+    expect(api.patch).toHaveBeenCalledOnce();
     expect(result.current.pendingJobs).toEqual([]);
     expect(lastMessage()?.text).toContain("已停止跟踪");
     expect(addToast).toHaveBeenCalledTimes(2);
@@ -135,7 +129,7 @@ describe("useQuickServiceActions", () => {
 
   it("backs off a transient status failure and recovers without resubmitting", async () => {
     const reader = vi.fn().mockRejectedValueOnce(new ApiError(503, {})).mockResolvedValue([{ id: "test", status: "completed" }]);
-    vi.mocked(csrfFetch).mockResolvedValue(okResp());
+    vi.mocked(api.patch).mockResolvedValue(okResp());
     const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources, fetchJobStates: reader }));
     await act(async () => { await result.current.doAction("demo", "start"); });
     await act(async () => { await vi.advanceTimersByTimeAsync(7_499); });
@@ -145,11 +139,11 @@ describe("useQuickServiceActions", () => {
     expect(reader).toHaveBeenCalledTimes(2);
     expect(result.current.isBusy("demo")).toBe(false);
     expect(lastMessage()?.type).toBe("ok");
-    expect(csrfFetch).toHaveBeenCalledOnce();
+    expect(api.patch).toHaveBeenCalledOnce();
   });
 
   it("doInstall surfaces an error message on failure", async () => {
-    vi.mocked(csrfFetch).mockRejectedValue(new Error("镜像拉取失败"));
+    vi.mocked(api.post).mockRejectedValue(new Error("镜像拉取失败"));
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -166,7 +160,7 @@ describe("useQuickServiceActions", () => {
   });
 
   it("doAction 'start' queued produces a queued message and polls catalog until the worker settles", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue(okResp({ taskId: "job:start_1" }));
+    vi.mocked(api.patch).mockResolvedValue(okResp({ taskId: "job:start_1" }));
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -182,7 +176,7 @@ describe("useQuickServiceActions", () => {
   });
 
   it("doAction 'update' non-queued includes health and log details", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({
+    vi.mocked(api.patch).mockResolvedValue({
       success: true,
       queued: false,
       health: "healthy",
@@ -200,20 +194,16 @@ describe("useQuickServiceActions", () => {
   });
 
   it("doUninstall with deleteVolumes true surfaces the right queued text", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue(okResp({ taskId: "job:un_1" }));
+    vi.mocked(api.delete).mockResolvedValue(okResp({ taskId: "job:un_1" }));
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
     await act(async () => {
       await result.current.doUninstall({ slug: "alist", deleteVolumes: true });
     });
-    expect(csrfFetch).toHaveBeenCalledWith(
-      "/api/quick-services/alist",
-      expect.objectContaining({
-        method: "DELETE",
-        body: JSON.stringify({ deleteVolumes: true, serverId: null }),
-      }),
-    );
+    expect(api.delete).toHaveBeenCalledWith("/api/quick-services/alist", {
+      body: JSON.stringify({ deleteVolumes: true, serverId: null }),
+    });
     expect(lastMessage()?.text).toMatch(/卸载并删除数据目录已排队/);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(8_100);
@@ -222,7 +212,7 @@ describe("useQuickServiceActions", () => {
   });
 
   it("doUninstall non-queued keeps the data directory", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true, queued: false });
+    vi.mocked(api.delete).mockResolvedValue({ success: true, queued: false });
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -233,7 +223,7 @@ describe("useQuickServiceActions", () => {
   });
 
   it("doSync flips syncing state and refreshes both sources and catalog", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true });
+    vi.mocked(api.patch).mockResolvedValue({ success: true });
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -252,7 +242,7 @@ describe("useQuickServiceActions", () => {
   });
 
   it("doToggleSource refreshes the catalog when disabling and when enabling", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true });
+    vi.mocked(api.patch).mockResolvedValue({ success: true });
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -262,7 +252,7 @@ describe("useQuickServiceActions", () => {
     expect(fetchSources).toHaveBeenCalledTimes(1);
     expect(fetchCatalog).toHaveBeenCalledTimes(1);
 
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true });
+    vi.mocked(api.patch).mockResolvedValue({ success: true });
     fetchSources.mockClear();
     fetchCatalog.mockClear();
     await act(async () => {
@@ -274,7 +264,7 @@ describe("useQuickServiceActions", () => {
   });
 
   it("doToggleSource on error says why", async () => {
-    vi.mocked(csrfFetch).mockRejectedValue(new Error("应用源不存在"));
+    vi.mocked(api.patch).mockRejectedValue(new Error("应用源不存在"));
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -284,7 +274,7 @@ describe("useQuickServiceActions", () => {
     expect(lastMessage()?.type).toBe("err");
     expect(lastMessage()?.text).toBe("应用源不存在");
 
-    vi.mocked(csrfFetch).mockRejectedValue({ status: 500 });
+    vi.mocked(api.patch).mockRejectedValue({ status: 500 });
     await act(async () => {
       await result.current.doToggleSource("src_1", true);
     });
@@ -293,7 +283,8 @@ describe("useQuickServiceActions", () => {
 
   it("puts a slug and a source id into the address as one segment", async () => {
     // Slugs come from third-party catalogs: "a/b?x" asked another route.
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true });
+    vi.mocked(api.patch).mockResolvedValue({ success: true });
+    vi.mocked(api.delete).mockResolvedValue({ success: true });
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -302,26 +293,22 @@ describe("useQuickServiceActions", () => {
       await result.current.doUninstall({ slug: "feed-a/b?x", deleteVolumes: false });
       await result.current.doDeleteSource("src 1&x");
     });
-    const addresses = vi.mocked(csrfFetch).mock.calls.map(([address]) => address);
-    expect(addresses).toEqual([
-      "/api/quick-services/feed-a%2Fb%3Fx",
+    expect(api.patch).toHaveBeenCalledWith("/api/quick-services/feed-a%2Fb%3Fx", expect.any(Object));
+    expect(vi.mocked(api.delete).mock.calls.map(([address]) => address)).toEqual([
       "/api/quick-services/feed-a%2Fb%3Fx",
       "/api/app-sources?sourceId=src%201%26x",
     ]);
   });
 
   it("doDeleteSource refreshes both sources and catalog on success", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true });
+    vi.mocked(api.delete).mockResolvedValue({ success: true });
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
     await act(async () => {
       await result.current.doDeleteSource("src_1");
     });
-    expect(csrfFetch).toHaveBeenCalledWith(
-      "/api/app-sources?sourceId=src_1",
-      expect.objectContaining({ method: "DELETE" }),
-    );
+    expect(api.delete).toHaveBeenCalledWith("/api/app-sources?sourceId=src_1");
     expect(fetchSources).toHaveBeenCalledTimes(1);
     expect(fetchCatalog).toHaveBeenCalledTimes(1);
     expect(lastMessage()?.text).toBe("源已删除");
@@ -339,12 +326,12 @@ describe("useQuickServiceActions", () => {
         type: "json",
       });
     });
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.post).not.toHaveBeenCalled();
     expect(lastMessage()?.text).toMatch(/请先填写完整的源信息/);
   });
 
   it("doAddSource happy path trims and posts", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true });
+    vi.mocked(api.post).mockResolvedValue({ success: true });
     const { result } = renderHook(() =>
       useQuickServiceActions({ fetchCatalog, fetchSources }),
     );
@@ -356,24 +343,18 @@ describe("useQuickServiceActions", () => {
         type: "linuxserver",
       });
     });
-    expect(csrfFetch).toHaveBeenCalledWith(
-      "/api/app-sources",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          name: "linuxserver",
-          displayName: "LinuxServer.io",
-          url: "https://example.com/apps.json",
-          type: "linuxserver",
-        }),
-      }),
-    );
+    expect(api.post).toHaveBeenCalledWith("/api/app-sources", {
+      name: "linuxserver",
+      displayName: "LinuxServer.io",
+      url: "https://example.com/apps.json",
+      type: "linuxserver",
+    });
     expect(lastMessage()?.text).toBe("应用源已添加");
   });
 
   it("refreshes the catalog when a source is re-enabled, not only when disabled", async () => {
     // Re-enabling a synced source left its apps out of the catalog until reload.
-    vi.mocked(csrfFetch).mockResolvedValue({});
+    vi.mocked(api.patch).mockResolvedValue({});
     const { result } = renderHook(() => useQuickServiceActions({ fetchCatalog, fetchSources }));
     await act(async () => {
       await result.current.doToggleSource("src-1", true);

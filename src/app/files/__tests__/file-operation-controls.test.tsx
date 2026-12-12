@@ -3,12 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn(), toast: vi.fn() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.fetch }));
-vi.mock("@/lib/http/api-client", async (importOriginal) => {
-	const actual = await importOriginal<typeof import("@/lib/http/api-client")>();
-	return { ...actual, api: { ...actual.api, get: mocks.fetch } };
-});
+const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), toast: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: vi.fn() } }));
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),
 	useToast: () => ({ addToast: mocks.toast }),
@@ -29,24 +25,24 @@ function renderTasks() {
 describe("FileOperationTasks", () => {
 	beforeEach(() => {
 		vi.useFakeTimers();
-		mocks.fetch.mockReset();
+		mocks.get.mockReset();
+		mocks.post.mockReset().mockResolvedValue({ id: "job_1" });
 		mocks.toast.mockReset();
 	});
 	afterEach(() => vi.useRealTimers());
 
 	it("stays quiet until a job is submitted, then reports it without opening the list", async () => {
-		mocks.fetch
+		mocks.get
 			// The look on mount for jobs still running from before a reload: none, so no polling follows.
 			.mockResolvedValueOnce({ jobs: [job("COMPLETED", { id: "old" })] })
-			.mockResolvedValueOnce({ id: "job_1" })
 			.mockResolvedValueOnce({ jobs: [job("RUNNING")] })
 			.mockResolvedValueOnce({ jobs: [job("COMPLETED", { result: { items: [{ id: "a", state: "success" }, { id: "b", state: "success" }] } })] });
 		renderTasks();
 		await act(async () => {
 			await vi.advanceTimersByTimeAsync(5000);
 		});
-		expect(mocks.fetch).toHaveBeenCalledOnce();
-		expect(mocks.fetch).toHaveBeenCalledWith("/api/files/operations", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+		expect(mocks.get).toHaveBeenCalledOnce();
+		expect(mocks.get).toHaveBeenCalledWith("/api/files/operations", expect.objectContaining({ signal: expect.any(AbortSignal) }));
 		const completed = vi.fn();
 		window.addEventListener("file-operation-completed", completed);
 
@@ -65,9 +61,8 @@ describe("FileOperationTasks", () => {
 	});
 
 	it("warns when a watched job finished with failed items, even if it finished before the first poll", async () => {
-		mocks.fetch
+		mocks.get
 			.mockResolvedValueOnce({ jobs: [] })
-			.mockResolvedValueOnce({ id: "job_1" })
 			.mockResolvedValueOnce({ jobs: [job("COMPLETED", { result: { items: [{ id: "a", state: "error", error: "exists" }] } })] });
 		renderTasks();
 		await act(async () => {
@@ -79,7 +74,7 @@ describe("FileOperationTasks", () => {
 
 	it("keeps watching a job that was still running when the page was reloaded", async () => {
 		// S3-2: the badge, the completion notice and the listing refresh were lost on a reload.
-		mocks.fetch
+		mocks.get
 			.mockResolvedValueOnce({ jobs: [job("RUNNING"), job("COMPLETED", { id: "old" })] })
 			.mockResolvedValueOnce({ jobs: [job("RUNNING"), job("COMPLETED", { id: "old" })] })
 			.mockResolvedValue({ jobs: [job("COMPLETED"), job("COMPLETED", { id: "old" })] });
@@ -102,7 +97,7 @@ describe("FileOperationTasks", () => {
 	});
 
 	it("does not toast old history and opens the list on request", async () => {
-		mocks.fetch.mockResolvedValue({ jobs: [job("FAILED", { id: "old" })] });
+		mocks.get.mockResolvedValue({ jobs: [job("FAILED", { id: "old" })] });
 		renderTasks();
 		fireEvent.click(screen.getByRole("button", { name: "tasks 0" }));
 		await act(async () => {
@@ -114,12 +109,11 @@ describe("FileOperationTasks", () => {
 
 	it("supersedes a slow initial read on submission and stops after reporting the terminal result", async () => {
 		let restore!: (result: unknown) => void;
-		mocks.fetch.mockImplementationOnce(() => new Promise((resolve) => { restore = resolve; }))
-			.mockResolvedValueOnce({ id: "job_1" })
+		mocks.get.mockImplementationOnce(() => new Promise((resolve) => { restore = resolve; }))
 			.mockResolvedValueOnce({ jobs: [job("COMPLETED")] });
 		renderTasks();
-		expect(mocks.fetch).toHaveBeenCalledOnce();
-		const signal = mocks.fetch.mock.calls[0]![1].signal;
+		expect(mocks.get).toHaveBeenCalledOnce();
+		const signal = mocks.get.mock.calls[0]![1].signal;
 		await act(async () => {
 			await submitFileOperation({ action: "move", fileEntryIds: ["a", "b"], targetDir: "docs", policy: "skip" });
 		});
@@ -128,7 +122,8 @@ describe("FileOperationTasks", () => {
 			restore({ jobs: [job("RUNNING")] });
 			await vi.advanceTimersByTimeAsync(10_000);
 		});
-		expect(mocks.fetch).toHaveBeenCalledTimes(3);
+		expect(mocks.get).toHaveBeenCalledTimes(2);
+		expect(mocks.post).toHaveBeenCalledOnce();
 		expect(mocks.toast).toHaveBeenCalledOnce();
 		expect(screen.getByRole("button", { name: "tasks 0" })).toBeInTheDocument();
 	});

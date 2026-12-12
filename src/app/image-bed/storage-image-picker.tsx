@@ -6,7 +6,7 @@ import { ActionButton } from "@/components/action-button";
 import { ChevronRight, Folder, ImageIcon } from "@/components/icons";
 import { EmptyState } from "@/components/page-shell";
 import { Notice, Spinner } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { IMAGE_EXTENSIONS } from "@/lib/storage/mime-constants";
 import { cn } from "@/lib/ui/cn";
@@ -72,7 +72,7 @@ export function StorageImagePicker({
 		setLoading(true);
 		setError(null);
 		try {
-			const data = await csrfFetch<Listing>(`/api/files/list?${params}`, { signal });
+			const data = await api.get<Listing>(`/api/files/list?${params}`, { signal });
 			if (!signal.aborted) setListing(data);
 		} catch (cause) {
 			if (!signal.aborted) setError(getErrorMessage(cause, t("imageBedPage.picker.loadFailed")));

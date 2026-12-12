@@ -73,12 +73,10 @@ function makeLogWithAction(id = "log-1"): AiOpsLogRecord {
 	};
 }
 
-const csrfFetch = vi.fn();
 const addToast = vi.fn();
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: (...args: unknown[]) => csrfFetch(...args),
-}));
+const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 
 // P-NEW-CA: ai-ops-page-client uses useToast() for scan/action feedback.
 // We don't exercise the toast UI in this audit — just suppress the
@@ -98,7 +96,9 @@ const header = { title: "AI 运维" };
 
 describe("AiOpsPageClient conditional render audit", () => {
 	beforeEach(() => {
-		csrfFetch.mockReset();
+		api.get.mockReset();
+		api.post.mockReset();
+		api.patch.mockReset();
 	});
 	afterEach(() => {
 		vi.clearAllMocks();
@@ -133,8 +133,8 @@ describe("AiOpsPageClient conditional render audit", () => {
 			const finished = makeLogWithAction("log-new");
 			const running: AiOpsLogRecord = { ...finished, status: "running" };
 			let listReads = 0;
-			csrfFetch.mockImplementation(async (url: string) => {
-				if (url === "/api/ai/ops/scan") return { triggered: true, queued: true, latestLog: null };
+			api.post.mockResolvedValue({ triggered: true, queued: true, latestLog: null });
+			api.get.mockImplementation(async (url: string) => {
 				if (url.startsWith("/api/ai/ops/logs")) {
 					listReads += 1;
 					const logs = listReads === 1 ? [] : listReads === 2 ? [running] : [finished];
@@ -287,7 +287,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 
 	it("loads the next history page from the API", async () => {
 		const user = userEvent.setup();
-		csrfFetch.mockImplementation(async (input: string) => {
+		api.get.mockImplementation(async (input: string) => {
 			if (input.startsWith("/api/ai/ops/logs?")) {
 				return { logs: [makeLogWithAction("log-21")], total: 21, hasMore: false };
 			}
@@ -309,7 +309,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 
 		await user.click(screen.getByRole("button", { name: "下一页" }));
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith(expect.stringContaining("offset=20"));
+			expect(api.get).toHaveBeenCalledWith(expect.stringContaining("offset=20"));
 			expect(screen.getByText("显示 21–21，共 21 条")).toBeInTheDocument();
 		});
 	});
@@ -318,12 +318,15 @@ describe("AiOpsPageClient conditional render audit", () => {
 	it("says why a request failed in the server's words", async () => {
 		const user = userEvent.setup();
 		const refuse = (message: string) => Promise.reject(Object.assign(new Error(message), { name: "ApiError", status: 403 }));
-		csrfFetch.mockImplementation((url: string, init?: { method?: string }) => {
+		api.post.mockImplementation((url: string) => {
 			if (url === "/api/ai/ops/scan") return refuse("AI 运维尚未配置模型提供方");
-			if (url === "/api/ai/ops/settings") return refuse("自主模式需要管理员权限");
 			if (url.endsWith("/execute")) return refuse("该推荐项已执行过");
+			return refuse("unexpected");
+		});
+		api.patch.mockImplementation(() => refuse("自主模式需要管理员权限"));
+		api.get.mockImplementation((url: string) => {
 			if (url.startsWith("/api/ai/ops/logs?")) return refuse("缺少权限：ai:use");
-			return init?.method ? refuse("unexpected") : Promise.resolve({ summary: initialSummary });
+			return Promise.resolve({ summary: initialSummary });
 		});
 		render(
 			<AiOpsPageClient
@@ -355,7 +358,9 @@ describe("AiOpsPageClient conditional render audit", () => {
 	it("names a provider chosen by another administrator and sends it only when it is changed", async () => {
 		// It was listed by its id, and sent back with every save, which the server refused as "not yours".
 		const user = userEvent.setup();
-		csrfFetch.mockImplementation(async (_url: string, init?: { body?: string }) => ({ mode: "autonomous", providerId: "prov-other", scanScheduleHour: 3, ...(init?.body ? JSON.parse(init.body) : {}) }));
+		api.patch.mockImplementation(async (_url: string, body: Record<string, unknown>) => ({
+			mode: "autonomous", providerId: "prov-other", scanScheduleHour: 3, ...body,
+		}));
 		render(
 			<AiOpsPageClient
 				header={header}
@@ -376,11 +381,11 @@ describe("AiOpsPageClient conditional render audit", () => {
 
 		await user.selectOptions(screen.getByRole("combobox", { name: "运行模式" }), "autonomous");
 		await user.click(screen.getByRole("button", { name: "保存" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/ai/ops/settings", expect.objectContaining({ body: JSON.stringify({ mode: "autonomous" }) })));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/ai/ops/settings", { mode: "autonomous" }));
 
 		await user.selectOptions(provider, "prov-mine");
 		await user.click(screen.getByRole("button", { name: "保存" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenLastCalledWith("/api/ai/ops/settings", expect.objectContaining({ body: JSON.stringify({ mode: "autonomous", providerId: "prov-mine" }) })));
+		await waitFor(() => expect(api.patch).toHaveBeenLastCalledWith("/api/ai/ops/settings", { mode: "autonomous", providerId: "prov-mine" }));
 	});
 
 	it("tells a reader which provider is configured by its name, and when it is gone", () => {
@@ -409,7 +414,7 @@ describe("AiOpsPageClient conditional render audit", () => {
 		const errorLog = { ...makeLogWithAction("log-error"), status: "error" as const };
 		let releaseOk: () => void = () => undefined;
 		const json = (body: unknown) => body;
-		csrfFetch.mockImplementation((url: string) => {
+		api.get.mockImplementation((url: string) => {
 			if (url.startsWith("/api/ai/ops/summary")) return Promise.resolve(json({ summary: initialSummary }));
 			if (url.includes("status=ok")) return new Promise((resolve) => { releaseOk = () => resolve(json({ logs: [okLog], total: 1, hasMore: false })); });
 			return Promise.resolve(json({ logs: [errorLog], total: 1, hasMore: false }));

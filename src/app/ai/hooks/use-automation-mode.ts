@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { clampFullAutoTtlMinutes } from "@/lib/ai/execution-mode-limits";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ToastFn } from "@/components/toast-provider";
@@ -122,11 +122,7 @@ export function useAutomationMode({
 			}
 			// A mode means nothing with the server tools off: choosing one turns them on.
 			if (!activeConv.hostingEnabled) body.hostingEnabled = true;
-			const data = await csrfFetch<{ conversation?: ConvItem }>(`/api/ai/conversations/${activeConv.id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(body),
-			});
+			const data = await api.patch<{ conversation?: ConvItem }>(`/api/ai/conversations/${activeConv.id}`, body);
 			if (data?.conversation) onConversationUpdated(data.conversation);
 			return true;
 		} catch (error) {

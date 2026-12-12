@@ -3,14 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CreateTicketForm } from "../create-ticket-form";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
 const refresh = vi.fn();
 const addToast = vi.fn();
 const onClose = vi.fn();
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 vi.mock("@/components/toast-provider", () => ({ useToast: () => ({ addToast }) }));
 vi.mock("@/lib/i18n/use-locale", async () => {
   const translations = await import("@/lib/i18n/translations");
@@ -20,7 +20,7 @@ vi.mock("@/lib/i18n/use-locale", async () => {
 describe("CreateTicketForm", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(csrfFetch).mockResolvedValue(undefined);
+    vi.mocked(api.post).mockResolvedValue(undefined);
   });
 
   it("submits the selected category to the ticket API", async () => {
@@ -32,8 +32,8 @@ describe("CreateTicketForm", () => {
     await user.type(screen.getByLabelText("Description"), "Latency exceeds the SLO");
     await user.click(screen.getByRole("button", { name: "Submit ticket" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledTimes(1));
-    expect(JSON.parse(String(vi.mocked(csrfFetch).mock.calls[0]?.[1]?.body))).toMatchObject({
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.post).mock.calls[0]?.[1]).toMatchObject({
       subject: "API latency",
       category: "incident",
       description: "Latency exceeds the SLO",
@@ -44,7 +44,7 @@ describe("CreateTicketForm", () => {
     // React clears the fields of a form whose action has answered, a refusal included: the description, the
     // category and the priority were gone, with only "Failed to create" left to read.
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("Too many tickets were opened in the last hour"));
+    vi.mocked(api.post).mockRejectedValueOnce(new Error("Too many tickets were opened in the last hour"));
     render(<CreateTicketForm onClose={onClose} />);
 
     await user.type(screen.getByLabelText("Title"), "API latency");

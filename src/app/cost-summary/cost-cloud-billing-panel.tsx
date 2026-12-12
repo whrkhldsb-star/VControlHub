@@ -6,7 +6,7 @@ import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { EmptyState } from "@/components/page-shell";
 import { Badge, FormField, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import type {
 	CloudBillingAccountConfig,
 	CloudBillingAccountRecord,
@@ -115,9 +115,7 @@ export function CostCloudBillingPanel({
 	const formRef = useRef<HTMLFormElement>(null);
 
 	const reload = useCallback(async () => {
-		const data = (await csrfFetch("/api/cost/billing-accounts")) as {
-			accounts?: CloudBillingAccountRecord[];
-		};
+		const data = await api.get<{ accounts?: CloudBillingAccountRecord[] }>("/api/cost/billing-accounts");
 		if (Array.isArray(data.accounts)) setAccounts(data.accounts);
 	}, []);
 
@@ -162,11 +160,7 @@ export function CostCloudBillingPanel({
 			}
 			setSubmitting(true);
 			try {
-				await csrfFetch(`/api/cost/billing-accounts/${editing.id}`, {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(changes),
-				});
+				await api.patch(`/api/cost/billing-accounts/${editing.id}`, changes);
 				const name = form.name.trim();
 				closeEdit();
 				await reload();
@@ -188,11 +182,7 @@ export function CostCloudBillingPanel({
 				credentials: {},
 				config: configOf(form),
 			};
-			await csrfFetch("/api/cost/billing-accounts", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(body),
-			});
+			await api.post("/api/cost/billing-accounts", body);
 			// Clear only what was sent: the fields stay editable while saving,
 			// and a next account typed meanwhile used to be wiped here.
 			setForm((c) => ({
@@ -214,11 +204,7 @@ export function CostCloudBillingPanel({
 	const toggle = async (account: CloudBillingAccountRecord) => {
 		setTogglingId(account.id);
 		try {
-			await csrfFetch(`/api/cost/billing-accounts/${account.id}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ enabled: !account.enabled }),
-			});
+			await api.patch(`/api/cost/billing-accounts/${account.id}`, { enabled: !account.enabled });
 			await reload();
 			addToast("success", t(account.enabled ? "costPage.billing.disabledToast" : "costPage.billing.enabledToast", { name: account.name }));
 		} catch (error) {
@@ -233,7 +219,7 @@ export function CostCloudBillingPanel({
 		setBusy(true);
 		setDeleteError(null);
 		try {
-			await csrfFetch(`/api/cost/billing-accounts/${pendingDelete.id}`, { method: "DELETE" });
+			await api.delete(`/api/cost/billing-accounts/${pendingDelete.id}`);
 			if (editing?.id === pendingDelete.id) closeEdit();
 			setPendingDelete(null);
 			await reload();
@@ -248,13 +234,12 @@ export function CostCloudBillingPanel({
 	const sync = async (id: string, billingMonth = month, confirmed = false) => {
 		setSyncingId(id);
 		try {
-			const data = (await csrfFetch(`/api/cost/billing-accounts/${id}/sync`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ month: billingMonth, ...(confirmed && { confirmLegacyDuplicates: true }) }),
-			})) as {
+			const data = await api.post<{
 				result: { imported: number; skipped: number; warnings?: string[] };
-			};
+			}>(`/api/cost/billing-accounts/${id}/sync`, {
+				month: billingMonth,
+				...(confirmed && { confirmLegacyDuplicates: true }),
+			});
 			await reload();
 			const summary = t("costPage.billing.syncDone", { imported: data.result.imported, skipped: data.result.skipped });
 			const warnings = data.result.warnings ?? [];

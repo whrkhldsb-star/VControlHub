@@ -2,9 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/provider";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() } }));
 
 vi.mock("@/lib/auth/server-session", () => ({
   getCurrentSession: vi.fn().mockResolvedValue({ userId: "u_1", username: "admin", roles: ["admin"] }),
@@ -128,16 +126,16 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import Home from "../page";
 
-const csrfFetchMock = vi.mocked(csrfFetch);
+const getMock = vi.mocked(api.get);
 
 describe("Home", () => {
   beforeEach(() => {
     window.localStorage.clear();
-    csrfFetchMock.mockReset();
-    csrfFetchMock.mockImplementation(async (url) => {
+    getMock.mockReset();
+    getMock.mockImplementation(async (url) => {
       if (String(url) === "/api/preferences") {
         return {
           dashboardWidgets: ["server-status", "quick-links", "analytics", "audit-log"],
@@ -165,7 +163,7 @@ describe("Home", () => {
     expect(screen.getAllByText("远程下载").length).toBeGreaterThan(0);
     expect(screen.getAllByText("审批中心").length).toBeGreaterThan(0);
     expect(screen.getByText("最近审批活动")).toBeInTheDocument();
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
     expect(screen.getByText("最近操作日志")).toBeInTheDocument();
     expect(screen.getByText("server.updated")).toBeInTheDocument();
     expect(screen.getByText("2026/05/27 16:30:00")).toBeInTheDocument();

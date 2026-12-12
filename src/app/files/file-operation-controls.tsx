@@ -8,7 +8,6 @@ import { EmptyState } from "@/components/page-shell";
 import { ActionButton } from "@/components/action-button";
 import { IconButton, Notice } from "@/components/ui-primitives";
 import { useToast } from "@/components/toast-provider";
-import { csrfFetch } from "@/lib/auth/csrf-client";
 import { api } from "@/lib/http/api-client";
 import { useResourcePolling } from "@/lib/http/use-resource-polling";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -22,10 +21,7 @@ export async function submitFileOperation(
   input: Omit<FileOperationInput, "requestId">,
   requestId = randomId(),
 ) {
-  const result = await csrfFetch<{ id: string }>("/api/files/operations", {
-    method: "POST",
-    body: JSON.stringify({ ...input, requestId }),
-  });
+  const result = await api.post<{ id: string }>("/api/files/operations", { ...input, requestId });
   window.dispatchEvent(new CustomEvent("file-operations-changed", { detail: { id: result.id } }));
   return result;
 }
@@ -152,7 +148,7 @@ export function FileOperationTasks({ trigger }: {
                       onClick={async () => {
                         setBusy(job.id);
                         try {
-                          await csrfFetch("/api/files/operations", { method: "PATCH", body: JSON.stringify({ id: job.id }) });
+                          await api.patch("/api/files/operations", { id: job.id });
                         } catch (cause) {
                           setActionError(cause instanceof Error ? cause.message : t("filePreferences.failed"));
                         } finally {

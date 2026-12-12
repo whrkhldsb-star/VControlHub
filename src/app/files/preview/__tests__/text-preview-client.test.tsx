@@ -3,24 +3,25 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { TextPreviewClient } from "../text-preview-client";
 
 // The editor asks before losing an unsaved draft, which needs the router (it navigates once the user agrees).
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), put: vi.fn() }, apiRequest: vi.fn() }));
 
 describe("TextPreviewClient editable mode", () => {
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.get).mockReset();
+    vi.mocked(api.post).mockReset();
+    vi.mocked(api.put).mockReset();
+    vi.mocked(apiRequest).mockReset();
   });
 
   it("requires diff review confirmation before saving edited file content", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.get)
       .mockResolvedValueOnce({
         draft: {
           content: "alpha\nbeta\n",
@@ -28,16 +29,16 @@ describe("TextPreviewClient editable mode", () => {
           updatedAt: "2026-06-08T01:02:03.000Z",
           lastModifiedMs: 1780880523000,
         },
-      })
-      .mockResolvedValueOnce({
-        success: true,
-        file: {
-          byteSize: 17,
-          previousByteSize: 11,
-          updatedAt: "2026-06-08T01:03:03.000Z",
-          lastModifiedMs: 1780880583000,
-        },
       });
+    vi.mocked(api.put).mockResolvedValueOnce({
+      success: true,
+      file: {
+        byteSize: 17,
+        previousByteSize: 11,
+        updatedAt: "2026-06-08T01:03:03.000Z",
+        lastModifiedMs: 1780880583000,
+      },
+    });
 
     render(<TextPreviewClient href="/download/readme.txt" name="readme.txt" fileEntryId="file_1" editable />);
 
@@ -53,18 +54,16 @@ describe("TextPreviewClient editable mode", () => {
     expect(dialog).toHaveTextContent("L2 · 修改");
     expect(dialog).toHaveTextContent("- beta");
     expect(dialog).toHaveTextContent("+ gamma");
-    expect(csrfFetch).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledOnce();
+    expect(api.put).not.toHaveBeenCalled();
 
     await actor.click(screen.getByRole("button", { name: "确认保存" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/files/editable/file_1", expect.objectContaining({
-      method: "PUT",
-      body: JSON.stringify({
-        content: "alpha\ngamma\ndelta\n",
-        expectedUpdatedAt: "2026-06-08T01:02:03.000Z",
-        expectedLastModifiedMs: 1780880523000,
-      }),
-    })));
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/files/editable/file_1", {
+      content: "alpha\ngamma\ndelta\n",
+      expectedUpdatedAt: "2026-06-08T01:02:03.000Z",
+      expectedLastModifiedMs: 1780880523000,
+    }));
     expect(await screen.findByRole("status")).toHaveTextContent("已保存 17 B");
     expect(screen.queryByRole("dialog", { name: "保存前差异预览" })).not.toBeInTheDocument();
   });
@@ -72,7 +71,7 @@ describe("TextPreviewClient editable mode", () => {
   it("asks before throwing an unsaved draft away: cancelling the edit, then leaving by a link", async () => {
     // The editor had no guard at all: Cancel, a link, Back or a reload discarded the draft silently.
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ draft: { content: "alpha\nbeta\n", byteSize: 11, updatedAt: "2026-06-08T01:02:03.000Z", lastModifiedMs: 1 } });
+    vi.mocked(api.get).mockResolvedValueOnce({ draft: { content: "alpha\nbeta\n", byteSize: 11, updatedAt: "2026-06-08T01:02:03.000Z", lastModifiedMs: 1 } });
     render(<><a href="/files">返回文件</a><TextPreviewClient href="/download/readme.txt" name="readme.txt" fileEntryId="file_1" editable /></>);
     await screen.findByText("可在线编辑 · 保存前可确认差异");
 
@@ -92,7 +91,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("surfaces stale draft conflicts without closing the editor", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.get)
       .mockResolvedValueOnce({
         draft: {
           content: "alpha\nbeta\n",
@@ -100,8 +99,8 @@ describe("TextPreviewClient editable mode", () => {
           updatedAt: "2026-06-08T01:02:03.000Z",
           lastModifiedMs: 1780880523000,
         },
-      })
-      .mockRejectedValueOnce(new Error("文件内容已在磁盘上发生变化，请重新加载后再保存"));
+      });
+    vi.mocked(api.put).mockRejectedValueOnce(new Error("文件内容已在磁盘上发生变化，请重新加载后再保存"));
 
     render(<TextPreviewClient href="/download/readme.txt" name="readme.txt" fileEntryId="file_1" editable />);
 
@@ -119,7 +118,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("routes SFTP save through /api/storage/sftp-ops when driver is SFTP and exposes nodeId/relativePath", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.post)
       .mockResolvedValueOnce({
         draft: {
           content: "alpha\nbeta\n",
@@ -143,16 +142,10 @@ describe("TextPreviewClient editable mode", () => {
     );
 
     expect(await screen.findByText("可在线编辑 · 保存前可确认差异")).toBeInTheDocument();
-    expect(csrfFetch).toHaveBeenCalledWith(
+    expect(api.post).toHaveBeenCalledWith(
       "/api/storage/sftp-ops",
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({
-          action: "read",
-          nodeId: "node_1",
-          path: "etc/app.conf",
-        }),
-      }),
+      { action: "read", nodeId: "node_1", path: "etc/app.conf" },
+      { signal: expect.any(AbortSignal) },
     );
     await actor.click(screen.getByRole("button", { name: "编辑" }));
     fireEvent.change(screen.getByRole("textbox", { name: "在线编辑文件内容" }), {
@@ -164,25 +157,19 @@ describe("TextPreviewClient editable mode", () => {
     await actor.click(screen.getByRole("button", { name: "确认保存" }));
 
     await waitFor(() =>
-      expect(csrfFetch).toHaveBeenCalledWith(
-        "/api/storage/sftp-ops",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({
-            action: "write",
-            nodeId: "node_1",
-            path: "etc/app.conf",
-            content: "alpha\ngamma\ndelta\n",
-          }),
-        }),
-      ),
+      expect(api.post).toHaveBeenCalledWith("/api/storage/sftp-ops", {
+        action: "write",
+        nodeId: "node_1",
+        path: "etc/app.conf",
+        content: "alpha\ngamma\ndelta\n",
+      }),
     );
     expect(await screen.findByRole("status")).toHaveTextContent("已保存 18 B");
   });
 
   it("surfaces SFTP save errors without closing the editor", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.post)
       .mockResolvedValueOnce({
         draft: {
           content: "alpha\nbeta\n",
@@ -221,7 +208,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("shows visible labels for search and line jump controls", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValue({
+    vi.mocked(apiRequest).mockResolvedValue({
       ok: true,
       text: async () => "alpha\nbeta\ngamma\n",
     });
@@ -252,7 +239,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("exposes a '保存并重载 <unit>' button when SFTP driver + serverId + reloadUnit are supplied", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.post).mockResolvedValueOnce({
       draft: {
         content: "user www-data;\n",
         byteSize: 15,
@@ -289,7 +276,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("save + reload flow: writes draft then calls /api/servers/[serverId]/reload and surfaces success", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.post)
       .mockResolvedValueOnce({
         draft: {
           content: "user www-data;\n",
@@ -324,13 +311,7 @@ describe("TextPreviewClient editable mode", () => {
     await actor.click(screen.getByRole("button", { name: "保存并重载 nginx" }));
 
     await waitFor(() =>
-      expect(csrfFetch).toHaveBeenCalledWith(
-        "/api/servers/srv_1/reload",
-        expect.objectContaining({
-          method: "POST",
-          body: JSON.stringify({ kind: "systemd", unit: "nginx" }),
-        }),
-      ),
+      expect(api.post).toHaveBeenCalledWith("/api/servers/srv_1/reload", { kind: "systemd", unit: "nginx" }),
     );
     const status = await screen.findByRole("status");
     expect(status).toHaveTextContent("已保存 42 B · 服务已重载");
@@ -341,7 +322,7 @@ describe("TextPreviewClient editable mode", () => {
     // The file list links compose.yaml with reloadKind=compose and no unit;
     // the button needed a unit and never showed.
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.post)
       .mockResolvedValueOnce({ draft: { content: "services: {}\n", byteSize: 13, updatedAt: "2026-06-15T01:00:00.000Z", lastModifiedMs: 1780999200000 } })
       .mockResolvedValueOnce({ success: true, byteSize: 20 })
       .mockResolvedValueOnce({ success: true, exitCode: 0, stdout: "", stderr: "" });
@@ -366,18 +347,18 @@ describe("TextPreviewClient editable mode", () => {
     await actor.click(screen.getByRole("button", { name: "保存并更新 Compose 项目" }));
 
     await waitFor(() =>
-      expect(csrfFetch).toHaveBeenCalledWith(
+      expect(api.post).toHaveBeenCalledWith(
         "/api/servers/srv_1/reload",
         // The node's own path travels; the server resolves it against the node's root (/apps/web was never a directory
         // on a server whose node is rooted at /root/drive).
-        expect.objectContaining({ method: "POST", body: JSON.stringify({ kind: "compose", composeFile: { storageNodeId: "node_1", relativePath: "apps/web/compose.yaml" } }) }),
+        { kind: "compose", composeFile: { storageNodeId: "node_1", relativePath: "apps/web/compose.yaml" } },
       ),
     );
   });
 
   it("save + reload flow: shows reload stderr without closing editor when systemctl exits non-zero", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.post)
       .mockResolvedValueOnce({
         draft: {
           content: "user www-data;\n",
@@ -424,7 +405,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("renders a synchronized line number gutter while the editor is open", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       draft: {
         content: "alpha\nbeta\ngamma\n",
         byteSize: 17,
@@ -444,7 +425,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("opens the in-editor find bar, counts matches, and lets users cycle through them", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       draft: {
         content: "alpha\nbeta alpha\nbeta\n",
         byteSize: 22,
@@ -491,7 +472,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("closes the find bar and reports no match for an unknown query", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       draft: {
         content: "alpha\nbeta\n",
         byteSize: 11,
@@ -517,7 +498,7 @@ describe("TextPreviewClient editable mode", () => {
 
   it("indents the current line when Tab is pressed and unindents with Shift+Tab", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({
+    vi.mocked(api.get).mockResolvedValueOnce({
       draft: {
         content: "alpha\nbeta\n",
         byteSize: 11,
@@ -548,7 +529,7 @@ describe("TextPreviewClient editable mode", () => {
     // Tab moves between candidates and Escape drops them: the editor indented the line under the composition and
     // closed its find bar instead.
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ draft: { content: "alpha\nbeta\n", updatedAt: "2026-05-06T00:00:00.000Z", lastModifiedMs: 1 } });
+    vi.mocked(api.get).mockResolvedValueOnce({ draft: { content: "alpha\nbeta\n", updatedAt: "2026-05-06T00:00:00.000Z", lastModifiedMs: 1 } });
     render(<TextPreviewClient href="/download/notes.txt" name="notes.txt" fileEntryId="file_1" editable />);
     await actor.click(await screen.findByRole("button", { name: "编辑" }));
     const editor = await screen.findByRole("textbox", { name: "在线编辑文件内容" }) as HTMLTextAreaElement;
@@ -568,9 +549,9 @@ describe("TextPreviewClient editable mode", () => {
   });
 
   it("shows a file the edit API refuses as too large read-only, instead of an error (a log could only be downloaded)", async () => {
-    vi.mocked(csrfFetch)
-      .mockRejectedValueOnce(new ApiError(400, { code: "VALIDATION_FAILED", message: "too large" }))
-      .mockResolvedValueOnce(new Response("first line\nsecond line\n"));
+    vi.mocked(api.get)
+      .mockRejectedValueOnce(new ApiError(400, { code: "VALIDATION_FAILED", message: "too large" }));
+    vi.mocked(apiRequest).mockResolvedValueOnce(new Response("first line\nsecond line\n"));
 
     render(<TextPreviewClient href="/download/big.log" name="big.log" fileEntryId="file_9" editable />);
 
@@ -578,14 +559,15 @@ describe("TextPreviewClient editable mode", () => {
     expect(screen.getByText("文件超过在线编辑的大小上限，已改为只读预览；需要修改请下载后编辑。")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "编辑" })).not.toBeInTheDocument();
     expect(screen.queryByText("可在线编辑 · 保存前可确认差异")).not.toBeInTheDocument();
-    expect(csrfFetch).toHaveBeenNthCalledWith(1, "/api/files/editable/file_9", expect.anything());
-    expect(csrfFetch).toHaveBeenNthCalledWith(2, "/download/big.log", expect.objectContaining({ raw: true }));
+    expect(api.get).toHaveBeenCalledWith("/api/files/editable/file_9", expect.anything());
+    expect(apiRequest).toHaveBeenCalledWith("/download/big.log", expect.objectContaining({ raw: true }));
+    expect(api.get).toHaveBeenCalledBefore(vi.mocked(apiRequest));
   });
 
   it("falls back the same way for a remote file over the SFTP read limit (413)", async () => {
-    vi.mocked(csrfFetch)
-      .mockRejectedValueOnce(new ApiError(413, { error: "too large" }))
-      .mockResolvedValueOnce(new Response("remote line\n"));
+    vi.mocked(api.post)
+      .mockRejectedValueOnce(new ApiError(413, { error: "too large" }));
+    vi.mocked(apiRequest).mockResolvedValueOnce(new Response("remote line\n"));
 
     render(<TextPreviewClient href="/download/app.log" name="app.log" fileEntryId="file_8" editable driver="SFTP" nodeId="node_1" relativePath="logs/app.log" />);
 
@@ -595,23 +577,24 @@ describe("TextPreviewClient editable mode", () => {
 
   it("says why the server refused a read-only preview, and falls back to the status when it said nothing", async () => {
     // The download is read as it comes, so its refusal was shown as "加载失败：403" whatever the server answered.
-    vi.mocked(csrfFetch).mockResolvedValueOnce(new Response(JSON.stringify({ code: "FORBIDDEN", error: "Forbidden", message: "没有此存储节点或路径的访问授权" }), { status: 403 }));
+    vi.mocked(apiRequest).mockResolvedValueOnce(new Response(JSON.stringify({ code: "FORBIDDEN", error: "Forbidden", message: "没有此存储节点或路径的访问授权" }), { status: 403 }));
     const first = render(<TextPreviewClient href="/download/notes.txt" name="notes.txt" />);
     expect(await screen.findByText("没有此存储节点或路径的访问授权")).toBeInTheDocument();
     first.unmount();
 
-    vi.mocked(csrfFetch).mockResolvedValueOnce(new Response("<html>502 Bad Gateway</html>", { status: 502 }));
+    vi.mocked(apiRequest).mockResolvedValueOnce(new Response("<html>502 Bad Gateway</html>", { status: 502 }));
     render(<TextPreviewClient href="/download/notes.txt" name="notes.txt" />);
     expect(await screen.findByText("加载失败：502")).toBeInTheDocument();
     expect(screen.queryByText(/Bad Gateway/)).not.toBeInTheDocument();
   });
 
   it("still reports a real failure (no permission, server error) instead of quietly showing a read-only copy", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new ApiError(403, { code: "FORBIDDEN", message: "no access" }));
+    vi.mocked(api.get).mockRejectedValueOnce(new ApiError(403, { code: "FORBIDDEN", message: "no access" }));
 
     render(<TextPreviewClient href="/download/secret.txt" name="secret.txt" fileEntryId="file_7" editable />);
 
     expect(await screen.findByText("no access")).toBeInTheDocument();
-    expect(csrfFetch).toHaveBeenCalledTimes(1);
+    expect(api.get).toHaveBeenCalledOnce();
+    expect(apiRequest).not.toHaveBeenCalled();
   });
 });

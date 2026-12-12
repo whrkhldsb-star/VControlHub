@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useToast } from "@/components/toast-provider";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 
 import type { AlertIncident, AlertRule, TestDelivery } from "./alert-rule-types";
+
+type IncidentPage = { incidents?: AlertIncident[]; nextCursor?: string | null };
 
 /**
  * What a test send amounted to. "Succeeded" is only true when a channel took the message: a rule whose
@@ -105,7 +107,7 @@ export function useAlertRuleActions({
 			let after: string | null = null;
 			do {
 				const url: string = after ? "/api/alert-rules?after=" + encodeURIComponent(after) : "/api/alert-rules";
-				const page = await csrfFetch(url);
+				const page = await api.get<{ rules?: AlertRule[]; nextCursor?: string | null }>(url);
 				rules.push(...(page?.rules ?? []));
 				after = page?.nextCursor ?? null;
 			} while (after);
@@ -120,8 +122,8 @@ export function useAlertRuleActions({
 		if (!canViewIncidents) return;
 		setIncidentsLoading(true);
 		try {
-			const data = await csrfFetch("/api/alert-incidents");
-			setIncidents((data?.incidents ?? []) as AlertIncident[]);
+			const data = await api.get<IncidentPage>("/api/alert-incidents");
+			setIncidents(data?.incidents ?? []);
 			setIncidentsCursor(typeof data?.nextCursor === "string" ? data.nextCursor : null);
 			setIncidentsLoaded(true);
 		} catch (error) {
@@ -136,8 +138,8 @@ export function useAlertRuleActions({
 		if (!canViewIncidents || !incidentsCursor || incidentsLoadingMore) return;
 		setIncidentsLoadingMore(true);
 		try {
-			const data = await csrfFetch(`/api/alert-incidents?cursor=${encodeURIComponent(incidentsCursor)}`);
-			const next = (data?.incidents ?? []) as AlertIncident[];
+			const data = await api.get<IncidentPage>(`/api/alert-incidents?cursor=${encodeURIComponent(incidentsCursor)}`);
+			const next = data?.incidents ?? [];
 			setIncidents((current) => {
 				const seen = new Set(current.map((incident) => incident.id));
 				return [...current, ...next.filter((incident) => !seen.has(incident.id))];
@@ -162,11 +164,7 @@ export function useAlertRuleActions({
 			// A failure of an earlier action is not news about this one.
 			setActionError(null);
 			try {
-				await csrfFetch("/api/alert-incidents", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ incidentId, openedAt }),
-				});
+				await api.post("/api/alert-incidents", { incidentId, openedAt });
 				addToast("success", t("alertRulesPage.incidents.acked"));
 				await loadIncidents();
 			} catch (error) {
@@ -185,11 +183,7 @@ export function useAlertRuleActions({
 			// As for an acknowledgement: an earlier failure is not news about this action.
 			setActionError(null);
 			try {
-				await csrfFetch("/api/alert-incidents", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ incidentId, openedAt, action: "resolve" }),
-				});
+				await api.post("/api/alert-incidents", { incidentId, openedAt, action: "resolve" });
 				addToast("success", t("alertRulesPage.incidents.resolvedToast"));
 				await loadIncidents();
 			} catch (error) {
@@ -207,11 +201,7 @@ export function useAlertRuleActions({
 			setActionError(null);
 			setTestResult(null);
 			try {
-				await csrfFetch("/api/alert-rules", {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ toggleId: id }),
-				});
+				await api.patch("/api/alert-rules", { toggleId: id });
 				await refresh();
 			} catch (error) {
 				setActionError(errorText(error, "alertRulesPage.error.toggle"));
@@ -228,7 +218,7 @@ export function useAlertRuleActions({
 			setActionError(null);
 			setTestResult(null);
 			try {
-				await csrfFetch(`/api/alert-rules?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+				await api.delete(`/api/alert-rules?id=${encodeURIComponent(id)}`);
 				setPendingDelete(null);
 				await refresh();
 			} catch (error) {
@@ -245,7 +235,7 @@ export function useAlertRuleActions({
 		setActionError(null);
 		setTestResult(null);
 		try {
-			await csrfFetch("/api/alert-rules", { method: "PUT" });
+			await api.put("/api/alert-rules");
 			addToast("success", t("alertRulesPage.toast.triggered"));
 			// The evaluation opens, escalates and resolves incidents: both lists are stale after it.
 			await Promise.all([refresh(), loadIncidents()]);
@@ -261,11 +251,7 @@ export function useAlertRuleActions({
 		setActionError(null);
 		setTestResult(null);
 		try {
-			const data = await csrfFetch("/api/alert-rules", {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ ensureDefaults: true }),
-			});
+			const data = await api.patch<{ rules?: AlertRule[]; created?: number }>("/api/alert-rules", { ensureDefaults: true });
 			if (Array.isArray(data?.rules)) {
 				setRules(data.rules);
 			} else {
@@ -291,11 +277,7 @@ export function useAlertRuleActions({
 			setActionError(null);
 			setTestResult(null);
 			try {
-				const data = await csrfFetch("/api/alert-rules", {
-					method: "PATCH",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ testId: rule.id }),
-				});
+				const data = await api.patch<{ deliveries?: TestDelivery[] }>("/api/alert-rules", { testId: rule.id });
 				const deliveries = Array.isArray(data?.deliveries) ? data?.deliveries : [];
 				const summary = testSummary(deliveries);
 				setTestResult({ ruleName: rule.name, deliveries, summary });

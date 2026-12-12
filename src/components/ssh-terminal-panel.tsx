@@ -25,7 +25,7 @@ import {
 } from "@/components/ssh-terminal-keep-alive";
 
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { SshFileManager } from "@/components/ssh-file-manager";
 import { SshTerminalSidePanel } from "@/components/ssh-terminal-side-panel";
@@ -343,10 +343,7 @@ export function SshTerminalPanel({
 			},
 			keepAlive: () => keepAliveRef.current,
 			fetchHandshakeToken: async () => {
-				const data = await csrfFetch<{ token?: string }>("/api/auth/ws-token", {
-					method: "POST",
-					body: JSON.stringify({ serverId }),
-				});
+				const data = await api.post<{ token?: string }>("/api/auth/ws-token", { serverId });
 				return data.token || "";
 			},
 			location: window.location,

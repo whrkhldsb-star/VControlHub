@@ -10,9 +10,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * question. The share id also goes into a path segment and is therefore
  * percent-encoded.
  */
-const mocks = vi.hoisted(() => ({ csrfFetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ get: vi.fn() }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get } }));
 const i18n = {
 	t: (key: string, vars?: Record<string, string | number>) =>
 		vars ? `${key}:${Object.values(vars).join(",")}` : key,
@@ -40,14 +40,14 @@ function openPanel(shareId = "share_1") {
 describe("ShareAccessLogs", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.csrfFetch.mockReset();
-		mocks.csrfFetch.mockResolvedValue({ logs: [log] });
+		mocks.get.mockReset();
+		mocks.get.mockResolvedValue({ logs: [log] });
 	});
 
 	it("percent-encodes the share id in the request path", async () => {
 		openPanel("share/1 odd");
 		await waitFor(() =>
-			expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/shares/share%2F1%20odd/access-logs"),
+			expect(mocks.get).toHaveBeenCalledWith("/api/shares/share%2F1%20odd/access-logs"),
 		);
 	});
 
@@ -58,7 +58,7 @@ describe("ShareAccessLogs", () => {
 
 	it("shows a failure rather than an empty list, which would read as 'never accessed'", async () => {
 		// This panel answers a security question; a silent failure is a wrong answer.
-		mocks.csrfFetch.mockRejectedValue(new Error("audit store unavailable"));
+		mocks.get.mockRejectedValue(new Error("audit store unavailable"));
 		openPanel();
 		await waitFor(() =>
 			expect(screen.getByText(/audit store unavailable/)).toBeInTheDocument(),
@@ -66,9 +66,9 @@ describe("ShareAccessLogs", () => {
 	});
 
 	it("treats a payload with no logs array as empty rather than crashing", async () => {
-		mocks.csrfFetch.mockResolvedValue({});
+		mocks.get.mockResolvedValue({});
 		openPanel();
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalled());
+		await waitFor(() => expect(mocks.get).toHaveBeenCalled());
 		expect(screen.queryByText(/203\.0\.113\.9/)).toBeNull();
 	});
 });

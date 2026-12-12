@@ -2,14 +2,12 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { ToastProvider } from "@/components/toast-provider";
 import { AnnouncementList } from "../announcement-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { delete: vi.fn() } }));
 
 const announcements = [
   {
@@ -43,7 +41,7 @@ function renderList() {
 describe("AnnouncementList", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    vi.mocked(csrfFetch).mockResolvedValue({});
+    vi.mocked(api.delete).mockResolvedValue(undefined);
   });
 
   it("shows a visible label for announcement search and filters by label-based input", async () => {
@@ -66,12 +64,12 @@ describe("AnnouncementList", () => {
 
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(screen.getByRole("dialog", { name: "删除公告" })).toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.delete).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole("button", { name: "取消" }));
 
     expect(screen.queryByRole("dialog", { name: "删除公告" })).not.toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.delete).not.toHaveBeenCalled();
   });
 
   it("deletes only after modal confirmation and shows success feedback", async () => {
@@ -80,13 +78,13 @@ describe("AnnouncementList", () => {
     await userEvent.click(screen.getByRole("button", { name: "删除公告 维护公告" }));
     await userEvent.click(screen.getByRole("button", { name: "确认删除" }));
 
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/announcements?id=ann-1", { method: "DELETE" }));
+    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/announcements?id=ann-1"));
     expect(screen.queryByText("维护公告")).not.toBeInTheDocument();
     expect(screen.getByText("公告已删除")).toBeInTheDocument();
   });
 
   it("keeps the dialog open and displays API errors", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("没有权限"));
+    vi.mocked(api.delete).mockRejectedValueOnce(new Error("没有权限"));
     renderList();
 
     await userEvent.click(screen.getByRole("button", { name: "删除公告 维护公告" }));

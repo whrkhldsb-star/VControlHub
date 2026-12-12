@@ -5,11 +5,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AppSidebar } from "../app-sidebar";
 import { ToastProvider } from "../toast-provider";
-import {
-	SessionGateProvider,
-	gateFromRoles,
-	type SessionGate,
-} from "@/lib/auth/session-context";
+import { SessionGateProvider } from "@/lib/auth/session-context";
+import { gateFromRoles, type SessionGate } from "@/lib/auth/session-gate";
 import { I18nProvider } from "@/lib/i18n/provider";
 import type { Permission } from "@/lib/auth/rbac";
 

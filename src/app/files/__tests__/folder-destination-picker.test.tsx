@@ -6,7 +6,7 @@ import { FolderBrowser } from "../folder-destination-picker";
 
 const fetchMock = vi.hoisted(() => vi.fn());
 const createFolderMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: fetchMock } }));
 vi.mock("../../storage/actions", () => ({ createFolderAction: createFolderMock }));
 const root = { folders: [{ path: "docs", relativePath: "docs", name: "Documents" }],
   pagination: { page: 1, pageSize: 50, totalItems: 51, totalPages: 2 } };

@@ -43,13 +43,13 @@ const mocks = vi.hoisted(() => ({
   pendingWrites: vi.fn(),
   sendEmail: vi.fn(),
   sendTelegram: vi.fn(),
-  csrf: vi.fn(),
+  post: vi.fn(),
   refresh: vi.fn(),
   notify: vi.fn(async () => undefined),
   dockerStatus: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
 // The workbench's panels are xterm and Guacamole; the close confirmation is what is under test. A panel hands
 // its handle over the way the real one does (a function component's ref is attached by useImperativeHandle).
 vi.mock("@/components/ssh-terminal-panel", async () => {

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { isAcceptableTwoFactorCodeShape } from "@/lib/auth/two-factor-challenge-shape";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -15,6 +15,8 @@ import { UI_INPUT } from "@/lib/ui/classes";
 import { copyText } from "@/lib/ui/clipboard";
 import { cn } from "@/lib/ui/cn";
 import { getErrorMessage } from "@/lib/http/error-message";
+
+type RecoveryCodesResponse = { error?: string; recoveryCodes?: string[] };
 type Step = "idle" | "setup" | "verify" | "disable" | "regenerate" | "recovery";
 
 /**
@@ -92,11 +94,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 		setLoading(true);
 		setError("");
 		try {
-			const data = await csrfFetch("/api/auth/2fa/setup", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ currentPassword }),
-			});
+			const data = await api.post<{ error?: string; secret?: string; qrDataUrl?: string; enrollmentToken?: string }>("/api/auth/2fa/setup", { currentPassword });
 			if (data.error) { setError(data.error); return; }
 			if (
 				typeof data.secret !== "string" ||
@@ -123,11 +121,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 			// One call: /2fa/enable verifies the code against the seed inside the
 			// enrollment ticket. The old pre-flight PUT verified the code against a
 			// caller-supplied seed, which could not prove anything.
-			const enableData = await csrfFetch("/api/auth/2fa/enable", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ code, enrollmentToken }),
-			});
+			const enableData = await api.post<RecoveryCodesResponse>("/api/auth/2fa/enable", { code, enrollmentToken });
 			if (enableData.error) { setError(enableData.error); return; }
 			if (!Array.isArray(enableData.recoveryCodes) || enableData.recoveryCodes.some((item: unknown) => typeof item !== "string")) {
 				setError(t("auth.2fa-error-request-failed"));
@@ -149,11 +143,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 		setLoading(true);
 		setError("");
 		try {
-			const data = await csrfFetch("/api/auth/2fa/recovery-codes", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(factorProof()),
-			});
+			const data = await api.post<RecoveryCodesResponse>("/api/auth/2fa/recovery-codes", factorProof());
 			if (data.error) { setError(data.error); return; }
 			if (!Array.isArray(data.recoveryCodes) || data.recoveryCodes.some((item: unknown) => typeof item !== "string")) {
 				setError(t("auth.2fa-error-request-failed"));
@@ -172,11 +162,7 @@ export function TwoFactorSettings({ enabled, recoveryGraceUntil }: { enabled: bo
 		setLoading(true);
 		setError("");
 		try {
-			const data = await csrfFetch("/api/auth/2fa/disable", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(factorProof()),
-			});
+			const data = await api.post<{ error?: string }>("/api/auth/2fa/disable", factorProof());
 			if (data.error) { setError(data.error); return; }
 			setSecret("");
 			setQrDataUrl("");

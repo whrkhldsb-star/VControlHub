@@ -1,15 +1,10 @@
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { MediaImageUploadPanel } from "../media-image-upload-panel";
-
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-	getCsrfTokenFromCookie: vi.fn(() => "csrf-test-token"),
-}));
 
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
@@ -18,15 +13,14 @@ vi.mock("next/navigation", () => ({
 }));
 
 describe("MediaImageUploadPanel", () => {
-	afterEach(() => vi.unstubAllGlobals());
-	beforeEach(() => {
-		vi.clearAllMocks();
+	afterEach(() => {
+		vi.restoreAllMocks();
+		vi.unstubAllGlobals();
 	});
 
 	it("loads storage nodes and uploads multiple image files with progress", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
-			const url = String(input);
+		vi.spyOn(api, "get").mockImplementation(async (url) => {
 			if (url === "/api/storage/nodes?operation=write") {
 				return {
 					nodes: [
@@ -34,9 +28,9 @@ describe("MediaImageUploadPanel", () => {
 					],
 				};
 			}
-			if (url === "/api/images/upload") return { publicUrl: "/api/images/img_1/file" };
 			throw new Error(`unexpected request: ${url}`);
 		});
+		vi.spyOn(api, "post").mockResolvedValue({ publicUrl: "/api/images/img_1/file" });
 
 		render(<MediaImageUploadPanel />);
 
@@ -55,10 +49,11 @@ describe("MediaImageUploadPanel", () => {
 
 		expect(await screen.findByRole("status", { name: "媒体图片上传进度" })).toBeInTheDocument();
 		await waitFor(() => expect(screen.getByText(/上传完成：成功 2 张/)).toBeInTheDocument());
-		expect(csrfFetch).toHaveBeenCalledWith("/api/images/upload", expect.objectContaining({ method: "POST" }));
+		expect(api.post).toHaveBeenCalledWith("/api/images/upload", expect.any(FormData));
 	});
 
 	it("skips non-image files instead of pretending they uploaded", async () => {
+		vi.spyOn(api, "post").mockResolvedValue({});
 		render(<MediaImageUploadPanel />);
 		const input = document.querySelector('input[type="file"]') as HTMLInputElement;
 		fireEvent.change(input, {
@@ -67,7 +62,7 @@ describe("MediaImageUploadPanel", () => {
 
 		expect(await screen.findByRole("alert")).toHaveTextContent("上传失败：1/1 张未上传");
 		expect(screen.getByText(/note\.txt/)).toHaveTextContent("不是图片文件");
-		expect(csrfFetch).not.toHaveBeenCalledWith("/api/images/upload", expect.anything());
+		expect(api.post).not.toHaveBeenCalledWith("/api/images/upload", expect.anything());
 	});
 
 	it("routes files ≥ 5 MB through the chunked uploader and shows the chunked badge + progress", async () => {

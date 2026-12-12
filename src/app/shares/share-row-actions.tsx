@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -44,7 +44,7 @@ export function ShareRowActions({
 		setBusy(true);
 		setError(null);
 		try {
-			await csrfFetch(`/api/share-links?id=${encodeURIComponent(id)}`, { method:"DELETE" });
+			await api.delete(`/api/share-links?id=${encodeURIComponent(id)}`);
 			setConfirming(false);
 			router.refresh();
 		} catch (err) {
@@ -59,7 +59,7 @@ export function ShareRowActions({
 		setBusy(true);
 		setError(null);
 		try {
-			await csrfFetch(`/api/share-links?id=${encodeURIComponent(id)}&remove=1`, { method: "DELETE" });
+			await api.delete(`/api/share-links?id=${encodeURIComponent(id)}&remove=1`);
 			setDeleting(false);
 			// The refreshed list no longer has the row: that is the confirmation.
 			router.refresh();

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
 import { escapeHtml } from "@/lib/sanitize/escape-html";
 import { describeFailure } from "@/lib/http/error-message";
@@ -18,6 +18,7 @@ import {
 	type UploadProgress,
 } from "./image-bed-types";
 
+type StorageNode = { id: string; name: string; driver?: string; serverName?: string | null };
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
 
 export type PublishForm = {
@@ -94,7 +95,7 @@ export function useImageBedActions({
 
 	const fetchStats = useCallback(async () => {
 		try {
-			const data = (await csrfFetch("/api/images/stats")) as ImageStats;
+			const data = await api.get<ImageStats>("/api/images/stats");
 			setStats(data);
 			setShowStats(true);
 		} catch (error) {
@@ -106,10 +107,11 @@ export function useImageBedActions({
 		if (loadingNodes.current[operation]) return;
 		loadingNodes.current[operation] = true;
 		try {
-			const data = await csrfFetch(`/api/storage/nodes?operation=${operation}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+			const data = await api.get<StorageNode[] | { nodes: StorageNode[]; nextCursor?: string }>(`/api/storage/nodes?operation=${operation}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
 			// Uploads and publish-from-storage accept LOCAL/SFTP nodes only; a WebDAV or File Agent node was offered
 			// and then refused on every attempt.
-			const nodes = ((data.nodes || data || []) as Array<{ id: string; name: string; driver?: string; serverName?: string | null }>)
+			const nextCursor = Array.isArray(data) ? undefined : data.nextCursor;
+			const nodes = (Array.isArray(data) ? data : data.nodes)
 				.filter((n) => !n.driver || isImageLinkableStorageDriver(n.driver))
 				.map((n) => ({
 					id: n.id,
@@ -117,8 +119,8 @@ export function useImageBedActions({
 				}));
 			const setNodes = operation === "write" ? setStorageNodes : setPublishNodes;
 			setNodes(previous => cursor ? [...previous, ...nodes.filter(node => !previous.some(item => item.id === node.id))] : nodes);
-			setNodeCursors(previous => ({ ...previous, [operation]: data.nextCursor }));
-			if (required && !nodes.length && !cursor && !data.nextCursor) showToast(t("imageBed.toast.noPublishNodes"), "alert");
+			setNodeCursors(previous => ({ ...previous, [operation]: nextCursor }));
+			if (required && !nodes.length && !cursor && !nextCursor) showToast(t("imageBed.toast.noPublishNodes"), "alert");
 		} catch (err) {
 			showToast(getErrorMessage(err, t("imageBed.toast.fetchNodesFailed")), "alert");
 		} finally {
@@ -225,7 +227,7 @@ export function useImageBedActions({
 					// upload can be sent again: wait as long as the server asked, then retry, instead of failing
 					// every picture past the limit.
 					await withRateLimitRetry(
-						() => csrfFetch("/api/images/upload", { method: "POST", body: formData }),
+						() => api.post("/api/images/upload", formData),
 						{
 							onWait: ({ delayMs }) =>
 								setItemMessage(t("imageBedPage.queue.rateLimited", { seconds: Math.ceil(delayMs / 1000) })),
@@ -316,11 +318,7 @@ export function useImageBedActions({
 			try {
 				const body: Record<string, unknown> = { action, ids: Array.from(selectedIds) };
 				if (action === "moveAlbum") body.album = batchAlbum;
-				const data = await csrfFetch("/api/images/batch", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(body),
-				});
+				const data = await api.post<{ failedFileIds?: string[]; deleted?: number; updated?: number; cleanupPending?: boolean }>("/api/images/batch", body);
 				// A partly failed delete answers 207: the images whose files could
 				// not be removed are still there. Say so and keep them selected for
 				// another try, instead of reporting success and clearing the choice.
@@ -367,7 +365,7 @@ export function useImageBedActions({
 		// can show the busy label and block backdrop dismiss while in-flight.
 		if (target.type === "single") {
 			try {
-				const data = await csrfFetch(`/api/images/${target.id}`, { method: "DELETE" });
+				const data = await api.delete<{ cleanupPending?: boolean }>(`/api/images/${target.id}`);
 				// Deleted, but some of its files are still on disk (207).
 				if (data?.cleanupPending) showToast(t("imageBed.toast.deletedCleanupPending"), "alert");
 				else showToast(t("imageBed.toast.deleted"));
@@ -395,11 +393,7 @@ export function useImageBedActions({
 		publishingRef.current = true;
 		setPublishing(true);
 		try {
-			await csrfFetch("/api/images/publish-from-storage", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(publishForm),
-			});
+			await api.post("/api/images/publish-from-storage", publishForm);
 			showToast(t("imageBed.toast.published"));
 			setShowPublishModal(false);
 			setPublishForm(EMPTY_PUBLISH_FORM);

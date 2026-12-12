@@ -43,12 +43,12 @@ const mocks = vi.hoisted(() => ({
   pendingWrites: vi.fn(),
   sendEmail: vi.fn(),
   sendTelegram: vi.fn(),
-  csrf: vi.fn(),
+  post: vi.fn(), patch: vi.fn(),
   refresh: vi.fn(),
   notify: vi.fn(async () => undefined),
   dockerStatus: vi.fn(),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post, patch: mocks.patch } }));
 
 import { renderHookWithI18n, renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
@@ -71,7 +71,7 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
     const fetchCatalog = vi.fn(async () => undefined);
     const states: Array<{ id: string; status: string; action: string; slug: string; error: string | null }> = [];
     const fetchJobStates = vi.fn(async () => states.map((state) => ({ ...state })) as never);
-    mocks.csrf.mockResolvedValue({ success: true, queued: true, jobId: "j1", taskId: "job:j1", status: "PENDING" });
+    mocks.post.mockResolvedValue({ success: true, queued: true, jobId: "j1", taskId: "job:j1", status: "PENDING" });
     const { result } = renderHookWithI18n(() => useQuickServiceActions({ fetchCatalog, fetchSources: async () => undefined, fetchJobStates }), { locale: "en" });
     await act(async () => { await result.current.doInstall({ action: "install", item: { slug: "alist", name: "AList", defaultPort: 5244, port: null }, port: 5244 }); });
     expect(result.current.isBusy("alist")).toBe(true);
@@ -94,7 +94,7 @@ describe("S2-P2-1 · a queued quick-service job is followed to its end", () => {
     vi.useFakeTimers();
     const { useQuickServiceActions, JOB_TRACK_MAX_MS } = await import("@/app/quick-services/use-quick-service-actions");
     const fetchJobStates = vi.fn(async () => [{ id: "j2", status: "running", action: "stop", slug: "gitea", error: null }] as never);
-    mocks.csrf.mockResolvedValue({ success: true, queued: true, jobId: "j2", taskId: "job:j2" });
+    mocks.patch.mockResolvedValue({ success: true, queued: true, jobId: "j2", taskId: "job:j2" });
     const { result } = renderHookWithI18n(() => useQuickServiceActions({ fetchCatalog: async () => undefined, fetchSources: async () => undefined, fetchJobStates }), { locale: "en" });
     await act(async () => { await result.current.doAction("gitea", "stop", "Gitea"); });
     expect(result.current.isBusy("gitea")).toBe(true);

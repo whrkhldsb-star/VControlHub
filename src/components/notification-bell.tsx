@@ -4,7 +4,7 @@ import Link from "next/link";
 import { createPortal } from "react-dom";
 import { useEffect, useState, useCallback, useMemo, useRef, useLayoutEffect } from "react";
 import { useWsNotifications } from "@/lib/ws/use-ws-notifications";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
 import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
@@ -78,7 +78,7 @@ export function NotificationBell() {
 		if (wsReady) return;
 		const request = ++countRequest.current;
 		try {
-			const data = await csrfFetch("/api/notifications?countOnly=1");
+			const data = await api.get<{ unreadCount?: number }>("/api/notifications?countOnly=1");
 			if (request === countRequest.current) setFallback({ epoch: countEpoch, count: data.unreadCount ?? 0 });
 		} catch (error) {
 			if (request === countRequest.current) setFeedback({ type: "error", message: getErrorMessage(error, t("notificationBell.error.load")) });
@@ -90,7 +90,7 @@ export function NotificationBell() {
 		setListState(hasLoaded.current ? "refreshing" : "loading");
 		setFeedback(null);
 		try {
-			const data = await csrfFetch("/api/notifications");
+			const data = await api.get<{ notifications?: typeof notifications; unreadCount?: number }>("/api/notifications");
 			if (list !== listRequest.current) return;
 			hasLoaded.current = true;
 			setListState("ready");
@@ -189,8 +189,8 @@ export function NotificationBell() {
 		if (id) pendingSingleReads.current.add(id);
 		setFeedback(null);
 		try {
-			await csrfFetch("/api/notifications", { method: "PATCH", keepalive: Boolean(id), headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true }) });
+			const body = id ? { action: "markAsRead", notificationId: id } : { markAllAsRead: true };
+			await api.patch("/api/notifications", body, { keepalive: Boolean(id) });
 			++listRequest.current;
 			if (hasLoaded.current) setListState("ready");
 			else void fetchList();

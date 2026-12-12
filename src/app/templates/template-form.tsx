@@ -5,7 +5,7 @@ import { EditorSnippetPicker } from "@/components/snippet-picker";
 
 import { ActionButton } from "@/components/action-button";
 import { FormField, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -65,19 +65,17 @@ export function TemplateForm({
 				onClose(false);
 				return;
 			}
-			await csrfFetch("/api/command-templates", {
-				method: editing ? "PATCH" : "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(editing
-					? { id: template.id, ...changes }
-					: {
-						name: fields.name,
-						...(fields.description ? { description: fields.description } : {}),
-						command: fields.command,
-						rollbackCommand: fields.rollbackCommand,
-						tags: fields.tags,
-					}),
-			});
+			if (editing) {
+				await api.patch("/api/command-templates", { id: template.id, ...changes });
+			} else {
+				await api.post("/api/command-templates", {
+					name: fields.name,
+					...(fields.description ? { description: fields.description } : {}),
+					command: fields.command,
+					rollbackCommand: fields.rollbackCommand,
+					tags: fields.tags,
+				});
+			}
 			setDirty(false);
 			onClose(true);
 		} catch (err) {

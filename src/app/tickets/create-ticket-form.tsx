@@ -2,7 +2,7 @@
 
 import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -33,11 +33,10 @@ export function CreateTicketForm({ servers = [], onClose }: Props) {
 		const category = String(formData.get("category") ?? "request");
 		if (!title || !description) return { error: t("ticketsPage.form.error.empty") };
 		try {
-			const data = await csrfFetch<{ ticket?: { id?: string } }>("/api/tickets", {
-				method:"POST",
-				headers: {"Content-Type":"application/json" },
-				body: JSON.stringify({ subject: title, description, priority, category, relatedServerId: String(formData.get("relatedServerId") ?? "") || undefined }),
-			});
+			const data = await api.post<{ ticket?: { id?: string } }>(
+				"/api/tickets",
+				{ subject: title, description, priority, category, relatedServerId: String(formData.get("relatedServerId") ?? "") || undefined },
+			);
 			setDirty(false);
 			router.refresh();
 			return { success: true, createdId: data?.ticket?.id };

@@ -49,7 +49,7 @@ describe("S3-P1-4 Image Bed uploads: 60 a minute per user, and the page retries 
 
   it("the page's upload goes through the 429 retry", () => {
     const hook = source("src/app/image-bed/use-image-bed-actions.ts");
-    expect(hook).toMatch(/withRateLimitRetry\(\s*\(\) => csrfFetch\("\/api\/images\/upload"/);
+    expect(hook).toMatch(/withRateLimitRetry\(\s*\(\) => api\.post\("\/api\/images\/upload"/);
     expect(hook).toContain("imageBedPage.queue.rateLimited");
   });
 });

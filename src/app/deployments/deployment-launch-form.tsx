@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -80,7 +80,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 		if (!nextCursor || loadingTemplates) return;
 		setLoadingTemplates(true);
 		try {
-			const page = await csrfFetch<{ templates: DeploymentTemplateOption[]; nextCursor: string | null }>(`/api/deployments?view=templates&after=${encodeURIComponent(nextCursor)}`);
+			const page = await api.get<{ templates: DeploymentTemplateOption[]; nextCursor: string | null }>(`/api/deployments?view=templates&after=${encodeURIComponent(nextCursor)}`);
 			const byId = new Map([...templates, ...page.templates].map(row => [row.id, row]));
 			setMore({ initial: initialTemplates, templates: [...byId.values()], nextCursor: page.nextCursor });
 		} catch (err) {
@@ -129,7 +129,7 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 			setError(message);
 		};
 		// A complete first page already answers the lookup. Otherwise verify just this ID in the current scope.
-		const lookup = initialCursor ? csrfFetch<{ template: DeploymentTemplateOption | null }>(
+		const lookup = initialCursor ? api.get<{ template: DeploymentTemplateOption | null }>(
 			`/api/deployments?view=template&id=${encodeURIComponent(templateId)}`, { signal: controller.signal },
 		) : Promise.resolve({ template: null });
 		void lookup.then(({ template }) => {
@@ -191,9 +191,10 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 				// Rollout only means something with more than one target.
 				...(staged ? { canaryFirst, maxConcurrency, stopOnFailure } : {}),
 			};
-			const { preview } = await csrfFetch<{ preview: DeploymentPreview }>("/api/deployments/preview", {
-				method: "POST",
-				body: JSON.stringify({ templateId: draft.templateId, serverIds: draft.serverIds, variables: draft.variables }),
+			const { preview } = await api.post<{ preview: DeploymentPreview }>("/api/deployments/preview", {
+				templateId: draft.templateId,
+				serverIds: draft.serverIds,
+				variables: draft.variables,
 			});
 			setAutoApprove(false);
 			setRiskAcknowledged(false);
@@ -219,10 +220,8 @@ export function DeploymentLaunchForm({ templates: initialTemplates, nextCursor: 
 				...(selfApprove ? { autoApprove: true, ...(review.preview.requiresRiskAck ? { acknowledgeRisk: riskAcknowledged } : {}) } : {}),
 			});
 			if (lastRequest.current?.body !== body) lastRequest.current = { body, key: randomId() };
-			const result = await csrfFetch<{ deployment?: { id: string; status?: string } }>("/api/deployments", {
-				method: "POST",
+			const result = await api.post<{ deployment?: { id: string; status?: string } }>("/api/deployments", body, {
 				headers: { "Idempotency-Key": lastRequest.current.key },
-				body,
 			});
 			lastRequest.current = null;
 			addToast("success", t(review.preview.requiresApproval && !selfApprove ? "deploymentsPage.launch.toast.success" : "deploymentsPage.launch.toast.started"));

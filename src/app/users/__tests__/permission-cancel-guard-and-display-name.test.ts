@@ -11,7 +11,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	refresh: vi.fn(),
 	requireApiPermission: vi.fn(),
@@ -35,7 +34,8 @@ const mocks = vi.hoisted(() => ({
 		quickService: { findMany: vi.fn() },
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
@@ -90,7 +90,7 @@ describe("S2-8: the permission editor asks before Cancel drops a destination tha
 
 	it("treats an administrator switched to a customer account, with nothing picked yet, as input to keep", async () => {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockImplementation(async (url: string) => (String(url).startsWith("/api/users/permissions") ? payload() : {}));
+		api.get.mockImplementation(async (url: string) => (String(url).startsWith("/api/users/permissions") ? payload() : {}));
 		const onClose = vi.fn();
 		render(createElement(UserPermissionPanel, { userId: "user_9", username: "carol", onClose, onSaved: vi.fn() }), { locale: "en" });
 		await user.click(await screen.findByRole("button", { name: usersPermEn["usersPerm.account.type.customer"] }));
@@ -101,7 +101,7 @@ describe("S2-8: the permission editor asks before Cancel drops a destination tha
 
 	it("closes at once when nothing was changed", async () => {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockImplementation(async (url: string) => (String(url).startsWith("/api/users/permissions") ? payload() : {}));
+		api.get.mockImplementation(async (url: string) => (String(url).startsWith("/api/users/permissions") ? payload() : {}));
 		const onClose = vi.fn();
 		render(createElement(UserPermissionPanel, { userId: "user_9", username: "carol", onClose, onSaved: vi.fn() }), { locale: "en" });
 		await screen.findByRole("button", { name: usersPermEn["usersPerm.account.type.customer"] });
@@ -146,8 +146,8 @@ describe("S2-9: editing a user's display name", () => {
 			id: "u2", username: "bob", displayName: "Bobby", status: "ACTIVE", mustChangePassword: false, createdAt: "2026-01-01T00:00:00.000Z",
 			accountType: "customer", customer: { id: "team-a", name: "Acme", deleted: false }, identityTemplate: null,
 		};
-		mocks.csrfFetch.mockImplementation(async (url: string, init?: { method?: string; body?: string }) => {
-			if (init?.method === "PATCH") return { success: true };
+		api.patch.mockResolvedValue({ success: true });
+		api.get.mockImplementation(async (url: string) => {
 			if (String(url).startsWith("/api/users")) return { users: [row], total: 1 };
 			if (url === "/api/teams") return { teams: [] };
 			if (url === "/api/identity-templates") return { templates: [] };
@@ -163,13 +163,12 @@ describe("S2-9: editing a user's display name", () => {
 		const field = within(dialog).getByLabelText(usersEn["usersPage.form.displayName"]!);
 		await user.clear(field);
 		await user.type(field, "Robert");
-		const reads = mocks.csrfFetch.mock.calls.filter(([url]) => String(url).startsWith("/api/users?")).length;
+		const reads = api.get.mock.calls.filter(([url]) => String(url).startsWith("/api/users?")).length;
 		await user.click(within(dialog).getByRole("button", { name: commonEn["common.saveChanges"] }));
-		await waitFor(() => expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/users", expect.objectContaining({
-			method: "PATCH",
-			body: JSON.stringify({ userId: "u2", action: "update_display_name", displayName: "Robert" }),
-		})));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/users", {
+			userId: "u2", action: "update_display_name", displayName: "Robert",
+		}));
 		await waitFor(() => expect(screen.queryByRole("dialog", { name: t(usersEn, "usersPage.rename.title", { name: "bob" }) })).not.toBeInTheDocument());
-		expect(mocks.csrfFetch.mock.calls.filter(([url]) => String(url).startsWith("/api/users?")).length).toBeGreaterThan(reads);
+		expect(api.get.mock.calls.filter(([url]) => String(url).startsWith("/api/users?")).length).toBeGreaterThan(reads);
 	});
 });

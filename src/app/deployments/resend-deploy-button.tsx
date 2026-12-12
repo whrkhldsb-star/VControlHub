@@ -3,7 +3,7 @@
 import { randomId } from "@/lib/ui/random-id";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -46,7 +46,7 @@ export function ResendDeployButton({ templateId, variables, serverIds, reason, l
 				reason,
 			});
 			if (lastRequest.current?.body !== body) lastRequest.current = { body, key: randomId() };
-			await csrfFetch("/api/deployments", { method: "POST", body, headers: { "Idempotency-Key": lastRequest.current.key } });
+			await api.post("/api/deployments", body, { headers: { "Idempotency-Key": lastRequest.current.key } });
 			lastRequest.current = null;
 			setConfirming(false);
 			addToast("success", t("deploymentsPage.resend.toast.success"));

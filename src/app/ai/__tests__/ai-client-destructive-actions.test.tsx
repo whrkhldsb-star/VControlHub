@@ -5,11 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AiClient } from "../ai-client";
 import type { ConvItem, Message, Provider } from "../ai-types";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }, apiRequest: vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(window.location.search),
@@ -67,7 +65,7 @@ const conversation: ConvItem = {
 };
 
 function mockAiFetches() {
-  vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+  vi.mocked(api.get).mockImplementation(async (input, init) => {
     const url = String(input);
     if (url === "/api/ai/conversations/conv-1" && !init) {
       return { conversation: { ...conversation, messages: [] } };
@@ -125,36 +123,24 @@ describe("AiClient destructive actions", () => {
     expect(confirmSpy).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "删除对话" });
     expect(dialog).toHaveTextContent("生产排障助手");
-    expect(csrfFetch).not.toHaveBeenCalledWith("/api/ai/conversations/conv-1", expect.objectContaining({ method: "DELETE" }));
+    expect(api.delete).not.toHaveBeenCalledWith("/api/ai/conversations/conv-1");
 
     await user.click(screen.getByRole("button", { name: "取消" }));
     expect(screen.queryByRole("dialog", { name: "删除对话" })).not.toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalledWith("/api/ai/conversations/conv-1", expect.objectContaining({ method: "DELETE" }));
+    expect(api.delete).not.toHaveBeenCalledWith("/api/ai/conversations/conv-1");
 
     await user.click(screen.getByRole("button", { name: "删除对话 生产排障助手" }));
     await user.click(screen.getByRole("button", { name: "确认删除" }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/ai/conversations/conv-1", { method: "DELETE" });
+      expect(api.delete).toHaveBeenCalledWith("/api/ai/conversations/conv-1");
     });
   });
 
   it("keeps the clear-message dialog open and surfaces API failure", async () => {
     const user = userEvent.setup();
     const confirmSpy = vi.spyOn(window, "confirm");
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url === "/api/ai/conversations/conv-1" && init?.method === "PATCH") {
-        throw new Error("清空失败");
-      }
-      if (url === "/api/ai/conversations/conv-1" && !init) {
-        return { conversation: { ...conversation, messages: [] } };
-      }
-      if (url === "/api/ai/models?providerId=provider-1") {
-        return { models: [{ id: "gpt-4o-mini", name: "gpt-4o-mini" }] };
-      }
-      return {};
-    });
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("清空失败"));
 
     render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
     await user.click(screen.getByText("生产排障助手"));
@@ -171,7 +157,7 @@ describe("AiClient destructive actions", () => {
     expect(screen.getByRole("dialog", { name: "清空对话消息" })).toBeInTheDocument();
   });
 
-  it("opens a rename dialog instead of using prompt and updates the title through csrfFetch", async () => {
+  it("opens a rename dialog instead of using prompt and updates the title through the conversations API", async () => {
     const user = userEvent.setup();
     const promptSpy = vi.spyOn(window, "prompt");
 
@@ -188,18 +174,14 @@ describe("AiClient destructive actions", () => {
     await user.click(screen.getByRole("button", { name: "保存标题" }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/ai/conversations/conv-1", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "新的标题" }),
-      });
+      expect(api.patch).toHaveBeenCalledWith("/api/ai/conversations/conv-1", { title: "新的标题" });
     });
     expect(addToastMock).toHaveBeenCalledWith("success", "对话标题已更新");
   });
 
   it("opens the provider setup as an accessible dialog when no enabled provider exists", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValue({});
+    vi.mocked(api.get).mockResolvedValue({});
 
     render(<AiClient canManageProviders userId="user-1" initialProviders={[]} initialConversations={[]} />);
 
@@ -209,10 +191,7 @@ describe("AiClient destructive actions", () => {
     const dialog = screen.getByRole("dialog", { name: "AI 提供商管理" });
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByLabelText("关闭提供商管理")).toBeInTheDocument();
-    expect(csrfFetch).not.toHaveBeenCalledWith(
-      "/api/ai/conversations",
-      expect.objectContaining({ method: "POST" }),
-    );
+    expect(api.post).not.toHaveBeenCalled();
   });
 
   it("uses an in-app dialog before deleting a provider", async () => {
@@ -227,12 +206,12 @@ describe("AiClient destructive actions", () => {
     expect(confirmSpy).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog", { name: "删除提供商" });
     expect(dialog).toHaveTextContent("OpenAI");
-    expect(csrfFetch).not.toHaveBeenCalledWith("/api/ai/providers/provider-1", expect.objectContaining({ method: "DELETE" }));
+    expect(api.delete).not.toHaveBeenCalledWith("/api/ai/providers/provider-1");
 
     await user.click(screen.getByRole("button", { name: "确认删除" }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/ai/providers/provider-1", { method: "DELETE" });
+      expect(api.delete).toHaveBeenCalledWith("/api/ai/providers/provider-1");
     });
   });
 
@@ -252,7 +231,11 @@ describe("AiClient destructive actions", () => {
       createdAt: "2026-05-27T00:01:00.000Z",
     };
     let confirmCalls = 0;
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+    vi.mocked(api.patch).mockImplementation(async () => {
+      confirmCalls += 1;
+      return { success: true, action: { id: "act-1" } };
+    });
+    vi.mocked(api.get).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/api/ai/conversations/conv-1" && !init) {
         return { conversation: { ...conversation, messages: confirmCalls > 0 ? [refreshedMessage] : [] } };
@@ -260,26 +243,22 @@ describe("AiClient destructive actions", () => {
       if (url === "/api/ai/models?providerId=provider-1") {
         return { models: [{ id: "gpt-4o-mini", name: "gpt-4o-mini" }] };
       }
-      if (url === "/api/ai/chat") {
-        const stream = new ReadableStream({
-          start(controller) {
-            const encoder = new TextEncoder();
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "content", content: "我需要确认" })}\n\n`));
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "tool_approval_needed", toolCallId: "tc-1", actionId: "act-1", actionName: "重启服务", actionType: "restart_service", riskLevel: "high", params: { serverId: "srv-1" } })}\n\n`));
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done", inputTokens: 1, outputTokens: 1, latencyMs: 10 })}\n\n`));
-            controller.close();
-          },
-        });
-        return new Response(stream, { status: 200 });
-      }
-      if (url === "/api/ai/hosted-actions/act-1") {
-        confirmCalls += 1;
-        return { success: true, action: { id: "act-1" } };
-      }
       if (url === "/api/ai/conversations") {
         return { conversations: [conversation] };
       }
       return {};
+    });
+    vi.mocked(apiRequest).mockImplementationOnce(async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          const encoder = new TextEncoder();
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "content", content: "我需要确认" })}\n\n`));
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "tool_approval_needed", toolCallId: "tc-1", actionId: "act-1", actionName: "重启服务", actionType: "restart_service", riskLevel: "high", params: { serverId: "srv-1" } })}\n\n`));
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ type: "done", inputTokens: 1, outputTokens: 1, latencyMs: 10 })}\n\n`));
+          controller.close();
+        },
+      });
+      return new Response(stream, { status: 200 });
     });
 
     render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
@@ -337,17 +316,14 @@ describe("AiClient destructive actions", () => {
         },
       ],
     });
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
+    vi.mocked(api.patch).mockImplementation(async () => {
+      confirmed = true;
+      return { success: true, action: hostedMessage().hostedActions?.[0] };
+    });
+    vi.mocked(api.get).mockImplementation(async (input, init) => {
       const url = String(input);
       if (url === "/api/ai/conversations/conv-1" && !init) {
         return { conversation: { ...conversation, messages: [hostedMessage()] } };
-      }
-      if (
-        url === "/api/ai/hosted-actions/act-cron" &&
-        init?.method === "PATCH"
-      ) {
-        confirmed = true;
-        return { success: true, action: hostedMessage().hostedActions?.[0] };
       }
       if (url === "/api/ai/models?providerId=provider-1") {
         return { models: [{ id: "gpt-4o-mini", name: "gpt-4o-mini" }] };
@@ -377,13 +353,7 @@ describe("AiClient destructive actions", () => {
     await user.click(screen.getByRole("button", { name: "确认执行" }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith(
-        "/api/ai/hosted-actions/act-cron",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ action: "confirm" }),
-        }),
-      );
+      expect(api.patch).toHaveBeenCalledWith("/api/ai/hosted-actions/act-cron", { action: "confirm" });
       expect(screen.getByText("已完成")).toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "确认执行" }),
@@ -393,26 +363,7 @@ describe("AiClient destructive actions", () => {
 
   it("keeps the optimistic user message and surfaces chat HTTP failures after stream teardown", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-      const url = String(input);
-      if (url === "/api/ai/conversations/conv-1" && !init) {
-        // Server never persisted the failed send — must not overwrite local UI.
-        return { conversation: { ...conversation, messages: [] } };
-      }
-      if (url === "/api/ai/models?providerId=provider-1") {
-        return { models: [{ id: "gpt-4o-mini", name: "gpt-4o-mini" }] };
-      }
-      if (url === "/api/ai/chat") {
-        return new Response(JSON.stringify({ error: "provider quota exceeded" }), {
-          status: 429,
-          headers: { "Content-Type": "application/json" },
-        });
-      }
-      if (url === "/api/ai/conversations") {
-        return { conversations: [conversation] };
-      }
-      return {};
-    });
+    vi.mocked(apiRequest).mockResolvedValueOnce(Response.json({ error: "provider quota exceeded" }, { status: 429 }));
 
     render(<AiClient canManageProviders userId="user-1" initialProviders={[provider]} initialConversations={[conversation]} />);
     await user.click(screen.getByText("生产排障助手"));

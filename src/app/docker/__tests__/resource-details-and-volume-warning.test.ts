@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
+	get: vi.fn(),
 	push: vi.fn(),
 	refresh: vi.fn(),
 	requireApiPermission: vi.fn(),
@@ -35,7 +35,7 @@ const mocks = vi.hoisted(() => ({
 		quickService: { findMany: vi.fn() },
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: vi.fn() } }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
@@ -71,7 +71,7 @@ afterEach(() => {
 
 describe("S5-8: Docker resources", () => {
 	beforeEach(() => {
-		mocks.csrfFetch.mockImplementation(async (url: string) => {
+		mocks.get.mockImplementation(async (url: string) => {
 			const address = String(url);
 			if (address.includes("name=")) return { data: { Name: "shared-net", Marker: "inspected-network" } };
 			if (address.includes("type=networks")) return { data: [{ Name: "shared-net", Driver: "bridge", Scope: "local" }] };

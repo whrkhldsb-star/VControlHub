@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.fetch }));
+vi.mock("@/lib/http/api-client", () => ({ apiRequest: mocks.fetch }));
 
 import { OffsiteDryRunButton } from "../offsite-dry-run-button";
 
@@ -24,7 +24,7 @@ describe("OffsiteDryRunButton", () => {
 		render(<OffsiteDryRunButton />);
 		await user.click(screen.getByRole("button"));
 		expect(await screen.findByText(/42/)).toBeInTheDocument();
-		expect(mocks.fetch).toHaveBeenCalledWith("/api/backups/offsite/dry-run", expect.objectContaining({ method: "POST" }));
+		expect(mocks.fetch).toHaveBeenCalledWith("/api/backups/offsite/dry-run", expect.objectContaining({ method: "POST", raw: true }));
 
 		mocks.fetch.mockResolvedValueOnce(answer(422, { ok: false, reason: "offsite_disabled" }));
 		await user.click(screen.getByRole("button"));

@@ -1,7 +1,6 @@
 "use client";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
-import { ApiError } from "@/lib/http/api-client";
+import { api, ApiError } from "@/lib/http/api-client";
 import { isRecord } from "@/lib/type-guards";
 import {
   cancelStorageFileUpload,
@@ -292,10 +291,7 @@ export class StorageUploadQueue {
             body.set("relativePath", item.path);
             body.set("file", record.file);
             if (record.refuseExisting) body.set("ifExists", "fail");
-            return csrfFetch<UploadResult>("/api/storage/local", {
-              method: "POST",
-              body,
-            });
+            return api.post<UploadResult>("/api/storage/local", body);
           },
           {
             signal: controller.signal,

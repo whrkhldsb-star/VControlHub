@@ -8,8 +8,8 @@ export type FolderProp = {
 	storageNodeId?: string | null;
 	relativePath?: string | null;
 	capabilities?: FileProp["capabilities"];
-	fileCount: number;
-	folderCount: number;
+	fileCount: number | string;
+	folderCount: number | string;
 	sourceKeys: string[];
 	sourceValues: string[];
 	/** Starred by the viewer. */

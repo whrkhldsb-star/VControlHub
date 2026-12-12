@@ -24,7 +24,7 @@ export function StorageNodeDeleteButton({
 	storageNodeId: string;
 	nodeName: string;
 	/** Indexed (not recycled) entries of the node, as the list shows them. */
-	fileCount?: number;
+	fileCount?: number | string;
 }) {
 	const { t } = useI18n();
 	const [confirming, setConfirming] = useState(false);

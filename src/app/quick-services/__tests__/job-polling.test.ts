@@ -10,7 +10,7 @@ const { authorize, findMany, submit, addToast } = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission: authorize }));
 vi.mock("@/lib/db", () => ({ prisma: { job: { findMany } } }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: submit }));
+vi.mock("@/lib/http/api-client", () => ({ api: { patch: submit } }));
 vi.mock("@/components/toast-provider", () => ({
   useToast: () => ({ addToast }),
   ToastProvider: ({ children }: { children: React.ReactNode }) => children,

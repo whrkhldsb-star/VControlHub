@@ -15,9 +15,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * `refreshAll` are the public entry points, so the races are driven through
  * those, which is also how a user reaches them.
  */
-const mocks = vi.hoisted(() => ({ csrfFetch: vi.fn(), addToast: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+	api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }, addToast: vi.fn(),
+}));
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: mocks.api }));
 
 import type { CostEntryRecord } from "@/lib/cost/types";
 import { useCostPageState } from "../use-cost-page-state";
@@ -58,19 +60,19 @@ function setup(initialEntries: CostEntryRecord[] = []) {
 describe("useCostPageState", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.csrfFetch.mockReset();
-		mocks.csrfFetch.mockResolvedValue(raw({ summary: null, entries: [], snapshots: [] }));
+		vi.resetAllMocks();
+		mocks.api.get.mockResolvedValue(raw({ summary: null, entries: [], snapshots: [] }));
 	});
 
 	describe("out-of-order responses", () => {
 		it("never labels the old trend with a newly selected currency, even if the new reads fail", async () => {
 			const { result } = setup();
-			mocks.csrfFetch.mockResolvedValue({ summary: { totalAmount: "90.00" }, entries: [{ id: "aug" }], page: 1, total: 1,
+			mocks.api.get.mockResolvedValue({ summary: { totalAmount: "90.00" }, entries: [{ id: "aug" }], page: 1, total: 1,
 				snapshots: [{ snapshotDate: "2026-08-01", totalAmount: "90.00" }, { snapshotDate: "2026-08-02", totalAmount: "95.00" }] });
 			await act(() => result.current.refreshAll());
 			expect(result.current.trend).toHaveLength(2);
 			const pending = deferred<unknown>();
-			mocks.csrfFetch.mockReturnValue(pending.promise);
+			mocks.api.get.mockReturnValue(pending.promise);
 			let change!: Promise<void>;
 			act(() => { change = result.current.onChangeCurrency("USD"); });
 			expect(result.current.currency).toBe("USD");
@@ -86,7 +88,7 @@ describe("useCostPageState", () => {
 
 		it("drops a stale summary so a slow old month cannot repaint the new one", async () => {
 			const slow = deferred<unknown>();
-			mocks.csrfFetch.mockImplementation((url: string) => {
+			mocks.api.get.mockImplementation((url: string) => {
 				const u = String(url);
 				if (u.includes("/api/cost/summary?month=2026-07")) return slow.promise;
 				if (u.includes("/api/cost/summary")) {
@@ -118,7 +120,7 @@ describe("useCostPageState", () => {
 			// A superseded request that *fails* must not put an error on screen for a
 			// month the user already navigated away from.
 			const slow = deferred<unknown>();
-			mocks.csrfFetch.mockImplementation((url: string) => {
+			mocks.api.get.mockImplementation((url: string) => {
 				const u = String(url);
 				if (u.includes("month=2026-07")) return slow.promise;
 				return Promise.resolve(raw({ summary: { totalAmount: "1.00" }, entries: [], snapshots: [] }));
@@ -135,7 +137,7 @@ describe("useCostPageState", () => {
 		});
 
 		it("switches currency without losing the newest snapshots", async () => {
-			mocks.csrfFetch.mockImplementation((url: string) => {
+			mocks.api.get.mockImplementation((url: string) => {
 				const u = String(url);
 				if (u.includes("/api/cost/snapshots")) {
 					return Promise.resolve(
@@ -154,7 +156,7 @@ describe("useCostPageState", () => {
 	describe("failures are reported", () => {
 		it("toasts a refused summary with the server's reason", async () => {
 			// It read "…: HTTP 503": the answer was taken raw and its message thrown away.
-			mocks.csrfFetch.mockRejectedValue(refusal("数据库暂时不可用，请稍后重试", 503));
+			mocks.api.get.mockRejectedValue(refusal("数据库暂时不可用，请稍后重试", 503));
 			const { result } = setup();
 			await act(async () => { await result.current.refreshAll(); });
 			await waitFor(() =>
@@ -165,7 +167,7 @@ describe("useCostPageState", () => {
 		it("toasts a snapshots failure separately so the rest of the page stays usable", async () => {
 			// Snapshots only power the trend chart; the failure must still surface
 			// rather than leaving a silently empty chart.
-			mocks.csrfFetch.mockImplementation((url: string) =>
+			mocks.api.get.mockImplementation((url: string) =>
 				String(url).includes("/api/cost/snapshots")
 					? Promise.reject(refusal("boom"))
 					: Promise.resolve(raw({ summary: null, entries: [] })),
@@ -194,31 +196,26 @@ describe("useCostPageState", () => {
 			act(() => result.current.openEdit(source));
 			expect(result.current.sourceDateLocked).toBe(true);
 			await act(() => result.current.submitForm());
-			const patch = mocks.csrfFetch.mock.calls.find(([, opts]) => opts?.method === "PATCH");
-			expect(JSON.parse(patch?.[1].body)).not.toHaveProperty("effectiveDate");
+			expect(mocks.api.patch).toHaveBeenCalledWith("/api/cost/entries/source", expect.any(Object));
+			expect(mocks.api.patch.mock.calls[0]![1]).not.toHaveProperty("effectiveDate");
 			act(() => result.current.openEdit(source, true));
 			expect(result.current.sourceDateLocked).toBe(false);
 			act(() => result.current.setForm({ ...result.current.form, amount: "-1.00", effectiveDate: "2026-08-03" }));
 			await act(() => result.current.submitForm());
-			const post = mocks.csrfFetch.mock.calls.find(([, opts]) => opts?.method === "POST");
-			expect(JSON.parse(post?.[1].body)).toMatchObject({ adjustmentForId: source.id, amount: "-1.00", effectiveDate: "2026-08-03" });
+			expect(mocks.api.post.mock.calls[0]![1]).toMatchObject({ adjustmentForId: source.id, amount: "-1.00", effectiveDate: "2026-08-03" });
 		});
 
 		it("says the entry was saved, not the label of the button", async () => {
 			const { result } = setup();
 			fill(result);
 			await act(async () => { await result.current.submitForm(); });
-			expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/cost/entries", expect.objectContaining({ method: "POST" }));
+			expect(mocks.api.post).toHaveBeenCalledWith("/api/cost/entries", expect.any(Object));
 			expect(mocks.addToast).toHaveBeenCalledWith("success", "costPage.toast.saved");
 			expect(result.current.showForm).toBe(false);
 		});
 
 		it("keeps the form open with the server's reason when the entry is refused", async () => {
-			mocks.csrfFetch.mockImplementation((_url: string, init?: { method?: string }) =>
-				init?.method === "POST"
-					? Promise.reject(refusal("金额超出允许范围", 400))
-					: Promise.resolve(raw({ summary: null, entries: [], snapshots: [] })),
-			);
+			mocks.api.post.mockRejectedValueOnce(refusal("金额超出允许范围", 400));
 			const { result } = setup();
 			fill(result);
 			await act(async () => { await result.current.submitForm(); });
@@ -234,10 +231,10 @@ describe("useCostPageState", () => {
 		it("says in the dialog which required field is missing, before anything is sent", async () => {
 			const { result } = setup();
 			act(() => { result.current.openCreate(); });
-			mocks.csrfFetch.mockClear();
+			mocks.api.post.mockClear();
 			await act(async () => { await result.current.submitForm(); });
 			expect(result.current.formError).toBe("costPage.form.error.required");
-			expect(mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "POST")).toHaveLength(0);
+			expect(mocks.api.post).not.toHaveBeenCalled();
 			act(() => { result.current.openCreate(); });
 			expect(result.current.formError).toBeNull();
 		});
@@ -246,9 +243,9 @@ describe("useCostPageState", () => {
 	describe("delete", () => {
 		it("does nothing when no entry is staged", async () => {
 			const { result } = setup();
-			mocks.csrfFetch.mockClear();
+			mocks.api.delete.mockClear();
 			await act(async () => { await result.current.onConfirmDelete(); });
-			expect(mocks.csrfFetch.mock.calls.filter((c) => c[1]?.method === "DELETE")).toHaveLength(0);
+			expect(mocks.api.delete).not.toHaveBeenCalled();
 		});
 
 		it("deletes the staged entry and clears the dialog", async () => {
@@ -258,21 +255,14 @@ describe("useCostPageState", () => {
 			});
 			await waitFor(() => expect(result.current.confirmDelete).not.toBeNull());
 			await act(async () => { await result.current.onConfirmDelete(); });
-			expect(mocks.csrfFetch).toHaveBeenCalledWith(
-				"/api/cost/entries/e1",
-				expect.objectContaining({ method: "DELETE" }),
-			);
+			expect(mocks.api.delete).toHaveBeenCalledWith("/api/cost/entries/e1");
 			await waitFor(() => expect(result.current.confirmDelete).toBeNull());
 			// Says what happened; it used to show the label of the button that was pressed ("确认删除").
 			expect(mocks.addToast).toHaveBeenCalledWith("success", "costPage.toast.deleted");
 		});
 
 		it("keeps the dialog staged when the delete fails so the user can retry", async () => {
-			mocks.csrfFetch.mockImplementation((_url: string, init?: { method?: string }) =>
-				init?.method === "DELETE"
-					? Promise.reject(refusal("该条目已同步自云账单，不能删除", 409))
-					: Promise.resolve(raw({ summary: null, entries: [], snapshots: [] })),
-			);
+			mocks.api.delete.mockRejectedValueOnce(refusal("该条目已同步自云账单，不能删除", 409));
 			const { result } = setup();
 			act(() => {
 				result.current.requestDelete({ id: "e1", provider: "aws", amount: "10.00", currency: "CNY" } as never);

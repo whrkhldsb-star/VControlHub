@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import {
@@ -102,7 +102,7 @@ export function MediaImageUploadPanel() {
 		setLoadingNodes(true);
 		setError(null);
 		try {
-			const data = await csrfFetch<{ nodes?: StorageNodeOption[]; nextCursor?: string }>(`/api/storage/nodes?operation=write${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
+			const data = await api.get<{ nodes?: StorageNodeOption[]; nextCursor?: string }>(`/api/storage/nodes?operation=write${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`);
 			// Image uploads keep their storage copy on LOCAL/SFTP only: a WebDAV or File Agent node (pre-selected
 			// when it was the first one) made every upload fail, a chunked one only after all of its chunks.
 			const next = (data.nodes ?? []).filter((node) => !node.driver || isImageLinkableStorageDriver(node.driver));
@@ -215,7 +215,7 @@ export function MediaImageUploadPanel() {
 				formData.append("relativePath", targetPath.trim());
 			}
 			try {
-				await csrfFetch("/api/images/upload", { method: "POST", body: formData });
+				await api.post("/api/images/upload", formData);
 				success++;
 				setProgress((prev) => prev ? {
 					...prev,

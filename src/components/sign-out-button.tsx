@@ -2,8 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
-import { ApiError } from "@/lib/http/api-client";
+import { api, ApiError } from "@/lib/http/api-client";
 
 import { LocalizedText } from "./localized-text";
 import { IconLogOut } from "./nav-icons";
@@ -42,10 +41,7 @@ export function SignOutButton() {
 			setFailed(false);
 			let result: SignoutResult | undefined;
 			try {
-				result = await csrfFetch<SignoutResult>("/api/auth/signout", {
-					method: "POST",
-					headers: { Accept: "application/json" },
-				});
+				result = await api.post<SignoutResult>("/api/auth/signout", undefined, { headers: { Accept: "application/json" } });
 			} catch (error) {
 				result = error instanceof ApiError ? (error.body as SignoutResult) : undefined;
 			}

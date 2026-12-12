@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { CUSTOMERS_CHANGED_EVENT } from "@/lib/team/customers-changed";
@@ -46,7 +46,7 @@ export function useActiveCustomerScope(enabled: boolean, refreshKey: unknown): {
 		if (!enabled) return;
 		let cancelled = false;
 		const load = () => {
-			void csrfFetch<{ teams?: Array<{ id: string; name: string }>; currentTeamId?: string | null }>("/api/teams")
+			void api.get<{ teams?: Array<{ id: string; name: string }>; currentTeamId?: string | null }>("/api/teams")
 				.then((data) => {
 					if (cancelled) return;
 					const current = data.currentTeamId ? data.teams?.find((team) => team.id === data.currentTeamId) : undefined;

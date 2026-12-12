@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, type MouseEvent } from "react";
 import { ApiError } from "@/lib/http/api-client-error";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { EmptyState, ListPanel, SurfacePanel, Toolbar } from "@/components/page-shell";
 import { Download, Plus } from "@/components/icons";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -125,7 +125,7 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 				if (categoryFilter !== null) params.set("category", categoryFilter || UNCATEGORIZED_FILTER);
 				if (cursor) params.set("cursor", cursor);
 				const query = params.toString();
-				const data = await csrfFetch<{ tasks: DownloadTask[]; nextCursor: string | null; globalStat: GlobalStat }>(
+				const data = await api.get<{ tasks: DownloadTask[]; nextCursor: string | null; globalStat: GlobalStat }>(
 					`/api/downloads${query ? `?${query}` : ""}`, { signal: controller.signal },
 				);
 				if (!isCurrent() || controller.signal.aborted) return;
@@ -233,9 +233,7 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 				maxSpeedKb: form.maxSpeedKb ? parseInt(form.maxSpeedKb, 10) : undefined,
 				isBatch, batchUrls,
 			};
-			await csrfFetch("/api/downloads", {
-				method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
-			});
+			await api.post("/api/downloads", payload);
 			addToast("success", isBatch ? `${t("downloadsPage.success.batchCreated", { count: batchUrls?.length ?? 0 })}` : t("downloadsPage.success.taskCreated"));
 			setForm(current => ({ ...current, url: "", fileName: "", category: "", maxSpeedKb: "", batchMode: false, batchText: "" }));
 			setShowForm(false); fetchTasks();
@@ -262,11 +260,11 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 		setBusyActions((current) => ({ ...current, [busyKey]: action }));
 		try {
 			if (action === "cancel") {
-				await csrfFetch(`/api/downloads?taskId=${taskId}`, { method: "DELETE" });
+				await api.delete(`/api/downloads?taskId=${taskId}`);
 				addToast("success", t("downloadsPage.success.cancelled") );
 				void fetchTasks();
 			} else if (action === "purge") {
-				await csrfFetch(`/api/downloads?taskId=${taskId}&purge=1`, { method: "DELETE" });
+				await api.delete(`/api/downloads?taskId=${taskId}&purge=1`);
 				setTasks((current) => current.filter((task) => task.id !== taskId));
 				setPendingPurgeTaskId(null);
 				addToast("success", t("downloadsPage.success.deleted") );
@@ -285,26 +283,16 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 					...(task.category ? { category: task.category } : {}),
 					...(task.maxSpeedKb ? { maxSpeedKb: task.maxSpeedKb } : {}),
 				};
-				await csrfFetch("/api/downloads", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(payload),
-				});
+				await api.post("/api/downloads", payload);
 				addToast("success", t("downloadsPage.success.recreated") );
 				void fetchTasks();
 			} else if (action.startsWith("limit:")) {
 				const maxSpeedKb = parseInt(action.slice(6));
-				await csrfFetch("/api/downloads", {
-					method: "PATCH", headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ taskId, maxSpeedKb }),
-				});
+				await api.patch("/api/downloads", { taskId, maxSpeedKb });
 				addToast("success", t("downloadsPage.success.speedSet", { kb: maxSpeedKb }));
 				void fetchTasks();
 			} else {
-				const result = await csrfFetch("/api/downloads", {
-					method: "PATCH", headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ taskId, action }),
-				});
+				const result = await api.patch<Partial<DownloadTask>>("/api/downloads", { taskId, action });
 				if (action === "refresh" && result?.status) {
 					// Discard any list snapshot begun before this PATCH committed.
 					if (requestInFlightRef.current) {
@@ -341,10 +329,7 @@ export function DownloadsClient({ servers, canManage, canManageNode }: { servers
 
 	const handleGlobalSpeedLimit = async (kb: number) => {
 		try {
-			await csrfFetch("/api/downloads", {
-				method: "PATCH", headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ globalMaxSpeedKb: kb }),
-			});
+			await api.patch("/api/downloads", { globalMaxSpeedKb: kb });
 			addToast("success", kb === 0 ? t("downloadsPage.success.globalSpeedCleared") : t("downloadsPage.success.globalSpeedSet", { kb }));
 		} catch (error) {
 			addToast("error", getErrorMessage(error, t("downloadsPage.error.globalSpeed")) );

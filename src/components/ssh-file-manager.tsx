@@ -10,7 +10,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { AlertTriangle } from "@/components/icons";
 
@@ -66,11 +66,7 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
       setLoading(true);
       setError("");
       try {
-        const data = await csrfFetch(`/api/servers/${serverId}/sftp/list`, {
-          method: "POST",
-          body: JSON.stringify({ path }),
-          signal: ac.signal,
-        });
+        const data = await api.post<{ path: string; entries?: DirEntry[] }>(`/api/servers/${serverId}/sftp/list`, { path }, { signal: ac.signal });
 
         if (ac.signal.aborted) return;
         requestedPathRef.current = data.path;
@@ -188,7 +184,7 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
   async function handleDelete(entry: DirEntry) {
     const filePath = currentPath.replace(/\/$/, "") + "/" + entry.name;
     try {
-      await csrfFetch(`/api/servers/${serverId}/sftp/delete?path=${encodeURIComponent(filePath)}`, { method: "DELETE" });
+      await api.delete(`/api/servers/${serverId}/sftp/delete?path=${encodeURIComponent(filePath)}`);
       if (requestedPathRef.current !== currentPath) return;
       setPendingDeleteEntry(null);
       loadDir(currentPath);
@@ -202,7 +198,7 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
     if (!name) return;
     const newPath = currentPath.replace(/\/$/, "") + "/" + name;
     try {
-      await csrfFetch(`/api/servers/${serverId}/sftp/mkdir`, { method: "POST", body: JSON.stringify({ path: newPath }) });
+      await api.post(`/api/servers/${serverId}/sftp/mkdir`, { path: newPath });
       if (requestedPathRef.current !== currentPath) return;
       setShowMkdir(false);
       setMkdirName("");
@@ -217,7 +213,7 @@ export function SshFileManager({ serverId, visible }: SshFileManagerProps) {
     const oldPath = currentPath.replace(/\/$/, "") + "/" + renameTarget;
     const newPath = currentPath.replace(/\/$/, "") + "/" + renameValue.trim();
     try {
-      await csrfFetch(`/api/servers/${serverId}/sftp/rename`, { method: "POST", body: JSON.stringify({ oldPath, newPath }) });
+      await api.post(`/api/servers/${serverId}/sftp/rename`, { oldPath, newPath });
       if (requestedPathRef.current !== currentPath) return;
       setRenameTarget(null);
       setRenameValue("");

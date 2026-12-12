@@ -20,9 +20,10 @@ import type { ToastFn } from "@/components/toast-provider";
  * error, in-band `{type:"error"}` frame, and a thrown network error all have to
  * produce both a message and a toast.
  */
-const mocks = vi.hoisted(() => ({ csrfFetch: vi.fn() }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
+const apiRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", () => ({ api, apiRequest }));
 vi.mock("@/lib/i18n/use-locale", () => ({
 	useI18n: () => ({ t: (key: string) => key }),
 }));
@@ -71,20 +72,18 @@ const sendArgs = { content: "hi", imageUrls: [], imageBase64: [], fileAttachment
 describe("useAiChatStream", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.csrfFetch.mockReset();
+		apiRequest.mockReset();
+		api.patch.mockReset();
+		api.get.mockReset().mockResolvedValue({ conversation: { messages: [] } });
 	});
 
 	it("appends the assistant reply on a done frame", async () => {
-		mocks.csrfFetch.mockImplementation(async (url: string) => {
-			if (url === "/api/ai/chat") {
-				return sseResponse([
-					{ type: "content", content: "hello " },
-					{ type: "content", content: "world" },
-					{ type: "done", inputTokens: 10, outputTokens: 4, latencyMs: 120 },
-				]);
-			}
-			return { conversation: { messages: [{ id: "server_1", role: "assistant", content: "hello world" }] } };
-		});
+		apiRequest.mockResolvedValue(sseResponse([
+			{ type: "content", content: "hello " },
+			{ type: "content", content: "world" },
+			{ type: "done", inputTokens: 10, outputTokens: 4, latencyMs: 120 },
+		]));
+		api.get.mockResolvedValue({ conversation: { messages: [{ id: "server_1", role: "assistant", content: "hello world" }] } });
 		const { state, args } = setup();
 		const { result } = renderHook(() => useAiChatStream(args));
 		await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -101,29 +100,25 @@ describe("useAiChatStream", () => {
 		// thus synchronously correct. Without it the second send would overwrite
 		// that ref and orphan the first stream: it keeps reading and appending to
 		// the transcript with nothing left able to abort it.
-		mocks.csrfFetch.mockResolvedValue(sseResponse([{ type: "done" }]));
+		apiRequest.mockResolvedValue(sseResponse([{ type: "done" }]));
 		const { args } = setup();
 		const { result } = renderHook(() => useAiChatStream(args));
 		await act(async () => {
 			await Promise.all([result.current.sendMessage(sendArgs), result.current.sendMessage(sendArgs)]);
 		});
-		const chatCalls = mocks.csrfFetch.mock.calls.filter((c) => c[0] === "/api/ai/chat");
+		const chatCalls = apiRequest.mock.calls.filter((c) => c[0] === "/api/ai/chat");
 		expect(chatCalls).toHaveLength(1);
 	});
 
 	it("allows a new send after the previous stream finished", async () => {
 		// The ref must be cleared in `finally`, or the guard above would wedge the
 		// composer permanently after the first message.
-		mocks.csrfFetch.mockImplementation(async (url: string) =>
-			url === "/api/ai/chat"
-				? sseResponse([{ type: "done" }])
-				: { conversation: { messages: [] } },
-		);
+		apiRequest.mockImplementation(async () => sseResponse([{ type: "done" }]));
 		const { args } = setup();
 		const { result } = renderHook(() => useAiChatStream(args));
 		await act(async () => { await result.current.sendMessage(sendArgs); });
 		await act(async () => { await result.current.sendMessage(sendArgs); });
-		const chatCalls = mocks.csrfFetch.mock.calls.filter((c) => c[0] === "/api/ai/chat");
+		const chatCalls = apiRequest.mock.calls.filter((c) => c[0] === "/api/ai/chat");
 		expect(chatCalls).toHaveLength(2);
 	});
 
@@ -131,8 +126,8 @@ describe("useAiChatStream", () => {
 		const first = Promise.withResolvers<Response>();
 		const refresh = Promise.withResolvers<unknown>();
 		const second = Promise.withResolvers<Response>();
-		mocks.csrfFetch.mockReturnValueOnce(first.promise).mockReturnValueOnce(refresh.promise)
-			.mockReturnValueOnce(second.promise).mockResolvedValueOnce({ conversation: { messages: [{ id: "new" }] } });
+		apiRequest.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+		api.get.mockReturnValueOnce(refresh.promise).mockResolvedValueOnce({ conversation: { messages: [{ id: "new" }] } });
 		const { args, state } = setup();
 		const { result } = renderHook(() => useAiChatStream(args));
 		let old!: Promise<void>, current!: Promise<void>;
@@ -154,23 +149,19 @@ describe("useAiChatStream", () => {
 		for (const input of [{ fileAttachments: Array(9).fill({ name: "a", content: "x" }) }, { imageBase64: Array(5).fill(b64) }]) {
 			await act(() => result.current.sendMessage({ ...sendArgs, ...input }, accepted));
 		}
-		expect(mocks.csrfFetch).not.toHaveBeenCalled();
-		mocks.csrfFetch.mockResolvedValueOnce(Response.json({ error: "refused" }, { status: 413 }));
+		expect(apiRequest).not.toHaveBeenCalled();
+		apiRequest.mockResolvedValueOnce(Response.json({ error: "refused" }, { status: 413 }));
 		await act(() => result.current.sendMessage(sendArgs, accepted));
 		expect(accepted).not.toHaveBeenCalled();
 	});
 
 	it("allows a new send after stopGeneration cleared the in-flight stream", async () => {
-		mocks.csrfFetch.mockImplementation(async (url: string) =>
-			url === "/api/ai/chat"
-				? sseResponse([{ type: "done" }])
-				: { conversation: { messages: [] } },
-		);
+		apiRequest.mockImplementation(async () => sseResponse([{ type: "done" }]));
 		const { args } = setup();
 		const { result } = renderHook(() => useAiChatStream(args));
 		await act(async () => { result.current.stopGeneration(); });
 		await act(async () => { await result.current.sendMessage(sendArgs); });
-		const chatCalls = mocks.csrfFetch.mock.calls.filter((c) => c[0] === "/api/ai/chat");
+		const chatCalls = apiRequest.mock.calls.filter((c) => c[0] === "/api/ai/chat");
 		expect(chatCalls).toHaveLength(1);
 	});
 
@@ -178,14 +169,14 @@ describe("useAiChatStream", () => {
 		const { args } = setup(null);
 		const { result } = renderHook(() => useAiChatStream(args));
 		await act(async () => { await result.current.sendMessage(sendArgs); });
-		expect(mocks.csrfFetch).not.toHaveBeenCalled();
+		expect(apiRequest).not.toHaveBeenCalled();
 	});
 
 	describe("failures stay visible", () => {
 		it("writes an error bubble and a toast for a non-ok HTTP response", async () => {
 			// The stream bubble is unmounted by `finally`, so without an appended
 			// message the failure would be entirely invisible.
-			mocks.csrfFetch.mockResolvedValue({
+			apiRequest.mockResolvedValue({
 				ok: false,
 				json: async () => ({ error: "provider quota exceeded" }),
 			} as unknown as Response);
@@ -203,22 +194,22 @@ describe("useAiChatStream", () => {
 			const first = { ...sendArgs, content: "first", imageUrls: ["https://example.test/a"] };
 			const second = { ...sendArgs, content: "second", fileAttachments: [{ name: "b.txt", content: "second attachment" }] };
 			if (previous) {
-				mocks.csrfFetch.mockResolvedValueOnce(sseResponse([{ type: "done" }])).mockResolvedValueOnce({ conversation: { messages: [] } });
+				apiRequest.mockResolvedValueOnce(sseResponse([{ type: "done" }]));
 				await act(async () => { await result.current.sendMessage(first); });
 			}
 			const accepted = vi.fn();
-			mocks.csrfFetch.mockResolvedValueOnce(Response.json({ error: "quota" }, { status: 429 }));
+			apiRequest.mockResolvedValueOnce(Response.json({ error: "quota" }, { status: 429 }));
 			await act(async () => { await result.current.sendMessage(second, accepted); });
 			expect(accepted).not.toHaveBeenCalled();
-			mocks.csrfFetch.mockResolvedValueOnce(sseResponse([{ type: "done" }])).mockResolvedValueOnce({ conversation: { messages: [] } });
+			apiRequest.mockResolvedValueOnce(sseResponse([{ type: "done" }]));
 			await act(async () => { await result.current.retryFailedMessage(String(state.messages.at(-1)!.id)); });
 			expect(accepted).toHaveBeenCalledOnce();
-			const sent = mocks.csrfFetch.mock.calls.filter(([url]) => url === "/api/ai/chat").map(([, init]) => JSON.parse(init.body));
+			const sent = apiRequest.mock.calls.filter(([url]) => url === "/api/ai/chat").map(([, init]) => JSON.parse(init.body));
 			expect(sent.at(-1)).toEqual({ conversationId: "conv_a", ...second });
 		});
 
 		it("falls back to a generic message when the error body is unreadable", async () => {
-			mocks.csrfFetch.mockResolvedValue({
+			apiRequest.mockResolvedValue({
 				ok: false,
 				json: async () => { throw new Error("not json"); },
 			} as unknown as Response);
@@ -229,7 +220,7 @@ describe("useAiChatStream", () => {
 		});
 
 		it("surfaces an in-band error frame", async () => {
-			mocks.csrfFetch.mockResolvedValue(
+			apiRequest.mockResolvedValue(
 				sseResponse([{ type: "content", content: "partial" }, { type: "error", error: "upstream 502" }]),
 			);
 			const { state, args } = setup();
@@ -241,7 +232,7 @@ describe("useAiChatStream", () => {
 
 		it("shows an error frame's text as it is, in the reply and the toast", async () => {
 			// The reply used to gain a "❌" (the bubble draws its own icon now), which the toast then had to strip.
-			mocks.csrfFetch.mockResolvedValue(sseResponse([{ type: "error", error: "provider overloaded" }]));
+			apiRequest.mockResolvedValue(sseResponse([{ type: "error", error: "provider overloaded" }]));
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -254,9 +245,7 @@ describe("useAiChatStream", () => {
 			const body = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
 			const encoder = new TextEncoder();
 			const frame = (value: unknown) => controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
-				url === "/api/ai/chat" ? ({ ok: true, body } as unknown as Response) : { conversation: { messages: [] } },
-			);
+			apiRequest.mockResolvedValue({ ok: true, body });
 			const { args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			let sending: Promise<void> = Promise.resolve();
@@ -282,7 +271,7 @@ describe("useAiChatStream", () => {
 		it("keeps the partial answer and says it is incomplete when the stream ends without done", async () => {
 			// The response closed normally but without a "done" or "error" frame:
 			// the text on screen vanished, with no error.
-			mocks.csrfFetch.mockResolvedValue(sseResponse([{ type: "reasoning", content: "thinking" }, { type: "content", content: "first half" }]));
+			apiRequest.mockResolvedValue(sseResponse([{ type: "reasoning", content: "thinking" }, { type: "content", content: "first half" }]));
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -292,7 +281,7 @@ describe("useAiChatStream", () => {
 		});
 
 		it("reports a thrown network error", async () => {
-			mocks.csrfFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+			apiRequest.mockRejectedValue(new TypeError("Failed to fetch"));
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -300,7 +289,7 @@ describe("useAiChatStream", () => {
 		});
 
 		it("treats a body-less response as a failure rather than a silent success", async () => {
-			mocks.csrfFetch.mockResolvedValue({ ok: true, body: null } as unknown as Response);
+			apiRequest.mockResolvedValue({ ok: true, body: null } as unknown as Response);
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -317,11 +306,8 @@ describe("useAiChatStream", () => {
 					controller.close();
 				},
 			});
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
-				url === "/api/ai/chat"
-					? ({ ok: true, body } as unknown as Response)
-					: { conversation: { messages: [{ id: "s1", content: "ok" }] } },
-			);
+			apiRequest.mockResolvedValue({ ok: true, body });
+			api.get.mockResolvedValue({ conversation: { messages: [{ id: "s1", content: "ok" }] } });
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -330,7 +316,7 @@ describe("useAiChatStream", () => {
 		});
 
 		it("still refreshes the conversation list after a failure", async () => {
-			mocks.csrfFetch.mockRejectedValue(new TypeError("Failed to fetch"));
+			apiRequest.mockRejectedValue(new TypeError("Failed to fetch"));
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -359,11 +345,8 @@ describe("useAiChatStream", () => {
 					};
 				},
 			});
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
-				url === "/api/ai/chat"
-					? ({ ok: true, body } as unknown as Response)
-					: { conversation: { messages: [{ id: "conv_b_server_copy" }] } },
-			);
+			apiRequest.mockResolvedValue({ ok: true, body });
+			api.get.mockResolvedValue({ conversation: { messages: [{ id: "conv_b_server_copy" }] } });
 			const { state, args } = setup("conv_a");
 			const { result, rerender } = renderHook((props: typeof args) => useAiChatStream(props), {
 				initialProps: args,
@@ -389,11 +372,7 @@ describe("useAiChatStream", () => {
 					failStream = () => controller.error(new Error("connection reset"));
 				},
 			});
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
-				url === "/api/ai/chat"
-					? ({ ok: true, body } as unknown as Response)
-					: { conversation: { messages: [] } },
-			);
+			apiRequest.mockResolvedValue({ ok: true, body });
 			const { state, args } = setup("conv_a");
 			const { result, rerender } = renderHook((props: typeof args) => useAiChatStream(props), {
 				initialProps: args,
@@ -433,7 +412,7 @@ describe("useAiChatStream", () => {
 
 	describe("stopGeneration", () => {
 		it("aborts and re-reads the server transcript so the partial reply is not lost", async () => {
-			mocks.csrfFetch.mockResolvedValue({
+			api.get.mockResolvedValue({
 				conversation: { messages: [{ id: "partial_1", content: "half a reply" }] },
 			});
 			const { state, args } = setup();
@@ -445,7 +424,7 @@ describe("useAiChatStream", () => {
 
 		it("does not put the stopped chat's transcript under a chat opened meanwhile", async () => {
 			let answer: ((value: unknown) => void) | undefined;
-			mocks.csrfFetch.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+			api.get.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
 			const { state, args } = setup("conv_a");
 			const { result, rerender } = renderHook((props: typeof args) => useAiChatStream(props), { initialProps: args });
 			await act(async () => { result.current.stopGeneration(); });
@@ -458,7 +437,7 @@ describe("useAiChatStream", () => {
 		});
 
 		it("warns when the post-stop refresh fails instead of failing silently", async () => {
-			mocks.csrfFetch.mockRejectedValue(new Error("offline"));
+			api.get.mockRejectedValue(new Error("offline"));
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { result.current.stopGeneration(); });
@@ -469,7 +448,7 @@ describe("useAiChatStream", () => {
 			const { args } = setup(null);
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { result.current.stopGeneration(); });
-			expect(mocks.csrfFetch).not.toHaveBeenCalled();
+			expect(api.get).not.toHaveBeenCalled();
 		});
 	});
 
@@ -482,8 +461,7 @@ describe("useAiChatStream", () => {
 		} as never;
 
 		it("shows a failed outcome even when the confirmation was accepted", async () => {
-			mocks.csrfFetch.mockResolvedValueOnce({ accepted: true, success: false, action: { status: "FAILED", errorMessage: "missing task" } })
-				.mockResolvedValueOnce({ conversation: { messages: [] } });
+			api.patch.mockResolvedValueOnce({ accepted: true, success: false, action: { status: "FAILED", errorMessage: "missing task" } });
 			const { args, state } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(() => result.current.decideApproval(approval, "confirm"));
@@ -491,8 +469,7 @@ describe("useAiChatStream", () => {
 		});
 
 		it("drops a failed accepted card when the HTTP client reports a non-success status", async () => {
-			mocks.csrfFetch.mockRejectedValueOnce(new ApiError(422, { accepted: true, error: "missing task" }))
-				.mockResolvedValueOnce({ conversation: { messages: [] } });
+			api.patch.mockRejectedValueOnce(new ApiError(422, { accepted: true, error: "missing task" }));
 			const { args, state } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			act(() => { result.current.setPendingApprovals([approval]); });
@@ -502,7 +479,8 @@ describe("useAiChatStream", () => {
 		});
 
 		it.each([["COMPLETED", "aiPage.confirmed"], ["APPROVED", "aiPage.actionStatus.APPROVED"]])("shows the saved %s status even if history cannot refresh", async (status, message) => {
-			mocks.csrfFetch.mockResolvedValueOnce({ accepted: true, action: { status } }).mockRejectedValueOnce(new Error("offline"));
+			api.patch.mockResolvedValueOnce({ accepted: true, action: { status } });
+			api.get.mockRejectedValueOnce(new Error("offline"));
 			const { args, state } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(() => result.current.decideApproval(approval, "confirm"));
@@ -510,19 +488,13 @@ describe("useAiChatStream", () => {
 		});
 
 		it("confirms an action, drops it from the pending list, and re-reads the transcript", async () => {
-			mocks.csrfFetch.mockImplementation(async (url: string) =>
-				url.startsWith("/api/ai/hosted-actions/")
-					? { ok: true }
-					: { conversation: { messages: [{ id: "after_approve" }] } },
-			);
+			api.patch.mockResolvedValue({ ok: true });
+			api.get.mockResolvedValue({ conversation: { messages: [{ id: "after_approve" }] } });
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			act(() => { result.current.setPendingApprovals([approval]); });
 			await act(async () => { await result.current.decideApproval(approval, "confirm"); });
-			expect(mocks.csrfFetch).toHaveBeenCalledWith(
-				"/api/ai/hosted-actions/act_1",
-				expect.objectContaining({ method: "PATCH", body: JSON.stringify({ action: "confirm" }) }),
-			);
+			expect(api.patch).toHaveBeenCalledWith("/api/ai/hosted-actions/act_1", { action: "confirm" });
 			expect(result.current.pendingApprovals).toEqual([]);
 			expect(state.messages).toEqual([{ id: "after_approve" }]);
 			expect(state.toasts.at(-1)).toMatchObject({ kind: "success" });
@@ -530,8 +502,8 @@ describe("useAiChatStream", () => {
 
 		it("does not put the decided chat's transcript under a chat opened meanwhile", async () => {
 			let answerRefresh: ((value: unknown) => void) | undefined;
-			mocks.csrfFetch.mockImplementation((_url: string, init?: { method?: string }) =>
-				init?.method === "PATCH" ? Promise.resolve({ success: true }) : new Promise((resolve) => { answerRefresh = resolve; }));
+			api.patch.mockResolvedValue({ success: true });
+			api.get.mockImplementation(() => new Promise((resolve) => { answerRefresh = resolve; }));
 			const { state, args } = setup("conv_a");
 			const { result, rerender } = renderHook((props: typeof args) => useAiChatStream(props), { initialProps: args });
 			let decided: Promise<unknown> | undefined;
@@ -545,24 +517,18 @@ describe("useAiChatStream", () => {
 		});
 
 		it("sends a reason when rejecting", async () => {
-			mocks.csrfFetch.mockResolvedValue({ ok: true });
+			api.patch.mockResolvedValue({ ok: true });
 			const { args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.decideApproval(approval, "reject"); });
-			const body = JSON.parse(
-				(mocks.csrfFetch.mock.calls.find((c) => String(c[0]).includes("hosted-actions"))![1] as { body: string }).body,
-			);
+			const body = api.patch.mock.calls[0]![1];
 			expect(body).toEqual({ action: "reject", reason: "aiPage.userDenied" });
 		});
 
 		it("ignores a duplicate decision for the same action id", async () => {
 			// Double-clicking Approve must not execute a privileged action twice.
 			let release: (() => void) | undefined;
-			mocks.csrfFetch.mockImplementation((url: string) =>
-				url.startsWith("/api/ai/hosted-actions/")
-					? new Promise((resolve) => { release = () => resolve({ ok: true }); })
-					: Promise.resolve({ conversation: { messages: [] } }),
-			);
+			api.patch.mockImplementation(() => new Promise((resolve) => { release = () => resolve({ ok: true }); }));
 			const { args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			let first: Promise<unknown> | undefined;
@@ -570,17 +536,14 @@ describe("useAiChatStream", () => {
 				first = result.current.decideApproval(approval, "confirm");
 				await result.current.decideApproval(approval, "confirm");
 			});
-			const patchCalls = mocks.csrfFetch.mock.calls.filter((c) => String(c[0]).includes("hosted-actions"));
-			expect(patchCalls).toHaveLength(1);
+			expect(api.patch).toHaveBeenCalledOnce();
 			await act(async () => { release?.(); await first; });
 		});
 
 		it("re-reads the transcript when the server says the action is no longer pending", async () => {
 			// Decided in another tab, or timed out: the streamed card stayed on screen for good.
-			mocks.csrfFetch.mockImplementation(async (url: string) => {
-				if (url.startsWith("/api/ai/hosted-actions/")) throw new ApiError(422, { message: "not pending" });
-				return { conversation: { messages: [{ id: "settled", hostedActions: [{ id: "act_1", status: "COMPLETED" }] }] } };
-			});
+			api.patch.mockRejectedValue(new ApiError(422, { message: "not pending" }));
+			api.get.mockResolvedValue({ conversation: { messages: [{ id: "settled", hostedActions: [{ id: "act_1", status: "COMPLETED" }] }] } });
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.decideApproval(approval, "confirm"); });
@@ -589,7 +552,7 @@ describe("useAiChatStream", () => {
 		});
 
 		it("clears the busy flag and toasts on failure so the button is not stuck", async () => {
-			mocks.csrfFetch.mockRejectedValue(new Error("action already executed"));
+			api.patch.mockRejectedValue(new Error("action already executed"));
 			const { state, args } = setup();
 			const { result } = renderHook(() => useAiChatStream(args));
 			await act(async () => { await result.current.decideApproval(approval, "confirm"); });
@@ -601,19 +564,15 @@ describe("useAiChatStream", () => {
 	// Fable W2A (S1-P1-6): answers written after a tool ran now stream; text shown from a source the viewer lost
 	// while it was written is withdrawn by a `retract` frame, and a failed stream keeps what the server saved.
 	it("withdraws streamed text on a retract frame, so only the server's transcript and the error remain", async () => {
-		mocks.csrfFetch.mockImplementation(async (url: string) => {
-			if (url === "/api/ai/chat") {
-				return sseResponse([
-					{ type: "tool_call", toolCall: { id: "t1", name: "get_server_status", actionName: "View server status", actionType: "get_status", autoApproved: true, riskLevel: "low", args: {} } },
-					{ type: "tool_result", toolCallId: "t1", success: true, data: { stdout: "ok", exitCode: 0 } },
-					{ type: "progress", phase: "writing_answer", round: 1 },
-					{ type: "content", content: "quoted private text" },
-					{ type: "retract" },
-					{ type: "error", error: "Hosted actions have stopped" },
-				]);
-			}
-			return { conversation: { messages: [{ id: "u1", role: "user", content: "hi" }, { id: "a1", role: "assistant", content: "", hostedActions: [{ id: "act", status: "COMPLETED" }] }] } };
-		});
+		apiRequest.mockResolvedValue(sseResponse([
+			{ type: "tool_call", toolCall: { id: "t1", name: "get_server_status", actionName: "View server status", actionType: "get_status", autoApproved: true, riskLevel: "low", args: {} } },
+			{ type: "tool_result", toolCallId: "t1", success: true, data: { stdout: "ok", exitCode: 0 } },
+			{ type: "progress", phase: "writing_answer", round: 1 },
+			{ type: "content", content: "quoted private text" },
+			{ type: "retract" },
+			{ type: "error", error: "Hosted actions have stopped" },
+		]));
+		api.get.mockResolvedValue({ conversation: { messages: [{ id: "u1", role: "user", content: "hi" }, { id: "a1", role: "assistant", content: "", hostedActions: [{ id: "act", status: "COMPLETED" }] }] } });
 		const { state, args } = setup();
 		const { result } = renderHook(() => useAiChatStream(args));
 		await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -625,17 +584,13 @@ describe("useAiChatStream", () => {
 	});
 
 	it("keeps text that streamed but the server never saved, after the server's own transcript", async () => {
-		mocks.csrfFetch.mockImplementation(async (url: string) => {
-			if (url === "/api/ai/chat") {
-				return sseResponse([
-					{ type: "content", content: "First part. " },
-					{ type: "progress", phase: "writing_answer", round: 1 },
-					{ type: "content", content: "Half of the second" },
-					{ type: "error", error: "provider stream failed" },
-				]);
-			}
-			return { conversation: { messages: [{ id: "u1", role: "user", content: "hi" }, { id: "a1", role: "assistant", content: "First part." }] } };
-		});
+		apiRequest.mockResolvedValue(sseResponse([
+			{ type: "content", content: "First part. " },
+			{ type: "progress", phase: "writing_answer", round: 1 },
+			{ type: "content", content: "Half of the second" },
+			{ type: "error", error: "provider stream failed" },
+		]));
+		api.get.mockResolvedValue({ conversation: { messages: [{ id: "u1", role: "user", content: "hi" }, { id: "a1", role: "assistant", content: "First part." }] } });
 		const { state, args } = setup();
 		const { result } = renderHook(() => useAiChatStream(args));
 		await act(async () => { await result.current.sendMessage(sendArgs); });
@@ -645,10 +600,8 @@ describe("useAiChatStream", () => {
 	});
 
 	it("falls back to the local transcript when the server copy cannot be read after a failure", async () => {
-		mocks.csrfFetch.mockImplementation(async (url: string) => {
-			if (url === "/api/ai/chat") return sseResponse([{ type: "content", content: "partial" }, { type: "error", error: "boom" }]);
-			throw new Error("offline");
-		});
+		apiRequest.mockResolvedValue(sseResponse([{ type: "content", content: "partial" }, { type: "error", error: "boom" }]));
+		api.get.mockRejectedValue(new Error("offline"));
 		const { state, args } = setup();
 		const { result } = renderHook(() => useAiChatStream(args));
 		await act(async () => { await result.current.sendMessage(sendArgs); });

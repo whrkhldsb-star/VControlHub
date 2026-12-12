@@ -9,16 +9,14 @@ const render = (ui: React.ReactElement) => renderWithLocale(ui, { locale: "zh" }
 
 const refreshMock = vi.fn();
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), put: vi.fn() } }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock }),
   usePathname: () => "/settings",
 }));
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
 const runtimeDefaults = {
   "runtime.commandExecutionTimeoutMs": "300000",
@@ -155,7 +153,7 @@ describe("UnifiedSettingsPageClient", () => {
     fireEvent.click(screen.getByRole("tab", { name: /平台与外观/ }));
     expect(screen.getByLabelText("平台名称")).toHaveValue("Unsaved draft");
     expect(window.history.state).toEqual({ marker: "router" });
-    expect(csrfFetch).not.toHaveBeenCalledWith("/api/settings", expect.anything());
+    expect(api.patch).not.toHaveBeenCalledWith("/api/settings", expect.anything());
   });
 
   it("cancels pending section events on tab changes and unmount", async () => {
@@ -180,7 +178,9 @@ describe("UnifiedSettingsPageClient", () => {
 
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn();
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.get).mockReset();
+    vi.mocked(api.put).mockReset();
+    vi.mocked(api.patch).mockReset();
     refreshMock.mockReset();
     localStorage.clear();
     // Clear any leftover hash from previous tests
@@ -188,15 +188,9 @@ describe("UnifiedSettingsPageClient", () => {
       window.history.replaceState(null, "", window.location.pathname);
     }
     vi.useRealTimers();
-    vi.mocked(csrfFetch).mockImplementation(async (url, init) => {
-      if (String(url) === "/api/preferences") {
-        return init ? serverPrefs : serverPrefs;
-      }
-      if (String(url) === "/api/settings") {
-        return { success: true };
-      }
-      return {};
-    });
+    vi.mocked(api.get).mockImplementation(async url => url === "/api/preferences" ? serverPrefs : {});
+    vi.mocked(api.put).mockResolvedValue(serverPrefs);
+    vi.mocked(api.patch).mockResolvedValue({ success: true });
   });
 
   it("renders tabbed settings page with personal preferences visible by default", async () => {
@@ -235,10 +229,7 @@ describe("UnifiedSettingsPageClient", () => {
     // ── Tab 1: Personal preferences ──
     await user.click(await screen.findByRole("button", { name: "VPS 管理" }));
     expect(await screen.findByRole("status")).toHaveTextContent("设置已保存");
-    expect(csrfFetch).toHaveBeenCalledWith("/api/preferences", expect.objectContaining({
-      method: "PUT",
-      body: expect.stringContaining('"defaultPage":"/servers"'),
-    }));
+    expect(api.put).toHaveBeenCalledWith("/api/preferences", expect.objectContaining({ defaultPage: "/servers" }));
 
     // ── Tab 2: Platform & appearance (contains platform info) ──
     await user.click(screen.getByRole("tab", { name: /平台与外观/ }));
@@ -250,10 +241,7 @@ describe("UnifiedSettingsPageClient", () => {
     await user.click(within(platformSection!).getByRole("button", { name: "保存" }));
 
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith("/api/settings", expect.objectContaining({
-        method: "PATCH",
-        body: JSON.stringify({ "platform.name": "新平台名称" }),
-      }));
+      expect(api.patch).toHaveBeenCalledWith("/api/settings", { "platform.name": "新平台名称" });
     });
   });
 

@@ -16,7 +16,7 @@ const ITEMS = [
 /** Secondary nav strip shared by /files and all its subpages. */
 export function FilesSubpageNav({ recycleBinCount }: {
   /** Entries in the recycle bin, shown on its tab when the page knows it. */
-  recycleBinCount?: number;
+  recycleBinCount?: number | string;
 } = {}) {
   const { t } = useI18n();
   const pathname = usePathname();

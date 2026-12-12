@@ -4,7 +4,7 @@ import { useCallback, useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { Dialog } from "@/components/ui/dialog";
@@ -36,14 +36,10 @@ export function CancelCommandButton({ commandRequestId, commandTitle }: Props) {
     setError(null);
     setMessage(null);
     try {
-      await csrfFetch("/api/commands", {
-        method:"PATCH",
-        headers: {"content-type":"application/json" },
-        body: JSON.stringify({
-          action:"cancel",
-          commandRequestId,
-          reason: reason.trim() || undefined,
-        }),
+      await api.patch("/api/commands", {
+        action:"cancel",
+        commandRequestId,
+        reason: reason.trim() || undefined,
       });
       setMessage(t("requestsPage.cancel.successMessage"));
       setOpen(false);

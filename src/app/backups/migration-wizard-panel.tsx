@@ -3,7 +3,7 @@
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -47,26 +47,18 @@ export function MigrationWizardPanel({ completedBackups, canCreate }: Props) {
       setMessage(null);
       try {
         if (action === "list") {
-          const data = await csrfFetch<{ packages: typeof packages }>("/api/backups/migration", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "list" }),
-          });
+          const data = await api.post<{ packages: typeof packages }>("/api/backups/migration", { action: "list" });
           setPackages(data.packages ?? []);
           setMessage(t("backupsPage.migration.listOk", { count: data.packages?.length ?? 0 }));
           return;
         }
         if (action === "export") {
           if (!backupId) throw new Error(t("backupsPage.migration.needBackup"));
-          const data = await csrfFetch<{
+          const data = await api.post<{
             packageId: string;
             packageRelativeDir: string;
             tarballRelativePath?: string;
-          }>("/api/backups/migration", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "export", backupId, note: note || undefined }),
-          });
+          }>("/api/backups/migration", { action: "export", backupId, note: note || undefined });
           setLastExport({
             packageId: data.packageId,
             packageRelativeDir: data.packageRelativeDir,
@@ -80,16 +72,12 @@ export function MigrationWizardPanel({ completedBackups, canCreate }: Props) {
         }
         if (!packageRef.trim()) throw new Error(t("backupsPage.migration.needPackage"));
         if (action === "validate") {
-          const data = await csrfFetch<{
+          const data = await api.post<{
             ok: boolean;
             packageId?: string;
             issues?: string[];
             type?: string;
-          }>("/api/backups/migration", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "validate", packageRef: packageRef.trim() }),
-          });
+          }>("/api/backups/migration", { action: "validate", packageRef: packageRef.trim() });
           if (!data.ok) {
             throw new Error(
               (data.issues && data.issues.length > 0
@@ -102,19 +90,15 @@ export function MigrationWizardPanel({ completedBackups, canCreate }: Props) {
           );
           return;
         }
-        const data = await csrfFetch<{
+        const data = await api.post<{
           backupId: string;
           packageId: string;
           type: string;
           filePath: string;
         }>("/api/backups/migration", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "import",
-            packageRef: packageRef.trim(),
-            note: note || undefined,
-          }),
+          action: "import",
+          packageRef: packageRef.trim(),
+          note: note || undefined,
         });
         setMessage(
           t("backupsPage.migration.importOk", { backupId: data.backupId, type: data.type, path: data.filePath }),

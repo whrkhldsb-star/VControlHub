@@ -17,10 +17,10 @@ const db = vi.hoisted(() => ({
 const m = vi.hoisted(() => ({
   actor: null as SessionPayload | null, token: vi.fn(), tokenOwner: vi.fn(), node: vi.fn(), lock: vi.fn(),
   free: vi.fn(), shaRead: vi.fn(), stat: vi.fn(), remoteStat: vi.fn(), rename: vi.fn(), unlink: vi.fn(),
-  index: vi.fn(), publication: vi.fn(), remote: vi.fn(), agent: vi.fn(), recycle: vi.fn(), csrf: vi.fn(),
+  index: vi.fn(), publication: vi.fn(), remote: vi.fn(), agent: vi.fn(), recycle: vi.fn(), get: vi.fn(), post: vi.fn(),
   readable: vi.fn(), after: vi.fn(), release: vi.fn(),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: m.csrf }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: m.get, post: m.post } }));
 import { useImageBedActions } from "@/app/image-bed/use-image-bed-actions";
 
 const actor: SessionPayload = { userId: "user", username: "owner", roles: ["operator"], mustChangePassword: false,
@@ -45,7 +45,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("AW2 · transfers, sharing, media, and sync", () => {
   it("S4B-P2-7: publishing and uploading keep independent node lists and selections", async () => {
-    m.csrf.mockImplementation(async url => ({ nodes: [{ id: url.endsWith("read") ? "read-only" : "writable", driver: "SFTP" }] }));
+    m.get.mockImplementation(async url => ({ nodes: [{ id: url.endsWith("read") ? "read-only" : "writable", driver: "SFTP" }] }));
     const { result } = renderHookWithI18n(() => useImageBedActions({ t: key => key, search: "", page: 1, showAll: false, images: [], fetchImages: vi.fn() }));
     await act(async () => { await Promise.all([result.current.openPublishModal(), result.current.fetchStorageNodes(false)]); });
     expect(result.current.publishNodes.map(n => n.id)).toEqual(["read-only"]); expect(result.current.storageNodes.map(n => n.id)).toEqual(["writable"]);
@@ -55,8 +55,8 @@ describe("AW2 · transfers, sharing, media, and sync", () => {
     });
     await act(async () => { await result.current.handlePublishFromStorage(); });
     await act(async () => { await result.current.handleUpload([new File(["img"], "new.png", { type: "image/png" })]); });
-    expect(JSON.parse(m.csrf.mock.calls.find(([url]) => url === "/api/images/publish-from-storage")![1].body)).toMatchObject({ storageNodeId: "read-only", relativePath: "existing/image.png" });
-    const body = m.csrf.mock.calls.find(([url]) => url === "/api/images/upload")![1].body as FormData;
+    expect(m.post.mock.calls.find(([url]) => url === "/api/images/publish-from-storage")![1]).toMatchObject({ storageNodeId: "read-only", relativePath: "existing/image.png" });
+    const body = m.post.mock.calls.find(([url]) => url === "/api/images/upload")![1] as FormData;
     expect([body.get("storageNodeId"), body.get("relativePath"), body.get("album")]).toEqual(["writable", "incoming", "new"]);
   });
 });

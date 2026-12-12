@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/provider";
 import { ApiError } from "@/lib/http/api-client-error";
 
-const { fetchMock, pushMock } = vi.hoisted(() => ({ fetchMock: vi.fn(), pushMock: vi.fn() }));
+const pushMock = vi.hoisted(() => vi.fn());
 // The page navigates with a full load (window.location.assign): the root layout has to render the signed-in shell.
 const assignMock = vi.fn();
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: pushMock }) }));
 
 import { Verify2faForm } from "../verify-2fa-form";
@@ -25,8 +26,8 @@ describe("two-factor verification feedback", () => {
 	});
 
 	it("shows a rejected challenge's API message and allows a successful retry", async () => {
-		fetchMock.mockRejectedValueOnce(new ApiError(400, { error: "Invalid verification code" }));
-		fetchMock.mockResolvedValueOnce({ success: true });
+		api.post.mockRejectedValueOnce(new ApiError(400, { error: "Invalid verification code" }));
+		api.post.mockResolvedValueOnce({ success: true });
 		render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/servers" /></I18nProvider>);
 		enterCode("123456");
 		expect(await screen.findByRole("alert")).toHaveTextContent("Invalid verification code");
@@ -38,7 +39,7 @@ describe("two-factor verification feedback", () => {
 	});
 
 	it("keeps the localized network fallback for transport failures", async () => {
-		fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+		api.post.mockRejectedValueOnce(new TypeError("Failed to fetch"));
 		render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/" /></I18nProvider>);
 		enterCode("123456");
 		expect(await screen.findByRole("alert")).toHaveTextContent(/network/i);
@@ -46,7 +47,7 @@ describe("two-factor verification feedback", () => {
 	});
 
 	it("sends a last-code sign-in to account security before its requested destination", async () => {
-		fetchMock.mockResolvedValueOnce({ success: true, recoveryGrace: true });
+		api.post.mockResolvedValueOnce({ success: true, recoveryGrace: true });
 		render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/account/password" /></I18nProvider>);
 		fireEvent.click(screen.getByText("Use a recovery code"));
 		fireEvent.change(screen.getByRole("textbox", { name: "Recovery code" }), { target: { value: "ABCD-EFGH-JKLM" } });
@@ -66,7 +67,7 @@ describe("two-factor verification feedback", () => {
 	it("starts over after a refused code: empty boxes, the first one focused", async () => {
 		// The wrong digits stayed in the boxes and the focus was gone (the boxes are switched off while the code is
 		// checked, which drops it): the next code had to be clicked into place and typed over the old one.
-		fetchMock.mockRejectedValueOnce(new ApiError(400, { error: "Invalid verification code" }));
+		api.post.mockRejectedValueOnce(new ApiError(400, { error: "Invalid verification code" }));
 		render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/servers" /></I18nProvider>);
 		enterCode("123456");
 		expect(await screen.findByRole("alert")).toHaveTextContent("Invalid verification code");
@@ -76,7 +77,7 @@ describe("two-factor verification feedback", () => {
 	});
 
 	it("keeps the code when it never reached the server, so that it can be sent again", async () => {
-		fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce({ success: true });
+		api.post.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValueOnce({ success: true });
 		render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/servers" /></I18nProvider>);
 		enterCode("123456");
 		expect(await screen.findByRole("alert")).toHaveTextContent(/network/i);
@@ -88,19 +89,19 @@ describe("two-factor verification feedback", () => {
 	it("takes a code pasted into any box, and what a password manager puts into one box", async () => {
 		// Only the first box handled a paste; anywhere else one character went in. A code filled in as a whole
 		// (one-time-code autofill) left a single digit too.
-		fetchMock.mockResolvedValue({ success: true });
+		api.post.mockResolvedValue({ success: true });
 		const first = render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/servers" /></I18nProvider>);
 		let boxes = screen.getAllByRole("textbox") as HTMLInputElement[];
 		fireEvent.paste(boxes[3]!, { clipboardData: { getData: () => "123 456" } });
-		await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/auth/2fa/verify-login", expect.objectContaining({ body: JSON.stringify({ code: "123456" }) })));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/auth/2fa/verify-login", { code: "123456" }));
 		first.unmount();
 
-		fetchMock.mockClear();
+		api.post.mockClear();
 		render(<I18nProvider initialLocale="en"><Verify2faForm nextPath="/servers" /></I18nProvider>);
 		boxes = screen.getAllByRole("textbox") as HTMLInputElement[];
 		expect(boxes[0]).toHaveAttribute("autocomplete", "one-time-code");
 		fireEvent.change(boxes[0]!, { target: { value: "654321" } });
-		await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/auth/2fa/verify-login", expect.objectContaining({ body: JSON.stringify({ code: "654321" }) })));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/auth/2fa/verify-login", { code: "654321" }));
 	});
 
 	it("takes digits only, and a short paste from the box it was pasted into", () => {
@@ -114,6 +115,6 @@ describe("two-factor verification feedback", () => {
 		expect(boxes[0]!.value).toBe("8");
 		fireEvent.paste(boxes[2]!, { clipboardData: { getData: () => "45" } });
 		expect(boxes.map((box) => box.value)).toEqual(["8", "", "4", "5", "", ""]);
-		expect(fetchMock).not.toHaveBeenCalled();
+		expect(api.post).not.toHaveBeenCalled();
 	});
 });

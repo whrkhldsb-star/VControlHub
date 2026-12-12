@@ -2,11 +2,11 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { ScheduleBackupForm } from "../schedule-backup-form";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const schedulesResponse = {
     schedules: [
@@ -33,7 +33,7 @@ describe("ScheduleBackupForm", () => {
   });
 
   it("surfaces list load failures instead of showing empty state", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("调度器不可用"));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("调度器不可用"));
 
     renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
 
@@ -43,9 +43,8 @@ describe("ScheduleBackupForm", () => {
 
   it("surfaces toggle failures instead of silently swallowing them", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce(schedulesResponse)
-      .mockRejectedValueOnce(new Error("调度器不可用"));
+    vi.mocked(api.get).mockResolvedValueOnce(schedulesResponse);
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("调度器不可用"));
 
     renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
 
@@ -57,7 +56,7 @@ describe("ScheduleBackupForm", () => {
   it("names the schedule's field and offers what the button will do to each schedule", async () => {
     // The name was labelled "备份记录", and the button read "暂停/恢复" whatever the schedule's state.
     const paused = { ...schedulesResponse.schedules[0]!, id: "sched_2", name: "每周完整备份", status: "PAUSED", nextRunAt: null };
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ schedules: [schedulesResponse.schedules[0]!, paused] });
+    vi.mocked(api.get).mockResolvedValueOnce({ schedules: [schedulesResponse.schedules[0]!, paused] });
 
     renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
 
@@ -70,9 +69,8 @@ describe("ScheduleBackupForm", () => {
 
   it("keeps the delete dialog open and shows an error when delete fails", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch)
-      .mockResolvedValueOnce(schedulesResponse)
-      .mockRejectedValueOnce(new Error("删除失败：仍有运行中的任务"));
+    vi.mocked(api.get).mockResolvedValueOnce(schedulesResponse);
+    vi.mocked(api.delete).mockRejectedValueOnce(new Error("删除失败：仍有运行中的任务"));
 
     renderWithI18n(<ScheduleBackupForm />, { locale: "zh" });
 

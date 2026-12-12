@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
@@ -90,11 +90,7 @@ export function RestoreBackupButton({ backupId, backupType, disabled = false }: 
     setPlan(null);
     setError(null);
     try {
-      const result = await csrfFetch(`/api/backups/${backupId}/restore`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ component }),
-      }) as { offlineRestore?: OfflineRestorePlan };
+      const result = await api.post<{ offlineRestore?: OfflineRestorePlan }>(`/api/backups/${backupId}/restore`, { component });
       if (request !== latestRequest.current) return;
       if (!result.offlineRestore) throw new Error(t("backupsPage.restore.errorFallback"));
       setPlan(result.offlineRestore);

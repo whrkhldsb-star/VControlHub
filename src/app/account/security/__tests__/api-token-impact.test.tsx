@@ -5,14 +5,14 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { SignOutAllDevices } from "../sign-out-all-devices";
 import { AccountTwoFactorSettings } from "../two-factor-settings";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: vi.fn() }) }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 vi.mock("@/components/two-factor-settings", () => ({
 	TwoFactorSettings: ({ enabled }: { enabled: boolean }) => <div data-testid="two-factor-card">{enabled ? "on" : "off"}</div>,
 }));
@@ -25,11 +25,11 @@ describe("SignOutAllDevices", () => {
 		fireEvent.click(screen.getByRole("button", { name: "Sign out everywhere" }));
 		const dialog = within(screen.getByRole("dialog"));
 		expect(dialog.getByTestId("signout-all-token-impact")).toHaveTextContent("This will also revoke the 3 active API tokens this account created.");
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.post).not.toHaveBeenCalled();
 
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true, revokedApiTokens: 3 });
+		vi.mocked(api.post).mockResolvedValueOnce({ success: true, revokedApiTokens: 3 });
 		await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Sign out everywhere" })); });
-		expect(csrfFetch).toHaveBeenCalledWith("/api/auth/signout-all", { method: "POST" });
+		expect(api.post).toHaveBeenCalledWith("/api/auth/signout-all");
 		await waitFor(() => expect(push).toHaveBeenCalledWith("/login"));
 	});
 

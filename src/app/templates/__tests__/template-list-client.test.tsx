@@ -2,14 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/toast-provider";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { TemplateListClient } from "../template-list-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { isTouchTarget } from "@/test/ui-assertions";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 // The form's unsaved-changes guard intercepts navigation through the router (the page's filters keep the rest).
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
@@ -47,13 +45,16 @@ describe("TemplateListClient", () => {
 	beforeEach(() => {
 		window.history.replaceState({}, "", "/templates");
 		vi.restoreAllMocks();
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.post).mockReset();
+		vi.mocked(api.patch).mockReset();
+		vi.mocked(api.delete).mockReset();
 	});
 
 	it("uses an in-app confirmation before deleting a template", async () => {
 		const user = userEvent.setup();
 		const nativeConfirm = vi.spyOn(window, "confirm");
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ templates: [] });
+		vi.mocked(api.get).mockResolvedValueOnce({ templates: [] });
 
 		renderClient();
 
@@ -61,28 +62,28 @@ describe("TemplateListClient", () => {
 
 		expect(nativeConfirm).not.toHaveBeenCalled();
 		expect(screen.getByRole("dialog", { name: "删除命令模板" })).toHaveTextContent("Docker Compose 更新");
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.delete).not.toHaveBeenCalled();
 
 		await user.click(screen.getByRole("button", { name: "取消" }));
 		expect(screen.queryByRole("dialog", { name: "删除命令模板" })).not.toBeInTheDocument();
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.delete).not.toHaveBeenCalled();
 
 		await user.click(screen.getByRole("button", { name: "删除" }));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/command-templates?id=tmpl_1", { method: "DELETE" }));
+		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/command-templates?id=tmpl_1"));
 	});
 
 	it("shows an API error toast and keeps the template visible when deletion fails", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("无权删除模板"));
+		vi.mocked(api.delete).mockRejectedValueOnce(new Error("无权删除模板"));
 
 		renderClient();
 
 		await user.click(screen.getByRole("button", { name: "删除" }));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/command-templates?id=tmpl_1", { method: "DELETE" }));
+		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/command-templates?id=tmpl_1"));
 		// In the dialog that asked, which stays open.
 		const dialog = screen.getByRole("dialog", { name: "删除命令模板" });
 		expect(await within(dialog).findByRole("alert")).toHaveTextContent("无权删除模板");
@@ -94,7 +95,8 @@ describe("TemplateListClient", () => {
 		// The list was read again inside the same try: with the template gone and that request unanswered, the
 		// toast said "删除失败" and the card stayed.
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true }).mockRejectedValueOnce(new Error("连接已断开"));
+		vi.mocked(api.delete).mockResolvedValueOnce(undefined);
+		vi.mocked(api.get).mockRejectedValueOnce(new Error("连接已断开"));
 		renderClient();
 		await user.click(screen.getByRole("button", { name: "删除" }));
 		await user.click(screen.getByRole("button", { name: "确认删除" }));
@@ -141,12 +143,12 @@ describe("TemplateListClient", () => {
 		await user.click(screen.getByRole("button", { name: "提交部署" }));
 
 		expect(await screen.findByText("请填写变量 project_dir 后再提交部署")).toBeInTheDocument();
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.post).not.toHaveBeenCalled();
 	});
 
 	it("keeps the deploy panel open and re-enables submit when deployment submission fails", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("部署服务不可用"));
+		vi.mocked(api.post).mockRejectedValueOnce(new Error("部署服务不可用"));
 
 		renderClient();
 
@@ -163,7 +165,8 @@ describe("TemplateListClient", () => {
 
 	it("creates command templates with visible labels instead of placeholder-only fields", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ id: "tmpl_new" }).mockResolvedValueOnce({ templates: [] });
+		vi.mocked(api.post).mockResolvedValueOnce({ id: "tmpl_new" });
+		vi.mocked(api.get).mockResolvedValueOnce({ templates: [] });
 
 		renderClient();
 
@@ -176,18 +179,15 @@ describe("TemplateListClient", () => {
 		await user.click(screen.getByRole("button", { name: "创建模板" }));
 
 		await waitFor(() =>
-			expect(csrfFetch).toHaveBeenCalledWith(
+			expect(api.post).toHaveBeenCalledWith(
 				"/api/command-templates",
-				expect.objectContaining({
-					method: "POST",
-					body: JSON.stringify({
-						name: "重启 Web 服务",
-						description: "滚动重启",
-						command: "systemctl restart nginx",
-						rollbackCommand: "systemctl restart nginx-old",
-						tags: ["ops", "nginx"],
-					}),
-				}),
+				{
+					name: "重启 Web 服务",
+					description: "滚动重启",
+					command: "systemctl restart nginx",
+					rollbackCommand: "systemctl restart nginx-old",
+					tags: ["ops", "nginx"],
+				},
 			),
 		);
 		// Said, and the form folds away: it used to close without a word.
@@ -198,7 +198,8 @@ describe("TemplateListClient", () => {
 	// A template could not be changed once created: fixing its command meant deleting it and writing it again.
 	it("opens a template in the form with its values and saves the changes to it", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ template: { id: "tmpl_1" } }).mockResolvedValueOnce({ templates: [] });
+		vi.mocked(api.patch).mockResolvedValueOnce({ template: { id: "tmpl_1" } });
+		vi.mocked(api.get).mockResolvedValueOnce({ templates: [] });
 
 		renderClient();
 
@@ -213,23 +214,19 @@ describe("TemplateListClient", () => {
 		await user.type(screen.getByLabelText("标签（逗号分隔）"), ", docker");
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 
-		await waitFor(() =>
-			expect(csrfFetch).toHaveBeenCalledWith("/api/command-templates", expect.objectContaining({ method: "PATCH" })),
-		);
-		const [, options] = vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")!;
 		// What changed: the emptied description (sent as "", which clears it) and the tags.
-		expect(JSON.parse(String((options as RequestInit).body))).toEqual({
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/command-templates", {
 			id: "tmpl_1",
 			description: "",
 			tags: ["deploy", "docker"],
-		});
+		}));
 		expect(await screen.findByText("已保存对“Docker Compose 更新”的修改")).toBeInTheDocument();
 		await waitFor(() => expect(screen.queryByLabelText("模板名称")).not.toBeInTheDocument());
 	});
 
 	it("submits template launches through deployment runs", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ id: "deploy_1" });
+		vi.mocked(api.post).mockResolvedValueOnce({ id: "deploy_1" });
 
 		renderClient();
 
@@ -239,17 +236,14 @@ describe("TemplateListClient", () => {
 		await user.click(screen.getByRole("button", { name: "提交部署" }));
 
 		await waitFor(() =>
-			expect(csrfFetch).toHaveBeenCalledWith(
+			expect(api.post).toHaveBeenCalledWith(
 				"/api/deployments",
-				expect.objectContaining({
-					method: "POST",
-					body: JSON.stringify({
-						templateId: "tmpl_1",
-						serverIds: ["srv_1"],
-						variables: { project_dir: "/srv/app" },
-						reason: "从模板中心下发：Docker Compose 更新",
-					}),
-				}),
+				{
+					templateId: "tmpl_1",
+					serverIds: ["srv_1"],
+					variables: { project_dir: "/srv/app" },
+					reason: "从模板中心下发：Docker Compose 更新",
+				},
 			),
 		);
 		const said = (await screen.findByText("部署已提交，可在部署记录中查看进度")).closest('[role="status"]') as HTMLElement;

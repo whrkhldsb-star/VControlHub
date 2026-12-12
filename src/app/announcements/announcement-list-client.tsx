@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useState, useMemo } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDate, formatDateTime } from "@/lib/datetime/format";
@@ -132,7 +132,7 @@ export function AnnouncementList({
     setDeleteBusy(true);
     setDeleteError(null);
     try {
-      await csrfFetch(`/api/announcements?id=${encodeURIComponent(pendingDelete.id)}`, { method:"DELETE" });
+      await api.delete(`/api/announcements?id=${encodeURIComponent(pendingDelete.id)}`);
       setItems((prev) => prev.filter((a) => a.id !== pendingDelete.id));
       setPendingDelete(null);
       addToast("success", t("announcementsPage.toast.deleted"));

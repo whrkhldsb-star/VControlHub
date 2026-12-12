@@ -3,8 +3,8 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const csrfFetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: csrfFetchMock }));
+const getMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", () => ({ api: { get: getMock } }));
 
 const { ActiveIncidentsBanner } = await import("../active-incidents-banner");
 
@@ -34,7 +34,7 @@ describe("ActiveIncidentsBanner", () => {
   });
 
   it("renders active incident and maintenance announcements", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       announcements: [
         incident,
         maintenance,
@@ -50,7 +50,7 @@ describe("ActiveIncidentsBanner", () => {
   });
 
   it("does not render when there are no active incidents", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       announcements: [
         { ...incident, id: "info1", level: "info", title: "日常通知" },
         {
@@ -66,7 +66,7 @@ describe("ActiveIncidentsBanner", () => {
 
     render(<ActiveIncidentsBanner />, { locale: "en" });
     await waitFor(() => {
-      expect(csrfFetchMock).toHaveBeenCalled();
+      expect(getMock).toHaveBeenCalled();
     });
     expect(screen.queryByText("日常通知")).not.toBeInTheDocument();
     expect(screen.queryByText("未来维护")).not.toBeInTheDocument();
@@ -75,7 +75,7 @@ describe("ActiveIncidentsBanner", () => {
 
   it("allows dismissing individual incident cards", async () => {
     const user = userEvent.setup();
-    csrfFetchMock.mockResolvedValue({ announcements: [incident, maintenance] });
+    getMock.mockResolvedValue({ announcements: [incident, maintenance] });
 
     render(<ActiveIncidentsBanner />, { locale: "en" });
 

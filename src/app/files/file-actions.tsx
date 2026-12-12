@@ -19,7 +19,7 @@ import { Copy, LinkIcon } from "@/components/icons";
 import { useToast } from "@/components/toast-provider";
 import { Dialog } from "@/components/ui/dialog";
 import { CheckboxField, FormField, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage, thrownActionMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { copyText } from "@/lib/ui/clipboard";
@@ -66,9 +66,9 @@ type FileActionsApi = {
 const FileActionsContext = createContext<FileActionsApi | null>(null);
 
 export function useFileActions(): FileActionsApi {
-	const api = useContext(FileActionsContext);
-	if (!api) throw new Error("useFileActions must be used inside FileActionsProvider");
-	return api;
+	const actions = useContext(FileActionsContext);
+	if (!actions) throw new Error("useFileActions must be used inside FileActionsProvider");
+	return actions;
 }
 
 /**
@@ -109,10 +109,7 @@ export function FileActionsProvider({ children, onChanged, onCleared }: {
 
 	const toggleFavorite = useCallback(async (target: FileActionTarget) => {
 		try {
-			await csrfFetch("/api/files/preferences", {
-				method: "PATCH",
-				body: JSON.stringify({ fileEntryId: target.id, favorite: !target.favorite }),
-			});
+			await api.patch("/api/files/preferences", { fileEntryId: target.id, favorite: !target.favorite });
 			addToast("success", t(target.favorite ? "filesPage.drive.unfavorited" : "filesPage.drive.favorited", { name: target.name }));
 			window.dispatchEvent(new Event("file-preferences-changed"));
 			changed();
@@ -124,9 +121,11 @@ export function FileActionsProvider({ children, onChanged, onCleared }: {
 	const extract = useCallback(async (target: FileActionTarget) => {
 		addToast("info", t("filesPage.drive.extracting", { name: target.name }));
 		try {
-			const data = await csrfFetch("/api/files/extract", {
-				method: "POST",
-				body: JSON.stringify({ nodeId: target.storageNodeId, relativePath: target.relativePath, driver: "LOCAL", name: target.name }),
+			const data = await api.post<{ error?: string; message?: string }>("/api/files/extract", {
+				nodeId: target.storageNodeId,
+				relativePath: target.relativePath,
+				driver: "LOCAL",
+				name: target.name,
 			});
 			if (data.error) throw new Error(data.error);
 			addToast("success", data.message || t("archivePreview.extractDone"));
@@ -136,7 +135,7 @@ export function FileActionsProvider({ children, onChanged, onCleared }: {
 		}
 	}, [addToast, changed, t]);
 
-	const api = useMemo<FileActionsApi>(() => ({
+	const actions = useMemo<FileActionsApi>(() => ({
 		rename: (target) => setPending({ kind: "rename", target }),
 		move: (targets) => setPending({ kind: "move", targets }),
 		copy: (targets) => setPending({ kind: "copy", targets }),
@@ -148,7 +147,7 @@ export function FileActionsProvider({ children, onChanged, onCleared }: {
 	}), [extract, toggleFavorite]);
 
 	return (
-		<FileActionsContext.Provider value={api}>
+		<FileActionsContext.Provider value={actions}>
 			{children}
 			{pending?.kind === "rename" ? <RenameDialog key={pending.target.id} target={pending.target} onClose={close} onDone={changed} /> : null}
 			{pending?.kind === "move" || pending?.kind === "copy" ? (
@@ -445,19 +444,14 @@ function ShareDialog({ targets, onClose }: { targets: FileActionTarget[]; onClos
 		try {
 			const link = (token: string) => `${window.location.origin}/share/${token}`;
 			if (single) {
-				const data = await csrfFetch<{ token: string }>("/api/share-links", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ fileEntryId: single.id, quick: true }),
-				});
+				const data = await api.post<{ token: string }>("/api/share-links", { fileEntryId: single.id, quick: true });
 				const share = { name: single.name, url: link(data.token) };
 				setCreated([share]);
 				await copy(share.url, "all");
 			} else {
-				const data = await csrfFetch<{ shares: Array<{ fileEntryId: string; token: string }> }>("/api/share-links", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({ fileEntryIds: targets.map((target) => target.id), quick: true }),
+				const data = await api.post<{ shares: Array<{ fileEntryId: string; token: string }> }>("/api/share-links", {
+					fileEntryIds: targets.map((target) => target.id),
+					quick: true,
 				});
 				const names = new Map(targets.map((target) => [target.id, target.name]));
 				const shares = data.shares.map((share) => ({ name: names.get(share.fileEntryId) ?? share.fileEntryId, url: link(share.token) }));
@@ -562,7 +556,7 @@ function TagsDialog({ target, onClose, onDone }: { target: FileActionTarget; onC
 
 	useEffect(() => {
 		const controller = new AbortController();
-		void csrfFetch<PreferencePage>("/api/files/preferences", { params: { mode: "entry", fileEntryId: target.id }, signal: controller.signal })
+		void api.get<PreferencePage>("/api/files/preferences", { params: { mode: "entry", fileEntryId: target.id }, signal: controller.signal })
 			.then((page) => {
 				setFavorite(page.items[0]?.favorite ?? false);
 				setTags(page.items[0]?.tags.join(", ") ?? "");
@@ -599,13 +593,10 @@ function TagsDialog({ target, onClose, onDone }: { target: FileActionTarget; onC
 					setBusy(true);
 					setError("");
 					try {
-						await csrfFetch("/api/files/preferences", {
-							method: "PATCH",
-							body: JSON.stringify({
-								fileEntryId: target.id,
-								favorite,
-								tags: parseTagInput(tags),
-							}),
+						await api.patch("/api/files/preferences", {
+							fileEntryId: target.id,
+							favorite,
+							tags: parseTagInput(tags),
 						});
 						window.dispatchEvent(new Event("file-preferences-changed"));
 						onClose();

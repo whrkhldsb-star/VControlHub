@@ -4,9 +4,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { MediaItemCard, type MediaItem } from "../media-item-card";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn(), patch: vi.fn() } }));
 
 const item: MediaItem = {
   id: "m_1",
@@ -104,8 +104,7 @@ describe("MediaItemCard", () => {
     const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
     const execCommand = (document as { execCommand?: unknown }).execCommand;
     const image = { ...item, mediaType: "image" as const, mimeType: "image/png", name: "photo.png", relativePath: "images/photo.png" };
-    vi.mocked(csrfFetch).mockReset();
-    vi.mocked(csrfFetch).mockResolvedValue({ publicUrl: "/i/abc.png" } as never);
+    vi.mocked(api.post).mockResolvedValue({ publicUrl: "/i/abc.png" });
     try {
       // A page with no way to copy (plain HTTP in a browser that refuses the old command as well).
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
@@ -132,7 +131,7 @@ describe("MediaItemCard", () => {
 
   it("shows a visible error when favorite updates fail", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("保存收藏失败"));
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("保存收藏失败"));
 
     render(<MediaItemCard item={item} canManage />);
 
@@ -143,8 +142,8 @@ describe("MediaItemCard", () => {
 
   // The Enter that picks a candidate of an input method is text, not a command: it saved the tag half typed.
   it("does not add a tag while an input method is still composing it", async () => {
-    vi.mocked(csrfFetch).mockReset();
-    vi.mocked(csrfFetch).mockResolvedValue({} as never);
+    vi.mocked(api.patch).mockReset();
+    vi.mocked(api.patch).mockResolvedValue({});
     render(<MediaItemCard item={{ ...item, tags: [] }} canManage />);
     await editTags();
     await userEvent.click(screen.getByText("添加标签"));
@@ -154,20 +153,20 @@ describe("MediaItemCard", () => {
     const composing = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
     Object.defineProperty(composing, "isComposing", { value: true });
     act(() => { input.dispatchEvent(composing); });
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox", { name: "新标签名" })).toHaveValue("gong");
 
     await userEvent.type(input, "{Enter}");
-    expect(csrfFetch).toHaveBeenCalledWith("/api/media/m_1", expect.objectContaining({ body: JSON.stringify({ tags: ["gong"] }) }));
+    expect(api.patch).toHaveBeenCalledWith("/api/media/m_1", { tags: ["gong"] });
   });
 
   it("sends one card's saves in click order and a stale failure does not undo a newer change", async () => {
     // Two PATCHes in flight could land in either order, and the older one's
     // failure rolled the tags back over the newer, saved change.
     const pending: Array<{ body: unknown; settle: (ok: boolean) => void }> = [];
-    vi.mocked(csrfFetch).mockImplementation((_url: unknown, init?: RequestInit) => new Promise((resolve, reject) => {
-      pending.push({ body: JSON.parse(String(init?.body)), settle: (ok) => (ok ? resolve({} as never) : reject(new Error("HTTP 500"))) });
-    }) as never);
+    vi.mocked(api.patch).mockImplementation((_url, body) => new Promise((resolve, reject) => {
+      pending.push({ body, settle: (ok) => (ok ? resolve({}) : reject(new Error("HTTP 500"))) });
+    }));
     render(<MediaItemCard item={{ ...item, tags: ["alpha"] }} canManage />);
     await editTags();
 

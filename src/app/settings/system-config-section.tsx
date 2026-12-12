@@ -11,7 +11,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useI18n } from "@/lib/i18n/use-locale";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 import { CONFIG_MAX_FILE_BYTES, EXPORT_SCHEMA_VERSION } from "@/lib/system/config-format";
 import type { ExportFile, ImportPreview } from "@/lib/system/config-schema";
 import { getErrorMessage, readRefusal } from "@/lib/http/error-message";
@@ -137,7 +137,7 @@ export function SystemConfigSection({
   // ── Export ──────────────────────────────────────────────
 
   async function downloadExport(mode: "standard" | "full", scope: "team" | "global", prefix: string, currentPassword?: string) {
-    // Export returns a file body — use raw Response mode (default csrfFetch auto-parses JSON). A full export is a
+    // A raw response keeps the download body intact. A full export is a
     // POST that carries the current password: the API refuses it as a link.
     const request = mode === "full"
       ? {
@@ -149,7 +149,7 @@ export function SystemConfigSection({
         },
       }
       : { url: `/api/system/export?mode=standard&scope=${scope}`, init: { method: "GET" } };
-    const res = await csrfFetch<Response>(request.url, { ...request.init, raw: true });
+    const res = await apiRequest<Response>(request.url, { ...request.init, raw: true });
     // Taken as it comes, a refusal is not thrown: quote its sentence, which used to be dropped.
     if (!res.ok) throw new Error((await readRefusal(res)) || t("systemConfig.export.error"));
     const blob = await res.blob();
@@ -279,19 +279,13 @@ export function SystemConfigSection({
     setPreview(null);
     setImportError(null);
     try {
-      // csrfFetch returns parsed JSON (throws on !ok) — do not treat as Response.
-      const data = await csrfFetch<{ preview?: ImportPreview; error?: string }>("/api/system/import", {
-        method: "POST",
-        signal: controller.signal,
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          file: selectedFile,
-          dryRun: true,
-          overwriteExisting: overwrite,
-          importUsers,
-          importSettings,
-        }),
-      });
+      const data = await api.post<{ preview?: ImportPreview; error?: string }>("/api/system/import", {
+        file: selectedFile,
+        dryRun: true,
+        overwriteExisting: overwrite,
+        importUsers,
+        importSettings,
+      }, { signal: controller.signal });
       if (previewRequest.current !== controller) return;
       if (!data.preview) throw new Error(data.error || "IMPORT_PREVIEW_FAILED");
       setPreview(data.preview);
@@ -316,19 +310,15 @@ export function SystemConfigSection({
     setResult(null);
     setImportError(null);
     try {
-      const data = await csrfFetch<{
+      const data = await api.post<{
         result?: { created: number; updated: number; skipped: number };
         error?: string;
       }>("/api/system/import", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          file: selectedFile,
-          dryRun: false,
-          overwriteExisting: overwrite,
-          importUsers,
-          importSettings,
-        }),
+        file: selectedFile,
+        dryRun: false,
+        overwriteExisting: overwrite,
+        importUsers,
+        importSettings,
       });
       if (data.result) {
         setResult(data.result);

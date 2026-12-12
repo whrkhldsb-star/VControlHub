@@ -4,10 +4,8 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 import { GlobalSearch } from "../global-search";
-import {
-	SessionGateProvider,
-	type SessionGate,
-} from "@/lib/auth/session-context";
+import { SessionGateProvider } from "@/lib/auth/session-context";
+import type { SessionGate } from "@/lib/auth/session-gate";
 import { I18nProvider } from "@/lib/i18n/provider";
 import type { Permission } from "@/lib/auth/rbac";
 

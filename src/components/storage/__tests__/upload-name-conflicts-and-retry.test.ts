@@ -13,12 +13,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   acquire: vi.fn(),
-  csrfFetch: vi.fn(),
+  post: vi.fn(),
   getSyncJob: vi.fn(),
   reach: vi.fn(),
   syncUpdateMany: vi.fn(),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/http/api-client")>(),
+  api: { post: mocks.post },
+}));
 import {
   findUploadConflicts,
   resolveUploadConflicts,
@@ -79,10 +82,10 @@ describe("S3-P2-3: an upload of a name that exists asks before it replaces", () 
   });
 
   const small = (name: string) => new File(["x"], name);
-  const sentForms = () => mocks.csrfFetch.mock.calls.map(([, init]) => init.body as FormData);
+  const sentForms = () => mocks.post.mock.calls.map(([, body]) => body as FormData);
 
   it("tells the server which uploads are believed new, and offers to replace when it disagrees", async () => {
-    mocks.csrfFetch
+    mocks.post
       .mockRejectedValueOnce(new ApiError(409, { error: "/docs/a.txt 已有同名文件，未替换。", code: "CONFLICT", targetExists: true }))
       .mockResolvedValue({ relativePath: "docs/a.txt", size: 1 });
     const queue = new StorageUploadQueue();
@@ -99,7 +102,7 @@ describe("S3-P2-3: an upload of a name that exists asks before it replaces", () 
   });
 
   it("sends no guard for an upload the person agreed to replace, or whose caller does not say", async () => {
-    mocks.csrfFetch.mockResolvedValue({ relativePath: "x", size: 1 });
+    mocks.post.mockResolvedValue({ relativePath: "x", size: 1 });
     const queue = new StorageUploadQueue();
     queue.enqueue([{ file: small("a.txt"), path: "docs/a.txt", replace: true }, { file: small("b.txt"), path: "docs/b.txt" }], "node");
     await vi.waitFor(() => expect(queue.getSnapshot().every((item) => item.state === "success")).toBe(true));
@@ -120,28 +123,28 @@ describe("S3-P2-3: an upload of a name that exists asks before it replaces", () 
 
 describe("S3-P2-12: an upload with an unconfirmed result can be sent again", () => {
   const small = (name: string) => new File(["x"], name);
-  const sentForms = () => mocks.csrfFetch.mock.calls.map(([, init]) => init.body as FormData);
+  const sentForms = () => mocks.post.mock.calls.map(([, body]) => body as FormData);
 
   it("retries only when asked to, replacing what the first attempt may have written", async () => {
-    mocks.csrfFetch.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({ relativePath: "docs/a.txt", size: 1 });
+    mocks.post.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue({ relativePath: "docs/a.txt", size: 1 });
     const queue = new StorageUploadQueue();
     const [id] = queue.enqueue([{ file: small("a.txt"), path: "docs/a.txt", replace: false }], "node");
     await vi.waitFor(() => expect(queue.getSnapshot()[0]!.state).toBe("unknown"));
     // Resume is for paused and failed uploads: it never replays an unconfirmed one on its own.
     queue.resume(id!);
-    expect(mocks.csrfFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.post).toHaveBeenCalledTimes(1);
     // "Upload again" is the person's decision. The first attempt may be on the node: no guard this time.
     queue.retryUnknown(id!);
     await vi.waitFor(() => expect(queue.getSnapshot()[0]!.state).toBe("success"));
-    expect(mocks.csrfFetch).toHaveBeenCalledTimes(2);
+    expect(mocks.post).toHaveBeenCalledTimes(2);
     expect(sentForms().map((form) => form.get("ifExists"))).toEqual(["fail", null]);
     // Nothing to retry on a finished item.
     queue.retryUnknown(id!);
-    expect(mocks.csrfFetch).toHaveBeenCalledTimes(2);
+    expect(mocks.post).toHaveBeenCalledTimes(2);
   });
 
   it("lets the same file be dropped again over a failed or unconfirmed upload", async () => {
-    mocks.csrfFetch
+    mocks.post
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
       .mockRejectedValueOnce(new ApiError(403, { error: "no access" }))
       .mockResolvedValue({ relativePath: "x", size: 1 });
@@ -161,7 +164,7 @@ describe("S3-P2-12: an upload with an unconfirmed result can be sent again", () 
 
   it("still refuses a second upload to a destination that is on its way, and can drop an unconfirmed item", async () => {
     let finish: (value: unknown) => void = () => undefined;
-    mocks.csrfFetch.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockRejectedValueOnce(new TypeError("offline"));
+    mocks.post.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; })).mockRejectedValueOnce(new TypeError("offline"));
     const queue = new StorageUploadQueue();
     queue.enqueue([{ file: small("a.txt"), path: "docs/a.txt" }], "node");
     expect(() => queue.enqueue([{ file: small("a.txt"), path: "docs/a.txt" }], "node")).toThrow("storageUpload.duplicate");

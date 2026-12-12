@@ -10,10 +10,11 @@ const io = vi.hoisted(() => ({
     apiToken: { count: vi.fn().mockResolvedValue(0) },
     setting: { findUnique: vi.fn(), findMany: vi.fn() },
   },
-  jar: new Map<string, string>(), csrf: vi.fn(), publish: vi.fn(), revoke: vi.fn(), audit: vi.fn(), checkSecret: vi.fn(),
+  jar: new Map<string, string>(), publish: vi.fn(), revoke: vi.fn(), audit: vi.fn(), checkSecret: vi.fn(),
 }));
 vi.mock("next/navigation", async original => ({ ...await original<typeof import("next/navigation")>(), useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: io.csrf }));
+const api = vi.hoisted(() => ({ get: vi.fn(), patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 import { UserPermissionPanel } from "@/app/users/user-permission-panel";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 beforeEach(() => {
@@ -38,16 +39,13 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe("S1-P1-1: permission edits on inactive memberships", () => {
   it.each([false, true])("omits an untouched account, requiring an explicit customer and template (archived=%s)", async archived => {
-    const patches: Record<string, unknown>[] = [];
     const view = { version: "v1", user: { id: "user", username: "alice", accountType: "customer", displayName: null,
       teamId: null, identityTemplateId: null, effectivePermissions: [], serverAccess: [], storageAccess: [],
       inactiveMembership: archived ? { kind: "archived", teamId: "old", name: "Former", identityTemplateId: "old-template" } : { kind: "unassigned" } },
       customers: [{ id: "new", name: "First live customer" }], identityTemplates: [{ id: "viewer", name: "First template", permissions: [], isBuiltin: false }],
       servers: [], storageNodes: [], nextCursor: { servers: null, storageNodes: null, identityTemplates: null } };
-    io.csrf.mockImplementation(async (_url, init?: RequestInit) => {
-      if (init?.method !== "PATCH") return view;
-      patches.push(JSON.parse(String(init.body))); return { version: "v2" };
-    });
+    api.get.mockResolvedValue(view);
+    api.patch.mockReset().mockResolvedValue({ version: "v2" });
     renderWithI18n(createElement(UserPermissionPanel, { userId: "user", username: "alice", onClose: vi.fn(), onSaved: vi.fn() }), { locale: "en" });
     const customer = await screen.findByRole("combobox", { name: "Customer" });
     const template = screen.getByRole("combobox", { name: "Identity template" });
@@ -55,11 +53,14 @@ describe("S1-P1-1: permission edits on inactive memberships", () => {
     expect(template).toBeDisabled();
     const save = screen.getByRole("button", { name: "Save" });
     fireEvent.click(save);
-    await waitFor(() => expect(patches).toEqual([{ userId: "user", version: "v1" }]));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledOnce());
+    expect(api.patch).toHaveBeenCalledWith("/api/users/permissions", { userId: "user", version: "v1" });
     fireEvent.change(customer, { target: { value: "new" } });
     expect(save).toBeDisabled();
     expect(template).toHaveValue("");
     fireEvent.change(template, { target: { value: "viewer" } }); fireEvent.click(save);
-    await waitFor(() => expect(patches[1]).toMatchObject({ account: { type: "customer", teamId: "new", identityTemplateId: "viewer" } }));
+    await waitFor(() => expect(api.patch).toHaveBeenNthCalledWith(2, "/api/users/permissions", expect.objectContaining({
+      account: { type: "customer", teamId: "new", identityTemplateId: "viewer" },
+    })));
   });
 });

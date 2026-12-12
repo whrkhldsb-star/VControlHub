@@ -6,12 +6,12 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 const { mocks } = vi.hoisted(() => ({
 	mocks: {
-		csrfFetch: vi.fn(),
+		post: vi.fn(),
 	},
 }));
 
+vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
 vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: mocks.csrfFetch,
 	// The upload sends the token itself (XMLHttpRequest, for its progress events).
 	getCsrfTokenFromCookie: () => "csrf-token-from-cookie",
 }));
@@ -25,7 +25,7 @@ const fileEntries = [
 describe("SshFileManager", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.csrfFetch.mockImplementation(async (url: string) => {
+		mocks.post.mockImplementation(async (url: string) => {
 			if (url.includes("/sftp/list")) {
 				return { path: "/root", entries: fileEntries };
 			}
@@ -36,9 +36,10 @@ describe("SshFileManager", () => {
 	it("loads and displays the remote file listing on first visible", async () => {
 		render(<SshFileManager serverId="srv1" visible={true} />);
 
-		expect(mocks.csrfFetch).toHaveBeenCalledWith(
+		expect(mocks.post).toHaveBeenCalledWith(
 			expect.stringContaining("/api/servers/srv1/sftp/list"),
-			expect.objectContaining({ method: "POST" }),
+			expect.any(Object),
+			expect.objectContaining({ signal: expect.any(AbortSignal) }),
 		);
 
 		await waitFor(() => {
@@ -54,7 +55,7 @@ describe("SshFileManager", () => {
 
 	it("keeps remote write controls disabled until the initial directory is ready", async () => {
 		let resolveList!: (value: { path: string; entries: typeof fileEntries }) => void;
-		mocks.csrfFetch.mockImplementation(
+		mocks.post.mockImplementation(
 			() => new Promise((resolve) => { resolveList = resolve; }),
 		);
 		render(<SshFileManager serverId="srv1" visible={true} />);
@@ -76,7 +77,7 @@ describe("SshFileManager", () => {
 		// The i18n test wrapper mounts a ToastProvider viewport div; the manager
 		// itself must not render any panel or trigger any fetch.
 		expect(container.querySelector('[data-testid="ssh-file-manager-srv1"]')).toBeNull();
-		expect(mocks.csrfFetch).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
 	});
 
 	it("shows file icons based on entry type", async () => {
@@ -179,7 +180,7 @@ describe("SshFileManager", () => {
 		vi.unstubAllGlobals();
 	});
 
-	it("creates a new folder via csrfFetch when the mkdir form is submitted", async () => {
+	it("creates a new folder when the mkdir form is submitted", async () => {
 		render(<SshFileManager serverId="srv1" visible={true} />);
 		await waitFor(() => screen.getByText("report.txt"));
 
@@ -198,16 +199,15 @@ describe("SshFileManager", () => {
 		});
 
 		await waitFor(() => {
-			expect(mocks.csrfFetch).toHaveBeenCalledWith(
+			expect(mocks.post).toHaveBeenCalledWith(
 				expect.stringContaining("/sftp/mkdir"),
-				expect.objectContaining({ method: "POST" }),
+				expect.objectContaining({ path: expect.any(String) }),
 			);
 		});
 	});
 
 	it("falls back to / when the account's start directory cannot be listed", async () => {
-		mocks.csrfFetch.mockImplementation(async (_url: string, init?: { body?: string }) => {
-			const body = init?.body ? JSON.parse(init.body) as { path?: string } : {};
+		mocks.post.mockImplementation(async (_url: string, body: { path?: string }) => {
 			if (body.path === undefined) {
 				throw new Error("Permission denied");
 			}
@@ -223,12 +223,9 @@ describe("SshFileManager", () => {
 			expect(screen.getByText("report.txt")).toBeInTheDocument();
 		});
 
-		const listBodies = mocks.csrfFetch.mock.calls
+		const listBodies = mocks.post.mock.calls
 			.filter((call) => String(call[0]).includes("/sftp/list"))
-			.map((call) => {
-				const init = call[1] as { body?: string } | undefined;
-				return init?.body ? (JSON.parse(init.body) as { path?: string }).path : undefined;
-			});
+			.map(([, body]) => body.path);
 		// First open lets the server choose the start directory, then retries /.
 		expect(listBodies.slice(0, 2)).toEqual([undefined, "/"]);
 		// Fallback succeeded — no sticky permission error banner.

@@ -3,13 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ItsmPageClient } from "../itsm-page-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 import type { ItsmConnectionRecord, ItsmEventRecord } from "@/lib/itsm/types";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 // The form's unsaved-changes guard navigates with the router.
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -55,12 +53,15 @@ describe("ItsmPageClient destructive UX", () => {
 	beforeEach(() => {
 		vi.restoreAllMocks();
 		toastSpy.mockReset();
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.post).mockReset();
+		vi.mocked(api.patch).mockReset();
+		vi.mocked(api.delete).mockReset();
 	});
 
 	it("surfaces reload failures via toast instead of silent catch", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValue(new Error("网络不可用"));
+		vi.mocked(api.get).mockRejectedValue(new Error("网络不可用"));
 
 		render(
 			wrap(
@@ -84,8 +85,8 @@ describe("ItsmPageClient destructive UX", () => {
 	it("keeps a next connection typed while the previous one was saving", async () => {
 		const user = userEvent.setup();
 		let finish: (value: unknown) => void = () => undefined;
-		vi.mocked(csrfFetch).mockImplementation(((_url: string, init?: { method?: string }) =>
-			init?.method === "POST" ? new Promise((resolve) => { finish = resolve; }) : Promise.resolve({ connections: [], events: [] })) as never);
+		vi.mocked(api.get).mockResolvedValue({ connections: [], events: [] });
+		vi.mocked(api.post).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
 		render(wrap(<ItsmPageClient header={header} initialConnections={[]} initialEvents={emptyEvents} canManage publicBaseUrl="https://example.test" />));
 		await openForm(user);
 
@@ -107,7 +108,7 @@ describe("ItsmPageClient destructive UX", () => {
 		// connection was saved (and listed) with the webhook address typed for Slack a moment earlier, and a Slack
 		// connection stored a bot token it has no use for.
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValue({ connections: [], events: [] } as never);
+		vi.mocked(api.get).mockResolvedValue({ connections: [], events: [] });
 		render(wrap(<ItsmPageClient header={header} initialConnections={[]} initialEvents={emptyEvents} canManage publicBaseUrl="https://example.test" />));
 		await openForm(user);
 
@@ -118,10 +119,9 @@ describe("ItsmPageClient destructive UX", () => {
 		await user.type(screen.getByLabelText("Chat ID"), "-100123");
 		await user.click(screen.getByRole("button", { name: "创建连接" }));
 
-		await waitFor(() => expect(vi.mocked(csrfFetch).mock.calls.some((call) => (call[1] as RequestInit | undefined)?.method === "POST")).toBe(true));
-		const sent = () => {
-			const posts = vi.mocked(csrfFetch).mock.calls.filter((call) => (call[1] as RequestInit | undefined)?.method === "POST");
-			return JSON.parse(String((posts.at(-1)![1] as RequestInit).body)) as { provider: string; credentials: Record<string, string>; config: Record<string, unknown> };
+		await waitFor(() => expect(api.post).toHaveBeenCalled());
+		const sent = () => vi.mocked(api.post).mock.calls.at(-1)![1] as {
+			provider: string; credentials: Record<string, string>; config: Record<string, unknown>;
 		};
 		expect(sent().provider).toBe("telegram");
 		expect(sent().config).toEqual({ chatId: "-100123", createOnInbound: true });
@@ -157,19 +157,7 @@ describe("ItsmPageClient destructive UX", () => {
 
 	it("requires confirmation before deleting a connection", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-			const url = String(input);
-			if (url.includes("/api/itsm/connections/conn-1") && init?.method === "DELETE") {
-				return { ok: true };
-			}
-			if (url.includes("/api/itsm/connections") && !url.includes("events")) {
-				return { connections: [] };
-			}
-			if (url.includes("/api/itsm/events")) {
-				return { events: [] };
-			}
-			return {};
-		});
+		vi.mocked(api.get).mockResolvedValue({ connections: [], events: [] });
 
 		render(
 			wrap(
@@ -186,20 +174,14 @@ describe("ItsmPageClient destructive UX", () => {
 		await user.click(screen.getByRole("button", { name: "删除" }));
 		expect(screen.getByRole("dialog")).toBeInTheDocument();
 		expect(screen.getByText(/确认删除连接“值班 Slack”/)).toBeInTheDocument();
-		expect(csrfFetch).not.toHaveBeenCalledWith(
-			"/api/itsm/connections/conn-1",
-			expect.objectContaining({ method: "DELETE" }),
-		);
+		expect(api.delete).not.toHaveBeenCalled();
 
 		const confirmButtons = screen.getAllByRole("button", { name: "删除" });
 		// dialog confirm is the last "删除" after list row button remains mounted
 		await user.click(confirmButtons[confirmButtons.length - 1]!);
 
 		await waitFor(() => {
-			expect(csrfFetch).toHaveBeenCalledWith(
-				"/api/itsm/connections/conn-1",
-				expect.objectContaining({ method: "DELETE" }),
-			);
+			expect(api.delete).toHaveBeenCalledWith("/api/itsm/connections/conn-1");
 		});
 		await waitFor(() => {
 			expect(toastSpy).toHaveBeenCalledWith("success", "连接已删除");
@@ -243,7 +225,7 @@ describe("ItsmPageClient destructive UX", () => {
 
 	it("says a refusal in the form, where the connection was described", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValue(new Error("Webhook 地址必须使用 HTTPS"));
+		vi.mocked(api.post).mockRejectedValue(new Error("Webhook 地址必须使用 HTTPS"));
 		render(wrap(<ItsmPageClient header={header} initialConnections={[]} initialEvents={emptyEvents} canManage publicBaseUrl="https://example.test" />));
 		await openForm(user);
 		await user.type(screen.getByPlaceholderText("例如：值班 Slack"), "值班群");
@@ -292,11 +274,14 @@ describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", ()
 	beforeEach(() => {
 		vi.restoreAllMocks();
 		toastSpy.mockReset();
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.post).mockReset();
+		vi.mocked(api.patch).mockReset();
+		vi.mocked(api.delete).mockReset();
 		// After a decision the page reads everything again: the stream has moved on.
-		vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-			const url = String(input);
-			if (init?.method === "POST" || init?.method === "PATCH") return { id: "event-9", status: "ok" };
+		vi.mocked(api.post).mockResolvedValue({ id: "event-9", status: "ok" });
+		vi.mocked(api.patch).mockResolvedValue({ id: "event-9", status: "ok" });
+		vi.mocked(api.get).mockImplementation(async (url) => {
 			if (url === "/api/itsm/connections") return { connections: [connection] };
 			return { events: [] };
 		});
@@ -314,11 +299,9 @@ describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", ()
 		render(page([stalled]));
 		await user.click(screen.getByRole("button", { name: "对方已收到" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/events", expect.objectContaining({
-			method: "POST", body: JSON.stringify({ eventId: "event-9", received: true }),
-		})));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/itsm/events", { eventId: "event-9", received: true }));
 		await waitFor(() => expect(toastSpy).toHaveBeenCalledWith("success", "已标记为对方已收到，后续事件将继续投递"));
-		expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/events?attention=1&limit=100");
+		expect(api.get).toHaveBeenCalledWith("/api/itsm/events?attention=1&limit=100");
 		// Settled: neither the notice nor the badge is left.
 		await waitFor(() => expect(screen.queryByRole("button", { name: "对方已收到" })).not.toBeInTheDocument());
 		expect(screen.queryByTestId("itsm-backlog-conn-1")).not.toBeInTheDocument();
@@ -328,19 +311,17 @@ describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", ()
 		const user = userEvent.setup();
 		render(page([{ ...stalled, status: "error", errorMessage: "HTTP 502" }]));
 		await user.click(screen.getByRole("button", { name: "重新发送" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/events", expect.objectContaining({
-			body: JSON.stringify({ eventId: "event-9", received: false }),
-		})));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/itsm/events", { eventId: "event-9", received: false }));
 		await waitFor(() => expect(toastSpy).toHaveBeenCalledWith("success", "已重新排队投递"));
 	});
 
 	it("says why a decision was refused and shows the event's present state", async () => {
 		const user = userEvent.setup();
 		render(page([stalled]));
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("事件状态已变化"));
+		vi.mocked(api.post).mockRejectedValueOnce(new Error("事件状态已变化"));
 		await user.click(screen.getByRole("button", { name: "对方已收到" }));
 		await waitFor(() => expect(toastSpy).toHaveBeenCalledWith("error", "事件状态已变化"));
-		expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/events?attention=1&limit=100");
+		expect(api.get).toHaveBeenCalledWith("/api/itsm/events?attention=1&limit=100");
 	});
 
 	it("offers the decisions on the head of a stream only, and in the event log too", () => {
@@ -376,9 +357,9 @@ describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", ()
 		await user.type(name, "值班 Slack 2");
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/connections/conn-1", expect.objectContaining({ method: "PATCH" })));
-		const sent = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")?.[1]?.body));
-		expect(sent).toEqual({ name: "值班 Slack 2", direction: "bidirectional", config: { createOnInbound: true } });
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/itsm/connections/conn-1", {
+			name: "值班 Slack 2", direction: "bidirectional", config: { createOnInbound: true },
+		}));
 		await waitFor(() => expect(toastSpy).toHaveBeenCalledWith("success", "连接已更新"));
 		await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 	});
@@ -389,9 +370,9 @@ describe("ItsmPageClient: stalled deliveries and editing (S4-P1-1, S4-P2-7)", ()
 		await user.click(screen.getByRole("button", { name: "编辑" }));
 		await user.type(screen.getByLabelText("入站签名密钥"), "rotated-secret");
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/itsm/connections/conn-1", expect.anything()));
-		const sent = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === "PATCH")?.[1]?.body));
-		expect(sent.credentials).toEqual({ webhookSecret: "rotated-secret" });
-		expect(sent.config).not.toHaveProperty("webhookUrl");
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/itsm/connections/conn-1", expect.anything()));
+		const sent = vi.mocked(api.patch).mock.calls[0]![1];
+		expect(sent).toMatchObject({ credentials: { webhookSecret: "rotated-secret" } });
+		expect(sent).not.toHaveProperty("config.webhookUrl");
 	});
 });

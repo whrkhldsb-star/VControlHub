@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -211,7 +211,7 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 		const controller = new AbortController();
 		listRequest.current = controller;
 		try {
-			const data = await csrfFetch<{ teams: CustomerItem[]; currentTeamId: string | null }>("/api/teams", { signal: controller.signal });
+			const data = await api.get<{ teams: CustomerItem[]; currentTeamId: string | null }>("/api/teams", { signal: controller.signal });
 			if (controller.signal.aborted) return;
 			setCustomers(data.teams ?? []);
 			setCurrentTeamId(data.currentTeamId ?? null);
@@ -251,11 +251,7 @@ export function CustomerSwitcher({ compact = false }: { compact?: boolean } = {}
 		setSwitchDialogError(null);
 		beginScopeSwitchRelease();
 		try {
-			await csrfFetch("/api/teams/switch", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ teamId }),
-			});
+			await api.post("/api/teams/switch", { teamId });
 			listRequest.current?.abort();
 			setCurrentTeamId(teamId);
 			setPendingSwitch(null);

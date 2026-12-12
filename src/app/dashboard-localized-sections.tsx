@@ -40,7 +40,7 @@ type DashboardStorageSummary = {
   serverTotal: number;
   serverEnabled: number;
   totalNodes: number;
-  totalEntries: number;
+  totalEntries: number | string;
 };
 
 type DashboardQueueSummary = {

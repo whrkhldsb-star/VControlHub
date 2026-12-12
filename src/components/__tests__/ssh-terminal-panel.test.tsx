@@ -24,9 +24,7 @@ function fireTouch(element: HTMLElement, type: "touchstart" | "touchmove", clien
 	return event;
 }
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(() => Promise.resolve({ token: "handshake-token" })),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn(() => Promise.resolve({ token: "handshake-token" })) } }));
 
 vi.mock("@xterm/xterm", () => ({
 	Terminal: class MockTerminal {

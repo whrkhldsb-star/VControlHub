@@ -2,13 +2,13 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 import type { AlertRule } from "../alert-rule-types";
 import { CreateRuleForm } from "../create-rule-form";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => "/alert-rules" }));
 
 const rule: AlertRule = {
@@ -17,16 +17,13 @@ const rule: AlertRule = {
 	onCallUserIds: [], silenceWindows: [], enabled: true, lastTriggeredAt: null, createdAt: "2026-01-01T00:00:00.000Z",
 };
 
-function sentBody(method: string) {
-	const call = vi.mocked(csrfFetch).mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === method);
-	return JSON.parse(String((call?.[1] as RequestInit).body));
-}
-
 describe("CreateRuleForm", () => {
 	beforeEach(() => {
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.post).mockReset();
+		vi.mocked(api.patch).mockReset();
 		// The on-call directory: not readable for this account, the form falls back to the text area.
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			if (String(input).startsWith("/api/users")) throw Object.assign(new Error("forbidden"), { status: 403 });
 			return {};
 		});
@@ -75,7 +72,7 @@ describe("CreateRuleForm", () => {
 			fireEvent.change(screen.getByLabelText("监控指标"), { target: { value: "capacity_disk_days" } });
 			await userEvent.click(screen.getByRole("button", { name: "创建规则" }));
 			await waitFor(() => expect(onClose).toHaveBeenCalled());
-			expect(sentBody("POST")).toMatchObject({ metric: "capacity_disk_days", operator: "lte", threshold: 14 });
+			expect(vi.mocked(api.post).mock.calls[0]?.[1]).toMatchObject({ metric: "capacity_disk_days", operator: "lte", threshold: 14 });
 		});
 
 		it("keeps what an existing capacity rule says, and warns if it is inverted", () => {
@@ -119,7 +116,7 @@ describe("CreateRuleForm", () => {
 
 			await userEvent.click(screen.getByRole("button", { name: "保存修改" }));
 			await waitFor(() => expect(onClose).toHaveBeenCalled());
-			expect(sentBody("PATCH")).toMatchObject({ id: "rule_1", notifyChannels: ["in_app"] });
+			expect(vi.mocked(api.patch).mock.calls[0]?.[1]).toMatchObject({ id: "rule_1", notifyChannels: ["in_app"] });
 		});
 	});
 });

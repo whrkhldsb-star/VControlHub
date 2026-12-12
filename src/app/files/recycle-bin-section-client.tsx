@@ -5,6 +5,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatBytes } from "@/lib/format/bytes";
+import { serializeBigInt } from "@/lib/format/bigint-json";
+import type { PageInfo } from "@/lib/http/pagination";
 import { Pagination } from "@/components/pagination";
 import { ActionButton } from "@/components/action-button";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -34,7 +36,7 @@ export type DeletedEntryProp = {
   /** The delete operation it went to the recycle bin with. */
   deleteBatchId?: string | null;
   /** A folder: how many items went to the bin inside it (they are restored and deleted with it). */
-  childCount?: number;
+  childCount?: number | string;
 };
 
 /** A storage node that holds something in the bin. */
@@ -46,7 +48,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
   deletedEntries: DeletedEntryProp[];
   canDelete: boolean;
   onRefresh?: () => void;
-  pagination?: { page: number; pageSize: number; totalItems: number };
+  pagination?: Omit<PageInfo, "totalPages">;
   /** Nodes to narrow the bin to; the filter shows once there is a choice. */
   nodes?: RecycleBinNode[];
   /** The node the bin is narrowed to. */
@@ -69,7 +71,8 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
   // Only entries the server still lists are subtracted: once a refresh drops
   // them, its total already leaves them out.
   const pendingDismissals = deletedEntries.length - visibleEntries.length;
-  const totalItems = Math.max(0, (pagination?.totalItems ?? deletedEntries.length) - pendingDismissals);
+  const remaining = BigInt(pagination?.totalItems ?? deletedEntries.length) - BigInt(pendingDismissals);
+  const totalItems = remaining > 0 ? serializeBigInt(remaining) : 0;
   const selectedEntries = visibleEntries.filter((entry) => selected.has(entry.id));
   const allSelected = visibleEntries.length > 0 && selectedEntries.length === visibleEntries.length;
 
@@ -238,7 +241,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
 
   return (
     <section aria-label={t("recycleBinSection.title")} aria-busy={loading || working} className="mt-6 flex min-w-0 flex-col gap-4">
-      {nodes.length > 1 || nodeId || (canDelete && totalItems > 0) ? (
+      {nodes.length > 1 || nodeId || (canDelete && remaining > 0) ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           {nodes.length > 1 || nodeId ? (
             <label className="flex items-center gap-2 text-sm text-[var(--text-secondary)]">
@@ -255,7 +258,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
               </select>
             </label>
           ) : <span />}
-          {canDelete && totalItems > 0 ? (
+          {canDelete && remaining > 0 ? (
             <ActionButton size="sm" variant="danger" icon={<Trash2 aria-hidden />} loading={emptying !== null} disabled={working} onClick={() => setConfirmEmpty(true)}>
               {emptying !== null ? t("recycleBinSection.emptyBin.progress", { count: emptying }) : t("recycleBinSection.emptyBin.action")}
             </ActionButton>

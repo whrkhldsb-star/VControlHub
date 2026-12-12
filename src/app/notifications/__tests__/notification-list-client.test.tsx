@@ -3,12 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NotificationListClient } from "../notification-list-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), delete: vi.fn() } }));
 
 const unreadNotification = {
   id: "n_1",
@@ -28,7 +26,7 @@ describe("NotificationListClient", () => {
 
   it("shows an error and keeps unread state when marking one notification fails", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValue(new Error("单条已读失败"));
+    vi.mocked(api.patch).mockRejectedValue(new Error("单条已读失败"));
 
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
 
@@ -40,7 +38,7 @@ describe("NotificationListClient", () => {
   });
 
   it("updates the page header after marking all read", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue(new Response());
+    vi.mocked(api.patch).mockResolvedValue({});
     const user = userEvent.setup();
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
     const header = within(screen.getByRole("banner"));
@@ -51,7 +49,7 @@ describe("NotificationListClient", () => {
 
   it("shows an error and keeps the notification visible when deletion fails", async () => {
     const user = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValue(new Error("删除通知失败"));
+    vi.mocked(api.delete).mockRejectedValue(new Error("删除通知失败"));
 
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
 
@@ -80,7 +78,7 @@ describe("NotificationListClient", () => {
     const user = userEvent.setup();
     // A full first page (50) means there is more on the server.
     const firstPage = Array.from({ length: 50 }, (_, index) => ({ ...unreadNotification, id: `n_${index}`, isRead: true }));
-    vi.mocked(csrfFetch).mockResolvedValue({ notifications: [], hasMore: false });
+    vi.mocked(api.get).mockResolvedValue({ notifications: [], hasMore: false });
     render(<NotificationListClient initialNotifications={firstPage} initialUnreadCount={3} initialNow={INITIAL_NOW} />);
 
     await user.click(screen.getByRole("button", { name: /只看未读/ }));
@@ -117,7 +115,9 @@ describe("NotificationListClient", () => {
     const user = userEvent.setup();
     const second = { ...unreadNotification, id: "n_2", title: "第二条通知" };
     const answers: Array<() => void> = [];
-    vi.mocked(csrfFetch).mockImplementation(() => new Promise((resolve) => { answers.push(() => resolve({} as never)); }) as never);
+    const pending = () => new Promise<void>((resolve) => { answers.push(resolve); });
+    vi.mocked(api.patch).mockImplementationOnce(pending);
+    vi.mocked(api.delete).mockImplementationOnce(pending);
     render(<NotificationListClient initialNotifications={[unreadNotification, second]} initialUnreadCount={2} initialNow={INITIAL_NOW} />);
 
     const first = screen.getByText("需要处理的通知").closest("li") ?? screen.getByText("需要处理的通知").parentElement!.parentElement!;
@@ -138,10 +138,8 @@ describe("NotificationListClient", () => {
     // The page showed "no notifications" while the 51st still existed.
     const first = Array.from({ length: 50 }, (_, i) => ({ ...unreadNotification, id: `n_${i}`, title: `通知 ${i}`, isRead: true }));
     const next = { ...unreadNotification, id: "n_50", title: "第 51 条通知", isRead: true };
-    vi.mocked(csrfFetch).mockImplementation((async (_url: unknown, init?: { method?: string }) => {
-      if (init?.method === "DELETE") return {};
-      return { notifications: [next], hasMore: false };
-    }) as never);
+    vi.mocked(api.delete).mockResolvedValue(undefined);
+    vi.mocked(api.get).mockResolvedValue({ notifications: [next], hasMore: false });
     const { fireEvent } = await import("@testing-library/react");
     render(<NotificationListClient initialNotifications={first} initialUnreadCount={0} initialNow={INITIAL_NOW} />);
 
@@ -152,7 +150,7 @@ describe("NotificationListClient", () => {
     }
 
     expect(await screen.findByText("第 51 条通知")).toBeInTheDocument();
-    expect(vi.mocked(csrfFetch)).toHaveBeenCalledWith("/api/notifications?limit=50&offset=0");
+    expect(vi.mocked(api.get)).toHaveBeenCalledWith("/api/notifications?limit=50&offset=0");
   });
 
   it("says where notifications come from when there are none", () => {
@@ -167,7 +165,7 @@ describe("NotificationListClient", () => {
 describe("NotificationListClient: opening a notification reads it", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(csrfFetch).mockResolvedValue(new Response());
+    vi.mocked(api.patch).mockResolvedValue({});
   });
 
   it("marks the notification read when “view” is followed, without waiting for the answer", async () => {
@@ -178,9 +176,7 @@ describe("NotificationListClient: opening a notification reads it", () => {
     link.addEventListener("click", (event) => event.preventDefault());
     await user.click(link);
 
-    expect(csrfFetch).toHaveBeenCalledWith("/api/notifications", expect.objectContaining({
-      method: "PATCH", keepalive: true, body: JSON.stringify({ action: "markAsRead", notificationId: "n_1" }),
-    }));
+    expect(api.patch).toHaveBeenCalledWith("/api/notifications", { action: "markAsRead", notificationId: "n_1" }, { keepalive: true });
     expect(screen.queryByRole("button", { name: "标为已读" })).not.toBeInTheDocument();
     expect(within(screen.getByRole("banner")).getByText("所有通知已读")).toBeInTheDocument();
   });
@@ -191,11 +187,11 @@ describe("NotificationListClient: opening a notification reads it", () => {
     const link = screen.getByRole("link", { name: /查看/ });
     link.addEventListener("click", (event) => event.preventDefault());
     await user.click(link);
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
   });
 
   it("keeps the row read on screen even if the request fails (it is unread again on the next visit)", async () => {
-    vi.mocked(csrfFetch).mockRejectedValue(new Error("offline"));
+    vi.mocked(api.patch).mockRejectedValue(new Error("offline"));
     const user = userEvent.setup();
     render(<NotificationListClient initialNotifications={[unreadNotification]} initialUnreadCount={1} initialNow={INITIAL_NOW} />);
     const link = screen.getByRole("link", { name: /查看/ });

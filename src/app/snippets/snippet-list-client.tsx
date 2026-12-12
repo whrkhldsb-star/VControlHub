@@ -1,7 +1,7 @@
 "use client";
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -127,7 +127,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
     if (!canManage || !q) return;
     let cancelled = false;
     const timer = setTimeout(() => {
-      csrfFetch<{ snippets: Snippet[] }>(`/api/snippets?q=${encodeURIComponent(q)}${osDialect ? `&osDialect=${osDialect}` : ""}`)
+      api.get<{ snippets: Snippet[] }>(`/api/snippets?q=${encodeURIComponent(q)}${osDialect ? `&osDialect=${osDialect}` : ""}`)
         .then((data) => {
           if (cancelled) return;
           setBodyMatches({ q, ids: new Set((data.snippets ?? []).map((row) => row.id)) });
@@ -173,7 +173,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
     setDeleteBusy(true);
     setDeleteError(null);
     try {
-      await csrfFetch(`/api/snippets?id=${encodeURIComponent(pendingDelete.id)}`, { method:"DELETE" });
+      await api.delete(`/api/snippets?id=${encodeURIComponent(pendingDelete.id)}`);
       setItems((prev) => prev.filter((s) => s.id !== pendingDelete.id));
       setPendingDelete(null);
       addToast("success", t("snippetsPage.toast.deleted"));
@@ -186,7 +186,7 @@ export function SnippetList({ snippets: initial, header, canReadTemplates = fals
 
   const fetchFullSnippet = useCallback(async (snippet: Snippet): Promise<FullSnippet> => {
     if (snippet.content !== undefined) return snippet as FullSnippet;
-    const data = await csrfFetch<{ snippet: FullSnippet }>(`/api/snippets?id=${encodeURIComponent(snippet.id)}`);
+    const data = await api.get<{ snippet: FullSnippet }>(`/api/snippets?id=${encodeURIComponent(snippet.id)}`);
     setItems((prev) => prev.map((s) => (s.id === snippet.id ? { ...s, ...data.snippet } : s)));
     return { ...snippet, ...data.snippet };
   }, []);

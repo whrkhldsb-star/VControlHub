@@ -7,8 +7,8 @@
  * Extracted from ai-client.tsx as a free function. The caller
  * still owns the active provider name + i18n closure.
  */
-import { csrfFetch } from "@/lib/auth/csrf-client";
-import type { Message } from "./ai-types";
+import { api } from "@/lib/http/api-client";
+import type { ConversationPage, Message } from "./ai-types";
 
 export async function exportConversationToMarkdown({
   conversationId,
@@ -20,7 +20,7 @@ export async function exportConversationToMarkdown({
   t: (key: string, vars?: Record<string, string | number>) => string;
 }): Promise<void> {
   try {
-    const data = await csrfFetch(`/api/ai/conversations/${conversationId}`);
+    const data = await api.get<ConversationPage>(`/api/ai/conversations/${conversationId}`);
     const conv = data.conversation;
     if (!conv) {
       throw new Error(t("aiPage.exportNotFound"));
@@ -28,9 +28,10 @@ export async function exportConversationToMarkdown({
     const pages: Message[][] = [conv.messages];
     let page = data;
     while (page.hasMore) {
-      const first = page.conversation.messages[0] as Message;
+      const first = page.conversation.messages[0];
+      if (!first) throw new Error(t("aiPage.exportFailed"));
       const cursor = new URLSearchParams({ before: first.createdAt, beforeId: first.id });
-      page = await csrfFetch(`/api/ai/conversations/${conversationId}?${cursor}`);
+      page = await api.get<ConversationPage>(`/api/ai/conversations/${conversationId}?${cursor}`);
       pages.push(page.conversation.messages);
     }
     const exportText = [

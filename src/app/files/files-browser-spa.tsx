@@ -21,7 +21,7 @@ import { FileCollectionsDialog, type FileCollectionMode } from "./file-preferenc
 import { useViewMode } from "./use-view-mode";
 import { ActionButton } from "@/components/action-button";
 import { CheckboxField, IconButton, Notice, Spinner } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { Dialog } from "@/components/ui/dialog";
 import { Pagination } from "@/components/pagination";
 import { FolderPlus, RefreshCw, Upload, X } from "@/components/icons";
@@ -192,7 +192,7 @@ export function FilesBrowserSpa({
   const namesInCurrentFolder = useCallback(async (nodeId: string) => {
     const names = new Set<string>();
     const shown = data.folders.length + data.files.length;
-    const complete = !data.searchQuery && (!data.pagination || data.pagination.totalItems <= shown);
+    const complete = !data.searchQuery && (!data.pagination || BigInt(data.pagination.totalItems) <= shown);
     if (!data.searchQuery) for (const entry of [...data.folders, ...data.files]) names.add(entry.name);
     if (complete) return names;
     // A search or a long folder shows only part of it: read the rest from the index.
@@ -200,9 +200,9 @@ export function FilesBrowserSpa({
       for (let page = 1; page <= CONFLICT_LISTING_PAGES; page++) {
         const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "200", sync: "0" });
         if (data.currentPath) params.set("path", data.currentPath);
-        const listing = await csrfFetch<Pick<FilesApiResponse, "folders" | "files" | "pagination">>(`/api/files/list?${params}`);
+        const listing = await api.get<Pick<FilesApiResponse, "folders" | "files" | "pagination">>(`/api/files/list?${params}`);
         for (const entry of [...listing.folders, ...listing.files]) names.add(entry.name);
-        if (!listing.pagination || page >= listing.pagination.totalPages) break;
+        if (!listing.pagination || page >= BigInt(listing.pagination.totalPages)) break;
       }
     } catch {
       // What is on screen is still checked; the server refuses to replace a file nobody was asked about.
@@ -495,7 +495,7 @@ export function FilesBrowserSpa({
           )}
 
           {/* The header counts the items; a footer only appears to page through them. */}
-          {!contentActive && data.pagination && (data.pagination.totalItems > data.pagination.pageSize || data.pagination.page > 1) ? (
+          {!contentActive && data.pagination && (BigInt(data.pagination.totalItems) > data.pagination.pageSize || data.pagination.page > 1) ? (
             <footer className="mt-auto border-t border-[var(--border-subtle)] px-4 py-2 sm:px-5">
               <Pagination page={data.pagination.page} pageSize={data.pagination.pageSize} totalItems={data.pagination.totalItems} loading={loading}
                 onPageChange={(page) => { void fetchFiles(data.currentPath, data.searchQuery, data.searchScope, data.nodeIdFilter, { page, history: "push" }); }}

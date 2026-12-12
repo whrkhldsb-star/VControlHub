@@ -12,7 +12,7 @@
  */
 import { type Dispatch, type SetStateAction, useCallback } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 
@@ -142,19 +142,15 @@ export function useAiSendActions({
     const pinnedServerIds = options?.pinnedServerIds?.filter(Boolean) ?? [];
     const automationMode = options?.automationMode ?? "ASSISTED";
     try {
-      const data = await csrfFetch("/api/ai/conversations", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          providerId: defaultProvider.id,
-          model: defaultProvider.defaultModel,
-          ...(pinnedServerIds.length > 0
-            ? { pinnedServerIds, hostingEnabled: true, automationMode }
-            : serverToolsByDefault
-              ? { hostingEnabled: true, automationMode }
-              // Said explicitly: the server would otherwise decide by the account's permissions.
-              : { hostingEnabled: false }),
-        }),
+      const data = await api.post<{ conversation?: { id: string } }>("/api/ai/conversations", {
+        providerId: defaultProvider.id,
+        model: defaultProvider.defaultModel,
+        ...(pinnedServerIds.length > 0
+          ? { pinnedServerIds, hostingEnabled: true, automationMode }
+          : serverToolsByDefault
+            ? { hostingEnabled: true, automationMode }
+            // Said explicitly: the server would otherwise decide by the account's permissions.
+            : { hostingEnabled: false }),
       });
       if (data.conversation) {
         await refreshConversations();

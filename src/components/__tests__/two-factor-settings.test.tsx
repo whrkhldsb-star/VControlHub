@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TwoFactorSettings } from "../two-factor-settings";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n as renderWithLocale } from "@/lib/i18n/__tests__/test-helpers";
 
 // Wrap with I18nProvider (zh default) so `t(key)` resolves to the original
@@ -19,9 +19,7 @@ vi.mock("next/image", () => ({
 	default: ({ unoptimized: _unoptimized, ...props }: React.ImgHTMLAttributes<HTMLImageElement> & { unoptimized?: boolean }) => <img {...props} />,
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() } }));
 
 vi.mock("next/navigation", () => ({
 	useRouter: () => ({ refresh: refreshMock }),
@@ -43,12 +41,12 @@ describe("TwoFactorSettings", () => {
 		expect(screen.getByRole("button", { name: "开启两步验证" })).toBeDisabled();
 		await user.type(screen.getByLabelText("当前密码（用于确认是你本人）"), "x");
 		expect(screen.getByRole("button", { name: "开启两步验证" })).toBeEnabled();
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.post).not.toHaveBeenCalled();
 	});
 
 	it("surfaces setup API failures with the backend message", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("二维码生成失败"));
+		vi.mocked(api.post).mockRejectedValueOnce(new Error("二维码生成失败"));
 
 		render(<TwoFactorSettings enabled={false} />);
 
@@ -61,7 +59,7 @@ describe("TwoFactorSettings", () => {
 
 	it("keeps the setup panel open when enabling 2FA fails", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch)
+		vi.mocked(api.post)
 			.mockResolvedValueOnce({ secret: "ABC123", otpauthUrl: "otpauth://totp/demo", qrDataUrl: "data:image/png;base64,AAA", enrollmentToken: "ticket.sig" })
 			.mockRejectedValueOnce(new Error("启用失败"));
 
@@ -82,7 +80,7 @@ describe("TwoFactorSettings", () => {
 
 	it("refreshes server-rendered settings after successfully enabling 2FA without a full reload", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch)
+		vi.mocked(api.post)
 			.mockResolvedValueOnce({ secret: "ABC123", otpauthUrl: "otpauth://totp/demo", qrDataUrl: "data:image/png;base64,AAA", enrollmentToken: "ticket.sig" })
 			.mockResolvedValueOnce({ success: true, recoveryCodes: ["ABCD-EFGH-JKLM", "MNPR-STUV-WXYZ"] });
 
@@ -96,15 +94,9 @@ describe("TwoFactorSettings", () => {
 		expect(await screen.findByText("ABCD-EFGH-JKLM")).toBeInTheDocument();
 		// Exactly two calls: setup then enable. The seed is never posted back — the
 		// signed enrollment ticket is what authorises the enable.
-		expect(csrfFetch).toHaveBeenCalledTimes(2);
-		expect(csrfFetch).toHaveBeenNthCalledWith(1, "/api/auth/2fa/setup", expect.objectContaining({
-			method: "POST",
-			body: JSON.stringify({ currentPassword: "pw-123456" }),
-		}));
-		expect(csrfFetch).toHaveBeenLastCalledWith("/api/auth/2fa/enable", expect.objectContaining({
-			method: "POST",
-			body: JSON.stringify({ code: "123456", enrollmentToken: "ticket.sig" }),
-		}));
+		expect(api.post).toHaveBeenCalledTimes(2);
+		expect(api.post).toHaveBeenNthCalledWith(1, "/api/auth/2fa/setup", { currentPassword: "pw-123456" });
+		expect(api.post).toHaveBeenLastCalledWith("/api/auth/2fa/enable", { code: "123456", enrollmentToken: "ticket.sig" });
 		expect(screen.getByText("这些恢复码只会显示这一次；离开此页面后无法再次查看。")).toBeInTheDocument();
 		// Put away only on the person's word: "done" waits for the tick (S2-7).
 		expect(screen.getByRole("button", { name: "完成" })).toBeDisabled();
@@ -117,7 +109,7 @@ describe("TwoFactorSettings", () => {
 
 	it("refuses to continue when the setup response carries no enrollment ticket", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({
+		vi.mocked(api.post).mockResolvedValueOnce({
 			secret: "ABC123",
 			otpauthUrl: "otpauth://totp/demo",
 			qrDataUrl: "data:image/png;base64,AAA",
@@ -136,7 +128,7 @@ describe("TwoFactorSettings", () => {
 
 	it("replaces recovery codes only after a current authenticator code", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true, recoveryCodes: ["ABCD-EFGH-JKLM"] });
+		vi.mocked(api.post).mockResolvedValueOnce({ success: true, recoveryCodes: ["ABCD-EFGH-JKLM"] });
 
 		render(<TwoFactorSettings enabled />);
 
@@ -145,10 +137,7 @@ describe("TwoFactorSettings", () => {
 		await user.click(screen.getByRole("button", { name: "重新生成恢复码" }));
 
 		expect(await screen.findByText("ABCD-EFGH-JKLM")).toBeInTheDocument();
-		expect(csrfFetch).toHaveBeenCalledWith("/api/auth/2fa/recovery-codes", expect.objectContaining({
-			method: "POST",
-			body: JSON.stringify({ code: "654321" }),
-		}));
+		expect(api.post).toHaveBeenCalledWith("/api/auth/2fa/recovery-codes", { code: "654321" });
 	});
 
 	// The copy button said nothing either way, and over plain HTTP (no Clipboard API) it did nothing: someone who
@@ -164,7 +153,7 @@ describe("TwoFactorSettings", () => {
 
 		async function showCodes() {
 			const user = userEvent.setup();
-			vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true, recoveryCodes: ["ABCD-EFGH-JKLM", "MNPR-STUV-WXYZ"] });
+			vi.mocked(api.post).mockResolvedValueOnce({ success: true, recoveryCodes: ["ABCD-EFGH-JKLM", "MNPR-STUV-WXYZ"] });
 			render(<TwoFactorSettings enabled />);
 			await user.click(screen.getByRole("button", { name: "重新生成恢复码" }));
 			await user.type(screen.getByLabelText("验证码或恢复码"), "654321");
@@ -214,7 +203,7 @@ describe("TwoFactorSettings", () => {
 
 	it("surfaces disable API failures and keeps the disable panel open", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("关闭失败"));
+		vi.mocked(api.post).mockRejectedValueOnce(new Error("关闭失败"));
 
 		render(<TwoFactorSettings enabled={true} />);
 
@@ -230,7 +219,7 @@ describe("TwoFactorSettings", () => {
 
 	it("refreshes server-rendered settings after successfully disabling 2FA without a full reload", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+		vi.mocked(api.post).mockResolvedValueOnce({ success: true });
 
 		render(<TwoFactorSettings enabled={true} />);
 
@@ -247,7 +236,7 @@ describe("TwoFactorSettings", () => {
 
 	it("accepts a recovery code when disabling, for users who lost the authenticator", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true });
+		vi.mocked(api.post).mockResolvedValueOnce({ success: true });
 
 		render(<TwoFactorSettings enabled />);
 
@@ -258,14 +247,12 @@ describe("TwoFactorSettings", () => {
 		await user.click(screen.getByRole("button", { name: "确认关闭" }));
 
 		expect(await screen.findByText("未启用")).toBeInTheDocument();
-		expect(csrfFetch).toHaveBeenCalledWith("/api/auth/2fa/disable", expect.objectContaining({
-			body: JSON.stringify({ code: "ABCD-EFGH-JKLM" }),
-		}));
+		expect(api.post).toHaveBeenCalledWith("/api/auth/2fa/disable", { code: "ABCD-EFGH-JKLM" });
 	});
 
 	it("accepts a recovery code when regenerating recovery codes", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ success: true, recoveryCodes: ["WXYZ-2345-6789"] });
+		vi.mocked(api.post).mockResolvedValueOnce({ success: true, recoveryCodes: ["WXYZ-2345-6789"] });
 
 		render(<TwoFactorSettings enabled />);
 
@@ -274,9 +261,7 @@ describe("TwoFactorSettings", () => {
 		await user.click(screen.getByRole("button", { name: "重新生成恢复码" }));
 
 		expect(await screen.findByText("WXYZ-2345-6789")).toBeInTheDocument();
-		expect(csrfFetch).toHaveBeenCalledWith("/api/auth/2fa/recovery-codes", expect.objectContaining({
-			body: JSON.stringify({ code: "ABCD-EFGH-JKLM" }),
-		}));
+		expect(api.post).toHaveBeenCalledWith("/api/auth/2fa/recovery-codes", { code: "ABCD-EFGH-JKLM" });
 	});
 
 	it("keeps the submit button disabled for input that is neither factor", async () => {
@@ -293,7 +278,7 @@ describe("TwoFactorSettings", () => {
 		await user.clear(field);
 		await user.type(field, "ABCDEFGHJKL0");
 		expect(screen.getByRole("button", { name: "确认关闭" })).toBeDisabled();
-		expect(csrfFetch).not.toHaveBeenCalled();
+		expect(api.post).not.toHaveBeenCalled();
 	});
 
 	it("renders English copy when locale is en", () => {

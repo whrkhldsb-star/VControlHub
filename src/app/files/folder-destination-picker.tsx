@@ -5,7 +5,7 @@ import { ActionButton } from "@/components/action-button";
 import { ChevronRight, Folder, FolderPlus, Home } from "@/components/icons";
 import { Pagination } from "@/components/pagination";
 import { IconButton, InlineLoading, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage, thrownActionMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -57,7 +57,7 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 		const params = new URLSearchParams({ nodeId, page: String(page), pageSize: "50" });
 		if (path) params.set("path", path);
 		if (page > 1) params.set("sync", "0");
-		void csrfFetch<FolderPage>(`/api/files/list?${params}`, { signal: controller.signal }).then((response) => {
+		void api.get<FolderPage>(`/api/files/list?${params}`, { signal: controller.signal }).then((response) => {
 			if (!controller.signal.aborted) setState({ key: requestKey, data: response, error: "" });
 		}).catch((cause: unknown) => {
 			if (!controller.signal.aborted) setState({ key: requestKey, data: null, error: getErrorMessage(cause, loadError) });
@@ -148,7 +148,7 @@ export function FolderBrowser({ nodeId, nodeName, path, onPathChange, disabledPa
 					);
 				}) : null}
 			</div>
-			{data?.pagination && data.pagination.totalItems > data.pagination.pageSize ? (
+			{data?.pagination && BigInt(data.pagination.totalItems) > data.pagination.pageSize ? (
 				<Pagination {...data.pagination} loading={loading} onPageChange={(next) => setPage(next)} />
 			) : null}
 			{allowCreate ? (

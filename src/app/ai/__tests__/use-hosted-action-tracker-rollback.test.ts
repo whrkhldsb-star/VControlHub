@@ -1,8 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ post: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("@/lib/i18n/use-locale", () => ({ useI18n: () => ({ t: (key: string) => key }) }));
 
 import { ApiError } from "@/lib/http/api-client-error";
@@ -16,28 +16,28 @@ function setup() {
 }
 
 describe("useHostedActionTracker — one-click config rollback", () => {
-  beforeEach(() => fetchMock.mockReset());
+  beforeEach(() => api.post.mockReset());
 
   it("proposes the rollback (never runs it), then asks for the transcript to show the new card", async () => {
-    fetchMock.mockResolvedValueOnce({ success: true, created: true, action: { id: "act-rb", status: "PENDING_APPROVAL" } });
+    api.post.mockResolvedValueOnce({ success: true, created: true, action: { id: "act-rb", status: "PENDING_APPROVAL" } });
     const { result, addToast, onRollbackRequested } = setup();
     await act(async () => { await result.current.rollback("act-src"); });
-    expect(fetchMock).toHaveBeenCalledWith("/api/ai/hosted-actions/act-src/rollback-config", expect.objectContaining({ method: "POST", body: "{}" }));
+    expect(api.post).toHaveBeenCalledWith("/api/ai/hosted-actions/act-src/rollback-config", {});
     expect(result.current.rollbackById["act-src"]).toBe("requested");
     expect(addToast).toHaveBeenCalledWith("success", "aiPage.rollback.requested");
     expect(onRollbackRequested).toHaveBeenCalledWith({ sourceActionId: "act-src", rollbackActionId: "act-rb" });
   });
 
   it("sends force only when asked, and says when a rollback card was already open", async () => {
-    fetchMock.mockResolvedValueOnce({ success: true, created: false, action: { id: "act-open" } });
+    api.post.mockResolvedValueOnce({ success: true, created: false, action: { id: "act-open" } });
     const { result, addToast } = setup();
     await act(async () => { await result.current.rollback("act-src", { force: true }); });
-    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ body: JSON.stringify({ force: true }) });
+    expect(api.post.mock.calls[0]![1]).toEqual({ force: true });
     expect(addToast).toHaveBeenCalledWith("success", "aiPage.rollback.alreadyOpen");
   });
 
   it("reports a refused rollback and lets it be tried again", async () => {
-    fetchMock.mockRejectedValueOnce(new ApiError(400, { message: "Only a config change that completed successfully can be rolled back." }));
+    api.post.mockRejectedValueOnce(new ApiError(400, { message: "Only a config change that completed successfully can be rolled back." }));
     const { result, addToast, onRollbackRequested } = setup();
     await act(async () => { await result.current.rollback("act-src"); });
     expect(result.current.rollbackById["act-src"]).toBe("failed");

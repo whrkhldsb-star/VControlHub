@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
-import type { ConvItem, Message } from "../ai-types";
+import { api } from "@/lib/http/api-client";
+import type { ConvItem, ConversationPage, Message } from "../ai-types";
 
 export type UseConversationsInput = {
   initialConversations: ConvItem[];
@@ -69,7 +69,7 @@ export function useConversations({
     }
     let cancelled = false;
     const version = messageVersion.current;
-    csrfFetch<{ conversation?: { messages?: Message[] } }>(
+    api.get<ConversationPage>(
       `/api/ai/conversations/${activeConvId}`,
     )
       .then((data) => {
@@ -89,7 +89,7 @@ export function useConversations({
   const retryMessages = useCallback(() => setReloadTick((tick) => tick + 1), []);
 
   const refreshConversations = useCallback(async () => {
-    const data = await csrfFetch<{ conversations?: ConvItem[] }>(
+    const data = await api.get<{ conversations?: ConvItem[] }>(
       "/api/ai/conversations",
     );
     if (data.conversations) setConversations(data.conversations);

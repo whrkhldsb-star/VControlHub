@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { EmptyState, ListPanel, PageHeader, SurfacePanel, Toolbar } from "@/components/page-shell";
@@ -106,14 +106,14 @@ export function PlaybookListClient({
   }, [highlightedId]);
 
   const refreshRuns = useCallback(async (playbookId: string) => {
-    const data = await csrfFetch<{ runs: RunSummary[] }>(`/api/playbooks/${playbookId}/runs`);
+    const data = await api.get<{ runs: RunSummary[] }>(`/api/playbooks/${playbookId}/runs`);
     setRunsByPlaybook((prev) => ({ ...prev, [playbookId]: data.runs ?? [] }));
     return data.runs ?? [];
   }, []);
 
   const refresh = useCallback(async () => {
     try {
-      const data = await csrfFetch<{ playbooks: SerializedPlaybook[] }>("/api/playbooks");
+      const data = await api.get<{ playbooks: SerializedPlaybook[] }>("/api/playbooks");
       setPlaybooks(data.playbooks ?? []);
     } catch (err) {
       // The action itself went through; only the list could not be read again.
@@ -214,7 +214,7 @@ export function PlaybookListClient({
       const actionKey = `${kind}:${id}`;
       setBusyAction(actionKey);
       try {
-        const result = await csrfFetch<{ run: RunSummary }>(`/api/playbooks/${id}/${kind}`, { method: "POST" });
+        const result = await api.post<{ run: RunSummary }>(`/api/playbooks/${id}/${kind}`);
         const run = result.run;
         setRunsByPlaybook((prev) => ({
           ...prev,
@@ -269,7 +269,7 @@ export function PlaybookListClient({
       const actionKey = `cancel-run:${run.id}`;
       setBusyAction(actionKey);
       try {
-        await csrfFetch(`/api/playbooks/${playbook.id}/runs/${run.id}/cancel`, { method: "POST" });
+        await api.post(`/api/playbooks/${playbook.id}/runs/${run.id}/cancel`);
         // The poll for this run would otherwise announce "cancelled" as its own result a moment later.
         clearRunPolling(`${playbook.id}:${run.id}`);
         addToast("success", t("playbooksPage.toast.runStopped", { name: playbook.name }));
@@ -303,11 +303,7 @@ export function PlaybookListClient({
       const actionKey = `claim:${playbook.id}`;
       setBusyAction(actionKey);
       try {
-        await csrfFetch(`/api/playbooks/${playbook.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: playbook.id, claimOwnership: true }),
-        });
+        await api.patch(`/api/playbooks/${playbook.id}`, { id: playbook.id, claimOwnership: true });
         addToast("success", t("playbooksPage.toast.claimed"));
         void refresh();
       } catch (err) {
@@ -324,11 +320,7 @@ export function PlaybookListClient({
       const actionKey = `toggle:${playbook.id}`;
       setBusyAction(actionKey);
       try {
-        await csrfFetch(`/api/playbooks/${playbook.id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id: playbook.id, enabled: !playbook.enabled }),
-        });
+        await api.patch(`/api/playbooks/${playbook.id}`, { id: playbook.id, enabled: !playbook.enabled });
         addToast("success", t(playbook.enabled ? "playbooksPage.toast.disabled" : "playbooksPage.toast.enabled", { name: playbook.name }));
         void refresh();
       } catch (err) {
@@ -346,7 +338,7 @@ export function PlaybookListClient({
       const actionKey = `delete:${playbook.id}`;
       setBusyAction(actionKey);
       try {
-        await csrfFetch(`/api/playbooks/${playbook.id}`, { method: "DELETE" });
+        await api.delete(`/api/playbooks/${playbook.id}`);
         setPendingDelete(null);
         addToast("success", t("playbooksPage.toast.deleted"));
         void refresh();

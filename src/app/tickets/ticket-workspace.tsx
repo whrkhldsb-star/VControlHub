@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { BOARD_PREVIEW_SIZE } from "@/lib/ticket/workspace-dto";
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
 import { parseTicketFilters } from "@/lib/ticket/filters";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import type { TicketWorkspaceBoard, TicketWorkspacePage, TicketWorkspaceTicket } from "@/lib/ticket/workspace-dto";
 
@@ -217,12 +217,12 @@ export function TicketWorkspace({ initialPage, initialBoard, canManage, now, onC
     void (async () => {
       try {
         if (view === "board") {
-          const data = await csrfFetch<{ columns: TicketWorkspaceBoard }>(request);
+          const data = await api.get<{ columns: TicketWorkspaceBoard }>(request);
           if (id !== latestRequest.current) return;
           setBoard(data.columns);
           setLoadedAtMs(Date.now());
         } else {
-          const data = await csrfFetch<TicketWorkspacePage>(request);
+          const data = await api.get<TicketWorkspacePage>(request);
           if (id !== latestRequest.current) return;
           setListPage(data);
           setLoadedAtMs(Date.now());

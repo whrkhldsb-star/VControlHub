@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { csrfFetch } from "@/lib/auth/csrf-client";
-import { ApiError } from "@/lib/http/api-client";
+import { api, ApiError } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDate } from "@/app/files/file-entry-utils";
 import { formatBytes } from "@/lib/format/bytes";
@@ -64,7 +63,7 @@ export function FileVersionHistoryPanel({
     const gen = ++loadGenRef.current;
     setLoading(true);
     try {
-      const data = await csrfFetch<{ versions: VersionItem[] }>(
+      const data = await api.get<{ versions: VersionItem[] }>(
         `/api/files/${encodeURIComponent(fileEntryId)}/versions`,
       );
       // Drop stale list responses when fileEntryId changes or Refresh races.
@@ -96,10 +95,7 @@ export function FileVersionHistoryPanel({
   async function createManual() {
     setBusyId("manual");
     try {
-      await csrfFetch(`/api/files/${encodeURIComponent(fileEntryId)}/versions`, {
-        method: "POST",
-        body: JSON.stringify({ note: note.trim() || null }),
-      });
+      await api.post(`/api/files/${encodeURIComponent(fileEntryId)}/versions`, { note: note.trim() || null });
       clearIfUnchanged(setNote, note, "");
       onNotify("success", t("fileVersionHistory.snapshotCreated"));
       await load();
@@ -125,9 +121,8 @@ export function FileVersionHistoryPanel({
     const { id: versionId } = pending;
     setBusyId(versionId);
     try {
-      await csrfFetch(
+      await api.post(
         `/api/files/${encodeURIComponent(fileEntryId)}/versions/${encodeURIComponent(versionId)}/restore${withoutRestorePoint ? "?allowWithoutRestorePoint=1" : ""}`,
-        { method: "POST" },
       );
       setPendingRestore(null);
       setPendingUnsafeRestore(null);

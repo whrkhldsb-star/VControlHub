@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 
 import { ActionButton } from "@/components/action-button";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { Notice } from "@/components/ui-primitives";
@@ -30,7 +30,7 @@ export function RetryBackupRecordButton({ backupId, status }: Props) {
 		setTaskId(null);
 		setError(null);
 		try {
-			const result = await csrfFetch(`/api/backups/${backupId}/retry`, { method: "POST" });
+			const result = await api.post<{ taskId?: string }>(`/api/backups/${backupId}/retry`);
 			setTaskId(result?.taskId ?? null);
 			router.refresh();
 		} catch (retryError) {

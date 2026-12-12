@@ -3,12 +3,10 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserManagementClient } from "../users-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn(), patch: vi.fn() } }));
 
 // The query the page was opened with (`?create=1&teamId=…` opens the create form); the form's
 // unsaved-changes guard navigates with the router.
@@ -37,16 +35,16 @@ const user = {
 
 /** The directory with two customers, for the create form. */
 function directory(users: unknown[] = [user]) {
-  vi.mocked(csrfFetch).mockImplementation(((url: string) => {
+  vi.mocked(api.get).mockImplementation((url) => {
     if (url.startsWith("/api/teams")) return Promise.resolve({ teams: [{ id: "team_a", name: "Acme" }, { id: "team_b", name: "Beta" }] });
     if (url.startsWith("/api/identity-templates")) return Promise.resolve({ templates: [{ id: "identity:viewer", name: "客户只读", isBuiltin: true }] });
     return Promise.resolve({ users, total: users.length });
-  }) as never);
+  });
 }
 
-const listReads = () => vi.mocked(csrfFetch).mock.calls
-  .filter(([url, init]) => String(url).startsWith("/api/users") && !(init as { method?: string } | undefined)?.method)
-  .map(([url]) => String(url));
+const listReads = () => vi.mocked(api.get).mock.calls
+  .filter(([url]) => url.startsWith("/api/users"))
+  .map(([url]) => url);
 
 describe("UserManagementClient", () => {
   afterEach(() => {
@@ -55,7 +53,7 @@ describe("UserManagementClient", () => {
   });
 
   it("shows each account's customer and identity template", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ users: [user] });
+    vi.mocked(api.get).mockResolvedValue({ users: [user] });
 
     render(<UserManagementClient />);
 
@@ -69,36 +67,31 @@ describe("UserManagementClient", () => {
 
   it("S2-P1-4 · lets an administrator reset a locked-out account's two-factor, after a confirmation", async () => {
     const protectedUser = { ...user, twoFactorEnabled: true };
-    const patches: unknown[] = [];
-    vi.mocked(csrfFetch).mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url === "/api/teams") return { teams: [{ id: "team_a", name: "Acme" }] };
-      if (url === "/api/identity-templates") return { templates: [] };
-      if (url.startsWith("/api/users") && init?.method === "PATCH") { patches.push(JSON.parse(String(init.body))); return { success: true }; }
-      return { users: [protectedUser] };
-    }) as never);
+    directory([protectedUser]);
+    vi.mocked(api.patch).mockResolvedValueOnce({ success: true });
 
     render(<UserManagementClient canManage currentUserId="admin_1" />, { locale: "en" });
     expect(await screen.findByText("Two-factor on")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reset two-factor" }));
     // One click resets nothing.
-    expect(patches).toHaveLength(0);
+    expect(api.patch).not.toHaveBeenCalled();
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getByText(/turns off two-factor authentication for alice/)).toBeInTheDocument();
     expect(dialog.getByText(/password alone is enough to sign in/)).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Reset two-factor" }));
-    await waitFor(() => expect(patches).toEqual([{ userId: "user_1", action: "reset_2fa" }]));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/users", { userId: "user_1", action: "reset_2fa" }));
+    expect(api.patch).toHaveBeenCalledOnce();
   });
 
   it("S2-P1-4 · offers no two-factor reset for an account without it, or for the administrator's own", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ users: [user, { ...user, id: "admin_1", username: "root", displayName: "Root", twoFactorEnabled: true }] });
+    vi.mocked(api.get).mockResolvedValue({ users: [user, { ...user, id: "admin_1", username: "root", displayName: "Root", twoFactorEnabled: true }] });
     render(<UserManagementClient canManage currentUserId="admin_1" />, { locale: "en" });
     expect(await screen.findByText("Alice")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reset two-factor" })).not.toBeInTheDocument();
   });
 
   it("surfaces user list load errors instead of showing an empty list", async () => {
-    vi.mocked(csrfFetch).mockRejectedValue(new Error("用户列表加载失败"));
+    vi.mocked(api.get).mockRejectedValue(new Error("用户列表加载失败"));
 
     render(<UserManagementClient />);
 
@@ -110,7 +103,7 @@ describe("UserManagementClient", () => {
   });
 
   it("accepts the public API array response shape without crashing", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue([user]);
+    vi.mocked(api.get).mockResolvedValue([user]);
 
     render(<UserManagementClient />);
 
@@ -121,13 +114,8 @@ describe("UserManagementClient", () => {
 
   it("shows an error when disabling a user fails and keeps the user visible", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url === "/api/teams") return { teams: [{ id: "team_a", name: "Acme" }] };
-      if (url === "/api/identity-templates") return { templates: [] };
-      if (url.startsWith("/api/users") && init?.method === "PATCH") throw new Error("禁用失败");
-      return { users: [user] };
-    });
+    directory();
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("禁用失败"));
 
     render(<UserManagementClient canManage />);
     expect(await screen.findByText("Alice")).toBeInTheDocument();
@@ -136,7 +124,7 @@ describe("UserManagementClient", () => {
     // Asked first: one press used to sign the account out everywhere, on a button next to "reset password".
     const dialog = await screen.findByRole("dialog", { name: "禁用账号" });
     expect(dialog).toHaveTextContent("alice");
-    expect(vi.mocked(csrfFetch).mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+    expect(api.patch).not.toHaveBeenCalled();
 
     await actor.click(within(dialog).getByRole("button", { name: "禁用" }));
     // The refusal is shown in the dialog that asked, which stays open.
@@ -145,18 +133,13 @@ describe("UserManagementClient", () => {
 
     await actor.click(within(dialog).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "禁用账号" })).not.toBeInTheDocument());
-    expect(vi.mocked(csrfFetch).mock.calls.filter(([, init]) => init?.method === "PATCH")).toHaveLength(1);
+    expect(api.patch).toHaveBeenCalledOnce();
   });
 
   it("shows a refused password in the dialog it was typed in", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      if (url === "/api/teams") return { teams: [{ id: "team_a", name: "Acme" }] };
-      if (url === "/api/identity-templates") return { templates: [] };
-      if (url.startsWith("/api/users") && init?.method === "PATCH") throw new Error("密码至少需要 12 个字符");
-      return { users: [user] };
-    });
+    directory();
+    vi.mocked(api.patch).mockRejectedValueOnce(new Error("密码至少需要 12 个字符"));
     render(<UserManagementClient canManage />);
     await actor.click(await screen.findByRole("button", { name: "重置密码" }));
     const dialog = await screen.findByRole("dialog");
@@ -173,8 +156,7 @@ describe("UserManagementClient", () => {
   it("says why an account cannot be created when the customers could not be read", async () => {
     // The request failed in silence: an empty list of customers and a button that stayed disabled.
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input);
+    vi.mocked(api.get).mockImplementation(async (url) => {
       if (url === "/api/teams") throw new Error("缺少权限: team:read");
       if (url === "/api/identity-templates") return { templates: [] };
       return { users: [user] };
@@ -186,8 +168,7 @@ describe("UserManagementClient", () => {
 
   it("says a customer is needed first, and links to customers, when there are none", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL) => {
-      const url = String(input);
+    vi.mocked(api.get).mockImplementation(async (url) => {
       if (url === "/api/teams") return { teams: [] };
       if (url === "/api/identity-templates") return { templates: [] };
       return { users: [user] };
@@ -203,14 +184,14 @@ describe("UserManagementClient", () => {
 
   it("offers to read the list again after it could not be loaded", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("用户列表加载失败")).mockResolvedValue({ users: [user], total: 1 });
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("用户列表加载失败")).mockResolvedValue({ users: [user], total: 1 });
     render(<UserManagementClient />);
     await actor.click(await screen.findByRole("button", { name: "重试" }));
     expect(await screen.findByText("Alice")).toBeInTheDocument();
   });
 
   it("hides write actions for read-only users (user:read without user:manage)", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ users: [user] });
+    vi.mocked(api.get).mockResolvedValue({ users: [user] });
 
     render(<UserManagementClient canManage={false} />);
     expect(await screen.findByText("Alice")).toBeInTheDocument();
@@ -224,11 +205,7 @@ describe("UserManagementClient", () => {
   it("offers the account type as one choice of two, and shows the customer fields for a customer account only", async () => {
     // The two types were filter chips inside a "radiogroup": announced as radio buttons, which they were not.
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(((url: string) => {
-      if (url.startsWith("/api/teams")) return Promise.resolve({ teams: [{ id: "team_a", name: "Acme" }] });
-      if (url.startsWith("/api/identity-templates")) return Promise.resolve({ templates: [{ id: "identity:viewer", name: "客户只读", isBuiltin: true }] });
-      return Promise.resolve({ users: [] });
-    }) as never);
+    directory([]);
     render(<UserManagementClient canManage />);
     await actor.click(await screen.findByRole("button", { name: "创建用户" }));
 
@@ -242,7 +219,7 @@ describe("UserManagementClient", () => {
   });
 
   it("says what is empty when the directory has no accounts", async () => {
-    vi.mocked(csrfFetch).mockResolvedValue({ users: [], total: 0 });
+    vi.mocked(api.get).mockResolvedValue({ users: [], total: 0 });
     render(<UserManagementClient />);
     expect(await screen.findByText("还没有用户")).toBeInTheDocument();
     // Nothing to search yet.
@@ -276,7 +253,7 @@ describe("UserManagementClient", () => {
   it("leaves the form closed for an account that may not create users", async () => {
     navigation.search = "create=1&teamId=team_b";
     window.history.replaceState(null, "", "/users?create=1&teamId=team_b");
-    vi.mocked(csrfFetch).mockResolvedValue({ users: [user] });
+    vi.mocked(api.get).mockResolvedValue({ users: [user] });
     render(<UserManagementClient canManage={false} />);
     expect(await screen.findByText("Alice")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "确认创建" })).not.toBeInTheDocument();
@@ -326,8 +303,7 @@ describe("UserManagementClient", () => {
 
   it("says when a search matched no account, and clears it", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockImplementation(((url: string) =>
-      Promise.resolve(url.includes("q=") ? { users: [], total: 0 } : { users: [user], total: 1 })) as never);
+    vi.mocked(api.get).mockImplementation(async url => url.includes("q=") ? { users: [], total: 0 } : { users: [user], total: 1 });
     render(<UserManagementClient />);
     const box = await screen.findByRole("searchbox", { name: "搜索用户" });
     await actor.type(box, "zzz{Enter}");
@@ -344,12 +320,8 @@ describe("UserManagementClient", () => {
     // The first create's success reset the form and closed it, losing B.
     const actor = userEvent.setup();
     let finish: (value: unknown) => void = () => undefined;
-    vi.mocked(csrfFetch).mockImplementation(((url: string, init?: { method?: string }) => {
-      if (init?.method === "POST") return new Promise((resolve) => { finish = resolve; });
-      if (url.startsWith("/api/teams")) return Promise.resolve({ teams: [{ id: "team_a", name: "Acme" }] });
-      if (url.startsWith("/api/identity-templates")) return Promise.resolve({ templates: [{ id: "identity:viewer", name: "客户只读", isBuiltin: true }] });
-      return Promise.resolve({ users: [] });
-    }) as never);
+    directory([]);
+    vi.mocked(api.post).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
     render(<UserManagementClient canManage />);
 
     await actor.click(await screen.findByRole("button", { name: "创建用户" }));
@@ -362,10 +334,9 @@ describe("UserManagementClient", () => {
     await actor.type(username, "bob");
 
     // The list reloads once the create has succeeded.
-    const listReads = () => vi.mocked(csrfFetch).mock.calls.filter(([url, init]) => String(url).startsWith("/api/users") && !(init as { method?: string } | undefined)?.method).length;
-    const before = listReads();
+    const before = listReads().length;
     finish({ id: "u_alice" });
-    await vi.waitFor(() => expect(listReads()).toBeGreaterThan(before));
+    await vi.waitFor(() => expect(listReads().length).toBeGreaterThan(before));
     expect(screen.getByLabelText("用户名 *")).toHaveValue("bob");
   });
 });

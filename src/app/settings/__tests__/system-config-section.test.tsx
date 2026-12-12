@@ -2,10 +2,10 @@ import { act, fireEvent, screen, within } from "@testing-library/react";
 import { ApiError } from "@/lib/http/api-client-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 import { SystemConfigSection } from "../system-config-section";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: vi.fn() }, apiRequest: vi.fn() }));
 const readers: ControlledReader[] = [];
 class ControlledReader {
   result = "";
@@ -23,7 +23,7 @@ function upload(name: string) {
 describe("config import preview identity", () => {
   beforeEach(() => {
     readers.length = 0;
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.post).mockReset();
     vi.stubGlobal("FileReader", ControlledReader);
   });
 
@@ -35,9 +35,9 @@ describe("config import preview identity", () => {
     act(() => readers[0]!.complete("old"));
     expect(screen.queryByRole("button", { name: "Preview import" })).not.toBeInTheDocument();
     act(() => readers[1]!.complete("new"));
-    vi.mocked(csrfFetch).mockResolvedValue({ preview });
+    vi.mocked(api.post).mockResolvedValue({ preview });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Preview import" })); });
-    expect(JSON.parse(String(vi.mocked(csrfFetch).mock.calls[0]![1]?.body)).file.marker).toBe("new");
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toMatchObject({ file: { marker: "new" } });
     upload("third.json");
     expect(screen.queryByRole("button", { name: "Import" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Preview import" })).not.toBeInTheDocument();
@@ -45,12 +45,12 @@ describe("config import preview identity", () => {
 
   it("rejects preview responses from old import options", async () => {
     let resolve!: (value: unknown) => void;
-    vi.mocked(csrfFetch).mockImplementation(() => new Promise((done) => { resolve = done; }));
+    vi.mocked(api.post).mockImplementation(() => new Promise((done) => { resolve = done; }));
     renderWithI18n(<SystemConfigSection isPlatformAdmin />, { locale: "en" });
     upload("config.json");
     act(() => readers[0]!.complete("current"));
     fireEvent.click(screen.getByRole("button", { name: "Preview import" }));
-    const signal = vi.mocked(csrfFetch).mock.calls[0]![1]?.signal;
+    const signal = vi.mocked(api.post).mock.calls[0]![2]?.signal;
     fireEvent.click(screen.getByRole("checkbox", { name: /Overwrite existing/ }));
     expect(signal?.aborted).toBe(true);
     await act(async () => { resolve({ preview }); });
@@ -60,14 +60,14 @@ describe("config import preview identity", () => {
 
   it("locks file and option changes during execution and consumes the preview", async () => {
     let resolve!: (value: unknown) => void;
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ preview }).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    vi.mocked(api.post).mockResolvedValueOnce({ preview }).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
     renderWithI18n(<SystemConfigSection isPlatformAdmin />, { locale: "en" });
     upload("config.json");
     act(() => readers[0]!.complete("current"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Preview import" })); });
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     // S5-P1-3: the import is confirmed in a dialog first; nothing was sent by the first click.
-    expect(csrfFetch).toHaveBeenCalledTimes(1);
+    expect(api.post).toHaveBeenCalledTimes(1);
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Import" }));
     expect(screen.getByLabelText("Select .vch.json file")).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: /Overwrite existing/ })).toBeDisabled();
@@ -75,19 +75,19 @@ describe("config import preview identity", () => {
     await act(async () => { resolve({ result: { created: 1, updated: 0, skipped: 0 } }); });
     expect(screen.queryByRole("button", { name: "Import" })).not.toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("Import complete");
-    expect(csrfFetch).toHaveBeenCalledTimes(2);
+    expect(api.post).toHaveBeenCalledTimes(2);
   });
 });
 
 describe("config import safety (S5-P1-3)", () => {
   beforeEach(() => {
     readers.length = 0;
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.post).mockReset();
     vi.stubGlobal("FileReader", ControlledReader);
   });
 
   async function previewed(summary: Record<string, { create: number; update: number; skip: number }>) {
-    vi.mocked(csrfFetch).mockResolvedValueOnce({ preview: { totalRecords: 5, summary, warnings: [] } });
+    vi.mocked(api.post).mockResolvedValueOnce({ preview: { totalRecords: 5, summary, warnings: [] } });
     renderWithI18n(<SystemConfigSection isPlatformAdmin />, { locale: "en" });
     upload("config.json");
     act(() => readers[0]!.complete("current"));
@@ -97,7 +97,7 @@ describe("config import safety (S5-P1-3)", () => {
   it("does not overwrite existing records unless asked to", async () => {
     await previewed({ "systemConfig.import.preview.table.users": { create: 2, update: 3, skip: 0 } });
     expect(screen.getByRole("checkbox", { name: /Overwrite existing/ })).not.toBeChecked();
-    expect(JSON.parse(String(vi.mocked(csrfFetch).mock.calls[0]![1]?.body)).overwriteExisting).toBe(false);
+    expect(vi.mocked(api.post).mock.calls[0]![1]).toMatchObject({ overwriteExisting: false });
   });
 
   it("summarises what will be written and offers a backup before importing", async () => {
@@ -107,20 +107,20 @@ describe("config import safety (S5-P1-3)", () => {
     expect(dialog.getByText("3 records will be created, 3 updated and 5 skipped.")).toBeInTheDocument();
     expect(dialog.getByText(/“Overwrite existing records” is off/)).toBeInTheDocument();
     // The backup is one click, and it exports the whole platform.
-    vi.mocked(csrfFetch).mockResolvedValueOnce(new Response("{}", { status: 200 }) as never);
+    vi.mocked(apiRequest).mockResolvedValueOnce(new Response("{}", { status: 200 }));
     URL.createObjectURL = vi.fn(() => "blob:backup");
     URL.revokeObjectURL = vi.fn();
     await act(async () => { fireEvent.click(dialog.getByRole("button", { name: "Export backup first" })); });
-    expect(vi.mocked(csrfFetch).mock.calls.at(-1)![0]).toBe("/api/system/export?mode=standard&scope=global");
+    expect(vi.mocked(apiRequest).mock.calls.at(-1)![0]).toBe("/api/system/export?mode=standard&scope=global");
     expect(dialog.getByText("Backup downloaded.")).toBeInTheDocument();
     // Cancelling writes nothing.
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-    expect(vi.mocked(csrfFetch).mock.calls.filter(([url]) => url === "/api/system/import")).toHaveLength(1);
+    expect(vi.mocked(api.post).mock.calls.filter(([url]) => url === "/api/system/import")).toHaveLength(1);
   });
 
   it("keeps the preview and explains a rolled-back import in the page's language", async () => {
     await previewed({ a: { create: 1, update: 0, skip: 0 } });
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new ApiError(400, {
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(400, {
       error: "IMPORT_ROLLED_BACK", failure: { stage: "teams", reason: "Customers referenced by the file do not exist: team_x" },
     }));
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
@@ -136,7 +136,7 @@ describe("config import safety (S5-P1-3)", () => {
   });
 
   it("translates a failed preview instead of showing its code", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new ApiError(400, { error: "IMPORT_PREVIEW_FAILED", failure: { stage: "preview" } }));
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(400, { error: "IMPORT_PREVIEW_FAILED", failure: { stage: "preview" } }));
     renderWithI18n(<SystemConfigSection isPlatformAdmin />, { locale: "en" });
     upload("config.json");
     act(() => readers[0]!.complete("current"));
@@ -149,12 +149,12 @@ describe("config import safety (S5-P1-3)", () => {
 });
 
 describe("config export", () => {
-  beforeEach(() => vi.mocked(csrfFetch).mockReset());
+  beforeEach(() => vi.mocked(apiRequest).mockReset());
 
   it("says why the export was refused", async () => {
     // The file is asked for as it comes, so a refusal is not thrown: its sentence was dropped for "Export failed".
-    vi.mocked(csrfFetch).mockResolvedValueOnce(
-      new Response(JSON.stringify({ code: "FORBIDDEN", error: "Forbidden", message: "Missing permission: system:export" }), { status: 403 }) as never,
+    vi.mocked(apiRequest).mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: "FORBIDDEN", error: "Forbidden", message: "Missing permission: system:export" }), { status: 403 }),
     );
     renderWithI18n(<SystemConfigSection isPlatformAdmin />, { locale: "en" });
     await act(async () => {
@@ -164,7 +164,7 @@ describe("config export", () => {
   });
 
   it("names what failed when the answer is not the application's", async () => {
-    vi.mocked(csrfFetch).mockResolvedValueOnce(new Response("<html>502 Bad Gateway</html>", { status: 502 }) as never);
+    vi.mocked(apiRequest).mockResolvedValueOnce(new Response("<html>502 Bad Gateway</html>", { status: 502 }));
     renderWithI18n(<SystemConfigSection isPlatformAdmin />, { locale: "en" });
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Download config snapshot" }));

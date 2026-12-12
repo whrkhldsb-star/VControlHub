@@ -5,13 +5,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { ApiError } from "@/lib/http/api-client-error";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { copyText } from "@/lib/ui/clipboard";
 import { InstallReveal, remainingParts } from "../reveal-client";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { patch: vi.fn() } }));
 vi.mock("@/lib/ui/clipboard", () => ({ copyText: vi.fn(async () => true) }));
 
 const REF = "3f2c1b5e-8a4d-4c1e-9b7a-2d6f0e1c3a45";
@@ -21,7 +21,6 @@ const notice = {
 	notes: ["Rotate the root user after first login."],
 };
 const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
-const bodyOf = (call: unknown[]) => JSON.parse(String((call[1] as { body: string }).body));
 const panel = () => renderWithI18n(<InstallReveal token={REF} slug="minio" serverId="srv_1" />, { locale: "en" });
 
 beforeEach(() => {
@@ -51,10 +50,11 @@ describe("InstallReveal", () => {
 	});
 
 	it("shows copyable fields, a clickable access URL and the time left", async () => {
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ notice, expiresAt: inHours(23.5) });
+		vi.mocked(api.patch).mockResolvedValueOnce({ notice, expiresAt: inHours(23.5) });
 		panel();
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" })); });
-		expect(bodyOf(vi.mocked(csrfFetch).mock.calls[0]!)).toEqual({ action: "reveal", ref: REF, serverId: "srv_1" });
+		expect(api.patch).toHaveBeenCalledWith("/api/quick-services/minio",
+			{ action: "reveal", ref: REF, serverId: "srv_1" }, { cache: "no-store" });
 
 		const link = screen.getByRole("link", { name: notice.accessUrl });
 		expect(link).toHaveAttribute("href", notice.accessUrl);
@@ -69,31 +69,35 @@ describe("InstallReveal", () => {
 	});
 
 	it("can be hidden and shown again: nothing is used up by looking", async () => {
-		vi.mocked(csrfFetch).mockResolvedValue({ notice, expiresAt: inHours(20) });
+		vi.mocked(api.patch).mockResolvedValue({ notice, expiresAt: inHours(20) });
 		panel();
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" })); });
 		fireEvent.click(screen.getByRole("button", { name: "Hide sign-in details" }));
 		expect(screen.queryByText("s3cret-value")).not.toBeInTheDocument();
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" })); });
 		expect(screen.getByText("s3cret-value")).toBeInTheDocument();
-		expect(vi.mocked(csrfFetch).mock.calls.map((call) => bodyOf(call).action)).toEqual(["reveal", "reveal"]);
+		expect(api.patch).toHaveBeenCalledTimes(2);
+		expect(vi.mocked(api.patch).mock.calls.map(([, body]) => body)).toEqual([
+			expect.objectContaining({ action: "reveal" }),
+			expect.objectContaining({ action: "reveal" }),
+		]);
 	});
 
 	it("keeps the server's reason after a failed request and offers a retry", async () => {
 		// It used to say "unavailable, already viewed, or expired" for any failure and never ask again.
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new ApiError(503, { message: "The database is restarting, try again shortly" }));
+		vi.mocked(api.patch).mockRejectedValueOnce(new ApiError(503, { message: "The database is restarting, try again shortly" }));
 		panel();
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" })); });
 		expect(screen.getByText("The database is restarting, try again shortly")).toBeInTheDocument();
 
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ notice, expiresAt: inHours(20) });
+		vi.mocked(api.patch).mockResolvedValueOnce({ notice, expiresAt: inHours(20) });
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
 		expect(screen.getByText("s3cret-value")).toBeInTheDocument();
 		expect(screen.queryByText("The database is restarting, try again shortly")).not.toBeInTheDocument();
 	});
 
 	it("deletes the details only after “I have saved these credentials” is confirmed", async () => {
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ notice, expiresAt: inHours(20) });
+		vi.mocked(api.patch).mockResolvedValueOnce({ notice, expiresAt: inHours(20) });
 		panel();
 		await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Show initial sign-in details" })); });
 		fireEvent.click(screen.getByRole("button", { name: "I have saved these credentials" }));
@@ -101,13 +105,14 @@ describe("InstallReveal", () => {
 		expect(dialog.getByText(/deleted for good and cannot be shown again/)).toBeInTheDocument();
 		// Backing out keeps everything.
 		fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
-		expect(vi.mocked(csrfFetch)).toHaveBeenCalledTimes(1);
+		expect(api.patch).toHaveBeenCalledOnce();
 		expect(screen.getByText("s3cret-value")).toBeInTheDocument();
 
-		vi.mocked(csrfFetch).mockResolvedValueOnce({ acknowledged: true });
+		vi.mocked(api.patch).mockResolvedValueOnce({ acknowledged: true });
 		fireEvent.click(screen.getByRole("button", { name: "I have saved these credentials" }));
 		await act(async () => { fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Saved, delete this copy" })); });
-		expect(bodyOf(vi.mocked(csrfFetch).mock.calls[1]!)).toEqual({ action: "reveal_ack", ref: REF, serverId: "srv_1" });
+		expect(api.patch).toHaveBeenNthCalledWith(2, "/api/quick-services/minio",
+			{ action: "reveal_ack", ref: REF, serverId: "srv_1" }, { cache: "no-store" });
 		await waitFor(() => expect(screen.getByText(/Confirmed as saved/)).toBeInTheDocument());
 		expect(screen.queryByText("s3cret-value")).not.toBeInTheDocument();
 		expect(screen.queryByRole("button", { name: "Show initial sign-in details" })).not.toBeInTheDocument();

@@ -11,7 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
+	post: vi.fn(),
 	push: vi.fn(),
 	refresh: vi.fn(),
 	requireApiPermission: vi.fn(),
@@ -35,7 +35,7 @@ const mocks = vi.hoisted(() => ({
 		quickService: { findMany: vi.fn() },
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { post: mocks.post } }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: mocks.refresh }),
@@ -78,7 +78,7 @@ describe("S2-7: newly generated recovery codes are guarded until the person says
 
 	async function showCodes() {
 		const user = userEvent.setup();
-		mocks.csrfFetch.mockResolvedValueOnce({ success: true, recoveryCodes: codes });
+		mocks.post.mockResolvedValueOnce({ success: true, recoveryCodes: codes });
 		render(createElement(TwoFactorSettings, { enabled: true }), { locale: "en" });
 		await user.click(screen.getByRole("button", { name: authEn["auth.2fa-regenerate-recovery-codes"] }));
 		// Pasted as the authenticator shows it (S2-6): the button waits for six digits, and gets them.
@@ -86,7 +86,7 @@ describe("S2-7: newly generated recovery codes are guarded until the person says
 		await user.paste("123 456");
 		await user.click(screen.getByRole("button", { name: authEn["auth.2fa-regenerate-recovery-codes"] }));
 		await screen.findByText(codes[0]!);
-		expect(mocks.csrfFetch).toHaveBeenCalledWith("/api/auth/2fa/recovery-codes", expect.objectContaining({ body: JSON.stringify({ code: "123456" }) }));
+		expect(mocks.post).toHaveBeenCalledWith("/api/auth/2fa/recovery-codes", { code: "123456" });
 		return user;
 	}
 

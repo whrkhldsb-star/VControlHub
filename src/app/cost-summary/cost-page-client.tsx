@@ -30,7 +30,6 @@ import { ActionButton } from "@/components/action-button";
 import { Pagination } from "@/components/pagination";
 import { UI_TONE } from "@/lib/ui/classes";
 import { Plus } from "@/components/icons";
-// csrfFetch kept in hook
 
 type Props = {
 	userId?: string;

@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
-import { gateFromRoles, SessionGateProvider } from "@/lib/auth/session-context";
+import { api } from "@/lib/http/api-client";
+import { SessionGateProvider } from "@/lib/auth/session-context";
+import { gateFromRoles } from "@/lib/auth/session-gate";
 import { isScopeSwitchReleasing, registerActiveWork, resetActiveWorkRegistryForTests } from "@/lib/forms/active-work-guard";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { CustomersClient, type Customer } from "../customers-client";
@@ -14,7 +15,7 @@ const adminGate = gateFromRoles(["admin"], undefined, "team_a");
 const render = (gate = adminGate) => renderWithI18n(<SessionGateProvider value={gate}><CustomersClient /></SessionGateProvider>);
 
 const addToastMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn(), post: vi.fn(), delete: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/customers" }));
 vi.mock("@/components/toast-provider", () => ({
 	useToast: () => ({ addToast: addToastMock }),
@@ -32,8 +33,7 @@ const gone: Customer = { ...acme, id: "team_old", slug: "old", name: "Old Co", d
 describe("CustomersClient", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		vi.mocked(csrfFetch).mockImplementation(async (url) =>
-			url === "/api/teams" ? { teams: [acme], deletedTeams: [gone] } : { success: true });
+		vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [gone] });
 	});
 	afterEach(() => resetActiveWorkRegistryForTests());
 
@@ -53,7 +53,7 @@ describe("CustomersClient", () => {
 		expect(confirm).toBeDisabled();
 		await user.type(within(dialog).getByLabelText("输入客户名称“Acme”以确认"), "Acme");
 		await user.click(confirm);
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/teams/team_a", { method: "DELETE" }));
+		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/teams/team_a"));
 	});
 
 	it("restores a deleted customer", async () => {
@@ -61,13 +61,12 @@ describe("CustomersClient", () => {
 		render();
 		await user.click(await screen.findByText("已删除的客户"));
 		await user.click(await screen.findByRole("button", { name: "恢复" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/teams/team_old/restore", { method: "POST" }));
+		await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/teams/team_old/restore"));
 	});
 
 	it("points a new customer to its next step, the account form with that customer chosen", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (url, init) =>
-			url === "/api/teams" && init?.method === "POST" ? { success: true, team: { id: "team_new", name: "Beta" } } : { teams: [acme], deletedTeams: [gone] });
+		vi.mocked(api.post).mockResolvedValueOnce({ success: true, team: { id: "team_new", name: "Beta" } });
 		render();
 		await screen.findByText("Acme");
 		await user.click(screen.getByRole("button", { name: "新建客户" }));
@@ -90,10 +89,8 @@ describe("CustomersClient", () => {
 
 	it("says a refused customer in its form, which keeps what was typed", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (_url, init) => {
-			if (init?.method === "POST") throw new Error("标识已被使用");
-			return { teams: [acme], deletedTeams: [] };
-		});
+		vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
+		vi.mocked(api.post).mockRejectedValueOnce(new Error("标识已被使用"));
 		render();
 		await screen.findByText("Acme");
 		await user.click(screen.getByRole("button", { name: "新建客户" }));
@@ -136,24 +133,19 @@ describe("CustomersClient", () => {
 		// Saved without a change: closes without asking the server.
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
 		expect(screen.queryByLabelText("客户名称")).not.toBeInTheDocument();
-		expect(vi.mocked(csrfFetch).mock.calls.some(([, init]) => init?.method === "PATCH")).toBe(false);
+		expect(api.patch).not.toHaveBeenCalled();
 
 		await user.click(screen.getByRole("button", { name: "编辑" }));
 		await user.type(screen.getByLabelText("客户名称"), " Corp");
 		await user.click(screen.getByRole("button", { name: "保存修改" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/teams/team_a", expect.objectContaining({
-			method: "PATCH",
-			body: JSON.stringify({ name: "Acme Corp" }),
-		})));
+		await waitFor(() => expect(api.patch).toHaveBeenCalledWith("/api/teams/team_a", { name: "Acme Corp" }));
 		await waitFor(() => expect(screen.queryByLabelText("客户名称")).not.toBeInTheDocument());
 	});
 
 	it("says a refused delete in the dialog, which stays open", async () => {
 		const user = userEvent.setup();
-		vi.mocked(csrfFetch).mockImplementation(async (_url, init) => {
-			if (init?.method === "DELETE") throw new Error("客户仍有运行中的任务");
-			return { teams: [acme], deletedTeams: [] };
-		});
+		vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
+		vi.mocked(api.delete).mockRejectedValueOnce(new Error("客户仍有运行中的任务"));
 		render();
 		await user.click(await screen.findByRole("button", { name: "删除客户" }));
 		const dialog = await screen.findByRole("dialog");
@@ -167,9 +159,9 @@ describe("CustomersClient", () => {
 		const user = userEvent.setup();
 		const upload = registerActiveWork("upload", 2);
 		let releasingDuringDelete = false;
-		vi.mocked(csrfFetch).mockImplementation(async (url, init) => {
-			if (init?.method === "DELETE") releasingDuringDelete = isScopeSwitchReleasing();
-			return url === "/api/teams" ? { teams: [acme], deletedTeams: [] } : { success: true };
+		vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
+		vi.mocked(api.delete).mockImplementationOnce(async () => {
+			releasingDuringDelete = isScopeSwitchReleasing();
 		});
 		render();
 		await user.click(await screen.findByRole("button", { name: "删除客户" }));
@@ -179,7 +171,7 @@ describe("CustomersClient", () => {
 
 		await user.type(within(dialog).getByLabelText("输入客户名称“Acme”以确认"), "Acme");
 		await user.click(within(dialog).getByRole("button", { name: "删除客户" }));
-		await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith("/api/teams/team_a", { method: "DELETE" }));
+		await waitFor(() => expect(api.delete).toHaveBeenCalledWith("/api/teams/team_a"));
 		expect(releasingDuringDelete).toBe(true);
 		upload();
 	});
@@ -194,7 +186,7 @@ describe("CustomersClient", () => {
 	});
 
 	it("offers a retry instead of an empty list when customers cannot load", async () => {
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("Database offline"));
+		vi.mocked(api.get).mockRejectedValueOnce(new Error("Database offline"));
 		render();
 		expect(await screen.findByRole("button", { name: "重试" })).toBeInTheDocument();
 		expect(screen.queryByText("还没有客户")).not.toBeInTheDocument();
@@ -208,7 +200,7 @@ describe("CustomersClient", () => {
 			slug: `cust-${i}`,
 			name: `Customer ${i}`,
 		}));
-		vi.mocked(csrfFetch).mockResolvedValue({ teams: many, deletedTeams: [gone] });
+		vi.mocked(api.get).mockResolvedValue({ teams: many, deletedTeams: [gone] });
 		render();
 
 		expect(await screen.findByText("Customer 0")).toBeInTheDocument();

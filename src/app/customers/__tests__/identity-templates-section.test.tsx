@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-const mocks = vi.hoisted(() => ({ fetch: vi.fn() }));
 // The unsaved-changes guard of the dialog asks the router before a navigation (S5-P2).
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.fetch }));
+const api = vi.hoisted(() => ({ get: vi.fn(), delete: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 
 import { IdentityTemplatesSection } from "../identity-templates-section";
 
@@ -18,16 +18,15 @@ const template = { id: "tpl_1", name: "值班运维", description: null, permiss
 
 describe("IdentityTemplatesSection", () => {
 	beforeEach(() => {
-		mocks.fetch.mockReset();
+		api.get.mockReset();
+		api.delete.mockReset();
 	});
 
 	it("says why a template could not be deleted in the dialog that asked", async () => {
 		// The reason was put on the page, behind the dialog, which just stopped being busy.
 		const user = userEvent.setup();
-		mocks.fetch.mockImplementation(async (_url: string, init?: { method?: string }) => {
-			if (init?.method === "DELETE") throw new Error("该模板仍被 2 名成员使用");
-			return { templates: [template] };
-		});
+		api.get.mockResolvedValue({ templates: [template] });
+		api.delete.mockRejectedValue(new Error("该模板仍被 2 名成员使用"));
 		render(<IdentityTemplatesSection />);
 		await user.click(await screen.findByRole("button", { name: "删除" }));
 		const dialog = screen.getByRole("dialog", { name: "删除身份模板" });
@@ -47,15 +46,13 @@ describe("IdentityTemplatesSection", () => {
 	it("removes the template from the list once it is deleted", async () => {
 		const user = userEvent.setup();
 		let deleted = false;
-		mocks.fetch.mockImplementation(async (_url: string, init?: { method?: string }) => {
-			if (init?.method === "DELETE") { deleted = true; return {}; }
-			return { templates: deleted ? [] : [template] };
-		});
+		api.get.mockImplementation(async () => ({ templates: deleted ? [] : [template] }));
+		api.delete.mockImplementation(async () => { deleted = true; });
 		render(<IdentityTemplatesSection />);
 		await user.click(await screen.findByRole("button", { name: "删除" }));
 		await user.click(within(screen.getByRole("dialog", { name: "删除身份模板" })).getByRole("button", { name: "删除" }));
 
-		expect(mocks.fetch).toHaveBeenCalledWith("/api/identity-templates/tpl_1", { method: "DELETE" });
+		expect(api.delete).toHaveBeenCalledWith("/api/identity-templates/tpl_1");
 		await waitFor(() => expect(screen.queryByText("值班运维")).toBeNull());
 		expect(screen.queryByRole("dialog", { name: "删除身份模板" })).toBeNull();
 	});

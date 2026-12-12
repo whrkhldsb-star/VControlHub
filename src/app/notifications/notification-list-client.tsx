@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useEffect, memo, type ReactNode } from "react";
 import Link from "next/link";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getSafeNotificationActionUrl } from "@/lib/notification/action-url";
 import { CountBadge, EmptyState, ToggleChip, PageHeader } from "@/components/page-shell";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
@@ -189,7 +189,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	const markAllRead = useCallback(async () => {
 		setError(null);
 		try {
-			await csrfFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "markAllAsRead" }) });
+			await api.patch("/api/notifications", { action: "markAllAsRead" });
 			setView((view) => ({ notifications: view.notifications.map((n) => ({ ...n, isRead: true })), unreadCount: 0 }));
 		} catch (err) {
 			setError(messageFromError(err, t("notificationsPage.error.markAllFailed")));
@@ -199,7 +199,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 	const markOneRead = useCallback(async (id: string) => {
 		setError(null);
 		try {
-			await csrfFetch("/api/notifications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "markAsRead", notificationId: id }) });
+			await api.patch("/api/notifications", { action: "markAsRead", notificationId: id });
 			// Counted only if it is still listed and unread now (a concurrent
 			// mark-all or delete may have accounted for it already).
 			setView((view) => {
@@ -228,18 +228,13 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 				unreadCount: Math.max(0, view.unreadCount - 1),
 			};
 		});
-		void csrfFetch("/api/notifications", {
-			method: "PATCH",
-			keepalive: true,
-			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ action: "markAsRead", notificationId: id }),
-		}).catch(() => undefined);
+		void api.patch("/api/notifications", { action: "markAsRead", notificationId: id }, { keepalive: true }).catch(() => undefined);
 	}, []);
 
 	const deleteOne = useCallback(async (id: string) => {
 		setError(null);
 		try {
-			await csrfFetch(`/api/notifications?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+			await api.delete(`/api/notifications?id=${encodeURIComponent(id)}`);
 			setView((view) => {
 				const deleted = view.notifications.find((n) => n.id === id);
 				return {
@@ -258,11 +253,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 		setError(null);
 		setInfo(null);
 		try {
-			const result = await csrfFetch<{ deleted?: number }>("/api/notifications", {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ action: "deleteRead" }),
-			});
+			const result = await api.patch<{ deleted?: number }>("/api/notifications", { action: "deleteRead" });
 			setView((view) => ({ ...view, notifications: view.notifications.filter((n) => !n.isRead) }));
 			setInfo(t("notificationsPage.clearRead.done", { count: result?.deleted ?? 0 }));
 			setConfirmClearRead(false);
@@ -279,7 +270,7 @@ export function NotificationListClient({ initialNotifications, initialUnreadCoun
 		setLoadingMore(true);
 		setError(null);
 		try {
-			const data = await csrfFetch<{
+			const data = await api.get<{
 				notifications?: NotificationItem[];
 				hasMore?: boolean;
 			}>(`/api/notifications?limit=50&offset=${notifications.length}`);

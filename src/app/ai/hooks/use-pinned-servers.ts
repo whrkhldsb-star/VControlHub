@@ -7,7 +7,7 @@
  */
 import { useCallback, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import type { ToastFn } from "@/components/toast-provider";
@@ -44,11 +44,10 @@ export function usePinnedServers({
 		// change waits for a confirmation). Without them the pin did nothing until a switch in the settings was found.
 		const enableTools = canUseServerTools && !activeConv.hostingEnabled && unique.length > 0;
 		try {
-			const data = await csrfFetch<{ conversation?: ConvItem }>(`/api/ai/conversations/${conversationId}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(enableTools ? { pinnedServerIds: unique, hostingEnabled: true } : { pinnedServerIds: unique }),
-			});
+			const data = await api.patch<{ conversation?: ConvItem }>(
+				`/api/ai/conversations/${conversationId}`,
+				enableTools ? { pinnedServerIds: unique, hostingEnabled: true } : { pinnedServerIds: unique },
+			);
 			if (data?.conversation) onConversationUpdated(data.conversation);
 		} catch (error) {
 			addToast("error", getErrorMessage(error, t("aiPage.pins.saveFailed")));

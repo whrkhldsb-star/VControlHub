@@ -8,13 +8,13 @@ const mocks = vi.hoisted(() => ({
 	remove: vi.fn(),
 	move: vi.fn(),
 	submit: vi.fn(),
-	fetch: vi.fn(),
+	get: vi.fn(), post: vi.fn(), patch: vi.fn(),
 	toast: vi.fn(),
 }));
 vi.mock("../../storage/actions", () => ({ renameFileEntryAction: mocks.rename, deleteFileEntryAction: mocks.remove }));
 vi.mock("../move-file-action", () => ({ moveFileAction: mocks.move }));
 vi.mock("../file-operation-controls", () => ({ submitFileOperation: mocks.submit }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.fetch }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: mocks.get, post: mocks.post, patch: mocks.patch } }));
 vi.mock("@/components/toast-provider", async (importOriginal) => ({
 	...(await importOriginal<typeof import("@/components/toast-provider")>()),
 	useToast: () => ({ addToast: mocks.toast }),
@@ -66,7 +66,7 @@ const folderListing = (folders: Array<{ name: string; path: string }>) => ({
 describe("FileActionsProvider", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
-		mocks.fetch.mockImplementation(async (url: string) => {
+		mocks.get.mockImplementation(async (url: string) => {
 			if (url.startsWith("/api/files/list")) {
 				return url.includes("path=pics") ? folderListing([]) : folderListing([{ name: "docs", path: "docs" }, { name: "pics", path: "pics" }]);
 			}
@@ -107,7 +107,7 @@ describe("FileActionsProvider", () => {
 		fireEvent.click(screen.getByRole("button", { name: "do-move-one" }));
 		const dialog = screen.getByRole("dialog", { name: "移动到" });
 		// It opens in the entry's own folder, where moving would change nothing.
-		await waitFor(() => expect(mocks.fetch).toHaveBeenCalledWith(expect.stringContaining("path=pics"), expect.anything()));
+		await waitFor(() => expect(mocks.get).toHaveBeenCalledWith(expect.stringContaining("path=pics"), expect.anything()));
 		const confirm = within(dialog).getByRole("button", { name: "移动到此处" });
 		await waitFor(() => expect(within(dialog).getByText("所选项目已在此文件夹中，请选择其他文件夹。")).toBeVisible());
 		expect(confirm).toBeDisabled();
@@ -277,17 +277,17 @@ describe("FileActionsProvider", () => {
 	});
 
 	it("creates a quick share only after confirmation and shows the link", async () => {
-		mocks.fetch.mockImplementation(async (url: string) => (url === "/api/share-links" ? { token: "tok123" } : {}));
+		mocks.post.mockImplementation(async (url: string) => (url === "/api/share-links" ? { token: "tok123" } : {}));
 		const writeText = vi.fn(async () => undefined);
 		Object.assign(navigator, { clipboard: { writeText } });
 		renderActions();
 		fireEvent.click(screen.getByRole("button", { name: "do-share" }));
 		const dialog = screen.getByRole("dialog", { name: /创建临时公开分享/ });
-		expect(mocks.fetch).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
 		await act(async () => {
 			fireEvent.click(within(dialog).getByRole("button", { name: "创建临时链接" }));
 		});
-		expect(mocks.fetch).toHaveBeenCalledWith("/api/share-links", expect.objectContaining({ method: "POST", body: JSON.stringify({ fileEntryId: "f1", quick: true }) }));
+		expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryId: "f1", quick: true });
 		expect(within(dialog).getByText(`${window.location.origin}/share/tok123`)).toBeVisible();
 		expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/share/tok123`);
 		// The question has been answered: the dialog is named for what it now shows.
@@ -296,7 +296,7 @@ describe("FileActionsProvider", () => {
 
 	// A console reached by its address over plain HTTP has no Clipboard API: the link was not copied there.
 	it("copies the new link on a page without the Clipboard API, and says when nothing could copy", async () => {
-		mocks.fetch.mockImplementation(async (url: string) => (url === "/api/share-links" ? { token: "tok123" } : {}));
+		mocks.post.mockImplementation(async (url: string) => (url === "/api/share-links" ? { token: "tok123" } : {}));
 		const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
 		const execCommand = (document as { execCommand?: unknown }).execCommand;
 		Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
@@ -336,7 +336,7 @@ describe("FileActionsProvider", () => {
 
 	// Several files selected in the drive had no share action at all.
 	it("shares several selected files with one request and lists a link for each", async () => {
-		mocks.fetch.mockImplementation(async (url: string) => (url === "/api/share-links"
+		mocks.post.mockImplementation(async (url: string) => (url === "/api/share-links"
 			? { shares: [{ fileEntryId: "f1", share: { name: photo.name }, token: "tokA" }, { fileEntryId: "f2", share: { name: "report.pdf" }, token: "tokB" }] }
 			: {}));
 		const writeText = vi.fn(async () => undefined);
@@ -346,14 +346,14 @@ describe("FileActionsProvider", () => {
 		const dialog = screen.getByRole("dialog", { name: "为 2 个文件创建临时公开分享？" });
 		expect(within(dialog).getByText(photo.name)).toBeVisible();
 		expect(within(dialog).getByText("report.pdf")).toBeVisible();
-		expect(mocks.fetch).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
 
 		await act(async () => {
 			fireEvent.click(within(dialog).getByRole("button", { name: "创建 2 个临时链接" }));
 		});
 
-		expect(mocks.fetch).toHaveBeenCalledTimes(1);
-		expect(mocks.fetch).toHaveBeenCalledWith("/api/share-links", expect.objectContaining({ method: "POST", body: JSON.stringify({ fileEntryIds: ["f1", "f2"], quick: true }) }));
+		expect(mocks.post).toHaveBeenCalledTimes(1);
+		expect(mocks.post).toHaveBeenCalledWith("/api/share-links", { fileEntryIds: ["f1", "f2"], quick: true });
 		const origin = window.location.origin;
 		expect(within(dialog).getByText(`${origin}/share/tokA`)).toBeVisible();
 		expect(within(dialog).getByText(`${origin}/share/tokB`)).toBeVisible();
@@ -375,7 +375,7 @@ describe("FileActionsProvider", () => {
 	});
 
 	it("keeps the dialog open with the server's reason when sharing several files is refused", async () => {
-		mocks.fetch.mockImplementation(async (url: string) => {
+		mocks.post.mockImplementation(async (url: string) => {
 			if (url === "/api/share-links") throw new Error("没有此存储节点或路径的访问授权");
 			return {};
 		});
@@ -398,23 +398,22 @@ describe("FileActionsProvider", () => {
 
 		expect(within(dialog).getByText(/一次最多分享 50 个文件，当前选中了 51 个/)).toBeVisible();
 		expect(within(dialog).queryByRole("button", { name: /创建 51 个临时链接/ })).toBeNull();
-		expect(mocks.fetch).not.toHaveBeenCalled();
+		expect(mocks.post).not.toHaveBeenCalled();
 	});
 
 	it("extracts an archive into a new folder and refreshes, or says why it could not", async () => {
-		mocks.fetch.mockResolvedValueOnce({ message: "已解压 2 个文件到文件夹“site”", folder: "downloads/site" });
+		mocks.post.mockResolvedValueOnce({ message: "已解压 2 个文件到文件夹“site”", folder: "downloads/site" });
 		renderActions();
 		await act(async () => {
 			fireEvent.click(screen.getByRole("button", { name: "do-extract" }));
 		});
-		expect(mocks.fetch).toHaveBeenCalledWith("/api/files/extract", {
-			method: "POST",
-			body: JSON.stringify({ nodeId: "n1", relativePath: "downloads/site.zip", driver: "LOCAL", name: "site.zip" }),
+		expect(mocks.post).toHaveBeenCalledWith("/api/files/extract", {
+			nodeId: "n1", relativePath: "downloads/site.zip", driver: "LOCAL", name: "site.zip",
 		});
 		expect(mocks.toast).toHaveBeenCalledWith("success", "已解压 2 个文件到文件夹“site”");
 		expect(onChanged).toHaveBeenCalledOnce();
 
-		mocks.fetch.mockRejectedValueOnce(new Error("压缩包内含不安全的路径（../x），未解压任何内容"));
+		mocks.post.mockRejectedValueOnce(new Error("压缩包内含不安全的路径（../x），未解压任何内容"));
 		await act(async () => {
 			fireEvent.click(screen.getByRole("button", { name: "do-extract" }));
 		});
@@ -423,15 +422,12 @@ describe("FileActionsProvider", () => {
 	});
 
 	it("stars and edits tags through the preferences API", async () => {
-		mocks.fetch.mockImplementation(async (_url: string, init?: { method?: string }) => {
-			if (init?.method === "PATCH") return {};
-			return { items: [{ favorite: false, tags: ["工作"] }] };
-		});
+		mocks.get.mockResolvedValue({ items: [{ favorite: false, tags: ["工作"] }] });
 		renderActions();
 		await act(async () => {
 			fireEvent.click(screen.getByRole("button", { name: "do-unstar" }));
 		});
-		expect(mocks.fetch).toHaveBeenCalledWith("/api/files/preferences", { method: "PATCH", body: JSON.stringify({ fileEntryId: "f1", favorite: false }) });
+		expect(mocks.patch).toHaveBeenCalledWith("/api/files/preferences", { fileEntryId: "f1", favorite: false });
 		expect(onChanged).toHaveBeenCalledOnce();
 
 		fireEvent.click(screen.getByRole("button", { name: "do-tags" }));
@@ -442,9 +438,8 @@ describe("FileActionsProvider", () => {
 		await act(async () => {
 			fireEvent.click(within(dialog).getByRole("button", { name: "保存" }));
 		});
-		expect(mocks.fetch).toHaveBeenLastCalledWith("/api/files/preferences", {
-			method: "PATCH",
-			body: JSON.stringify({ fileEntryId: "f1", favorite: false, tags: ["工作", "文档", "截图"] }),
+		expect(mocks.patch).toHaveBeenLastCalledWith("/api/files/preferences", {
+			fileEntryId: "f1", favorite: false, tags: ["工作", "文档", "截图"],
 		});
 	});
 });

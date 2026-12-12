@@ -11,7 +11,7 @@ import { EmptyState, ListPanel, ListRow, PageHeader, SurfacePanel } from "@/comp
 import { Dialog } from "@/components/ui/dialog";
 import { Disclosure } from "@/components/ui/disclosure";
 import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useSessionGate } from "@/lib/auth/session-context";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import {
@@ -113,7 +113,7 @@ export function CustomersClient() {
 
 	const load = useCallback(async () => {
 		try {
-			const data = await csrfFetch<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams");
+			const data = await api.get<{ teams: Customer[]; deletedTeams: Customer[] }>("/api/teams");
 			setCustomers(data.teams);
 			setDeletedCustomers(data.deletedTeams);
 			setLoadError(null);
@@ -151,11 +151,10 @@ export function CustomersClient() {
 		setSaving(true);
 		setFormError(null);
 		try {
-			const data = await csrfFetch<{ team?: { id?: string } }>("/api/teams", {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ name: fields.name, slug: fields.slug.trim() || undefined, description: fields.description || null }),
-			});
+			const data = await api.post<{ team?: { id?: string } }>(
+				"/api/teams",
+				{ name: fields.name, slug: fields.slug.trim() || undefined, description: fields.description || null },
+			);
 			addToast("success", t("customersPage.created", { name }));
 			setJustCreated({ name, teamId: data?.team?.id ?? null });
 			closeForm();
@@ -177,11 +176,7 @@ export function CustomersClient() {
 		setSaving(true);
 		setFormError(null);
 		try {
-			await csrfFetch(`/api/teams/${encodeURIComponent(customer.id)}`, {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(changes),
-			});
+			await api.patch(`/api/teams/${encodeURIComponent(customer.id)}`, changes);
 			addToast("success", t("customersPage.updated", { name: changes.name ?? customer.name }));
 			closeForm();
 			await afterChange();
@@ -221,7 +216,7 @@ export function CustomersClient() {
 		setDeleteError(null);
 		if (leavesScope) beginScopeSwitchRelease();
 		try {
-			await csrfFetch(`/api/teams/${encodeURIComponent(deleting.id)}`, { method: "DELETE" });
+			await api.delete(`/api/teams/${encodeURIComponent(deleting.id)}`);
 			addToast("success", t("customersPage.deleted", { name: deleting.name }));
 			setDeleting(null);
 			await afterChange();
@@ -238,7 +233,7 @@ export function CustomersClient() {
 	async function restoreCustomer(customer: Customer) {
 		setBusy(true);
 		try {
-			await csrfFetch(`/api/teams/${encodeURIComponent(customer.id)}/restore`, { method: "POST" });
+			await api.post(`/api/teams/${encodeURIComponent(customer.id)}/restore`);
 			addToast("success", t("customersPage.restored", { name: customer.name }));
 			await afterChange();
 		} catch (error) {

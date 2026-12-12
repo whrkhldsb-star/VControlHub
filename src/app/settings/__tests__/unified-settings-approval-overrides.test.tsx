@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ get: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
   usePathname: () => "/settings",
@@ -17,11 +17,11 @@ const render = (ui: React.ReactElement) => renderWithI18n(ui, { locale: "en" });
 describe("settings — approval policy overrides mount (R20 Item 1)", () => {
   afterEach(() => {
     window.history.replaceState(null, "", "#");
-    fetchMock.mockReset();
+    api.get.mockReset();
   });
 
   it("opens the AI tab at the overrides section for a platform administrator", async () => {
-    fetchMock.mockImplementation(async (url: unknown) => (url === "/api/settings/approval-overrides"
+    api.get.mockImplementation(async (url: unknown) => (url === "/api/settings/approval-overrides"
       ? { overrides: [], platform: { commandApprovalPolicy: "never", aiCommandApprovalPolicy: "high_risk", deployApprovalPolicy: "always", commandSelfReview: "platform_admins", aiMaxAutomationMode: "full_auto", aiFullAutoAllowCritical: false }, customers: [], knownPolicyTags: [], canManageAiCeilings: true }
       : {}));
     window.history.replaceState(null, "", "#approval-overrides");
@@ -32,10 +32,10 @@ describe("settings — approval policy overrides mount (R20 Item 1)", () => {
   });
 
   it("never renders the section (or loads rules) without the platform administrator flag", () => {
-    fetchMock.mockResolvedValue({});
+    api.get.mockResolvedValue({});
     window.history.replaceState(null, "", "#approval-overrides");
     const { container } = render(<UnifiedSettingsPageClient settings={{}} canManage />);
     expect(container.querySelector("section#approval-overrides")).toBeNull();
-    expect(fetchMock.mock.calls.some(([url]) => url === "/api/settings/approval-overrides")).toBe(false);
+    expect(api.get.mock.calls.some(([url]) => url === "/api/settings/approval-overrides")).toBe(false);
   });
 });

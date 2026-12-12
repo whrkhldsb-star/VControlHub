@@ -8,7 +8,7 @@
  */
 import { useCallback, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
 import type { ToastFn } from "@/components/toast-provider";
@@ -51,11 +51,7 @@ export function useConvRename({
     setBusy(true);
     setError(null);
     try {
-      await csrfFetch(`/api/ai/conversations/${activeConvId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: next }),
-      });
+      await api.patch(`/api/ai/conversations/${activeConvId}`, { title: next });
       await refreshConversations();
       setOpen(false);
       addToast("success", t("aiPage.titleUpdated"));

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-picker";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { fieldInputClass, monoFieldInputClass } from "./playbook-types";
 import type { SerializedStep, ServerOption } from "./playbook-types";
@@ -26,7 +26,7 @@ export function StepConfigEditor({
 	useEffect(() => {
 		if (step.type !== "send_notification") return;
 		let cancelled = false;
-		csrfFetch<{ users?: Array<{ id: string; username: string; displayName?: string | null }> }>("/api/users?pageSize=100")
+		api.get<{ users?: Array<{ id: string; username: string; displayName?: string | null }> }>("/api/users?pageSize=100")
 			.then((data) => {
 				if (cancelled) return;
 				setRecipients((data.users ?? []).map((user) => ({ id: user.id, label: user.displayName ? `${user.displayName} (@${user.username})` : `@${user.username}` })));

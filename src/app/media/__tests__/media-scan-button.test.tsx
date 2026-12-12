@@ -2,7 +2,8 @@ import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EMPTY_GATE, SessionGateProvider } from "@/lib/auth/session-context";
+import { SessionGateProvider } from "@/lib/auth/session-context";
+import { EMPTY_GATE } from "@/lib/auth/session-gate";
 import { api, ApiError } from "@/lib/http/api-client";
 import { MediaScanButton } from "../media-scan-button";
 

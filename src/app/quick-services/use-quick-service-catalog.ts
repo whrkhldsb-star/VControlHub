@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useUrlQueryState } from "@/lib/hooks/use-url-query-state";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
 import {
   QUICK_SERVICE_PUBLIC_HOST,
@@ -20,6 +20,16 @@ export type QuickServiceServerOption = {
   id: string;
   name: string;
   host: string;
+};
+
+type CatalogResponse = {
+  servers?: QuickServiceServerOption[];
+  hubHostDenied?: boolean;
+  catalog?: CatalogItem[];
+  remoteCatalog?: CatalogItem[];
+  usedPorts?: number[];
+  docker?: DockerEnvironmentStatus | null;
+  publicHost?: string;
 };
 
 type TFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -55,10 +65,10 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
       const qs = serverAtFetch
         ? `?serverId=${encodeURIComponent(serverAtFetch)}`
         : "";
-      const data = await csrfFetch(`/api/quick-services${qs}`);
+      const data = await api.get<CatalogResponse>(`/api/quick-services${qs}`);
       if (catalogAccess.current !== access) return;
       setLoading(false);
-      if (serverAtFetch && !data.servers?.some((s: QuickServiceServerOption) => s.id === serverAtFetch)) {
+      if (serverAtFetch && !data.servers?.some((s) => s.id === serverAtFetch)) {
         setServers(data.servers ?? []);
         setError(t("qsPage.invalidTarget"));
         return;
@@ -79,7 +89,7 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
       setUsedPorts(Array.isArray(data.usedPorts) ? data.usedPorts : []);
       setDockerStatus(data.docker ?? null);
       if (Array.isArray(data.servers)) {
-        const options = data.servers.map((s: QuickServiceServerOption) => ({
+        const options = data.servers.map((s) => ({
           id: s.id,
           name: s.name,
           host: s.host,
@@ -94,7 +104,7 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
         }
       }
       if (typeof data.publicHost === "string") setQuickServicePublicHost(data.publicHost);
-      return ((data.remoteCatalog ?? []) as CatalogItem[]).map((item) => localizeCatalogItem(item, t));
+      return (data.remoteCatalog ?? []).map((item) => localizeCatalogItem(item, t));
     } catch (err) {
       if (catalogAccess.current !== access) return;
       setLoading(false);
@@ -119,7 +129,7 @@ export function useQuickServiceCatalog(t: TFn, canManageHubHost = true, requeste
       let cursor: string | null = null;
       do {
         const url: string = "/api/app-sources?includeApps=false" + (cursor ? "&cursor=" + encodeURIComponent(cursor) : "");
-        const data = await csrfFetch<{ sources: AppSource[]; nextCursor?: string }>(url);
+        const data = await api.get<{ sources: AppSource[]; nextCursor?: string }>(url);
         all.push(...(data.sources ?? []));
         cursor = data.nextCursor ?? null;
       } while (cursor);

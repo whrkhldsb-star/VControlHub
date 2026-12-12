@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserPermissionPanel } from "../user-permission-panel";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
 // The unsaved-changes guard of the dialog asks the router before a navigation (S5-P2).
@@ -11,9 +11,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({
-	csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn() } }));
 
 const payload = {
 	version: "first-version",
@@ -44,15 +42,16 @@ function renderPanel() {
 
 describe("UserPermissionPanel", () => {
 	beforeEach(() => {
-		vi.mocked(csrfFetch).mockReset();
+		vi.mocked(api.get).mockReset();
+		vi.mocked(api.patch).mockReset();
 		// The account as the server holds it: a save changes it, and the panel reads it again afterwards.
 		let account = { teamId: payload.user.teamId, identityTemplateId: payload.user.identityTemplateId };
-		vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-			if (init?.method === "PATCH") {
-				const saved = JSON.parse(String(init.body)).account as { teamId?: string; identityTemplateId?: string } | undefined;
-				if (saved?.teamId && saved.identityTemplateId) account = { teamId: saved.teamId, identityTemplateId: saved.identityTemplateId };
-				return { success: true, version: "saved-version" };
-			}
+		vi.mocked(api.patch).mockImplementation(async (_url, body) => {
+			const { account: saved } = body as { account?: { teamId?: string; identityTemplateId?: string } };
+			if (saved?.teamId && saved.identityTemplateId) account = { teamId: saved.teamId, identityTemplateId: saved.identityTemplateId };
+			return { success: true, version: "saved-version" };
+		});
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			if (String(input).startsWith("/api/users/permissions")) return { ...payload, user: { ...payload.user, ...account } };
 			throw new Error(`unexpected request: ${String(input)}`);
 		});
@@ -79,13 +78,8 @@ describe("UserPermissionPanel", () => {
 			nextCursor: { ...payload.nextCursor, servers: "srv_1" } };
 		const pages = { ...payload, version: "a-later-read", servers: [], storageNodes: [], identityTemplates: [] };
 		const reads: URLSearchParams[] = [];
-		const patches: Record<string, unknown>[] = [];
-		vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-			if (init?.method === "PATCH") {
-				patches.push(JSON.parse(String(init.body)));
-				if (patches.length === 1) throw new Error("Edit conflict");
-				return { success: true, version: "saved-version" };
-			}
+		vi.mocked(api.patch).mockRejectedValueOnce(new Error("Edit conflict")).mockResolvedValue({ success: true, version: "saved-version" });
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const params = new URL(String(input), "https://test.invalid").searchParams;
 			reads.push(params);
 			if (params.has("includeAssigned")) return first;
@@ -124,7 +118,8 @@ describe("UserPermissionPanel", () => {
 		const save = screen.getByRole("button", { name: "保存权限" });
 		await actor.click(save);
 		expect(await screen.findByText("Edit conflict")).toBeInTheDocument();
-		expect(patches[0]).toEqual({ userId: "user_1", version: "first-version",
+		const patches = vi.mocked(api.patch).mock.calls;
+		expect(patches[0]![1]).toEqual({ userId: "user_1", version: "first-version",
 			serverAccessScopeIds: ["srv_2"], serverAccess: [{ serverId: "srv_2", canRead: true, canConnect: false, canManage: false,
 				canFileRead: false, canFileWrite: false, canFileDelete: false }],
 			storageAccessScopeIds: [pinnedNode.id, "node_42"], storageAccess: [{ storageNodeId: "node_42", pathPrefix: "one",
@@ -132,7 +127,7 @@ describe("UserPermissionPanel", () => {
 		await actor.click(save);
 		expect(patches[1]).toEqual(patches[0]);
 		await actor.click(save);
-		expect(patches[2]).toEqual({ userId: "user_1", version: "saved-version" });
+		expect(patches[2]![1]).toEqual({ userId: "user_1", version: "saved-version" });
 	});
 
 	it.each([
@@ -141,7 +136,7 @@ describe("UserPermissionPanel", () => {
 		const actor = userEvent.setup();
 		const next = { ...payload, nextCursor: { ...payload.nextCursor, [resource]: "next-id" } };
 		const requests: URLSearchParams[] = [];
-		vi.mocked(csrfFetch).mockImplementation(async (input) => {
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			const params = new URL(String(input), "https://test.invalid").searchParams;
 			requests.push(params);
 			return params.has(after) ? payload : next;
@@ -162,7 +157,7 @@ describe("UserPermissionPanel", () => {
 	it("can choose a storage search result before adding the first path grant", async () => {
 		const actor = userEvent.setup();
 		const node = { id: "node_1", name: "Disk 1", driver: "LOCAL", basePath: "/data" };
-		vi.mocked(csrfFetch).mockResolvedValueOnce(payload).mockResolvedValueOnce({
+		vi.mocked(api.get).mockResolvedValueOnce(payload).mockResolvedValueOnce({
 			...payload, storageNodes: [node, { ...node, id: "node_2", name: "Disk 2" }],
 		});
 		renderPanel();
@@ -180,7 +175,7 @@ describe("UserPermissionPanel", () => {
 		await actor.selectOptions(await screen.findByLabelText("身份模板"), "identity:operator");
 		await actor.click(screen.getByRole("button", { name: "保存权限" }));
 
-		const body = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([, init]) => init?.method === "PATCH")?.[1]?.body));
+		const body = vi.mocked(api.patch).mock.calls[0]![1] as Record<string, unknown>;
 		expect(body.account).toEqual({ type: "customer", teamId: "team_a", identityTemplateId: "identity:operator" });
 		expect(body.version).toBe("first-version");
 		expect(body).not.toHaveProperty("serverAccessScopeIds");
@@ -193,7 +188,7 @@ describe("UserPermissionPanel", () => {
 		expect(screen.queryByText("web-1")).not.toBeInTheDocument();
 		await actor.click(screen.getByRole("button", { name: "保存权限" }));
 
-		const body = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([, init]) => init?.method === "PATCH")?.[1]?.body));
+		const body = vi.mocked(api.patch).mock.calls[0]![1] as Record<string, unknown>;
 		expect(body.account).toMatchObject({ type: "customer", teamId: "team_b" });
 		expect(body).not.toHaveProperty("serverAccess");
 	});
@@ -211,9 +206,8 @@ describe("UserPermissionPanel", () => {
 		await actor.selectOptions(screen.getByLabelText("身份模板"), "identity:viewer");
 		await actor.click(screen.getByRole("button", { name: "保存权限" }));
 
-		const patches = vi.mocked(csrfFetch).mock.calls.filter(([, init]) => init?.method === "PATCH").map(([, init]) => JSON.parse(String(init?.body)));
-		expect(patches).toHaveLength(2);
-		expect(patches[1].account).toEqual({ type: "customer", teamId: "team_a", identityTemplateId: "identity:viewer" });
+		expect(api.patch).toHaveBeenCalledTimes(2);
+		expect(vi.mocked(api.patch).mock.calls[1]![1]).toHaveProperty("account", { type: "customer", teamId: "team_a", identityTemplateId: "identity:viewer" });
 	});
 
 	it("turns an account into a platform administrator without resource narrowing", async () => {
@@ -222,14 +216,14 @@ describe("UserPermissionPanel", () => {
 		await actor.click(await screen.findByRole("button", { name: "平台管理员" }));
 		await actor.click(screen.getByRole("button", { name: "保存权限" }));
 
-		const body = JSON.parse(String(vi.mocked(csrfFetch).mock.calls.find(([, init]) => init?.method === "PATCH")?.[1]?.body));
+		const body = vi.mocked(api.patch).mock.calls[0]![1] as Record<string, unknown>;
 		expect(body.account).toEqual({ type: "admin" });
 		expect(body).not.toHaveProperty("storageAccess");
 	});
 
 	it("stops saying it is loading once the permissions could not be read", async () => {
 		// The reason was shown above a spinner that never stopped.
-		vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("缺少权限: user:manage"));
+		vi.mocked(api.get).mockRejectedValueOnce(new Error("缺少权限: user:manage"));
 		renderPanel();
 		expect(await screen.findByText("缺少权限: user:manage")).toBeInTheDocument();
 		expect(screen.queryByText("正在加载权限配置...")).not.toBeInTheDocument();
@@ -241,8 +235,11 @@ describe("UserPermissionPanel", () => {
 		// the account had just left, with their ids as the scope of the next save.
 		const actor = userEvent.setup();
 		let moved = false;
-		vi.mocked(csrfFetch).mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
-			if (init?.method === "PATCH") { moved = true; return { success: true, version: "saved-version" }; }
+		vi.mocked(api.patch).mockImplementation(async () => {
+			moved = true;
+			return { success: true, version: "saved-version" };
+		});
+		vi.mocked(api.get).mockImplementation(async (input) => {
 			if (!String(input).startsWith("/api/users/permissions")) throw new Error(`unexpected request: ${String(input)}`);
 			return moved
 				? { ...payload, user: { ...payload.user, teamId: "team_b" }, servers: [{ id: "srv_9", name: "beta-db", operatingSystem: "LINUX", teamId: "team_b" }] }

@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { ActionButton } from "@/components/action-button";
 import { InlineLoading } from "@/components/ui-primitives";
@@ -32,7 +32,7 @@ export function ShareAccessLogsButton({ shareId }: { shareId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const data = await csrfFetch<{ logs: AccessLog[] }>(`/api/shares/${encodeURIComponent(shareId)}/access-logs`);
+      const data = await api.get<{ logs: AccessLog[] }>(`/api/shares/${encodeURIComponent(shareId)}/access-logs`);
       // `?? []` rather than a bare assignment: `logs.length` is read on the very
       // next render, so a response without the key (a proxy error page, a future
       // API shape change) turned a failed log fetch into a blank-screen crash

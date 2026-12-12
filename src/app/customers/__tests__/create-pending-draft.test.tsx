@@ -2,12 +2,12 @@ import { act, fireEvent, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { CustomersClient, type Customer } from "../customers-client";
 
 const addToastMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => "/customers" }));
 vi.mock("@/components/toast-provider", () => ({
   useToast: () => ({ addToast: addToastMock }),
@@ -24,7 +24,8 @@ const acme: Customer = {
 
 it("locks draft fields and cancel while the create request is pending", async () => {
  let resolve!: (v: unknown) => void;
- vi.mocked(csrfFetch).mockImplementation(async (_url, options) => options?.method === "POST" ? new Promise(done => { resolve = done; }) : { teams: [acme], deletedTeams: [] });
+ vi.mocked(api.get).mockResolvedValue({ teams: [acme], deletedTeams: [] });
+ vi.mocked(api.post).mockImplementation(() => new Promise(done => { resolve = done; }));
  render(<CustomersClient />);
  await screen.findByText("Acme");
  fireEvent.click(screen.getByRole("button", { name: "新建客户" }));
@@ -38,6 +39,5 @@ it("locks draft fields and cancel while the create request is pending", async ()
  await act(async () => { resolve({ success: true }); });
  fireEvent.click(screen.getByRole("button", { name: "新建客户" }));
  expect(document.querySelector("#customer-name")).toHaveValue("");
- const sent = vi.mocked(csrfFetch).mock.calls.find(([,o]) => o?.method === "POST");
- expect(JSON.parse(String(sent?.[1]?.body)).name).toBe("First customer");
+ expect(vi.mocked(api.post).mock.calls[0]?.[1]).toMatchObject({ name: "First customer" });
 });

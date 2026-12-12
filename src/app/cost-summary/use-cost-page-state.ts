@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { isSourceManagedCost } from "@/lib/cost/types";
 import { adjustmentAmountSchema, costAmountSchema } from "@/lib/cost/schema";
 import { toDateLocale } from "@/lib/i18n/locale-format";
@@ -95,7 +95,7 @@ export function useCostPageState(options: {
     async (m: string, c: CostCurrency) => {
       const seq = ++summaryReqSeq.current;
       try {
-        const data = await csrfFetch<{ summary: CostSummary }>(`/api/cost/summary?month=${m}&currency=${c}`);
+        const data = await api.get<{ summary: CostSummary }>(`/api/cost/summary?month=${m}&currency=${c}`);
         if (seq !== summaryReqSeq.current) return;
         setSummary(data.summary);
       } catch (err) {
@@ -113,7 +113,7 @@ export function useCostPageState(options: {
       const qs = new URLSearchParams({ limit: "200" });
       if (page > 1) qs.set("page", String(page));
       if (m) qs.set("month", m);
-      const data = await csrfFetch<{ entries: CostEntryRecord[]; page: number; total: number }>(`/api/cost/entries?${qs.toString()}`);
+      const data = await api.get<{ entries: CostEntryRecord[]; page: number; total: number }>(`/api/cost/entries?${qs.toString()}`);
       if (seq !== entriesReqSeq.current) return;
       setEntries(data.entries);
       setEntryPage(data.page);
@@ -130,7 +130,7 @@ export function useCostPageState(options: {
     const m = forMonth ?? month;
     try {
       const qs = new URLSearchParams({ limit: "31", currency: c, month: m });
-      const data = await csrfFetch<{ snapshots: DailySnapshot[] }>(`/api/cost/snapshots?${qs.toString()}`);
+      const data = await api.get<{ snapshots: DailySnapshot[] }>(`/api/cost/snapshots?${qs.toString()}`);
       if (seq !== snapshotsReqSeq.current) return;
       setSnapshots(data.snapshots);
     } catch (err) {
@@ -151,17 +151,13 @@ export function useCostPageState(options: {
     if (!canManage) return;
     setSyncingSources(true);
     try {
-      const data = await csrfFetch<{
+      const data = await api.post<{
         result: {
           synced: number;
           skipped: number;
           skippedDetails?: { serverName: string; reason: string }[];
         };
-      }>("/api/cost/snapshots", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ month }),
-      });
+      }>("/api/cost/snapshots", { month });
       addToast(
         "success",
         t("costPage.actions.syncSourcesDone", { synced: data.result.synced, skipped: data.result.skipped }),
@@ -266,13 +262,11 @@ export function useCostPageState(options: {
         ...(adjustmentForId ? { adjustmentForId } : {}),
         notes: form.notes.trim() || null,
       };
-      const url = editingId ? `/api/cost/entries/${editingId}` : "/api/cost/entries";
-      const method = editingId ? "PATCH" : "POST";
-      await csrfFetch(url, {
-        method,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      if (editingId) {
+        await api.patch(`/api/cost/entries/${editingId}`, payload);
+      } else {
+        await api.post("/api/cost/entries", payload);
+      }
       setShowForm(false);
       setEditingId(null);
       addToast("success", t("costPage.toast.saved"));
@@ -288,7 +282,7 @@ export function useCostPageState(options: {
     if (!confirmDelete) return;
     setDeletingId(confirmDelete.id);
     try {
-      await csrfFetch(`/api/cost/entries/${confirmDelete.id}`, { method: "DELETE" });
+      await api.delete(`/api/cost/entries/${confirmDelete.id}`);
       setConfirmDelete(null);
       addToast("success", t("costPage.toast.deleted"));
       await refreshAll();

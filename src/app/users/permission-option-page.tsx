@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ActionButton } from "@/components/action-button";
 import { Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
@@ -21,7 +21,7 @@ export function readPermissionPage<T = PermissionOptionPage>(
   userId: string, params: Record<string, string>, signal: AbortSignal,
 ) {
   const query = new URLSearchParams({ userId, pageSize: "25", ...params });
-  return csrfFetch<T>(`/api/users/permissions?${query}`, { signal });
+  return api.get<T>(`/api/users/permissions?${query}`, { signal });
 }
 
 type PickerPage<K extends Kind> = Record<K, Options[K][]> & Pick<PermissionOptionPage, "nextCursor">;

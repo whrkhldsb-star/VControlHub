@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ChevronRight, Copy, File, Folder, RefreshCw, Share2 } from "@/components/icons";
 import { InlineLoading, Spinner } from "@/components/ui-primitives";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { EmptyState } from "@/components/page-shell";
 import { Pagination } from "@/components/pagination";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -18,6 +18,7 @@ import { getErrorMessage } from "@/lib/http/error-message";
 import { KnownErrorNotice } from "@/components/known-error-notice";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
+import type { PageInfo } from "@/lib/http/pagination";
 import { DEFAULT_SHARE_POLICY, SharePolicyFields, sharePolicyPayload, type SharePolicyDraft, type SharePolicyPayload } from "./share-policy-fields";
 interface StorageNode {
 	id: string;
@@ -49,7 +50,7 @@ interface FileListFile {
 }
 
 interface FileListResponse {
-	pagination?: {page:number;pageSize:number;totalItems:number;totalPages:number};
+	pagination?: PageInfo;
 	currentPath: string;
 	nodeIdFilter: string;
 	folders: FileListFolder[];
@@ -162,7 +163,7 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 				params.set("page",String(page));
 				if (!refresh) params.set("sync","0");
 			}
-			const response = await csrfFetch<FileListResponse>(`/api/files/list?${params.toString()}`, { signal: controller.signal });
+			const response = await api.get<FileListResponse>(`/api/files/list?${params.toString()}`, { signal: controller.signal });
 			if (requestRef.current !== controller) return;
 			setData(response);
 		} catch (err) {
@@ -229,16 +230,12 @@ export function ShareFilePicker({ nodes }: { nodes: StorageNode[] }) {
 		let createdCount = 0;
 		try {
 			for (const item of selectedItems) {
-				const result = await csrfFetch<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", {
-					method: "POST",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify({
-						storageNodeId: item.storageNodeId,
-						path: item.path,
-						entryType: item.entryType,
-						name: item.name,
-						...linkPolicy,
-					}),
+				const result = await api.post<{ token: string; indexing?: { partial?: boolean } }>("/api/share-links", {
+					storageNodeId: item.storageNodeId,
+					path: item.path,
+					entryType: item.entryType,
+					name: item.name,
+					...linkPolicy,
 				});
 				const created = {
 					key: item.key,

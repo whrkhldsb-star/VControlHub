@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Notice } from "@/components/ui-primitives";
 import { StatusBadge } from "@/components/status-badge";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { formatDateTime } from "@/lib/datetime/format";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { markdownExcerpt } from "@/lib/markdown/render-markdown";
@@ -29,7 +29,7 @@ export function ActiveIncidentsBanner() {
 
 	const fetchIncidents = useCallback(async () => {
 		try {
-			const result = await csrfFetch<{ announcements: ActiveAnnouncement[] }>("/api/announcements?view=health");
+			const result = await api.get<{ announcements: ActiveAnnouncement[] }>("/api/announcements?view=health");
 			const now = new Date();
 			const active = (result.announcements ?? []).filter(
 				(a) =>

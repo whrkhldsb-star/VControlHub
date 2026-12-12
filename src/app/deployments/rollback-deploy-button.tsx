@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { useToast } from "@/components/toast-provider";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -41,12 +41,9 @@ export function RollbackDeployButton({ runId, templateName, disabled = false, ca
     setPending(true);
     setError(null);
     try {
-      await csrfFetch(`/api/deployments/${runId}/rollback`, {
-        method:"POST",
-        body: JSON.stringify({
-          reason: t("deploymentsPage.rollback.reason", { name: templateName }),
-          ...(canSelfApprove && autoApprove ? { autoApprove: true, ...(needsRiskAck ? { acknowledgeRisk: riskAcknowledged } : {}) } : {}),
-        }),
+      await api.post(`/api/deployments/${runId}/rollback`, {
+        reason: t("deploymentsPage.rollback.reason", { name: templateName }),
+        ...(canSelfApprove && autoApprove ? { autoApprove: true, ...(needsRiskAck ? { acknowledgeRisk: riskAcknowledged } : {}) } : {}),
       });
       setConfirming(false);
       setNeedsRiskAck(false);

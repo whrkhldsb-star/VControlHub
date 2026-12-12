@@ -13,7 +13,6 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-	csrfFetch: vi.fn(),
 	push: vi.fn(),
 	verifyPassword: vi.fn(),
 	bindingCheck: vi.fn(),
@@ -26,7 +25,9 @@ const mocks = vi.hoisted(() => ({
 		setting: { findMany: vi.fn(), findUnique: vi.fn() },
 	},
 }));
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrfFetch }));
+const api = vi.hoisted(() => ({ get: vi.fn() }));
+const apiRequest = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/http/api-client", () => ({ api, apiRequest }));
 vi.mock("next/navigation", async (importOriginal) => ({
 	...(await importOriginal<typeof import("next/navigation")>()),
 	useRouter: () => ({ push: mocks.push, replace: vi.fn(), refresh: vi.fn() }),
@@ -66,9 +67,8 @@ describe("S5-P2-4: the audit log narrows to an incident and exports it without h
 		const user = userEvent.setup();
 		const open = vi.spyOn(window, "open").mockImplementation(() => null);
 		let answer: (response: Response) => void = () => undefined;
-		mocks.csrfFetch.mockImplementation(async (url: string) => (String(url).startsWith("/api/audit/export")
-			? new Promise<Response>((resolve) => { answer = resolve; })
-			: listResponse));
+		api.get.mockResolvedValue(listResponse);
+		apiRequest.mockImplementation(() => new Promise<Response>((resolve) => { answer = resolve; }));
 		try {
 			render(createElement(AuditLogClient), { locale: "en" });
 			await screen.findAllByText("Admin");
@@ -91,9 +91,8 @@ describe("S5-P2-4: the audit log narrows to an incident and exports it without h
 		const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
 		URL.createObjectURL = vi.fn(() => "blob:audit");
 		URL.revokeObjectURL = vi.fn();
-		mocks.csrfFetch.mockImplementation(async (url: string) => (String(url).startsWith("/api/audit/export")
-			? new Response("t,a\n", { status: 200, headers: { "content-type": "text/csv", "x-audit-export-truncated": "true", "content-disposition": 'attachment; filename="audit-export-2026-12-09.csv"' } })
-			: listResponse));
+		api.get.mockResolvedValue(listResponse);
+		apiRequest.mockResolvedValue(new Response("t,a\n", { status: 200, headers: { "content-type": "text/csv", "x-audit-export-truncated": "true", "content-disposition": 'attachment; filename="audit-export-2026-12-09.csv"' } }));
 		try {
 			render(createElement(AuditLogClient), { locale: "en" });
 			await screen.findAllByText("Admin");
@@ -109,16 +108,16 @@ describe("S5-P2-4: the audit log narrows to an incident and exports it without h
 	it("narrows the list to one actor from an entry, and to a time window", async () => {
 		const user = userEvent.setup();
 		window.history.replaceState({}, "", "/audit");
-		mocks.csrfFetch.mockResolvedValue(listResponse);
+		api.get.mockResolvedValue(listResponse);
 		try {
 			render(createElement(AuditLogClient), { locale: "en" });
 			await screen.findAllByText("Admin");
 			await user.click(screen.getAllByRole("button", { name: "View the whole record" })[0]!);
 			await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Only this actor" }));
-			await waitFor(() => expect(mocks.csrfFetch).toHaveBeenLastCalledWith(expect.stringContaining("actorId=user_1")));
+			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining("actorId=user_1")));
 			expect(screen.getByRole("button", { name: "Clear the actor filter: Admin" })).toHaveTextContent("Actor: Admin");
 			fireChange(screen.getByLabelText("From"), "2026-12-01T08:30");
-			await waitFor(() => expect(mocks.csrfFetch).toHaveBeenLastCalledWith(expect.stringContaining(`from=${encodeURIComponent("2026-12-01T00:30:00.000Z")}`)));
+			await waitFor(() => expect(api.get).toHaveBeenLastCalledWith(expect.stringContaining(`from=${encodeURIComponent("2026-12-01T00:30:00.000Z")}`)));
 		} finally {
 			window.history.replaceState({}, "", "/");
 		}

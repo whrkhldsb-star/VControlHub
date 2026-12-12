@@ -4,12 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OperationTaskListClient } from "../operation-task-list-client";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import type { OperationTask } from "@/lib/operation-task/dto";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), patch: vi.fn() } }));
 
 const initialTasks: OperationTask[] = [
   {
@@ -79,7 +77,7 @@ describe("OperationTaskListClient", () => {
 
   it("surfaces refresh failures and keeps the existing task list visible", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("任务中心刷新失败"));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("任务中心刷新失败"));
 
     render(<OperationTaskListClient initialTasks={initialTasks} initialSourceSummary={initialSourceSummary} initialFailureSummary={initialFailureSummary} />);
 
@@ -95,7 +93,7 @@ describe("OperationTaskListClient", () => {
 
   it("refreshes with status and task type filters", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValue({
+    vi.mocked(api.get).mockResolvedValue({
       tasks: [{
         ...initialTasks[0]!,
         id: "job:alert_failed",
@@ -124,7 +122,7 @@ describe("OperationTaskListClient", () => {
     await actor.selectOptions(screen.getByLabelText("排序偏好"), "attention");
     await actor.click(screen.getByRole("button", { name: "刷新" }));
 
-    expect(csrfFetch).toHaveBeenCalledWith(
+    expect(api.get).toHaveBeenCalledWith(
       "/api/operation-tasks?status=failed&taskType=alert.evaluate&sort=attention",
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
@@ -140,7 +138,7 @@ describe("OperationTaskListClient", () => {
     // type and the select offered nothing else but "all".
     const actor = userEvent.setup();
     const job = (id: string, taskType: string): OperationTask => ({ ...initialTasks[0]!, id: `job:${id}`, source: "job", sourceId: id, title: id, status: "completed", taskType });
-    vi.mocked(csrfFetch).mockResolvedValue({ tasks: [job("backup_1", "backup.create")], sourceSummary: [], failureSummary: [] });
+    vi.mocked(api.get).mockResolvedValue({ tasks: [job("backup_1", "backup.create")], sourceSummary: [], failureSummary: [] });
 
     render(<OperationTaskListClient initialTasks={[job("backup_1", "backup.create"), job("alert_1", "alert.evaluate")]} initialSourceSummary={[]} initialFailureSummary={[]} />);
     const types = () => Array.from((screen.getByLabelText("任务类型") as HTMLSelectElement).options).map((option) => option.value);
@@ -157,7 +155,7 @@ describe("OperationTaskListClient", () => {
     const staleResponse = new Promise((resolve) => {
       resolveStale = resolve;
     });
-    vi.mocked(csrfFetch)
+    vi.mocked(api.get)
       .mockImplementationOnce(() => staleResponse as Promise<never>)
       .mockResolvedValueOnce({
         tasks: [{
@@ -243,7 +241,7 @@ describe("OperationTaskListClient", () => {
       href: "/requests?requestId=cmd_hidden",
     };
 
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url === "/api/commands/cmd_1") {
         return {
@@ -296,7 +294,7 @@ describe("OperationTaskListClient", () => {
     // Clicking Awaiting approval pill fetches status=pending&awaitingApproval=1.
     await actor.click(screen.getByRole("button", { name: /待审批/ }));
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith(
+      expect(api.get).toHaveBeenCalledWith(
         "/api/operation-tasks?status=pending&awaitingApproval=1",
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
@@ -307,13 +305,7 @@ describe("OperationTaskListClient", () => {
     const confirmButtons = screen.getAllByRole("button", { name: "取消" });
     await actor.click(confirmButtons.at(-1)!);
     await waitFor(() => {
-      expect(csrfFetch).toHaveBeenCalledWith(
-        "/api/commands",
-        expect.objectContaining({
-          method: "PATCH",
-          body: JSON.stringify({ action: "cancel", commandRequestId: "cmd_1" }),
-        }),
-      );
+      expect(api.patch).toHaveBeenCalledWith("/api/commands", { action: "cancel", commandRequestId: "cmd_1" });
     });
   });
 

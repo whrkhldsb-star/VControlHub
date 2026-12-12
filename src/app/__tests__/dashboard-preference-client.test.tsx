@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { DashboardPreferenceClient } from "../dashboard-preference-client";
 
 vi.mock("@/lib/i18n/use-locale", () => ({
@@ -13,11 +13,9 @@ vi.mock("@/lib/i18n/use-locale", () => ({
   }),
 }));
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), put: vi.fn() } }));
 
-const csrfFetchMock = vi.mocked(csrfFetch);
+const getMock = vi.mocked(api.get);
 
 function renderDashboardPreferenceClient() {
   render(
@@ -32,9 +30,10 @@ function renderDashboardPreferenceClient() {
 
 describe("DashboardPreferenceClient", () => {
   beforeEach(() => {
-    csrfFetchMock.mockReset();
+    getMock.mockReset();
+    vi.mocked(api.put).mockReset();
     window.localStorage.clear();
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       defaultPage: "/",
       dashboardWidgets: ["server-status", "quick-links", "analytics", "audit-log"],
       notificationsEnabled: true,
@@ -50,14 +49,14 @@ describe("DashboardPreferenceClient", () => {
     expect(screen.getByText("快捷入口")).toBeInTheDocument();
     expect(screen.getByText("数据趋势")).toBeInTheDocument();
     expect(screen.getByText("最近操作日志")).toBeInTheDocument();
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
     // Saved order is applied via CSS `order` even outside edit mode; the key
     // invariant for "all widgets by default" is that nothing is display:none.
     expect(document.querySelector("style")?.textContent ?? "").not.toContain("display:none");
   });
 
   it("surfaces preference load failures while keeping dashboard widgets usable", async () => {
-    csrfFetchMock.mockRejectedValueOnce(new Error("network unavailable"));
+    getMock.mockRejectedValueOnce(new Error("network unavailable"));
     renderDashboardPreferenceClient();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("network unavailable");
@@ -65,7 +64,7 @@ describe("DashboardPreferenceClient", () => {
   });
 
   it("applies local dashboard widget preferences before the server round trip", () => {
-    csrfFetchMock.mockImplementation(() => new Promise(() => {}));
+    getMock.mockImplementation(() => new Promise(() => {}));
     window.localStorage.setItem("vps-preferences", JSON.stringify({ dashboardWidgets: ["quick-links"] }));
 
     renderDashboardPreferenceClient();
@@ -76,7 +75,7 @@ describe("DashboardPreferenceClient", () => {
   });
 
   it("enters edit mode, toggles widget visibility, and writes the order on done", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       defaultPage: "/",
       dashboardWidgets: ["server-status", "quick-links", "analytics", "audit-log"],
       notificationsEnabled: true,
@@ -87,7 +86,7 @@ describe("DashboardPreferenceClient", () => {
     renderDashboardPreferenceClient();
     // Wait for the server preferences to be applied (otherwise we might race the
     // initial useEffect-driven load).
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
 
     // Enter edit mode via the toolbar's edit button.
     fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
@@ -103,19 +102,9 @@ describe("DashboardPreferenceClient", () => {
     // (analytics filtered out).
     fireEvent.click(screen.getByTestId("customize-done"));
 
-    await waitFor(() => {
-      const putCall = csrfFetchMock.mock.calls.find(([url, init]) => {
-        return url === "/api/preferences" && (init as RequestInit | undefined)?.method === "PUT";
-      });
-      expect(putCall).toBeDefined();
-    });
-    const putCall = csrfFetchMock.mock.calls.find(([url, init]) => {
-      return url === "/api/preferences" && (init as RequestInit | undefined)?.method === "PUT";
-    });
-    const init = putCall?.[1] as RequestInit | undefined;
-    expect(JSON.parse(String(init?.body))).toEqual({
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/preferences", {
       dashboardWidgets: ["server-status", "quick-links", "audit-log"],
-    });
+    }));
   });
 
   it("leaves a click on a widget to the widget", async () => {
@@ -128,7 +117,7 @@ describe("DashboardPreferenceClient", () => {
         </section>
       </DashboardPreferenceClient>,
     );
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
 
     fireEvent.click(screen.getByText(/快捷入口/));
     fireEvent.click(screen.getByRole("link", { name: "服务器" }));
@@ -139,7 +128,7 @@ describe("DashboardPreferenceClient", () => {
   it("reorders with the move buttons, for a keyboard or a touch screen", async () => {
     // Dragging was the only way to reorder: it needs a mouse.
     renderDashboardPreferenceClient();
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
     fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
 
     const rows = () => screen.getAllByRole("listitem").map((row) => row.getAttribute("data-widget-row"));
@@ -156,16 +145,13 @@ describe("DashboardPreferenceClient", () => {
     expect(document.querySelector("style")?.textContent).toContain('[data-dashboard-widget="analytics"]{order:0}');
 
     fireEvent.click(screen.getByTestId("customize-done"));
-    await waitFor(() => {
-      const put = csrfFetchMock.mock.calls.find(([url, init]) => url === "/api/preferences" && (init as RequestInit | undefined)?.method === "PUT");
-      expect(JSON.parse(String((put?.[1] as RequestInit | undefined)?.body))).toEqual({
-        dashboardWidgets: ["analytics", "server-status", "quick-links", "audit-log"],
-      });
-    });
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/preferences", {
+      dashboardWidgets: ["analytics", "server-status", "quick-links", "audit-log"],
+    }));
   });
 
   it("reset restores the default widget order in edit mode", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       defaultPage: "/",
       dashboardWidgets: ["quick-links", "server-status"], // user-prefs from server
       notificationsEnabled: true,
@@ -174,7 +160,7 @@ describe("DashboardPreferenceClient", () => {
     });
 
     renderDashboardPreferenceClient();
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
 
     // Enter edit mode.
     fireEvent.click(screen.getByRole("button", { name: "dashboard.customize-edit" }));
@@ -185,24 +171,14 @@ describe("DashboardPreferenceClient", () => {
     // Now click done — PUT body should reflect the default order (DASHBOARD_WIDGET_IDS).
     fireEvent.click(screen.getByTestId("customize-done"));
 
-    await waitFor(() => {
-      const putCall = csrfFetchMock.mock.calls.find(([url, init]) => {
-        return url === "/api/preferences" && (init as RequestInit | undefined)?.method === "PUT";
-      });
-      expect(putCall).toBeDefined();
-    });
-    const putCall = csrfFetchMock.mock.calls.find(([url, init]) => {
-      return url === "/api/preferences" && (init as RequestInit | undefined)?.method === "PUT";
-    });
-    const init = putCall?.[1] as RequestInit | undefined;
-    expect(JSON.parse(String(init?.body))).toEqual({
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/preferences", {
       dashboardWidgets: ["server-status", "quick-links", "analytics", "audit-log"],
-    });
+    }));
   });
 
   // TR-020 M02: admin 在系统设置关闭拖拽重排时, 整个 toolbar 都不渲染
   it("hides the customize toolbar entirely when dragReorderEnabled=false", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       defaultPage: "/",
       dashboardWidgets: ["server-status", "quick-links", "analytics", "audit-log"],
       notificationsEnabled: true,
@@ -232,11 +208,11 @@ describe("DashboardPreferenceClient", () => {
     expect(screen.getByText("数据趋势")).toBeInTheDocument();
     expect(screen.getByText("最近操作日志")).toBeInTheDocument();
 
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
   });
 
   it("renders the customize toolbar by default (dragReorderEnabled defaults to true)", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       defaultPage: "/",
       dashboardWidgets: ["server-status", "quick-links", "analytics", "audit-log"],
       notificationsEnabled: true,
@@ -245,14 +221,14 @@ describe("DashboardPreferenceClient", () => {
     });
 
     renderDashboardPreferenceClient();
-    await waitFor(() => expect(csrfFetchMock).toHaveBeenCalledWith("/api/preferences"));
+    await waitFor(() => expect(getMock).toHaveBeenCalledWith("/api/preferences"));
 
     // 默认 dragReorderEnabled=true, 编辑入口应当可见
     expect(screen.getByRole("button", { name: "dashboard.customize-edit" })).toBeInTheDocument();
   });
 
   it("re-shows a previously hidden widget without requiring full reset", async () => {
-    csrfFetchMock.mockResolvedValue({
+    getMock.mockResolvedValue({
       defaultPage: "/",
       // analytics is absent from the persisted visible list
       dashboardWidgets: ["server-status", "quick-links", "audit-log"],
@@ -281,17 +257,8 @@ describe("DashboardPreferenceClient", () => {
     expect(analyticsToggle).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByTestId("customize-done"));
 
-    await waitFor(() => {
-      const putCall = csrfFetchMock.mock.calls.find(([url, init]) => {
-        return url === "/api/preferences" && (init as RequestInit | undefined)?.method === "PUT";
-      });
-      expect(putCall).toBeDefined();
-    });
-    const putCall = csrfFetchMock.mock.calls.find(([url, init]) => {
-      return url === "/api/preferences" && (init as RequestInit | undefined)?.method === "PUT";
-    });
-    const init = putCall?.[1] as RequestInit | undefined;
-    const body = JSON.parse(String(init?.body)) as { dashboardWidgets: string[] };
-    expect(body.dashboardWidgets).toEqual(["server-status", "quick-links", "audit-log", "analytics"]);
+    await waitFor(() => expect(api.put).toHaveBeenCalledWith("/api/preferences", {
+      dashboardWidgets: ["server-status", "quick-links", "audit-log", "analytics"],
+    }));
   });
 });

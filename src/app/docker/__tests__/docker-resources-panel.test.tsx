@@ -2,12 +2,10 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DockerResourcesPanel } from "../docker-resources-panel";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { I18nProvider } from "@/lib/i18n/provider";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn(), post: vi.fn() } }));
 
 type Deferred<T> = {
   promise: Promise<T>;
@@ -32,7 +30,8 @@ function wrap(serverId: string) {
 
 describe("DockerResourcesPanel", () => {
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
+    vi.mocked(api.get).mockReset();
+    vi.mocked(api.post).mockReset();
   });
 
   it("does not let a completed mutation refresh and overwrite a newly selected server", async () => {
@@ -40,11 +39,8 @@ describe("DockerResourcesPanel", () => {
     const createRequest = deferred<{ ok: true }>();
     let oldServerNetworkLoads = 0;
 
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-      const url = String(input);
-      if ((init as RequestInit | undefined)?.method === "POST") {
-        return createRequest.promise;
-      }
+    vi.mocked(api.post).mockReturnValue(createRequest.promise);
+    vi.mocked(api.get).mockImplementation(async (url) => {
       if (url.includes("serverId=server-a") && url.includes("type=networks")) {
         oldServerNetworkLoads += 1;
         return { data: [{ Name: "network-a", Driver: "bridge", Scope: "local" }] };
@@ -66,9 +62,8 @@ describe("DockerResourcesPanel", () => {
 
     await user.type(screen.getByRole("textbox", { name: "名称" }), "new-network");
     await user.click(screen.getByRole("button", { name: "创建" }));
-    await waitFor(() => expect(csrfFetch).toHaveBeenCalledWith(
-      "/api/docker/resources",
-      expect.objectContaining({ method: "POST" }),
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith(
+      "/api/docker/resources", expect.objectContaining({ action: "create", name: "new-network", serverId: "server-a" }),
     ));
 
     view.rerender(wrap("server-b"));
@@ -86,10 +81,8 @@ describe("DockerResourcesPanel", () => {
     // The reason was written into the card behind the dialog, which stayed open as if nothing had happened.
     const user = userEvent.setup();
     const { ApiError } = await import("@/lib/http/api-client-error");
-    vi.mocked(csrfFetch).mockImplementation(async (input, init) => {
-      if ((init as RequestInit | undefined)?.method === "POST") {
-        throw new ApiError(409, { code: "CONFLICT", error: "Conflict", message: "数据卷 cache 正在被容器使用" });
-      }
+    vi.mocked(api.post).mockRejectedValueOnce(new ApiError(409, { code: "CONFLICT", error: "Conflict", message: "数据卷 cache 正在被容器使用" }));
+    vi.mocked(api.get).mockImplementation(async (input) => {
       return String(input).includes("type=volumes") ? { data: { Volumes: [{ Name: "cache", Driver: "local" }] } } : { data: [] };
     });
     render(wrap("srv_1"));
@@ -109,7 +102,7 @@ describe("DockerResourcesPanel", () => {
   it("does not open the previous server's inspect result over a newly selected server", async () => {
     const user = userEvent.setup();
     const inspect = deferred<{ data: { Name: string; Marker: string } }>();
-    vi.mocked(csrfFetch).mockImplementation(async (input) => {
+    vi.mocked(api.get).mockImplementation(async (input) => {
       const url = String(input);
       if (url.includes("name=")) return inspect.promise;
       const server = url.includes("serverId=server-a") ? "a" : "b";

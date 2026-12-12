@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 
 import {
@@ -68,10 +68,7 @@ export function DeploymentExportPanel() {
         domain: normalizeDomain(domain) || undefined,
         appName: normalizeAppName(appName) || undefined,
       };
-      const response = (await csrfFetch("/api/deploy-export", {
-        method:"POST",
-        body: JSON.stringify(payload),
-      })) as DeploymentExportResponse;
+      const response = await api.post<DeploymentExportResponse>("/api/deploy-export", payload);
       setResult(response.export ?? null);
     } catch (err) {
       setError(getErrorMessage(err, t("deploymentsPage.export.generateError")));
@@ -85,7 +82,7 @@ export function DeploymentExportPanel() {
     setZipPending(true);
     setZipError(null);
     try {
-      const response = await csrfFetch<Response>(`/api/deploy-export/${encodeURIComponent(result.id)}/zip`, {
+      const response = await apiRequest<Response>(`/api/deploy-export/${encodeURIComponent(result.id)}/zip`, {
         method: "GET",
         raw: true,
       });

@@ -1,8 +1,8 @@
 import { act, fireEvent, renderHook, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const fetchMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: fetchMock }));
+const api = vi.hoisted(() => ({ patch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api }));
 
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 import { AiPinnedServers } from "../ai-pinned-servers";
@@ -62,22 +62,19 @@ describe("usePinnedServers", () => {
 	const conv = { id: "conv-1", pinnedServerIds: ["srv-1"] } as ConvItem;
 
 	beforeEach(() => {
-		fetchMock.mockReset();
+		api.patch.mockReset();
 	});
 
 	it("saves the pins at once and shows them before the answer", async () => {
 		let release!: (value: unknown) => void;
-		fetchMock.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+		api.patch.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
 		const updated = vi.fn();
 		const { result } = renderHook(() => usePinnedServers({ activeConv: conv, onConversationUpdated: updated, addToast: vi.fn() }));
 		let saving!: Promise<void>;
 		act(() => { saving = result.current.setPinned(["srv-1", "srv-2", "srv-2"]); });
 		expect(result.current.pinnedIds).toEqual(["srv-1", "srv-2"]);
 		expect(result.current.saving).toBe(true);
-		expect(fetchMock).toHaveBeenCalledWith("/api/ai/conversations/conv-1", expect.objectContaining({
-			method: "PATCH",
-			body: JSON.stringify({ pinnedServerIds: ["srv-1", "srv-2"] }),
-		}));
+		expect(api.patch).toHaveBeenCalledWith("/api/ai/conversations/conv-1", { pinnedServerIds: ["srv-1", "srv-2"] });
 		await act(async () => {
 			release({ conversation: { ...conv, pinnedServerIds: ["srv-1", "srv-2"] } });
 			await saving;
@@ -87,7 +84,7 @@ describe("usePinnedServers", () => {
 	});
 
 	it("puts the pins back and says why when the server refuses them", async () => {
-		fetchMock.mockRejectedValue(new Error("目标服务器不在当前范围内"));
+		api.patch.mockRejectedValue(new Error("目标服务器不在当前范围内"));
 		const addToast = vi.fn();
 		const { result } = renderHook(() => usePinnedServers({ activeConv: conv, onConversationUpdated: vi.fn(), addToast }));
 		await act(async () => { await result.current.setPinned(["srv-9"]); });

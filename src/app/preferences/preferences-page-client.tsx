@@ -5,7 +5,7 @@ import { PageShell, PageHeader } from "@/components/page-shell";
 import { Chip, InlineLoading, Notice, Switch } from "@/components/ui-primitives";
 import { Bell, Home, LayoutDashboard, Radio, RefreshCw, User } from "@/components/icons";
 import { useToast } from "@/components/toast-provider";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { preferencesStorageKey } from "@/lib/preferences/cache-scope";
 import { getRefreshIntervalLabel, REFRESH_INTERVAL_OPTIONS } from "@/lib/preferences/refresh-interval";
@@ -221,7 +221,7 @@ export function PreferencesSettingsContent({
 		const cacheKey = preferencesStorageKey();
 		activeLoadRequestIdRef.current = loadRequestId;
 		const timer = window.setTimeout(() => {
-			csrfFetch("/api/preferences")
+			api.get<Partial<Preferences> & { error?: string }>("/api/preferences")
 				.then((data) => {
 					if (loadRequestId !== activeLoadRequestIdRef.current || preferencesStorageKey() !== cacheKey) {
 						return;
@@ -276,11 +276,7 @@ export function PreferencesSettingsContent({
 		try {
 			while (true) {
 				const requestIdAtSend = latestSaveRequestIdRef.current;
-				const savedPrefs = await csrfFetch("/api/preferences", {
-					method: "PUT",
-					headers: { "Content-Type": "application/json" },
-					body: JSON.stringify(payload),
-				});
+				const savedPrefs = await api.put<Partial<Preferences>>("/api/preferences", payload);
 				if (preferencesStorageKey() !== cacheKey) {
 					pendingSavePrefsRef.current = null;
 					return;

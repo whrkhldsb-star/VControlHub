@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { EmptyState, PageShell, PageHeader, SurfacePanel } from "@/components/page-shell";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { getRefreshIntervalLabel } from "@/lib/preferences/refresh-interval";
 import { useRefreshInterval } from "@/lib/preferences/use-refresh-interval";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -45,8 +45,8 @@ const HISTORY_HINT_KEYS: Record<HistoryScope, string> = {
 
 type InterfaceTraffic = {
   iface: string;
-  rxBytes: number;
-  txBytes: number;
+  rxBytes: number | string;
+  txBytes: number | string;
   rxLabel: string;
   txLabel: string;
   rxRateBytesPerSecond: number;
@@ -203,10 +203,10 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
       // interface name on the hub and on most VPS alike.
       params.set("source", "local");
       if (iface) params.set("iface", iface);
-      const data = (await csrfFetch(
+      const data = await api.get<{ history?: TrafficHistoryPoint[]; error?: string }>(
         `/api/traffic/history?${params.toString()}`,
         { signal: controller.signal },
-      )) as { history?: TrafficHistoryPoint[]; error?: string };
+      );
       if (data.error || !Array.isArray(data.history)) {
         setHistoryError(data.error || t("trafficPage.historyLoadFailed"));
         return;
@@ -231,10 +231,10 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
     try {
       const params = new URLSearchParams();
       if (iface) params.set("iface", iface);
-      const data = (await csrfFetch(
+      const data = await api.get<TrafficSummary & { error?: string }>(
         `/api/traffic/summary${params.toString() ? `?${params}` : ""}`,
         { signal: controller.signal },
-      )) as TrafficSummary & { error?: string };
+      );
       if (data.error) {
         setError(data.error);
         return;
@@ -279,9 +279,9 @@ export default function TrafficPage({ showHubTraffic = true }: { showHubTraffic?
     remoteRequestRef.current = controller;
     setRemoteLoading(true);
     try {
-      const data = (await csrfFetch(`/api/traffic/summary?include=remote`, {
+      const data = await api.get<TrafficSummary & { error?: string }>(`/api/traffic/summary?include=remote`, {
         signal: controller.signal,
-      })) as TrafficSummary & { error?: string };
+      });
       if (data.error) {
         setRemoteError(data.error);
         return;

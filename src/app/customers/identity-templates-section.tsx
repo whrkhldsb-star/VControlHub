@@ -8,7 +8,7 @@ import { Plus } from "@/components/icons";
 import { EmptyState, ListPanel, ListRow } from "@/components/page-shell";
 import { Dialog } from "@/components/ui/dialog";
 import { Badge, FormField, FormGrid, Notice } from "@/components/ui-primitives";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { CUSTOMER_PERMISSIONS, identityTemplateName } from "@/lib/auth/identity-templates";
 import { groupPermissionsByDomain, permissionLabelKey } from "@/lib/auth/permission-labels";
 import { useUnsavedChangesGuard } from "@/components/use-unsaved-changes-guard";
@@ -64,7 +64,7 @@ export function IdentityTemplatesSection() {
 
 	const load = useCallback(async () => {
 		try {
-			setTemplates((await csrfFetch<{ templates: IdentityTemplate[] }>("/api/identity-templates")).templates);
+			setTemplates((await api.get<{ templates: IdentityTemplate[] }>("/api/identity-templates")).templates);
 		} catch (err) {
 			setError(getErrorMessage(err, t("identityTemplatesPage.error.load")));
 			setTemplates([]);
@@ -102,11 +102,9 @@ export function IdentityTemplatesSection() {
 		setBusy(true);
 		setError(null);
 		try {
-			await csrfFetch(draft.id ? `/api/identity-templates/${encodeURIComponent(draft.id)}` : "/api/identity-templates", {
-				method: draft.id ? "PATCH" : "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ name: draft.name, description: draft.description || null, permissions: draft.permissions }),
-			});
+			const payload = { name: draft.name, description: draft.description || null, permissions: draft.permissions };
+			if (draft.id) await api.patch(`/api/identity-templates/${encodeURIComponent(draft.id)}`, payload);
+			else await api.post("/api/identity-templates", payload);
 			closeDraft();
 			await load();
 		} catch (err) {
@@ -131,7 +129,7 @@ export function IdentityTemplatesSection() {
 		setBusy(true);
 		setError(null);
 		try {
-			await csrfFetch(`/api/identity-templates/${encodeURIComponent(template.id)}`, { method: "DELETE" });
+			await api.delete(`/api/identity-templates/${encodeURIComponent(template.id)}`);
 			setPendingDelete(null);
 			await load();
 		} catch (err) {

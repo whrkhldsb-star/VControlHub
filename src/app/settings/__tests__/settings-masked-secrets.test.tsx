@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { SettingsClient } from "../settings-client";
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 
-vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: vi.fn() }));
+vi.mock("@/lib/http/api-client", () => ({ api: { patch: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }) }));
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 
 /** What the page renders for a stored SMTP password: the "***" sentinel. */
 const SMTP = {
@@ -29,14 +29,14 @@ function renderSmtp(pass = "***") {
 }
 
 async function savedBody() {
-  await waitFor(() => expect(csrfFetch).toHaveBeenCalled());
-  return JSON.parse(String(vi.mocked(csrfFetch).mock.calls[0]![1]!.body)) as Record<string, string>;
+  await waitFor(() => expect(api.patch).toHaveBeenCalled());
+  return vi.mocked(api.patch).mock.calls[0]![1] as Record<string, string>;
 }
 
 describe("masked secrets on the settings page", () => {
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true });
+    vi.mocked(api.patch).mockReset();
+    vi.mocked(api.patch).mockResolvedValue({ success: true });
   });
 
   it("omits an unchanged password and TLS switch when saving a new SMTP host", async () => {
@@ -72,7 +72,7 @@ describe("masked secrets on the settings page", () => {
     expect(password).toHaveValue(secret);
     if (secret === "***") {
       await user.click(save);
-      expect(csrfFetch).not.toHaveBeenCalled();
+      expect(api.patch).not.toHaveBeenCalled();
       return;
     }
     const body = await confirmAndRead(save);
@@ -96,7 +96,7 @@ describe("masked secrets on the settings page", () => {
     expect(password).toHaveValue("");
     await user.click(save);
 
-    expect(csrfFetch).not.toHaveBeenCalled();
+    expect(api.patch).not.toHaveBeenCalled();
   });
 
   it("clears the stored password only through the explicit clear button", async () => {
@@ -115,19 +115,19 @@ describe("masked secrets across consecutive saves (no reload)", () => {
   const STORED_HINT = "已保存，输入新值即替换";
 
   beforeEach(() => {
-    vi.mocked(csrfFetch).mockReset();
-    vi.mocked(csrfFetch).mockResolvedValue({ success: true });
+    vi.mocked(api.patch).mockReset();
+    vi.mocked(api.patch).mockResolvedValue({ success: true });
   });
 
   /** Save a high-risk change and return the PATCH body of that save. */
   async function saveChange(user: ReturnType<typeof userEvent.setup>, save: HTMLElement) {
-    const before = vi.mocked(csrfFetch).mock.calls.length;
+    const before = vi.mocked(api.patch).mock.calls.length;
     await user.click(save);
     await screen.findByTestId("high-risk-confirm-modal");
     await user.click(screen.getByRole("button", { name: "确认保存" }));
-    await waitFor(() => expect(vi.mocked(csrfFetch).mock.calls.length).toBe(before + 1));
+    await waitFor(() => expect(vi.mocked(api.patch).mock.calls.length).toBe(before + 1));
     await waitFor(() => expect(screen.queryByTestId("high-risk-confirm-modal")).not.toBeInTheDocument());
-    return JSON.parse(String(vi.mocked(csrfFetch).mock.calls[before]![1]!.body)) as Record<string, string>;
+    return vi.mocked(api.patch).mock.calls[before]![1] as Record<string, string>;
   }
 
   function expectStored(password: HTMLElement) {

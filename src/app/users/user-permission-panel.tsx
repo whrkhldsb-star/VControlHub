@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { formatBytes } from "@/lib/format/bytes";
 import { EmptyState } from "@/components/page-shell";
 import { Badge, InlineLoading, Notice, SegmentedControl } from "@/components/ui-primitives";
@@ -251,9 +251,7 @@ function PermissionEditor({ userId, username, onClose, onSaved, reload }: Props 
           serverAccessScopeIds: [...payload.user.serverAccess, ...serverGrants].map(grant => grant.serverId),
         } : {}),
       });
-      const { version } = await csrfFetch<{ version: string }>("/api/users/permissions", {
-        method: "PATCH", body: JSON.stringify(patch),
-      });
+      const { version } = await api.patch<{ version: string }>("/api/users/permissions", patch);
       // Keep the snapshot that was actually committed, including normalized byte limits.
       setPayload({
         ...payload, version,

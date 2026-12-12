@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import type { TokenStatus } from "@/lib/api-token/service";
 import { replaceBrowserUrl } from "@/lib/browser-history";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { formatDateTime } from "@/lib/datetime/format";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -138,11 +138,7 @@ function ApiTokenCreateForm({ allowedScopes, currentCustomerName, onCreated, onC
             return parsed.toISOString();
           })()
         : null;
-      const data = await csrfFetch<{ token: string }>("/api/api-tokens", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, scopes: selectedScopes, expiresAt: expiresAtIso }),
-      });
+      const data = await api.post<{ token: string }>("/api/api-tokens", { name, scopes: selectedScopes, expiresAt: expiresAtIso });
       const now = latest.current;
       onCreated(data.token, now.name === submitted.name && now.expiresAt === submitted.expiresAt && now.scopes.join() === submitted.scopes);
     } catch (err) {
@@ -210,7 +206,7 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
     const controller = new AbortController();
     const cursor = query.cursors.at(-1);
     const params = { status: query.status, pageSize: String(pageSize), ...(cursor ? { cursor } : {}) };
-    csrfFetch<TokenPage>("/api/api-tokens", { params, signal: controller.signal }).then(data => {
+    api.get<TokenPage>("/api/api-tokens", { params, signal: controller.signal }).then(data => {
       if (!controller.signal.aborted) setResult({ query, page: data });
     }).catch(error => {
       if (!controller.signal.aborted) setResult(previous => ({ ...previous, query, error }));
@@ -266,7 +262,7 @@ export function ApiTokenManagerClient({ header, initialPage, pageSize, allowedSc
     setRevokingId(token.id);
     setRevokeError(null);
     try {
-      await csrfFetch(`/api/api-tokens?id=${encodeURIComponent(token.id)}`, { method: "DELETE" });
+      await api.delete(`/api/api-tokens?id=${encodeURIComponent(token.id)}`);
       refresh();
       setTokenPendingRevoke(null);
     } catch (err) {

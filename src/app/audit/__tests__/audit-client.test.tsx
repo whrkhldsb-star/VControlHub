@@ -4,12 +4,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuditLogClient } from "../audit-client";
 import { APP_TIME_ZONE, appTimeZoneDateKey } from "@/lib/datetime/time-zone";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api, apiRequest } from "@/lib/http/api-client";
 import { renderWithI18n as render } from "@/lib/i18n/__tests__/test-helpers";
 
-vi.mock("@/lib/auth/csrf-client", () => ({
-  csrfFetch: vi.fn(),
-}));
+vi.mock("@/lib/http/api-client", () => ({ api: { get: vi.fn() }, apiRequest: vi.fn() }));
 
 vi.mock("@/lib/datetime/time-zone", async original => ({ ...await original<typeof import("@/lib/datetime/time-zone")>(), APP_TIME_ZONE: "America/New_York" }));
 
@@ -38,7 +36,7 @@ describe("AuditLogClient", () => {
   });
 
   it("surfaces audit log load failures instead of showing an empty audit trail", async () => {
-    vi.mocked(csrfFetch).mockRejectedValueOnce(new Error("审计数据库暂时不可用"));
+    vi.mocked(api.get).mockRejectedValueOnce(new Error("审计数据库暂时不可用"));
 
     render(<AuditLogClient />);
 
@@ -49,7 +47,7 @@ describe("AuditLogClient", () => {
 
   it("tells a filter that matched nothing from an empty log, and clears it", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch).mockResolvedValue({ logs: [], total: 0, page: 1, pageSize: 50, totalPages: 0 });
+    vi.mocked(api.get).mockResolvedValue({ logs: [], total: 0, page: 1, pageSize: 50, totalPages: 0 });
 
     render(<AuditLogClient initialActionFilter="server.delete" />);
 
@@ -61,7 +59,7 @@ describe("AuditLogClient", () => {
 
   it("keeps existing audit rows visible when refresh fails", async () => {
     const actor = userEvent.setup();
-    vi.mocked(csrfFetch)
+    vi.mocked(api.get)
       .mockResolvedValueOnce(auditResponse)
       .mockRejectedValueOnce(new Error("刷新审计日志失败"));
 
@@ -86,13 +84,14 @@ describe("AuditLogClient", () => {
       const wall = `${appTimeZoneDateKey(instant, APP_TIME_ZONE)}T${clock}`;
       const params = new URLSearchParams({ from: wall, to: wall });
       window.history.replaceState({}, "", `/audit?${params}`);
-      vi.mocked(csrfFetch).mockImplementation(async url => String(url).startsWith("/api/audit/export") ? Response.json({}, { status: 403 }) : auditResponse);
+      vi.mocked(api.get).mockResolvedValue(auditResponse);
+      vi.mocked(apiRequest).mockResolvedValue(Response.json({}, { status: 403 }));
       try {
         render(<AuditLogClient />, { locale: "en" });
         expect(await screen.findByLabelText("From")).toHaveAccessibleDescription(expect.stringContaining(APP_TIME_ZONE));
         await userEvent.click(screen.getByRole("button", { name: /export csv/i }));
         for (const path of ["/api/audit?", "/api/audit/export?"]) {
-          const call = vi.mocked(csrfFetch).mock.calls.find(([url]) => String(url).startsWith(path));
+          const call = [...vi.mocked(api.get).mock.calls, ...vi.mocked(apiRequest).mock.calls].find(([url]) => String(url).startsWith(path));
           const wire = new URL(String(call?.[0]), "http://test").searchParams;
           expect(wire.get("from")).toBe(`${day}T12:30:00.000Z`);
           expect(wire.get("to")).toBe(`${day}T12:30:59.999Z`);
@@ -102,7 +101,7 @@ describe("AuditLogClient", () => {
 
   it.each([["from", "From"], ["to", "To"]])("blocks the list and CSV until a nonexistent spring-forward %s is corrected", async (field, label) => {
     window.history.replaceState({}, "", `/audit?${field}=2026-03-08T02:30`);
-    vi.mocked(csrfFetch).mockResolvedValue(auditResponse);
+    vi.mocked(api.get).mockResolvedValue(auditResponse);
     try {
       render(<AuditLogClient />, { locale: "en" });
       const input = screen.getByLabelText(label);
@@ -112,9 +111,9 @@ describe("AuditLogClient", () => {
       const csv = screen.getByRole("button", { name: /export csv/i });
       expect(csv).toBeDisabled();
       await userEvent.click(csv);
-      expect(csrfFetch).not.toHaveBeenCalled();
+      expect(api.get).not.toHaveBeenCalled();
       fireEvent.change(input, { target: { value: "2026-03-08T03:30" } });
-      await waitFor(() => expect(csrfFetch).toHaveBeenCalledOnce());
+      await waitFor(() => expect(api.get).toHaveBeenCalledOnce());
       expect(csv).toBeEnabled();
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     } finally { window.history.replaceState({}, "", "/"); }
@@ -122,12 +121,13 @@ describe("AuditLogClient", () => {
 
   it("includes both occurrences of the fall-back minute in the list and CSV", async () => {
     window.history.replaceState({}, "", "/audit?from=2026-11-01T01:30&to=2026-11-01T01:30");
-    vi.mocked(csrfFetch).mockImplementation(async url => String(url).startsWith("/api/audit/export") ? Response.json({}, { status: 403 }) : auditResponse);
+    vi.mocked(api.get).mockResolvedValue(auditResponse);
+    vi.mocked(apiRequest).mockResolvedValue(Response.json({}, { status: 403 }));
     try {
       render(<AuditLogClient />, { locale: "en" });
       await userEvent.click(screen.getByRole("button", { name: /export csv/i }));
       for (const path of ["/api/audit?", "/api/audit/export?"]) {
-        const call = vi.mocked(csrfFetch).mock.calls.find(([url]) => String(url).startsWith(path));
+        const call = [...vi.mocked(api.get).mock.calls, ...vi.mocked(apiRequest).mock.calls].find(([url]) => String(url).startsWith(path));
         const wire = new URL(String(call?.[0]), "http://test").searchParams;
         expect(wire.get("from")).toBe("2026-11-01T05:30:00.000Z");
         expect(wire.get("to")).toBe("2026-11-01T06:30:59.999Z");
@@ -139,7 +139,7 @@ describe("AuditLogClient", () => {
     // The detail column is one truncated line; a long record could not be read on the page at all.
     const user = userEvent.setup();
     const long = { serverId: "srv_1", name: "生产节点", reason: "x".repeat(300), change: { enabled: { from: true, to: false } } };
-    vi.mocked(csrfFetch).mockResolvedValue({ ...auditResponse, logs: [{ ...auditResponse.logs[0]!, detail: long }] });
+    vi.mocked(api.get).mockResolvedValue({ ...auditResponse, logs: [{ ...auditResponse.logs[0]!, detail: long }] });
 
     render(<AuditLogClient />);
     const [open] = await screen.findAllByRole("button", { name: "查看完整记录" });
@@ -162,7 +162,8 @@ describe("AuditLogClient", () => {
     const actor = userEvent.setup();
     window.history.replaceState({}, "", "/audit?q=previous-keyword");
     const exported = new Response("a,b\n", { status: 200, headers: { "content-type": "text/csv", "x-audit-export-truncated": "false" } });
-    vi.mocked(csrfFetch).mockImplementation((async (url: string) => (String(url).startsWith("/api/audit/export") ? exported : auditResponse)) as never);
+    vi.mocked(api.get).mockResolvedValue(auditResponse);
+    vi.mocked(apiRequest).mockResolvedValue(exported);
     const open = vi.spyOn(window, "open").mockImplementation(() => null);
     const createUrl = vi.fn(() => "blob:audit");
     const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
@@ -174,7 +175,7 @@ describe("AuditLogClient", () => {
       await actor.click(screen.getByRole("button", { name: "清除" }));
       await actor.click(screen.getByRole("button", { name: "导出 CSV" }));
       await waitFor(() => expect(createUrl).toHaveBeenCalledTimes(1));
-      const exportCall = vi.mocked(csrfFetch).mock.calls.find(([url]) => String(url).startsWith("/api/audit/export"))!;
+      const exportCall = vi.mocked(apiRequest).mock.calls.find(([url]) => String(url).startsWith("/api/audit/export"))!;
       expect(String(exportCall[0])).not.toContain("search=");
       expect(exportCall[1]).toMatchObject({ method: "GET", raw: true });
       expect(open).not.toHaveBeenCalled();
@@ -189,16 +190,16 @@ describe("AuditLogClient", () => {
   it("exposes labelled mobile sort field and direction controls backed by URL state", async () => {
     const actor = userEvent.setup();
     window.history.replaceState({}, "", "/audit?page=3");
-    vi.mocked(csrfFetch).mockResolvedValue(auditResponse);
+    vi.mocked(api.get).mockResolvedValue(auditResponse);
     try {
       render(<AuditLogClient />);
       await screen.findAllByText("删除节点");
       await actor.selectOptions(screen.getByLabelText("排序字段"), "actor");
-      await waitFor(() => expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)?.[0])).toContain("sort=actor"));
-      expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)?.[0])).toContain("page=1");
+      await waitFor(() => expect(String(vi.mocked(api.get).mock.calls.at(-1)?.[0])).toContain("sort=actor"));
+      expect(String(vi.mocked(api.get).mock.calls.at(-1)?.[0])).toContain("page=1");
 
       await actor.selectOptions(screen.getByLabelText("排序方向"), "asc");
-      await waitFor(() => expect(String(vi.mocked(csrfFetch).mock.calls.at(-1)?.[0])).toContain("direction=asc"));
+      await waitFor(() => expect(String(vi.mocked(api.get).mock.calls.at(-1)?.[0])).toContain("direction=asc"));
       expect(window.location.search).toContain("dir=asc");
     } finally {
       window.history.replaceState({}, "", "/");

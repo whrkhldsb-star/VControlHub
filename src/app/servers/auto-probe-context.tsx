@@ -25,7 +25,7 @@ import {
 	type ReactNode,
 } from "react";
 
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useToast } from "@/components/toast-provider";
 import { useI18n } from "@/lib/i18n/use-locale";
 import {
@@ -72,7 +72,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 		// hydration: SSR 默认值挂载后从 /api/preferences 拉真值覆盖；client-only 状态同步。
 		void (async () => {
 			try {
-				const data = await csrfFetch<Partial<UserPreferences>>("/api/preferences");
+				const data = await api.get<Partial<UserPreferences>>("/api/preferences");
 				if (cancelled) return;
 				const normalized = normalizeUserPreferences(data);
 				setEnabledState(normalized.autoProbeEnabled);
@@ -105,11 +105,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 			setEnabledState(next);
 			void (async () => {
 				try {
-					await csrfFetch("/api/preferences", {
-						method: "PUT",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ autoProbeEnabled: next }),
-					});
+					await api.put("/api/preferences", { autoProbeEnabled: next });
 				} catch {
 					setEnabledState(prev);
 					addToast("error", t("serversPage.autoProbe.saveFailed"));
@@ -128,11 +124,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 			setIntervalSecState(normalized);
 			void (async () => {
 				try {
-					await csrfFetch("/api/preferences", {
-						method: "PUT",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ autoProbeIntervalSec: normalized }),
-					});
+					await api.put("/api/preferences", { autoProbeIntervalSec: normalized });
 				} catch {
 					setIntervalSecState(prev);
 					addToast("error", t("serversPage.autoProbe.saveFailed"));
@@ -150,11 +142,7 @@ export function AutoProbeProvider({ children }: { children: ReactNode }) {
 			setRdpEnabledState(next);
 			void (async () => {
 				try {
-					await csrfFetch("/api/preferences", {
-						method: "PUT",
-						headers: { "Content-Type": "application/json" },
-						body: JSON.stringify({ rdpAutoProbe: next }),
-					});
+					await api.put("/api/preferences", { rdpAutoProbe: next });
 				} catch {
 					setRdpEnabledState(prev);
 					addToast("error", t("serversPage.autoProbe.saveFailed"));

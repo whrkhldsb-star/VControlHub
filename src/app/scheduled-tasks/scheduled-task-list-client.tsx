@@ -4,7 +4,7 @@ import { EditorSnippetPicker, homogeneousTargetOs } from "@/components/snippet-p
 
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { EmptyState, PageHeader, Toolbar, SurfacePanel } from "@/components/page-shell";
-import { csrfFetch } from "@/lib/auth/csrf-client";
+import { api } from "@/lib/http/api-client";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toast-provider";
@@ -125,7 +125,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 
 	const refresh = useCallback(async () => {
 		try {
-			const data = await csrfFetch("/api/scheduled-tasks");
+			const data = await api.get<{ tasks?: Task[] }>("/api/scheduled-tasks");
 			setTasks(data.tasks ?? []);
 		} catch (err) {
 			addToast("error", getErrorMessage(err, t("scheduledTasks.refreshFailed")));
@@ -139,11 +139,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 		const target = tasks.find((item) => item.id === id);
 		setBusyId(id);
 		try {
-			await csrfFetch("/api/scheduled-tasks", {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ toggleId: id }),
-			});
+			await api.patch("/api/scheduled-tasks", { toggleId: id });
 			if (target) {
 				addToast("success", t(target.status === "ACTIVE" ? "scheduledTasks.toggledPaused" : "scheduledTasks.toggledActive", { name: target.name }));
 			}
@@ -160,11 +156,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 		if (busyId) return;
 		setBusyId(task.id);
 		try {
-			await csrfFetch("/api/scheduled-tasks", {
-				method: "PATCH",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify({ retryId: task.id }),
-			});
+			await api.patch("/api/scheduled-tasks", { retryId: task.id });
 			// The request files a command request and returns: the card looked the same, with nothing to say the
 			// click had been taken. Where it goes next depends on whether each run of this task is approved.
 			addToast("success", t(task.approvalRequired === false ? "scheduledTasksPage.runNow.started" : "scheduledTasksPage.runNow.submitted"), {
@@ -183,7 +175,7 @@ export function ScheduledTaskListClient({ header, tasks: initialTasks, servers, 
 		setBusyId(task.id);
 		setDeleteError(null);
 		try {
-			await csrfFetch(`/api/scheduled-tasks?id=${encodeURIComponent(task.id)}`, { method: "DELETE" });
+			await api.delete(`/api/scheduled-tasks?id=${encodeURIComponent(task.id)}`);
 			setTaskPendingDelete(null);
 			addToast("success", t("scheduledTasks.deleted", { name: task.name }));
 			void refresh();
@@ -510,18 +502,16 @@ function TaskForm({ task, servers, templates, canApprove, canReadServers = false
 				onClose();
 				return;
 			}
-			await csrfFetch("/api/scheduled-tasks", {
-				method: editing ? "PATCH" : "POST",
-				headers: { "Content-Type": "application/json" },
-				body: JSON.stringify(editing
-					? { id: task.id, ...changes }
-					: {
-						...values,
-						plan: plan || undefined,
-						verificationCommand: verificationCommand || undefined,
-						rollbackCommand: renderedRollback || undefined,
-					}),
-			});
+			if (editing) {
+				await api.patch("/api/scheduled-tasks", { id: task.id, ...changes });
+			} else {
+				await api.post("/api/scheduled-tasks", {
+					...values,
+					plan: plan || undefined,
+					verificationCommand: verificationCommand || undefined,
+					rollbackCommand: renderedRollback || undefined,
+				});
+			}
 			addToast("success", editing ? t("scheduledTasksPage.updated", { name }) : t("scheduledTasksPage.created", { name }));
 			setDirty(false);
 			onClose();
