@@ -304,6 +304,14 @@ describe("initMediaUploadSession", () => {
 });
 
 describe("getMediaUploadSession", () => {
+	it("preserves a stored byte count beyond the safe integer limit in the session DTO", async () => {
+		const row = makeRow({ id: "large", userId: TEST_USER, totalSize: BigInt("9007199254740993") });
+		store.sessions.set(row.id, row);
+		const view = await getMediaUploadSession(row.id, TEST_USER);
+		expect(view?.totalSize).toBe("9007199254740993");
+		expect(JSON.parse(JSON.stringify(view)).totalSize).toBe("9007199254740993");
+	});
+
 	it("returns null for unknown id", async () => {
 		expect(await getMediaUploadSession("missing", TEST_USER)).toBeNull();
 	});

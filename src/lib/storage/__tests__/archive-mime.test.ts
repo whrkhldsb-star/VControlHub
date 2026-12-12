@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { guessMimeType } from "@/lib/image-bed/constants";
+import { guessMimeType } from "@/lib/storage/mime-inference";
 import { archiveKindOf } from "../archive-extract";
 import { isPreviewableFile } from "../mime-constants";
 

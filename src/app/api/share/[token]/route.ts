@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { SFTP_TRANSFER_IDLE_TIMEOUT_MS } from "@/lib/ssh/sftp-timeout";
 import { randomUUID } from "node:crypto";
 import { openManagedArchive } from "@/lib/storage/archive-access";
@@ -33,10 +34,7 @@ import {
 	releaseShareQuotaClaim,
 	resolveShareToken,
 } from "@/lib/share-link/service";
-import {
-	shareDownloadLimitReached,
-	SharePasswordRequiredError,
-} from "@/lib/share-link/download-accounting";
+import { shareDownloadLimitReached, SharePasswordRequiredError } from "@/lib/share-link/download-accounting";
 import { resolveStoragePathWithinBase } from "@/lib/storage/path-utils";
 import { normalizeRemoteTargetPath } from "@/lib/storage/remote-path";
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
@@ -510,14 +508,15 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 		return apiError({ code: "NOT_FOUND", message: t("apiShareToken.invalidToken", locale), status: 404 });
 	}
 
-	if (wantsArchive && node.driver === "SFTP" && !supportsRemoteTar(node)) {
+	const transport = findStorageDriverCapabilities(node.driver)?.transport;
+	if (wantsArchive && transport === "ssh" && !supportsRemoteTar(node)) {
 		return apiError({ code: "VALIDATION_FAILED", message: t("backend.storage.archiveNeedsLinuxSsh", locale), status: 400 });
 	}
 	const fileName = targetPath.split("/").pop() || share.name || targetPath;
 	const headResponse = (size?: number) => new Response(null, { headers: wantsArchive
 		? buildArchiveHeaders(safeArchiveName(share.name || fileName)) : fileHeaders({ fileName, size, inline, preview }) });
 
-	if (node.driver === "WEBDAV" || node.driver === "AGENT") {
+	if (transport === "webdav" || transport === "file-agent") {
 		if (wantsArchive) return apiError({ code: "VALIDATION_FAILED", message: t("apiShareToken.unsupportedDriver", locale), status: 400 });
 		try {
 			if (head) {
@@ -548,7 +547,7 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 		}
 	}
 
-	if (node.driver === "LOCAL") {
+	if (transport === "filesystem") {
 		const resolved = resolveStoragePathWithinBase(node.basePath, targetPath);
 		if (!resolved.ok) {
 			return apiError({ code: "VALIDATION_FAILED", message: t("apiShareToken.invalidPath", locale), status: 400 });
@@ -591,7 +590,7 @@ async function openShareResponse(share: Awaited<ReturnType<typeof resolveShareTo
 		}
 	}
 
-	if (node.driver === "SFTP") {
+	if (transport === "ssh") {
 		let remotePath: string;
 		try {
 			remotePath = normalizeRemoteTargetPath(node.basePath, targetPath);

@@ -18,7 +18,7 @@ import { NextResponse } from "next/server";
 import { connectSsh } from "@/lib/ssh/client";
 import { createLimiter } from "@/lib/concurrency/limiter";
 import { createLogger } from "@/lib/logging";
-import { thumbnailCacheRoot } from "@/lib/media/thumbnail-cache";
+import { thumbnailCacheDir } from "@/lib/runtime/work-dirs";
 import {
   normalizeRemoteTargetPath,
   toClientStorageError,
@@ -285,7 +285,7 @@ export async function respondWithStorageThumbnail(input: {
     input.placeholder === false
       ? apiError({ code: "INTERNAL_ERROR", message: apiCopy("apiCopy.failed.to.generate.thumbnail.06deb9b6"), status: 503 })
       : placeholderResponse(kind);
-  const cacheRoot = thumbnailCacheRoot();
+  const cacheRoot = thumbnailCacheDir();
   const cacheFile = path.join(
     cacheRoot,
     thumbnailKey({

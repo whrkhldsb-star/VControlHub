@@ -21,19 +21,20 @@ describe("Joint Audit R1 fixes (Opus 5.5 high + Gemini)", () => {
 		it("resumes upload sessions instead of discarding chunks when lock acquisition fails before publication", () => {
 			const resumable = readRepoFile("src/lib/storage/resumable-upload.ts");
 			expect(resumable).toContain("resumeBeforePublication");
-			const imageComplete = readRepoFile("src/app/api/images/upload/[id]/complete/route.ts");
+			const imageComplete = readRepoFile("src/lib/image-bed/complete-upload.ts");
 			expect(imageComplete).toContain("resumeBeforePublication");
 		});
 
 		it("uses single-connection lockStorageWriteAccess across all migrated write paths", () => {
 			const migratedFiles = [
-				"src/app/api/files/compress/route.ts",
-				"src/app/api/files/extract/route.ts",
-				"src/app/api/images/upload/route.ts",
-				"src/app/api/images/upload/[id]/complete/route.ts",
-				"src/app/api/storage/local/route.ts",
-				"src/app/api/storage/sftp-ops/route.ts",
-				"src/app/storage/actions-directories.ts",
+				"src/lib/files/archive-compress.ts",
+				"src/lib/files/archive-extract.ts",
+				"src/lib/image-bed/upload.ts",
+				"src/lib/image-bed/complete-upload.ts",
+				"src/lib/storage/single-upload.ts",
+				"src/lib/storage/sftp-operations.ts",
+				"src/lib/storage/sftp-rename.ts",
+				"src/lib/files/rename-operation.ts",
 				"src/lib/storage/service-editable.ts",
 				"src/lib/storage/file-versions.ts",
 			];

@@ -106,8 +106,8 @@ describe("S3-P2-3: an upload of a name that exists asks before it replaces", () 
     expect(sentForms().map((form) => form.get("ifExists"))).toEqual([null, null]);
   });
 
-  it("guards the route itself: a file that is there is not replaced when the caller believed the name free", () => {
-    const route = source("src/app/api/storage/local/route.ts");
+  it("guards the single upload: a file that is there is not replaced when the caller believed the name free", () => {
+    const route = source("src/lib/storage/single-upload.ts");
     expect(route).toContain('String(formData.get("ifExists") ?? "") === "fail"');
     expect(route).toContain("if (refuseExisting && existingEntryForVersion) return targetExists();");
     // Also a file on the node that the index has not listed yet.

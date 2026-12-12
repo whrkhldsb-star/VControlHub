@@ -51,7 +51,7 @@ function interlacedPng(width: number, height: number): Buffer {
 
 let tempRoot: string;
 let cacheRoot: string;
-vi.mock("@/lib/media/thumbnail-cache", () => ({ thumbnailCacheRoot: () => cacheRoot }));
+vi.mock("@/lib/runtime/work-dirs", () => ({ thumbnailCacheDir: () => cacheRoot }));
 
 const { respondWithStorageThumbnail } = await import("../thumbnail-response");
 const noSsh = { host: null, port: null, username: null, hostKeySha256: null, server: null };

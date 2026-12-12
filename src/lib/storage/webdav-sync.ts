@@ -3,7 +3,7 @@ import { lockStorageFileOverwrite } from "./file-overwrite-lock";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { guessMimeType } from "@/lib/image-bed/constants";
+import { guessMimeType } from "@/lib/storage/mime-inference";
 import { createLogger } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
 import { createRemoteStorageClient } from "./agent-file-client";

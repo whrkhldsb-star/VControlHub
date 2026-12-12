@@ -1,3 +1,4 @@
+import { storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
 import { NextResponse } from "next/server";
 
 import { apiCopy } from "@/lib/i18n/api-copy";
@@ -52,7 +53,7 @@ export async function POST(request: Request) {
       if (!node) {
         throw new NotFoundError(t("api.storage.localEntryNotFound", locale));
       }
-      if (node.driver !== "SFTP") {
+      if (storageDirectoryListing(node.driver) !== "sftp") {
         return NextResponse.json(
           { error: t("api.storage.sftp.notSftpNode", locale) },
           { status: 400 },

@@ -35,6 +35,17 @@ beforeEach(() => {
   mocks.preferences.mockResolvedValue([]);
 });
 describe("shared files listing",() => {
+  it.each([
+    [BigInt(Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER],
+    [BigInt("9007199254740993"), "9007199254740993"],
+    [null, null],
+  ])("returns an exact JSON size for %s bytes", async (size, expected) => {
+    mocks.entries.mockResolvedValue([{ ...file, size }]);
+    const { listing } = await getFilesListing(session, listFilesQuerySchema.parse({ nodeId: node.id }));
+    expect(listing.files[0]?.sizeBytes).toBe(expected);
+    expect(JSON.parse(JSON.stringify(listing)).files[0].sizeBytes).toBe(expected);
+  });
+
   it("marks the viewer's own starred entries on the page with one query",async () => {
     mocks.preferences.mockResolvedValue([{fileEntryId:file.id}]);
     const {listing} = await getFilesListing(session,listFilesQuerySchema.parse({nodeId:node.id}));

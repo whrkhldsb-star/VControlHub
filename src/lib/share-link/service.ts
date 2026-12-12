@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities, storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
 import { isWindowsStorageBasePath } from "@/lib/storage/path-utils";
 import { noRecycledAncestorSql } from "@/lib/storage/archive-access";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
@@ -85,7 +86,7 @@ const SHARE_STORAGE_NODE_INCLUDE = {
 } as const;
 
 export function shareIgnoresCase(node: { driver: string; basePath?: string | null } & Partial<StorageSshCredentialNode>) {
-  return hasCaseInsensitiveLocalPaths(node.driver) || (node.driver === "SFTP" && (
+  return hasCaseInsensitiveLocalPaths(node.driver) || (findStorageDriverCapabilities(node.driver)?.serverBinding === "ssh" && (
     node.server?.operatingSystem === "WINDOWS"
     || Boolean(node.basePath && isWindowsStorageBasePath(node.basePath))
     || (Boolean(node.server) && usesWindowsOpenSsh({ host: node.host ?? null, hostKeySha256: node.hostKeySha256 ?? null, server: node.server ?? null }))
@@ -190,7 +191,7 @@ async function assertSharePolicy(policy: SharePolicy) {
 const shareNodeSelect = { ...storageRootSelect, teamId: true, server: { select: { host: true, port: true, username: true, operatingSystem: true } }, agentFileShare: { select: { rootIdentity: true } } } as const;
 
 function shareRoot(node: { driver: string; agentFileShare?: { rootIdentity: string | null } | null }) {
-  if (node.driver !== "AGENT") return null;
+  if (findStorageDriverCapabilities(node.driver)?.serverBinding !== "file-share") return null;
   const identity = node.agentFileShare?.rootIdentity;
   if (!identity?.startsWith("v2:")) throw new ValidationError(t("backend.fileAgent.unavailable"));
   return identity;
@@ -259,7 +260,7 @@ async function insertShareRows(session: SessionPayload, rows: ReturnType<typeof 
       }
     }
     // Server profile updates take the server lock before updating any bound node. Use the same order.
-    const sftp = [...bindings.values()].filter(node => node.driver === "SFTP" && node.serverId);
+    const sftp = [...bindings.values()].filter(node => findStorageDriverCapabilities(node.driver)?.serverBinding === "ssh" && node.serverId);
     if (sftp.length) {
       const servers = await tx.$queryRaw<(NonNullable<ShareNode["server"]> & { id: string })[]>`
         SELECT id, host, port, username, "operatingSystem" FROM servers
@@ -953,13 +954,10 @@ function assertUnlockedDirectoryShare(share: DirectoryShareForList): asserts sha
 async function refreshShareDirectoryIndex(share: DirectoryShareForList) {
   assertUnlockedDirectoryShare(share);
   if (share.entryType !== "DIRECTORY") return;
-  if (share.storageNode?.driver === "LOCAL") {
-    // The file manager's own directory sync, so a LOCAL folder's index has one writer. The rescan kept here gave a
-    // file of unknown type "application/octet-stream" where that sync stores none: a view of the share page and
-    // one of the file manager each rewrote the row, moving its modified time (WebDAV Last-Modified and ETag)
-    // with nothing changed. It also read every row below the folder on each visit to find the folder's own
-    // children. A folder that cannot be read leaves the index as it is.
-    if (share.storageNode.basePath) {
+  const listing = storageDirectoryListing(share.storageNode?.driver ?? "");
+  if (listing === "filesystem") {
+    // Use the file manager’s index writer so share requests preserve MIME types and timestamps.
+    if (share.storageNode?.basePath) {
       await syncLocalDirectoryEntries({
         node: { id: share.storageNodeId, driver: "LOCAL", basePath: share.storageNode.basePath },
         relativePath: share.path,
@@ -967,15 +965,16 @@ async function refreshShareDirectoryIndex(share: DirectoryShareForList) {
     }
     return;
   }
-  if (!["WEBDAV", "AGENT", "SFTP"].includes(share.storageNode?.driver ?? "")) return;
+  if (!listing) return;
   const node = await prisma.storageNode.findUnique({
     where: { id: share.storageNodeId, ...activeDirectoryShare(share) },
     include: SHARE_STORAGE_NODE_INCLUDE.storageNode.include,
   });
   if (!node) throw new NotFoundError(t("backend.shareLink.notFoundOrRevoked"));
-  if (node.driver === "SFTP") {
+  const currentListing = storageDirectoryListing(node.driver);
+  if (currentListing === "sftp") {
     await syncSftpDirectoryEntries({ node, remotePath: share.path, recursive: false, maxDepth: 1 });
-  } else if (node.driver === "WEBDAV" || node.driver === "AGENT") {
+  } else if (currentListing === "remote-client") {
     const { syncWebDavDirectoryEntries } = await import("@/lib/storage/webdav-sync");
     const result = await syncWebDavDirectoryEntries({ node: { ...node, expectedRoot: share.agentRootIdentity ?? undefined }, relativePath: share.path });
     if (result.errors.length) throw new ValidationError(result.errors[0]);

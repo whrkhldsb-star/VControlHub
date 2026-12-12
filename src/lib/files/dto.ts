@@ -38,9 +38,8 @@
  * column is `FileEntryType NOT NULL` in the prisma schema, so the DTO
  * keeps it as a required `string`.
  *
- * The `size` field is `bigint | null` to match the prisma column type;
- * callers that need a `number` should call `BigInt#toString()` or
- * `Number(entry.size)` at the boundary. The `directAccess` field is
+ * Raw rows can carry a bigint. Summaries expose a safe integer or decimal string.
+ * The `directAccess` field is
  * typed as a permissive structural shape that captures every
  * `DirectAccessResult` variant (managed-download / direct-url) without
  * pulling in the storage module at the type level.
@@ -52,7 +51,7 @@ export type StorageEntryForTreeDto = {
   storageNodeId: string;
   entryType: string;
   mimeType: string | null;
-  size: bigint | null;
+  size: bigint | number | string | null;
   checksumSha256: string | null;
   sizeLabel: string;
   previewable: boolean;

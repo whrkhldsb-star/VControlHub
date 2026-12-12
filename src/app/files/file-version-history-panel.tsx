@@ -21,7 +21,7 @@ type VersionItem = {
   id: string;
   versionNumber: number;
   name: string;
-  sizeBytes: number;
+  sizeBytes: number | string;
   checksumSha256: string;
   reason: "UPLOAD" | "EDIT" | "MANUAL" | "RESTORE_POINT";
   note: string | null;

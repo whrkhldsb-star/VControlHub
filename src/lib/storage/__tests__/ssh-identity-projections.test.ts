@@ -116,8 +116,8 @@ describe("storage node loaders keep the SSH identity fields resolveStorageSshCre
       "src/lib/storage/service-entries.ts",
       "src/lib/storage/file-versions.ts",
       "src/lib/media/service.ts",
-      "src/app/api/files/[id]/thumbnail/route.ts",
-      "src/app/api/storage/local/route.ts",
+      "src/lib/files/thumbnail.ts",
+      "src/lib/storage/single-upload.ts",
     ];
     for (const file of files) {
       const source = readFileSync(path.join(process.cwd(), file), "utf8");

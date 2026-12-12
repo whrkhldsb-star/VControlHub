@@ -22,17 +22,7 @@ import { Readable } from "node:stream";
 import { readResponseTextLimited } from "@/lib/http/response-body";
 import { sha256File, verifyRecordedChecksum } from "@/lib/crypto/sha256-file";
 import { fetchWithPinnedDns } from "@/lib/security/pinned-fetch";
-import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
-
-function normalizedHostname(hostname: string): string {
-	return hostname.trim().toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
-}
-
-function isBlockedS3EndpointHost(hostname: string): boolean {
-	const h = normalizedHostname(hostname);
-	if (!h || h === "localhost" || h.endsWith(".localhost")) return true;
-	return isIP(h) !== 0 && isBlockedIpAddress(h, { allowPrivate: true, allowLoopback: false });
-}
+import { isBlockedS3EndpointHost, normalizeOffsiteEndpoint } from "@/lib/settings/offsite-endpoint";
 
 const VALID_S3_BUCKET_PATTERN = /^(?!.*\.\.)[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/i;
 
@@ -80,25 +70,11 @@ export class S3Error extends Error {
 /* ── URL helpers ─────────────────────────────────────────── */
 
 export function normalizeEndpoint(endpoint: string): string {
-	const trimmed = endpoint.trim().replace(/\/+$/, "");
-	if (!trimmed) throw new S3Error("endpoint is required", 0, "InvalidEndpoint");
-	let parsed: URL;
 	try {
-		parsed = new URL(trimmed);
-	} catch {
-		throw new S3Error("endpoint must be a valid HTTP(S) URL", 0, "InvalidEndpoint");
+		return normalizeOffsiteEndpoint(endpoint);
+	} catch (error) {
+		throw new S3Error(error instanceof Error ? error.message : "endpoint must be a valid HTTP(S) URL", 0, "InvalidEndpoint");
 	}
-	if (
-		(parsed.protocol !== "https:" && parsed.protocol !== "http:") ||
-		parsed.username ||
-		parsed.password ||
-		isBlockedS3EndpointHost(parsed.hostname)
-	) {
-		throw new S3Error("endpoint must be a safe HTTP(S) URL without credentials or loopback/metadata addresses", 0, "InvalidEndpoint");
-	}
-	parsed.hash = "";
-	parsed.search = "";
-	return parsed.toString().replace(/\/+$/, "");
 }
 
 function isAwsS3(endpoint: string): boolean {

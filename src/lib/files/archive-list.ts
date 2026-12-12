@@ -1,0 +1,134 @@
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { apiCopy } from "@/lib/i18n/api-copy";
+import path from "node:path";
+import {
+  normalizeStorageRelativePath,
+  resolveStoragePathWithinBase,
+  sanitizeArchiveEntries,
+} from "@/lib/storage/path-utils";
+import { assertNotRecycled } from "@/lib/storage/archive-access";
+import { assertStorageAccess } from "@/lib/storage/access-control";
+import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
+import { teamWhere } from "@/lib/auth/team-scope";
+import { prisma } from "@/lib/db";
+import type { archiveListQuerySchema } from "@/lib/files/schema";
+import { ArchiveExtractError, archiveKindOf, listArchive } from "@/lib/storage/archive-extract";
+import { ExternalArchiveError, listExternalArchive } from "@/lib/storage/archive-external-list";
+import { openManagedLocalFile, pinWindowsArchivePath } from "@/lib/storage/open-local-file";
+import { AppError, NotFoundError, ValidationError } from "@/lib/errors";
+import { getErrorMessage } from "@/lib/http/error-message";
+import { archiveErrorCopy, externalArchiveErrorCopy } from "@/lib/storage/archive-error-copy";
+import type { SessionPayload } from "@/lib/auth/session";
+import type { z } from "zod";
+import { storageResult } from "@/lib/storage/operation-result";
+
+type ArchiveEntry = {
+  name: string;
+  size: number;
+  isDirectory: boolean;
+  modified?: string;
+};
+
+export async function listFileArchive(
+  session: SessionPayload,
+  query: z.infer<typeof archiveListQuerySchema>,
+  signal: AbortSignal,
+) {
+  const { nodeId, relativePath: rawRelativePath, name } = query;
+  if (!rawRelativePath) {
+    throw new ValidationError(apiCopy("apiCopy.missing.file.path.76fdb830"));
+  }
+  const normalized = normalizeStorageRelativePath(rawRelativePath);
+  if (!normalized.ok) throw new ValidationError(normalized.reason);
+  const relativePath = normalized.path;
+
+  const node = await prisma.storageNode.findFirst({
+    where: { id: nodeId, ...teamWhere(session) },
+    select: { id: true, name: true, driver: true, basePath: true },
+  });
+  if (!node) {
+    throw new NotFoundError(apiCopy("apiCopy.storage.node.not.found.3b3ec488"));
+  }
+  if (findStorageDriverCapabilities(node.driver)?.transport !== "filesystem") {
+    return { remoteArchive: true } as const;
+  }
+
+  const resolvedPath = resolveStoragePathWithinBase(
+    node.basePath,
+    relativePath,
+  );
+  if (!resolvedPath.ok) {
+    return storageResult({ error: resolvedPath.reason }, 400);
+  }
+
+  const accessDecision = await assertStorageAccess({
+    session,
+    storageNodeId: node.id,
+    relativePath,
+    operation: "read",
+  });
+  if (!accessDecision.allowed) {
+    return storageResult({ error: storageAccessDeniedCopy(accessDecision.reason) }, 403);
+  }
+
+  await assertNotRecycled(node.id, relativePath, "read", node.driver);
+  // Prefer on-disk basename for format detection; client `name` is only a fallback.
+  const formatName = path.basename(relativePath) || name;
+
+  try {
+    const entries = sanitizeArchiveEntries(
+      await listArchiveContents(formatName, node.basePath, relativePath, signal),
+    );
+    return storageResult({ entries });
+  } catch (err) {
+    if (err instanceof ArchiveExtractError) {
+      throw new ValidationError(archiveErrorCopy(err));
+    }
+    // No 7z/unrar on the server, an encrypted file list, a damaged file: said in words, not as a server error.
+    if (err instanceof ExternalArchiveError) {
+      throw new ValidationError(externalArchiveErrorCopy(err));
+    }
+    const message = getErrorMessage(err, "Failed to read archive");
+    throw new AppError({ code: "INTERNAL_ERROR", message: message, status: 500 });
+  }
+}
+
+async function listArchiveContents(
+  name: string,
+  basePath: string,
+  relativePath: string,
+  signal: AbortSignal,
+): Promise<ArchiveEntry[]> {
+  const ext = path.extname(name.toLowerCase());
+
+  // ZIP and tar are read in-process: unzip/tar listings vary by build and
+  // locale (Ubuntu's unzip dates and GNU tar's escaped Chinese names broke
+  // the old parsers), and the Docker image has no unzip at all.
+  const kind = archiveKindOf(name);
+  if (kind) {
+    const handle = await openManagedLocalFile(basePath, relativePath);
+    try { return await listArchive(handle, kind, signal); } finally { await handle.close(); }
+  }
+  if (ext === ".gz") {
+    return listGz(name);
+  }
+  if (ext === ".7z" || ext === ".rar") {
+    const external = ext === ".7z" ? "7z" : "rar";
+    if (process.platform === "win32") {
+      const pinned = await pinWindowsArchivePath(basePath, relativePath, true);
+      try { return await listExternalArchive(external, pinned.cwd); } finally { await pinned.close(); }
+    }
+    const handle = await openManagedLocalFile(basePath, relativePath);
+    try { return await listExternalArchive(external, process.platform === "linux" ? "/proc/self/fd/3" : "/dev/fd/3", { fd: handle.fd }); }
+    finally { await handle.close(); }
+  }
+  throw new Error(`Unsupported archive format: ${ext}`);
+}
+
+async function listGz(
+  originalName: string,
+): Promise<ArchiveEntry[]> {
+  // .gz (non-tar) — just a single compressed file
+  const innerName = originalName.replace(/\.gz$/, "");
+  return [{ name: innerName, size: 0, isDirectory: false }];
+}

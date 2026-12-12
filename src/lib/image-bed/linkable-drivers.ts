@@ -1,4 +1,4 @@
-import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { storageDriverNames, supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
 
 /**
  * Storage drivers an image-bed image can keep its linked storage copy on. The
@@ -7,12 +7,6 @@ import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
  * node pickers offer only these drivers, so a WebDAV or File Agent node is not
  * offered (and pre-selected) for an upload that is then always refused.
  */
-export const IMAGE_LINKABLE_STORAGE_DRIVERS = Object.values(storageDriverCapabilities)
-  .filter(capabilities => capabilities.transport === "filesystem" || capabilities.serverBinding === "ssh")
-  .map(capabilities => capabilities.driver);
+export const IMAGE_LINKABLE_STORAGE_DRIVERS = storageDriverNames.filter(supportsLinkedStorageCopy);
 
-const linkableDrivers = new Set<string>(IMAGE_LINKABLE_STORAGE_DRIVERS);
-
-export function isImageLinkableStorageDriver(driver: string | null | undefined): boolean {
-  return driver != null && linkableDrivers.has(driver);
-}
+export { supportsLinkedStorageCopy as isImageLinkableStorageDriver };

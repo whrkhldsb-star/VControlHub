@@ -1,3 +1,4 @@
+import { serializeEntrySize } from "@/lib/storage/serialize-bigint";
 import { Prisma, type StorageDriver } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
@@ -61,7 +62,7 @@ export async function listMediaPage(input: MediaListFilters & { page?: number; p
     const page = Math.max(1, Math.min(Math.trunc(input.page ?? 1), Math.ceil(total / pageSize)));
     const media = await tx.$queryRaw<MediaRow[]>(Prisma.sql`SELECT * FROM (${visible}) v ORDER BY ${ordering}
       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}`);
-    return { media, total, page, pageSize };
+    return { media: media.map(serializeEntrySize), total, page, pageSize };
   }, { isolationLevel: "RepeatableRead" });
 }
 export async function listMediaItems(input: Parameters<typeof listMediaPage>[0] = {}) {

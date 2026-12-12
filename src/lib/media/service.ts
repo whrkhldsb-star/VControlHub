@@ -1,3 +1,4 @@
+import { serializeEntrySize } from "@/lib/storage/serialize-bigint";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { visibleMediaQuery, type MediaListFilters } from "./library-query";
@@ -457,5 +458,5 @@ export async function updateMediaTags(input: {
   }
   const item = await getMediaItem(input.id, input.session);
   if (!item) throw new NotFoundError(t("backend.media.mediaItemNotFound"));
-  return item;
+  return serializeEntrySize(item);
 }

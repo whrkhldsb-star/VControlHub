@@ -117,3 +117,9 @@ export function storageDirectoryListing(driver: string) {
 export const storageDriverNames = Object.values(storageDriverCapabilities).map(capabilities => capabilities.driver);
 export const sshBoundDrivers = storageDriverNames.filter(driver => storageDriverCapabilities[driver].serverBinding === "ssh");
 export const fileShareDrivers = storageDriverNames.filter(driver => storageDriverCapabilities[driver].serverBinding === "file-share");
+
+/** Linked copies require a local inode or an SSH-backed path with a verifiable generation. */
+export function supportsLinkedStorageCopy(driver: string | null | undefined): boolean {
+  const capabilities = findStorageDriverCapabilities(driver);
+  return capabilities?.transport === "filesystem" || capabilities?.serverBinding === "ssh";
+}

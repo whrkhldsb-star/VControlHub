@@ -1,3 +1,4 @@
+import { storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import path from "node:path";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
     const normalized = normalizeStorageRelativePath(query.path);
     if (!normalized.ok) throw new ValidationError(normalized.reason);
     const node = await getStorageFileNode(query.nodeId, session);
-    if (!node || (node.driver !== "WEBDAV" && node.driver !== "AGENT")) throw new NotFoundError(apiCopy("apiCopy.webdav.node.not.found.ac1b2fce"));
+    if (!node || storageDirectoryListing(node.driver) !== "remote-client") throw new NotFoundError(apiCopy("apiCopy.webdav.node.not.found.ac1b2fce"));
     const access = await assertStorageAccess({ session, storageNodeId: node.id, relativePath: normalized.path, operation: "read" });
     if (!access.allowed) throw new ForbiddenError(storageAccessDeniedCopy(access.reason));
     await assertNotRecycled(node.id, normalized.path);

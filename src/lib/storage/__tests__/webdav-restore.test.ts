@@ -27,7 +27,9 @@ describe("WebDAV recycle-bin restore", () => {
     expect(mocks.update).not.toHaveBeenCalled();
   });
   it("checks the backing object with the WebDAV adapter before restoring", async () => {
-    await restoreFileEntry({ fileEntryId: row.id }, session);
+    mocks.update.mockResolvedValue({ id: row.id, size: BigInt(57) });
+    const restored = await restoreFileEntry({ fileEntryId: row.id }, session);
+    expect(restored).toEqual({ id: row.id, size: 57 });
     expect(mocks.stat).toHaveBeenCalledWith("docs/report.txt", true, true);
     expect(mocks.ssh).not.toHaveBeenCalled();
     expect(mocks.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: row.id, storageNode: { teamId: "team-a" } } }));

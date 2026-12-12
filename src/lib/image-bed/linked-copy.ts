@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities, supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
 import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { constants } from "node:fs";
@@ -23,7 +24,7 @@ type LinkedImage = { id: string; teamId: string | null; createdAt: Date; sizeByt
 
 /** SFTP attributes alone cannot distinguish two same-byte files created within one second. */
 async function linkedVersion(node: StorageFileNode, relativePath: string, expected?: string | null) {
-  if (node.driver === "LOCAL") {
+  if (findStorageDriverCapabilities(node.driver)?.transport === "filesystem") {
     const version = await localPathVersion(node.basePath, relativePath);
     return version ? `linked-local:${version}` : null;
   }
@@ -35,7 +36,7 @@ export async function publishLinkedCopy(node: StorageFileNode, relativePath: str
   const stage = path.posix.join(path.posix.dirname(relativePath), `.vch-upload-${randomUUID()}.tmp`);
   let staged = false;
   try {
-    if (node.driver === "LOCAL") {
+    if (findStorageDriverCapabilities(node.driver)?.transport === "filesystem") {
       const { absolutePath } = await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath: stage });
       const destination = await resolveManagedLocalEntryPath({ basePath: node.basePath, relativePath });
       await mkdir(path.dirname(absolutePath), { recursive: true });
@@ -57,9 +58,9 @@ export async function publishLinkedCopy(node: StorageFileNode, relativePath: str
 }
 
 export async function rollbackLinkedCopy(node: StorageFileNode, relativePath: string, version: string | null) {
-  if (node.driver === "LOCAL" && version?.startsWith("linked-local:")) {
+  if (findStorageDriverCapabilities(node.driver)?.transport === "filesystem" && version?.startsWith("linked-local:")) {
     await removeLocalVersion(node.basePath, relativePath, version.slice("linked-local:".length));
-  } else if (node.driver === "SFTP" && version && await linkedVersion(node, relativePath, version) === version) {
+  } else if (findStorageDriverCapabilities(node.driver)?.serverBinding === "ssh" && version && await linkedVersion(node, relativePath, version) === version) {
     const held = path.posix.join(path.posix.dirname(relativePath), `.vch-backup-${randomUUID()}`);
     await moveBackingObject({ storageNode: node, oldRelativePath: relativePath, newRelativePath: held });
     if (await linkedVersion(node, held, version) === version) {
@@ -93,7 +94,7 @@ async function isImageCopy(storageNode: StorageFileNode, relativePath: string, i
   if (!staged || staged.isDirectory || staged.size !== image.sizeBytes) return false;
   const source = await streamStorageFile(storageNode, relativePath);
   // ssh2 sends a final CLOSE request after EOF. Disconnecting at EOF leaves its callback with no reply.
-  const remoteStream = storageNode.driver === "SFTP" && source.stream instanceof Readable ? source.stream : null;
+  const remoteStream = findStorageDriverCapabilities(storageNode.driver)?.serverBinding === "ssh" && source.stream instanceof Readable ? source.stream : null;
   const closed = remoteStream ? once(remoteStream, "close") : null;
   void closed?.catch(() => {}); // A read error can arrive before the iterator finishes.
   try {
@@ -136,7 +137,7 @@ async function removeLockedCopy(
   const original = await statBackingObject({ storageNode, relativePath: image.relativePath });
   if (original && (original.isDirectory || original.size !== image.sizeBytes)) return false;
   const version = entry.storageVersion;
-  if (original && (!version?.startsWith(storageNode.driver === "LOCAL" ? "linked-local:" : "linked-sftp:") ||
+  if (original && (!version?.startsWith(findStorageDriverCapabilities(storageNode.driver)?.transport === "filesystem" ? "linked-local:" : "linked-sftp:") ||
       await linkedVersion(storageNode, image.relativePath, version) !== version)) return false;
   let stagedPath: string | undefined;
   if (original) {
@@ -200,7 +201,7 @@ export async function removeOwnedLinkedCopies(
     try {
       unlock = await lockStorageFileOverwrite(image.storageNodeId, image.relativePath);
       const storageNode = await loadNode(image.storageNodeId, session);
-      if (storageNode && storageNode.teamId === image.teamId && (storageNode.driver === "LOCAL" || storageNode.driver === "SFTP") &&
+      if (storageNode && storageNode.teamId === image.teamId && supportsLinkedStorageCopy(storageNode.driver) &&
           await removeLockedCopy(storageNode, image, session)) removed.push(image.id);
       else failed.push(image.id);
     } catch (error) {

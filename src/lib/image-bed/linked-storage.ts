@@ -1,3 +1,4 @@
+import { serializeEntrySize } from "@/lib/storage/serialize-bigint";
 import path from "node:path";
 import type { Prisma } from "@prisma/client";
 
@@ -26,7 +27,7 @@ export async function indexLinkedStorageImage(input: {
   };
 
   // Atomic on @@unique([storageNodeId, relativePath]) — avoids concurrent create P2002 races.
-  return db.fileEntry.upsert({
+  const entry = await db.fileEntry.upsert({
     where: {
       storageNodeId_relativePath: {
         storageNodeId: input.storageNodeId,
@@ -41,4 +42,5 @@ export async function indexLinkedStorageImage(input: {
     },
     update: data,
   });
+  return serializeEntrySize(entry);
 }

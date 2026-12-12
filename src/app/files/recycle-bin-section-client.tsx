@@ -25,7 +25,7 @@ export type DeletedEntryProp = {
   name: string;
   entryType: string;
   relativePath: string;
-  size: number | bigint | null;
+  size: number | string | bigint | null;
   mimeType?: string | null;
   /** When it went to the recycle bin (the entry's last change). */
   deletedAt?: string | Date | null;
@@ -218,7 +218,7 @@ export function RecycleBinSectionClient({ deletedEntries, canDelete, onRefresh, 
     </div>
   ) : <span className="text-xs text-[var(--text-muted)]">{t("recycleBinSection.noPermission")}</span>;
   const typeLabel = (entry: DeletedEntryProp) => t(entry.entryType === "DIRECTORY" ? "recycleBinSection.entryType.directory" : "recycleBinSection.entryType.file");
-  const sizeLabel = (entry: DeletedEntryProp) => entry.entryType === "DIRECTORY" ? "—" : formatBytes(typeof entry.size === "bigint" ? Number(entry.size) : entry.size);
+  const sizeLabel = (entry: DeletedEntryProp) => entry.entryType === "DIRECTORY" ? "—" : formatBytes(entry.size);
   const deletedLabel = (entry: DeletedEntryProp) => formatEntryTime(entry.deletedAt ?? null, locale);
   const location = (entry: DeletedEntryProp) => [entry.storageNodeName, `/${entry.relativePath}`].filter(Boolean).join(" · ");
   const contents = (entry: DeletedEntryProp) => entry.entryType === "DIRECTORY" && entry.childCount

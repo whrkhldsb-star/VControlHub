@@ -175,8 +175,9 @@ export async function openChunkedUpload(target: UploadTarget): Promise<Upload> {
   return upload;
 }
 
-function chunkProgress({ session, resumed }: Upload, received: Iterable<number>, completed = false): ChunkedUploadProgress {
-  const { totalChunks, chunkSize, totalSize: totalBytes } = session;
+function chunkProgress({ session, resumed, target }: Upload, received: Iterable<number>, completed = false): ChunkedUploadProgress {
+  const { totalChunks, chunkSize } = session;
+  const totalBytes = target.file.size;
   const receivedChunks = [...received].sort((a, b) => a - b);
   const bytesUploaded = completed ? totalBytes : receivedChunks.reduce(
     (bytes, index) => bytes + Math.min(chunkSize, Math.max(0, totalBytes - index * chunkSize)), 0,

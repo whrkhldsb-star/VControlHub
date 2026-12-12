@@ -51,7 +51,7 @@ export interface MediaUploadSessionView {
 	id: string;
 	filename: string;
 	mimeType: string;
-	totalSize: number;
+	totalSize: number | string;
 	chunkSize: number;
 	totalChunks: number;
 	/** Indices that have been received (sorted ascending, deduped). */

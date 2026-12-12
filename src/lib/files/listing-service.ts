@@ -1,3 +1,4 @@
+import { serializeBigInt } from "@/lib/storage/serialize-bigint";
 import { assertNotRecycled } from "@/lib/storage/archive-access";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
@@ -214,7 +215,7 @@ export async function getFilesListing(
         entryType: entry.entryType,
         mimeType: entry.mimeType,
         relativePath: entry.relativePath,
-        sizeBytes: entry.size == null ? null : Number(entry.size),
+        sizeBytes: serializeBigInt(entry.size),
         sizeLabel: entry.sizeLabel,
         previewable: entry.previewable,
         localEditable: entry.localEditable,

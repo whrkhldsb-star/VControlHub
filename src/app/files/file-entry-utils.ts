@@ -37,7 +37,7 @@ export type FileProp = {
   entryType: string;
   mimeType?: string | null;
   relativePath: string;
-  sizeBytes?: number | null;
+  sizeBytes?: number | string | null;
   sizeLabel: string;
   previewable: boolean;
   localEditable?: boolean;

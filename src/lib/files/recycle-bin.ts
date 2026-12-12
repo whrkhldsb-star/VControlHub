@@ -1,3 +1,4 @@
+import { serializeBigInt } from "@/lib/storage/serialize-bigint";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { rawTeamScope, storageNodeTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
@@ -117,6 +118,7 @@ export async function getRecycleBinPage(session: TeamSession, query: RecycleBinQ
         ORDER BY n.name ASC, n.id ASC`);
       const entries = rows.map(({ updatedAt, storageNode, ...entry }) => ({
         ...entry,
+        size: serializeBigInt(entry.size),
         deletedAt: updatedAt,
         storageNodeName: storageNode.name,
         ...(childCounts.has(entry.id) ? { childCount: childCounts.get(entry.id) } : {}),

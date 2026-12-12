@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { openManagedLocalFile } from "@/lib/storage/open-local-file";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { getServerLocale } from "@/lib/i18n/translations";
@@ -145,7 +146,8 @@ export async function GET(
         });
       }
 
-      if (node.driver === "LOCAL") {
+      const transport = findStorageDriverCapabilities(node.driver)?.transport;
+      if (transport === "filesystem") {
         let handle: Awaited<ReturnType<typeof openManagedLocalFile>> | undefined;
         let streamed = false;
         try {
@@ -197,7 +199,7 @@ export async function GET(
         }
       }
 
-      if (node.driver === "WEBDAV" || node.driver === "AGENT") {
+      if (transport === "webdav" || transport === "file-agent") {
         const client = createRemoteStorageClient(node);
         const entry = await client.stat(normalizedRelative.path);
         if (!entry || entry.isDirectory) return apiError({ code: "NOT_FOUND", message: apiCopy("apiCopy.file.not.found.or.temporarily.cannot.be.read.3cc644d2"), status: 404 });
@@ -207,7 +209,7 @@ export async function GET(
         return storageStreamResponse({ stream, range, contentType: item.mimeType, fileName: item.name, fileSize: entry.size, download });
       }
 
-      if (node.driver !== "SFTP") {
+      if (transport !== "ssh") {
         return apiError({
           code: "VALIDATION_FAILED",
           message: apiCopy("apiCopy.this.storage.node.does.not.support.media.streaming.48198857"),

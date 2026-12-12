@@ -174,6 +174,17 @@ describe("media service", () => {
     ]);
   });
 
+  it("returns JSON-safe media sizes without losing large byte counts", async () => {
+    mockPrisma.$queryRaw.mockResolvedValueOnce([{ total: 3 }]).mockResolvedValueOnce([
+      { id: "unknown", size: null },
+      { id: "small", size: BigInt(42) },
+      { id: "large", size: BigInt("9007199254740993") },
+    ]);
+    const items = await listMediaItems();
+    expect(items.map(item => item.size)).toEqual([null, 42, "9007199254740993"]);
+    expect(JSON.parse(JSON.stringify(items))).toEqual(items);
+  });
+
   it("uses the same bound search, path and tag filters for counts and page rows", async () => {
     await listMediaItems({ mediaType: "image", q: "summer", favorite: true, tag: "cover" });
     expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(2);

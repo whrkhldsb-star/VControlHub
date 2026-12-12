@@ -13,7 +13,7 @@ import { teamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { readDirectoryIndex, type DirectoryIndexEntry } from "./directory-index";
 import { keptIndexOfEmptyRoot, REVIVED_TOMBSTONE_DATA, removeEmptyTombstones, removeMissingIndexRows, reviveTombstoneWhere, shouldReviveTombstone } from "./sync-reconcile";
-import { guessMimeType } from "@/lib/image-bed/constants";
+import { guessMimeType } from "@/lib/storage/mime-inference";
 import {
   expandStorageBasePath,
   hasCaseInsensitiveLocalPaths,

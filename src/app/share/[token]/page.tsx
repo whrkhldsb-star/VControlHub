@@ -1,3 +1,4 @@
+import { storageDirectoryListing } from "@/lib/storage/drivers/capabilities";
 import Link from "next/link";
 import { AlertTriangle, Download, Eye, File, Folder, LinkIcon } from "@/components/icons";
 
@@ -222,7 +223,7 @@ export default async function SharePage({
                     <h2 className="ui-title-section">{t(isPreviewOnly ? "sharePage.filesTitle" : "sharePage.downloadable", locale)}</h2>
                     <span className="text-xs text-[var(--text-muted)]">{t("sharePage.maxIndexed", locale, { max: SHARE_DIRECTORY_LIST_LIMIT })}</span>
                   </div>
-                  {!share.locked && !isPreviewOnly && (share.storageNode.driver !== "WEBDAV" && share.storageNode.driver !== "AGENT") && (
+                  {!share.locked && !isPreviewOnly && storageDirectoryListing(share.storageNode.driver) !== "remote-client" && (
                     <ShareDownloadLink
                       href={`/api/share/${encodeURIComponent(token)}?archive=1`}
                       token={token}

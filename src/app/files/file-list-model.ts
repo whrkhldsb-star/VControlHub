@@ -95,7 +95,7 @@ function compareFiles(a: FileProp, b: FileProp, sortKey: FileListSortKey) {
 		case "name":
 			return a.name.localeCompare(b.name);
 		case "size":
-			return (a.sizeBytes ?? -1) - (b.sizeBytes ?? -1);
+			return Number(BigInt(a.sizeBytes ?? -1) - BigInt(b.sizeBytes ?? -1));
 		case "source":
 			return a.storageNodeName.localeCompare(b.storageNodeName);
 		case "updated":

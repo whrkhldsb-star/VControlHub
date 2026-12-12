@@ -71,6 +71,17 @@ describe("file-list-model", () => {
 		expect(files.map((file) => file.id)).toEqual(["small", "large"]);
 	});
 
+	it("orders adjacent decimal sizes above the safe integer limit exactly", () => {
+		const files = [
+			{ ...baseFile, sizeBytes: "9007199254740993" },
+			{ ...baseFile, sizeBytes: "9007199254740992" },
+			baseFile,
+		];
+		expect(sortFiles(files, "size", "asc").map((file) => file.sizeBytes)).toEqual([
+			10, "9007199254740992", "9007199254740993",
+		]);
+	});
+
 	it("sorts folders by display name and preserves non-name source ordering", () => {
 		const folders: FolderProp[] = [
 			{ ...baseFolder, name: "z", displayName: "Z 文件夹" },

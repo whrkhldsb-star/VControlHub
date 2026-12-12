@@ -130,3 +130,25 @@ export const filePreferencesQuerySchema = z.object({
   fileEntryId: z.string().max(128).optional(),
   cursor: z.string().max(128).optional(),
 });
+
+export const extractFilesBodySchema = z
+  .object({
+    storageNodeId: z.string().min(1).optional(),
+    // Client archive preview posts nodeId (alias of storageNodeId)
+    nodeId: z.string().min(1).optional(),
+    serverId: z.string().min(1).optional(),
+    remotePath: z.string().min(1).optional(),
+    // Client archive preview posts relativePath (alias of remotePath)
+    relativePath: z.string().min(1).optional(),
+    targetDir: z.string().optional(),
+    driver: z.string().optional(),
+    name: z.string().optional(),
+  })
+  .refine((value) => value.storageNodeId || value.nodeId || value.serverId, {
+    message: "Missing storageNodeId",
+    path: ["storageNodeId"],
+  })
+  .refine((value) => value.remotePath || value.relativePath, {
+    message: "Missing remotePath",
+    path: ["remotePath"],
+  });

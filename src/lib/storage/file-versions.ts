@@ -1,12 +1,11 @@
+import { serializeBigInt } from "@/lib/storage/serialize-bigint";
 import { assertNotRecycled } from "./archive-access";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { config } from "@/lib/config/env";
 import { readPersistedRuntimeSettingNumber } from "@/lib/settings/runtime";
 
 /**
- * File version history — control-plane snapshots for ordinary files.
- *
- * Design:
+ * File version history for managed storage.
  * - Snapshots are taken BEFORE overwrite (upload replace / text edit / restore).
  * - Blob bytes live under FILE_VERSION_DIR (default /var/lib/vcontrolhub/file-versions).
  * - Metadata in FileVersion; retention keeps latest N versions per file.
@@ -66,7 +65,7 @@ export type FileVersionView = {
   name: string;
   relativePath: string;
   mimeType: string | null;
-  sizeBytes: number;
+  sizeBytes: number | string;
   checksumSha256: string;
   reason: FileVersionReason;
   note: string | null;
@@ -108,7 +107,7 @@ function toView(row: {
     name: row.name,
     relativePath: row.relativePath,
     mimeType: row.mimeType,
-    sizeBytes: Number(row.sizeBytes),
+    sizeBytes: serializeBigInt(row.sizeBytes),
     checksumSha256: row.checksumSha256,
     reason: row.reason,
     note: row.note,

@@ -5,10 +5,7 @@
  * complete / cancel / sweep expired. Chunks live in
  * uploadTmpDir()/<sessionId>/chunk-N (see @/lib/runtime/work-dirs).
  *
- * Image processing (sharp / thumbnail / webp / avif + ImageUpload row
- * creation) is the API route's job — this service exposes
- * `assembleMediaUploadChunks()` to give the route the assembled Buffer,
- * and `completeMediaUploadSession()` to flip status to COMPLETED.
+ * The image bed processes the assembled bytes and commits the image and session together.
  */
 import * as crypto from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
@@ -30,12 +27,13 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { logError } from "@/lib/logging";
 import { uploadTmpDir } from "@/lib/runtime/work-dirs";
+import { serializeBigInt } from "@/lib/storage/serialize-bigint";
 import { getStorageFileNode } from "@/lib/storage/file-content";
 import { captureUploadTarget, type UploadTarget } from "@/lib/storage/upload-target";
 import { assertStorageAccess } from "@/lib/storage/access-control";
 import { activeCustomerTeamWhere } from "@/lib/auth/team-scope";
 import { storageAccessDeniedCopy } from "@/lib/storage/access-denied";
-import { isImageLinkableStorageDriver } from "@/lib/image-bed/linkable-drivers";
+import { supportsLinkedStorageCopy } from "@/lib/storage/drivers/capabilities";
 import { t } from "@/lib/i18n/service-translations";
 
 import {
@@ -162,7 +160,7 @@ function toView(row: {
 		id: row.id,
 		filename: row.filename,
 		mimeType: row.mimeType,
-		totalSize: Number(row.totalSize),
+		totalSize: serializeBigInt(row.totalSize),
 		chunkSize: row.chunkSize,
 		totalChunks: row.totalChunks,
 		receivedChunks: received,
@@ -225,7 +223,7 @@ export async function initMediaUploadSession(
 			}
 			// The image completion route keeps its storage copy on LOCAL/SFTP only. Refused there, the whole file
 			// had already been sent in chunks; refuse before the first one.
-			if (input.imageDestination && !isImageLinkableStorageDriver(linkedNode.driver)) {
+			if (input.imageDestination && !supportsLinkedStorageCopy(linkedNode.driver)) {
 				throw new MediaUploadError("storage_upload_not_supported", t("backend.storage.uploadNotSupported"));
 			}
 			effectiveTeamId = linkedNode.teamId ?? effectiveTeamId;

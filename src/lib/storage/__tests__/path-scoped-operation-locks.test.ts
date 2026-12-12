@@ -93,8 +93,9 @@ describe("S3-P2-2: one long copy no longer blocks every other change on its node
     for (const file of [
       "src/lib/files/copy-operation.ts",
       "src/lib/files/delete-operation.ts",
-      "src/app/storage/actions-directories.ts",
-      "src/app/storage/actions-file-entries.ts",
+      "src/lib/files/create-folder.ts",
+      "src/lib/files/rename-operation.ts",
+      "src/lib/files/recycle-operations.ts",
       "src/lib/storage/mutation-lock.ts",
     ]) {
       const text = source(file);

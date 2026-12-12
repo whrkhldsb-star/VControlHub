@@ -17,7 +17,7 @@ const { agentCommand, sftpLstatMock, sftpReadStreamMock, sftpWriteFileMock, sftp
 	return { agentCommand: vi.fn(), sftpLstatMock: vi.fn(), sftpReadStreamMock, sftpWriteFileMock, sftpUnlinkMock, connectMock, sftpStatMock, sftpMkdirMock };
 });
 
-vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: agentCommand }));
+vi.mock("@/lib/ssh/agent-transport", () => ({ executeAgentCommand: agentCommand }));
 
 // No symlinks on the mocked host: physical path == lexical path.
 vi.mock("@/lib/ssh/client", async (importOriginal) => ({

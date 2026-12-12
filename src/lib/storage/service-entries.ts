@@ -1,3 +1,4 @@
+import { serializeBigInt, serializeEntrySize } from "@/lib/storage/serialize-bigint";
 import { isCaseInsensitiveStorageNode, resolveStoragePathWithinBase } from "./path-utils";
 import { storageDriverCapabilities } from "./drivers/capabilities";
 import { isMissingBackingObjectError } from "./fs-backend";
@@ -162,12 +163,6 @@ function buildPaginationArgs(options: { take?: number; skip?: number; cursor?: s
   return paginationArgs;
 }
 
-/**
- * Field-identical summary prefix shared by the list and deleted-list row
- * mappers (TR: two verbatim copies). Generic so each caller's distinct
- * storageNode include shape flows through unchanged; the explicit return type
- * keeps T["storageNode"] deferred instead of widening to unknown.
- */
 function toEntrySummary<
   T extends {
     id: string;
@@ -190,7 +185,7 @@ function toEntrySummary<
   name: T["name"];
   entryType: T["entryType"];
   mimeType: T["mimeType"];
-  size: T["size"];
+  size: number | string | null;
   checksumSha256: T["checksumSha256"];
   relativePath: T["relativePath"];
   parentId: T["parentId"];
@@ -205,7 +200,7 @@ function toEntrySummary<
     name: entry.name,
     entryType: entry.entryType,
     mimeType: entry.mimeType,
-    size: entry.size,
+    size: serializeBigInt(entry.size),
     checksumSha256: entry.checksumSha256,
     relativePath: entry.relativePath,
     parentId: entry.parentId,
@@ -244,7 +239,7 @@ export async function createFileEntry(input: CreateFileEntryInput) {
 
   await assertNotRecycled(payload.storageNodeId, payload.relativePath, "write");
   try {
-    return await prisma.fileEntry.create({
+    const entry = await prisma.fileEntry.create({
       data: {
         storageNodeId: payload.storageNodeId,
         name: payload.name,
@@ -256,6 +251,7 @@ export async function createFileEntry(input: CreateFileEntryInput) {
         parentId: payload.parentId,
       },
     });
+    return serializeEntrySize(entry);
   } catch (error) {
     // Concurrent first-time create: unique ([storageNodeId, relativePath]) loser → re-enter update path.
     if (isUniqueViolation(error)) {
@@ -474,14 +470,15 @@ export async function restoreFileEntry(
         }
         const restored = await tx.fileEntry.findUniqueOrThrow({ where: { id: current.id } });
         capacity.assertHeld();
-        return restored;
+        return serializeEntrySize(restored);
       }, { timeout: 60_000 });
     }
     capacity.assertHeld();
-    return await prisma.fileEntry.update({
+    const restored = await prisma.fileEntry.update({
       where: { ...restoreWhere, id: current.id, relativePath: current.relativePath, updatedAt: current.updatedAt },
       data: { ...data, ...measured.get(current.id) },
     });
+    return serializeEntrySize(restored);
   } finally {
     await releaseStorageQuotaGuard(capacity);
   }

@@ -1,3 +1,4 @@
+import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import { apiCopy } from "@/lib/i18n/api-copy";
 import { NextResponse } from "next/server";
@@ -38,14 +39,14 @@ export async function GET(request: Request) {
       const nodes = storageNodes
         .filter((node) => !driverFilter || node.driver === driverFilter)
         .filter((node) =>
-          node.driver !== "SFTP" || Boolean(node.serverId || node.server || node.host),
+          findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh" || Boolean(node.serverId || node.server || node.host),
         )
         .map((node) => ({
           id: node.id,
           name: node.name,
           driver: node.driver,
           ...(manage ? { basePath: node.basePath } : {}),
-          ...(manage && node.driver === "SFTP"
+          ...(manage && findStorageDriverCapabilities(node.driver)?.serverBinding === "ssh"
             ? {
                 serverId: node.serverId ?? null,
                 serverName: node.server?.name ?? null,

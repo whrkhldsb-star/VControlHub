@@ -52,7 +52,7 @@ vi.mock("@/lib/command/visibility", async (original) => ({
 }));
 
 import { handleLocalStorageGet } from "@/app/api/storage/local/route-get";
-import { getAuditEvidenceChain } from "@/lib/audit/chain-service";
+import { getAuditEvidenceChain } from "@/lib/composition/audit-chain";
 import { type SessionPayload } from "@/lib/auth/session";
 import { assertStorageAccess, getStorageAccessCapabilities } from "@/lib/storage/access-control";
 import { listStorageNodes } from "@/lib/storage/service-nodes";

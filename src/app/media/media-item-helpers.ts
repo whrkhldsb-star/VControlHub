@@ -15,7 +15,7 @@ export interface MediaItem {
   name: string;
   relativePath: string;
   mediaType: string;
-  size: bigint | number | null;
+  size: bigint | number | string | null;
   favorite: boolean;
   tags: string[];
   mimeType: string;
@@ -50,7 +50,7 @@ export function createStorageEntry(item: MediaItem, t: MediaTFn) {
     entryType: "FILE",
     mimeType: item.mimeType,
     relativePath: item.relativePath,
-    sizeBytes: item.size == null ? null : Number(item.size),
+    sizeBytes: typeof item.size === "bigint" ? item.size.toString() : item.size,
     sizeLabel: formatBytes(item.size, { fallback: t("mediaItemCard.unknown") }),
     previewable: true,
     directAccessMode: isDirectAccess ? "direct-url" : "managed-download",
