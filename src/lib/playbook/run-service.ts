@@ -1,5 +1,4 @@
 import { Prisma } from "@prisma/client";
-import { canAlertRuleTargetTeam } from "@/lib/alert/rule-scope";
 import { auditUserAction } from "@/lib/audit/service";
 import { liveCustomerRowsWhere, playbookTeamWhere, rawActiveCustomerScope, type TeamSession } from "@/lib/auth/team-scope";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
@@ -7,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { toJsonValue } from "@/lib/db/json";
 import { BusinessError, ConflictError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
+import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 import { getPlaybookDefinition, mayReadCommandSteps, narrowPlaybook } from "./definition-queries";
 import { queuePlaybookRunWithClient } from "./run-queue";
 import { assertPlaybookCommandStepsInScope } from "./step-scope";

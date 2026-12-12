@@ -1,6 +1,6 @@
 import { JobStatus, Prisma } from "@prisma/client";
+import { canAlertRuleTargetTeam } from "@/lib/monitoring";
 import { checkSamplingClaim } from "@/lib/monitoring/sampling-claim";
-
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
@@ -17,7 +17,6 @@ import { isGlobalTeamManager, liveCustomerRowsWhere } from "@/lib/auth/team-scop
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
-import { canAlertRuleTargetTeam } from "@/lib/alert/rule-scope";
 import { projectPlaybookJobMessage, redactLegacyPlaybookMessages } from "./legacy-messages";
 import { reconcileTerminalPlaybookJobs } from "./service";
 import { executePlaybookChain } from "./executor";

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { FileOperationUncertainError } from "@/lib/files/operation-schema";
+import { FileOperationUncertainError } from "./operation-result";
 import { UploadOutcomeUnknownError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { readBackingObject, statBackingObject, type StorageNodeWithCredentials } from "./fs-backend";

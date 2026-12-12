@@ -18,12 +18,16 @@ import { writeStorageFileFromLocalPath, type StorageFileNode } from "../file-con
 type Done = (error?: Error | null) => void;
 const destination = "/root/file";
 const files = new Map<string, string>();
-const unsupported = Object.assign(new Error("Operation unsupported"), { code: 8 });
+class SftpStatusError extends Error {
+  constructor(readonly code: number) { super("SFTP request failed"); }
+}
+
 const sftp = {
+  _extensions: {} as Record<string, string>,
   stat: (_path: string, done: Done) => done(null),
   lstat: (name: string, done: (err: Error | null, attrs?: { isFile(): boolean }) => void) => {
     if (files.has(name)) done(null, { isFile: () => true });
-    else done(Object.assign(new Error("missing"), { code: 2 }));
+    else done(new SftpStatusError(2));
   },
   createWriteStream(name: string) {
     const chunks: Buffer[] = [];
@@ -32,7 +36,7 @@ const sftp = {
       final(done) { files.set(name, Buffer.concat(chunks).toString()); done(); },
     });
   },
-  ext_openssh_rename: vi.fn((_from: string, _to: string, done: Done) => done(unsupported)),
+  ext_openssh_rename: vi.fn((_from: string, _to: string, done: Done) => done(new SftpStatusError(8))),
   rename: vi.fn(),
   unlink: vi.fn((name: string, done: Done) => { files.delete(name); done(); }),
 };
@@ -56,6 +60,7 @@ beforeEach(async () => {
     sftp(done: (err: null, channel: typeof sftp) => void) { done(null, sftp); },
     end() {},
   });
+  sftp._extensions = { "posix-rename@openssh.com": "1" };
   sftp.rename.mockImplementation(renameExclusive);
 });
 afterEach(async () => { await rm(root, { recursive: true, force: true }); });
@@ -85,15 +90,34 @@ it.each([false, true])("checks ownership after SFTP staging before rename (overw
   expect([...files]).toEqual(overwrite ? [[destination, "old"]] : []);
 });
 
-it.each(["callback", "synchronous throw"])("moves the old target to a backup for unsupported extension (%s)", async mode => {
+it.each(["unsupported status", "unadvertised"])("moves the old target to a backup for unsupported extension (%s)", async mode => {
   files.set(destination, "old");
-  if (mode === "synchronous throw") {
-    sftp.ext_openssh_rename.mockImplementationOnce(() => { throw new Error("Server does not support this extended request"); });
-  }
+  if (mode === "unadvertised") sftp._extensions = {};
   await publish();
+  expect(sftp.ext_openssh_rename).toHaveBeenCalledTimes(mode === "unadvertised" ? 0 : 1);
   expect([...files]).toEqual([[destination, "new"]]);
   expect(sftp.rename).toHaveBeenNthCalledWith(1, destination, expect.stringContaining(".vch-backup-"), expect.any(Function));
   expect(sftp.unlink).not.toHaveBeenCalledWith(destination, expect.anything());
+});
+
+it("uses the advertised POSIX rename without a backup when it succeeds", async () => {
+  files.set(destination, "old");
+  sftp.ext_openssh_rename.mockImplementationOnce((from, to, done) => {
+    files.set(to, files.get(from)!);
+    files.delete(from);
+    done();
+  });
+  await publish();
+  expect([...files]).toEqual([[destination, "new"]]);
+  expect(sftp.rename).not.toHaveBeenCalled();
+});
+
+it.each([new SftpStatusError(3), new Error("unsupported local state")])("propagates other rename errors without moving the target", async error => {
+  files.set(destination, "old");
+  sftp.ext_openssh_rename.mockImplementationOnce((_from, _to, done) => done(error));
+  await expect(publish()).rejects.toBe(error);
+  expect(sftp.rename).not.toHaveBeenCalled();
+  expect([...files]).toEqual([[destination, "old"]]);
 });
 
 it.each(["backup", "publish"])("keeps the old bytes on %s rename failure", async phase => {

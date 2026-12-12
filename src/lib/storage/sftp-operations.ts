@@ -16,16 +16,15 @@ import {
   normalizeRemoteRelativePath,
   toClientStorageError,
 } from "@/lib/storage/remote-path";
-import { outsideDeleteBatchWhere } from "@/lib/files/recycle-bin";
+import { outsideDeleteBatchWhere } from "./path-filter";
 import { lockStorageWrite } from "@/lib/storage/mutation-lock";
 import { createLogger } from "@/lib/logging";
 import { type SftpOpsBody } from "@/lib/storage/schema";
 import { ConflictError, ForbiddenError, ValidationError, isAppError } from "@/lib/errors";
-import { FileOperationUncertainError } from "@/lib/files/operation-schema";
 import { t } from "@/lib/i18n/service-translations";
-import { findAffectedShareIds } from "@/lib/files/delete-operation";
-import { storageResult } from "@/lib/storage/operation-result";
-import { DIRECTORY_CHILD_REWRITE_LIMIT, sftpPathEquals } from "@/lib/files/sftp-index";
+import { findAffectedShareIds } from "./share-paths";
+import { FileOperationUncertainError, storageResult } from "@/lib/storage/operation-result";
+import { DIRECTORY_CHILD_REWRITE_LIMIT, sftpPathEquals } from "./sftp-index";
 import { renameSftpFile } from "@/lib/storage/sftp-rename";
 import { readSftpFile, writeSftpFile } from "@/lib/storage/sftp-editor";
 

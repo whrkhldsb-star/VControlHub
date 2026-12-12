@@ -1,9 +1,8 @@
-import { queryFolderCounts } from "@/lib/files/listing-query";
 import { getReadableStorageScope } from "./readable-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { listFileEntries, listDeletedFileEntries } from "./service-entries";
 import { listStorageNodes } from "./service-nodes";
-import { getFileIndexStatistics } from "./service-statistics";
+import { getFileIndexStatistics, queryFolderCounts } from "./service-statistics";
 import { storageDriverCapabilities, type StorageDriverName } from "./drivers/capabilities";
 
 type TeamSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;

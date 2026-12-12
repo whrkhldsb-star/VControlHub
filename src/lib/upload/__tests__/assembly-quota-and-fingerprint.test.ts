@@ -29,7 +29,7 @@ vi.mock("@/lib/storage/fs-backend", async original => ({ ...await original<typeo
 vi.mock("@/lib/storage/remote-containment", () => ({ resolveStorageRemotePath: async (_node: unknown, path: string) => ({ remotePath: path }) }));
 vi.mock("@/lib/storage/agent-file-queue", () => ({ getFileChannel: () => ({ id: "share" }), callFileAgent: m.agent }));
 vi.mock("@/lib/ssh/client", async original => ({ ...await original<typeof import("@/lib/ssh/client")>(), execRemoteCommand: m.remote, statRemoteEntry: m.remoteStat }));
-vi.mock("@/lib/upload/limits", async original => ({ ...await original<typeof import("@/lib/upload/limits")>(), freeBytesOn: m.free }));
+vi.mock("@/lib/storage/upload-limits", async original => ({ ...await original<typeof import("@/lib/storage/upload-limits")>(), freeBytesOn: m.free }));
 vi.mock("@/lib/crypto/service", async original => ({ ...await original<typeof import("@/lib/crypto/service")>(), encrypt: () => "encrypted-cleanup" }));
 import { appendMediaUploadChunk, cleanupMediaUploadTempDir, reserveUploadAssembly } from "@/lib/upload/service";
 import { UPLOAD_DISK_RESERVE_BYTES } from "@/lib/upload/limits";

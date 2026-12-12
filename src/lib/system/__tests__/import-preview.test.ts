@@ -62,7 +62,7 @@ const alignment = vi.hoisted(() => ({ missing: [] as string[] }));
 const stored = vi.hoisted(() => ({ settings: [] as Array<{ key: string; value: string }>, turnstile: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: { setting: { findMany: async () => stored.settings } } }));
 // Cloudflare's verdict on a Turnstile secret (see turnstile-preflight).
-vi.mock("@/lib/auth/turnstile", () => ({ checkTurnstileSecret: stored.turnstile }));
+vi.mock("@/lib/settings/turnstile-client", () => ({ checkTurnstileSecret: stored.turnstile }));
 vi.mock("../import-id-alignment", () => ({
   alignImportIds: vi.fn(async (_db: unknown, tables: unknown) => tables),
   findMissingTeamIds: vi.fn(async () => alignment.missing),

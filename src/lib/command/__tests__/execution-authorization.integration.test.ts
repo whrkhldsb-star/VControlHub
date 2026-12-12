@@ -9,7 +9,7 @@ vi.mock("@/lib/command/service-ssh", () => ({
   getCommandRuntimeConfigValues: async () => ({ executionTimeoutMs: 1000, outputLimitBytes: 4096 }),
   setPasswordExecutorMode: vi.fn(), shouldUseSsh2PasswordExecutor: () => false,
 }));
-vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: vi.fn() }));
+vi.mock("../agent-dispatch", () => ({ executeCommandWithAgent: vi.fn() }));
 vi.mock("@/lib/audit/service", () => ({ auditSystemAction: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: async () => undefined }));
 vi.mock("@/lib/ssh/ssh-key-crypto", async () => (await import("@/test/ssh-key-crypto-mock")).withStoredKeyHelpers({ decryptServerPassword: (v: string) => v, decryptSshPrivateKey: (v: string) => v }));

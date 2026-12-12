@@ -1,14 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
 
-import { auditUserAction } from "@/lib/audit/service";
+import { auditUserAction } from "./audit-log";
 import { getRateLimitStore } from "@/lib/rate-limit-store";
 import { ValidationError } from "@/lib/errors";
 import { hashPassword, verifyPassword } from "./password";
 import { validatePasswordPolicy } from "./password-policy";
 import { changePasswordSchema, loginSchema, type ChangePasswordInput, type LoginInput } from "./schema";
 import { DEFAULT_ROLE_PERMISSIONS, getPermissionsFromRoles, type Permission, type RoleKey } from "./rbac";
-import { normalizeUserPreferencesForSession, type UserPreferences } from "@/lib/settings/user-preferences";
+import type { UserPreferences } from "@/lib/settings/user-preferences";
+import { normalizeUserPreferencesForSession } from "./user-preferences";
 import { resolveSessionPermissions } from "./identity-templates";
 import { assertSessionCredentialBinding, captureSessionCredentialBinding, verifiedSessionExpiresAt, type SessionCredentialBinding, type SessionPayload } from "./session";
 import { t } from "@/lib/i18n/service-translations";

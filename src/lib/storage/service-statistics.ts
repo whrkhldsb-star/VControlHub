@@ -1,8 +1,9 @@
-import { noRecycledAncestorSql } from "./archive-access";
+import { escapeLikeLiteral } from "@/lib/db/like-pattern";
+import { noRecycledAncestorForNodes, noRecycledAncestorSql } from "./archive-access";
 import { storageStagingPathRegex } from "@/lib/storage/staging-paths";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { serializeBigInt } from "@/lib/format/bigint-json";
+import { serializeBigInt, type JsonInteger } from "@/lib/format/bigint-json";
 import { readableStorageScopeSql, type ReadableStorageScope } from "./readable-scope";
 import {
   ARCHIVE_MIME_TYPES,
@@ -90,4 +91,87 @@ export function getFileIndexStatisticsCached(
   statisticsCache.set(key, { at: now, value });
   value.catch(() => { statisticsCache.delete(key); });
   return value;
+}
+
+export async function queryFolderCounts(
+  folders: Array<{ storageNodeId: string; relativePath: string }>,
+  readable?: ReadableStorageScope | null,
+) {
+  const counts = new Map<string, { fileCount: JsonInteger; folderCount: JsonInteger }>();
+  if (!folders.length) return counts;
+  const uniqueFolders = [...new Map(folders.map((folder) => [`${folder.storageNodeId}:${folder.relativePath}`, folder])).values()];
+  const directoryExpr = Prisma.sql`("entryType" = 'DIRECTORY' OR "mimeType" = 'inode/directory') IS TRUE`;
+  // fileCount: live files anywhere below the folder; folderCount: distinct
+  // direct child directories (explicit rows or implied by deeper paths).
+  // The folders of one listing share a parent: one pass over that parent's
+  // subtree answers all of them. The old query expanded every entry of the
+  // node into all of its ancestors on every page: O(entries × depth)
+  // per request, seconds on a node with a few hundred thousand files.
+  const rootNodes = new Set<string>();
+  const groups = new Map<string, { storageNodeId: string; parent: string; children: Set<string> }>();
+  for (const folder of uniqueFolders) {
+    if (folder.relativePath === "") {
+      rootNodes.add(folder.storageNodeId);
+      continue;
+    }
+    const cut = folder.relativePath.lastIndexOf("/");
+    const parent = cut >= 0 ? folder.relativePath.slice(0, cut) : "";
+    const child = cut >= 0 ? folder.relativePath.slice(cut + 1) : folder.relativePath;
+    const key = `${folder.storageNodeId}:${parent}`;
+    const group = groups.get(key) ?? { storageNodeId: folder.storageNodeId, parent, children: new Set<string>() };
+    group.children.add(child);
+    groups.set(key, group);
+  }
+  if (rootNodes.size) {
+    // The node root: every live entry is below it; its child directories are the first path segments.
+    const rows = await prisma.$queryRaw<Array<{ storageNodeId: string; fileCount: bigint; folderCount: bigint }>>(Prisma.sql`
+      SELECT e."storageNodeId", count(*) FILTER (WHERE NOT e.directory) AS "fileCount",
+        count(DISTINCT e.child) FILTER (WHERE e.directory OR e.depth > 1) AS "folderCount"
+      FROM (
+        SELECT "storageNodeId", split_part("relativePath", '/', 1) AS child,
+          cardinality(string_to_array("relativePath", '/')) AS depth,
+          ${directoryExpr} AS directory
+        FROM file_entries e
+        WHERE "storageNodeId" IN (${Prisma.join([...rootNodes])}) AND NOT "isDeleted" AND "relativePath" <> ''
+          AND ${readableStorageScopeSql(readable)}
+          AND ${noRecycledAncestorForNodes([...rootNodes])} AND "relativePath" !~ ${storageStagingPathRegex}
+      ) e GROUP BY e."storageNodeId"
+    `);
+    for (const row of rows) counts.set(`${row.storageNodeId}:`, folderCounts(row));
+  }
+  for (const group of groups.values()) {
+    const depth = group.parent ? group.parent.split("/").length : 0;
+    const rows = await prisma.$queryRaw<Array<{ child: string; fileCount: bigint; folderCount: bigint }>>(Prisma.sql`
+      SELECT e.child,
+        count(*) FILTER (WHERE NOT e.directory) AS "fileCount",
+        count(DISTINCT e.grandchild) FILTER (WHERE e.directory OR e.depth > ${depth + 2}) AS "folderCount"
+      FROM (
+        SELECT split_part("relativePath", '/', ${depth + 1}) AS child,
+          split_part("relativePath", '/', ${depth + 2}) AS grandchild,
+          cardinality(string_to_array("relativePath", '/')) AS depth,
+          ${directoryExpr} AS directory
+        FROM file_entries e
+        WHERE "storageNodeId" = ${group.storageNodeId} AND NOT "isDeleted" AND "relativePath" <> ''
+          AND ${group.parent ? Prisma.sql`"relativePath" LIKE ${`${escapeLikeLiteral(group.parent)}/%`} ESCAPE '\\'` : Prisma.sql`TRUE`}
+          AND cardinality(string_to_array("relativePath", '/')) > ${depth + 1}
+          AND ${readableStorageScopeSql(readable)}
+          AND ${noRecycledAncestorForNodes([group.storageNodeId])} AND "relativePath" !~ ${storageStagingPathRegex}
+      ) e
+      WHERE e.child IN (${Prisma.join([...group.children])})
+      GROUP BY e.child
+    `);
+    for (const row of rows) {
+      const relativePath = group.parent ? `${group.parent}/${row.child}` : row.child;
+      counts.set(`${group.storageNodeId}:${relativePath}`, folderCounts(row));
+    }
+  }
+  for (const folder of uniqueFolders) {
+    const key = `${folder.storageNodeId}:${folder.relativePath}`;
+    if (!counts.has(key)) counts.set(key, { fileCount: 0, folderCount: 0 });
+  }
+  return counts;
+}
+
+function folderCounts(row: { fileCount: bigint; folderCount: bigint }) {
+  return { fileCount: serializeBigInt(row.fileCount), folderCount: serializeBigInt(row.folderCount) };
 }

@@ -2,7 +2,6 @@ import {
   DEFAULT_REFRESH_INTERVAL_SECONDS, normalizeRefreshIntervalSeconds,
   DEFAULT_AUTO_PROBE_INTERVAL_SEC, normalizeAutoProbeIntervalSec,
 } from "./preference-intervals";
-import { getPermissionsFromRoles, type Permission, type RoleKey } from "@/lib/auth/rbac";
 import { isRecord } from "@/lib/type-guards";
 
 export type DashboardWidgetId = (typeof DASHBOARD_WIDGET_IDS)[number];
@@ -40,7 +39,7 @@ export const DEFAULT_PAGE_OPTIONS = ["/", "/servers", "/files", "/docker", "/mon
  * Keep this mapping alongside the selectable routes so API, login and UI
  * apply the same policy when roles or saved preferences change.
  */
-export const DEFAULT_PAGE_REQUIRED_PERMISSION: Record<DefaultPageOption, Permission | null> = {
+export const DEFAULT_PAGE_REQUIRED_PERMISSION = {
   "/": null,
   "/servers": "server:read",
   "/files": "storage:read",
@@ -48,7 +47,9 @@ export const DEFAULT_PAGE_REQUIRED_PERMISSION: Record<DefaultPageOption, Permiss
   "/monitoring": "team:manage",
   "/downloads": "storage:read",
   "/ai": "ai:chat",
-};
+} as const satisfies Record<DefaultPageOption, string | null>;
+
+type DefaultPagePermission = NonNullable<(typeof DEFAULT_PAGE_REQUIRED_PERMISSION)[DefaultPageOption]>;
 
 export const defaultUserPreferences: UserPreferences = {
   defaultPage: "/",
@@ -101,7 +102,7 @@ export function normalizeUserPreferences(value: unknown): UserPreferences {
 
 /** Return only post-login destinations available to the current permission set. */
 export function getAvailableDefaultPageOptions(
-  canUsePermission: (permission: Permission) => boolean,
+  canUsePermission: (permission: DefaultPagePermission) => boolean,
 ): DefaultPageOption[] {
   return DEFAULT_PAGE_OPTIONS.filter((page) => {
     const permission = DEFAULT_PAGE_REQUIRED_PERMISSION[page];
@@ -122,39 +123,4 @@ export function normalizeUserPreferencesForAllowedDefaultPages(
   return allowedPages.includes(normalized.defaultPage)
     ? normalized
     : { ...normalized, defaultPage: defaultUserPreferences.defaultPage };
-}
-
-/** Server-side convenience wrapper for role-derived permissions. */
-export function normalizeUserPreferencesForRoles(
-  value: unknown,
-  roles: readonly RoleKey[] | undefined,
-): UserPreferences {
-  const permissions = new Set(getPermissionsFromRoles([...(roles ?? [])]));
-  return normalizeUserPreferencesForAllowedDefaultPages(
-    value,
-    getAvailableDefaultPageOptions((permission) => permissions.has(permission)),
-  );
-}
-
-/**
- * Session-aware variant. A user whose `storage:read` comes from a direct grant
- * rather than a role has that permission in `session.permissions` but not in
- * the role-derived set, so the role-only wrapper would keep resetting their
- * saved landing page (e.g. `/files`) back to the dashboard.
- */
-export function normalizeUserPreferencesForSession(
-  value: unknown,
-  session: {
-    roles: readonly RoleKey[] | undefined;
-    permissions?: readonly Permission[];
-  },
-): UserPreferences {
-  if (!session.permissions) {
-    return normalizeUserPreferencesForRoles(value, session.roles);
-  }
-  const permissions = new Set<Permission>(session.permissions);
-  return normalizeUserPreferencesForAllowedDefaultPages(
-    value,
-    getAvailableDefaultPageOptions((permission) => permissions.has(permission)),
-  );
 }

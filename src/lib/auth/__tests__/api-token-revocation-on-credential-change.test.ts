@@ -58,7 +58,7 @@ vi.mock("@/lib/security/outbound-dns", () => ({
 	resolveOutboundAddresses: mocks.resolveOutboundAddresses,
 }));
 
-vi.mock("@/lib/audit/service", () => ({
+vi.mock("@/lib/auth/audit-log", () => ({
 	auditUserAction: mocks.auditUserAction,
 	auditSystemAction: vi.fn(),
 }));

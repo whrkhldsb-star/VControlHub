@@ -1,9 +1,9 @@
 import { type ServerUptimeSnapshot } from "@prisma/client";
 
-import { serverTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
-import { canReadInternalStatus } from "@/lib/public-status/access";
+import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { appTimeZoneDateKey, shiftAppTimeZoneDay } from "@/lib/datetime/time-zone";
+import { canReadInternalStatus, type StatusSession } from "./access";
 
 export interface UptimeDay {
   date: string;
@@ -33,7 +33,7 @@ export type UptimeListOptions = {
    * When provided, list is filtered with the same teamWhere rules as server lists.
    * Omit/null fails closed with an empty list. Uptime data is tenant-scoped.
    */
-  session?: (TeamSession & { mustChangePassword?: boolean }) | null;
+  session?: StatusSession | null;
 };
 
 /**

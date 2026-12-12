@@ -57,14 +57,8 @@ vi.mock("@/lib/concurrency/advisory-lock", () => ({
   tryAcquireAdvisoryLock: vi.fn(async () => async () => undefined),
 }));
 vi.mock("@/lib/security/outbound-dns", () => ({ resolveOutboundAddresses: mocks.resolve, normalizedHostname: (h: string) => h }));
-vi.mock("@/lib/notification/email", async (original) => ({
-  ...(await original<typeof import("@/lib/notification/email")>()),
-  sendEmail: mocks.sendEmail,
-}));
-vi.mock("@/lib/notification/telegram", async (original) => ({
-  ...(await original<typeof import("@/lib/notification/telegram")>()),
-  sendTelegramMessage: mocks.sendTelegram,
-}));
+vi.mock("@/lib/settings/smtp-transport", () => ({ sendSmtpEmail: mocks.sendEmail }));
+vi.mock("@/lib/settings/telegram-transport", () => ({ sendTelegramMessage: mocks.sendTelegram }));
 
 import { renderWithI18n } from "@/lib/i18n/__tests__/test-helpers";
 import { t as serviceT } from "@/lib/i18n/service-translations";

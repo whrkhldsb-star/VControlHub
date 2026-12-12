@@ -1,8 +1,7 @@
+import { isDirectoryEntry } from "@/lib/storage/mime-constants";
 import type { SerializedTreeNodeDto, StorageDirectoryForTreeDto, StorageEntryForTreeDto } from "./dto";
 
-export function isDirectoryEntry(entry: { entryType?: string | null; mimeType?: string | null }) {
-	return entry.entryType === "DIRECTORY" || entry.mimeType === "inode/directory";
-}
+export { isDirectoryEntry };
 
 export type FileTreeNode = {
 	name: string;

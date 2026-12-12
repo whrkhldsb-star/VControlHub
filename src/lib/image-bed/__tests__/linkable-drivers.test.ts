@@ -60,8 +60,8 @@ vi.mock("@/lib/storage/access-control", () => ({
   assertStorageAccess: mocks.assertStorageAccess,
 }));
 
-vi.mock("@/lib/upload/limits", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/lib/upload/limits")>()),
+vi.mock("@/lib/storage/upload-limits", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/storage/upload-limits")>()),
   readStorageUploadMaxBytes: vi.fn(async () => 1024 * 1024 * 1024),
   freeBytesOn: vi.fn(async () => null),
 }));

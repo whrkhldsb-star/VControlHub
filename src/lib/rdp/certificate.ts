@@ -1,15 +1,11 @@
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { rdpCertificateSha256Schema } from "./protocol";
+import { rdpCertificatePinSupported, rdpCertificateSha256Schema } from "@/lib/server/rdp-profile";
+
+export { rdpCertificatePinSupported };
+
 type CertificateTarget = { rdpCertificateSha256?: string | null; rdpIgnoreCertificate?: boolean };
-/**
- * Whether this deployment attests that its guacd enforces `cert-fingerprints`
- * (RDP_EXCLUSIVE_PIN_GATEWAY=true). Stock guacd ignores the pin, so a node that
- * carries one is refused rather than connected unverified.
- */
-export function rdpCertificatePinSupported(): boolean {
- return process.env.RDP_EXCLUSIVE_PIN_GATEWAY === "true";
-}
+
 /** Deployment attestation, not automatic detection. Never enable for stock guacd. */
 export function rdpCertificateOptions(target: CertificateTarget, args?: string[]): Record<string, string> {
  const pin = rdpCertificateSha256Schema.parse(target.rdpCertificateSha256 ?? "");

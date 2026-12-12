@@ -4,9 +4,9 @@ export {
   DASHBOARD_WIDGET_IDS, DEFAULT_PAGE_OPTIONS, DEFAULT_PAGE_REQUIRED_PERMISSION,
   defaultUserPreferences, normalizeDefaultPage, normalizeUserPreferences,
   getAvailableDefaultPageOptions, normalizeUserPreferencesForAllowedDefaultPages,
-  normalizeUserPreferencesForRoles, normalizeUserPreferencesForSession,
   type DashboardWidgetId, type DefaultPageOption, type UserPreferences,
 } from "@/lib/settings/user-preferences";
+export { normalizeUserPreferencesForRoles, normalizeUserPreferencesForSession } from "@/lib/auth/user-preferences";
 
 /**
  * Widget display labels (zh) — used by the customize toolbar.

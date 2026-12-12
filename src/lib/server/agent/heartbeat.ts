@@ -1,4 +1,4 @@
-import { sampledEndpoint, type HealthEndpoint } from "@/lib/alert/sample-binding";
+import { sampledEndpoint, type HealthEndpoint } from "@/lib/monitoring";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { writeLatestMetrics } from "@/lib/public-status/latest-writer";

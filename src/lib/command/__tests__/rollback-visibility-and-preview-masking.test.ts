@@ -103,8 +103,8 @@ vi.mock("@/lib/command/approval-policy-settings", async () => {
     getApprovalPolicySettings: vi.fn(async () => policy.DEFAULT_APPROVAL_POLICIES),
   };
 });
-vi.mock("@/lib/server/availability", async (importOriginal) => ({
-  ...await importOriginal<typeof import("@/lib/server/availability")>(),
+vi.mock("../target-availability", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../target-availability")>(),
   OPERATION_TARGET_SELECT: {},
   operationTargetAvailability: () => ({ available: true, reason: null }),
 }));

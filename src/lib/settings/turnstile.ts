@@ -1,8 +1,8 @@
-import type { TurnstileConfig } from "@/lib/auth/turnstile";
+import type { TurnstileConfig } from "./turnstile-client";
 import {
 	TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING,
 	turnstileConfigRejected, turnstileSecretForWrite,
-} from "@/lib/auth/turnstile-preflight";
+} from "./turnstile-preflight";
 import { ConflictError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 

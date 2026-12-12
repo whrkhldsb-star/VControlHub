@@ -1,7 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
-import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
+import { accountSecurityAuditTeam, auditUserAction } from "./audit-log";
 import { prisma } from "@/lib/db";
 import { lockUserRow } from "./user-lock";
 import { checkSecurityChallenge } from "./security-challenge-budget";

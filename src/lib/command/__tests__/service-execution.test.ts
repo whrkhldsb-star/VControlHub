@@ -41,7 +41,7 @@ vi.mock("../service-ssh", () => ({
   setPasswordExecutorMode: vi.fn(),
   shouldUseSsh2PasswordExecutor: vi.fn(() => false),
 }));
-vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: mocks.executeCommandWithAgent }));
+vi.mock("../agent-dispatch", () => ({ executeCommandWithAgent: mocks.executeCommandWithAgent }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: mocks.assertRequesterMayExecuteCommand }));
 vi.mock("../cancellation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../cancellation")>()),

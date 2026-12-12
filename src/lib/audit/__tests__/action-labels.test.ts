@@ -85,7 +85,7 @@ function writtenActions(): Map<string, string> {
 	for (const file of collectFiles(SRC_ROOT)) {
 		const source = readFileSync(file, "utf8");
 		const name = relative(process.cwd(), file);
-		if (name === join("src", "lib", "audit", "service.ts")) continue;
+		if (name === join("src", "lib", "auth", "audit-log.ts")) continue;
 		for (const [pattern, index] of [[/\bauditUserAction\(/g, 1], [/\bauditSystemAction\(/g, 0]] as const) {
 			for (const match of source.matchAll(pattern)) {
 				const argument = argumentAt(source, match.index! + match[0].length, index).trim();

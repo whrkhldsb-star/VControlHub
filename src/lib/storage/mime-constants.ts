@@ -3,6 +3,10 @@
  * Single source of truth — all consumers import from here.
  */
 
+export function isDirectoryEntry(entry: { entryType?: string | null; mimeType?: string | null }) {
+	return entry.entryType === "DIRECTORY" || entry.mimeType === "inode/directory";
+}
+
 /* ── Office documents ──────────────────────────────────────── */
 export const OFFICE_MIME_TYPES: string[] = [
 	"application/vnd.openxmlformats-officedocument.wordprocessingml.document",

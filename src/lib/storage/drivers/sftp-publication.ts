@@ -3,13 +3,14 @@ import { createReadStream } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
-import type { SFTPWrapper, Stats } from "ssh2";
+import { utils, type SFTPWrapper, type Stats } from "ssh2";
 
 import { BusinessError, ConflictError, UploadOutcomeUnknownError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { AGENT_FILE_MAX_BYTES, createRemoteDirectory, deleteRemoteFile, renameRemoteFile, writeRemoteFile } from "@/lib/ssh/client";
 import { sftpRequest } from "@/lib/ssh/sftp-operations";
+import { isRecord } from "@/lib/type-guards";
 import type { ResolvedStorageSshCredentials } from "../ssh-credentials";
 import type { StoragePublication, StorageStat } from "./types";
 
@@ -26,7 +27,7 @@ function sftpVersion(attrs: { size: number; mtime: number }) {
 
 function statDestination(sftp: SFTPWrapper, destination: string) {
   return sftpRequest<Stats>(done => sftp.lstat(destination, done)).catch(error => {
-    if (error?.code === 2) return null;
+    if (error?.code === utils.sftp.STATUS_CODE.NO_SUCH_FILE) return null;
     throw error;
   });
 }
@@ -58,14 +59,16 @@ async function sftpAtomicRename(
   }
   await upload?.beforePublish?.();
   upload?.guard?.assertHeld();
-  try {
-    await sftpRequest<void>(done => sftp.ext_openssh_rename(from, to, done));
-    return;
-  } catch (error) {
-    const code = (error as { code?: unknown }).code;
-    // ssh2 throws synchronously when the extension was not advertised.
-    if (code !== 8 && (code !== undefined || !(error instanceof Error) ||
-        !/unsupported|not supported|does not support/i.test(error.message))) throw error;
+  // ssh2 throws an uncoded error before sending if the server omitted this
+  // extension. Check the negotiated version using the same table as ssh2.
+  const { _extensions } = sftp as SFTPWrapper & { _extensions?: Record<string, string> };
+  if (_extensions?.["posix-rename@openssh.com"] === "1") {
+    try {
+      await sftpRequest<void>(done => sftp.ext_openssh_rename(from, to, done));
+      return;
+    } catch (error) {
+      if (!isRecord(error) || error.code !== utils.sftp.STATUS_CODE.OP_UNSUPPORTED) throw error;
+    }
   }
 
   const backup = path.posix.join(path.posix.dirname(to), `.vch-backup-${randomUUID()}`);

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
 	agent: vi.fn(), authorize: vi.fn(), enqueue: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: mocks.db }));
-vi.mock("@/lib/server/agent-service", () => ({ executeCommandWithAgent: mocks.agent }));
+vi.mock("../agent-dispatch", () => ({ executeCommandWithAgent: mocks.agent }));
 vi.mock("@/lib/auth/command-execution-authz", () => ({ assertRequesterMayExecuteCommand: mocks.authorize }));
 vi.mock("../execution-queue", () => ({ COMMAND_EXECUTION_JOB_TYPE: "command", enqueueCommandExecutionJob: mocks.enqueue }));
 vi.mock("../service-ssh", () => ({ getCommandRuntimeConfigValues: () => ({ staleRunningAfterMs: 1000, executionTimeoutMs: 1000 }), executeCommandOverSsh: vi.fn(), setPasswordExecutorMode: vi.fn() }));

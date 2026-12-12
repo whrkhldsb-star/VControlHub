@@ -1,4 +1,4 @@
-import { auditSystemAction, auditUserAction } from "@/lib/audit/service";
+import { auditSystemAction, auditUserAction } from "./audit-log";
 import { prisma } from "@/lib/db";
 import { createLogger } from "@/lib/logging";
 import { clearLoginFailureAsync, isAccountLockedAsync, settleLoginAttemptAsync } from "@/lib/rate-limit";

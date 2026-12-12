@@ -19,6 +19,7 @@ import {
 } from "@/lib/storage/file-agent-setup";
 
 const source = (file: string) => readFileSync(path.join(process.cwd(), file), "utf8");
+const fileAgentSource = (file: string) => source(`agent-files/internal/files/${file}`);
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -81,8 +82,8 @@ describe("S3-P2-11: the file Agent", () => {
   });
 
   it("reads files with several hard links, and still changes only files with one (Go)", () => {
-    const linux = source("agent-files/regular_linux.go");
-    const windows = source("agent-files/regular_windows.go");
+    const linux = fileAgentSource("regular_linux.go");
+    const windows = fileAgentSource("regular_windows.go");
     // rsync --link-dest and rsnapshot backups consist of hard-linked files: they could be listed, never read.
     expect(linux).toMatch(/func readableLink\(_ \*os\.File, st os\.FileInfo\) bool \{\s+raw, ok := st\.Sys\(\)\.\(\*syscall\.Stat_t\)\s+return ok && raw\.Nlink >= 1/);
     expect(windows).toContain("i.NumberOfLinks >= 1 && i.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0");
@@ -90,31 +91,36 @@ describe("S3-P2-11: the file Agent", () => {
     expect(linux).toMatch(/func singleLink\(_ \*os\.File, st os\.FileInfo\) bool \{\s+raw, ok := st\.Sys\(\)\.\(\*syscall\.Stat_t\)\s+return ok && raw\.Nlink == 1/);
     expect(windows).toContain("i.NumberOfLinks == 1 && i.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0");
 
-    const files = source("agent-files/files.go");
+    const files = fileAgentSource("files.go");
+    const operations = fileAgentSource("operations.go");
     // Only a read-only open may accept more links, and only where it was asked for.
     expect(files).toContain("!(singleLink(f, st) || (anyLinkCount && flags == os.O_RDONLY && readableLink(f, st)))");
     expect(files).toContain("return s.openRegularLinks(name, flags, false)");
     expect(files).toContain("return s.openRegularLinks(name, os.O_RDONLY, true)");
     // Reading and checksumming use it; the move's identity check and every write keep the strict open.
-    expect(files.match(/s\.openRegularForRead\(/g)).toHaveLength(1);
+    expect(operations.match(/s\.openRegularForRead\(/g)).toHaveLength(1);
+    expect(files).not.toContain("s.openRegularForRead(");
     expect(files).toContain("open := s.openRegularForRead");
     expect(files).toContain("open = func(name string) (*os.File, error) { return s.openRegular(name, os.O_RDONLY) }");
-    expect(source("agent-files/delete.go")).toContain("!singleLink(original, st)");
-    for (const file of ["agent-files/copy.go", "agent-files/publish.go", "agent-files/receipts.go", "agent-files/delete.go"]) {
-      expect(source(file), file).not.toContain("openRegularForRead");
-      expect(source(file), file).not.toContain("readableLink");
+    expect(fileAgentSource("delete.go")).toContain("!singleLink(original, st)");
+    for (const file of ["copy.go", "publish.go", "receipts.go", "delete.go"]) {
+      const contents = fileAgentSource(file);
+      expect(contents, file).not.toContain("openRegularForRead");
+      expect(contents, file).not.toContain("readableLink");
     }
   });
 
   it("stops on SIGTERM, says why a poll failed, and names the way to an http hub (Go)", () => {
     const main = source("agent-files/main.go");
+    const channel = fileAgentSource("channel.go");
+    const origin = source("agent-files/internal/config/origin.go");
     expect(main).toContain("signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)");
-    expect(main).not.toContain("file Agent poll unavailable");
-    expect(main).toContain('log.Print("file Agent poll failed: " + failure)');
+    expect(channel).not.toContain("file Agent poll unavailable");
+    expect(channel).toContain('log.Print("file Agent poll failed: " + failure)');
     expect(main).toContain('flag.Bool("allow-insecure-http", false,');
-    expect(main).toContain('case hub.Scheme == "http" && allowInsecureHTTP:');
+    expect(origin).toContain('case hub.Scheme == "http" && allowInsecureHTTP:');
     // Without the flag an http hub is still refused, now with the reason and the way out.
-    expect(main).toMatch(/case hub\.Scheme == "http":\s+return nil, errors\.New\("the hub address uses http/);
+    expect(origin).toMatch(/case hub\.Scheme == "http":\s+return nil, errors\.New\("the hub address uses http/);
     const tests = source("agent-files/main_test.go");
     expect(tests).toContain("TestHubAddressNeedsHTTPSUnlessAllowed");
     expect(tests).toContain("TestPollFailureSaysWhy");

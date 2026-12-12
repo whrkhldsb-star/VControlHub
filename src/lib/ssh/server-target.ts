@@ -6,12 +6,12 @@
  * ValidationError / raw Error → 500). Linux operations share one connection
  * builder; SFTP also supports Windows' separately configured OpenSSH endpoint.
  */
-import { findStorageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
+import { sftpStorageBinding } from "./sftp-binding";
 import type { SshEndpointIdentity } from "./server-connection-select";
 import { prisma } from "@/lib/db";
 import { BusinessError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
+import { resolveStorageSshCredentials } from "./sftp-credentials";
 
 import { buildSshParamsFromServer, resolveRemoteHomeDirectory, type SshConnectionParams } from "./client";
 import { createLogger } from "@/lib/logging";
@@ -143,10 +143,10 @@ export async function loadEnabledServerForSftp(serverId: string, expectedTeamId?
   }
 
   const node = await prisma.storageNode.findUnique({
-    where: { serverId },
-    select: { teamId: true, driver: true, basePath: true, host: true, port: true, username: true, hostKeySha256: true },
+    where: { serverId, driver: sftpStorageBinding.driver },
+    select: { teamId: true, basePath: true, host: true, port: true, username: true, hostKeySha256: true },
   });
-  if (!node || findStorageDriverCapabilities(node.driver)?.serverBinding !== "ssh") {
+  if (!node) {
     throw new BusinessError(t("backend.server.windowsStorageRequiresSftp"));
   }
   const ssh = resolveStorageSshCredentials({ ...node, server });

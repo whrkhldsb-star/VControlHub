@@ -10,17 +10,9 @@
  * visitors, so they are reduced to one line of limited, printable text and
  * numbers are range-checked.
  */
-export type HostFacts = {
-	arch: string | null;
-	kernel: string | null;
-	os: string | null;
-	cpuModel: string | null;
-	/** systemd-detect-virt's answer ("kvm", "lxc", "none" for bare metal…). */
-	virtualization: string | null;
-	processes: number | null;
-	tcpConnections: number | null;
-	udpConnections: number | null;
-};
+import type { HostFacts } from "@/lib/monitoring";
+
+export type { HostFacts };
 
 /**
  * POSIX sh, BusyBox-compatible; each line fails soft to an empty value.

@@ -208,8 +208,8 @@ function makePrismaMock() {
 
 vi.mock("@/lib/db", () => ({ prisma: makePrismaMock() }));
 const freeBytes = vi.hoisted(() => ({ value: Number.MAX_SAFE_INTEGER as number | null }));
-vi.mock("../limits", async (importOriginal) => ({
-	...(await importOriginal<typeof import("../limits")>()),
+vi.mock("@/lib/storage/upload-limits", async (importOriginal) => ({
+	...(await importOriginal<typeof import("@/lib/storage/upload-limits")>()),
 	freeBytesOn: vi.fn(async () => freeBytes.value),
 }));
 

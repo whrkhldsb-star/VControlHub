@@ -14,7 +14,7 @@ import { ConflictError, isAppError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { storageResult } from "@/lib/storage/operation-result";
-import { sftpPathEquals } from "@/lib/files/sftp-index";
+import { sftpPathEquals } from "./sftp-index";
 import { serializeBigInt } from "@/lib/storage/serialize-bigint";
 
 type SftpConnection = Awaited<ReturnType<typeof getSftpNodeConnection>>;

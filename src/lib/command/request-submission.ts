@@ -6,12 +6,12 @@ import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
-import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/server/availability";
 import { decideCommandApproval, resolveEffectivePolicyForOrigin, type CommandDecisionSource } from "./approval-policy";
 import { getScopedApprovalPolicies } from "./approval-policy-settings";
 import type { CommandReview } from "./reviewed-content";
 import { classifyCommandRiskForTargets } from "./risk-classifier";
 import { clampRolloutConcurrency } from "./schema";
+import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "./target-availability";
 
 export const commandLogger = createLogger("command-requests");
 

@@ -7,14 +7,13 @@ import { prisma } from "@/lib/db";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import type { TFn } from "@/lib/i18n/core";
 import { acquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
-import { rdpCertificatePinSupported } from "@/lib/rdp/certificate";
-import { assertRdpHostAllowed, rdpProfileSchema } from "@/lib/rdp/protocol";
 import { listRemoteDirectory } from "@/lib/ssh/client";
 import { isHostKeyReplacement, requireApprovedSshHostKey } from "@/lib/ssh/host-key";
 import { auditHostKeyRetrust } from "./host-key-reverify";
 import { decryptServerPassword, encryptServerPassword } from "@/lib/ssh/ssh-key-crypto";
 import { removeAgentFromHost, resetAgentForModeChange } from "./agent-service";
 import { firstDirectGatewayKeyVersion, mayHaveManagedGateway } from "./direct-gateway-key";
+import { assertRdpHostAllowed, rdpCertificatePinSupported, rdpProfileSchema } from "./rdp-profile";
 import { createServerSchema, type CreateServerInput } from "./schema";
 import { findServerProfileForSession, savedProfileBinding, SERVER_PROFILE_INCLUDE } from "./service-profile-includes";
 import {

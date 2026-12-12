@@ -1,6 +1,6 @@
 import { isCaseInsensitiveStorageNode } from "@/lib/storage/path-utils";
 import { storageDriverCapabilities } from "@/lib/storage/drivers/capabilities";
-import { pathEquals, pathStartsWith } from "@/lib/storage/path-filter";
+import { findAffectedShareIds } from "@/lib/storage/share-paths";
 import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { auditUserAction } from "@/lib/audit/service";
 import { localPathVersion, localRootIdentity } from "@/lib/storage/local-identity";
@@ -37,40 +37,7 @@ export type DeleteFileResult = {
   busy?: boolean;
 };
 
-export async function findAffectedShareIds(input: {
-  storageNodeId: string;
-  relativePath: string;
-  isDirectory: boolean;
-  caseInsensitive?: boolean;
-}): Promise<string[]> {
-  const shares = await prisma.shareLink.findMany({
-    where: {
-      storageNodeId: input.storageNodeId,
-      revokedAt: null,
-      OR: [
-        { path: pathEquals(input.relativePath, !!input.caseInsensitive) },
-        ...(input.isDirectory
-          ? [{ path: pathStartsWith(`${input.relativePath}/`, !!input.caseInsensitive) }]
-          : []),
-        { entryType: "DIRECTORY" },
-      ],
-    },
-    select: { id: true, path: true, entryType: true },
-  });
-  const norm = (value: string) => (input.caseInsensitive ? value.toLowerCase() : value);
-  const target = norm(input.relativePath);
-  return shares
-    .filter((share) => {
-      const sharePath = norm(share.path);
-      return (
-        sharePath === target ||
-        (input.isDirectory && sharePath.startsWith(`${target}/`)) ||
-        (share.entryType === "DIRECTORY" &&
-          target.startsWith(`${sharePath.replace(/\/+$/, "")}/`))
-      );
-    })
-    .map((share) => share.id);
-}
+export { findAffectedShareIds };
 
 export async function executeDeleteFile(
   session: SessionPayload,

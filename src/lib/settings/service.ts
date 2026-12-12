@@ -17,6 +17,7 @@ import { rememberRuntimeSettingNumber } from "./runtime-cache";
 import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
 import { invalidateSettingCaches } from "./cache-invalidation";
+import { isTruthySetting, parseChannelTargets } from "./channel-values";
 import { isRecord } from "@/lib/type-guards";
 
 export { isValidSettingKey } from "./schema";
@@ -291,7 +292,7 @@ export async function testNotificationChannel(
 	const text = t("backend.settings.testChannel.body", { user: sender.username, time: new Date().toISOString() });
 
 	if (channel === "smtp") {
-		const { parseAlertEmailRecipients, sendEmail } = await import("@/lib/notification/email");
+		const { sendSmtpEmail } = await import("./smtp-transport");
 		const port = (value: string) => {
 			const parsed = Number(value);
 			return Number.isInteger(parsed) && parsed > 0 && parsed <= 65_535 ? parsed : Number(SETTING_DEFAULTS["smtp.port"]);
@@ -308,13 +309,13 @@ export async function testNotificationChannel(
 		}
 		if (!host) throw new ValidationError(t("backend.notification.smtpHostIsNotConfigured"));
 		if (!from) throw new ValidationError(t("backend.notification.smtpSenderIsNotConfigured"));
-		const recipients = parseAlertEmailRecipients(pick("smtp.alertRecipients")).slice(0, TEST_TARGET_LIMIT);
+		const recipients = parseChannelTargets(pick("smtp.alertRecipients")).slice(0, TEST_TARGET_LIMIT);
 		if (recipients.length === 0) throw new ValidationError(t("backend.settings.testChannel.noRecipients"));
 		try {
-			const result = await sendEmail({ to: recipients, subject, text }, {
+			const result = await sendSmtpEmail({ to: recipients, subject, text }, {
 				// A test is allowed before the channel is switched on: that is when it is most useful.
 				enabled: true, host, port: port(pick("smtp.port")), user, pass, from,
-				requireTls: ["true", "1", "yes", "on"].includes(pick("smtp.requireTls").trim().toLowerCase()),
+				requireTls: isTruthySetting(pick("smtp.requireTls")),
 			});
 			const failed = result.rejected.map((target) => ({ target, reason: t("backend.settings.testChannel.recipientRejected") }));
 			return { ok: result.accepted.length > 0 && failed.length === 0, delivered: result.accepted, failed };
@@ -323,10 +324,10 @@ export async function testNotificationChannel(
 		}
 	}
 
-	const { parseAlertTelegramChatIds, sendTelegramMessage } = await import("@/lib/notification/telegram");
+	const { sendTelegramMessage } = await import("./telegram-transport");
 	const tokenValue = pick("telegram.botToken");
 	const botToken = (tokenValue === MASKED_VALUE ? stored["telegram.botToken"] ?? "" : tokenValue).trim();
-	const chatIds = parseAlertTelegramChatIds(pick("telegram.chatId")).slice(0, TEST_TARGET_LIMIT);
+	const chatIds = parseChannelTargets(pick("telegram.chatId")).slice(0, TEST_TARGET_LIMIT);
 	if (!botToken) throw new ValidationError(t("backend.notification.telegramBotTokenNotConfigured"));
 	if (chatIds.length === 0) throw new ValidationError(t("backend.notification.telegramChatIdNotConfigured"));
 	const delivered: string[] = [];

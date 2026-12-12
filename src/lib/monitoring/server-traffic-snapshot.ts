@@ -1,4 +1,4 @@
-import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "@/lib/health/sample-binding";
+import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "./sample-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { checkSamplingClaim, sampleId, type SamplingClaim } from "@/lib/monitoring/sampling-claim";

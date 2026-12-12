@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 	tx: { $executeRaw: vi.fn(), setting: { findMany: vi.fn(), upsert: vi.fn() } },
 }));
 vi.mock("@/lib/db", () => ({ prisma: { setting: { findMany: mocks.read }, $transaction: mocks.transaction } }));
-vi.mock("@/lib/auth/turnstile", () => ({ checkTurnstileSecret: mocks.check }));
+vi.mock("@/lib/settings/turnstile-client", () => ({ checkTurnstileSecret: mocks.check }));
 vi.mock("../cache-invalidation", () => ({ invalidateSettingCaches: mocks.invalidate }));
 vi.mock("@/lib/crypto/service", () => ({
 	isEncrypted: (value: string) => value.startsWith("encrypted:"),

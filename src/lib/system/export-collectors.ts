@@ -8,7 +8,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { PLATFORM_RECEIPT_PREFIX } from "@/lib/backup/service-types";
+import { INTERNAL_SETTING_KEYS, INTERNAL_SETTING_PREFIXES, isInternalSettingKey } from "@/lib/settings/internal-keys";
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/db";
@@ -606,26 +606,6 @@ export async function exportAlertRules(
       teamId: r.teamId ?? null,
       createdAt: dateToISO(r.createdAt),
     })),
-  );
-}
-
-const INTERNAL_SETTING_KEYS = ["ai.ops.providerBinding", "ai.ops.lastScheduledDay"] as const;
-const INTERNAL_SETTING_PREFIXES = [
-  PLATFORM_RECEIPT_PREFIX,
-  "playbook.lock.",
-  "alerts.platformChannels.",
-  "alerts.intent.",
-  "alerts.defaultRulesSeeded",
-  "alerts.scan.",
-  "agent.install.",
-  "quick-service.reveal.",
-  "file-agent-write:",
-] as const;
-
-function isInternalSettingKey(key: string): boolean {
-  return (
-    (INTERNAL_SETTING_KEYS as readonly string[]).includes(key) ||
-    INTERNAL_SETTING_PREFIXES.some((prefix) => key.startsWith(prefix))
   );
 }
 

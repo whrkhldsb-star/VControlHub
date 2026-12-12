@@ -44,7 +44,7 @@ vi.mock("@/lib/auth/two-factor-recovery", () => ({
 	findMatchingTwoFactorRecoveryCode: (code: string, stored: unknown) =>
 		Array.isArray(stored) && code === "ABCD-EFGH-JKLM" ? stored[0] ?? null : null,
 }));
-vi.mock("@/lib/audit/service", () => ({
+vi.mock("@/lib/auth/audit-log", () => ({
 	auditUserAction: auditUserActionMock,
 	auditSystemAction: auditSystemActionMock,
 }));

@@ -20,7 +20,7 @@
  */
 import { Prisma } from "@prisma/client";
 
-import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "@/lib/health/sample-binding";
+import { sampledEndpoint, sampledServerScope, type HealthEndpoint } from "@/lib/monitoring";
 import { withSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { startOfMonthInAppTimeZone } from "@/lib/datetime/time-zone";
 import { createLogger } from "@/lib/logging";

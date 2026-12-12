@@ -1,6 +1,6 @@
 import { generateSecret, verify as verifyTOTP } from "otplib";
 import QRCode from "qrcode";
-import { accountSecurityAuditTeam, auditUserAction } from "@/lib/audit/service";
+import { accountSecurityAuditTeam, auditUserAction } from "./audit-log";
 import { prisma } from "@/lib/db";
 import { AuthError, ValidationError } from "@/lib/errors";
 import { t, type Locale } from "@/lib/i18n/service-translations";

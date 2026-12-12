@@ -1,30 +1,16 @@
-import { parseNetworkCounter, type NetworkCounters } from "@/lib/monitoring/counters";
+import type { ServerMetrics } from "@/lib/monitoring";
+import { parseNetworkCounter } from "@/lib/monitoring/counters";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { prisma } from "@/lib/db";
 import { getServerLocale } from "@/lib/i18n/server-locale-cookie";
 import { t } from "@/lib/i18n/service-translations";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
-import { HOST_FACTS_SCRIPT, parseHostFacts, type HostFacts } from "./host-facts";
+import { HOST_FACTS_SCRIPT, parseHostFacts } from "./host-facts";
 
 /* ── Types ────────────────────────────────────────────────── */
 
-export type ServerMetrics = {
-	cpu: { usagePercent: number | null; cores: number; loadAvg: [number, number, number] };
-	memory: { totalMb: number; usedMb: number; availableMb: number; usagePercent: number };
-	/** Swap usage percent when SwapTotal > 0; undefined when host has no swap. */
-	swapUsagePercent?: number;
-	disk: Array<{ mount: string; totalGb: string; usedGb: string; usagePercent: number }>;
-	network: NetworkCounters[];
-	uptime: string;
-	/** When the values were sampled on the host (an Agent report's own time). */
-	timestamp: string;
-	/** Which channel produced the sample. */
-	source?: "agent" | "ssh";
-	/** Architecture, kernel, OS, CPU model, virtualization, process and socket counts; absent from older Agents. */
-	system?: HostFacts;
-};
-
+export type { ServerMetrics };
 export type MonitorError = { error: string; serverId: string };
 
 /** One statement per line; joined by "; " into the single line the remote shell runs. */

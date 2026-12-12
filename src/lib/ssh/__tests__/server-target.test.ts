@@ -32,8 +32,9 @@ describe("persisted SSH and SFTP targets", () => {
 
   it("refuses unpinned Windows OpenSSH transfers", async () => {
     serverLookup.mockResolvedValue({ ...server, operatingSystem: "WINDOWS" });
-    storageLookup.mockResolvedValue({ driver: "SFTP", host: null, port: 22, username: "ops", teamId: "old", hostKeySha256: null });
+    storageLookup.mockResolvedValue({ host: null, port: 22, username: "ops", teamId: "old", hostKeySha256: null });
     await expect(loadEnabledServerForSftp("srv", "old")).rejects.toThrow();
+    expect(storageLookup).toHaveBeenCalledWith(expect.objectContaining({ where: { serverId: "srv", driver: "SFTP" } }));
     expect(home).not.toHaveBeenCalled();
   });
 

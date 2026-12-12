@@ -1,4 +1,7 @@
 import { createLogger } from "@/lib/logging";
+import { siteverify, type SiteverifyResult, type TurnstileConfig } from "@/lib/settings/turnstile-client";
+
+export { checkTurnstileSecret, TURNSTILE_SITEVERIFY_URL, type TurnstileConfig } from "@/lib/settings/turnstile-client";
 
 /**
  * Cloudflare Turnstile on the login form. On when both keys are set in
@@ -8,13 +11,9 @@ import { createLogger } from "@/lib/logging";
  */
 const logger = createLogger("turnstile");
 
-export const TURNSTILE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 export const TURNSTILE_SCRIPT_URL = "https://challenges.cloudflare.com/turnstile/v0/api.js";
 /** The hidden form field the widget fills in. */
 export const TURNSTILE_RESPONSE_FIELD = "cf-turnstile-response";
-const VERIFY_TIMEOUT_MS = 10_000;
-
-export type TurnstileConfig = { siteKey: string; secretKey: string };
 
 export async function getTurnstileConfig(): Promise<TurnstileConfig | null> {
   if (process.env.TURNSTILE_DISABLED === "true") return null;
@@ -24,16 +23,6 @@ export async function getTurnstileConfig(): Promise<TurnstileConfig | null> {
     getSetting("security.turnstileSecretKey").catch(() => ""),
   ]);
   return siteKey.trim() && secretKey.trim() ? { siteKey: siteKey.trim(), secretKey: secretKey.trim() } : null;
-}
-
-type SiteverifyResult = { success?: boolean; "error-codes"?: string[] };
-
-async function siteverify(secret: string, response: string, remoteIp?: string): Promise<SiteverifyResult> {
-  const body = new URLSearchParams({ secret, response });
-  if (remoteIp) body.set("remoteip", remoteIp);
-  const reply = await fetch(TURNSTILE_SITEVERIFY_URL, { method: "POST", body, signal: AbortSignal.timeout(VERIFY_TIMEOUT_MS) });
-  if (!reply.ok) throw new Error(`siteverify HTTP ${reply.status}`);
-  return (await reply.json()) as SiteverifyResult;
 }
 
 export type TurnstileVerdict = { ok: true; unverified?: boolean } | { ok: false; reason: string };
@@ -86,18 +75,4 @@ export async function verifyTurnstileProbe(candidate: TurnstileConfig, token: un
   }
   if (result.success === true) return { ok: true };
   return { ok: false, reason: "rejected", codes: (result["error-codes"] ?? []).join(",").slice(0, 120) };
-}
-
-/**
- * Whether Cloudflare knows this secret: asked with a token that cannot be
- * valid, a good secret answers "invalid-input-response", a wrong one
- * "invalid-input-secret". Null when it is fine or Cloudflare cannot be reached.
- */
-export async function checkTurnstileSecret(secret: string): Promise<"invalid-secret" | null> {
-  try {
-    const result = await siteverify(secret, "vcontrolhub-secret-check");
-    return result["error-codes"]?.includes("invalid-input-secret") ? "invalid-secret" : null;
-  } catch {
-    return null;
-  }
 }

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const FILE_OPERATION_JOB_TYPE = "storage.file-operation";
-export class FileOperationUncertainError extends Error {}
+export { FileOperationUncertainError } from "@/lib/storage/operation-result";
 /** Nothing was changed: another operation holds the same paths. The item can be tried again. */
 export class FileOperationBusyError extends Error {}
 export const fileOperationSchema = z.object({

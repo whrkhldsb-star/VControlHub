@@ -7,7 +7,7 @@
  * sample did not contain stay `null` — callers must not invent zeros.
  */
 import { counterDto, type CounterDto } from "@/lib/monitoring/counters";
-import type { ServerMetrics } from "@/lib/server/monitor";
+import type { ServerMetrics } from "@/lib/monitoring";
 import { selectPrimaryInterface } from "@/lib/monitoring/traffic";
 
 export type NormalizedMetrics<Counter extends CounterDto | bigint = CounterDto | bigint> = {

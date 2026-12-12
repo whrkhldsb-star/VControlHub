@@ -15,7 +15,6 @@ import { validateStorageFileIndex } from "@/lib/storage/schema";
 import { previousFileIndexFields, writeFileIndex } from "@/lib/storage/file-write-index";
 import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
 import { pathEquals } from "@/lib/storage/path-filter";
-import { FileOperationUncertainError } from "@/lib/files/operation-schema";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
 import { resolveManagedLocalPath } from "@/lib/storage/managed-path";
 import { isCaseInsensitiveStorageNode, normalizeStorageRelativePath } from "@/lib/storage/path-utils";
@@ -32,7 +31,7 @@ import { t, type Locale } from "@/lib/i18n/service-translations";
 import { releaseStaleTombstones } from "@/lib/storage/recycled-backing";
 import { writeStorageFileBuffer } from "@/lib/storage/file-content";
 import { SSH_KEY_CREDENTIAL_SELECT } from "@/lib/ssh/ssh-key-crypto";
-import { storageResult } from "@/lib/storage/operation-result";
+import { FileOperationUncertainError, storageResult } from "@/lib/storage/operation-result";
 
 type UploadLike = {
   arrayBuffer(): Promise<ArrayBuffer>;

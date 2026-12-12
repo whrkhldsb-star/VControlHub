@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { rdpProfileSchema } from "@/lib/rdp/protocol";
+import { rdpProfileSchema } from "./rdp-profile";
 import { SERVER_SYNC_TARGET_AUTH_VALUES } from "@/lib/sync/target-auth";
 import { MAX_SERVER_POLICY_TAGS, POLICY_TAG_REGEX } from "@/lib/command/approval-policy";
 

@@ -37,20 +37,12 @@ vi.mock("@/lib/storage/agent-file-client", async original => ({ ...await origina
 vi.mock("@/lib/storage/upload-target", () => ({ captureUploadTarget: async () => ({ root: "bound", version: null }) }));
 vi.mock("@/lib/storage/webdav-client", () => ({ createWebDavClient: () => ({ stat: webdavStatMock }) }));
 
-vi.mock("@/lib/upload/service", () => ({
+vi.mock("@/lib/storage/upload-chunks", () => ({
   assembleMediaUploadToFile: assembleMock,
   assertUploadDiskReserve: tempSpaceMock,
-  completeMediaUploadSession: completeMock,
   cleanupMediaUploadTempDir: vi.fn(async () => undefined),
-  MediaUploadError: class MediaUploadError extends Error {
-    code: string;
-    constructor(code: string, message: string) {
-      super(message);
-      this.code = code;
-      this.name = "MediaUploadError";
-    }
-  },
 }));
+vi.mock("@/lib/storage/upload-session", () => ({ completeMediaUploadSession: completeMock }));
 
 vi.mock("@/lib/storage/file-overwrite-lock", () => ({ lockStorageFileOverwrite: async () => async () => {} }));
 vi.mock("@/lib/storage/access-control", () => ({
@@ -262,7 +254,7 @@ describe("completeStorageFileUpload", () => {
   it("waits for room on the temp volume before it claims the session, so what was uploaded is kept", async () => {
     // Putting the file together needs its size again. Found out only after the session was claimed, the
     // failure removed the chunks and the whole file had to be sent again; now the session stays resumable.
-    const { MediaUploadError } = await import("@/lib/upload/service");
+    const { MediaUploadError } = await import("@/lib/storage/upload-types");
     tempSpaceMock.mockRejectedValueOnce(new MediaUploadError("insufficient_storage", "Not enough free disk space"));
     await expect(completeStorageFileUpload({ sessionId: "sess_1", session: { userId: "u1", username: "alice", roles: ["operator"], mustChangePassword: false, currentTeamId: null } }))
       .rejects.toMatchObject({ status: 507 });

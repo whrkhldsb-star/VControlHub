@@ -19,7 +19,7 @@ export type BackupType = "DATABASE" | "FILES" | "FULL";
 export const BACKUP_CREATE_JOB_TYPE = "backup.create";
 export const VPS_BACKUP_CREATE_JOB_TYPE = "vps-backup.create";
 
-export const PLATFORM_RECEIPT_PREFIX = "backup.offsiteReceipt.";
+export { PLATFORM_RECEIPT_PREFIX } from "@/lib/settings/internal-keys";
 
 /** S3 object identity follows the endpoint and bucket, independently of the signing region. */
 export function platformOffsiteDestination(config: { endpoint: string; bucket: string }) {

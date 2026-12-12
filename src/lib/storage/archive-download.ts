@@ -27,7 +27,7 @@ import { normalizeRemoteTargetPath, toClientStorageError } from "@/lib/storage/r
 import { assertRemotePathContained } from "@/lib/storage/remote-containment";
 import { resolveStorageSshCredentials } from "@/lib/storage/ssh-credentials";
 import type { storageFileQuerySchema } from "@/lib/storage/schema";
-import { isDirectoryEntry } from "@/lib/files/tree";
+import { isDirectoryEntry } from "./mime-constants";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { STORAGE_SSH_SERVER_SELECT } from "@/lib/storage/ssh-credentials";
 import type { z } from "zod";

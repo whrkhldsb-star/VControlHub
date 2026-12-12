@@ -17,23 +17,16 @@ import {
 } from "@/lib/storage/file-content";
 import { isStorageDriverName, storageDriverCapabilities } from "./drivers/capabilities";
 import { statBackingObject } from "./fs-backend";
-import {
-  MediaUploadError,
-  assembleMediaUploadToFile,
-  assertUploadDiskReserve,
-  initMediaUploadSession,
-  cancelMediaUploadSession,
-  completeMediaUploadSession,
-  cleanupMediaUploadTempDir,
-} from "@/lib/upload/service";
+import { assembleMediaUploadToFile, assertUploadDiskReserve, cleanupMediaUploadTempDir } from "./upload-chunks";
+import { cancelMediaUploadSession, completeMediaUploadSession, initMediaUploadSession } from "./upload-session";
 import { snapshotFileVersionBeforeOverwrite } from "@/lib/storage/file-versions";
-import type { InitMediaUploadInput, MediaUploadSessionView } from "@/lib/upload/types";
+import { MediaUploadError, type InitMediaUploadInput, type MediaUploadSessionView } from "./upload-types";
 import type { SessionPayload } from "@/lib/auth/session";
 import { seesAllCustomers } from "@/lib/auth/team-scope";
 import { t } from "@/lib/i18n/service-translations";
-import { beginUploadFinalization, recordFinalizationFailure, type FinalizationLease } from "@/lib/upload/finalization-lease";
+import { beginUploadFinalization, recordFinalizationFailure, type FinalizationLease } from "./upload-lease";
 import { logError } from "@/lib/logging";
-import { readStorageUploadMaxBytes } from "@/lib/upload/limits";
+import { readStorageUploadMaxBytes } from "./upload-limits";
 
 export type CompleteStorageUploadResult = {
   session: MediaUploadSessionView;

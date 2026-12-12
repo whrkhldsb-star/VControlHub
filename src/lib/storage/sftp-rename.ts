@@ -13,11 +13,10 @@ import { normalizeRemoteTargetPath, normalizeRemoteRelativePath } from "@/lib/st
 import { createLogger } from "@/lib/logging";
 import { type SftpOpsBody } from "@/lib/storage/schema";
 import { ConflictError, ValidationError } from "@/lib/errors";
-import { FileOperationUncertainError } from "@/lib/files/operation-schema";
 import { t } from "@/lib/i18n/service-translations";
 import { getErrorMessage } from "@/lib/http/error-message";
-import { storageResult } from "@/lib/storage/operation-result";
-import { DIRECTORY_CHILD_REWRITE_LIMIT, renameSftpIndex, sftpIndexHasPath, sftpPathEquals } from "@/lib/files/sftp-index";
+import { FileOperationUncertainError, storageResult } from "@/lib/storage/operation-result";
+import { DIRECTORY_CHILD_REWRITE_LIMIT, renameSftpIndex, sftpIndexHasPath, sftpPathEquals } from "./sftp-index";
 
 const logger = createLogger("api:storage:sftp-ops");
 

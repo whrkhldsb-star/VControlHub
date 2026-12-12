@@ -4,19 +4,9 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { rawTeamScope, storageNodeTeamWhere, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
-import { escapeLikeLiteral } from "@/lib/db/like-pattern";
 import { getReadableStorageScope, readableStorageScopeSql, readableStorageScopeWhere, type ReadableStorageScope } from "@/lib/storage/readable-scope";
 
-/** Direct deletes own no tombstones. A purge owns only the rows in its batch. */
-export function outsideDeleteBatchWhere(storageNodeId: string, relativePath: string, deleteBatchId?: string, caseInsensitive = false) {
-  return {
-    storageNodeId,
-    relativePath: { startsWith: escapeLikeLiteral(`${relativePath}/`), ...(caseInsensitive ? { mode: "insensitive" as const } : {}) },
-    ...(deleteBatchId
-      ? { OR: [{ isDeleted: false }, { deleteBatchId: null }, { deleteBatchId: { not: deleteBatchId } }] }
-      : { isDeleted: true }),
-  };
-}
+export { outsideDeleteBatchWhere } from "@/lib/storage/path-filter";
 
 const optionalNodeId = z.preprocess(
   (value) => (Array.isArray(value) ? value[0] : value),

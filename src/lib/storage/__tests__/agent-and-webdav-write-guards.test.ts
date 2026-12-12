@@ -40,7 +40,7 @@ vi.mock("next/server", async original => ({ ...await original<typeof import("nex
 vi.mock("@/lib/crypto/service", async original => ({ ...await original<typeof import("@/lib/crypto/service")>(), encrypt: () => "encrypted-cleanup" }));
 
 import { POST as sftp } from "@/app/api/storage/sftp-ops/route";
-import { renameFileEntryAction } from "@/app/storage/actions-directories";
+import { renameFileEntry } from "@/lib/files/rename-operation";
 import { assertStorageAccess, lockStorageWriteAccess } from "@/lib/storage/access-control";
 import { reconcileBufferWrite } from "@/lib/storage/reconcile-buffer-write";
 import { createAgentFileClient } from "@/lib/storage/agent-file-client";
@@ -75,7 +75,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 describe("AW2 · agent, storage, and WebDAV", () => {
   const linuxGo = process.platform === "linux" && spawnSync("go", ["version"]).status === 0;
   it.skipIf(!linuxGo)("S4A-P1-1: pinned traversal rejects cross-mount descents, including same-device binds", () => {
-    const result = spawnSync("go", ["test", "-v", "-run", "^Test(DeletionMountBoundary|RecursiveDeleteRefusesNestedMounts)$"], { cwd: "agent-files", encoding: "utf8" });
+    const result = spawnSync("go", ["test", "-v", "-run", "^Test(DeletionMountBoundary|RecursiveDeleteRefusesNestedMounts)$", "./..."], { cwd: "agent-files", encoding: "utf8" });
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(result.stdout).toContain("--- PASS: TestDeletionMountBoundary");
   }, 120000);
@@ -106,7 +106,7 @@ describe("AW2 · agent, storage, and WebDAV", () => {
     db.fileEntry.findFirst.mockResolvedValue({ id: "f", storageNodeId: node.id, storageNode: node, entryType: "FILE", relativePath: src });
     db.userStorageAccess.findMany.mockResolvedValue([{ ...grant, canRead: false }]);
     const form = new FormData(); form.set("fileEntryId", "f"); form.set("newName", "New.txt");
-    expect(await renameFileEntryAction(null, form)).toHaveProperty("error");
+    expect(await renameFileEntry(actor, form, (k) => k)).toHaveProperty("error");
     expect(db.userStorageAccess.findMany).toHaveBeenCalledOnce();
     expect(m.lock).not.toHaveBeenCalled(); expect(m.rename).not.toHaveBeenCalled();
   });

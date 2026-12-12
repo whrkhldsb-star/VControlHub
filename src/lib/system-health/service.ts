@@ -1,4 +1,3 @@
-import { deploymentServiceChecks } from "@/lib/health/deployment-services";
 import { access, readFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 
@@ -6,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { config } from "@/lib/config/env";
 import { serverTeamWhere, teamWhere, isGlobalTeamManager, type TeamSession } from "@/lib/auth/team-scope";
 import { runHealthCheckCommand } from "./command-runner";
+import { deploymentServiceChecks } from "./deployment-services";
 
 export type SystemHealthStatus = "healthy" | "warning" | "critical";
 

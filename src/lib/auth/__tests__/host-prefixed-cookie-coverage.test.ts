@@ -116,7 +116,7 @@ describe("Opus high whole-project audit fixes (Shards A, B & C)", () => {
 		// Verify all previously missed pages/routes read __Host- prefixed cookies
 		for (const relPath of [
 			"src/app/login/verify-2fa/page.tsx",
-			"src/app/account/password/actions.ts",
+			"src/app/api/account/password/route.ts",
 			"src/app/layout.tsx",
 			"src/app/api/auth/ws-token/route.ts",
 			"src/app/api/auth/rdp-ticket/route.ts",

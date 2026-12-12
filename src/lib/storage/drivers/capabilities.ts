@@ -1,3 +1,5 @@
+import { sftpStorageBinding } from "@/lib/ssh/sftp-binding";
+
 /** Data only. Client components can import this module without loading the server registry. */
 export type StorageDriverName = "LOCAL" | "SFTP" | "WEBDAV" | "AGENT";
 
@@ -38,9 +40,8 @@ export const storageDriverCapabilities = {
     emptyDirectoryDelete: true,
   },
   SFTP: {
-    driver: "SFTP",
+    ...sftpStorageBinding,
     transport: "ssh",
-    serverBinding: "ssh",
     supportsAgentTransport: true,
     supportsDirectAccess: true,
     downloadEndpoint: "/api/storage/sftp-download",

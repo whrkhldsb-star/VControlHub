@@ -4,9 +4,9 @@ import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-a
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
-import { executeCommandWithAgent } from "@/lib/server/agent-service";
 import { resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
 import { decryptServerPassword, decryptStoredSshKey } from "@/lib/ssh/ssh-key-crypto";
+import { executeCommandWithAgent } from "../agent-dispatch";
 import { matchingApprovalReceiptIds } from "../approval-identity";
 import { CommandCancellationStateUnknownError, monitorCommandCancellation } from "../cancellation";
 import { maskOutputAtRestFor } from "../output-masker-settings";

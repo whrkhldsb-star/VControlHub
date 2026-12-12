@@ -12,11 +12,10 @@ import { auditSystemAction } from "@/lib/audit/service";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { prisma } from "@/lib/db";
-import type { ServerHealth } from "@/lib/health/service-types";
 import { createLogger } from "@/lib/logging";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import type { ServerHealth } from "@/lib/monitoring";
 import { checkSamplingClaim, type SamplingClaim } from "@/lib/monitoring/sampling-claim";
-
 import { queuePlaybookRunWithClient } from "./run-queue";
 import type { MetricTriggerConfig, PlaybookStep } from "./types";
 import {

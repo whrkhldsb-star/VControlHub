@@ -146,8 +146,8 @@ describe("S3-P1-6 folders are indexed with their subfolders, within bounds, and 
     expect(source("src/app/api/media/route.ts")).toContain("scanMediaFromFileEntries(session.userId, session, { indexFolders })");
     expect(source("src/app/media/media-scan-button.tsx")).toContain("mediaScanButton.partialLimit");
     expect(source("src/app/files/unified-file-search.tsx")).toContain("<IndexCoverageNotice");
-    const action = source("src/app/files/reindex-folder-action.ts");
-    expect(action).toContain('requirePermission("storage:read")');
+    const action = source("src/app/api/files/reindex/route.ts");
+    expect(action).toContain('permission: "storage:read"');
     expect(action).toContain("indexStorageTree(");
     const shares = source("src/lib/share-link/service.ts");
     expect(shares).toContain("indexShareDirectoryTree(");
