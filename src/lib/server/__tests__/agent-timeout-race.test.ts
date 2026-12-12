@@ -97,7 +97,7 @@ describe("Agent command timeout", () => {
     expect(outcome).toEqual({ error: expect.any(CommandCancellationUnconfirmedError) });
     // A cancellation request for the live Agent, not a fabricated completion.
     expect(jobs.get("job1")).toMatchObject({ status: "CANCELLED", completedAt: null });
-    expect(await heartbeatServerAgentJob({ serverId: "srv1", jobId: "job1" })).toBe(true);
+    expect(await heartbeatServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job1" })).toEqual({ ok: true, cancelled: true });
   });
 
   it("returns the Agent's own report when it acknowledges the stop in time", async () => {
@@ -119,7 +119,7 @@ describe("Agent job lease expiry", () => {
     await claimNextServerAgentJob("srv1", "digest");
     expect(jobs.get("job9")).toMatchObject({ status: "CANCELLED", completedAt: null });
     // The Agent was only slow: it is told to stop and its real result lands.
-    expect(await heartbeatServerAgentJob({ serverId: "srv1", jobId: "job9" })).toBe(true);
+    expect(await heartbeatServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job9" })).toEqual({ ok: true, cancelled: true });
     await completeServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job9", exitCode: 0, stdout: "done" });
     expect(jobs.get("job9")).toMatchObject({ status: "COMPLETED", stdout: "done", completedAt: expect.any(Date) });
   });

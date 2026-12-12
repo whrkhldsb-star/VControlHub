@@ -47,8 +47,8 @@ describe("POST /api/agent/v1/poll", () => {
     mocks.authenticateServerAgent.mockResolvedValue({ id: "srv1", agentTokenHash: "digest" });
     mocks.updateServerAgentHeartbeat.mockResolvedValue(true);
     mocks.claimNextServerAgentJob.mockResolvedValue(null);
-    mocks.completeServerAgentJob.mockResolvedValue(undefined);
-    mocks.heartbeatServerAgentJob.mockResolvedValue(false);
+    mocks.completeServerAgentJob.mockResolvedValue(true);
+    mocks.heartbeatServerAgentJob.mockResolvedValue({ ok: true, cancelled: false });
     mocks.agentSelfUpdateFor.mockReturnValue(null);
   });
 
@@ -112,13 +112,38 @@ describe("POST /api/agent/v1/poll", () => {
     );
   });
 
-  it("answers a heartbeat with the cancellation flag and claims no new job", async () => {
-    mocks.heartbeatServerAgentJob.mockResolvedValue(true);
+  it.each([undefined, "job-2"])("stops on a failed result identity fence (heartbeatJobId=%s)", async (heartbeatJobId) => {
+    mocks.completeServerAgentJob.mockResolvedValue(false);
+
+    const response = await POST(poll({ result: { jobId: "job-1", exitCode: 0 }, heartbeatJobId }));
+
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized agent" });
+    expect(mocks.heartbeatServerAgentJob).not.toHaveBeenCalled();
+    expect(mocks.claimNextServerAgentJob).not.toHaveBeenCalled();
+    expect(mocks.agentSelfUpdateFor).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 when a job heartbeat loses the authenticated identity", async () => {
+    mocks.heartbeatServerAgentJob.mockResolvedValue({ ok: false, reason: "credential_invalidated" });
+
+    const response = await POST(poll({ heartbeatJobId: "job-1", agentTokenHash: "forged" }));
+
+    expect(mocks.heartbeatServerAgentJob).toHaveBeenCalledWith({ serverId: "srv1", agentTokenHash: "digest", jobId: "job-1" });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: "Unauthorized agent" });
+    expect(mocks.claimNextServerAgentJob).not.toHaveBeenCalled();
+    expect(mocks.agentSelfUpdateFor).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("answers a heartbeat with cancelled=%s and claims no new job", async (cancelled) => {
+    mocks.heartbeatServerAgentJob.mockResolvedValue({ ok: true, cancelled });
 
     const response = await POST(poll({ heartbeatJobId: "job-1" }));
     const json = await response.json();
 
-    expect(json).toMatchObject({ cancelled: true, job: null });
+    expect(response.status).toBe(200);
+    expect(json).toEqual({ pollAfterMs: 5_000, cancelled, job: null });
     // A long-running command must not be handed a second job mid-flight.
     expect(mocks.claimNextServerAgentJob).not.toHaveBeenCalled();
   });

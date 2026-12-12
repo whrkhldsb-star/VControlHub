@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   agentJobCreate: vi.fn(),
   agentJobUpdateMany: vi.fn(),
   agentJobFindUnique: vi.fn(),
+  txJob: { updateMany: vi.fn(), findUnique: vi.fn() },
 }));
 
 vi.mock("@/lib/db", () => ({
@@ -21,7 +22,7 @@ vi.mock("@/lib/db", () => ({
     $transaction: (fn: (tx: unknown) => unknown) => fn({
       $queryRaw: mocks.liveAgentRows,
       commandTarget: { findFirst: mocks.findTarget },
-      serverAgentJob: { create: mocks.agentJobCreate, updateMany: mocks.agentJobUpdateMany },
+      serverAgentJob: { create: mocks.agentJobCreate, ...mocks.txJob },
     }),
     server: { findUnique: mocks.serverFindUnique, update: mocks.serverUpdate },
     serverAgentJob: {
@@ -152,9 +153,9 @@ describe("server Agent authentication and routing", () => {
 
   it("replaces NUL in Agent output, which made every resend of the result fail and silenced the node", async () => {
     mocks.liveAgentRows.mockResolvedValue([{ id: "srv1" }]);
-    mocks.agentJobUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.txJob.updateMany.mockResolvedValue({ count: 1 });
     await completeServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job1", stdout: "a\0b", stderr: "\0", exitCode: 0 });
-    for (const call of mocks.agentJobUpdateMany.mock.calls) {
+    for (const call of mocks.txJob.updateMany.mock.calls) {
       expect(call[0].data.stdout).toBe("a\uFFFDb");
       expect(call[0].data.stderr).toBe("\uFFFD");
     }
@@ -162,7 +163,7 @@ describe("server Agent authentication and routing", () => {
 
   it("caps Agent command output before persisting it", async () => {
     mocks.liveAgentRows.mockResolvedValue([{ id: "srv1" }]);
-    mocks.agentJobUpdateMany.mockResolvedValueOnce({ count: 1 });
+    mocks.txJob.updateMany.mockResolvedValueOnce({ count: 1 });
     await completeServerAgentJob({
       serverId: "srv1",
       agentTokenHash: "digest",
@@ -172,7 +173,7 @@ describe("server Agent authentication and routing", () => {
       exitCode: 0,
     });
 
-    const call = mocks.agentJobUpdateMany.mock.calls.at(-1)?.[0];
+    const call = mocks.txJob.updateMany.mock.calls.at(-1)?.[0];
     expect(call.data.stdout).toHaveLength(8 * 1_048_576);
     expect(call.data.stderr).toHaveLength(8 * 1_048_576);
     expect(call.where).toEqual({ id: "job1", serverId: "srv1", status: "CANCELLED", completedAt: null });
@@ -181,16 +182,16 @@ describe("server Agent authentication and routing", () => {
   it("fences a result on the live Agent identity, in one transaction with both writes", async () => {
     mocks.liveAgentRows.mockResolvedValueOnce([]);
     await expect(completeServerAgentJob({ serverId: "srv1", agentTokenHash: "rotated", jobId: "job1", exitCode: 0 })).resolves.toBe(false);
-    expect(mocks.agentJobUpdateMany).not.toHaveBeenCalled();
+    expect(mocks.txJob.updateMany).not.toHaveBeenCalled();
     const [strings, ...values] = mocks.liveAgentRows.mock.calls[0]!;
     const sql = (strings as string[]).join("?");
     expect(sql).toMatch(/FROM servers WHERE id = \? AND "agentTokenHash" = \?\s+AND "managementMode" = 'AGENT'\s+FOR SHARE/);
     expect(values).toEqual(["srv1", "rotated"]);
 
     mocks.liveAgentRows.mockResolvedValueOnce([{ id: "srv1" }]);
-    mocks.agentJobUpdateMany.mockResolvedValue({ count: 1 });
+    mocks.txJob.updateMany.mockResolvedValue({ count: 1 });
     await expect(completeServerAgentJob({ serverId: "srv1", agentTokenHash: "digest", jobId: "job1", exitCode: 0 })).resolves.toBe(true);
-    expect(mocks.agentJobUpdateMany).toHaveBeenCalledTimes(2);
+    expect(mocks.txJob.updateMany).toHaveBeenCalledTimes(2);
   });
 
   it("compares Agent liveness on the database's UTC clock", async () => {
@@ -241,16 +242,35 @@ describe("server Agent authentication and routing", () => {
     expect(cleanup).not.toContain("disable --now");
   });
 
-  it("refreshes a claimed job lease and reports cancellation", async () => {
+  it.each(["replacement", null])("rejects a job heartbeat after the stored token hash changes to %s", async (currentHash) => {
+    // The job is still CLAIMED, so a lease update without the identity check would succeed.
     mocks.agentJobUpdateMany.mockResolvedValueOnce({ count: 1 });
-    await expect(heartbeatServerAgentJob({ serverId: "srv1", jobId: "job1" })).resolves.toBe(false);
-    expect(mocks.agentJobUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: "job1", serverId: "srv1", status: "CLAIMED" },
-    }));
-
-    mocks.agentJobUpdateMany.mockResolvedValueOnce({ count: 0 });
-    mocks.agentJobFindUnique.mockResolvedValueOnce({ serverId: "srv1", status: "CANCELLED" });
-    await expect(heartbeatServerAgentJob({ serverId: "srv1", jobId: "job1" })).resolves.toBe(true);
+    mocks.txJob.updateMany.mockResolvedValueOnce({ count: 1 });
+    mocks.liveAgentRows.mockImplementationOnce((sql: string[], serverId: string, hash: string) => {
+      expect(sql.join("?")).toMatch(/FROM servers WHERE id = \? AND "agentTokenHash" = \?\s+AND "managementMode" = 'AGENT'\s+FOR SHARE/);
+      expect([serverId, hash]).toEqual(["srv1", "original"]);
+      return hash === currentHash ? [{ id: serverId }] : [];
+    });
+    const heartbeat = await heartbeatServerAgentJob({ serverId: "srv1", agentTokenHash: "original", jobId: "job1" });
+    expect(heartbeat).toEqual({ ok: false, reason: "credential_invalidated" });
+    expect(mocks.liveAgentRows).toHaveBeenCalledOnce();
+    expect(mocks.txJob.updateMany).not.toHaveBeenCalled();
+    expect(mocks.txJob.findUnique).not.toHaveBeenCalled();
+    expect(mocks.agentJobUpdateMany).not.toHaveBeenCalled();
   });
 
+  it("refreshes a claimed job lease and reports cancellation under the same identity lock", async () => {
+    const input = { serverId: "srv1", agentTokenHash: "digest", jobId: "job1" };
+    mocks.liveAgentRows.mockResolvedValue([{ id: "srv1" }]);
+    mocks.txJob.updateMany.mockResolvedValueOnce({ count: 1 });
+    await expect(heartbeatServerAgentJob(input)).resolves.toEqual({ ok: true, cancelled: false });
+    expect(mocks.txJob.updateMany).toHaveBeenCalledWith({
+      where: { id: "job1", serverId: "srv1", status: "CLAIMED" },
+      data: { leaseExpiresAt: expect.any(Date) },
+    });
+
+    mocks.txJob.updateMany.mockResolvedValueOnce({ count: 0 });
+    mocks.txJob.findUnique.mockResolvedValueOnce({ serverId: "srv1", status: "CANCELLED" });
+    await expect(heartbeatServerAgentJob(input)).resolves.toEqual({ ok: true, cancelled: true });
+  });
 });

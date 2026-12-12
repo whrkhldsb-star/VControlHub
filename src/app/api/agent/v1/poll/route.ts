@@ -37,6 +37,10 @@ const bodySchema = z.object({
 /** Schema ceilings (8 MiB stdout + 1 MiB stderr) plus JSON framing headroom. */
 const MAX_AGENT_POLL_BODY_BYTES = 10 * 1_048_576;
 
+function unauthorizedAgent() {
+  return NextResponse.json({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
+}
+
 // guardMode: bearer
 export async function POST(request: Request) {
   // `/api/agent/` is a public prefix in the proxy (the Bearer token is verified
@@ -56,7 +60,7 @@ export async function POST(request: Request) {
   }
   const authorization = request.headers.get("authorization") ?? "";
   const agent = await authenticateServerAgent(authorization.replace(/^Bearer\s+/i, ""));
-  if (!agent) return NextResponse.json({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
+  if (!agent) return unauthorizedAgent();
   // Bounded read instead of request.json(): the schema allows ~9 MiB of
   // stdout/stderr, but a chunked body with no Content-Length must not turn
   // the public prefix into an unbounded memory sink.
@@ -70,18 +74,17 @@ export async function POST(request: Request) {
   }
   const parsed = bodySchema.safeParse(rawPayload);
   if (!parsed.success) return NextResponse.json({ error: "Invalid agent payload" }, { status: 400 }); // api-copy-audit: allow -- stable machine protocol
-  const current = await updateServerAgentHeartbeat({ serverId: agent.id, agentTokenHash: agent.agentTokenHash, ...parsed.data });
-  if (!current) return NextResponse.json({ error: "Unauthorized agent" }, { status: 401 }); // api-copy-audit: allow -- stable machine protocol
+  const identity = { serverId: agent.id, agentTokenHash: agent.agentTokenHash };
+  const current = await updateServerAgentHeartbeat({ ...parsed.data, ...identity });
+  if (!current) return unauthorizedAgent();
   if (parsed.data.result) {
-    // Fenced on the credential that authenticated this poll (see completeServerAgentJob).
-    await completeServerAgentJob({ serverId: agent.id, agentTokenHash: agent.agentTokenHash, ...parsed.data.result });
+    const accepted = await completeServerAgentJob({ ...parsed.data.result, ...identity });
+    if (!accepted) return unauthorizedAgent();
   }
   if (parsed.data.heartbeatJobId) {
-    const cancelled = await heartbeatServerAgentJob({
-      serverId: agent.id,
-      jobId: parsed.data.heartbeatJobId,
-    });
-    return NextResponse.json({ pollAfterMs: 5_000, cancelled, job: null });
+    const heartbeat = await heartbeatServerAgentJob({ ...identity, jobId: parsed.data.heartbeatJobId });
+    if (!heartbeat.ok) return unauthorizedAgent();
+    return NextResponse.json({ pollAfterMs: 5_000, cancelled: heartbeat.cancelled, job: null });
   }
   // A job claimed now would never run: its Agent is about to exit.
   if (parsed.data.stopping) return NextResponse.json({ pollAfterMs: 5_000, job: null });
