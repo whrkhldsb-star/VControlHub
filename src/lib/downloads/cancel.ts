@@ -11,6 +11,7 @@ import { execRemoteCommand, buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
 import { cleanupTemp } from "./execution";
 import { deriveDownloadFileNameFromUrl } from "./helpers";
+import { cancelDownloadAttempt } from "./job-link";
 import { reconcileDirectTask } from "./reconcile";
 import { reconcileTerminalRelay } from "./relay-cleanup";
 import { relayContentStatus } from "./relay-status";
@@ -44,7 +45,7 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
   }
 
-  const cancelledData = { status: "CANCELLED" as const, errorMessage: t("apiDownloads.userCancelled", locale) };
+  const reason = t("apiDownloads.userCancelled", locale);
   const finishCancel = async () => {
     await auditUserAction(session.userId, "download.cancel", {
       taskId,
@@ -59,11 +60,8 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     if (parseTransferManifest(task.transferManifest)) {
       return failure("CONFLICT", t("apiDownloads.finishingTransfer", locale));
     }
-    // Read the gid from the update: aria2 may have started since the initial lookup.
-    const [cancelled] = await prisma.downloadTask.updateManyAndReturn({
-      where: { id: taskId, transferManifest: { equals: task.transferManifest ?? Prisma.DbNull }, status: { in: ["PENDING", "RUNNING"] } },
-      data: cancelledData,
-      select: { aria2Gid: true },
+    const cancelled = await cancelDownloadAttempt(task, session, reason, {
+      transferManifest: { equals: task.transferManifest ?? Prisma.DbNull }, status: { in: ["PENDING", "RUNNING"] },
     });
     if (!cancelled) return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
     if (cancelled.aria2Gid) {
@@ -89,11 +87,7 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
   let launch = task.transferManifest;
   if (status === "PENDING") {
     // A worker that has not claimed the task yet can no longer start it.
-    const won = await prisma.downloadTask.updateMany({
-      where: { id: taskId, status: "PENDING" },
-      data: cancelledData,
-    });
-    if (won.count > 0) return finishCancel();
+    if (await cancelDownloadAttempt(task, session, reason, { status: "PENDING" })) return finishCancel();
     // The worker claimed it meanwhile: it may already be starting the
     // remote process, so cancel it as a running task.
     const current = await prisma.downloadTask.findUnique({ where: { id: taskId }, select: { status: true, relayMode: true, transferManifest: true } });
@@ -142,11 +136,8 @@ export async function cancelDownloadTask(session: SessionPayload, taskId: string
     }
   }
 
-  const cancelled = await prisma.downloadTask.updateMany({
-    where: { id: taskId, status: { in: ["PENDING", "RUNNING"] } },
-    data: cancelledData,
-  });
-  if (cancelled.count === 0) {
+  const cancelled = await cancelDownloadAttempt(task, session, reason, { status: { in: ["PENDING", "RUNNING"] } });
+  if (!cancelled) {
     return failure("CONFLICT", t("apiDownloads.taskNoLongerActive", locale));
   }
   return finishCancel();

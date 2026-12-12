@@ -72,6 +72,10 @@ export function isBackupType(value: string): value is BackupType {
 	return value === "DATABASE" || value === "FILES" || value === "FULL";
 }
 
+export function backupKind(value: string): BackupType | null {
+	return isBackupType(value) ? value : null;
+}
+
 export function buildBackupFilePath(type: BackupType, now = new Date()) {
 	return `backups/${type.toLowerCase()}-${backupArtifactId(now)}.${platformArtifactExtension(type)}`;
 }

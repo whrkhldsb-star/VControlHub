@@ -9,6 +9,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
  */
 import { Prisma } from "@prisma/client";
 import { getBackupPolicySummary } from "./policy-summary";
+import { voidBackupAttempt } from "./job-link";
 import { backupRecordDto } from "./record-dto";
 import { failStaleBackupRecords } from "./stale-records";
 import { prisma } from "@/lib/db";
@@ -18,9 +19,11 @@ import { BusinessError, ConflictError, NotFoundError, ValidationError } from "@/
 import {
 	assertPortableBackupPath,
 	BACKUP_CREATE_JOB_TYPE,
+	backupKind,
 	buildBackupFilePath,
 	isBackupType,
 } from "./service-types";
+import { currentDetailAttempt } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { t } from "@/lib/i18n/service-translations";
 import { config } from "@/lib/config/env";
@@ -37,6 +40,8 @@ export async function createBackupRecord(
 	const record = await client.backupRecord.create({
 		data: {
 			type: input.type,
+			typeV2: backupKind(input.type),
+			jobId: null,
 			status: "PENDING",
 			filePath: buildBackupFilePath(input.type),
 			createdBy: input.createdBy ?? null,
@@ -108,9 +113,11 @@ export async function listBackupRecords(session?: Pick<SessionPayload, "userId" 
 }
 
 export async function getBackupRecord(id: string, session?: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">, client: Pick<typeof prisma, "backupRecord"> = prisma) {
-	return session
-		? client.backupRecord.findFirst({ where: { id, ...backupRecordScope(session) } })
-		: client.backupRecord.findUnique({ where: { id } });
+	const record = session
+		? await client.backupRecord.findFirst({ where: { id, ...backupRecordScope(session) } })
+		: await client.backupRecord.findUnique({ where: { id } });
+	// compat(remove by 2027-03-31): older writers and unknown kinds only populate type.
+	return record?.typeV2 ? { ...record, type: record.typeV2 } : record;
 }
 
 export async function updateBackupRecordStatus(
@@ -140,7 +147,7 @@ export async function updateBackupRecordStatus(
 				AND "workerId" = ${claim.workerId} AND attempts = ${claim.attempts} AND status = 'RUNNING'
 				AND "leaseExpiresAt" > (clock_timestamp() AT TIME ZONE 'UTC') FOR SHARE`;
 			if (!active.length) throw new LeaseLostError(claim.id);
-			return tx.backupRecord.update({ where, data });
+			return tx.backupRecord.update({ where: { ...where, ...currentDetailAttempt(claim.id) }, data });
 		});
 	publishOperationTasksUpdated({
 		source: "backup",
@@ -163,14 +170,7 @@ export async function voidBackupRecord(input: { id: string; reason: string; sess
 		: `${prefix}: ${reason}`;
 	// CAS: only void if still in a voidable terminal/non-running state.
 	// Use VOIDED (not FAILED) so voided rows cannot be retried as ordinary failures.
-	const claimed = await prisma.backupRecord.updateMany({
-		where: {
-			id: record.id,
-			status: { in: ["PENDING", "FAILED"] },
-		},
-		data: { status: "VOIDED", errorMessage },
-	});
-	if (claimed.count === 0) {
+	if (!await voidBackupAttempt(record, errorMessage, input.session)) {
 		throw new ConflictError(t("backend.backup.backupStatusChangedConcurrentlyCannotVoid"));
 	}
 	const updated = await getBackupRecord(record.id, input.session);

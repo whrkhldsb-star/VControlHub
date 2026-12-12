@@ -412,6 +412,7 @@ model Server {
   @@index([host, port])
   @@index([enabled])
   @@index([teamId])
+  @@index([teamId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([addedById])
   // FK index: SshKey deletion (SetNull) would otherwise full-scan servers.
   @@index([sshKeyId])
@@ -440,7 +441,7 @@ model RdpTicket {
   hash         String   @id
   serverId     String
   userId       String
-  teamId       String?
+  teamId       String? // Issuing session's customer (including null), checked again on redemption.
   sessionHash  String
   origin       String
   endpointHash String
@@ -457,7 +458,7 @@ model AgentFileShare {
   id            String          @id @default(cuid())
   storageNodeId String          @unique
   serverId      String
-  teamId        String?
+  teamId        String? // Copied from the bound storage node, including on server transfer.
   tokenHash     String?         @unique
   agentHash     String?
   seenAt        DateTime?
@@ -863,6 +864,9 @@ model Job {
   creator User?      @relation("jobCreator", fields: [createdBy], references: [id], onDelete: SetNull)
   events  JobEvent[]
 
+  downloadTask DownloadTask?
+  backupRecord BackupRecord?
+
   teamId String? // TR-030: 多租户资源隔离
   team   Team?   @relation("TeamJobs", fields: [teamId], references: [id], onDelete: SetNull)
 
@@ -872,6 +876,7 @@ model Job {
   @@index([createdBy, createdAt])
   @@index([targetStorageNodeId, status])
   @@index([teamId])
+  @@index([teamId, createdAt(sort: Desc), id(sort: Desc)])
   @@map("jobs")
 }
 
@@ -1210,7 +1215,7 @@ model CommandTemplate {
   tags            String[]
   isBuiltin       Boolean  @default(false)
   createdById     String?
-  teamId          String? // null is reserved for built-in/shared templates
+  teamId          String? // Admins may create unassigned personal templates. isBuiltin controls sharing.
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
@@ -1289,6 +1294,7 @@ model SyncJob {
   team   Team?   @relation("TeamSyncJobs", fields: [teamId], references: [id], onDelete: SetNull)
 
   @@index([teamId])
+  @@index([teamId, createdAt(sort: Desc), id(sort: Desc)])
   @@index([status, updatedAt])
   // FK indexes: deleting a Server (VPS decommission) must not full-scan sync_jobs twice.
   @@index([sourceServerId])
@@ -1365,6 +1371,9 @@ model DownloadTask {
   teamId String? // TR-030: 多租户资源隔离
   team   Team?   @relation("TeamDownloadTasks", fields: [teamId], references: [id], onDelete: SetNull)
 
+  jobId String? @unique
+  job   Job?    @relation(fields: [jobId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
   @@index([serverId, status])
   @@index([status, createdAt])
   @@index([createdAt])
@@ -1418,18 +1427,25 @@ model ShareAccessLog {
   @@map("share_access_logs")
 }
 
+enum BackupKind {
+  DATABASE
+  FILES
+  FULL
+}
+
 model BackupRecord {
-  id                String    @id @default(cuid())
+  id                String      @id @default(cuid())
   type              String
-  status            String    @default("PENDING")
+  typeV2            BackupKind?
+  status            String      @default("PENDING")
   filePath          String
   fileSize          String?
   checksumSha256    String?
   note              String?
   errorMessage      String?
   createdBy         String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
   completedAt       DateTime?
   // TR-009 55a: 异地 S3 备份上传状态 (best-effort; null 表示未上传或已禁用)
   offsiteKey        String?
@@ -1440,6 +1456,9 @@ model BackupRecord {
 
   teamId String? // TR-030: 多租户资源隔离
   team   Team?   @relation("TeamBackupRecords", fields: [teamId], references: [id], onDelete: SetNull)
+
+  jobId String? @unique
+  job   Job?    @relation(fields: [jobId], references: [id], onDelete: SetNull, onUpdate: Cascade)
 
   // The schedule that produced it; null for a manual backup. A schedule's
   // retention prunes only its own records.
@@ -1693,7 +1712,7 @@ model ApiToken {
   lastUsedAt  DateTime?
   revokedAt   DateTime?
   createdBy   String
-  teamId      String?
+  teamId      String? // DB CHECK api_tokens_active_team_check: teamId IS NOT NULL OR revokedAt IS NOT NULL.
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   creator     User      @relation(fields: [createdBy], references: [id], onDelete: Cascade)
@@ -1776,6 +1795,7 @@ model Ticket {
   @@index([createdBy])
   @@index([assigneeId])
   @@index([teamId])
+  @@index([teamId, status, updatedAt(sort: Desc), id(sort: Desc)])
   @@index([relatedServerId])
   @@index([relatedCommandId])
   @@index([slaDueAt])
@@ -1884,7 +1904,7 @@ model AiConversation {
   automationModeExpiresAt DateTime?
   pinnedServerIds         String[]         @default([])
   createdBy               String
-  teamId                  String? // Customer at creation. Legacy conversations have no verified customer.
+  teamId                  String? // Creator's session scope at creation. Legacy conversations lack verified ownership.
   createdAt               DateTime         @default(now())
   updatedAt               DateTime         @updatedAt
   provider                AiProvider       @relation(fields: [providerId], references: [id], onDelete: Cascade)
@@ -2084,6 +2104,8 @@ model CostEntry {
   @@index([effectiveDate])
   @@index([createdById, effectiveDate])
   @@index([teamId])
+  @@index([teamId, effectiveDate(sort: Desc), id(sort: Desc)])
+  @@index([teamId, category, effectiveDate])
   @@map("cost_entries")
 }
 
@@ -2308,7 +2330,7 @@ model AppSourceApp {
 // handed off to the existing image pipeline; on CANCELLED/expired, the temp
 // dir is removed.
 model MediaUploadSession {
-  teamId                 String?
+  teamId                 String? // Storage node's customer or the initiating session's scope. teamBound marks verified scope.
   teamBound              Boolean                  @default(false)
   id                     String                   @id @default(cuid())
   userId                 String
@@ -2578,7 +2600,7 @@ model ItsmConnection {
   credentialsEnc String    @default("")
   // Plain config: webhookUrl, chatId, defaultPriority, defaultCategory, createOnInbound
   config         Json      @default("{}")
-  teamId         String?
+  teamId         String? // Fixed at creation from session or explicit admin selection. Non-null owners must be live.
   lastOutboundAt DateTime?
   lastInboundAt  DateTime?
   lastError      String?
@@ -2598,7 +2620,7 @@ model ItsmConnection {
 model ItsmEvent {
   id           String   @id @default(cuid())
   connectionId String?
-  teamId       String? // Immutable event-time customer, independent of the connection
+  teamId       String? // Immutable ticket or inbound connection scope at event time, retained after disconnection.
   ownerBound   Boolean  @default(false) // Older events without provenance stay platform-only
   direction    String // inbound | outbound
   eventType    String
@@ -2638,7 +2660,7 @@ model RevokedSession {
 model ApprovalPolicyOverride {
   id                      String   @id @default(cuid())
   scopeKey                String   @unique
-  teamId                  String?
+  teamId                  String? // Validated customer selector. Null selects a tag-only override.
   serverTag               String?
   commandApprovalPolicy   String?
   aiCommandApprovalPolicy String?

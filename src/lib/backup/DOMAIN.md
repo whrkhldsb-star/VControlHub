@@ -24,6 +24,8 @@ Platform database, files and full backups (`BackupRecord`), per-server archives 
 
 The platform worker claims create, restore, retention, drill and offsite sync in one ordered queue. Its first claim waits one poll interval. Record-only orphan recovery runs independently at startup and every 15 minutes. The platform scheduler starts immediately and admits a retryable tick under `backup-schedule-enqueue`. VPS creation uses `defineJob` and VPS scheduling uses a locked `defineSweep`. Both VPS workers wait a full interval before the first tick.
 
+Only `backup.create` owns a record's current `jobId`. Attach it inside the enqueue transaction, replacing the previous link on retry. Synchronous and imported records start unlinked. A void that wins the status check cancels the active create in the same transaction. Writers store the portable string type and its recognized `BackupKind` together. Both internal fields stay out of record responses.
+
 ## Invariants
 
 1. **Authorize against the live owner.** A platform archive can contain every customer. A queued create checks its submitting user, including a retry by another administrator: active, no forced password change, no customer membership, `admin`. A deleted submitter must not turn into a system run. For VPS work re-read the record and server under `withServerLifecycleLock`, check the expected customer, the creator's `server:write`, a live customer and `manage` access to an enabled server.

@@ -12,7 +12,8 @@ import { logError } from "@/lib/logging";
 import { buildSshParamsFromServer } from "@/lib/ssh/client";
 import { directEndpointChanged, directLaunchReceipt } from "./direct-identity";
 import { completeDirectDownload } from "./direct-publication";
-import { enqueueDownloadExecutionJob, DOWNLOAD_EXECUTION_JOB_TYPE } from "./execution-worker";
+import { enqueueDownloadExecutionJob } from "./execution-worker";
+import { findRunnableDownloadJob } from "./job-link";
 import { isMagnetLink, mapAria2RelayStatus, buildProgressText } from "./helpers";
 import { directProgress, probeDirectDownloadRemote } from "./reconcile";
 import { relayContentStatus } from "./relay-status";
@@ -141,20 +142,12 @@ export async function controlDownloadTask(session: SessionPayload, body: z.infer
     const receipt = relayState(task.transferManifest);
     const resumed = await prisma.$transaction(async tx => {
       const changed = await tx.downloadTask.updateMany({
-        where: relaySnapshot,
+        where: { ...relaySnapshot, jobId: task.jobId, teamId: task.teamId },
         data: { status: "RUNNING", ...(task.status === "PENDING" ? { transferManifest: { ...receipt, deadline: Date.now() + 7200_000 } } : {}), progress: t("apiDownloads.resuming", locale) },
       });
       if (!changed.count) return false;
-      const now = new Date();
-      const retryable = { lt: tx.job.fields.maxAttempts };
-      const executor = await tx.job.findFirst({ where: {
-        type: DOWNLOAD_EXECUTION_JOB_TYPE, payload: { path: ["taskId"], equals: taskId },
-        OR: [
-          { status: "PENDING", attempts: retryable },
-          { status: "RUNNING", OR: [{ leaseExpiresAt: { gte: now } }, { attempts: retryable }] },
-        ],
-      }, select: { id: true } });
-      if (!executor) await enqueueDownloadExecutionJob({ taskId, mode: "aria2_relay", teamId: task.teamId, userId: task.createdBy,
+      const executor = await findRunnableDownloadJob(tx, task);
+      if (!executor) await enqueueDownloadExecutionJob({ taskId, previousJobId: task.jobId, mode: "aria2_relay", teamId: task.teamId, userId: task.createdBy,
         storageNodeId: task.server.storageNode?.id }, tx);
       return true;
     });

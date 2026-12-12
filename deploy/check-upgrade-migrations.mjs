@@ -203,6 +203,16 @@ const compatibleCandidates = new Map([
   ["20260618100000_add_media_upload_sessions_55c", new Set(["79316afecac018b5194400af4c0c52809ae7be91d94bb64389a76c61da76fbad", "2c99922d73ce2d6a030891e83016b14d98f57fa19b937f6228d7b64ecd990b8e"])],
 ]);
 const sha256 = text => createHash("sha256").update(text).digest("hex");
+const reviewedMigrations = new Map([
+  ["20261202160000_repair_custom_schema_columns_and_constraints", "5fe2b6840401ee590e9de419598b6fd34d1f1bb36776421224c76338771e5c96"],
+  ["20261212091000_job_detail_constraints", "2d76b2afbe068e03242fc2730a3cbfd0725e8dd61a93d57a98bf6c2e7d4a2948"],
+]);
+
+export function isApprovedPendingMigration(name, sql) {
+  const digest = reviewedMigrations.get(name);
+  return digest ? sha256(sql.replaceAll("\r\n", "\n")) === digest : isAutomaticMigration(sql);
+}
+
 export function matchesAppliedMigration(name, expected, sql) {
   const lfSql = sql.replaceAll("\r\n", "\n");
   const crlfSql = lfSql.replaceAll("\n", "\r\n");
@@ -250,8 +260,7 @@ async function checkPending() {
       const expected = applied.get(entry.name);
       if (!matchesAppliedMigration(entry.name, expected, sql)) throw new Error(`Changed applied migration ${entry.name}`);
       applied.delete(entry.name);
-    } else if (!isAutomaticMigration(sql) && !(entry.name === "20261202160000_repair_custom_schema_columns_and_constraints" &&
-      sha256(sql.replaceAll("\r\n", "\n")) === "5fe2b6840401ee590e9de419598b6fd34d1f1bb36776421224c76338771e5c96")) {
+    } else if (!isApprovedPendingMigration(entry.name, sql)) {
       throw new Error(`Pending migration ${entry.name} contains destructive or unrecognised SQL`);
     } else {
       pendingDdl = true; // Even additive ALTER TABLE can take an ACCESS EXCLUSIVE lock.

@@ -6,6 +6,7 @@ import { selectedDownloadDrive } from "@/lib/downloads/destination";
 import { taskTargetRelativePath } from "@/lib/downloads/route-helpers";
 import { getStorageAccessCapabilities, getStorageAccessCapabilityKey } from "@/lib/storage/access-control";
 import { syncVisibility, visibleSyncPaths } from "@/lib/sync/service-crud";
+import { detailVisibility } from "./detail-visibility";
 import type { OperationTaskCounts, OperationTaskStatus } from "./dto";
 import type { OperationTaskSessionScope } from "./service";
 
@@ -155,10 +156,12 @@ export async function computeUnfilteredOperationTaskCounts(
   };
 
   const jobOwnerWhere = scopedWhere("createdBy");
+  const details = detailVisibility(session, jobOwnerWhere);
   const commandOwnerWhere = scopedWhere("requesterId");
-  const backupOwnerWhere = scopedWhere("createdBy");
+  const backupOwnerWhere = { ...scopedWhere("createdBy"), ...details.backup };
   const deployOwnerWhere = scopedWhere("createdBy");
   const downloadOwnerWhere = {
+    ...details.download,
     AND: [scopedWhere("createdBy"), { server: serverTeamWhere(session) }],
   };
   const syncOwnerWhere = {

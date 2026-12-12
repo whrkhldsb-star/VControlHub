@@ -36,6 +36,7 @@ vi.mock("@/lib/db", () => ({
     },
     // The dispatch transaction runs against the same mocks.
     $transaction: vi.fn(async (callback: (tx: unknown) => unknown) => callback({
+       backupRecord: { updateMany: vi.fn(async () => ({ count: 1 })) },
        $queryRaw: vi.fn(), backupSchedule: { findFirst: backupScheduleFindUniqueMock, update: backupScheduleUpdateMock, updateMany: backupScheduleUpdateManyMock },
     })),
   },

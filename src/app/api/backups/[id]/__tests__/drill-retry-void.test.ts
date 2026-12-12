@@ -30,7 +30,11 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/backup/service", () => ({ getBackupRecord: mocks.getBackupRecord, prepareBackupRecordRetry: mocks.prepareBackupRecordRetry, voidBackupRecord: mocks.voidBackupRecord }));
 vi.mock("@/lib/job/service", () => ({ enqueueJob: mocks.enqueueJob }));
-vi.mock("@/lib/db", () => ({ prisma: { $executeRaw: vi.fn(), job: { findFirst: mocks.jobFindFirst }, $transaction(work: (tx: unknown) => unknown) { return work(this); } } }));
+vi.mock("@/lib/db", () => ({ prisma: {
+	$executeRaw: vi.fn(), job: { findFirst: mocks.jobFindFirst },
+	backupRecord: { updateMany: vi.fn(async () => ({ count: 1 })) },
+	$transaction(work: (tx: unknown) => unknown) { return work(this); },
+} }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.auditUserAction }));
 
 const drill = await import("../drill/route");

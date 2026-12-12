@@ -17,7 +17,8 @@ const { mockPrisma, runBackupCommandMock, statMock, createReadStreamMock } = vi.
   mockPrisma: {
     user: { count: vi.fn() },
     backupRecord: { create: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-    job: { count: vi.fn(async () => 0) },
+    job: { count: vi.fn(async () => 0), findFirst: vi.fn(async () => null) },
+    $transaction(work: (tx: unknown) => unknown) { return work(this); },
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn().mockResolvedValue(undefined),
   },
@@ -180,7 +181,7 @@ describe("backup service", () => {
     expect(toPosix(call.args.at(-1) ?? "")).toMatch(/^\/var\/backups\/vcontrolhub\/backups\/full-.*\.tar\.gz$/);
     expect(call.options).toEqual(expect.objectContaining({ cwd: "/opt/app", env: expect.objectContaining({ APP_DIR: "/opt/app" }) }));
     expect(mockPrisma.backupRecord.updateMany).toHaveBeenCalledWith({
-      where: { id: "bak1", status: "PENDING", filePath: expect.any(String), updatedAt: undefined },
+      where: { id: "bak1", jobId: null, status: "PENDING", filePath: expect.any(String), updatedAt: undefined },
       data: { status: "RUNNING", errorMessage: null },
     });
     expect(mockPrisma.backupRecord.update).toHaveBeenCalledWith({
@@ -259,9 +260,7 @@ describe("backup service", () => {
 
   it("marks stale pending or failed backup records void without deleting audit history", async () => {
     const current = { id: "bak-pending", type: "DATABASE", status: "PENDING", filePath: "backups/stale.sql.gz", errorMessage: null as string | null };
-    mockPrisma.backupRecord.findUnique
-      .mockResolvedValueOnce(current)
-      .mockImplementation(async () => current);
+    mockPrisma.backupRecord.findUnique.mockImplementation(async () => current);
     mockPrisma.backupRecord.updateMany.mockImplementation(async ({ data }: any) => {
       Object.assign(current, data);
       return { count: 1 };

@@ -12,6 +12,7 @@ import {
 } from "@/lib/backup/service";
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
+import { ownsJobDetail } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { poll } from "@/lib/job/poll";
 import { defineJob, type JobContext } from "@/lib/job/runner";
@@ -178,7 +179,7 @@ async function createBackup({ job, claim, signal, reportProgress }: JobContext) 
   const payload = parseCreatePayload(job.payload);
   const session = workerSession(job, payload.teamId);
   const record = await getBackupRecord(payload.backupId, session);
-  if (!record) return { terminalError: "Backup record not found or outside job team scope" };
+  if (!record || !ownsJobDetail(job, record)) return { terminalError: "Backup record not found or outside job team scope" };
 
   await reportProgress(`Running ${record.type} backup`);
   const backup = await runExistingBackupRecord({

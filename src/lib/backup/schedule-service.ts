@@ -3,10 +3,10 @@ import { isGlobalTeamManager, teamWhere } from "@/lib/auth/team-scope";
 import type { SessionPayload } from "@/lib/auth/session";
 import { NotFoundError, ValidationError } from "@/lib/errors";
 import { computeNextRun } from "@/lib/scheduled-task/service";
-import { BACKUP_CREATE_JOB_TYPE, isBackupType, type BackupType } from "./service-types";
+import { isBackupType, type BackupType } from "./service-types";
 import { backupOccurrenceWhere, validateCronExpression, validateScheduleName, type BackupOccurrence } from "./schedule-policy";
 import { canCreatePlatformBackup, createBackupRecord } from "./service-crud";
-import { enqueueJob } from "@/lib/job/service";
+import { enqueueBackupExecutor } from "./job-link";
 import { t } from "@/lib/i18n/service-translations";
 
 /* ── Types ────────────────────────────────────────────────── */
@@ -228,18 +228,7 @@ export async function dispatchDueSchedule(schedule: BackupOccurrence & {
     }
     const backup = await createBackupRecord({ type: backupType, createdBy: createdById, teamId: schedule.teamId ?? null, scheduleId: schedule.id, note }, tx);
     signal?.throwIfAborted();
-    const job = await enqueueJob({
-      type: BACKUP_CREATE_JOB_TYPE,
-      title: `Scheduled backup: ${schedule.name}`,
-      payload: {
-        backupId: backup.id,
-        scheduleId: schedule.id,
-        teamId: schedule.teamId ?? null,
-      },
-      createdBy: createdById,
-      teamId: schedule.teamId,
-      maxAttempts: 1,
-    }, tx);
+    const job = await enqueueBackupExecutor(tx, backup, `Scheduled backup: ${schedule.name}`, createdById, schedule.id);
     await tx.backupSchedule.update({
       where: { id: schedule.id },
       data: { lastResult: `Backup task ${backup.id} triggered (job ${job.id})` },

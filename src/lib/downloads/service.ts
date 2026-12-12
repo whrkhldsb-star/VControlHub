@@ -7,7 +7,7 @@ import { prisma } from "@/lib/db";
 import { t, type Locale } from "@/lib/i18n/service-translations";
 import { logError } from "@/lib/logging";
 import { resolveTaskDrive, downloadDriveSelect } from "./destination";
-import { downloadDto, storedByteCount } from "./dto";
+import { downloadDto, publicDownloadFields, storedByteCount } from "./dto";
 import { buildProgressText, deriveDownloadFileNameFromUrl } from "./helpers";
 import { relayContentStatus } from "./relay-status";
 import { canAccessDownloadTask, taskDownloadAccess, taskTargetRelativePath } from "./route-helpers";
@@ -195,7 +195,7 @@ export async function listDownloadTasks(session: SessionPayload, filters: z.infe
     const merged = { ...task, ...(storedTaskById.get(task.id) ?? {}), ...(aria2FieldByTaskId.get(task.id) ?? {}) };
     const downloadAccess = taskDownloadAccess({ ...merged, locale, viewConnection });
     const relativeTargetPath = taskTargetRelativePath(merged);
-    const { transferManifest: _transferManifest, ...rest } = merged as typeof merged & { transferManifest?: unknown };
+    const rest = publicDownloadFields(merged);
     const server = rest.server ? (() => {
       const { agentFileShares: _shares, ...srv } = rest.server as typeof rest.server & { agentFileShares?: unknown };
       if (viewConnection) return srv;

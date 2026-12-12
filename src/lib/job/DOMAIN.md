@@ -12,6 +12,7 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 | `claim-context.ts`, `service-lifecycle.ts` | Attempt binding, renewal, completion, retry, terminal failure and cancellation |
 | `lease.ts`, `heartbeat-runner.ts` | Worker lease presets and aborting work on lease loss |
 | `active-job.ts` | Pending and running job checks, advisory-locked admission of retryable ticks |
+| `detail-query.ts` | Current executor identity, runnable attempts and transactional cancellation with the owning detail |
 | `runner.ts`, `poll.ts`, `drain.ts` | Queue consumers, locked sweeps, ownership checks and in-flight work during shutdown |
 | `service-maintenance.ts`, `orphan-pending.ts` | Stale running jobs, terminal history and orphan cancellation |
 | `events.ts`, `service-internals.ts`, `metrics.ts` | Journal, transaction-aware event writes and queue metrics |
@@ -31,6 +32,8 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 7. **Keep stored identifiers readable.** `Job.type` is a string. Composition supplies the known types and cleanup callbacks to `cancelOrphanPendingJobs`. Both `updatedAt` and `availableAt` must be old. The default soft cutoff is one day for unknown types; the seven-day cutoff applies to never-started, zero-attempt jobs except the ITSM outbox. Recheck eligibility, timestamp and attempts when cancelling. Preserve unresolved ITSM review receipts during pruning.
 
 ## Runner contract
+
+An optional detail link identifies the current executor. Retrying with a new job replaces the link and leaves prior events on their original jobs. Pruning a job clears the link. During rollout, resolve unlinked work by exact job type, customer (including null) and payload id. For a coordinated cancellation lock the job before changing the detail, then publish the invalidation after commit.
 
 - Use `defineJob` for a queue consumer. By default it claims `type`. Supply a nonempty `types` list to have one ordered claim cover related job types, sharing capacity and priority across them. History pruning follows the completed row's type. The work callback receives the row, a captured `{ id, workerId, attempts }` claim, the poll reason, a lease abort signal and `reportProgress`. Pass the signal to long-running operations and the claim to fenced domain writes.
 - A poll can prepare work once in `beforePoll`. If the first claim finds nothing, `retryOnIdle` can use that poll's preparation result to request one more claim. Intake and the deadline are checked again after the wait. `onIdle` receives the reason and preparation result only when the poll claimed nothing.

@@ -61,9 +61,11 @@ vi.mock("@/lib/job/service", () => ({
 vi.mock("@/lib/db", () => ({
   prisma: {
     $queryRaw: vi.fn(),
+    $transaction(work: (tx: unknown) => unknown) { return work(this); },
     fileEntry: { findFirst: vi.fn(async () => null) },
     downloadTask: {
       findUnique: prismaDownloadTaskFindUniqueMock,
+      update: vi.fn(),
       updateMany: vi.fn(async () => ({ count: 1 })),
     },
   },
@@ -184,12 +186,9 @@ describe("download execution durable job worker", () => {
             userId: "u-1",
             requestedAt: expect.any(String),
           }),
-          // TR-001 T13b: bumped from 1 to 3 so a transient dispatch blip
-          // (aria2 RPC timeout, ssh pipe EOF, etc.) retries instead of
-          // permanently failing the job. The claim worker still uses
-          // maxAttempts=1 internally for the `exhausted` bookkeeping.
           maxAttempts: 3,
         }),
+        prisma,
       );
     });
 
@@ -209,6 +208,7 @@ describe("download execution durable job worker", () => {
             userId: null,
           }),
         }),
+        prisma,
       );
     });
 
@@ -486,7 +486,7 @@ describe("download execution durable job worker", () => {
     ])("notifies the owner when a quota-bound HTTP download exhausts its retries and $description", async ({ transferManifest }) => {
       const task = { ...makeTaskRow(), status: "PENDING", teamId: "team-1" };
       const limits = { maxFileBytes: null, remainingBytes: BigInt(1024) };
-      claimNextJobMock.mockResolvedValueOnce(makeJob({ attempts: 3, maxAttempts: 3 }));
+      claimNextJobMock.mockResolvedValueOnce(makeJob({ attempts: 3, maxAttempts: 3, teamId: task.teamId }));
       vi.mocked(downloadWriteCapacity).mockResolvedValueOnce(limits);
       prismaDownloadTaskFindUniqueMock
         .mockResolvedValueOnce(task)
@@ -497,7 +497,7 @@ describe("download execution durable job worker", () => {
       await expect(runDownloadExecutionJobWorkerOnce()).resolves.toBe(true);
 
       expect(prisma.downloadTask.updateMany).toHaveBeenCalledWith({
-        where: { id: task.id, status: "PENDING" }, data: { relayMode: true },
+        where: { id: task.id, OR: [{ jobId: "job-dl-1" }, { jobId: null }], status: "PENDING" }, data: { relayMode: true },
       });
       expect(executeAria2RelayDownloadMock).toHaveBeenCalledWith(
         task.id, expect.anything(), [task.url], task.targetPath, task.fileName, task.maxSpeedKb,

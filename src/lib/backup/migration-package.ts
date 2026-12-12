@@ -40,6 +40,7 @@ import {
 } from "./migration-archive";
 import {
   assertPortableBackupPath,
+  backupKind,
   buildBackupFilePath,
   getBackupStorageRoot,
   isBackupType,
@@ -347,6 +348,8 @@ export async function importMigrationPackage(input: {
       record = await prisma.backupRecord.create({
         data: {
           type,
+          typeV2: backupKind(type),
+          jobId: null,
           status: "COMPLETED",
           filePath: portablePath,
           fileSize: String(fileInfo.size),

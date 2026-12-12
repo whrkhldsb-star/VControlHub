@@ -2,6 +2,7 @@
 export { claimNextJob, enqueueJob } from "./service-queue";
 export {
   cancelJob,
+  cancelJobInTx,
   completeJob,
   failJob,
   failJobTerminal,

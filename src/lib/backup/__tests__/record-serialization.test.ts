@@ -18,8 +18,8 @@ describe("backup byte counts", () => {
     const timestamp = new Date("2026-01-01");
     const completed = { status: "COMPLETED", createdAt: timestamp };
     db.backupRecord.findMany.mockResolvedValueOnce([
-      { ...completed, id: "one", type: "FULL", fileSize: BigInt("9007199254740993"), offsiteSize: BigInt(123) },
-      { ...completed, id: "two", type: "FILES", fileSize: "2", offsiteSize: null },
+      { ...completed, id: "one", type: "FULL", typeV2: "FULL", jobId: "internal", fileSize: BigInt("9007199254740993"), offsiteSize: BigInt(123) },
+      { ...completed, id: "two", type: "FILES", typeV2: null, jobId: null, fileSize: "2", offsiteSize: null },
     ]);
     db.backupRecord.count.mockResolvedValueOnce(2);
     const group = { status: "COMPLETED", count: 1, older: 1, eligible: 1, oldest: timestamp, latest: timestamp, path: null };
@@ -29,8 +29,8 @@ describe("backup byte counts", () => {
     ]).mockResolvedValueOnce([]);
 
     const records = await listBackupRecords();
-    expect(records[0]).toMatchObject({ fileSize: "9007199254740993", offsiteSize: 123 });
-    expect(records[1]).toMatchObject({ fileSize: "2", offsiteSize: null });
+    expect(records[0]).toEqual({ ...completed, id: "one", type: "FULL", fileSize: "9007199254740993", offsiteSize: 123 });
+    expect(records[1]).toEqual({ ...completed, id: "two", type: "FILES", fileSize: "2", offsiteSize: null });
     const expected = {
       totalCompletedSizeBytes: "9007199254740995",
       largestCompleted: { type: "FULL", sizeBytes: "9007199254740993" },

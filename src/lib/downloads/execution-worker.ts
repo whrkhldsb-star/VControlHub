@@ -4,6 +4,7 @@ import { JobStatus, Prisma } from "@prisma/client";
 
 import { config } from "@/lib/config/env";
 import { computeLeaseMs } from "@/lib/job/lease";
+import { currentDetailAttempt, ownsJobDetail } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { defineJob, type JobContext } from "@/lib/job/runner";
 import { enqueueJob, pruneTerminalJobsByType } from "@/lib/job/service";
@@ -12,6 +13,7 @@ import { failRelayTask, reconcileStaleRunningDownloadTasks } from "./reconcile";
 import { executionRefusal, loadExecutionActor } from "@/lib/auth/execution-actor";
 import { downloadNotificationSource, deriveDownloadFileNameFromUrl, isMagnetLink } from "./helpers";
 import { downloadWriteCapacity } from "./write-capacity";
+import { attachDownloadJob, DOWNLOAD_EXECUTION_JOB_TYPE } from "./job-link";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
 import { prisma } from "@/lib/db";
@@ -39,7 +41,7 @@ const logger = createLogger("download-execution-worker");
 // becomes observable in /operation-tasks and survives process restarts. The
 // same shape is used by the other durable workers (command.execution, scheduled-
 // task.tick, alert.evaluate, quick_service.lifecycle, backup.create/restore).
-export const DOWNLOAD_EXECUTION_JOB_TYPE = "download.execute";
+export { DOWNLOAD_EXECUTION_JOB_TYPE };
 
 // Aria2 relay downloads can take up to 2 hours (maxWait = 7200 in execution.ts),
 // so the worker lease must outlive the longest possible single dispatch by a
@@ -107,6 +109,7 @@ export function parseDownloadExecutionJobPayload(
 export async function enqueueDownloadExecutionJob(input: {
   mode: DownloadExecutionMode;
   taskId: string;
+  previousJobId?: string | null;
   userId?: string | null;
   teamId?: string | null;
   /**
@@ -118,34 +121,33 @@ export async function enqueueDownloadExecutionJob(input: {
   storageNodeId?: string | null;
   sourceResolution?: DownloadSourceResolution;
 }, client?: Prisma.TransactionClient) {
-  // Defensive trim + non-empty check: an empty/whitespace taskId would
-  // create a real durable job row that the worker cannot dispatch against
-  // (the worker re-fetches by id). Keep this as a hard contract — the
-  // download route is the only caller today, but the test `rejects an
-  // empty taskId to surface caller bugs early` enforces it, and removing
-  // the check lets a future caller silently enqueue a dead job.
   const taskId = input.taskId?.trim();
   if (!taskId) throw new Error("download.execute job missing taskId");
   const mode = input.mode;
-  return enqueueJob({
-    type: DOWNLOAD_EXECUTION_JOB_TYPE,
-    title: mode === "aria2_relay" ? `Relay download ${taskId}` : `Direct download ${taskId}`,
-    payload: {
-      mode,
-      taskId,
-      userId: input.userId ?? null,
+  const enqueue = async (tx: Prisma.TransactionClient) => {
+    const job = await enqueueJob({
+      type: DOWNLOAD_EXECUTION_JOB_TYPE,
+      title: mode === "aria2_relay" ? `Relay download ${taskId}` : `Direct download ${taskId}`,
+      payload: {
+        mode,
+        taskId,
+        userId: input.userId ?? null,
+        teamId: input.teamId ?? null,
+        requestedAt: new Date().toISOString(),
+        sourceHostname: input.sourceResolution?.hostname ?? null,
+        sourceAddress: input.sourceResolution?.address ?? null,
+        sourcePort: input.sourceResolution?.port ?? null,
+      },
+      createdBy: input.userId ?? null,
       teamId: input.teamId ?? null,
-      requestedAt: new Date().toISOString(),
-      sourceHostname: input.sourceResolution?.hostname ?? null,
-      sourceAddress: input.sourceResolution?.address ?? null,
-      sourcePort: input.sourceResolution?.port ?? null,
-    },
-    createdBy: input.userId ?? null,
-    teamId: input.teamId ?? null,
-    targetStorageNodeId: input.storageNodeId ?? null,
-    priority: 0,
-    maxAttempts: 3,
-  }, ...(client ? [client] as const : []));
+      targetStorageNodeId: input.storageNodeId ?? null,
+      priority: 0,
+      maxAttempts: 3,
+    }, tx);
+    await attachDownloadJob(tx, { id: taskId, teamId: input.teamId ?? null, jobId: input.previousJobId ?? null }, job.id);
+    return job;
+  };
+  return client ? enqueue(client) : prisma.$transaction(enqueue);
 }
 
 async function loadTaskRow(taskId: string) {
@@ -189,9 +191,9 @@ function buildServerForExec(
 }
 
 /** A task that can never start fails visibly instead of staying queued. */
-async function failTaskBeforeStart(taskId: string, errorMessage: string) {
+async function failTaskBeforeStart(taskId: string, jobId: string, errorMessage: string) {
   await prisma.downloadTask.updateMany({
-    where: { id: taskId, status: { in: ["PENDING", "RUNNING"] } },
+    where: { id: taskId, ...currentDetailAttempt(jobId), status: { in: ["PENDING", "RUNNING"] } },
     data: { status: "FAILED", errorMessage },
   }).catch((error: unknown) => logger.warn("Could not fail a download task that cannot start", { taskId, error: String(error) }));
 }
@@ -213,13 +215,14 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     const task = await loadTaskRow(payload.taskId);
     signal.throwIfAborted();
     if (!task) return { terminalError: `Download task ${payload.taskId} does not exist` };
+    if (!ownsJobDetail(job, task)) return { terminalError: "Download executor no longer owns this task" };
     // Reconciliation only visits running tasks. Fail a task that cannot start here.
     if (!task.server) {
-      await failTaskBeforeStart(payload.taskId, t("backend.downloads.taskServerMissing"));
+      await failTaskBeforeStart(taskId, job.id, t("backend.downloads.taskServerMissing"));
       return { terminalError: `Download task ${payload.taskId} is missing a VPS node` };
     }
     if (!task.server.storageNode) {
-      await failTaskBeforeStart(payload.taskId, t("backend.downloads.taskStorageMissing"));
+      await failTaskBeforeStart(taskId, job.id, t("backend.downloads.taskStorageMissing"));
       return { terminalError: `The VPS for download task ${payload.taskId} is not bound to a storage node` };
     }
 
@@ -260,7 +263,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     if (refusal) {
       const { prisma } = await import("@/lib/db");
       await prisma.downloadTask.updateMany({
-        where: { id: task.id, status: { in: ["PENDING", "RUNNING"] } },
+        where: { id: task.id, ...currentDetailAttempt(job.id), status: { in: ["PENDING", "RUNNING"] } },
         data: { status: "FAILED", errorMessage: refusal.slice(0, 2000) },
       });
       return { terminalError: refusal.slice(0, 2000) };
@@ -276,7 +279,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     if (task.agentStorageNodeId && (!task.agentRootIdentity || task.server.managementMode !== "AGENT" || payload.mode !== "aria2_relay" ||
         findStorageDriverCapabilities(task.server.storageNode.driver)?.serverBinding !== "file-share")) {
       const message = t("backend.downloads.taskStorageMissing");
-      await failTaskBeforeStart(task.id, message);
+      await failTaskBeforeStart(taskId, job.id, message);
       return { terminalError: message };
     }
     // A detached curl publishes on its own. Stage quota-bound HTTP with the pinned
@@ -284,7 +287,9 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     const stagedHttp = Boolean(httpName && !task.agentStorageNodeId && !task.aria2Gid
       && (task.relayMode || (task.status === "PENDING" && limits?.remainingBytes != null)));
     if (stagedHttp && !task.relayMode) {
-      const switched = await prisma.downloadTask.updateMany({ where: { id: task.id, status: "PENDING" }, data: { relayMode: true } });
+      const switched = await prisma.downloadTask.updateMany({
+        where: { id: task.id, ...currentDetailAttempt(job.id), status: "PENDING" }, data: { relayMode: true },
+      });
       if (!switched.count) throw new Error("Download changed before relay selection");
     }
     let serverForExec: DownloadServer;
@@ -292,7 +297,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
       serverForExec = buildServerForExec(task.server, task.server.storageNode, Boolean(task.agentStorageNodeId));
     } catch (error) {
       const message = error instanceof BusinessError ? error.message : t("backend.downloads.taskStorageMissing");
-      await failTaskBeforeStart(task.id, message);
+      await failTaskBeforeStart(taskId, job.id, message);
       return { terminalError: message };
     }
     if (task.agentStorageNodeId) {
@@ -344,6 +349,7 @@ async function handleClaimedJob({ job, claim, signal, reportProgress }: JobConte
     const message = error instanceof Error ? error.message : String(error);
     // A dispatch exception can arrive after the executor recorded a final business outcome.
     const postTask = await loadTaskRow(taskId);
+    if (postTask && !ownsJobDetail(job, postTask)) return { terminalError: "Download executor no longer owns this task" };
     if (postTask && (postTask.status === "FAILED" || postTask.status === "CANCELLED" || postTask.status === "COMPLETED")) {
       logger.info("Download execution job threw but the business row already reached a terminal state; not retrying",
         { jobId: job.id, taskId, mode, businessStatus: postTask.status });

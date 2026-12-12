@@ -19,6 +19,7 @@ import { createReadStream } from "node:fs";
 import { createHash } from "node:crypto";
 import { shellQuote } from "@/lib/shell-quote";
 
+import { currentDetailAttempt } from "@/lib/job/detail-query";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { claimIdleBackupForPruning, lockBackupArtifactReader } from "./artifact-reader-claim";
@@ -51,8 +52,6 @@ import { uploadBackupToOffsite } from "./offsite-uploader";
 import { t } from "@/lib/i18n/service-translations";
 
 const offsiteUploadLogger = createLogger("backup-offsite-uploader");
-
-
 
 async function calculateFileSha256(filePath: string, signal?: AbortSignal): Promise<string> {
 	const hash = createHash("sha256");
@@ -93,22 +92,23 @@ export async function runExistingBackupRecord(input: { id: string; claim?: Backu
 	const record = await getBackupRecord(input.id, input.session);
 	if (!record) throw new NotFoundError(t("backend.backup.recordNotFound"));
 	if (!isBackupType(record.type)) throw new ValidationError(t("backend.backup.invalidType"));
-	// A deleted user's foreign keys are SET NULL. A queued create always needs
-	// its submitting user, including a retry submitted by a different admin.
+	if (input.claim && record.jobId != null && record.jobId !== input.claim.id) throw new LeaseLostError(input.claim.id);
+	const attempt = input.claim ? currentDetailAttempt(input.claim.id) : { jobId: record.jobId };
+	// A queued create always needs its submitting user, including a retry by a different admin.
 	input.signal?.throwIfAborted();
 	const ownerId = input.requestedBy === undefined ? record.createdBy : input.requestedBy;
 	const authorized = ownerId ? await canCreatePlatformBackup(ownerId) : input.requestedBy === undefined && !record.scheduleId;
 	if (!authorized) {
 		const reason = t("backend.execution.ownerInactive");
 		await prisma.backupRecord.updateMany({
-			where: { id: record.id, status: "PENDING", updatedAt: record.updatedAt },
+			where: { id: record.id, ...attempt, status: "PENDING", updatedAt: record.updatedAt },
 			data: { status: "FAILED", errorMessage: reason, completedAt: new Date() },
 		});
 		throw new ForbiddenError(reason);
 	}
 	// CAS claim: only one worker can move PENDING → RUNNING.
 	const claimed = await prisma.backupRecord.updateMany({
-		where: { id: record.id, status: "PENDING", filePath: record.filePath, updatedAt: record.updatedAt },
+		where: { id: record.id, ...attempt, status: "PENDING", filePath: record.filePath, updatedAt: record.updatedAt },
 		data: { status: "RUNNING", errorMessage: null },
 	});
 	if (claimed.count === 0) {

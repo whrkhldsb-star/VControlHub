@@ -11,6 +11,7 @@ import { publishOperationTasksUpdated } from "@/lib/notification/operation-task-
 import {
   DEFAULT_LEASE_MS,
   futureFrom,
+  recordJobEventWithClient,
   safeRecordJobEvent,
   type JobResult,
 } from "./service-internals";
@@ -109,7 +110,7 @@ export async function completeJob(jobId: string, workerId: string, result?: JobR
   return updated;
 }
 
-function runJobTx<T>(fn: (db: Pick<Prisma.TransactionClient, "job">) => Promise<T>): Promise<T> {
+function runJobTx<T>(fn: (db: Prisma.TransactionClient) => Promise<T>): Promise<T> {
   if (typeof prisma.$transaction === "function") {
     return prisma.$transaction((tx) => fn(tx));
   }
@@ -204,40 +205,46 @@ export async function failJobTerminal(
   return updated;
 }
 
-export async function cancelJob(
+type CancellationSession = Pick<SessionPayload, "userId" | "roles" | "currentTeamId">;
+
+/** The transaction owner calls afterCommit only once the domain transition has committed. */
+export async function cancelJobInTx(
+  tx: Prisma.TransactionClient,
   jobId: string,
-  session: Pick<SessionPayload, "userId" | "roles" | "currentTeamId">,
+  owner: CancellationSession | { detailTeamId: string | null },
+  expected?: Prisma.JobWhereInput,
 ) {
   const now = new Date();
-  const updated = await runJobTx(async (tx) => {
-    const result = await tx.job.updateMany({
-      where: {
-        id: jobId,
-        status: { in: [JobStatus.PENDING, JobStatus.RUNNING] },
-        ...teamWhere(session),
-      },
-      data: {
-        status: JobStatus.CANCELLED,
-        cancelledAt: now,
-        completedAt: now,
-        progress: null,
-        workerId: null,
-        workerHeartbeatAt: null,
-        leaseExpiresAt: null,
-      },
-    });
-    if (result.count > 0) {
-      await scrubTerminalJobPayload({ id: jobId }, tx);
-    }
-    return result;
+  const scope = "detailTeamId" in owner ? { teamId: owner.detailTeamId } : teamWhere(owner);
+  const { count } = await tx.job.updateMany({
+    where: {
+      id: jobId,
+      status: { in: [JobStatus.PENDING, JobStatus.RUNNING] },
+      ...(expected ? { AND: [scope, expected] } : scope),
+    },
+    data: {
+      status: JobStatus.CANCELLED,
+      cancelledAt: now,
+      completedAt: now,
+      progress: null,
+      workerId: null,
+      workerHeartbeatAt: null,
+      leaseExpiresAt: null,
+    },
   });
-  if (updated.count > 0) {
-    safeRecordJobEvent({
+  if (count) {
+    await scrubTerminalJobPayload({ id: jobId }, tx);
+    await recordJobEventWithClient({
       jobId,
       type: "cancelled",
       message: encodeStructuredMessage({ code: "jobEventsDialog.message.cancelled" }),
-    });
-    emitJobInvalidation(jobId);
+    }, tx);
   }
-  return updated;
+  return { count, afterCommit: () => { if (count) emitJobInvalidation(jobId); } };
+}
+
+export async function cancelJob(jobId: string, session: CancellationSession) {
+  const { count, afterCommit } = await runJobTx(tx => cancelJobInTx(tx, jobId, session));
+  afterCommit();
+  return { count };
 }

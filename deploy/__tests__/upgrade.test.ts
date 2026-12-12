@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { isAutomaticMigration } from "../check-upgrade-migrations.mjs";
+import { isApprovedPendingMigration, isAutomaticMigration } from "../check-upgrade-migrations.mjs";
 
 const roots: string[] = [];
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }); });
@@ -319,6 +319,27 @@ describeLinux("staged release recovery", () => {
 });
 
 describe("ALTER TABLE migration classification", () => {
+	const migrationSql = (name: string) => readFile(path.resolve("prisma/migrations", name, "migration.sql"), "utf8");
+
+	it.each(["20261212090000_wave7_indexes_and_backup_kind", "20261212090500_job_detail_columns"])(
+		"automatically accepts additive migration %s", async name => {
+			const sql = await migrationSql(name);
+			expect(isAutomaticMigration(sql)).toBe(true);
+			expect(isApprovedPendingMigration(name, sql)).toBe(true);
+		},
+	);
+
+	it("pins the reviewed detail constraints to their exact name and LF-normalized bytes", async () => {
+		const name = "20261212091000_job_detail_constraints";
+		const sql = (await migrationSql(name)).replaceAll("\r\n", "\n");
+		expect(isAutomaticMigration(sql)).toBe(false);
+		expect(isApprovedPendingMigration(name, sql)).toBe(true);
+		expect(isApprovedPendingMigration(name, sql.replaceAll("\n", "\r\n"))).toBe(true);
+		expect(isApprovedPendingMigration(name + "_copy", sql)).toBe(false);
+		expect(isApprovedPendingMigration(name, sql.replace("_key", "_kex"))).toBe(false);
+		expect(isApprovedPendingMigration(name, sql + " ")).toBe(false);
+	});
+
 	it("allows unique indexes only on tables definitely created by the same migration", () => {
 		expect(isAutomaticMigration('CREATE TABLE "New" (id int); CREATE UNIQUE INDEX u ON "New"(id)')).toBe(true);
 		expect(isAutomaticMigration('CREATE TABLE "New" (id int); CREATE UNIQUE INDEX u ON new(id)')).toBe(false);

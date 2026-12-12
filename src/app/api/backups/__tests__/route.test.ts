@@ -11,7 +11,7 @@ const { mocks } = vi.hoisted(() => ({
   },
 }));
 
-const tx = vi.hoisted(() => ({}));
+const tx = vi.hoisted(() => ({ backupRecord: { updateMany: vi.fn(async () => ({ count: 1 })) } }));
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: (work: (db: unknown) => unknown) => work(tx) } }));
 vi.mock("@/lib/auth/require-api-permission", () => ({ requireApiPermission: mocks.requireApiPermission }));
 vi.mock("@/lib/backup/service", () => ({
@@ -48,6 +48,10 @@ describe("/api/backups", () => {
     expect(res.status).toBe(202);
     expect(mocks.createBackupRecord).toHaveBeenCalledWith({ type: "FULL", createdBy: "u1", note: "before upgrade", teamId: null }, tx);
     expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ type: "backup.create", payload: { backupId: "bak1", teamId: null } }), tx);
+    expect(tx.backupRecord.updateMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: "bak1", teamId: null, status: "PENDING" }),
+      data: expect.objectContaining({ jobId: "job1" }),
+    });
     await expect(res.json()).resolves.toMatchObject({ backup: { id: "bak1" }, jobId: "job1", taskId: "job:job1" });
   });
 
