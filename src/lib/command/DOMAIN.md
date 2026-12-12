@@ -8,7 +8,11 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 | File | Owns |
 |---|---|
-| `service-requests.ts` | Create, preview, review, cancel, list: customer scoping, idempotency, the approval decision, endpoint receipts |
+| `service-requests.ts` | Public request API, scoped list and detail queries, pagination and output tails |
+| `request-submission.ts` | Submission scope, target checks, origin selection, internal options and approval preview |
+| `request-creation.ts` | Idempotent replay, approval decision, transactional guards, review digest verification and endpoint receipts |
+| `request-approval.ts`, `request-cancellation.ts` | Individual and batch review checks, locked approval, rejection, withdrawal and cancellation |
+| `request-view.ts`, `request-config-review.ts` | Request DTOs, approval reasons, title redaction and masked config previews |
 | `service-execution.ts` | Enqueue, rollout reservation, per-target dispatch, request heartbeat, settlement, audit |
 | `service-recovery.ts` | Epoch-fenced recovery of stale `RUNNING` requests; re-queues stuck `APPROVED` ones |
 | `reviewed-content.ts` | Canonical `execute_command` digest and verification against locked request, targets and timeout |
@@ -77,8 +81,8 @@ Running shell commands on managed servers under change control. A `CommandReques
 
 ## Known debt (do not copy)
 
-- **Files over 500 lines**, capped by `size.oversizedFiles`: `service-requests.ts` (1,623), `risk-classifier.ts` (1,381), `service-execution.ts` (1,114), `service-recovery.ts` (727), `sensitive-paths.ts` (702), `approval-policy.ts` (629), `approval-policy-overrides-service.ts` (611). `service.test.ts` is 2,035 lines.
+- The `size.oversizedFiles` cap applies to `risk-classifier.ts` (1,381 lines), `service-execution.ts` (1,114), `service-recovery.ts` (727), `sensitive-paths.ts` (702), `approval-policy.ts` (629) and `approval-policy-overrides-service.ts` (611). `service.test.ts` is 2,035 lines.
 - **Mutual imports** with `ai`, `audit`, `notification`, `scheduled-task`, `server` and `workers`. Command imports `ai/config-write-policy` statically, and `ai/hosted-outcome` / `ai/hosted-service` dynamically, to project results onto AI cards. The target is a registered outcome callback.
-- **Duplicates.** The mapping from key prefix to origin is written twice (`service-requests.ts`, `approval-policy.ts`).
+- **Duplicates.** The mapping from key prefix to origin is written twice (`request-submission.ts`, `approval-policy.ts`).
 - **Locks skipped for mocks.** `lockDispatchParent` and the recovery lock skip silently when `tx.$queryRaw` is missing, to suit test mocks.
 - **Stale comments.** The header of `service.ts` quotes outdated line counts, and the precedence list above `decideCommandApproval` puts the denylist rule before `always` while the code checks `always` first.

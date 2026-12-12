@@ -4,6 +4,7 @@ import { activeJobClaim } from "./claim-context";
 import { prisma } from "@/lib/db";
 import type { SessionPayload } from "@/lib/auth/session";
 import { teamWhere } from "@/lib/auth/team-scope";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { scrubQuickServiceJobPayloadSecrets } from "@/lib/quick-service/payload-scrub";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import {
@@ -97,7 +98,7 @@ export async function completeJob(jobId: string, workerId: string, result?: JobR
     safeRecordJobEvent({
       jobId,
       type: "completed",
-      message: "Task completed",
+      message: encodeStructuredMessage({ code: "jobEventsDialog.message.completed" }),
       workerId,
       ...(result ? { payload: result as Prisma.InputJsonValue } : {}),
     });
@@ -228,7 +229,11 @@ export async function cancelJob(
     return result;
   });
   if (updated.count > 0) {
-    safeRecordJobEvent({ jobId, type: "cancelled", message: "Task cancelled" });
+    safeRecordJobEvent({
+      jobId,
+      type: "cancelled",
+      message: encodeStructuredMessage({ code: "jobEventsDialog.message.cancelled" }),
+    });
     emitJobInvalidation(jobId);
   }
   return updated;

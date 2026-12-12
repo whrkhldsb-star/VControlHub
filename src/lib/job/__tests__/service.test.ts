@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
+import type { RecordJobEventInput } from "../events";
 
 const { mockPrisma, configState } = vi.hoisted(() => ({
   mockPrisma: {
@@ -16,7 +18,7 @@ const { mockPrisma, configState } = vi.hoisted(() => ({
       fields: { maxAttempts: "maxAttempts" },
     },
     jobEvent: {
-      create: vi.fn(async () => ({ id: "event-1" })),
+      create: vi.fn(async ({ data }: { data: RecordJobEventInput }) => ({ id: "event-1", ...data })),
       createMany: vi.fn(async () => ({ count: 1 })),
       findMany: vi.fn(async () => []),
       deleteMany: vi.fn(async () => ({ count: 0 })),
@@ -25,9 +27,7 @@ const { mockPrisma, configState } = vi.hoisted(() => ({
     $executeRaw: vi.fn(async () => 1),
     $queryRaw: vi.fn(async () => { throw new Error("queryRaw not available in unit test"); }),
   },
-  // TR-001 T13b: each test opts into specific cap values via `configState`;
-  // the default is "all caps off" so the existing 7 tests keep their
-  // original behaviour.
+  // Concurrency tests opt into specific caps.
   configState: {
     jobMaxConcurrentGlobal: 0,
     jobMaxConcurrentPerUser: 0,
@@ -60,17 +60,11 @@ vi.mock("@/lib/config/env", () => ({
 const { cancelJob, claimNextJob, completeJob, enqueueJob, failJob, failJobTerminal, heartbeatJob, pruneCompletedJobsByType, pruneTerminalJobs, pruneTerminalJobsByType, recoverStaleRunningJobs } = await import("../service");
 
 describe("durable job service", () => {
+  const lastEvent = () => mockPrisma.jobEvent.create.mock.lastCall![0].data;
+
   beforeEach(() => {
-    // vi.resetAllMocks() — NOT vi.clearAllMocks() — because the cap tests
-    // below queue multiple `mockResolvedValueOnce(...)` per test, and
-    // `clearAllMocks` only wipes call history; a leftover Once in the
-    // queue would silently leak from one test into the next (e.g. test
-    // 7's "claims when under every cap" gets fed the leftover Once from
-    // test 6's per-node stub and bails for the wrong reason). `resetAll`
-    // wipes the queue AND the implementation, so we re-set the safe
-    // defaults below for every test.
+    // Reset queued one-shot results too, so unused cap checks cannot leak into the next claim.
     vi.resetAllMocks();
-    // Re-set default implementations (resetAllMocks wiped them).
     mockPrisma.job.findUnique.mockResolvedValue(null);
     mockPrisma.job.findUniqueOrThrow.mockResolvedValue(null);
     mockPrisma.job.updateMany.mockResolvedValue({ count: 0 });
@@ -115,11 +109,16 @@ describe("durable job service", () => {
       data: expect.objectContaining({ workerId: "worker-a", workerHeartbeatAt: now, leaseExpiresAt: new Date("2026-06-08T09:01:00Z") }),
     }));
     expect(claimed).toEqual({ id: "job1", workerId: "worker-a" });
+    expect(lastEvent()).toMatchObject({
+      type: "claimed", message: encodeStructuredMessage({ code: "jobEventsDialog.message.claimed", params: { worker: "worker-a" } }),
+    });
   });
 
   it("extends heartbeat leases and records progress", async () => {
     const now = new Date("2026-06-08T09:00:00Z");
+    mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
     await heartbeatJob("job1", "worker-a", { progress: "50%", leaseMs: 120_000, now });
+    expect(lastEvent()).toMatchObject({ type: "heartbeat", message: "50%" });
 
     expect(mockPrisma.job.updateMany).toHaveBeenCalledWith({
       where: { id: "job1", status: "RUNNING", workerId: "worker-a", attempts: 0, leaseExpiresAt: { gt: now } },
@@ -128,7 +127,11 @@ describe("durable job service", () => {
   });
 
   it("completes only the worker-owned running job", async () => {
+    mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
     await completeJob("job1", "worker-a", { artifact: "backup.tar.gz" });
+    expect(lastEvent()).toMatchObject({
+      type: "completed", message: encodeStructuredMessage({ code: "jobEventsDialog.message.completed" }), payload: { artifact: "backup.tar.gz" },
+    });
 
     expect(mockPrisma.job.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "job1", status: "RUNNING", workerId: "worker-a", attempts: 0, OR: expect.any(Array) },
@@ -167,11 +170,13 @@ describe("durable job service", () => {
   });
 
   it("cancels pending/running jobs and recovers stale running jobs", async () => {
+    mockPrisma.job.updateMany.mockResolvedValueOnce({ count: 1 });
     await cancelJob("job1", {
       userId: "user-1",
       roles: ["operator"],
       currentTeamId: "team-1",
     });
+    expect(lastEvent()).toMatchObject({ type: "cancelled", message: encodeStructuredMessage({ code: "jobEventsDialog.message.cancelled" }) });
     expect(mockPrisma.job.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
         id: "job1",
@@ -211,11 +216,7 @@ describe("durable job service", () => {
       }),
       data: expect.objectContaining({ status: "PENDING", errorMessage: "Backend executor heartbeat expired, re-queued" }),
     }));
-    // TR-001 T13a: return shape now includes the recovered id list so callers
-    // can emit per-job events or surface what was rescued this tick.
-    expect(recovered.recovered).toEqual(["stale-1", "stale-2"]);
-    expect(recovered.failed).toEqual([]);
-    expect(recovered.count).toBe(2);
+    expect(recovered).toEqual({ count: 2, recovered: ["stale-1", "stale-2"], failed: [] });
   });
 
   it("terminal-fails a RUNNING job without requeue (business outcomes)", async () => {
@@ -224,6 +225,7 @@ describe("durable job service", () => {
       result: { status: "failed", summary: "step boom" },
     });
     expect(result).toEqual({ count: 1 });
+    expect(lastEvent()).toMatchObject({ type: "failed", message: "playbook step failed" });
     expect(mockPrisma.job.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: "job-term-1", status: "RUNNING", workerId: "worker-1", attempts: 0, OR: expect.any(Array) },
@@ -259,9 +261,10 @@ describe("durable job service", () => {
       now,
     });
 
-    expect(recovered.recovered).toEqual([]);
-    expect(recovered.failed).toEqual(["ex-1"]);
-    expect(recovered.count).toBe(1);
+    expect(recovered).toEqual({ count: 1, recovered: [], failed: ["ex-1"] });
+    expect(mockPrisma.jobEvent.createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [expect.objectContaining({ jobId: "ex-1", type: "failed", message: encodeStructuredMessage({ code: "jobEventsDialog.message.heartbeatExhausted" }) })],
+    });
     expect(mockPrisma.job.updateManyAndReturn).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -299,16 +302,10 @@ describe("durable job service", () => {
       now,
     });
 
-    expect(recovered.count).toBe(1);
-    expect(recovered.recovered).toEqual(["stale-1"]);
-    expect(recovered.failed).toEqual([]);
-    expect(mockPrisma.jobEvent.createMany).toHaveBeenCalledTimes(1);
-    const createManyCalls = mockPrisma.jobEvent.createMany.mock.calls as unknown as Array<
-      [{ data: Array<{ jobId: string; type: string }> }]
-    >;
-    expect(createManyCalls[0]?.[0].data).toEqual([
-      expect.objectContaining({ jobId: "stale-1", type: "recovered" }),
-    ]);
+    expect(recovered).toEqual({ count: 1, recovered: ["stale-1"], failed: [] });
+    expect(mockPrisma.jobEvent.createMany).toHaveBeenCalledExactlyOnceWith({
+      data: [expect.objectContaining({ jobId: "stale-1", type: "recovered", message: encodeStructuredMessage({ code: "jobEventsDialog.message.recovered" }) })],
+    });
   });
 
   it("does not emit recovered events when CAS moves zero rows", async () => {
@@ -595,14 +592,13 @@ describe("durable job service", () => {
       jobEvent: { create: txJobEventCreate },
     } as unknown as Parameters<typeof enqueueJob>[1];
 
-    await enqueueJob({ type: "scheduled-task.tick", title: "tick" }, tx);
+    await enqueueJob({ type: " scheduled-task.tick ", title: "tick", priority: -5 }, tx);
 
-    expect(txJobEventCreate).toHaveBeenCalledTimes(1);
-    const txEventCalls = txJobEventCreate.mock.calls as unknown as Array<
-      [{ data: { jobId: string; type: string } }]
-    >;
-    expect(txEventCalls[0]?.[0]).toMatchObject({
-      data: expect.objectContaining({ jobId: "job-tx", type: "enqueued" }),
+    expect(txJobEventCreate).toHaveBeenCalledExactlyOnceWith({
+      data: expect.objectContaining({
+        jobId: "job-tx", type: "enqueued",
+        message: encodeStructuredMessage({ code: "jobEventsDialog.message.enqueued", params: { type: "scheduled-task.tick", priority: -5 } }),
+      }),
     });
     // must NOT leak onto the global client (that write is the one that failed)
     expect(mockPrisma.jobEvent.create).not.toHaveBeenCalled();

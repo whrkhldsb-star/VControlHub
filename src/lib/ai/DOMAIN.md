@@ -8,8 +8,15 @@ The chat assistant: provider configuration and requests, the streamed chat turn 
 
 | File | Owns |
 |---|---|
-| `chat-orchestrator.ts` | The SSE chat turn, tool rounds, permission re-checks, the mode system prompt |
-| `hosted-service.ts` | Hosted-action lifecycle: create, confirm, approve, reject, auto-execute, recovery, playbook queueing |
+| `chat-orchestrator.ts`, `chat-context.ts`, `chat-turn.ts`, `chat-stream-response.ts` | Chat and continuation entry points, mode prompts, turn state and SSE responses |
+| `chat-tool-loop.ts`, `chat-tool-execution.ts`, `chat-tool-approval.ts`, `chat-disclosure.ts` | Tool rounds, dispatch, inline execution and live disclosure checks |
+| `hosted-service.ts` | Public hosted-action API, tool-call parsing, pending cards and rejection |
+| `hosted-proposals.ts`, `hosted-action-mode.ts` | Model and page proposals, frozen review inputs, conversation locks, live mode checks and conditional claims |
+| `hosted-approval.ts`, `hosted-auto-execution.ts` | Requester confirmation, reviewer approval and automatic command submission with a locked turn budget |
+| `hosted-command-evidence.ts` | Config risk floors, risk reasons and the text-only audit digest |
+| `hosted-playbook.ts`, `hosted-automation-approval.ts` | Playbook proposals and locked queueing, confirmed schedules and automation tasks |
+| `hosted-safe-actions.ts` | Read-only tool execution, output masking and file pages |
+| `hosted-artifacts.ts` | Card and tool-reply persistence, reconciliation and interrupted-action recovery |
 | `hosted-command-builder.ts` | Tool call → shell command, including the embedded config probe and write programs |
 | `hosted-config-change.ts`, `config-write-policy.ts` | `modify_config` / `patch_config` preview, masked diff, secret-line change detection, explicit-ack rule |
 | `hosted-endpoint.ts`, `hosted-command-review.ts` | Frozen endpoint fingerprints, command content, edits and transactional hand-off |
@@ -60,7 +67,7 @@ Provider rules live in `service-runtime.ts` (o-series and GPT-5 take `max_comple
 
 ## Known debt (do not copy)
 
-- God files, capped by `size.oversizedFiles`: `hosted-service.ts` (1,977 lines), `chat-orchestrator.ts` (1,941), `hosted-command-builder.ts` (1,158), `service-crud.ts` (972), `ops/scan-worker.ts` (961).
+- The `size.oversizedFiles` cap applies to `hosted-command-builder.ts` (1,158 lines), `service-crud.ts` (972) and `ops/scan-worker.ts` (961).
 - `ai` and `command` import each other: command imports `hosted-outcome` and `hosted-service`, statically and dynamically. `ai` also has mutual imports with `playbook`, `scheduled-task`, `audit` and `workers`. Do not add more. The way out is a registered callback.
 - `service.ts` is an `export *` barrel whose comment points to `@/lib/ai/dto`, which does not exist.
 - One function in `service-runtime.ts` branches on provider type and model-name regexes.

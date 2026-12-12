@@ -36,7 +36,7 @@ beforeEach(() => {
 
 describe("polish", () => {
   it("strips null optional arguments before a tool call is validated", () => {
-    const service = readFileSync(path.resolve(process.cwd(), "src/lib/ai/hosted-service.ts"), "utf8");
+    const service = readFileSync(path.resolve(process.cwd(), "src/lib/ai/hosted-proposals.ts"), "utf8");
     expect(service).toMatch(/Object\.entries\(input\.args\)\.filter\(\(\[key, value\]\) => value !== null \|\| required\.includes\(key\)\)/);
     // A required argument that is null is still refused (it is kept, and fails the type check).
     expect(service).toMatch(/required\.some\(\(key\) => !Object\.hasOwn\(callArgs, key\)\)/);

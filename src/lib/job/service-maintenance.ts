@@ -3,6 +3,7 @@ import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 
 import { prisma } from "@/lib/db";
 import { t } from "@/lib/i18n/service-translations";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { scrubTerminalJobPayload } from "./service-lifecycle";
 import {
   futureFrom,
@@ -14,6 +15,9 @@ import {
 // Persist stable English machine/audit strings while sourcing them from i18n.
 const REQUEUED_ERROR = t("backend.job.executorHeartbeatExpiredRequeued", "en");
 const EXHAUSTED_ERROR = t("backend.job.executorHeartbeatExpiredAttemptsExhausted", "en");
+
+const REQUEUED_EVENT = encodeStructuredMessage({ code: "jobEventsDialog.message.recovered" });
+const EXHAUSTED_EVENT = encodeStructuredMessage({ code: "jobEventsDialog.message.heartbeatExhausted" });
 
 type ExhaustedJob = Pick<Job, "id" | "type" | "payload">;
 
@@ -60,8 +64,8 @@ export async function recoverStaleRunningJobs(options: {
     return jobs;
   });
   const events = [
-    ...recovered.map(job => ({ job, type: "recovered", level: "warn", message: "Background executor heartbeat expired; re-enqueued" })),
-    ...exhausted.map(job => ({ job, type: "failed", level: "error", message: "Background executor heartbeat expired after exhausting attempts" })),
+    ...recovered.map(job => ({ job, type: "recovered", level: "warn", message: REQUEUED_EVENT })),
+    ...exhausted.map(job => ({ job, type: "failed", level: "error", message: EXHAUSTED_EVENT })),
   ];
   if (events.length) {
     await prisma.jobEvent.createMany({ data: events.map(({ job, type, level, message }) => ({

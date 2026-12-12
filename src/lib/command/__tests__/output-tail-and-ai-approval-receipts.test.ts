@@ -51,7 +51,7 @@ describe("R10 Part A & Part B regression tests", () => {
 	// ── A-P1-1: reviewCommandRequest with existing AI endpoint receipts ────
 	describe("A-P1-1 — approving AI PENDING_APPROVAL requests that already recorded endpoint receipts", () => {
 		it("checks existing approval-% receipts instead of double-inserting and refuses repointed servers", () => {
-			const src = readText("src/lib/command/service-requests.ts");
+			const src = readText("src/lib/command/request-approval.ts");
 			expect(src).toContain('id: { startsWith: "approval-" }');
 			expect(src).toContain("existingReceipts.length > 0");
 			expect(src).toContain('throw new ConflictError(t("backend.command.connectionChanged"))');

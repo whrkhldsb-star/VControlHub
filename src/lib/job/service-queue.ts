@@ -4,6 +4,7 @@ import { beginJobClaim } from "./claim-context";
 import { jobClaimsAllowed } from "./drain";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
+import { encodeStructuredMessage } from "@/lib/i18n/structured-message";
 import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 
@@ -24,14 +25,16 @@ export async function enqueueJob(
   input: EnqueueJobInput,
   client: Prisma.TransactionClient | typeof prisma = prisma,
 ) {
+  const type = input.type.trim();
+  const priority = input.priority ?? 0;
   const job = await client.job.create({
     data: {
-      type: input.type.trim(),
+      type,
       title: input.title.trim(),
       payload: input.payload ?? {},
       createdBy: input.createdBy ?? null,
       teamId: input.teamId ?? null,
-      priority: input.priority ?? 0,
+      priority,
       maxAttempts: sanitizeAttempts(input.maxAttempts),
       availableAt: input.availableAt ?? new Date(),
       targetStorageNodeId: input.targetStorageNodeId ?? null,
@@ -47,7 +50,10 @@ export async function enqueueJob(
     {
       jobId: job.id,
       type: "enqueued",
-      message: `Task enqueued (type=${job.type}, priority=${job.priority})`,
+      message: encodeStructuredMessage({
+        code: "jobEventsDialog.message.enqueued",
+        params: { type, priority },
+      }),
       level: "info",
       workerId: null,
       payload: {
@@ -178,7 +184,10 @@ export async function claimNextJob(options: ClaimJobOptions) {
         {
           jobId: claimedJob.id,
           type: "claimed",
-          message: `Background executor ${options.workerId} claimed task`,
+          message: encodeStructuredMessage({
+            code: "jobEventsDialog.message.claimed",
+            params: { worker: options.workerId },
+          }),
           workerId: options.workerId,
           payload: {
             type: claimedJob.type,

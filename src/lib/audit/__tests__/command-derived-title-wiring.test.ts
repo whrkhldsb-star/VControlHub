@@ -17,7 +17,7 @@ describe("R10 Part A & Part B regression tests", () => {
 
 		it("wires isCommandDerivedTitle into command list/detail, dashboard, operation tasks, and ticket timeline", () => {
 			for (const file of [
-				"src/lib/command/service-requests.ts",
+				"src/lib/command/request-view.ts",
 				"src/app/api/commands/route.ts",
 				"src/app/dashboard-content.tsx",
 				"src/lib/operation-task/service.ts",
