@@ -10,7 +10,7 @@
  */
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
-import { hostedEndpointFingerprint, type HostedEndpointRow } from "@/lib/ai/hosted-endpoint";
+import { hostedEndpointFingerprint, type HostedEndpointRow } from "@/lib/command";
 import { ForbiddenError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 

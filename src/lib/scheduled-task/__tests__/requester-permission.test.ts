@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 const sessions = vi.hoisted(() => ({ account: vi.fn(), team: vi.fn() }));
-vi.mock("@/lib/api-token/authorization", () => ({ loadApiTokenOwnerSession: sessions.account, loadJobOwnerSession: sessions.team }));
+vi.mock("@/lib/auth/owner-session", () => ({ loadApiTokenOwnerSession: sessions.account, loadJobOwnerSession: sessions.team }));
 import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-authz";
 
 it("requires current create permission in the schedule's team even when approval is required", async () => {

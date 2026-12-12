@@ -1,6 +1,7 @@
 import { createLogger } from "@/lib/logging";
 import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
+import { recoverCommandOutcomes } from "./outcome-hooks";
 
 import {
   recoverQueuedApprovedCommandRequests,
@@ -45,9 +46,8 @@ async function reconcileStaleCommandsOnce(
       logger.warn("Recovered stale command requests", { reason, recovered: result.recovered });
     }
 
-    const { recoverInterruptedHostedActions } = await import("@/lib/ai/hosted-service");
-    const actions = await recoverInterruptedHostedActions();
-    if (actions.recovered > 0) {
+    const actions = await recoverCommandOutcomes();
+    if (actions && actions.recovered > 0) {
       logger.warn("Settled AI actions interrupted mid-execution", { reason, recovered: actions.recovered });
     }
   } catch (error) {

@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConflictError } from "@/lib/errors";
 import { enqueueCommandExecutionJob } from "../execution-queue";
+import { registerCommandOutcomeHooks } from "../outcome-hooks";
 import { enqueueApprovedCommandExecution } from "../service-execution";
 import { createCommandRequest, reviewCommandRequest } from "../service-requests";
 import { commandContentSha256, CommandContentChangedError } from "../reviewed-content";
@@ -20,7 +21,6 @@ vi.mock("@/lib/job/service", () => ({ enqueueJob: enqueue }));
 vi.mock("@/lib/audit/service", () => ({ auditSystemAction: vi.fn() }));
 vi.mock("@/lib/notification/service", () => ({ notifyCommandResult: notify }));
 vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
-vi.mock("@/lib/ai/hosted-outcome", () => ({ projectCommandOutcomeToHostedAction: vi.fn() }));
 vi.mock("../output-masker-settings", () => ({ maskOutputAtRestFor: (value: unknown) => value }));
 
 const content = { command: "hostname\n", serverIds: ["b", "a"], requesterId: "operator", teamId: "team",
@@ -130,6 +130,8 @@ describe("durable reviewed content", () => {
   });
 
   it("settles a deterministic refusal only while the request is still approved", async () => {
+    const project = vi.fn().mockResolvedValue(true);
+    registerCommandOutcomeHooks({ project, recover: vi.fn() });
     locked({ command: "date" });
     db.commandRequest.findUnique.mockResolvedValue({ ...request, targets: [{ status: "FAILED" }] });
     db.commandRequest.findUniqueOrThrow.mockResolvedValue({ ...request, status: "FAILED" });
@@ -137,6 +139,7 @@ describe("durable reviewed content", () => {
     expect(db.commandRequest.updateMany.mock.calls[1]![0].where).toEqual({ id: request.id, status: "APPROVED" });
     expect(db.commandRequest.updateMany.mock.lastCall![0].data.status).toBe("FAILED");
     expect(notify).toHaveBeenCalledWith("operator", "Inspect", "failed", "team", request.id);
+    expect(project).toHaveBeenCalledExactlyOnceWith(request.id);
     expect(enqueue).not.toHaveBeenCalled();
   });
 

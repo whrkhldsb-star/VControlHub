@@ -12,9 +12,11 @@ const db = vi.hoisted(() => ({
 }));
 const auth = vi.hoisted(() => ({ verify: vi.fn(), owner: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
-vi.mock("@/lib/api-token/service", () => ({ verifyApiToken: auth.verify }));
-vi.mock("@/lib/api-token/authorization", async importOriginal => ({
-  ...await importOriginal<typeof import("@/lib/api-token/authorization")>(), loadApiTokenOwnerSession: auth.owner,
+vi.mock("@/lib/auth/api-token-verification", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/auth/api-token-verification")>(), verifyApiToken: auth.verify,
+}));
+vi.mock("@/lib/auth/owner-session", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/auth/owner-session")>(), loadApiTokenOwnerSession: auth.owner,
 }));
 
 const now = new Date("2026-11-30T00:00:00Z");

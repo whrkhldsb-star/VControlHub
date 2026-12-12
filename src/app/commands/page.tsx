@@ -1,11 +1,9 @@
 import { requirePagePermission } from "@/lib/auth/page-guard";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { isGlobalTeamManager, serverTeamWhere } from "@/lib/auth/team-scope";
-import { getCommandRequestDetailForViewer } from "@/lib/command/service";
-import { prisma } from "@/lib/db";
+import { isGlobalTeamManager } from "@/lib/auth/team-scope";
+import { getCommandRequestDetailForViewer, listCommandTargetOptions } from "@/lib/command/service";
 import { NotFoundError } from "@/lib/errors";
 import { firstSearchParams } from "@/lib/http/first-search-param";
-import { OPERATION_TARGET_SELECT, operationTargetAvailability } from "@/lib/server/availability";
 import { getSnippet, snippetViewer } from "@/lib/snippet/service";
 import { STARTER_SNIPPETS } from "@/lib/snippet/starters";
 import { PageHeader, PageShell } from "@/components/page-shell";
@@ -24,13 +22,13 @@ export default async function CommandsPage({ searchParams }: { searchParams?: Pr
 	const { serverId, snippetId, fromRequestId } = firstSearchParams(await searchParams);
 	const canRead = sessionHasPermission(session, "command:read");
 	const canReadSnippets = sessionHasPermission(session, "snippet:manage");
-	const rows = await prisma.server.findMany({ where: { AND: [serverTeamWhere(session), serverTeamWhere(session, "connect")] }, orderBy: [{ name: "asc" }, { id: "asc" }],
-		select: { id: true, name: true, host: true, enabled: true, ...OPERATION_TARGET_SELECT } });
-	const servers = rows.map<CommandTargetOption>(row => {
-		const { available, reason } = operationTargetAvailability(row);
-		return { id: row.id, name: row.name, host: row.host, operatingSystem: row.operatingSystem === "WINDOWS" ? "WINDOWS" : "LINUX", available: row.enabled && available,
-			unavailableReason: !row.enabled ? tr("serverOverviewCard.disabled") : reason ? tr(reason === "setup-incomplete" ? "serversPage.command.nodeSetupIncomplete" : "serversPage.command.nodeRecentlyOffline") : undefined };
-	});
+	const rows = await listCommandTargetOptions(session);
+	const servers = rows.map<CommandTargetOption>(({ reason, ...row }) => ({
+		...row,
+		unavailableReason: reason === "disabled" ? tr("serverOverviewCard.disabled")
+			: reason === "setup-incomplete" ? tr("serversPage.command.nodeSetupIncomplete")
+			: reason === "recently-offline" ? tr("serversPage.command.nodeRecentlyOffline") : undefined,
+	}));
 	let initial: CommandDraft = { serverIds: serverId ? [serverId] : [] };
 	let notice: string | undefined;
 	if (fromRequestId) {

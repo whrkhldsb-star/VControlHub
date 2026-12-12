@@ -1,17 +1,9 @@
-import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+export { projectPlaybookAuditEntry } from "@/lib/audit/playbook-messages";
 
 const failureText = "Webhook delivery failed";
 const progressText = "Playbook step progress";
 const hasUrl = /https?:\/\//i;
-
-/** Safe to apply before list or export serialization while older workers are still running. */
-export function projectPlaybookAuditEntry<T extends { action: string; detail: Prisma.JsonValue }>(row: T): T {
-  const detail = row.detail;
-  if (row.action !== "playbook.run.failed" || !detail || typeof detail !== "object" || Array.isArray(detail)
-    || typeof detail.failedError !== "string" || !hasUrl.test(detail.failedError)) return row;
-  return { ...row, detail: { ...detail, failedError: failureText } };
-}
 
 export function projectPlaybookJobMessage(jobType: string, eventType: string, message: string) {
   return jobType === "playbook.run" && eventType === "heartbeat" && hasUrl.test(message) ? progressText : message;

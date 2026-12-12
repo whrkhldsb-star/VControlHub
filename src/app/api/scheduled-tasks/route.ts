@@ -159,65 +159,32 @@ export async function POST(request: Request) {
     },
     async ({ session, body: data }) => {
       const locale = await getServerLocale();
-    const cronExpression = data.cronExpression ?? data.cron;
-    // What is missing is said here, in the caller's language and about the field it concerns. As refinements of
-    // the schema these were fixed Chinese text for every caller, and a one-time task without a run time was told
-    // to fill in the Cron expression.
-    if (data.scheduleType === "ONCE" ? !data.runAt : !cronExpression)
+      const cronExpression = data.cronExpression ?? data.cron;
+      if (data.scheduleType === "ONCE" ? !data.runAt : !cronExpression) {
         throw new ValidationError(t(data.scheduleType === "ONCE" ? "backend.scheduled-task.futureOnce" : "api.cronRequired", locale));
-    const serverIds = data.serverIds?.length ? data.serverIds : data.serverId ? [data.serverId] : [];
-    if (serverIds.length === 0)
+      }
+      const serverIds = data.serverIds?.length ? data.serverIds : data.serverId ? [data.serverId] : [];
+      if (serverIds.length === 0) {
         throw new ValidationError(t("backend.scheduled-task.atLeastOneTargetServer", locale));
-    if (data.approvalRequired === false && (!sessionHasPermission(session, "command:approve") || !sessionHasPermission(session, "command:execute"))) {
-      throw new ValidationError(t("backend.scheduled-task.unattendedRequiresApprover", locale));
-    }
-    if (data.approvalRequired === false) {
-      const [{ getScopedApprovalPolicies }, { decideCommandApproval }, { classifyCommandRiskForTargets }, { maySelfReviewCommands }, { prisma }] = await Promise.all([
-        import("@/lib/command/approval-policy-settings"),
-        import("@/lib/command/approval-policy"),
-        import("@/lib/command/risk-classifier"),
-        import("@/lib/command/review-scope"),
-        import("@/lib/db"),
-      ]);
-      const [resolution, targetRows] = await Promise.all([
-        getScopedApprovalPolicies({ serverIds, fresh: true }),
-        prisma.server.findMany({ where: { id: { in: serverIds } }, select: { operatingSystem: true } }),
-      ]);
-      const policies = resolution.policies;
-      const assessment = classifyCommandRiskForTargets(
-        data.command ?? "",
-        targetRows.map((row) => row.operatingSystem),
-      );
-      const decision = decideCommandApproval({
-        policies,
-        origin: "SCHEDULED_TASK",
-        riskLevel: assessment.level,
-        denylisted: assessment.denylisted,
-        submitterMayExecute: true,
-        requestedReview: false,
-      });
-      if (
-        policies.commandApprovalPolicy === "always" ||
-        (decision.requiresApproval && !maySelfReviewCommands(session, policies.commandSelfReview))
-      ) {
+      }
+      if (data.approvalRequired === false && (!sessionHasPermission(session, "command:approve") || !sessionHasPermission(session, "command:execute"))) {
         throw new ValidationError(t("backend.scheduled-task.unattendedRequiresApprover", locale));
       }
-    }
       const task = await createScheduledTask(
         {
           name: data.name,
           cronExpression,
-      scheduleType: data.scheduleType,
-      runAt: data.runAt,
+          scheduleType: data.scheduleType,
+          runAt: data.runAt,
           command: data.command,
           reason: data.reason ?? data.description,
           serverIds,
           createdById: session.userId,
-      plan: data.plan,
-      verificationCommand: data.verificationCommand,
-      rollbackCommand: data.rollbackCommand,
-      approvalRequired: data.approvalRequired,
-      templateId: data.templateId,
+          plan: data.plan,
+          verificationCommand: data.verificationCommand,
+          rollbackCommand: data.rollbackCommand,
+          approvalRequired: data.approvalRequired,
+          templateId: data.templateId,
         },
         session,
       );

@@ -1,7 +1,7 @@
 import type { CommandOrigin, Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
 import type { RoleKey } from "@/lib/auth/rbac";
-import { isGlobalTeamManager, serverTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
+import { isGlobalTeamManager, serverTeamWhere, teamCreateData, type TeamSession } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
@@ -14,6 +14,27 @@ import { classifyCommandRiskForTargets } from "./risk-classifier";
 import { clampRolloutConcurrency } from "./schema";
 
 export const commandLogger = createLogger("command-requests");
+
+/** Resolve availability here so credentials and metric rows stay out of the composer DTO. */
+export async function listCommandTargetOptions(session: TeamSession) {
+  if (!sessionHasPermission(session, "server:read")) return [];
+  const rows = await prisma.server.findMany({
+    where: { AND: [serverTeamWhere(session), serverTeamWhere(session, "connect")] },
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    select: { id: true, name: true, host: true, enabled: true, ...OPERATION_TARGET_SELECT },
+  });
+  return rows.map((row) => {
+    const { available, reason } = operationTargetAvailability(row);
+    return {
+      id: row.id,
+      name: row.name,
+      host: row.host,
+      operatingSystem: row.operatingSystem === "WINDOWS" ? "WINDOWS" as const : "LINUX" as const,
+      available: row.enabled && available,
+      reason: row.enabled ? reason : "disabled" as const,
+    };
+  });
+}
 
 /** Minimal session shape for multi-tenant command request scoping. */
 export type CommandSessionScope = {

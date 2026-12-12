@@ -30,6 +30,20 @@ beforeEach(() => {
 });
 
 describe("scheduled dispatch", () => {
+  it("checks fresh policy for the scoped targets before creating an unattended schedule", async () => {
+    const approver = { ...session, permissions: [...session.permissions, "command:execute" as const] };
+    scoped.mockResolvedValue({ policies: { ...DEFAULT_APPROVAL_POLICIES, commandApprovalPolicy: "always" } });
+    await expect(createScheduledTask(input, approver)).rejects.toMatchObject({ status: 400 });
+    expect(db.server.findMany).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      where: expect.objectContaining({ id: { in: ["s"] }, teamId: "team" }),
+      select: { id: true, operatingSystem: true, teamId: true, policyTags: true },
+    }));
+    expect(scoped).toHaveBeenCalledExactlyOnceWith({
+      targets: [{ serverId: "s", teamId: "team", policyTags: [] }], fresh: true,
+    });
+    expect(db.scheduledTask.create).not.toHaveBeenCalled();
+  });
+
   it("refuses an unattended create or transition by an approver without execute", async () => {
     db.scheduledTask.findFirst.mockResolvedValue({ ...input, createdById: session.userId, approvalRequired: true, teamId: "team" });
     await expect(createScheduledTask(input, session)).rejects.toMatchObject({ status: 403 });

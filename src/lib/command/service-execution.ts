@@ -18,6 +18,7 @@ import {
   cancelRunningCommandChild,
 } from "./ssh-executor";
 import { enqueueCommandExecutionJob } from "./execution-queue";
+import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import { clampRolloutConcurrency } from "./schema";
 import { executeCommandOverSsh, getCommandRuntimeConfigValues } from "./service-ssh";
@@ -1034,9 +1035,7 @@ async function settleCommandRequest(
     });
     notifyCommandResult(requesterId, title, outcome, teamId, commandRequestId).catch(error =>
       cmdExecLogger.warn("notifyCommandResult failed", { error: String(error), commandRequestId }));
-    import("@/lib/ai/hosted-outcome")
-      .then(({ projectCommandOutcomeToHostedAction }) => projectCommandOutcomeToHostedAction(commandRequestId))
-      .catch((error) => cmdExecLogger.warn("projectCommandOutcomeToHostedAction failed", { error: String(error), commandRequestId }));
+    void reportCommandOutcome(commandRequestId);
   }
   return result.row;
 }

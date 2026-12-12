@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { LeaseLostError } from "@/lib/job/heartbeat-runner";
+import { registerCommandOutcomeHooks } from "../outcome-hooks";
 import { executeTargets } from "../service-execution";
 import { recoverStaleRunningCommandRequests } from "../service-recovery";
 import { commandContentSha256, CommandContentChangedError } from "../reviewed-content";
@@ -21,7 +22,6 @@ vi.mock("../service-ssh", () => ({ getCommandRuntimeConfigValues: () => ({ stale
 vi.mock("../output-masker-settings", () => ({ maskOutputAtRestFor: (fields: unknown) => fields }));
 vi.mock("../cancellation", () => ({ monitorCommandCancellation: () => () => {}, CommandCancellationStateUnknownError: Error }));
 vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
-vi.mock("@/lib/ai/hosted-outcome", () => ({ projectCommandOutcomeToHostedAction: vi.fn() }));
 
 const result = (exitCode: number, outcomeUnknown = false) => ({ exitCode, outcomeUnknown, cancelled: false, stdout: "", stderr: "" });
 beforeEach(() => { vi.resetAllMocks(); });
@@ -151,8 +151,11 @@ it("checks live authorization again at the next wave and halts despite stopOnFai
 });
 
 it("honors pre-upgrade SSH evidence without a new dispatch marker and fences the stale epoch", async () => {
+	const project = vi.fn().mockResolvedValue(true);
+	registerCommandOutcomeHooks({ project, recover: vi.fn() });
 	const f = fixture(2); Object.assign(f.targets[0]!, { status: "RUNNING", executionChannel: "SSH", outcomeUnknown: true, sshDispatchedAt: null });
 	expect(await recoverStaleRunningCommandRequests()).toEqual({ recovered: 1 });
+	expect(project).toHaveBeenCalledExactlyOnceWith("req");
 	expect(f.req).toMatchObject({ status: "FAILED", executionEpoch: 1, haltReason: "OUTCOME_UNKNOWN" });
 	expect(f.targets[0]).toMatchObject({ status: "FAILED", outcomeUnknown: true, skipReason: null, sshDispatchedAt: null });
 	expect(f.targets[1]).toMatchObject({ status: "CANCELLED", skipReason: "OUTCOME_UNKNOWN", startedAt: null, executionChannel: null, exitCode: null, outcomeUnknown: false });

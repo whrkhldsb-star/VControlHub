@@ -15,10 +15,6 @@ vi.mock("./service", () => ({
   recoverQueuedApprovedCommandRequests: recoverQueuedApprovedCommandRequestsMock,
 }));
 
-vi.mock("@/lib/ai/hosted-service", () => ({
-  recoverInterruptedHostedActions: recoverInterruptedHostedActionsMock,
-}));
-
 vi.mock("@/lib/logging", () => ({
   createLogger: () => ({
     info: infoMock,
@@ -31,6 +27,7 @@ vi.mock("@/lib/settings/runtime", () => ({
   getRuntimeSettingNumber: getRuntimeSettingNumberMock,
 }));
 
+import { registerCommandOutcomeHooks } from "./outcome-hooks";
 import { startCommandMaintenanceWorker, stopCommandMaintenanceWorkerForTests } from "./worker";
 
 describe("command maintenance worker", () => {
@@ -42,6 +39,7 @@ describe("command maintenance worker", () => {
     recoverStaleRunningCommandRequestsMock.mockResolvedValue({ recovered: 0 });
     recoverQueuedApprovedCommandRequestsMock.mockResolvedValue({ enqueued: 0 });
     recoverInterruptedHostedActionsMock.mockResolvedValue({ recovered: 0 });
+    registerCommandOutcomeHooks({ project: vi.fn(), recover: recoverInterruptedHostedActionsMock });
     stopCommandMaintenanceWorkerForTests();
   });
 
@@ -72,9 +70,10 @@ describe("command maintenance worker", () => {
     recoverInterruptedHostedActionsMock.mockResolvedValueOnce({ recovered: 3 }).mockResolvedValue({ recovered: 0 });
 
     await startCommandMaintenanceWorker();
-    await vi.waitFor(() => expect(recoverInterruptedHostedActionsMock).toHaveBeenCalledTimes(1));
-
-    expect(warnMock).toHaveBeenCalledWith("Settled AI actions interrupted mid-execution", { reason: "startup", recovered: 3 });
+    await vi.waitFor(() => expect(warnMock).toHaveBeenCalledWith(
+      "Settled AI actions interrupted mid-execution", { reason: "startup", recovered: 3 },
+    ));
+    expect(recoverInterruptedHostedActionsMock).toHaveBeenCalledTimes(1);
   });
 
   it("logs recovered queued approved commands during maintenance ticks", async () => {

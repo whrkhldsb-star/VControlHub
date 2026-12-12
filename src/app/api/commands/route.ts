@@ -1,9 +1,8 @@
 import { apiCopy } from "@/lib/i18n/api-copy";
-import type { CommandOrigin } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { cancelCommandRequest, createCommandRequest, listCommandRequestPage, type CommandRequestListFilter } from "@/lib/command/service";
+import { cancelCommandRequest, createCommandRequest, listCommandRequestPage, type CommandRequestListFilter, type CommandRequestListOptions } from "@/lib/command/service";
 import { createCommandSchema, MAX_PUBLIC_COMMAND_TARGETS } from "@/lib/command/schema";
 import { ForbiddenError } from "@/lib/errors";
 import { withApiRoute } from "@/lib/auth/api-guard";
@@ -33,6 +32,7 @@ const cancelCommandRequestBodySchema = z.object({
   path: ["commandRequestId"],
 });
 
+type CommandOrigin = NonNullable<CommandRequestListOptions["origin"]>;
 const ALLOWED_LIST_FILTERS = new Set<CommandRequestListFilter>(["waiting_on_me", "my_submissions", "open", "history", "all"]);
 const ALLOWED_ORIGINS = new Set<CommandOrigin>(["USER_UI", "AI_CHAT", "AI_AUTOMATION", "DEPLOYMENT", "DEPLOYMENT_ROLLBACK", "SCHEDULED_TASK", "PLAYBOOK", "API"]);
 

@@ -1,19 +1,19 @@
 import type { Prisma } from "@prisma/client";
-import { assertFrozenHostedEndpoints, frozenEndpointFingerprints, hostedEndpointChangedError, TARGET_ENDPOINTS_PARAM } from "@/lib/ai/hosted-endpoint";
+import { assertReviewedEndpoints, hostedEndpointChangedError, parseEndpointFingerprints } from "@/lib/command";
 
 type ScheduleEndpoints = { serverIds: string[]; source?: string; approvalRequired?: boolean; expectedEndpointFingerprints?: unknown };
 
 /** New AI definitions retain the card's ordered fingerprints. A legacy unattended definition has no standing approval. */
 export function reviewedScheduleEndpoints(task: ScheduleEndpoints): string[] | null {
 	if (task.expectedEndpointFingerprints == null && !(task.source === "AI" && task.approvalRequired === false)) return null;
-	const frozen = frozenEndpointFingerprints({ [TARGET_ENDPOINTS_PARAM]: task.expectedEndpointFingerprints });
+	const frozen = parseEndpointFingerprints(task.expectedEndpointFingerprints);
 	if (!frozen || !task.serverIds.length || new Set(task.serverIds).size !== task.serverIds.length || frozen.length !== task.serverIds.length) throw hostedEndpointChangedError();
 	return frozen;
 }
 
 export async function lockScheduledEndpoints(tx: Prisma.TransactionClient, task: ScheduleEndpoints) {
 	const frozen = reviewedScheduleEndpoints(task);
-	if (frozen) await assertFrozenHostedEndpoints(tx, null, { serverIds: task.serverIds, [TARGET_ENDPOINTS_PARAM]: frozen });
+	if (frozen) await assertReviewedEndpoints(tx, task.serverIds, frozen);
 	return Boolean(frozen);
 }
 

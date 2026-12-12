@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { BusinessError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
+import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import type { CommandSessionScope } from "./request-submission";
 import { cancelActiveCommandChild } from "./service-execution";
@@ -123,9 +124,7 @@ export async function cancelCommandRequest(input: {
     ownerUserId: request.requesterId,
   });
   if (updated.status === "CANCELLED") {
-    await import("@/lib/ai/hosted-outcome")
-      .then(({ projectCommandOutcomeToHostedAction }) => projectCommandOutcomeToHostedAction(commandRequestId))
-      .catch(() => undefined);
+    await reportCommandOutcome(commandRequestId);
   }
   return updated;
 }

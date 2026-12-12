@@ -8,7 +8,10 @@ vi.mock("@/lib/auth/page-guard", () => ({ requirePagePermission: () => ({ userId
 vi.mock("@/lib/auth/authorization", () => ({ sessionHasPermission: (_: unknown, permission: string) => mocks.perms.has(permission) }));
 vi.mock("@/lib/db", () => ({ prisma: { server: { findMany: mocks.servers } } }));
 vi.mock("@/lib/auth/team-scope", () => ({ serverTeamWhere: () => ({}), isGlobalTeamManager: () => false }));
-vi.mock("@/lib/command/service", () => ({ getCommandRequestDetailForViewer: mocks.detail }));
+vi.mock("@/lib/command/service", async () => ({
+	getCommandRequestDetailForViewer: mocks.detail,
+	listCommandTargetOptions: (await import("@/lib/command/request-submission")).listCommandTargetOptions,
+}));
 vi.mock("@/lib/snippet/service", () => ({ getSnippet: vi.fn(), snippetViewer: vi.fn() }));
 vi.mock("@/lib/i18n/translations", async importOriginal => ({ ...await importOriginal<object>(), getServerLocale: () => "en" }));
 beforeEach(() => { vi.clearAllMocks(); mocks.perms.clear(); mocks.servers.mockResolvedValue([]); });

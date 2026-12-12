@@ -1,5 +1,5 @@
-import { classifyConfigWritePath, isProtectedConfigAction } from "@/lib/ai/config-write-policy";
 import { prisma } from "@/lib/db";
+import { classifyConfigWritePath, isProtectedConfigAction } from "./config-write-path";
 import { maskCommandOutput } from "./output-masker";
 import { hostedActionIdFromKey } from "./reviewed-content";
 

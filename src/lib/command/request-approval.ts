@@ -1,10 +1,8 @@
-import { isProtectedConfigAction } from "@/lib/ai/config-write-policy";
 import { commandRequestTeamWhere, serverTeamWhere } from "@/lib/auth/team-scope";
 import { prisma } from "@/lib/db";
 import { BusinessError, ConflictError, ForbiddenError, NotFoundError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { notifyCommandResult } from "@/lib/notification/service";
-import { expireSupersededScheduledRequest, scheduledRequestStanding } from "@/lib/scheduled-task/supersede";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import {
   approvalEndpointSelect,
@@ -14,11 +12,14 @@ import {
 } from "./approval-identity";
 import type { CommandDecisionSource } from "./approval-policy";
 import { getApprovalPolicySettings } from "./approval-policy-settings";
+import { isProtectedConfigAction } from "./config-write-path";
+import { reportCommandOutcome } from "./outcome-hooks";
 import { loadConfigReviewActionsByRequestId, parseHostedActionParams } from "./request-config-review";
 import { commandLogger, type CommandSessionScope } from "./request-submission";
 import { maySelfReviewCommands } from "./review-scope";
 import { hostedActionIdFromKey, verifyLockedCommandContent } from "./reviewed-content";
 import { commandRiskAckKind } from "./risk-ack";
+import { expireSupersededScheduledRequest, scheduledRequestStanding } from "./scheduled-approval";
 import { reviewCommandSchema, type ReviewCommandInput } from "./schema";
 import { enqueueApprovedCommandExecution } from "./service-execution";
 
@@ -43,7 +44,7 @@ export async function reviewCommandRequest(
 
   if (request.status !== "PENDING_APPROVAL") {
     // Say why, when the reason is that its schedule moved on: "not pending" read like someone else had decided it.
-    if (request.status === "CANCELLED" && (await scheduledRequestStanding(request.id)).state === "superseded") {
+    if (request.status === "CANCELLED" && (await scheduledRequestStanding(prisma, request.id)).state === "superseded") {
       throw new ConflictError(t("backend.command.scheduledRequestSuperseded"));
     }
     throw new BusinessError(t("backend.command.notPendingApproval"));
@@ -52,7 +53,7 @@ export async function reviewCommandRequest(
   // A schedule's older occurrence must not be approved once a newer one has been filed: it would run late, next to
   // the newer one. The worker expires it when it files the newer request; this covers the moment before that.
   if (payload.approved) {
-    const standing = await scheduledRequestStanding(request.id);
+    const standing = await scheduledRequestStanding(prisma, request.id);
     if (standing.state === "superseded") {
       if (standing.expire) {
         const expired = await prisma.$transaction((tx) => expireSupersededScheduledRequest(tx, request.id));
@@ -223,9 +224,7 @@ export async function reviewCommandRequest(
 
   // Notify requester: command rejected
   notifyCommandResult(request.requesterId, request.title, "rejected", request.teamId, request.id).catch((err) => { commandLogger.warn("notifyCommandResult failed", { error: err instanceof Error ? err.message : String(err) }); });
-  await import("@/lib/ai/hosted-outcome")
-    .then(({ projectCommandOutcomeToHostedAction }) => projectCommandOutcomeToHostedAction(payload.commandRequestId))
-    .catch(() => undefined);
+  await reportCommandOutcome(payload.commandRequestId);
 
   // Return post-CAS row (same as approve path). The pre-tx `request` snapshot
   // still has status PENDING_APPROVAL and would mislead API/UI clients.

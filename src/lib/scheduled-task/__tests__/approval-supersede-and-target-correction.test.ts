@@ -7,15 +7,13 @@
 import type { Prisma } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPayload } from "@/lib/auth/session";
-import { hostedEndpointFingerprint } from "@/lib/ai/hosted-endpoint";
+import { expireSupersededScheduledRequest, hostedEndpointFingerprint, scheduledRequestStanding, SUPERSEDED_RUN_STATUS } from "@/lib/command";
 import { reviewCommandRequest } from "@/lib/command/service-requests";
 import { BusinessError, ConflictError } from "@/lib/errors";
 import { stopPlaybookRunWorkerForTests } from "@/lib/playbook/worker";
 import { isShortIntervalWithApproval, minCronIntervalMinutes } from "@/lib/scheduled-task/describe-cron";
 import { listRecentScheduledTaskRuns, updateScheduledTask } from "@/lib/scheduled-task/service";
-import {
-  expireSupersededScheduledRequest, scheduledRequestStanding, supersedePendingScheduledRequests, SUPERSEDED_RUN_STATUS,
-} from "@/lib/scheduled-task/supersede";
+import { supersedePendingScheduledRequests } from "@/lib/scheduled-task/supersede";
 
 const { db, policy, createCommand, cancelCommand, jobs, lease, audit } = vi.hoisted(() => {
   const fn = () => vi.fn();
@@ -141,14 +139,14 @@ describe("S1-P1-9: one open approval per schedule", () => {
 
   it("tells the newest occurrence from a superseded one", async () => {
     db.scheduledTaskRun.findUnique.mockResolvedValue(null);
-    await expect(scheduledRequestStanding("req")).resolves.toEqual({ state: "current" });
+    await expect(scheduledRequestStanding(tx, "req")).resolves.toEqual({ state: "current" });
     db.scheduledTaskRun.findUnique.mockResolvedValue({ scheduledTaskId: "task", manual: true, dispatchedAt, status: "DISPATCHED" });
-    await expect(scheduledRequestStanding("req")).resolves.toEqual({ state: "current" });
+    await expect(scheduledRequestStanding(tx, "req")).resolves.toEqual({ state: "current" });
     db.scheduledTaskRun.findUnique.mockResolvedValue({ scheduledTaskId: "task", manual: false, dispatchedAt, status: "DISPATCHED" });
     db.scheduledTaskRun.findFirst.mockResolvedValue(null);
-    await expect(scheduledRequestStanding("req")).resolves.toEqual({ state: "current" });
+    await expect(scheduledRequestStanding(tx, "req")).resolves.toEqual({ state: "current" });
     db.scheduledTaskRun.findFirst.mockResolvedValue({ id: "newer" });
-    await expect(scheduledRequestStanding("req")).resolves.toEqual({ state: "superseded", scheduledTaskId: "task", expire: true });
+    await expect(scheduledRequestStanding(tx, "req")).resolves.toEqual({ state: "superseded", scheduledTaskId: "task", expire: true });
     expect(db.scheduledTaskRun.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: { scheduledTaskId: "task", manual: false, dispatchedAt: { gt: dispatchedAt } } }));
   });
 

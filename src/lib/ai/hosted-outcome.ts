@@ -63,13 +63,6 @@ export function summarizeRollout(
 
 const logger = createLogger("ai:hosted-outcome");
 
-const TERMINAL_COMMAND_STATUSES = new Set<CommandRequestStatus>([
-  "COMPLETED",
-  "FAILED",
-  "CANCELLED",
-  "REJECTED",
-]);
-
 const NON_TERMINAL_ACTION_STATUSES: AiHostedActionStatus[] = [
   "PENDING_APPROVAL",
   "APPROVED",
@@ -136,14 +129,7 @@ async function upsertToolMessage(
  */
 export async function projectCommandOutcomeToHostedAction(commandRequestId: string): Promise<boolean> {
   try {
-    const commandDelegate = (prisma as unknown as {
-      commandRequest?: { findUnique?: (args: unknown) => Promise<unknown> };
-      aiHostedAction?: { findFirst?: (args: unknown) => Promise<unknown> };
-    }).commandRequest;
-    const hostedDelegate = (prisma as unknown as {
-      aiHostedAction?: { findFirst?: (args: unknown) => Promise<unknown> };
-    }).aiHostedAction;
-    if (!commandDelegate?.findUnique || !hostedDelegate?.findFirst) return false;
+    if (!prisma.commandRequest?.findUnique || !prisma.aiHostedAction?.findFirst) return false;
 
     const command = await prisma.commandRequest.findUnique({
       where: { id: commandRequestId },
@@ -167,7 +153,7 @@ export async function projectCommandOutcomeToHostedAction(commandRequestId: stri
         },
       },
     });
-    if (!command || !TERMINAL_COMMAND_STATUSES.has(command.status)) return false;
+    if (!command) return false;
 
     const mappedStatus = mapTerminalStatus(command.status);
     if (!mappedStatus) return false;
@@ -512,6 +498,17 @@ export function sanitizeStoredActionResult(
 
 /** What a decision response says about another user's card: its id and outcome, nothing of its targets or content. */
 export type HostedDecisionReceipt = { id: string; status: string };
+
+type HostedDecision = HostedDecisionReceipt & {
+  errorMessage?: string | null;
+  commandRequestId?: string | null;
+};
+
+/** Read the committed decision through the same live disclosure check as a rejection. */
+export async function getHostedActionDecision(id: string, session: HostedActionSession): Promise<HostedDecision | null> {
+  const action = await prisma.aiHostedAction.findUnique({ where: { id } });
+  return action ? projectHostedActionForViewer(action, session) : null;
+}
 
 type ViewerProjectable = {
   id: string;

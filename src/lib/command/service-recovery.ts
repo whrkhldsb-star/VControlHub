@@ -3,6 +3,7 @@ import type { CommandHaltReason, CommandRequestStatus } from "@prisma/client";
 import { publishOperationTasksUpdated } from "@/lib/ws/operation-task-events";
 import { COMMAND_EXECUTION_JOB_TYPE, enqueueCommandExecutionJob } from "./execution-queue";
 import { CommandContentChangedError } from "./reviewed-content";
+import { reportCommandOutcome } from "./outcome-hooks";
 import { maskOutputAtRestFor } from "./output-masker-settings";
 import { t } from "@/lib/i18n/service-translations";
 import {
@@ -114,9 +115,7 @@ export async function recoverStaleRunningCommandRequests(now = new Date()) {
           ownerUserId: request.requesterId ?? null,
         });
         if (result.terminalized) {
-          await import("@/lib/ai/hosted-outcome")
-            .then(({ projectCommandOutcomeToHostedAction }) => projectCommandOutcomeToHostedAction(request.id))
-            .catch(() => undefined);
+          await reportCommandOutcome(request.id);
         }
       }
       return result.recovered;

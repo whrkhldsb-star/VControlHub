@@ -7,7 +7,7 @@ import { apiCopy } from "@/lib/i18n/api-copy";
 
 import { NextResponse } from "next/server";
 
-import { getHostedActionLiveStatus, projectHostedActionForViewer } from "@/lib/ai/hosted-outcome";
+import { getHostedActionDecision, getHostedActionLiveStatus, projectHostedActionForViewer } from "@/lib/ai/hosted-outcome";
 import {
   approveHostedAction,
   confirmHostedAction,
@@ -20,26 +20,6 @@ import { GENERAL_READ_LIMIT, GENERAL_WRITE_LIMIT } from "@/lib/http/rate-limit-p
 
 import { auditUserAction } from "@/lib/audit/service";
 export const dynamic = "force-dynamic";
-
-type DecisionAction = {
-  id: string;
-  status: string;
-  requesterId?: string;
-  errorMessage?: string | null;
-  commandRequestId?: string | null;
-};
-
-/**
- * The card a decision response returns, through the same live-authorized projection as every read:
- * another user's card (an approver's decision) is an allowlisted receipt — id and outcome only, never its server,
- * targets, params or result; the requester's own card is shown as their current grants allow.
- */
-async function projectDecisionResponse<T extends DecisionAction>(
-  action: T,
-  session: Parameters<typeof projectHostedActionForViewer>[1],
-): Promise<DecisionAction> {
-  return projectHostedActionForViewer(action, session);
-}
 
 export async function GET(
   request: Request,
@@ -99,9 +79,7 @@ export async function PATCH(
           undefined,
           session.currentTeamId,
         );
-        const { prisma } = await import("@/lib/db");
-        const rawAction = await prisma.aiHostedAction.findUnique({ where: { id } });
-        const action = rawAction ? await projectDecisionResponse(rawAction, session) : null;
+        const action = await getHostedActionDecision(id, session);
         if (!action || action.status === "FAILED" || action.status === "CANCELLED" || action.status === "REJECTED") {
           const error = action?.errorMessage || apiCopy("apiCopy.operation.failed.4e1af7c7");
           return NextResponse.json({ accepted: true, completed: false, success: false, error, action }, { status: action ? 422 : 404 });
@@ -122,7 +100,7 @@ export async function PATCH(
         session,
         body.reason,
       );
-      const result = await projectDecisionResponse(rawResult, session);
+      const result = await projectHostedActionForViewer(rawResult, session);
       await auditUserAction(
         session.userId,
         "ai.hosted-action.update",

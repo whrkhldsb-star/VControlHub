@@ -17,8 +17,10 @@ import { activeCustomerTeamWhere, serverTeamWhere, isGlobalTeamManager, teamCrea
 import { t } from "@/lib/i18n/service-translations";
 import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
 import { lockScheduledEndpoints, reviewedScheduleEndpoints, ScheduledTaskDispatchChangedError } from "./dispatch-guard";
-import { SUPERSEDED_RUN_STATUS } from "./supersede";
-import { HOSTED_ENDPOINT_SELECT, hostedEndpointChangedError, hostedEndpointFingerprint, hostedEndpointMatches } from "@/lib/ai/hosted-endpoint";
+import {
+	allowsUnattendedSchedule, HOSTED_ENDPOINT_SELECT, hostedEndpointChangedError, hostedEndpointFingerprint,
+	hostedEndpointMatches, SUPERSEDED_RUN_STATUS, type ScheduleTarget,
+} from "@/lib/command";
 
 const taskLogger = createLogger("scheduled-task");
 
@@ -112,7 +114,7 @@ async function assertScheduledTaskServersInScope(
 	teamId: string | null,
 	ScopeError = ValidationError,
 	withPolicyFields = false,
-): Promise<Array<{ id: string; operatingSystem?: string | null; teamId?: string | null; policyTags?: string[] | null }>> {
+): Promise<ScheduleTarget[]> {
 	const ids = normalizeServerIds(serverIds);
 	if (ids.length === 0) return [];
 	const scope = serverTeamWhere(session, "connect");
@@ -169,7 +171,13 @@ export async function createScheduledTask(
 	if (serverIds.length === 0) {
 		throw new ValidationError(t("backend.scheduled-task.atLeastOneTargetServer"));
 	}
-	await assertScheduledTaskServersInScope(serverIds, session, teamId);
+	// AI proposals have already passed the AI_AUTOMATION policy at confirmation.
+	const checkPolicy = input.approvalRequired === false && input.source !== "AI";
+	const servers = await assertScheduledTaskServersInScope(serverIds, session, teamId, ValidationError, checkPolicy);
+	const command = createCommandSchema.shape.command.parse(input.command);
+	if (checkPolicy && !await allowsUnattendedSchedule(session, command, servers, teamId)) {
+		throw new ValidationError(t("backend.scheduled-task.unattendedRequiresApprover"));
+	}
 	await assertTemplateInScope(input.templateId, teamId, session);
 	const reviewed = reviewedScheduleEndpoints({ ...input, serverIds });
 	const insert = (db: Prisma.TransactionClient) => db.scheduledTask.create({
@@ -179,7 +187,7 @@ export async function createScheduledTask(
 			cronExpression: schedule.cronExpression,
 			scheduleType: schedule.scheduleType,
 			runAt: schedule.runAt,
-			command: createCommandSchema.shape.command.parse(input.command),
+			command,
 			reason: input.reason ?? null,
 			plan: input.plan ?? null,
 			verificationCommand: input.verificationCommand ?? null,
@@ -329,7 +337,7 @@ async function assertScheduledTaskEditAllowed(
 	const effectiveApprovalRequired = input.approvalRequired ?? existing.approvalRequired;
 	if (!effectiveApprovalRequired && (existing.approvalRequired || changesWhatRuns(existing, input) || input.teamId !== undefined || input.expectedOperatingSystem !== undefined)) assertUnattendedAuthority(session);
 	const needsUnattendedPolicyCheck = !effectiveApprovalRequired && (existing.approvalRequired || changesWhatRuns(existing, input));
-	let scopedServers: Array<{ id: string; operatingSystem?: string | null; teamId?: string | null; policyTags?: string[] | null }> | null = null;
+	let scopedServers: ScheduleTarget[] | null = null;
 	if (!effectiveApprovalRequired && (changesSchedule || existing.approvalRequired)) {
 		scopedServers = await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ForbiddenError, needsUnattendedPolicyCheck);
 	} else if (input.serverIds !== undefined || input.teamId !== undefined) {
@@ -338,47 +346,8 @@ async function assertScheduledTaskEditAllowed(
 		scopedServers = await assertScheduledTaskServersInScope(existing.serverIds, session, teamId, ValidationError, needsUnattendedPolicyCheck);
 	}
 	if (needsUnattendedPolicyCheck) {
-		const [
-			{ getScopedApprovalPolicies },
-			{ decideCommandApproval },
-			{ classifyCommandRiskForTargets },
-			{ maySelfReviewCommands },
-		] = await Promise.all([
-			import("@/lib/command/approval-policy-settings"),
-			import("@/lib/command/approval-policy"),
-			import("@/lib/command/risk-classifier"),
-			import("@/lib/command/review-scope"),
-		]);
-		const effectiveServerIds = input.serverIds ?? existing.serverIds;
-		const effectiveCommand = input.command ?? existing.command;
-		const targetRows =
-			scopedServers ??
-			(await assertScheduledTaskServersInScope(effectiveServerIds, session, teamId, ForbiddenError));
-		const resolution = await getScopedApprovalPolicies({
-			targets: targetRows.map((row) => ({
-				serverId: row.id,
-				teamId: row.teamId !== undefined ? row.teamId : teamId,
-				policyTags: Array.isArray(row.policyTags) ? row.policyTags : [],
-			})),
-			fresh: true,
-		});
-		const policies = resolution.policies;
-		const assessment = classifyCommandRiskForTargets(
-			effectiveCommand,
-			targetRows.map((row) => row.operatingSystem),
-		);
-		const decision = decideCommandApproval({
-			policies,
-			origin: "SCHEDULED_TASK",
-			riskLevel: assessment.level,
-			denylisted: assessment.denylisted,
-			submitterMayExecute: true,
-			requestedReview: false,
-		});
-		if (
-			policies.commandApprovalPolicy === "always" ||
-			(decision.requiresApproval && !maySelfReviewCommands(session, policies.commandSelfReview))
-		) {
+		const servers = scopedServers ?? await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ForbiddenError, true);
+		if (!await allowsUnattendedSchedule(session, input.command ?? existing.command, servers, teamId)) {
 			throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
 		}
 	}

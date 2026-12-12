@@ -10,14 +10,13 @@
  * findings and optionally asks the configured AI provider to explain and
  * prioritize those facts. Provider output never expands the action allow-list.
  *
- * Pattern: same shape as `src/lib/cost/snapshot-worker.ts` and
- * `src/lib/operation-task/retention-worker.ts`.
  *   - durable job type `ai.ops.scan`
  *   - claimNextJob / heartbeatJob / completeJob / failJob
  *   - next-local-time setTimeout + fire-once-on-startup
  *   - globalThis state mirror for re-entrancy
  */
 import { Prisma } from "@prisma/client";
+import "../command-outcomes";
 import { migrateLegacyProviderKeys } from "../service-crud";
 import { recoverPendingKnowledgeDocuments } from "../knowledge";
 import { planJobCleanup, pruneAiOpsLogs } from "./retention";
