@@ -1,0 +1,295 @@
+import type { AlertIncident } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { isNowInAlertSilenceWindow } from "@/lib/health/service-types";
+import { createLogger } from "@/lib/logging";
+import { withSamplingClaim } from "@/lib/monitoring/sampling-claim";
+import type { NotificationMessage } from "@/lib/notification/message";
+import { getRuntimeSettingNumber } from "@/lib/settings/runtime";
+import { readDeliveryIntent, type AlertEvaluation, type DeliveryRound, type DeliveryTarget } from "./delivery-intent";
+import { dispatchChannels, resolveNotifyUserIds, type AlertDispatchResult } from "./incident-channels";
+
+const logger = createLogger("alert:incidents");
+
+export type AlertFireInput = {
+  evaluation?: AlertEvaluation;
+  playbookIds?: string[];
+  silenceWindows?: string[];
+  ruleId: string;
+  ruleName: string;
+  serverId: string | null;
+  serverName: string;
+  metric: string;
+  operator: string;
+  threshold: number;
+  value: number;
+  notifyChannels: string[];
+  webhookUrl?: string | null;
+  onCallUserIds?: string[];
+  title: string;
+  message: string;
+  /** Multi-tenant stamp for in-app notifications (from AlertRule.teamId). */
+  teamId?: string | null;
+  /**
+   * Optional per-rule cooldown (minutes). When a prior incident for this
+   * fingerprint was notified and is RESOLVED, suppress re-open+notify until
+   * lastNotifiedAt + cooldown elapses. OPEN/ACKNOWLEDGED still never re-notify.
+   */
+  cooldownMinutes?: number;
+  /**
+   * The rule's escalation interval, for the copy of an escalation notice that
+   * is re-sent to a channel which failed when the incident was escalated.
+   */
+  escalationMinutes?: number;
+};
+
+export type AlertResolutionInput = {
+  evaluation?: AlertEvaluation;
+  ruleId: string;
+  /** Rule name for the localized in-app notification. */
+  ruleName?: string;
+  serverId: string | null;
+  metric: string;
+  title: string;
+  message: string;
+  notifyChannels: string[];
+  silenceWindows?: string[];
+  webhookUrl?: string | null;
+  onCallUserIds?: string[];
+  teamId?: string | null;
+};
+
+/** In-app copy for an incident event, rendered in each viewer's language. */
+function incidentNotice(
+  event: "fired" | "resolved" | "escalated",
+  incident: { serverName: string; ruleName: string; metric: string; operator?: string; threshold?: number; value?: number },
+  escalation?: { level: number; minutes: number },
+): NotificationMessage {
+  const offline = incident.metric === "server_offline";
+  const base = { server: incident.serverName, rule: incident.ruleName };
+  const metricKey = `alertRulesPage.createForm.metric.${incident.metric}`;
+  if (event === "escalated") return { code: "alertEscalated", params: { ...base, metricKey, ...escalation } };
+  if (event === "resolved") return offline ? { code: "alertBackOnline", params: base } : { code: "alertResolved", params: { ...base, metricKey } };
+  if (offline) return { code: "alertOffline", params: base };
+  const value = incident.value ?? 0;
+  return {
+    code: "alertFired",
+    params: {
+      ...base,
+      metricKey,
+      operatorKey: `alertRulesPage.createForm.operator.${incident.operator}`,
+      threshold: incident.threshold ?? 0,
+      value: Number.isInteger(value) ? value : value.toFixed(1),
+    },
+  };
+}
+
+/** Fallback when the `alerts.notifyMaxAttempts` setting cannot be read. */
+const MAX_NOTIFY_ATTEMPTS = 8;
+
+export async function notifyMaxAttempts(): Promise<number> {
+  return getRuntimeSettingNumber("alerts.notifyMaxAttempts").catch(() => MAX_NOTIFY_ATTEMPTS);
+}
+
+/** 1, 2, 4 … minutes after attempt n, capped at an hour. */
+function nextNotifyRetryAt(now: Date, attempts: number): Date {
+  return new Date(now.getTime() + Math.min(60, 2 ** Math.max(0, attempts - 1)) * 60_000);
+}
+
+function summarizeFailures(failed: { channel: string; error: string }[]): string {
+  return failed.map((item) => `${item.channel}: ${item.error}`).join("; ").slice(0, 1000);
+}
+
+/** Delivery bookkeeping after an attempt; nothing pending → no retry scheduled. */
+export function deliveryState(now: Date, attempts: number, { failed, deferred = [] }: AlertDispatchResult, maxAttempts = MAX_NOTIFY_ATTEMPTS) {
+  const pending = Array.from(new Set([...failed.map((item) => item.channel), ...deferred]));
+  if (deferred.length) attempts = Math.max(0, attempts - 1);
+  return {
+    pendingNotifyChannels: pending,
+    notifyAttempts: attempts,
+    nextNotifyAt: pending.length > 0 && attempts < maxAttempts ? nextNotifyRetryAt(now, attempts) : null,
+    lastNotifyError: failed.length > 0 ? summarizeFailures(failed) : null,
+  };
+}
+
+/**
+ * Delivery intent persisted together with the incident's (re)opening, before
+ * anything is sent: every configured channel is pending and attempt 1 is
+ * claimed until its retry time. If the process dies before or during the
+ * send, or the bookkeeping after it fails, a later evaluation finds the
+ * channels still pending once that time has passed and sends again. This is
+ * at-least-once: a channel that did deliver before the crash may receive the
+ * fired notice twice, which is preferable to never paging anyone. It also
+ * replaces whatever delivery state a previous round of a reopened incident
+ * left behind.
+ */
+export function initialDeliveryState(now: Date, notifyChannels: string[]) {
+  const pending = Array.from(new Set(notifyChannels));
+  return {
+    pendingNotifyChannels: pending,
+    notifyAttempts: 1,
+    nextNotifyAt: pending.length > 0 ? nextNotifyRetryAt(now, 1) : null,
+    lastNotifyError: null,
+  };
+}
+
+type FireDispatchInput = AlertFireInput & { incidentId: string; round: DeliveryRound };
+
+export function dispatchFiredNotice(input: FireDispatchInput, notifyChannels: string[]) {
+  return resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId).then((userIds) => dispatchChannels({
+    target: input, round: input.round, userIds,
+    type: "server_alert",
+    notice: incidentNotice("fired", input),
+    title: input.title,
+    message: input.message,
+    actionUrl: `/alert-rules?incident=${input.incidentId}`,
+    notifyChannels,
+    webhookUrl: input.webhookUrl,
+    contextLines: [
+      `Server: ${input.serverName}`,
+      `Metric: ${input.metric}`,
+      `Current: ${input.value}`,
+      `Threshold: ${input.operator} ${input.threshold}`,
+      `Level: 1`,
+      `Incident: ${input.incidentId}`,
+    ],
+    level: 1,
+    teamId: input.teamId ?? null,
+  }));
+}
+
+type EscalationDispatchInput = {
+  round: DeliveryRound;
+  target: DeliveryTarget;
+  openedAt: Date | null;
+  incident: { id: string; title: string; message: string; serverName: string; metric: string; createdAt: Date };
+  rule: { name: string; teamId: string | null; onCallUserIds: string[]; webhookUrl: string | null };
+  level: number;
+  minutes: number;
+};
+
+/** Escalation copy to on-call plus the notification managers of the same scope. */
+export async function dispatchEscalationNotice({ incident, rule, level, minutes, target, openedAt, round }: EscalationDispatchInput, notifyChannels: string[]) {
+  const userIds = await resolveNotifyUserIds(rule.onCallUserIds, rule.teamId, target.serverId);
+  // On L2+, also include notification:manage users in the same team scope.
+  const adminIds = await resolveNotifyUserIds([], rule.teamId, target.serverId);
+  return dispatchChannels({
+    target, round, userIds: Array.from(new Set([...userIds, ...adminIds])),
+    type: "server_alert",
+    notice: incidentNotice("escalated", { ...incident, ruleName: rule.name }, { level, minutes }),
+    title: incident.title,
+    message: `${incident.message} — escalated to L${level} (no acknowledgement within ${minutes}m)`,
+    actionUrl: `/alert-rules?incident=${incident.id}`,
+    notifyChannels,
+    webhookUrl: rule.webhookUrl,
+    contextLines: [
+      `Server: ${incident.serverName}`,
+      `Metric: ${incident.metric}`,
+      `Level: ${level}`,
+      ...(openedAt ? [`Open since: ${openedAt.toISOString()}`] : []),
+      `Incident: ${incident.id}`,
+    ],
+    level,
+    teamId: rule.teamId,
+  });
+}
+
+export async function dispatchResolvedNotice(input: AlertResolutionInput, existing: AlertIncident, now: Date) {
+  const userIds = await resolveNotifyUserIds(input.onCallUserIds, input.teamId, input.serverId);
+  return dispatchChannels({
+    target: input, round: { id: existing.id, status: "RESOLVED", resolvedAt: now, level: existing.level, lastNotifiedAt: existing.lastNotifiedAt }, userIds,
+    type: "alert_resolved",
+    notice: input.ruleName ? incidentNotice("resolved", { ...existing, ruleName: input.ruleName }) : undefined,
+    title: input.title,
+    message: input.message,
+    actionUrl: `/alert-rules?incident=${existing.id}`,
+    notifyChannels: input.notifyChannels,
+    webhookUrl: input.webhookUrl,
+    contextLines: [
+      `Server: ${existing.serverName}`,
+      `Metric: ${existing.metric}`,
+      `Incident: ${existing.id}`,
+      `Previous level: ${existing.level}`,
+    ],
+    level: existing.level,
+    teamId: input.teamId ?? null,
+  });
+}
+
+/**
+ * Re-send the pending notification to the channels that have not received it:
+ * the fired notice at level 1, the latest escalation notice above it (an
+ * escalation replaces the pending state of the round before it, see
+ * {@link escalateOverdueAlertIncidents}). Only for OPEN incidents: an
+ * acknowledged one has been seen by a person. The attempt is claimed with a
+ * CAS on nextNotifyAt first, so two evaluators that see the same due row
+ * cannot both send.
+ */
+export async function retryPendingIncidentDelivery(
+  existing: {
+    id: string;
+    status: string;
+    level: number;
+    title: string;
+    message: string;
+    serverName: string;
+    metric: string;
+    createdAt: Date;
+    pendingNotifyChannels?: string[] | null;
+    notifyAttempts?: number | null;
+    nextNotifyAt?: Date | null;
+    /** Snapshot taken when the incident escalated; used for retry copy. */
+    escalationMinutes?: number | null;
+    /** Stamped by each opening and escalation: which round this is. */
+    lastNotifiedAt?: Date | null;
+  },
+  input: AlertFireInput,
+  now: Date,
+): Promise<AlertDispatchResult & { attempted: boolean }> {
+  const round = { id: existing.id, status: "OPEN" as const, level: existing.level, lastNotifiedAt: existing.lastNotifiedAt ?? null };
+  const attempts = existing.notifyAttempts ?? 0;
+  if (existing.status !== "OPEN" || !existing.pendingNotifyChannels?.length) return { delivered: [], failed: [], attempted: false };
+  const pending = existing.pendingNotifyChannels.filter((channel) => input.notifyChannels.includes(channel));
+  const intent = input.evaluation && await readDeliveryIntent(input.ruleId, existing.id, prisma);
+  if (!pending.length || (input.evaluation && input.evaluation.version !== intent?.version)) {
+    await withSamplingClaim(input.evaluation?.claim, (tx) => tx.alertIncident.updateMany({
+      where: { ...round, notifyAttempts: attempts, pendingNotifyChannels: { equals: existing.pendingNotifyChannels ?? [] } },
+      data: { pendingNotifyChannels: [], nextNotifyAt: null, lastNotifyError: null },
+    }));
+    return { delivered: [], failed: [], attempted: false };
+  }
+  const maxAttempts = await notifyMaxAttempts();
+  if (!existing.nextNotifyAt || existing.nextNotifyAt.getTime() > now.getTime() || attempts >= maxAttempts
+    || isNowInAlertSilenceWindow(input.silenceWindows ?? [])) return { delivered: [], failed: [], attempted: false };
+  const claimed = await withSamplingClaim(input.evaluation?.claim, (tx) => tx.alertIncident.updateMany({
+    where: { ...round, notifyAttempts: attempts, nextNotifyAt: existing.nextNotifyAt },
+    data: { notifyAttempts: attempts + 1, nextNotifyAt: nextNotifyRetryAt(now, attempts + 1) },
+  }));
+  if (claimed.count === 0) return { delivered: [], failed: [], attempted: false };
+  const claimedRound = { ...round, notifyAttempts: attempts + 1 };
+  const dispatch = existing.level > 1
+    ? await dispatchEscalationNotice({
+        target: input, round: claimedRound, incident: existing, openedAt: intent?.openedAt ?? null,
+        rule: {
+          name: input.ruleName,
+          teamId: input.teamId ?? null,
+          onCallUserIds: input.onCallUserIds ?? [],
+          webhookUrl: input.webhookUrl ?? null,
+        },
+        level: existing.level,
+        // Quote the snapshot taken at escalation time; only fall back to the
+        // rule's current value for incidents that predate the column.
+        minutes: Math.max(1, existing.escalationMinutes ?? input.escalationMinutes ?? (await getRuntimeSettingNumber("alerts.defaultEscalationMinutes").catch(() => 30))),
+      }, pending)
+    : await dispatchFiredNotice({ ...input, incidentId: existing.id, round: claimedRound }, pending);
+  // Only for the round it sent: an escalation in the meantime replaced the
+  // pending state, and this late level-N result must not clear it — nor the
+  // state of a later opening of the same incident (same id, OPEN, level 1).
+  await withSamplingClaim(input.evaluation?.claim, (tx) => tx.alertIncident.updateMany({
+    where: { ...round, notifyAttempts: attempts + 1 },
+    data: deliveryState(now, attempts + 1, dispatch, maxAttempts),
+  }));
+  if (dispatch.failed.length > 0) {
+    logger.warn("alert incident notification retry failed", { incidentId: existing.id, attempt: attempts + 1, failed: dispatch.failed });
+  }
+  return { ...dispatch, attempted: true };
+}

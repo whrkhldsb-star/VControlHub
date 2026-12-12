@@ -63,12 +63,11 @@ describe("Round 5 Opus Convergence Gate fixes", () => {
     expect(conv.messages[3]!.hostedActions).toMatchObject([{ id: approvalCard.id, params: approvalCard.params, targetServerIds: ["srv-1"] }]);
   });
 
-  it("P2-4: hosted-service stamps playbook.teamId and chat-orchestrator allows all-customers admin run_playbook disclosure", () => {
-    const hostedService = readFileSync("src/lib/ai/hosted-service.ts", "utf8");
-    expect(hostedService).toContain("teamId: playbook.teamId ?? null");
-    expect(hostedService).toMatch(/playbookProposal\s*\?\s*playbookProposal\.teamId/);
+  it("P2-4: hosted actions inherit the playbook team and allow all-customers admin run_playbook disclosure", () => {
+    expect(readFileSync("src/lib/ai/hosted-playbook.ts", "utf8")).toContain("teamId: playbook.teamId ?? null");
+    expect(readFileSync("src/lib/ai/hosted-proposals.ts", "utf8")).toMatch(/playbookProposal\s*\?\s*playbookProposal\.teamId/);
 
-    const orchestrator = readFileSync("src/lib/ai/chat-orchestrator.ts", "utf8");
+    const orchestrator = readFileSync("src/lib/ai/chat-disclosure.ts", "utf8");
     expect(orchestrator).toContain("allowsAnyLiveTeamForAction(session, actionType, teamId)");
     expect(orchestrator).toContain('JSON.stringify([anyTeam ? "__any__" : teamId, connect])');
   });

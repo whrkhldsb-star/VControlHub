@@ -228,7 +228,7 @@ describe("S4-P2-2: the link in an alert notification leads to that incident", ()
 		expect(page).toContain("firstSearchParam((await searchParams)?.incident)");
 		expect(page).toContain("focusIncidentId={focusIncidentId}");
 		// The notices are written with exactly this address.
-		expect(text("src/lib/alert/incidents.ts")).toContain("actionUrl: `/alert-rules?incident=${");
+		expect(text("src/lib/alert/incident-delivery.ts")).toContain("actionUrl: `/alert-rules?incident=${");
 	});
 });
 

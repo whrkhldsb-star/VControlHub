@@ -177,7 +177,7 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
     // An explicit opt-out still pauses.
     expect(decide({ ...multi, rollout: { canaryFirst: false, stopOnFailure: true } })).toEqual({ autoRun: false, reason: "full_auto_multi_target_requires_canary" });
     // Both deciders hand the staged rollout over for every multi-target action.
-    for (const file of ["src/lib/ai/chat-orchestrator.ts", "src/lib/ai/hosted-service.ts"]) {
+    for (const file of ["src/lib/ai/chat-tool-approval.ts", "src/lib/ai/hosted-auto-execution.ts"]) {
       expect(read(file), file).toMatch(/Array\.isArray\(params\.serverIds\) \|\| targetIds\.length > 1 \? \{ rollout: normalizeHostedRollout\(params, targetIds\.length\) \}/);
     }
   });
@@ -226,7 +226,7 @@ describe("1C Full auto lasts long enough and does enough to finish a job, inside
 
 describe("S1 shard 1 polish on this HEAD", () => {
   it("drops optional null arguments before a tool call is validated", () => {
-    expect(read("src/lib/ai/hosted-service.ts")).toMatch(/Object\.entries\(input\.args\)\.filter\(\(\[key, value\]\) => value !== null \|\| required\.includes\(key\)\)/);
+    expect(read("src/lib/ai/hosted-proposals.ts")).toMatch(/Object\.entries\(input\.args\)\.filter\(\(\[key, value\]\) => value !== null \|\| required\.includes\(key\)\)/);
   });
 });
 

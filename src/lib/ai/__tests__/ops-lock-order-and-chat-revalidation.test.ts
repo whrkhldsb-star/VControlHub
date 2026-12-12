@@ -112,7 +112,7 @@ describe("Round 15 Track C remediations", () => {
 	describe("C-03: AI chat orchestrator revalidates session inside lock and before SSE send", () => {
 		it("rechecks context inside withChatGeneration before persisting aiMessage and again post-commit before SSE send", () => {
 			const content = readFileSync(
-				path.resolve(process.cwd(), "src/lib/ai/chat-orchestrator.ts"),
+				path.resolve(process.cwd(), "src/lib/ai/chat-tool-execution.ts"),
 				"utf8",
 			);
 			const execIdx = content.indexOf("const execution = await executeSafeAction(");
