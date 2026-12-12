@@ -1,4 +1,5 @@
 import { createLogger } from "@/lib/logging";
+import { beginJobWork } from "./drain";
 
 const logger = createLogger("job-heartbeat-runner");
 
@@ -23,6 +24,9 @@ export async function runWithLeaseHeartbeat<T>(input: {
   leaseMs: number;
   /** Captured at claim time for workers that pass the job between contexts. */
   attempts?: number;
+  /** Confirm ownership before dispatch, bounded by the original claim's expiry. */
+  renewOnStart?: boolean;
+  leaseExpiresAt?: Date | null;
   heartbeat: (attempts?: number) => Promise<unknown>;
   /**
    * The unit of work. Receives an AbortSignal that fires the moment the lease
@@ -39,20 +43,26 @@ export async function runWithLeaseHeartbeat<T>(input: {
     10_000,
     Math.min(5 * 60_000, Math.floor(input.leaseMs / 3)),
   );
+  const work = beginJobWork();
+  const lost = Promise.withResolvers<void>();
   let stopped = false;
-  let heartbeatInFlight = false;
+  let heartbeatInFlight: Promise<void> | undefined;
   let leaseLost: LeaseLostError | null = null;
-  let leaseDeadline = Date.now() + input.leaseMs;
+  let leaseDeadline = input.leaseExpiresAt?.getTime() ?? Date.now() + input.leaseMs;
+  let timer: ReturnType<typeof setInterval> | undefined;
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
   const controller = new AbortController();
   const markLeaseLost = (error: unknown) => {
     if (stopped || leaseLost) return;
     leaseLost =
       error instanceof LeaseLostError ? error : new LeaseLostError(input.jobId);
+    clearInterval(timer);
+    clearTimeout(expiryTimer);
     // Cancel in-flight work: without this, run() would keep going until it
     // resolves on its own and only THEN see the thrown LeaseLostError, leaving
     // a window where a reclaiming worker runs the same job concurrently.
     controller.abort(leaseLost);
+    lost.resolve();
     logger.warn("Lease heartbeat failed", error, { jobId: input.jobId });
     // Reporting a failure must never prevent the operation from being aborted.
     try {
@@ -71,39 +81,42 @@ export async function runWithLeaseHeartbeat<T>(input: {
   // A pending database promise is not evidence that we still own the lease.
   // Keep an independent deadline so a hung heartbeat cannot suspend renewal
   // checks indefinitely while another process reclaims this task.
-  armExpiry();
-  const timer = setInterval(() => {
-    if (stopped || heartbeatInFlight || leaseLost) return;
-    if (Date.now() >= leaseDeadline) {
-      markLeaseLost(new LeaseLostError(input.jobId));
-      return;
-    }
-    heartbeatInFlight = true;
+  const expire = () => markLeaseLost(new LeaseLostError(input.jobId));
+  const renew = async () => {
     const renewalStartedAt = Date.now();
-    void Promise.resolve()
-      .then(() => input.heartbeat(input.attempts))
-      .then((result) => {
-        if (stopped || leaseLost) return;
-        if (isLeaseLostResult(result) || Date.now() >= leaseDeadline) {
-          markLeaseLost(new LeaseLostError(input.jobId));
-        } else {
-          // heartbeatJob computes leaseExpiresAt when the call starts, not
-          // when its database response arrives. Do not add network latency
-          // to the lifetime acknowledged by the database.
-          leaseDeadline = renewalStartedAt + input.leaseMs;
-          armExpiry();
-        }
-      })
-      .catch((error) => {
-        markLeaseLost(error);
-      })
-      .finally(() => {
-        heartbeatInFlight = false;
-      });
-  }, intervalMs);
-  timer.unref?.();
+    if (renewalStartedAt >= leaseDeadline) return expire();
+    try {
+      const result = await input.heartbeat(input.attempts);
+      if (stopped || leaseLost) return;
+      if (isLeaseLostResult(result) || Date.now() >= leaseDeadline) return expire();
+      // heartbeatJob stamps the renewal's start time, excluding database latency.
+      leaseDeadline = renewalStartedAt + input.leaseMs;
+      armExpiry();
+    } catch (error) {
+      markLeaseLost(error);
+    }
+  };
+  work.deadline.addEventListener("abort", expire, { once: true });
   try {
-    const result = await input.run(controller.signal);
+    if (work.deadline.aborted) throw new LeaseLostError(input.jobId);
+    armExpiry();
+    if (input.renewOnStart) {
+      await Promise.race([renew(), lost.promise]);
+      if (leaseLost) throw leaseLost;
+    }
+    timer = setInterval(() => {
+      if (heartbeatInFlight || leaseLost) return;
+      heartbeatInFlight = renew().finally(() => { heartbeatInFlight = undefined; });
+    }, intervalMs);
+    timer.unref?.();
+    // A renewal already sent can report cancellation while the work is finishing.
+    let result: T;
+    try {
+      result = await input.run(controller.signal);
+    } finally {
+      if (input.renewOnStart && heartbeatInFlight) await Promise.race([heartbeatInFlight, lost.promise]);
+      if (Date.now() >= leaseDeadline) expire();
+    }
     if (leaseLost) throw leaseLost;
     return result;
   } catch (error) {
@@ -112,5 +125,7 @@ export async function runWithLeaseHeartbeat<T>(input: {
     stopped = true;
     clearInterval(timer);
     clearTimeout(expiryTimer);
+    work.deadline.removeEventListener("abort", expire);
+    work.finish();
   }
 }

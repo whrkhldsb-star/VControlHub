@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-type Claim = { id: string; workerId: string; attempts: number };
+export type Claim = Readonly<{ id: string; workerId: string; attempts: number }>;
 const workerClaim = new AsyncLocalStorage<{ claim?: Claim }>();
 
 // Existing workers immediately await claimNextJob and run their timers and

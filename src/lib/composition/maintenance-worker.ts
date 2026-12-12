@@ -37,6 +37,7 @@ import { sweepExpiredFileAgentCalls } from "@/lib/storage/agent-file-queue";
 import { sweepOrphanedUploadStaging } from "@/lib/upload/staging";
 import { pruneThumbnailCache } from "@/lib/media/thumbnail-cache";
 import { KNOWN_JOB_TYPES, MAINTENANCE_PRUNE_COMPLETED_TYPES } from "./maintenance-job-types";
+import { staleJobHandlers } from "./job-recovery";
 import { createSingletonIntervalWorker } from "@/lib/workers/singleton-interval-worker";
 
 const logger = createLogger("job-maintenance-worker");
@@ -119,6 +120,7 @@ async function tick(reason: string) {
     await runStep("recover-stale-running-jobs", async () => {
       const staleBefore = new Date();
       const recovered = await recoverStaleRunningJobs({
+        handlers: staleJobHandlers,
         staleBefore,
         // Modern claims always carry leaseExpiresAt. This fallback is only for
         // historical RUNNING rows created before leases were introduced.

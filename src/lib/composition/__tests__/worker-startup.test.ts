@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { defineJob } from "@/lib/job/runner";
+import { jobClaimsAllowed } from "@/lib/job/drain";
+import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 
 /**
  * The startup orchestrator decides whether to start
@@ -36,6 +39,10 @@ vi.mock("../worker-registry", () => ({
   stopAllWorkers: stopAllWorkersMock,
 }));
 vi.mock("@/lib/command/execution-worker", () => ({ drainCommandExecutionWorker: drainCommands }));
+const queue = vi.hoisted(() => ({
+  claimNextJob: vi.fn(), heartbeatJob: vi.fn(), completeJob: vi.fn(), failJob: vi.fn(),
+}));
+vi.mock("@/lib/job/service", () => queue);
 
 vi.mock("@/lib/logging", () => ({
   createLogger: mockCreateLogger,
@@ -76,7 +83,11 @@ beforeEach(() => {
   _resetWorkerLifecycleForTests();
   startAllWorkersMock.mockReset();
   stopAllWorkersMock.mockReset();
-  drainCommands.mockClear();
+  drainCommands.mockReset();
+  queue.claimNextJob.mockReset().mockResolvedValue({ id: "held", attempts: 2 });
+  queue.heartbeatJob.mockReset().mockResolvedValue({ count: 1 });
+  queue.completeJob.mockReset().mockResolvedValue({ count: 1 });
+  queue.failJob.mockReset();
   startRuntimeHeartbeatMock.mockReset().mockResolvedValue(undefined);
   stopRuntimeHeartbeatMock.mockReset().mockResolvedValue(undefined);
   startAllWorkersMock.mockResolvedValue({
@@ -94,6 +105,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   _resetWorkerLifecycleForTests();
   setEnv("VITEST", undefined);
   setEnv("NODE_ENV", undefined);
@@ -162,6 +174,130 @@ describe("startWorkerLifecycle", () => {
 });
 
 describe("stopWorkerLifecycle", () => {
+  const options = { type: "test.drain", workerId: "test-worker", intervalMs: 1_000, leaseMs: 30_000 };
+
+  it("closes intake immediately, renews through the drain and waits for confirmed cleanup", async () => {
+    vi.useFakeTimers();
+    const running = Promise.withResolvers<void>();
+    const cleanup = Promise.withResolvers<void>();
+    const worker = defineJob({
+      ...options,
+      async run() {
+        await running.promise;
+        return { result: { ok: true }, afterComplete: () => cleanup.promise };
+      },
+    });
+    await startWorkerLifecycle();
+    const work = worker.runOnce();
+    await vi.advanceTimersByTimeAsync(9_500);
+    const stopping = stopWorkerLifecycle();
+    expect(jobClaimsAllowed()).toBe(false);
+    const other = defineJob({ ...options, type: "test.other", run: vi.fn() });
+    await other.runOnce();
+    expect(queue.claimNextJob).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(queue.heartbeatJob).toHaveBeenCalledTimes(2);
+    running.resolve();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(queue.completeJob).toHaveBeenCalledWith("held", "test-worker", { ok: true }, 2);
+    expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    cleanup.resolve();
+    await Promise.all([work, stopping]);
+    expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+    await startWorkerLifecycle();
+    expect(jobClaimsAllowed()).toBe(true);
+  });
+
+  it("includes a claim still waiting on the database when polling stops", async () => {
+    const claim = Promise.withResolvers<{ id: string; attempts: number }>();
+    queue.claimNextJob.mockReturnValueOnce(claim.promise);
+    const worker = defineJob({ ...options, run: async () => ({ result: { saved: true } }) });
+    await startWorkerLifecycle();
+    const tick = worker.runOnce();
+    const stopping = stopWorkerLifecycle();
+    expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    claim.resolve({ id: "already-claimed", attempts: 3 });
+    await Promise.all([tick, stopping]);
+    expect(queue.completeJob).toHaveBeenCalledBefore(stopRuntimeHeartbeatMock);
+  });
+
+  it("drains work using the shared heartbeat even outside a migrated worker", async () => {
+    const running = Promise.withResolvers<void>();
+    await startWorkerLifecycle();
+    const task = runWithLeaseHeartbeat({
+      jobId: "other", leaseMs: 30_000, heartbeat: queue.heartbeatJob, run: () => running.promise,
+    });
+    const stopping = stopWorkerLifecycle();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    running.resolve();
+    await Promise.all([task, stopping]);
+    expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+  });
+
+  it("shares one deadline with a hung command drain and fences a late result", async () => {
+    vi.useFakeTimers();
+    const running = Promise.withResolvers<void>();
+    let signal!: AbortSignal;
+    const worker = defineJob({
+      ...options,
+      async run(context) {
+        signal = context.signal;
+        await running.promise;
+        return { result: { late: true } };
+      },
+    });
+    drainCommands.mockReturnValueOnce(new Promise(() => {}));
+    await startWorkerLifecycle();
+    const task = worker.runOnce();
+    await vi.advanceTimersByTimeAsync(0);
+    const stopping = stopWorkerLifecycle();
+    await vi.advanceTimersByTimeAsync(7_999);
+    expect(signal.aborted).toBe(false);
+    expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await stopping;
+    expect(signal.aborted).toBe(true);
+    expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+    running.resolve();
+    await task;
+    expect(queue.completeJob).not.toHaveBeenCalled();
+    expect(queue.failJob).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("stops a partial fleet synchronously on external abort during staggered startup", async () => {
+    const registration = Promise.withResolvers<{ started: string[]; failed: [] }>();
+    startAllWorkersMock.mockReturnValueOnce(registration.promise);
+    const shutdown = new AbortController();
+    const starting = startWorkerLifecycle(shutdown.signal);
+    shutdown.abort();
+    expect(stopAllWorkersMock).toHaveBeenCalledOnce();
+    expect(startAllWorkersMock.mock.calls[0]![0].signal.aborted).toBe(true);
+    expect(jobClaimsAllowed()).toBe(false);
+    await starting;
+    const stopped = stopWorkerLifecycle();
+    expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    registration.resolve({ started: ["backup"], failed: [] });
+    await stopped;
+    expect(startRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+  });
+
+  it("waits for late runtime registration and rolls it back exactly once", async () => {
+    const registration = Promise.withResolvers<void>();
+    startRuntimeHeartbeatMock.mockReturnValueOnce(registration.promise);
+    const starting = startWorkerLifecycle();
+    await vi.waitFor(() => expect(startRuntimeHeartbeatMock).toHaveBeenCalledOnce());
+    const stopping = stopWorkerLifecycle();
+    expect(stopRuntimeHeartbeatMock).not.toHaveBeenCalled();
+    registration.resolve();
+    await Promise.all([starting, stopping]);
+    expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+    expect((await startWorkerLifecycle()).skipped).toBe(false);
+  });
+
   it("stops workers and records the stopped runtime", async () => {
     await startWorkerLifecycle();
     await stopWorkerLifecycle();
@@ -170,6 +306,17 @@ describe("stopWorkerLifecycle", () => {
     expect(drainCommands).toHaveBeenCalledAfter(stopAllWorkersMock);
     expect(drainCommands).toHaveBeenCalledBefore(stopRuntimeHeartbeatMock);
     expect(stopRuntimeHeartbeatMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns control to connection teardown when the stopped-runtime write hangs", async () => {
+    vi.useFakeTimers();
+    await startWorkerLifecycle();
+    stopRuntimeHeartbeatMock.mockReturnValueOnce(new Promise(() => {}));
+    const stopping = stopWorkerLifecycle();
+    await vi.advanceTimersByTimeAsync(1_000);
+    await stopping;
+    expect(stopRuntimeHeartbeatMock).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("coalesces concurrent shutdown callers into one stop operation", async () => {

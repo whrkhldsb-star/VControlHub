@@ -1,11 +1,9 @@
-import { reconcileTerminalPlaybookJobs } from "@/lib/playbook/service";
-import { scrubQuickServiceJobPayloadSecrets } from "@/lib/quick-service/payload-scrub";
-import { JobStatus, Prisma } from "@prisma/client";
+import { JobStatus, Prisma, type Job } from "@prisma/client";
 import { getRuntimeSettingNumberStrict } from "@/lib/settings/runtime";
 
 import { prisma } from "@/lib/db";
-import { logError } from "@/lib/logging";
 import { t } from "@/lib/i18n/service-translations";
+import { scrubTerminalJobPayload } from "./service-lifecycle";
 import {
   futureFrom,
   type PruneCompletedJobsByTypeOptions,
@@ -17,11 +15,19 @@ import {
 const REQUEUED_ERROR = t("backend.job.executorHeartbeatExpiredRequeued", "en");
 const EXHAUSTED_ERROR = t("backend.job.executorHeartbeatExpiredAttemptsExhausted", "en");
 
+type ExhaustedJob = Pick<Job, "id" | "type" | "payload">;
+
+export type StaleJobHandlers = {
+  onExhausted(job: ExhaustedJob, tx: Prisma.TransactionClient): Promise<void>;
+  afterCommit(job: ExhaustedJob, message: string): Promise<void>;
+};
+
 export async function recoverStaleRunningJobs(options: {
   staleBefore: Date;
   heartbeatStaleBefore?: Date;
   retryAfterMs?: number;
   now?: Date;
+  handlers?: StaleJobHandlers;
 }): Promise<{ count: number; recovered: string[]; failed: string[] }> {
   const now = options.now ?? new Date();
   const heartbeatStaleBefore = options.heartbeatStaleBefore ?? options.staleBefore;
@@ -49,10 +55,8 @@ export async function recoverStaleRunningJobs(options: {
         workerId: null, workerHeartbeatAt: null, leaseExpiresAt: null, errorMessage: EXHAUSTED_ERROR },
       select: { ...selection, payload: true },
     });
-    for (const job of jobs) {
-      if (job.type === "playbook.run") await reconcileTerminalPlaybookJobs(tx, { jobId: job.id });
-      if (job.type === "quick_service.lifecycle") await scrubQuickServiceJobPayloadSecrets(job.id, tx);
-    }
+    const onExhausted = options.handlers?.onExhausted ?? scrubTerminalJobPayload;
+    for (const job of jobs) await onExhausted(job, tx);
     return jobs;
   });
   const events = [
@@ -65,21 +69,7 @@ export async function recoverStaleRunningJobs(options: {
       payload: { type: job.type, title: job.title, attempts: job.attempts, maxAttempts: job.maxAttempts },
     })) }).catch(() => undefined);
   }
-  for (const job of exhausted) {
-    if (job.type !== "download.execute" || !job.payload || typeof job.payload !== "object" || Array.isArray(job.payload)) continue;
-    const taskId = job.payload.taskId;
-    if (typeof taskId !== "string") continue;
-    try {
-      const task = await prisma.downloadTask.findFirst({ where: { id: taskId, status: "RUNNING",
-        OR: [{ relayMode: true }, { aria2Gid: { not: null } }, { agentStorageNodeId: { not: null } }] } });
-      if (task) {
-        const { failRelayTask } = await import("@/lib/downloads/reconcile");
-        await failRelayTask(task, EXHAUSTED_ERROR);
-      }
-    } catch (error) {
-      logError(`[DownloadReconcile] Expired job ${job.id} will be retried by the terminal sweep:`, error);
-    }
-  }
+  for (const job of exhausted) await options.handlers?.afterCommit(job, EXHAUSTED_ERROR);
   return {
     count: recovered.length + exhausted.length,
     recovered: recovered.map(job => job.id),

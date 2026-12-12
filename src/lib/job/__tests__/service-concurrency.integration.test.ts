@@ -2,9 +2,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/lib/db";
-import { claimNextJob, completeJob, failJob, failJobTerminal, heartbeatJob, recoverStaleRunningJobs } from "../service";
+import { oneFileAtATime } from "@/test/helpers/one-file-at-a-time";
+import { cancelJob, claimNextJob, completeJob, failJob, failJobTerminal, heartbeatJob, recoverStaleRunningJobs } from "../service";
+import { defineJob } from "../runner";
+import type { Claim } from "../claim-context";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable queue PostgreSQL contention", () => {
+  oneFileAtATime("stale-job-recovery");
   const prefix = `queue-audit-${randomUUID()}`;
   let fixturesCreated = false;
   beforeAll(async () => {
@@ -37,6 +41,39 @@ describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("durable que
     await prisma.$disconnect();
   });
   const claim = (workerId: string) => claimNextJob({ workerId, types: [prefix] });
+
+  it.each(["reclaim", "cancel"])("blocks stale runner cleanup after a concurrent %s", async action => {
+    const workerId = "reused-worker";
+    const entered = Promise.withResolvers<Claim>();
+    const release = Promise.withResolvers<void>();
+    const afterComplete = vi.fn();
+    const runner = defineJob({
+      type: prefix, workerId, intervalMs: 1_000, leaseMs: 30_000,
+      async run(context) {
+        entered.resolve(context.claim);
+        await release.promise;
+        return { result: { late: true }, afterComplete };
+      },
+    });
+    const tick = runner.runOnce();
+    const token = await entered.promise;
+    try {
+      expect(token).toMatchObject({ workerId, attempts: 1 });
+      if (action === "reclaim") {
+        await prisma.job.update({ where: { id: token.id }, data: { leaseExpiresAt: new Date(0), priority: 100 } });
+        expect(await claim(workerId)).toMatchObject({ id: token.id, workerId, attempts: 2 });
+      } else {
+        expect(await cancelJob(token.id, { roles: ["admin"], userId: prefix, currentTeamId: null })).toEqual({ count: 1 });
+      }
+    } finally {
+      release.resolve();
+      await tick;
+    }
+    expect(afterComplete).not.toHaveBeenCalled();
+    const row = await prisma.job.findUniqueOrThrow({ where: { id: token.id } });
+    expect(row.status).toBe(action === "reclaim" ? "RUNNING" : "CANCELLED");
+    expect(row.result).toBeNull();
+  });
 
   it.each(["PER_USER", "PER_NODE"])("claims eligible work beyond a saturated %s backlog", async (scope) => {
     vi.stubEnv(`JOB_MAX_CONCURRENT_${scope}`, "1");

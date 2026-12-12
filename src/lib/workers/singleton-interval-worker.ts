@@ -95,6 +95,8 @@ export function stopSingletonIntervalWorkerForTests(globalKey: string): Singleto
 export function createSingletonIntervalWorker(config: {
   globalKey: string;
   resolveIntervalMs: () => number | Promise<number>;
+  /** Wait one full interval before the first poll. */
+  delayFirstTick?: boolean;
   tick: SingletonIntervalWorkerTick;
   onStarted?: (state: SingletonIntervalWorkerState, intervalMs: number) => void;
 }): SingletonIntervalWorker {
@@ -109,7 +111,7 @@ export function createSingletonIntervalWorker(config: {
 
       const begin = (intervalMs: number) => {
         state.started = true;
-        config.tick(state, "startup");
+        if (!config.delayFirstTick) config.tick(state, "startup");
         state.timer = setInterval(() => {
           config.tick(state, "interval");
         }, intervalMs);

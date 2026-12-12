@@ -21,9 +21,6 @@ const { mockPrisma, configState } = vi.hoisted(() => ({
       findMany: vi.fn(async () => []),
       deleteMany: vi.fn(async () => ({ count: 0 })),
     },
-    playbookRun: {
-      updateMany: vi.fn(async () => ({ count: 0 })),
-    },
     $transaction: vi.fn(async (callback: any) => callback(mockPrisma)),
     $executeRaw: vi.fn(async () => 1),
     $queryRaw: vi.fn(async () => { throw new Error("queryRaw not available in unit test"); }),
@@ -240,7 +237,7 @@ describe("durable job service", () => {
     );
   });
 
-  it("terminal-fails attempt-exhausted stale RUNNING jobs and linked playbook runs", async () => {
+  it("passes an exhausted job and its transaction to the recovery handler", async () => {
     const now = new Date("2026-06-08T09:00:00Z");
     mockPrisma.job.updateManyAndReturn
       .mockResolvedValueOnce([]) // retryable
@@ -255,7 +252,9 @@ describe("durable job service", () => {
         },
       ]);
 
+    const handlers = { onExhausted: vi.fn(), afterCommit: vi.fn() };
     const recovered = await recoverStaleRunningJobs({
+      handlers,
       staleBefore: new Date("2026-06-08T08:55:00Z"),
       now,
     });
@@ -283,10 +282,8 @@ describe("durable job service", () => {
         }),
       }),
     );
-    expect(mockPrisma.$executeRaw).toHaveBeenCalledWith(
-      expect.arrayContaining([expect.stringContaining("UPDATE playbook_runs")]),
-      expect.any(String), expect.anything(), expect.objectContaining({ values: ["ex-1"] }),
-    );
+    expect(handlers.onExhausted).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "ex-1" }), mockPrisma);
+    expect(handlers.afterCommit).toHaveBeenCalledAfter(handlers.onExhausted);
   });
 
   it("returns only CAS-won ids and skips events when concurrent heartbeat wins", async () => {

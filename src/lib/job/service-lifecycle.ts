@@ -36,6 +36,16 @@ function emitJobInvalidation(jobId: string) {
  */
 const MAX_JOB_ERROR_MESSAGE = 2000;
 
+/** Recovery already knows the job type. Other terminal writes only have the id. */
+export async function scrubTerminalJobPayload(
+  job: { id: string; type?: string },
+  tx: Pick<Prisma.TransactionClient, "job">,
+) {
+  if (job.type === undefined || job.type === "quick_service.lifecycle") {
+    await scrubQuickServiceJobPayloadSecrets(job.id, tx);
+  }
+}
+
 function finishableClaim(id: string, workerId: string, attempts: number | undefined, now: Date) {
   const claim = activeJobClaim(id, workerId, attempts);
   return { ...claim, OR: [{ leaseExpiresAt: { gt: now } }, { leaseExpiresAt: null, attempts: 0 }] };
@@ -79,7 +89,7 @@ export async function completeJob(jobId: string, workerId: string, result?: JobR
       },
     });
     if (res.count > 0) {
-      await scrubQuickServiceJobPayloadSecrets(jobId, tx);
+      await scrubTerminalJobPayload({ id: jobId }, tx);
     }
     return res;
   });
@@ -131,7 +141,7 @@ export async function failJob(
       },
     });
     if (!canRetry && updated.count > 0) {
-      await scrubQuickServiceJobPayloadSecrets(jobId, db);
+      await scrubTerminalJobPayload({ id: jobId }, db);
     }
     return updated;
   };
@@ -172,7 +182,7 @@ export async function failJobTerminal(
       },
     });
     if (result.count > 0) {
-      await scrubQuickServiceJobPayloadSecrets(jobId, tx);
+      await scrubTerminalJobPayload({ id: jobId }, tx);
     }
     return result;
   });
@@ -213,7 +223,7 @@ export async function cancelJob(
       },
     });
     if (result.count > 0) {
-      await scrubQuickServiceJobPayloadSecrets(jobId, tx);
+      await scrubTerminalJobPayload({ id: jobId }, tx);
     }
     return result;
   });

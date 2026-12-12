@@ -11,6 +11,7 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 | `service.ts`, `service-queue.ts` | Public queue API; enqueue, concurrency budgets, ordering and claim |
 | `claim-context.ts`, `service-lifecycle.ts` | Attempt binding, renewal, completion, retry, terminal failure and cancellation |
 | `lease.ts`, `heartbeat-runner.ts` | Worker lease presets and aborting work on lease loss |
+| `runner.ts`, `drain.ts` | Queue consumers, locked sweeps, ownership checks and in-flight work during shutdown |
 | `service-maintenance.ts`, `orphan-pending.ts` | Stale running jobs, terminal history and orphan cancellation |
 | `events.ts`, `service-internals.ts`, `metrics.ts` | Journal, transaction-aware event writes and queue metrics |
 
@@ -28,11 +29,22 @@ The durable PostgreSQL work queue (`Job`) and its event history (`JobEvent`). A 
 6. **Retry only when allowed.** `failJob` checks the remaining attempts; `failJobTerminal` ends the job immediately. Stale recovery uses the lease cutoff, or the heartbeat cutoff only for rows without a lease. Terminal quick-service transitions scrub payload credentials in the transaction. Cancellation uses `teamWhere(session)`.
 7. **Keep stored identifiers readable.** `Job.type` is a string. Composition supplies the known types and cleanup callbacks to `cancelOrphanPendingJobs`. Both `updatedAt` and `availableAt` must be old. The default soft cutoff is one day for unknown types; the seven-day cutoff applies to never-started, zero-attempt jobs except the ITSM outbox. Recheck eligibility, timestamp and attempts when cancelling. Preserve unresolved ITSM review receipts during pruning.
 
+## Runner contract
+
+- Use `defineJob` for a queue consumer. One poll calls `claimNextJob` for its type. The work callback receives the row, a captured `{ id, workerId, attempts }` claim and the lease abort signal. Pass the signal to long-running operations and the claim to fenced domain writes.
+- Return `{ result, afterComplete? }` for success or `{ terminalError }` for a permanent business failure. A thrown work error goes through `failJob` with the original attempt budget. Only a confirmed failure transition can run `afterFailure`. An ambiguous settlement error propagates without a second write.
+- Use `defineSweep` for a scheduled operation with no queue consumer. The runner holds the session advisory lock across the live-row check, expired-row cleanup, transient single-attempt claim, dispatch, settlement and history prune. The callback returns its JSON result. A thrown error ends that tick.
+- Both runners serialize polls and expose `start`, `stop` and `runOnce`. Startup polls immediately unless `delayFirstTick` is set. Both VPS workers wait one interval. Only a confirmed completion returns a result and permits cleanup. A cleanup failure is logged independently.
+- The first renewal must succeed within the original lease. Wait for any outstanding renewal before settling. A zero-row renewal or settlement, a renewal error, lease expiry or an expired shutdown deadline ends ownership. Report the lost attempt and skip further transitions and cleanup.
+- Composition closes intake before stopping timers. Command handoff, heartbeat-managed work and whole runner polls drain together for up to eight seconds, including claims in progress and confirmed cleanup. Lease renewals continue during that window. At the deadline abort outstanding work and leave unsettled rows to lease recovery. Stop runtime heartbeats before the standalone process closes SSH and Prisma.
+- The maintenance worker supplies `staleJobHandlers` from composition. Playbook reconciliation and terminal credential scrubbing share the exhausted-job transaction. Relay reconciliation runs after commit and isolates each failure for the later terminal sweep.
+
 ## Tests
 
 - `__tests__/service.test.ts`, `terminal-result-and-lease-fencing.test.ts`, `heartbeat-runner.test.ts`, `lease.test.ts` and `events.test.ts` cover state, claim identity, renewal and history.
 - `__tests__/service-concurrency.integration.test.ts`, `claim-event-lock.integration.test.ts` and `maintenance-eligibility.integration.test.ts` exercise PostgreSQL races. `../composition/__tests__/maintenance-worker.test.ts` covers orphan policy; `../__tests__/external-persisted-contracts.test.ts` freezes its type names.
+- `../composition/__tests__/job-recovery.integration.test.ts` verifies rollback and post-commit effects. The VPS worker tests cover dispatch, fencing and retention. `../composition/__tests__/worker-startup.test.ts` exercises shutdown during startup and active work.
 
 ## Known debt (do not copy)
 
-Worker-specific playbook reconciliation and quick-service scrubbing still appear in platform lifecycle code. Keep new domain wiring in composition. The implicit async claim binding does not travel through an arbitrary work handoff.
+Platform lifecycle code still calls the quick-service payload scrubber on terminal writes. Keep new domain wiring in composition. The implicit async claim binding does not travel through an arbitrary work handoff.

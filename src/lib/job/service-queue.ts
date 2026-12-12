@@ -1,6 +1,7 @@
 import { JobStatus, Prisma } from "@prisma/client";
 
 import { beginJobClaim } from "./claim-context";
+import { jobClaimsAllowed } from "./drain";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
 import { getRuntimeSettingNumberCached } from "@/lib/settings/runtime-cache";
@@ -69,6 +70,7 @@ export async function enqueueJob(
 }
 
 export async function claimNextJob(options: ClaimJobOptions) {
+  if (!jobClaimsAllowed()) return null;
   const binding = beginJobClaim();
   const now = options.now ?? new Date();
   const leaseExpiresAt = futureFrom(now, options.leaseMs ?? DEFAULT_LEASE_MS);
@@ -150,6 +152,7 @@ export async function claimNextJob(options: ClaimJobOptions) {
         });
         if (inFlightForNode >= maxPerNode) continue;
       }
+      if (!jobClaimsAllowed()) return null;
       const claimed = await tx.job.updateMany({
         where: {
           id: candidate.id,

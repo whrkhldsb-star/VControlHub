@@ -210,6 +210,7 @@ describe("abandonOrphanPendingJobs", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(mocks.recoverStaleRunningJobs).toHaveBeenCalledWith(
       expect.objectContaining({
+        handlers: { onExhausted: expect.any(Function), afterCommit: expect.any(Function) },
         staleBefore: expect.any(Date),
         heartbeatStaleBefore: expect.any(Date),
       }),

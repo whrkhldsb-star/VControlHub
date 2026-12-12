@@ -1,231 +1,146 @@
-/**
- * Worker startup orchestrator — single entry point called from
- * `src/worker.ts` (production) or instrumentation (development) to start
- * every durable-job worker.
- *
- * The previous design had workers split between
- * `src/server.ts` (started all 8) and `src/instrumentation.ts`
- * (started only command workers, behind an env var). That meant a
- * future `next start` deployment (without the custom server) would
- * silently lose every non-command worker (download.execute,
- * scheduled-task.tick, etc.).
- *
- * This orchestrator centralizes startup behind one function call:
- *
- *     import { startWorkerLifecycle } from "@/lib/composition/worker-startup";
- *     await startWorkerLifecycle();
- *
- * Behavior:
- *   - Skips startup in test mode (VITEST === "true" OR NODE_ENV === "test").
- *   - Honors the kill switch (VCONTROLHUB_WORKERS_DISABLED === "true").
- *   - Registers a SIGTERM/SIGINT handler for graceful shutdown, but
- *     only once per process (idempotent for hot-reload safety).
- *   - Logs start success/failure via `@/lib/logging` so the journal
- *     matches the rest of the service.
- *
- * Note: the function is intentionally idempotent at the registry
- * level — calling it twice will short-circuit and not double-start
- * any worker.
- */
-import { startAllWorkers, stopAllWorkers } from "./worker-registry";
-import type { WorkerId } from "@/lib/workers/definitions";
-import { createLogger } from "@/lib/logging";
+/** Standalone worker and Next.js instrumentation share one process-wide lifecycle. */
+import { drainCommandExecutionWorker } from "@/lib/command/execution-worker";
 import { config } from "@/lib/config/env";
+import { drainJobWork, expireJobWork, resumeJobClaims, stopJobClaims } from "@/lib/job/drain";
+import { createLogger } from "@/lib/logging";
+import { startWorkerRuntimeHeartbeat, stopWorkerRuntimeHeartbeat } from "@/lib/workers/runtime-heartbeat";
+import { startAllWorkers, stopAllWorkers } from "./worker-registry";
 
 const logger = createLogger("workers-lifecycle");
+// The standalone process exits at ten seconds. Reserve time for SSH and Prisma teardown.
+const DRAIN_MS = 8_000;
 
+type Fleet = Awaited<ReturnType<typeof startAllWorkers>>;
+type StartupResult = Fleet & { skipped: boolean; reason?: "test" | "disabled" | "already-started" };
 type LifecycleState = {
   installed: boolean;
-  started: boolean;
-  startedAt: string | null;
-  startedWorkerIds: WorkerId[];
-  failedWorkers: Array<{ id: WorkerId; error: string }>;
+  fleet: Fleet;
+  controller?: AbortController;
+  starting?: Promise<Fleet>;
+  stopping?: Promise<void>;
   shutdownHandlerInstalled: boolean;
 };
 
-type LifecycleGlobal = typeof globalThis & {
-  __vcontrolhubWorkerLifecycle?: LifecycleState;
-};
-
-let startupController: AbortController | undefined;
-let stopLifecyclePromise: Promise<void> | null = null;
-
 function getLifecycleState(): LifecycleState {
-  const g = globalThis as LifecycleGlobal;
-  if (!g.__vcontrolhubWorkerLifecycle) {
-    g.__vcontrolhubWorkerLifecycle = {
-      installed: false,
-      started: false,
-      startedAt: null,
-      startedWorkerIds: [],
-      failedWorkers: [],
-      shutdownHandlerInstalled: false,
-    };
-  }
-  return g.__vcontrolhubWorkerLifecycle;
+  const host = globalThis as typeof globalThis & { __vcontrolhubWorkerLifecycle?: LifecycleState };
+  return host.__vcontrolhubWorkerLifecycle ??= {
+    installed: false, fleet: { started: [], failed: [] }, shutdownHandlerInstalled: false,
+  };
 }
 
-/**
- * Should worker startup be skipped for this process?
- *
- * - VITEST=true — vitest's happy-dom/jsdom sets this. Workers would
- *   interfere with the test process and they don't have a real
- *   postgres connection anyway.
- * - NODE_ENV=test — alternate convention used by some test runners.
- * - VCONTROLHUB_WORKERS_DISABLED=true — manual kill switch for
- *   emergency "stop all background work" without code changes.
- */
-function shouldSkipStartup(): boolean {
-  if (config.test.isVitest) return true;
-  if (config.isTest) return true;
-  if (config.worker.disabled) return true;
-  return false;
+function requestShutdown() {
+  void stopWorkerLifecycle().catch(error => logger.error("Worker shutdown failed", error));
 }
 
-function installShutdownHandler(): void {
-  const state = getLifecycleState();
+function installShutdownHandler(state: LifecycleState) {
   if (state.shutdownHandlerInstalled) return;
   state.shutdownHandlerInstalled = true;
-
-  let shuttingDown = false;
-  const shutdown = async (signal: NodeJS.Signals) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    logger.info("worker lifecycle shutdown signal received", { signal });
-    try {
-      await stopWorkerLifecycle();
-    } catch (error) {
-      logger.error("worker shutdown error", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-    }
-    // Do NOT call process.exit — the Next.js process owns lifecycle
-    // decisions. We just clear the timers so a future SIGKILL has
-    // nothing to wait for.
-  };
-
-  process.once("SIGTERM", (signal) => void shutdown(signal));
-  process.once("SIGINT", (signal) => void shutdown(signal));
+  process.once("SIGTERM", requestShutdown);
+  process.once("SIGINT", requestShutdown);
 }
 
-/**
- * Start every worker. Idempotent — second call returns the same
- * snapshot without re-starting. Returns the lifecycle state for
- * the caller's logging / health-check consumption.
- */
-export async function startWorkerLifecycle(signal?: AbortSignal): Promise<{
-  started: WorkerId[];
-  failed: Array<{ id: WorkerId; error: string }>;
-  skipped: boolean;
-  reason?: "test" | "disabled" | "already-started";
-}> {
-  const state = getLifecycleState();
-  if (state.installed) {
-    return {
-      started: state.startedWorkerIds,
-      failed: state.failedWorkers,
-      skipped: true,
-      reason: "already-started",
-    };
+async function startFleet(signal: AbortSignal) {
+  const result = await startAllWorkers({
+    logger: (msg, meta) => logger.info(msg, meta),
+    // Stagger immediate DB-backed ticks to avoid exhausting Prisma's transaction pool.
+    betweenWorkerDelayMs: 200, signal,
+  });
+  if (signal.aborted) return result;
+  if (result.failed.length) {
+    const ids = result.failed.map(failure => failure.id).join(", ");
+    throw new Error(`Failed to start ${result.failed.length} worker(s): ${ids}`);
   }
-  state.installed = true;
+  await startWorkerRuntimeHeartbeat(result, signal);
+  return result;
+}
 
-  if (shouldSkipStartup()) {
-    const reason: "test" | "disabled" = config.worker.disabled ? "disabled" : "test";
+export async function startWorkerLifecycle(signal?: AbortSignal): Promise<StartupResult> {
+  const state = getLifecycleState();
+  if (state.installed) return { ...state.fleet, skipped: true, reason: "already-started" };
+  if (config.test.isVitest || config.isTest || config.worker.disabled) {
+    const reason = config.worker.disabled ? "disabled" : "test";
     logger.info("worker startup skipped", { reason });
     return { started: [], failed: [], skipped: true, reason };
   }
+  if (signal?.aborted) return { started: [], failed: [], skipped: false };
 
-  if (!signal) installShutdownHandler();
-  startupController = new AbortController();
-  const active = signal ? AbortSignal.any([signal, startupController.signal]) : startupController.signal;
+  state.installed = true;
+  resumeJobClaims();
+  const controller = new AbortController();
+  state.controller = controller;
+  if (signal) signal.addEventListener("abort", requestShutdown, { once: true });
+  else installShutdownHandler(state);
 
-  const result = await startAllWorkers({
-    logger: (msg, meta) => logger.info(msg, meta),
-    // Most workers run an immediate DB-backed tick. A short stagger prevents
-    // all initial ticks from competing for Prisma transactions during boot.
-    betweenWorkerDelayMs: 200, signal: active,
-  });
-  if (active.aborted) return { ...result, skipped: false };
-  if (result.failed.length > 0) {
-    stopAllWorkers();
-    state.installed = false;
-    throw new Error(
-      `Failed to start ${result.failed.length} worker(s): ${result.failed
-        .map((failure) => failure.id)
-        .join(", ")}`,
-    );
-  }
-
-  const { startWorkerRuntimeHeartbeat, stopWorkerRuntimeHeartbeat } = await import(
-    "@/lib/workers/runtime-heartbeat"
-  );
+  // The standalone caller awaits startup before closing resources. Release it on
+  // cancellation even if a registry lookup is hung. The drain owns the pending start.
+  const cancelled = Promise.withResolvers<Fleet>();
+  controller.signal.addEventListener("abort", () => {
+    signal?.removeEventListener("abort", requestShutdown);
+    cancelled.resolve({ started: [], failed: [] });
+  }, { once: true });
+  state.starting = startFleet(controller.signal);
   try {
-    if (active.aborted) return { ...result, skipped: false };
-    await startWorkerRuntimeHeartbeat(result);
-    if (active.aborted) {
-      await stopWorkerRuntimeHeartbeat();
-      return { ...result, skipped: false };
+    const result = await Promise.race([state.starting, cancelled.promise]);
+    if (!controller.signal.aborted) {
+      state.fleet = result;
+      logger.info("worker lifecycle started", { startedCount: result.started.length });
     }
+    return { ...result, skipped: false };
   } catch (error) {
-    stopAllWorkers();
-    await stopWorkerRuntimeHeartbeat().catch(() => undefined);
-    state.installed = false;
+    await stopWorkerLifecycle();
     throw error;
   }
+}
 
-  state.started = true;
-  state.startedAt = new Date().toISOString();
-  state.startedWorkerIds = result.started;
-  state.failedWorkers = result.failed;
-
-  logger.info("worker lifecycle started", {
-    startedCount: result.started.length,
-    failedCount: result.failed.length,
-  });
-  if (result.failed.length > 0) {
-    logger.warn("some workers failed to start", { failed: result.failed });
+async function finishedWithin(work: Promise<unknown>, timeoutMs: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      work.then(() => true),
+      new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), timeoutMs); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
-
-  return { ...result, skipped: false };
 }
 
-/**
- * Manually trigger a shutdown (e.g. from a test). In production
- * SIGTERM/SIGINT drives this automatically.
- *
- * Clears the install gate so a subsequent `startWorkerLifecycle()` can
- * re-run `startAllWorkers` (tests / in-process restart). The process-level
- * SIGTERM/SIGINT handler remains installed once per process.
- */
+async function drainWorkers(starting?: Promise<Fleet>) {
+  // Command handoff can write an event after its own timeout. Run every
+  // drain concurrently so the fleet shares a single shutdown budget.
+  const commands = drainCommandExecutionWorker(DRAIN_MS - 500)
+    .catch(error => logger.error("Command drain failed", error));
+  const drains = Promise.allSettled([starting, commands, drainJobWork()]);
+  if (!await finishedWithin(drains, DRAIN_MS)) {
+    logger.warn("Worker drain deadline reached");
+    expireJobWork();
+  }
+  // A stalled database must still leave time for the caller to close SSH and Prisma.
+  if (!await finishedWithin(stopWorkerRuntimeHeartbeat(), 1_000)) {
+    logger.warn("Worker runtime shutdown write timed out");
+  }
+}
+
+/** Stop intake synchronously, then let active attempts settle before the caller closes connections. */
 export function stopWorkerLifecycle(): Promise<void> {
-  startupController?.abort();
-  if (stopLifecyclePromise) return stopLifecyclePromise;
   const state = getLifecycleState();
-  if (!state.installed && !state.started) return Promise.resolve();
+  if (state.stopping) return state.stopping;
+  if (!state.installed) return Promise.resolve();
 
-  stopLifecyclePromise = (async () => {
-    stopAllWorkers();
-    const { drainCommandExecutionWorker } = await import("@/lib/command/execution-worker");
-    await drainCommandExecutionWorker();
-    const { stopWorkerRuntimeHeartbeat } = await import("@/lib/workers/runtime-heartbeat");
-    await stopWorkerRuntimeHeartbeat();
+  stopJobClaims();
+  state.controller?.abort();
+  stopAllWorkers();
+  state.stopping = drainWorkers(state.starting).finally(() => {
     state.installed = false;
-    state.started = false;
-    state.startedAt = null;
-    state.startedWorkerIds = [];
-    state.failedWorkers = [];
-  })().finally(() => {
-    stopLifecyclePromise = null;
+    state.fleet = { started: [], failed: [] };
+    delete state.controller;
+    delete state.starting;
+    delete state.stopping;
   });
-  return stopLifecyclePromise;
+  return state.stopping;
 }
 
-/**
- * Test-only: reset all lifecycle state. Production code never calls this.
- */
 export function _resetWorkerLifecycleForTests(): void {
-  const g = globalThis as LifecycleGlobal;
-  delete g.__vcontrolhubWorkerLifecycle;
-  stopLifecyclePromise = null;
+  const host = globalThis as typeof globalThis & { __vcontrolhubWorkerLifecycle?: LifecycleState };
+  delete host.__vcontrolhubWorkerLifecycle;
+  resumeJobClaims();
 }

@@ -18,7 +18,7 @@ const state: RuntimeHeartbeatState = { timer: null, workerIds: [] };
 export async function startWorkerRuntimeHeartbeat(input: {
   started: WorkerId[];
   failed: Array<{ id: WorkerId; error: string }>;
-}) {
+}, signal?: AbortSignal) {
   const definitions = getWorkerDefinitions();
   const failedById = new Map(input.failed.map((failure) => [failure.id, failure.error]));
   const startedSet = new Set(input.started);
@@ -27,6 +27,7 @@ export async function startWorkerRuntimeHeartbeat(input: {
   await prisma.workerRuntime.deleteMany({
     where: { lastHeartbeatAt: { lt: new Date(now.getTime() - RUNTIME_RETENTION_MS) } },
   });
+  if (signal?.aborted) return;
 
   await Promise.all(
     definitions.map((worker) =>
@@ -54,6 +55,8 @@ export async function startWorkerRuntimeHeartbeat(input: {
     ),
   );
 
+  // A slow startup write may resolve after the shutdown drain's deadline.
+  if (signal?.aborted) return;
   state.workerIds = input.started;
   if (state.timer) clearInterval(state.timer);
   state.timer = setInterval(() => {
@@ -71,9 +74,9 @@ export async function startWorkerRuntimeHeartbeat(input: {
 export async function stopWorkerRuntimeHeartbeat() {
   if (state.timer) clearInterval(state.timer);
   state.timer = null;
+  state.workerIds = [];
   await prisma.workerRuntime.updateMany({
     where: { instanceId, status: "RUNNING" },
     data: { status: "STOPPED", lastHeartbeatAt: new Date() },
   }).catch(() => undefined);
-  state.workerIds = [];
 }
