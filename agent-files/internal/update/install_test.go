@@ -1,0 +1,234 @@
+package update
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+	"time"
+
+	"vcontrolhub/agent-files/internal/state"
+)
+
+func release(body string) Manifest {
+	hash := sha256.Sum256([]byte(body))
+	artifact := Artifact{OS: runtime.GOOS, Arch: runtime.GOARCH, Name: "vch-agent-" + runtime.GOOS + "-" + runtime.GOARCH,
+		SHA256: hex.EncodeToString(hash[:]), Size: int64(len(body))}
+	if runtime.GOOS == "windows" {
+		artifact.Name += ".exe"
+	}
+	return Manifest{Format: 1, Product: Product, KeyID: "root", Version: "2.0", Channel: "stable", Sequence: 2,
+		ExpiresAt: time.Now().Add(time.Hour), Artifacts: []Artifact{artifact}}
+}
+
+func key(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pub, priv
+}
+
+func sign(t *testing.T, m Manifest, priv ed25519.PrivateKey) ([]byte, []byte) {
+	raw, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw, ed25519.Sign(priv, raw)
+}
+
+func TestManifestTrustTargetAndExpiry(t *testing.T) {
+	pub, priv := key(t)
+	other, unknown := key(t)
+	policy := trust{Sequence: 1, Keys: map[string]ed25519.PublicKey{"root": pub}}
+	for _, test := range []struct {
+		name  string
+		alter func(*Manifest)
+	}{
+		{"format", func(m *Manifest) { m.Format = 0 }},
+		{"product", func(m *Manifest) { m.Product = "other" }},
+		{"channel", func(m *Manifest) { m.Channel = "nightly" }},
+		{"expired", func(m *Manifest) { m.ExpiresAt = time.Now().Add(-time.Second) }},
+		{"rollback", func(m *Manifest) { m.Sequence = 1 }},
+		{"platform", func(m *Manifest) { m.Artifacts[0].OS = "other" }},
+		{"architecture", func(m *Manifest) { m.Artifacts[0].Arch = "other" }},
+		{"duplicate", func(m *Manifest) { m.Artifacts = append(m.Artifacts, m.Artifacts[0]) }},
+		{"traversal", func(m *Manifest) { m.Artifacts[0].Name = "../replacement" }},
+		{"key substitution", func(m *Manifest) { m.Rotations = []Rotation{{"root", other}} }},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			m := release("image")
+			test.alter(&m)
+			raw, sig := sign(t, m, priv)
+			if _, _, err := verify(raw, sig, "stable", policy, time.Now()); err == nil {
+				t.Fatal("invalid release accepted")
+			}
+		})
+	}
+	raw, sig := sign(t, release("image"), priv)
+	if _, _, err := verify(append(raw, ' '), sig, "stable", policy, time.Now()); !errors.Is(err, errSignature) {
+		t.Fatal("exact bytes", err)
+	}
+	sig[3] ^= 1
+	if _, _, err := verify(raw, sig, "stable", policy, time.Now()); !errors.Is(err, errSignature) {
+		t.Fatal("tampering", err)
+	}
+	m := release("image")
+	m.KeyID = "other"
+	m.Rotations = []Rotation{{"other", other}}
+	raw, sig = sign(t, m, unknown)
+	if _, _, err := verify(raw, sig, "stable", policy, time.Now()); !errors.Is(err, errSignature) {
+		t.Fatal("self-authorized key", err)
+	}
+}
+
+type supervisor struct {
+	binary      string
+	fail        string
+	activations int
+	drained     bool
+}
+
+func (s *supervisor) Drain(context.Context) error { s.drained = true; return nil }
+func (s *supervisor) Activate(context.Context) error {
+	s.activations++
+	if !s.drained {
+		return errors.New("activated before drain")
+	}
+	s.drained = false
+	data, err := os.ReadFile(s.binary)
+	if err != nil {
+		return err
+	}
+	if string(data) == s.fail {
+		return errors.New("health probe failed")
+	}
+	return nil
+}
+
+func installation(t *testing.T) (Installer, ed25519.PrivateKey, string) {
+	t.Helper()
+	pub, priv := key(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" || r.URL.Path != "/assets/"+release("next").Artifacts[0].Name {
+			t.Error("invalid asset request")
+		}
+		io.WriteString(w, "next")
+	}))
+	t.Cleanup(server.Close)
+	base := t.TempDir()
+	binary := filepath.Join(base, "agent")
+	if err := os.WriteFile(binary, []byte("healthy"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	service := &supervisor{binary: binary}
+	installer := Installer{Binary: binary, Dir: filepath.Join(base, "install"), Channel: "stable", Service: service,
+		Pinned: map[string]ed25519.PublicKey{"root": pub}, transport: server.Client().Transport}
+	installer.Replace = func(staged, binary string) error {
+		if !service.drained {
+			t.Error("swapped running binary")
+		}
+		return state.Replace(staged, binary)
+	}
+	return installer, priv, server.URL + "/assets"
+}
+
+func TestArtifactIntegrityAndHTTPS(t *testing.T) {
+	i, priv, base := installation(t)
+	for _, payload := range []string{"shorter", "evil"} {
+		raw, sig := sign(t, release(payload), priv)
+		if err := i.Install(context.Background(), raw, sig, base); err == nil {
+			t.Fatal("invalid artifact accepted")
+		}
+	}
+	raw, sig := sign(t, release("next"), priv)
+	if err := i.Install(context.Background(), raw, sig, "http://invalid"); err == nil {
+		t.Fatal("plaintext download")
+	}
+	if i.Service.(*supervisor).activations != 0 {
+		t.Fatal("activated unverified image")
+	}
+}
+
+func TestFailedHealthRollbackAndDurableRotation(t *testing.T) {
+	i, priv, base := installation(t)
+	pub2, priv2 := key(t)
+	m := release("next")
+	m.Rotations = []Rotation{{"new", pub2}}
+	raw, sig := sign(t, m, priv)
+	service := i.Service.(*supervisor)
+	service.fail = "next"
+	if err := i.Install(context.Background(), raw, sig, base); err == nil {
+		t.Fatal("accepted failed activation")
+	}
+	if data, err := os.ReadFile(i.Binary); err != nil || string(data) != "healthy" || service.activations != 2 {
+		t.Fatal("failed rollback", err)
+	}
+	if c, err := i.current(); err != nil || c.Sequence != 0 || len(c.Keys) != 1 {
+		t.Fatal("committed before health", err)
+	}
+	service.fail = ""
+	if err := i.Install(context.Background(), raw, sig, base); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.Install(context.Background(), raw, sig, base); !errors.Is(err, errRollback) {
+		t.Fatal("replayed release", err)
+	}
+	m.KeyID, m.Sequence, m.Rotations = "new", 3, nil
+	raw, sig = sign(t, m, priv2)
+	if err := i.Install(context.Background(), raw, sig, base); err != nil {
+		t.Fatal("rotated key", err)
+	}
+	if c, err := i.current(); err != nil || c.Sequence != 3 {
+		t.Fatal("missing high-water", err)
+	}
+}
+
+func TestInterruptedHandoverVerifiesBackup(t *testing.T) {
+	i, _, _ := installation(t)
+	if err := state.EnsurePrivate(i.Dir); err != nil {
+		t.Fatal(err)
+	}
+	backup, healthy, err := copyImage(i.Binary, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := state.Replace(backup, i.backup()); err != nil {
+		t.Fatal(err)
+	}
+	p := pending{Binary: i.Binary, Channel: i.Channel, Sequence: 4, Healthy: healthy}
+	if err := state.WriteJSON(i.marker(), p); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(i.Binary, []byte("unconfirmed"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(i.backup(), []byte("corrupt"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.Recover(context.Background()); err == nil {
+		t.Fatal("restored modified binary")
+	}
+	if err := os.WriteFile(i.backup(), []byte("healthy"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := i.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(i.Binary); err != nil || string(data) != "healthy" {
+		t.Fatal("failed recovery", err)
+	}
+	if err := i.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}

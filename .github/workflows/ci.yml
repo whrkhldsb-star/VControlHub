@@ -76,14 +76,19 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - name: Test native file Agent
-        working-directory: agent-files
-        run: go test ./...
-
-      - name: Build file Agent for PostgreSQL transfer tests
+      - name: Test native Go Agents (vch-files & vch-agent)
         working-directory: agent-files
         run: |
-          go build -trimpath -o "$RUNNER_TEMP/vch-files" .
+          go mod verify
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+
+      - name: Build native Go Agents for PostgreSQL transfer tests
+        working-directory: agent-files
+        run: |
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-files" .
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
           echo "VCH_TEST_FILE_AGENT=$RUNNER_TEMP/vch-files" >> "$GITHUB_ENV"
 
       - name: Verify toolchain security regression
@@ -255,9 +260,14 @@ jobs:
         with:
           go-version: stable
           cache: false
-      - name: Test native file Agent
+      - name: Test native Go Agents (vch-files & vch-agent)
         working-directory: agent-files
-        run: go test ./...
+        run: |
+          go mod verify
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -race ./...
+          CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/vch-agent" ./cmd/vch-agent
 
       - name: Unit tests
         run: npm test

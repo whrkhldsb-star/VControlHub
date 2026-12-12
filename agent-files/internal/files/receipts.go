@@ -1,4 +1,4 @@
-package main
+package files
 
 import (
 	"context"
@@ -48,7 +48,7 @@ func (s share) dispatch(ctx context.Context, job work) (result, error) {
 		if s.readIntent(marker, &stored) && stored.ID == job.ID {
 			return stored.Result, nil
 		}
-		return result{}, changed
+		return result{Error: "unknown"}, nil
 	}
 	if err := s.replaceRecord(path.Join(s.stageDir(), "pending-receipt"), job.ID); err != nil {
 		return result{}, err
@@ -58,7 +58,9 @@ func (s share) dispatch(ctx context.Context, job work) (result, error) {
 		answer = result{Error: errorCode(err)}
 	}
 	if err := s.replaceRecord(marker, receipt{ID: job.ID, Result: answer}); err != nil {
-		return result{}, err
+		// The write may already be visible. Only a durable terminal record
+		// authorizes clearing the hub's write fence.
+		return result{Error: "unknown"}, nil
 	}
 	return answer, nil
 }
@@ -99,6 +101,36 @@ func (s share) pendingReceipt() *receipt {
 
 func (s share) expireJob(name string, modified, now time.Time) {
 	if now.Sub(modified) > 48*time.Hour {
-		s.removeMarker(name)
+		var record receipt
+		if s.readIntent(path.Join(s.stageDir(), name), &record) && record.ID != "" {
+			s.removeMarker(name)
+		}
 	}
+}
+
+func (s share) quarantine() error {
+	if err := s.stage.Mkdir("quarantine", 0700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	if err := syncRoot(s.stage); err != nil {
+		return err
+	}
+	// The directory itself is the durable revocation marker. Keep the
+	// original per-pairing lock and use only the pinned stage handle.
+	pending := s.pendingReceipt()
+	if err := s.stage.Rename("pending-receipt", "quarantine/pending-receipt"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	if pending != nil {
+		marker := path.Base(s.jobMarker(pending.ID))
+		if err := s.stage.Rename(marker, path.Join("quarantine", marker)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+	}
+	q, err := s.stage.OpenRoot("quarantine")
+	if err != nil {
+		return err
+	}
+	defer q.Close()
+	return errors.Join(syncRoot(q), syncRoot(s.stage))
 }

@@ -1,0 +1,214 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"vcontrolhub/agent-files/internal/exec"
+	"vcontrolhub/agent-files/internal/state"
+	"vcontrolhub/agent-files/internal/transport"
+)
+
+const (
+	offer = `{"pollAfterMs":0,"job":{"id":"job","command":"test","timeoutMs":60000}}`
+	idle  = `{"pollAfterMs":5000,"job":null}`
+)
+
+func fixture(t *testing.T, respond func(request) (int, string)) (*Runner, context.Context, context.CancelFunc) {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p request
+		if r.Method != "POST" || r.URL.Path != "/api/agent/v1/poll" || r.Header.Get("Authorization") != "Bearer vca_fixture" || json.NewDecoder(r.Body).Decode(&p) != nil ||
+			p.Version != "test" || !slices.Equal(p.Capabilities, []string{"metrics", "command"}) {
+			t.Error("unexpected poll")
+		}
+		status, body := respond(p)
+		w.WriteHeader(status)
+		io.WriteString(w, body)
+	}))
+	t.Cleanup(server.Close)
+	s, err := state.Open(t.TempDir(), server.URL, "control", "vca_fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	a := New(server.URL, "vca_fixture", "test", s)
+	a.interval = 10 * time.Millisecond
+	a.collect = func(context.Context) (string, error) { return "sample", nil }
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	t.Cleanup(cancel)
+	return a, ctx, cancel
+}
+
+func TestLostAckInvalidAckAndDuplicateDelivery(t *testing.T) {
+	var polls, runs atomic.Int32
+	a, ctx, _ := fixture(t, func(p request) (int, string) {
+		n := polls.Add(1)
+		if n == 1 {
+			if p.Metrics != "sample" {
+				t.Error("missing metrics")
+			}
+			return 200, offer
+		}
+		if p.Result == nil || p.Result.JobID != "job" || p.Result.Stdout != "once" {
+			t.Error("missing original result")
+		}
+		switch n {
+		case 2:
+			return 503, ""
+		case 3:
+			return 200, `{}`
+		case 4:
+			return 200, offer
+		default:
+			return 401, ""
+		}
+	})
+	a.run = func(context.Context, string, time.Duration) (exec.Output, error) {
+		runs.Add(1)
+		return exec.Output{Stdout: "once"}, nil
+	}
+	if err := a.Run(ctx); !errors.Is(err, transport.ErrRevoked) || runs.Load() != 1 || polls.Load() != 5 {
+		t.Fatal(err, runs.Load(), polls.Load())
+	}
+	if _, err := os.Stat(filepath.Join(a.store.Dir, "quarantine", "pending.json")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInterruptedIntentAndRestartReceipt(t *testing.T) {
+	for _, terminal := range []bool{false, true} {
+		var seen atomic.Bool
+		a, ctx, _ := fixture(t, func(p request) (int, string) {
+			if seen.Swap(true) {
+				return 401, ""
+			}
+			if terminal {
+				if !p.Stopping || p.Result == nil || p.Result.Stdout != "saved" {
+					t.Error("recovery must submit the terminal receipt with stopping")
+				}
+				return 200, `{"pollAfterMs":0,"job":null}`
+			}
+			if p.Result != nil || !strings.Contains(p.Error, "unknown") {
+				t.Error("must preserve unknown outcome")
+			}
+			return 200, offer
+		})
+		a.run = func(context.Context, string, time.Duration) (exec.Output, error) {
+			t.Error("reran interrupted job")
+			return exec.Output{}, nil
+		}
+		if _, err := a.store.Begin("job"); err != nil {
+			t.Fatal(err)
+		}
+		if terminal {
+			if err := a.store.Finish(state.Result{JobID: "job", Stdout: "saved"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := a.Run(ctx); !errors.Is(err, transport.ErrRevoked) {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(a.store.Dir, "quarantine", "pending.json")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("completed or unknown record still pending", err)
+		}
+	}
+}
+
+func TestHeartbeatCancellationRevocationAndLeaseLoss(t *testing.T) {
+	for _, mode := range []string{"cancel", "revoke", "lease"} {
+		t.Run(mode, func(t *testing.T) {
+			var polls atomic.Int32
+			var reaped atomic.Bool
+			a, ctx, _ := fixture(t, func(p request) (int, string) {
+				if polls.Add(1) == 1 {
+					return 200, offer
+				}
+				if p.Heartbeat == "job" {
+					if p.Metrics != "sample" {
+						t.Error("missing heartbeat metrics")
+					}
+					switch mode {
+					case "revoke":
+						return 401, ""
+					case "lease":
+						return 429, ""
+					default:
+						return 200, `{"pollAfterMs":5000,"cancelled":true,"job":null}`
+					}
+				}
+				if mode == "revoke" || !reaped.Load() || p.Result == nil || p.Result.ExitCode != 130 {
+					t.Error("invalid cancellation acknowledgement")
+				}
+				return 401, ""
+			})
+			a.heartbeat = 30 * time.Millisecond
+			a.lease = 400 * time.Millisecond
+			a.run = func(ctx context.Context, _ string, _ time.Duration) (exec.Output, error) {
+				<-ctx.Done()
+				time.Sleep(10 * time.Millisecond)
+				reaped.Store(true)
+				return exec.Output{ExitCode: 130}, nil
+			}
+			if err := a.Run(ctx); !errors.Is(err, transport.ErrRevoked) || !reaped.Load() {
+				t.Fatal(err)
+			}
+			if mode == "revoke" && polls.Load() != 2 {
+				t.Fatal("transmitted after 401")
+			}
+		})
+	}
+}
+
+func TestGracefulShutdownFlush(t *testing.T) {
+	var flushed atomic.Bool
+	a, ctx, cancel := fixture(t, func(p request) (int, string) {
+		if p.Result == nil {
+			return 200, offer
+		}
+		if !p.Stopping || p.Result.ExitCode != 143 {
+			t.Error("invalid shutdown receipt")
+		}
+		flushed.Store(true)
+		return 200, idle
+	})
+	a.run = func(ctx context.Context, _ string, _ time.Duration) (exec.Output, error) {
+		cancel()
+		<-ctx.Done()
+		if !errors.Is(context.Cause(ctx), exec.ErrStopping) {
+			t.Error("wrong stop reason")
+		}
+		return exec.Output{ExitCode: 143}, nil
+	}
+	if err := a.Run(ctx); err != nil || !flushed.Load() {
+		t.Fatal("shutdown failed", err)
+	}
+	if result, err := a.store.Recover(); err != nil || result != nil {
+		t.Fatal("pending after ack", err)
+	}
+}
+
+func TestEncodedRequestCeiling(t *testing.T) {
+	p := request{Version: strings.Repeat("x", 100), Metrics: strings.Repeat("m", 65000), Error: strings.Repeat("e", 2000), Result: &state.Result{
+		JobID: "job", Stdout: strings.Repeat("😀\n<", 1300000), Stderr: strings.Repeat("\n", exec.StderrLimit)}}
+	body, err := encode(p)
+	if err != nil || len(body) > transport.ControlLimit || !utf8.Valid(body) {
+		t.Fatal("size", len(body), err)
+	}
+	var out request
+	if err := json.Unmarshal(body, &out); err != nil || out.Result == nil || out.Result.Stdout == "" || out.Result.Stderr == "" || len(out.Version) > 64 || len(out.Error) > 1000 || len(out.Metrics) > 64000 {
+		t.Fatal("invalid encoded receipt", err)
+	}
+}

@@ -1,0 +1,187 @@
+package update
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"path/filepath"
+	"time"
+
+	"vcontrolhub/agent-files/internal/state"
+)
+
+// Service is supplied by the installation supervisor, outside the process
+// being replaced. Drain waits for both channels and stops the old executable.
+// Activate starts the service and verifies an authenticated poll.
+type Service interface {
+	Drain(context.Context) error
+	Activate(context.Context) error
+}
+
+// Installer receives its pinned keys from the trusted installer, never a
+// downloaded manifest. Windows installers can delegate Replace to a helper
+// that waits for the service process to release the executable.
+type Installer struct {
+	Dir, Binary, Channel string
+	Pinned               map[string]ed25519.PublicKey
+	Service              Service
+	Replace              func(staged, binary string) error
+	transport            http.RoundTripper
+}
+
+type pending struct {
+	Binary   string `json:"binary"`
+	Channel  string `json:"channel"`
+	Sequence uint64 `json:"sequence"`
+	Healthy  image  `json:"healthy"`
+}
+
+func (i Installer) highWater() string { return filepath.Join(i.Dir, Product+"-"+i.Channel+".json") }
+func (i Installer) marker() string    { return filepath.Join(i.Dir, "pending-upgrade.json") }
+func (i Installer) backup() string    { return i.Binary + ".last-healthy" }
+
+func (i Installer) lock() (*os.File, error) {
+	if !identifier.MatchString(i.Channel) || !filepath.IsAbs(i.Binary) || i.Service == nil || len(i.Pinned) == 0 {
+		return nil, errors.New("incomplete release policy")
+	}
+	if err := state.EnsurePrivate(i.Dir); err != nil {
+		return nil, err
+	}
+	return state.Lock(i.Dir)
+}
+
+func (i Installer) current() (trust, error) {
+	var t trust
+	raw, err := os.ReadFile(i.highWater())
+	if err == nil {
+		if json.Unmarshal(raw, &t) != nil || t.Sequence == 0 {
+			return trust{}, errors.New("invalid release high-water mark")
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return t, err
+	}
+	if t.Keys == nil {
+		t.Keys = make(map[string]ed25519.PublicKey)
+	}
+	for id, key := range i.Pinned {
+		if len(key) != ed25519.PublicKeySize {
+			return t, errSignature
+		}
+		if k, ok := t.Keys[id]; ok && !bytes.Equal(k, key) {
+			return t, errSignature
+		}
+		t.Keys[id] = key
+	}
+	return t, nil
+}
+
+func (i Installer) replace(staged string) error {
+	if i.Replace != nil {
+		return i.Replace(staged, i.Binary)
+	}
+	return state.Replace(staged, i.Binary)
+}
+
+// Recover is safe to retry, including after a crash between committing the
+// high-water mark and clearing the pending marker.
+func (i Installer) Recover(ctx context.Context) error {
+	lock, err := i.lock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	return i.recover(ctx)
+}
+
+func (i Installer) recover(ctx context.Context) error {
+	data, err := os.ReadFile(i.marker())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var p pending
+	if json.Unmarshal(data, &p) != nil || p.Sequence == 0 || p.Channel != i.Channel || p.Binary != i.Binary || p.Healthy.Size <= 0 || p.Healthy.Size > 1<<30 {
+		return errors.New("invalid pending upgrade")
+	}
+	current, err := i.current()
+	if err != nil {
+		return err
+	}
+	if current.Sequence >= p.Sequence {
+		return state.Remove(i.marker())
+	}
+	restored, _, err := copyImage(i.backup(), &p.Healthy)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(restored)
+	if err = i.Service.Drain(ctx); err != nil {
+		return err
+	}
+	if err = i.replace(restored); err != nil {
+		return err
+	}
+	if err = i.Service.Activate(ctx); err != nil {
+		return err
+	}
+	return state.Remove(i.marker())
+}
+
+func (i Installer) Install(ctx context.Context, raw, signature []byte, baseURL string) error {
+	lock, err := i.lock()
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := i.recover(ctx); err != nil {
+		return err
+	}
+	current, err := i.current()
+	if err != nil {
+		return err
+	}
+	artifact, next, err := verify(raw, signature, i.Channel, current, time.Now())
+	if err != nil {
+		return err
+	}
+	staged, err := i.fetch(ctx, baseURL, artifact)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(staged)
+	backup, healthy, err := copyImage(i.Binary, nil)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(backup)
+	if err = state.Replace(backup, i.backup()); err != nil {
+		return err
+	}
+	p := pending{Binary: i.Binary, Channel: i.Channel, Sequence: next.Sequence, Healthy: healthy}
+	// Persist before asking the service to stop, including the window
+	// between a successful drain and publication of the new executable.
+	if err = state.WriteJSON(i.marker(), p); err != nil {
+		return err
+	}
+	if err = i.Service.Drain(ctx); err == nil {
+		err = i.replace(staged)
+	}
+	if err == nil {
+		err = i.Service.Activate(ctx)
+	}
+	if err == nil {
+		err = state.WriteJSON(i.highWater(), next)
+	}
+	if err != nil {
+		restore, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		return errors.Join(err, i.recover(restore))
+	}
+	return state.Remove(i.marker())
+}

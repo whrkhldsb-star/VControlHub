@@ -1,4 +1,4 @@
-package main
+package files
 
 import (
 	"fmt"
@@ -156,10 +156,6 @@ func changeIdentity(root *os.Root, name string, st os.FileInfo, f *os.File) (str
 	}
 	err = windows.GetFileInformationByHandleEx(windows.Handle(f.Fd()), windows.FileBasicInfo, (*byte)(unsafe.Pointer(&basic)), uint32(unsafe.Sizeof(basic)))
 	return fmt.Sprintf("%s:%x:%x", id, basic.Creation, basic.Change), err
-}
-
-func lockExecutor(f *os.File) error {
-	return windows.LockFileEx(windows.Handle(f.Fd()), windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &windows.Overlapped{})
 }
 
 // Shares reject reparse points, including child volume mount points.

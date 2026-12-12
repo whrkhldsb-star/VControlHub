@@ -1,4 +1,4 @@
-package main
+package files
 
 import (
 	"errors"
@@ -88,10 +88,6 @@ func renameAt(src *os.File, from string, dst *os.File, to string, overwrite bool
 func changeIdentity(_ *os.Root, _ string, st os.FileInfo, _ *os.File) (string, error) {
 	raw := st.Sys().(*syscall.Stat_t)
 	return fmt.Sprintf("%x:%x:%x:%x", raw.Dev, raw.Ino, raw.Ctim.Sec, raw.Ctim.Nsec), nil
-}
-
-func lockExecutor(f *os.File) error {
-	return unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB)
 }
 
 // Use the kernel mount ID when available so bind mounts of the same device
