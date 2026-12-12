@@ -1,5 +1,4 @@
 import { prisma } from "@/lib/db";
-export { projectPlaybookAuditEntry } from "@/lib/audit/playbook-messages";
 
 const failureText = "Webhook delivery failed";
 const progressText = "Playbook step progress";

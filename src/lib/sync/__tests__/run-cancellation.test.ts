@@ -88,7 +88,7 @@ describe("S3-P2-9: a running sync can be stopped, and a job edited", () => {
   it("stops the transfer only, cleans up as after any run, and leaves the job idle", () => {
     const runtime = source("src/lib/sync/service-runtime.ts");
     // The transfer listens to the cancel signal; the clean-up commands in `finally` do not.
-    expect(runtime).toContain("signal: input.cancelSignal ? AbortSignal.any([input.signal, input.cancelSignal]) : input.signal,");
+    expect(source("src/lib/sync/runtime-transfer.ts")).toContain("signal: input.cancelSignal ? AbortSignal.any([input.signal, input.cancelSignal]) : input.signal,");
     expect(runtime).toContain("if (row?.lastSyncResult === SYNC_CANCEL_REQUESTED) cancel.abort(new SyncCancelledError());");
     expect(runtime).toContain('await finish("IDLE", SYNC_CANCELLED_RESULT, {');
     // A cancelled return leg is a cancelled run, not a "partial" one.

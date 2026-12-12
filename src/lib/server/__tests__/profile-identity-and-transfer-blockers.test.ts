@@ -55,6 +55,17 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh, 
 vi.mock("@/lib/auth/authorization", () => ({ requirePermission: mocks.requirePermission, sessionHasPermission: () => true }));
 vi.mock("@/lib/audit/service", () => ({ auditUserAction: mocks.audit, auditSystemAction: mocks.audit }));
 vi.mock("@/lib/auth/csrf-client", () => ({ csrfFetch: mocks.csrf }));
+vi.mock("@/lib/http/api-client", async (original) => ({
+  ...(await original<typeof import("@/lib/http/api-client")>()),
+  api: {
+    get: mocks.csrf,
+    post: mocks.csrf,
+    patch: mocks.csrf,
+    put: mocks.csrf,
+    delete: mocks.csrf,
+  },
+  apiRequest: mocks.csrf,
+}));
 vi.mock("@/lib/concurrency/advisory-lock", () => ({
   acquireAdvisoryLock: vi.fn(async () => async () => undefined),
   lockForTransaction: vi.fn(async () => undefined),

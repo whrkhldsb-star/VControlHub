@@ -11,7 +11,7 @@ function renderPanel(handle = createRef<RemoteDesktopPanelHandle>()) {
   return handle;
 }
 const overlay = () => screen.getByTestId("rdp-overlay");
-// Keep csrfFetch, Guacamole and the tunnel real: only browser IO is stubbed.
+// Keep the API client, Guacamole and the tunnel real: only browser IO is stubbed.
 class Socket {
   static OPEN = 1;
   static instances: Socket[] = [];
@@ -33,10 +33,14 @@ beforeEach(() => {
   }) as CanvasRenderingContext2D);
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); window.localStorage.clear(); });
-it("opens WS after ticket HTTP 200 using the real csrfFetch and Guacamole APIs", async () => {
+it("posts the server ID through the API client and opens WS after ticket HTTP 200", async () => {
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ token: "test-ticket", path: "/rdp" }), { status: 200 })));
   const handle = renderPanel();
   await waitFor(() => expect(Socket.instances).toHaveLength(1));
+  expect(fetch).toHaveBeenCalledWith("/api/auth/rdp-ticket", expect.objectContaining({
+    method: "POST", credentials: "same-origin", cache: "no-store",
+    body: JSON.stringify({ serverId: "test-server" }),
+  }));
   expect(screen.getByRole("application")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   const socket = Socket.instances[0]!;

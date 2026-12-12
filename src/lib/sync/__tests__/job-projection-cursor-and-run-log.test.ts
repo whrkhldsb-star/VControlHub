@@ -33,7 +33,7 @@ vi.mock("@/lib/storage/agent-file-queue", () => ({ getFileChannel: () => ({ id: 
 vi.mock("@/lib/ssh/client", async original => ({ ...await original<typeof import("@/lib/ssh/client")>(), execRemoteCommand: m.remote, statRemoteEntry: m.remoteStat }));
 vi.mock("@/lib/i18n/translations", async original => ({ ...await original<typeof import("@/lib/i18n/translations")>(), getServerLocale: async () => "en" }));
 vi.mock("next/server", async original => ({ ...await original<typeof import("next/server")>(), after: m.after }));
-vi.mock("@/lib/ws/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
+vi.mock("@/lib/notification/operation-task-events", () => ({ publishOperationTasksUpdated: vi.fn() }));
 vi.mock("@/lib/crypto/service", async original => ({ ...await original<typeof import("@/lib/crypto/service")>(), encrypt: () => "encrypted-cleanup" }));
 import { serializeSyncJob } from "@/lib/sync/serialize-job";
 import { listSyncJobs } from "@/lib/sync/service-crud";

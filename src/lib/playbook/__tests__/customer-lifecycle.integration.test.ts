@@ -8,9 +8,10 @@ import { acquireAdvisoryLock, getLockKeys } from "@/lib/concurrency/advisory-loc
 import { prisma } from "@/lib/db";
 import type { TeamSession } from "@/lib/auth/team-scope";
 import { updateAlertRule } from "@/lib/alert/service";
+import { projectPlaybookAuditEntry } from "@/lib/audit/playbook-messages";
 import { deletePlaybook, getPlaybook, getPlaybookRun, listPlaybooks, listRecentPlaybookRunsForPlaybooks, reconcileTerminalPlaybookJobs, updatePlaybook } from "../service";
 import { canReceivePlaybookNotification } from "../notification-recipient";
-import { projectPlaybookAuditEntry, projectPlaybookJobMessage, redactLegacyPlaybookMessages } from "../legacy-messages";
+import { projectPlaybookJobMessage, redactLegacyPlaybookMessages } from "../legacy-messages";
 
 describe.skipIf(process.env.RUN_DATABASE_INTEGRATION_TESTS !== "1")("playbook customer lifecycle (PostgreSQL)", () => {
   const id = `pbl-${randomUUID()}`;

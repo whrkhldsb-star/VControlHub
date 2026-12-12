@@ -1,160 +1,56 @@
-import { manualRunKey } from "@/lib/command/approval-identity";
-import { canReadCommandBody } from "@/lib/command/visibility";
-import { apiCopy } from "@/lib/i18n/api-copy";
-import { CronExpressionParser } from "cron-parser";
-import { prisma } from "@/lib/db";
-import type { CommandRequestStatus, Prisma, ScheduledTask } from "@prisma/client";
-import { createCommandRequest } from "@/lib/command/service";
-import { commandTemplateScopeWhere } from "@/lib/command-template/service";
-import { canReadTemplateBody } from "@/lib/command-template/visibility";
-import { createCommandSchema, commandRequestTitle } from "@/lib/command/schema";
-import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
-import { notifyTaskConsecutiveFailed } from "@/lib/notification/service";
-import { createLogger } from "@/lib/logging";
-import type { SessionPayload } from "@/lib/auth/session";
+import type { Prisma } from "@prisma/client";
 import { sessionHasPermission } from "@/lib/auth/authorization";
-import { activeCustomerTeamWhere, serverTeamWhere, isGlobalTeamManager, teamCreateData } from "@/lib/auth/team-scope";
+import { activeCustomerTeamWhere, teamCreateData } from "@/lib/auth/team-scope";
+import { allowsUnattendedSchedule, hostedEndpointChangedError } from "@/lib/command";
+import { manualRunKey } from "@/lib/command/approval-identity";
+import { createCommandSchema, commandRequestTitle } from "@/lib/command/schema";
+import { createCommandRequest } from "@/lib/command/service";
+import { canReadCommandBody } from "@/lib/command/visibility";
+import { prisma } from "@/lib/db";
+import { BusinessError, ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
-import { APP_TIME_ZONE } from "@/lib/datetime/time-zone";
-import { lockScheduledEndpoints, reviewedScheduleEndpoints, ScheduledTaskDispatchChangedError } from "./dispatch-guard";
+import { lockScheduledEndpoints, reviewedScheduleEndpoints } from "./dispatch-guard";
 import {
-	allowsUnattendedSchedule, HOSTED_ENDPOINT_SELECT, hostedEndpointChangedError, hostedEndpointFingerprint,
-	hostedEndpointMatches, SUPERSEDED_RUN_STATUS, type ScheduleTarget,
-} from "@/lib/command";
+	changesScheduleDefinition,
+	resolveSchedule,
+	statusTransitionData,
+	type CreateScheduledTaskInput,
+	type UpdateScheduledTaskInput,
+} from "./schedule";
+import {
+	assertScheduledTaskEditAllowed,
+	assertScheduledTaskOperatingSystem,
+	assertScheduledTaskServersInScope,
+	assertTemplateInScope,
+	assertUnattendedAuthority,
+	changesWhatRuns,
+	freezeScheduledEndpoints,
+	normalizeServerIds,
+} from "./task-policy";
+import {
+	getScheduledTask,
+	getScheduledTaskForSession,
+	requireScheduledTask,
+	visibleScheduledTargets,
+	type SessionScope,
+} from "./task-queries";
 
-const taskLogger = createLogger("scheduled-task");
-
-/* ── Types ────────────────────────────────────────────────── */
-
-// `permissions` is what the identity template grants; without it the role defaults apply, so callers that hold a
-// full session should pass it on.
-export type SessionScope = Pick<SessionPayload, "userId" | "roles" | "currentTeamId"> & Partial<Pick<SessionPayload, "permissions">>;
-
-export type CreateScheduledTaskInput = {
-	name: string;
-	cronExpression?: string;
-	scheduleType?: "CRON" | "ONCE";
-	runAt?: Date | string | null;
-	command: string;
-	reason?: string;
-	plan?: string;
-	verificationCommand?: string;
-	rollbackCommand?: string;
-	approvalRequired?: boolean;
-	source?: string;
-	templateId?: string | null;
-	serverIds: string[];
-	expectedOperatingSystem?: "LINUX" | "WINDOWS" | null;
-	expectedEndpointFingerprints?: string[];
-	createdById?: string;
-	/** Optional explicit team; defaults to session.currentTeamId when session is provided. */
-	teamId?: string | null;
-};
-
-export type UpdateScheduledTaskInput = Partial<Omit<CreateScheduledTaskInput, "expectedEndpointFingerprints" | "source">> & {
-	status?: "ACTIVE" | "PAUSED" | "DISABLED";
-};
-
-const ONCE_CRON_PLACEHOLDER = "0 0 1 1 *";
-
-function assertUnattendedAuthority(session: SessionScope) {
-	if (!sessionHasPermission(session, "command:approve")) throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
-	if (!sessionHasPermission(session, "command:execute")) throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
-}
-
-function resolveSchedule(input: Pick<CreateScheduledTaskInput, "scheduleType" | "cronExpression" | "runAt">) {
-	const scheduleType = input.scheduleType ?? "CRON";
-	if (scheduleType === "ONCE") {
-		const runAt = input.runAt instanceof Date ? input.runAt : new Date(input.runAt ?? "");
-		if (Number.isNaN(runAt.getTime()) || runAt.getTime() <= Date.now()) {
-			throw new ValidationError(t("backend.scheduled-task.futureOnce"));
-		}
-		return { scheduleType, cronExpression: ONCE_CRON_PLACEHOLDER, runAt, nextRunAt: runAt } as const;
-	}
-	if (!input.cronExpression?.trim()) throw new ValidationError(t("backend.scheduled-task.invalidCronExpression"));
-	// The documented format has five fields. cron-parser also takes six (seconds) and macros such as "@daily"; the
-	// minute tick turned a per-second expression into "every minute", and only the form checked this. Rows saved
-	// earlier are not touched: computeNextRun still accepts whatever they hold.
-	if (input.cronExpression.trim().split(/\s+/).length !== 5) throw new ValidationError(t("backend.scheduled-task.invalidCronExpression"));
-	return {
-		scheduleType,
-		cronExpression: input.cronExpression.trim(),
-		runAt: null,
-		nextRunAt: computeNextRun(input.cronExpression),
-	} as const;
-}
-
-/* ── Compute next run time ────────────────────────────────── */
-
-export function computeNextRun(cronExpression: string, from: Date = new Date()): Date {
-	try {
-		const interval = CronExpressionParser.parse(cronExpression, {
-			currentDate: from,
-			tz: APP_TIME_ZONE,
-		});
-		return interval.next().toDate();
-	} catch {
-		throw new ValidationError(t("backend.scheduled-task.invalidCronExpression"));
-	}
-}
-
-/* ── Helpers ──────────────────────────────────────────────── */
-
-function normalizeServerIds(serverIds: string[]) {
-	return Array.from(new Set(serverIds.map((id) => id.trim()).filter(Boolean)));
-}
-
-/**
- * Prevent scheduling commands against servers outside the caller's team.
- * Server roots use strict scope: legacy teamId=null rows are quarantined.
- */
-async function assertScheduledTaskServersInScope(
-	serverIds: string[],
-	session: SessionScope,
-	teamId: string | null,
-	ScopeError = ValidationError,
-	withPolicyFields = false,
-): Promise<ScheduleTarget[]> {
-	const ids = normalizeServerIds(serverIds);
-	if (ids.length === 0) return [];
-	const scope = serverTeamWhere(session, "connect");
-	const servers = await prisma.server.findMany({
-		where: { id: { in: ids }, teamId, AND: scope },
-		select: withPolicyFields
-			? { id: true, operatingSystem: true, teamId: true, policyTags: true }
-			: { id: true },
-	});
-	if (servers.length !== ids.length) {
-		throw new ScopeError(
-			apiCopy("apiCopy.one.or.more.target.servers.were.not.found.or.are.outside.your.te.8f5645a2"),
-		);
-	}
-	return servers;
-}
-
-async function assertTemplateInScope(id: string | null | undefined, teamId: string | null, session: SessionScope) {
-	if (!id) return;
-	const template = await prisma.commandTemplate.findFirst({
-		where: { id, AND: [commandTemplateScopeWhere(session), { OR: [{ isBuiltin: true }, { teamId }] }] },
-		select: { id: true, isBuiltin: true, createdById: true },
-	});
-	if (!template) throw new NotFoundError(t("backend.command-template.commandTemplateNotFound"));
-	if (template.createdById !== undefined && !canReadTemplateBody(template, session)) {
-		throw new ForbiddenError(apiCopy("apiCopy.insufficient.permissions.37e6815b"));
-	}
-}
-
-/**
- * Load a scheduled task by id under optional team scope.
- * Used by mutate paths so cross-team IDs resolve as not-found (no IDOR).
- */
-async function getScheduledTaskForSession(id: string, session: SessionScope) {
-	return prisma.scheduledTask.findFirst({
-		where: { id, ...activeCustomerTeamWhere(session) },
-	});
-}
-
-/* ── CRUD ─────────────────────────────────────────────────── */
+export {
+	reconcileScheduledTaskRuns,
+	recordTaskDispatch,
+	recordTaskRun,
+	type ScheduledTaskClaim,
+	type ScheduledTaskRunOutcome,
+} from "./run-records";
+export { computeNextRun, type CreateScheduledTaskInput, type UpdateScheduledTaskInput } from "./schedule";
+export { assertScheduledTaskOperatingSystem } from "./task-policy";
+export {
+	getScheduledTask,
+	listRecentScheduledTaskRuns,
+	listScheduledTasks,
+	type ScheduledTaskRunSummary,
+	type SessionScope,
+} from "./task-queries";
 
 export async function createScheduledTask(
 	input: CreateScheduledTaskInput,
@@ -207,153 +103,6 @@ export async function createScheduledTask(
 		await lockScheduledEndpoints(tx, { ...input, serverIds });
 		return insert(tx);
 	}) : insert(prisma);
-}
-
-async function visibleScheduledTargets<T extends { serverIds: string[] }>(
-	tasks: T[],
-	session: SessionScope,
-	ignoreReadPermission = false,
-) {
-	const ids = [...new Set(tasks.flatMap(task => task.serverIds))];
-	if (!ids.length) return tasks;
-	const readable = (ignoreReadPermission || sessionHasPermission(session, "server:read")) ? await prisma.server.findMany({
-		where: { id: { in: ids }, AND: serverTeamWhere(session) }, select: { id: true },
-	}) : [];
-	const visible = new Set(readable.map(server => server.id));
-	return tasks.map(task => ({ ...task, serverIds: task.serverIds.filter(id => visible.has(id)) }));
-}
-
-export async function listScheduledTasks(
-	limit = 200,
-	session: SessionScope,
-) {
-	const tasks = await prisma.scheduledTask.findMany({
-		where: activeCustomerTeamWhere(session),
-		orderBy: { createdAt: "desc" },
-		take: limit,
-		include: { creator: { select: { username: true, displayName: true } } },
-	});
-	return visibleScheduledTargets(tasks, session);
-}
-
-export type ScheduledTaskRunSummary = {
-	id: string;
-	commandRequestId: string;
-	/** The command's own status while the run is in flight, else how the run settled (SUPERSEDED: expired unapproved). */
-	status: string;
-	manual: boolean;
-	dispatchedAt: Date;
-	completedAt: Date | null;
-};
-
-/**
- * The latest runs of each task, newest first: what a card lists under the task so a run's command request (and its
- * output) is one click away, instead of the single `lastResult` sentence. Scoped like the task list itself.
- */
-export async function listRecentScheduledTaskRuns(
-	taskIds: readonly string[],
-	session: SessionScope,
-	perTask = 5,
-): Promise<Record<string, ScheduledTaskRunSummary[]>> {
-	const out: Record<string, ScheduledTaskRunSummary[]> = {};
-	const ids = [...new Set(taskIds)];
-	if (ids.length === 0) return out;
-	const tasks = await prisma.scheduledTask.findMany({
-		where: { id: { in: ids }, ...activeCustomerTeamWhere(session) },
-		select: {
-			id: true,
-			runs: {
-				orderBy: [{ dispatchedAt: "desc" }, { id: "desc" }],
-				take: Math.max(1, Math.min(20, Math.trunc(perTask))),
-				select: {
-					id: true, commandRequestId: true, status: true, manual: true, dispatchedAt: true, completedAt: true,
-					commandRequest: { select: { status: true } },
-				},
-			},
-		},
-	});
-	for (const task of Array.isArray(tasks) ? tasks : []) {
-		out[task.id] = (task.runs ?? []).map((run) => ({
-			id: run.id,
-			commandRequestId: run.commandRequestId,
-			status: run.status === "DISPATCHED" ? run.commandRequest?.status ?? run.status : run.status,
-			manual: run.manual,
-			dispatchedAt: run.dispatchedAt,
-			completedAt: run.completedAt,
-		}));
-	}
-	return out;
-}
-
-async function requireScheduledTask(
-	id: string,
-	session: SessionScope,
-) {
-	const task = await getScheduledTaskForSession(id, session);
-	if (!task) throw new NotFoundError(t("backend.scheduled-task.scheduledTaskNotFound"));
-	return task;
-}
-
-export async function getScheduledTask(id: string, session: SessionScope) {
-	const task = await requireScheduledTask(id, session);
-	return (await visibleScheduledTargets([task], session))[0]!;
-}
-
-async function assertScheduledTaskEditAllowed(
-	existing: ScheduledTask,
-	input: UpdateScheduledTaskInput,
-	session: SessionScope,
-) {
-	// A non-owner without command:approve must not take over createdById by changing
-	// serverIds/approvalRequired alone while leaving the original owner's redacted command body intact.
-	const isOwnerOrApprover = canReadCommandBody(
-		session.userId,
-		existing.createdById,
-		sessionHasPermission(session, "command:approve"),
-	);
-	if (changesWhatRuns(existing, input) && !isOwnerOrApprover && input.command === undefined) {
-		throw new ForbiddenError(t("backend.scheduled-task.editUnattendedRequiresApprover"));
-	}
-	// An unattended task (approvalRequired=false) runs, as its creator and with nobody approving each run, what an
-	// approver signed off on. Changing the command or its targets is that same decision, so it takes the same
-	// permission: creating one and switching approval off already do. Without this a member who may only create
-	// requests could rewrite the command of a task an approver set up and have it run unreviewed.
-	if (!existing.approvalRequired && changesWhatRuns(existing, input) && !sessionHasPermission(session, "command:approve")) {
-		throw new ForbiddenError(t("backend.scheduled-task.editUnattendedRequiresApprover"));
-	}
-	if (input.approvalRequired === false && existing.approvalRequired && !sessionHasPermission(session, "command:approve")) {
-		throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
-	}
-	// Resuming, pausing or rescheduling an unattended task decides when it runs unreviewed: the toggle and delete
-	// paths already require command:execute for that, and this path must not be the way around them.
-	const changesSchedule = changesScheduleDefinition(existing, input) || (input.status !== undefined && input.status !== existing.status);
-	if (!existing.approvalRequired && changesSchedule && !sessionHasPermission(session, "command:execute")) {
-		throw new ForbiddenError(t("backend.scheduled-task.manageUnattendedRequiresExecutor"));
-	}
-	const teamId = input.teamId === undefined ? existing.teamId : input.teamId;
-	if (input.teamId !== undefined || input.templateId !== undefined) {
-		await assertTemplateInScope(input.templateId === undefined ? existing.templateId : input.templateId, teamId, session);
-	}
-	const effectiveApprovalRequired = input.approvalRequired ?? existing.approvalRequired;
-	if (!effectiveApprovalRequired && (existing.approvalRequired || changesWhatRuns(existing, input) || input.teamId !== undefined || input.expectedOperatingSystem !== undefined)) assertUnattendedAuthority(session);
-	const needsUnattendedPolicyCheck = !effectiveApprovalRequired && (existing.approvalRequired || changesWhatRuns(existing, input));
-	let scopedServers: ScheduleTarget[] | null = null;
-	if (!effectiveApprovalRequired && (changesSchedule || existing.approvalRequired)) {
-		scopedServers = await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ForbiddenError, needsUnattendedPolicyCheck);
-	} else if (input.serverIds !== undefined || input.teamId !== undefined) {
-		scopedServers = await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ValidationError, needsUnattendedPolicyCheck);
-	} else if (input.command !== undefined && input.command !== existing.command) {
-		scopedServers = await assertScheduledTaskServersInScope(existing.serverIds, session, teamId, ValidationError, needsUnattendedPolicyCheck);
-	}
-	if (needsUnattendedPolicyCheck) {
-		const servers = scopedServers ?? await assertScheduledTaskServersInScope(input.serverIds ?? existing.serverIds, session, teamId, ForbiddenError, true);
-		if (!await allowsUnattendedSchedule(session, input.command ?? existing.command, servers, teamId)) {
-			throw new ForbiddenError(t("backend.scheduled-task.disableApprovalRequiresApprover"));
-		}
-	}
-	if (input.teamId !== undefined && !isGlobalTeamManager(session) && input.teamId !== session.currentTeamId) {
-		throw new ValidationError(t("backend.scheduled-task.teamChangeRequiresManager"));
-	}
 }
 
 export async function updateScheduledTask(
@@ -465,58 +214,6 @@ export async function updateScheduledTask(
 	return getScheduledTask(id, session);
 }
 
-/**
- * One fingerprint per ordered target, from the rows as they are now: what a later dispatch compares the servers
- * against (lockScheduledEndpoints). Only enabled servers of the task's customer can be frozen, and each must be the
- * operating system the task was written for.
- */
-async function freezeScheduledEndpoints(serverIds: string[], teamId: string | null, expectedOperatingSystem: string | null | undefined): Promise<string[]> {
-	const rows = await prisma.server.findMany({
-		where: { id: { in: serverIds }, teamId, enabled: true },
-		select: HOSTED_ENDPOINT_SELECT,
-	});
-	const byId = new Map(rows.map((row) => [row.id, row]));
-	const expectedOs = expectedOperatingSystem?.trim().toUpperCase() || null;
-	return serverIds.map((id) => {
-		const row = byId.get(id);
-		if (!row) throw new ValidationError(t("backend.command.targetsDisabled"));
-		const os = (row.operatingSystem || "LINUX").toUpperCase();
-		if (expectedOs && os !== expectedOs) {
-			throw new ValidationError(t("backend.scheduled-task.osDriftDetected", { serverId: row.id, os, expectedOs }));
-		}
-		return hostedEndpointFingerprint(row);
-	});
-}
-
-function changesScheduleDefinition(
-	existing: { scheduleType: string; cronExpression: string; runAt: Date | null },
-	input: Pick<UpdateScheduledTaskInput, "scheduleType" | "cronExpression" | "runAt">,
-) {
-	if (input.scheduleType !== undefined && input.scheduleType !== existing.scheduleType) return true;
-	if (existing.scheduleType === "CRON") {
-		const normalize = (value: string) => value.trim().replace(/\s+/g, " ");
-		return input.cronExpression !== undefined && normalize(input.cronExpression) !== normalize(existing.cronExpression);
-	}
-	if (input.runAt !== undefined) {
-		const next = input.runAt === null ? null : new Date(input.runAt).getTime();
-		const current = existing.runAt ? existing.runAt.getTime() : null;
-		if (next !== current) return true;
-	}
-	return false;
-}
-
-/** Whether an edit changes what an unattended task runs, or where: the command and its target servers. */
-function changesWhatRuns(
-	existing: { command: string; serverIds: string[] },
-	input: Pick<UpdateScheduledTaskInput, "command" | "serverIds">,
-) {
-	if (input.command !== undefined && input.command !== existing.command) return true;
-	if (input.serverIds === undefined) return false;
-	const next = normalizeServerIds(input.serverIds).sort();
-	const current = [...existing.serverIds].sort();
-	return next.length !== current.length || next.some((serverId, index) => serverId !== current[index]);
-}
-
 export async function deleteScheduledTask(
 	id: string,
 	session: SessionScope,
@@ -540,28 +237,6 @@ export async function deleteScheduledTask(
 		throw new ConflictError(t("backend.scheduled-task.taskChangedRetry"));
 	}
 	return existing;
-}
-
-/**
- * The fields a status change sets. Resuming computes the next run (a ONCE
- * task whose time has passed cannot resume); pausing or disabling clears it.
- * Either way a pending claim belongs to the state before.
- */
-function statusTransitionData(task: {
-	status: "ACTIVE" | "PAUSED" | "DISABLED";
-	scheduleType: string;
-	cronExpression: string;
-	runAt: Date | null;
-}) {
-	if (task.status !== "ACTIVE") return { status: task.status, nextRunAt: null, claimedOccurrenceAt: null };
-	if (task.scheduleType === "ONCE" && (!task.runAt || task.runAt.getTime() <= Date.now())) {
-		throw new BusinessError(t("backend.scheduled-task.completedCannotResume"));
-	}
-	return {
-		status: task.status,
-		nextRunAt: task.scheduleType === "ONCE" ? task.runAt : computeNextRun(task.cronExpression),
-		claimedOccurrenceAt: null,
-	};
 }
 
 export async function toggleScheduledTask(
@@ -595,54 +270,6 @@ export async function toggleScheduledTask(
 		throw new ConflictError(t("backend.scheduled-task.taskChangedRetry"));
 	}
 	return getScheduledTask(id, session);
-}
-
-/**
- * Verify target servers still match `expectedOperatingSystem` (and Agent mode
- * for Windows tasks) before dispatching automatic or manual runs.
- */
-export async function assertScheduledTaskOperatingSystem(task: {
-	serverIds: string[];
-	teamId: string | null;
-	expectedOperatingSystem?: string | null;
-	expectedEndpointFingerprints?: unknown;
-	source?: string;
-	approvalRequired?: boolean;
-}): Promise<void> {
-	const reviewed = reviewedScheduleEndpoints(task);
-	if (task.serverIds.length === 0) return;
-	const expectedOs = task.expectedOperatingSystem?.trim().toUpperCase() || null;
-	const servers = await prisma.server.findMany({
-		where: { id: { in: task.serverIds }, teamId: task.teamId, ...(reviewed && { enabled: true }) },
-		select: HOSTED_ENDPOINT_SELECT,
-	});
-	if (reviewed) {
-		const byId = new Map(servers.map(server => [server.id, server]));
-		if (!task.serverIds.every((id, i) => byId.has(id) && hostedEndpointMatches(reviewed[i]!, byId.get(id)!))) throw hostedEndpointChangedError();
-	}
-	if (servers.length !== new Set(task.serverIds).size) {
-		throw new BusinessError(
-			expectedOs ? t("backend.scheduled-task.osTargetUnavailable", { expectedOs }) : apiCopy("apiCopy.one.or.more.target.servers.were.not.found.or.are.outside.your.te.8f5645a2"),
-		);
-	}
-	const seenOs = new Set<string>();
-	for (const server of servers) {
-		const os = (server.operatingSystem || "LINUX").toUpperCase();
-		seenOs.add(os);
-		if (expectedOs && os !== expectedOs) {
-			throw new BusinessError(
-				t("backend.scheduled-task.osDriftDetected", { serverId: server.id, os, expectedOs }),
-			);
-		}
-		if (os === "WINDOWS" && server.managementMode !== "AGENT") {
-			throw new BusinessError(
-				t("backend.scheduled-task.windowsRequiresAgent", { serverId: server.id }),
-			);
-		}
-	}
-	if (!expectedOs && seenOs.size > 1) {
-		throw new BusinessError(t("backend.ai.automationMixedOs"));
-	}
 }
 
 export async function retryScheduledTask(
@@ -694,205 +321,4 @@ export async function retryScheduledTask(
 		approvalRequired: task.approvalRequired, aiSchedule: task.source === "AI", recordEndpointReceipts: await lockScheduledEndpoints(tx, task),
 	}) }] as const : []));
 	return (await visibleScheduledTargets([dispatchedTask], session))[0]!;
-}
-
-/**
- * The worker's claim on one occurrence: `nextRunAt` holds the lease and
- * `claimedOccurrenceAt` the occurrence. Editing the schedule replaces both.
- */
-export interface ScheduledTaskClaim {
-	definitionVersion?: number;
-	occurrence: Date | null;
-	lease: Date;
-}
-
-/**
- * Record a dispatched occurrence. Given `tx`, it runs inside the transaction that creates the request: a task gone by
- * then rolls that request back instead of leaving it to run without its task. Without `tx` it links a request that
- * already committed (the idempotent recovery path), which a deleted task simply no longer needs.
- */
-export async function recordTaskDispatch(id: string, commandRequestId: string, manual = false, claim?: ScheduledTaskClaim, tx?: Prisma.TransactionClient) {
-	if (!tx) return prisma.$transaction(db => recordDispatch(db, id, commandRequestId, manual, claim, false));
-	return recordDispatch(tx, id, commandRequestId, manual, claim, true);
-}
-
-async function recordDispatch(tx: Prisma.TransactionClient, id: string, commandRequestId: string, manual: boolean, claim: ScheduledTaskClaim | undefined, creating: boolean) {
-	const task = await tx.scheduledTask.findUnique({
-		where: { id },
-		select: { cronExpression: true, scheduleType: true },
-	});
-	if (!task) {
-		if (creating) throw new ScheduledTaskDispatchChangedError(id, "deleted");
-		return null;
-	}
-	const dispatchedAt = new Date();
-	const recorded = await tx.scheduledTaskRun.createMany({
-		data: { scheduledTaskId: id, commandRequestId, manual, dispatchedAt },
-		skipDuplicates: true,
-	});
-	if (recorded.count) {
-		await tx.scheduledTask.update({
-			where: { id },
-			data: {
-				lastRunAt: dispatchedAt,
-				lastResult: t(manual ? "backend.scheduled-task.manualRetryDispatched" : "backend.scheduled-task.dispatched", { id: commandRequestId }),
-				runCount: { increment: 1 },
-			},
-		});
-	}
-	// A predecessor may have linked the request after losing the lease. Only
-	// the current holder advances the occurrence, even if it was already linked.
-	if (!manual && claim) {
-		await tx.scheduledTask.updateMany({
-			where: { id, status: "ACTIVE", nextRunAt: claim.lease, claimedOccurrenceAt: claim.occurrence, definitionVersion: claim.definitionVersion },
-			data: {
-				claimedOccurrenceAt: null,
-				nextRunAt: task.scheduleType === "ONCE" ? null : computeNextRun(task.cronExpression),
-				...(task.scheduleType === "ONCE" ? { status: "DISABLED" as const } : {}),
-			},
-		});
-	}
-	return tx.scheduledTaskRun.findUniqueOrThrow({ where: { commandRequestId } });
-}
-
-const TERMINAL_COMMAND_STATUSES = new Set(["COMPLETED", "FAILED", "REJECTED", "CANCELLED"]);
-
-export async function reconcileScheduledTaskRuns(limit = 500, signal?: AbortSignal) {
-	// Only runs whose request has finished: reading the oldest DISPATCHED
-	// first let 500 requests waiting for approval hide every finished one.
-	const pendingRuns = await prisma.scheduledTaskRun.findMany({
-		where: { status: "DISPATCHED", commandRequest: { status: { in: [...TERMINAL_COMMAND_STATUSES] as CommandRequestStatus[] } } },
-		orderBy: { dispatchedAt: "asc" },
-		take: limit,
-		include: {
-			commandRequest: { select: { status: true } },
-			scheduledTask: { select: { name: true, createdById: true, teamId: true } },
-		},
-	});
-	let reconciled = 0;
-	for (const run of pendingRuns) {
-		signal?.throwIfAborted();
-		const status = run.commandRequest.status;
-		if (!TERMINAL_COMMAND_STATUSES.has(status)) continue;
-		const failed = status !== "COMPLETED";
-		const result = failed
-			? `Execution failed: command request ${run.commandRequestId} ended as ${status}`
-			: `Completed command request ${run.commandRequestId}`;
-		const completedAt = new Date();
-		// The run's outcome and the task's summary commit together: written
-		// one after the other, a failed summary left the run finished and out
-		// of this DISPATCHED scan for good, the task saying "awaiting result".
-		let claimed: boolean;
-		try {
-			claimed = await prisma.$transaction(async (tx) => {
-				const won = await tx.scheduledTaskRun.updateMany({
-					where: { id: run.id, status: "DISPATCHED" },
-					data: { status, result, completedAt },
-				});
-				if (won.count === 0) return false;
-				await tx.scheduledTask.updateMany({
-					where: {
-						id: run.scheduledTaskId,
-						OR: [{ lastRunAt: null }, { lastRunAt: { lte: run.dispatchedAt } }],
-					},
-					data: { lastResult: result },
-				});
-				return true;
-			});
-		} catch (error) {
-			// Rolled back: the run stays DISPATCHED and the next pass retries it.
-			taskLogger.warn("scheduled run outcome could not be recorded; retrying next pass", {
-				runId: run.id,
-				error: error instanceof Error ? error.message : String(error),
-			});
-			continue;
-		}
-		if (!claimed) continue;
-		if (failed && run.scheduledTask.createdById) {
-			const previous = await prisma.scheduledTaskRun.findFirst({
-				where: {
-					scheduledTaskId: run.scheduledTaskId,
-					dispatchedAt: { lt: run.dispatchedAt },
-					completedAt: { not: null },
-					// An expired, never-approved request is not a run that failed.
-					status: { not: SUPERSEDED_RUN_STATUS },
-				},
-				orderBy: { dispatchedAt: "desc" },
-				select: { status: true },
-			});
-			if (previous && previous.status !== "COMPLETED") {
-				notifyTaskConsecutiveFailed(
-					run.scheduledTask.createdById,
-					run.scheduledTask.name,
-					2,
-					result.slice(0, 200),
-					run.scheduledTask.teamId,
-				).catch((err) => taskLogger.warn("notifyTaskConsecutiveFailed failed", { error: err instanceof Error ? err.message : String(err) }));
-			}
-		}
-		reconciled += 1;
-	}
-	return { inspected: pendingRuns.length, reconciled };
-}
-
-/**
- * Structured outcome for {@link recordTaskRun}. The human-readable `result`
- * string is localised and must never be parsed back to detect failure — the
- * old `startsWith("Execution failed")` checks silently stopped matching the
- * moment the copy changed language or wording.
- */
-export type ScheduledTaskRunOutcome = "completed" | "failed" | "skipped";
-
-/**
- * Whether the previous *recorded* run of a task failed, from the structured
- * ScheduledTaskRun.status column (the same source reconcile uses). Returns
- * false when no run row exists — a task that only ever failed at dispatch
- * (no CommandRequest → no run row) cannot have "two consecutive" failures.
- */
-async function wasPreviousRunFailed(taskId: string): Promise<boolean> {
-	const previous = await prisma.scheduledTaskRun.findFirst({
-		where: { scheduledTaskId: taskId, completedAt: { not: null }, status: { not: SUPERSEDED_RUN_STATUS } },
-		orderBy: { dispatchedAt: "desc" },
-		select: { status: true },
-	});
-	if (!previous) return false;
-	return previous.status !== "COMPLETED";
-}
-
-export async function recordTaskRun(
-	id: string,
-	result: string,
-	outcome: ScheduledTaskRunOutcome = "completed",
-	expected?: { nextRunAt: Date | null; claimedOccurrenceAt: Date | null; definitionVersion?: number },
-) {
-	const task = await prisma.scheduledTask.findUnique({
-		where: { id },
-		select: { name: true, cronExpression: true, scheduleType: true, runCount: true, createdById: true, teamId: true },
-	});
-	if (!task) return;
-
-	const data = {
-		lastRunAt: new Date(),
-		lastResult: result,
-		runCount: { increment: 1 },
-		claimedOccurrenceAt: null,
-		nextRunAt: task.scheduleType === "ONCE" ? null : computeNextRun(task.cronExpression),
-		...(task.scheduleType === "ONCE" ? { status: "DISABLED" as const } : {}),
-	};
-	const recorded = expected
-		? await prisma.scheduledTask.updateMany({ where: { id, status: "ACTIVE", ...expected }, data })
-		: await prisma.scheduledTask.update({ where: { id }, data });
-	if ("count" in recorded && !recorded.count) return;
-	// Detect consecutive failures and notify the creator. Failure comes from
-	// the structured `outcome` (current run) + ScheduledTaskRun.status
-	// (previous run) — not from parsing the localised result string.
-	if (outcome === "failed" && task.createdById) {
-		const prevWasFailure = await wasPreviousRunFailed(id);
-		if (prevWasFailure) {
-			// At least 2 consecutive failures (current + previous) — fire alert
-			notifyTaskConsecutiveFailed(task.createdById, task.name, 2, result.slice(0, 200), task.teamId).catch((err) => { taskLogger.warn("notifyTaskConsecutiveFailed failed", { error: err instanceof Error ? err.message : String(err) }); });
-		}
-	}
-
-	return recorded;
 }
