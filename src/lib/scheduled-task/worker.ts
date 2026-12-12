@@ -7,6 +7,7 @@ import { assertRequesterMayExecuteCommand } from "@/lib/auth/command-execution-a
 import { loadJobOwnerSession } from "@/lib/api-token/authorization";
 import { serverTeamWhere } from "@/lib/auth/team-scope";
 import { config } from "@/lib/config/env";
+import { isPrismaInitializationError, prismaErrorCode } from "@/lib/errors/adapters";
 import { AppError, BusinessError } from "@/lib/errors";
 import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
@@ -355,10 +356,9 @@ async function dispatchDueTask(task: {
 export function isTransientDispatchError(error: unknown): boolean {
   if (error instanceof ScheduledLookupError) return true;
   if (error instanceof AppError) return false;
-  const code = (error as { code?: unknown } | null)?.code;
+  const code = prismaErrorCode(error);
   // P1xxx: cannot reach / authenticate to the database; P2024: pool timeout; P2034: transaction conflict.
-  if (typeof code === "string" && (/^P1\d{3}$/.test(code) || code === "P2024" || code === "P2034")) return true;
-  if ((error as { name?: unknown } | null)?.name === "PrismaClientInitializationError") return true;
+  if (code?.startsWith("P1") || code === "P2024" || code === "P2034" || isPrismaInitializationError(error)) return true;
   const message = error instanceof Error ? error.message : String(error);
   return /\b(ECONNREFUSED|ECONNRESET|ETIMEDOUT|EPIPE)\b|Can't reach database server|Connection terminated/i.test(message);
 }

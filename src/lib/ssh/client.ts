@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { StringDecoder } from "node:string_decoder";
 import { BusinessError, ForbiddenError } from "@/lib/errors";
+import { FileSystemError } from "@/lib/errors/adapters";
 import { config as appConfig } from "@/lib/config/env";
 import { isBlockedIpAddress } from "@/lib/security/ip-blocklist";
 import { resolveOutboundAddresses } from "@/lib/security/outbound-dns";
@@ -406,7 +407,7 @@ for entry in entries[:limit]:
 print(json.dumps({'total':len(entries),'entries':out},ensure_ascii=False))`;
     const result = await execAgentOnly(input, pythonCommand(source, [input.remotePath, String(limit)]));
     const listing = JSON.parse(result.stdout) as { total: number; entries: SftpListEntry[] } | null;
-    if (listing === null) throw Object.assign(new Error("No such directory"), { code: "ENOENT" });
+    if (listing === null) throw new FileSystemError("ENOENT", "No such directory");
     return { entries: listing.entries, truncated: listing.total > listing.entries.length };
   }
   return withReusableSshClient(input, client => sftpReaddir(client, input.remotePath, limit, input.signal));
@@ -425,7 +426,7 @@ else:
  print(json.dumps({'mode':m,'size':s.st_size,'type':kind,'modifyTime':int(s.st_mtime*1000),'accessTime':int(s.st_atime*1000)}))`;
     const result = await execAgentOnly(input, pythonCommand(source, [input.remotePath]));
     const entry = JSON.parse(result.stdout) as SftpStatEntry | null;
-    if (entry === null) throw Object.assign(new Error("No such file"), { code: "ENOENT" });
+    if (entry === null) throw new FileSystemError("ENOENT", "No such file");
     return entry;
   }
   return withReusableSshClient(input, async (client) => {
@@ -599,7 +600,7 @@ function sftpMkdir(sftp: SFTPWrapper, remotePath: string, acceptExisting: boolea
         sftp.stat(remotePath, (statErr, stats) => {
           if (!statErr && stats.isDirectory()) {
             if (acceptExisting) resolve();
-            else reject(Object.assign(new Error("Directory already exists"), { code: "EEXIST" }));
+            else reject(new FileSystemError("EEXIST", "Directory already exists"));
           } else {
             reject(mkdirErr); // genuine failure → surface the original error
           }
@@ -731,9 +732,7 @@ except FileExistsError:
  if not stat.S_ISDIR(os.lstat(sys.argv[1]).st_mode): raise
  print("existing-directory")`;
     const result = await execAgentOnly(input, pythonCommand(source, [input.remotePath]));
-    if (result.stdout.trim() === "existing-directory") {
-      throw Object.assign(new Error("Directory already exists"), { code: "EEXIST" });
-    }
+    if (result.stdout.trim() === "existing-directory") throw new FileSystemError("EEXIST", "Directory already exists");
     return;
   }
   await withReusableSshClient(input, async (client) => {
@@ -815,8 +814,8 @@ except OSError as e:
  if e.errno not in (errno.EEXIST, errno.ENOTEMPTY): raise
  print("not-empty")`;
     const result = await execAgentOnly(input, pythonCommand(source, [input.remotePath]));
-    if (result.stdout.trim() === "not-empty") throw Object.assign(new Error("Directory not empty"), { code: "ENOTEMPTY" });
-    if (result.stdout.trim() === "missing") throw Object.assign(new Error("No such file"), { code: "ENOENT" });
+    if (result.stdout.trim() === "not-empty") throw new FileSystemError("ENOTEMPTY", "Directory not empty");
+    if (result.stdout.trim() === "missing") throw new FileSystemError("ENOENT", "No such file");
     return;
   }
   await withReusableSshClient(input, async (client) => {
@@ -828,7 +827,7 @@ except OSError as e:
             if ((err as { code?: number }).code !== 4) return reject(err);
             sftp.readdir(input.remotePath, (readErr, rows) => {
               if (readErr || !rows.some(row => row.filename !== "." && row.filename !== "..")) return reject(err);
-              reject(Object.assign(new Error("Directory not empty"), { code: "ENOTEMPTY" }));
+              reject(new FileSystemError("ENOTEMPTY", "Directory not empty"));
             });
           });
         } else if (input.isDirectory) {

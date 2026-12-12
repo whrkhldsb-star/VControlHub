@@ -9,3 +9,16 @@ export function isHostKeyRejection(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
   return /host denied|host key verification|host verifier/i.test(message);
 }
+
+// compat(remove by 2027-03-31): Older SSH clients and wrappers can drop ssh2's level.
+const untaggedAuthFailures = new Set([
+  "all configured authentication methods failed",
+  "authentication failed",
+  "no ssh key or password",
+]);
+
+export function isSshAuthenticationFailure(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if ("level" in error) return error.level === "client-authentication";
+  return untaggedAuthFailures.has(error.message.toLowerCase());
+}

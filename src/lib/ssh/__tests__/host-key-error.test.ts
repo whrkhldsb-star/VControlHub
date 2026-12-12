@@ -5,7 +5,18 @@ import { describe, expect, it } from "vitest";
 
 import { generateEd25519KeyPair } from "@/test/helpers/ssh-keygen";
 
-import { isHostKeyRejection } from "../host-key-error";
+import { isHostKeyRejection, isSshAuthenticationFailure } from "../host-key-error";
+
+it("uses ssh2's authentication level even if the driver changes its wording", () => {
+  class ClientError extends Error {
+    constructor(readonly level: string, message: string) { super(message); }
+  }
+  expect(isSshAuthenticationFailure(new ClientError("client-authentication", "Rejected"))).toBe(true);
+  expect(isSshAuthenticationFailure(new ClientError("client-socket", "Authentication failed"))).toBe(false);
+  expect(isSshAuthenticationFailure(new Error("All configured authentication methods failed"))).toBe(true);
+  expect(isSshAuthenticationFailure(new Error("No SSH key or password"))).toBe(true);
+  expect(isSshAuthenticationFailure(new Error("connect ECONNRESET"))).toBe(false);
+});
 
 describe("isHostKeyRejection", () => {
   it("recognises what ssh2 actually reports when the host key verifier refuses the server", async () => {

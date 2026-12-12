@@ -21,7 +21,7 @@ import { auditUserAction } from "@/lib/audit/service";
 import { config } from "@/lib/config/env";
 import { decryptServerPassword, decryptSshPrivateKey, decryptSshKeyPassphrase } from "@/lib/ssh/ssh-key-crypto";
 import { createVerifiedSshConfig, resolvePinnedCustomerSshHost } from "@/lib/ssh/client";
-import { isHostKeyRejection } from "@/lib/ssh/host-key-error";
+import { isHostKeyRejection, isSshAuthenticationFailure } from "@/lib/ssh/host-key-error";
 import { closeSocket } from "@/lib/ws/close-socket";
 import { PreAuthLimiter, upgradeClientAddress } from "@/lib/ws/pre-auth-limiter";
 import { getNotificationBus } from "@/lib/ws/notification-bus";
@@ -281,18 +281,14 @@ export function describeTerminalSshError(err: Error, hostKey?: { pinned?: string
 	return say("backend.sshTerminal.connectionError", { message: err.message });
 }
 
-/**
- * Failures a retry cannot fix — the host key is not pinned or changed, the
- * target rejects the stored credentials. The browser then waits for the user
- * instead of reconnecting on its own; network errors stay retryable.
- */
 /** Re-authorization reached a verdict: the account may no longer use this terminal. */
 class TerminalAccessRefused extends Error {
 	constructor() { super("SSH terminal access refused"); }
 }
 
+/** The browser waits for user action on key or credential failures and retries network errors. */
 export function isPermanentTerminalSshError(err: Error): boolean {
-	return isHostKeyRejection(err) || /all configured authentication methods failed|authentication failed/i.test(err.message);
+	return isHostKeyRejection(err) || isSshAuthenticationFailure(err);
 }
 
 // ── WebSocket server ────────────────────────────────────────────────

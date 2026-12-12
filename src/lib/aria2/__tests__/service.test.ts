@@ -81,6 +81,15 @@ describe("aria2 runtime config", () => {
     expect(() => getAria2RuntimeConfig({ ARIA2_RPC_SECRET: "  " })).toThrow("ARIA2_RPC_SECRET is required");
   });
 
+  it("localizes secret configuration failures without trusting unrelated error text", () => {
+    for (const secret of ["", "CHANGE_ME"]) {
+      const failure = vi.fn(() => getAria2RuntimeConfig({ ARIA2_RPC_SECRET: secret }));
+      expect(failure).toThrow("ARIA2_RPC_SECRET");
+      expect(getPublicAria2Error(failure.mock.results[0]?.value, "en")).toContain("secret is not configured");
+    }
+    expect(getPublicAria2Error(new Error("unrelated ARIA2_RPC_SECRET text"), "en")).toContain("Failed to start");
+  });
+
   it.each(["prefix_REPLACE_WITH_random", "change_me_now", "xChAnGe_ThIs!", "DEFAULT_TOKEN", " app_DeFaUlT_ToKeN "])("rejects template secret %s at runtime", secret => {
     for (const NODE_ENV of ["production", "development"] as const) {
       expect(() => getAria2RuntimeConfig({ NODE_ENV, ARIA2_RPC_SECRET: secret })).toThrow("ARIA2_RPC_SECRET contains a placeholder");
@@ -154,8 +163,9 @@ describe("externally managed aria2 daemon", () => {
     // Nothing listens here, so the RPC probe fails fast and the old code path would spawn.
     process.env.ARIA2_RPC_PORT = "1";
     process.env.ARIA2_RPC_SECRET = "unit-test-secret";
-    await expect(ensureAria2Daemon()).rejects.toThrow(ARIA2_MANAGED_DAEMON_UNREACHABLE);
+    const failure = await ensureAria2Daemon().catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: "ARIA2_MANAGED_EXTERNALLY", message: ARIA2_MANAGED_DAEMON_UNREACHABLE });
     expect(spawnMock).not.toHaveBeenCalled();
-    expect(getPublicAria2Error(new Error(ARIA2_MANAGED_DAEMON_UNREACHABLE), "en")).toContain("systemctl start <prefix>-aria2.service");
+    expect(getPublicAria2Error(failure, "en")).toContain("systemctl start <prefix>-aria2.service");
   });
 });

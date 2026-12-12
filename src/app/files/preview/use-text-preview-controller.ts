@@ -11,6 +11,7 @@ import {
 } from "react";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { isAbortError } from "@/lib/errors/adapters";
 import {
   buildLineDiff,
   getLangFromName,
@@ -253,9 +254,7 @@ export function useTextPreviewController(options: {
           setDraftVersion(nextDraftVersion);
         }
       } catch (err) {
-        // An aborted request is this effect's own cleanup, not a user-visible
-        // error — the replacement load will set the real state.
-        if (!cancelled && !(err instanceof DOMException && err.name === "AbortError")) {
+        if (!cancelled && !isAbortError(err)) {
           setState({
             loading: false,
             content: null,

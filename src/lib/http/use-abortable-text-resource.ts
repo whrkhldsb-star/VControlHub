@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { isAbortError } from "@/lib/errors/adapters";
 
 import { apiRequest } from "./api-client";
 import { readRefusal } from "./error-message";
@@ -79,7 +80,7 @@ export function useAbortableTextResource({
       setContent(next.text);
       setTruncated(next.truncated);
     } catch (cause) {
-      if (cause instanceof Error && cause.name === "AbortError") return;
+      if (isAbortError(cause)) return;
       if (requestId !== requestRef.current) return;
       setContent(null);
       setError(getErrorMessageRef.current(cause));

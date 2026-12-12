@@ -14,6 +14,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 import { BusinessError, ValidationError } from "@/lib/errors";
+import { FileSystemError } from "@/lib/errors/adapters";
 import { createLogger } from "@/lib/logging";
 import type { SshEndpointIdentity } from "@/lib/ssh/server-connection-select";
 import { execRemoteCommand } from "@/lib/ssh/client";
@@ -228,9 +229,7 @@ async function runLocalCommand(
       stderr?: string;
       message?: string;
     };
-    if (err.code === "ENOENT") {
-      throw Object.assign(new Error("docker CLI not found"), { code: "ENOENT" });
-    }
+    if (err.code === "ENOENT") throw new FileSystemError("ENOENT", "docker CLI not found");
     return {
       stdout: String(err.stdout ?? ""),
       stderr: String(err.stderr ?? err.message ?? "command failed"),

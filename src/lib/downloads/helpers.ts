@@ -8,6 +8,7 @@ import type { Prisma } from "@prisma/client";
 import { type Aria2Status, computeProgress } from "@/lib/aria2/service";
 import { formatBytes, formatBytesPerSecond } from "@/lib/format/bytes";
 import { ValidationError } from "@/lib/errors";
+import { isSshAuthenticationFailure } from "@/lib/ssh/host-key-error";
 import { resolveDownloadTargetPath } from "@/lib/downloads/target-path";
 import { toRemoteChildPath } from "@/lib/downloads/remote-command";
 import path from "path";
@@ -140,7 +141,7 @@ export function buildProgressText(st: Aria2Status): string {
 /* ── Error message sanitization ────────────────────────── */
 
 export function getPublicDownloadError(error: unknown): string {
- if (error instanceof Error && error.message.includes("No SSH key or password")) {
+ if (isSshAuthenticationFailure(error)) {
   return t("backend.downloads.error.noCredentials");
  }
  return t("backend.downloads.error.executionFailed");

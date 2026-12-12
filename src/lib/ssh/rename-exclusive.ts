@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { ConflictError } from "@/lib/errors";
+import { FileSystemError } from "@/lib/errors/adapters";
 import { t } from "@/lib/i18n/service-translations";
 
 /** Node's fs.rename replaces existing destinations. Request the native exclusive flag. */
@@ -35,7 +36,7 @@ export async function renameLocalExclusive(from: string, to: string) {
     const failure = error as NodeJS.ErrnoException & { stderr?: string };
     if (failure.code === "ENOENT" || /FileExistsError|already exists|Exclusive rename unavailable/i.test(failure.stderr ?? ""))
       throw new ConflictError(t("backend.storage.recycledDirectoryConflict"));
-    if (/FileNotFoundError/.test(failure.stderr ?? "")) throw Object.assign(new Error("Source does not exist"), { code: "ENOENT" });
+    if (/FileNotFoundError/.test(failure.stderr ?? "")) throw new FileSystemError("ENOENT", "Source does not exist");
     throw error;
   }
 }

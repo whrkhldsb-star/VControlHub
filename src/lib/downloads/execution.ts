@@ -20,6 +20,7 @@ import { createLogger, logError } from "@/lib/logging";
 const notifyLogger = createLogger("downloads-notify");
 import { notifyDownloadResult } from "@/lib/notification/service";
 import {
+ Aria2GidNotFoundError,
  ensureAria2Daemon,
  addUri, changeOption, tellStatus,
  removeDownload,
@@ -65,8 +66,6 @@ import type { DownloadSourceResolution } from "@/lib/downloads/source-url";
 import { randomBytes, createHash } from "node:crypto";
 import { relayState, relayMetadataGid, relayPauseDeadline, hashTransferFile, parseTransferManifest, type TransferManifest } from "./transfer-manifest";
 import { pinHttpSourceForAria2, resolveDownloadRedirects } from "@/lib/downloads/redirect-chain";
-
-
 
 async function loadDownloadTeamId(taskId: string): Promise<string | null> {
   const row = await prisma.downloadTask.findUnique({
@@ -177,7 +176,7 @@ export async function executeAria2RelayDownload(
    await ensureAria2Daemon();
    try { await tellStatus(reservedGid, ["gid"]); }
    catch (error) {
-    if (!(error instanceof Error && /GID .* is not found/i.test(error.message))) throw new RelayLaunchUnconfirmed();
+    if (!(error instanceof Aria2GidNotFoundError)) throw new RelayLaunchUnconfirmed();
     start = true;
    }
   }

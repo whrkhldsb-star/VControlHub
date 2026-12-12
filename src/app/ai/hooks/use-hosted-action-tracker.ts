@@ -16,6 +16,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { isAbortError } from "@/lib/errors/adapters";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -227,7 +228,7 @@ export function useHostedActionTracker({
           onSettledRef.current?.({ ...action, status: live.action.status, live, phase: "settled" });
         }
       } catch (error) {
-        if (stopped || (error instanceof DOMException && error.name === "AbortError")) return;
+        if (stopped || isAbortError(error)) return;
         // Gone, or not this account's: stop following it.
         const gone = error instanceof ApiError && (error.status === 404 || error.status === 403);
         const count = (failures.get(action.actionId) ?? 0) + 1;

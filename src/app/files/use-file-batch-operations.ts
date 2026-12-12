@@ -18,6 +18,7 @@ import { useCallback, useEffect, useRef, type TransitionStartFunction } from "re
 import type { useRouter } from "next/navigation";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { isAbortError } from "@/lib/errors/adapters";
 import type { FileProp } from "./file-entry-utils";
 import { defaultArchiveName } from "./file-list-model";
 import type {
@@ -141,7 +142,7 @@ export function useBatchCompress(input: UseBatchCompressInput) {
         }
         clearSelection();
       } catch (error) {
-        if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) {
+        if (controller.signal.aborted || isAbortError(error)) {
           // Only clear UI if this abort still owns the active controller —
           // a superseding compress already set batchAction/progress itself.
           if (abortRef.current === controller) {

@@ -46,6 +46,17 @@ export type RunBackupCommandResult = {
 
 const STDERR_KEEP_BYTES = 64 * 1024;
 
+class BackupCommandError extends Error {
+  readonly code: number | NodeJS.Signals | null;
+  readonly killed: boolean;
+
+  constructor(file: string, args: string[], code: number | null, signal: NodeJS.Signals | null, readonly stderr: string) {
+    super(`Command failed: ${file} ${args.join(" ")}\n${stderr}`.trim());
+    this.code = code ?? signal;
+    this.killed = signal !== null;
+  }
+}
+
 function runDiscardingStdout(file: string, args: string[], options: RunBackupCommandOptions): Promise<RunBackupCommandResult> {
   return new Promise((resolve, reject) => {
     const child = spawn(file, args, {
@@ -62,7 +73,7 @@ function runDiscardingStdout(file: string, args: string[], options: RunBackupCom
     child.once("error", reject);
     child.once("close", (code, signal) => {
       if (code === 0) resolve({ stdout: "", stderr });
-      else reject(Object.assign(new Error(`Command failed: ${file} ${args.join(" ")}\n${stderr}`.trim()), { code: code ?? signal, stderr, killed: signal !== null }));
+      else reject(new BackupCommandError(file, args, code, signal, stderr));
     });
   });
 }

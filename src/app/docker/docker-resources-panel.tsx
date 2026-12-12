@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { isAbortError } from "@/lib/errors/adapters";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { ActionButton } from "@/components/action-button";
@@ -109,8 +110,7 @@ function HostResources({ serverId, serverLabel }: HostProps) {
       );
     } catch (err) {
       if (gen !== fetchGenRef.current) return;
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      if (err instanceof Error && err.name === "AbortError") return;
+      if (isAbortError(err)) return;
       setError(
         getErrorMessage(err, t("dockerResources.error.load")),
       );

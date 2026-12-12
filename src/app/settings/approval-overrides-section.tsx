@@ -23,6 +23,7 @@ import { AlertTriangle, Pencil, Plus, RefreshCw, Trash2, X } from "@/components/
 import { Badge, Notice } from "@/components/ui-primitives";
 import { csrfFetch } from "@/lib/auth/csrf-client";
 import {
+  APPROVAL_OVERRIDE_CONFLICT,
   overrideRelaxes,
   POLICY_TAG_REGEX,
   type ApprovalPolicyMode,
@@ -31,7 +32,7 @@ import {
   type OverrideField,
 } from "@/lib/command/approval-policy";
 import { ApiError } from "@/lib/http/api-client-error";
-import { getErrorMessage } from "@/lib/http/error-message";
+import { getErrorMessage, refusalSentence } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { UI_INPUT } from "@/lib/ui/classes";
 import { cn } from "@/lib/ui/cn";
@@ -364,14 +365,12 @@ export function ApprovalOverridesSection({ serverOptions = [] }: { serverOptions
       setConflict(false);
       reload();
     } catch (error) {
-      // A 409 is either another rule on the scope this one would take (create or edit), or — for an edit — a
-      // newer version of this rule saved since the form opened.
-      const scopeTaken = error instanceof ApiError && error.status === 409 && error.message === "scope_exists";
-      if (error instanceof ApiError && error.status === 409 && draft.id && !scopeTaken) {
+      const conflict = error instanceof ApiError && error.status === 409;
+      if (conflict && draft.id && refusalSentence(error.body) !== APPROVAL_OVERRIDE_CONFLICT.scope) {
         // Someone saved this rule since the form opened: keep the draft and show what they saved beside it.
         setConflictRuleId(draft.id);
         reload();
-      } else if (error instanceof ApiError && error.status === 409) {
+      } else if (conflict) {
         setFormError(t("settingsPage.approvalOverrides.error.scopeExists"));
       } else {
         setFormError(getErrorMessage(error, t("settingsPage.approvalOverrides.saveFailed")));

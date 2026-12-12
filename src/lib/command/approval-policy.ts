@@ -109,15 +109,13 @@ export type ScopedPolicyResolution = {
   perTarget: ResolvedTargetPolicy[];
 };
 
-export function buildApprovalOverrideScopeKey(
-  teamId: string | null,
-  serverTag: string | null,
-): string {
+/** Both 409s carry CONFLICT. The wire message holds the specific machine token. */
+export const APPROVAL_OVERRIDE_CONFLICT = { scope: "scope_exists", version: "version_conflict" } as const;
+
+export function buildApprovalOverrideScopeKey(teamId: string | null, serverTag: string | null): string {
   const cleanTeam = teamId?.trim() || null;
   const cleanTag = serverTag ? normalizePolicyTag(serverTag) : null;
-  if (!cleanTeam && !cleanTag) {
-    throw new Error("Approval policy override requires at least teamId or serverTag");
-  }
+  if (!cleanTeam && !cleanTag) throw new Error("Approval policy override requires at least teamId or serverTag");
   if (cleanTeam && cleanTag) return `team:${cleanTeam}|tag:${cleanTag}`;
   if (cleanTeam) return `team:${cleanTeam}`;
   return `tag:${cleanTag!}`;

@@ -28,7 +28,8 @@ vi.mock("@/lib/job/service", () => ({
   heartbeatJob: mocks.heartbeatJob,
   pruneCompletedJobsByType: mocks.pruneCompletedJobsByType,
 }));
-vi.mock("@/lib/job/heartbeat-runner", () => ({
+vi.mock("@/lib/job/heartbeat-runner", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/job/heartbeat-runner")>(),
   runWithLeaseHeartbeat: vi.fn(async ({ run }: { run: (signal: AbortSignal) => Promise<unknown> }) => run(new AbortController().signal)),
 }));
 vi.mock("@/lib/logging", () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }));
@@ -37,6 +38,7 @@ vi.mock("../trigger-service", () => ({
   dispatchDueCronPlaybooks: mocks.dispatchDueCronPlaybooks,
 }));
 
+import { LeaseLostError } from "@/lib/job/heartbeat-runner";
 import {
   PLAYBOOK_TRIGGER_TICK_JOB_TYPE,
   runPlaybookTriggerTickJobWorkerOnce,
@@ -84,6 +86,14 @@ describe("Playbook Cron trigger worker", () => {
     await expect(runPlaybookTriggerTickJobWorkerOnce("test")).resolves.toBe(true);
     expect(mocks.initializeUnscheduledCronPlaybooks).not.toHaveBeenCalled();
     expect(mocks.dispatchDueCronPlaybooks).not.toHaveBeenCalled();
+    expect(mocks.completeJob).not.toHaveBeenCalled();
+  });
+
+  it("leaves a reclaimed tick to its new worker when dispatch loses the lease", async () => {
+    mocks.dispatchDueCronPlaybooks.mockRejectedValueOnce(new LeaseLostError("tick-1"));
+
+    await expect(runPlaybookTriggerTickJobWorkerOnce("test")).resolves.toBe(true);
+    expect(mocks.failJob).not.toHaveBeenCalled();
     expect(mocks.completeJob).not.toHaveBeenCalled();
   });
 

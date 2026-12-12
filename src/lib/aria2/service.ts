@@ -3,6 +3,7 @@ import { access, constants } from "fs/promises";
 import path from "path";
 import { isIPv6 } from "node:net";
 import { randomUUID } from "node:crypto";
+import { FileSystemError } from "@/lib/errors/adapters";
 import { findExecutable, IS_WINDOWS } from "@/lib/runtime/platform-paths";
 import { isValidTcpPort } from "@/lib/runtime/listen-port";
 import {
@@ -10,8 +11,16 @@ import {
 	isMissingAria2BinaryError,
 	spawnAria2Detached,
 } from "@/lib/aria2/command-runner";
-import { postAria2Rpc } from "@/lib/aria2/provider-http";
+import { Aria2GidNotFoundError, postAria2Rpc } from "@/lib/aria2/provider-http";
 import { t, type Locale } from "@/lib/i18n/service-translations";
+
+export { Aria2GidNotFoundError };
+
+class Aria2DaemonError extends Error {
+	constructor(readonly code: "ARIA2_RPC_SECRET" | "ARIA2_MANAGED_EXTERNALLY", message: string) {
+		super(message);
+	}
+}
 
 /* ── Aria2 RPC Configuration ──────────────────────────────── */
 
@@ -37,9 +46,9 @@ export function getAria2RuntimeConfig(env: Partial<NodeJS.ProcessEnv> = process.
 	}
 
 	const rpcSecret = env.ARIA2_RPC_SECRET?.trim();
-	if (!rpcSecret) throw new Error("ARIA2_RPC_SECRET is required");
+	if (!rpcSecret) throw new Aria2DaemonError("ARIA2_RPC_SECRET", "ARIA2_RPC_SECRET is required");
 	if (/REPLACE_WITH|CHANGE_ME|CHANGE_THIS|(?:^|_)default_token$/i.test(rpcSecret)) {
-		throw new Error("ARIA2_RPC_SECRET contains a placeholder");
+		throw new Aria2DaemonError("ARIA2_RPC_SECRET", "ARIA2_RPC_SECRET contains a placeholder");
 	}
 
 	const appDir = env.APP_DIR?.trim() || process.cwd();
@@ -91,16 +100,11 @@ export function buildAria2SpawnArgs(confPath: string): string[] {
 
 
 export function getPublicAria2Error(error: unknown, locale: Locale = "zh"): string {
-	if (error instanceof Error) {
-		if (isMissingAria2BinaryError(error)) {
-			return getMissingAria2BinaryMessage(locale);
-		}
-		if (error.message.includes("ARIA2_RPC_SECRET")) {
-			return t("backend.aria2.rpcSecretMissing", locale);
-		}
-		if (error.message.includes("ARIA2_MANAGED_EXTERNALLY")) {
-			return t("backend.aria2.managedDaemonUnreachable", locale);
-		}
+	if (error instanceof Error && isMissingAria2BinaryError(error)) return getMissingAria2BinaryMessage(locale);
+	if (error instanceof Aria2DaemonError) {
+		return error.code === "ARIA2_RPC_SECRET"
+			? t("backend.aria2.rpcSecretMissing", locale)
+			: t("backend.aria2.managedDaemonUnreachable", locale);
 	}
 	return t("backend.aria2.startFailed", locale);
 }
@@ -221,7 +225,7 @@ export async function ensureAria2Daemon(): Promise<void> {
 	}
 
 	if (isAria2ManagedExternally()) {
-		throw new Error(ARIA2_MANAGED_DAEMON_UNREACHABLE);
+		throw new Aria2DaemonError("ARIA2_MANAGED_EXTERNALLY", ARIA2_MANAGED_DAEMON_UNREACHABLE);
 	}
 
 	const config = getAria2RuntimeConfig();
@@ -261,11 +265,7 @@ export async function ensureAria2Daemon(): Promise<void> {
 			}
 		}
 	}
-	if (!aria2Bin) {
-		// Keep the historical error shape so isMissingAria2BinaryError() maps it
-		// to the actionable "aria2c not installed" message.
-		throw Object.assign(new Error("spawn aria2c ENOENT"), { code: "ENOENT" });
-	}
+	if (!aria2Bin) throw new FileSystemError("ENOENT", "spawn aria2c ENOENT");
 
 	const owner = await launcherIdentity(process.pid);
 	const launchConf = path.join(config.rpcDir, `.aria2.launch.${process.pid}.${owner ? owner + "." : ""}${randomUUID()}.conf`);
@@ -325,7 +325,7 @@ export async function forgetDownload(gid: string, visited = new Set<string>()) {
 		if (["active", "waiting", "paused"].includes(status.status)) await removeDownload(gid, true);
 		await rpcCall("aria2.removeDownloadResult", [gid]);
 	} catch (error) {
-		if (!(error instanceof Error && /GID .* is not found/i.test(error.message))) throw error;
+		if (!(error instanceof Aria2GidNotFoundError)) throw error;
 	}
 }
 

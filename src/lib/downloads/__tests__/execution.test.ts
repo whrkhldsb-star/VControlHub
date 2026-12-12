@@ -29,7 +29,10 @@ vi.mock("@/lib/downloads/redirect-chain", () => ({
   resolveDownloadRedirects: vi.fn(async (url: string) => ({ ok: true, url })),
   pinHttpSourceForAria2: vi.fn((url: string) => ({ uri: url, options: {} })),
 }));
-vi.mock("@/lib/aria2/service", () => aria2);
+vi.mock("@/lib/aria2/service", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/aria2/service")>(),
+  ...aria2,
+}));
 
 const ssh = {
   execRemoteCommand: vi.fn(async () => ({ stdout: "4321", exitCode: 0 })),
@@ -71,6 +74,7 @@ vi.mock("@/lib/downloads/helpers", async (importOriginal) => ({
 }));
 
 const { executeAria2RelayDownload, executeDirectDownload } = await import("../execution");
+const { Aria2GidNotFoundError } = await import("@/lib/aria2/service");
 const { directEndpointIdentity } = await import("../direct-identity");
 const { resolveDownloadRedirects } = await import("@/lib/downloads/redirect-chain");
 const { buildDirectDownloadCommand } = await import("@/lib/downloads/remote-command");
@@ -169,11 +173,24 @@ describe("executeAria2RelayDownload claim ordering", () => {
     prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });
     prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ teamId: "team-1" })
       .mockResolvedValue({ status: "RUNNING", aria2Gid: gid, transferManifest: { phase: "reserved" } });
-    aria2.tellStatus.mockRejectedValueOnce(new Error(`GID ${gid} is not found`));
+    aria2.tellStatus.mockRejectedValueOnce(new Aria2GidNotFoundError("Missing transfer"));
     const run = executeAria2RelayDownload("reserved", server, ["https://fixture.invalid/file"], "/target");
     await vi.advanceTimersByTimeAsync(5000);
     await run;
     expect(aria2.addUri).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ gid }));
+  });
+
+  it("keeps a reserved GID pending when a transport error quotes a missing transfer", async () => {
+    const gid = "0123456789abcdef";
+    prismaMock.downloadTask.updateMany.mockResolvedValueOnce({ count: 0 });
+    prismaMock.downloadTask.findUnique.mockResolvedValueOnce({ teamId: "team-1" })
+      .mockResolvedValue({ status: "RUNNING", aria2Gid: gid, transferManifest: { phase: "reserved" } });
+    aria2.tellStatus.mockRejectedValueOnce(new Error(`GID ${gid} is not found`));
+
+    await expect(executeAria2RelayDownload("reserved", server, ["https://fixture.invalid/file"], "/target"))
+      .rejects.toThrow("Aria2 launch acknowledgement unavailable");
+    expect(aria2.addUri).not.toHaveBeenCalled();
+    expect(prismaMock.downloadTask.updateMany).toHaveBeenCalledOnce();
   });
 
   it("leaves the transfer with its next owner if a polling RPC fails after lease loss", async () => {

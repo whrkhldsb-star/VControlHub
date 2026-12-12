@@ -93,7 +93,7 @@
     "cycles.mutualPairs": {
       "title": "src/lib domain pairs that import each other",
       "gate": "set",
-      "value": 43,
+      "value": 41,
       "items": {
         "ai <-> audit": 1,
         "ai <-> command": 1,
@@ -114,7 +114,6 @@
         "command <-> notification": 1,
         "command <-> scheduled-task": 1,
         "command <-> server": 1,
-        "downloads <-> job": 1,
         "errors <-> http": 1,
         "files <-> storage": 1,
         "health <-> monitoring": 1,
@@ -124,7 +123,6 @@
         "http <-> rate-limit": 1,
         "image-bed <-> storage": 1,
         "itsm <-> ticket": 1,
-        "job <-> playbook": 1,
         "job <-> quick-service": 1,
         "media <-> storage": 1,
         "notification <-> settings": 1,
@@ -143,11 +141,8 @@
     "cycles.staticRuntimeFileCycles": {
       "title": "src/lib files in static runtime import cycles",
       "gate": "set",
-      "value": 7,
-      "items": {
-        "src/lib/job/service-maintenance.ts | src/lib/job/service.ts | src/lib/playbook/run-queue.ts | src/lib/playbook/service.ts": 4,
-        "src/lib/settings/bindings.ts | src/lib/settings/service.ts | src/lib/storage/offsite/schema.ts": 3
-      }
+      "value": 0,
+      "items": {}
     },
     "layers.foundationBackEdges": {
       "title": "foundation -> higher-layer domain edges (files per edge)",
@@ -158,7 +153,7 @@
     "layers.platformBackEdges": {
       "title": "platform -> domain or composition edges (files per edge)",
       "gate": "capped",
-      "value": 18,
+      "value": 16,
       "items": {
         "audit -> ai": 1,
         "audit -> command": 1,
@@ -169,9 +164,7 @@
         "auth -> server": 1,
         "auth -> storage": 1,
         "auth -> user": 2,
-        "job -> downloads": 1,
-        "job -> playbook": 1,
-        "job -> quick-service": 2,
+        "job -> quick-service": 1,
         "job -> ws": 2,
         "notification -> api-token": 1,
         "notification -> command": 1,
@@ -334,14 +327,8 @@
     "errors.objectAssignCode": {
       "title": "Object.assign(new Error(...), ...) calls",
       "gate": "total",
-      "value": 14,
+      "value": 2,
       "items": {
-        "src/app/api/media/[id]/stream/route.ts": 1,
-        "src/lib/aria2/service.ts": 1,
-        "src/lib/backup/command-runner.ts": 1,
-        "src/lib/docker/compose-projects.ts": 1,
-        "src/lib/ssh/client.ts": 7,
-        "src/lib/ssh/rename-exclusive.ts": 1,
         "src/lib/storage/agent-file-client.ts": 1,
         "src/lib/storage/agent-file-queue.ts": 1
       }
@@ -349,33 +336,17 @@
     "errors.errorNameChecks": {
       "title": "name comparisons with literal error names",
       "gate": "total",
-      "value": 16,
+      "value": 1,
       "items": {
-        "src/app/ai/hooks/use-ai-chat-stream.ts": 1,
-        "src/app/ai/hooks/use-hosted-action-tracker.ts": 1,
-        "src/app/docker/docker-resources-panel.tsx": 2,
-        "src/app/files/preview/use-text-preview-controller.ts": 1,
-        "src/app/files/unified-file-search.tsx": 1,
-        "src/app/files/use-file-batch-operations.ts": 1,
-        "src/app/files/use-file-browser-listing.ts": 1,
-        "src/components/global-search.tsx": 1,
-        "src/lib/errors.ts": 1,
-        "src/lib/health/service-alerts.ts": 1,
-        "src/lib/http/error-message.ts": 2,
-        "src/lib/http/use-abortable-text-resource.ts": 1,
-        "src/lib/playbook/trigger-worker.ts": 1,
-        "src/lib/scheduled-task/worker.ts": 1
+        "src/lib/errors.ts": 1
       }
     },
     "errors.errorMessageExact": {
       "title": "exact message comparisons with string literals",
       "gate": "total",
-      "value": 8,
+      "value": 5,
       "items": {
         "src/app/operation-tasks/job-events-dialog.tsx": 4,
-        "src/app/settings/approval-overrides-section.tsx": 1,
-        "src/components/storage/storage-upload-queue.ts": 1,
-        "src/lib/concurrency/advisory-lock.ts": 1,
         "src/lib/storage/thumbnail-response.ts": 1
       }
     },
@@ -387,7 +358,7 @@
         "src/app/ai/ai-client.tsx": 907,
         "src/app/ai/ai-hosted-action-utils.ts": 525,
         "src/app/ai/ai-message-list.tsx": 666,
-        "src/app/ai/hooks/use-ai-chat-stream.ts": 795,
+        "src/app/ai/hooks/use-ai-chat-stream.ts": 793,
         "src/app/alert-rules/create-rule-form.tsx": 516,
         "src/app/api/docs/openapi/route.ts": 544,
         "src/app/api/share/[token]/route.ts": 689,
@@ -397,7 +368,7 @@
         "src/app/files/file-actions.tsx": 636,
         "src/app/files/file-list-client.tsx": 719,
         "src/app/files/files-browser-spa.tsx": 608,
-        "src/app/files/preview/use-text-preview-controller.ts": 637,
+        "src/app/files/preview/use-text-preview-controller.ts": 636,
         "src/app/image-bed/use-image-bed-actions.ts": 520,
         "src/app/knowledge/knowledge-client.tsx": 776,
         "src/app/operation-tasks/operation-task-list-client.tsx": 811,
@@ -409,7 +380,7 @@
         "src/app/scheduled-tasks/scheduled-task-list-client.tsx": 738,
         "src/app/servers/actions.ts": 849,
         "src/app/servers/vps-backup-section.tsx": 707,
-        "src/app/settings/approval-overrides-section.tsx": 866,
+        "src/app/settings/approval-overrides-section.tsx": 865,
         "src/app/settings/settings-client.tsx": 575,
         "src/app/settings/system-config-section.tsx": 651,
         "src/app/status/board-nodes.tsx": 634,
@@ -417,7 +388,7 @@
         "src/app/traffic/traffic-page-client.tsx": 533,
         "src/app/users/users-client.tsx": 689,
         "src/components/audit-chain-drawer.tsx": 554,
-        "src/components/global-search.tsx": 519,
+        "src/components/global-search.tsx": 518,
         "src/components/page-shell.tsx": 664,
         "src/components/remote-desktop-panel.tsx": 1087,
         "src/components/ssh-terminal-manager.tsx": 592,
@@ -444,8 +415,8 @@
         "src/lib/backup/migration-package.ts": 693,
         "src/lib/backup/service-runtime.ts": 589,
         "src/lib/backup/vps-backup-service.ts": 923,
-        "src/lib/command/approval-policy-overrides-service.ts": 611,
-        "src/lib/command/approval-policy.ts": 607,
+        "src/lib/command/approval-policy-overrides-service.ts": 608,
+        "src/lib/command/approval-policy.ts": 605,
         "src/lib/command/risk-classifier.ts": 1381,
         "src/lib/command/sensitive-paths.ts": 702,
         "src/lib/command/service-execution.ts": 1091,
@@ -454,9 +425,9 @@
         "src/lib/cost/cloud-billing/adapters.ts": 502,
         "src/lib/cost/cloud-billing/service.ts": 587,
         "src/lib/deployment/service.ts": 1056,
-        "src/lib/docker/compose-projects.ts": 759,
+        "src/lib/docker/compose-projects.ts": 758,
         "src/lib/downloads/execution-worker.ts": 609,
-        "src/lib/downloads/execution.ts": 834,
+        "src/lib/downloads/execution.ts": 833,
         "src/lib/files/content-search.ts": 597,
         "src/lib/files/copy-operation.ts": 707,
         "src/lib/itsm/adapters.ts": 540,
@@ -479,14 +450,14 @@
         "src/lib/server/service-internals.ts": 571,
         "src/lib/server/service-profiles.ts": 1015,
         "src/lib/share-link/service.ts": 1105,
-        "src/lib/ssh/client.ts": 1206,
+        "src/lib/ssh/client.ts": 1205,
         "src/lib/ssh/sftp-service.ts": 523,
-        "src/lib/storage/access-control.ts": 559,
-        "src/lib/storage/file-content.ts": 709,
-        "src/lib/storage/file-versions.ts": 643,
-        "src/lib/storage/fs-backend.ts": 504,
+        "src/lib/storage/access-control.ts": 555,
+        "src/lib/storage/file-content.ts": 706,
+        "src/lib/storage/file-versions.ts": 623,
+        "src/lib/storage/fs-backend.ts": 501,
         "src/lib/storage/offsite/s3-client.ts": 591,
-        "src/lib/storage/service-entries.ts": 660,
+        "src/lib/storage/service-entries.ts": 628,
         "src/lib/storage/service-nodes.ts": 730,
         "src/lib/storage/sftp-sync.ts": 552,
         "src/lib/storage/thumbnail-response.ts": 514,
@@ -499,7 +470,7 @@
         "src/lib/upload/service.ts": 672,
         "src/lib/webdav/handler.ts": 1249,
         "src/lib/ws/notification-ws.ts": 603,
-        "src/ssh-ws-proxy.ts": 1517
+        "src/ssh-ws-proxy.ts": 1513
       }
     },
     "dup.helperDefinitions": {
@@ -533,7 +504,7 @@
     "legacy.storageDriverBranches": {
       "title": "storage driver comparisons outside src/lib/storage/drivers/",
       "gate": "total",
-      "value": 357,
+      "value": 355,
       "items": {
         "src/app/api/downloads/route-post.ts": 5,
         "src/app/api/files/archive-list/route.ts": 1,
@@ -592,7 +563,6 @@
         "src/lib/server/transfer.ts": 3,
         "src/lib/share-link/service.ts": 7,
         "src/lib/ssh/server-target.ts": 1,
-        "src/lib/storage/access-control.ts": 1,
         "src/lib/storage/agent-file-client.ts": 1,
         "src/lib/storage/archive-access.ts": 2,
         "src/lib/storage/copy-rollback.ts": 6,
@@ -604,7 +574,7 @@
         "src/lib/storage/path-utils.ts": 2,
         "src/lib/storage/recursive-index.ts": 4,
         "src/lib/storage/recycled-backing.ts": 5,
-        "src/lib/storage/resumable-upload.ts": 7,
+        "src/lib/storage/resumable-upload.ts": 6,
         "src/lib/storage/schema.ts": 5,
         "src/lib/storage/service-direct-access.ts": 7,
         "src/lib/storage/service-editable.ts": 1,
@@ -762,15 +732,10 @@
     "legacy.errorMessageMatching": {
       "title": "error.message string matching (use error classes/codes)",
       "gate": "total",
-      "value": 9,
+      "value": 2,
       "items": {
-        "src/lib/aria2/command-runner.ts": 1,
-        "src/lib/aria2/service.ts": 3,
-        "src/lib/downloads/execution.ts": 1,
-        "src/lib/downloads/helpers.ts": 1,
         "src/lib/storage/file-content.ts": 1,
-        "src/lib/storage/fs-backend.ts": 1,
-        "src/ssh-ws-proxy.ts": 1
+        "src/lib/storage/fs-backend.ts": 1
       }
     },
     "legacy.useServerModules": {

@@ -1,4 +1,5 @@
-import { isForbiddenErrorLike } from "@/lib/errors";
+import { ZodError } from "zod";
+import { isAuthorizationError, isPrismaError } from "@/lib/errors/adapters";
 import { ambientCopyLocale, ambientSchemaSentence } from "@/lib/i18n/ambient-locale";
 
 /**
@@ -13,7 +14,7 @@ import { ambientCopyLocale, ambientSchemaSentence } from "@/lib/i18n/ambient-loc
  * message (see isServerRedaction).
  */
 export function getErrorMessage(error: unknown, fallback: string): string {
-	if (isDatabaseError(error) || isServerRedaction(error)) return fallback;
+	if (isPrismaError(error) || isServerRedaction(error)) return fallback;
 	const refused = schemaIssueMessages(error);
 	if (refused !== null) return refused || fallback;
 	return error instanceof Error && error.message ? error.message : fallback;
@@ -64,7 +65,7 @@ export async function readRefusal(response: Response): Promise<string> {
 export function thrownActionMessage(error: unknown, t: (key: string) => string, failed: string): string {
 	const { name, digest } = error instanceof Error ? (error as Error & { digest?: unknown }) : { name: undefined, digest: undefined };
 	if (typeof digest === "string" && digest.startsWith(REDIRECT_SIGNAL)) return "";
-	if (isForbiddenErrorLike({ name, digest: typeof digest === "string" ? digest : undefined })) return t("common.noPermission");
+	if (isAuthorizationError(error)) return t("common.noPermission");
 	if (error instanceof TypeError) return t("common.networkError");
 	if (name === UNRECOGNIZED_ACTION) return t("common.pageOutdated");
 	if (error instanceof Error && error.message === UNREADABLE_ANSWER) return t("common.unreadableAnswer");
@@ -87,32 +88,24 @@ const REDIRECT_SIGNAL = "NEXT_REDIRECT";
  * the real message is in the server log under it. The rename, move, delete and new-folder dialogs showed that
  * sentence. The router's own signals have the same shape, with "NEXT_REDIRECT" for a message.
  *
- * Our own errors keep their names where they are thrown, so a refusal (which carries a digest in order to be
- * recognized after the crossing) still says what it refused.
+ * Our own errors keep their subclasses where they are thrown, so a refusal can still say what it refused.
  */
 function isServerRedaction(error: unknown): boolean {
-	return error instanceof Error && error.name === "Error" && typeof (error as { digest?: unknown }).digest === "string";
+	return error instanceof Error && error.constructor === Error && "digest" in error && typeof error.digest === "string";
 }
 
 /**
  * A schema error's own message is the JSON dump of its issues, which is what the server form showed for a host
  * typed as a URL. The issues carry the sentences a person can read — written in English in the schema, and put
- * into the language in use here (i18n/schema-copy.ts). Told apart by shape: this module is shared with the
- * browser, where `instanceof` against another copy of the library would miss.
+ * into the language in use here (i18n/schema-copy.ts). Zod 4 checks its error brand across library copies.
  */
 function schemaIssueMessages(error: unknown): string | null {
-	if (!(error instanceof Error) || error.name !== "ZodError") return null;
-	const issues: unknown = (error as { issues?: unknown }).issues;
-	if (!Array.isArray(issues)) return null;
+	if (!(error instanceof ZodError)) return null;
 	// The language of the request (a Server Action) or of the page; English where neither is known.
 	const locale = ambientCopyLocale() ?? "en";
-	const messages = issues
-		.map((issue: unknown) => (issue && typeof issue === "object" ? (issue as { message?: unknown }).message : undefined))
-		.filter((message): message is string => typeof message === "string" && message.trim() !== "")
-		.map((message) => ambientSchemaSentence(message.trim(), locale));
+	const messages = error.issues
+		.map((issue) => issue.message.trim())
+		.filter(Boolean)
+		.map((message) => ambientSchemaSentence(message, locale));
 	return [...new Set(messages)].slice(0, 3).join(locale === "zh" ? "；" : "; ");
-}
-
-function isDatabaseError(error: unknown): boolean {
-	return error instanceof Error && (error.name.startsWith("PrismaClient") || "clientVersion" in error);
 }

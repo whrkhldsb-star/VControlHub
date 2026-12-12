@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { isAbortError } from "@/lib/errors/adapters";
 import { logError } from "@/lib/logging";
 import { useI18n } from "@/lib/i18n/use-locale";
 import { getErrorMessage } from "@/lib/http/error-message";
@@ -169,9 +170,8 @@ export function useFileBrowserListing<TData extends ListingFilesApiResponse>({
           window.history.replaceState(null, "", newUrl);
         }
       } catch (err) {
-        if (err instanceof Error && err.name === "AbortError") return;
         // Stale abort race: a newer fetch owns loading.
-        if (abortRef.current !== controller) return;
+        if (isAbortError(err) || abortRef.current !== controller) return;
         logError("Failed to fetch files:", err);
         setListError(
           getErrorMessage(err, t("filesPage.listRefreshFailed")),

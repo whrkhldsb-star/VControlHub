@@ -34,6 +34,7 @@ import {
 } from "react";
 
 import { csrfFetch } from "@/lib/auth/csrf-client";
+import { isAbortError } from "@/lib/errors/adapters";
 import { ApiError } from "@/lib/http/api-client-error";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { useI18n } from "@/lib/i18n/use-locale";
@@ -412,10 +413,7 @@ export function useAiChatStream({
       setStreamReasoning("");
       setStreamSteps([]);
       setStreamWriting(false);
-      // Track terminal outcome. `finally` used to wipe `streamContent` while
-      // `AiMessageList` only renders stream bubbles while `streaming===true`,
-      // so HTTP/SSE/network errors were invisible and the optimistic user
-      // bubble could vanish after a silent server refresh.
+      // Preserve failures in the transcript before finally clears the stream bubble.
       let terminalError: string | null = null;
       // A continuation refused because an action is still open: said once, not written into the transcript.
       let busyNotice = false;
@@ -611,7 +609,7 @@ export function useAiChatStream({
           terminalError = t("aiPage.streamIncomplete");
         }
       } catch (err: unknown) {
-        if (err instanceof DOMException && err.name === "AbortError") {
+        if (isAbortError(err)) {
           aborted = true;
         } else {
           terminalError = t("aiPage.networkError");

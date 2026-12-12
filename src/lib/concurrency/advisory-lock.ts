@@ -8,6 +8,7 @@
 import { Pool, type PoolClient } from "pg";
 
 import { config } from "@/lib/config/env";
+import { isPgPoolTimeout, postgresErrorCode } from "@/lib/errors/adapters";
 import { AppError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { createLogger } from "@/lib/logging";
@@ -39,15 +40,6 @@ export class AdvisoryLockBusyError extends AppError {
 
 /** SQLSTATE lock_not_available: the statement was cancelled by `lock_timeout`. */
 const PG_LOCK_NOT_AVAILABLE = "55P03";
-
-function isLockTimeout(error: unknown) {
-  return (error as { code?: unknown } | null)?.code === PG_LOCK_NOT_AVAILABLE;
-}
-
-/** pg-pool's rejection when no connection came free within `connectionTimeoutMillis`. */
-function isPoolTimeout(error: unknown) {
-  return error instanceof Error && error.message === "timeout exceeded when trying to connect";
-}
 
 type AdvisoryLockGlobal = typeof globalThis & {
   __vcontrolhubAdvisoryLockPool?: Pool;
@@ -166,7 +158,7 @@ function createLockPool() {
  */
 async function connectLockClient(namespace: string, resourceId: string) {
   const client = await getLockPool().connect().catch((error: unknown) => {
-    if (!isPoolTimeout(error)) throw error;
+    if (!isPgPoolTimeout(error)) throw error;
     logger.warn("advisory lock pool exhausted", { namespace, resourceId });
     throw new AdvisoryLockBusyError(namespace, "pool", error);
   });
@@ -278,7 +270,7 @@ async function acquireClientLocks(namespace: string, resourceId: string, options
   } catch (error) {
     // A later acquire can fail with the first lock already held. Closing the session releases both.
     giveBack(pathKeys.length > 1 ? new Error("Incomplete lock acquisition") : undefined);
-    if (!isLockTimeout(error)) throw error;
+    if (postgresErrorCode(error) !== PG_LOCK_NOT_AVAILABLE) throw error;
     logger.warn("advisory lock wait timed out", { namespace, resourceId, timeoutMs });
     throw new AdvisoryLockBusyError(namespace, "held", error);
   }

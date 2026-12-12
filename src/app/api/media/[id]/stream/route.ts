@@ -44,6 +44,14 @@ const logger = createLogger("api:media:stream");
  */
 const STREAM_IDLE_TIMEOUT_MS = 120_000;
 
+class SftpRangeError extends Error {
+  readonly code = "RANGE_NOT_SATISFIABLE";
+
+  constructor(readonly response: Response) {
+    super("Range Not Satisfiable");
+  }
+}
+
 function openSftpStream(
   client: Client,
   remotePath: string,
@@ -61,12 +69,7 @@ function openSftpStream(
         if (!stats.isFile())
           return reject(new Error("Target is not a playable file"));
         const range = parseStorageRange(rangeHeader, stats.size);
-        if (range instanceof Response)
-          return reject(
-            Object.assign(new Error("Range Not Satisfiable"), {
-              response: range,
-            }),
-          );
+        if (range instanceof Response) return reject(new SftpRangeError(range));
         const stream = sftp.createReadStream(remotePath, {
           start: range.start,
           end: range.end,
@@ -338,8 +341,7 @@ export async function GET(
         return response;
       } catch (error) {
         client?.end();
-        const maybeResponse = (error as { response?: Response }).response;
-        if (maybeResponse) return maybeResponse;
+        if (error instanceof SftpRangeError) return error.response;
         // Typed errors already carry the real reason and status — the agent-only
         // read path throws BusinessError("agent-only reads are limited to 5 MB")
         // at 422, and flattening that into the generic 502 below told the user

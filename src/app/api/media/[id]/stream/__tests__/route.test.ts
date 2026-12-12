@@ -194,6 +194,18 @@ describe("media stream route", () => {
     });
   });
 
+  it("passes through the original 416 response and releases the SFTP client", async () => {
+    getMediaItemMock.mockResolvedValue(makeRemoteMediaItem());
+    const { end } = mockRemoteStream();
+    const response = await GET(
+      new Request("https://example.test/api/media/media-1/stream", { headers: { Range: "bytes=1000-" } }),
+      { params: Promise.resolve({ id: "media-1" }) },
+    );
+    expect(response.status).toBe(416);
+    expect(response.headers.get("content-range")).toBe("bytes */1000");
+    expect(end).toHaveBeenCalledOnce();
+  });
+
   /** Mirrors STREAM_IDLE_TIMEOUT_MS in the route. */
   const IDLE_MS = 120_000;
 

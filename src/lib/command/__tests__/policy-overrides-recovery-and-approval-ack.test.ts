@@ -112,6 +112,22 @@ describe("R20 post-merge deep audit regressions", () => {
     mocks.withVisibleCommandLogs.mockImplementation(async (rows: unknown[]) => rows);
   });
 
+  it("keeps distinct 409 responses for a duplicate scope across Prisma bundles and a stale edit", async () => {
+    const rule = {
+      teamId: null, serverTag: "prod", enabled: true, description: null,
+      commandApprovalPolicy: "always" as const, aiCommandApprovalPolicy: null,
+      deployApprovalPolicy: null, aiMaxAutomationMode: null, aiFullAutoAllowCritical: null,
+    };
+    mocks.prisma.approvalPolicyOverride.findUnique.mockResolvedValue({ ...rule, id: "rule", version: 2 });
+    mocks.prisma.approvalPolicyOverride.updateMany
+      .mockRejectedValueOnce({ code: "P2002", clientVersion: "7.9.0" })
+      .mockResolvedValueOnce({ count: 0 });
+    const update = () => updateApprovalPolicyOverride("rule", { ...rule, expectedVersion: 1 }, platformAdminNoAiOps);
+
+    await expect(update()).rejects.toMatchObject({ status: 409, code: "CONFLICT", message: "scope_exists" });
+    await expect(update()).rejects.toMatchObject({ status: 409, code: "CONFLICT", message: "version_conflict" });
+  });
+
   it("blocks an admin without ai:ops:manage from disabling or re-scoping an existing AI-ceiling override", async () => {
     mocks.prisma.approvalPolicyOverride.findUnique.mockResolvedValue({
       id: "ovr-1",

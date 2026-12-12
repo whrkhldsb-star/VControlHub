@@ -10,7 +10,7 @@ import { JobStatus } from "@prisma/client";
 import { tryAcquireAdvisoryLock } from "@/lib/concurrency/advisory-lock";
 import { config } from "@/lib/config/env";
 import { prisma } from "@/lib/db";
-import { runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
+import { LeaseLostError, runWithLeaseHeartbeat } from "@/lib/job/heartbeat-runner";
 import { computeLeaseMs } from "@/lib/job/lease";
 import {
   claimNextJob,
@@ -130,7 +130,7 @@ export async function runPlaybookTriggerTickJobWorkerOnce(reason = "manual"): Pr
       }
       return true;
     } catch (error) {
-      if (error && typeof error === "object" && (error as { name?: string }).name === "LeaseLostError") {
+      if (error instanceof LeaseLostError) {
         logger.warn("Playbook trigger tick lost lease; skipping failJob", { reason, jobId: job.id });
         return true;
       }

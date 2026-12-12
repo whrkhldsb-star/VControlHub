@@ -95,6 +95,8 @@ function displayEventMessage(
   if (event.type === "claimed") {
     return t("jobEventsDialog.message.claimed", { worker: event.workerId ?? "-" });
   }
+  // compat(remove by 2027-03-31): Until stored events have structured message keys,
+  // only translate these exact defaults. The same event types can carry custom text.
   if (event.type === "completed" && event.message === "Task completed") {
     return t("jobEventsDialog.message.completed");
   }

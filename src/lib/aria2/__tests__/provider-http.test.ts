@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  Aria2GidNotFoundError,
   aria2HttpErrorMessage,
   aria2RpcErrorMessage,
   postAria2Rpc,
@@ -57,6 +58,31 @@ describe("aria2 provider-http adapter", () => {
       globalThis.fetch = fetchMock as unknown as typeof fetch;
 
       await expect(postAria2Rpc(req)).rejects.toThrow("Aria2 RPC error: Unauthorized");
+    });
+
+    it.each([200, 400])("recognizes a missing requested GID in an HTTP %i RPC refusal", async (status) => {
+      const gid = "0123456789abcdef";
+      const error = { code: 1, message: `GID ${gid} is not found` };
+      globalThis.fetch = async () => Response.json({ jsonrpc: "2.0", error }, { status });
+
+      const result = postAria2Rpc({ ...req, method: "aria2.tellStatus", params: [gid] });
+      await expect(result).rejects.toBeInstanceOf(Aria2GidNotFoundError);
+      await expect(result).rejects.toThrow(status === 400 ? "Aria2 RPC request failed (400)" : "Aria2 RPC error:");
+    });
+
+    it("does not treat another GID, an auth refusal or a proxy page as evidence of a missing launch", async () => {
+      const gid = "0123456789abcdef";
+      for (const response of [
+        Response.json({ error: { code: 1, message: "GID abcdef0123456789 is not found" } }),
+        Response.json({ error: { code: 1, message: "Unauthorized" } }),
+        Response.json({ error: { code: -32603, message: `GID ${gid} is not found` } }),
+        Response.json({ error: { code: 1, message: `GID ${gid} is not found` } }, { status: 502 }),
+        new Response(`GID ${gid} is not found`, { status: 502 }),
+      ]) {
+        globalThis.fetch = async () => response;
+        const result = postAria2Rpc({ ...req, method: "aria2.tellStatus", params: [gid] });
+        await expect(result).rejects.not.toBeInstanceOf(Aria2GidNotFoundError);
+      }
     });
 
     it("falls back to JSON.stringify when the RPC error has no message field", async () => {

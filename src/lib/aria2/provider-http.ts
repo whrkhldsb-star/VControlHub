@@ -32,6 +32,21 @@ export type Aria2RpcResponseBody = {
   error?: Aria2RpcErrorBody;
 };
 
+export class Aria2GidNotFoundError extends Error {
+  readonly code = "ARIA2_GID_NOT_FOUND";
+}
+
+// aria2 uses the same RPC code (1) for unrelated failures, including authorization.
+// Only a response naming the requested GID proves that a reserved launch can be retried.
+function rpcFailure(gid: unknown, error: Aria2RpcErrorBody | undefined, message: string): Error {
+  const description = error?.message;
+  if (error?.code === 1 && typeof gid === "string" && typeof description === "string") {
+    const missing = /^GID ([a-f0-9]+) is not found\.?$/i.exec(description.trim());
+    if (missing?.[1]?.toLowerCase() === gid.toLowerCase()) return new Aria2GidNotFoundError(message);
+  }
+  return new Error(message);
+}
+
 function newRpcId(): string {
   // Prefer a unique id — concurrent RPCs in the same ms collide with Date.now alone.
   if (typeof globalThis.crypto?.randomUUID === "function") {
@@ -56,7 +71,16 @@ export async function postAria2Rpc(req: Aria2RpcRequest): Promise<unknown> {
 
   if (!response.ok) {
     const errorText = await response.text().catch(() => "");
-    throw new Error(aria2HttpErrorMessage(response.status, errorText));
+    const message = aria2HttpErrorMessage(response.status, errorText);
+    // aria2 also sends JSON-RPC refusals with HTTP 400. A proxy can send arbitrary text.
+    if (response.status !== 400) throw new Error(message);
+    let body: Aria2RpcResponseBody | null;
+    try {
+      body = JSON.parse(errorText);
+    } catch {
+      throw new Error(message);
+    }
+    throw rpcFailure(req.params[0], body?.error, message);
   }
 
   let data: Aria2RpcResponseBody;
@@ -66,7 +90,7 @@ export async function postAria2Rpc(req: Aria2RpcRequest): Promise<unknown> {
     throw new Error("Aria2 RPC returned an invalid JSON response");
   }
   if (data.error) {
-    throw new Error(aria2RpcErrorMessage(data.error));
+    throw rpcFailure(req.params[0], data.error, aria2RpcErrorMessage(data.error));
   }
   if (!("result" in data)) {
     throw new Error("Aria2 RPC response is missing result");

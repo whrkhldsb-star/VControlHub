@@ -12,6 +12,7 @@ import { filterByHrefPermissions } from "@/lib/auth/filter-by-href-permissions";
 import { useGateRoute } from "@/lib/auth/use-gate-route";
 import { ModalShell } from "@/components/modal-shell";
 import { api } from "@/lib/http/api-client";
+import { isAbortError } from "@/lib/errors/adapters";
 import { getErrorMessage } from "@/lib/http/error-message";
 import { isImeComposition } from "@/lib/ui/keyboard";
 import { useOptionalTheme } from "@/lib/theme/use-theme";
@@ -349,9 +350,7 @@ export function GlobalSearch({
 	}, [closeSearch, open, openSearch]);
 
 	useEffect(() => {
-		if (open) {
-			setSelectedIndex(0);
-		}
+		if (open) setSelectedIndex(0);
 	}, [open]);
 
 	useEffect(() => {
@@ -376,7 +375,7 @@ export function GlobalSearch({
 					if (!controller.signal.aborted) setDynamicResults({ query: normalized, items: Array.isArray(data.results) ? data.results : [] });
 				})
 				.catch((error) => {
-					if (controller.signal.aborted || (error instanceof Error && error.name === "AbortError")) return;
+					if (controller.signal.aborted || isAbortError(error)) return;
 					setDynamicResults({ query: normalized, items: [] });
 					setSearchError(getErrorMessage(error, t("common.status.failed")));
 				});

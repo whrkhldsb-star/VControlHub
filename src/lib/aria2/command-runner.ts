@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "child_process";
 import { t } from "@/lib/i18n/service-translations";
+import { isRecord } from "@/lib/type-guards";
 
 /**
  * Async wrapper around the `aria2c` CLI used by the aria2 module to launch
@@ -26,9 +27,5 @@ export async function spawnAria2Detached(args: string[], command: string = "aria
 }
 
 export function isMissingAria2BinaryError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const code = (error as { code?: unknown }).code;
-  if (code === "ENOENT") return true;
-  if (error instanceof Error && error.message.includes("spawn aria2c ENOENT")) return true;
-  return false;
+  return isRecord(error) && error.code === "ENOENT";
 }

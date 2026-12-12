@@ -11,6 +11,7 @@
  * would skip duration or clear pending state across unrelated hosts.
  */
 import { prisma } from "@/lib/db";
+import { isAbortError } from "@/lib/errors/adapters";
 import { liveCustomerRowsWhere, type TeamSession } from "@/lib/auth/team-scope";
 import type { SamplingClaim } from "@/lib/monitoring/sampling-claim";
 import { configurationDigest, verifiedRuleChannels } from "@/lib/alert/channel-grants";
@@ -372,11 +373,7 @@ export async function evaluateAlerts(options?: { ruleWhere?: Record<string, unkn
       );
     }
     } catch (error) {
-      if (
-        options?.claim?.signal.aborted
-        || error instanceof LeaseLostError
-        || (error instanceof Error && error.name === "AbortError")
-      ) {
+      if (options?.claim?.signal.aborted || error instanceof LeaseLostError || isAbortError(error)) {
         throw error;
       }
       alertEvalLogger.error("alert rule evaluation failed; continuing with remaining rules", error, {

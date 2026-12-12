@@ -10,7 +10,6 @@
  * - Every mutation audits with `WARNING` severity when relaxing platform
  *   defaults or deleting/disabling a tightening rule.
  */
-import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { auditUserAction } from "@/lib/audit/service";
 import { sessionHasPermission } from "@/lib/auth/authorization";
@@ -18,9 +17,11 @@ import type { SessionPayload } from "@/lib/auth/session";
 import { isGlobalTeamManager } from "@/lib/auth/team-scope";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
+import { prismaErrorCode } from "@/lib/errors/adapters";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import {
+  APPROVAL_OVERRIDE_CONFLICT,
   buildApprovalOverrideScopeKey,
   overrideRelaxes,
   POLICY_TAG_REGEX,
@@ -331,9 +332,7 @@ export async function createApprovalPolicyOverride(
           })
         : await runCreate(prisma);
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new ConflictError("scope_exists");
-    }
+    if (prismaErrorCode(error) === "P2002") throw new ConflictError(APPROVAL_OVERRIDE_CONFLICT.scope);
     throw error;
   }
 
@@ -451,14 +450,12 @@ export async function updateApprovalPolicyOverride(
     });
     updatedCount = result.count;
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-      throw new ConflictError("scope_exists");
-    }
+    if (prismaErrorCode(error) === "P2002") throw new ConflictError(APPROVAL_OVERRIDE_CONFLICT.scope);
     throw error;
   }
 
   if (updatedCount === 0) {
-    throw new ConflictError("version_conflict");
+    throw new ConflictError(APPROVAL_OVERRIDE_CONFLICT.version);
   }
 
   const updated = await prisma.approvalPolicyOverride.findUniqueOrThrow({ where: { id } });
@@ -531,7 +528,7 @@ export async function deleteApprovalPolicyOverride(
     where: { id, version: expectedVersion },
   });
   if (deleted.count === 0) {
-    throw new ConflictError("version_conflict");
+    throw new ConflictError(APPROVAL_OVERRIDE_CONFLICT.version);
   }
 
   invalidateApprovalPolicyOverrideCache();
