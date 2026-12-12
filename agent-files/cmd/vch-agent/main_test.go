@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"vcontrolhub/agent-files/internal/config"
+	"vcontrolhub/agent-files/internal/control"
 	"vcontrolhub/agent-files/internal/state"
 )
 
@@ -76,7 +77,7 @@ func TestFilePollCannotBlockControl(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := config.Config{Hub: server.URL, StateDir: filepath.Join(t.TempDir(), "state"), Control: &config.Control{Token: "vca_control"}, Files: []config.File{{Token: "vcf_file", Root: t.TempDir()}}}
-	if err := supervise(ctx, cfg); err != nil || ctx.Err() != context.Canceled {
+	if err := runChannels(ctx, cfg); err != nil || ctx.Err() != context.Canceled {
 		t.Fatal("supervision", err, ctx.Err())
 	}
 	gotVersion, _ := versionSeen.Load().(string)
@@ -102,8 +103,7 @@ func TestControlChannelSurvivesTransientPruneLock(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// Seed an expired tombstone and hold an open handle on it so PruneHistory
-	// cannot delete it on Windows (and verify the control channel still polls).
+	// Seed an expired tombstone, then reopen the store to reload its timestamp.
 	if err := state.EnsurePrivate(stateDir); err != nil {
 		t.Fatal(err)
 	}
@@ -139,13 +139,32 @@ func TestControlChannelSurvivesTransientPruneLock(t *testing.T) {
 		}
 	}
 	store.Close()
-	if locked != nil {
-		defer locked.Close()
+	if locked == nil {
+		t.Fatal("missing expired receipt")
 	}
-
-	cfg := config.Config{Hub: server.URL, StateDir: stateDir, Control: &config.Control{Token: "vca_control"}}
-	if err := supervise(ctx, cfg); err != nil || ctx.Err() != context.Canceled {
-		t.Fatal("supervision", err, ctx.Err())
+	defer locked.Close()
+	store, err = state.Open(stateDir, server.URL, "control", "vca_control")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	attempts := 0
+	store.RemoveHistory = func(path string) error {
+		attempts++
+		if attempts <= 2 {
+			return os.ErrPermission
+		}
+		if err := locked.Close(); err != nil {
+			return err
+		}
+		return state.Remove(path)
+	}
+	runner := control.New(server.URL, "vca_control", reportedVersion(), store)
+	if err := runner.Run(ctx); err != nil || ctx.Err() != context.Canceled {
+		t.Fatal(err, ctx.Err())
+	}
+	if _, err := os.Stat(locked.Name()); attempts != 3 || !os.IsNotExist(err) {
+		t.Fatalf("prune attempts=%d, receipt stat=%v", attempts, err)
 	}
 	if polls.Load() < 2 {
 		t.Fatalf("expected control channel to keep polling despite prune lock, got %d", polls.Load())

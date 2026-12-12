@@ -80,6 +80,7 @@ func poll(ctx context.Context, client *http.Client, endpoint, token, rootIdentit
 
 // Pairing runs one credential and one resolved root, independent of other channels.
 type Pairing struct {
+	OnPoll   func()
 	Hub      string
 	Token    string
 	Root     string
@@ -137,10 +138,8 @@ func (cfg Pairing) Run(ctx context.Context) error {
 	}
 	var retry transport.Backoff
 	var lastCleanup time.Time
-	// The reason of a failed poll is logged when it changes and once a minute while it lasts,
-	// not every three seconds.
-	var lastFailure string
-	var lastFailureLogged time.Time
+	var warning transport.Warning
+	disconnected := false
 	for ctx.Err() == nil {
 		if cfg.Writable && time.Since(lastCleanup) > time.Hour {
 			s.cleanup(time.Now())
@@ -160,9 +159,13 @@ func (cfg Pairing) Run(ctx context.Context) error {
 		}
 		if err == nil {
 			retry.Reset()
-			if lastFailure != "" {
+			if cfg.OnPoll != nil {
+				cfg.OnPoll()
+			}
+			if disconnected {
 				log.Print("file Agent: connected to the hub again")
-				lastFailure = ""
+				disconnected = false
+				warning = transport.Warning{}
 			}
 			if pending != nil && cfg.Writable {
 				if err := s.removeMarker("pending-receipt"); err == nil {
@@ -190,10 +193,9 @@ func (cfg Pairing) Run(ctx context.Context) error {
 				// "poll unavailable" said nothing about a wrong address, a certificate the node does not
 				// trust, or a hub that answers 502: the reason is what the operator needs.
 				failure := transport.PollFailure(endpoint, err)
-				if failure != lastFailure || time.Since(lastFailureLogged) > time.Minute {
+				if warning.Due(failure) {
 					log.Print("file Agent poll failed: " + failure)
-					lastFailure = failure
-					lastFailureLogged = time.Now()
+					disconnected = true
 				}
 			}
 		}

@@ -10,6 +10,7 @@ import (
 
 	"vcontrolhub/agent-files/internal/config"
 	"vcontrolhub/agent-files/internal/files"
+	"vcontrolhub/agent-files/internal/supervise"
 	"vcontrolhub/agent-files/internal/transport"
 )
 
@@ -25,7 +26,8 @@ func run(ctx context.Context, configFile string, allowInsecureHTTP bool) error {
 		return err
 	}
 	pairing := cfg.Files[0]
-	return (files.Pairing{Hub: cfg.Hub, Token: pairing.Token, Root: pairing.Root, Writable: pairing.Writable}).Run(ctx)
+	channel := files.Pairing{Hub: cfg.Hub, Token: pairing.Token, Root: pairing.Root, Writable: pairing.Writable}
+	return supervise.Run(ctx, "files", func() error { return channel.Run(ctx) })
 }
 
 func main() {

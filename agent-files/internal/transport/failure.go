@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"time"
 )
 
 // PollFailure words a failed poll for the log: which address, and why.
@@ -25,4 +26,19 @@ func PollFailure(endpoint string, err error) string {
 		}
 		return Redact(endpoint + ": " + err.Error())
 	}
+}
+
+// Warning belongs to one polling loop. Compare the reason before formatting
+// variable details such as the next retry delay.
+type Warning struct {
+	last string
+	at   time.Time
+}
+
+func (w *Warning) Due(reason string) bool {
+	if reason == w.last && time.Since(w.at) < time.Minute {
+		return false
+	}
+	w.last, w.at = reason, time.Now()
+	return true
 }

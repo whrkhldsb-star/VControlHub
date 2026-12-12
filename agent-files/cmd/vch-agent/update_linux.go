@@ -1,0 +1,26 @@
+package main
+
+import (
+	"context"
+	"os/exec"
+	"strings"
+
+	"vcontrolhub/agent-files/internal/state"
+)
+
+func replaceBinary(staged, binary string) error {
+	return state.Replace(staged, binary)
+}
+
+func (s managedService) launchHelper(ctx context.Context) error {
+	name := strings.TrimSuffix(s.policy.ServiceName, ".service") + "-update.service"
+	return exec.CommandContext(ctx, "systemctl", "start", "--no-block", name).Run()
+}
+
+func (s managedService) Drain(ctx context.Context) error {
+	return exec.CommandContext(ctx, "systemctl", "stop", s.policy.ServiceName).Run()
+}
+
+func (s managedService) start(ctx context.Context) error {
+	return exec.CommandContext(ctx, "systemctl", "start", s.policy.ServiceName).Run()
+}

@@ -8,12 +8,16 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"vcontrolhub/agent-files/internal/transport"
 )
 
 func digest(s string) string {
 	d := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(d[:])
 }
+
+var ErrLocked = errors.New("another agent owns this executor")
 
 func Lock(dir string) (*os.File, error) {
 	f, err := os.OpenFile(filepath.Join(dir, "executor.lock"), os.O_CREATE|os.O_RDWR, 0600)
@@ -22,7 +26,7 @@ func Lock(dir string) (*os.File, error) {
 	}
 	if err = LockFile(f); err != nil {
 		f.Close()
-		return nil, errors.New("another agent owns this executor")
+		return nil, ErrLocked
 	}
 	return f, nil
 }
@@ -52,9 +56,11 @@ func Remove(name string) error {
 }
 
 type Store struct {
-	Dir          string
-	lock         *os.File
-	acknowledged []tombstone
+	Dir           string
+	lock          *os.File
+	acknowledged  []tombstone
+	RemoveHistory func(string) error
+	pruneWarning  transport.Warning
 }
 
 var ErrQuarantined = errors.New("credential quarantined")
@@ -68,7 +74,7 @@ func Open(base, hub, channel, token string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{Dir: dir, lock: lock}
+	s := &Store{Dir: dir, lock: lock, RemoveHistory: Remove}
 	if _, err := os.Lstat(filepath.Join(dir, "quarantine")); !errors.Is(err, os.ErrNotExist) {
 		lock.Close()
 		if err != nil {

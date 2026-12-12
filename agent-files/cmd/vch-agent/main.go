@@ -9,13 +9,14 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
-	"time"
 
 	"vcontrolhub/agent-files/internal/config"
 	"vcontrolhub/agent-files/internal/control"
 	"vcontrolhub/agent-files/internal/files"
 	"vcontrolhub/agent-files/internal/state"
+	"vcontrolhub/agent-files/internal/supervise"
 	"vcontrolhub/agent-files/internal/transport"
 )
 
@@ -36,6 +37,7 @@ func main() {
 	insecure := flag.Bool("allow-insecure-http", false, "allow an unencrypted connection on a trusted network")
 	dir := flag.String("state-dir", "", "override the private state directory")
 	show := flag.Bool("version", false, "print the agent version and exit")
+	target := flag.String("apply-update", "", "apply a queued update to this absolute service executable from an independent helper")
 	flag.Parse()
 	if *show {
 		fmt.Println(version)
@@ -46,19 +48,28 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	err := serve(ctx, func(ctx context.Context) error {
+	run := func(ctx context.Context) error {
 		cfg, err := config.Load(*file, *dir, *insecure)
 		if err != nil {
 			return err
 		}
-		return supervise(ctx, cfg)
-	})
+		if *target != "" {
+			return applyUpdate(ctx, cfg, *target)
+		}
+		return runChannels(ctx, cfg)
+	}
+	var err error
+	if *target != "" {
+		err = run(ctx)
+	} else {
+		err = serve(ctx, run)
+	}
 	if err != nil {
 		log.Fatal(transport.Redact(err.Error()))
 	}
 }
 
-func supervise(ctx context.Context, cfg config.Config) error {
+func runChannels(ctx context.Context, cfg config.Config) error {
 	if err := state.EnsurePrivate(cfg.StateDir); err != nil {
 		return err
 	}
@@ -67,6 +78,23 @@ func supervise(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	defer instance.Close()
+	ctx, cancel := context.WithCancel(ctx)
+	var observers sync.WaitGroup
+	defer func() {
+		cancel()
+		observers.Wait()
+	}()
+	var onPoll func()
+	if cfg.Update != nil && cfg.Update.Enabled {
+		binary, err := os.Executable()
+		if err != nil {
+			return err
+		}
+		onPoll, err = managedAgent(cfg, binary).observe(ctx, cancel, &observers)
+		if err != nil {
+			return err
+		}
+	}
 	// A revoked pairing stops only its own executor permanently; transient local
 	// errors restart with backoff so one channel cannot die silently while other
 	// channels keep the process alive. All workers drain before releasing the lock.
@@ -75,43 +103,27 @@ func supervise(ctx context.Context, cfg config.Config) error {
 	start := func(channel, token string, run func(*state.Store) error) {
 		count++
 		go func() {
-			var backoff transport.Backoff
-			for ctx.Err() == nil {
+			done <- supervise.Run(ctx, channel, func() error {
 				store, err := state.Open(cfg.StateDir, cfg.Hub, channel, token)
-				if err == nil {
-					err = run(store)
-					store.Close()
+				if err != nil {
+					return err
 				}
-				if err == nil || ctx.Err() != nil {
-					done <- err
-					return
-				}
-				if errors.Is(err, transport.ErrRevoked) || errors.Is(err, state.ErrQuarantined) {
-					log.Printf("%s channel stopped: %s", channel, transport.Redact(err.Error()))
-					done <- err
-					return
-				}
-				delay := backoff.Next(err)
-				log.Printf("%s channel failed, retrying in %s: %s", channel, delay, transport.Redact(err.Error()))
-				select {
-				case <-ctx.Done():
-					done <- nil
-					return
-				case <-time.After(delay):
-				}
-			}
-			done <- nil
+				defer store.Close()
+				return run(store)
+			})
 		}()
 	}
 	if cfg.Control != nil {
 		token := cfg.Control.Token
 		start("control", token, func(s *state.Store) error {
-			return control.New(cfg.Hub, token, reportedVersion(), s).Run(ctx)
+			runner := control.New(cfg.Hub, token, reportedVersion(), s)
+			runner.OnPoll = onPoll
+			return runner.Run(ctx)
 		})
 	}
 	for _, f := range cfg.Files {
 		start("files", f.Token, func(s *state.Store) error {
-			pairing := files.Pairing{Hub: cfg.Hub, Token: f.Token, Root: f.Root, Writable: f.Writable}
+			pairing := files.Pairing{Hub: cfg.Hub, Token: f.Token, Root: f.Root, Writable: f.Writable, OnPoll: onPoll}
 			err := pairing.Run(ctx)
 			if errors.Is(err, transport.ErrRevoked) {
 				return errors.Join(err, s.Quarantine())

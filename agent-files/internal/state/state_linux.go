@@ -18,6 +18,10 @@ func Private(f *os.File) bool {
 	return err == nil && info.Mode().Perm()&0077 == 0 && info.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid())
 }
 
+func CreatePrivate(name string) (*os.File, error) {
+	return os.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+}
+
 func EnsurePrivate(dir string) error {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err

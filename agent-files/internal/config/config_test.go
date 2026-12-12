@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -11,6 +13,41 @@ import (
 
 	"vcontrolhub/agent-files/internal/state"
 )
+
+func TestUpdateConfigRequiresExplicitTrustAndManager(t *testing.T) {
+	const base = `{"version":2,"hub":"https://hub.example","control":{"token":"vca_control"}`
+	for _, raw := range []string{base + "}", base + `,"update":{"enabled":false}}`} {
+		cfg, err := decode([]byte(raw), false)
+		if err != nil || cfg.Update != nil && cfg.Update.Enabled {
+			t.Fatal("unexpected updates", err)
+		}
+	}
+	manager := "systemd"
+	if runtime.GOOS == "windows" {
+		manager = "windows-service"
+	}
+	key := base64.StdEncoding.EncodeToString(make([]byte, ed25519.PublicKeySize))
+	enabled := base + `,"update":{"enabled":true,"manifestUrl":"https://releases.example/manifest.json","publicKeys":{"root":"` + key +
+		`"},"channel":"stable","serviceName":"VControlHubAgent","serviceManager":"` + manager + `"}}`
+	cfg, err := decode([]byte(enabled), false)
+	if err != nil || cfg.Update == nil || cfg.Update.CheckIntervalSeconds != 3600 {
+		t.Fatal("update defaults", err)
+	}
+	for _, raw := range []string{
+		strings.Replace(enabled, manager, "shell", 1),
+		strings.Replace(enabled, key, "AAAA", 1),
+		strings.Replace(enabled, "https://releases", "http://releases", 1),
+		strings.Replace(enabled, "stable", "../edge", 1),
+		strings.Replace(enabled, `"enabled":true`, `"enabled":true,"checkIntervalSeconds":-1`, 1),
+	} {
+		if _, err := decode([]byte(raw), false); err == nil {
+			t.Fatal("invalid policy accepted")
+		}
+	}
+	if _, err := decode([]byte(enabled), true); err == nil {
+		t.Fatal("vch-files accepted v2")
+	}
+}
 
 func TestConfigVersionsAndPairings(t *testing.T) {
 	dir := t.TempDir()

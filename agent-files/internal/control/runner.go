@@ -15,6 +15,7 @@ import (
 )
 
 type Runner struct {
+	OnPoll                     func()
 	hub, token, version        string
 	store                      *state.Store
 	client                     *http.Client
@@ -90,12 +91,10 @@ func (a *Runner) loop(ctx context.Context) error {
 	}
 	recovering := pending != nil
 	var retry transport.Backoff
+	var warning transport.Warning
 	for ctx.Err() == nil {
-		if err := a.store.PruneHistory(time.Now()); err != nil {
-			// Pruning is housekeeping; a transient file lock (e.g. antivirus on Windows)
-			// must not stop the control loop. It will retry on the next poll cycle.
-			log.Printf("control history prune failed: %s", transport.Redact(err.Error()))
-		}
+		// A locked tombstone stays queued for retry on the next poll.
+		a.store.PruneHistory(time.Now())
 		response, err := a.poll(ctx, request{Result: pending, Stopping: recovering, Error: problem})
 		if errors.Is(err, transport.ErrRevoked) {
 			return err
@@ -104,11 +103,17 @@ func (a *Runner) loop(ctx context.Context) error {
 			if ctx.Err() != nil {
 				break
 			}
-			log.Print("control poll failed: ", transport.PollFailure(a.hub, err))
+			reason := transport.PollFailure(a.hub, err)
+			if warning.Due(reason) {
+				log.Print("control poll failed: ", reason)
+			}
 			wait(ctx, retry.Next(err))
 			continue
 		}
 		retry.Reset()
+		if a.OnPoll != nil {
+			a.OnPoll()
+		}
 		problem = ""
 		if pending != nil {
 			if err := a.store.Ack(pending.JobID); err != nil {

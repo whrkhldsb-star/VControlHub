@@ -20,3 +20,41 @@
 网站的“复制到”需要同步更新文件 Agent，保留已有配置即可。文件 Agent 在共享目录内暂存副本，待复制完整后发布。目录支持打包下载，下载中心可选择具体云盘保存文件。同一服务器上同时使用 SFTP 盘和 Agent 盘时，已创建的 Agent 下载任务始终写入选定的盘。
 
 转移服务器会一并检查所绑定的所有云盘。先处理旧客户的分享等依赖，转移后由新客户重新配对。删除服务器前，文件、版本和分享都会计入依赖检查。
+
+## vch-agent 签名更新
+
+在 v2 配置中加入以下 `update` 对象可启用自动更新。省略该对象或设置 `enabled: false` 即可关闭。将示例中的密钥 ID 和公钥替换成离线生成的值，配置和状态目录只允许服务账户访问。
+
+```json
+{
+  "update": {
+    "enabled": true,
+    "manifestUrl": "https://releases.example.com/stable/manifest.json",
+    "channel": "stable",
+    "publicKeys": { "KEY_ID": "BASE64_PUBLIC_KEY" },
+    "checkIntervalSeconds": 3600,
+    "serviceManager": "systemd",
+    "serviceName": "vch-agent"
+  }
+}
+```
+
+独立的更新进程负责停止服务、原子替换可执行文件并重新启动。服务账户需要启动更新单元的权限。更新单元使用同一账户、配置和状态目录，需要管理目标服务和写入程序目录的权限。程序目录和更新助手均应放在共享目录之外。
+
+- Linux 使用 `systemd`。为 `vch-agent.service` 配置独立的 `vch-agent-update.service`，类型为 `oneshot`，启动命令为 `/usr/local/bin/vch-agent -config /etc/vch/agent.json -apply-update /usr/local/bin/vch-agent`。
+- Windows 使用 `windows-service` 或 `windows-task`，将 `serviceName` 填为服务名或计划任务名。在任务计划程序中注册可按需启动的 `<serviceName>-update` 任务。将当前可信的 Agent 复制为独立的 `C:\VCH\updater.exe`，任务启动命令为 `C:\VCH\updater.exe -config C:\VCH\agent.json -apply-update C:\VCH\vch-agent.exe`。保留这份独立副本，以便主程序退出后 Windows 能释放目标文件。
+- 如果主进程使用了 `-state-dir` 或 `-allow-insecure-http`，助手也需传入相同参数。更新地址始终使用 HTTPS。更新后 35 秒内至少一个通道须收到有效的认证轮询响应，否则恢复经校验的 `.prev`。若机器在交接时断电，重新运行更新单元会先检查待恢复记录。
+
+### 离线签名
+
+在离线机器上运行 `vch-manifest keygen -private-key release.key`，保存输出的 `KEY_ID=BASE64_PUBLIC_KEY`。私钥文件只保存在离线机器上。核验发布包的版本、来源和 SHA-256 后，使用已审核的二进制文件签名。示例适用于 Bash，时间为 RFC 3339 格式，`SEQUENCE` 必须大于此前同一频道发布的序号。
+
+```bash
+vch-manifest sign -private-key release.key -key-id "$KEY_ID" -version "$VERSION" \
+  -channel stable -sequence "$SEQUENCE" -published-at "$PUBLISHED" -expires-at "$EXPIRY" vch-agent-*
+vch-manifest verify -public-key "$KEY_ID=$PUBLIC_KEY" -channel stable -dir .
+```
+
+将原始 `manifest.json`、二进制分离签名 `manifest.json.sig` 和清单内的所有二进制文件放在同一 HTTPS 目录中，支持直接下载。签名覆盖清单的原始字节，重新排版会使签名失效。验证时指定 `-sequence` 可检查本机已安装的序号下限。
+
+轮换时由当前受信任密钥签名，使用 `-rotate "$NEXT_ID=$NEXT_PUBLIC_KEY"` 授权新密钥。确认节点已安装过渡版本后，可在后续版本加入 `-revoke "$OLD_ID"`。签名和验证时使用可重复的 `-public-key "$OLD_ID=$OLD_PUBLIC_KEY"` 提供待撤销的旧公钥。新信任关系在更新成功后生效，已撤销的公钥即使更换 ID 也无法重新获得信任。

@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"golang.org/x/mod/semver"
+
 	"vcontrolhub/agent-files/internal/state"
 )
 
@@ -27,6 +29,7 @@ type Service interface {
 // that waits for the service process to release the executable.
 type Installer struct {
 	Dir, Binary, Channel string
+	RunningVersion       string
 	Pinned               map[string]ed25519.PublicKey
 	Service              Service
 	Replace              func(staged, binary string) error
@@ -42,7 +45,7 @@ type pending struct {
 
 func (i Installer) highWater() string { return filepath.Join(i.Dir, Product+"-"+i.Channel+".json") }
 func (i Installer) marker() string    { return filepath.Join(i.Dir, "pending-upgrade.json") }
-func (i Installer) backup() string    { return i.Binary + ".last-healthy" }
+func (i Installer) backup() string    { return i.Binary + ".prev" }
 
 func (i Installer) lock() (*os.File, error) {
 	if !identifier.MatchString(i.Channel) || !filepath.IsAbs(i.Binary) || i.Service == nil || len(i.Pinned) == 0 {
@@ -63,6 +66,9 @@ func (i Installer) current() (trust, error) {
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return t, err
+	}
+	if t.Version == "" || semver.Compare(semanticVersion(t.Version), semanticVersion(i.RunningVersion)) < 0 {
+		t.Version = i.RunningVersion
 	}
 	if t.Keys == nil {
 		t.Keys = make(map[string]ed25519.PublicKey)
@@ -155,6 +161,10 @@ func (i Installer) Install(ctx context.Context, raw, signature []byte, baseURL s
 	if err := i.recover(ctx); err != nil {
 		return err
 	}
+	return i.install(ctx, raw, signature, baseURL)
+}
+
+func (i Installer) install(ctx context.Context, raw, signature []byte, baseURL string) error {
 	current, err := i.current()
 	if err != nil {
 		return err

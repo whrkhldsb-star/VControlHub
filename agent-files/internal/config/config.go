@@ -13,14 +13,16 @@ import (
 	"unicode/utf8"
 
 	"vcontrolhub/agent-files/internal/state"
+	"vcontrolhub/agent-files/internal/update"
 )
 
 type Config struct {
-	Version  int      `json:"version"`
-	Hub      string   `json:"hub"`
-	StateDir string   `json:"stateDir,omitempty"`
-	Control  *Control `json:"control,omitempty"`
-	Files    []File   `json:"files,omitempty"`
+	Version  int            `json:"version"`
+	Hub      string         `json:"hub"`
+	StateDir string         `json:"stateDir,omitempty"`
+	Control  *Control       `json:"control,omitempty"`
+	Files    []File         `json:"files,omitempty"`
+	Update   *update.Policy `json:"update,omitempty"`
 }
 
 type Control struct {
@@ -55,6 +57,11 @@ func decode(raw []byte, legacyOnly bool) (Config, error) {
 		cfg = Config{Version: 2, Hub: old.Hub, Files: []File{old.File}}
 	} else if legacyOnly || d.Decode(&cfg) != nil || cfg.Version != 2 {
 		return Config{}, invalid
+	}
+	if cfg.Update != nil && cfg.Update.Enabled {
+		if err := cfg.Update.Validate(); err != nil {
+			return Config{}, err
+		}
 	}
 	if cfg.Control == nil && len(cfg.Files) == 0 {
 		return Config{}, errors.New("configure at least one channel")

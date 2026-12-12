@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"vcontrolhub/agent-files/internal/transport"
 )
 
 const (
@@ -62,9 +64,7 @@ func (s *Store) Recover() (*Result, error) {
 			return nil, err
 		}
 	}
-	if err := s.PruneHistory(time.Now()); err != nil {
-		log.Printf("state history prune deferred: %v", err)
-	}
+	s.PruneHistory(time.Now())
 	r, err := readRecord(s.pending())
 	if err != nil || r == nil {
 		return nil, err
@@ -92,9 +92,7 @@ func (s *Store) Begin(id string) (*Result, error) {
 			return nil, err
 		}
 	}
-	if err := s.PruneHistory(time.Now()); err != nil {
-		log.Printf("state history prune deferred: %v", err)
-	}
+	s.PruneHistory(time.Now())
 	for _, prior := range s.acknowledged {
 		if prior.JobID == id {
 			result := &Result{JobID: id, ExitCode: prior.ExitCode}
@@ -141,9 +139,7 @@ func (s *Store) Ack(id string) error {
 		s.acknowledged = append(s.acknowledged, ack)
 		slices.SortStableFunc(s.acknowledged, byAcknowledgement)
 	}
-	if err := s.PruneHistory(ack.AcknowledgedAt); err != nil {
-		log.Printf("state history prune deferred: %v", err)
-	}
+	s.PruneHistory(ack.AcknowledgedAt)
 	return nil
 }
 
@@ -213,7 +209,7 @@ func (s *Store) PruneHistory(now time.Time) error {
 			kept = append(kept, s.acknowledged[i:]...)
 			break
 		}
-		if err := Remove(s.history(entry.JobID)); err != nil {
+		if err := s.RemoveHistory(s.history(entry.JobID)); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -222,5 +218,8 @@ func (s *Store) PruneHistory(now time.Time) error {
 		}
 	}
 	s.acknowledged = kept
+	if firstErr != nil && s.pruneWarning.Due(firstErr.Error()) {
+		log.Printf("state history prune deferred: %s", transport.Redact(firstErr.Error()))
+	}
 	return firstErr
 }
