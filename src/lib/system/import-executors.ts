@@ -42,7 +42,8 @@ export * from "./import-failure";
 import { acquireAdvisoryLock, lockForTransaction } from "@/lib/concurrency/advisory-lock";
 import { prisma } from "@/lib/db";
 import { lockSettingBindings, relatedSettingKeys } from "@/lib/settings/bindings";
-import { rememberSaved } from "@/lib/settings/service";
+import { readStoredSecret, rememberSaved } from "@/lib/settings/service";
+import { effectiveTurnstilePair, TURNSTILE_KEYS, withTurnstileRecheck, type VerifyTurnstilePair } from "@/lib/settings/turnstile";
 import { invalidateApprovalPolicyOverrideCache } from "@/lib/command/approval-policy-settings";
 import { parseImportFile, type ExportFile, type ImportOptions } from "@/lib/system/config-schema";
 import type { Counts, ImportResult, Tx } from "./import-executors-helpers";
@@ -69,6 +70,7 @@ import {
 } from "./import-executors-automation";
 import {
   assertImportedTurnstileAccepted,
+  planSettings,
   importSettings,
   importApprovalPolicyOverrides,
   importAiProviders,
@@ -115,8 +117,7 @@ export async function executeImport(
   // transaction timeout (P2028). Give operators a realistic window.
   let stage: keyof ExportFile["tables"] | "validation" | "transaction" = "validation";
   let actorRejection: unknown = null;
-  let checkedTurnstile: Awaited<ReturnType<typeof assertImportedTurnstileAccepted>>;
-  const write = async (tx: Tx) => {
+  const write = async (tx: Tx, verify: VerifyTurnstilePair) => {
     const counts: Counts = { created: 0, updated: 0, skipped: 0 };
     // LOCK is a utility command and precedes the first snapshot-taking SELECT.
     // An ordinary provider writer can otherwise commit a new default between
@@ -125,7 +126,8 @@ export async function executeImport(
     if (file.tables.aiProviders.some((row) => row.isDefault)) {
       await tx.$executeRaw`LOCK TABLE ai_providers IN SHARE ROW EXCLUSIVE MODE`;
     }
-    if (options.importSettings && relatedSettingKeys(file.tables.settings.map((row) => row.key)).size) await lockSettingBindings(tx);
+    const related = relatedSettingKeys(options.importSettings ? file.tables.settings.map((row) => row.key) : []);
+    if (related.size) await lockSettingBindings(tx);
     await lockForTransaction(tx, "user-admin-invariant", "global");
     // Account changes take the same advisory lock before the user rows, so the
     // actor's row and role grant are locked here, in that order, on every
@@ -137,6 +139,13 @@ export async function executeImport(
       if (error instanceof AuthError || error instanceof ForbiddenError) actorRejection = error;
       throw error;
     }
+    // Check the exact write plan before touching any table. The settings
+    // lock covers missing keys too, so this same plan is safe to apply later.
+    stage = "settings";
+    const prepared = TURNSTILE_KEYS.some((key) => related.has(key))
+      ? await planSettings(tx, file.tables.settings, options, file.exportMode) : undefined;
+    if (prepared) verify(effectiveTurnstilePair(prepared.current, prepared.writes, readStoredSecret));
+
     // 0. Take this instance's ids for objects it already has under the same
     //    business key, and refuse references to customers that exist nowhere.
     stage = "users";
@@ -181,10 +190,7 @@ export async function executeImport(
     stage = "alertRules";
     await importAlertRules(tx, t, options, counts, file.exportMode);
     stage = "settings";
-    // Recompute the effective pair under the table lock on every attempt.
-    // Reuse the outside verdict only for the exact pair it checked.
-    await assertImportedTurnstileAccepted(tx, t.settings, options, file.exportMode, checkedTurnstile);
-    const settings = await importSettings(tx, t, options, counts, file.exportMode);
+    const settings = await importSettings(tx, t, options, counts, file.exportMode, prepared);
     stage = "approvalPolicyOverrides";
     const touchedOverrides = await importApprovalPolicyOverrides(tx, t, options, counts);
     stage = "aiProviders";
@@ -200,11 +206,8 @@ export async function executeImport(
 
   try {
     file = parseImportFile(file);
-    // Check before taking locks in the common case. If a concurrent writer
-    // changes the planned pair, its replacement is checked under the lock.
     stage = "settings";
-    checkedTurnstile = await assertImportedTurnstileAccepted(prisma, file.tables.settings, options, file.exportMode);
-    stage = "transaction";
+    const pair = await assertImportedTurnstileAccepted(prisma, file.tables.settings, options, file.exportMode);
     // Acquire the AI Ops settings advisory lock OUTSIDE the Serializable transaction
     // whenever the import can mutate `ai.ops.*` settings or `ai_providers`:
     //   1) `Serializable` takes its snapshot on the first SELECT, so waiting on a
@@ -215,29 +218,32 @@ export async function executeImport(
     const needsAiOpsLock =
       (options.importSettings && file.tables.settings.some((row) => row.key.startsWith("ai.ops.")))
       || file.tables.aiProviders.length > 0;
-    const releaseAiOpsLock = needsAiOpsLock ? await acquireAdvisoryLock("ai-ops-settings", "global") : null;
-    try {
-      for (let attempt = 1; ; attempt++) {
-        try {
-          const { counts, settings, touchedOverrides } = await prisma.$transaction(write, { timeout: 120_000, maxWait: 20_000, isolationLevel: "Serializable" });
-          rememberSaved(settings);
-          if (touchedOverrides) invalidateApprovalPolicyOverrideCache();
-          return { ...counts, errors: [] };
-        } catch (error) {
-          if (error instanceof ProviderDefaultBusy && attempt < 3) {
-            // Let the normal editor commit before taking the next import snapshot.
-            await prisma.$transaction((tx) => lockForTransaction(tx, "ai-provider-default", error.owner), { timeout: 120_000 });
-            continue;
+    return await withTurnstileRecheck({ pair, rejected: false }, async (verify) => {
+      stage = "transaction";
+      const releaseAiOpsLock = needsAiOpsLock ? await acquireAdvisoryLock("ai-ops-settings", "global") : null;
+      try {
+        for (let attempt = 1; ; attempt++) {
+          try {
+            const { counts, settings, touchedOverrides } = await prisma.$transaction((tx) => write(tx, verify), { timeout: 120_000, maxWait: 20_000, isolationLevel: "Serializable" });
+            rememberSaved(settings);
+            if (touchedOverrides) invalidateApprovalPolicyOverrideCache();
+            return { ...counts, errors: [] };
+          } catch (error) {
+            if (error instanceof ProviderDefaultBusy && attempt < 3) {
+              // Let the normal editor commit before taking the next import snapshot.
+              await prisma.$transaction((tx) => lockForTransaction(tx, "ai-provider-default", error.owner), { timeout: 120_000 });
+              continue;
+            }
+            if (isSerializationConflict(error) && attempt < 3) {
+              continue;
+            }
+            throw error;
           }
-          if (isSerializationConflict(error) && attempt < 3) {
-            continue;
-          }
-          throw error;
         }
+      } finally {
+        await releaseAiOpsLock?.();
       }
-    } finally {
-      await releaseAiOpsLock?.();
-    }
+    });
   } catch (error) {
     // Not an import failure: the administrator may no longer run it at all.
     if (actorRejection !== null && error === actorRejection) throw error;

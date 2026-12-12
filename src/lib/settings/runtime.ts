@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/db";
-import { RUNTIME_SETTING_DEFINITIONS, type RuntimeSettingKey } from "./runtime-definitions";
+import { RUNTIME_SETTING_DEFINITIONS, RUNTIME_SETTING_KEYS, type RuntimeSettingKey } from "./runtime-definitions";
 import type { RuntimeSettingSummaryDto } from "./runtime-dto";
 import {
   getRuntimeSettingFallback,
@@ -22,43 +22,38 @@ export async function readPersistedRuntimeSettingNumber(key: RuntimeSettingKey):
   }
 }
 
-/** Like readPersistedRuntimeSettingNumber, but a database error is thrown, not reported as "no row". */
+function persistedNumber(key: RuntimeSettingKey, value: string | undefined): number | null {
+  return value === undefined || value === "" ? null : Number(normalizeRuntimeSettingValue(key, value));
+}
+
+/** Missing and empty rows use the fallback. Invalid data and read failures propagate. */
 export async function readPersistedRuntimeSettingNumberStrict(key: RuntimeSettingKey): Promise<number | null> {
-  const settingDelegate = (prisma as unknown as { setting?: RuntimeSettingDelegate }).setting;
-  if (!settingDelegate?.findUnique) return null;
-  const row = await settingDelegate.findUnique({ where: { key }, select: { value: true } });
-  if (!row?.value) return null;
-  try {
-    return Number(normalizeRuntimeSettingValue(key, row.value));
-  } catch {
-    return null;
-  }
+  const row = await prisma.setting.findUnique({ where: { key }, select: { value: true } });
+  return row === null ? null : persistedNumber(key, row.value);
+}
+
+async function readRuntimeSettingValues(keys: readonly RuntimeSettingKey[]): Promise<Map<string, string>> {
+  const rows = await prisma.setting.findMany({
+    where: { key: { in: [...keys] } },
+    select: { key: true, value: true },
+  });
+  return new Map(rows.map((row) => [row.key, row.value]));
+}
+
+/** Validate the entire snapshot before publishing any part of it to the cache. */
+export async function readPersistedRuntimeSettingNumbersStrict(keys: readonly RuntimeSettingKey[]) {
+  const values = await readRuntimeSettingValues(keys);
+  return new Map(keys.map((key) => [key, persistedNumber(key, values.get(key))]));
 }
 
 export async function getRuntimeSettingSummaries(): Promise<RuntimeSettingSummaryDto[]> {
-  const keys = Object.keys(RUNTIME_SETTING_DEFINITIONS) as RuntimeSettingKey[];
-  const rows = await prisma.setting.findMany({
-    where: { key: { in: keys } },
-    select: { key: true, value: true },
-    take: 500, // P2: keys 已外部限,500 作 hard 上界
-  });
-  const rowMap = new Map(rows.map((row) => [row.key, row.value]));
-  return keys.map((key) => resolveRuntimeSettingSummary(key, rowMap.get(key)));
+  const values = await readRuntimeSettingValues(RUNTIME_SETTING_KEYS);
+  return RUNTIME_SETTING_KEYS.map((key) => resolveRuntimeSettingSummary(key, values.get(key)));
 }
-
-type RuntimeSettingDelegate = {
-  findUnique?: (args: { where: { key: string }; select: { value: true } }) => Promise<{ value: string | null } | null>;
-  findMany?: (args: {
-    where: { key: { in: string[] } };
-    select: { key: true; value: true };
-  }) => Promise<Array<{ key: string; value: string | null }> | null | undefined>;
-};
 
 /** Destructive consumers may use the default only after a successful lookup. */
 export async function getRuntimeSettingNumberStrict(key: RuntimeSettingKey): Promise<number> {
-  const row = await prisma.setting.findUnique({ where: { key }, select: { value: true } });
-  if (row === null || row.value === "") return getRuntimeSettingFallback(key);
-  return Number(normalizeRuntimeSettingValue(key, row.value));
+  return (await readPersistedRuntimeSettingNumberStrict(key)) ?? getRuntimeSettingFallback(key);
 }
 
 export async function getRuntimeSettingNumber(key: RuntimeSettingKey): Promise<number> {
@@ -69,35 +64,15 @@ export async function getRuntimeSettingNumber(key: RuntimeSettingKey): Promise<n
   }
 }
 
-/** Return null if the batch read is unavailable so callers can retry per key. */
-async function readRuntimeSettingValues(
-  keys: readonly RuntimeSettingKey[],
-): Promise<Map<string, string> | null> {
-  try {
-    const settingDelegate = (prisma as unknown as { setting?: RuntimeSettingDelegate }).setting;
-    if (!settingDelegate?.findMany) return null;
-    const rows = await settingDelegate.findMany({
-      where: { key: { in: [...keys] } },
-      select: { key: true, value: true },
-    });
-    if (!Array.isArray(rows)) return null;
-    const values = new Map<string, string>();
-    for (const row of rows) {
-      if (row?.key && row.value) values.set(row.key, row.value);
-    }
-    return values;
-  } catch {
-    return null;
-  }
-}
-
 /** Batch read of N runtime settings, falling back per key when unavailable. */
 export async function getRuntimeSettingNumbers(
   keys: readonly RuntimeSettingKey[],
 ): Promise<Record<RuntimeSettingKey, number>> {
   const resolved = {} as Record<RuntimeSettingKey, number>;
-  const values = await readRuntimeSettingValues(keys);
-  if (!values) {
+  let values: Map<string, string>;
+  try {
+    values = await readRuntimeSettingValues(keys);
+  } catch {
     await Promise.all(
       keys.map(async (key) => {
         resolved[key] = await getRuntimeSettingNumber(key);
@@ -150,7 +125,7 @@ export async function getSshTerminalRuntimeConfig() {
   const countDefinition = RUNTIME_SETTING_DEFINITIONS[countKey];
   const explicitCountMax = persistedCountMax
     ?? (hasEnvOverride(countDefinition.env, countDefinition.min) ? getRuntimeSettingFallback(countKey) : null);
-  const SSH_KEEPALIVE_COUNT_MAX_CAP = 60;
+  const SSH_KEEPALIVE_COUNT_MAX_CAP = countDefinition.max;
   const derivedCountMax = sshIdleTimeoutSec === 0
     ? SSH_KEEPALIVE_COUNT_MAX_CAP
     : Math.min(

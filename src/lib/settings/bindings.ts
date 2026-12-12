@@ -3,15 +3,14 @@ import { ZodError } from "zod";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { normalizeEndpoint } from "@/lib/storage/offsite/s3-client";
-import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "@/lib/storage/offsite/schema";
-import { isSensitiveKey } from "./schema";
-import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING } from "@/lib/auth/turnstile-preflight";
+import { OFFSITE_SETTING_KEYS, parseConfigFromMap } from "./offsite-schema";
+import { isSensitiveKey, isValidSettingKey, SETTING_DEFAULTS, type SettingKey } from "./schema";
+import { TURNSTILE_KEYS } from "./turnstile";
 
-const bindings = [
+const bindings: Array<{ endpoints: SettingKey[]; secrets: SettingKey[] }> = [
 	{ endpoints: ["smtp.host", "smtp.user", "smtp.port", "smtp.requireTls"], secrets: ["smtp.pass"] },
 	{ endpoints: ["offsite.endpoint", "offsite.provider", "offsite.bucket"], secrets: ["offsite.accessKeyId", "offsite.secretAccessKey"] },
 ];
-const defaults: Record<string, string> = { "smtp.port": "587", "smtp.requireTls": "false", "offsite.provider": "s3", "offsite.region": "auto" };
 
 // A table lock also covers absent keys. Taking it before a serializable
 // import's first SELECT ensures the merged view includes the previous writer.
@@ -19,18 +18,21 @@ export function lockSettingBindings(tx: Pick<Prisma.TransactionClient, "$execute
 	return tx.$executeRaw`LOCK TABLE settings IN SHARE ROW EXCLUSIVE MODE`;
 }
 
+export async function readSettingValues(db: Pick<Prisma.TransactionClient, "setting">, keys: Iterable<string>) {
+	const rows = await db.setting.findMany({ where: { key: { in: [...keys] } }, select: { key: true, value: true } });
+	return new Map(rows.map((row) => [row.key, row.value]));
+}
+
 export function relatedSettingKeys(keys: Iterable<string>): Set<string> {
 	const result = new Set<string>();
 	for (const key of keys) {
-		if (key === TURNSTILE_SITE_KEY_SETTING || key === TURNSTILE_SECRET_KEY_SETTING) {
-			result.add(TURNSTILE_SITE_KEY_SETTING);
-			result.add(TURNSTILE_SECRET_KEY_SETTING);
-		}
+		if (TURNSTILE_KEYS.includes(key)) for (const field of TURNSTILE_KEYS) result.add(field);
 		if (key.startsWith("offsite.")) for (const field of OFFSITE_SETTING_KEYS) result.add(field);
 		if (key === "telegram.enabled" || key === "telegram.chatId") {
 			result.add("telegram.enabled");
 			result.add("telegram.chatId");
 		}
+		if (!isValidSettingKey(key)) continue;
 		for (const { endpoints, secrets } of bindings) {
 			if (endpoints.includes(key) || secrets.includes(key)) {
 				for (const field of [...endpoints, ...secrets]) result.add(field);
@@ -57,7 +59,8 @@ function invalidBinding(field: string, reason: string) {
 }
 
 export function validateSettingBindings(current: Map<string, string>, writes: Map<string, string>, readSecret: (value: string) => string) {
-	const effective = (key: string) => writes.get(key) ?? current.get(key) ?? defaults[key] ?? "";
+	const previousValue = (key: SettingKey) => current.get(key) ?? SETTING_DEFAULTS[key];
+	const effective = (key: SettingKey) => writes.get(key) ?? previousValue(key);
 	if ([...writes.keys()].some((key) => key.startsWith("offsite."))) {
 		let field = "offsite.endpoint";
 		try {
@@ -75,7 +78,7 @@ export function validateSettingBindings(current: Map<string, string>, writes: Ma
 		}
 	}
 	for (const { endpoints, secrets } of bindings) {
-		if (!endpoints.some((k) => writes.has(k) && effective(k) !== (current.get(k) ?? defaults[k] ?? ""))) continue;
+		if (!endpoints.some((k) => writes.has(k) && effective(k) !== previousValue(k))) continue;
 		for (const key of secrets) {
 			const stored = current.get(key);
 			if (!stored || writes.get(key) === "") continue;

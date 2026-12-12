@@ -74,6 +74,10 @@ function makeRow(data: Partial<SessionRow> & { id: string; userId: string }): Se
 function makePrismaMock() {
 	const db = {
 		$queryRaw: vi.fn(async () => []),
+		setting: {
+			findUnique: vi.fn(async () => null),
+			findMany: vi.fn(async () => []),
+		},
 		mediaUploadSession: {
 			create: vi.fn(
 				async ({ data }: { data: Omit<SessionRow, "id" | "createdAt" | "updatedAt" | "receivedChunks"> & { receivedChunks?: number[] } }) => {

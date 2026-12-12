@@ -88,21 +88,31 @@ describe("S1-P1-2: the preview and final transaction require the same usable adm
 });
 
 describe("S1-P2-8: an import validates the pair it will actually activate", () => {
-  it("rechecks the effective staged secret under the settings lock on a serialization retry", async () => {
+  it("rolls back a serialization retry before rechecking a concurrently replaced secret", async () => {
     const row = account(); io.db.user.findUnique.mockResolvedValue(row);
     const actor = await verifySessionToken(await createSessionToken(payload(row)));
     const secretKey = "security.turnstileSecretKey", siteKey = "security.turnstileSiteKey";
     const settings = (value: string) => [{ key: secretKey, value: encrypt(value) }];
     io.db.setting.findMany.mockResolvedValue(settings("first"));
-    io.checkSecret.mockImplementation(async (value: string) => value === "second" ? "invalid-secret" : null);
+    let inTransaction = false;
+    const checks: Array<{ value: string; inTransaction: boolean }> = [];
+    io.checkSecret.mockImplementation(async (value: string) => {
+      checks.push({ value, inTransaction });
+      return value === "second" ? "invalid-secret" : null;
+    });
     const attempts: Array<{ lock: ReturnType<typeof vi.fn>; read: ReturnType<typeof vi.fn>; write: ReturnType<typeof vi.fn> }> = [];
     io.db.$transaction.mockImplementation(async run => {
       const first = attempts.length === 0, read = vi.fn().mockResolvedValue(settings(first ? "first" : "second"));
       const lock = vi.fn(), write = vi.fn().mockResolvedValue({ count: 1 }); attempts.push({ lock, read, write });
-      const result = await run({ $executeRaw: lock, $queryRaw: vi.fn().mockResolvedValue([row]), revokedSession: io.db.revokedSession,
-        setting: { findMany: read, createMany: write }, approvalPolicyOverride: {}, user: io.db.user });
-      if (first) throw Object.assign(new Error("retry"), { code: "P2034" });
-      return result;
+      inTransaction = true;
+      try {
+        const result = await run({ $executeRaw: lock, $queryRaw: vi.fn().mockResolvedValue([row]), revokedSession: io.db.revokedSession,
+          setting: { findMany: read, createMany: write }, approvalPolicyOverride: {}, user: io.db.user });
+        if (first) throw Object.assign(new Error("retry"), { code: "P2034" });
+        return result;
+      } finally {
+        inTransaction = false;
+      }
     });
     const result = await executeImport(snapshot({ settings: [{ key: siteKey, value: "site" }] }), options, actor);
     expect(result).toMatchObject({ rolledBack: true, created: 0, errors: ["IMPORT_FAILED.settings"] });
@@ -111,7 +121,7 @@ describe("S1-P2-8: an import validates the pair it will actually activate", () =
       expect(lock.mock.calls[0]![0].join("")).toMatch(/LOCK TABLE settings/);
       expect(lock).toHaveBeenCalledBefore(read);
     }
-    expect(io.checkSecret.mock.calls.flat()).toEqual(["first", "second"]);
+    expect(checks).toEqual([{ value: "first", inTransaction: false }, { value: "second", inTransaction: false }]);
     expect(attempts[0]!.write).toHaveBeenCalledOnce(); expect(attempts[1]!.write).not.toHaveBeenCalled();
   });
 });

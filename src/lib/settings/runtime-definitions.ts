@@ -1,5 +1,16 @@
 export const MAX_COMMAND_HEARTBEAT_MS = 10 * 60_000;
 
+type RuntimeSettingDefinition = {
+  env: string;
+  defaultValue: number;
+  min: number;
+  max: number;
+  label: string;
+  unit: string;
+  applies: string;
+  requiresRestart: boolean;
+};
+
 export const RUNTIME_SETTING_DEFINITIONS = {
   "runtime.commandExecutionTimeoutMs": {
     env: "COMMAND_EXECUTION_TIMEOUT_MS",
@@ -9,6 +20,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Command execution timeout",
     unit: "ms",
     applies: "Takes effect immediately for newly started command targets",
+    requiresRestart: false,
   },
   "runtime.commandOutputLimitBytes": {
     env: "COMMAND_OUTPUT_LIMIT_BYTES",
@@ -18,6 +30,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Command output retention limit",
     unit: "bytes",
     applies: "Takes effect immediately for newly started command targets",
+    requiresRestart: false,
   },
   "runtime.commandStaleRunningAfterMs": {
     env: "COMMAND_STALE_RUNNING_AFTER_MS",
@@ -27,6 +40,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Command stuck detection time",
     unit: "ms",
     applies: "Takes effect immediately for the next command maintenance scan",
+    requiresRestart: false,
   },
   "runtime.commandExecutionHeartbeatMs": {
     env: "COMMAND_EXECUTION_HEARTBEAT_MS",
@@ -36,6 +50,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Command execution heartbeat interval",
     unit: "ms",
     applies: "Takes effect immediately for newly started background command executions",
+    requiresRestart: false,
   },
   "runtime.commandReconcileIntervalMs": {
     env: "COMMAND_RECONCILE_INTERVAL_MS",
@@ -45,6 +60,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Command maintenance scan interval",
     unit: "ms",
     applies: "Requires service restart to reschedule the background scan timer",
+    requiresRestart: true,
   },
   "runtime.sftpSyncDirectoryTimeoutMs": {
     env: "SFTP_SYNC_DIRECTORY_TIMEOUT_MS",
@@ -54,6 +70,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "SFTP single directory sync timeout",
     unit: "ms",
     applies: "Takes effect immediately for newly started SFTP syncs",
+    requiresRestart: false,
   },
   "runtime.sshWsHeartbeatIntervalMs": {
     env: "SSH_WS_HEARTBEAT_INTERVAL_MS",
@@ -63,6 +80,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "SSH terminal WebSocket heartbeat interval",
     unit: "ms",
     applies: "Requires SSH WebSocket service restart to take effect",
+    requiresRestart: true,
   },
   "runtime.sshKeepaliveIntervalMs": {
     env: "SSH_KEEPALIVE_INTERVAL_MS",
@@ -72,6 +90,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "SSH keepalive interval",
     unit: "ms",
     applies: "Requires SSH WebSocket service restart to take effect",
+    requiresRestart: true,
   },
   "runtime.sshKeepaliveCountMax": {
     env: "SSH_KEEPALIVE_COUNT_MAX",
@@ -81,6 +100,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "SSH keepalive tolerance count",
     unit: "times",
     applies: "Requires SSH WebSocket service restart to take effect",
+    requiresRestart: true,
   },
   "runtime.sshIdleTimeoutSec": {
     env: "SSH_IDLE_TIMEOUT_SEC",
@@ -90,6 +110,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "SSH idle timeout",
     unit: "seconds",
     applies: "Takes effect for newly opened terminals; 0 means never idle-disconnect (forced keepalive)",
+    requiresRestart: false,
   },
   "runtime.rdpIdleTimeoutSec": {
     env: "RDP_IDLE_TIMEOUT_SEC",
@@ -99,6 +120,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "RDP idle timeout",
     unit: "seconds",
     applies: "Takes effect for newly opened RDP sessions; counts time without keyboard or mouse input; 0 means never (dead browsers are still detected by the transport timeout)",
+    requiresRestart: false,
   },
   "runtime.rdpMaxSessionSec": {
     env: "RDP_MAX_SESSION_SEC",
@@ -108,6 +130,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "RDP maximum session duration",
     unit: "seconds",
     applies: "Takes effect for newly opened RDP sessions; the page does not reconnect by itself afterwards; 0 means no absolute cap",
+    requiresRestart: false,
   },
   "runtime.operationTaskListLimit": {
     env: "OPERATION_TASK_LIST_LIMIT",
@@ -117,6 +140,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Task center list limit",
     unit: "items",
     applies: "Takes effect immediately for new task center page/API queries",
+    requiresRestart: false,
   },
   "runtime.aiProviderListLimit": {
     env: "AI_PROVIDER_LIST_LIMIT",
@@ -126,6 +150,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "AI provider list limit",
     unit: "items",
     applies: "Takes effect immediately for new AI provider page/API queries",
+    requiresRestart: false,
   },
   "runtime.aiConversationListLimit": {
     env: "AI_CONVERSATION_LIST_LIMIT",
@@ -135,6 +160,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "AI conversation list limit",
     unit: "items",
     applies: "Takes effect immediately for new AI conversation page/API queries",
+    requiresRestart: false,
   },
   // ── Security ──────────────────────────────────────────────
   "security.loginLockoutClientFailures": {
@@ -145,6 +171,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Failed logins before a client address is locked",
     unit: "attempts",
     applies: "Takes effect immediately for the next failed login",
+    requiresRestart: false,
   },
   "security.loginLockoutAccountFailures": {
     env: "LOGIN_LOCKOUT_ACCOUNT_FAILURES",
@@ -154,6 +181,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Failed logins before an account is locked for every address",
     unit: "attempts",
     applies: "Takes effect immediately for the next failed login",
+    requiresRestart: false,
   },
   "security.loginLockoutMinutes": {
     env: "LOGIN_LOCKOUT_MINUTES",
@@ -163,6 +191,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Login lockout duration",
     unit: "minutes",
     applies: "Takes effect immediately for the next lockout",
+    requiresRestart: false,
   },
   "security.rememberSessionTtlSeconds": {
     env: "AUTH_REMEMBER_SESSION_TTL_SECONDS",
@@ -172,6 +201,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "\"Remember me\" session lifetime",
     unit: "seconds",
     applies: "Takes effect for new logins",
+    requiresRestart: false,
   },
   // ── Storage ───────────────────────────────────────────────
   "storage.uploadMaxBytes": {
@@ -182,6 +212,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Largest storage upload",
     unit: "bytes",
     applies: "Takes effect for new uploads within a minute",
+    requiresRestart: false,
   },
   "storage.fileVersionKeep": {
     env: "FILE_VERSION_KEEP",
@@ -191,6 +222,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "File versions kept per file",
     unit: "versions",
     applies: "Takes effect at the next version snapshot",
+    requiresRestart: false,
   },
   "storage.fileVersionMaxBytes": {
     env: "FILE_VERSION_MAX_BYTES",
@@ -200,6 +232,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Largest file body kept as a version",
     unit: "bytes",
     applies: "Takes effect at the next version snapshot",
+    requiresRestart: false,
   },
   "storage.contentSearchMaxFileBytes": {
     env: "CONTENT_SEARCH_MAX_FILE_BYTES",
@@ -209,6 +242,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Largest file scanned by content search",
     unit: "bytes",
     applies: "Takes effect for new searches within a minute",
+    requiresRestart: false,
   },
   // ── Jobs and operations ───────────────────────────────────
   "jobs.defaultMaxAttempts": {
@@ -219,6 +253,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Default attempts per background job",
     unit: "attempts",
     applies: "Takes effect for newly enqueued jobs within a minute",
+    requiresRestart: false,
   },
   "quickService.healthGateTimeoutMs": {
     env: "QUICK_SERVICE_HEALTH_TIMEOUT_MS",
@@ -228,6 +263,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Quick-service start acceptance timeout",
     unit: "ms",
     applies: "Takes effect for the next install or update within a minute",
+    requiresRestart: false,
   },
   // ── Alerts ────────────────────────────────────────────────
   "alerts.defaultEscalationMinutes": {
@@ -238,6 +274,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Escalation delay for rules without their own",
     unit: "minutes",
     applies: "Takes effect at the next alert evaluation",
+    requiresRestart: false,
   },
   "alerts.notifyMaxAttempts": {
     env: "ALERT_NOTIFY_MAX_ATTEMPTS",
@@ -247,6 +284,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Delivery attempts per alert notice",
     unit: "attempts",
     applies: "Takes effect at the next alert evaluation",
+    requiresRestart: false,
   },
   // ── Monitoring ────────────────────────────────────────────
   "monitoring.healthSampleIntervalMinutes": {
@@ -257,6 +295,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Metric sampling interval",
     unit: "minutes",
     applies: "Requires service restart to reschedule the sampling timer",
+    requiresRestart: true,
   },
   "monitoring.capacityWindowHours": {
     env: "CAPACITY_WINDOW_HOURS",
@@ -266,6 +305,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Capacity forecast history window",
     unit: "hours",
     applies: "Takes effect for the next forecast",
+    requiresRestart: false,
   },
   "monitoring.capacityHorizonDays": {
     env: "CAPACITY_HORIZON_DAYS",
@@ -275,6 +315,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Capacity forecast horizon",
     unit: "days",
     applies: "Takes effect for the next forecast",
+    requiresRestart: false,
   },
   // ── Data retention ────────────────────────────────────────
   "retention.auditLogDays": {
@@ -285,6 +326,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Audit log retention",
     unit: "days",
     applies: "Takes effect at the next maintenance sweep; 0 keeps every row",
+    requiresRestart: false,
   },
   "retention.healthSamplesDays": {
     env: "HEALTH_SAMPLE_RETENTION_DAYS",
@@ -294,6 +336,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Metric sample retention",
     unit: "days",
     applies: "Takes effect at the next sampling run",
+    requiresRestart: false,
   },
   "retention.trafficSnapshotsDays": {
     env: "TRAFFIC_SNAPSHOT_RETENTION_DAYS",
@@ -303,6 +346,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Traffic snapshot retention",
     unit: "days",
     applies: "Takes effect at the next traffic sampling run",
+    requiresRestart: false,
   },
   "retention.terminalJobsDays": {
     env: "JOB_TERMINAL_RETENTION_DAYS",
@@ -312,6 +356,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Failed and cancelled job retention",
     unit: "days",
     applies: "Takes effect at the next maintenance sweep",
+    requiresRestart: false,
   },
   // ── AI ────────────────────────────────────────────────────
   "ai.knowledgeMaxResults": {
@@ -322,6 +367,7 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "Knowledge excerpts per answer",
     unit: "items",
     applies: "Takes effect for the next question",
+    requiresRestart: false,
   },
   "ai.inlineWaitSeconds": {
     env: "AI_INLINE_WAIT_SECONDS",
@@ -331,10 +377,13 @@ export const RUNTIME_SETTING_DEFINITIONS = {
     label: "AI inline execution wait timeout",
     unit: "seconds",
     applies: "Takes effect for the next AI auto-executed command",
+    requiresRestart: false,
   },
-} as const;
+} as const satisfies Record<string, RuntimeSettingDefinition>;
 
 export type RuntimeSettingKey = keyof typeof RUNTIME_SETTING_DEFINITIONS;
+
+export const RUNTIME_SETTING_KEYS = Object.keys(RUNTIME_SETTING_DEFINITIONS) as RuntimeSettingKey[];
 
 export function isRuntimeSettingKey(key: string): key is RuntimeSettingKey {
   return Object.prototype.hasOwnProperty.call(RUNTIME_SETTING_DEFINITIONS, key);

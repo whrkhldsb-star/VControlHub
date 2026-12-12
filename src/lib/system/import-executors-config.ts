@@ -11,10 +11,9 @@ import { planAiProviders, planSnippets, ProviderDefaultBusy, writableSetting } f
 import { ValidationError } from "@/lib/errors";
 import { Prisma } from "@prisma/client";
 import type { TurnstileConfig } from "@/lib/auth/turnstile";
-import { TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING, turnstileConfigRejected, turnstileSecretForWrite } from "@/lib/auth/turnstile-preflight";
+import { assertTurnstileAccepted, checkTurnstilePair, effectiveTurnstilePair, TURNSTILE_KEYS } from "@/lib/settings/turnstile";
 import { encrypt, isEncrypted } from "@/lib/crypto/service";
-import { t as translate } from "@/lib/i18n/service-translations";
-import { relatedSettingKeys, validateSettingBindings } from "@/lib/settings/bindings";
+import { readSettingValues, relatedSettingKeys, validateSettingBindings } from "@/lib/settings/bindings";
 import { allowsKeylessProvider } from "@/lib/ai/provider-http";
 
 import { resolveDefaultProviderBaseUrl } from "@/lib/ai/provider-endpoint";
@@ -42,10 +41,9 @@ function importSettingValue(key: string, value: string, full: boolean) {
 export async function planSettings(tx: Pick<Tx, "setting">, settings: ExportFile["tables"]["settings"], options: ImportOptions, mode?: ExportFile["exportMode"], applied?: Set<string>) {
   const records = options.importSettings ? settings.filter((row) => writableSetting(row, mode)) : [];
   const keys = records.map((row) => row.key);
-  const rows = keys.length ? await tx.setting.findMany({
-    where: { key: { in: [...new Set([...keys, ...relatedSettingKeys(keys)])] } }, select: { key: true, value: true },
-  }) : [];
-  const current = new Map(rows.map((row) => [row.key, row.value]));
+  const current = keys.length
+    ? await readSettingValues(tx, new Set([...keys, ...relatedSettingKeys(keys)]))
+    : new Map<string, string>();
   const writes = new Map<string, string>();
   const selected = records.filter(({ key }) => options.overwriteExisting || !current.has(key));
   for (const { key } of selected) applied?.add(key);
@@ -65,44 +63,31 @@ export async function planSettings(tx: Pick<Tx, "setting">, settings: ExportFile
 export async function plannedTurnstileSettings(
   db: Pick<Tx, "setting">, settings: ExportFile["tables"]["settings"], options: ImportOptions, mode?: ExportFile["exportMode"],
 ): Promise<TurnstileConfig | null> {
-  if (!options.importSettings) return null;
-  const keys = [TURNSTILE_SITE_KEY_SETTING, TURNSTILE_SECRET_KEY_SETTING];
-  const rows = settings.filter((row) => keys.includes(row.key) && writableSetting(row, mode));
-  if (rows.length === 0) return null;
-  const stored = new Map((await db.setting.findMany({ where: { key: { in: keys } }, select: { key: true, value: true } }))
-    .map((row) => [row.key, row.value]));
-  const writes = new Map<string, string>();
-  for (const row of rows) {
-    if (!options.overwriteExisting && stored.has(row.key)) continue;
-    try {
-      writes.set(row.key, importSettingValue(row.key, row.value, mode === "full"));
-    } catch {
-      return null;
-    }
+  const rows = settings.filter((row) => TURNSTILE_KEYS.includes(row.key));
+  if (!options.importSettings || !rows.length) return null;
+  try {
+    const { current, writes } = await planSettings(db, rows, options, mode);
+    return effectiveTurnstilePair(current, writes, readStoredSecret);
+  } catch (error) {
+    // Preview reports invalid rows through the settings plan, before any network check.
+    if (error instanceof ValidationError) return null;
+    throw error;
   }
-  const secretKey = turnstileSecretForWrite(writes, () => readStoredSecret(stored.get(TURNSTILE_SECRET_KEY_SETTING) ?? ""));
-  return secretKey ? { siteKey: writes.get(TURNSTILE_SITE_KEY_SETTING) ?? stored.get(TURNSTILE_SITE_KEY_SETTING) ?? "", secretKey } : null;
 }
 
-/** The import's Turnstile preflight: a secret Cloudflare rejects would refuse every login once imported. */
+/** Reject a known-bad secret before opening a multi-table import transaction. */
 export async function assertImportedTurnstileAccepted(
-  db: Pick<Tx, "setting">, settings: ExportFile["tables"]["settings"], options: ImportOptions, mode?: ExportFile["exportMode"], previouslyChecked?: TurnstileConfig | null,
+  db: Pick<Tx, "setting">, settings: ExportFile["tables"]["settings"], options: ImportOptions, mode?: ExportFile["exportMode"],
 ): Promise<TurnstileConfig | null> {
   const planned = await plannedTurnstileSettings(db, settings, options, mode);
-  const alreadyChecked = planned && previouslyChecked && planned.siteKey === previouslyChecked.siteKey && planned.secretKey === previouslyChecked.secretKey;
-  if (planned && !alreadyChecked && await turnstileConfigRejected(planned)) {
-    throw new ValidationError(translate("backend.settings.turnstileSecretRejected"), {
-      field: TURNSTILE_SECRET_KEY_SETTING,
-      reason: "backend.settings.turnstileSecretRejected",
-    });
-  }
-  return planned;
+  return assertTurnstileAccepted(await checkTurnstilePair(planned));
 }
 
 export async function importSettings(
   tx: Tx, t: ExportFile["tables"], options: ImportOptions, counts: Counts, exportMode?: ExportFile["exportMode"],
+  prepared?: Awaited<ReturnType<typeof planSettings>>,
 ) {
-  const { writes, current } = await planSettings(tx, t.settings, options, exportMode);
+  const { writes, current } = prepared ?? await planSettings(tx, t.settings, options, exportMode);
   counts.skipped += t.settings.length - writes.size;
   const creates = [];
   for (const [key, value] of writes) {

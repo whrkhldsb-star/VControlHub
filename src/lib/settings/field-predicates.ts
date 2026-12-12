@@ -21,9 +21,19 @@ export function isPlatformLogoUrl(value: string) {
 	} catch { return false; }
 }
 
-const SENSITIVE_KEYS = new Set(["smtp.pass", "telegram.botToken", "offsite.accessKeyId", "offsite.secretAccessKey", "security.turnstileSecretKey", "offsite.access-key-id"]);
+// The form needs to recognize the same secret fields as persistence without
+// importing Zod. Each secret starts unset and selects its server-side rule.
+export const SECRET_SETTING_FORMATS = {
+	"smtp.pass": "trimmed",
+	"telegram.botToken": "botToken",
+	"offsite.accessKeyId": "text",
+	"offsite.secretAccessKey": "text",
+	"security.turnstileSecretKey": "turnstile",
+} as const;
+
 export function isSensitiveKey(key: string): boolean {
-	if (SENSITIVE_KEYS.has(key)) return true;
+	if (Object.hasOwn(SECRET_SETTING_FORMATS, key) || key === "offsite.access-key-id") return true;
+	// Historical and private rows still need masking during reads and export.
 	const leaf = key.slice(key.lastIndexOf(".") + 1);
 	return /^(pass|password|secret|token|apiKey|privateKey|accessKey|secretKey)$/i.test(leaf) || /-(?:secret|key|token|password)$/i.test(leaf);
 }

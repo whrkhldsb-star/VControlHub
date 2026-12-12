@@ -55,10 +55,6 @@ function runtimeSettingSourceLabel(source: RuntimeSettingSourceDto) {
   }
 }
 
-function runtimeSettingRequiresRestart(applies: string) {
-  return applies.includes("Requires");
-}
-
 export function getRuntimeSettingFallback(key: RuntimeSettingKey): number {
   const definition = RUNTIME_SETTING_DEFINITIONS[key];
   const raw = readEnvNumber(definition.env, definition.defaultValue, definition.min);
@@ -101,7 +97,7 @@ export function resolveRuntimeSettingSummary(key: RuntimeSettingKey, persistedVa
     source,
     sourceLabel: runtimeSettingSourceLabel(source),
     applies: definition.applies,
-    requiresRestart: runtimeSettingRequiresRestart(definition.applies),
+    requiresRestart: definition.requiresRestart,
   };
 }
 

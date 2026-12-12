@@ -1,253 +1,103 @@
 import { z } from "zod";
-import { isPlatformLogoUrl, isSettingsEmail, validFullAutoTtl } from "./field-predicates";
+import { getAppName } from "@/lib/branding";
+import { DEFAULT_APPROVAL_POLICIES as policyDefaults, MASK_OUTPUT_AT_REST_SETTING_KEY } from "./command-policy";
+import { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, SECRET_SETTING_FORMATS, validFullAutoTtl } from "./field-predicates";
+import { RUNTIME_SETTING_DEFINITIONS } from "./runtime-definitions";
 export { FULL_AUTO_TTL_MINUTES, isPlatformLogoUrl, isSettingsEmail, isSensitiveKey, MASKED_VALUE } from "./field-predicates";
 
-/* ── Allowed setting keys (whitelist) ─────────────────────── */
-
-export const SettingKey = z.union([
-	z.literal("platform.name"),
-	z.literal("platform.logo"),
-	z.literal("session.timeout"),
-	z.literal("password.minLength"),
-	z.literal("password.requireUppercase"),
-	z.literal("password.requireNumber"),
-	z.literal("password.requireSpecial"),
-	z.literal("smtp.host"),
-	z.literal("smtp.port"),
-	z.literal("smtp.user"),
-	z.literal("smtp.pass"),
-	z.literal("smtp.from"),
-	z.literal("smtp.alertRecipients"),
-	z.literal("smtp.enabled"),
-	z.literal("smtp.requireTls"),
-	z.literal("runtime.commandExecutionTimeoutMs"),
-	z.literal("runtime.commandOutputLimitBytes"),
-	z.literal("runtime.commandStaleRunningAfterMs"),
-	z.literal("runtime.commandExecutionHeartbeatMs"),
-	z.literal("runtime.commandReconcileIntervalMs"),
-	z.literal("runtime.sftpSyncDirectoryTimeoutMs"),
-	z.literal("runtime.sshWsHeartbeatIntervalMs"),
-	z.literal("runtime.sshKeepaliveIntervalMs"),
-	z.literal("runtime.sshKeepaliveCountMax"),
-	z.literal("runtime.rdpIdleTimeoutSec"),
-	z.literal("runtime.rdpMaxSessionSec"),
-	z.literal("runtime.sshIdleTimeoutSec"),
-	z.literal("runtime.operationTaskListLimit"),
-	z.literal("runtime.aiProviderListLimit"),
-	z.literal("runtime.aiConversationListLimit"),
-	// 仪表盘拖拽重排总开关 (默认 true, admin 可关)
-	z.literal("dashboard.layout.dragReorderEnabled"),
-	// 异地备份 (S3-compatible, 默认关闭)
-	z.literal("offsite.enabled"),
-	z.literal("offsite.provider"),
-	z.literal("offsite.endpoint"),
-	z.literal("offsite.region"),
-	z.literal("offsite.bucket"),
-	z.literal("offsite.accessKeyId"),
-	z.literal("offsite.secretAccessKey"),
-	z.literal("offsite.pathPrefix"),
-	z.literal("offsite.dailyWindowHour"),
-	z.literal("offsite.retentionDays"),
-	z.literal("offsite.failureAlertRecipient"),
-	// 上传前是否先 gzip 压缩 (默认 true, offsite upload pipeline)
-	z.literal("offsite.compress"),
-	// 智能 AI 运维 (ai.ops.mode 默认 recommendation, admin 可切 autonomous; ai.ops.provider 留口对接真实 AI 提供方)
-	z.literal("ai.ops.mode"),
-	z.literal("ai.ops.provider"),
-	// Telegram Bot 告警渠道 (Bot Token 由 user 自建, Chat ID 可逗号/分号/换行分隔多目标)
-	z.literal("telegram.enabled"),
-	z.literal("telegram.botToken"),
-	z.literal("telegram.chatId"),
-	// 2026-10: platform defaults, security policy, storage, jobs, alerts, monitoring, retention and AI knobs
-	z.literal("platform.defaultLocale"),
-	z.literal("platform.defaultTheme"),
-	z.literal("security.sshEnforceHostKeyPin"),
-	z.literal("rdp.webpImages"),
-	z.literal("security.turnstileSiteKey"),
-	z.literal("security.turnstileSecretKey"),
-	z.literal("security.loginLockoutClientFailures"),
-	z.literal("security.loginLockoutAccountFailures"),
-	z.literal("security.loginLockoutMinutes"),
-	z.literal("security.rememberSessionTtlSeconds"),
-	z.literal("storage.uploadMaxBytes"),
-	z.literal("storage.fileVersionKeep"),
-	z.literal("storage.fileVersionMaxBytes"),
-	z.literal("storage.contentSearchMaxFileBytes"),
-	z.literal("jobs.defaultMaxAttempts"),
-	z.literal("quickService.healthGateTimeoutMs"),
-	z.literal("alerts.defaultEscalationMinutes"),
-	z.literal("alerts.notifyMaxAttempts"),
-	z.literal("monitoring.healthSampleIntervalMinutes"),
-	z.literal("monitoring.capacityWindowHours"),
-	z.literal("monitoring.capacityHorizonDays"),
-	z.literal("retention.auditLogDays"),
-	z.literal("retention.healthSamplesDays"),
-	z.literal("retention.trafficSnapshotsDays"),
-	z.literal("retention.terminalJobsDays"),
-	z.literal("ai.knowledgeMaxResults"),
-	z.literal("ai.inlineWaitSeconds"),
-	z.literal("command.approvalPolicy"),
-	z.literal("ai.commandApprovalPolicy"),
-	z.literal("deploy.approvalPolicy"),
-	z.literal("command.selfReview"),
-	z.literal("command.maskOutputAtRest"),
-	z.literal("ai.maxAutomationMode"),
-	z.literal("ai.maxFullAutoTtlMinutes"),
-	z.literal("ai.fullAutoAllowCritical"),
-	// How sync logs in to target servers that follow the platform setting (see sync/target-auth).
-	z.literal("sync.targetAuthDefault"),
-]);
-
-export type SettingKey = z.infer<typeof SettingKey>;
-
-/** All valid keys as a plain array for runtime checks */
-export const VALID_SETTING_KEYS: string[] = [
-	"platform.name",
-	"platform.logo",
-	"session.timeout",
-	"password.minLength",
-	"password.requireUppercase",
-	"password.requireNumber",
-	"password.requireSpecial",
-	"smtp.host",
-	"smtp.port",
-	"smtp.user",
-	"smtp.pass",
-	"smtp.from",
-	"smtp.alertRecipients",
-	"smtp.enabled",
-	"smtp.requireTls",
-	"runtime.commandExecutionTimeoutMs",
-	"runtime.commandOutputLimitBytes",
-	"runtime.commandStaleRunningAfterMs",
-	"runtime.commandExecutionHeartbeatMs",
-	"runtime.commandReconcileIntervalMs",
-	"runtime.sftpSyncDirectoryTimeoutMs",
-	"runtime.sshWsHeartbeatIntervalMs",
-	"runtime.sshKeepaliveIntervalMs",
-	"runtime.sshKeepaliveCountMax",
-	"runtime.rdpIdleTimeoutSec",
-	"runtime.rdpMaxSessionSec",
-	"runtime.sshIdleTimeoutSec",
-	"runtime.operationTaskListLimit",
-	"runtime.aiProviderListLimit",
-	"runtime.aiConversationListLimit",
-	// 仪表盘拖拽重排总开关
-	"dashboard.layout.dragReorderEnabled",
-	// 异地备份 (S3-compatible)
-	"offsite.enabled",
-	"offsite.provider",
-	"offsite.endpoint",
-	"offsite.region",
-	"offsite.bucket",
-	"offsite.accessKeyId",
-	"offsite.secretAccessKey",
-	"offsite.pathPrefix",
-	"offsite.dailyWindowHour",
-	"offsite.retentionDays",
-	"offsite.failureAlertRecipient",
-	// Offsite upload pipeline 开关
-	"offsite.compress",
-	// 智能 AI 运维
-	"ai.ops.mode",
-	"ai.ops.provider",
-	// Telegram Bot 告警
-	"telegram.enabled",
-	"telegram.botToken",
-	"telegram.chatId",
-	// 2026-10: platform defaults, security policy, storage, jobs, alerts, monitoring, retention and AI knobs
-	"platform.defaultLocale",
-	"platform.defaultTheme",
-	"security.sshEnforceHostKeyPin",
-	"rdp.webpImages",
-	"security.turnstileSiteKey",
-	"security.turnstileSecretKey",
-	"security.loginLockoutClientFailures",
-	"security.loginLockoutAccountFailures",
-	"security.loginLockoutMinutes",
-	"security.rememberSessionTtlSeconds",
-	"storage.uploadMaxBytes",
-	"storage.fileVersionKeep",
-	"storage.fileVersionMaxBytes",
-	"storage.contentSearchMaxFileBytes",
-	"jobs.defaultMaxAttempts",
-	"quickService.healthGateTimeoutMs",
-	"alerts.defaultEscalationMinutes",
-	"alerts.notifyMaxAttempts",
-	"monitoring.healthSampleIntervalMinutes",
-	"monitoring.capacityWindowHours",
-	"monitoring.capacityHorizonDays",
-	"retention.auditLogDays",
-	"retention.healthSamplesDays",
-	"retention.trafficSnapshotsDays",
-	"retention.terminalJobsDays",
-	"ai.knowledgeMaxResults",
-	"ai.inlineWaitSeconds",
-	"command.approvalPolicy",
-	"ai.commandApprovalPolicy",
-	"deploy.approvalPolicy",
-	"command.selfReview",
-	"command.maskOutputAtRest",
-	"ai.maxAutomationMode",
-	"ai.maxFullAutoTtlMinutes",
-	"ai.fullAutoAllowCritical",
-	"sync.targetAuthDefault",
-];
-
-// Shared persistence rules for settings writes from the API and configuration
-// packages. Runtime numeric settings use RUNTIME_SETTING_DEFINITIONS instead.
 const bool = z.enum(["true", "false"]);
 const optionalBool = z.union([z.literal(""), bool]);
 export const fullAutoTtlMinutesSchema = z.string().refine(validFullAutoTtl).transform(Number);
-function integer(min: number, max: number, empty?: string) {
-	return z.string().transform((value) => Math.trunc(Number(value || empty)))
-		.pipe(z.number().int().min(min).max(max)).transform(String);
-}
 const separated = z.string().transform((value) => value.split(/[\n,;，；]+/).map((s) => s.trim()).filter(Boolean));
 const turnstile = z.string().trim().max(200).regex(/^\S*$/);
+const trimmed = z.string().trim();
 
+function field(defaultValue: string, schema: z.ZodType<string> = z.string()) {
+	return { defaultValue, schema };
+}
 
-export const SETTING_VALUE_SCHEMAS: Partial<Record<SettingKey, z.ZodType<string>>> = {
-	"platform.name": z.string().trim().min(1).max(80),
-	"platform.logo": z.string().trim().refine(isPlatformLogoUrl),
-	"session.timeout": integer(300, 2_592_000),
-	"password.minLength": integer(8, 128),
-	"password.requireUppercase": bool,
-	"password.requireNumber": bool,
-	"password.requireSpecial": bool,
-	"smtp.enabled": bool,
-	"smtp.requireTls": bool,
-	"smtp.port": integer(1, 65_535, "587"),
-	"smtp.from": z.string().trim().refine((v) => !v || isSettingsEmail(v)),
-	"smtp.alertRecipients": separated.refine((v) => v.every(isSettingsEmail)).transform((v) => v.join(",")),
-	"smtp.host": z.string().trim(),
-	"smtp.user": z.string().trim(),
-	"smtp.pass": z.string().trim(),
-	"dashboard.layout.dragReorderEnabled": bool,
-	"offsite.enabled": bool,
-	"offsite.compress": bool,
-	"offsite.provider": z.enum(["s3", "r2", "b2", "minio"]),
-	"offsite.dailyWindowHour": z.string().trim().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(0).max(23)).transform(String),
-	"offsite.retentionDays": z.string().trim().regex(/^\d+$/).transform(Number).pipe(z.number().int().min(1).max(3650)).transform(String),
-	"ai.ops.mode": z.enum(["recommendation", "autonomous"]),
-	"ai.ops.provider": z.string().regex(/^[A-Za-z0-9._:-]{0,64}$/),
-	"telegram.enabled": bool,
-	"telegram.botToken": z.string().trim().refine((v) => !v || /^[A-Za-z0-9:_-]{1,512}$/.test(v)),
-	"telegram.chatId": separated.refine((v) => v.every((id) => /^-?\d+$|^@[A-Za-z0-9_]{4,}$/.test(id))).transform((v) => v.join(",")),
-	"security.sshEnforceHostKeyPin": optionalBool,
-	"rdp.webpImages": optionalBool,
-	"platform.defaultLocale": z.string().trim().toLowerCase().pipe(z.enum(["", "zh", "en"])),
-	"platform.defaultTheme": z.string().trim().toLowerCase().pipe(z.enum(["", "dark", "light"])),
-	"security.turnstileSiteKey": turnstile,
-	"security.turnstileSecretKey": turnstile,
-	"sync.targetAuthDefault": z.enum(["credential", "one-time-key"]),
-	"command.approvalPolicy": z.enum(["always", "high_risk", "never"]),
-	"ai.commandApprovalPolicy": z.enum(["inherit", "always", "high_risk", "never"]),
-	"deploy.approvalPolicy": z.enum(["inherit", "always", "high_risk", "never"]),
-	"command.selfReview": z.enum(["platform_admins", "approvers"]),
-	"command.maskOutputAtRest": bool,
-	"ai.maxAutomationMode": z.enum(["plan", "confirm", "auto", "full_auto"]),
-	"ai.maxFullAutoTtlMinutes": fullAutoTtlMinutesSchema.transform(String),
-	"ai.fullAutoAllowCritical": bool,
+function integer(defaultValue: string, min: number, max: number, resetOnEmpty = false) {
+	const empty = resetOnEmpty ? defaultValue : undefined;
+	return field(defaultValue, z.string().transform((value) => Math.trunc(Number(value || empty)))
+		.pipe(z.number().int().min(min).max(max)).transform(String));
+}
+
+// Storage's typed config and string settings use the same providers and numeric bounds.
+export const offsiteProviderSchema = z.enum(["s3", "r2", "b2", "minio"]);
+export const offsiteHourSchema = z.number().int().min(0).max(23);
+export const offsiteRetentionSchema = z.number().int().min(1).max(3650);
+export const offsiteInteger = trimmed.regex(/^\d+$/).transform(Number);
+
+const secretSchemas = {
+	text: z.string(),
+	trimmed,
+	botToken: trimmed.refine((v) => !v || /^[A-Za-z0-9:_-]{1,512}$/.test(v)),
+	turnstile,
 };
+const secretFields = Object.fromEntries(
+	Object.entries(SECRET_SETTING_FORMATS).map(([key, format]) => [key, field("", secretSchemas[format])]),
+) as Record<keyof typeof SECRET_SETTING_FORMATS, ReturnType<typeof field>>;
+
+const stringFields = {
+	...secretFields,
+	"platform.name": field(getAppName(), trimmed.min(1).max(80)),
+	"platform.logo": field("", trimmed.refine(isPlatformLogoUrl)),
+	"session.timeout": integer("86400", 300, 2_592_000),
+	"password.minLength": integer("8", 8, 128),
+	"password.requireUppercase": field("true", bool),
+	"password.requireNumber": field("true", bool),
+	"password.requireSpecial": field("false", bool),
+	"smtp.host": field("", trimmed),
+	"smtp.port": integer("587", 1, 65_535, true),
+	"smtp.user": field("", trimmed),
+	"smtp.from": field("", trimmed.refine((v) => !v || isSettingsEmail(v))),
+	"smtp.alertRecipients": field("", separated.refine((v) => v.every(isSettingsEmail)).transform((v) => v.join(","))),
+	"smtp.enabled": field("false", bool),
+	"smtp.requireTls": field("false", bool),
+	"dashboard.layout.dragReorderEnabled": field("true", bool),
+	"offsite.enabled": field("false", bool),
+	"offsite.provider": field("s3", offsiteProviderSchema),
+	"offsite.endpoint": field(""),
+	"offsite.region": field("auto"),
+	"offsite.bucket": field(""),
+	"offsite.pathPrefix": field("vcontrolhub-backups/"),
+	"offsite.dailyWindowHour": field("3", offsiteInteger.pipe(offsiteHourSchema).transform(String)),
+	"offsite.retentionDays": field("30", offsiteInteger.pipe(offsiteRetentionSchema).transform(String)),
+	"offsite.failureAlertRecipient": field(""),
+	"offsite.compress": field("true", bool),
+	"ai.ops.mode": field("recommendation", z.enum(["recommendation", "autonomous"])),
+	"ai.ops.provider": field("", z.string().regex(/^[A-Za-z0-9._:-]{0,64}$/)),
+	"telegram.enabled": field("false", bool),
+	"telegram.chatId": field("", separated.refine((v) => v.every((id) => /^-?\d+$|^@[A-Za-z0-9_]{4,}$/.test(id))).transform((v) => v.join(","))),
+	"security.sshEnforceHostKeyPin": field("", optionalBool),
+	"rdp.webpImages": field("", optionalBool),
+	"platform.defaultLocale": field("zh", trimmed.toLowerCase().pipe(z.enum(["", "zh", "en"]))),
+	"platform.defaultTheme": field("dark", trimmed.toLowerCase().pipe(z.enum(["", "dark", "light"]))),
+	"security.turnstileSiteKey": field("", turnstile),
+	"sync.targetAuthDefault": field("credential", z.enum(["credential", "one-time-key"])),
+	"command.approvalPolicy": field(policyDefaults.commandApprovalPolicy, z.enum(["always", "high_risk", "never"])),
+	"ai.commandApprovalPolicy": field(policyDefaults.aiCommandApprovalPolicy, z.enum(["inherit", "always", "high_risk", "never"])),
+	"deploy.approvalPolicy": field(policyDefaults.deployApprovalPolicy, z.enum(["inherit", "always", "high_risk", "never"])),
+	"command.selfReview": field(policyDefaults.commandSelfReview, z.enum(["platform_admins", "approvers"])),
+	[MASK_OUTPUT_AT_REST_SETTING_KEY]: field("true", bool),
+	"ai.maxAutomationMode": field(policyDefaults.aiMaxAutomationMode, z.enum(["plan", "confirm", "auto", "full_auto"])),
+	"ai.maxFullAutoTtlMinutes": field(String(FULL_AUTO_TTL_MINUTES.default), fullAutoTtlMinutesSchema.transform(String)),
+	"ai.fullAutoAllowCritical": field(String(policyDefaults.aiFullAutoAllowCritical), bool),
+};
+
+// Runtime fields carry their own number rule, including those outside the runtime.* namespace.
+const definitions = { ...stringFields, ...RUNTIME_SETTING_DEFINITIONS };
+export type SettingKey = keyof typeof definitions;
+export const VALID_SETTING_KEYS = Object.keys(definitions) as SettingKey[];
+export const SettingKey = z.union(VALID_SETTING_KEYS.map((key) => z.literal(key)));
+export const SETTING_DEFAULTS = Object.freeze(Object.fromEntries(
+	VALID_SETTING_KEYS.map((key) => [key, String(definitions[key].defaultValue)]),
+)) as Readonly<Record<SettingKey, string>>;
+export const SETTING_VALUE_SCHEMAS = Object.fromEntries(
+	Object.entries(stringFields).map(([key, definition]) => [key, definition.schema]),
+) as Record<keyof typeof stringFields, z.ZodType<string>>;
+
+export function isValidSettingKey(key: string): key is SettingKey {
+	return Object.hasOwn(definitions, key);
+}
 

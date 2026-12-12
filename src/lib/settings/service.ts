@@ -1,25 +1,25 @@
-import { lockSettingBindings, relatedSettingKeys, validateSettingBindings, publicOffsiteEndpoint } from "./bindings";
+import { lockSettingBindings, readSettingValues, relatedSettingKeys, validateSettingBindings, publicOffsiteEndpoint } from "./bindings";
 import { lockForTransaction } from "@/lib/concurrency/advisory-lock";
-import { isTurnstileSecretRejected, turnstileSecretForWrite, TURNSTILE_SECRET_KEY_SETTING, TURNSTILE_SITE_KEY_SETTING } from "@/lib/auth/turnstile-preflight";
-import { getAppName } from "@/lib/branding";
+import { checkTurnstilePair, effectiveTurnstilePair, TURNSTILE_KEYS, withTurnstileRecheck } from "./turnstile";
 import { ValidationError } from "@/lib/errors";
 import { t } from "@/lib/i18n/service-translations";
 import { prisma } from "@/lib/db";
 import {
-	VALID_SETTING_KEYS, SETTING_VALUE_SCHEMAS, type SettingKey,
-	FULL_AUTO_TTL_MINUTES, fullAutoTtlMinutesSchema,
+	VALID_SETTING_KEYS, SETTING_VALUE_SCHEMAS, isValidSettingKey,
+	SETTING_DEFAULTS, fullAutoTtlMinutesSchema,
 	isSensitiveKey,
 	MASKED_VALUE,
 } from "@/lib/settings/schema";
 import { encrypt, decrypt, isEncrypted } from "@/lib/crypto/service";
-import { RUNTIME_SETTING_DEFINITIONS, isRuntimeSettingKey } from "./runtime-definitions";
+import { isRuntimeSettingKey } from "./runtime-definitions";
 import { normalizeRuntimeSettingValue } from "./runtime-values";
 import { rememberRuntimeSettingNumber } from "./runtime-cache";
 import { invalidatePlatformDefaults } from "@/lib/settings/platform-defaults";
 import { invalidateCachedFlags } from "@/lib/settings/cached-flags";
 import { invalidateSettingCaches } from "./cache-invalidation";
-import { DEFAULT_APPROVAL_POLICIES as policyDefaults, MASK_OUTPUT_AT_REST_SETTING_KEY } from "./command-policy";
 import { isRecord } from "@/lib/type-guards";
+
+export { isValidSettingKey } from "./schema";
 
 /* ── Safe decrypt helper ──────────────────────────────────── */
 /**
@@ -42,71 +42,6 @@ export function readStoredSecret(value: string): string {
 	}
 }
 
-/* ── Default settings ─────────────────────────────────────── */
-const DEFAULTS: Record<string, string> = {
-	"platform.name": getAppName(),
-	"platform.logo": "",
-	"session.timeout": "86400",
-	"password.minLength": "8",
-	"password.requireUppercase": "true",
-	"password.requireNumber": "true",
-	"password.requireSpecial": "false",
-	"smtp.host": "",
-	"smtp.port": "587",
-	"smtp.user": "",
-	"smtp.pass": "",
-	"smtp.from": "",
-	"smtp.alertRecipients": "",
-	"smtp.enabled": "false",
-	"smtp.requireTls": "false",
-	// 仪表盘拖拽重排默认开启 (admin 可关)
-	"dashboard.layout.dragReorderEnabled": "true",
-	// 异地备份 (S3-compatible, 默认全部关闭)
-	"offsite.enabled": "false",
-	"offsite.provider": "s3",
-	"offsite.endpoint": "",
-	"offsite.region": "auto",
-	"offsite.bucket": "",
-	"offsite.accessKeyId": "",
-	"offsite.secretAccessKey": "",
-	"offsite.pathPrefix": "vcontrolhub-backups/",
-	"offsite.dailyWindowHour": "3",
-	"offsite.retentionDays": "30",
-	"offsite.failureAlertRecipient": "",
-	// Offsite upload pipeline — 默认开 gzip 压缩 (用户可关)
-	"offsite.compress": "true",
-	// 智能 AI 运维 (默认 recommendation 模式, provider 留空 = 走内置信号 surface)
-	"ai.ops.mode": "recommendation",
-	"ai.ops.provider": "",
-	// Telegram Bot 告警 (默认关闭; botToken 为密码型敏感字段, GET 时返回 ***)
-	"telegram.enabled": "false",
-	"telegram.botToken": "",
-	"telegram.chatId": "",
-	// Platform defaults for visitors without a preference cookie; SSH host key pin policy (env SSH_ENFORCE_HOST_KEY_PIN is the fallback).
-	"platform.defaultLocale": "zh",
-	"platform.defaultTheme": "dark",
-	"security.sshEnforceHostKeyPin": "",
-	// RDP frames that change often as WebP (env RDP_WEBP_IMAGES is the fallback); see rdp/features.
-	"rdp.webpImages": "",
-	// Cloudflare Turnstile on the login form: on when both are set (see auth/turnstile).
-	"security.turnstileSiteKey": "",
-	"security.turnstileSecretKey": "",
-	// Sync login to target servers that follow the platform setting: the way it always worked unless changed.
-	"sync.targetAuthDefault": "credential",
-	// Command & AI approval policy defaults
-	"command.approvalPolicy": policyDefaults.commandApprovalPolicy,
-	"ai.commandApprovalPolicy": policyDefaults.aiCommandApprovalPolicy,
-	"deploy.approvalPolicy": policyDefaults.deployApprovalPolicy,
-	"command.selfReview": policyDefaults.commandSelfReview,
-	[MASK_OUTPUT_AT_REST_SETTING_KEY]: "true",
-	"ai.maxAutomationMode": policyDefaults.aiMaxAutomationMode,
-	"ai.maxFullAutoTtlMinutes": String(FULL_AUTO_TTL_MINUTES.default),
-	"ai.fullAutoAllowCritical": String(policyDefaults.aiFullAutoAllowCritical),
-	...Object.fromEntries(
-		Object.entries(RUNTIME_SETTING_DEFINITIONS).map(([key, definition]) => [key, String(definition.defaultValue)])
-	),
-};
-
 export type SettingUpdateMetadata = {
 	updatedAt: Date | null;
 	actorId: string | null;
@@ -121,7 +56,7 @@ function auditKeys(detail: unknown): string[] {
 /* ── Get / Set ────────────────────────────────────────────── */
 export async function getSetting(key: string): Promise<string> {
 	const row = await prisma.setting.findUnique({ where: { key }, select: { key: true, value: true } });
-	const raw = row?.value ?? DEFAULTS[key] ?? "";
+	const raw = row?.value ?? (isValidSettingKey(key) ? SETTING_DEFAULTS[key] : "");
 	return isSensitiveKey(key) ? readStoredSecret(raw) : raw;
 }
 
@@ -132,7 +67,7 @@ export async function getAiMaxFullAutoTtlMinutes(): Promise<number> {
 
 export async function getAllSettings(): Promise<Record<string, string>> {
 	const rows = await prisma.setting.findMany({ where: { key: { in: VALID_SETTING_KEYS } }, select: { key: true, value: true } });
-	const result: Record<string, string> = { ...DEFAULTS };
+	const result: Record<string, string> = { ...SETTING_DEFAULTS };
 	for (const row of rows) {
 		result[row.key] = isSensitiveKey(row.key) ? readStoredSecret(row.value) : row.value;
 	}
@@ -247,10 +182,9 @@ export function toStoredValue(key: string, value: string): string {
 }
 
 export function normalizeStoredSetting(key: string, value: string): string {
+	if (!isValidSettingKey(key)) return value;
 	if (isRuntimeSettingKey(key)) return normalizeRuntimeSettingValue(key, value);
-	const schema = Object.hasOwn(SETTING_VALUE_SCHEMAS, key) ? SETTING_VALUE_SCHEMAS[key as SettingKey] : undefined;
-	if (!schema) return value;
-	const result = schema.safeParse(value);
+	const result = SETTING_VALUE_SCHEMAS[key].safeParse(value);
 	if (!result.success) throw new ValidationError(t("backend.settings.invalidValue", { key }), { field: key, reason: "backend.settings.invalidValue" });
 	return result.data;
 }
@@ -288,31 +222,26 @@ export async function setManySettings(
 	const related = relatedSettingKeys(normalized.map((row) => row.key));
 	const writes = new Map(normalized.map(({ key, value }) => [key, value]));
 	const touchesAiOps = normalized.some((row) => AI_OPS_BINDING_SETTING_KEYS.has(row.key));
-	await prisma.$transaction(async (tx) => {
+	const touchesTurnstile = TURNSTILE_KEYS.some((key) => writes.has(key));
+	const storedPair = touchesTurnstile && !TURNSTILE_KEYS.every((key) => writes.has(key))
+		? await readSettingValues(prisma, TURNSTILE_KEYS) : new Map<string, string>();
+	const verdict = await checkTurnstilePair(effectiveTurnstilePair(storedPair, writes, readStoredSecret));
+	await withTurnstileRecheck(verdict, (verify) => prisma.$transaction(async (tx) => {
 		if (touchesAiOps) {
 			await lockForTransaction(tx, "ai-ops-settings", "global");
 		}
 		if (related.size) {
 			await lockSettingBindings(tx);
-			const rows = await tx.setting.findMany({ where: { key: { in: [...related] } }, select: { key: true, value: true } });
-			const current = new Map(rows.map((r) => [r.key, r.value]));
+			const current = await readSettingValues(tx, related);
 			validateSettingBindings(current, writes, readStoredSecret);
-			const secret = turnstileSecretForWrite(writes, () => readStoredSecret(current.get(TURNSTILE_SECRET_KEY_SETTING) ?? ""));
-			if (secret && await isTurnstileSecretRejected(secret)) throw new ValidationError(t("backend.settings.turnstileSecretRejected"));
+			verify(effectiveTurnstilePair(current, writes, readStoredSecret));
 		}
 		for (const { key, value } of normalized) {
 			const stored = { value: toStoredValue(key, value), updatedBy: actorId };
 			await tx.setting.upsert({ where: { key }, create: { key, ...stored }, update: stored });
 		}
-	}, related.has(TURNSTILE_SITE_KEY_SETTING) ? { timeout: 20_000 } : undefined);
+	}));
 	rememberSaved(normalized);
-}
-
-/**
- * Check whether a key is in the whitelist of allowed setting keys.
- */
-export function isValidSettingKey(key: string): boolean {
-	return VALID_SETTING_KEYS.includes(key);
 }
 
 /* ── Notification channel test ────────────────────────────── */
@@ -358,14 +287,14 @@ export async function testNotificationChannel(
 	const stored = await getAllSettings();
 	const allowed = new Set(NOTIFICATION_TEST_KEYS[channel]);
 	const pick = (key: string) => (allowed.has(key) && Object.hasOwn(values, key) ? values[key]! : stored[key] ?? "");
-	const subject = t("backend.settings.testChannel.subject", { app: getAppName() });
+	const subject = t("backend.settings.testChannel.subject", { app: SETTING_DEFAULTS["platform.name"] });
 	const text = t("backend.settings.testChannel.body", { user: sender.username, time: new Date().toISOString() });
 
 	if (channel === "smtp") {
 		const { parseAlertEmailRecipients, sendEmail } = await import("@/lib/notification/email");
 		const port = (value: string) => {
-			const parsed = Number(value || "587");
-			return Number.isInteger(parsed) && parsed > 0 && parsed <= 65_535 ? parsed : 587;
+			const parsed = Number(value);
+			return Number.isInteger(parsed) && parsed > 0 && parsed <= 65_535 ? parsed : Number(SETTING_DEFAULTS["smtp.port"]);
 		};
 		const host = pick("smtp.host").trim();
 		const user = pick("smtp.user").trim();

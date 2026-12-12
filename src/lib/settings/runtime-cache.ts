@@ -1,5 +1,5 @@
-import { readPersistedRuntimeSettingNumberStrict } from "./runtime";
-import { RUNTIME_SETTING_DEFINITIONS, type RuntimeSettingKey } from "./runtime-definitions";
+import { readPersistedRuntimeSettingNumberStrict, readPersistedRuntimeSettingNumbersStrict } from "./runtime";
+import { RUNTIME_SETTING_KEYS, type RuntimeSettingKey } from "./runtime-definitions";
 import { getRuntimeSettingFallback } from "./runtime-values";
 
 /**
@@ -48,12 +48,11 @@ export function rememberRuntimeSettingNumber(key: RuntimeSettingKey, value: numb
 
 /** Load every runtime setting once (process start), so sync callers never begin on the fallback. */
 export async function primeRuntimeSettingCache(): Promise<void> {
-  const keys = Object.keys(RUNTIME_SETTING_DEFINITIONS) as RuntimeSettingKey[];
-  const started = keys.map(generationOf);
-  const values = await Promise.all(keys.map((key) => readPersistedRuntimeSettingNumberStrict(key)));
+  const started = RUNTIME_SETTING_KEYS.map(generationOf);
+  const values = await readPersistedRuntimeSettingNumbersStrict(RUNTIME_SETTING_KEYS);
   const now = Date.now();
-  keys.forEach((key, index) => {
-    if (generationOf(key) === started[index]) cache.set(key, { persisted: values[index] ?? null, loadedAt: now });
+  RUNTIME_SETTING_KEYS.forEach((key, index) => {
+    if (generationOf(key) === started[index]) cache.set(key, { persisted: values.get(key) ?? null, loadedAt: now });
   });
 }
 
